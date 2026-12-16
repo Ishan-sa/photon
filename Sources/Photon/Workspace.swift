@@ -162,7 +162,8 @@ final class WorkspaceController {
         guard let w = Self.mainWindow else { return nil }
         let width = layout.dock(layout.homeDock(of: id)).width
         let r = w.frame
-        return PanelFrame(x: r.maxX - width - 360, y: r.maxY - 520, width: width, height: 440)
+        let step = Double(layout.floating.count) * 26          // cascade so new windows don't hide each other
+        return PanelFrame(x: r.maxX - width - 360 + step, y: r.maxY - 520 - step, width: width, height: 440)
     }
 
     // MARK: Dragging panels

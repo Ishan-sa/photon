@@ -58,7 +58,9 @@ struct PanelContent: View {
         case PanelID.layers: LayersPanel(model: model)
         case PanelID.layerProperties:
             if let layer = model.selectedLayer {
-                PanelSection(title: "Layer Properties") { LayerProperties(model: model, layer: layer) }
+                PanelSection(title: "Layer Properties", accessory: AnyView(LayerSwitcher(model: model))) {
+                    LayerProperties(model: model, layer: layer)
+                }
             }
         case PanelID.properties: PropertiesPanel(model: model)
         case PanelID.adjustments: AdjustmentsPanel(model: model)
@@ -78,6 +80,32 @@ struct PanelContent: View {
         case PanelID.history: HistorySection(model: model)
         default: EmptyView()
         }
+    }
+}
+
+/// In Layer Properties' header: pick another layer, or Done to go back to the Develop panels
+/// (Lightroom mode keeps Layers closed, like Lightroom's mask list).
+private struct LayerSwitcher: View {
+    @Bindable var model: LibraryModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Menu {
+                ForEach(model.edit.layers.reversed()) { l in
+                    Toggle(l.name, isOn: Binding(get: { model.selectedLayerID == l.id }, set: { _ in model.selectedLayerID = l.id }))
+                }
+                Divider()
+                Button("Develop") { model.selectedLayerID = nil }
+            } label: {
+                Image(systemName: "square.3.layers.3d")
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("Switch to another layer")
+            Button("Done") { model.selectedLayerID = nil }
+                .controlSize(.mini)
+                .help("Back to the Develop panels")
+        }
+        .fixedSize()
     }
 }
 
