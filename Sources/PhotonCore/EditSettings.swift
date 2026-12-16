@@ -2,6 +2,11 @@ import Foundation
 import CoreGraphics
 
 /// Lightroom "Basic" panel values. Exposure in EV (±5); everything else ±100.
+///
+/// White balance: `temperature`/`tint` are relative (−100…100) and are all a JPEG/PNG/HEIC uses.
+/// A RAW also has `whiteBalance`, absolute Kelvin and tint like Lightroom's (nil = the camera's
+/// as-shot value); the relative values still apply on top of it, so older sidecars (relative only)
+/// render exactly as before. `profile` and `treatment` are the top of Lightroom's Basic panel.
 public struct LightParams: Codable, Equatable, Hashable, Sendable {
     public var exposure: Double = 0
     public var contrast: Double = 0
@@ -17,7 +22,20 @@ public struct LightParams: Codable, Equatable, Hashable, Sendable {
     public var texture: Double = 0
     public var clarity: Double = 0
     public var dehaze: Double = 0
+    /// RAW white balance in Kelvin and tint, and the White Balance menu's choice.
+    public var whiteBalance = WhiteBalance()
+    /// The base look (Color, Neutral, Vivid…, Monochrome) and its amount.
+    public var profile = ProfileSetting()
+    /// Color or Black & White, and the B&W mix.
+    public var treatment = Treatment()
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case exposure, contrast, highlights, shadows, whites, blacks, temperature, tint, vibrance, saturation
+        case texture, clarity, dehaze, whiteBalance, profile, treatment
+        // flat aliases accepted when reading (light.kelvin=3200 from the harness or a hand-written patch)
+        case kelvin, kelvinTint
+    }
 
     // Missing keys fall back to defaults, so older or newer sidecars still load.
     public init(from decoder: Decoder) throws {
@@ -27,6 +45,25 @@ public struct LightParams: Codable, Equatable, Hashable, Sendable {
         whites = v(.whites); blacks = v(.blacks); temperature = v(.temperature); tint = v(.tint)
         vibrance = v(.vibrance); saturation = v(.saturation)
         texture = v(.texture); clarity = v(.clarity); dehaze = v(.dehaze)
+        whiteBalance = (try? c.decodeIfPresent(WhiteBalance.self, forKey: .whiteBalance)) ?? WhiteBalance()
+        if let k = try? c.decodeIfPresent(Double.self, forKey: .kelvin) { whiteBalance.kelvin = WhiteBalance.clampKelvin(k); whiteBalance.mode = nil }
+        if let t = try? c.decodeIfPresent(Double.self, forKey: .kelvinTint) { whiteBalance.tint = WhiteBalance.clampTint(t); whiteBalance.mode = nil }
+        profile = (try? c.decodeIfPresent(ProfileSetting.self, forKey: .profile)) ?? ProfileSetting()
+        treatment = (try? c.decodeIfPresent(Treatment.self, forKey: .treatment)) ?? Treatment()
+    }
+
+    /// The new groups are only written when set, so an untouched photo's sidecar stays as it was.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(exposure, forKey: .exposure); try c.encode(contrast, forKey: .contrast)
+        try c.encode(highlights, forKey: .highlights); try c.encode(shadows, forKey: .shadows)
+        try c.encode(whites, forKey: .whites); try c.encode(blacks, forKey: .blacks)
+        try c.encode(temperature, forKey: .temperature); try c.encode(tint, forKey: .tint)
+        try c.encode(vibrance, forKey: .vibrance); try c.encode(saturation, forKey: .saturation)
+        try c.encode(texture, forKey: .texture); try c.encode(clarity, forKey: .clarity); try c.encode(dehaze, forKey: .dehaze)
+        if !whiteBalance.isDefault { try c.encode(whiteBalance, forKey: .whiteBalance) }
+        if !profile.isDefault { try c.encode(profile, forKey: .profile) }
+        if !treatment.isDefault { try c.encode(treatment, forKey: .treatment) }
     }
 
     public var isDefault: Bool { self == LightParams() }

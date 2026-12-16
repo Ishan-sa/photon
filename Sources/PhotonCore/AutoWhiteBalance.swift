@@ -2,6 +2,8 @@ import CoreImage
 import Foundation
 
 /// Gray-world auto white balance: finds temperature/tint so the photo averages to neutral.
+/// `auto` and `neutral(at:)` give a RAW absolute Kelvin and tint (Lightroom's sliders) and a
+/// JPEG relative ones; the older `estimate` functions return relative values for either.
 public enum AutoWhiteBalance {
     static let context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!])
 
@@ -33,6 +35,54 @@ public enum AutoWhiteBalance {
             l.tint = secant(greenMag, start: l.tint, range: -100...100)
         }
         return ((l.temperature * 10).rounded() / 10, (l.tint * 10).rounded() / 10)
+    }
+
+    /// Auto white balance (the menu's Auto): `light` with its white balance replaced so the photo
+    /// averages to neutral grey. RAW: absolute Kelvin and tint; others: relative sliders.
+    public static func auto(_ src: SourceImage, light: LightParams) -> LightParams {
+        var l = solve(src, light) { l in meanRGB(src.image(light: l, maxDimension: 256)) }
+        l.whiteBalance.mode = .auto
+        return l
+    }
+
+    /// The white balance eyedropper: `e.light` with its white balance replaced so the area around
+    /// `p` (normalised, the warped photo before crop, top-left origin) becomes neutral grey.
+    public static func neutral(_ src: SourceImage, _ e: EditSettings, at p: CGPoint) -> LightParams {
+        solve(src, e.light) { l in
+            let img = region(src, e, light: l, at: p, toned: false)
+            return img.extent.isEmpty ? (1, 1, 1) : meanRGB(img)
+        }
+    }
+
+    /// Finds the white balance that makes `mean` neutral. A RAW is searched in absolute Kelvin
+    /// (log scale, the whole 2,000–50,000 K range) and tint −150…150.
+    static func solve(_ src: SourceImage, _ light: LightParams, mean: (LightParams) -> (Double, Double, Double)) -> LightParams {
+        var l = light
+        l.whiteBalance.mode = nil
+        if let wb = src.whiteBalance(light) {
+            l.setRAWWhiteBalance(kelvin: wb.kelvin, tint: wb.tint)
+            let kr = WhiteBalance.kelvinRange
+            func blueRed(_ x: Double) -> Double { l.whiteBalance.kelvin = exp2(x); let m = mean(l); return log(m.2 / m.0) }
+            func greenMag(_ t: Double) -> Double { l.whiteBalance.tint = t; let m = mean(l); return log(m.1 / ((m.0 + m.2) / 2)) }
+            for _ in 0..<2 {
+                let x = secant(blueRed, start: log2(l.whiteBalance.kelvin ?? wb.kelvin), range: log2(kr.lowerBound)...log2(kr.upperBound), step: 0.25)
+                l.whiteBalance.kelvin = exp2(x)
+                l.whiteBalance.tint = secant(greenMag, start: l.whiteBalance.tint ?? wb.tint, range: WhiteBalance.tintRange, step: 20)
+            }
+            l.whiteBalance.kelvin = l.whiteBalance.kelvin.map { ($0 / 10).rounded() * 10 }
+            l.whiteBalance.tint = l.whiteBalance.tint.map { $0.rounded() }
+            return l
+        }
+        l.whiteBalance = WhiteBalance()
+        func blueRed(_ t: Double) -> Double { l.temperature = t; let m = mean(l); return log(m.2 / m.0) }
+        func greenMag(_ t: Double) -> Double { l.tint = t; let m = mean(l); return log(m.1 / ((m.0 + m.2) / 2)) }
+        for _ in 0..<2 {
+            l.temperature = secant(blueRed, start: l.temperature, range: -100...100)
+            l.tint = secant(greenMag, start: l.tint, range: -100...100)
+        }
+        l.temperature = (l.temperature * 10).rounded() / 10
+        l.tint = (l.tint * 10).rounded() / 10
+        return l
     }
 
     /// The developed photo (no layers, no crop) around a normalised point `p` (top-left origin).
@@ -71,9 +121,9 @@ public enum AutoWhiteBalance {
         return RGB(enc(m.0), enc(m.1), enc(m.2))
     }
 
-    static func secant(_ f: (Double) -> Double, start: Double, range: ClosedRange<Double>) -> Double {
-        var x0 = start, x1 = min(range.upperBound, start + 15)
-        if x1 == x0 { x1 = start - 15 }
+    static func secant(_ f: (Double) -> Double, start: Double, range: ClosedRange<Double>, step: Double = 15) -> Double {
+        var x0 = start, x1 = min(range.upperBound, start + step)
+        if x1 == x0 { x1 = start - step }
         var f0 = f(x0), f1 = f(x1)
         for _ in 0..<10 {
             if abs(f1) < 0.002 || f1 == f0 { break }
