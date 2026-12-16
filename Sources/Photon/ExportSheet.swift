@@ -2,79 +2,145 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
+/// Export dialog: format, size, quality, optional size cap and watermark, destination.
 struct ExportSheet: View {
     @Bindable var model: LibraryModel
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("exportPreset") private var presetRaw = ExportPreset.mls.rawValue
-    @AppStorage("mlsMaxKB") private var maxKB = 2000
+    @AppStorage("exportOptions") private var optionsData = Data()
+    @AppStorage("exportCustomFolder") private var customFolder = ""
+    @State private var options = ExportOptions()
     @State private var onlySelected = false
     @State private var confirmReplace = false
     @State private var running = false
     @State private var progress = (done: 0, total: 0)
     @State private var results: [ExportResult]?
-    @State private var skipped: [String] = []
     @State private var problem: String?
 
-    private var preset: ExportPreset { ExportPreset(rawValue: presetRaw) ?? .mls }
     private var scope: [PhotoItem] {
         onlySelected ? model.items.filter { model.selection.contains($0.id) } : model.items
     }
-    private var destination: URL? { model.folder.map { ExportNaming.exportFolder(for: $0, preset: preset) } }
+    private var destination: URL? {
+        if !customFolder.isEmpty { return URL(fileURLWithPath: customFolder, isDirectory: true) }
+        return model.folder.map(ExportNaming.defaultFolder)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Export").font(.title2.bold())
-            if let results {
-                summary(results)
-            } else {
-                form
-            }
+            if let results { summary(results) } else { form }
         }
         .padding(22)
-        .frame(width: 480)
-        .confirmationDialog("“\(destination?.lastPathComponent ?? "")” already exists", isPresented: $confirmReplace) {
-            Button("Replace Files with the Same Name") { start() }
+        .frame(width: 520)
+        .onAppear {
+            if let o = try? JSONDecoder().decode(ExportOptions.self, from: optionsData) { options = o }
+            onlySelected = model.selection.count > 1
+        }
+        .confirmationDialog("Some files in “\(destination?.lastPathComponent ?? "")” have the same names", isPresented: $confirmReplace) {
+            Button("Replace Them") { start() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Photos with the same name in that folder will be replaced. Other files are left alone.")
+            Text("Exported photos with the same name will be replaced. Other files are left alone.")
         }
     }
 
     private var form: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Picker("Preset", selection: $presetRaw) {
-                ForEach(ExportPreset.allCases) { Text($0.label).tag($0.rawValue) }
-            }
-            .pickerStyle(.radioGroup)
-            Text(preset == .mls
-                 ? "Your watermark logo bottom-right. Each file at most \(maxKB) KB at quality 80 or better; photos that can't fit are made a little smaller instead."
-                 : "Full resolution, JPEG quality 95, colour profile and camera info kept.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Picker("Photos", selection: $onlySelected) {
-                Text("All \(model.items.count) in this folder").tag(false)
-                Text("Selected (\(model.selection.count))").tag(true)
-            }
-            .pickerStyle(.radioGroup)
-            if let d = destination {
-                LabeledContent("Saves to") { Text(d.lastPathComponent).lineLimit(1).truncationMode(.middle) }
-            }
-            if preset == .mls && LogoStore.ensureInstalled() == nil {
-                Label("No watermark logo yet. Plug in the T7 or choose one in Settings (⌘,).", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange).font(.caption)
-            }
-            if let problem { Text(problem).foregroundStyle(.red).font(.caption) }
-            if running {
-                ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1))) {
-                    Text("Exporting \(progress.done) of \(progress.total)…").font(.caption)
+        Form {
+            Section {
+                Picker("Format", selection: $options.format) {
+                    ForEach(ExportOptions.Format.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if options.format.isLossy {
+                    LabeledContent("Quality") {
+                        HStack {
+                            Slider(value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0) }), in: 40...100, step: 1)
+                            Text("\(options.quality)").monospacedDigit().frame(width: 30)
+                        }
+                    }
+                    Toggle("Limit file size", isOn: Binding(get: { options.maxKB != nil }, set: { options.maxKB = $0 ? 2000 : nil }))
+                    if let kb = options.maxKB {
+                        LabeledContent("Max size") {
+                            HStack {
+                                TextField("", value: Binding(get: { kb }, set: { options.maxKB = max(50, $0) }), format: .number).frame(width: 70)
+                                Text("KB").foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                Picker("Colour", selection: $options.colorProfile) {
+                    ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
             }
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(running)
-                Button("Export \(scope.count) Photo\(scope.count == 1 ? "" : "s")") { begin() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(running || scope.isEmpty || (preset == .mls && LogoStore.ensureInstalled() == nil))
+            Section {
+                Picker("Size", selection: $options.resize) {
+                    ForEach(ExportOptions.Resize.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                if options.resize != .original {
+                    LabeledContent("Pixels") {
+                        TextField("", value: $options.resizeValue, format: .number).frame(width: 80)
+                    }
+                }
             }
+            Section {
+                Toggle("Watermark", isOn: Binding(get: { options.watermark != nil }, set: { on in
+                    if on { chooseWatermark() } else { options.watermark = nil }
+                }))
+                if let wm = options.watermark {
+                    LabeledContent("Image") {
+                        HStack {
+                            Text(URL(fileURLWithPath: wm.imagePath).lastPathComponent).lineLimit(1).foregroundStyle(.secondary)
+                            Button("Change…") { chooseWatermark() }
+                        }
+                    }
+                    Picker("Position", selection: Binding(get: { wm.corner }, set: { options.watermark?.corner = $0 })) {
+                        ForEach(WatermarkStyle.Corner.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    LabeledContent("Size") {
+                        Slider(value: Binding(get: { wm.size * 100 }, set: { options.watermark?.size = $0 / 100 }), in: 2...50)
+                    }
+                    LabeledContent("Opacity") {
+                        Slider(value: Binding(get: { wm.opacity * 100 }, set: { options.watermark?.opacity = $0 / 100 }), in: 10...100)
+                    }
+                }
+                Toggle("Remove location info", isOn: $options.stripLocation)
+                LabeledContent("Add to file names") {
+                    TextField("e.g. -edit", text: $options.suffix).frame(width: 120)
+                }
+            }
+            Section {
+                Picker("Photos", selection: $onlySelected) {
+                    Text("All \(model.items.count) in this folder").tag(false)
+                    Text("Selected (\(model.selection.count))").tag(true)
+                }
+                LabeledContent("Save to") {
+                    HStack {
+                        Text(destination?.path(percentEncoded: false) ?? "").lineLimit(1).truncationMode(.head).foregroundStyle(.secondary)
+                        Button("Choose…", action: chooseFolder)
+                        if !customFolder.isEmpty { Button("Reset") { customFolder = "" }.help("Back to an Exports folder next to the photos") }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 470)
+        .overlay(alignment: .bottom) { EmptyView() }
+        .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let problem { Text(problem).foregroundStyle(.red).font(.caption) }
+                if running {
+                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1))) {
+                        Text("Exporting \(progress.done) of \(progress.total)…").font(.caption)
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(running)
+                    Button("Export \(scope.count) Photo\(scope.count == 1 ? "" : "s")") { begin() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(running || scope.isEmpty)
+                }
+            }
+            .padding(.top, 8)
         }
     }
 
@@ -85,45 +151,64 @@ struct ExportSheet: View {
         return VStack(alignment: .leading, spacing: 10) {
             Label("\(ok.count) photo\(ok.count == 1 ? "" : "s") exported to “\(destination?.lastPathComponent ?? "")”.", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-            if !shrunk.isEmpty {
-                Text("\(shrunk.count) made smaller to stay under \(maxKB) KB: " +
+            if !shrunk.isEmpty, let kb = options.maxKB {
+                Text("\(shrunk.count) made smaller to stay under \(kb) KB: " +
                      shrunk.map { "\($0.name) (\(Int($0.size.width)) px)" }.joined(separator: ", "))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(failed) { f in
-                Text("\(f.name): \(f.error ?? "")").font(.caption).foregroundStyle(.red)
-            }
-            ForEach(skipped, id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
+            ForEach(failed) { f in Text("\(f.name): \(f.error ?? "")").font(.caption).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("Show in Finder") {
-                    if let d = destination { NSWorkspace.shared.activateFileViewerSelecting([d]) }
-                }
+                Button("Show in Finder") { if let d = destination { NSWorkspace.shared.activateFileViewerSelecting([d]) } }
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
     }
 
+    private func chooseWatermark() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.png, .tiff, .jpeg, .image]
+        p.message = "Choose a watermark image (a PNG with a transparent background works best)"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do {
+            let copy = try WatermarkStore.install(from: u)
+            var style = options.watermark ?? WatermarkStyle(imagePath: copy.path)
+            style.imagePath = copy.path
+            options.watermark = style
+            problem = nil
+        } catch { problem = error.localizedDescription }
+    }
+
+    private func chooseFolder() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.canCreateDirectories = true
+        p.prompt = "Export Here"
+        if p.runModal() == .OK, let u = p.url { customFolder = u.path }
+    }
+
     private func begin() {
         model.flushSaves()
-        if let d = destination, FileManager.default.fileExists(atPath: d.path) { confirmReplace = true } else { start() }
+        optionsData = (try? JSONEncoder().encode(options)) ?? Data()
+        guard let d = destination else { return }
+        let names = ExportNaming.names(for: scope, options: options)
+        if names.contains(where: { FileManager.default.fileExists(atPath: d.appendingPathComponent($0).path) }) {
+            confirmReplace = true
+        } else { start() }
     }
 
     private func start() {
         guard let dest = destination else { return }
-        let plan = ExportNaming.plan(scope)
-        skipped = plan.skipped.map { "Skipped \($0.0.master.lastPathComponent): \($0.1)" }
-        let jobs = plan.keep.map { ExportJob(item: $0, settings: model.settings(for: $0.id)) }
-        let preset = preset, maxBytes = maxKB * 1000
+        let jobs = scope.map { ExportJob(item: $0, settings: model.settings(for: $0.id)) }
+        let options = options
         problem = nil
         running = true
         progress = (0, jobs.count)
         Task {
             do {
-                let ex = try Exporter(preset: preset, logoURL: LogoStore.ensureInstalled(), maxBytes: maxBytes)
-                let r = await ex.run(jobs, to: dest) { done, total in
-                    Task { @MainActor in progress = (done, total) }
-                }
+                let ex = try Exporter(options: options)
+                let r = await ex.run(jobs, to: dest) { done, total in Task { @MainActor in progress = (done, total) } }
                 results = r
             } catch {
                 problem = error.localizedDescription

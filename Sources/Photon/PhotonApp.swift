@@ -20,7 +20,6 @@ struct PhotonApp: App {
         .defaultSize(width: 1440, height: 900)
         .commands { StudioCommands(model: model) }
 
-        Settings { SettingsView() }
     }
 
     @discardableResult
@@ -120,10 +119,34 @@ struct StudioCommands: Commands {
                 .disabled(model.current == nil)
             Button("Reset All Edits") { model.resetAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
             Divider()
-            Button("Draw Guides  (U)") { model.mode = model.mode == .guides ? .normal : .guides }
-            Button("Crop  (R)") { model.mode = model.mode == .crop ? .normal : .crop }
-            Button("Grid  (G)") { model.showGrid.toggle() }
+            Button("Upright Guides  (U)") { model.mode = model.mode == .guides ? .normal : .guides }
+            Button("Crop  (C)") { model.mode = model.mode == .crop ? .normal : .crop }
+            Button("Show Grid") { model.showGrid.toggle() }.keyboardShortcut("'", modifiers: .command)
             Button("Zoom to 100%  (Z)") { model.zoomed.toggle(); model.pan = .zero }
+        }
+        CommandMenu("Layer") {
+            Menu("New Adjustment Layer") {
+                ForEach(Array(Adjustment.Kind.groups.enumerated()), id: \.offset) { i, group in
+                    if i > 0 { Divider() }
+                    ForEach(group, id: \.self) { k in Button(k.label) { model.addLayer(k) } }
+                }
+            }
+            .disabled(model.source == nil)
+            Button("Duplicate Layer") { model.duplicateSelectedLayer() }.keyboardShortcut("j", modifiers: .command)
+                .disabled(model.selectedLayer == nil)
+            Button("Delete Layer") { model.deleteSelectedLayer() }.disabled(model.selectedLayer == nil)
+            Button("Move Layer Up") { model.moveSelectedLayer(1) }.keyboardShortcut("]", modifiers: [.command, .shift])
+                .disabled(model.selectedLayer == nil)
+            Button("Move Layer Down") { model.moveSelectedLayer(-1) }.keyboardShortcut("[", modifiers: [.command, .shift])
+                .disabled(model.selectedLayer == nil)
+            Divider()
+            Button("Select Subject") { if let l = model.selectedLayer { model.selectSubject(nil, layer: l.id) } }
+                .disabled(model.selectedLayer == nil)
+            Button("Invert Mask") { if let l = model.selectedLayer { model.setMask(l.id) { $0.invert.toggle() } } }
+                .keyboardShortcut("i", modifiers: .command).disabled(model.selectedLayer == nil)
+            Button("Delete Mask") { if let l = model.selectedLayer { model.removeMask(l.id) } }
+                .disabled(model.selectedLayer?.mask == nil)
+            Button("Show Mask Overlay  (O)") { model.showMaskOverlay.toggle() }.disabled(model.selectedLayer?.mask == nil)
         }
     }
 }
@@ -168,6 +191,13 @@ enum Debug {
             if value("--mode") == "guides" { model.mode = .guides }
             if value("--mode") == "crop" { model.mode = .crop }
             if a.contains("--grid") { model.showGrid = true }
+            for (i, arg) in a.enumerated() where arg == "--layer" && i + 1 < a.count {
+                if let k = Adjustment.Kind(rawValue: a[i + 1]) { model.addLayer(k) }
+            }
+            if a.contains("--subject"), let l = model.selectedLayer { model.selectSubject(nil, layer: l.id) }
+            if a.contains("--develop") { model.selectedLayerID = nil }
+            if let t = value("--tool").flatMap(Tool.init(rawValue:)) { model.tool = t }
+            if a.contains("--overlay") { model.showMaskOverlay = true }
             if a.contains("--export-sheet") { model.exportSheet = true }
             try? await Task.sleep(for: .milliseconds(500))
             // --drag x1,y1,x2,y2 : a mouse drag in window points (top-left origin)

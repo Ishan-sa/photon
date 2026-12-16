@@ -69,20 +69,25 @@ func rawDirection(_ url: URL) throws {
 
 func export(_ a: [String]) async throws {
     var a = a
+    var o = ExportOptions()
     var out: URL?
-    var logo = LogoStore.ensureInstalled()
-    var maxKB = 2000
-    if let i = a.firstIndex(of: "--out") { out = URL(fileURLWithPath: a[i + 1]); a.removeSubrange(i...i + 1) }
-    if let i = a.firstIndex(of: "--logo") { logo = URL(fileURLWithPath: a[i + 1]); a.removeSubrange(i...i + 1) }
-    if let i = a.firstIndex(of: "--max-kb") { maxKB = Int(a[i + 1])!; a.removeSubrange(i...i + 1) }
+    func take(_ flag: String) -> String? {
+        guard let i = a.firstIndex(of: flag), i + 1 < a.count else { return nil }
+        defer { a.removeSubrange(i...i + 1) }
+        return a[i + 1]
+    }
+    if let v = take("--out") { out = URL(fileURLWithPath: v) }
+    if let v = take("--format"), let f = ExportOptions.Format(rawValue: v) { o.format = f }
+    if let v = take("--quality").flatMap(Int.init) { o.quality = v }
+    if let v = take("--long-edge").flatMap(Int.init) { o.resize = .longEdge; o.resizeValue = v }
+    if let v = take("--max-kb").flatMap(Int.init) { o.maxKB = v }
+    if let v = take("--watermark") { o.watermark = WatermarkStyle(imagePath: v) }
+    if let i = a.firstIndex(of: "--strip-location") { o.stripLocation = true; a.remove(at: i) }
     let folder = URL(fileURLWithPath: a[0])
-    let preset: ExportPreset = a[1] == "mls" ? .mls : .fullRes
     let items = try PhotoScanner.scan(folder)
-    let plan = ExportNaming.plan(items)
-    for (item, why) in plan.skipped { print("skip \(item.master.lastPathComponent): \(why)") }
-    let jobs = plan.keep.map { ExportJob(item: $0, settings: (try? Sidecar.load(for: $0.master)) ?? EditSettings()) }
-    let dest = out ?? ExportNaming.exportFolder(for: folder, preset: preset)
-    let ex = try Exporter(preset: preset, logoURL: logo, maxBytes: maxKB * 1000)
+    let jobs = items.map { ExportJob(item: $0, settings: (try? Sidecar.load(for: $0.master)) ?? EditSettings()) }
+    let dest = out ?? ExportNaming.defaultFolder(for: folder)
+    let ex = try Exporter(options: o)
     let t0 = Date()
     let results = await ex.run(jobs, to: dest) { done, total in
         FileHandle.standardError.write("\r\(done)/\(total)".data(using: .utf8)!)
@@ -115,7 +120,7 @@ case "export":
     try await export(Array(args.dropFirst()))
 default:
     print("""
-    photon-cli export <folder> <mls|fullres> [--out dir] [--logo png] [--max-kb 2000]
+    photon-cli export <folder> [--format jpeg|heic|png|tiff] [--quality 90] [--long-edge px] [--max-kb n] [--watermark png] [--strip-location] [--out dir]
     photon-cli tune-raw <a.ARW> <a.JPG> [...]
     photon-cli raw-direction <file.ARW>
     """)

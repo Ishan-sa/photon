@@ -99,7 +99,7 @@ import Foundation
     #expect(abs(log(m.2 / m.0)) < 0.05, "log(B/R) = \(log(m.2 / m.0)), t \(t) tint \(tint)")
 }
 
-/// Scaling a warped image afterwards (preview fit, MLS downsizing) must scale the result,
+/// Scaling a warped image afterwards (preview fit, export downsizing) must scale the result,
 /// not re-run the warp in the new coordinate space.
 @Test func warpThenScaleKeepsGeometry() throws {
     let d = TestImages.dir()

@@ -2,12 +2,13 @@ import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 
-public enum JPEGWriter {
-    public static let mlsQualityRange = 80...95
-    public static let mlsWidthSteps: [Int] = [5400, 4800, 4200, 3600, 3000, 2400]
+/// Encodes exports (JPEG, HEIC, PNG, TIFF) with the photo's metadata and colour profile.
+public enum ImageWriter {
+    /// Lowest quality a size cap may drop to before the photo is made smaller instead.
+    public static let capQualityFloor = 60
 
     /// Source metadata to carry into an export: EXIF/TIFF/GPS/IPTC, orientation 1, 300 dpi.
-    public static func exportMetadata(from props: [CFString: Any], size: CGSize) -> [CFString: Any] {
+    public static func exportMetadata(from props: [CFString: Any], size: CGSize, stripLocation: Bool = false) -> [CFString: Any] {
         var out: [CFString: Any] = [:]
         if var exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] {
             exif[kCGImagePropertyExifPixelXDimension] = Int(size.width)
@@ -20,7 +21,8 @@ public enum JPEGWriter {
         tiff[kCGImagePropertyTIFFYResolution] = 300
         tiff[kCGImagePropertyTIFFResolutionUnit] = 2
         out[kCGImagePropertyTIFFDictionary] = tiff
-        for k in [kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] { if let v = props[k] { out[k] = v } }
+        if let v = props[kCGImagePropertyIPTCDictionary] { out[kCGImagePropertyIPTCDictionary] = v }
+        if !stripLocation, let v = props[kCGImagePropertyGPSDictionary] { out[kCGImagePropertyGPSDictionary] = v }
         out[kCGImagePropertyOrientation] = 1
         out[kCGImagePropertyDPIWidth] = 300
         out[kCGImagePropertyDPIHeight] = 300
@@ -28,7 +30,7 @@ public enum JPEGWriter {
     }
 
     /// Apple's encoder quality that matches libjpeg/Lightroom quality `q` (same PSNR on a
-    /// 6000×4000 listing photo, measured 2026-12-16: 80→0.52, 85→0.58, 90→0.68, 95→0.82).
+    /// 6000×4000 photo, measured 2026-12-16: 80→0.52, 85→0.58, 90→0.68, 95→0.82).
     public static func appleQuality(forLibjpeg q: Int) -> Double {
         let pts: [(Double, Double)] = [(50, 0.30), (80, 0.52), (85, 0.58), (90, 0.68), (95, 0.82), (100, 0.95)]
         let x = Double(min(max(q, 50), 100))
@@ -39,16 +41,17 @@ public enum JPEGWriter {
         return 0.95
     }
 
-    /// `quality` is on the familiar libjpeg/Lightroom scale (0–100).
-    public static func encode(_ cg: CGImage, quality: Int, metadata: [CFString: Any]) -> Data {
+    /// `quality` is on the familiar libjpeg/Lightroom scale (0–100); PNG/TIFF ignore it.
+    public static func encode(_ cg: CGImage, format: ExportOptions.Format = .jpeg, quality: Int, metadata: [CFString: Any]) -> Data {
         let data = NSMutableData()
-        let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)!
+        let dest = CGImageDestinationCreateWithData(data, format.utType.identifier as CFString, 1, nil)!
         var props = metadata
-        props[kCGImageDestinationLossyCompressionQuality] = appleQuality(forLibjpeg: quality)
+        if format.isLossy { props[kCGImageDestinationLossyCompressionQuality] = appleQuality(forLibjpeg: quality) }
+        if format == .tiff { props[kCGImagePropertyTIFFDictionary] = (props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]).merging([kCGImagePropertyTIFFCompression: 5]) { $1 } }
         CGImageDestinationAddImage(dest, cg, props as CFDictionary)
         CGImageDestinationFinalize(dest)
         var out = data as Data
-        if let icc = cg.colorSpace?.copyICCData() as Data?, !hasICC(out) { out = insertICC(icc, into: out) }
+        if format == .jpeg, let icc = cg.colorSpace?.copyICCData() as Data?, !hasICC(out) { out = insertICC(icc, into: out) }
         return out
     }
 
@@ -78,20 +81,24 @@ public enum JPEGWriter {
         return Data(bytes[0..<pos] + seg + bytes[pos...])
     }
 
-    /// Highest quality in 80…95 whose file fits in `maxBytes`, trying smaller widths if needed.
+    /// Highest quality from `capQualityFloor` up to `quality` whose file fits in `maxBytes`;
+    /// if none fits, the width steps down by 10% at a time (to 25% of the start).
     /// `render(width)` returns the finished image (already watermarked) at that width.
-    public static func fitUnderCap(fullWidth: Int, maxBytes: Int, metadata: (CGSize) -> [CFString: Any],
+    public static func fitUnderCap(fullWidth: Int, maxBytes: Int, format: ExportOptions.Format = .jpeg, quality: Int,
+                                   metadata: (CGSize) -> [CFString: Any],
                                    render: (Int) -> CGImage?) -> (data: Data, quality: Int, size: CGSize)? {
-        let widths = [fullWidth] + mlsWidthSteps.filter { $0 < fullWidth }
+        var widths = [fullWidth]
+        var w = Double(fullWidth)
+        while w * 0.9 >= Double(fullWidth) * 0.25 { w *= 0.9; widths.append(Int(w.rounded())) }
         for w in widths {
             guard let cg = render(w) else { return nil }
             let size = CGSize(width: cg.width, height: cg.height)
             let meta = metadata(size)
-            var lo = mlsQualityRange.lowerBound, hi = mlsQualityRange.upperBound
+            var lo = min(capQualityFloor, quality), hi = quality
             var best: (Data, Int)?
             while lo <= hi {
                 let mid = (lo + hi) / 2
-                let d = encode(cg, quality: mid, metadata: meta)
+                let d = encode(cg, format: format, quality: mid, metadata: meta)
                 if d.count <= maxBytes { best = (d, mid); lo = mid + 1 } else { hi = mid - 1 }
             }
             if let best { return (best.0, best.1, size) }

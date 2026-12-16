@@ -1,6 +1,6 @@
 # Photon v2: one app for Lightroom and Photoshop jobs
 
-Date: 2026-12-16. Ishan's ask: rename the app (Photon), make it a general photo editor rather than a real-estate tool, and add what he uses daily in Photoshop: a tool bar on the left, colour adjustments, every common kind of adjustment layer, and masking. Commit in small steps and push to a private GitHub repo (`Ishan-sa/photon`).
+Date: 2026-12-16. Ishan's ask: rename the app (Photon), make it a general photo editor for every kind of photo, and add what he uses daily in Photoshop: a tool bar on the left, colour adjustments, every common kind of adjustment layer, and masking. Commit in small steps and push to a private GitHub repo (`Ishan-sa/photon`).
 
 He asked not to be questioned, so every choice below is mine unless it says otherwise.
 
@@ -67,9 +67,14 @@ Pixel and text layers, PSD import/export, smart objects, content-aware fill.
 
 ## Exports
 
-Exports become general:
-- JPEG, PNG, TIFF or HEIC, at any size and quality
-- an optional size cap
-- an optional watermark
+Exports are general, with no presets tied to any one kind of work:
+- JPEG, HEIC, PNG or TIFF
+- quality
+- resize by long edge, short edge, width or height (never enlarged)
+- an optional file-size cap that lowers quality first (down to 60), then size
+- an optional watermark, from any image the user picks, placed in a corner
+- sRGB or Display P3
+- an option to strip location data
+- an optional file-name suffix
 
-The MLS listing preset stays as one saved preset.
+The default destination is an `Exports` subfolder. Exports never go into the folder of originals itself.

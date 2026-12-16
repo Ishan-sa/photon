@@ -1,6 +1,6 @@
 import Foundation
 
-/// On exFAT/FAT drives (like the T7) macOS stores extended attributes in hidden
+/// On exFAT/FAT drives (like external SSDs) macOS stores extended attributes in hidden
 /// "._name" AppleDouble files. The system tags new files with com.apple.provenance,
 /// so every write would leave one behind. We delete them right after writing.
 public enum FileHygiene {

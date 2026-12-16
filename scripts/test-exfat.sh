@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Runs the test suite with an extra check on a scratch exFAT volume (like the T7).
+# Runs the test suite with an extra check on a scratch exFAT volume (like external SSDs).
 set -e
 dir=$(mktemp -d)
 hdiutil create -size 40m -fs ExFAT -volname ISTEST -o "$dir/t.dmg" -quiet

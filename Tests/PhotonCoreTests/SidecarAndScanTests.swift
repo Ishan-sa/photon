@@ -58,28 +58,6 @@ private func touch(_ dir: URL, _ names: [String]) {
     #expect(try PhotoScanner.scan(d).map(\.master.lastPathComponent) == ["a.jpg"])
 }
 
-@Test func stripsStraightened() {
-    #expect(ExportNaming.outputName(for: PhotoItem(master: URL(fileURLWithPath: "/x/DSC03868 - straightened.jpg"))) == "DSC03868.jpg")
-    #expect(ExportNaming.outputName(for: PhotoItem(master: URL(fileURLWithPath: "/x/DSC03868 - straightened 2.jpg"))) == "DSC03868.jpg")
-    #expect(ExportNaming.outputName(for: PhotoItem(master: URL(fileURLWithPath: "/x/DSC1.ARW"))) == "DSC1.jpg")
-}
-
-@Test func straightenedWins() {
-    let plain = PhotoItem(master: URL(fileURLWithPath: "/x/A.jpg"))
-    let str = PhotoItem(master: URL(fileURLWithPath: "/x/A - straightened.jpg"))
-    let other = PhotoItem(master: URL(fileURLWithPath: "/x/B.jpg"))
-    let r = ExportNaming.plan([plain, str, other])
-    #expect(r.keep == [str, other])
-    #expect(r.skipped.count == 1 && r.skipped[0].0 == plain)
-}
-
-@Test func exportFolderNames() {
-    let f = URL(fileURLWithPath: "/a/7670 156 St (Left Side) - Edit")
-    #expect(ExportNaming.exportFolder(for: f, preset: .fullRes).path == "/a/7670 156 St (Left Side) - Edit - Export")
-    #expect(ExportNaming.exportFolder(for: f, preset: .mls).path == "/a/7670 156 St (Left Side) - Edit - MLS")
-}
-
-/// Runs on a real exFAT volume when IS_EXFAT_DIR points at one (scripts/test-exfat.sh mounts one).
 @Test func noAppleDoubleOnExFAT() throws {
     guard let root = ProcessInfo.processInfo.environment["IS_EXFAT_DIR"] else { return }
     let d = URL(fileURLWithPath: root).appendingPathComponent("t-\(UUID().uuidString)")
