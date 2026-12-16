@@ -1,7 +1,7 @@
 import Foundation
 
 /// Lightroom-style Transform settings (ported from tools/perspective-fix).
-public struct TransformParams: Codable, Equatable, Sendable {
+public struct TransformParams: Codable, Equatable, Hashable, Sendable {
     public var vertical: Double = 0      // ±100
     public var horizontal: Double = 0    // ±100
     public var rotate: Double = 0        // ±10 degrees

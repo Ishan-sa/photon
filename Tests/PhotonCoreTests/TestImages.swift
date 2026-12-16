@@ -5,7 +5,7 @@ import Foundation
 @testable import PhotonCore
 
 enum TestImages {
-    static let ctx = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!])
+    static let ctx = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!, .cacheIntermediates: false])
 
     static func dir() -> URL {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("is-img-\(UUID().uuidString)")

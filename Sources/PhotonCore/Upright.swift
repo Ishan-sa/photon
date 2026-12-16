@@ -2,7 +2,7 @@ import Foundation
 
 /// A guide line drawn on an edge that should end up straight. Coordinates are in
 /// oriented source pixels.
-public struct Guide: Codable, Equatable, Sendable {
+public struct Guide: Codable, Equatable, Hashable, Sendable {
     public var x1, y1, x2, y2: Double
     public init(x1: Double, y1: Double, x2: Double, y2: Double) {
         self.x1 = x1; self.y1 = y1; self.x2 = x2; self.y2 = y2

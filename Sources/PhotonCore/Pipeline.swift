@@ -7,8 +7,47 @@ public enum Pipeline {
         var img = turn(src.image(light: e.light, maxDimension: maxDimension), e.quarterTurns)
         img = tone(img, e.light, exposureInKernel: !src.isRAW)
         img = warp(img, e.transform)
+        if !e.layers.isEmpty {
+            var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
+            img = applyLayers(img, e.layers, subjectKey: "\(h.finalize())")
+        }
         if crop, !e.crop.isFull { img = applyCrop(img, e.crop) }
         return img
+    }
+
+    /// Composites adjustment layers (bottom first) over the developed photo.
+    /// Masks that read the photo (luminance, colour range, subject) read `base`, the developed photo.
+    public static func applyLayers(_ base: CIImage, _ layers: [Layer], subjectKey: String) -> CIImage {
+        let ext = base.extent
+        var out = base
+        let subject = { SubjectMasker.mask(for: base, key: subjectKey) }
+        for layer in layers where layer.visible && layer.opacity > 0 {
+            var top = layer.adjustment.apply(to: out).cropped(to: ext)
+            if let name = layer.blend.filterName {
+                top = top.applyingFilter(name, parameters: [kCIInputBackgroundImageKey: out]).cropped(to: ext)
+            }
+            if let mask = layer.mask, !mask.isTrivial {
+                let m = MaskRenderer.render(mask, base: base, subject: subject)
+                out = AdjustKernels.color("layerMix").apply(extent: ext, arguments: [out, top, m, layer.opacity]) ?? out
+            } else if layer.opacity < 1 {
+                let one = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: ext)
+                out = AdjustKernels.color("layerMix").apply(extent: ext, arguments: [out, top, one, layer.opacity]) ?? out
+            } else {
+                out = top
+            }
+        }
+        return out
+    }
+
+    /// The mask of one layer as it renders on this photo (for the red overlay), before crop.
+    public static func layerMask(_ src: SourceImage, _ e: EditSettings, layerID: UUID, maxDimension: CGFloat?) -> CIImage? {
+        guard let layer = e.layers.first(where: { $0.id == layerID }), let mask = layer.mask else { return nil }
+        var base = turn(src.image(light: e.light, maxDimension: maxDimension), e.quarterTurns)
+        base = tone(base, e.light, exposureInKernel: !src.isRAW)
+        base = warp(base, e.transform)
+        var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
+        let key = "\(h.finalize())"
+        return MaskRenderer.render(mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) })
     }
 
     /// Full-resolution output size after crop.

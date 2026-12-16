@@ -1,0 +1,398 @@
+import Foundation
+
+// MARK: - Colours and points
+
+/// sRGB colour, 0…1 per channel.
+public struct RGB: Codable, Equatable, Hashable, Sendable {
+    public var r, g, b: Double
+    public init(_ r: Double, _ g: Double, _ b: Double) { self.r = r; self.g = g; self.b = b }
+    public static let black = RGB(0, 0, 0)
+    public static let white = RGB(1, 1, 1)
+}
+
+/// A curve point, both axes 0…255 like Photoshop.
+public struct CurvePoint: Codable, Equatable, Hashable, Sendable {
+    public var x, y: Double
+    public init(_ x: Double, _ y: Double) { self.x = x; self.y = y }
+}
+
+public struct GradientStop: Codable, Equatable, Hashable, Sendable {
+    public var location: Double
+    public var color: RGB
+    public init(_ location: Double, _ color: RGB) { self.location = location; self.color = color }
+}
+
+// MARK: - Blend modes
+
+public enum BlendMode: String, Codable, CaseIterable, Sendable {
+    case normal, multiply, screen, overlay, softLight, hardLight, colorDodge, colorBurn
+    case darken, lighten, difference, exclusion, hue, saturation, color, luminosity
+
+    public var label: String {
+        switch self {
+        case .normal: "Normal"
+        case .multiply: "Multiply"
+        case .screen: "Screen"
+        case .overlay: "Overlay"
+        case .softLight: "Soft Light"
+        case .hardLight: "Hard Light"
+        case .colorDodge: "Color Dodge"
+        case .colorBurn: "Color Burn"
+        case .darken: "Darken"
+        case .lighten: "Lighten"
+        case .difference: "Difference"
+        case .exclusion: "Exclusion"
+        case .hue: "Hue"
+        case .saturation: "Saturation"
+        case .color: "Color"
+        case .luminosity: "Luminosity"
+        }
+    }
+
+    /// Core Image filter that puts input over background in this mode.
+    var filterName: String? {
+        switch self {
+        case .normal: nil
+        case .multiply: "CIMultiplyBlendMode"
+        case .screen: "CIScreenBlendMode"
+        case .overlay: "CIOverlayBlendMode"
+        case .softLight: "CISoftLightBlendMode"
+        case .hardLight: "CIHardLightBlendMode"
+        case .colorDodge: "CIColorDodgeBlendMode"
+        case .colorBurn: "CIColorBurnBlendMode"
+        case .darken: "CIDarkenBlendMode"
+        case .lighten: "CILightenBlendMode"
+        case .difference: "CIDifferenceBlendMode"
+        case .exclusion: "CIExclusionBlendMode"
+        case .hue: "CIHueBlendMode"
+        case .saturation: "CISaturationBlendMode"
+        case .color: "CIColorBlendMode"
+        case .luminosity: "CILuminosityBlendMode"
+        }
+    }
+}
+
+// MARK: - Adjustment parameters
+
+public struct BrightnessContrast: Codable, Equatable, Hashable, Sendable {
+    public var brightness: Double = 0   // −150…150
+    public var contrast: Double = 0     // −50…100
+    public init() {}
+}
+
+public struct LevelsChannel: Codable, Equatable, Hashable, Sendable {
+    public var inBlack: Double = 0, inWhite: Double = 255, gamma: Double = 1, outBlack: Double = 0, outWhite: Double = 255
+    public init() {}
+    public var isIdentity: Bool { self == LevelsChannel() }
+}
+
+public struct Levels: Codable, Equatable, Hashable, Sendable {
+    public var rgb = LevelsChannel(), red = LevelsChannel(), green = LevelsChannel(), blue = LevelsChannel()
+    public init() {}
+}
+
+public struct Curves: Codable, Equatable, Hashable, Sendable {
+    public static let identity = [CurvePoint(0, 0), CurvePoint(255, 255)]
+    public var rgb = Curves.identity, red = Curves.identity, green = Curves.identity, blue = Curves.identity
+    public init() {}
+}
+
+public struct ExposureAdjust: Codable, Equatable, Hashable, Sendable {
+    public var exposure: Double = 0  // EV −20…20
+    public var offset: Double = 0    // −0.5…0.5
+    public var gamma: Double = 1     // 0.01…9.99
+    public init() {}
+}
+
+public struct VibranceAdjust: Codable, Equatable, Hashable, Sendable {
+    public var vibrance: Double = 0, saturation: Double = 0  // −100…100
+    public init() {}
+}
+
+/// Photoshop's colour ranges, in hue order.
+public enum ColorRange: Int, Codable, CaseIterable, Sendable {
+    case reds, yellows, greens, cyans, blues, magentas
+    public var label: String { ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"][rawValue] }
+    /// Centre hue in degrees.
+    public var hue: Double { Double(rawValue) * 60 }
+}
+
+public struct HSLShift: Codable, Equatable, Hashable, Sendable {
+    public var hue: Double = 0, saturation: Double = 0, lightness: Double = 0
+    public init() {}
+}
+
+public struct HueSaturation: Codable, Equatable, Hashable, Sendable {
+    public var master = HSLShift()
+    /// One per `ColorRange`, in order.
+    public var ranges = Array(repeating: HSLShift(), count: 6)
+    public var colorize = false
+    public init() {}
+}
+
+public struct ColorBalance: Codable, Equatable, Hashable, Sendable {
+    /// cyan–red, magenta–green, yellow–blue, each −100…100.
+    public var shadows = [0.0, 0, 0], midtones = [0.0, 0, 0], highlights = [0.0, 0, 0]
+    public var preserveLuminosity = true
+    public init() {}
+}
+
+public struct BlackWhite: Codable, Equatable, Hashable, Sendable {
+    /// Weights per `ColorRange` in percent (Photoshop defaults).
+    public var weights: [Double] = [40, 60, 40, 60, 20, 80]
+    public var tint = false
+    public var tintColor = RGB(0.88, 0.76, 0.6)
+    public init() {}
+}
+
+public struct PhotoFilter: Codable, Equatable, Hashable, Sendable {
+    public var color = RGB(0.93, 0.54, 0.1)   // "Warming Filter (85)"
+    public var density: Double = 25          // 0…100
+    public var preserveLuminosity = true
+    public init() {}
+}
+
+public struct ChannelMixer: Codable, Equatable, Hashable, Sendable {
+    /// Each output row: red, green, blue source %, constant %.
+    public var red = [100.0, 0, 0, 0], green = [0.0, 100, 0, 0], blue = [0.0, 0, 100, 0]
+    public var monochrome = false
+    public init() {}
+}
+
+/// Selective Color: cyan, magenta, yellow, black (−100…100) per colour range, plus whites/neutrals/blacks.
+public struct SelectiveColor: Codable, Equatable, Hashable, Sendable {
+    public static let targets = ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas", "Whites", "Neutrals", "Blacks"]
+    public var cmyk = Array(repeating: [0.0, 0, 0, 0], count: 9)
+    public var absolute = false
+    public init() {}
+}
+
+public struct GradientMap: Codable, Equatable, Hashable, Sendable {
+    public var stops = [GradientStop(0, .black), GradientStop(1, .white)]
+    public var reverse = false
+    public init() {}
+}
+
+/// Develop's Basic sliders, usable as a (masked) layer.
+public struct LocalDevelop: Codable, Equatable, Hashable, Sendable {
+    public var light = LightParams()
+    public init() {}
+}
+
+// MARK: - Adjustments
+
+public enum Adjustment: Codable, Equatable, Hashable, Sendable {
+    case brightnessContrast(BrightnessContrast)
+    case levels(Levels)
+    case curves(Curves)
+    case exposure(ExposureAdjust)
+    case vibrance(VibranceAdjust)
+    case hueSaturation(HueSaturation)
+    case colorBalance(ColorBalance)
+    case blackWhite(BlackWhite)
+    case photoFilter(PhotoFilter)
+    case channelMixer(ChannelMixer)
+    case selectiveColor(SelectiveColor)
+    case invert
+    case posterize(levels: Double)
+    case threshold(level: Double)
+    case gradientMap(GradientMap)
+    case develop(LocalDevelop)
+    case solidColor(RGB)
+
+    public enum Kind: String, CaseIterable, Sendable {
+        case brightnessContrast, levels, curves, exposure, vibrance, hueSaturation, colorBalance, blackWhite
+        case photoFilter, channelMixer, selectiveColor, invert, posterize, threshold, gradientMap, develop, solidColor
+
+        public var label: String {
+            switch self {
+            case .brightnessContrast: "Brightness/Contrast"
+            case .levels: "Levels"
+            case .curves: "Curves"
+            case .exposure: "Exposure"
+            case .vibrance: "Vibrance"
+            case .hueSaturation: "Hue/Saturation"
+            case .colorBalance: "Color Balance"
+            case .blackWhite: "Black & White"
+            case .photoFilter: "Photo Filter"
+            case .channelMixer: "Channel Mixer"
+            case .selectiveColor: "Selective Color"
+            case .invert: "Invert"
+            case .posterize: "Posterize"
+            case .threshold: "Threshold"
+            case .gradientMap: "Gradient Map"
+            case .develop: "Light & Color"
+            case .solidColor: "Solid Color"
+            }
+        }
+
+        public var symbol: String {
+            switch self {
+            case .brightnessContrast: "sun.max"
+            case .levels: "chart.bar"
+            case .curves: "point.topleft.down.to.point.bottomright.curvepath"
+            case .exposure: "plusminus"
+            case .vibrance: "triangle.lefthalf.filled"
+            case .hueSaturation: "paintpalette"
+            case .colorBalance: "scalemass"
+            case .blackWhite: "circle.lefthalf.filled"
+            case .photoFilter: "camera.filters"
+            case .channelMixer: "slider.horizontal.3"
+            case .selectiveColor: "eyedropper.halffull"
+            case .invert: "circle.righthalf.filled.inverse"
+            case .posterize: "square.stack.3d.up"
+            case .threshold: "square.split.diagonal"
+            case .gradientMap: "rectangle.righthalf.filled"
+            case .develop: "camera.aperture"
+            case .solidColor: "square.fill"
+            }
+        }
+
+        /// Menu groups, Photoshop order.
+        public static let groups: [[Kind]] = [
+            [.develop, .solidColor],
+            [.brightnessContrast, .levels, .curves, .exposure],
+            [.vibrance, .hueSaturation, .colorBalance, .blackWhite, .photoFilter, .channelMixer, .selectiveColor],
+            [.invert, .posterize, .threshold, .gradientMap],
+        ]
+
+        public var defaultAdjustment: Adjustment {
+            switch self {
+            case .brightnessContrast: .brightnessContrast(.init())
+            case .levels: .levels(.init())
+            case .curves: .curves(.init())
+            case .exposure: .exposure(.init())
+            case .vibrance: .vibrance(.init())
+            case .hueSaturation: .hueSaturation(.init())
+            case .colorBalance: .colorBalance(.init())
+            case .blackWhite: .blackWhite(.init())
+            case .photoFilter: .photoFilter(.init())
+            case .channelMixer: .channelMixer(.init())
+            case .selectiveColor: .selectiveColor(.init())
+            case .invert: .invert
+            case .posterize: .posterize(levels: 4)
+            case .threshold: .threshold(level: 128)
+            case .gradientMap: .gradientMap(.init())
+            case .develop: .develop(.init())
+            case .solidColor: .solidColor(RGB(0.5, 0.5, 0.5))
+            }
+        }
+    }
+
+    public var kind: Kind {
+        switch self {
+        case .brightnessContrast: .brightnessContrast
+        case .levels: .levels
+        case .curves: .curves
+        case .exposure: .exposure
+        case .vibrance: .vibrance
+        case .hueSaturation: .hueSaturation
+        case .colorBalance: .colorBalance
+        case .blackWhite: .blackWhite
+        case .photoFilter: .photoFilter
+        case .channelMixer: .channelMixer
+        case .selectiveColor: .selectiveColor
+        case .invert: .invert
+        case .posterize: .posterize
+        case .threshold: .threshold
+        case .gradientMap: .gradientMap
+        case .develop: .develop
+        case .solidColor: .solidColor
+        }
+    }
+}
+
+// MARK: - Masks
+
+public enum MaskOp: String, Codable, Sendable {
+    /// Paint white: reveal the layer.
+    case add
+    /// Paint black: hide the layer.
+    case subtract
+}
+
+/// A brush stroke. Points and size are in normalised image coordinates (x and size as a
+/// fraction of width, y as a fraction of height).
+public struct BrushStroke: Codable, Equatable, Hashable, Sendable {
+    public var points: [CurvePoint]   // reused as a plain 2D point (0…1)
+    public var size: Double            // diameter / image width
+    public var hardness: Double = 0.5  // 0…1
+    public var flow: Double = 1        // 0…1, per-dab alpha
+    public var opacity: Double = 1     // 0…1, cap for the whole stroke
+    public init(points: [CurvePoint], size: Double, hardness: Double = 0.5, flow: Double = 1, opacity: Double = 1) {
+        self.points = points; self.size = size; self.hardness = hardness; self.flow = flow; self.opacity = opacity
+    }
+}
+
+public enum MaskShape: Codable, Equatable, Hashable, Sendable {
+    case stroke(BrushStroke)
+    /// Fully on at (x1,y1), fading to off at (x2,y2). Normalised coordinates.
+    case linear(x1: Double, y1: Double, x2: Double, y2: Double)
+    /// Ellipse centred at (cx,cy) with radii in normalised units of width/height; `feather` 0…1.
+    case radial(cx: Double, cy: Double, rx: Double, ry: Double, feather: Double)
+    /// Apple Vision's foreground (subject) mask.
+    case subject
+    /// Luminance between lo and hi (0…1), softened by `feather` (0…1).
+    case luminance(lo: Double, hi: Double, feather: Double)
+    /// Colours near `color` (hue/saturation distance), `range` 0…1.
+    case colorRange(color: RGB, range: Double)
+}
+
+public struct MaskItem: Codable, Equatable, Hashable, Sendable {
+    public var op: MaskOp
+    public var shape: MaskShape
+    public init(_ op: MaskOp, _ shape: MaskShape) { self.op = op; self.shape = shape }
+}
+
+public struct Mask: Codable, Equatable, Hashable, Sendable {
+    /// Starting value before any item: 1 = reveal all (Photoshop's white mask), 0 = hide all.
+    public var base: Double = 1
+    public var items: [MaskItem] = []
+    public var invert = false
+    /// 0…1: how strongly the mask applies (Photoshop's mask density).
+    public var density: Double = 1
+    public init() {}
+    public init(base: Double, items: [MaskItem] = []) { self.base = base; self.items = items }
+    /// A mask that changes nothing.
+    public var isTrivial: Bool { items.isEmpty && !invert && base >= 1 }
+}
+
+// MARK: - Layers
+
+public struct Layer: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public var id = UUID()
+    public var name: String
+    public var visible = true
+    public var opacity: Double = 1
+    public var blend: BlendMode = .normal
+    public var adjustment: Adjustment
+    public var mask: Mask?
+
+    public init(_ adjustment: Adjustment, name: String? = nil) {
+        self.adjustment = adjustment
+        self.name = name ?? adjustment.kind.label
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        adjustment = try c.decode(Adjustment.self, forKey: .adjustment)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? adjustment.kind.label
+        visible = (try? c.decodeIfPresent(Bool.self, forKey: .visible)) ?? true
+        opacity = (try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1
+        blend = (try? c.decodeIfPresent(BlendMode.self, forKey: .blend)) ?? .normal
+        mask = try? c.decodeIfPresent(Mask.self, forKey: .mask)
+    }
+}
+
+/// Decodes an array, skipping elements that don't decode (e.g. a layer type from a newer version).
+struct LossyArray<T: Decodable>: Decodable {
+    var values: [T] = []
+    private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        while !c.isAtEnd {
+            if let v = try? c.decode(T.self) { values.append(v) } else { _ = try? c.decode(Skip.self) }
+        }
+    }
+}

@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 /// Lightroom "Basic" panel values. Exposure in EV (±5); everything else ±100.
-public struct LightParams: Codable, Equatable, Sendable {
+public struct LightParams: Codable, Equatable, Hashable, Sendable {
     public var exposure: Double = 0
     public var contrast: Double = 0
     public var highlights: Double = 0
@@ -60,7 +60,7 @@ public enum CropRatio: String, Codable, CaseIterable, Sendable {
 }
 
 /// Crop in normalised coordinates of the transformed output (top-left origin).
-public struct CropRect: Codable, Equatable, Sendable {
+public struct CropRect: Codable, Equatable, Hashable, Sendable {
     public var x: Double = 0
     public var y: Double = 0
     public var w: Double = 1
@@ -89,6 +89,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
     public var crop = CropRect()
     /// 90° clockwise turns applied to the photo before everything else (0–3).
     public var quarterTurns: Int = 0
+    /// Adjustment layers above Develop, bottom first.
+    public var layers: [Layer] = []
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -99,10 +101,11 @@ public struct EditSettings: Codable, Equatable, Sendable {
         guides = try c.decodeIfPresent([Guide].self, forKey: .guides) ?? []
         crop = try c.decodeIfPresent(CropRect.self, forKey: .crop) ?? CropRect()
         quarterTurns = (((try? c.decodeIfPresent(Int.self, forKey: .quarterTurns)) ?? 0) % 4 + 4) % 4
+        layers = (try? c.decodeIfPresent(LossyArray<Layer>.self, forKey: .layers))?.values ?? []
     }
 
     public var isDefault: Bool {
-        light.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0
+        light.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty
     }
 
     /// The photo's size after its quarter turns.
@@ -127,11 +130,13 @@ public struct EditSettings: Codable, Equatable, Sendable {
         return e
     }
 
-    /// Settings that copy/paste between photos (guides and crop are photo-specific).
+    /// Settings that copy/paste between photos (guides, crop and rotation are photo-specific).
+    /// Layers come along with fresh ids, so each photo's layers stay independent.
     public func pasting(onto target: EditSettings) -> EditSettings {
         var t = target
         t.light = light
         t.transform = transform
+        t.layers = layers.map { var l = $0; l.id = UUID(); return l }
         return t
     }
 }
