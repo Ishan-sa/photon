@@ -59,7 +59,7 @@ final class LibraryModel {
     /// ⌥-drag brush resize in progress.
     var brushResize: BrushResize?
     /// What the preview last laid out, so keyboard and trackpad zooms know the geometry.
-    @ObservationIgnored var canvas = CanvasGeometry()
+    var canvas = CanvasGeometry()
     var selectedGuide: Int?
     var alert: String?
     var exportSheet = false

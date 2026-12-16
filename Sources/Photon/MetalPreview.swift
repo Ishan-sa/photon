@@ -36,6 +36,17 @@ struct MetalPreview: NSViewRepresentable {
         context.coordinator.fullSize = fullSize
         context.coordinator.transform = transform
         v.needsDisplay = true
+        // A view that got its first update before it was in a window can stop answering
+        // needsDisplay (a photo opened from Finder stayed blank), so also draw directly,
+        // at most once per run-loop pass.
+        let c = context.coordinator
+        if !c.drawQueued {
+            c.drawQueued = true
+            DispatchQueue.main.async {
+                c.drawQueued = false
+                if v.window != nil, v.drawableSize.width > 0 { v.draw() }
+            }
+        }
     }
 
     final class Coordinator: NSObject, MTKViewDelegate {
@@ -45,6 +56,7 @@ struct MetalPreview: NSViewRepresentable {
         var image: CIImage?
         var fullSize: CGSize = .zero
         var transform = ViewTransform(center: .zero, scale: 1, rotation: 0, size: .zero)
+        var drawQueued = false
         let background = CIImage(color: CIColor(red: 0.09, green: 0.09, blue: 0.1))
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { view.needsDisplay = true }
