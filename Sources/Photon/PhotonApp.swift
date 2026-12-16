@@ -46,7 +46,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        // Automated runs (harness, or PHOTON_WINDOW_SCREEN set) must not steal focus from the person
+        // working: they stay in the background on the screen named by PHOTON_WINDOW_SCREEN.
+        let quiet = CommandLine.arguments.contains("--harness") || Self.targetScreen != nil
+        if !quiet { NSApp.activate(ignoringOtherApps: true) }
+        if Self.targetScreen != nil {
+            // SwiftUI opens its window a moment later; move every window once it exists
+            for delay in [0.3, 1.0, 2.5] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.moveWindowsToTargetScreen() }
+            }
+        }
         if CommandLine.arguments.contains("--harness") {
             // Automated check: host the real UI in a plain AppKit window (works even when
             // SwiftUI scenes don't open, e.g. with the display asleep) and run the debug flow.
@@ -54,7 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
                              styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
             w.contentView = NSHostingView(rootView: ContentView(model: model).frame(width: 1440, height: 900))
-            w.makeKeyAndOrderFront(nil)
+            if let screen = Self.targetScreen {
+                w.setFrameOrigin(NSPoint(x: screen.visibleFrame.minX + 20, y: screen.visibleFrame.maxY - w.frame.height - 20))
+            }
+            w.orderFrontRegardless()                     // shown, but without taking focus
             harnessWindow = w
             AppDelegate.model = model
             _ = Debug.run(model)
@@ -68,6 +80,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// `PHOTON_WINDOW_SCREEN=LG` puts the app's windows on the display whose name contains "LG".
+    @MainActor static var targetScreen: NSScreen? {
+        guard let want = ProcessInfo.processInfo.environment["PHOTON_WINDOW_SCREEN"], !want.isEmpty else { return nil }
+        return NSScreen.screens.first { $0.localizedName.localizedCaseInsensitiveContains(want) }
+    }
+
+    @MainActor static func moveWindowsToTargetScreen() {
+        guard let screen = targetScreen else { return }
+        let v = screen.visibleFrame
+        for w in NSApp.windows where w.isVisible && !w.frame.intersects(v) {
+            let size = NSSize(width: min(w.frame.width, v.width - 40), height: min(w.frame.height, v.height - 40))
+            w.setFrame(NSRect(x: v.minX + 20, y: v.maxY - size.height - 20, width: size.width, height: size.height), display: true)
+        }
+    }
 
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model = AppDelegate.model else { return .terminateNow }
