@@ -1,0 +1,107 @@
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import ImageIO
+
+/// Defaults that make an unedited RAW look like the camera's own JPEG (tuned in Task 6).
+public enum RAWDefaults {
+    public static var boostAmount: Float = 1.0
+    public static var localToneMapAmount: Float = 0.0
+    public static var exposureOffset: Float = 0.0
+}
+
+public enum SourceError: Error, LocalizedError {
+    case unreadable(URL)
+    public var errorDescription: String? {
+        if case .unreadable(let u) = self { return "Can't read \(u.lastPathComponent)." }
+        return nil
+    }
+}
+
+/// One photo, decoded with orientation applied. Not thread-safe: use from one queue at a time.
+public final class SourceImage: @unchecked Sendable {
+    public let url: URL
+    public let isRAW: Bool
+    /// Oriented full-resolution pixel size.
+    public let size: CGSize
+    /// Colour space exports should be tagged with.
+    public let colorSpace: CGColorSpace
+    /// Metadata from the file (EXIF, TIFF, GPS…).
+    public let properties: [CFString: Any]
+
+    private var raw: CIRAWFilter?
+    private var asShotTemp: Float = 6500
+    private var asShotTint: Float = 0
+    private var proxyCache: (CGFloat, CIImage)?
+
+    public init(url: URL, isRAW: Bool) throws {
+        self.url = url
+        self.isRAW = isRAW
+        guard let isrc = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw SourceError.unreadable(url) }
+        properties = (CGImageSourceCopyPropertiesAtIndex(isrc, 0, nil) as? [CFString: Any]) ?? [:]
+        if isRAW {
+            guard let f = CIRAWFilter(imageURL: url), let out = f.outputImage else { throw SourceError.unreadable(url) }
+            raw = f
+            asShotTemp = f.neutralTemperature
+            asShotTint = f.neutralTint
+            size = out.extent.size
+            colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        } else {
+            let w = properties[kCGImagePropertyPixelWidth] as? Int ?? 0
+            let h = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
+            let o = properties[kCGImagePropertyOrientation] as? Int ?? 1
+            guard w > 0, h > 0 else { throw SourceError.unreadable(url) }
+            size = o >= 5 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+            let cg = CGImageSourceCreateImageAtIndex(isrc, 0, nil)
+            colorSpace = cg?.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        }
+    }
+
+    /// The decoded image (origin 0,0), with RAW exposure/white balance or raster white balance applied.
+    /// `maxDimension` = long edge of a preview proxy; nil = full resolution.
+    public func image(light: LightParams, maxDimension: CGFloat?) -> CIImage {
+        let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
+        if let f = raw {
+            f.scaleFactor = Float(scale)
+            f.isDraftModeEnabled = maxDimension != nil
+            f.boostAmount = RAWDefaults.boostAmount
+            if f.isLocalToneMapSupported { f.localToneMapAmount = RAWDefaults.localToneMapAmount }
+            f.exposure = RAWDefaults.exposureOffset + Float(light.exposure)
+            f.neutralTemperature = asShotTemp * Float(pow(2, light.temperature / 100))
+            f.neutralTint = asShotTint + Float(light.tint * 1.5)
+            guard let out = f.outputImage else { return CIImage.empty() }
+            return out.transformed(by: CGAffineTransform(translationX: -out.extent.minX, y: -out.extent.minY))
+        }
+        var img: CIImage
+        if let maxDimension, scale < 1 {
+            if let (d, cached) = proxyCache, d == maxDimension {
+                img = cached
+            } else {
+                img = Self.thumbnail(url, maxPixel: maxDimension) ?? CIImage.empty()
+                proxyCache = (maxDimension, img)
+            }
+        } else {
+            img = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) ?? CIImage.empty()
+        }
+        img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+        if light.temperature != 0 || light.tint != 0 {
+            let f = CIFilter.temperatureAndTint()
+            f.inputImage = img
+            f.neutral = CIVector(x: 6500, y: 0)
+            f.targetNeutral = CIVector(x: 6500 * pow(2, -light.temperature / 100), y: -light.tint)
+            img = f.outputImage!.cropped(to: img.extent)
+        }
+        return img
+    }
+
+    static func thumbnail(_ url: URL, maxPixel: CGFloat) -> CIImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(maxPixel),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return CIImage(cgImage: cg)
+    }
+}

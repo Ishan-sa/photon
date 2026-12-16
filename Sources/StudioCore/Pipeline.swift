@@ -1,0 +1,51 @@
+import CoreImage
+
+public enum Pipeline {
+    /// Renders a photo with its edits. The result's extent starts at (0,0).
+    /// Size is the (cropped) output at the proxy's scale when `maxDimension` is set.
+    public static func render(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?, crop: Bool = true) -> CIImage {
+        var img = src.image(light: e.light, maxDimension: maxDimension)
+        img = tone(img, e.light, exposureInKernel: !src.isRAW)
+        img = warp(img, e.transform)
+        if crop, !e.crop.isFull { img = applyCrop(img, e.crop) }
+        return img
+    }
+
+    /// Full-resolution output size after crop.
+    public static func outputSize(_ src: SourceImage, _ e: EditSettings) -> CGSize {
+        let c = e.crop.isFull ? CropRect() : e.crop
+        return CGSize(width: (src.size.width * c.w).rounded(), height: (src.size.height * c.h).rounded())
+    }
+
+    public static func tone(_ img: CIImage, _ l: LightParams, exposureInKernel: Bool) -> CIImage {
+        let ev = exposureInKernel ? l.exposure : 0
+        if ev == 0 && l.contrast == 0 && l.highlights == 0 && l.shadows == 0 && l.whites == 0 && l.blacks == 0
+            && l.saturation == 0 && l.vibrance == 0 { return img }
+        let args: [Any] = [img, ev, l.contrast, l.highlights, l.shadows, l.whites, l.blacks, l.saturation, l.vibrance]
+        return Kernels.tone.apply(extent: img.extent, arguments: args) ?? img
+    }
+
+    /// Applies the Transform homography (computed in this image's own pixel size).
+    public static func warp(_ img: CIImage, _ t: TransformParams) -> CIImage {
+        let W = Double(img.extent.width), H = Double(img.extent.height)
+        let M = Geometry.outputMatrix(t, width: W, height: H)
+        if M.isApproximatelyIdentity() { return img }
+        let F = Matrix3([1, 0, 0, 0, -1, H, 0, 0, 1])          // top-left ↔ Core Image (y-up)
+        let inv = (F * M * F).inverse()
+        let m = inv.m
+        let src = img.clampedToExtent()
+        let bounds = CIVector(x: 0, y: 0, z: CGFloat(W), w: CGFloat(H))
+        let out = Kernels.warp.apply(
+            extent: CGRect(x: 0, y: 0, width: W, height: H),
+            roiCallback: { _, _ in CGRect(x: -2, y: -2, width: W + 4, height: H + 4) },
+            arguments: [src, CIVector(x: m[0], y: m[1], z: m[2]), CIVector(x: m[3], y: m[4], z: m[5]),
+                        CIVector(x: m[6], y: m[7], z: m[8]), bounds])
+        return out ?? img
+    }
+
+    public static func applyCrop(_ img: CIImage, _ c: CropRect) -> CIImage {
+        let W = img.extent.width, H = img.extent.height
+        let r = CGRect(x: CGFloat(c.x) * W, y: (1 - CGFloat(c.y) - CGFloat(c.h)) * H, width: CGFloat(c.w) * W, height: CGFloat(c.h) * H).integral
+        return img.cropped(to: r).transformed(by: CGAffineTransform(translationX: -r.minX, y: -r.minY))
+    }
+}
