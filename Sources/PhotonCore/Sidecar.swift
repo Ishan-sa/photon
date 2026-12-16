@@ -11,8 +11,10 @@ public enum SidecarError: Error, LocalizedError {
     }
 }
 
-/// Edits live next to each photo as `<filename>.photon.json` (like Lightroom's .xmp).
-/// Sidecars from before the rename (`.infocus.json`) are still read, and replaced on the next save.
+/// Edits live next to each photo as `<filename>.photon.json` (like Lightroom's .xmp), with the
+/// photo's snapshots in a `snapshots` array beside the settings. A virtual copy's edits live in
+/// `<filename>.copy-N.photon.json`. Sidecars from before the rename (`.infocus.json`) are still
+/// read, and replaced on the next save.
 public enum Sidecar {
     public static let suffix = ".photon.json"
     public static let legacySuffix = ".infocus.json"
@@ -43,8 +45,14 @@ public enum Sidecar {
         }
     }
 
-    /// Writes the sidecar, or removes it when the settings are back to default.
+    /// Writes the sidecar, or removes it when the settings are back to default (and it holds no
+    /// snapshots and isn't a virtual copy's). Snapshots already in the file are kept.
     public static func save(_ s: EditSettings, for photo: URL) throws {
+        try save(s, snapshots: snapshots(for: photo), for: photo)
+    }
+
+    /// Writes the settings and the photo's snapshots (the whole list, replacing what was there).
+    public static func save(_ s: EditSettings, snapshots: [Snapshot], for photo: URL) throws {
         let u = url(for: photo)
         let fm = FileManager.default
         let legacy = legacyURL(for: photo)
@@ -52,7 +60,8 @@ public enum Sidecar {
             try? fm.removeItem(at: legacy)
             FileHygiene.dropAppleDouble(for: legacy)
         }
-        if s.isDefault {
+        // A virtual copy exists only as its sidecar, so it's kept even with no edits.
+        if s.isDefault && snapshots.isEmpty && VirtualCopy.parse(photo) == nil {
             if fm.fileExists(atPath: u.path) {
                 try? fm.removeItem(at: u)
                 FileHygiene.dropAppleDouble(for: u)
@@ -61,6 +70,73 @@ public enum Sidecar {
         }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do { try FileHygiene.write(try enc.encode(s), to: u) } catch { throw SidecarError.cannotWrite(u) }
+        do { try FileHygiene.write(try enc.encode(Document(settings: s, snapshots: snapshots)), to: u) } catch { throw SidecarError.cannotWrite(u) }
+    }
+
+    /// The photo's snapshots, oldest first ([] when there are none or the sidecar can't be read).
+    public static func snapshots(for photo: URL) -> [Snapshot] {
+        var u = url(for: photo)
+        if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
+        guard let data = try? Data(contentsOf: u), let doc = try? JSONDecoder().decode(Document.self, from: data) else { return [] }
+        return doc.snapshots
+    }
+
+    /// The sidecar file: the settings' own keys at the top level (as before snapshots existed, so
+    /// every reader of `EditSettings` still reads it), plus a `snapshots` array when there are any.
+    struct Document: Codable {
+        var settings: EditSettings
+        var snapshots: [Snapshot]
+        private enum Keys: String, CodingKey { case snapshots }
+
+        init(settings: EditSettings, snapshots: [Snapshot]) { self.settings = settings; self.snapshots = snapshots }
+
+        init(from decoder: Decoder) throws {
+            settings = try EditSettings(from: decoder)
+            let c = try decoder.container(keyedBy: Keys.self)
+            snapshots = (try? c.decodeIfPresent(LossyArray<Snapshot>.self, forKey: .snapshots))?.values ?? []
+        }
+
+        func encode(to encoder: Encoder) throws {
+            try settings.encode(to: encoder)
+            guard !snapshots.isEmpty else { return }
+            var c = encoder.container(keyedBy: Keys.self)
+            try c.encode(snapshots, forKey: .snapshots)
+        }
+    }
+}
+
+/// A named version of a photo's full settings, saved in its sidecar (Lightroom's Snapshots).
+public struct Snapshot: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var date: Date
+    public var settings: EditSettings
+
+    public init(name: String, settings: EditSettings, date: Date = Date(), id: UUID = UUID()) {
+        self.id = id; self.name = name; self.date = date; self.settings = settings
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, date, settings }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        settings = try c.decode(EditSettings.self, forKey: .settings)
+        id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Snapshot"
+        let iso = (try? c.decodeIfPresent(String.self, forKey: .date)) ?? nil
+        date = iso.flatMap { try? Date($0, strategy: .iso8601) } ?? Date(timeIntervalSince1970: 0)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(date.formatted(.iso8601), forKey: .date)
+        try c.encode(settings, forKey: .settings)
+    }
+
+    /// The default name: the date and time it was taken.
+    public static func defaultName(_ date: Date = Date()) -> String {
+        date.formatted(date: .abbreviated, time: .standard)
     }
 }
