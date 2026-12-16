@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Lightroom "Basic" panel values. Exposure in EV (±5); everything else ±100.
 public struct LightParams: Codable, Equatable, Sendable {
@@ -86,6 +87,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
     public var transform = TransformParams()
     public var guides: [Guide] = []
     public var crop = CropRect()
+    /// 90° clockwise turns applied to the photo before everything else (0–3).
+    public var quarterTurns: Int = 0
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -95,9 +98,34 @@ public struct EditSettings: Codable, Equatable, Sendable {
         transform = try c.decodeIfPresent(TransformParams.self, forKey: .transform) ?? TransformParams()
         guides = try c.decodeIfPresent([Guide].self, forKey: .guides) ?? []
         crop = try c.decodeIfPresent(CropRect.self, forKey: .crop) ?? CropRect()
+        quarterTurns = (((try? c.decodeIfPresent(Int.self, forKey: .quarterTurns)) ?? 0) % 4 + 4) % 4
     }
 
-    public var isDefault: Bool { light.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull }
+    public var isDefault: Bool {
+        light.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0
+    }
+
+    /// The photo's size after its quarter turns.
+    public func workingSize(_ sourceSize: CGSize) -> CGSize {
+        quarterTurns % 2 == 0 ? sourceSize : CGSize(width: sourceSize.height, height: sourceSize.width)
+    }
+
+    /// Turns the photo 90°. Guides turn with it; Transform and crop start over, since they were
+    /// measured against the old orientation (the crop keeps its ratio choice).
+    public func rotated(clockwise: Bool, sourceSize: CGSize) -> EditSettings {
+        var e = self
+        let s = workingSize(sourceSize)
+        e.quarterTurns = ((quarterTurns + (clockwise ? 1 : -1)) % 4 + 4) % 4
+        e.guides = guides.map { g in
+            clockwise
+                ? Guide(x1: s.height - g.y1, y1: g.x1, x2: s.height - g.y2, y2: g.x2)
+                : Guide(x1: g.y1, y1: s.width - g.x1, x2: g.y2, y2: s.width - g.x2)
+        }
+        e.transform = TransformParams()
+        var c = CropRect(); c.ratio = crop.ratio
+        e.crop = c
+        return e
+    }
 
     /// Settings that copy/paste between photos (guides and crop are photo-specific).
     public func pasting(onto target: EditSettings) -> EditSettings {

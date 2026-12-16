@@ -57,7 +57,7 @@ struct PreviewArea: View {
                 ctx.stroke(p, with: .color(.white.opacity(0.35)), lineWidth: 0.5)
             }
             if model.mode == .guides, let src = model.source {
-                let M = Geometry.outputMatrix(model.edit.transform, width: src.size.width, height: src.size.height)
+                let M = Geometry.outputMatrix(model.edit.transform, width: model.edit.workingSize(src.size).width, height: model.edit.workingSize(src.size).height)
                 var all = model.edit.guides
                 if let g = liveGuide { all.append(g) }
                 for (i, g) in all.enumerated() {
@@ -124,7 +124,7 @@ struct PreviewArea: View {
 
     private func matrices() -> (M: Matrix3, Mi: Matrix3)? {
         guard let src = model.source else { return nil }
-        let M = Geometry.outputMatrix(model.edit.transform, width: src.size.width, height: src.size.height)
+        let M = Geometry.outputMatrix(model.edit.transform, width: model.edit.workingSize(src.size).width, height: model.edit.workingSize(src.size).height)
         return (M, M.inverse())
     }
 

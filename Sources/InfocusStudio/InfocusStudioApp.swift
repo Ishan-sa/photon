@@ -114,6 +114,10 @@ struct StudioCommands: Commands {
                 .disabled(model.selection.count < 2)
             Button("Auto White Balance") { model.autoWhiteBalance() }.keyboardShortcut("u", modifiers: [.command, .shift])
             Button("Straighten with Guides") { model.straighten() }.keyboardShortcut("s", modifiers: [.command, .shift])
+            Button("Rotate Left") { model.rotate(clockwise: false) }.keyboardShortcut("[", modifiers: .command)
+                .disabled(model.current == nil)
+            Button("Rotate Right") { model.rotate(clockwise: true) }.keyboardShortcut("]", modifiers: .command)
+                .disabled(model.current == nil)
             Button("Reset All Edits") { model.resetAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
             Divider()
             Button("Draw Guides  (U)") { model.mode = model.mode == .guides ? .normal : .guides }
@@ -160,6 +164,7 @@ enum Debug {
             }
             if a.contains("--set") || a.contains("--guide") { model.edit = e }
             if a.contains("--straighten") { model.straighten() }
+            if let r = value("--rotate") { model.rotate(clockwise: r != "ccw") }
             if value("--mode") == "guides" { model.mode = .guides }
             if value("--mode") == "crop" { model.mode = .crop }
             if a.contains("--grid") { model.showGrid = true }

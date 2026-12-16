@@ -266,7 +266,7 @@ final class LibraryModel {
         let cropping = mode == .normal || showOriginal
         let edge: CGFloat? = zoomed ? nil : Self.proxyEdge
         let img = Pipeline.render(src, e, maxDimension: edge, crop: cropping)
-        let full = cropping && !e.crop.isFull ? Pipeline.outputSize(src, e) : src.size
+        let full = cropping && !e.crop.isFull ? Pipeline.outputSize(src, e) : e.workingSize(src.size)
         return (img, full)
     }
 
@@ -275,8 +275,22 @@ final class LibraryModel {
     func straighten() {
         guard let src = source, src.url == current?.master else { return }
         change { e in
-            e.transform = Upright.solve(e.transform, guides: e.guides, width: src.size.width, height: src.size.height)
+            let s = e.workingSize(src.size)
+            e.transform = Upright.solve(e.transform, guides: e.guides, width: s.width, height: s.height)
         }
+    }
+
+    /// Turns the photo 90°. Guides follow; if there are any, Straighten runs again on the turned photo.
+    func rotate(clockwise: Bool) {
+        guard let src = source, src.url == current?.master else { return }
+        change { e in
+            e = e.rotated(clockwise: clockwise, sourceSize: src.size)
+            if !e.guides.isEmpty {
+                let s = e.workingSize(src.size)
+                e.transform = Upright.solve(e.transform, guides: e.guides, width: s.width, height: s.height)
+            }
+        }
+        selectedGuide = nil
     }
 
     var estimatingWB = false

@@ -64,9 +64,8 @@ struct MetalPreview: NSViewRepresentable {
             guard let drawable = view.currentDrawable, let cb = queue.makeCommandBuffer() else { return }
             let ds = view.drawableSize
             let backing = view.bounds.width > 0 ? ds.width / view.bounds.width : 2
-            var out = compose(drawableSize: ds, backing: backing)
-            // Metal textures are top-down; Core Image is bottom-up.
-            out = out.transformed(by: CGAffineTransform(scaleX: 1, y: -1).concatenating(CGAffineTransform(translationX: 0, y: ds.height)))
+            // CIContext handles the y-up → texture orientation itself; flipping here drew photos upside down.
+            let out = compose(drawableSize: ds, backing: backing)
             ctx.render(out, to: drawable.texture, commandBuffer: cb, bounds: CGRect(origin: .zero, size: ds),
                        colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!)
             cb.present(drawable)

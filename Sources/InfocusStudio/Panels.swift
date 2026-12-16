@@ -13,7 +13,7 @@ struct EditPanel: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.master.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle)
                             if let s = model.source {
-                                Text("\(Int(s.size.width)) × \(Int(s.size.height))\(item.isRAW ? "  ·  RAW" : "")")
+                                Text("\(Int(model.edit.workingSize(s.size).width)) × \(Int(model.edit.workingSize(s.size).height))\(item.isRAW ? "  ·  RAW" : "")")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -131,6 +131,10 @@ struct TransformSection: View {
                 Button("Straighten") { model.straighten() }
                     .controlSize(.small)
                     .disabled(model.edit.guides.isEmpty)
+                Button { model.rotate(clockwise: false) } label: { Image(systemName: "rotate.left") }
+                    .controlSize(.small).help("Rotate left 90°  (⌘[)")
+                Button { model.rotate(clockwise: true) } label: { Image(systemName: "rotate.right") }
+                    .controlSize(.small).help("Rotate right 90°  (⌘])")
                 Spacer()
                 Button {
                     model.change { $0.guides = [] }
@@ -175,7 +179,7 @@ struct CropSection: View {
                 Spacer()
                 Picker("", selection: Binding(get: { model.edit.crop.ratio }, set: { r in
                     guard let s = model.source, s.url == model.current?.master else { return }
-                    model.change { $0.crop = CropGeometry.applyRatio($0.crop, ratio: r, imageSize: s.size) }
+                    model.change { $0.crop = CropGeometry.applyRatio($0.crop, ratio: r, imageSize: $0.workingSize(s.size)) }
                 })) {
                     ForEach(CropRatio.allCases, id: \.self) { Text($0.label).tag($0) }
                 }

@@ -4,7 +4,7 @@ public enum Pipeline {
     /// Renders a photo with its edits. The result's extent starts at (0,0).
     /// Size is the (cropped) output at the proxy's scale when `maxDimension` is set.
     public static func render(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?, crop: Bool = true) -> CIImage {
-        var img = src.image(light: e.light, maxDimension: maxDimension)
+        var img = turn(src.image(light: e.light, maxDimension: maxDimension), e.quarterTurns)
         img = tone(img, e.light, exposureInKernel: !src.isRAW)
         img = warp(img, e.transform)
         if crop, !e.crop.isFull { img = applyCrop(img, e.crop) }
@@ -14,7 +14,17 @@ public enum Pipeline {
     /// Full-resolution output size after crop.
     public static func outputSize(_ src: SourceImage, _ e: EditSettings) -> CGSize {
         let c = e.crop.isFull ? CropRect() : e.crop
-        return CGSize(width: (src.size.width * c.w).rounded(), height: (src.size.height * c.h).rounded())
+        let s = e.workingSize(src.size)
+        return CGSize(width: (s.width * c.w).rounded(), height: (s.height * c.h).rounded())
+    }
+
+    /// Rotates by 90° clockwise steps; the result's extent starts at (0,0).
+    public static func turn(_ img: CIImage, _ quarterTurns: Int) -> CIImage {
+        let q = ((quarterTurns % 4) + 4) % 4
+        guard q != 0 else { return img }
+        let o: CGImagePropertyOrientation = [.up, .right, .down, .left][q]
+        let out = img.oriented(o)
+        return out.transformed(by: CGAffineTransform(translationX: -out.extent.minX, y: -out.extent.minY))
     }
 
     public static func tone(_ img: CIImage, _ l: LightParams, exposureInKernel: Bool) -> CIImage {
