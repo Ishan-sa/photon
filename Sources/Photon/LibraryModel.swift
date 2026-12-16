@@ -83,8 +83,14 @@ final class LibraryModel {
     private(set) var thumbnails: [URL: NSImage] = [:]
 
     private var settingsByURL: [URL: EditSettings] = [:]
-    private var undo: [URL: [EditSettings]] = [:]
-    private var redo: [URL: [EditSettings]] = [:]
+    /// Each photo's (and virtual copy's) undo/redo steps this session, keyed by item id.
+    private(set) var history: [URL: EditHistory] = [:]
+    /// Each photo's snapshots as saved in its sidecar (loaded when first asked for).
+    private var snapshotsByID: [URL: [Snapshot]] = [:]
+    /// The snapshot whose name is being edited in the Snapshots panel.
+    var renamingSnapshot: UUID?
+    /// Name for the step the current change records (otherwise it's named from what changed).
+    @ObservationIgnored private var pendingLabel: String?
     private var dirty: Set<URL> = []
     private var saveTask: Task<Void, Never>?
     private var clipboard: EditSettings?
@@ -130,7 +136,7 @@ final class LibraryModel {
             parents.append(f.deletingLastPathComponent().standardizedFileURL)
         }
         for parent in parents {
-            let all = (try? PhotoScanner.scan(parent)) ?? []
+            let all = (try? PhotoScanner.scan(parent, virtualCopies: true)) ?? []
             found += all.filter { item in
                 wanted.contains(item.master.standardizedFileURL.path) || (item.companion.map { wanted.contains($0.standardizedFileURL.path) } ?? false)
             }
@@ -145,7 +151,7 @@ final class LibraryModel {
     func open(_ url: URL) {
         flushSaves()
         do {
-            load(folder: url, items: try PhotoScanner.scan(url))
+            load(folder: url, items: try PhotoScanner.scan(url, virtualCopies: true))
             UserDefaults.standard.set(url.path, forKey: "lastFolder")
             UserDefaults.standard.removeObject(forKey: "lastPhotos")
         } catch {
@@ -160,7 +166,9 @@ final class LibraryModel {
             folder = url
             items = found
             settingsByURL = [:]
-            undo = [:]; redo = [:]
+            history = [:]
+            snapshotsByID = [:]
+            renamingSnapshot = nil
             sidecars.forgetAll()
             if watcher == nil { watcher = FolderWatcher { [weak self] in self?.reloadChangedSidecars() } }
             watcher?.watch(Set(found.map { $0.master.deletingLastPathComponent().standardizedFileURL }))
@@ -243,6 +251,7 @@ final class LibraryModel {
         if tool == .crop || tool == .guides { tool = .hand }
         selectedGuide = nil
         selectedLayerID = nil
+        renamingSnapshot = nil
         showMaskOverlay = false
         cloneSource = nil
         cloneOffset = nil
@@ -277,7 +286,8 @@ final class LibraryModel {
     }
 
     private func loadThumbnails() {
-        let list = items
+        var seen = Set<URL>()
+        let list = items.filter { seen.insert($0.master).inserted }     // virtual copies share their photo's
         Task.detached(priority: .utility) {
             for item in list {
                 let url = item.companion ?? item.master       // camera JPEG is faster to thumbnail than RAW
@@ -287,7 +297,7 @@ final class LibraryModel {
                                              kCGImageSourceThumbnailMaxPixelSize: 240]
                 guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { continue }
                 let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-                await MainActor.run { self.thumbnails[item.id] = img }
+                await MainActor.run { for it in self.items where it.master == item.master { self.thumbnails[it.id] = img } }
             }
         }
     }
@@ -303,9 +313,14 @@ final class LibraryModel {
         if loaded { sidecars.record(s, for: id) }
         // First look at this photo this session, so no undo history can need unused fill images.
         // Only when the edits really loaded: an unreadable sidecar must never cost the fills.
+        // A photo and its virtual copies share one fill folder, so it's cleaned only when none of
+        // them has been looked at yet, keeping every fill their edits or snapshots use.
         if loaded {
-            let used = Set(s.layers.flatMap { l -> [String] in if case .retouch(let r) = l.adjustment { return r.fills.map(\.file) }; return [] })
-            FillStore.collectGarbage(for: id, keeping: used)
+            let master = VirtualCopy.master(of: id)
+            let versions = [master] + VirtualCopy.indices(of: master).map { VirtualCopy.id(for: master, index: $0) }
+            if !versions.contains(where: { $0 != id && settingsByURL[$0] != nil }), let used = Sidecar.fillsInUse(for: master) {
+                FillStore.collectGarbage(for: master, keeping: used)
+            }
         }
         return s
     }
@@ -334,16 +349,14 @@ final class LibraryModel {
     func endChange() {
         guard let start = gestureStart else { return }
         gestureStart = nil
+        let label = pendingLabel
+        pendingLabel = nil
         defer {
             let pending = afterGesture
             afterGesture = []
             pending.forEach { $0() }
         }
-        let now = settings(for: start.id)
-        if start.settings != now {
-            undo[start.id, default: []].append(start.settings)
-            redo[start.id] = []
-        }
+        record(start.id, from: start.settings, to: settings(for: start.id), label: label)
     }
 
     /// A one-shot change with its own undo step.
@@ -355,19 +368,50 @@ final class LibraryModel {
         endChange()
     }
 
-    var canUndo: Bool { currentID.map { !(undo[$0] ?? []).isEmpty } ?? false }
-    var canRedo: Bool { currentID.map { !(redo[$0] ?? []).isEmpty } ?? false }
+    /// A one-shot change whose History step gets this name (instead of one from what changed).
+    func change(label: String, _ body: (inout EditSettings) -> Void) {
+        pendingLabel = label
+        change(body)
+        pendingLabel = nil
+    }
+
+    /// Adds an undo step (named from the change unless `label` is given) and clears redo.
+    private func record(_ id: URL, from before: EditSettings, to after: EditSettings, label: String? = nil) {
+        guard before != after else { return }
+        history[id, default: EditHistory()].record(from: before, to: after, label: label,
+                                                   presets: Preset.builtIns + PresetLibrary.shared.presets)
+    }
+
+    var canUndo: Bool { currentID.map { history[$0]?.canUndo ?? false } ?? false }
+    var canRedo: Bool { currentID.map { history[$0]?.canRedo ?? false } ?? false }
 
     func undoLast() {
-        guard let id = currentID, let prev = undo[id]?.popLast() else { return }
-        redo[id, default: []].append(edit)
+        guard let id = currentID, let prev = history[id]?.undo(from: edit) else { return }
         edit = prev
     }
 
     func redoLast() {
-        guard let id = currentID, let next = redo[id]?.popLast() else { return }
-        undo[id, default: []].append(edit)
+        guard let id = currentID, let next = history[id]?.redo(from: edit) else { return }
         edit = next
+    }
+
+    /// History: goes to step `index` of the current photo; later steps stay as redo.
+    func jumpToHistoryStep(_ index: Int) {
+        guard let id = currentID else { return }
+        if isChanging { endChange() }
+        guard var h = history[id], index != h.position else { return }
+        let target = h.jump(to: index, from: edit)
+        history[id] = h
+        edit = target
+        if let l = selectedLayerID, !target.layers.contains(where: { $0.id == l }) { selectedLayerID = nil }
+        if let g = selectedGuide, g >= target.guides.count { selectedGuide = nil }
+    }
+
+    /// History ▸ Clear: forgets the current photo's steps (its settings stay as they are).
+    func clearHistory() {
+        guard let id = currentID else { return }
+        if isChanging { endChange() }
+        history[id]?.clear()
     }
 
     func copySettings() { clipboard = edit }
@@ -376,24 +420,23 @@ final class LibraryModel {
     /// Pastes light + transform onto the selected photos (or the current one).
     func pasteSettings() {
         guard let clip = clipboard else { return }
-        apply(clip)
+        apply(clip, label: "Paste Settings")
     }
 
-    private func apply(_ clip: EditSettings) {
+    private func apply(_ clip: EditSettings, label: String) {
         let targets = selection.isEmpty ? Set([currentID].compactMap { $0 }) : selection
         for id in targets {
             let before = settings(for: id)
             let after = clip.pasting(onto: before)
             guard before != after else { continue }
-            undo[id, default: []].append(before)
-            redo[id] = []
+            record(id, from: before, to: after, label: label)
             settingsByURL[id] = after
             scheduleSave(id)
         }
     }
 
     /// Copies the current photo's light + transform to every other selected photo.
-    func syncToSelected() { apply(edit) }
+    func syncToSelected() { apply(edit, label: "Sync Settings") }
 
     private func scheduleSave(_ id: URL) {
         dirty.insert(id)
@@ -423,6 +466,63 @@ final class LibraryModel {
 
     var hasUnsavedEdits: Bool { !dirty.isEmpty }
 
+    // MARK: Snapshots and virtual copies (storage; the commands are in LibraryModel+Versions)
+
+    /// The snapshots saved with a photo or virtual copy, oldest first.
+    func snapshots(for id: URL) -> [Snapshot] {
+        if let s = snapshotsByID[id] { return s }
+        let s = Sidecar.snapshots(for: id)
+        snapshotsByID[id] = s
+        return s
+    }
+
+    /// Replaces a photo's snapshots and saves them (with its settings) right away.
+    func storeSnapshots(_ list: [Snapshot], for id: URL) {
+        snapshotsByID[id] = list
+        do {
+            let s = settings(for: id)
+            try Sidecar.save(s, snapshots: list, for: id)
+            sidecars.record(s, for: id)
+            dirty.remove(id)
+        } catch {
+            alert = error.localizedDescription
+        }
+    }
+
+    /// Adds a virtual copy (its sidecar already written with `settings`) right after the last
+    /// version of its photo in the filmstrip.
+    func insertVirtualCopy(_ copy: PhotoItem, settings s: EditSettings) {
+        settingsByURL[copy.id] = s
+        snapshotsByID[copy.id] = []
+        sidecars.record(s, for: copy.id)
+        history[copy.id] = EditHistory(startLabel: "Create \(copy.copyLabel ?? "Virtual Copy")")
+        thumbnails[copy.id] = thumbnails[copy.master]
+        let at = (items.lastIndex { $0.master == copy.master }).map { $0 + 1 } ?? items.count
+        items.insert(copy, at: at)
+    }
+
+    /// Takes a removed virtual copy out of the window (its sidecar is already gone).
+    func forgetVirtualCopy(_ id: URL) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        if gestureStart?.id == id { gestureStart = nil; pendingLabel = nil }
+        let master = items[i].master
+        items.remove(at: i)
+        settingsByURL[id] = nil
+        history[id] = nil
+        snapshotsByID[id] = nil
+        dirty.remove(id)
+        sidecars.forget(id)
+        thumbnails[id] = nil
+        selection.remove(id)
+        if referenceID == id { referenceID = nil }
+        if compareID == id { compareID = nil }
+        if currentID == id {
+            let next = items.first { $0.id == master }?.id ?? items[safe: min(i, items.count - 1)]?.id
+            selection = next.map { [$0] } ?? []
+            switchTo(next)
+        }
+    }
+
     /// Takes in edits another program saved to a sidecar (photon-cli, an agent through photon-mcp).
     /// Each arrives as one undo step. A photo with unsaved edits of its own keeps them; they're
     /// saved over the outside change a moment later.
@@ -434,10 +534,10 @@ final class LibraryModel {
                 afterGesture.append { [weak self] in self?.reloadChangedSidecars() }
                 continue
             }
-            undo[id, default: []].append(before)
-            redo[id] = []
+            record(id, from: before, to: disk)
             settingsByURL[id] = disk
             sidecars.record(disk, for: id)
+            snapshotsByID[id] = nil             // reread with the new file
             if id == currentID {
                 if let l = selectedLayerID, !disk.layers.contains(where: { $0.id == l }) { selectedLayerID = nil }
                 if let g = selectedGuide, g >= disk.guides.count { selectedGuide = nil }
@@ -511,4 +611,8 @@ final class LibraryModel {
     }
 
     func resetAll() { change { $0 = EditSettings() } }
+}
+
+private extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }

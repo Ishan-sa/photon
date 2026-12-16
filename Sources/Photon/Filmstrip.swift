@@ -17,6 +17,16 @@ struct Filmstrip: View {
                                 let f = NSEvent.modifierFlags
                                 model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
                             }
+                            .contextMenu {
+                                Button("Create Virtual Copy") {
+                                    if model.currentID != item.id { model.select(item.id) }
+                                    model.createVirtualCopy()
+                                }
+                                if item.isVirtualCopy {
+                                    Divider()
+                                    Button("Remove Virtual Copy…", role: .destructive) { model.confirmRemoveVirtualCopy(item.id) }
+                                }
+                            }
                     }
                 }
                 .padding(.horizontal, 10)
@@ -53,6 +63,18 @@ private struct Thumb: View {
                     Text(badge).font(.system(size: 8, weight: .bold)).padding(.horizontal, 4).padding(.vertical, 1)
                         .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 3)).foregroundStyle(.white)
                         .padding(3)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                // Virtual copy: Lightroom's turned-page corner, with the copy's number.
+                if let copy = item.copyLabel {
+                    HStack(spacing: 2) {
+                        Image(systemName: "square.on.square").font(.system(size: 7, weight: .bold))
+                        Text(copy).font(.system(size: 8, weight: .bold))
+                    }
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(Color.accentColor.opacity(0.85), in: RoundedRectangle(cornerRadius: 3)).foregroundStyle(.white)
+                    .padding(3)
                 }
             }
             .overlay(RoundedRectangle(cornerRadius: 3)

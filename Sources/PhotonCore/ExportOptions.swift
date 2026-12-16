@@ -76,16 +76,16 @@ public struct WatermarkStyle: Codable, Equatable, Sendable {
 }
 
 public enum ExportNaming {
-    /// `photo.ARW` → `photo<suffix>.jpg`.
+    /// `photo.ARW` → `photo<suffix>.jpg`; its virtual copy 1 → `photo-copy-1<suffix>.jpg`.
     public static func outputName(for item: PhotoItem, options: ExportOptions) -> String {
-        item.master.deletingPathExtension().lastPathComponent + options.suffix + "." + options.format.fileExtension
+        VirtualCopy.exportStem(item) + options.suffix + "." + options.format.fileExtension
     }
 
     /// Output names for a batch, numbering clashes (`a.jpg`, `a 2.jpg`) so nothing overwrites anything else.
     public static func names(for items: [PhotoItem], options: ExportOptions) -> [String] {
         var used = Set<String>()
         return items.map { item in
-            let base = item.master.deletingPathExtension().lastPathComponent + options.suffix
+            let base = VirtualCopy.exportStem(item) + options.suffix
             var name = base + "." + options.format.fileExtension
             var n = 2
             while used.contains(name.lowercased()) { name = "\(base) \(n).\(options.format.fileExtension)"; n += 1 }
