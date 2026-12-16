@@ -12,6 +12,10 @@ public struct Histogram: Equatable, Sendable {
     /// Share of pixels clipped to pure black / pure white in any channel.
     public var shadowClipping: Float = 0
     public var highlightClipping: Float = 0
+    /// Share of pixels the clipping overlay paints blue (every channel at or below ~0.002 linear,
+    /// 6/255 in display values). The shadow triangle lights from this, so it agrees with the overlay;
+    /// `shadowClipping` alone also counts saturated colours that have one channel at 0.
+    public var crushedShadows: Float = 0
     public init() {}
 
     /// Longest edge the image is shrunk to before counting: plenty for a 128-bin histogram.
@@ -37,7 +41,7 @@ public struct Histogram: Equatable, Sendable {
                        format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
 
         var r = [Int](repeating: 0, count: 256), g = r, b = r, y = r
-        var low = 0, high = 0, counted = 0
+        var low = 0, high = 0, crushed = 0, counted = 0
         buf.withUnsafeBufferPointer { p in
             var i = 0
             let n = w * ht * 4
@@ -53,6 +57,7 @@ public struct Histogram: Equatable, Sendable {
                     y[(R * 54 + G * 183 + B * 19 + 128) >> 8] += 1
                     if R == 0 || G == 0 || B == 0 { low += 1 }
                     if R == 255 || G == 255 || B == 255 { high += 1 }
+                    if max(R, G, B) <= 6 { crushed += 1 }
                     counted += 1
                 }
                 i += 4
@@ -67,6 +72,7 @@ public struct Histogram: Equatable, Sendable {
         }
         h.shadowClipping = Float(low) / Float(counted)
         h.highlightClipping = Float(high) / Float(counted)
+        h.crushedShadows = Float(crushed) / Float(counted)
         return h
     }
 }

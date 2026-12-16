@@ -24,7 +24,7 @@ private func total(_ a: [Float]) -> Float { a.reduce(0, +) }
         #expect(ch.count == Histogram.bins)
         #expect(ch[0] == total(ch) && total(ch) == 64 * 48)
     }
-    #expect(h.shadowClipping == 1)
+    #expect(h.shadowClipping == 1 && h.crushedShadows == 1)
     #expect(h.highlightClipping == 0)
 }
 
@@ -56,9 +56,16 @@ private func total(_ a: [Float]) -> Float { a.reduce(0, +) }
     #expect(h.green[0] == n && h.blue[0] == n)
     #expect(h.highlightClipping == 0.5)
     #expect(h.shadowClipping == 1)          // red pixels have green and blue at 0
+    #expect(h.crushedShadows == 0.5)        // but only the black half is crushed
     // luma of pure red is 0.2126 of white
     let peak = h.luminance.enumerated().filter { $0.offset > 0 }.max { $0.element < $1.element }!
     #expect(peak.element == n / 2 && abs(peak.offset - 27) <= 1)
+}
+
+@Test func crushedShadowsMatchTheOverlayThreshold() {
+    // display 6 is linear 0.0018 (overlay paints it blue), 7 is 0.0021 (left alone)
+    let h = Histogram.compute(image(20, 10) { x, _ in x < 10 ? (6, 6, 6) : (7, 7, 7) }, context: TestImages.ctx)
+    #expect(h.crushedShadows == 0.5 && h.shadowClipping == 0)
 }
 
 @Test func largeImagesAreShrunkBeforeCounting() {
