@@ -494,18 +494,45 @@ final class LibraryModel {
 
     var estimatingWB = false
 
-    /// Gray-world white balance, measured on a separate copy of the photo off the main thread.
+    /// The White Balance menu's Auto (grey world), measured on a separate copy of the photo off
+    /// the main thread. A RAW gets Kelvin and tint; other photos the relative sliders.
     func autoWhiteBalance() {
-        guard let item = current, !estimatingWB else { return }
+        guard let item = current else { return }
         let light = edit.light
+        solveWhiteBalance(item) { AutoWhiteBalance.auto($0, light: light) }
+    }
+
+    /// The Basic panel's eyedropper: asks for a click on the photo, then makes that spot neutral.
+    func pickWhiteBalance() {
+        pendingPick = .point(prompt: "Click something that should be neutral grey") { [weak self] p in
+            guard let self, let item = self.current, (0...1).contains(p.x), (0...1).contains(p.y) else { return }
+            let e = self.edit
+            self.solveWhiteBalance(item) { AutoWhiteBalance.neutral($0, e, at: p) }
+        }
+    }
+
+    /// A White Balance menu choice. Light sources (Daylight, Tungsten…) are RAW only.
+    func setWhiteBalance(_ mode: WhiteBalanceMode) {
+        switch mode {
+        case .asShot: change { $0.light.resetWhiteBalance() }
+        case .auto: autoWhiteBalance()
+        case .custom: break
+        default:
+            guard let p = mode.preset, current?.isRAW == true else { return }
+            change { $0.light.setRAWWhiteBalance(kelvin: p.kelvin, tint: p.tint, mode: mode) }
+        }
+    }
+
+    private func solveWhiteBalance(_ item: PhotoItem, _ solve: @escaping @Sendable (SourceImage) -> LightParams) {
+        guard !estimatingWB else { return }
         let id = item.id
         estimatingWB = true
         Task.detached(priority: .userInitiated) {
-            let result = (try? SourceImage(url: item.master, isRAW: item.isRAW)).map { AutoWhiteBalance.estimate($0, light: light) }
+            let result = (try? SourceImage(url: item.master, isRAW: item.isRAW)).map(solve)
             await MainActor.run {
                 self.estimatingWB = false
-                guard let (t, tint) = result, self.currentID == id else { return }
-                self.change { $0.light.temperature = t; $0.light.tint = tint }
+                guard let r = result, self.currentID == id else { return }
+                self.change { $0.light.takeWhiteBalance(from: r) }
             }
         }
     }
