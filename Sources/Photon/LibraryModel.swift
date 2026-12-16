@@ -170,7 +170,12 @@ final class LibraryModel {
             snapshotsByID = [:]
             renamingSnapshot = nil
             sidecars.forgetAll()
-            if watcher == nil { watcher = FolderWatcher { [weak self] in self?.reloadChangedSidecars() } }
+            if watcher == nil {
+                watcher = FolderWatcher { [weak self] in
+                    self?.reloadChangedSidecars()
+                    self?.refreshVirtualCopies()
+                }
+            }
             watcher?.watch(Set(found.map { $0.master.deletingLastPathComponent().standardizedFileURL }))
             thumbnails = [:]
             selection = []
@@ -526,6 +531,32 @@ final class LibraryModel {
     /// Takes in edits another program saved to a sidecar (photon-cli, an agent through photon-mcp).
     /// Each arrives as one undo step. A photo with unsaved edits of its own keeps them; they're
     /// saved over the outside change a moment later.
+    /// Virtual copies made or removed outside the app (photon-cli, an AI agent) appear in or leave
+    /// the filmstrip. A copy being edited or with unsaved edits is never dropped.
+    func refreshVirtualCopies() {
+        guard folder != nil else { return }
+        let masters = Set(items.filter { !$0.isVirtualCopy }.map { $0.master.standardizedFileURL.path })
+        let parents = Set(items.map { $0.master.deletingLastPathComponent().standardizedFileURL })
+        var onDisk: [PhotoItem] = []
+        for p in parents { onDisk += ((try? PhotoScanner.scan(p, virtualCopies: true)) ?? []) }
+        onDisk = onDisk.filter { masters.contains($0.master.standardizedFileURL.path) }
+        let diskIDs = Set(onDisk.map(\.id)), haveIDs = Set(items.map(\.id))
+        let keep: (PhotoItem) -> Bool = { item in
+            !item.isVirtualCopy || diskIDs.contains(item.id) || item.id == self.currentID || self.dirty.contains(item.id)
+        }
+        let added = onDisk.filter { !haveIDs.contains($0.id) }
+        guard !added.isEmpty || items.contains(where: { !keep($0) }) else { return }
+        var next = items.filter(keep)
+        for copy in added {
+            // right after its photo and that photo's existing copies, like the scanner orders them
+            let at = (next.lastIndex { $0.master == copy.master }).map { $0 + 1 } ?? next.endIndex
+            next.insert(copy, at: at)
+            if let t = thumbnails[copy.master] { thumbnails[copy.id] = t }
+        }
+        selection = selection.filter { id in next.contains { $0.id == id } }
+        items = next
+    }
+
     func reloadChangedSidecars() {
         for (id, disk) in sidecars.changes() {
             guard let before = settingsByURL[id] else { sidecars.forget(id); continue }
