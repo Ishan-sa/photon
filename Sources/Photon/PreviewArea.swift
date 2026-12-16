@@ -10,6 +10,8 @@ struct PreviewArea: View {
     @State private var cropDrag: (handle: CropHandle, start: CropRect)?
     @State private var panStart: CGSize?
     @State private var zoomStart: CGFloat?
+    /// The box being dragged for a pending rect pick (view points).
+    @State private var pickBox: (start: CGPoint, end: CGPoint)?
     @State private var rotateStart: (view: CGFloat, pointer: CGFloat)?
     @State private var hover: CGPoint?
     @State private var painting = false
@@ -43,6 +45,24 @@ struct PreviewArea: View {
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.black.opacity(0.7), in: Capsule())
                         .position(x: r.anchor.x, y: max(14, r.anchor.y - model.brushSize / 2 * vt.scale - 18))
+                }
+                if let pick = model.pendingPick {
+                    VStack {
+                        HStack(spacing: 8) {
+                            Image(systemName: "scope")
+                            Text(pick.prompt + "   ·   Esc cancels").font(.callout)
+                        }
+                        .foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color.accentColor.opacity(0.9), in: Capsule())
+                        Spacer()
+                    }
+                    .padding(.top, 12).allowsHitTesting(false)
+                }
+                if let b = pickBox {
+                    Path(CGRect(x: min(b.start.x, b.end.x), y: min(b.start.y, b.end.y),
+                                width: abs(b.end.x - b.start.x), height: abs(b.end.y - b.start.y)))
+                        .stroke(Color.white, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                        .allowsHitTesting(false)
                 }
                 if model.zoom != nil || model.viewRotation != 0 {
                     VStack { Spacer(); HStack {
@@ -220,6 +240,11 @@ struct PreviewArea: View {
         DragGesture(minimumDistance: 0)
             .onChanged { v in
                 guard model.source != nil else { return }
+                if case .rect? = model.pendingPick {
+                    pickBox = (v.startLocation, v.location)
+                    return
+                }
+                if model.pendingPick != nil { return }
                 if panStart != nil || model.tool == .hand || (model.spaceHand && !painting) {
                     if panStart == nil { panStart = CGSize(width: vt.center.x - view.width / 2, height: vt.center.y - view.height / 2) }
                     model.setPan(CGSize(width: panStart!.width + v.translation.width, height: panStart!.height + v.translation.height))
@@ -250,6 +275,21 @@ struct PreviewArea: View {
                 }
             }
             .onEnded { v in
+                if let pick = model.pendingPick {
+                    // a panel asked for a click or a box: answer it and do nothing else
+                    pickBox = nil
+                    model.pendingPick = nil
+                    switch pick {
+                    case .point(_, let done):
+                        done(maskPoint(v.location, vt: vt))
+                    case .rect(_, let done):
+                        let a = maskPoint(v.startLocation, vt: vt), b = maskPoint(v.location, vt: vt)
+                        let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+                        if r.width > 0.005, r.height > 0.005 { done(r) }
+                    }
+                    model.endChange()
+                    return
+                }
                 let panned = panStart != nil
                 let scrubbed = zoomStart != nil
                 panStart = nil; zoomStart = nil; rotateStart = nil

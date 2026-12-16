@@ -19,7 +19,8 @@ struct ContentView: View {
                     VStack(spacing: 0) {
                         OptionsBar(model: model)
                         Divider()
-                        PreviewArea(model: model)
+                        if model.softProof != nil { SoftProofBar(model: model); Divider() }
+                        if model.viewLayout == .single { PreviewArea(model: model) } else { ComparisonArea(model: model) }
                         Divider()
                         Filmstrip(model: model)
                     }
@@ -54,6 +55,9 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $model.exportSheet) { ExportSheet(model: model) }
+        .sheet(isPresented: Binding(get: { model.peopleSheetLayer != nil }, set: { if !$0 { model.peopleSheetLayer = nil } })) {
+            if let id = model.peopleSheetLayer { PeopleMaskSheet(model: model, layerID: id) }
+        }
         .alert("Photon", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
             Button("OK") { model.alert = nil }
         } message: { Text(model.alert ?? "") }
@@ -179,6 +183,8 @@ struct ContentView: View {
             if model.mode != .normal { model.mode = .normal; return true }
             return false
         case 53:                                  // esc
+            if model.pendingPick != nil { model.pendingPick = nil; return true }
+            if model.viewLayout != .single { model.viewLayout = .single; return true }
             if model.mode != .normal { model.mode = .normal; model.selectedGuide = nil; return true }
             if model.tool == .rotateView, model.viewRotation != 0 { model.resetViewRotation(); return true }
             if model.zoom != nil { model.fitOnScreen(); return true }
@@ -197,6 +203,8 @@ struct ContentView: View {
         case "[": model.brushSize = max(2, model.brushSize / 1.2); return true
         case "]": model.brushSize = min(1500, model.brushSize * 1.2); return true
         case "f": model.toggleFit(); return true
+        case "y": model.viewLayout = model.viewLayout == .beforeAfter ? .single : .beforeAfter; return true
+        case "n": model.viewLayout = model.viewLayout == .survey ? .single : .survey; return true
         default: return false
         }
     }

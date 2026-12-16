@@ -93,6 +93,14 @@ public struct EditSettings: Codable, Equatable, Sendable {
     public var hsl = HSLParams()
     /// Sharpening and noise reduction.
     public var detail = DetailParams()
+    /// Tone Curve (parametric + point curves).
+    public var toneCurve = ToneCurveParams()
+    /// Point Color swatches.
+    public var pointColor = PointColorParams()
+    /// Color Grading wheels.
+    public var colorGrading = ColorGradingParams()
+    /// Calibration: shadow tint and primaries.
+    public var calibration = CalibrationParams()
     /// Lens Corrections: profile, chromatic aberration, distortion, vignetting.
     public var lens = LensParams()
     /// Effects: post-crop vignette and grain.
@@ -112,6 +120,10 @@ public struct EditSettings: Codable, Equatable, Sendable {
         light = try c.decodeIfPresent(LightParams.self, forKey: .light) ?? LightParams()
         hsl = (try? c.decodeIfPresent(HSLParams.self, forKey: .hsl)) ?? HSLParams()
         detail = (try? c.decodeIfPresent(DetailParams.self, forKey: .detail)) ?? DetailParams()
+        toneCurve = (try? c.decodeIfPresent(ToneCurveParams.self, forKey: .toneCurve)) ?? ToneCurveParams()
+        pointColor = (try? c.decodeIfPresent(PointColorParams.self, forKey: .pointColor)) ?? PointColorParams()
+        colorGrading = (try? c.decodeIfPresent(ColorGradingParams.self, forKey: .colorGrading)) ?? ColorGradingParams()
+        calibration = (try? c.decodeIfPresent(CalibrationParams.self, forKey: .calibration)) ?? CalibrationParams()
         lens = (try? c.decodeIfPresent(LensParams.self, forKey: .lens)) ?? LensParams()
         effects = (try? c.decodeIfPresent(EffectsParams.self, forKey: .effects)) ?? EffectsParams()
         transform = try c.decodeIfPresent(TransformParams.self, forKey: .transform) ?? TransformParams()
@@ -122,7 +134,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
     }
 
     public var isDefault: Bool {
-        light.isDefault && hsl.isDefault && detail.isDefault && lens.isDefault && effects.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty
+        light.isDefault && hsl.isDefault && detail.isDefault && toneCurve.isDefault && pointColor.isDefault
+            && colorGrading.isDefault && calibration.isDefault && lens.isDefault && effects.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty
     }
 
     /// The photo's size after its quarter turns.
@@ -156,6 +169,10 @@ public struct EditSettings: Codable, Equatable, Sendable {
         t.light = light
         t.hsl = hsl
         t.detail = detail
+        t.toneCurve = toneCurve
+        t.pointColor = pointColor
+        t.colorGrading = colorGrading
+        t.calibration = calibration
         t.lens = lens
         t.effects = effects
         t.transform = transform

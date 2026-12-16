@@ -76,6 +76,10 @@ public enum MaskSpec {
             case .radial(let a, let b, let c, let d, let e): return sign + "radial:\([a, b, c, d, e].map(f).joined(separator: ","))"
             case .luminance(let a, let b, let c): return sign + "luminance:\([a, b, c].map(f).joined(separator: ","))"
             case .colorRange(let c, let r): return sign + "color:\([c.r, c.g, c.b, r].map(f).joined(separator: ","))"
+            case .sky: return sign + "sky"
+            case .background: return sign + "background"
+            case .people(let p): return sign + "people:" + p.parts.map(\.rawValue).joined(separator: "+")
+            case .object(let a, let b, let c, let d): return sign + "object:\([a, b, c, d].map(f).joined(separator: ","))"
             }
         }
         var s = parts.isEmpty ? (m.base >= 1 ? "all" : "none") : parts.joined(separator: " ")

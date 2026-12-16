@@ -365,7 +365,7 @@ private struct MaskSection: View {
             if let mask = layer.mask {
                 let b = Binding<Mask>(get: { mask }, set: { m in model.editLayer(layer.id) { $0.mask = m } })
                 HStack {
-                    Button("Select Subject") { model.selectSubject(nil, layer: layer.id) }.controlSize(.small)
+                    AIMaskMenu(model: model, layerID: layer.id, adds: true).controlSize(.small)
                     Toggle("Invert", isOn: b.invert).controlSize(.small)
                     Spacer()
                     Toggle("Overlay", isOn: $model.showMaskOverlay).controlSize(.small)
@@ -380,7 +380,7 @@ private struct MaskSection: View {
                 Text("No mask: the layer applies everywhere. Paint with the brush (B), drag a gradient (G / M), or start from a selection.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button("Select Subject") { model.selectSubject(nil, layer: layer.id) }
+                    AIMaskMenu(model: model, layerID: layer.id, adds: false)
                     Button("Hide All") { model.setMask(layer.id) { $0 = Mask(base: 0) } }
                 }
                 .controlSize(.small)
@@ -403,6 +403,10 @@ private struct MaskItemRow: View {
         case .subject: "Subject"
         case .luminance: "Luminance range"
         case .colorRange: "Color range"
+        case .sky: "Sky"
+        case .background: "Background"
+        case .people(let p): p.parts == [.body] ? "People" : "People: " + p.parts.map(\.rawValue).joined(separator: ", ")
+        case .object: "Object"
         }
     }
 
@@ -436,5 +440,34 @@ private struct MaskItemRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Select ▾: Subject, Sky, Background, People…, Object. On a layer that already has a mask the
+/// menu offers Add and Subtract versions too; otherwise a pick starts a fresh mask.
+struct AIMaskMenu: View {
+    @Bindable var model: LibraryModel
+    let layerID: UUID
+    let adds: Bool
+
+    var body: some View {
+        Menu("Select") {
+            items(nil)
+            if adds {
+                Divider()
+                Menu("Add to Mask") { items(.add) }
+                Menu("Subtract from Mask") { items(.subtract) }
+            }
+        }
+        .fixedSize()
+        .help("Start the mask from an AI selection")
+    }
+
+    @ViewBuilder private func items(_ op: MaskOp?) -> some View {
+        Button("Subject") { model.selectSubject(op, layer: layerID) }
+        Button("Sky") { model.selectSky(op, layer: layerID) }
+        Button("Background") { model.selectBackground(op, layer: layerID) }
+        Button("People…") { model.peopleSheetLayer = layerID }
+        Button("Object…") { model.beginSelectObject(op, layer: layerID) }
     }
 }

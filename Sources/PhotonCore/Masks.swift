@@ -14,7 +14,8 @@ public enum MaskRenderer {
     /// - Parameters:
     ///   - base: the developed photo the mask lives on (used by luminance and colour-range items).
     ///   - subject: Select Subject's mask for this photo, sized to `base`, if available.
-    public static func render(_ mask: Mask, base: CIImage, subject: (() -> CIImage?)?) -> CIImage {
+    ///   - key: identifies the photo and its geometry, for caching AI mask detection.
+    public static func render(_ mask: Mask, base: CIImage, subject: (() -> CIImage?)?, key: String = "") -> CIImage {
         let ext = base.extent
         var m = CIImage(color: CIColor(red: mask.base, green: mask.base, blue: mask.base)).cropped(to: ext)
         var batch: [MaskItem] = []
@@ -40,6 +41,9 @@ public enum MaskRenderer {
                 let a = AdjustKernels.color("colorRangeMask").apply(
                     extent: ext, arguments: [base, CIVector(x: c.r, y: c.g, z: c.b), range]) ?? m
                 m = combine(m, a, subtract: item.op == .subtract)
+            case .sky, .background, .people, .object:
+                flush()
+                m = combine(m, AIMasks.render(item.shape, base: base, key: key), subtract: item.op == .subtract)
             }
         }
         flush()
@@ -86,6 +90,8 @@ public enum MaskRenderer {
 
         for item in items {
             switch item.shape {
+            case .sky, .background, .people, .object, .subject, .luminance, .colorRange:
+                continue                                                // rendered from the photo, not drawn
             case .stroke(let s):
                 drawStroke(s, in: ctx, W: W, H: H)
             case .linear(let x1, let y1, let x2, let y2):

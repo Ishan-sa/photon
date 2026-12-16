@@ -16,16 +16,21 @@ public enum Pipeline {
         return Effects.apply(img, e.effects, scale: detailScale(img, src, e, cropped: crop))
     }
 
-    /// The Develop stage: lens corrections, noise reduction, dehaze, tone, texture/clarity, HSL,
-    /// then the Transform warp. Layers sit on this.
+    /// The Develop stage: lens corrections, noise reduction, calibration, dehaze, tone,
+    /// texture/clarity, tone curve, HSL, point color, color grading, then the Transform warp.
+    /// Layers sit on this.
     public static func develop(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?) -> CIImage {
         var img = turn(src.image(light: e.light, maxDimension: maxDimension, lensProfile: e.lens.profile), e.quarterTurns)
         img = Lens.apply(img, e.lens, scale: detailScale(img, src, e))
         img = Detail.denoise(img, e.detail, scale: detailScale(img, src, e))
+        img = Calibration.apply(img, e.calibration)
         img = Presence.dehaze(img, e.light)
         img = tone(img, e.light, exposureInKernel: !src.isRAW)
         img = Presence.localContrast(img, e.light)
+        img = ToneCurve.apply(img, e.toneCurve)
         img = Detail.hsl(img, e.hsl)
+        img = PointColor.apply(img, e.pointColor)
+        img = ColorGrading.apply(img, e.colorGrading)
         return warp(img, e.transform)
     }
 
@@ -53,7 +58,7 @@ public enum Pipeline {
                 top = top.applyingFilter(name, parameters: [kCIInputBackgroundImageKey: out]).cropped(to: ext)
             }
             if let mask = layer.mask, !mask.isTrivial {
-                let m = MaskRenderer.render(mask, base: base, subject: subject)
+                let m = MaskRenderer.render(mask, base: base, subject: subject, key: subjectKey)
                 out = AdjustKernels.color("layerMix").apply(extent: ext, arguments: [out, top, m, layer.opacity]) ?? out
             } else if layer.opacity < 1 {
                 let one = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: ext)
@@ -71,7 +76,7 @@ public enum Pipeline {
         let base = develop(src, e, maxDimension: maxDimension)
         var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
         let key = "\(h.finalize())"
-        return MaskRenderer.render(mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) })
+        return MaskRenderer.render(mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) }, key: key)
     }
 
     /// Full-resolution output size after crop.

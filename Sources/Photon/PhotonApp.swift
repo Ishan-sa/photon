@@ -119,6 +119,8 @@ struct StudioCommands: Commands {
             Button("Next Photo") { model.step(1) }
             Divider()
             Button("Sync Settings to Selected") { model.syncToSelected() }.keyboardShortcut("s", modifiers: [.command, .option])
+            Button("Create Virtual Copy") { model.createVirtualCopy() }.keyboardShortcut("v", modifiers: [.command, .option]).disabled(model.source == nil)
+            Button("New Snapshot") { model.newSnapshot() }.keyboardShortcut("n", modifiers: [.command, .option]).disabled(model.source == nil)
                 .disabled(model.selection.count < 2)
             Button("Auto White Balance") { model.autoWhiteBalance() }.keyboardShortcut("u", modifiers: [.command, .shift])
             Button("Straighten with Guides") { model.straighten() }.keyboardShortcut("s", modifiers: [.command, .shift])
@@ -133,6 +135,17 @@ struct StudioCommands: Commands {
             Button("Show Grid") { model.showGrid.toggle() }.keyboardShortcut("'", modifiers: .command)
             Button(model.showClipping ? "Hide Clipping" : "Show Clipping") { model.showClipping.toggle() }
                 .keyboardShortcut("j", modifiers: .option).disabled(model.source == nil)
+            Divider()
+            ForEach(ViewLayout.allCases) { l in
+                Button((model.viewLayout == l ? "✓ " : "") + l.label + (l == .beforeAfter ? "  (Y)" : l == .survey ? "  (N)" : "")) {
+                    model.viewLayout = l
+                }
+                .disabled(model.source == nil)
+            }
+            Button(model.softProof == nil ? "Soft Proofing" : "✓ Soft Proofing") {
+                model.softProof = model.softProof == nil ? SoftProofSettings() : nil
+            }
+            .keyboardShortcut("p", modifiers: [.command, .option]).disabled(model.source == nil)
             Divider()
             Button("Zoom In") { model.zoomStep(1) }.keyboardShortcut("=", modifiers: .command).disabled(model.source == nil)
             Button("Zoom Out") { model.zoomStep(-1) }.keyboardShortcut("-", modifiers: .command).disabled(model.source == nil)
@@ -248,6 +261,45 @@ enum Debug {
             if a.contains("--grid") { model.showGrid = true }
             if a.contains("--clipping") { model.showClipping = true }
             if a.contains("--auto-tone") { model.autoTone() }
+            // --layout single|beforeAfter|reference|compare|survey (compare/reference use the 2nd photo)
+            if let l = value("--layout").flatMap(ViewLayout.init(rawValue:)) {
+                if model.items.count > 1 { model.compareID = model.items[1].id; model.referenceID = model.items[1].id }
+                model.viewLayout = l
+            }
+            // --soft-proof srgb|p3|adobe|<icc path> [--gamut]
+            if let p = value("--soft-proof") {
+                var sp = SoftProofSettings()
+                sp.profile = p == "srgb" ? .sRGB : p == "p3" ? .displayP3 : p == "adobe" ? .adobeRGB : .icc(path: p)
+                sp.gamutWarning = a.contains("--gamut")
+                model.softProof = sp
+            }
+            // --ai-mask sky|background|people[:face+hair]|object:x,y,w,h  (on the selected layer, e.g. after --layer exposure)
+            for (i, arg) in a.enumerated() where arg == "--ai-mask" && i + 1 < a.count {
+                guard let layer = model.selectedLayer else { break }
+                let spec = a[i + 1], parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+                switch parts[0] {
+                case "sky": model.selectSky(nil, layer: layer.id)
+                case "background": model.selectBackground(nil, layer: layer.id)
+                case "people":
+                    let ps = parts.count > 1 ? parts[1].split(separator: "+").compactMap { PersonPart(rawValue: String($0)) } : [.body]
+                    model.selectPeople(PeopleSelection(parts: ps), nil, layer: layer.id)
+                case "object":
+                    let n = parts.count > 1 ? parts[1].split(separator: ",").compactMap { Double($0) } : []
+                    if n.count == 4 { model.setMask(layer.id) { $0 = Mask(base: 0, items: [MaskItem(.add, .object(x: n[0], y: n[1], w: n[2], h: n[3]))]) } }
+                default: break
+                }
+            }
+            if a.contains("--virtual-copy") { model.createVirtualCopy() }
+            if let n = value("--new-snapshot") { model.newSnapshot(named: n) }
+            // --pick x,y / --pick-rect x,y,w,h answer a pending canvas pick (normalised mask coordinates)
+            if let p = value("--pick") {
+                let n = p.split(separator: ",").compactMap { Double($0) }
+                if n.count == 2, case .point(_, let done)? = model.pendingPick { model.pendingPick = nil; done(CGPoint(x: n[0], y: n[1])) }
+            }
+            if let p = value("--pick-rect") {
+                let n = p.split(separator: ",").compactMap { Double($0) }
+                if n.count == 4, case .rect(_, let done)? = model.pendingPick { model.pendingPick = nil; done(CGRect(x: n[0], y: n[1], width: n[2], height: n[3])) }
+            }
             for (i, arg) in a.enumerated() where arg == "--layer" && i + 1 < a.count {
                 if let k = Adjustment.Kind(rawValue: a[i + 1]) { model.addLayer(k) }
             }

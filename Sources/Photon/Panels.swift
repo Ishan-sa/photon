@@ -28,12 +28,18 @@ struct EditPanel: View {
                     } else {
                         PresetsSection(model: model)
                         BasicSection(model: model)
+                        ToneCurveSection(model: model)
                         HSLSection(model: model)
+                        PointColorSection(model: model)
+                        ColorGradingSection(model: model)
                         DetailSection(model: model)
                         LensSection(model: model)
                         TransformSection(model: model)
                         EffectsSection(model: model)
+                        CalibrationSection(model: model)
                         CropSection(model: model)
+                        SnapshotsSection(model: model)
+                        HistorySection(model: model)
                     }
                 } else {
                     Text("No photo selected").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)

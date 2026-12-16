@@ -342,6 +342,14 @@ public enum MaskShape: Codable, Equatable, Hashable, Sendable {
     case luminance(lo: Double, hi: Double, feather: Double)
     /// Colours near `color` (hue/saturation distance), `range` 0…1.
     case colorRange(color: RGB, range: Double)
+    /// AI: the sky.
+    case sky
+    /// AI: everything except the subject.
+    case background
+    /// AI: people and parts of them.
+    case people(PeopleSelection)
+    /// AI: the object inside a box (normalised, top-left origin).
+    case object(x: Double, y: Double, w: Double, h: Double)
 }
 
 public struct MaskItem: Codable, Equatable, Hashable, Sendable {
@@ -435,7 +443,10 @@ extension MaskShape {
         case .radial(let cx, let cy, let rx, let ry, let f):
             let c = q.point(cx, cy)
             return .radial(cx: c.0, cy: c.1, rx: ry, ry: rx, feather: f)   // radii are per-axis fractions
-        default: return self                                            // subject, luminance, colour: follow the pixels
+        case .object(let x, let y, let w, let h):
+            let a = q.point(x, y), b = q.point(x + w, y + h)
+            return .object(x: min(a.0, b.0), y: min(a.1, b.1), w: abs(b.0 - a.0), h: abs(b.1 - a.1))
+        default: return self                                            // subject, luminance, colour, AI: follow the pixels
         }
     }
 }

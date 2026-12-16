@@ -50,6 +50,17 @@ final class LibraryModel {
     var showOriginal = false
     /// Lightroom's clipping warning on the preview (blown highlights red, crushed shadows blue).
     var showClipping = false
+    /// Centre view: Loupe, Before/After, Reference, Compare or Survey.
+    var viewLayout: ViewLayout = .single
+    /// Reference View's fixed photo; Compare's second photo.
+    var referenceID: URL?
+    var compareID: URL?
+    /// Soft proofing (nil = off). A view setting, not saved with the photo.
+    var softProof: SoftProofSettings?
+    /// A click or box on the canvas that a panel is waiting for (Esc cancels).
+    var pendingPick: CanvasPick?
+    /// Select People's sheet is open for this layer.
+    var peopleSheetLayer: UUID?
     /// View zoom: nil = fit on screen, 1 = 100% (one photo pixel per screen pixel).
     var zoom: CGFloat?
     /// Offset of the photo's centre from the view's centre, in view points.
@@ -452,6 +463,7 @@ final class LibraryModel {
                 "inputBVector": CIVector(x: 0.45, y: 0, z: 0, w: 0)])
             img = red.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: img, kCIInputMaskImageKey: hidden])
         }
+        if let proof = softProof, !showOriginal { img = SoftProof.apply(img, proof) }
         if showClipping, !showOriginal { img = ClippingOverlay.apply(img) }
         let full = cropping && !e.crop.isFull ? Pipeline.outputSize(src, e) : e.workingSize(src.size)
         return (img, full)
