@@ -9,7 +9,8 @@ struct PhotonApp: App {
     @State private var model = LibraryModel()
 
     var body: some Scene {
-        WindowGroup("Photon", id: "main") {
+        // one main window, like Lightroom: every window would share the same photos and view state
+        Window("Photon", id: "main") {
             ContentView(model: model)
                 .frame(minWidth: 1000, minHeight: 640)
                 .onAppear {
@@ -130,7 +131,13 @@ struct StudioCommands: Commands {
             Button("Upright Guides  (U)") { model.mode = model.mode == .guides ? .normal : .guides }
             Button("Crop  (C)") { model.mode = model.mode == .crop ? .normal : .crop }
             Button("Show Grid") { model.showGrid.toggle() }.keyboardShortcut("'", modifiers: .command)
-            Button("Zoom to 100%  (Z)") { model.zoomed.toggle(); model.pan = .zero }
+            Divider()
+            Button("Zoom In") { model.zoomStep(1) }.keyboardShortcut("=", modifiers: .command).disabled(model.source == nil)
+            Button("Zoom Out") { model.zoomStep(-1) }.keyboardShortcut("-", modifiers: .command).disabled(model.source == nil)
+            Button("Fit on Screen") { model.fitOnScreen() }.keyboardShortcut("0", modifiers: .command).disabled(model.source == nil)
+            Button("100%") { model.actualPixels() }.keyboardShortcut("1", modifiers: .command).disabled(model.source == nil)
+            Button("Reset View Rotation") { model.resetViewRotation() }
+                .keyboardShortcut(.escape, modifiers: .shift).disabled(model.viewRotation == 0)
         }
         CommandMenu("Layer") {
             Menu("New Adjustment Layer") {
@@ -215,27 +222,64 @@ enum Debug {
             if let b = value("--brush").flatMap(Double.init) { model.brushSize = b }
             if a.contains("--export-sheet") { model.exportSheet = true }
             try? await Task.sleep(for: .milliseconds(500))
+            if let d = value("--view-rotate").flatMap(Double.init) { model.setViewRotation(d * .pi / 180) }
+            // --zoom <percent>[@x,y] : zoom anchored at a preview point
+            if let z = value("--zoom") {
+                let parts = z.split(separator: "@"), n = parts.count > 1 ? parts[1].split(separator: ",").compactMap { Double($0) } : []
+                if let pct = Double(parts[0]) { model.setZoom(pct / 100, anchor: n.count == 2 ? CGPoint(x: n[0], y: n[1]) : nil) }
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            // --resize-at x,y : show the ⌥-drag resize ring at a preview point (stays up)
+            if let r = value("--resize-at") {
+                let n = r.split(separator: ",").compactMap { Double($0) }
+                if n.count == 2 { model.brushResize = BrushResize(anchor: CGPoint(x: n[0], y: n[1]), startSize: model.brushSize, startHardness: model.brushHardness) }
+            }
+            // --move x,y : a pointer move in window points (hover)
+            if let m = value("--move"), let w = NSApp.windows.first(where: { $0.isVisible }) {
+                let n = m.split(separator: ",").compactMap { Double($0) }
+                let h = w.contentView?.bounds.height ?? 0
+                if n.count == 2 {
+                    for k in 0..<6 {
+                        let e = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: n[0] + Double(k), y: h - n[1]), modifierFlags: [],
+                                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                                   context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+                        w.sendEvent(e)
+                        try? await Task.sleep(for: .milliseconds(150))
+                    }
+                    try? await Task.sleep(for: .milliseconds(600))
+                }
+            }
             // --drag x1,y1,x2,y2 : a mouse drag in window points (top-left origin)
             for (i, arg) in a.enumerated() where arg == "--drag" && i + 1 < a.count {
                 let n = a[i + 1].split(separator: ",").compactMap { Double($0) }
                 guard n.count == 4, let w = NSApp.windows.first(where: { $0.isVisible }) else { continue }
                 let h = w.contentView?.bounds.height ?? 0
+                // --drag-mods opt|ctrlopt : hold modifiers; such drags go through the app's event queue (and its monitors)
+                let mods: NSEvent.ModifierFlags = switch value("--drag-mods") {
+                case "opt": [.option]
+                case "ctrlopt": [.control, .option]
+                default: []
+                }
                 func ev(_ type: NSEvent.EventType, _ x: Double, _ y: Double) -> NSEvent {
-                    NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: h - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: h - y), modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
                                        windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
                 }
-                w.sendEvent(ev(.leftMouseDown, n[0], n[1]))
+                func send(_ e: NSEvent) { if mods.isEmpty { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) } }
+                send(ev(.leftMouseDown, n[0], n[1]))
                 for t in stride(from: 0.1, through: 1.0, by: 0.1) {
                     try? await Task.sleep(for: .milliseconds(16))
-                    w.sendEvent(ev(.leftMouseDragged, n[0] + (n[2] - n[0]) * t, n[1] + (n[3] - n[1]) * t))
+                    send(ev(.leftMouseDragged, n[0] + (n[2] - n[0]) * t, n[1] + (n[3] - n[1]) * t))
                 }
-                w.sendEvent(ev(.leftMouseUp, n[2], n[3]))
+                if a.contains("--hold") { try? await Task.sleep(for: .milliseconds(300)); print("brush:", Int(model.brushSize), Int(model.brushHardness), "resizing:", model.brushResize != nil); if let out = value("--snapshot") { snapshot(model, to: URL(fileURLWithPath: out)) } }
+                send(ev(.leftMouseUp, n[2], n[3]))
                 try? await Task.sleep(for: .milliseconds(200))
             }
             try? await Task.sleep(for: .milliseconds(1500))
             for _ in 0..<600 where model.removing { try? await Task.sleep(for: .milliseconds(100)) }
             if let a = model.alert { print("ALERT:", a) }
-            print("layers:", model.edit.layers.map(\.name), "pending strokes:", model.removeStrokes.count)
+            print("layers:", model.edit.layers.map(\.name), "pending strokes:", model.removeStrokes.count,
+                  "zoom:", model.zoom.map { Int($0 * 100) } ?? -1, "rot:", model.viewRotationDegrees, "brush:", Int(model.brushSize), Int(model.brushHardness),
+                  "strokes:", model.edit.layers.compactMap(\.mask).map(\.items.count))
             if let out = value("--snapshot") { snapshot(model, to: URL(fileURLWithPath: out)) }
             if a.contains("--quit") { model.exportSheet = false; model.flushSaves(); exit(0) }
         }

@@ -48,8 +48,18 @@ final class LibraryModel {
     var showGrid = false
     var gridLines = 12
     var showOriginal = false
-    var zoomed = false
+    /// View zoom: nil = fit on screen, 1 = 100% (one photo pixel per screen pixel).
+    var zoom: CGFloat?
+    /// Offset of the photo's centre from the view's centre, in view points.
     var pan = CGSize.zero
+    /// View rotation in radians (display only, like Photoshop's Rotate View).
+    var viewRotation: CGFloat = 0
+    /// Space bar held: drags pan whatever the tool.
+    var spaceHand = false
+    /// ⌥-drag brush resize in progress.
+    var brushResize: BrushResize?
+    /// What the preview last laid out, so keyboard and trackpad zooms know the geometry.
+    @ObservationIgnored var canvas = CanvasGeometry()
     var selectedGuide: Int?
     var alert: String?
     var exportSheet = false
@@ -218,7 +228,7 @@ final class LibraryModel {
         cloneSource = nil
         cloneOffset = nil
         removeStrokes = []
-        zoomed = false
+        zoom = nil
         pan = .zero
         if id == nil { source = nil } else { loadSource() }
     }
@@ -396,7 +406,7 @@ final class LibraryModel {
         guard let src = source else { return nil }
         let e = showOriginal ? EditSettings() : edit
         let cropping = mode == .normal || showOriginal
-        let edge: CGFloat? = zoomed ? nil : Self.proxyEdge
+        let edge: CGFloat? = (zoom ?? 0) * max(src.size.width, src.size.height) > Self.proxyEdge ? nil : Self.proxyEdge
         var img = Pipeline.render(src, e, maxDimension: edge, crop: cropping)
         if showMaskOverlay, !showOriginal, let id = selectedLayerID,
            var m = Pipeline.layerMask(src, e, layerID: id, maxDimension: edge) {

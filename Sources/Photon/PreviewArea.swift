@@ -9,6 +9,8 @@ struct PreviewArea: View {
     @State private var endpointDrag: (index: Int, end: Int)?
     @State private var cropDrag: (handle: CropHandle, start: CropRect)?
     @State private var panStart: CGSize?
+    @State private var zoomStart: CGFloat?
+    @State private var rotateStart: (view: CGFloat, pointer: CGFloat)?
     @State private var hover: CGPoint?
     @State private var painting = false
     @State private var pickingSource = false
@@ -19,12 +21,10 @@ struct PreviewArea: View {
         GeometryReader { geo in
             let preview = model.previewImage()
             let full = preview?.fullSize ?? .zero
-            let vt = model.zoomed
-                ? ViewTransform.actualPixels(full, in: geo.size, backing: backing, pan: model.pan)
-                : ViewTransform.fit(full, in: geo.size)
+            let vt = model.viewTransform(full: full, view: geo.size, backing: backing)
             ZStack {
-                MetalPreview(image: preview?.image, fullSize: full, transform: vt)
-                overlay(vt: vt, full: full)
+                MetalPreview(image: preview?.image, fullSize: full, transform: vt, owner: model)
+                overlay(vt: vt, full: full, resizeAnchor: model.brushResize?.anchor, size: model.brushSize, hardness: model.brushHardness)
                 if model.source == nil, model.current != nil {
                     ProgressView().controlSize(.large)
                 }
@@ -34,6 +34,22 @@ struct PreviewArea: View {
                         Text("Removing with \(model.currentEngine?.name ?? "")…").font(.callout)
                     }
                     .padding(18).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
+                }
+                if let r = model.brushResize {
+                    Text(model.toolHasHardness
+                         ? String(format: "Size %.0f px   Hardness %.0f%%", model.brushSize, model.brushHardness)
+                         : String(format: "Size %.0f px", model.brushSize))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.black.opacity(0.7), in: Capsule())
+                        .position(x: r.anchor.x, y: max(14, r.anchor.y - model.brushSize / 2 * vt.scale - 18))
+                }
+                if model.zoom != nil || model.viewRotation != 0 {
+                    VStack { Spacer(); HStack {
+                        Text(viewStatus).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 8).padding(.vertical, 3).background(.black.opacity(0.55), in: Capsule())
+                        Spacer() } }
+                        .padding(10).allowsHitTesting(false)
                 }
                 if model.showOriginal {
                     VStack { HStack { Text("Before").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4)
@@ -46,19 +62,34 @@ struct PreviewArea: View {
                 if case .active(let p) = phase { hover = p } else { hover = nil }
             }
             .gesture(dragGesture(vt: vt, full: full, view: geo.size))
+            .onChange(of: CanvasGeometry(full: full, view: geo.size, backing: backing), initial: true) { _, g in model.canvas = g }
             .simultaneousGesture(TapGesture(count: 2).onEnded {
-                guard model.tool == .hand || model.tool == .zoom else { return }
-                model.zoomed.toggle(); model.pan = .zero
+                switch model.tool {
+                case .hand: model.toggleFit()
+                case .rotateView: model.resetViewRotation()
+                default: break
+                }
             })
         }
         .background(Color(red: 0.09, green: 0.09, blue: 0.1))
     }
 
+    private var viewStatus: String {
+        var parts = [String(format: model.effectiveZoom >= 1 ? "%.0f%%" : "%.1f%%", model.effectiveZoom * 100)]
+        if model.viewRotationDegrees != 0 { parts.append("Rotated \(model.viewRotationDegrees)°") }
+        return parts.joined(separator: "   ")
+    }
+
     // MARK: Overlay
 
-    private func overlay(vt: ViewTransform, full: CGSize) -> some View {
+    /// `resizeAnchor`, `size` and `hardness` are passed in so the canvas redraws when they change.
+    private func overlay(vt rotated: ViewTransform, full: CGSize, resizeAnchor: CGPoint?, size: Double, hardness: Double) -> some View {
         Canvas { ctx, _ in
-            let r = vt.rect(full)
+            // everything is drawn unrotated, then turned with the view
+            ctx.concatenate(rotated.canvasRotation)
+            let vt = rotated.unrotated
+            let hover = (resizeAnchor ?? self.hover).map { rotated.unrotate($0) }
+            let r = vt.rect
             guard r.width > 0 else { return }
             if model.showGrid && !model.showOriginal {
                 var p = Path()
@@ -117,7 +148,7 @@ struct PreviewArea: View {
                                style: StrokeStyle(lineWidth: s.size * ws.width * vt.scale, lineCap: .round, lineJoin: .round))
                 }
                 if let h = hover {
-                    let rad = model.brushSize / 2 * vt.scale
+                    let rad = size / 2 * vt.scale
                     let ring = Path(ellipseIn: CGRect(x: h.x - rad, y: h.y - rad, width: 2 * rad, height: 2 * rad))
                     ctx.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 2.5)
                     ctx.stroke(ring, with: .color(.white), lineWidth: 1)
@@ -125,7 +156,7 @@ struct PreviewArea: View {
             }
             if model.tool.retouches, !model.showOriginal {
                 if let h = hover {
-                    let rad = model.brushSize / 2 * vt.scale
+                    let rad = size / 2 * vt.scale
                     let ring = Path(ellipseIn: CGRect(x: h.x - rad, y: h.y - rad, width: 2 * rad, height: 2 * rad))
                     ctx.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 2.5)
                     ctx.stroke(ring, with: .color(.white), lineWidth: 1)
@@ -144,12 +175,12 @@ struct PreviewArea: View {
                 }
             }
             if (model.tool == .brush || model.tool == .eraser), let h = hover, !model.showOriginal {
-                let rad = model.brushSize / 2 * vt.scale
+                let rad = size / 2 * vt.scale
                 let ring = Path(ellipseIn: CGRect(x: h.x - rad, y: h.y - rad, width: 2 * rad, height: 2 * rad))
                 ctx.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 2.5)
                 ctx.stroke(ring, with: .color(.white), lineWidth: 1)
-                let inner = rad * max(0.05, model.brushHardness / 100)
-                if model.brushHardness < 95 {
+                let inner = rad * max(0.05, hardness / 100)
+                if hardness < 95 {
                     ctx.stroke(Path(ellipseIn: CGRect(x: h.x - inner, y: h.y - inner, width: 2 * inner, height: 2 * inner)),
                                with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 }
@@ -188,12 +219,27 @@ struct PreviewArea: View {
     private func dragGesture(vt: ViewTransform, full: CGSize, view: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { v in
-                guard model.source != nil, !model.showOriginal else { return }
+                guard model.source != nil else { return }
+                if panStart != nil || model.tool == .hand || (model.spaceHand && !painting) {
+                    if panStart == nil { panStart = CGSize(width: vt.center.x - view.width / 2, height: vt.center.y - view.height / 2) }
+                    model.setPan(CGSize(width: panStart!.width + v.translation.width, height: panStart!.height + v.translation.height))
+                    return
+                }
+                guard !model.showOriginal else { return }
                 switch model.tool {
-                case .hand, .zoom:
-                    guard model.zoomed else { return }
-                    if panStart == nil { panStart = model.pan }
-                    model.pan = CGSize(width: panStart!.width + v.translation.width, height: panStart!.height + v.translation.height)
+                case .hand: break
+                case .zoom:
+                    // scrubby zoom: drag right to zoom in, left to zoom out
+                    guard abs(v.translation.width) > 3 || zoomStart != nil else { return }
+                    if zoomStart == nil { zoomStart = model.effectiveZoom }
+                    model.setZoom(zoomStart! * exp(v.translation.width / 150), anchor: v.startLocation)
+                case .rotateView:
+                    let c = CGPoint(x: view.width / 2, y: view.height / 2)
+                    let a = atan2(v.location.y - c.y, v.location.x - c.x)
+                    if rotateStart == nil { rotateStart = (model.viewRotation, atan2(v.startLocation.y - c.y, v.startLocation.x - c.x)) }
+                    var angle = rotateStart!.view + a - rotateStart!.pointer
+                    if NSEvent.modifierFlags.contains(.shift) { angle = (angle / (.pi / 12)).rounded() * (.pi / 12) }   // 15° steps
+                    model.setViewRotation(angle)
                 case .guides: guideChanged(v, vt: vt)
                 case .crop: cropChanged(v, vt: vt, full: full)
                 case .brush, .eraser: brushChanged(v, vt: vt)
@@ -204,12 +250,16 @@ struct PreviewArea: View {
                 }
             }
             .onEnded { v in
-                panStart = nil
+                let panned = panStart != nil
+                let scrubbed = zoomStart != nil
+                panStart = nil; zoomStart = nil; rotateStart = nil
                 painting = false
                 let click = hypot(v.translation.width, v.translation.height) < 3
+                if panned { model.endChange(); return }
                 switch model.tool {
                 case .guides: guideEnded(v, vt: vt)
-                case .zoom where click: model.zoomed.toggle(); model.pan = .zero
+                case .zoom where click && !scrubbed:
+                    model.zoomStep(NSEvent.modifierFlags.contains(.option) ? -1 : 1, anchor: v.location)
                 case .eyedropper where click: model.eyedropper(at: maskPoint(v.location, vt: vt))
                 case .remove:
                     if model.removeOnRelease && !model.removeStrokes.isEmpty { model.applyRemove() }
@@ -303,21 +353,22 @@ struct PreviewArea: View {
     }
 
     private func cropChanged(_ v: DragGesture.Value, vt: ViewTransform, full: CGSize) {
-        let r = vt.rect(full)
+        let r = vt.rect
         guard r.width > 0 else { return }
         func norm(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - r.minX) / r.width, y: (p.y - r.minY) / r.height) }
+        let start = vt.unrotate(v.startLocation), loc = vt.unrotate(v.location)
         if cropDrag == nil {
             let c = model.edit.crop
             let cr = CGRect(x: r.minX + c.x * r.width, y: r.minY + c.y * r.height, width: c.w * r.width, height: c.h * r.height)
-            let handle = CropHandle.hit(v.startLocation, in: cr)
+            let handle = CropHandle.hit(start, in: cr)
             guard let handle else { return }
             cropDrag = (handle, c)
             model.beginChange()
         }
-        guard let (handle, start) = cropDrag else { return }
-        let ratio = start.ratio.value(imageAspect: full.width / full.height)
-        let next = CropGeometry.drag(start, handle: handle, to: norm(v.location),
-                                     delta: CGSize(width: v.translation.width / r.width, height: v.translation.height / r.height),
+        guard let (handle, startRect) = cropDrag else { return }
+        let ratio = startRect.ratio.value(imageAspect: full.width / full.height)
+        let next = CropGeometry.drag(startRect, handle: handle, to: norm(loc),
+                                     delta: CGSize(width: (loc.x - start.x) / r.width, height: (loc.y - start.y) / r.height),
                                      ratio: ratio, imageSize: full)
         var e = model.edit
         e.crop = next

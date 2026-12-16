@@ -24,8 +24,9 @@ The window has four parts:
 
 | Key | Tool |
 | --- | --- |
-| H | Hand: drag to move around at 100% |
-| Z | Zoom: click to switch between Fit and 100% |
+| H | Hand: drag to move around (or hold Space with any tool) |
+| Z | Zoom: click to zoom in, ⌥-click to zoom out, drag left or right to zoom smoothly |
+| R | Rotate View: drag to turn the canvas, Shift snaps to 15°. Only the view turns, not the photo |
 | C | Crop |
 | U | Upright guides: drag along edges that should be straight, then press **Straighten** |
 | Q | Remove: paint over something and let go; the chosen engine fills it |
@@ -40,6 +41,24 @@ The window has four parts:
 How masks work:
 - White reveals a layer and black hides it. **X** swaps the two and **D** resets to black.
 - **[ / ]** change the brush size and **O** shows the mask as a red overlay.
+- Resize a brush the Photoshop way: hold **⌃⌥** and drag (or **⌥** and right-drag). Left and right change the size, up and down the hardness. On the mask brush, eraser and Remove a plain **⌥**-drag does it too.
+
+Hover over any tool to see its name, key and what it does.
+
+### Moving around the photo
+
+| Do this | What it does |
+| --- | --- |
+| Pinch on the trackpad | Zoom in or out at the pointer |
+| Twist two fingers | Rotate the view |
+| Scroll / two-finger swipe | Move around when zoomed in |
+| ⌥-scroll or ⌘-scroll | Zoom with a mouse wheel |
+| Hold Space and drag | Hand tool, whatever tool is active |
+| ⌘+ / ⌘− | Zoom in / out in Photoshop's steps |
+| ⌘0 / ⌘1 | Fit on screen / 100% |
+| F | Switch between Fit and 100% |
+| ⇧Esc | Reset the view rotation |
+| Esc | Back to Fit |
 - Painting while Develop is selected starts a new *Light & Color* layer: a local adjustment, as in Lightroom.
 
 ### Adjustment layers

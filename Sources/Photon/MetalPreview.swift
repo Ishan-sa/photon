@@ -6,16 +6,21 @@ import SwiftUI
 struct MetalPreview: NSViewRepresentable {
     /// The live preview view, for debug snapshots.
     @MainActor static var current: (view: MTKView, coordinator: Coordinator)?
+    /// Every live preview view and the model it shows, so window events find their own canvas.
+    @MainActor static let owners = NSMapTable<MTKView, LibraryModel>.weakToWeakObjects()
+
 
     var image: CIImage?
     var fullSize: CGSize
     var transform: ViewTransform
+    var owner: LibraryModel
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> MTKView {
         let v = MTKView(frame: .zero, device: context.coordinator.device)
         MetalPreview.current = (v, context.coordinator)
+        MetalPreview.owners.setObject(owner, forKey: v)
         v.delegate = context.coordinator
         v.framebufferOnly = false
         v.isPaused = true
@@ -39,7 +44,7 @@ struct MetalPreview: NSViewRepresentable {
         lazy var ctx = CIContext(mtlDevice: device, options: [.cacheIntermediates: true, .workingFormat: CIFormat.RGBAh])
         var image: CIImage?
         var fullSize: CGSize = .zero
-        var transform = ViewTransform(origin: .zero, scale: 1)
+        var transform = ViewTransform(center: .zero, scale: 1, rotation: 0, size: .zero)
         let background = CIImage(color: CIColor(red: 0.09, green: 0.09, blue: 0.1))
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { view.needsDisplay = true }
@@ -48,13 +53,17 @@ struct MetalPreview: NSViewRepresentable {
         func compose(drawableSize ds: CGSize, backing: CGFloat) -> CIImage {
             var out = background.cropped(to: CGRect(origin: .zero, size: ds))
             if let image, image.extent.width > 0, fullSize.width > 0 {
-                // proxy pixels → output pixels → view points → drawable pixels (CI is y-up)
+                // proxy pixels → output pixels → view points → drawable pixels (CI is y-up, so the turn flips)
                 let k = fullSize.width / image.extent.width
                 let s = transform.scale * k * backing
-                let tx = transform.origin.x * backing
-                let ty = ds.height - (transform.origin.y * backing) - image.extent.height * s
-                let placed = image
-                    .transformed(by: CGAffineTransform(scaleX: s, y: s).concatenating(CGAffineTransform(translationX: tx, y: ty)))
+                let w = image.extent.width * s, h = image.extent.height * s
+                let cx = transform.center.x * backing, cy = ds.height - transform.center.y * backing
+                let t = CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)
+                    .concatenating(CGAffineTransform(scaleX: s, y: s))
+                    .concatenating(CGAffineTransform(translationX: -w / 2, y: -h / 2))
+                    .concatenating(CGAffineTransform(rotationAngle: -transform.rotation))
+                    .concatenating(CGAffineTransform(translationX: cx, y: cy))
+                let placed = image.transformed(by: t)
                 out = placed.composited(over: out).cropped(to: CGRect(origin: .zero, size: ds))
             }
             return out
