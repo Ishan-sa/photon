@@ -1,4 +1,4 @@
-import StudioCore
+import PhotonCore
 import SwiftUI
 
 /// Right-hand editing panel: Basic, Transform, Crop.

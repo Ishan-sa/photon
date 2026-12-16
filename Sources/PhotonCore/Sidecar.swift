@@ -11,18 +11,25 @@ public enum SidecarError: Error, LocalizedError {
     }
 }
 
-/// Edits live next to each photo as `<filename>.infocus.json` (like Lightroom's .xmp).
+/// Edits live next to each photo as `<filename>.photon.json` (like Lightroom's .xmp).
+/// Sidecars from before the rename (`.infocus.json`) are still read, and replaced on the next save.
 public enum Sidecar {
-    public static let suffix = ".infocus.json"
+    public static let suffix = ".photon.json"
+    public static let legacySuffix = ".infocus.json"
 
     public static func url(for photo: URL) -> URL {
         photo.deletingLastPathComponent().appendingPathComponent(photo.lastPathComponent + suffix)
     }
 
+    static func legacyURL(for photo: URL) -> URL {
+        photo.deletingLastPathComponent().appendingPathComponent(photo.lastPathComponent + legacySuffix)
+    }
+
     /// nil when the photo has no sidecar. Throws (after moving the file aside to `.bak`, so it
     /// is never overwritten) when a sidecar exists but can't be read.
     public static func load(for photo: URL) throws -> EditSettings? {
-        let u = url(for: photo)
+        var u = url(for: photo)
+        if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
         guard let data = try? Data(contentsOf: u) else { return nil }
         do {
             return try JSONDecoder().decode(EditSettings.self, from: data)
@@ -40,6 +47,11 @@ public enum Sidecar {
     public static func save(_ s: EditSettings, for photo: URL) throws {
         let u = url(for: photo)
         let fm = FileManager.default
+        let legacy = legacyURL(for: photo)
+        if fm.fileExists(atPath: legacy.path) {
+            try? fm.removeItem(at: legacy)
+            FileHygiene.dropAppleDouble(for: legacy)
+        }
         if s.isDefault {
             if fm.fileExists(atPath: u.path) {
                 try? fm.removeItem(at: u)

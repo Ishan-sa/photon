@@ -3,7 +3,7 @@ import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 import Foundation
-@testable import StudioCore
+@testable import PhotonCore
 
 @Test func toneKernelZeroIsIdentity() {
     let cg = TestImages.cgImage(64, 64) { x, y in (UInt8(x * 4), UInt8(y * 4), UInt8((x + y) * 2)) }

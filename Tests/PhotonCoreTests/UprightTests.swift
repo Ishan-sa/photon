@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-@testable import StudioCore
+@testable import PhotonCore
 
 @Test func wallsBecomeVertical() {
     let guides = [Guide(x1: 1790, y1: 730, x2: 1727, y2: 1230), Guide(x1: 4330, y1: 800, x2: 4390, y2: 1240)]

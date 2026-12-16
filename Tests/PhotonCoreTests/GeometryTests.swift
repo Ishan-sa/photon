@@ -1,5 +1,5 @@
 import Testing
-@testable import StudioCore
+@testable import PhotonCore
 
 private func close(_ a: Matrix3, _ b: Matrix3, _ eps: Double = 1e-9) -> Bool {
     zip(a.m, b.m).allSatisfy { abs($0 - $1) < eps * max(1, abs($1)) }

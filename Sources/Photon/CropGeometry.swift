@@ -1,5 +1,5 @@
 import CoreGraphics
-import StudioCore
+import PhotonCore
 
 enum CropHandle { case topLeft, topRight, bottomLeft, bottomRight, body
 

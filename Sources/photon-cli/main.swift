@@ -1,8 +1,8 @@
 import CoreImage
 import Foundation
-import StudioCore
+import PhotonCore
 
-// Headless helper for Infocus Studio: tuning, rendering and exporting without the UI.
+// Headless helper for Photon: tuning, rendering and exporting without the UI.
 let ctx = CIContext()
 let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
@@ -115,8 +115,8 @@ case "export":
     try await export(Array(args.dropFirst()))
 default:
     print("""
-    studio-cli export <folder> <mls|fullres> [--out dir] [--logo png] [--max-kb 2000]
-    studio-cli tune-raw <a.ARW> <a.JPG> [...]
-    studio-cli raw-direction <file.ARW>
+    photon-cli export <folder> <mls|fullres> [--out dir] [--logo png] [--max-kb 2000]
+    photon-cli tune-raw <a.ARW> <a.JPG> [...]
+    photon-cli raw-direction <file.ARW>
     """)
 }

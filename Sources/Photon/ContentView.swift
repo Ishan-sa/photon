@@ -1,5 +1,5 @@
 import AppKit
-import StudioCore
+import PhotonCore
 import SwiftUI
 
 struct ContentView: View {
@@ -23,7 +23,7 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .navigationTitle(model.folder?.lastPathComponent ?? "Infocus Studio")
+        .navigationTitle(model.folder?.lastPathComponent ?? "Photon")
         .navigationSubtitle(model.current?.master.lastPathComponent ?? "")
         .toolbar {
             ToolbarItemGroup {
@@ -43,7 +43,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $model.exportSheet) { ExportSheet(model: model) }
-        .alert("Infocus Studio", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
+        .alert("Photon", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
             Button("OK") { model.alert = nil }
         } message: { Text(model.alert ?? "") }
         .onAppear(perform: installKeyMonitors)

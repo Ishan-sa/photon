@@ -1,5 +1,5 @@
 import AppKit
-import StudioCore
+import PhotonCore
 import SwiftUI
 
 struct ExportSheet: View {
@@ -47,7 +47,7 @@ struct ExportSheet: View {
             }
             .pickerStyle(.radioGroup)
             Text(preset == .mls
-                 ? "Infocus logo bottom-right. Each file at most \(maxKB) KB at quality 80 or better; photos that can't fit are made a little smaller instead."
+                 ? "Your watermark logo bottom-right. Each file at most \(maxKB) KB at quality 80 or better; photos that can't fit are made a little smaller instead."
                  : "Full resolution, JPEG quality 95, colour profile and camera info kept.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Picker("Photos", selection: $onlySelected) {

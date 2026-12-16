@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Infocus Studio</string>
-    <key>CFBundleDisplayName</key><string>Infocus Studio</string>
-    <key>CFBundleIdentifier</key><string>com.infocuscreations.studio</string>
-    <key>CFBundleExecutable</key><string>InfocusStudio</string>
+    <key>CFBundleName</key><string>Photon</string>
+    <key>CFBundleDisplayName</key><string>Photon</string>
+    <key>CFBundleIdentifier</key><string>com.ishansachdeva.photon</string>
+    <key>CFBundleExecutable</key><string>Photon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>CFBundleVersion</key><string>1</string>
@@ -14,6 +14,6 @@
     <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
-    <key>NSRemovableVolumesUsageDescription</key><string>Infocus Studio opens and saves photos on your external drive.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>Photon opens and saves photos on your external drive.</string>
 </dict>
 </plist>

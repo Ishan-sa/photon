@@ -2,7 +2,7 @@ import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 import Foundation
-@testable import StudioCore
+@testable import PhotonCore
 
 enum TestImages {
     static let ctx = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!])

@@ -1,5 +1,5 @@
 import AppKit
-import StudioCore
+import PhotonCore
 import SwiftUI
 
 /// The big photo view: Metal preview plus grid / guides / crop overlays and their gestures.

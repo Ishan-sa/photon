@@ -1,7 +1,7 @@
 import Testing
 import CoreImage
 import Foundation
-@testable import StudioCore
+@testable import PhotonCore
 
 /// White 3×3 dot at (dx, dy) of a w×h black PNG.
 private func dotSource(_ w: Int, _ h: Int, _ dx: Int, _ dy: Int) throws -> SourceImage {

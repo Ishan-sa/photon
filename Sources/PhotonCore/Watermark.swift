@@ -9,7 +9,7 @@ public enum WatermarkError: Error, LocalizedError {
     }
 }
 
-/// The Infocus logo, bottom-right, matching the old Lightroom MLS preset.
+/// A logo watermark, bottom-right (sized to match the old Lightroom MLS preset).
 public struct Watermark: @unchecked Sendable {
     public static let widthFrac = 558.0 / 6000
     public static let rightFrac = 44.0 / 6000
@@ -71,10 +71,11 @@ public struct Watermark: @unchecked Sendable {
 /// Where the app keeps its own copy of the logo (the T7 isn't always plugged in).
 public enum LogoStore {
     public static var supportFolder: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Infocus Studio", isDirectory: true)
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Photon", isDirectory: true)
     }
     public static var installedLogo: URL { supportFolder.appendingPathComponent("logo.png") }
     public static let candidates = [
+        NSString(string: "~/Library/Application Support/Infocus Studio/logo.png").expandingTildeInPath,
         "/Volumes/4TB T7/Line logo infocus@4x.png",
         NSString(string: "~/Desktop/Infocus Creations/Logos/Line logo infocus@4x.png").expandingTildeInPath,
     ]

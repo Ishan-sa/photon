@@ -1,15 +1,15 @@
 import AppKit
 import CoreImage
-import StudioCore
+import PhotonCore
 import SwiftUI
 
 @main
-struct InfocusStudioApp: App {
+struct PhotonApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = LibraryModel()
 
     var body: some Scene {
-        WindowGroup("Infocus Studio", id: "main") {
+        WindowGroup("Photon", id: "main") {
             ContentView(model: model)
                 .frame(minWidth: 1000, minHeight: 640)
                 .onAppear {

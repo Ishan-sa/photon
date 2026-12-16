@@ -3,7 +3,7 @@ import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 import Foundation
-@testable import StudioCore
+@testable import PhotonCore
 
 private func noisyPNG(_ w: Int, _ h: Int, in dir: URL, name: String = "noise.png") -> URL {
     let noise = CIFilter(name: "CIRandomGenerator")!.outputImage!.cropped(to: CGRect(x: 0, y: 0, width: w, height: h))

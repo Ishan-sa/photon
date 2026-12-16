@@ -1,7 +1,7 @@
 import AppKit
 import CoreImage
 import Observation
-import StudioCore
+import PhotonCore
 
 enum EditMode: Equatable { case normal, guides, crop }
 

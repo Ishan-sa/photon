@@ -2,17 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "InfocusStudio",
+    name: "Photon",
     platforms: [.macOS(.v15)],
     products: [
-        .executable(name: "InfocusStudio", targets: ["InfocusStudio"]),
-        .executable(name: "studio-cli", targets: ["studio-cli"]),
+        .executable(name: "Photon", targets: ["Photon"]),
+        .executable(name: "photon-cli", targets: ["photon-cli"]),
     ],
     targets: [
-        .target(name: "StudioCore"),
-        .executableTarget(name: "InfocusStudio", dependencies: ["StudioCore"]),
-        .executableTarget(name: "studio-cli", dependencies: ["StudioCore"]),
-        .testTarget(name: "StudioCoreTests", dependencies: ["StudioCore"]),
+        .target(name: "PhotonCore"),
+        .executableTarget(name: "Photon", dependencies: ["PhotonCore"]),
+        .executableTarget(name: "photon-cli", dependencies: ["PhotonCore"]),
+        .testTarget(name: "PhotonCoreTests", dependencies: ["PhotonCore"]),
     ],
     swiftLanguageModes: [.v5]
 )

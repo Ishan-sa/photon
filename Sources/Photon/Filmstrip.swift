@@ -1,5 +1,5 @@
 import AppKit
-import StudioCore
+import PhotonCore
 import SwiftUI
 
 struct Filmstrip: View {

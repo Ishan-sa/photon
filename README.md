@@ -1,10 +1,10 @@
-# Infocus Studio
+# Photon
 
-A small Mac photo finisher for listing photos, replacing the parts of Lightroom and Photoshop that are still needed: straightening verticals, light and colour, crop, Sony RAW, and the MLS export with the Infocus logo under 2 MB.
+Photon is a native Mac photo editor that does the everyday jobs of both Lightroom and Photoshop: RAW develop, light and colour, perspective and crop, adjustment layers with masks, and exports, including a watermarked under-2 MB preset for listing photos.
 
 ## Use it
 
-Open **Infocus Studio** from Applications, then open a listing folder with ⌘O (on the T7 too).
+Open **Photon** from Applications, then open a listing folder with ⌘O (on the T7 too).
 
 | Key | What it does |
 | --- | --- |
@@ -23,11 +23,11 @@ Open **Infocus Studio** from Applications, then open a listing folder with ⌘O 
 You can double-click any slider's name to reset it.
 
 **Edits never touch your originals.**
-- Settings for each edited photo are saved in a small `<photo>.infocus.json` file next to it, like Lightroom's .xmp files.
+- Settings for each edited photo are saved in a small `<photo>.photon.json` file next to it, like Lightroom's .xmp files.
 - Exports go to a new folder next to the one you opened: `<folder> - MLS` or `<folder> - Export`.
 
 **MLS export:**
-- puts the Infocus logo at the bottom right, matching the old Lightroom preset
+- puts your watermark logo at the bottom right, matching the old Lightroom preset
 - keeps each file at or under 2000 KB at JPEG quality 80 or better (on Lightroom's scale)
 - makes a photo slightly smaller only if it can't fit at full size
 
@@ -44,15 +44,15 @@ swift test                      # tests only
 There's also a command-line tool, which is handy for batch jobs:
 
 ```bash
-.build/release/studio-cli export "<folder>" mls      # or fullres; uses each photo's saved edits
+.build/release/photon-cli export "<folder>" mls      # or fullres; uses each photo's saved edits
 ```
 
 ## How it's built
 
 - **Structure:** SwiftPM with three targets:
-  - `StudioCore`: image maths, pipeline and export, all tested
-  - `InfocusStudio`: the SwiftUI app
-  - `studio-cli`: the command-line tool
+  - `PhotonCore`: image maths, pipeline and export, all tested
+  - `Photon`: the SwiftUI app
+  - `photon-cli`: the command-line tool
 - **Pipeline:** Core Image throughout. The custom Metal kernels (tone and bicubic perspective warp) are compiled at runtime, so the preview and the export use the same code.
 - **Transform maths:** ported from `../tools/perspective-fix`.
 - **MLS rules:** ported from `../tools/listing-export/watermark.py`.
