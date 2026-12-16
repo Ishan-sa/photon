@@ -35,10 +35,12 @@ public enum Operations {
             throw AgentError.notFound("No folder at \(folder.path).")
         }
         let fm = FileManager.default
-        let photos = try PhotoScanner.scan(folder).map { it in
+        let photos = try PhotoScanner.scan(folder, virtualCopies: true).map { it in
             let legacy = it.master.deletingLastPathComponent().appendingPathComponent(it.master.lastPathComponent + Sidecar.legacySuffix)
-            return ListedPhoto(path: it.master.path, name: it.master.lastPathComponent, raw: it.isRAW, companion: it.companion?.path,
-                               edited: fm.fileExists(atPath: Sidecar.url(for: it.master).path) || fm.fileExists(atPath: legacy.path))
+            // a sidecar can hold only snapshots, so look inside it (without touching it)
+            let edited = fm.fileExists(atPath: legacy.path) || (PhotoRef.peek(it.id).map { !$0.isDefault } ?? false)
+            return ListedPhoto(path: it.id.path, name: it.id.lastPathComponent, raw: it.isRAW, companion: it.companion?.path,
+                               copy: it.copyIndex, edited: edited)
         }
         return ToolOutput(["folder": .string(folder.path), "count": .number(Double(photos.count)), "photos": try JSON(encoding: photos)])
     }
@@ -54,7 +56,7 @@ public enum Operations {
 
     static func result(_ ref: PhotoRef, _ fields: [String: JSON]) -> JSON {
         var o = fields
-        o["photo"] = .string(ref.master.path)
+        o["photo"] = .string(ref.id.path)
         if let n = ref.note { o["note"] = .string(n) }
         return .object(o)
     }
@@ -674,11 +676,11 @@ public enum Operations {
             let u = path(p)
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir) else { throw AgentError.notFound("No file at \(u.path).") }
-            if isDir.boolValue { items += try PhotoScanner.scan(u); firstFolder = firstFolder ?? u }
+            if isDir.boolValue { items += try PhotoScanner.scan(u, virtualCopies: true); firstFolder = firstFolder ?? u }
             else { items.append(try PhotoRef.resolve(p).item); firstFolder = firstFolder ?? u.deletingLastPathComponent() }
         }
         var seen = Set<URL>()
-        items = items.filter { seen.insert($0.master).inserted }
+        items = items.filter { seen.insert($0.id).inserted }
         guard !items.isEmpty, let folder = firstFolder else { throw AgentError.notFound("No photos found in \(paths.joined(separator: ", ")).") }
 
         var o = ExportOptions()
@@ -694,7 +696,7 @@ public enum Operations {
         o.stripLocation = try a.bool("strip_location")
         let dest = try a.optString("out").map(path) ?? ExportNaming.defaultFolder(for: folder)
 
-        let jobs = items.map { ExportJob(item: $0, settings: (try? Sidecar.load(for: $0.master)) ?? EditSettings()) }
+        let jobs = items.map { ExportJob(item: $0, settings: (try? Sidecar.load(for: $0.id)) ?? EditSettings()) }
         let progress = exportProgress ?? { _, _ in }
         let results = try await Exporter(options: o).run(jobs, to: dest, progress: progress)
         let list = results.map { r -> JSON in

@@ -37,7 +37,7 @@ private func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] =
     return .object(o)
 }
 
-private let photo = prop("string", "Path to a photo (JPEG, HEIC, PNG, TIFF or camera RAW). For a RAW+JPEG pair either file works; edits go to the RAW, as in the app.")
+private let photo = prop("string", "Path to a photo (JPEG, HEIC, PNG, TIFF or camera RAW), or a virtual copy's id (photo.ARW.copy-1). For a RAW+JPEG pair either file works; edits go to the RAW, as in the app.")
 private let layerRef = prop(["string", "number"], "Layer index (0 = bottom), id, or unique name.")
 private let maskProp = prop(["array", "string", "object"], "Mask as specs combined in order: \(MaskSpec.help). Coordinates are fractions of the photo before crop. Or a full mask object as in get_settings.", ["items": ["type": "string"]])
 private let paramsProp = prop(["object", "string"], "Values for the adjustment, merged over its current ones (see list_layer_kinds for each kind's fields), e.g. {\"brightness\": 20} for brightnessContrast or {\"exposure\": 0.5} for develop.")
@@ -82,7 +82,7 @@ public enum Tools {
                 "replace": prop("boolean", "Start from no edits instead of the current settings."),
              ], required: ["photo"], positionals: ["photo", "patch"], aliases: [:], run: Operations.setSettings),
         Tool(name: "reset", command: "reset",
-             summary: "Removes all edits from a photo (deletes its sidecar).",
+             summary: "Removes all edits from a photo. Its sidecar is deleted, unless it holds snapshots or belongs to a virtual copy: then it stays, with default settings.",
              properties: ["photo": photo], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.reset),
         Tool(name: "list_layer_kinds", command: "kinds",
              summary: "Adjustment layer kinds with their default params, blend modes and the mask syntax.",
@@ -157,6 +157,32 @@ public enum Tools {
         Tool(name: "detect_people", command: "people",
              summary: "Finds the people on the photo, left to right, with their boxes and whether a face was found. The index is what a people mask uses, e.g. people:0:face+hair.",
              properties: ["photo": photo], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.detectPeople),
+        Tool(name: "list_copies", command: "copies",
+             summary: "The photo and its virtual copies (independent sets of edits for one image, like Lightroom's). A copy is named by its id, e.g. photo.ARW.copy-1, which every other tool accepts as `photo`.",
+             properties: ["photo": photo], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.listCopies),
+        Tool(name: "create_copy", command: "create-copy",
+             summary: "Makes a virtual copy of the photo, starting from this version's current settings (default) or from no edits. Returns the copy's id to use as `photo`.",
+             properties: ["photo": photo, "from": prop("string", "current (default) or original.", ["enum": ["current", "original"]])],
+             required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.createCopy),
+        Tool(name: "remove_copy", command: "remove-copy",
+             summary: "Removes a virtual copy (its sidecar goes to the Trash). The photo itself and its other versions aren't touched.",
+             properties: ["photo": prop("string", "The copy's id, e.g. photo.ARW.copy-2.")],
+             required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.removeCopy),
+        Tool(name: "list_snapshots", command: "snapshots",
+             summary: "The photo's snapshots (named versions of all its settings, saved in its sidecar), oldest first, with whether each matches the current settings.",
+             properties: ["photo": photo], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.listSnapshots),
+        Tool(name: "create_snapshot", command: "create-snapshot",
+             summary: "Saves the photo's current settings as a snapshot (named with the date and time unless `name` is given).",
+             properties: ["photo": photo, "name": prop("string", "Snapshot name.")],
+             required: ["photo"], positionals: ["photo", "name"], aliases: [:], run: Operations.createSnapshot),
+        Tool(name: "apply_snapshot", command: "apply-snapshot",
+             summary: "Puts a snapshot's settings on the photo (the snapshot itself stays).",
+             properties: ["photo": photo, "snapshot": prop(["string", "number"], "Snapshot index, id or name.")],
+             required: ["photo", "snapshot"], positionals: ["photo", "snapshot"], aliases: [:], run: Operations.applySnapshot),
+        Tool(name: "delete_snapshot", command: "delete-snapshot",
+             summary: "Deletes a snapshot.",
+             properties: ["photo": photo, "snapshot": prop(["string", "number"], "Snapshot index, id or name.")],
+             required: ["photo", "snapshot"], positionals: ["photo", "snapshot"], aliases: [:], run: Operations.deleteSnapshot),
         Tool(name: "straighten", command: "straighten",
              summary: "Upright with guides: give lines along edges that should end up straight (verticals of buildings, the horizon) and Photon solves rotate, vertical and horizontal perspective. Read guide coordinates off render_preview with view \"guides\" (the whole photo, upright, before transform and crop), where saved guides are drawn in red. Two or more vertical guides correct converging verticals.",
              properties: [

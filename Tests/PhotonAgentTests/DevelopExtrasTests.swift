@@ -135,3 +135,60 @@ private func fails(_ tool: String, _ args: JSON, _ fragment: String, sourceLocat
         #expect(r["count"] == 0 && r["people"] == [])
     }
 }
+
+@Suite struct VersionToolTests {
+    init() { _ = Sandbox.ready }
+
+    @Test func virtualCopiesAreIndependentVersions() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d)
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["exposure=0.5"]])
+        let c1 = try await Sandbox.call("create_copy", ["photo": .string(p.path)])
+        let id1 = try #require(c1["photo"]?.string)
+        #expect(id1.hasSuffix("a.jpg.copy-1") && c1["copy"] == 1)
+        let c2 = try await Sandbox.call("create_copy", ["photo": .string(p.path), "from": "original"])
+        let id2 = try #require(c2["photo"]?.string)
+        #expect(try PhotoRef.resolve(id1).settings().light.exposure == 0.5)        // copied the current settings
+        #expect(try PhotoRef.resolve(id2).settings() == EditSettings())
+        _ = try await Sandbox.call("set_settings", ["photo": .string(id1), "set": ["exposure=-1"]])
+        #expect(try Sidecar.load(for: p)?.light.exposure == 0.5)                    // the photo itself is untouched
+        let list = try await Sandbox.call("list_photos", ["folder": .string(d.path)])
+        #expect(list["photos"]?.array?.map { $0["copy"] ?? .null } == [.null, 1, 2])
+        let copies = try await Sandbox.call("list_copies", ["photo": .string(id2)])
+        #expect(copies["versions"]?.array?.count == 3)
+        // exports include the copies, named like the app names them
+        let out = d.appendingPathComponent("out")
+        let ex = try await Sandbox.call("export", ["paths": [.string(d.path)], "out": .string(out.path)])
+        #expect(Set(ex["results"]?.array?.compactMap { $0["name"]?.string } ?? []) == ["a.jpg", "a-copy-1.jpg", "a-copy-2.jpg"])
+        _ = try await Sandbox.call("remove_copy", ["photo": .string(id2)])
+        #expect(VirtualCopy.indices(of: p) == [1])
+        await fails("remove_copy", ["photo": .string(p.path)], "not a virtual copy")
+        await fails("photo_info", ["photo": .string(p.path + ".copy-7")], "no virtual copy 7")
+    }
+
+    @Test func snapshotsSurviveResetAndApply() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d)
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["exposure=0.5"]])
+        _ = try await Sandbox.call("create_snapshot", ["photo": .string(p.path), "name": "Bright"])
+        _ = try await Sandbox.call("create_snapshot", ["photo": .string(p.path)])
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["exposure=2"]])
+        let list = try await Sandbox.call("list_snapshots", ["photo": .string(p.path)])
+        #expect(list["snapshots"]?.array?.count == 2)
+        #expect(list["snapshots"]?.array?.first?["name"] == "Bright" && list["snapshots"]?.array?.first?["matchesCurrent"] == false)
+        // reset keeps the sidecar because it holds snapshots
+        _ = try await Sandbox.call("reset", ["photo": .string(p.path)])
+        #expect(FileManager.default.fileExists(atPath: Sidecar.url(for: p).path) && Sidecar.snapshots(for: p).count == 2)
+        _ = try await Sandbox.call("apply_snapshot", ["photo": .string(p.path), "snapshot": "bright"])
+        #expect(try Sidecar.load(for: p)?.light.exposure == 0.5)
+        await fails("apply_snapshot", ["photo": .string(p.path), "snapshot": "Dim"], "No snapshot")
+        _ = try await Sandbox.call("delete_snapshot", ["photo": .string(p.path), "snapshot": 1])
+        _ = try await Sandbox.call("delete_snapshot", ["photo": .string(p.path), "snapshot": "Bright"])
+        let after = try Sidecar.load(for: p)
+        #expect(Sidecar.snapshots(for: p).isEmpty && after?.light.exposure == 0.5)
+        // snapshots of a virtual copy live in the copy's sidecar
+        let c = try await Sandbox.call("create_copy", ["photo": .string(p.path)])
+        _ = try await Sandbox.call("create_snapshot", ["photo": c["photo"]!, "name": "Copy look"])
+        #expect(Sidecar.snapshots(for: p).isEmpty && Sidecar.snapshots(for: URL(fileURLWithPath: c["photo"]!.string!)).count == 1)
+        let info = try await Sandbox.call("photo_info", ["photo": c["photo"]!])
+        #expect(info["copy"] == 1 && info["snapshots"] == 1 && info["image"]?.string == p.standardizedFileURL.path)
+    }
+}

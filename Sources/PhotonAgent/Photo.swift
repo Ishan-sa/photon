@@ -4,16 +4,27 @@ import ImageIO
 import PhotonCore
 
 /// A photo named by an agent, resolved the way the app sees it: the JPEG half of a RAW+JPEG
-/// pair is edited through its RAW, so edits land in the sidecar the app reads.
+/// pair is edited through its RAW, so edits land in the sidecar the app reads. A virtual copy is
+/// named by its id, `photo.ARW.copy-N` (no such file: its edits are in `photo.ARW.copy-N.photon.json`).
 public struct PhotoRef: Sendable {
     public let item: PhotoItem
     public let requested: URL
+    /// The image file the pixels come from.
     public var master: URL { item.master }
+    /// What the edits belong to: the photo, or the virtual copy's id.
+    public var id: URL { item.id }
 
     public static func resolve(_ path: String) throws -> PhotoRef {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else {
+            if let (photo, n) = VirtualCopy.parse(url), FileManager.default.fileExists(atPath: photo.path) {
+                let base = try resolve(photo.path)
+                guard VirtualCopy.indices(of: base.master).contains(n) else {
+                    throw AgentError.notFound("\(base.master.lastPathComponent) has no virtual copy \(n) (list_copies shows them).")
+                }
+                return PhotoRef(item: base.item.virtualCopy(n), requested: url)
+            }
             throw AgentError.notFound("No file at \(url.path).")
         }
         guard !isDir.boolValue else { throw AgentError.badArgument("\(url.path) is a folder; name a photo.") }
@@ -29,16 +40,26 @@ public struct PhotoRef: Sendable {
         return PhotoRef(item: PhotoItem(master: url), requested: url)
     }
 
+    /// The photo itself when this is a virtual copy.
+    public var original: PhotoItem { PhotoItem(master: item.master, companion: item.companion) }
+
     static let supported = (PhotoScanner.rasterExtensions.sorted() + PhotoScanner.rawExtensions.sorted()).joined(separator: ", ")
 
-    public func settings() throws -> EditSettings { try Sidecar.load(for: master) ?? EditSettings() }
-    public func save(_ e: EditSettings) throws { try Sidecar.save(e, for: master) }
+    public func settings() throws -> EditSettings { try Sidecar.load(for: id) ?? EditSettings() }
+    /// Saves the settings; the sidecar's snapshots are kept.
+    public func save(_ e: EditSettings) throws { try Sidecar.save(e, for: id) }
     public func source() throws -> SourceImage { try SourceImage(url: master, isRAW: item.isRAW) }
 
     /// Set when the agent named the JPEG of a pair: the edits went to the RAW.
     public var note: String? {
-        requested.resolvingSymlinksInPath() == master.resolvingSymlinksInPath() ? nil
-            : "\(requested.lastPathComponent) is the JPEG of a RAW+JPEG pair; Photon edits \(master.lastPathComponent)."
+        requested.resolvingSymlinksInPath() == id.resolvingSymlinksInPath() ? nil
+            : "\(requested.lastPathComponent) is the JPEG of a RAW+JPEG pair; Photon edits \(id.lastPathComponent)."
+    }
+
+    /// The settings in a sidecar without side effects (an unreadable file is left alone).
+    static func peek(_ id: URL) -> EditSettings? {
+        guard let d = try? Data(contentsOf: Sidecar.url(for: id)) else { return nil }
+        return try? JSONDecoder().decode(EditSettings.self, from: d)
     }
 }
 
@@ -49,6 +70,8 @@ public struct ListedPhoto: Codable, Sendable {
     public var name: String
     public var raw: Bool
     public var companion: String?
+    /// Virtual copy number (its path is the copy's id).
+    public var copy: Int?
     public var edited: Bool
 }
 
@@ -78,6 +101,11 @@ public struct LayerSummary: Codable, Sendable {
 public struct PhotoInfo: Codable, Sendable {
     public var path: String
     public var note: String?
+    /// For a virtual copy: its number and the photo it's a copy of.
+    public var copy: Int?
+    public var image: String
+    public var copies: [Int]
+    public var snapshots: Int
     public var companion: String?
     public var raw: Bool
     public var sidecar: String?
@@ -105,9 +133,10 @@ extension PhotoRef {
         let src = try source()
         let e = try settings()
         let working = e.workingSize(src.size), out = Pipeline.outputSize(src, e)
-        let side = Sidecar.url(for: master)
+        let side = Sidecar.url(for: id)
         return PhotoInfo(
-            path: master.path, note: note, companion: item.companion?.path, raw: item.isRAW,
+            path: id.path, note: note, copy: item.copyIndex, image: master.path, copies: VirtualCopy.indices(of: master),
+            snapshots: Sidecar.snapshots(for: id).count, companion: item.companion?.path, raw: item.isRAW,
             sidecar: FileManager.default.fileExists(atPath: side.path) ? side.path : nil,
             width: Int(src.size.width), height: Int(src.size.height),
             workingWidth: Int(working.width), workingHeight: Int(working.height),
