@@ -193,6 +193,20 @@ struct OptionsBar: View {
     @Bindable var model: LibraryModel
 
     var body: some View {
+        // In a narrow photo column the options keep their size and run off the edge (clipped)
+        // instead of squeezing their labels onto two lines.
+        ViewThatFits(in: .horizontal) {
+            bar
+            bar.fixedSize(horizontal: true, vertical: false)
+        }
+        .frame(height: 34)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .background(Color(white: 0.14))
+        .disabled(model.source == nil)
+    }
+
+    private var bar: some View {
         HStack(spacing: 14) {
             Image(systemName: model.tool.symbol).foregroundStyle(.secondary)
             Text(model.tool.label).font(.callout.weight(.medium))
@@ -259,9 +273,6 @@ struct OptionsBar: View {
                 .disabled(model.selectedLayer?.mask == nil)
         }
         .padding(.horizontal, 12)
-        .frame(height: 34)
-        .background(Color(white: 0.14))
-        .disabled(model.source == nil)
     }
 
     private var paintNote: some View {

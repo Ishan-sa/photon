@@ -14,13 +14,9 @@ struct ProfileControls: View {
         HStack {
             Text("Treatment").font(.callout)
             Spacer()
-            Picker("", selection: Binding(get: { light.isMonochrome }, set: { mono in
-                model.change { $0.light.setTreatment(monochrome: mono) }
-            })) {
-                Text("Color").tag(false)
-                Text("Black & White").tag(true)
-            }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.small).frame(width: 170)
+            FitSegmented(selection: Binding(get: { light.isMonochrome ? 1 : 0 }, set: { v in
+                model.change { $0.light.setTreatment(monochrome: v == 1) }
+            }), labels: ["Color", "Black & White"], short: ["Color", "B&W"], stretch: false)
         }
         HStack(spacing: 6) {
             Text("Profile").font(.callout)
@@ -31,7 +27,7 @@ struct ProfileControls: View {
                 Divider()
                 Button("Browse…") { browsing = true }
             }
-            .controlSize(.small).frame(width: 150)
+            .controlSize(.small).frame(maxWidth: 150)
             Button { browsing.toggle() } label: { Image(systemName: "square.grid.2x2") }
                 .buttonStyle(.borderless).controlSize(.small).help("Profile Browser")
                 .popover(isPresented: $browsing, arrowEdge: .leading) { ProfileBrowser(model: model) }

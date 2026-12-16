@@ -99,10 +99,7 @@ private struct AdjustmentControls: View {
 
         case .colorBalance(let p):
             let b = bind(p) { .colorBalance($0) }
-            Picker("", selection: $tone) {
-                Text("Shadows").tag(0); Text("Midtones").tag(1); Text("Highlights").tag(2)
-            }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            FitSegmented(selection: $tone, labels: ["Shadows", "Midtones", "Highlights"], short: ["Shadows", "Mids", "Lights"])
             let t: Binding<[Double]> = [b.shadows, b.midtones, b.highlights][tone]
             slider("Cyan ↔ Red", t[0], -100...100)
             slider("Magenta ↔ Green", t[1], -100...100)
@@ -213,10 +210,7 @@ private struct AdjustmentControls: View {
     }
 
     private func channelPicker(_ names: [String]) -> some View {
-        Picker("", selection: Binding(get: { min(channel, names.count - 1) }, set: { channel = $0 })) {
-            ForEach(Array(names.enumerated()), id: \.offset) { i, n in Text(n).tag(i) }
-        }
-        .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+        FitSegmented(selection: Binding(get: { min(channel, names.count - 1) }, set: { channel = $0 }), labels: names)
     }
 }
 

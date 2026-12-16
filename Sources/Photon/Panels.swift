@@ -1,94 +1,152 @@
 import PhotonCore
 import SwiftUI
 
-/// Right-hand editing panel: histogram, Presets, Basic, HSL / Color, Detail, Lens Corrections,
-/// Transform, Effects, Crop (Lightroom's order).
-struct EditPanel: View {
-    @Bindable var model: LibraryModel
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let item = model.current {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.master.lastPathComponent + (item.copyLabel.map { "  ·  " + $0 } ?? ""))
-                                .font(.headline).lineLimit(1).truncationMode(.middle)
-                            if let s = model.source {
-                                Text("\(Int(model.edit.workingSize(s.size).width)) × \(Int(model.edit.workingSize(s.size).height))\(item.isRAW ? "  ·  RAW" : "")")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        Button("Reset All") { model.resetAll() }.controlSize(.small).disabled(model.edit.isDefault)
-                    }
-                    HistogramPanel(model: model)
-                    LayersPanel(model: model)
-                    if let layer = model.selectedLayer {
-                        LayerProperties(model: model, layer: layer)
-                    } else {
-                        PresetsSection(model: model)
-                        BasicSection(model: model)
-                        ToneCurveSection(model: model)
-                        HSLSection(model: model)
-                        PointColorSection(model: model)
-                        ColorGradingSection(model: model)
-                        DetailSection(model: model)
-                        LensSection(model: model)
-                        TransformSection(model: model)
-                        EffectsSection(model: model)
-                        CalibrationSection(model: model)
-                        CropSection(model: model)
-                        SnapshotsSection(model: model)
-                        HistorySection(model: model)
-                    }
-                } else {
-                    Text("No photo selected").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
-                }
-            }
-            .padding(14)
-        }
-        .frame(width: 320)
-        .background(Color(white: 0.15))
-        .disabled(model.source == nil)
-    }
-}
-
+/// A panel card: a header (fold chevron, title, Reset) over its controls.
+///
+/// Inside a dock or a floating window (`panelHost` set) the top-level section is that panel's
+/// chrome: drag the header to move the panel, its menu moves, floats or closes it, and folding
+/// is remembered in the workspace. Sections inside another section (the Properties panel's
+/// Develop stack, a layer's Mask) draw as lighter inline groups.
 struct PanelSection<Content: View>: View {
     let title: String
     var reset: (() -> Void)?
+    var accessory: AnyView?
     @ViewBuilder var content: Content
-    /// Click the title to fold a section away; remembered between launches.
-    @AppStorage private var collapsed: Bool
+    /// Folding for sections outside the workspace (and nested ones); remembered between launches.
+    @AppStorage private var storedCollapsed: Bool
+    @Environment(\.panelHost) private var host
+    @Environment(\.panelDepth) private var depth
+    @Environment(\.panelWidth) private var width
+    @State private var hovering = false
 
-    init(title: String, reset: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+    init(title: String, reset: (() -> Void)? = nil, accessory: AnyView? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
         self.reset = reset
+        self.accessory = accessory
         self.content = content()
-        _collapsed = AppStorage(wrappedValue: false, "panel.collapsed.\(title)")
+        _storedCollapsed = AppStorage(wrappedValue: false, "panel.collapsed.\(title)")
+    }
+
+    private var workspace: WorkspaceController { .shared }
+    /// The workspace panel this section is the chrome of.
+    private var hosted: PanelHost? { depth == 0 ? host : nil }
+
+    private var collapsed: Bool {
+        guard let hosted else { return storedCollapsed }
+        return !hosted.floating && workspace.layout.collapsed.contains(hosted.id)
+    }
+
+    private func toggle() {
+        withAnimation(.easeOut(duration: 0.15)) {
+            if let hosted { workspace.update(animated: false) { $0.toggleCollapsed(hosted.id) } } else { storedCollapsed.toggle() }
+        }
     }
 
     var body: some View {
+        if depth > 0 { nested } else { card }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) { collapsed.toggle() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
-                            .rotationEffect(.degrees(collapsed ? 0 : 90))
-                        Text(title.uppercased()).font(.caption.weight(.semibold)).tracking(0.8)
+            header
+            if !collapsed {
+                content.environment(\.panelDepth, depth + 1)
+            }
+        }
+        .padding(hosted?.floating == true ? 10 : 12)
+        .frame(width: width, alignment: .leading)
+        .background(hosted?.floating == true ? Color.clear : Color(white: 0.19), in: RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .opacity(hosted.map { workspace.drag?.id == $0.id } == true ? 0.35 : 1)
+        .background {
+            if let hosted, !hosted.floating {
+                GeometryReader { g in
+                    Color.clear.preference(key: PanelFrameKey.self, value: [hosted.id: g.frame(in: .named(WorkspaceController.space))])
+                }
+            }
+        }
+        .onHover { hovering = $0 }
+    }
+
+    private var titleLabel: some View {
+        HStack(spacing: 5) {
+            if hosted?.floating != true {
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+            }
+            Text(title.uppercased()).font(.caption.weight(.semibold)).tracking(0.8).lineLimit(1)
+        }
+        .foregroundStyle(.secondary)
+        .layoutPriority(1)
+    }
+
+    @ViewBuilder private var header: some View {
+        if let hosted {
+            HStack(spacing: 6) {
+                if !hosted.floating {                 // a floating window's title bar names it
+                    titleLabel.overlay { grip(hosted) }
+                }
+                if let accessory { accessory }
+                Color.clear.frame(minWidth: 4, maxWidth: .infinity).overlay { grip(hosted) }
+                if let reset, !collapsed { Button("Reset", action: reset).buttonStyle(.link).font(.caption) }
+                if hosted.floating {
+                    Button { workspace.update { $0.dockPanel(hosted.id) } } label: {
+                        Image(systemName: "rectangle.righthalf.inset.filled").font(.system(size: 11))
                     }
-                    .foregroundStyle(.secondary).contentShape(Rectangle())
+                    .buttonStyle(.borderless).help("Dock: put this panel back in the \(workspace.layout.homeDock(of: hosted.id).label.lowercased()) panel")
+                }
+                PanelMenu(id: hosted.id, floating: hosted.floating)
+                    .opacity(hovering || hosted.floating ? 1 : 0)
+            }
+            .frame(minHeight: 16)
+            .contextMenu { PanelMenuItems(id: hosted.id, floating: hosted.floating) }
+            .help(hosted.floating ? "" : "Click to fold. Drag to move the panel; drop it on the photo to float it.")
+        } else {
+            HStack {
+                Button(action: toggle) {
+                    titleLabel.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                if let accessory { accessory }
                 Spacer()
                 if let reset, !collapsed { Button("Reset", action: reset).buttonStyle(.link).font(.caption) }
             }
-            if !collapsed { content }
         }
-        .padding(12)
-        .background(Color(white: 0.19), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// The header's grab areas: click folds, drag moves the panel (docked panels only).
+    @ViewBuilder private func grip(_ hosted: PanelHost) -> some View {
+        if hosted.floating {
+            Color.clear
+        } else {
+            MouseTracker(cursor: workspace.drag?.id == hosted.id ? .closedHand : nil, threshold: 4,
+                         onClick: toggle,
+                         onDrag: { workspace.dragMoved(hosted.id, $0) },
+                         onEnd: { workspace.dragEnded($0) })
+        }
+    }
+
+    /// A group inside another panel: a slim header and its controls, no card.
+    private var nested: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button(action: toggle) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+                            .rotationEffect(.degrees(collapsed ? 0 : 90))
+                        Text(title).font(.callout.weight(.semibold)).lineLimit(1)
+                    }
+                    .foregroundStyle(.primary.opacity(0.85)).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if let accessory { accessory }
+                Spacer()
+                if let reset, !collapsed { Button("Reset", action: reset).buttonStyle(.link).font(.caption) }
+            }
+            if !collapsed { content.environment(\.panelDepth, depth + 1) }
+        }
+        .padding(.top, 4)
+        .padding(.bottom, collapsed ? 0 : 4)
     }
 }
 
@@ -231,7 +289,7 @@ struct CropSection: View {
                 })) {
                     ForEach(CropRatio.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                .labelsHidden().frame(width: 110).controlSize(.small)
+                .labelsHidden().frame(maxWidth: 110).controlSize(.small)
             }
             if model.mode == .crop {
                 Text("Drag the corners or the box. Press Return when done.")
@@ -276,10 +334,7 @@ struct HSLSection: View {
 
     private var colorMixer: some View {
         PanelSection(title: "HSL / Color", reset: { model.change { $0.hsl = HSLParams() } }) {
-            Picker("", selection: $tab) {
-                ForEach(tabs.indices, id: \.self) { Text(tabs[$0]).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            FitSegmented(selection: $tab, labels: tabs, short: ["Hue", "Sat", "Lum"])
             ForEach(ColorBand.allCases) { band in
                 SliderRow(model: model, title: band.label, key: key(band), range: -100...100, dot: band.swatch)
             }
@@ -315,5 +370,34 @@ struct DetailSection: View {
             SliderRow(model: model, title: "Luminance", key: \.detail.noiseLuminance, range: 0...100)
             SliderRow(model: model, title: "Color", key: \.detail.noiseColor, range: 0...100)
         }
+    }
+}
+
+/// A segmented picker that fits its panel: full labels, then short ones, then a pop-up menu,
+/// whichever fits the width it gets (a segmented control can't shrink below its labels).
+struct FitSegmented: View {
+    @Binding var selection: Int
+    let labels: [String]
+    var short: [String]?
+    /// Fill the row (like a plain segmented control), or keep to the labels' width.
+    var stretch = true
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            segmented(labels)
+            if let short { segmented(short) }
+            Picker("", selection: $selection) {
+                ForEach(labels.indices, id: \.self) { Text(labels[$0]).tag($0) }
+            }
+            .labelsHidden().controlSize(.small)
+        }
+    }
+
+    @ViewBuilder private func segmented(_ names: [String]) -> some View {
+        let p = Picker("", selection: $selection) {
+            ForEach(names.indices, id: \.self) { Text(names[$0]).tag($0) }
+        }
+        .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+        if stretch { p } else { p.fixedSize() }
     }
 }
