@@ -67,6 +67,9 @@ public enum Operations {
         "vignette": ["effects", "vignetteAmount"], "grain": ["effects", "grainAmount"],
         "lensProfile": ["lens", "profile"], "defringe": ["lens", "removeChromaticAberration"],
         "chromaticAberration": ["lens", "removeChromaticAberration"],
+        "kelvin": ["light", "whiteBalance", "kelvin"], "kelvinTint": ["light", "whiteBalance", "tint"],
+        "profile": ["light", "profile", "name"], "profileAmount": ["light", "profile", "amount"],
+        "monochrome": ["light", "treatment", "monochrome"],
     ]
     static let hslProps = ["hue", "saturation", "luminance"]
     static func band(_ name: String) -> Int? {
@@ -81,6 +84,11 @@ public enum Operations {
         if let p = shortKeys[k] { return p }
         if k.contains(".") {
             var p = k.split(separator: ".").map(String.init)
+            if let full = prefixAliases[p[0]] { p = full.split(separator: ".").map(String.init) + p.dropFirst() }   // curve.lights
+            if p.count == 4, p[0] == "light", p[1] == "treatment", p[2] == "mix", Int(p[3]) == nil {             // mix.red
+                guard let i = band(p[3]) else { throw AgentError.badArgument("“\(k)”: no colour band “\(p[3])” (use \(bandNames)).") }
+                p[3] = String(i)
+            }
             if p.count == 2, hslProps.contains(p[0]) { p.insert("hsl", at: 0) }     // saturation.blue
             if p.count == 3, p[0] == "hsl", hslProps.contains(p[1]), Int(p[2]) == nil {
                 guard let i = band(p[2]) else { throw AgentError.badArgument("“\(k)”: no colour band “\(p[2])” (use \(bandNames)).") }
@@ -88,7 +96,7 @@ public enum Operations {
             }
             return p
         }
-        let d = try JSON(encoding: EditSettings())
+        let d = try schema()
         let top = d.object ?? [:]
         // groups of plain values, Develop's own first
         let groups = ["light", "transform", "crop"] + top.keys.sorted().filter { top[$0]?.object != nil && !["light", "transform", "crop"].contains($0) }
@@ -122,16 +130,17 @@ public enum Operations {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         let current = try ref.settings()
         let replace = try a.bool("replace")
-        var tree = try JSON(encoding: replace ? EditSettings() : current)
+        var tree = try filled(try JSON(encoding: replace ? EditSettings() : current))
         var leaves: [[String]] = []
         let patch = try objectArgument(a.raw["patch"], "patch")
         let sets = try assignments(a)
-        guard patch != nil || !sets.isEmpty || replace else {
+        let curveSets = try curves(a)
+        guard patch != nil || !sets.isEmpty || !curveSets.isEmpty || replace else {
             throw AgentError.badArgument("Give a settings patch (JSON) and/or set key=value pairs.")
         }
         if var patch {
             patch = try bandsToArrays(patch, current: tree)
-            try JSON(encoding: EditSettings()).merging(tree).checkKeys(of: patch)
+            try tree.checkKeys(of: patch)
             tree = tree.merging(patch)
             leaves += Self.leaves(patch)
         }
@@ -140,11 +149,16 @@ public enum Operations {
             tree = try tree.setting(p, to: v)
             if v.object == nil && v.array == nil { leaves.append(p) }
         }
+        for (channel, pts) in curveSets { tree = try tree.setting(["toneCurve", channel], to: pts) }
         try checkRanges(tree)
+        try checkDevelopRanges(tree)
         let e = try decodeSettings(tree, checking: leaves)
         try validate(e)
         try ref.save(e)
-        return ToolOutput(result(ref, ["settings": try JSON(encoding: e)]))
+        var out = ["settings": try JSON(encoding: e)]
+        let w = warnings(e, isRAW: ref.item.isRAW)
+        if !w.isEmpty { out["warnings"] = .array(w.map { .string($0) }) }
+        return ToolOutput(result(ref, out))
     }
 
     /// Paths of the plain values in a patch (not descending into arrays).
@@ -170,7 +184,7 @@ public enum Operations {
         if e.layers.count != given {
             throw AgentError.badArgument("Only \(e.layers.count) of \(given) layers could be read; check the layers against get_settings output.")
         }
-        let back = try JSON(encoding: e)
+        let back = try filled(try JSON(encoding: e))
         for p in leaves {
             let want = value(tree, at: p), got = value(back, at: p)
             if want != got {
@@ -246,7 +260,8 @@ public enum Operations {
     static func validate(_ e: EditSettings) throws {
         let check = checkRange
         for (k, v) in try JSON(encoding: e.light).object ?? [:] {
-            try check("light.\(k)", v.number ?? 0, k == "exposure" ? -5...5 : -100...100)
+            guard let n = v.number else { continue }      // whiteBalance, profile and treatment have their own checks
+            try check("light.\(k)", n, k == "exposure" ? -5...5 : -100...100)
         }
         for (k, v) in try JSON(encoding: e.transform).object ?? [:] {
             if let r = transformRanges[k], let n = v.number { try check("transform.\(k)", n, r) }
@@ -395,22 +410,44 @@ public enum Operations {
         c.isFull ? CGPoint(x: x, y: y) : CGPoint(x: c.x + x * c.w, y: c.y + y * c.h)
     }
 
+    /// White balance like the Basic panel's menu and eyedropper. A RAW gets absolute Kelvin and
+    /// tint (relative sliders back to 0); other photos get the relative temperature and tint.
     static func autoWhiteBalance(_ a: Arguments) throws -> ToolOutput {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         let src = try ref.source()
         var e = try ref.settings()
-        let wb: (temperature: Double, tint: Double)
+        let isRAW = src.asShotWhiteBalance != nil
+        let modeName: String
         if let v = a.raw["point"], !v.isNull {
             let n = try a.numbers(v, "point")
             guard n.count == 2, n.allSatisfy({ (0...1).contains($0) }) else { throw AgentError.badArgument("“point” is x,y as fractions (0…1) of the edited view.") }
-            wb = AutoWhiteBalance.estimate(src, e, at: uncrop(n[0], n[1], e.crop))
+            var l = AutoWhiteBalance.neutral(src, e, at: uncrop(n[0], n[1], e.crop))
+            l.whiteBalance.mode = isRAW ? .custom : nil
+            e.light.takeWhiteBalance(from: l)
+            modeName = "point"
         } else {
-            wb = AutoWhiteBalance.estimate(src, light: e.light)
+            let name = try a.optString("mode") ?? "auto"
+            let menu = WhiteBalanceMode.menu(isRAW: isRAW)
+            guard let mode = WhiteBalanceMode(rawValue: name), mode != .custom, menu.contains(mode) else {
+                let offered = menu.filter { $0 != .custom }.map(\.rawValue).joined(separator: ", ")
+                throw AgentError.badArgument("“mode” on this photo is one of \(offered)\(isRAW ? "" : " (light sources need a RAW)"), or give a point. Set a custom Kelvin with set_settings kelvin=….")
+            }
+            switch mode {
+            case .asShot: e.light.resetWhiteBalance()
+            case .auto: e.light.takeWhiteBalance(from: AutoWhiteBalance.auto(src, light: e.light))
+            default:
+                guard let p = mode.preset else { throw AgentError.badArgument("“\(name)” has no preset values.") }
+                e.light.setRAWWhiteBalance(kelvin: p.kelvin, tint: p.tint, mode: mode)
+            }
+            modeName = mode.rawValue
         }
-        e.light.temperature = wb.temperature
-        e.light.tint = wb.tint
+        try validate(e)
         try ref.save(e)
-        return ToolOutput(result(ref, ["temperature": .number(wb.temperature), "tint": .number(wb.tint)]))
+        var o: [String: JSON] = ["mode": .string(modeName), "temperature": .number(e.light.temperature), "tint": .number(e.light.tint)]
+        if let wb = src.whiteBalance(e.light) {
+            o["kelvin"] = .number((wb.kelvin).rounded()); o["kelvinTint"] = .number((wb.tint * 10).rounded() / 10)
+        }
+        return ToolOutput(result(ref, o))
     }
 
     static func straighten(_ a: Arguments) throws -> ToolOutput {

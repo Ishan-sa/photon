@@ -1,0 +1,91 @@
+import Foundation
+import Testing
+@testable import PhotonAgent
+@testable import PhotonCore
+
+private func fails(_ tool: String, _ args: JSON, _ fragment: String, sourceLocation: SourceLocation = #_sourceLocation) async {
+    do {
+        _ = try await Sandbox.call(tool, args)
+        Issue.record("expected an error mentioning \(fragment)", sourceLocation: sourceLocation)
+    } catch {
+        #expect(error.localizedDescription.contains(fragment), "\(error.localizedDescription)", sourceLocation: sourceLocation)
+    }
+}
+
+@Suite struct ToneAndColorSectionTests {
+    init() { _ = Sandbox.ready }
+
+    @Test func toneCurveKeysAndPoints() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d)
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["curve.lights=20", "toneCurve.darks=-10", "shadowSplit=20"],
+                                                    "curve": ["rgb=0,0;192,210;64,50;255,255"]])
+        var e = try #require(try Sidecar.load(for: p))
+        #expect(e.toneCurve.lights == 20 && e.toneCurve.darks == -10 && e.toneCurve.shadowSplit == 20)
+        #expect(e.toneCurve.rgb == [CurvePoint(0, 0), CurvePoint(64, 50), CurvePoint(192, 210), CurvePoint(255, 255)])   // sorted
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "curve": ["blue": [[0, 10], [255, 240]]]])
+        e = try #require(try Sidecar.load(for: p))
+        #expect(e.toneCurve.blue == [CurvePoint(0, 10), CurvePoint(255, 240)] && e.toneCurve.lights == 20)
+        let photo = JSON.string(p.path)
+        await fails("set_settings", ["photo": photo, "set": ["toneCurve.midSplit=10"]], "in order")
+        await fails("set_settings", ["photo": photo, "set": ["curve.highlights=101"]], "toneCurve.highlights")
+        await fails("set_settings", ["photo": photo, "curve": ["rgb=0,0;300,10"]], "toneCurve.rgb.1.x")
+        await fails("set_settings", ["photo": photo, "curve": ["rgb=0,0;0,10"]], "different x")
+        await fails("set_settings", ["photo": photo, "curve": ["rgb=5,5"]], "at least 2")
+        await fails("set_settings", ["photo": photo, "curve": ["alpha=0,0;255,255"]], "No tone curve")
+    }
+
+    @Test func colorGradingAndCalibration() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d)
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["grading.shadows.hue=210", "grading.shadows.saturation=30",
+            "colorGrading.highlights.luminance=-10", "blending=60", "balance=-20", "redHue=12", "blueSaturation=25", "shadowsTint=-5"]])
+        let e = try #require(try Sidecar.load(for: p))
+        #expect(e.colorGrading.shadows == GradeWheel(hue: 210, saturation: 30))
+        #expect(e.colorGrading.highlights.luminance == -10 && e.colorGrading.blending == 60 && e.colorGrading.balance == -20)
+        #expect(e.calibration.redHue == 12 && e.calibration.blueSaturation == 25 && e.calibration.shadowsTint == -5)
+        let photo = JSON.string(p.path)
+        await fails("set_settings", ["photo": photo, "set": ["grading.midtones.hue=361"]], "colorGrading.midtones.hue")
+        await fails("set_settings", ["photo": photo, "set": ["grading.global.saturation=-1"]], "colorGrading.global.saturation")
+        await fails("set_settings", ["photo": photo, "set": ["blending=101"]], "colorGrading.blending")
+        await fails("set_settings", ["photo": photo, "set": ["greenHue=-101"]], "calibration.greenHue")
+    }
+}
+
+@Suite struct BasicPanelToolTests {
+    init() { _ = Sandbox.ready }
+
+    @Test func profileTreatmentAndKelvinKeys() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d)
+        let r = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["profile=vivid", "profileAmount=120", "monochrome=true", "mix.blue=-20", "kelvin=5600", "kelvinTint=4"]])
+        let e = try #require(try Sidecar.load(for: p))
+        #expect(e.light.profile == ProfileSetting(name: "vivid", amount: 120))
+        #expect(e.light.treatment.monochrome && e.light.treatment.mix[ColorBand.blue.rawValue] == -20)
+        #expect(e.light.whiteBalance.kelvin == 5600 && e.light.whiteBalance.tint == 4)
+        #expect(r["warnings"]?.array?.first?.string?.contains("RAW") == true)        // Kelvin doesn't apply to a JPEG
+        // a patch reaches the parts the sidecar leaves out while they're default
+        let q = Sandbox.photo(d, "b.jpg")
+        _ = try await Sandbox.call("set_settings", ["photo": .string(q.path), "patch": ["light": ["treatment": ["mix": [1, 2, 3, 4, 5, 6, 7, 8]], "whiteBalance": ["mode": "daylight"]]]])
+        #expect(try Sidecar.load(for: q)?.light.treatment.mix == [1, 2, 3, 4, 5, 6, 7, 8])
+        #expect(try Sidecar.load(for: q)?.light.whiteBalance.mode == .daylight)
+        let photo = JSON.string(p.path)
+        await fails("set_settings", ["photo": photo, "set": ["kelvin=1999"]], "light.whiteBalance.kelvin")
+        await fails("set_settings", ["photo": photo, "set": ["kelvinTint=151"]], "light.whiteBalance.tint")
+        await fails("set_settings", ["photo": photo, "set": ["light.whiteBalance.mode=sunny"]], "light.whiteBalance.mode")
+        await fails("set_settings", ["photo": photo, "set": ["profile=sepia"]], "Unknown profile")
+        await fails("set_settings", ["photo": photo, "set": ["profileAmount=201"]], "light.profile.amount")
+        await fails("set_settings", ["photo": photo, "set": ["mix.teal=3"]], "teal")
+        await fails("set_settings", ["photo": photo, "patch": ["light": ["treatment": ["mix": [1, 2]]]]], "8 numbers")
+    }
+
+    @Test func whiteBalanceModesOnAJPEG() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d, tint: (40, 10, -30))
+        let r = try await Sandbox.call("auto_white_balance", ["photo": .string(p.path), "mode": "auto"])
+        #expect(r["mode"] == "auto" && r["kelvin"] == nil)                // relative sliders on a JPEG
+        #expect((try Sidecar.load(for: p)?.light.temperature ?? 0) < -5)
+        await fails("auto_white_balance", ["photo": .string(p.path), "mode": "tungsten"], "need a RAW")
+        await fails("auto_white_balance", ["photo": .string(p.path), "mode": "custom"], "kelvin")
+        _ = try await Sandbox.call("auto_white_balance", ["photo": .string(p.path), "mode": "asShot"])
+        #expect(try PhotoRef.resolve(p.path).settings().light.temperature == 0)
+        let info = try await Sandbox.call("photo_info", ["photo": .string(p.path)])
+        #expect(info["asShotWhiteBalance"] == nil && info["whiteBalance"] == nil)
+    }
+}

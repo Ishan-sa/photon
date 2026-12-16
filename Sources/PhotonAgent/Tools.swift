@@ -1,4 +1,5 @@
 import Foundation
+import PhotonCore
 
 /// One operation, as an MCP tool and as a photon-cli subcommand.
 public struct Tool: Sendable {
@@ -41,6 +42,24 @@ private let layerRef = prop(["string", "number"], "Layer index (0 = bottom), id,
 private let maskProp = prop(["array", "string", "object"], "Mask as specs combined in order: \(MaskSpec.help). Coordinates are fractions of the photo before crop. Or a full mask object as in get_settings.", ["items": ["type": "string"]])
 private let paramsProp = prop(["object", "string"], "Values for the adjustment, merged over its current ones (see list_layer_kinds for each kind's fields), e.g. {\"brightness\": 20} for brightnessContrast or {\"exposure\": 0.5} for develop.")
 
+private let getSettingsSummary = "The photo's edit settings (the <photo>.photon.json sidecar) as JSON: light (Basic: tone, presence, white balance, profile, treatment), hsl (HSL / Color, 8 values per property, bands red, orange, yellow, green, aqua, blue, purple, magenta), detail (sharpening, noise reduction), toneCurve, pointColor, colorGrading, calibration, lens (Lens Corrections), effects (post-crop vignette, grain), transform, guides, crop, quarterTurns and layers. Basic's whiteBalance, profile and treatment only appear once they're set."
+
+private let setSettingsSummary = """
+Changes edit settings. `patch` is merged into the current settings (objects merge, arrays such as layers are replaced); `set` assigns single values by key or dotted path; `curve` sets tone curve points. Keys:
+- Basic: exposure (±5 EV), contrast, highlights, shadows, whites, blacks, temperature, tint (relative), texture, clarity, dehaze, vibrance, saturation (±100); kelvin (2000–50000) and kelvinTint (±150) set a RAW's absolute white balance (light.whiteBalance; null = as shot; JPEGs use temperature/tint; for Auto, As Shot, light-source presets or an eyedropper use auto_white_balance); profile (\(Profiles.all.map(\.id).joined(separator: ", "))) and profileAmount (0–200); monochrome (true/false) and the B&W mix as mix.<band> (±100).
+- HSL / Color: hsl.<hue|saturation|luminance>.<band> or saturation.blue (±100).
+- Detail: sharpenAmount (or sharpen, 0–150), sharpenRadius (0.5–3), sharpenDetail, sharpenMasking, noiseLuminance (or noise), noiseColor (or colorNoise) (0–100).
+- Tone Curve (curve.* = toneCurve.*): highlights, lights, darks, shadows (±100); shadowSplit, midSplit, highlightSplit (0–100, in that order); rgb, red, green, blue point lists via `curve`.
+- Point Color: pointColor.swatches.<n>.hueShift, saturationShift, luminanceShift (±100), range (0–100); add swatches with add_color_swatch.
+- Color Grading (grading.* = colorGrading.*): shadows, midtones, highlights, global wheels with hue (0–360), saturation (0–100), luminance (±100), e.g. grading.shadows.hue; blending (0–100), balance (±100).
+- Calibration: shadowsTint, redHue, redSaturation, greenHue, greenSaturation, blueHue, blueSaturation (±100).
+- Lens: lensProfile (true/false, RAW only), defringe (true/false), distortion, vignetting (±100), vignettingMidpoint (0–100).
+- Effects: vignette (amount) and vignetteRoundness (±100), vignetteMidpoint, vignetteFeather, vignetteHighlights, grain (amount), grainSize, grainRoughness (0–100).
+- Geometry: vertical, horizontal (±100), rotate (±10°), aspect (±50), scale (50–150), offsetX, offsetY (±30); crop x, y, w, h (0–1), ratio; quarterTurns.
+- Any dotted path, e.g. layers.0.opacity.
+Values out of range are refused before anything is saved.
+"""
+
 public enum Tools {
     public static let all: [Tool] = [
         Tool(name: "list_photos", command: "list",
@@ -51,14 +70,15 @@ public enum Tools {
              summary: "Size (file, after 90° turns, and export size after crop), camera details, whether a RAW lens profile is available, layers and the full current settings of one photo.",
              properties: ["photo": photo], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.info),
         Tool(name: "get_settings", command: "get-settings",
-             summary: "The photo's edit settings (the <photo>.photon.json sidecar) as JSON: light (Basic, including presence: texture, clarity, dehaze), hsl (HSL / Color mixer: hue, saturation and luminance, 8 values each, one per band red, orange, yellow, green, aqua, blue, purple, magenta), detail (sharpening and noise reduction), lens (Lens Corrections), effects (post-crop vignette and grain), transform, guides, crop, quarterTurns and layers.",
+             summary: getSettingsSummary,
              properties: ["photo": photo], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.getSettings),
         Tool(name: "set_settings", command: "set-settings",
-             summary: "Changes edit settings. `patch` is merged into the current settings (objects merge, arrays such as layers are replaced); `set` assigns single values by key or dotted path. Keys: light exposure, contrast, highlights, shadows, whites, blacks, temperature, tint, texture, clarity, dehaze, vibrance, saturation; HSL / Color as hsl.<hue|saturation|luminance>.<band> or just saturation.blue, bands red, orange, yellow, green, aqua, blue, purple, magenta; detail sharpenAmount (or sharpen), sharpenRadius, sharpenDetail, sharpenMasking, noiseLuminance (or noise), noiseColor (or colorNoise); lens profile (or lensProfile; true/false, RAW only, photo_info says if supported), removeChromaticAberration (or defringe; true/false), distortion, vignetting, vignettingMidpoint; effects vignetteAmount (or vignette), vignetteMidpoint, vignetteRoundness, vignetteFeather, vignetteHighlights, grainAmount (or grain), grainSize, grainRoughness; transform vertical, horizontal, rotate, aspect, scale, offsetX, offsetY; crop x, y, w, h, ratio; quarterTurns; any dotted path (layers.0.opacity). Ranges: exposure ±5 EV, other light values and HSL ±100, sharpenAmount 0–150, sharpenRadius 0.5–3, other detail values 0–100, distortion, vignetting, vignetteAmount and vignetteRoundness ±100, the other lens and effects values 0–100, rotate ±10°, vertical/horizontal ±100, crop values 0–1.",
+             summary: setSettingsSummary,
              properties: [
                 "photo": photo,
                 "patch": prop(["object", "string"], "Partial settings, e.g. {\"light\": {\"exposure\": 0.3, \"shadows\": 25}, \"hsl\": {\"saturation\": {\"blue\": -30}}, \"detail\": {\"sharpenAmount\": 40}, \"effects\": {\"grainAmount\": 15}, \"crop\": {\"x\": 0.1, \"w\": 0.8}}. HSL bands may be given by name like this or as the full 8-value arrays."),
                 "set": prop(["array", "object", "string"], "key=value strings, or an object {key: value}.", ["items": ["type": "string"]]),
+                "curve": prop(["array", "object", "string"], "Tone curve points per channel (rgb, red, green, blue), 0–255: \"rgb=0,0;64,50;192,210;255,255\" strings, or {\"rgb\": [[0,0],[64,50],[192,210],[255,255]]}.", ["items": ["type": "string"]]),
                 "replace": prop("boolean", "Start from no edits instead of the current settings."),
              ], required: ["photo"], positionals: ["photo", "patch"], aliases: [:], run: Operations.setSettings),
         Tool(name: "reset", command: "reset",
@@ -88,8 +108,12 @@ public enum Tools {
              properties: ["photo": photo, "layer": layerRef], required: ["photo", "layer"], positionals: ["photo", "layer"], aliases: [:],
              run: Operations.removeLayer),
         Tool(name: "auto_white_balance", command: "auto-wb",
-             summary: "Sets temperature and tint automatically (grey world), or so the area at `point` becomes neutral grey (the eyedropper).",
-             properties: ["photo": photo, "point": prop(["array", "string"], "x,y as fractions (0–1) of the edited view, on something that should be neutral.", ["items": ["type": "number"]])],
+             summary: "White balance like the Basic panel: mode auto (default, grey world), asShot, or a light source (\(WhiteBalanceMode.allCases.filter { $0.preset != nil }.map(\.rawValue).joined(separator: ", ")); RAW only), or `point` to make the area there neutral grey (the eyedropper). A RAW gets absolute Kelvin and tint; other photos the relative temperature and tint. Returns the values set.",
+             properties: [
+                "photo": photo,
+                "mode": prop("string", "auto, asShot or a light source (RAW only).", ["enum": .array(WhiteBalanceMode.allCases.filter { $0 != .custom }.map { .string($0.rawValue) })]),
+                "point": prop(["array", "string"], "x,y as fractions (0–1) of the edited view, on something that should be neutral.", ["items": ["type": "number"]]),
+             ],
              required: ["photo"], positionals: ["photo"], aliases: ["at": "point"], run: Operations.autoWhiteBalance),
         Tool(name: "auto_tone", command: "auto-tone",
              summary: "Sets exposure, contrast, highlights, shadows, whites and blacks automatically (the Basic panel's Auto) and returns them. White balance, presence and colour stay as they are.",
@@ -99,7 +123,7 @@ public enum Tools {
              properties: ["photo": photo, "view": prop("string", "edited (default) or original.", ["enum": ["edited", "original"]])],
              required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.histogram),
         Tool(name: "list_presets", command: "presets",
-             summary: "Develop presets: the user's own and Photon's built-ins, with the groups each one sets (whiteBalance, exposure, light, hsl, detail, lens, effects, layers) and their values. With a photo, says which presets it already wears.",
+             summary: "Develop presets: the user's own and Photon's built-ins, with the groups each one sets (\(PresetGroup.allCases.map(\.rawValue).joined(separator: ", "))) and their values. With a photo, says which presets it already wears.",
              properties: ["photo": prop("string", "Optional photo, to mark the presets applied to it.")],
              required: [], positionals: ["photo"], aliases: [:], run: Operations.listPresets),
         Tool(name: "apply_preset", command: "apply-preset",
@@ -107,10 +131,10 @@ public enum Tools {
              properties: ["photo": photo, "preset": prop("string", "Preset name (any case) or id.")],
              required: ["photo", "preset"], positionals: ["photo", "preset"], aliases: [:], run: Operations.applyPreset),
         Tool(name: "save_preset", command: "save-preset",
-             summary: "Saves the photo's current settings as a user preset, carrying only the chosen groups (default light, hsl, detail, lens, effects; whiteBalance, exposure and layers are photo-specific and opt-in).",
+             summary: "Saves the photo's current settings as a user preset, carrying only the chosen groups (by default the look: \(PresetGroup.allCases.filter(PresetGroup.defaultSelection.contains).map(\.rawValue).joined(separator: ", ")); photo-specific groups such as whiteBalance, exposure and layers are opt-in).",
              properties: [
                 "photo": photo, "name": prop("string", "Preset name (not a built-in's)."),
-                "groups": prop(["array", "string"], "Groups to include: whiteBalance, exposure, light, hsl, detail, lens, effects, layers.", ["items": ["type": "string"]]),
+                "groups": prop(["array", "string"], "Groups to include: \(PresetGroup.allCases.map(\.rawValue).joined(separator: ", ")). Default: \(PresetGroup.allCases.filter(PresetGroup.defaultSelection.contains).map(\.rawValue).joined(separator: ", ")).", ["items": ["type": "string"]]),
                 "replace": prop("boolean", "Overwrite a user preset with the same name."),
              ], required: ["photo", "name"], positionals: ["photo", "name"], aliases: ["group": "groups"], run: Operations.savePreset),
         Tool(name: "delete_preset", command: "delete-preset",

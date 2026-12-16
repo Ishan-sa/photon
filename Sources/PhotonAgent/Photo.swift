@@ -92,6 +92,9 @@ public struct PhotoInfo: Codable, Sendable {
     public var outputHeight: Int
     /// RAW whose decoder has a lens profile for this camera and lens (lens.profile uses it).
     public var lensProfileSupported: Bool
+    /// RAW only: the camera's white balance, and the one the current settings render with.
+    public var asShotWhiteBalance: [String: Double]?
+    public var whiteBalance: [String: Double]?
     public var camera: [String: String]
     public var layers: [LayerSummary]
     public var settings: JSON
@@ -110,6 +113,8 @@ extension PhotoRef {
             workingWidth: Int(working.width), workingHeight: Int(working.height),
             outputWidth: Int(out.width), outputHeight: Int(out.height),
             lensProfileSupported: src.lensCorrectionSupported,
+            asShotWhiteBalance: src.asShotWhiteBalance.map { ["kelvin": $0.kelvin.rounded(), "tint": ($0.tint * 10).rounded() / 10] },
+            whiteBalance: src.whiteBalance(e.light).map { ["kelvin": $0.kelvin.rounded(), "tint": ($0.tint * 10).rounded() / 10] },
             camera: Self.camera(src.properties),
             layers: e.layers.enumerated().map { LayerSummary($1, index: $0) },
             settings: try JSON(encoding: e))
