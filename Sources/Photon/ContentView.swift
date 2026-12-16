@@ -26,13 +26,18 @@ struct ContentView: View {
                 }
             }
         }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard !urls.isEmpty else { return false }
+            model.open(urls: urls)
+            return true
+        }
         .preferredColorScheme(.dark)
-        .navigationTitle(model.folder?.lastPathComponent ?? "Photon")
-        .navigationSubtitle(model.current?.master.lastPathComponent ?? "")
+        .navigationTitle(model.folder == nil ? "Photon" : model.title)
+        .navigationSubtitle(model.openedPhotos?.count == 1 ? (model.folder?.lastPathComponent ?? "") : (model.current?.master.lastPathComponent ?? ""))
         .toolbar {
             ToolbarItemGroup {
-                Button { model.chooseFolder() } label: { Label("Open Folder", systemImage: "folder") }
-                    .help("Open a folder of photos (⌘O)")
+                Button { model.choose() } label: { Label("Open", systemImage: "folder") }
+                    .help("Open photos or a folder (⌘O)")
                 Button { model.zoomed.toggle(); model.pan = .zero } label: {
                     Label("Zoom", systemImage: model.zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 }
@@ -119,11 +124,14 @@ private struct EmptyState: View {
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "photo.stack").font(.system(size: 54, weight: .light)).foregroundStyle(.secondary)
-            Text("Open a folder of photos to start").font(.title2)
-            Button("Open Folder…") { model.chooseFolder() }.controlSize(.large).keyboardShortcut("o")
-            if let last = UserDefaults.standard.string(forKey: "lastFolder"), FileManager.default.fileExists(atPath: last) {
-                Button("Reopen “\(URL(fileURLWithPath: last).lastPathComponent)”") { model.open(URL(fileURLWithPath: last)) }
-                    .buttonStyle(.link)
+            Text("Open a photo or a folder to start").font(.title2)
+            HStack(spacing: 12) {
+                Button("Open Photo…") { model.choose() }.controlSize(.large).keyboardShortcut("o")
+                Button("Open Folder…") { model.chooseFolder() }.controlSize(.large)
+            }
+            Text("or drop photos or a folder here").font(.callout).foregroundStyle(.secondary)
+            if let name = model.lastOpenedName {
+                Button("Reopen “\(name)”") { model.reopenLast() }.buttonStyle(.link)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

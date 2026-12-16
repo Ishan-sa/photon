@@ -11,7 +11,7 @@ Photon is a native Mac photo editor that covers the everyday jobs of Lightroom a
 
 ## Use it
 
-Open **Photon** from Applications, then open a folder of photos with ⌘O.
+Open **Photon** from Applications, then open photos with ⌘O: one photo, several, or a whole folder (⇧⌘O). You can also drop photos or folders on the window, or use **Open With ▸ Photon** in Finder.
 
 The window has four parts:
 

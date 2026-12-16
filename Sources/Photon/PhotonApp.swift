@@ -18,7 +18,11 @@ struct PhotonApp: App {
                     NotificationCenter.default.addObserver(forName: .photonEnginesChanged, object: nil, queue: .main) { _ in
                         MainActor.assumeIsolated { model.refreshEngines() }
                     }
-                    Debug.run(model) || reopenLast()
+                    if !AppDelegate.pendingURLs.isEmpty {
+                        model.open(urls: AppDelegate.pendingURLs); AppDelegate.pendingURLs = []
+                    } else if !Debug.run(model) {
+                        model.reopenLast()
+                    }
                 }
         }
         .defaultSize(width: 1440, height: 900)
@@ -26,17 +30,16 @@ struct PhotonApp: App {
         Settings { SettingsView() }
     }
 
-    @discardableResult
-    private func reopenLast() -> Bool {
-        if let last = UserDefaults.standard.string(forKey: "lastFolder"), FileManager.default.fileExists(atPath: last) {
-            model.open(URL(fileURLWithPath: last))
-        }
-        return true
-    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var model: LibraryModel?
+    /// Files handed over by Finder (Open With, dropped on the Dock icon) before the window was up.
+    @MainActor static var pendingURLs: [URL] = []
+
+    @MainActor func application(_ application: NSApplication, open urls: [URL]) {
+        if let model = AppDelegate.model { model.open(urls: urls) } else { AppDelegate.pendingURLs += urls }
+    }
 
     var harnessWindow: NSWindow?
 
@@ -85,7 +88,8 @@ struct StudioCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Open Folder…") { model.chooseFolder() }.keyboardShortcut("o")
+            Button("Open…") { model.choose() }.keyboardShortcut("o")
+            Button("Open Folder…") { model.chooseFolder() }.keyboardShortcut("o", modifiers: [.command, .shift])
             Button("Export…") { model.exportSheet = true }.keyboardShortcut("e").disabled(model.items.isEmpty)
         }
         CommandGroup(replacing: .undoRedo) {

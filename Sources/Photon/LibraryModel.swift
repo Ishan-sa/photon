@@ -2,6 +2,7 @@ import AppKit
 import CoreImage
 import Observation
 import PhotonCore
+import UniformTypeIdentifiers
 
 enum EditMode: Equatable { case normal, guides, crop }
 
@@ -74,10 +75,62 @@ final class LibraryModel {
 
     // MARK: Folder
 
+    /// Set when only some photos of the folder were opened (Open Photo, drag and drop, Open With).
+    var openedPhotos: [URL]?
+
+    /// What the window title shows.
+    var title: String {
+        if let p = openedPhotos { return p.count == 1 ? p[0].lastPathComponent : "\(items.count) photos" }
+        return folder?.lastPathComponent ?? "Photon"
+    }
+
+    static let openableExtensions = PhotoScanner.rasterExtensions.union(PhotoScanner.rawExtensions)
+
+    /// Opens whatever was chosen or dropped: a folder shows all its photos; photos show just
+    /// those (a RAW's matching JPEG comes along as its partner).
+    func open(urls: [URL]) {
+        let fm = FileManager.default
+        func isDir(_ u: URL) -> Bool { var d: ObjCBool = false; return fm.fileExists(atPath: u.path, isDirectory: &d) && d.boolValue }
+        let dirs = urls.filter(isDir)
+        let files = urls.filter { !isDir($0) && Self.openableExtensions.contains($0.pathExtension.lowercased()) }
+        if files.isEmpty {
+            if let d = dirs.first { open(d) } else if !urls.isEmpty { alert = "Photon can't open that kind of file." }
+            return
+        }
+        let wanted = Set(files.map { $0.standardizedFileURL.path })
+        var found: [PhotoItem] = []
+        var parents: [URL] = []
+        for f in files where !parents.contains(f.deletingLastPathComponent().standardizedFileURL) {
+            parents.append(f.deletingLastPathComponent().standardizedFileURL)
+        }
+        for parent in parents {
+            let all = (try? PhotoScanner.scan(parent)) ?? []
+            found += all.filter { item in
+                wanted.contains(item.master.standardizedFileURL.path) || (item.companion.map { wanted.contains($0.standardizedFileURL.path) } ?? false)
+            }
+        }
+        guard !found.isEmpty else { alert = "Photon couldn't read \(files.count == 1 ? "that photo" : "those photos")."; return }
+        load(folder: parents[0], items: found)
+        openedPhotos = files
+        UserDefaults.standard.set(files.map(\.path), forKey: "lastPhotos")
+        UserDefaults.standard.removeObject(forKey: "lastFolder")
+    }
+
     func open(_ url: URL) {
         flushSaves()
         do {
-            let found = try PhotoScanner.scan(url)
+            load(folder: url, items: try PhotoScanner.scan(url))
+            UserDefaults.standard.set(url.path, forKey: "lastFolder")
+            UserDefaults.standard.removeObject(forKey: "lastPhotos")
+        } catch {
+            alert = "Can't open “\(url.lastPathComponent)”: \(error.localizedDescription)"
+        }
+    }
+
+    private func load(folder url: URL, items found: [PhotoItem]) {
+        flushSaves()
+        do {
+            openedPhotos = nil
             folder = url
             items = found
             settingsByURL = [:]
@@ -88,12 +141,40 @@ final class LibraryModel {
             source = nil
             gestureStart = nil
             saveFailureShown = false
-            UserDefaults.standard.set(url.path, forKey: "lastFolder")
             select(found.first?.id, extend: false)
             loadThumbnails()
-        } catch {
-            alert = "Can't open “\(url.lastPathComponent)”: \(error.localizedDescription)"
         }
+    }
+
+    /// Reopens whatever was open last time (photos or a folder), if it's still there.
+    func reopenLast() {
+        let fm = FileManager.default
+        if let paths = UserDefaults.standard.stringArray(forKey: "lastPhotos") {
+            let urls = paths.map { URL(fileURLWithPath: $0) }.filter { fm.fileExists(atPath: $0.path) }
+            if !urls.isEmpty { open(urls: urls) }
+        } else if let last = UserDefaults.standard.string(forKey: "lastFolder"), fm.fileExists(atPath: last) {
+            open(URL(fileURLWithPath: last))
+        }
+    }
+
+    /// What "Reopen" offers on the start screen.
+    var lastOpenedName: String? {
+        if let paths = UserDefaults.standard.stringArray(forKey: "lastPhotos"), let first = paths.first {
+            return paths.count == 1 ? URL(fileURLWithPath: first).lastPathComponent : "\(paths.count) photos"
+        }
+        return UserDefaults.standard.string(forKey: "lastFolder").map { URL(fileURLWithPath: $0).lastPathComponent }
+    }
+
+    /// File ▸ Open: photos (one or many) or a folder, from one dialog.
+    func choose() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = true
+        p.allowsMultipleSelection = true
+        p.allowedContentTypes = [.image, .rawImage, .folder]
+        p.prompt = "Open"
+        p.message = "Choose photos, or a folder to open all its photos"
+        if p.runModal() == .OK { open(urls: p.urls) }
     }
 
     func chooseFolder() {
