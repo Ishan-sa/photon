@@ -48,6 +48,29 @@ private func fails(_ tool: String, _ args: JSON, _ fragment: String, sourceLocat
         await fails("set_settings", ["photo": photo, "set": ["blending=101"]], "colorGrading.blending")
         await fails("set_settings", ["photo": photo, "set": ["greenHue=-101"]], "calibration.greenHue")
     }
+
+    @Test func pointColorSwatches() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d, tint: (60, 0, 0))
+        let r = try await Sandbox.call("add_color_swatch", ["photo": .string(p.path), "point": [0.1, 0.9], "hue_shift": 20, "range": 70])
+        #expect(r["index"] == 0)
+        var e = try #require(try Sidecar.load(for: p))
+        #expect(e.pointColor.swatches.count == 1 && e.pointColor.swatches[0].hueShift == 20 && e.pointColor.swatches[0].range == 70)
+        #expect(e.pointColor.swatches[0].color.r > e.pointColor.swatches[0].color.b)          // a reddish pick
+        _ = try await Sandbox.call("add_color_swatch", ["photo": .string(p.path), "color": "0,0,1", "saturation_shift": -40])
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["pointColor.swatches.1.luminanceShift=15"]])
+        e = try #require(try Sidecar.load(for: p))
+        #expect(e.pointColor.swatches[1].color == RGB(0, 0, 1) && e.pointColor.swatches[1].luminanceShift == 15)
+        let photo = JSON.string(p.path)
+        await fails("add_color_swatch", ["photo": photo, "color": [0, 0, 1], "hue_shift": 150], "hueShift")
+        await fails("add_color_swatch", ["photo": photo, "color": [2, 0, 1]], "color.r")
+        await fails("add_color_swatch", ["photo": photo], "either")
+        for _ in 0..<6 { _ = try await Sandbox.call("add_color_swatch", ["photo": photo, "color": [0, 1, 0]]) }
+        await fails("add_color_swatch", ["photo": photo, "color": [0, 1, 0]], "at most 8")
+        _ = try await Sandbox.call("remove_color_swatch", ["photo": photo, "swatch": 0])
+        e = try #require(try Sidecar.load(for: p))
+        #expect(e.pointColor.swatches.count == 7 && e.pointColor.swatches[0].color == RGB(0, 0, 1))
+        await fails("remove_color_swatch", ["photo": photo, "swatch": 9], "No swatch")
+    }
 }
 
 @Suite struct BasicPanelToolTests {
@@ -87,5 +110,28 @@ private func fails(_ tool: String, _ args: JSON, _ fragment: String, sourceLocat
         #expect(try PhotoRef.resolve(p.path).settings().light.temperature == 0)
         let info = try await Sandbox.call("photo_info", ["photo": .string(p.path)])
         #expect(info["asShotWhiteBalance"] == nil && info["whiteBalance"] == nil)
+    }
+}
+
+@Suite struct AIMaskSpecTests {
+    init() { _ = Sandbox.ready }
+
+    @Test func specsParseAndPrintBack() throws {
+        let m = try MaskSpec.parse(["sky", "-background", "people", "people:1,2", "people:face+hair", "-people:0:eyes+teeth", "object:0.1,0.2,0.3,0.4"])
+        #expect(m.items.map(\.shape) == [
+            .sky, .background, .people(PeopleSelection()), .people(PeopleSelection(people: [1, 2])),
+            .people(PeopleSelection(parts: [.face, .hair])), .people(PeopleSelection(people: [0], parts: [.eyes, .teeth])),
+            .object(x: 0.1, y: 0.2, w: 0.3, h: 0.4)])
+        #expect(m.items[1].op == .subtract && m.items[5].op == .subtract)
+        #expect(MaskSpec.describe(m) == "sky -background people people:1,2 people:face+hair -people:0:eyes+teeth object:0.1,0.2,0.3,0.4")
+        #expect(throws: AgentError.self) { try MaskSpec.parse(["people:nose"]) }
+        #expect(throws: AgentError.self) { try MaskSpec.parse(["object:0.5,0.5,0.6,0.1"]) }
+        #expect(throws: AgentError.self) { try MaskSpec.parse(["sky:1"]) }
+    }
+
+    @Test func detectPeopleOnAnEmptyScene() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d)
+        let r = try await Sandbox.call("detect_people", ["photo": .string(p.path)])
+        #expect(r["count"] == 0 && r["people"] == [])
     }
 }

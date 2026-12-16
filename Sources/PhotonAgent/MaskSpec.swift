@@ -8,11 +8,37 @@ import PhotonCore
 ///     radial:cx,cy,rx,ry[,feather] ellipse (radii as fractions of width / height), feather 0…1
 ///     luminance:lo,hi[,feather]    brightness between lo and hi (0…1)
 ///     color:r,g,b[,range]          colours near r,g,b (0…1 each), range 0…1
+///     sky                          the sky (AI)
+///     background                   everything but the subject (AI)
+///     people[:i,j][:part+part]     people (all, or by index from detect_people), whole body
+///                                  or parts: body, face, skin, hair, eyebrows, eyes, lips, teeth, clothes
+///     object:x,y,w,h               the main object inside that box (AI)
 ///
 /// Coordinates are fractions (0…1) of the photo before crop, top-left origin. A leading `-`
 /// subtracts the shape instead of adding it. Several specs combine in order.
 public enum MaskSpec {
-    public static let help = "subject | linear:x1,y1,x2,y2 | radial:cx,cy,rx,ry[,feather] | luminance:lo,hi[,feather] | color:r,g,b[,range]; prefix - to subtract"
+    public static let help = "subject | sky | background | people[:i,j][:face+hair…] | object:x,y,w,h | linear:x1,y1,x2,y2 | radial:cx,cy,rx,ry[,feather] | luminance:lo,hi[,feather] | color:r,g,b[,range]; prefix - to subtract"
+
+    /// `people`, `people:0,2`, `people:face+hair`, `people:1:face+eyes`.
+    static func people(_ raw: String, _ rest: String) throws -> PeopleSelection {
+        var sel = PeopleSelection()
+        for piece in rest.split(separator: ":").map({ $0.trimmingCharacters(in: .whitespaces) }) where !piece.isEmpty {
+            let ints = piece.split(separator: ",").map { Int($0.trimmingCharacters(in: .whitespaces)) }
+            if ints.allSatisfy({ $0 != nil }) {
+                let idx = ints.compactMap { $0 }
+                guard idx.allSatisfy({ $0 >= 0 }) else { throw AgentError.badArgument("Mask “\(raw)”: person numbers start at 0.") }
+                sel.people = idx
+            } else {
+                sel.parts = try piece.split(separator: "+").map { p in
+                    guard let part = PersonPart(rawValue: p.trimmingCharacters(in: .whitespaces).lowercased()) else {
+                        throw AgentError.badArgument("Mask “\(raw)”: no person part “\(p)” (use \(PersonPart.allCases.map(\.rawValue).joined(separator: ", "))).")
+                    }
+                    return part
+                }
+            }
+        }
+        return sel
+    }
 
     public static func parse(_ specs: [String], invert: Bool = false) throws -> Mask {
         var items: [MaskItem] = []
@@ -22,6 +48,10 @@ public enum MaskSpec {
             if s.hasPrefix("-") { op = .subtract; s.removeFirst() } else if s.hasPrefix("+") { s.removeFirst() }
             let parts = s.split(separator: ":", maxSplits: 1).map(String.init)
             let name = parts.first?.lowercased() ?? ""
+            if name == "people" || name == "person" {
+                items.append(MaskItem(op, .people(try people(raw, parts.count > 1 ? parts[1] : ""))))
+                continue
+            }
             let n: [Double] = try parts.count > 1 ? parts[1].split(separator: ",").map { p in
                 guard let v = Double(p.trimmingCharacters(in: .whitespaces)) else { throw AgentError.badArgument("Mask “\(raw)”: “\(p)” is not a number.") }
                 return v
@@ -36,6 +66,14 @@ public enum MaskSpec {
             case "radial": try need(4, 5); shape = .radial(cx: n[0], cy: n[1], rx: n[2], ry: n[3], feather: n.count > 4 ? n[4] : 0.5)
             case "luminance": try need(2, 3); shape = .luminance(lo: n[0], hi: n[1], feather: n.count > 2 ? n[2] : 0.1)
             case "color", "colour": try need(3, 4); shape = .colorRange(color: RGB(n[0], n[1], n[2]), range: n.count > 3 ? n[3] : 0.3)
+            case "sky": try need(0, 0); shape = .sky
+            case "background": try need(0, 0); shape = .background
+            case "object":
+                try need(4, 4)
+                guard n.allSatisfy({ (0...1).contains($0) }), n[2] > 0, n[3] > 0, n[0] + n[2] <= 1.0001, n[1] + n[3] <= 1.0001 else {
+                    throw AgentError.badArgument("Mask “\(raw)”: the box is x,y,w,h as fractions (0…1) of the photo before crop.")
+                }
+                shape = .object(x: n[0], y: n[1], w: n[2], h: n[3])
             default: throw AgentError.badArgument("Unknown mask “\(raw)”. Use \(help).")
             }
             items.append(MaskItem(op, shape))
@@ -78,7 +116,9 @@ public enum MaskSpec {
             case .colorRange(let c, let r): return sign + "color:\([c.r, c.g, c.b, r].map(f).joined(separator: ","))"
             case .sky: return sign + "sky"
             case .background: return sign + "background"
-            case .people(let p): return sign + "people:" + p.parts.map(\.rawValue).joined(separator: "+")
+            case .people(let p):
+                return sign + "people" + (p.people.map { ":" + $0.map(String.init).joined(separator: ",") } ?? "")
+                    + (p.parts == [.body] ? "" : ":" + p.parts.map(\.rawValue).joined(separator: "+"))
             case .object(let a, let b, let c, let d): return sign + "object:\([a, b, c, d].map(f).joined(separator: ","))"
             }
         }
