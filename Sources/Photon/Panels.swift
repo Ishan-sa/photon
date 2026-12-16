@@ -1,7 +1,7 @@
 import PhotonCore
 import SwiftUI
 
-/// Right-hand editing panel: Basic, Transform, Crop.
+/// Right-hand editing panel: Basic, HSL / Color, Detail, Transform, Crop.
 struct EditPanel: View {
     @Bindable var model: LibraryModel
 
@@ -25,6 +25,8 @@ struct EditPanel: View {
                         LayerProperties(model: model, layer: layer)
                     } else {
                         BasicSection(model: model)
+                        HSLSection(model: model)
+                        DetailSection(model: model)
                         TransformSection(model: model)
                         CropSection(model: model)
                     }
@@ -44,15 +46,34 @@ struct PanelSection<Content: View>: View {
     let title: String
     var reset: (() -> Void)?
     @ViewBuilder var content: Content
+    /// Click the title to fold a section away; remembered between launches.
+    @AppStorage private var collapsed: Bool
+
+    init(title: String, reset: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.reset = reset
+        self.content = content()
+        _collapsed = AppStorage(wrappedValue: false, "panel.collapsed.\(title)")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary).tracking(0.8)
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { collapsed.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                            .rotationEffect(.degrees(collapsed ? 0 : 90))
+                        Text(title.uppercased()).font(.caption.weight(.semibold)).tracking(0.8)
+                    }
+                    .foregroundStyle(.secondary).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 Spacer()
-                if let reset { Button("Reset", action: reset).buttonStyle(.link).font(.caption) }
+                if let reset, !collapsed { Button("Reset", action: reset).buttonStyle(.link).font(.caption) }
             }
-            content
+            if !collapsed { content }
         }
         .padding(12)
         .background(Color(white: 0.19), in: RoundedRectangle(cornerRadius: 8))
@@ -67,12 +88,15 @@ struct SliderRow: View {
     var step: Double = 1
     var decimals = 0
     var defaultValue: Double = 0
+    /// A colour chip before the name (HSL bands).
+    var dot: Color?
 
     private var value: Double { model.edit[keyPath: key] }
 
     var body: some View {
         VStack(spacing: 1) {
-            HStack {
+            HStack(spacing: 6) {
+                if let dot { Circle().fill(dot).frame(width: 9, height: 9) }
                 Text(title).font(.callout)
                     .onTapGesture(count: 2) { model.change { $0[keyPath: key] = defaultValue } }
                     .help("Double-click to reset")
@@ -194,6 +218,72 @@ struct CropSection: View {
                 Text("Drag the corners or the box. Press Return when done.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+extension ColorBand {
+    var swatch: Color {
+        switch self {
+        case .red: Color(red: 0.93, green: 0.22, blue: 0.2)
+        case .orange: Color(red: 0.97, green: 0.55, blue: 0.15)
+        case .yellow: Color(red: 0.96, green: 0.84, blue: 0.2)
+        case .green: Color(red: 0.3, green: 0.75, blue: 0.3)
+        case .aqua: Color(red: 0.2, green: 0.8, blue: 0.82)
+        case .blue: Color(red: 0.22, green: 0.42, blue: 0.95)
+        case .purple: Color(red: 0.58, green: 0.32, blue: 0.9)
+        case .magenta: Color(red: 0.88, green: 0.28, blue: 0.75)
+        }
+    }
+}
+
+/// Lightroom's HSL / Color mixer: eight colour bands, shown one property at a time.
+struct HSLSection: View {
+    @Bindable var model: LibraryModel
+    @AppStorage("panel.hsl.tab") private var tab = 0
+
+    private let tabs = ["Hue", "Saturation", "Luminance"]
+
+    var body: some View {
+        PanelSection(title: "HSL / Color", reset: { model.change { $0.hsl = HSLParams() } }) {
+            Picker("", selection: $tab) {
+                ForEach(tabs.indices, id: \.self) { Text(tabs[$0]).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            ForEach(ColorBand.allCases) { band in
+                SliderRow(model: model, title: band.label, key: key(band), range: -100...100, dot: band.swatch)
+            }
+        }
+    }
+
+    private func key(_ band: ColorBand) -> WritableKeyPath<EditSettings, Double> {
+        switch tab {
+        case 1: \.hsl.saturation[band.rawValue]
+        case 2: \.hsl.luminance[band.rawValue]
+        default: \.hsl.hue[band.rawValue]
+        }
+    }
+}
+
+/// Lightroom's Detail panel: sharpening and noise reduction.
+struct DetailSection: View {
+    @Bindable var model: LibraryModel
+
+    var body: some View {
+        PanelSection(title: "Detail", reset: { model.change { $0.detail = DetailParams() } }) {
+            if model.zoom == nil || model.effectiveZoom < 0.99, !model.edit.detail.isDefault {
+                Label("Zoom to 100% (⌘1) to judge sharpening and noise.", systemImage: "magnifyingglass")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text("Sharpening").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            SliderRow(model: model, title: "Amount", key: \.detail.sharpenAmount, range: 0...150)
+            SliderRow(model: model, title: "Radius", key: \.detail.sharpenRadius, range: 0.5...3, step: 0.1, decimals: 1, defaultValue: 1)
+            SliderRow(model: model, title: "Detail", key: \.detail.sharpenDetail, range: 0...100, defaultValue: 25)
+            SliderRow(model: model, title: "Masking", key: \.detail.sharpenMasking, range: 0...100)
+            Divider()
+            Text("Noise Reduction").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            SliderRow(model: model, title: "Luminance", key: \.detail.noiseLuminance, range: 0...100)
+            SliderRow(model: model, title: "Color", key: \.detail.noiseColor, range: 0...100)
         }
     }
 }

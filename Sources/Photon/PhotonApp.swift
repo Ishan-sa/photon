@@ -193,7 +193,22 @@ enum Debug {
                 case "shadows": e.light.shadows = v
                 case "highlights": e.light.highlights = v
                 case "cropw": e.crop.w = v; e.crop.ratio = .free
-                default: break
+                case "sharpen": e.detail.sharpenAmount = v
+                case "masking": e.detail.sharpenMasking = v
+                case "lumnr": e.detail.noiseLuminance = v
+                case "colornr": e.detail.noiseColor = v
+                default:
+                    // hsl.<hue|sat|lum>.<band> = v, e.g. hsl.sat.blue=-100
+                    let parts = kv[0].split(separator: ".")
+                    if parts.count == 3, parts[0] == "hsl",
+                       let band = ColorBand.allCases.first(where: { $0.label.lowercased() == parts[2] }) {
+                        switch parts[1] {
+                        case "hue": e.hsl.hue[band.rawValue] = v
+                        case "sat": e.hsl.saturation[band.rawValue] = v
+                        case "lum": e.hsl.luminance[band.rawValue] = v
+                        default: break
+                        }
+                    }
                 }
             }
             for (i, arg) in a.enumerated() where arg == "--guide" && i + 1 < a.count {
