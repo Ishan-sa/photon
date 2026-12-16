@@ -93,10 +93,11 @@ public enum Presence {
     static func texture(_ img: CIImage, _ amount: Double) -> CIImage {
         let ext = img.extent
         let sigma = max(0.6, textureRadius * Double(max(ext.width, ext.height)))
-        let y = PresenceKernels.color("phLuma").apply(extent: ext, arguments: [img])!
-        let fine = blur(y, sigma: max(0.4, 0.33 * sigma), ext: ext)
-        let base = blur(y, sigma: sigma, ext: ext)
-        return (PresenceKernels.color("phTexture").apply(extent: ext, arguments: [img, fine, base, amount]) ?? img).cropped(to: ext)
+        // the guide is the brightness lightly blurred, so pixel-level noise isn't treated as texture
+        let pair = PresenceKernels.color("phLumaPair").apply(extent: ext, arguments: [img])!
+        let fine = blur(pair, sigma: max(0.4, 0.33 * sigma), ext: ext)
+        let coeffs = guided(fine, sigma: sigma, eps: 0.0025, ext: ext)
+        return (PresenceKernels.color("phTexture").apply(extent: ext, arguments: [img, fine, coeffs, amount]) ?? img).cropped(to: ext)
     }
 
     // MARK: helpers
@@ -140,12 +141,12 @@ public enum Presence {
 
     /// Guided filter of p (green) guided by I (red). Returns the smoothed linear coefficients
     /// (a, b) in red/green, so q = a·I + b can be evaluated against a full-resolution guide;
-    /// blue carries the doubly blurred p. Variances are taken around the local mean (not
-    /// E[I²] − E[I]²) so half-float intermediates stay accurate.
-    private static func guided(_ pair: CIImage, sigma: Double, eps: Double, ext: CGRect) -> CIImage {
+    /// blue carries the doubly blurred p. Products are taken around 0.5 so half-float
+    /// intermediates keep E[I²] − E[I]² accurate.
+    static func guided(_ pair: CIImage, sigma: Double, eps: Double, ext: CGRect) -> CIImage {
         let m = blur(pair, sigma: sigma, ext: ext)
-        let dev = PresenceKernels.color("phGuideDev").apply(extent: ext, arguments: [pair, m])!
-        let v = blur(dev, sigma: sigma, ext: ext)
+        let products = PresenceKernels.color("phGuideProducts").apply(extent: ext, arguments: [pair])!
+        let v = blur(products, sigma: sigma, ext: ext)
         let ab = PresenceKernels.color("phGuideAB").apply(extent: ext, arguments: [m, v, eps])!
         return blur(ab, sigma: sigma, ext: ext)
     }
@@ -188,13 +189,15 @@ enum PresenceKernels {
         return float4(y, y, 0.0, 1.0);
     }
 
-    [[stitchable]] float4 phGuideDev(coreimage::sample_t x, coreimage::sample_t m) {
-        float di = x.r - m.r, dp = x.g - m.g;
-        return float4(di * di, di * dp, 0.0, 1.0);
+    [[stitchable]] float4 phGuideProducts(coreimage::sample_t x) {
+        float i = x.r - 0.5, p = x.g - 0.5;
+        return float4(i * i, i * p, 0.0, 1.0);
     }
 
     [[stitchable]] float4 phGuideAB(coreimage::sample_t m, coreimage::sample_t v, float eps) {
-        float a = v.g / (v.r + eps);
+        float mi = m.r - 0.5, mp = m.g - 0.5;
+        float var = max(v.r - mi * mi, 0.0), cov = v.g - mi * mp;
+        float a = cov / (var + eps);
         return float4(a, m.g - a * m.r, m.g, 1.0);
     }
 
@@ -207,33 +210,39 @@ enum PresenceKernels {
         if (amount > 0.0) {
             // strongest in the midtones of the surrounding area
             float mid = 0.35 + 0.65 * smoothstep(0.02, 0.3, base) * (1.0 - smoothstep(0.7, 1.0, base));
-            float d = (Y - base) * amount * 1.5 * mid;
+            float d = Y - base;
+            // coring keeps flat skies clean; areas dominated by one strong edge (a near 1) are
+            // left alone so the edge doesn't grow a rim
+            d = sign(d) * max(abs(d) - 0.003, 0.0) * amount * 1.5 * mid * (1.0 - smoothstep(0.6, 0.95, g.r));
             d = 0.3 * tanh(d / 0.3);
             Yn = push(Y, d);
         } else {
             // soft and glowy: towards a mix of the edge-aware base and a plain blur
-            float soft = mix(base, g.b, 0.5);
-            Yn = mix(Y, soft, -amount * 0.75);
+            float soft = mix(base, g.b, 0.35);
+            Yn = mix(Y, soft, -amount * 0.7);
         }
         return float4(dec(setLuma(p, Y, Yn)), s.a);
     }
 
-    // Texture. fine/base = brightness blurred at a third of the radius / at the radius.
-    [[stitchable]] float4 phTexture(coreimage::sample_t s, coreimage::sample_t fine, coreimage::sample_t base,
+    // Texture. fine = brightness lightly blurred; g = guided-filter coefficients (a, b) of an
+    // edge-aware base at the texture radius. Near strong edges the base hugs the photo, so
+    // neither the boost nor the smoothing makes halos.
+    [[stitchable]] float4 phTexture(coreimage::sample_t s, coreimage::sample_t fine, coreimage::sample_t g,
                                     float amount) {
         float3 p = enc(s.rgb);
         float Y = dot(p, LUM);
         float Yn;
         if (amount > 0.0) {
-            // the medium-fine band; big steps (edges) fade out so they don't halo
-            float d = fine.r - base.r;
-            float e = d / 0.12;
-            Yn = push(Y, d * exp(-e * e) * amount * 2.4);
+            // a = how edge-like the area is: texture (low a) gets the boost, the sky beside a
+            // branch (high a) gets none
+            float d = (fine.r - (g.r * fine.r + g.g)) * (1.0 - smoothstep(0.25, 0.65, g.r));
+            // coring leaves flat areas' faint mottle (sky, JPEG blocks) alone; brightening is
+            // capped lower than darkening, since halos show as light rims
+            d = sign(d) * max(abs(d) - 0.003, 0.0) * amount * 2.2;
+            d = d > 0.0 ? 0.06 * tanh(d / 0.06) : 0.15 * tanh(d / 0.15);
+            Yn = push(Y, d);
         } else {
-            // smooth small variations towards the local mean; edges are too big to be touched
-            float d = Y - base.r;
-            float e = d / 0.08;
-            Yn = Y - d * exp(-e * e) * (-amount) * 0.9;
+            Yn = mix(Y, g.r * Y + g.g, -amount * 0.75);
         }
         return float4(dec(setLuma(p, Y, Yn)), s.a);
     }
