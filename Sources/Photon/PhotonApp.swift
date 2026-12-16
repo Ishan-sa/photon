@@ -19,7 +19,7 @@ struct PhotonApp: App {
         }
         .defaultSize(width: 1440, height: 900)
         .commands { StudioCommands(model: model) }
-
+        Settings { SettingsView() }
     }
 
     @discardableResult
