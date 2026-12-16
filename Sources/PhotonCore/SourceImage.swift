@@ -63,6 +63,17 @@ public final class SourceImage: @unchecked Sendable {
         }
     }
 
+    /// The camera's white balance (RAW only): colour temperature in Kelvin and tint on the
+    /// decoder's −150…150 scale. nil for JPEG/PNG/HEIC, whose white balance is baked in.
+    public var asShotWhiteBalance: (kelvin: Double, tint: Double)? {
+        raw == nil ? nil : (Double(asShotTemp), Double(asShotTint))
+    }
+
+    /// The Kelvin and tint `light` renders this RAW with (nil for raster images).
+    public func whiteBalance(_ light: LightParams) -> (kelvin: Double, tint: Double)? {
+        asShotWhiteBalance.map { light.effectiveWhiteBalance(asShotKelvin: $0.kelvin, asShotTint: $0.tint) }
+    }
+
     /// The decoded image (origin 0,0), with RAW exposure/white balance or raster white balance applied.
     /// `maxDimension` = long edge of a preview proxy; nil = full resolution.
     /// `lensProfile`: RAW only, let the decoder apply its lens correction where supported.
@@ -78,8 +89,11 @@ public final class SourceImage: @unchecked Sendable {
             if f.isLocalToneMapSupported { f.localToneMapAmount = RAWDefaults.localToneMapAmount }
             if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensProfile }
             f.exposure = RAWDefaults.exposureOffset + Float(light.exposure)
-            f.neutralTemperature = asShotTemp * Float(pow(2, light.temperature / 100))
-            f.neutralTint = asShotTint + Float(light.tint * 1.5)
+            // absolute Kelvin/tint when set (nil = as shot), relative sliders on top; a sidecar with
+            // only relative values renders exactly as it always did
+            let wb = light.effectiveWhiteBalance(asShotKelvin: Double(asShotTemp), asShotTint: Double(asShotTint))
+            f.neutralTemperature = light.whiteBalance.kelvin == nil ? asShotTemp * Float(pow(2, light.temperature / 100)) : Float(wb.kelvin)
+            f.neutralTint = light.whiteBalance.tint == nil ? asShotTint + Float(light.tint * 1.5) : Float(wb.tint)
             guard let out = f.outputImage else { return CIImage.empty() }
             return out.transformed(by: CGAffineTransform(translationX: -out.extent.minX, y: -out.extent.minY))
         }

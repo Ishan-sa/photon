@@ -136,14 +136,13 @@ struct BasicSection: View {
 
     var body: some View {
         PanelSection(title: "Basic", reset: { model.change { $0.light = LightParams() } }) {
-            HStack {
-                Text("White Balance").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button(model.estimatingWB ? "…" : "Auto") { model.autoWhiteBalance() }.controlSize(.small).disabled(model.estimatingWB)
-                Button("As Shot") { model.change { $0.light.temperature = 0; $0.light.tint = 0 } }.controlSize(.small)
+            ProfileControls(model: model)
+            if model.edit.light.isMonochrome {
+                Divider()
+                BWMixControls(model: model)
             }
-            SliderRow(model: model, title: "Temperature", key: \.light.temperature, range: -100...100)
-            SliderRow(model: model, title: "Tint", key: \.light.tint, range: -100...100)
+            Divider()
+            WhiteBalanceControls(model: model)
             Divider()
             HStack {
                 Text("Tone").font(.caption).foregroundStyle(.secondary)
@@ -161,8 +160,11 @@ struct BasicSection: View {
             SliderRow(model: model, title: "Clarity", key: \.light.clarity, range: -100...100)
             SliderRow(model: model, title: "Dehaze", key: \.light.dehaze, range: -100...100)
             Divider()
-            SliderRow(model: model, title: "Vibrance", key: \.light.vibrance, range: -100...100)
-            SliderRow(model: model, title: "Saturation", key: \.light.saturation, range: -100...100)
+            Group {
+                SliderRow(model: model, title: "Vibrance", key: \.light.vibrance, range: -100...100)
+                SliderRow(model: model, title: "Saturation", key: \.light.saturation, range: -100...100)
+            }
+            .disabled(model.edit.light.isMonochrome)          // no colour to change in Black & White
         }
     }
 }

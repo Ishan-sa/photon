@@ -54,15 +54,13 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
     public func apply(to target: EditSettings) -> EditSettings {
         var t = target
         if groups.contains(.light) {
-            let (ev, temp, tint) = (t.light.exposure, t.light.temperature, t.light.tint)
+            let (ev, wb) = (t.light.exposure, t.light)
             t.light = values.light
-            t.light.exposure = ev; t.light.temperature = temp; t.light.tint = tint
+            t.light.exposure = ev; t.light.takeWhiteBalance(from: wb)
         }
         if groups.contains(.exposure) { t.light.exposure = values.light.exposure }
-        if groups.contains(.whiteBalance) {
-            t.light.temperature = values.light.temperature
-            t.light.tint = values.light.tint
-        }
+        // relative temperature/tint plus a RAW's Kelvin, tint and menu choice (As Shot, Daylight…)
+        if groups.contains(.whiteBalance) { t.light.takeWhiteBalance(from: values.light) }
         if groups.contains(.hsl) { t.hsl = values.hsl }
         if groups.contains(.detail) { t.detail = values.detail }
         if groups.contains(.lens) { t.lens = values.lens }
@@ -93,13 +91,10 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         var v = EditSettings()
         if groups.contains(.light) {
             v.light = s.light
-            v.light.exposure = 0; v.light.temperature = 0; v.light.tint = 0
+            v.light.exposure = 0; v.light.resetWhiteBalance()
         }
         if groups.contains(.exposure) { v.light.exposure = s.light.exposure }
-        if groups.contains(.whiteBalance) {
-            v.light.temperature = s.light.temperature
-            v.light.tint = s.light.tint
-        }
+        if groups.contains(.whiteBalance) { v.light.takeWhiteBalance(from: s.light) }
         if groups.contains(.hsl) { v.hsl = s.hsl }
         if groups.contains(.detail) { v.detail = s.detail }
         if groups.contains(.lens) { v.lens = s.lens }
