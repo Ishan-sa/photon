@@ -68,10 +68,6 @@ extension AIMasks {
             cr[c] += img.r[i]; cg[c] += img.g[i]; cb[c] += img.b[i]; cl[c] += L.v[i]; cy[c] += Float(i / w)
         }
         for c in 0..<nc { let s = Float(comps.size[c]); cr[c] /= s; cg[c] /= s; cb[c] /= s; cl[c] /= s; cy[c] /= s }
-        if !isCore.contains(true), scores.sky > 0.3 {
-            // nothing reaches the top (e.g. a branch along the edge): take big regions in the upper part
-            for c in 0..<nc where comps.size[c] > n / 50 && cy[c] < Float(h) * 0.4 { isCore[c] = true }
-        }
         // regions cut off from the top by branches or wires join when they look like the same sky
         func coreStats() -> (r: Float, g: Float, b: Float, l: Float, bottom: Float, count: Int) {
             var r: Float = 0, g: Float = 0, b: Float = 0, l: Float = 0, count = 0
@@ -95,6 +91,29 @@ extension AIMasks {
         }
         var core = MaskPlane(w: w, h: h)
         for i in 0..<n where comps.label[i] >= 0 && isCore[Int(comps.label[i])] { core.v[i] = 1 }
+        // sky framed by a roof, a porch or branches doesn't reach the top: plain, bright patches in the
+        // upper part of the frame (the colour of the top sky, if there is one) seed it too
+        do {
+            let brightFloor = stats.count > n / 100 ? max(0.7, stats.l * 0.9) : 0.75
+            var ok = MaskPlane(w: w, h: h)
+            for i in 0..<n where cand[i] && core.v[i] == 0 && i / w < h * 45 / 100 && L.v[i] >= brightFloor {
+                if stats.count > 0 {
+                    let dr = img.r[i] - stats.r, dg = img.g[i] - stats.g, db = img.b[i] - stats.b
+                    if dr * dr + dg * dg + db * db > 0.12 * 0.12 { continue }
+                }
+                ok.v[i] = 1
+            }
+            let patch = ok.boxBlur(max(2, Int(Float(max(w, h)) * 0.015)))
+            var added = 0
+            for i in 0..<n where ok.v[i] > 0 && patch.v[i] > 0.9 { core.v[i] = 1; added += 1 }
+            if added > 0 && stats.count == 0 {
+                // no top sky: the seeds' own colour is the reference
+                var r: Float = 0, g: Float = 0, b: Float = 0, l: Float = 0
+                for i in 0..<n where core.v[i] > 0 { r += img.r[i]; g += img.g[i]; b += img.b[i]; l += L.v[i] }
+                let k = Float(added)
+                stats = (r / k, g / k, b / k, l / k, Float(h - 1), added)
+            }
+        }
         // grow the core through smooth, sky-coloured pixels that stay close to the sky's colour and
         // brightness (fog between trees, haze down to the horizon), but not onto a grey road or wall
         if stats.count > 0 {
@@ -119,7 +138,11 @@ extension AIMasks {
         let coreFraction = Float(coreCount) / Float(n)
         // no sky: Vision's classifier is clear about photos without one (indoors, a wall, a backdrop),
         // where pale ceilings and coloured backdrops would otherwise pass for sky
-        if skyClassifierGate && scores.sky < 0.03 { return nil }
+        if skyClassifierGate && scores.sky < 0.03 {
+            // the classifier misses blown-out white skies: let those through outdoors only
+            let blownOut = scores.outdoor >= 0.1 && scores.indoor < 0.1 && stats.l >= 0.8
+            if !blownOut { return nil }
+        }
         if coreFraction > 0.97 { return nil }                  // all "sky": a plain backdrop, not a sky
         if coreCount < max(16, n / 2000) { return nil }
 
@@ -192,18 +215,24 @@ extension AIMasks {
         return out.map { aiSmooth(0.08, 0.92, $0) }
     }
 
-    /// Vision's confidence that the photo shows sky, and night sky in particular.
-    static func skyClassification(_ cg: CGImage) -> (sky: Float, night: Float) {
+    struct SkyScores { var sky: Float = 1, night: Float = 0, outdoor: Float = 1, indoor: Float = 0 }
+
+    /// Vision's classifier: how sure it is of a sky (and a night sky), and of being outdoors or in a room.
+    static func skyClassification(_ cg: CGImage) -> SkyScores {
         let req = VNClassifyImageRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-        guard (try? handler.perform([req])) != nil, let obs = req.results else { return (1, 0) }   // unknown: don't veto
-        var sky: Float = 0, night: Float = 0
-        let labels: Set<String> = ["sky", "blue_sky", "cloudy", "night_sky", "sunset_sunrise", "storm", "thunderstorm", "aurora", "rainbow"]
-        for o in obs where labels.contains(o.identifier) {
-            sky = max(sky, o.confidence)
-            if o.identifier == "night_sky" || o.identifier == "aurora" { night = max(night, o.confidence) }
+        guard (try? handler.perform([req])) != nil, let obs = req.results else { return SkyScores() }   // unknown: don't veto
+        var s = SkyScores(sky: 0, night: 0, outdoor: 0, indoor: 0)
+        let skyLabels: Set<String> = ["sky", "blue_sky", "cloudy", "night_sky", "sunset_sunrise", "storm", "thunderstorm", "aurora", "rainbow", "haze"]
+        let indoorLabels: Set<String> = ["interior_room", "kitchen", "bathroom", "bedroom", "living_room", "dining_room", "office",
+                                         "hallway", "classroom", "restaurant", "studio", "ceiling", "kitchen_countertop", "bathroom_room"]
+        for o in obs {
+            if skyLabels.contains(o.identifier) { s.sky = max(s.sky, o.confidence) }
+            if o.identifier == "night_sky" || o.identifier == "aurora" { s.night = max(s.night, o.confidence) }
+            if o.identifier == "outdoor" { s.outdoor = o.confidence }
+            if indoorLabels.contains(o.identifier) { s.indoor = max(s.indoor, o.confidence) }
         }
-        return (sky, night)
+        return s
     }
 
     /// Select Subject's mask at analysis size (shared with Select Subject's cache when there's a key).
