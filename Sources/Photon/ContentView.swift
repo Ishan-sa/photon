@@ -117,7 +117,7 @@ struct ContentView: View {
         }
         .frame(width: size.width, height: size.height)
         .coordinateSpace(.named(WorkspaceController.space))
-        .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { ws.origin = $0 }
+        .background { CoordinateAnchor { ws.anchors.add($0) } }
         .overlay { PanelDragOverlay() }
         .onPreferenceChange(PanelFrameKey.self) { v in MainActor.assumeIsolated { ws.cardFrames = v } }
         .onPreferenceChange(DockFrameKey.self) { v in MainActor.assumeIsolated { ws.dockFrames = v } }

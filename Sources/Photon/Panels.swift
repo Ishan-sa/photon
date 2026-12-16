@@ -77,6 +77,7 @@ struct PanelSection<Content: View>: View {
             Text(title.uppercased()).font(.caption.weight(.semibold)).tracking(0.8).lineLimit(1)
         }
         .foregroundStyle(.secondary)
+        .layoutPriority(1)
     }
 
     @ViewBuilder private var header: some View {

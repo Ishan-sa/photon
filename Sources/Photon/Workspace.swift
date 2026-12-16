@@ -69,8 +69,8 @@ final class WorkspaceController {
 
     @ObservationIgnored var cardFrames: [String: CGRect] = [:]
     @ObservationIgnored var dockFrames: [DockSide: CGRect] = [:]
-    /// Where the workspace sits in its window (SwiftUI global space), to map mouse points into it.
-    @ObservationIgnored var origin: CGPoint = .zero
+    /// AppKit views filling each window's workspace, to map mouse points into its space.
+    @ObservationIgnored let anchors = NSHashTable<NSView>.weakObjects()
     /// Automated runs (the harness) start from the built-in defaults and never save.
     @ObservationIgnored let persist: Bool
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -167,7 +167,10 @@ final class WorkspaceController {
 
     // MARK: Dragging panels
 
-    private func local(_ m: TrackedMouse) -> CGPoint { CGPoint(x: m.location.x - origin.x, y: m.location.y - origin.y) }
+    private func local(_ m: TrackedMouse) -> CGPoint {
+        guard let a = anchors.allObjects.first(where: { $0.window === m.window }) else { return m.location }
+        return m.location(in: a)
+    }
 
     func dragMoved(_ id: String, _ m: TrackedMouse) {
         let p = local(m)

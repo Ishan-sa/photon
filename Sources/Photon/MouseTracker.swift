@@ -9,6 +9,30 @@ struct TrackedMouse {
     var translation: CGSize
     /// On screen (AppKit, bottom-left origin).
     var screen: CGPoint
+    /// In window coordinates, and the window, for mapping into another view.
+    var windowPoint: CGPoint
+    weak var window: NSWindow?
+
+    /// The point in `view`'s own space, top-left origin.
+    func location(in view: NSView) -> CGPoint {
+        let p = view.convert(windowPoint, from: nil)
+        return CGPoint(x: p.x, y: view.isFlipped ? p.y : view.bounds.height - p.y)
+    }
+}
+
+/// An empty AppKit view filling a SwiftUI view, so AppKit points can be mapped into its space.
+struct CoordinateAnchor: NSViewRepresentable {
+    let register: (NSView) -> Void
+    func makeNSView(context: Context) -> NSView {
+        let v = PassThroughView()
+        register(v)
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) {}
+
+    final class PassThroughView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
 }
 
 /// An AppKit surface for drags, clicks and a cursor: panel headers and resize edges. Unlike a
@@ -88,7 +112,8 @@ struct MouseTracker: NSViewRepresentable {
                 global = CGPoint(x: p.x, y: host.isFlipped ? p.y : host.bounds.height - p.y)
             }
             let screen = window?.convertPoint(toScreen: w) ?? w
-            return TrackedMouse(location: global, translation: CGSize(width: w.x - s.x, height: -(w.y - s.y)), screen: screen)
+            return TrackedMouse(location: global, translation: CGSize(width: w.x - s.x, height: -(w.y - s.y)), screen: screen,
+                                windowPoint: w, window: window)
         }
     }
 }
