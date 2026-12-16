@@ -118,9 +118,19 @@ case "debug-raw":
     }
 case "export":
     try await export(Array(args.dropFirst()))
+case "install-lama":
+    // install-lama            download the default model from Hugging Face
+    // install-lama <file>     install a .mlpackage / .mlmodel you already have
+    if args.count > 1 {
+        try await LaMaModel.install(package: URL(fileURLWithPath: args[1]))
+    } else {
+        try await LaMaModel.download { p in FileHandle.standardError.write(String(format: "\r%3.0f%%", p * 100).data(using: .utf8)!) }
+    }
+    print("\nInstalled:", LaMaModel.compiled.path, "input", LaMaModel.engine().map { "\($0.workingSize) px" } ?? "(failed to load)")
 default:
     print("""
     photon-cli export <folder> [--format jpeg|heic|png|tiff] [--quality 90] [--long-edge px] [--max-kb n] [--watermark png] [--strip-location] [--out dir]
+    photon-cli install-lama [model.mlpackage]
     photon-cli tune-raw <a.ARW> <a.JPG> [...]
     photon-cli raw-direction <file.ARW>
     """)
