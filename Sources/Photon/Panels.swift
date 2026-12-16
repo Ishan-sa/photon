@@ -12,7 +12,8 @@ struct EditPanel: View {
                 if let item = model.current {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.master.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle)
+                            Text(item.master.lastPathComponent + (item.copyLabel.map { "  ·  " + $0 } ?? ""))
+                                .font(.headline).lineLimit(1).truncationMode(.middle)
                             if let s = model.source {
                                 Text("\(Int(model.edit.workingSize(s.size).width)) × \(Int(model.edit.workingSize(s.size).height))\(item.isRAW ? "  ·  RAW" : "")")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -137,10 +138,6 @@ struct BasicSection: View {
     var body: some View {
         PanelSection(title: "Basic", reset: { model.change { $0.light = LightParams() } }) {
             ProfileControls(model: model)
-            if model.edit.light.isMonochrome {
-                Divider()
-                BWMixControls(model: model)
-            }
             Divider()
             WhiteBalanceControls(model: model)
             Divider()
@@ -267,6 +264,17 @@ struct HSLSection: View {
     private let tabs = ["Hue", "Saturation", "Luminance"]
 
     var body: some View {
+        // In Black & White, Lightroom's HSL / Color panel becomes the B&W Mix.
+        if model.edit.light.isMonochrome {
+            PanelSection(title: "B&W", reset: { model.change { $0.light.treatment.mix = [Double](repeating: 0, count: 8) } }) {
+                BWMixControls(model: model)
+            }
+        } else {
+            colorMixer
+        }
+    }
+
+    private var colorMixer: some View {
         PanelSection(title: "HSL / Color", reset: { model.change { $0.hsl = HSLParams() } }) {
             Picker("", selection: $tab) {
                 ForEach(tabs.indices, id: \.self) { Text(tabs[$0]).tag($0) }

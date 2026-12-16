@@ -23,7 +23,7 @@ extension LibraryModel {
                 if ProcessInfo.processInfo.arguments.contains("--harness") {
                     print("auto-tone (\(ms) ms): exposure \(l.exposure) contrast \(l.contrast) highlights \(l.highlights) shadows \(l.shadows) whites \(l.whites) blacks \(l.blacks)")
                 }
-                self.change {
+                self.change(label: "Auto Tone") {
                     $0.light.exposure = l.exposure; $0.light.contrast = l.contrast
                     $0.light.highlights = l.highlights; $0.light.shadows = l.shadows
                     $0.light.whites = l.whites; $0.light.blacks = l.blacks

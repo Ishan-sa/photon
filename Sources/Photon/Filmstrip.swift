@@ -13,6 +13,7 @@ struct Filmstrip: View {
                         Thumb(item: item, image: model.thumbnails[item.id], isCurrent: item.id == model.currentID,
                               isSelected: model.selection.contains(item.id), isEdited: model.isEdited(item.id))
                             .id(item.id)
+                            .draggable(item.id)          // drop on the Reference View pane
                             .onTapGesture {
                                 let f = NSEvent.modifierFlags
                                 model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))

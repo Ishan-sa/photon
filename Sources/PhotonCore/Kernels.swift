@@ -12,8 +12,10 @@ enum Kernels {
     [[stitchable]] float4 basicTone(coreimage::sample_t s, float ev, float contrast, float hi, float sh,
                                     float wh, float bl, float sat, float vib) {
         const float3 lum = float3(0.2126, 0.7152, 0.0722);
-        float3 c = max(s.rgb, 0.0) * exp2(ev);
-        float3 p = pow(c, float3(1.0 / 2.2));
+        // sign-preserving gamma: negative channels carry colours outside sRGB (wide-gamut RAW),
+        // so they must survive tone edits rather than be clipped to 0
+        float3 c = s.rgb * exp2(ev);
+        float3 p = sign(c) * pow(abs(c), float3(1.0 / 2.2));
         float L0 = dot(p, lum);
         float L = L0;
         float k = contrast / 100.0;
@@ -34,7 +36,7 @@ enum Kernels {
             float amt = sat / 100.0 + (vib / 100.0) * (1.0 - clamp(chroma * 1.5, 0.0, 1.0));
             p = Ln + (p - Ln) * (1.0 + amt);
         }
-        return float4(pow(max(p, 0.0), float3(2.2)), s.a);
+        return float4(sign(p) * pow(abs(p), float3(2.2)), s.a);
     }
 
     static float4 catmull(float t) {

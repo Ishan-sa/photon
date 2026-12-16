@@ -8,10 +8,16 @@ public enum PresetGroup: String, Codable, CaseIterable, Identifiable, Sendable {
     case exposure
     /// The rest of Basic: tone, presence, vibrance and saturation.
     case light
+    /// Profile and Black & White treatment (Lightroom's "Treatment & Profile").
+    case profile
+    case toneCurve
     case hsl
+    case pointColor
+    case colorGrading
     case detail
     case lens
     case effects
+    case calibration
     case layers
 
     public var id: String { rawValue }
@@ -21,6 +27,11 @@ public enum PresetGroup: String, Codable, CaseIterable, Identifiable, Sendable {
         case .whiteBalance: "White Balance"
         case .exposure: "Exposure"
         case .light: "Light"
+        case .profile: "Treatment & Profile"
+        case .toneCurve: "Tone Curve"
+        case .pointColor: "Point Color"
+        case .colorGrading: "Color Grading"
+        case .calibration: "Calibration"
         case .hsl: "HSL / Color"
         case .detail: "Detail"
         case .lens: "Lens Corrections"
@@ -30,7 +41,8 @@ public enum PresetGroup: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 
     /// What a new preset includes unless the user changes it: the look, not the photo-specific parts.
-    public static let defaultSelection: Set<PresetGroup> = [.light, .hsl, .detail, .lens, .effects]
+    public static let defaultSelection: Set<PresetGroup> = [.light, .profile, .toneCurve, .hsl, .colorGrading, .detail,
+                                                            .lens, .effects, .calibration]
 }
 
 /// A saved look: some groups of Develop settings, applied to any photo in one step.
@@ -54,10 +66,16 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
     public func apply(to target: EditSettings) -> EditSettings {
         var t = target
         if groups.contains(.light) {
-            let (ev, wb) = (t.light.exposure, t.light)
+            let (ev, wb, profile, treatment) = (t.light.exposure, t.light, t.light.profile, t.light.treatment)
             t.light = values.light
             t.light.exposure = ev; t.light.takeWhiteBalance(from: wb)
+            t.light.profile = profile; t.light.treatment = treatment
         }
+        if groups.contains(.profile) { t.light.profile = values.light.profile; t.light.treatment = values.light.treatment }
+        if groups.contains(.toneCurve) { t.toneCurve = values.toneCurve }
+        if groups.contains(.pointColor) { t.pointColor = values.pointColor }
+        if groups.contains(.colorGrading) { t.colorGrading = values.colorGrading }
+        if groups.contains(.calibration) { t.calibration = values.calibration }
         if groups.contains(.exposure) { t.light.exposure = values.light.exposure }
         // relative temperature/tint plus a RAW's Kelvin, tint and menu choice (As Shot, Daylight…)
         if groups.contains(.whiteBalance) { t.light.takeWhiteBalance(from: values.light) }
@@ -92,7 +110,13 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         if groups.contains(.light) {
             v.light = s.light
             v.light.exposure = 0; v.light.resetWhiteBalance()
+            v.light.profile = ProfileSetting(); v.light.treatment = Treatment()
         }
+        if groups.contains(.profile) { v.light.profile = s.light.profile; v.light.treatment = s.light.treatment }
+        if groups.contains(.toneCurve) { v.toneCurve = s.toneCurve }
+        if groups.contains(.pointColor) { v.pointColor = s.pointColor }
+        if groups.contains(.colorGrading) { v.colorGrading = s.colorGrading }
+        if groups.contains(.calibration) { v.calibration = s.calibration }
         if groups.contains(.exposure) { v.light.exposure = s.light.exposure }
         if groups.contains(.whiteBalance) { v.light.takeWhiteBalance(from: s.light) }
         if groups.contains(.hsl) { v.hsl = s.hsl }
@@ -110,6 +134,7 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case version, id, name, groups, light, hsl, detail, lens, effects, layers
+        case toneCurve, pointColor, colorGrading, calibration
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -118,7 +143,11 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
         try c.encode(PresetGroup.allCases.filter(groups.contains), forKey: .groups)
-        if !groups.isDisjoint(with: [.whiteBalance, .exposure, .light]) { try c.encode(values.light, forKey: .light) }
+        if !groups.isDisjoint(with: [.whiteBalance, .exposure, .light, .profile]) { try c.encode(values.light, forKey: .light) }
+        if groups.contains(.toneCurve) { try c.encode(values.toneCurve, forKey: .toneCurve) }
+        if groups.contains(.pointColor) { try c.encode(values.pointColor, forKey: .pointColor) }
+        if groups.contains(.colorGrading) { try c.encode(values.colorGrading, forKey: .colorGrading) }
+        if groups.contains(.calibration) { try c.encode(values.calibration, forKey: .calibration) }
         if groups.contains(.hsl) { try c.encode(values.hsl, forKey: .hsl) }
         if groups.contains(.detail) { try c.encode(values.detail, forKey: .detail) }
         if groups.contains(.lens) { try c.encode(values.lens, forKey: .lens) }
@@ -137,6 +166,10 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         s.detail = (try? c.decodeIfPresent(DetailParams.self, forKey: .detail)) ?? DetailParams()
         s.lens = (try? c.decodeIfPresent(LensParams.self, forKey: .lens)) ?? LensParams()
         s.effects = (try? c.decodeIfPresent(EffectsParams.self, forKey: .effects)) ?? EffectsParams()
+        s.toneCurve = (try? c.decodeIfPresent(ToneCurveParams.self, forKey: .toneCurve)) ?? ToneCurveParams()
+        s.pointColor = (try? c.decodeIfPresent(PointColorParams.self, forKey: .pointColor)) ?? PointColorParams()
+        s.colorGrading = (try? c.decodeIfPresent(ColorGradingParams.self, forKey: .colorGrading)) ?? ColorGradingParams()
+        s.calibration = (try? c.decodeIfPresent(CalibrationParams.self, forKey: .calibration)) ?? CalibrationParams()
         s.layers = (try? c.decodeIfPresent(LossyArray<Layer>.self, forKey: .layers))?.values ?? []
         if let raw = try? c.decodeIfPresent([String].self, forKey: .groups) {
             groups = Set(raw.compactMap(PresetGroup.init(rawValue:)))
@@ -148,6 +181,10 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
             if c.contains(.detail) { g.insert(.detail) }
             if c.contains(.lens) { g.insert(.lens) }
             if c.contains(.effects) { g.insert(.effects) }
+            if c.contains(.toneCurve) { g.insert(.toneCurve) }
+            if c.contains(.pointColor) { g.insert(.pointColor) }
+            if c.contains(.colorGrading) { g.insert(.colorGrading) }
+            if c.contains(.calibration) { g.insert(.calibration) }
             if c.contains(.layers) { g.insert(.layers) }
             groups = g
         }

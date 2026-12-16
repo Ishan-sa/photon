@@ -169,8 +169,15 @@ struct ContentView: View {
         }
         guard down else { return false }
         switch e.keyCode {
-        case 123: model.step(-1); return true     // ←
-        case 124: model.step(1); return true      // →
+        case 123, 124:                            // ← →: the next photo, or Compare's next candidate
+            let d = e.keyCode == 123 ? -1 : 1
+            if model.viewLayout == .compare {
+                model.compareID = CompareCycle.step(model.compareID, by: d, items: model.items.map(\.id),
+                                                    selection: model.selection, select: model.currentID)
+            } else {
+                model.step(d)
+            }
+            return true
         case 51, 117:                             // delete
             if model.mode == .guides, let i = model.selectedGuide, i < model.edit.guides.count {
                 model.change { $0.guides.remove(at: i) }
