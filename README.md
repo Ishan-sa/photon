@@ -165,7 +165,11 @@ There's also a command-line tool for batch exports with each photo's saved edits
 
 Photon can be driven by an AI agent through `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server, or through `photon-cli`, whose commands print JSON. Both run the same operations.
 
-Every edit goes into the photo's `<photo>.photon.json` sidecar, like an edit made in the app, so it stays non-destructive. The app reads a photo's sidecar when it first shows that photo, so reopen the folder to see an agent's edits on a photo that is already open.
+Every edit goes into the photo's `<photo>.photon.json` sidecar, like an edit made in the app, so it stays non-destructive.
+
+If Photon is open, an agent's edits show up there as they're saved, even on the photo you're looking at:
+- Each outside change is one step you can undo with ⌘Z.
+- If you change a photo in the app at the same moment, your own change wins.
 
 ### Add it to Claude Code
 

@@ -78,6 +78,9 @@ final class LibraryModel {
     private var gestureStart: (id: URL, settings: EditSettings)?
     private var saveFailureShown = false
     private var sourceToken = 0
+    /// What each sidecar held when we last read or wrote it, to notice edits saved by other programs.
+    @ObservationIgnored private var sidecars = SidecarTracker()
+    @ObservationIgnored private var watcher: FolderWatcher?
 
     nonisolated static let proxyEdge: CGFloat = 2560
 
@@ -145,6 +148,9 @@ final class LibraryModel {
             items = found
             settingsByURL = [:]
             undo = [:]; redo = [:]
+            sidecars.forgetAll()
+            if watcher == nil { watcher = FolderWatcher { [weak self] in self?.reloadChangedSidecars() } }
+            watcher?.watch(Set(found.map { $0.master.deletingLastPathComponent().standardizedFileURL }))
             thumbnails = [:]
             selection = []
             currentID = nil
@@ -281,6 +287,7 @@ final class LibraryModel {
         var loaded = false
         do { s = try Sidecar.load(for: id) ?? EditSettings(); loaded = true } catch { alert = error.localizedDescription }
         settingsByURL[id] = s
+        if loaded { sidecars.record(s, for: id) }
         // First look at this photo this session, so no undo history can need unused fill images.
         // Only when the edits really loaded: an unreadable sidecar must never cost the fills.
         if loaded {
@@ -388,7 +395,11 @@ final class LibraryModel {
     func flushSaves() {
         var failed: Set<URL> = []
         for id in dirty {
-            do { try Sidecar.save(settings(for: id), for: id) } catch {
+            do {
+                let s = settings(for: id)
+                try Sidecar.save(s, for: id)
+                sidecars.record(s, for: id)
+            } catch {
                 failed.insert(id)
                 if !saveFailureShown { alert = error.localizedDescription; saveFailureShown = true }
             }
@@ -398,6 +409,28 @@ final class LibraryModel {
     }
 
     var hasUnsavedEdits: Bool { !dirty.isEmpty }
+
+    /// Takes in edits another program saved to a sidecar (photon-cli, an agent through photon-mcp).
+    /// Each arrives as one undo step. A photo with unsaved edits of its own keeps them; they're
+    /// saved over the outside change a moment later.
+    func reloadChangedSidecars() {
+        for (id, disk) in sidecars.changes() {
+            guard let before = settingsByURL[id] else { sidecars.forget(id); continue }
+            if dirty.contains(id) { continue }
+            if gestureStart?.id == id {
+                afterGesture.append { [weak self] in self?.reloadChangedSidecars() }
+                continue
+            }
+            undo[id, default: []].append(before)
+            redo[id] = []
+            settingsByURL[id] = disk
+            sidecars.record(disk, for: id)
+            if id == currentID {
+                if let l = selectedLayerID, !disk.layers.contains(where: { $0.id == l }) { selectedLayerID = nil }
+                if let g = selectedGuide, g >= disk.guides.count { selectedGuide = nil }
+            }
+        }
+    }
 
     // MARK: Preview
 
