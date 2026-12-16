@@ -61,10 +61,30 @@ public enum Operations {
 
     // MARK: Settings
 
-    /// `exposure` → light.exposure, `rotate` → transform.rotate, `w` → crop.w; dotted paths as given.
+    /// Short names for settings whose own names are long.
+    static let shortKeys: [String: [String]] = [
+        "sharpen": ["detail", "sharpenAmount"], "noise": ["detail", "noiseLuminance"], "colorNoise": ["detail", "noiseColor"],
+    ]
+    static let hslProps = ["hue", "saturation", "luminance"]
+    static func band(_ name: String) -> Int? {
+        ColorBand.allCases.first { $0.label.lowercased() == name.lowercased() }?.rawValue
+    }
+    static var bandNames: String { ColorBand.allCases.map { $0.label.lowercased() }.joined(separator: ", ") }
+
+    /// `exposure` → light.exposure, `rotate` → transform.rotate, `w` → crop.w, `sharpen` →
+    /// detail.sharpenAmount, `saturation.blue` → hsl.saturation.5; other dotted paths as given.
     static func settingPath(_ key: String) throws -> [String] {
         let k = key.trimmingCharacters(in: .whitespaces)
-        if k.contains(".") { return k.split(separator: ".").map(String.init) }
+        if let p = shortKeys[k] { return p }
+        if k.contains(".") {
+            var p = k.split(separator: ".").map(String.init)
+            if p.count == 2, hslProps.contains(p[0]) { p.insert("hsl", at: 0) }     // saturation.blue
+            if p.count == 3, p[0] == "hsl", hslProps.contains(p[1]), Int(p[2]) == nil {
+                guard let i = band(p[2]) else { throw AgentError.badArgument("“\(k)”: no colour band “\(p[2])” (use \(bandNames)).") }
+                p[2] = String(i)
+            }
+            return p
+        }
         let d = try JSON(encoding: EditSettings())
         let top = d.object ?? [:]
         // groups of plain values, Develop's own first
@@ -72,7 +92,7 @@ public enum Operations {
         for g in groups where d[g]?[k] != nil { return [g, k] }
         if top[k] != nil { return [k] }
         let known = groups.flatMap { d[$0]?.object?.keys.sorted() ?? [] }
-        throw AgentError.badArgument("Unknown setting “\(k)”. Use one of \(known.joined(separator: ", ")), quarterTurns, or a dotted path like light.exposure.")
+        throw AgentError.badArgument("Unknown setting “\(k)”. Use one of \(known.joined(separator: ", ")), \(shortKeys.keys.sorted().joined(separator: ", ")), quarterTurns, hsl.saturation.blue (or saturation.blue), or a dotted path like light.exposure.")
     }
 
     /// `set` as ["k=v", …], "k=v" or {"k": v}.
@@ -106,7 +126,8 @@ public enum Operations {
         guard patch != nil || !sets.isEmpty || replace else {
             throw AgentError.badArgument("Give a settings patch (JSON) and/or set key=value pairs.")
         }
-        if let patch {
+        if var patch {
+            patch = try bandsToArrays(patch, current: tree)
             try JSON(encoding: EditSettings()).merging(tree).checkKeys(of: patch)
             tree = tree.merging(patch)
             leaves += Self.leaves(patch)
@@ -116,6 +137,7 @@ public enum Operations {
             tree = try tree.setting(p, to: v)
             if v.object == nil && v.array == nil { leaves.append(p) }
         }
+        try checkRanges(tree)
         let e = try decodeSettings(tree, checking: leaves)
         try validate(e)
         try ref.save(e)
@@ -155,17 +177,60 @@ public enum Operations {
         return e
     }
 
+    /// In a patch, `"hsl": {"saturation": {"blue": -30}}` sets single bands of the current values.
+    static func bandsToArrays(_ patch: JSON, current: JSON) throws -> JSON {
+        guard case .object(var p) = patch, case .object(var h) = p["hsl"] ?? .null else { return patch }
+        for prop in hslProps {
+            guard let bands = h[prop]?.object else { continue }
+            var arr = current["hsl"]?[prop]?.array ?? Array(repeating: .number(0), count: ColorBand.allCases.count)
+            for (name, v) in bands {
+                guard let i = band(name), arr.indices.contains(i) else {
+                    throw AgentError.badArgument("“hsl.\(prop).\(name)”: no colour band “\(name)” (use \(bandNames)).")
+                }
+                arr[i] = v
+            }
+            h[prop] = .array(arr)
+        }
+        p["hsl"] = .object(h)
+        return .object(p)
+    }
+
+    static let detailRanges: [String: ClosedRange<Double>] = [
+        "sharpenAmount": 0...150, "sharpenRadius": 0.5...3, "sharpenDetail": 0...100, "sharpenMasking": 0...100,
+        "noiseLuminance": 0...100, "noiseColor": 0...100,
+    ]
+
+    static func checkRange(_ name: String, _ v: Double, _ r: ClosedRange<Double>) throws {
+        guard v.isFinite, r.contains(v) else {
+            throw AgentError.badArgument("\(name) = \(v) is out of range (\(r.lowerBound)…\(r.upperBound)).")
+        }
+    }
+
+    /// Ranges checked before decoding, where the sidecar decoder would quietly clamp or pad.
+    static func checkRanges(_ tree: JSON) throws {
+        for prop in hslProps {
+            guard let v = tree["hsl"]?[prop], !v.isNull else { continue }
+            guard let a = v.array, a.count == ColorBand.allCases.count else {
+                throw AgentError.badArgument("hsl.\(prop) is \(ColorBand.allCases.count) numbers, one per band (\(bandNames)).")
+            }
+            for (i, n) in a.enumerated() {
+                let name = "hsl.\(prop).\(ColorBand(rawValue: i)!.label.lowercased())"
+                guard let x = n.number else { throw AgentError.badArgument("\(name) must be a number.") }
+                try checkRange(name, x, -100...100)
+            }
+        }
+        for (k, r) in detailRanges {
+            if let n = tree["detail"]?[k]?.number { try checkRange("detail.\(k)", n, r) }
+        }
+    }
+
     static let transformRanges: [String: ClosedRange<Double>] = [
         "vertical": -100...100, "horizontal": -100...100, "rotate": -10...10, "aspect": -50...50,
         "scale": 50...150, "offsetX": -30...30, "offsetY": -30...30,
     ]
 
     static func validate(_ e: EditSettings) throws {
-        func check(_ name: String, _ v: Double, _ r: ClosedRange<Double>) throws {
-            guard v.isFinite, r.contains(v) else {
-                throw AgentError.badArgument("\(name) = \(v) is out of range (\(r.lowerBound)…\(r.upperBound)).")
-            }
-        }
+        let check = checkRange
         for (k, v) in try JSON(encoding: e.light).object ?? [:] {
             try check("light.\(k)", v.number ?? 0, k == "exposure" ? -5...5 : -100...100)
         }

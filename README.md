@@ -187,7 +187,7 @@ To run it from a build instead, use `swift build -c release --product photon-mcp
 | --- | --- | --- |
 | `list_photos` | `list <folder>` | Photos in a folder, RAW+JPEG pairs as one, with which have edits |
 | `photo_info` | `info <photo>` | Sizes, camera details, layers and the current settings |
-| `get_settings` / `set_settings` | `get-settings <photo>` / `set-settings <photo> [json] [--set key=value]` | Read or change Develop settings: light, transform, crop, layers |
+| `get_settings` / `set_settings` | `get-settings <photo>` / `set-settings <photo> [json] [--set key=value]` | Read or change Develop settings: light, HSL / Color, Detail, transform, crop, layers |
 | `list_layer_kinds` | `kinds` | Every adjustment layer kind with its default values |
 | `add_layer` / `update_layer` / `remove_layer` | `add-layer <photo> <kind>`, `update-layer`, `remove-layer` | Adjustment layers with masks, opacity and blend modes |
 | `auto_white_balance` | `auto-wb <photo> [--at x,y]` | Automatic white balance, or neutral at a point |
@@ -210,11 +210,16 @@ For example:
 
 ```bash
 photon-cli set-settings photo.jpg --set exposure=0.3 --set shadows=20
+photon-cli set-settings photo.jpg --set saturation.blue=-30 --set sharpen=40 --set noise=20
 photon-cli add-layer photo.jpg develop --params '{"exposure": 0.4}' --mask subject
 photon-cli add-layer photo.jpg develop --params '{"exposure": -0.5}' --mask linear:0,0,0,0.45
 photon-cli remove photo.jpg --rect 0.62,0.70,0.08,0.12
 photon-cli render photo.jpg --out preview.jpg
 ```
+
+Short keys for `--set`:
+- **HSL / Color:** `saturation.blue`, `hue.orange` or `luminance.aqua`, or the long form `hsl.saturation.blue`. The bands are red, orange, yellow, green, aqua, blue, purple and magenta.
+- **Detail:** `sharpen` (amount, 0–150), `sharpenRadius` (0.5–3), `sharpenDetail`, `sharpenMasking`, `noise` (luminance noise) and `colorNoise`. The last four run 0–100.
 
 Mask specs are written like this:
 - `subject`

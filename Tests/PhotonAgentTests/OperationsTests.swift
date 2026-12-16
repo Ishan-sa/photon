@@ -45,6 +45,50 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: Sidecar.url(for: p).path))
     }
 
+    @Test func hslAndDetailBySetAndPatch() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d)
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path),
+                                                    "set": ["saturation.blue=-30", "hsl.hue.orange=10", "hsl.luminance.7=5",
+                                                            "sharpen=40", "noise=20", "colorNoise=15", "sharpenMasking=60", "saturation=5"]])
+        var e = try #require(try Sidecar.load(for: p))
+        #expect(e.hsl.saturation[ColorBand.blue.rawValue] == -30)
+        #expect(e.hsl.hue[ColorBand.orange.rawValue] == 10)
+        #expect(e.hsl.luminance[ColorBand.magenta.rawValue] == 5)
+        #expect(e.light.saturation == 5)                                      // bare saturation is still Basic's
+        #expect(e.detail.sharpenAmount == 40 && e.detail.noiseLuminance == 20 && e.detail.noiseColor == 15 && e.detail.sharpenMasking == 60)
+        // a patch can name bands; the other bands keep their values
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path),
+                                                    "patch": ["hsl": ["saturation": ["aqua": 12]], "detail": ["sharpenRadius": 1.5]]])
+        e = try #require(try Sidecar.load(for: p))
+        #expect(e.hsl.saturation == [0, 0, 0, 0, 12, -30, 0, 0])
+        #expect(e.detail.sharpenRadius == 1.5 && e.detail.sharpenAmount == 40)
+        // or give whole arrays
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "patch": ["hsl": ["hue": [1, 2, 3, 4, 5, 6, 7, 8]]]])
+        #expect(try Sidecar.load(for: p)?.hsl.hue == [1, 2, 3, 4, 5, 6, 7, 8])
+    }
+
+    @Test func hslAndDetailRanges() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d)
+        func fails(_ args: JSON, _ fragment: String) async {
+            do {
+                _ = try await Sandbox.call("set_settings", args)
+                Issue.record("expected an error mentioning \(fragment)")
+            } catch {
+                #expect(error.localizedDescription.contains(fragment), "\(error.localizedDescription)")
+            }
+        }
+        let photo = JSON.string(p.path)
+        await fails(["photo": photo, "set": ["saturation.red=150"]], "hsl.saturation.red = 150")
+        await fails(["photo": photo, "set": ["hsl.saturation.teal=5"]], "teal")
+        await fails(["photo": photo, "patch": ["hsl": ["hue": ["teal": 5]]]], "teal")
+        await fails(["photo": photo, "patch": ["hsl": ["hue": [1, 2, 3]]]], "8 numbers")
+        await fails(["photo": photo, "set": ["sharpen=151"]], "detail.sharpenAmount")
+        await fails(["photo": photo, "set": ["sharpenRadius=0.4"]], "detail.sharpenRadius")
+        await fails(["photo": photo, "set": ["noise=-1"]], "detail.noiseLuminance")
+        await fails(["photo": photo, "set": ["colorNoise=101"]], "detail.noiseColor")
+        #expect(try Sidecar.load(for: p) == nil)
+    }
+
     @Test func resetRemovesTheSidecar() async throws {
         let d = Sandbox.dir(), p = Sandbox.photo(d)
         _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["exposure=1"]])
@@ -335,6 +379,12 @@ import Testing
         #expect(try Operations.settingPath("w") == ["crop", "w"])
         #expect(try Operations.settingPath("quarterTurns") == ["quarterTurns"])
         #expect(try Operations.settingPath("layers.0.opacity") == ["layers", "0", "opacity"])
+        #expect(try Operations.settingPath("sharpen") == ["detail", "sharpenAmount"])
+        #expect(try Operations.settingPath("noiseColor") == ["detail", "noiseColor"])
+        #expect(try Operations.settingPath("saturation") == ["light", "saturation"])
+        #expect(try Operations.settingPath("saturation.blue") == ["hsl", "saturation", "5"])
+        #expect(try Operations.settingPath("hsl.luminance.Aqua") == ["hsl", "luminance", "4"])
+        #expect(try Operations.settingPath("hsl.hue.2") == ["hsl", "hue", "2"])
         #expect(throws: AgentError.self) { try Operations.settingPath("sharpness9") }
     }
 }
