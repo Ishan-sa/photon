@@ -129,7 +129,8 @@ extension AIMasks {
         for i in chosen where scene.persons.indices.contains(i) {
             out = MaskPlane.zip(out, partsMask(scene, scene.persons[i], parts: parts), max)
         }
-        if selection.people == nil, parts.contains(.body), let u = scene.union {
+        // everyone, and Vision couldn't tell people apart: the combined person mask
+        if selection.people == nil, parts.contains(.body), scene.persons.isEmpty, let u = scene.union {
             out = MaskPlane.zip(out, u, max)
         }
         return out.mean > 0 ? out : nil
@@ -139,9 +140,8 @@ extension AIMasks {
     struct FaceRasters {
         var oval: MaskPlane          // jaw line + forehead
         var head: MaskPlane          // where hair can be: around and above the face
-        var hairSeed: MaskPlane      // just above the forehead
         var belowBrows: MaskPlane    // the lower face (beard zone): not hair
-        var eyes: MaskPlane, brows: MaskPlane, lips: MaskPlane, mouth: MaskPlane
+        var eyes: MaskPlane, brows: MaskPlane, lips: MaskPlane, mouth: MaskPlane, mouthOuter: MaskPlane
         var features: MaskPlane      // eyes + brows + lips + mouth
         var cheeks: MaskPlane        // skin sample area
     }
@@ -206,7 +206,6 @@ extension AIMasks {
             // long hair falls beside the face and onto the shoulders
             [point(-halfW * 1.5, 0), point(halfW * 1.5, 0), point(halfW * 1.7, -chin * 2.6), point(-halfW * 1.7, -chin * 2.6)],
         ], w: w, h: h).boxBlur(max(1, Int(faceW / 12)))
-        let seedP = MaskPlane.polygons([ellipse(0, top * 1.15, halfW * 0.9, top * 0.4)], w: w, h: h)
         let browLine = (f.leftBrow + f.rightBrow).map { along($0).1 }.min() ?? top * 0.25
         let lowerP = MaskPlane.polygons([[point(-halfW * 2, browLine), point(halfW * 2, browLine),
                                           point(halfW * 2, -chin * 1.2), point(-halfW * 2, -chin * 1.2)]], w: w, h: h)
@@ -221,17 +220,25 @@ extension AIMasks {
         let cheeksP = MaskPlane.polygons([[point(-halfW * 0.55, mb * 0.15), point(halfW * 0.55, mb * 0.15),
                                            point(halfW * 0.45, mb * 0.75), point(-halfW * 0.45, mb * 0.75)],
                                           ellipse(ma * 0, top * 0.55, halfW * 0.35, top * 0.12)], w: w, h: h)
-        return FaceRasters(oval: ovalP, head: headP, hairSeed: seedP, belowBrows: lowerP, eyes: eyesP, brows: browsP,
-                           lips: lipsP, mouth: innerP, features: featuresP, cheeks: cheeksP)
+        return FaceRasters(oval: ovalP, head: headP, belowBrows: lowerP, eyes: eyesP, brows: browsP,
+                           lips: lipsP, mouth: innerP, mouthOuter: outerP, features: featuresP, cheeks: cheeksP)
     }
 
     /// Skin likelihood across the photo, learnt from the faces' cheeks (generic skin colours without a face).
-    static func skinLikelihood(_ img: MaskRGB, faces: [FaceRasters], person: MaskPlane) -> MaskPlane {
+    static func skinLikelihood(_ img: MaskRGB, faces: [FaceRasters], person: MaskPlane, luma: MaskPlane) -> MaskPlane {
         let n = img.w * img.h
+        // skin is smooth next to knitwear, denim or hair of a similar colour
+        var grad = MaskPlane(w: img.w, h: img.h)
+        for y in 0..<img.h { for x in 0..<img.w {
+            let gx = luma.at(x + 1, y) - luma.at(x - 1, y), gy = luma.at(x, y + 1) - luma.at(x, y - 1)
+            grad.v[y * img.w + x] = (gx * gx + gy * gy).squareRoot() * 0.5
+        } }
+        let tex = grad.boxBlur(max(2, max(img.w, img.h) / 200))
+        var cheekTex: [Float] = []
         var cbs: [Float] = [], crs: [Float] = [], ys: [Float] = []
         for f in faces {
             for i in 0..<n where f.cheeks.v[i] > 0.5 && f.features.v[i] < 0.5 && person.v[i] > 0.5 {
-                let c = img.cbcr(i); cbs.append(c.cb); crs.append(c.cr); ys.append(c.y)
+                let c = img.cbcr(i); cbs.append(c.cb); crs.append(c.cr); ys.append(c.y); cheekTex.append(tex.v[i])
             }
         }
         var out = MaskPlane(w: img.w, h: img.h)
@@ -239,12 +246,14 @@ extension AIMasks {
             func median(_ a: [Float]) -> Float { let s = a.sorted(); return s[s.count / 2] }
             func mad(_ a: [Float], _ m: Float) -> Float { median(a.map { abs($0 - m) }) * 1.4826 }
             let mcb = median(cbs), mcr = median(crs), my = median(ys)
-            let scb = max(mad(cbs, mcb) * 2.5, 0.014), scr = max(mad(crs, mcr) * 2.5, 0.014)
+            let scb = max(mad(cbs, mcb) * 1.6, 0.009), scr = max(mad(crs, mcr) * 1.6, 0.009)
+            let mt = median(cheekTex)
             for i in 0..<n {
                 let c = img.cbcr(i)
                 let d = pow((c.cb - mcb) / scb, 2) + pow((c.cr - mcr) / scr, 2)
                 let lum = aiSmooth(my * 0.2, my * 0.45, c.y) * (1 - aiSmooth(min(1, my * 1.7 + 0.12), min(1.05, my * 1.7 + 0.25), c.y))
-                out.v[i] = exp(-0.5 * d) * lum
+                let smooth = 1 - aiSmooth(mt * 1.5 + 0.004, mt * 2.5 + 0.014, tex.v[i])
+                out.v[i] = exp(-0.5 * d) * lum * smooth
             }
         } else {
             for i in 0..<n {
@@ -269,7 +278,7 @@ extension AIMasks {
             faces.map(f).reduce(MaskPlane(w: w, h: h)) { MaskPlane.zip($0, $1, max) }
         }
         let oval = union(\.oval), features = union(\.features)
-        let skinRaw = skinLikelihood(img, faces: faces, person: P)
+        let skinRaw = skinLikelihood(img, faces: faces, person: P, luma: luma)
         let skin = skinRaw.map { aiSmooth(0.12, 0.45, $0) }
         var out = MaskPlane(w: w, h: h)
         func add(_ m: MaskPlane) { out = MaskPlane.zip(out, m, max) }
@@ -280,9 +289,11 @@ extension AIMasks {
             var m = MaskPlane(w: w, h: h)
             let n = w * h
             for f in faces {
-                // learn the hair colour just above the forehead
+                // learn the hair colour
                 var rs: [Float] = [], gs: [Float] = [], bs: [Float] = []
-                for i in 0..<n where f.hairSeed.v[i] > 0.5 && P.v[i] > 0.5 && skin.v[i] < 0.3 && f.oval.v[i] < 0.5 {
+                // seeds: the person around the head, above the eyebrows, that isn't skin (the hairline,
+                // the crown, hair falling over the forehead)
+                for i in 0..<n where f.head.v[i] > 0.5 && f.belowBrows.v[i] < 0.5 && P.v[i] > 0.5 && skin.v[i] < 0.2 && f.features.v[i] < 0.5 {
                     rs.append(img.r[i]); gs.append(img.g[i]); bs.append(img.b[i])
                 }
                 guard rs.count >= 12 else { continue }
@@ -300,7 +311,14 @@ extension AIMasks {
                     m.v[i] = max(m.v[i], v)
                 }
             }
-            m = refined(m)
+            // keep the hair that joins the seeds (not dark edges and shadows lower down the person)
+            let comps = MaskPlane.components(m.v.map { $0 > 0.25 }, w, h)
+            var keep = [Bool](repeating: false, count: comps.size.count)
+            for f in faces {
+                for i in 0..<n where comps.label[i] >= 0 && f.head.v[i] > 0.5 && f.belowBrows.v[i] < 0.5 { keep[Int(comps.label[i])] = true }
+            }
+            let joined = MaskPlane(w: w, h: h, v: comps.label.map { $0 >= 0 && keep[Int($0)] ? 1 : 0 }).dilated(2).boxBlur(2)
+            m = refined(m * joined)
             hairCache = m
             return m
         }
@@ -326,8 +344,8 @@ extension AIMasks {
             case .clothes:
                 let head = union(\.head)
                 let notHead = MaskPlane.zip(oval.dilated(max(2, w / 300)), MaskPlane.zip(hair(), features, max), max).map { 1 - $0 }
-                // clothes rarely sit above the eyes: the head region above the face stays out
-                let notTopHead = MaskPlane.zip(head, oval) { hd, ov in 1 - hd * (ov > 0.5 ? 1 : 0.0) }
+                // clothes rarely sit above the eyebrows: the head region up there stays out
+                let notTopHead = MaskPlane.zip(head, union(\.belowBrows)) { hd, low in 1 - hd * (1 - low) }
                 add(refined(P * skin.map { 1 - $0 } * notHead * notTopHead))
             }
         }
@@ -339,14 +357,18 @@ extension AIMasks {
         var out = MaskPlane(w: img.w, h: img.h)
         let n = img.w * img.h
         for f in faces {
-            var ly: [Float] = [], lcr: [Float] = []
-            for i in 0..<n where f.lips.v[i] > 0.5 { let c = img.cbcr(i); ly.append(c.y); lcr.append(c.cr) }
-            guard !ly.isEmpty else { continue }
-            let my = ly.sorted()[ly.count / 2], mcr = lcr.sorted()[lcr.count / 2]
-            let inner = f.mouth.dilated(1)
+            // the lips' colour: the redder half of the mouth (the inner lip line is often drawn too
+            // tight on a wide smile, so the mouth outline is the search area)
+            var all: [(y: Float, cr: Float)] = []
+            for i in 0..<n where f.mouthOuter.v[i] > 0.5 { let c = img.cbcr(i); all.append((c.y, c.cr)) }
+            guard all.count >= 8 else { continue }
+            let crMid = all.map(\.cr).sorted()[all.count / 2]
+            let lipPx = all.filter { $0.cr >= crMid }
+            let my = lipPx.map(\.y).sorted()[lipPx.count / 2], mcr = lipPx.map(\.cr).sorted()[lipPx.count / 2]
+            let inner = MaskPlane.zip(f.mouth.dilated(max(1, max(img.w, img.h) / 200)), f.mouthOuter.eroded(1), max)
             for i in 0..<n where inner.v[i] > 0 {
                 let c = img.cbcr(i)
-                let v = inner.v[i] * aiSmooth(my - 0.02, my + 0.12, c.y) * aiSmooth(-0.005, 0.03, mcr - c.cr)
+                let v = inner.v[i] * aiSmooth(my - 0.03, my + 0.05, c.y) * aiSmooth(-0.01, 0.025, mcr - c.cr)
                 out.v[i] = max(out.v[i], v)
             }
         }

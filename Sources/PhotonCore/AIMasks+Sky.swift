@@ -22,7 +22,6 @@ extension AIMasks {
         let n = w * h
         let L = img.luma
         let scores = skyClassification(img.cg)
-        if ProcessInfo.processInfo.environment["AIMASK_VERBOSE"] != nil { print("SKYSCORES", scores) }
 
         // colour plausibility and smoothness
         var colour = MaskPlane(w: w, h: h)
@@ -55,7 +54,6 @@ extension AIMasks {
         // sky is smooth; a 1-px-per-step gradient of 1.2% is a soft cloud edge, 5% is foliage or brick
         let smooth = texture.map { 1 - aiSmooth(0.012, 0.05, $0) }
         let cand = (colour * smooth).v.map { $0 > 0.35 }
-        colour.debugDump("sky-colour"); smooth.debugDump("sky-smooth")
 
         // 1. the core: candidate regions touching the top of the frame
         let comps = MaskPlane.components(cand, w, h)
@@ -137,7 +135,6 @@ extension AIMasks {
             stats = (stats.r, stats.g, stats.b, stats.l, stats.bottom, Int(core.sum))
         }
         let coreCount = stats.count
-        core.debugDump("sky-core")
         let coreFraction = Float(coreCount) / Float(n)
         // no sky: Vision's classifier is clear about photos without one (indoors, a wall, a backdrop),
         // where pale ceilings and coloured backdrops would otherwise pass for sky
@@ -192,7 +189,6 @@ extension AIMasks {
             sky.v[i] = max(sky.v[i], v)
         }
 
-        sky.debugDump("sky-ext")
         // 3a. fill small enclosed holes (birds, the sun, cloud texture)
         let holes = MaskPlane.components(sky.v.map { $0 < 0.5 }, w, h)
         let maxHole = n / 150

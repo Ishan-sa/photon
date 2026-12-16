@@ -288,11 +288,3 @@ struct MaskRGB {
     return t * t * (3 - 2 * t)
 }
 
-// TEMP debug
-extension MaskPlane {
-    func debugDump(_ name: String) {
-        guard let d = ProcessInfo.processInfo.environment["AIMASK_DUMPDIR"] else { return }
-        try? AIMasks.ctx.writePNGRepresentation(of: ciImage(), to: URL(fileURLWithPath: d).appendingPathComponent(name + ".png"),
-                                                 format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
-    }
-}
