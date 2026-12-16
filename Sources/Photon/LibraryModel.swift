@@ -291,8 +291,8 @@ final class LibraryModel {
             if cropping, !e.crop.isFull { m = Pipeline.applyCrop(m, e.crop) }
             let red = CIImage(color: CIColor(red: 1, green: 0.1, blue: 0.1)).cropped(to: img.extent)
             let hidden = m.applyingFilter("CIColorInvert").applyingFilter("CIColorMatrix", parameters: [
-                "inputRVector": CIVector(x: 0.55, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0.55, y: 0, z: 0, w: 0),
-                "inputBVector": CIVector(x: 0.55, y: 0, z: 0, w: 0)])
+                "inputRVector": CIVector(x: 0.45, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0.45, y: 0, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0.45, y: 0, z: 0, w: 0)])
             img = red.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: img, kCIInputMaskImageKey: hidden])
         }
         let full = cropping && !e.crop.isFull ? Pipeline.outputSize(src, e) : e.workingSize(src.size)
