@@ -34,34 +34,49 @@ public struct CalibrationParams: Codable, Equatable, Hashable, Sendable {
 public enum Calibration {
     public static func apply(_ img: CIImage, _ p: CalibrationParams) -> CIImage {
         guard !p.isDefault else { return img }
-        let m = matrix(p)
+        let m = matrix(p), h = hueShifts(p)
         let tint = min(100, max(-100, p.shadowsTint)) / 100
+        func vec(_ t: (Double, Double, Double)) -> CIVector { CIVector(x: t.0, y: t.1, z: t.2) }
         let args: [Any] = [img,
                            CIVector(x: m.m[0], y: m.m[1], z: m.m[2]),
                            CIVector(x: m.m[3], y: m.m[4], z: m.m[5]),
                            CIVector(x: m.m[6], y: m.m[7], z: m.m[8]),
-                           tint]
+                           vec(h[0]), vec(h[1]), vec(h[2]), tint]
         return CalibrationKernels.color("calibrate").apply(extent: img.extent, arguments: args)?.cropped(to: img.extent) ?? img
     }
 
-    /// The gamma-space matrix (row-major) for the primaries; identity when they are untouched.
-    /// M = I + 1.5 · Σ (f·R(θ)·v − v) vᵀ, with v = eᵢ − (⅓,⅓,⅓) the primary's chroma axis.
+    /// The primary's chroma axis vᵢ = eᵢ − (⅓,⅓,⅓).
+    static func axis(_ i: Int) -> (Double, Double, Double) {
+        (i == 0 ? 2 / 3.0 : -1 / 3.0, i == 1 ? 2 / 3.0 : -1 / 3.0, i == 2 ? 2 / 3.0 : -1 / 3.0)
+    }
+
+    /// Saturation factor: ±100 stretches the primary's share of every colour by ±45 %.
+    static func factor(_ s: Double) -> Double { 1 + 0.45 * min(100, max(-100, s)) / 100 }
+
+    /// The gamma-space saturation matrix (row-major); identity when no saturation moved.
+    /// M = I + 1.5 · Σ (fᵢ − 1) vᵢ vᵢᵀ. Saturation uses the whole axis (red *and* cyan), which is
+    /// what makes Blue Saturation + warm the skin as it deepens the sky.
     public static func matrix(_ p: CalibrationParams) -> Matrix3 {
-        let sets = [(p.redHue, p.redSaturation), (p.greenHue, p.greenSaturation), (p.blueHue, p.blueSaturation)]
-        if sets.allSatisfy({ $0.0 == 0 && $0.1 == 0 }) { return .identity }
+        let sats = [p.redSaturation, p.greenSaturation, p.blueSaturation]
+        if sats.allSatisfy({ $0 == 0 }) { return .identity }
         var m = Matrix3.identity.m
-        for (i, (h, s)) in sets.enumerated() {
-            var v = (-1 / 3.0, -1 / 3.0, -1 / 3.0)
-            if i == 0 { v.0 += 1 } else if i == 1 { v.1 += 1 } else { v.2 += 1 }
-            // Hue: ±100 turns the primary ±25° (+ = towards the next primary: red→yellow, green→cyan, blue→purple)
-            let r = rotate(v, degrees: min(100, max(-100, h)) / 100 * 25)
-            // Saturation: ±100 stretches the primary's share of every colour by ±45 %
-            let f = 1 + 0.45 * min(100, max(-100, s)) / 100
-            let d = [f * r.0 - v.0, f * r.1 - v.1, f * r.2 - v.2]
-            let w = [v.0, v.1, v.2]
-            for row in 0..<3 { for col in 0..<3 { m[row * 3 + col] += 1.5 * d[row] * w[col] } }
+        for (i, s) in sats.enumerated() {
+            let v = axis(i), k = 1.5 * (factor(s) - 1)
+            let a = [v.0, v.1, v.2]
+            for row in 0..<3 { for col in 0..<3 { m[row * 3 + col] += k * a[row] * a[col] } }
         }
         return Matrix3(m)
+    }
+
+    /// Per primary, how a colour's lean towards it moves when the Hue turns it: 1.5 · f · (R(θ)v − v).
+    /// The kernel applies it only to colours on the primary's side of grey (softly), so Red Hue
+    /// moves reds and skin without dragging the cyans of a sky along. ±100 = ±25°, + is towards the
+    /// next primary (red→yellow, green→cyan, blue→purple).
+    public static func hueShifts(_ p: CalibrationParams) -> [(Double, Double, Double)] {
+        [(p.redHue, p.redSaturation), (p.greenHue, p.greenSaturation), (p.blueHue, p.blueSaturation)].enumerated().map { i, hs in
+            let v = axis(i), r = rotate(v, degrees: min(100, max(-100, hs.0)) / 100 * 25), k = 1.5 * factor(hs.1)
+            return (k * (r.0 - v.0), k * (r.1 - v.1), k * (r.2 - v.2))
+        }
     }
 
 /// Rodrigues rotation around the grey axis (1,1,1)/√3.
@@ -93,26 +108,37 @@ enum CalibrationKernels {
         return max(r, 0.0);
     }
 
-    // Linear RGB in. r0…r2 = gamma-space matrix rows. tint = −1 (green) … +1 (magenta) in the shadows.
-    [[stitchable]] float4 calibrate(coreimage::sample_t s, float3 r0, float3 r1, float3 r2, float tint) {
+    // Soft positive part: 0 for colours on the far side of grey, a for those leaning in.
+    static float lean(float a) { return 0.5 * (a + sqrt(a * a + 0.0004)) - 0.01; }
+
+    // Linear RGB in. r0…r2 = gamma-space saturation matrix rows, hr/hg/hb = hue shifts per primary,
+    // tint = −1 (green) … +1 (magenta) in the shadows.
+    [[stitchable]] float4 calibrate(coreimage::sample_t s, float3 r0, float3 r1, float3 r2,
+                                    float3 hr, float3 hg, float3 hb, float tint) {
         float3 c = s.rgb;
         float3 o = c;
-        if (!(r0.x == 1.0 && r1.y == 1.0 && r2.z == 1.0 && r0.y == 0.0 && r0.z == 0.0 && r1.x == 0.0 && r1.z == 0.0 && r2.x == 0.0 && r2.y == 0.0)) {
+        bool hue = any(hr != 0.0) || any(hg != 0.0) || any(hb != 0.0);
+        bool sat = !(all(r0 == float3(1, 0, 0)) && all(r1 == float3(0, 1, 0)) && all(r2 == float3(0, 0, 1)));
+        if (hue || sat) {
             float3 g = sign(c) * pow(abs(c), float3(1.0 / 2.2));
-            float3 q = float3(dot(r0, g), dot(r1, g), dot(r2, g));
+            float m = (g.r + g.g + g.b) / 3.0;
+            float3 q = float3(dot(r0, g), dot(r1, g), dot(r2, g))
+                     + hr * lean(g.r - m) + hg * lean(g.g - m) + hb * lean(g.b - m);
             o = sign(q) * pow(abs(q), float3(2.2));
-            // hold each pixel's brightness; greys are untouched by the matrix anyway
+            // hold each pixel's brightness; greys are untouched anyway
             float Y = dot(c, LUM), Yo = dot(o, LUM);
             if (Y > 1e-6 && Yo > 1e-6) o *= clamp(Y / Yo, 0.5, 2.0);
             else o = c;
-            // pull anything pushed out of 0…1 back towards grey, keeping hue and brightness
-            float Yn = dot(o, LUM);
-            float mn = min(o.r, min(o.g, o.b)), mx = max(o.r, max(o.g, o.b));
-            float cmx = max(1.0, max(c.r, max(c.g, c.b)));
+            // never step out of 0…1 (or past the pixel's own HDR peak): stop where the move
+            // would clip, so colours already at the edge stay as they were instead of turning odd
+            float hiLim = max(1.0, max(c.r, max(c.g, c.b)));
             float t = 1.0;
-            if (mn < 0.0 && min(c.r, min(c.g, c.b)) >= 0.0) t = min(t, Yn / (Yn - mn));
-            if (mx > cmx && Yn < cmx) t = min(t, (cmx - Yn) / (mx - Yn));
-            o = Yn + (o - Yn) * max(t, 0.0);
+            for (int i = 0; i < 3; i++) {
+                float d = o[i] - c[i];
+                if (o[i] > hiLim && d > 1e-6) t = min(t, max(0.0, hiLim - c[i]) / d);
+                if (o[i] < 0.0 && d < -1e-6 && c[i] >= 0.0) t = min(t, c[i] / -d);
+            }
+            o = c + (o - c) * t;
         }
 
         if (tint != 0.0) {

@@ -103,3 +103,20 @@ private func saturation(_ v: (Double, Double, Double)) -> Double {
     #expect(green.1 > green.0 + 0.01)
     #expect(abs(luminance(calibrate(grey(0.15), magenta)) - luminance(grey(0.15))) / luminance(grey(0.15)) < 0.03)
 }
+
+@Test func calibrationNeverWorsensColoursAtTheGamutEdge() {
+    // a sky already at the blue ceiling must not lose saturation under Blue Saturation +
+    let sky = patch(140 / 255, 196 / 255, 254 / 255)
+    let out = value(calibrate(sky) { $0.blueSaturation = 70 })
+    #expect(saturation(out) >= saturation(value(sky)) - 0.005)
+    #expect(out.2 <= 1.001)
+}
+
+@Test func redHueLeavesCyansAlone() {
+    // Red Hue moves colours that lean red, not the cyan/blue on the other side of the axis
+    let sky = patch(0.35, 0.6, 0.85)
+    let out = value(calibrate(sky) { $0.redHue = 100 })
+    #expect(abs(out.0 - 0.35) < 0.02 && abs(out.1 - 0.6) < 0.02 && abs(out.2 - 0.85) < 0.02)
+    let skin = patch(0.85, 0.6, 0.45)
+    #expect(value(calibrate(skin) { $0.redHue = 100 }).1 > 0.62)    // skin leans yellow
+}
