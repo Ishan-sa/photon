@@ -328,3 +328,20 @@ private func writePNG(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> (URL, URL) {
     let looked = look.apply(to: raw)
     #expect(looked.light.whiteBalance == raw.light.whiteBalance && looked.light.contrast == 20 && looked.light.profile.name == "vivid")
 }
+
+@Test func treatmentAndProfileFollowEachOther() {
+    var l = LightParams()
+    l.setTreatment(monochrome: true)
+    #expect(l.isMonochrome && l.profile.name == "monochrome" && l.treatment.mix == Profiles.autoMix)
+    l.treatment.mix[0] = -40
+    l.selectProfile("mono-red")
+    #expect(l.isMonochrome && l.treatment.mix[0] == -40)               // the user's mix is kept
+    l.selectProfile("vivid")
+    #expect(!l.isMonochrome && l.profile == ProfileSetting(name: "vivid"))
+    l.profile.amount = 150
+    l.setTreatment(monochrome: false)
+    #expect(l.profile == ProfileSetting(name: "vivid", amount: 150))  // a colour look stays
+    l.setTreatment(monochrome: true)
+    l.setTreatment(monochrome: false)
+    #expect(l.profile.isDefault && !l.isMonochrome)
+}

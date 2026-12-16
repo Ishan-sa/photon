@@ -161,6 +161,27 @@ public enum Profiles {
 extension LightParams {
     /// Black & White: the Treatment switch, or a Monochrome profile.
     public var isMonochrome: Bool { treatment.monochrome || Profiles.look(profile.name).isMonochrome }
+
+    /// Picks a profile like Lightroom's browser: Amount back to 100, and the Treatment follows
+    /// (a Monochrome look is Black & White, a colour look is Color).
+    public mutating func selectProfile(_ id: String) {
+        let look = Profiles.look(id)
+        profile = ProfileSetting(name: look.id)
+        setTreatment(monochrome: look.isMonochrome)
+    }
+
+    /// The Treatment switch. Black & White moves a colour profile to Monochrome and starts the
+    /// B&W mix at Auto if it was never set; Color moves a Monochrome profile back to Color.
+    public mutating func setTreatment(monochrome: Bool) {
+        treatment.monochrome = monochrome
+        let look = Profiles.look(profile.name)
+        if monochrome {
+            if !look.isMonochrome { profile = ProfileSetting(name: "monochrome") }
+            if treatment.mix.allSatisfy({ $0 == 0 }) { treatment.mix = Profiles.autoMix }
+        } else if look.isMonochrome {
+            profile = ProfileSetting()
+        }
+    }
 }
 
 enum ProfileKernels {
