@@ -1,5 +1,6 @@
 import CoreImage
 import Foundation
+import PhotonAgent
 import PhotonCore
 
 // Headless helper for Photon: tuning, rendering and exporting without the UI.
@@ -67,39 +68,6 @@ func rawDirection(_ url: URL) throws {
     print("(R+B)/2G base \((base.0 + base.2) / 2 / base.1)  +tint \((m.0 + m.2) / 2 / m.1)  (should rise)")
 }
 
-func export(_ a: [String]) async throws {
-    var a = a
-    var o = ExportOptions()
-    var out: URL?
-    func take(_ flag: String) -> String? {
-        guard let i = a.firstIndex(of: flag), i + 1 < a.count else { return nil }
-        defer { a.removeSubrange(i...i + 1) }
-        return a[i + 1]
-    }
-    if let v = take("--out") { out = URL(fileURLWithPath: v) }
-    if let v = take("--format"), let f = ExportOptions.Format(rawValue: v) { o.format = f }
-    if let v = take("--quality").flatMap(Int.init) { o.quality = v }
-    if let v = take("--long-edge").flatMap(Int.init) { o.resize = .longEdge; o.resizeValue = v }
-    if let v = take("--max-kb").flatMap(Int.init) { o.maxKB = v }
-    if let v = take("--watermark") { o.watermark = WatermarkStyle(imagePath: v) }
-    if let i = a.firstIndex(of: "--strip-location") { o.stripLocation = true; a.remove(at: i) }
-    let folder = URL(fileURLWithPath: a[0])
-    let items = try PhotoScanner.scan(folder)
-    let jobs = items.map { ExportJob(item: $0, settings: (try? Sidecar.load(for: $0.master)) ?? EditSettings()) }
-    let dest = out ?? ExportNaming.defaultFolder(for: folder)
-    let ex = try Exporter(options: o)
-    let t0 = Date()
-    let results = await ex.run(jobs, to: dest) { done, total in
-        FileHandle.standardError.write("\r\(done)/\(total)".data(using: .utf8)!)
-    }
-    print("")
-    for r in results {
-        if let e = r.error { print("\(r.name)  ERROR \(e)"); continue }
-        print("\(r.name)  \(Int(r.size.width))x\(Int(r.size.height))  q\(r.quality)  \(r.bytes / 1000) KB\(r.shrunk ? "  (shrunk)" : "")")
-    }
-    print(String(format: "Done: %d photos -> %@ in %.1fs", results.count, dest.path, Date().timeIntervalSince(t0)))
-}
-
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
 case "tune-raw":
@@ -116,8 +84,6 @@ case "debug-raw":
         let small = img.transformed(by: CGAffineTransform(scaleX: 800 / img.extent.width, y: 800 / img.extent.width))
         try ctx.writePNGRepresentation(of: small, to: URL(fileURLWithPath: args[2] + "-\(name).png"), format: .RGBA8, colorSpace: srgb)
     }
-case "export":
-    try await export(Array(args.dropFirst()))
 case "install-lama":
     // install-lama            download the default model from Hugging Face
     // install-lama <file>     install a .mlpackage / .mlmodel you already have
@@ -127,10 +93,20 @@ case "install-lama":
         try await LaMaModel.download { p in FileHandle.standardError.write(String(format: "\r%3.0f%%", p * 100).data(using: .utf8)!) }
     }
     print("\nInstalled:", LaMaModel.compiled.path, "input", LaMaModel.engine().map { "\($0.workingSize) px" } ?? "(failed to load)")
+case let cmd? where Tools.command(cmd) != nil:
+    // agent commands: JSON out (export prints a summary unless --json)
+    CloudProvider.useAppSettings()
+    Operations.exportProgress = { done, total in FileHandle.standardError.write("\r\(done)/\(total)".data(using: .utf8)!) }
+    exit(await CLI.run(args))
 default:
     print("""
-    photon-cli export <folder> [--format jpeg|heic|png|tiff] [--quality 90] [--long-edge px] [--max-kb n] [--watermark png] [--strip-location] [--out dir]
+    Photon command-line tool. Edits are saved in each photo's .photon.json sidecar, so the app shows them.
+    Coordinates are fractions (0-1), top-left origin. `photon-cli <command> --help` for one command.
+
+    \(CLI.help)
+
     photon-cli install-lama [model.mlpackage]
+          Installs the LaMa model for on-device Remove (downloads about 220 MB without a file).
     photon-cli tune-raw <a.ARW> <a.JPG> [...]
     photon-cli raw-direction <file.ARW>
     """)

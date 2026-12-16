@@ -13,7 +13,7 @@ let package = Package(
         // Photon's operations for agents: shared by photon-cli and the MCP server
         .target(name: "PhotonAgent", dependencies: ["PhotonCore"]),
         .executableTarget(name: "Photon", dependencies: ["PhotonCore"]),
-        .executableTarget(name: "photon-cli", dependencies: ["PhotonCore"]),
+        .executableTarget(name: "photon-cli", dependencies: ["PhotonCore", "PhotonAgent"]),
         .testTarget(name: "PhotonCoreTests", dependencies: ["PhotonCore"]),
         .testTarget(name: "PhotonAgentTests", dependencies: ["PhotonAgent", "PhotonCore"]),
     ],
