@@ -103,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        WorkspaceController.shared.saveNow()
         guard let model = AppDelegate.model else { return .terminateNow }
         model.flushSaves()
         guard model.hasUnsavedEdits else { return .terminateNow }
@@ -469,6 +470,13 @@ enum Debug {
                 let name = url.deletingPathExtension().lastPathComponent + ".panel-\(id).png"
                 try? rep.representation(using: .png, properties: [:])?.write(to: url.deletingLastPathComponent().appendingPathComponent(name))
             }
+        }
+        // --snapshot-window also writes the whole main window, title bar and toolbar included
+        if CommandLine.arguments.contains("--snapshot-window"),
+           let frameView = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) })?.contentView?.superview,
+           let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) {
+            frameView.cacheDisplay(in: frameView.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url.deletingPathExtension().appendingPathExtension("window.png"))
         }
         if let view = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) && $0.contentView?.className.contains("Hosting") == true })?.contentView,
            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {

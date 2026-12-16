@@ -38,8 +38,11 @@ final class FloatingPanels: NSObject, NSWindowDelegate {
     }
 
     private func make(_ f: FloatingPanel, model: LibraryModel) -> NSPanel {
-        let frame = f.frame.map { NSRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
-            ?? NSRect(x: 200, y: 200, width: WorkspaceLayout.defaultDockWidth, height: 440)
+        // a saved frame on a display that's gone falls back to a spot on the main screen
+        let saved = f.frame.map { NSRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+            .flatMap { r in NSScreen.screens.contains { $0.visibleFrame.intersects(r) } ? r : nil }
+        let main = (WorkspaceController.mainWindow?.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let frame = saved ?? NSRect(x: main.maxX - 720, y: main.maxY - 560, width: WorkspaceLayout.defaultDockWidth, height: 440)
         let p = NSPanel(contentRect: frame, styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         p.setFrame(frame, display: false)
