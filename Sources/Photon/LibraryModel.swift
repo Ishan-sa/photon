@@ -32,6 +32,14 @@ final class LibraryModel {
     var cloneSource: CGPoint?
     var cloneOffset: CGPoint?
     var cloneAligned = true
+    /// Remove tool: the painted selection waiting to be filled, and the engine settings.
+    var removeStrokes: [BrushStroke] = []
+    var removing = false
+    var removeOnRelease = true
+    var removePrompt = ""
+    var removeEngineID: String = UserDefaults.standard.string(forKey: "removeEngine") ?? "content-aware" {
+        didSet { UserDefaults.standard.set(removeEngineID, forKey: "removeEngine") }
+    }
     var showGrid = false
     var gridLines = 12
     var showOriginal = false
@@ -124,6 +132,7 @@ final class LibraryModel {
         showMaskOverlay = false
         cloneSource = nil
         cloneOffset = nil
+        removeStrokes = []
         zoomed = false
         pan = .zero
         if id == nil { source = nil } else { loadSource() }

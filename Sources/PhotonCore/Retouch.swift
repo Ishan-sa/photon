@@ -16,15 +16,22 @@ public struct RetouchStroke: Codable, Equatable, Hashable, Sendable {
 /// A Retouch layer: strokes applied in order, each sampling the result of the ones before it.
 public struct Retouch: Codable, Equatable, Hashable, Sendable {
     public var strokes: [RetouchStroke] = []
+    /// Areas filled by Remove (Content-Aware, local AI or a cloud engine), placed after the strokes.
+    public var fills: [FillPatch] = []
     public init() {}
-    public init(strokes: [RetouchStroke]) { self.strokes = strokes }
+    public init(strokes: [RetouchStroke], fills: [FillPatch] = []) { self.strokes = strokes; self.fills = fills }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        strokes = (try? c.decodeIfPresent([RetouchStroke].self, forKey: .strokes)) ?? []
+        fills = (try? c.decodeIfPresent([FillPatch].self, forKey: .fills)) ?? []
+    }
 }
 
 extension Retouch {
     public func apply(to img: CIImage) -> CIImage {
         var out = img
         for s in strokes where !s.stroke.points.isEmpty { out = Self.apply(s, to: out) }
-        return out
+        return fills.isEmpty ? out : applyFills(to: out, photoPath: nil)
     }
 
     /// Bounding box of a stroke in Core Image (y-up) pixels, grown by `pad` × radius.

@@ -28,6 +28,13 @@ struct PreviewArea: View {
                 if model.source == nil, model.current != nil {
                     ProgressView().controlSize(.large)
                 }
+                if model.removing {
+                    VStack(spacing: 10) {
+                        ProgressView().controlSize(.large)
+                        Text("Removing with \(model.currentEngine?.name ?? "")…").font(.callout)
+                    }
+                    .padding(18).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
+                }
                 if model.showOriginal {
                     VStack { HStack { Text("Before").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.black.opacity(0.6), in: Capsule()).foregroundStyle(.white); Spacer() }; Spacer() }
@@ -93,6 +100,27 @@ struct PreviewArea: View {
                 ctx.stroke(thirds, with: .color(.white.opacity(0.4)), lineWidth: 0.5)
                 for p in [CGPoint(x: cr.minX, y: cr.minY), CGPoint(x: cr.maxX, y: cr.minY), CGPoint(x: cr.minX, y: cr.maxY), CGPoint(x: cr.maxX, y: cr.maxY)] {
                     ctx.fill(Path(CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.white))
+                }
+            }
+            if model.tool == .remove, !model.showOriginal, let src = model.source {
+                let ws = model.edit.workingSize(src.size)
+                for s in model.removeStrokes {
+                    var path = Path()
+                    for (i, p) in s.points.enumerated() {
+                        let v = maskToView(CGPoint(x: p.x, y: p.y), vt: vt)
+                        i == 0 ? path.move(to: v) : path.addLine(to: v)
+                    }
+                    if s.points.count == 1, let p = s.points.first {
+                        let v = maskToView(CGPoint(x: p.x, y: p.y), vt: vt); path.addLine(to: CGPoint(x: v.x + 0.1, y: v.y))
+                    }
+                    ctx.stroke(path, with: .color(Color(red: 1, green: 0.15, blue: 0.2).opacity(0.5)),
+                               style: StrokeStyle(lineWidth: s.size * ws.width * vt.scale, lineCap: .round, lineJoin: .round))
+                }
+                if let h = hover {
+                    let rad = model.brushSize / 2 * vt.scale
+                    let ring = Path(ellipseIn: CGRect(x: h.x - rad, y: h.y - rad, width: 2 * rad, height: 2 * rad))
+                    ctx.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 2.5)
+                    ctx.stroke(ring, with: .color(.white), lineWidth: 1)
                 }
             }
             if model.tool.retouches, !model.showOriginal {
@@ -170,6 +198,7 @@ struct PreviewArea: View {
                 case .crop: cropChanged(v, vt: vt, full: full)
                 case .brush, .eraser: brushChanged(v, vt: vt)
                 case .heal, .clone: retouchChanged(v, vt: vt)
+                case .remove: removeChanged(v, vt: vt)
                 case .gradient, .radial: gradientChanged(v, vt: vt)
                 case .eyedropper: break
                 }
@@ -182,6 +211,8 @@ struct PreviewArea: View {
                 case .guides: guideEnded(v, vt: vt)
                 case .zoom where click: model.zoomed.toggle(); model.pan = .zero
                 case .eyedropper where click: model.eyedropper(at: maskPoint(v.location, vt: vt))
+                case .remove:
+                    if model.removeOnRelease && !model.removeStrokes.isEmpty { model.applyRemove() }
                 case .heal, .clone:
                     if pickingSource { model.setCloneSource(maskPoint(v.location, vt: vt)) }
                     else if model.tool == .heal, model.cloneSource == nil { model.autoHealLastStroke() }
@@ -374,5 +405,19 @@ struct PreviewArea: View {
         let p = maskPoint(v.location, vt: vt)
         guard hypot((p.x - last.x) * ws.width, (p.y - last.y) * ws.height) >= max(1.5, model.brushSize * 0.05) else { return }
         model.updateLastRetouch { $0.stroke.points.append(CurvePoint(p.x, p.y)) }
+    }
+
+    private func removeChanged(_ v: DragGesture.Value, vt: ViewTransform) {
+        guard let src = model.source, !model.removing else { return }
+        let ws = model.edit.workingSize(src.size)
+        let p = maskPoint(v.location, vt: vt)
+        if !painting {
+            painting = true
+            let s0 = maskPoint(v.startLocation, vt: vt)
+            model.removeStrokes.append(BrushStroke(points: [CurvePoint(s0.x, s0.y)], size: model.brushSize / ws.width, hardness: 0.85))
+        }
+        guard let last = model.removeStrokes.last?.points.last else { return }
+        guard hypot((p.x - last.x) * ws.width, (p.y - last.y) * ws.height) >= max(1.5, model.brushSize * 0.05) else { return }
+        model.removeStrokes[model.removeStrokes.count - 1].points.append(CurvePoint(p.x, p.y))
     }
 }

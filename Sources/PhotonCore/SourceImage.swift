@@ -37,6 +37,7 @@ public final class SourceImage: @unchecked Sendable {
     public init(url: URL, isRAW: Bool) throws {
         self.url = url
         self.isRAW = isRAW
+        FillStore.register(url)          // Remove fills for this photo live beside it
         guard let isrc = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw SourceError.unreadable(url) }
         properties = (CGImageSourceCopyPropertiesAtIndex(isrc, 0, nil) as? [CFString: Any]) ?? [:]
         if isRAW {

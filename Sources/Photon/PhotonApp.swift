@@ -219,6 +219,9 @@ enum Debug {
                 try? await Task.sleep(for: .milliseconds(200))
             }
             try? await Task.sleep(for: .milliseconds(1500))
+            for _ in 0..<600 where model.removing { try? await Task.sleep(for: .milliseconds(100)) }
+            if let a = model.alert { print("ALERT:", a) }
+            print("layers:", model.edit.layers.map(\.name), "pending strokes:", model.removeStrokes.count)
             if let out = value("--snapshot") { snapshot(model, to: URL(fileURLWithPath: out)) }
             if a.contains("--quit") { model.exportSheet = false; model.flushSaves(); exit(0) }
         }

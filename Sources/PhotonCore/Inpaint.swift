@@ -1,0 +1,183 @@
+import CoreImage
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+// MARK: - Engines
+
+/// Something that fills the white part of `mask` in `image` (both the same size, sRGB).
+/// Content-Aware Fill, the local AI model and cloud services all implement this.
+public protocol InpaintEngine: Sendable {
+    var id: String { get }
+    var name: String { get }
+    /// Whether a text prompt does anything ("add a lamp"). Remove works without one.
+    var acceptsPrompt: Bool { get }
+    /// The square size the engine works best at; the area around the selection is scaled to it.
+    var workingSize: Int { get }
+    /// True if the engine needs exactly `workingSize` (most AI models); false = it can work on a
+    /// smaller area at its own size, never scaled up.
+    var needsExactSize: Bool { get }
+    func inpaint(image: CGImage, mask: CGImage, prompt: String?) async throws -> CGImage
+}
+
+public enum InpaintError: Error, LocalizedError {
+    case emptySelection
+    case engine(String)
+    case badResult
+    public var errorDescription: String? {
+        switch self {
+        case .emptySelection: "Paint over what you want to remove first."
+        case .engine(let m): m
+        case .badResult: "The fill came back in a form Photon couldn't use."
+        }
+    }
+}
+
+// MARK: - Fill patches (stored next to the photo)
+
+/// A filled area on a Retouch layer: an RGBA image (alpha = the feathered selection) placed
+/// at `x, y, w, h` (normalised, top-left origin) on the warped photo before crop.
+public struct FillPatch: Codable, Equatable, Hashable, Sendable {
+    public var file: String
+    public var x, y, w, h: Double
+    public var engine: String
+    public var prompt: String?
+    public init(file: String, x: Double, y: Double, w: Double, h: Double, engine: String, prompt: String? = nil) {
+        self.file = file; self.x = x; self.y = y; self.w = w; self.h = h; self.engine = engine; self.prompt = prompt
+    }
+}
+
+/// Fill images live in a hidden folder beside the photo: `.<photo name>.photon/`.
+public enum FillStore {
+    public static func folder(for photo: URL) -> URL {
+        photo.deletingLastPathComponent().appendingPathComponent("." + photo.lastPathComponent + ".photon", isDirectory: true)
+    }
+
+    private final class Box: NSObject, @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
+    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 32; return c }()
+    nonisolated(unsafe) private static var folders: [String: URL] = [:]
+    private static let lock = NSLock()
+
+    /// Tells the renderer which photo's folder to read fills from (keyed by the photo's path).
+    public static func register(_ photo: URL) {
+        lock.lock(); folders[photo.path] = folder(for: photo); lock.unlock()
+    }
+
+    public static func save(_ cg: CGImage, for photo: URL) throws -> String {
+        let dir = folder(for: photo)
+        try FileHygiene.makeDirectory(dir)
+        let name = UUID().uuidString + ".png"
+        let data = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, cg, nil)
+        CGImageDestinationFinalize(dest)
+        try FileHygiene.write(data as Data, to: dir.appendingPathComponent(name))
+        register(photo)
+        return name
+    }
+
+    static func image(_ file: String, photoPath: String?) -> CIImage? {
+        let key = "\(photoPath ?? "")/\(file)" as NSString
+        if let hit = cache.object(forKey: key) { return hit.image }
+        lock.lock()
+        let candidates = photoPath.flatMap { folders[$0] }.map { [$0] } ?? Array(folders.values)
+        lock.unlock()
+        for dir in candidates {
+            if let img = CIImage(contentsOf: dir.appendingPathComponent(file)) {
+                cache.setObject(Box(img), forKey: key)
+                return img
+            }
+        }
+        return nil
+    }
+}
+
+extension Retouch {
+    /// Places the fill patches (after the strokes).
+    func applyFills(to img: CIImage, photoPath: String?) -> CIImage {
+        var out = img
+        let ext = img.extent
+        for f in fills {
+            guard let patch = FillStore.image(f.file, photoPath: photoPath) else { continue }
+            let r = CGRect(x: ext.minX + CGFloat(f.x) * ext.width, y: ext.minY + (1 - CGFloat(f.y + f.h)) * ext.height,
+                           width: CGFloat(f.w) * ext.width, height: CGFloat(f.h) * ext.height)
+            let placed = patch
+                .transformed(by: CGAffineTransform(scaleX: r.width / patch.extent.width, y: r.height / patch.extent.height))
+                .transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY))
+            out = placed.composited(over: out).cropped(to: ext)
+        }
+        return out
+    }
+}
+
+// MARK: - Running a removal
+
+public enum Remover {
+    nonisolated(unsafe) static let ctx = CIContext(options: [.cacheIntermediates: false])
+
+    /// Fills the area painted by `strokes` on `composite` (the photo as it looks under the new
+    /// fill, before crop) and returns the patch image plus where it goes.
+    public static func run(engine: InpaintEngine, composite: CIImage, strokes: [BrushStroke], prompt: String?,
+                           photo: URL) async throws -> FillPatch {
+        let ext = composite.extent
+        let W = ext.width, H = ext.height
+        let sel = Mask(base: 0, items: strokes.map { MaskItem(.add, .stroke($0)) })
+        // the selection's bounding box, with context around it for the engine to look at
+        var minX = CGFloat.infinity, minY = CGFloat.infinity, maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
+        for s in strokes {
+            let r = CGFloat(s.size) * W / 2
+            for p in s.points {
+                minX = min(minX, CGFloat(p.x) * W - r); maxX = max(maxX, CGFloat(p.x) * W + r)
+                minY = min(minY, CGFloat(p.y) * H - r); maxY = max(maxY, CGFloat(p.y) * H + r)
+            }
+        }
+        guard minX.isFinite else { throw InpaintError.emptySelection }
+        let selW = maxX - minX, selH = maxY - minY
+        var side = max(selW, selH) * 2.2
+        side = max(side, CGFloat(min(engine.workingSize, Int(min(W, H)))))
+        side = min(side, max(W, H))
+        let cx = (minX + maxX) / 2, cy = (minY + maxY) / 2
+        var box = CGRect(x: cx - side / 2, y: cy - side / 2, width: side, height: side)   // top-left space
+        box = box.intersection(CGRect(x: 0, y: 0, width: W, height: H)).integral
+        guard box.width >= 8, box.height >= 8 else { throw InpaintError.emptySelection }
+
+        // crop (CI is y-up) and scale to the engine's size
+        let ciBox = CGRect(x: ext.minX + box.minX, y: ext.minY + H - box.maxY, width: box.width, height: box.height)
+        var k = CGFloat(engine.workingSize) / max(box.width, box.height)
+        if !engine.needsExactSize { k = min(k, 1) }
+        let outW = max(8, Int((box.width * k).rounded())), outH = max(8, Int((box.height * k).rounded()))
+        func prep(_ i: CIImage) -> CIImage {
+            i.cropped(to: ciBox)
+                .transformed(by: CGAffineTransform(translationX: -ciBox.minX, y: -ciBox.minY))
+                .transformed(by: CGAffineTransform(scaleX: CGFloat(outW) / box.width, y: CGFloat(outH) / box.height))
+                .cropped(to: CGRect(x: 0, y: 0, width: outW, height: outH))
+        }
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let hardSel = Mask(base: 0, items: strokes.map { var s = $0; s.hardness = max(s.hardness, 0.8); s.opacity = 1; s.flow = 1; return MaskItem(.add, .stroke(s)) })
+        let selImage = MaskRenderer.render(hardSel, base: composite, subject: nil)
+        let maskSmall = prep(selImage).applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: 3])
+            .cropped(to: CGRect(x: 0, y: 0, width: outW, height: outH))
+        guard let cgImage = ctx.createCGImage(prep(composite), from: CGRect(x: 0, y: 0, width: outW, height: outH), format: .RGBA8, colorSpace: srgb),
+              let cgMask = ctx.createCGImage(maskSmall, from: CGRect(x: 0, y: 0, width: outW, height: outH), format: .RGBA8, colorSpace: nil)
+        else { throw InpaintError.badResult }
+
+        let filled = try await engine.inpaint(image: cgImage, mask: cgMask, prompt: prompt)
+
+        // back to full size, alpha = the feathered selection
+        var result = CIImage(cgImage: filled)
+        result = result.transformed(by: CGAffineTransform(scaleX: box.width / result.extent.width, y: box.height / result.extent.height))
+        let featherSel = MaskRenderer.render(sel, base: composite, subject: nil)
+            .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: max(2, Double(box.width) * 0.004)])
+            .applyingGaussianBlur(sigma: max(1.5, Double(box.width) * 0.004))
+            .cropped(to: ciBox)
+            .transformed(by: CGAffineTransform(translationX: -ciBox.minX, y: -ciBox.minY))
+        let rgba = result.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: result.extent),
+            kCIInputMaskImageKey: featherSel,
+        ]).cropped(to: CGRect(x: 0, y: 0, width: box.width, height: box.height))
+        guard let patch = ctx.createCGImage(rgba, from: rgba.extent, format: .RGBA16, colorSpace: srgb) else { throw InpaintError.badResult }
+        let file = try FillStore.save(patch, for: photo)
+        return FillPatch(file: file, x: Double(box.minX / W), y: Double(box.minY / H), w: Double(box.width / W), h: Double(box.height / H),
+                         engine: engine.id, prompt: prompt)
+    }
+}

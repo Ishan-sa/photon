@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The left tool bar, with Photoshop's single-key shortcuts.
 enum Tool: String, CaseIterable, Identifiable {
-    case hand, zoom, crop, guides, heal, clone, brush, eraser, gradient, radial, eyedropper
+    case hand, zoom, crop, guides, remove, heal, clone, brush, eraser, gradient, radial, eyedropper
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .zoom: "Zoom"
         case .crop: "Crop"
         case .guides: "Upright Guides"
+        case .remove: "Remove"
         case .heal: "Healing Brush"
         case .clone: "Clone Stamp"
         case .brush: "Mask Brush"
@@ -29,6 +30,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .zoom: "Z"
         case .crop: "C"
         case .guides: "U"
+        case .remove: "Q"
         case .heal: "J"
         case .clone: "S"
         case .brush: "B"
@@ -45,6 +47,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .zoom: "magnifyingglass"
         case .crop: "crop"
         case .guides: "perspective"
+        case .remove: "wand.and.rays"
         case .heal: "bandage"
         case .clone: "seal"
         case .brush: "paintbrush.pointed"
@@ -61,7 +64,7 @@ enum Tool: String, CaseIterable, Identifiable {
     /// Tools that paint Retouch strokes.
     var retouches: Bool { self == .heal || self == .clone }
 
-    static let groups: [[Tool]] = [[.hand, .zoom], [.crop, .guides], [.heal, .clone], [.brush, .eraser, .gradient, .radial], [.eyedropper]]
+    static let groups: [[Tool]] = [[.hand, .zoom], [.crop, .guides], [.remove, .heal, .clone], [.brush, .eraser, .gradient, .radial], [.eyedropper]]
 }
 
 struct ToolBar: View {
@@ -129,6 +132,19 @@ struct OptionsBar: View {
                 compactSlider("Flow", value: $model.brushFlow, range: 1...100, format: "%.0f%%")
                 compactSlider("Opacity", value: $model.brushOpacity, range: 1...100, format: "%.0f%%")
                 paintNote
+            case .remove:
+                compactSlider("Size", value: $model.brushSize, range: 2...1500, format: "%.0f px")
+                Picker("", selection: $model.removeEngineID) {
+                    ForEach(model.engines, id: \.id) { Text($0.name).tag($0.id) }
+                }
+                .labelsHidden().controlSize(.small).frame(width: 190)
+                if model.currentEngine?.acceptsPrompt == true {
+                    TextField("Prompt (blank = remove)", text: $model.removePrompt).textFieldStyle(.roundedBorder).controlSize(.small).frame(width: 200)
+                }
+                Toggle("Apply on release", isOn: $model.removeOnRelease).toggleStyle(.checkbox).controlSize(.small)
+                if !model.removeOnRelease || !model.removeStrokes.isEmpty {
+                    Button("Remove") { model.applyRemove() }.controlSize(.small).disabled(model.removeStrokes.isEmpty || model.removing)
+                }
             case .heal, .clone:
                 compactSlider("Size", value: $model.brushSize, range: 2...1500, format: "%.0f px")
                 compactSlider("Hardness", value: $model.brushHardness, range: 0...100, format: "%.0f%%")
