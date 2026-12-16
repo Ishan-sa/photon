@@ -80,7 +80,7 @@ func export(_ a: [String]) async throws {
     let items = try PhotoScanner.scan(folder)
     let plan = ExportNaming.plan(items)
     for (item, why) in plan.skipped { print("skip \(item.master.lastPathComponent): \(why)") }
-    let jobs = plan.keep.map { ExportJob(item: $0, settings: Sidecar.load(for: $0.master) ?? EditSettings()) }
+    let jobs = plan.keep.map { ExportJob(item: $0, settings: (try? Sidecar.load(for: $0.master)) ?? EditSettings()) }
     let dest = out ?? ExportNaming.exportFolder(for: folder, preset: preset)
     let ex = try Exporter(preset: preset, logoURL: logo, maxBytes: maxKB * 1000)
     let t0 = Date()

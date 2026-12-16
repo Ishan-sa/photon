@@ -62,7 +62,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    @MainActor func applicationWillTerminate(_ notification: Notification) { AppDelegate.model?.flushSaves() }
+    @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model = AppDelegate.model else { return .terminateNow }
+        model.flushSaves()
+        guard model.hasUnsavedEdits else { return .terminateNow }
+        let a = NSAlert()
+        a.messageText = "Some edits couldn't be saved"
+        a.informativeText = "The folder is read-only or the drive was unplugged. If you quit now, those edits are lost. Plug the drive back in and try again, or quit anyway."
+        a.addButton(withTitle: "Don't Quit")
+        a.addButton(withTitle: "Quit Anyway")
+        return a.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
 }
 
 struct StudioCommands: Commands {

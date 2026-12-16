@@ -10,7 +10,7 @@ struct PreviewArea: View {
     @State private var cropDrag: (handle: CropHandle, start: CropRect)?
     @State private var panStart: CGSize?
 
-    private var backing: CGFloat { NSScreen.main?.backingScaleFactor ?? 2 }
+    private var backing: CGFloat { NSApp.keyWindow?.backingScaleFactor ?? NSApp.mainWindow?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
     var body: some View {
         GeometryReader { geo in
@@ -112,10 +112,13 @@ struct PreviewArea: View {
                 switch model.mode {
                 case .normal: break
                 case .guides: guideEnded(v, vt: vt)
-                case .crop:
-                    cropDrag = nil
-                    model.endChange()
+                case .crop: break
                 }
+                // always close the gesture, even if the mode changed mid-drag
+                cropDrag = nil
+                liveGuide = nil
+                endpointDrag = nil
+                model.endChange()
             }
     }
 

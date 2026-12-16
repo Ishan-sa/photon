@@ -237,6 +237,9 @@ Undo/redo works per photo, covering every slider change, guide and crop.
      `Tony Gill/7670 156 St/RAW Data/Pictures/Sony/Left Side`.
    - These are the zero point of every slider. RAW files without a camera JPEG use the same
      defaults.
+   - Measured 2026-12-16 on four pairs: Apple's own defaults (boost 1.0, exposure 0, Apple's
+     sharpening and noise reduction) were already the closest match (MAE 5.7/255), so they are
+     kept as they are.
    - RAW exports are written in sRGB, which matches his edited JPEGs.
 
 ### My calls (Ishan can override)
@@ -257,8 +260,8 @@ Undo/redo works per photo, covering every slider change, guide and crop.
 - **Name clashes after the rename.** If both `X.jpg` and `X - straightened.jpg` exist, export
   `X - straightened.jpg` as `X.jpg`, since it's the finished version. The other one is skipped,
   and the export summary lists it.
-- **Auto buttons.** Auto white balance (RAW only, from `CIRAWFilter`) is in v1. Auto tone is
-  deferred to v1.1.
+- **Auto buttons.** Auto white balance is in v1 for RAW and JPEG alike (`CIRAWFilter` has no auto
+  mode, so it's a gray-world estimate run off the main thread). Auto tone is deferred to v1.1.
 - **Edit storage design.** The edit-storage choice must not use extended attributes. Writing
   them to exFAT creates `._` files, so the app is not sandboxed.
 

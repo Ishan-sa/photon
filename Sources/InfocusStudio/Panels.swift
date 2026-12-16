@@ -99,7 +99,7 @@ struct BasicSection: View {
             HStack {
                 Text("White Balance").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Auto") { model.autoWhiteBalance() }.controlSize(.small)
+                Button(model.estimatingWB ? "…" : "Auto") { model.autoWhiteBalance() }.controlSize(.small).disabled(model.estimatingWB)
                 Button("As Shot") { model.change { $0.light.temperature = 0; $0.light.tint = 0 } }.controlSize(.small)
             }
             SliderRow(model: model, title: "Temperature", key: \.light.temperature, range: -100...100)
@@ -174,7 +174,7 @@ struct CropSection: View {
                 .toggleStyle(.button).controlSize(.small)
                 Spacer()
                 Picker("", selection: Binding(get: { model.edit.crop.ratio }, set: { r in
-                    guard let s = model.source else { return }
+                    guard let s = model.source, s.url == model.current?.master else { return }
                     model.change { $0.crop = CropGeometry.applyRatio($0.crop, ratio: r, imageSize: s.size) }
                 })) {
                     ForEach(CropRatio.allCases, id: \.self) { Text($0.label).tag($0) }

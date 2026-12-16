@@ -17,7 +17,7 @@ private func touch(_ dir: URL, _ names: [String]) {
     var s = EditSettings(); s.light.exposure = 0.7; s.transform.vertical = 30; s.guides = [Guide(x1: 1, y1: 2, x2: 3, y2: 40)]
     try Sidecar.save(s, for: photo)
     #expect(Sidecar.url(for: photo).lastPathComponent == "a.jpg.infocus.json")
-    #expect(Sidecar.load(for: photo) == s)
+    #expect(try Sidecar.load(for: photo) == s)
 }
 
 @Test func defaultDeletesFile() throws {
@@ -89,4 +89,29 @@ private func touch(_ dir: URL, _ names: [String]) {
     try Sidecar.save(s, for: d.appendingPathComponent("a.jpg"))
     #expect((try FileManager.default.contentsOfDirectory(atPath: d.path)).sorted() == ["a.jpg", "a.jpg.infocus.json"])
     #expect(!FileManager.default.fileExists(atPath: URL(fileURLWithPath: root).appendingPathComponent("._" + d.lastPathComponent).path))
+}
+
+@Test func sidecarMissingKeysUseDefaults() throws {
+    let d = tempDir(); touch(d, ["a.jpg"])
+    let photo = d.appendingPathComponent("a.jpg")
+    try #"{"transform": {"vertical": 12}, "light": {"exposure": 0.5}}"#.write(to: Sidecar.url(for: photo), atomically: true, encoding: .utf8)
+    let s = try #require(try Sidecar.load(for: photo))
+    #expect(s.transform.vertical == 12 && s.transform.scale == 100 && s.transform.constrainCrop)
+    #expect(s.light.exposure == 0.5 && s.crop.isFull)
+}
+
+@Test func unreadableSidecarIsKept() throws {
+    let d = tempDir(); touch(d, ["a.jpg"])
+    let photo = d.appendingPathComponent("a.jpg")
+    try "not json".write(to: Sidecar.url(for: photo), atomically: true, encoding: .utf8)
+    #expect(throws: SidecarError.self) { try Sidecar.load(for: photo) }
+    let bak = Sidecar.url(for: photo).appendingPathExtension("bak")
+    #expect(try String(contentsOf: bak, encoding: .utf8) == "not json")
+}
+
+@Test func extraRastersWithSameNameStayVisible() throws {
+    let d = tempDir(); touch(d, ["DSC1.jpg", "DSC1.tif", "DSC2.ARW", "DSC2.JPG", "DSC2.heic"])
+    let items = try PhotoScanner.scan(d)
+    #expect(Set(items.map(\.master.lastPathComponent)) == ["DSC1.jpg", "DSC1.tif", "DSC2.ARW", "DSC2.heic"])
+    #expect(items.first { $0.master.lastPathComponent == "DSC2.ARW" }?.companion?.lastPathComponent == "DSC2.JPG")
 }

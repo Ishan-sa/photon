@@ -43,8 +43,9 @@ public struct Watermark: @unchecked Sendable {
         let f = CIFilter(name: "CILanczosScaleTransform")!
         f.setValue(logo, forKey: kCIInputImageKey)
         let sx = r.width / logo.extent.width, sy = r.height / logo.extent.height
-        f.setValue(sx, forKey: kCIInputScaleKey)
-        f.setValue(sy / sx, forKey: kCIInputAspectRatioKey)
+        // CILanczosScaleTransform: y scale = scale, x scale = scale × aspectRatio
+        f.setValue(sy, forKey: kCIInputScaleKey)
+        f.setValue(sx / sy, forKey: kCIInputAspectRatioKey)
         var mark = f.outputImage!
         mark = mark.transformed(by: CGAffineTransform(translationX: -mark.extent.minX, y: -mark.extent.minY))
         // Core Image is y-up: bottom gap = H - (top + height)

@@ -14,6 +14,15 @@ public struct LightParams: Codable, Equatable, Sendable {
     public var saturation: Double = 0
     public init() {}
 
+    // Missing keys fall back to defaults, so older or newer sidecars still load.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func v(_ k: CodingKeys) -> Double { (try? c.decodeIfPresent(Double.self, forKey: k)) ?? 0 }
+        exposure = v(.exposure); contrast = v(.contrast); highlights = v(.highlights); shadows = v(.shadows)
+        whites = v(.whites); blacks = v(.blacks); temperature = v(.temperature); tint = v(.tint)
+        vibrance = v(.vibrance); saturation = v(.saturation)
+    }
+
     public var isDefault: Bool { self == LightParams() }
     /// Values handled by the tone kernel (everything except white balance).
     public var toneIsDefault: Bool {
@@ -57,6 +66,14 @@ public struct CropRect: Codable, Equatable, Sendable {
     public var h: Double = 1
     public var ratio: CropRatio = .original
     public init() {}
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        x = (try? c.decodeIfPresent(Double.self, forKey: .x)) ?? 0
+        y = (try? c.decodeIfPresent(Double.self, forKey: .y)) ?? 0
+        w = (try? c.decodeIfPresent(Double.self, forKey: .w)) ?? 1
+        h = (try? c.decodeIfPresent(Double.self, forKey: .h)) ?? 1
+        ratio = (try? c.decodeIfPresent(CropRatio.self, forKey: .ratio)) ?? .original
+    }
     public init(x: Double, y: Double, w: Double, h: Double, ratio: CropRatio = .free) {
         self.x = x; self.y = y; self.w = w; self.h = h; self.ratio = ratio
     }
@@ -70,6 +87,15 @@ public struct EditSettings: Codable, Equatable, Sendable {
     public var guides: [Guide] = []
     public var crop = CropRect()
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+        light = try c.decodeIfPresent(LightParams.self, forKey: .light) ?? LightParams()
+        transform = try c.decodeIfPresent(TransformParams.self, forKey: .transform) ?? TransformParams()
+        guides = try c.decodeIfPresent([Guide].self, forKey: .guides) ?? []
+        crop = try c.decodeIfPresent(CropRect.self, forKey: .crop) ?? CropRect()
+    }
 
     public var isDefault: Bool { light.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull }
 

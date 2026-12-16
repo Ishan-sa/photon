@@ -33,7 +33,8 @@ final class LibraryModel {
     private var dirty: Set<URL> = []
     private var saveTask: Task<Void, Never>?
     private var clipboard: EditSettings?
-    private var gestureStart: EditSettings?
+    private var gestureStart: (id: URL, settings: EditSettings)?
+    private var saveFailureShown = false
     private var sourceToken = 0
 
     nonisolated static let proxyEdge: CGFloat = 2560
@@ -51,6 +52,11 @@ final class LibraryModel {
             settingsByURL = [:]
             undo = [:]; redo = [:]
             thumbnails = [:]
+            selection = []
+            currentID = nil
+            source = nil
+            gestureStart = nil
+            saveFailureShown = false
             UserDefaults.standard.set(url.path, forKey: "lastFolder")
             select(found.first?.id, extend: false)
             loadThumbnails()
@@ -73,23 +79,31 @@ final class LibraryModel {
     // MARK: Selection
 
     func select(_ id: URL?, extend: Bool = false, range: Bool = false) {
-        guard let id else { currentID = nil; source = nil; return }
+        guard let id else { switchTo(nil); return }
         if range, let anchor = currentID, let a = items.firstIndex(where: { $0.id == anchor }), let b = items.firstIndex(where: { $0.id == id }) {
             selection.formUnion(items[min(a, b)...max(a, b)].map(\.id))
         } else if extend {
-            if selection.contains(id), selection.count > 1 { selection.remove(id); if currentID == id { currentID = selection.first; loadSource(); }; return }
+            if selection.contains(id), selection.count > 1 {
+                selection.remove(id)
+                if currentID == id { switchTo(items.first { selection.contains($0.id) }?.id) }
+                return
+            }
             selection.insert(id)
         } else {
             selection = [id]
         }
-        if currentID != id {
-            currentID = id
-            mode = .normal
-            selectedGuide = nil
-            zoomed = false
-            pan = .zero
-            loadSource()
-        }
+        if currentID != id { switchTo(id) }
+    }
+
+    /// Makes `id` the photo being edited and resets every per-photo tool state.
+    private func switchTo(_ id: URL?) {
+        if gestureStart != nil { endChange() }
+        currentID = id
+        mode = .normal
+        selectedGuide = nil
+        zoomed = false
+        pan = .zero
+        if id == nil { source = nil } else { loadSource() }
     }
 
     func step(_ delta: Int) {
@@ -102,6 +116,7 @@ final class LibraryModel {
         guard let item = current else { source = nil; return }
         sourceToken += 1
         let token = sourceToken
+        source = nil            // never let the previous photo's pixels drive the tools
         loadingSource = true
         Task.detached(priority: .userInitiated) {
             let src = try? SourceImage(url: item.master, isRAW: item.isRAW)
@@ -135,7 +150,8 @@ final class LibraryModel {
 
     func settings(for id: URL) -> EditSettings {
         if let s = settingsByURL[id] { return s }
-        let s = Sidecar.load(for: id) ?? EditSettings()
+        var s = EditSettings()
+        do { s = try Sidecar.load(for: id) ?? EditSettings() } catch { alert = error.localizedDescription }
         settingsByURL[id] = s
         return s
     }
@@ -152,15 +168,19 @@ final class LibraryModel {
     }
 
     /// Call at the start of a slider drag (or before any discrete change).
-    func beginChange() { if gestureStart == nil { gestureStart = edit } }
+    func beginChange() {
+        guard let id = currentID else { return }
+        if gestureStart?.id != id { gestureStart = (id, edit) }
+    }
 
-    /// Call when a gesture ends: records one undo step.
+    /// Call when a gesture ends: records one undo step on the photo the gesture started on.
     func endChange() {
-        guard let id = currentID, let before = gestureStart else { return }
+        guard let start = gestureStart else { return }
         gestureStart = nil
-        if before != edit {
-            undo[id, default: []].append(before)
-            redo[id] = []
+        let now = settings(for: start.id)
+        if start.settings != now {
+            undo[start.id, default: []].append(start.settings)
+            redo[start.id] = []
         }
     }
 
@@ -194,6 +214,10 @@ final class LibraryModel {
     /// Pastes light + transform onto the selected photos (or the current one).
     func pasteSettings() {
         guard let clip = clipboard else { return }
+        apply(clip)
+    }
+
+    private func apply(_ clip: EditSettings) {
         let targets = selection.isEmpty ? Set([currentID].compactMap { $0 }) : selection
         for id in targets {
             let before = settings(for: id)
@@ -207,10 +231,7 @@ final class LibraryModel {
     }
 
     /// Copies the current photo's light + transform to every other selected photo.
-    func syncToSelected() {
-        clipboard = edit
-        pasteSettings()
-    }
+    func syncToSelected() { apply(edit) }
 
     private func scheduleSave(_ id: URL) {
         dirty.insert(id)
@@ -223,13 +244,18 @@ final class LibraryModel {
     }
 
     func flushSaves() {
+        var failed: Set<URL> = []
         for id in dirty {
             do { try Sidecar.save(settings(for: id), for: id) } catch {
-                alert = error.localizedDescription
+                failed.insert(id)
+                if !saveFailureShown { alert = error.localizedDescription; saveFailureShown = true }
             }
         }
-        dirty.removeAll()
+        dirty = failed          // keep trying; edits stay in memory meanwhile
+        if failed.isEmpty { saveFailureShown = false }
     }
+
+    var hasUnsavedEdits: Bool { !dirty.isEmpty }
 
     // MARK: Preview
 
@@ -247,16 +273,28 @@ final class LibraryModel {
     // MARK: Tools
 
     func straighten() {
-        guard let src = source else { return }
+        guard let src = source, src.url == current?.master else { return }
         change { e in
             e.transform = Upright.solve(e.transform, guides: e.guides, width: src.size.width, height: src.size.height)
         }
     }
 
+    var estimatingWB = false
+
+    /// Gray-world white balance, measured on a separate copy of the photo off the main thread.
     func autoWhiteBalance() {
-        guard let src = source else { return }
-        let (t, tint) = AutoWhiteBalance.estimate(src, light: edit.light)
-        change { $0.light.temperature = t; $0.light.tint = tint }
+        guard let item = current, !estimatingWB else { return }
+        let light = edit.light
+        let id = item.id
+        estimatingWB = true
+        Task.detached(priority: .userInitiated) {
+            let result = (try? SourceImage(url: item.master, isRAW: item.isRAW)).map { AutoWhiteBalance.estimate($0, light: light) }
+            await MainActor.run {
+                self.estimatingWB = false
+                guard let (t, tint) = result, self.currentID == id else { return }
+                self.change { $0.light.temperature = t; $0.light.tint = tint }
+            }
+        }
     }
 
     func resetAll() { change { $0 = EditSettings() } }

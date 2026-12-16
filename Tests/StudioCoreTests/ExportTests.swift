@@ -48,6 +48,10 @@ private func logoURL(in dir: URL) -> URL {
         return TestImages.srgb8(img.transformed(by: CGAffineTransform(translationX: -x, y: -(4000 - yTop - 1)))).p[0]
     }
     #expect(px(r.midX, r.midY) > 240)
+    // exact edges: inside at the rect's first/last pixels, outside one pixel beyond
+    #expect(px(r.maxX - 1, r.midY) > 200 && px(r.maxX + 1, r.midY) < 10, "right edge")
+    #expect(px(r.minX + 1, r.midY) > 200 && px(r.minX - 2, r.midY) < 10, "left edge")
+    #expect(px(r.midX, r.maxY - 1) > 200 && px(r.midX, r.maxY + 1) < 10, "bottom edge")
     #expect(px(r.minX - 20, r.midY) < 10)
     #expect(px(r.midX, r.maxY + 10) < 10)
 }
@@ -116,4 +120,29 @@ private func logoURL(in dir: URL) -> URL {
     #expect(abs(JPEGWriter.appleQuality(forLibjpeg: 80) - 0.52) < 1e-9)
     #expect(abs(JPEGWriter.appleQuality(forLibjpeg: 95) - 0.82) < 1e-9)
     #expect(JPEGWriter.appleQuality(forLibjpeg: 82) > 0.52 && JPEGWriter.appleQuality(forLibjpeg: 82) < 0.58)
+}
+
+@Test func refusesToExportIntoSourceFolder() async throws {
+    let d = TestImages.dir()
+    let url = d.appendingPathComponent("a.png")
+    TestImages.write(TestImages.cgImage(50, 40) { _, _ in (1, 2, 3) }, to: url)
+    let before = try Data(contentsOf: url)
+    let res = await (try Exporter(preset: .fullRes, logoURL: nil)).run([ExportJob(item: PhotoItem(master: url), settings: EditSettings())], to: d)
+    #expect(res[0].error != nil)
+    #expect(!FileManager.default.fileExists(atPath: d.appendingPathComponent("a.jpg").path))
+    #expect(try Data(contentsOf: url) == before)
+}
+
+@Test func shrunkEdgesStayClean() throws {
+    let d = TestImages.dir()
+    let wm = try Watermark(logoURL: logoURL(in: d))
+    _ = wm
+    let flat = CIImage(color: CIColor(red: 0.6, green: 0.6, blue: 0.6)).cropped(to: CGRect(x: 0, y: 0, width: 6000, height: 4000))
+    let ex = try Exporter(preset: .fullRes, logoURL: nil)
+    let cg = try #require(ex.renderMLS(flat, width: 3600, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!))
+    #expect(cg.width == 3600 && cg.height == 2400)
+    let img = CIImage(cgImage: cg)
+    let p = TestImages.srgb8(img.cropped(to: CGRect(x: 0, y: 1200, width: 4, height: 1)).transformed(by: CGAffineTransform(translationX: 0, y: -1200))).p
+    let mid = TestImages.srgb8(img.cropped(to: CGRect(x: 1800, y: 1200, width: 1, height: 1)).transformed(by: CGAffineTransform(translationX: -1800, y: -1200))).p[0]
+    #expect(abs(Int(p[0]) - Int(mid)) <= 1, "edge \(p[0]) vs middle \(mid)")
 }

@@ -32,6 +32,7 @@ public final class SourceImage: @unchecked Sendable {
     private var asShotTemp: Float = 6500
     private var asShotTint: Float = 0
     private var proxyCache: (CGFloat, CIImage)?
+    private var fullCache: CIImage?
 
     public init(url: URL, isRAW: Bool) throws {
         self.url = url
@@ -80,7 +81,8 @@ public final class SourceImage: @unchecked Sendable {
                 proxyCache = (maxDimension, img)
             }
         } else {
-            img = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) ?? CIImage.empty()
+            if fullCache == nil { fullCache = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) }
+            img = fullCache ?? CIImage.empty()
         }
         img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
         if light.temperature != 0 || light.tint != 0 {

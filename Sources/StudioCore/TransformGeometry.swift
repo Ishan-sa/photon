@@ -13,6 +13,14 @@ public struct TransformParams: Codable, Equatable, Sendable {
 
     public init() {}
 
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func v(_ k: CodingKeys, _ d: Double = 0) -> Double { (try? c.decodeIfPresent(Double.self, forKey: k)) ?? d }
+        vertical = v(.vertical); horizontal = v(.horizontal); rotate = v(.rotate); aspect = v(.aspect)
+        scale = v(.scale, 100); offsetX = v(.offsetX); offsetY = v(.offsetY)
+        constrainCrop = (try? c.decodeIfPresent(Bool.self, forKey: .constrainCrop)) ?? true
+    }
+
     public static let ranges: [WritableKeyPath<TransformParams, Double>: ClosedRange<Double>] = [
         \.vertical: -100...100, \.horizontal: -100...100, \.rotate: -10...10, \.aspect: -50...50,
         \.scale: 50...150, \.offsetX: -30...30, \.offsetY: -30...30,

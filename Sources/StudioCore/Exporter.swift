@@ -36,6 +36,11 @@ public final class Exporter: @unchecked Sendable {
 
     /// Exports every job into `folder` (created if needed), at most 4 at a time.
     public func run(_ jobs: [ExportJob], to folder: URL, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> [ExportResult] {
+        // Never write into a folder that holds the originals.
+        let dest = folder.standardizedFileURL.resolvingSymlinksInPath().path
+        if jobs.contains(where: { $0.item.master.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path == dest }) {
+            return jobs.map { ExportResult(name: ExportNaming.outputName(for: $0.item), error: "Refused: exports can't go into the folder with the original photos.") }
+        }
         do { try FileHygiene.makeDirectory(folder) } catch {
             return jobs.map { ExportResult(name: ExportNaming.outputName(for: $0.item), error: "Can't create \(folder.lastPathComponent): \(error.localizedDescription)") }
         }
@@ -102,13 +107,11 @@ public final class Exporter: @unchecked Sendable {
         if width < fullW {
             let s = Double(width) / Double(fullW)
             let f = CIFilter(name: "CILanczosScaleTransform")!
-            f.setValue(edited, forKey: kCIInputImageKey)
+            f.setValue(edited.clampedToExtent(), forKey: kCIInputImageKey)   // no dark fringe at the edges
             f.setValue(s, forKey: kCIInputScaleKey)
             f.setValue(1.0, forKey: kCIInputAspectRatioKey)
-            img = f.outputImage!
             let h = (Double(edited.extent.height) * s).rounded()
-            img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
-                .cropped(to: CGRect(x: 0, y: 0, width: Double(width), height: h))
+            img = f.outputImage!.cropped(to: CGRect(x: 0, y: 0, width: Double(width), height: h))
         }
         if let watermark { img = watermark.place(on: img) }
         return Self.context.createCGImage(img, from: img.extent, format: .RGBA8, colorSpace: colorSpace)
