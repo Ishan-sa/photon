@@ -1,0 +1,75 @@
+import Foundation
+
+/// Lightroom-style Transform settings (ported from tools/perspective-fix).
+public struct TransformParams: Codable, Equatable, Sendable {
+    public var vertical: Double = 0      // ±100
+    public var horizontal: Double = 0    // ±100
+    public var rotate: Double = 0        // ±10 degrees
+    public var aspect: Double = 0        // ±50
+    public var scale: Double = 100       // 50–150 %
+    public var offsetX: Double = 0       // ±30 % of width
+    public var offsetY: Double = 0       // ±30 % of height
+    public var constrainCrop: Bool = true
+
+    public init() {}
+
+    public static let ranges: [WritableKeyPath<TransformParams, Double>: ClosedRange<Double>] = [
+        \.vertical: -100...100, \.horizontal: -100...100, \.rotate: -10...10, \.aspect: -50...50,
+        \.scale: 50...150, \.offsetX: -30...30, \.offsetY: -30...30,
+    ]
+
+    /// True when the transform has no geometric effect.
+    public var isIdentity: Bool {
+        vertical == 0 && horizontal == 0 && rotate == 0 && aspect == 0 && scale == 100 && offsetX == 0 && offsetY == 0
+    }
+}
+
+/// Geometry in top-left pixel space of the (oriented) image being transformed.
+public enum Geometry {
+    /// Source → output homography for a given zoom `s`.
+    public static func buildH(_ p: TransformParams, width W: Double, height H: Double, s: Double) -> Matrix3 {
+        let cx = W / 2, cy = H / 2
+        let gy = (p.vertical / 100) * 0.6 / (H / 2)
+        let gx = -(p.horizontal / 100) * 0.6 / (W / 2)
+        let P = Matrix3([1, 0, 0, 0, 1, 0, gx, gy, 1])
+        let A = Matrix3.scale(1, 1 + p.aspect / 100)
+        let t = p.rotate * .pi / 180
+        let R = Matrix3([cos(t), -sin(t), 0, sin(t), cos(t), 0, 0, 0, 1])
+        let off = Matrix3.translate(p.offsetX / 100 * W, p.offsetY / 100 * H)
+        return Matrix3.translate(cx, cy) * Matrix3.scale(s, s) * off * R * A * P * Matrix3.translate(-cx, -cy)
+    }
+
+    /// Whether every output corner maps back inside the source (no empty corners).
+    public static func fits(_ p: TransformParams, width W: Double, height H: Double, s: Double) -> Bool {
+        let Hi = buildH(p, width: W, height: H, s: s).inverse()
+        let e = 0.5
+        for (x, y) in [(e, e), (W - e, e), (W - e, H - e), (e, H - e)] {
+            let r = Hi.apply(x, y)
+            if !(r.w > 0) || r.x < 0 || r.y < 0 || r.x > W || r.y > H { return false }
+        }
+        return true
+    }
+
+    /// Smallest zoom that leaves no empty corners.
+    public static func autoScale(_ p: TransformParams, width W: Double, height H: Double) -> Double {
+        var lo = 0.05, hi = 20.0
+        if !fits(p, width: W, height: H, s: hi) { return hi }
+        for _ in 0..<50 {
+            let mid = (lo + hi) / 2
+            if fits(p, width: W, height: H, s: mid) { hi = mid } else { lo = mid }
+        }
+        return hi
+    }
+
+    public static func effectiveScale(_ p: TransformParams, width W: Double, height H: Double) -> Double {
+        if p.isIdentity { return 1 }
+        if p.constrainCrop { return autoScale(p, width: W, height: H) * max(1, p.scale / 100) }
+        return p.scale / 100
+    }
+
+    /// The homography actually used for rendering: source pixels → output pixels (same canvas size).
+    public static func outputMatrix(_ p: TransformParams, width W: Double, height H: Double) -> Matrix3 {
+        if p.isIdentity { return .identity }
+        return buildH(p, width: W, height: H, s: effectiveScale(p, width: W, height: H))
+    }
+}
