@@ -1,0 +1,195 @@
+import AppKit
+import CoreImage
+import StudioCore
+import SwiftUI
+
+@main
+struct InfocusStudioApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var model = LibraryModel()
+
+    var body: some Scene {
+        WindowGroup("Infocus Studio", id: "main") {
+            ContentView(model: model)
+                .frame(minWidth: 1000, minHeight: 640)
+                .onAppear {
+                    AppDelegate.model = model
+                    Debug.run(model) || reopenLast()
+                }
+        }
+        .defaultSize(width: 1440, height: 900)
+        .commands { StudioCommands(model: model) }
+
+        Settings { SettingsView() }
+    }
+
+    @discardableResult
+    private func reopenLast() -> Bool {
+        if let last = UserDefaults.standard.string(forKey: "lastFolder"), FileManager.default.fileExists(atPath: last) {
+            model.open(URL(fileURLWithPath: last))
+        }
+        return true
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    @MainActor static var model: LibraryModel?
+
+    var harnessWindow: NSWindow?
+
+    @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if CommandLine.arguments.contains("--harness") {
+            // Automated check: host the real UI in a plain AppKit window (works even when
+            // SwiftUI scenes don't open, e.g. with the display asleep) and run the debug flow.
+            let model = LibraryModel()
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
+                             styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
+            w.contentView = NSHostingView(rootView: ContentView(model: model).frame(width: 1440, height: 900))
+            w.makeKeyAndOrderFront(nil)
+            harnessWindow = w
+            AppDelegate.model = model
+            _ = Debug.run(model)
+        }
+        if let log = ProcessInfo.processInfo.environment["IS_DEBUG_LOG"] ?? CommandLine.arguments.firstIndex(of: "--log").map({ CommandLine.arguments[$0 + 1] }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                let info = NSApp.windows.map { "\($0.className) visible=\($0.isVisible) frame=\($0.frame) title=\($0.title)" }.joined(separator: "\n")
+                try? "screens=\(NSScreen.screens.count) active=\(NSApp.isActive)\n\(info)\n".write(toFile: log, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    @MainActor func applicationWillTerminate(_ notification: Notification) { AppDelegate.model?.flushSaves() }
+}
+
+struct StudioCommands: Commands {
+    @Bindable var model: LibraryModel
+
+    private var editingText: Bool { NSApp.keyWindow?.firstResponder is NSTextView }
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("Open Folder…") { model.chooseFolder() }.keyboardShortcut("o")
+            Button("Export…") { model.exportSheet = true }.keyboardShortcut("e").disabled(model.items.isEmpty)
+        }
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") {
+                if editingText { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) } else { model.undoLast() }
+            }.keyboardShortcut("z")
+            Button("Redo") {
+                if editingText { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) } else { model.redoLast() }
+            }.keyboardShortcut("z", modifiers: [.command, .shift])
+        }
+        CommandGroup(replacing: .pasteboard) {
+            Button("Cut") { NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) }.keyboardShortcut("x")
+            Button("Copy Settings") {
+                if editingText { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) } else { model.copySettings() }
+            }.keyboardShortcut("c")
+            Button("Paste Settings") {
+                if editingText { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) } else { model.pasteSettings() }
+            }.keyboardShortcut("v")
+            Button("Select All Photos") {
+                if editingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+                else { model.selection = Set(model.items.map(\.id)) }
+            }.keyboardShortcut("a")
+        }
+        CommandMenu("Photo") {
+            Button("Previous Photo") { model.step(-1) }
+            Button("Next Photo") { model.step(1) }
+            Divider()
+            Button("Sync Settings to Selected") { model.syncToSelected() }.keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(model.selection.count < 2)
+            Button("Auto White Balance") { model.autoWhiteBalance() }.keyboardShortcut("u", modifiers: [.command, .shift])
+            Button("Straighten with Guides") { model.straighten() }.keyboardShortcut("s", modifiers: [.command, .shift])
+            Button("Reset All Edits") { model.resetAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
+            Divider()
+            Button("Draw Guides  (U)") { model.mode = model.mode == .guides ? .normal : .guides }
+            Button("Crop  (R)") { model.mode = model.mode == .crop ? .normal : .crop }
+            Button("Grid  (G)") { model.showGrid.toggle() }
+            Button("Zoom to 100%  (Z)") { model.zoomed.toggle(); model.pan = .zero }
+        }
+    }
+}
+
+/// Launch arguments used for automated checks:
+///   --open <folder> [--select <file>] [--set k=v ...] [--mode guides|crop] [--snapshot out.png] [--quit]
+enum Debug {
+    @MainActor static func run(_ model: LibraryModel) -> Bool {
+        let a = CommandLine.arguments
+        func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
+        guard let folder = value("--open") else { return false }
+        model.open(URL(fileURLWithPath: folder))
+        if let name = value("--select"), let item = model.items.first(where: { $0.master.lastPathComponent == name }) {
+            model.select(item.id)
+        }
+        Task { @MainActor in
+            for _ in 0..<100 where model.source == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            var e = model.edit
+            for (i, arg) in a.enumerated() where arg == "--set" && i + 1 < a.count {
+                let kv = a[i + 1].split(separator: "=")
+                guard kv.count == 2, let v = Double(kv[1]) else { continue }
+                switch kv[0] {
+                case "vertical": e.transform.vertical = v
+                case "horizontal": e.transform.horizontal = v
+                case "rotate": e.transform.rotate = v
+                case "exposure": e.light.exposure = v
+                case "contrast": e.light.contrast = v
+                case "temperature": e.light.temperature = v
+                case "shadows": e.light.shadows = v
+                case "highlights": e.light.highlights = v
+                case "cropw": e.crop.w = v; e.crop.ratio = .free
+                default: break
+                }
+            }
+            for (i, arg) in a.enumerated() where arg == "--guide" && i + 1 < a.count {
+                let n = a[i + 1].split(separator: ",").compactMap { Double($0) }
+                if n.count == 4 { e.guides.append(Guide(x1: n[0], y1: n[1], x2: n[2], y2: n[3])) }
+            }
+            if a.contains("--set") || a.contains("--guide") { model.edit = e }
+            if a.contains("--straighten") { model.straighten() }
+            if value("--mode") == "guides" { model.mode = .guides }
+            if value("--mode") == "crop" { model.mode = .crop }
+            if a.contains("--grid") { model.showGrid = true }
+            try? await Task.sleep(for: .milliseconds(1500))
+            if let out = value("--snapshot") { snapshot(model, to: URL(fileURLWithPath: out)) }
+            if a.contains("--quit") { NSApp.terminate(nil) }
+        }
+        return true
+    }
+
+    /// Writes the window (controls) and the rendered preview as PNGs.
+    @MainActor static func snapshot(_ model: LibraryModel, to url: URL) {
+        if let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView?.className.contains("Hosting") == true })?.contentView,
+           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            // cacheDisplay can't see Metal content: put the preview frame underneath and blend the
+            // window picture over it with "lighten" so the dark backdrop drops out but the grid,
+            // guides and panels stay.
+            var output = rep.cgImage
+            if let (mtk, coord) = MetalPreview.current, mtk.window === view.window, let ui = rep.cgImage {
+                let backing = CGFloat(rep.pixelsWide) / view.bounds.width
+                let r = mtk.convert(mtk.bounds, to: view)
+                let size = CGSize(width: r.width * backing, height: r.height * backing)
+                let frame = coord.compose(drawableSize: size, backing: backing)
+                if let cg = CIContext().createCGImage(frame, from: frame.extent),
+                   let ctx = CGContext(data: nil, width: rep.pixelsWide, height: rep.pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0,
+                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                    let y = view.isFlipped ? view.bounds.height - r.maxY : r.minY
+                    ctx.draw(cg, in: CGRect(x: r.minX * backing, y: y * backing, width: size.width, height: size.height))
+                    ctx.setBlendMode(.lighten)
+                    ctx.draw(ui, in: CGRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh))
+                    output = ctx.makeImage()
+                }
+            }
+            if let output { try? NSBitmapImageRep(cgImage: output).representation(using: .png, properties: [:])?.write(to: url) }
+        }
+        if let p = model.previewImage() {
+            let ctx = CIContext()
+            let png = url.deletingPathExtension().appendingPathExtension("preview.png")
+            try? ctx.writePNGRepresentation(of: p.image, to: png, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        }
+    }
+}

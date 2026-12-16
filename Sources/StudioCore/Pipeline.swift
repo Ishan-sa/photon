@@ -40,7 +40,9 @@ public enum Pipeline {
             roiCallback: { _, _ in CGRect(x: -2, y: -2, width: W + 4, height: H + 4) },
             arguments: [src, CIVector(x: m[0], y: m[1], z: m[2]), CIVector(x: m[3], y: m[4], z: m[5]),
                         CIVector(x: m[6], y: m[7], z: m[8]), bounds])
-        return out ?? img
+        // Core Image may evaluate a kernel outside its extent once the result is moved/scaled;
+        // an explicit crop guarantees nothing leaks past the edges.
+        return out?.cropped(to: CGRect(x: 0, y: 0, width: W, height: H)) ?? img
     }
 
     public static func applyCrop(_ img: CIImage, _ c: CropRect) -> CIImage {

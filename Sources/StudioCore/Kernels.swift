@@ -49,7 +49,10 @@ enum Kernels {
     // output→source matrix in Core Image (y-up) pixel space; bounds = source x, y, w, h.
     [[stitchable]] float4 bicubicWarp(coreimage::sampler src, float3 r0, float3 r1, float3 r2, float4 bounds,
                                       coreimage::destination dest) {
-        float3 q = float3(dest.coord(), 1.0);
+        float2 dc = dest.coord();
+        // the output canvas is the same size as the source; nothing exists outside it
+        if (dc.x < bounds.x || dc.y < bounds.y || dc.x > bounds.x + bounds.z || dc.y > bounds.y + bounds.w) { return float4(0.0); }
+        float3 q = float3(dc, 1.0);
         float w = dot(r2, q);
         if (w <= 0.0) { return float4(0.0); }
         float2 s = float2(dot(r0, q), dot(r1, q)) / w;
