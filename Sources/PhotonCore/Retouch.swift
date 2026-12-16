@@ -22,16 +22,18 @@ public struct Retouch: Codable, Equatable, Hashable, Sendable {
     public init(strokes: [RetouchStroke], fills: [FillPatch] = []) { self.strokes = strokes; self.fills = fills }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        strokes = (try? c.decodeIfPresent([RetouchStroke].self, forKey: .strokes)) ?? []
-        fills = (try? c.decodeIfPresent([FillPatch].self, forKey: .fills)) ?? []
+        // one unreadable entry mustn't drop the rest
+        strokes = (try? c.decodeIfPresent(LossyArray<RetouchStroke>.self, forKey: .strokes))?.values ?? []
+        fills = (try? c.decodeIfPresent(LossyArray<FillPatch>.self, forKey: .fills))?.values ?? []
     }
 }
 
 extension Retouch {
-    public func apply(to img: CIImage) -> CIImage {
+    /// `photoPath` says whose fill images to use (fills are files beside that photo).
+    public func apply(to img: CIImage, photoPath: String? = nil) -> CIImage {
         var out = img
         for s in strokes where !s.stroke.points.isEmpty { out = Self.apply(s, to: out) }
-        return fills.isEmpty ? out : applyFills(to: out, photoPath: nil)
+        return fills.isEmpty || photoPath == nil ? out : applyFills(to: out, photoPath: photoPath)
     }
 
     /// Bounding box of a stroke in Core Image (y-up) pixels, grown by `pad` × radius.

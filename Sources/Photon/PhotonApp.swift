@@ -14,6 +14,10 @@ struct PhotonApp: App {
                 .frame(minWidth: 1000, minHeight: 640)
                 .onAppear {
                     AppDelegate.model = model
+                    model.refreshEngines()
+                    NotificationCenter.default.addObserver(forName: .photonEnginesChanged, object: nil, queue: .main) { _ in
+                        MainActor.assumeIsolated { model.refreshEngines() }
+                    }
                     Debug.run(model) || reopenLast()
                 }
         }
@@ -265,4 +269,9 @@ enum Debug {
             try? ctx.writePNGRepresentation(of: p.image, to: png, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
         }
     }
+}
+
+extension Notification.Name {
+    /// Posted by Settings when an engine is installed, removed or (re)configured.
+    static let photonEnginesChanged = Notification.Name("PhotonEnginesChanged")
 }

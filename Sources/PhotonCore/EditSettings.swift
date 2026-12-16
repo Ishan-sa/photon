@@ -127,6 +127,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
         e.transform = TransformParams()
         var c = CropRect(); c.ratio = crop.ratio
         e.crop = c
+        let q = QuarterTurn(clockwise: clockwise, W: Double(s.width), H: Double(s.height))
+        e.layers = layers.map { $0.turned(q) }
         return e
     }
 
@@ -136,7 +138,18 @@ public struct EditSettings: Codable, Equatable, Sendable {
         var t = target
         t.light = light
         t.transform = transform
-        t.layers = layers.map { var l = $0; l.id = UUID(); return l }
+        // Fill images belong to the photo they were made on, so Remove fills don't travel;
+        // a Retouch layer left with nothing on it is dropped.
+        t.layers = layers.compactMap { src in
+            var l = src
+            l.id = UUID()
+            if case .retouch(var r) = l.adjustment {
+                r.fills = []
+                if r.strokes.isEmpty { return nil }
+                l.adjustment = .retouch(r)
+            }
+            return l
+        }
         return t
     }
 }

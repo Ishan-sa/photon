@@ -45,7 +45,11 @@ public final class LaMaEngine: InpaintEngine, @unchecked Sendable {
         return nil
     }
 
-    public func inpaint(image: CGImage, mask: CGImage, prompt: String?) async throws -> CGImage {
+    public func inpaint(image original: CGImage, mask originalMask: CGImage, prompt: String?) async throws -> CGImage {
+        // the model is square: pad (don't stretch) areas cut short by the photo's edge
+        let side = max(original.width, original.height)
+        let image = CloudEngine.pad(original, to: side, fill: nil)
+        let mask = CloudEngine.pad(originalMask, to: side, fill: 0)
         let n = workingSize
         let ins = model.modelDescription.inputDescriptionsByName
         let img = try Self.feature(image, for: ins[imageInput]!, size: n, isMask: false)
@@ -63,12 +67,11 @@ public final class LaMaEngine: InpaintEngine, @unchecked Sendable {
         } else {
             throw InpaintError.badResult
         }
-        // back to the size we were given
-        guard filled.width != image.width || filled.height != image.height else { return filled }
-        let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+        // scale to the padded square, then cut the original area back out (top-left)
+        let ctx = CGContext(data: nil, width: original.width, height: original.height, bitsPerComponent: 8, bytesPerRow: 0,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         ctx.interpolationQuality = .high
-        ctx.draw(filled, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        ctx.draw(filled, in: CGRect(x: 0, y: CGFloat(original.height - side), width: CGFloat(side), height: CGFloat(side)))
         return ctx.makeImage()!
     }
 
@@ -142,12 +145,16 @@ public enum LaMaModel {
     public static var isInstalled: Bool { FileManager.default.fileExists(atPath: compiled.path) }
 
     nonisolated(unsafe) private static var cached: LaMaEngine?
+    nonisolated(unsafe) private static var failed = false
     private static let lock = NSLock()
 
+    /// The loaded engine (loading takes a few seconds: call it off the main thread).
+    /// A model that fails to load isn't retried until it's reinstalled.
     public static func engine() -> LaMaEngine? {
         lock.lock(); defer { lock.unlock() }
         if let cached { return cached }
-        guard isInstalled, let e = try? LaMaEngine(compiledModel: compiled) else { return nil }
+        guard isInstalled, !failed else { return nil }
+        guard let e = try? LaMaEngine(compiledModel: compiled) else { failed = true; return nil }
         cached = e
         return e
     }
@@ -155,16 +162,17 @@ public enum LaMaModel {
     /// Compiles a .mlpackage / .mlmodel the user chose (or downloaded) and installs it.
     public static func install(package: URL) async throws {
         let c = try await MLModel.compileModel(at: package)
-        _ = try LaMaEngine(compiledModel: c)                   // check it's usable before replacing
+        do { _ = try LaMaEngine(compiledModel: c) }            // check it's usable before replacing
+        catch { try? FileManager.default.removeItem(at: c); throw error }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if FileManager.default.fileExists(atPath: compiled.path) { try FileManager.default.removeItem(at: compiled) }
         try FileManager.default.moveItem(at: c, to: compiled)
-        lock.lock(); cached = nil; lock.unlock()
+        lock.lock(); cached = nil; failed = false; lock.unlock()
     }
 
     public static func uninstall() throws {
         if FileManager.default.fileExists(atPath: compiled.path) { try FileManager.default.removeItem(at: compiled) }
-        lock.lock(); cached = nil; lock.unlock()
+        lock.lock(); cached = nil; failed = false; lock.unlock()
     }
 
     /// Downloads a .mlpackage folder from Hugging Face file by file, then installs it.
@@ -172,11 +180,15 @@ public enum LaMaModel {
                                 progress: @escaping @Sendable (Double) -> Void) async throws {
         struct Entry: Decodable { let type: String; let path: String; let size: Int? }
         let api = URL(string: "https://huggingface.co/api/models/\(repo)/tree/main/\(package)?recursive=true")!
-        let (listData, _) = try await URLSession.shared.data(from: api)
+        let (listData, listResponse) = try await URLSession.shared.data(from: api)
+        guard (listResponse as? HTTPURLResponse)?.statusCode == 200 else {
+            throw InpaintError.engine("Hugging Face didn't list the model (status \((listResponse as? HTTPURLResponse)?.statusCode ?? 0)). Try again later.")
+        }
         let files = try JSONDecoder().decode([Entry].self, from: listData).filter { $0.type == "file" }
         guard !files.isEmpty else { throw InpaintError.engine("Couldn't find the model files on Hugging Face.") }
         let total = Double(files.compactMap(\.size).reduce(0, +))
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("photon-model-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }      // also on failure
         var done = 0.0
         for f in files {
             let url = URL(string: "https://huggingface.co/\(repo)/resolve/main/\(f.path)")!
@@ -188,7 +200,6 @@ public enum LaMaModel {
             done += Double(f.size ?? 0)
             progress(total > 0 ? done / total : 0)
         }
-        defer { try? FileManager.default.removeItem(at: tmp) }
         try await install(package: tmp.appendingPathComponent(package))
     }
 }

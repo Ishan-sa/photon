@@ -37,6 +37,7 @@ private func stubSession() -> URLSession {
 
 @Suite(.serialized) struct CloudEngineTests {
     init() {
+        KeychainStore.service = "com.ishansachdeva.photon.tests"    // never the real keys
         CloudHTTP.session = stubSession()
         StubProtocol.seen = []
     }

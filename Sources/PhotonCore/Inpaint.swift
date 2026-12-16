@@ -42,8 +42,19 @@ public struct FillPatch: Codable, Equatable, Hashable, Sendable {
     public var x, y, w, h: Double
     public var engine: String
     public var prompt: String?
+    /// Clockwise quarter turns applied to the image since it was made (the photo was rotated).
+    public var turns: Int = 0
     public init(file: String, x: Double, y: Double, w: Double, h: Double, engine: String, prompt: String? = nil) {
         self.file = file; self.x = x; self.y = y; self.w = w; self.h = h; self.engine = engine; self.prompt = prompt
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        file = try c.decode(String.self, forKey: .file)
+        x = try c.decode(Double.self, forKey: .x); y = try c.decode(Double.self, forKey: .y)
+        w = try c.decode(Double.self, forKey: .w); h = try c.decode(Double.self, forKey: .h)
+        engine = (try? c.decodeIfPresent(String.self, forKey: .engine)) ?? ""
+        prompt = try? c.decodeIfPresent(String.self, forKey: .prompt)
+        turns = (try? c.decodeIfPresent(Int.self, forKey: .turns)) ?? 0
     }
 }
 
@@ -76,29 +87,44 @@ public enum FillStore {
         return name
     }
 
-    static func image(_ file: String, photoPath: String?) -> CIImage? {
-        let key = "\(photoPath ?? "")/\(file)" as NSString
+    /// A fill image of the given photo (never another photo's).
+    static func image(_ file: String, photoPath: String) -> CIImage? {
+        let key = "\(photoPath)/\(file)" as NSString
         if let hit = cache.object(forKey: key) { return hit.image }
-        lock.lock()
-        let candidates = photoPath.flatMap { folders[$0] }.map { [$0] } ?? Array(folders.values)
-        lock.unlock()
-        for dir in candidates {
-            if let img = CIImage(contentsOf: dir.appendingPathComponent(file)) {
-                cache.setObject(Box(img), forKey: key)
-                return img
-            }
+        let dir = folder(for: URL(fileURLWithPath: photoPath))
+        guard let img = CIImage(contentsOf: dir.appendingPathComponent(file)) else { return nil }
+        cache.setObject(Box(img), forKey: key)
+        return img
+    }
+
+    /// Deletes fill images no setting refers to any more (call when no undo history needs them).
+    public static func collectGarbage(for photo: URL, keeping used: Set<String>) {
+        let dir = folder(for: photo)
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(atPath: dir.path) else { return }
+        for f in files where f.hasSuffix(".png") && !used.contains(f) {
+            try? fm.removeItem(at: dir.appendingPathComponent(f))
+            FileHygiene.dropAppleDouble(for: dir.appendingPathComponent(f))
         }
-        return nil
+        if ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter({ !$0.hasPrefix(".") }).isEmpty {
+            try? fm.removeItem(at: dir)
+        }
+    }
+
+    public static func discard(_ file: String, for photo: URL) {
+        try? FileManager.default.removeItem(at: folder(for: photo).appendingPathComponent(file))
     }
 }
 
 extension Retouch {
     /// Places the fill patches (after the strokes).
     func applyFills(to img: CIImage, photoPath: String?) -> CIImage {
+        guard let photoPath else { return img }
         var out = img
         let ext = img.extent
         for f in fills {
-            guard let patch = FillStore.image(f.file, photoPath: photoPath) else { continue }
+            guard var patch = FillStore.image(f.file, photoPath: photoPath) else { continue }
+            if f.turns % 4 != 0 { patch = Pipeline.turn(patch, f.turns) }
             let r = CGRect(x: ext.minX + CGFloat(f.x) * ext.width, y: ext.minY + (1 - CGFloat(f.y + f.h)) * ext.height,
                            width: CGFloat(f.w) * ext.width, height: CGFloat(f.h) * ext.height)
             let placed = patch
@@ -153,9 +179,13 @@ public enum Remover {
                 .cropped(to: CGRect(x: 0, y: 0, width: outW, height: outH))
         }
         let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
-        let hardSel = Mask(base: 0, items: strokes.map { var s = $0; s.hardness = max(s.hardness, 0.8); s.opacity = 1; s.flow = 1; return MaskItem(.add, .stroke(s)) })
+        // The patch's edge is feathered outward (dilate + blur below); the engine's hole must cover
+        // everything that feather reaches, or the rim shows original pixels, shrunk and blown up.
+        let dilate = max(2, Double(box.width) * 0.004), sigma = max(1.5, Double(box.width) * 0.004)
+        let reach = (dilate + 2.5 * sigma) * Double(k) + 2
+        let hardSel = Mask(base: 0, items: strokes.map { var s = $0; s.hardness = 1; s.opacity = 1; s.flow = 1; return MaskItem(.add, .stroke(s)) })
         let selImage = MaskRenderer.render(hardSel, base: composite, subject: nil)
-        let maskSmall = prep(selImage).applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: 3])
+        let maskSmall = prep(selImage).applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: max(3, reach)])
             .cropped(to: CGRect(x: 0, y: 0, width: outW, height: outH))
         guard let cgImage = ctx.createCGImage(prep(composite), from: CGRect(x: 0, y: 0, width: outW, height: outH), format: .RGBA8, colorSpace: srgb),
               let cgMask = ctx.createCGImage(maskSmall, from: CGRect(x: 0, y: 0, width: outW, height: outH), format: .RGBA8, colorSpace: nil)
@@ -167,15 +197,15 @@ public enum Remover {
         var result = CIImage(cgImage: filled)
         result = result.transformed(by: CGAffineTransform(scaleX: box.width / result.extent.width, y: box.height / result.extent.height))
         let featherSel = MaskRenderer.render(sel, base: composite, subject: nil)
-            .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: max(2, Double(box.width) * 0.004)])
-            .applyingGaussianBlur(sigma: max(1.5, Double(box.width) * 0.004))
+            .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: dilate])
+            .applyingGaussianBlur(sigma: sigma)
             .cropped(to: ciBox)
             .transformed(by: CGAffineTransform(translationX: -ciBox.minX, y: -ciBox.minY))
         let rgba = result.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: result.extent),
             kCIInputMaskImageKey: featherSel,
         ]).cropped(to: CGRect(x: 0, y: 0, width: box.width, height: box.height))
-        guard let patch = ctx.createCGImage(rgba, from: rgba.extent, format: .RGBA16, colorSpace: srgb) else { throw InpaintError.badResult }
+        guard let patch = ctx.createCGImage(rgba, from: rgba.extent, format: .RGBA8, colorSpace: srgb) else { throw InpaintError.badResult }
         let file = try FillStore.save(patch, for: photo)
         return FillPatch(file: file, x: Double(box.minX / W), y: Double(box.minY / H), w: Double(box.width / W), h: Double(box.height / H),
                          engine: engine.id, prompt: prompt)

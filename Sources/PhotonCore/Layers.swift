@@ -402,3 +402,64 @@ struct LossyArray<T: Decodable>: Decodable {
         }
     }
 }
+
+// MARK: - Turning with the photo
+
+/// Normalised point/size maths for a 90° turn of a W×H photo.
+struct QuarterTurn {
+    let clockwise: Bool
+    let W: Double, H: Double
+    func point(_ x: Double, _ y: Double) -> (Double, Double) { clockwise ? (1 - y, x) : (y, 1 - x) }
+    /// A width fraction of the old photo as a width fraction of the turned one.
+    func width(_ w: Double) -> Double { w * W / H }
+    /// An offset (dx widths, dy heights) after the turn.
+    func offset(_ dx: Double, _ dy: Double) -> (Double, Double) { clockwise ? (-dy, dx) : (dy, -dx) }
+}
+
+extension BrushStroke {
+    func turned(_ q: QuarterTurn) -> BrushStroke {
+        var s = self
+        s.points = points.map { let p = q.point($0.x, $0.y); return CurvePoint(p.0, p.1) }
+        s.size = q.width(size)
+        return s
+    }
+}
+
+extension MaskShape {
+    func turned(_ q: QuarterTurn) -> MaskShape {
+        switch self {
+        case .stroke(let s): return .stroke(s.turned(q))
+        case .linear(let x1, let y1, let x2, let y2):
+            let a = q.point(x1, y1), b = q.point(x2, y2)
+            return .linear(x1: a.0, y1: a.1, x2: b.0, y2: b.1)
+        case .radial(let cx, let cy, let rx, let ry, let f):
+            let c = q.point(cx, cy)
+            return .radial(cx: c.0, cy: c.1, rx: ry, ry: rx, feather: f)   // radii are per-axis fractions
+        default: return self                                            // subject, luminance, colour: follow the pixels
+        }
+    }
+}
+
+extension Layer {
+    /// The layer as it should be after the photo turns 90°.
+    func turned(_ q: QuarterTurn) -> Layer {
+        var l = self
+        if var m = mask { m.items = m.items.map { MaskItem($0.op, $0.shape.turned(q)) }; l.mask = m }
+        if case .retouch(var r) = adjustment {
+            r.strokes = r.strokes.map { s in
+                var t = s; t.stroke = s.stroke.turned(q)
+                let o = q.offset(s.dx, s.dy); t.dx = o.0; t.dy = o.1
+                return t
+            }
+            r.fills = r.fills.map { f in
+                var g = f
+                let a = q.point(f.x, f.y), b = q.point(f.x + f.w, f.y + f.h)
+                g.x = min(a.0, b.0); g.y = min(a.1, b.1); g.w = abs(b.0 - a.0); g.h = abs(b.1 - a.1)
+                g.turns = ((f.turns + (q.clockwise ? 1 : 3)) % 4)
+                return g
+            }
+            l.adjustment = .retouch(r)
+        }
+        return l
+    }
+}

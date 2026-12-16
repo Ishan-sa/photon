@@ -37,6 +37,10 @@ final class LibraryModel {
     var removing = false
     var removeOnRelease = true
     var removePrompt = ""
+    /// Engines ready to use; refreshed off the main thread when Settings change.
+    var engines: [InpaintEngine] = [ContentAwareEngine()]
+    /// Work to do once the current drag/slider gesture ends (so it gets its own undo step).
+    @ObservationIgnored var afterGesture: [() -> Void] = []
     var removeEngineID: String = UserDefaults.standard.string(forKey: "removeEngine") ?? "content-aware" {
         didSet { UserDefaults.standard.set(removeEngineID, forKey: "removeEngine") }
     }
@@ -183,8 +187,15 @@ final class LibraryModel {
     func settings(for id: URL) -> EditSettings {
         if let s = settingsByURL[id] { return s }
         var s = EditSettings()
-        do { s = try Sidecar.load(for: id) ?? EditSettings() } catch { alert = error.localizedDescription }
+        var loaded = false
+        do { s = try Sidecar.load(for: id) ?? EditSettings(); loaded = true } catch { alert = error.localizedDescription }
         settingsByURL[id] = s
+        // First look at this photo this session, so no undo history can need unused fill images.
+        // Only when the edits really loaded: an unreadable sidecar must never cost the fills.
+        if loaded {
+            let used = Set(s.layers.flatMap { l -> [String] in if case .retouch(let r) = l.adjustment { return r.fills.map(\.file) }; return [] })
+            FillStore.collectGarbage(for: id, keeping: used)
+        }
         return s
     }
 
@@ -212,6 +223,11 @@ final class LibraryModel {
     func endChange() {
         guard let start = gestureStart else { return }
         gestureStart = nil
+        defer {
+            let pending = afterGesture
+            afterGesture = []
+            pending.forEach { $0() }
+        }
         let now = settings(for: start.id)
         if start.settings != now {
             undo[start.id, default: []].append(start.settings)

@@ -9,7 +9,7 @@ public enum Pipeline {
         img = warp(img, e.transform)
         if !e.layers.isEmpty {
             var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
-            img = applyLayers(img, e.layers, subjectKey: "\(h.finalize())")
+            img = applyLayers(img, e.layers, subjectKey: "\(h.finalize())", photoPath: src.url.path)
         }
         if crop, !e.crop.isFull { img = applyCrop(img, e.crop) }
         return img
@@ -17,12 +17,17 @@ public enum Pipeline {
 
     /// Composites adjustment layers (bottom first) over the developed photo.
     /// Masks that read the photo (luminance, colour range, subject) read `base`, the developed photo.
-    public static func applyLayers(_ base: CIImage, _ layers: [Layer], subjectKey: String) -> CIImage {
+    public static func applyLayers(_ base: CIImage, _ layers: [Layer], subjectKey: String, photoPath: String? = nil) -> CIImage {
         let ext = base.extent
         var out = base
         let subject = { SubjectMasker.mask(for: base, key: subjectKey) }
         for layer in layers where layer.visible && layer.opacity > 0 {
-            var top = layer.adjustment.apply(to: out).cropped(to: ext)
+            var top: CIImage
+            if case .retouch(let r) = layer.adjustment {
+                top = r.apply(to: out, photoPath: photoPath).cropped(to: ext)
+            } else {
+                top = layer.adjustment.apply(to: out).cropped(to: ext)
+            }
             if let name = layer.blend.filterName {
                 top = top.applyingFilter(name, parameters: [kCIInputBackgroundImageKey: out]).cropped(to: ext)
             }

@@ -3,9 +3,15 @@ import PhotonCore
 
 /// The Remove tool: paint over something, an engine fills it, the fill lands on a Retouch layer.
 extension LibraryModel {
-    /// Engines available right now (more appear once a model is installed or a key is added).
-    var engines: [InpaintEngine] { EngineCatalog.available() }
     var currentEngine: InpaintEngine? { engines.first { $0.id == removeEngineID } ?? engines.first }
+
+    /// Rebuilds the engine list in the background (loading LaMa takes a few seconds).
+    func refreshEngines() {
+        Task.detached(priority: .utility) {
+            let list = EngineCatalog.available()
+            await MainActor.run { self.engines = list }
+        }
+    }
 
     func applyRemove() {
         guard !removing, !removeStrokes.isEmpty, let item = current, let engine = currentEngine else { return }
@@ -39,9 +45,13 @@ extension LibraryModel {
             }
             await MainActor.run {
                 self.removing = false
-                guard self.currentID == id else { return }
+                guard self.currentID == id else {
+                    if case .success(let patch) = result { FillStore.discard(patch.file, for: item.master) }
+                    return
+                }
                 switch result {
                 case .success(let patch):
+                  let apply = {
                     self.change { s in
                         if !s.layers.contains(where: { $0.id == layerID }) {
                             let at = min(targetIndex, s.layers.count)
@@ -55,6 +65,9 @@ extension LibraryModel {
                     }
                     self.selectedLayerID = layerID
                     self.removeStrokes = []
+                  }
+                  // never fold the fill into a drag that's in progress: give it its own undo step
+                  if self.isChanging { self.afterGesture.append(apply) } else { apply() }
                 case .failure(let err):
                     self.alert = err.localizedDescription
                 }

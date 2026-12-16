@@ -38,6 +38,7 @@ private struct EnginesSettings: View {
                             Spacer()
                             Button("Remove Model") {
                                 try? LaMaModel.uninstall(); lamaInstalled = LaMaModel.isInstalled
+                                NotificationCenter.default.post(name: .photonEnginesChanged, object: nil)
                             }
                         }
                     }
@@ -77,6 +78,7 @@ private struct EnginesSettings: View {
             }
             downloading = false
             lamaInstalled = LaMaModel.isInstalled
+            NotificationCenter.default.post(name: .photonEnginesChanged, object: nil)
         }
     }
 
@@ -89,6 +91,7 @@ private struct EnginesSettings: View {
         Task {
             do { try await LaMaModel.install(package: u); problem = nil } catch { problem = error.localizedDescription }
             lamaInstalled = LaMaModel.isInstalled
+            NotificationCenter.default.post(name: .photonEnginesChanged, object: nil)
         }
     }
 }
@@ -117,6 +120,9 @@ private struct ProviderRow: View {
                         .onChange(of: model) { _, v in provider.model = v }
                 }
             }
+        }
+        .onChange(of: [enabled ? "1" : "0", key, model, endpoint]) { _, _ in
+            NotificationCenter.default.post(name: .photonEnginesChanged, object: nil)
         }
         .onAppear {
             enabled = provider.enabled

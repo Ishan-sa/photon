@@ -9,9 +9,20 @@ import UniformTypeIdentifiers
 
 /// API keys live in the macOS Keychain (never in sidecars, settings files or the repo).
 public enum KeychainStore {
-    static let service = "com.ishansachdeva.photon.api-keys"
+    /// Tests point this at their own service so they never touch real keys.
+    nonisolated(unsafe) public static var service = "com.ishansachdeva.photon.api-keys"
+    nonisolated(unsafe) private static var memo: [String: String?] = [:]
+    private static let lock = NSLock()
 
     public static func get(_ account: String) -> String? {
+        let k = service + "/" + account
+        lock.lock(); if let hit = memo[k] { lock.unlock(); return hit }; lock.unlock()
+        let v = read(account)
+        lock.lock(); memo[k] = .some(v); lock.unlock()
+        return v
+    }
+
+    static func read(_ account: String) -> String? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrAccount as String: account, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
@@ -23,6 +34,7 @@ public enum KeychainStore {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                    kSecAttrAccount as String: account]
         SecItemDelete(base as CFDictionary)
+        lock.lock(); memo[service + "/" + account] = .some(value?.isEmpty == false ? value : nil); lock.unlock()
         guard let value, !value.isEmpty else { return }
         var add = base
         add[kSecValueData as String] = Data(value.utf8)
@@ -150,9 +162,12 @@ public struct CloudEngine: InpaintEngine {
         req.httpBody = form.finish()
         req.timeoutInterval = 180
         let json = try await Self.json(req, service: "OpenAI")
-        guard let b64 = ((json["data"] as? [[String: Any]])?.first?["b64_json"] as? String),
-              let data = Data(base64Encoded: b64), let cg = Self.decode(data) else { throw InpaintError.badResult }
-        return cg
+        let first = (json["data"] as? [[String: Any]])?.first
+        if let b64 = first?["b64_json"] as? String, let data = Data(base64Encoded: b64), let cg = Self.decode(data) { return cg }
+        // older image models answer with a link instead of the bytes
+        if let s = first?["url"] as? String, let url = URL(string: s),
+           let cg = Self.decode(try await CloudHTTP.session.data(from: url).0) { return cg }
+        throw InpaintError.badResult
     }
 
     /// Gemini image editing: the photo plus a black/white mask and an instruction.
@@ -205,7 +220,11 @@ public struct CloudEngine: InpaintEngine {
         func get(_ u: URL) -> URLRequest { var r = URLRequest(url: u); r.setValue("Key \(key)", forHTTPHeaderField: "Authorization"); return r }
         for _ in 0..<180 {
             let s = try await Self.json(get(statusURL), service: "fal")
-            if (s["status"] as? String) == "COMPLETED" { break }
+            let status = (s["status"] as? String ?? "").uppercased()
+            if status == "COMPLETED" { break }
+            if ["FAILED", "ERROR", "CANCELLED"].contains(status) {
+                throw InpaintError.engine("fal couldn't finish the fill (\(status.lowercased())).")
+            }
             try await Task.sleep(for: .seconds(1))
         }
         let result = try await Self.json(get(resultURL), service: "fal")
