@@ -1,0 +1,160 @@
+import Foundation
+import PhotonCore
+
+/// Layer and mask editing on the current photo.
+extension LibraryModel {
+    var selectedLayer: Layer? {
+        guard let id = selectedLayerID else { return nil }
+        return edit.layers.first { $0.id == id }
+    }
+
+    var selectedLayerIndex: Int? {
+        guard let id = selectedLayerID else { return nil }
+        return edit.layers.firstIndex { $0.id == id }
+    }
+
+    /// Eraser paints the opposite colour of the brush.
+    var effectivePaintReveals: Bool { tool == .eraser ? !paintReveals : paintReveals }
+
+    // MARK: Layers
+
+    /// Adds a layer above the selected one (or on top) and selects it.
+    func addLayer(_ kind: Adjustment.Kind) {
+        let count = edit.layers.filter { $0.adjustment.kind == kind }.count
+        let layer = Layer(kind.defaultAdjustment, name: count == 0 ? kind.label : "\(kind.label) \(count + 1)")
+        change { e in
+            let at = selectedLayerIndex.map { $0 + 1 } ?? e.layers.count
+            e.layers.insert(layer, at: min(at, e.layers.count))
+        }
+        selectedLayerID = layer.id
+    }
+
+    func updateLayer(_ id: UUID, _ body: (inout Layer) -> Void) {
+        change { e in
+            guard let i = e.layers.firstIndex(where: { $0.id == id }) else { return }
+            body(&e.layers[i])
+        }
+    }
+
+    /// Changes a layer without an undo step; wrap in beginChange()/endChange() (sliders do).
+    func updateLayerLive(_ id: UUID, _ body: (inout Layer) -> Void) {
+        var e = edit
+        guard let i = e.layers.firstIndex(where: { $0.id == id }) else { return }
+        body(&e.layers[i])
+        edit = e
+    }
+
+    func deleteSelectedLayer() {
+        guard let i = selectedLayerIndex else { return }
+        change { $0.layers.remove(at: i) }
+        let layers = edit.layers
+        selectedLayerID = layers.isEmpty ? nil : layers[max(0, min(i, layers.count) - 1)].id
+        if layers.isEmpty { showMaskOverlay = false }
+    }
+
+    func duplicateSelectedLayer() {
+        guard let i = selectedLayerIndex else { return }
+        var copy = edit.layers[i]
+        copy.id = UUID()
+        copy.name += " copy"
+        change { $0.layers.insert(copy, at: i + 1) }
+        selectedLayerID = copy.id
+    }
+
+    /// Moves the selected layer up (+1) or down (−1) the stack.
+    func moveSelectedLayer(_ delta: Int) {
+        guard let i = selectedLayerIndex else { return }
+        let j = i + delta
+        guard j >= 0, j < edit.layers.count else { return }
+        change { $0.layers.swapAt(i, j) }
+    }
+
+    /// Moves layers shown top-first (the panel's order) like List.onMove.
+    func moveLayers(fromDisplay source: IndexSet, toDisplay destination: Int) {
+        change { e in
+            var shown = Array(e.layers.reversed())
+            shown.move(fromOffsets: source, toOffset: destination)
+            e.layers = shown.reversed()
+        }
+    }
+
+    // MARK: Masks
+
+    func setMask(_ id: UUID, _ body: (inout Mask) -> Void) {
+        updateLayer(id) { l in
+            var m = l.mask ?? Mask()
+            body(&m)
+            l.mask = m
+        }
+    }
+
+    func removeMask(_ id: UUID) {
+        updateLayer(id) { $0.mask = nil }
+        showMaskOverlay = false
+    }
+
+    /// Select Subject: replaces the mask with the subject (or adds/subtracts it).
+    func selectSubject(_ op: MaskOp?, layer id: UUID) {
+        setMask(id) { m in
+            if let op { m.items.append(MaskItem(op, .subject)) } else { m = Mask(base: 0, items: [MaskItem(.add, .subject)]) }
+        }
+    }
+
+    /// The layer a mask tool paints on. With Develop selected, painting starts a new
+    /// Light & Color layer whose mask is empty (Lightroom-style local adjustment).
+    private func paintTarget() -> UUID {
+        if let l = selectedLayer { return l.id }
+        let layer = Layer(.develop(LocalDevelop()), name: "Local Light & Color")
+        var e = edit
+        var l = layer
+        l.mask = Mask(base: 0)
+        e.layers.append(l)
+        edit = e
+        selectedLayerID = layer.id
+        paintReveals = true
+        return layer.id
+    }
+
+    /// Starts a mask item from a tool gesture (inside beginChange/endChange).
+    func beginMaskItem(_ shape: MaskShape) {
+        beginChange()
+        let id = paintTarget()
+        let op: MaskOp = effectivePaintReveals ? .add : .subtract
+        updateLayerLive(id) { l in
+            var m = l.mask ?? Mask()
+            m.items.append(MaskItem(op, shape))
+            l.mask = m
+        }
+    }
+
+    /// Replaces the item the current gesture is drawing.
+    func updateLastMaskItem(_ shape: MaskShape) {
+        guard let id = selectedLayerID else { return }
+        updateLayerLive(id) { l in
+            guard var m = l.mask, !m.items.isEmpty else { return }
+            m.items[m.items.count - 1].shape = shape
+            l.mask = m
+        }
+    }
+
+    var lastMaskShape: MaskShape? { selectedLayer?.mask?.items.last?.shape }
+}
+
+extension LibraryModel {
+    /// Eyedropper click at a normalised point: picks a colour range for the selected layer's
+    /// mask, or (on Develop) sets white balance so that spot becomes neutral.
+    func eyedropper(at p: CGPoint) {
+        guard let src = source, src.url == current?.master, p.x >= 0, p.y >= 0, p.x <= 1, p.y <= 1 else { return }
+        let e = edit
+        if let layer = selectedLayer {
+            let c = AutoWhiteBalance.sampleColor(src, e, at: p)
+            setMask(layer.id) { m in
+                if m.items.isEmpty && m.base >= 1 { m.base = 0 }
+                m.items.append(MaskItem(.add, .colorRange(color: c, range: 0.3)))
+            }
+        } else {
+            let wb = AutoWhiteBalance.estimate(src, e, at: p)
+            change { $0.light.temperature = wb.temperature; $0.light.tint = wb.tint }
+        }
+    }
+}

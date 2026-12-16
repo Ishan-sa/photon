@@ -9,6 +9,8 @@ struct PreviewArea: View {
     @State private var endpointDrag: (index: Int, end: Int)?
     @State private var cropDrag: (handle: CropHandle, start: CropRect)?
     @State private var panStart: CGSize?
+    @State private var hover: CGPoint?
+    @State private var painting = false
 
     private var backing: CGFloat { NSApp.keyWindow?.backingScaleFactor ?? NSApp.mainWindow?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
@@ -32,9 +34,12 @@ struct PreviewArea: View {
                 }
             }
             .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                if case .active(let p) = phase { hover = p } else { hover = nil }
+            }
             .gesture(dragGesture(vt: vt, full: full, view: geo.size))
             .simultaneousGesture(TapGesture(count: 2).onEnded {
-                guard model.mode == .normal else { return }
+                guard model.tool == .hand || model.tool == .zoom else { return }
                 model.zoomed.toggle(); model.pan = .zero
             })
         }
@@ -89,6 +94,42 @@ struct PreviewArea: View {
                     ctx.fill(Path(CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.white))
                 }
             }
+            if (model.tool == .brush || model.tool == .eraser), let h = hover, !model.showOriginal {
+                let rad = model.brushSize / 2 * vt.scale
+                let ring = Path(ellipseIn: CGRect(x: h.x - rad, y: h.y - rad, width: 2 * rad, height: 2 * rad))
+                ctx.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 2.5)
+                ctx.stroke(ring, with: .color(.white), lineWidth: 1)
+                let inner = rad * max(0.05, model.brushHardness / 100)
+                if model.brushHardness < 95 {
+                    ctx.stroke(Path(ellipseIn: CGRect(x: h.x - inner, y: h.y - inner, width: 2 * inner, height: 2 * inner)),
+                               with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
+            }
+            if (model.tool == .gradient || model.tool == .radial), let shape = model.lastMaskShape {
+                switch shape {
+                case .linear(let x1, let y1, let x2, let y2):
+                    let a = maskToView(CGPoint(x: x1, y: y1), vt: vt), b = maskToView(CGPoint(x: x2, y: y2), vt: vt)
+                    var l = Path(); l.move(to: a); l.addLine(to: b)
+                    ctx.stroke(l, with: .color(.black.opacity(0.6)), lineWidth: 3)
+                    ctx.stroke(l, with: .color(.white), lineWidth: 1)
+                    for (p, fill) in [(a, Color.white), (b, Color.black)] {
+                        let c = Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10))
+                        ctx.fill(c, with: .color(fill)); ctx.stroke(c, with: .color(.gray), lineWidth: 1)
+                    }
+                case .radial(let cx, let cy, let rx, let ry, let f):
+                    let c = maskToView(CGPoint(x: cx, y: cy), vt: vt)
+                    let e = maskToView(CGPoint(x: cx + rx, y: cy + ry), vt: vt)
+                    let w = abs(e.x - c.x), h = abs(e.y - c.y)
+                    let outer = Path(ellipseIn: CGRect(x: c.x - w, y: c.y - h, width: 2 * w, height: 2 * h))
+                    ctx.stroke(outer, with: .color(.black.opacity(0.6)), lineWidth: 3)
+                    ctx.stroke(outer, with: .color(.white), lineWidth: 1)
+                    let k = 1 - f
+                    ctx.stroke(Path(ellipseIn: CGRect(x: c.x - w * k, y: c.y - h * k, width: 2 * w * k, height: 2 * h * k)),
+                               with: .color(.white.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(.white))
+                default: break
+                }
+            }
         }
         .allowsHitTesting(false)
     }
@@ -98,21 +139,28 @@ struct PreviewArea: View {
     private func dragGesture(vt: ViewTransform, full: CGSize, view: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { v in
-                switch model.mode {
-                case .normal:
+                guard model.source != nil, !model.showOriginal else { return }
+                switch model.tool {
+                case .hand, .zoom:
                     guard model.zoomed else { return }
                     if panStart == nil { panStart = model.pan }
                     model.pan = CGSize(width: panStart!.width + v.translation.width, height: panStart!.height + v.translation.height)
                 case .guides: guideChanged(v, vt: vt)
                 case .crop: cropChanged(v, vt: vt, full: full)
+                case .brush, .eraser: brushChanged(v, vt: vt)
+                case .gradient, .radial: gradientChanged(v, vt: vt)
+                case .eyedropper: break
                 }
             }
             .onEnded { v in
                 panStart = nil
-                switch model.mode {
-                case .normal: break
+                painting = false
+                let click = hypot(v.translation.width, v.translation.height) < 3
+                switch model.tool {
                 case .guides: guideEnded(v, vt: vt)
-                case .crop: break
+                case .zoom where click: model.zoomed.toggle(); model.pan = .zero
+                case .eyedropper where click: model.eyedropper(at: maskPoint(v.location, vt: vt))
+                default: break
                 }
                 // always close the gesture, even if the mode changed mid-drag
                 cropDrag = nil
@@ -217,5 +265,73 @@ struct PreviewArea: View {
         var e = model.edit
         e.crop = next
         model.edit = e
+    }
+
+    // MARK: Masks
+
+    /// Whether the preview currently shows the cropped photo.
+    private var showsCrop: Bool { (model.mode == .normal || model.showOriginal) && !model.edit.crop.isFull }
+
+    /// View point → normalised mask coordinates (the warped photo before crop, top-left origin).
+    private func maskPoint(_ p: CGPoint, vt: ViewTransform) -> CGPoint {
+        guard let src = model.source else { return .zero }
+        let ws = model.edit.workingSize(src.size)
+        let o = vt.toImage(p)
+        let c = model.edit.crop
+        return showsCrop
+            ? CGPoint(x: c.x + o.x / ws.width, y: c.y + o.y / ws.height)
+            : CGPoint(x: o.x / ws.width, y: o.y / ws.height)
+    }
+
+    private func maskToView(_ m: CGPoint, vt: ViewTransform) -> CGPoint {
+        guard let src = model.source else { return .zero }
+        let ws = model.edit.workingSize(src.size)
+        let c = model.edit.crop
+        let o = showsCrop
+            ? CGPoint(x: (m.x - c.x) * ws.width, y: (m.y - c.y) * ws.height)
+            : CGPoint(x: m.x * ws.width, y: m.y * ws.height)
+        return vt.toView(o)
+    }
+
+    private func brushChanged(_ v: DragGesture.Value, vt: ViewTransform) {
+        guard let src = model.source else { return }
+        let ws = model.edit.workingSize(src.size)
+        let p = maskPoint(v.location, vt: vt)
+        if !painting {
+            painting = true
+            let s0 = maskPoint(v.startLocation, vt: vt)
+            model.beginMaskItem(.stroke(BrushStroke(points: [CurvePoint(s0.x, s0.y)], size: model.brushSize / ws.width,
+                                                    hardness: model.brushHardness / 100, flow: model.brushFlow / 100,
+                                                    opacity: model.brushOpacity / 100)))
+        }
+        guard case .stroke(var stroke) = model.lastMaskShape, let last = stroke.points.last else { return }
+        // add a point once the pointer has moved a few photo pixels
+        let dx = (p.x - last.x) * ws.width, dy = (p.y - last.y) * ws.height
+        guard hypot(dx, dy) >= max(1.5, model.brushSize * 0.04) else { return }
+        stroke.points.append(CurvePoint(p.x, p.y))
+        model.updateLastMaskItem(.stroke(stroke))
+    }
+
+    private func gradientChanged(_ v: DragGesture.Value, vt: ViewTransform) {
+        guard let src = model.source else { return }
+        let a = maskPoint(v.startLocation, vt: vt), b = maskPoint(v.location, vt: vt)
+        if !painting {
+            guard hypot(v.translation.width, v.translation.height) > 3 else { return }
+            painting = true
+            model.beginMaskItem(model.tool == .gradient
+                ? .linear(x1: a.x, y1: a.y, x2: b.x, y2: b.y)
+                : .radial(cx: a.x, cy: a.y, rx: 0, ry: 0, feather: model.radialFeather / 100))
+        }
+        if model.tool == .gradient {
+            model.updateLastMaskItem(.linear(x1: a.x, y1: a.y, x2: b.x, y2: b.y))
+        } else {
+            let ws = model.edit.workingSize(src.size)
+            var rx = abs(b.x - a.x), ry = abs(b.y - a.y)
+            if !NSEvent.modifierFlags.contains(.option) {      // a circle unless ⌥ is held
+                let r = max(rx * ws.width, ry * ws.height)
+                rx = r / ws.width; ry = r / ws.height
+            }
+            model.updateLastMaskItem(.radial(cx: a.x, cy: a.y, rx: rx, ry: ry, feather: model.radialFeather / 100))
+        }
     }
 }

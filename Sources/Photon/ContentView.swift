@@ -12,7 +12,11 @@ struct ContentView: View {
                 EmptyState(model: model)
             } else {
                 HStack(spacing: 0) {
+                    ToolBar(model: model)
+                    Divider()
                     VStack(spacing: 0) {
+                        OptionsBar(model: model)
+                        Divider()
                         PreviewArea(model: model)
                         Divider()
                         Filmstrip(model: model)
@@ -50,7 +54,7 @@ struct ContentView: View {
         .onDisappear { monitors.forEach(NSEvent.removeMonitor); monitors = [] }
     }
 
-    /// Single-key shortcuts (\\ before/after, G grid, Z zoom, R crop, arrows, delete, return, esc).
+    /// Single-key shortcuts: Photoshop tool keys, X/D paint colour, O mask overlay, [ ] brush size, \\ before/after, arrows, delete, return, esc.
     private func installKeyMonitors() {
         guard monitors.isEmpty else { return }
         let down = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
@@ -81,6 +85,7 @@ struct ContentView: View {
                 model.selectedGuide = nil
                 return true
             }
+            if model.selectedLayer != nil { model.deleteSelectedLayer(); return true }
             return false
         case 36, 76:                              // return / enter
             if model.mode != .normal { model.mode = .normal; return true }
@@ -91,11 +96,18 @@ struct ContentView: View {
             return false
         default: break
         }
-        switch e.charactersIgnoringModifiers?.lowercased() {
-        case "g": model.showGrid.toggle(); return true
-        case "z": if model.mode == .normal { model.zoomed.toggle(); model.pan = .zero }; return true
-        case "r": model.mode = model.mode == .crop ? .normal : .crop; return true
-        case "u": model.mode = model.mode == .guides ? .normal : .guides; return true
+        let ch = e.charactersIgnoringModifiers?.lowercased() ?? ""
+        if let t = Tool.allCases.first(where: { $0.key.lowercased() == ch }) {
+            model.tool = t
+            return true
+        }
+        switch ch {
+        case "x": model.paintReveals.toggle(); return true
+        case "d": model.paintReveals = false; return true
+        case "o": if model.selectedLayer?.mask != nil { model.showMaskOverlay.toggle() }; return true
+        case "[": model.brushSize = max(2, model.brushSize / 1.2); return true
+        case "]": model.brushSize = min(1500, model.brushSize * 1.2); return true
+        case "f": model.zoomed.toggle(); model.pan = .zero; return true
         default: return false
         }
     }
@@ -107,7 +119,7 @@ private struct EmptyState: View {
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "photo.stack").font(.system(size: 54, weight: .light)).foregroundStyle(.secondary)
-            Text("Open a listing folder to start").font(.title2)
+            Text("Open a folder of photos to start").font(.title2)
             Button("Open Folder…") { model.chooseFolder() }.controlSize(.large).keyboardShortcut("o")
             if let last = UserDefaults.standard.string(forKey: "lastFolder"), FileManager.default.fileExists(atPath: last) {
                 Button("Reopen “\(URL(fileURLWithPath: last).lastPathComponent)”") { model.open(URL(fileURLWithPath: last)) }

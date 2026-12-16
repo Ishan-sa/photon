@@ -12,7 +12,22 @@ final class LibraryModel {
     var items: [PhotoItem] = []
     var currentID: URL?
     var selection: Set<URL> = []
-    var mode: EditMode = .normal
+    var tool: Tool = .hand
+    /// Overlay/gesture mode, derived from the tool.
+    var mode: EditMode {
+        get { tool == .crop ? .crop : tool == .guides ? .guides : .normal }
+        set { tool = newValue == .crop ? .crop : newValue == .guides ? .guides : .hand }
+    }
+    /// The selected layer; nil = Develop (the photo itself, like Photoshop's Background).
+    var selectedLayerID: UUID?
+    /// Mask paint colour: true = white (reveal), false = black (hide, Photoshop's default).
+    var paintReveals = false
+    var brushSize: Double = 150          // px of the photo
+    var brushHardness: Double = 50       // %
+    var brushFlow: Double = 100          // %
+    var brushOpacity: Double = 100       // %
+    var radialFeather: Double = 50       // %
+    var showMaskOverlay = false
     var showGrid = false
     var gridLines = 12
     var showOriginal = false
@@ -99,8 +114,10 @@ final class LibraryModel {
     private func switchTo(_ id: URL?) {
         if gestureStart != nil { endChange() }
         currentID = id
-        mode = .normal
+        if tool == .crop || tool == .guides { tool = .hand }
         selectedGuide = nil
+        selectedLayerID = nil
+        showMaskOverlay = false
         zoomed = false
         pan = .zero
         if id == nil { source = nil } else { loadSource() }
@@ -166,6 +183,9 @@ final class LibraryModel {
             scheduleSave(id)
         }
     }
+
+    /// True between beginChange() and endChange().
+    var isChanging: Bool { gestureStart != nil }
 
     /// Call at the start of a slider drag (or before any discrete change).
     func beginChange() {
@@ -265,7 +285,16 @@ final class LibraryModel {
         let e = showOriginal ? EditSettings() : edit
         let cropping = mode == .normal || showOriginal
         let edge: CGFloat? = zoomed ? nil : Self.proxyEdge
-        let img = Pipeline.render(src, e, maxDimension: edge, crop: cropping)
+        var img = Pipeline.render(src, e, maxDimension: edge, crop: cropping)
+        if showMaskOverlay, !showOriginal, let id = selectedLayerID,
+           var m = Pipeline.layerMask(src, e, layerID: id, maxDimension: edge) {
+            if cropping, !e.crop.isFull { m = Pipeline.applyCrop(m, e.crop) }
+            let red = CIImage(color: CIColor(red: 1, green: 0.1, blue: 0.1)).cropped(to: img.extent)
+            let hidden = m.applyingFilter("CIColorInvert").applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 0.55, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0.55, y: 0, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0.55, y: 0, z: 0, w: 0)])
+            img = red.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: img, kCIInputMaskImageKey: hidden])
+        }
         let full = cropping && !e.crop.isFull ? Pipeline.outputSize(src, e) : e.workingSize(src.size)
         return (img, full)
     }

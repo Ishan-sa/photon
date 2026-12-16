@@ -35,6 +35,42 @@ public enum AutoWhiteBalance {
         return ((l.temperature * 10).rounded() / 10, (l.tint * 10).rounded() / 10)
     }
 
+    /// The developed photo (no layers, no crop) around a normalised point `p` (top-left origin).
+    static func region(_ src: SourceImage, _ e: EditSettings, light: LightParams, at p: CGPoint, toned: Bool) -> CIImage {
+        var img = Pipeline.turn(src.image(light: light, maxDimension: 768), e.quarterTurns)
+        if toned { img = Pipeline.tone(img, light, exposureInKernel: !src.isRAW) }
+        img = Pipeline.warp(img, e.transform)
+        let w = img.extent.width, h = img.extent.height
+        let r = max(2, min(w, h) * 0.012)
+        let c = CGPoint(x: p.x * w, y: (1 - p.y) * h)
+        return img.cropped(to: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r).intersection(img.extent))
+    }
+
+    /// White balance that makes the area around `p` neutral grey (the eyedropper).
+    public static func estimate(_ src: SourceImage, _ e: EditSettings, at p: CGPoint) -> (temperature: Double, tint: Double) {
+        var l = e.light
+        func mean() -> (Double, Double, Double) {
+            let img = region(src, e, light: l, at: p, toned: false)
+            return img.extent.isEmpty ? (1, 1, 1) : meanRGB(img)
+        }
+        func blueRed(_ t: Double) -> Double { l.temperature = t; let m = mean(); return log(m.2 / m.0) }
+        func greenMag(_ t: Double) -> Double { l.tint = t; let m = mean(); return log(m.1 / ((m.0 + m.2) / 2)) }
+        for _ in 0..<2 {
+            l.temperature = secant(blueRed, start: l.temperature, range: -100...100)
+            l.tint = secant(greenMag, start: l.tint, range: -100...100)
+        }
+        return ((l.temperature * 10).rounded() / 10, (l.tint * 10).rounded() / 10)
+    }
+
+    /// The developed colour (sRGB-ish, gamma 2.2) around `p`, as masks see it.
+    public static func sampleColor(_ src: SourceImage, _ e: EditSettings, at p: CGPoint) -> RGB {
+        let img = region(src, e, light: e.light, at: p, toned: true)
+        guard !img.extent.isEmpty else { return .white }
+        let m = meanRGB(img)
+        func enc(_ v: Double) -> Double { pow(min(max(v, 0), 1), 1 / 2.2) }
+        return RGB(enc(m.0), enc(m.1), enc(m.2))
+    }
+
     static func secant(_ f: (Double) -> Double, start: Double, range: ClosedRange<Double>) -> Double {
         var x0 = start, x1 = min(range.upperBound, start + 15)
         if x1 == x0 { x1 = start - 15 }

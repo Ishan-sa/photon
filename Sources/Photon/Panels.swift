@@ -20,16 +20,21 @@ struct EditPanel: View {
                         Spacer()
                         Button("Reset All") { model.resetAll() }.controlSize(.small).disabled(model.edit.isDefault)
                     }
-                    BasicSection(model: model)
-                    TransformSection(model: model)
-                    CropSection(model: model)
+                    LayersPanel(model: model)
+                    if let layer = model.selectedLayer {
+                        LayerProperties(model: model, layer: layer)
+                    } else {
+                        BasicSection(model: model)
+                        TransformSection(model: model)
+                        CropSection(model: model)
+                    }
                 } else {
                     Text("No photo selected").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                 }
             }
             .padding(14)
         }
-        .frame(width: 300)
+        .frame(width: 320)
         .background(Color(white: 0.15))
         .disabled(model.source == nil)
     }

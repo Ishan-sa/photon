@@ -185,7 +185,7 @@ public enum SubjectMasker {
                 "inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 1, y: 0, z: 0, w: 0),
                 "inputBVector": CIVector(x: 1, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
                 "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1),
-            ])
+            ]).cropped(to: mi.extent)   // the bias would otherwise make it infinite
             return grey.transformed(by: CGAffineTransform(translationX: -grey.extent.minX, y: -grey.extent.minY))
         } catch {
             return nil

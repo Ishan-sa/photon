@@ -1,0 +1,163 @@
+import PhotonCore
+import SwiftUI
+
+/// The left tool bar, with Photoshop's single-key shortcuts.
+enum Tool: String, CaseIterable, Identifiable {
+    case hand, zoom, crop, guides, brush, eraser, gradient, radial, eyedropper
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .hand: "Hand"
+        case .zoom: "Zoom"
+        case .crop: "Crop"
+        case .guides: "Upright Guides"
+        case .brush: "Mask Brush"
+        case .eraser: "Mask Eraser"
+        case .gradient: "Linear Gradient Mask"
+        case .radial: "Radial Gradient Mask"
+        case .eyedropper: "Eyedropper"
+        }
+    }
+
+    var key: String {
+        switch self {
+        case .hand: "H"
+        case .zoom: "Z"
+        case .crop: "C"
+        case .guides: "U"
+        case .brush: "B"
+        case .eraser: "E"
+        case .gradient: "G"
+        case .radial: "M"
+        case .eyedropper: "I"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .hand: "hand.raised"
+        case .zoom: "magnifyingglass"
+        case .crop: "crop"
+        case .guides: "perspective"
+        case .brush: "paintbrush.pointed"
+        case .eraser: "eraser"
+        case .gradient: "square.bottomhalf.filled"
+        case .radial: "circle.dashed.inset.filled"
+        case .eyedropper: "eyedropper"
+        }
+    }
+
+    /// Tools that draw on the selected layer's mask.
+    var paintsMask: Bool { [.brush, .eraser, .gradient, .radial].contains(self) }
+
+    static let groups: [[Tool]] = [[.hand, .zoom], [.crop, .guides], [.brush, .eraser, .gradient, .radial], [.eyedropper]]
+}
+
+struct ToolBar: View {
+    @Bindable var model: LibraryModel
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(Array(Tool.groups.enumerated()), id: \.offset) { i, group in
+                if i > 0 { Divider().frame(width: 24).padding(.vertical, 4) }
+                ForEach(group) { t in
+                    Button { model.tool = t } label: {
+                        Image(systemName: t.symbol)
+                            .font(.system(size: 15))
+                            .frame(width: 32, height: 30)
+                            .background(model.tool == t ? Color.accentColor.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .foregroundStyle(model.tool == t ? .white : .primary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(t.label)  (\(t.key))")
+                }
+            }
+            Divider().frame(width: 24).padding(.vertical, 4)
+            PaintSwatch(model: model)
+            Spacer()
+        }
+        .padding(.vertical, 10)
+        .frame(width: 44)
+        .background(Color(white: 0.13))
+        .disabled(model.source == nil)
+    }
+}
+
+/// Photoshop's foreground/background colour chips for masks: white reveals, black hides.
+struct PaintSwatch: View {
+    @Bindable var model: LibraryModel
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 2).fill(model.paintReveals ? Color.black : .white)
+                .frame(width: 16, height: 16).overlay(RoundedRectangle(cornerRadius: 2).stroke(.gray, lineWidth: 1))
+                .offset(x: 9, y: 9)
+            RoundedRectangle(cornerRadius: 2).fill(model.paintReveals ? Color.white : .black)
+                .frame(width: 16, height: 16).overlay(RoundedRectangle(cornerRadius: 2).stroke(.gray, lineWidth: 1))
+        }
+        .frame(width: 26, height: 26)
+        .contentShape(Rectangle())
+        .onTapGesture { model.paintReveals.toggle() }
+        .help("Mask paint: \(model.paintReveals ? "white reveals the layer" : "black hides the layer"). X swaps, D resets.")
+    }
+}
+
+/// The tool's settings above the canvas, like Photoshop's options bar.
+struct OptionsBar: View {
+    @Bindable var model: LibraryModel
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: model.tool.symbol).foregroundStyle(.secondary)
+            Text(model.tool.label).font(.callout.weight(.medium))
+            Divider().frame(height: 16)
+            switch model.tool {
+            case .brush, .eraser:
+                compactSlider("Size", value: $model.brushSize, range: 2...1500, format: "%.0f px")
+                compactSlider("Hardness", value: $model.brushHardness, range: 0...100, format: "%.0f%%")
+                compactSlider("Flow", value: $model.brushFlow, range: 1...100, format: "%.0f%%")
+                compactSlider("Opacity", value: $model.brushOpacity, range: 1...100, format: "%.0f%%")
+                paintNote
+            case .gradient, .radial:
+                if model.tool == .radial { compactSlider("Feather", value: $model.radialFeather, range: 0...100, format: "%.0f%%") }
+                paintNote
+            case .crop:
+                Text("Drag the corners or the box. Return applies, Esc leaves.").font(.caption).foregroundStyle(.secondary)
+            case .guides:
+                Text("Drag along edges that should be straight, then press Straighten in Transform.").font(.caption).foregroundStyle(.secondary)
+            case .eyedropper:
+                Text(model.selectedLayer?.mask != nil || model.selectedLayer != nil
+                     ? "Click to pick a colour range for the selected layer's mask."
+                     : "Click something that should be neutral grey to set white balance.")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .hand, .zoom:
+                Text(model.tool == .zoom ? "Click to toggle Fit / 100%." : "Drag to move around at 100%.").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle("Mask Overlay (O)", isOn: $model.showMaskOverlay)
+                .toggleStyle(.checkbox).controlSize(.small)
+                .disabled(model.selectedLayer?.mask == nil)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+        .background(Color(white: 0.14))
+        .disabled(model.source == nil)
+    }
+
+    private var paintNote: some View {
+        Text(model.selectedLayer == nil
+             ? "Paints a new Light & Color layer."
+             : (model.effectivePaintReveals ? "Revealing \(model.selectedLayer!.name)" : "Hiding \(model.selectedLayer!.name)"))
+            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    }
+
+    private func compactSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, format: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Slider(value: value, in: range).controlSize(.mini).frame(width: 80)
+            Text(String(format: format, value.wrappedValue)).font(.caption.monospacedDigit()).frame(width: 52, alignment: .leading)
+        }
+    }
+}

@@ -1,0 +1,424 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+/// Settings for the selected adjustment layer and its mask.
+struct LayerProperties: View {
+    @Bindable var model: LibraryModel
+    let layer: Layer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelSection(title: layer.adjustment.kind.label, reset: {
+                model.updateLayer(layer.id) { $0.adjustment = $0.adjustment.kind.defaultAdjustment }
+            }) {
+                TextField("Name", text: Binding(get: { layer.name }, set: { n in model.updateLayer(layer.id) { $0.name = n } }))
+                    .textFieldStyle(.roundedBorder).controlSize(.small)
+                AdjustmentControls(model: model, layer: layer)
+            }
+            MaskSection(model: model, layer: layer)
+        }
+    }
+}
+
+extension LibraryModel {
+    /// Edits a layer live during a gesture (one undo step for the whole drag), or as its own undo step otherwise.
+    func editLayer(_ id: UUID, _ body: (inout Layer) -> Void) {
+        if isChanging { updateLayerLive(id, body) } else { updateLayer(id, body) }
+    }
+}
+
+// MARK: - Per-adjustment controls
+
+private struct AdjustmentControls: View {
+    @Bindable var model: LibraryModel
+    let layer: Layer
+    @State private var channel = 0
+    @State private var tone = 1
+    @State private var range = -1
+
+    /// Binding to the adjustment's parameters.
+    private func bind<T>(_ value: T, _ wrap: @escaping (T) -> Adjustment) -> Binding<T> {
+        let id = layer.id
+        return Binding(get: { value }, set: { v in model.editLayer(id) { $0.adjustment = wrap(v) } })
+    }
+
+    private func slider(_ title: String, _ v: Binding<Double>, _ range: ClosedRange<Double>, step: Double = 1,
+                        decimals: Int = 0, def: Double = 0) -> some View {
+        ParamSlider(model: model, title: title, value: v, range: range, step: step, decimals: decimals, defaultValue: def)
+    }
+
+    var body: some View {
+        switch layer.adjustment {
+        case .brightnessContrast(let p):
+            let b = bind(p) { .brightnessContrast($0) }
+            slider("Brightness", b.brightness, -150...150)
+            slider("Contrast", b.contrast, -50...100)
+
+        case .levels(let p):
+            let b = bind(p) { .levels($0) }
+            channelPicker(["RGB", "Red", "Green", "Blue"])
+            let ch: Binding<LevelsChannel> = [b.rgb, b.red, b.green, b.blue][channel]
+            slider("Input Black", ch.inBlack, 0...253)
+            slider("Midtones (gamma)", ch.gamma, 0.1...9.99, step: 0.01, decimals: 2, def: 1)
+            slider("Input White", ch.inWhite, 2...255, def: 255)
+            slider("Output Black", ch.outBlack, 0...255)
+            slider("Output White", ch.outWhite, 0...255, def: 255)
+
+        case .curves(let p):
+            let b = bind(p) { .curves($0) }
+            channelPicker(["RGB", "Red", "Green", "Blue"])
+            let ch: Binding<[CurvePoint]> = [b.rgb, b.red, b.green, b.blue][channel]
+            CurveEditor(model: model, points: ch, tint: [Color.white, .red, .green, .blue][channel])
+            Text("Click to add a point, drag to shape, drag a point off the box to remove it.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+
+        case .exposure(let p):
+            let b = bind(p) { .exposure($0) }
+            slider("Exposure", b.exposure, -5...5, step: 0.01, decimals: 2)
+            slider("Offset", b.offset, -0.5...0.5, step: 0.001, decimals: 3)
+            slider("Gamma", b.gamma, 0.1...3, step: 0.01, decimals: 2, def: 1)
+
+        case .vibrance(let p):
+            let b = bind(p) { .vibrance($0) }
+            slider("Vibrance", b.vibrance, -100...100)
+            slider("Saturation", b.saturation, -100...100)
+
+        case .hueSaturation(let p):
+            let b = bind(p) { .hueSaturation($0) }
+            Picker("", selection: $range) {
+                Text("Master").tag(-1)
+                ForEach(ColorRange.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+            }
+            .labelsHidden().controlSize(.small).disabled(p.colorize)
+            let s: Binding<HSLShift> = range < 0 || p.colorize ? b.master : b.ranges[range]
+            slider("Hue", s.hue, p.colorize ? 0...360 : -180...180)
+            slider("Saturation", s.saturation, p.colorize ? 0...100 : -100...100)
+            slider("Lightness", s.lightness, -100...100)
+            Toggle("Colorize", isOn: b.colorize).controlSize(.small)
+
+        case .colorBalance(let p):
+            let b = bind(p) { .colorBalance($0) }
+            Picker("", selection: $tone) {
+                Text("Shadows").tag(0); Text("Midtones").tag(1); Text("Highlights").tag(2)
+            }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            let t: Binding<[Double]> = [b.shadows, b.midtones, b.highlights][tone]
+            slider("Cyan ↔ Red", t[0], -100...100)
+            slider("Magenta ↔ Green", t[1], -100...100)
+            slider("Yellow ↔ Blue", t[2], -100...100)
+            Toggle("Preserve Luminosity", isOn: b.preserveLuminosity).controlSize(.small)
+
+        case .blackWhite(let p):
+            let b = bind(p) { .blackWhite($0) }
+            let defaults = BlackWhite().weights
+            ForEach(ColorRange.allCases, id: \.rawValue) { r in
+                slider(r.label, b.weights[r.rawValue], -200...300, def: defaults[r.rawValue])
+            }
+            HStack {
+                Toggle("Tint", isOn: b.tint).controlSize(.small)
+                Spacer()
+                RGBPicker(model: model, color: b.tintColor).disabled(!p.tint)
+            }
+
+        case .photoFilter(let p):
+            let b = bind(p) { .photoFilter($0) }
+            HStack {
+                Text("Filter colour").font(.callout)
+                Spacer()
+                Menu("Presets") {
+                    Button("Warming (85)") { b.wrappedValue.color = RGB(0.93, 0.54, 0.1) }
+                    Button("Warming (81)") { b.wrappedValue.color = RGB(0.92, 0.69, 0.1) }
+                    Button("Cooling (80)") { b.wrappedValue.color = RGB(0, 0.43, 1) }
+                    Button("Cooling (82)") { b.wrappedValue.color = RGB(0, 0.71, 1) }
+                    Button("Sepia") { b.wrappedValue.color = RGB(0.67, 0.48, 0.02) }
+                }
+                .controlSize(.small).fixedSize()
+                RGBPicker(model: model, color: b.color)
+            }
+            slider("Density", b.density, 0...100, def: 25)
+            Toggle("Preserve Luminosity", isOn: b.preserveLuminosity).controlSize(.small)
+
+        case .channelMixer(let p):
+            let b = bind(p) { .channelMixer($0) }
+            channelPicker(p.monochrome ? ["Gray"] : ["Red", "Green", "Blue"])
+            let row: Binding<[Double]> = p.monochrome ? b.red : [b.red, b.green, b.blue][min(channel, 2)]
+            slider("Red", row[0], -200...200, def: p.monochrome || channel == 0 ? 100 : 0)
+            slider("Green", row[1], -200...200, def: !p.monochrome && channel == 1 ? 100 : 0)
+            slider("Blue", row[2], -200...200, def: !p.monochrome && channel == 2 ? 100 : 0)
+            slider("Constant", row[3], -200...200)
+            Toggle("Monochrome", isOn: Binding(get: { p.monochrome }, set: { v in
+                var q = p; q.monochrome = v
+                if v { q.red = [40, 40, 20, 0] }
+                b.wrappedValue = q
+            })).controlSize(.small)
+
+        case .selectiveColor(let p):
+            let b = bind(p) { .selectiveColor($0) }
+            Picker("", selection: Binding(get: { max(range, 0) }, set: { range = $0 })) {
+                ForEach(Array(SelectiveColor.targets.enumerated()), id: \.offset) { i, n in Text(n).tag(i) }
+            }
+            .labelsHidden().controlSize(.small)
+            let t: Binding<[Double]> = b.cmyk[max(range, 0)]
+            slider("Cyan", t[0], -100...100)
+            slider("Magenta", t[1], -100...100)
+            slider("Yellow", t[2], -100...100)
+            slider("Black", t[3], -100...100)
+            Picker("", selection: b.absolute) { Text("Relative").tag(false); Text("Absolute").tag(true) }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+
+        case .invert:
+            Text("Inverts the colours below this layer.").font(.caption).foregroundStyle(.secondary)
+
+        case .posterize(let levels):
+            slider("Levels", bind(levels) { .posterize(levels: $0) }, 2...255, def: 4)
+
+        case .threshold(let level):
+            slider("Threshold Level", bind(level) { .threshold(level: $0) }, 1...255, def: 128)
+
+        case .gradientMap(let p):
+            let b = bind(p) { .gradientMap($0) }
+            GradientBar(stops: p.stops)
+            HStack {
+                Text("Shadows").font(.callout); RGBPicker(model: model, color: b.stops[0].color)
+                Spacer()
+                Text("Highlights").font(.callout); RGBPicker(model: model, color: b.stops[p.stops.count - 1].color)
+            }
+            Toggle("Reverse", isOn: b.reverse).controlSize(.small)
+
+        case .develop(let p):
+            let b = bind(p) { .develop($0) }
+            LightControls(model: model, light: b.light)
+
+        case .solidColor(let c):
+            HStack {
+                Text("Fill colour").font(.callout)
+                Spacer()
+                RGBPicker(model: model, color: bind(c) { .solidColor($0) })
+            }
+            Text("Tip: lower the opacity or change the blend mode, then mask it.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func channelPicker(_ names: [String]) -> some View {
+        Picker("", selection: Binding(get: { min(channel, names.count - 1) }, set: { channel = $0 })) {
+            ForEach(Array(names.enumerated()), id: \.offset) { i, n in Text(n).tag(i) }
+        }
+        .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+    }
+}
+
+/// The Basic sliders, bound to any LightParams (Develop or a Light & Color layer).
+struct LightControls: View {
+    @Bindable var model: LibraryModel
+    let light: Binding<LightParams>
+
+    var body: some View {
+        ParamSlider(model: model, title: "Temperature", value: light.temperature, range: -100...100)
+        ParamSlider(model: model, title: "Tint", value: light.tint, range: -100...100)
+        Divider()
+        ParamSlider(model: model, title: "Exposure", value: light.exposure, range: -5...5, step: 0.05, decimals: 2)
+        ParamSlider(model: model, title: "Contrast", value: light.contrast, range: -100...100)
+        ParamSlider(model: model, title: "Highlights", value: light.highlights, range: -100...100)
+        ParamSlider(model: model, title: "Shadows", value: light.shadows, range: -100...100)
+        ParamSlider(model: model, title: "Whites", value: light.whites, range: -100...100)
+        ParamSlider(model: model, title: "Blacks", value: light.blacks, range: -100...100)
+        Divider()
+        ParamSlider(model: model, title: "Vibrance", value: light.vibrance, range: -100...100)
+        ParamSlider(model: model, title: "Saturation", value: light.saturation, range: -100...100)
+    }
+}
+
+/// sRGB colour well (one undo step per pick).
+struct RGBPicker: View {
+    @Bindable var model: LibraryModel
+    let color: Binding<RGB>
+
+    var body: some View {
+        ColorPicker("", selection: Binding(get: {
+            Color(.sRGB, red: color.wrappedValue.r, green: color.wrappedValue.g, blue: color.wrappedValue.b)
+        }, set: { c in
+            let ns = NSColor(c).usingColorSpace(.sRGB) ?? .gray
+            color.wrappedValue = RGB(Double(ns.redComponent), Double(ns.greenComponent), Double(ns.blueComponent))
+        }), supportsOpacity: false)
+        .labelsHidden()
+    }
+}
+
+private struct GradientBar: View {
+    let stops: [GradientStop]
+    var body: some View {
+        LinearGradient(stops: stops.map { .init(color: Color(.sRGB, red: $0.color.r, green: $0.color.g, blue: $0.color.b), location: $0.location) },
+                       startPoint: .leading, endPoint: .trailing)
+            .frame(height: 16)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+    }
+}
+
+// MARK: - Curves
+
+/// Photoshop-style curve: click adds a point, drag moves it, dragging off the box removes it.
+struct CurveEditor: View {
+    @Bindable var model: LibraryModel
+    let points: Binding<[CurvePoint]>
+    var tint: Color = .white
+    @State private var dragging: Int?
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = geo.size.width
+            Canvas { ctx, size in
+                let s = size.width
+                ctx.fill(Path(CGRect(x: 0, y: 0, width: s, height: s)), with: .color(Color(white: 0.1)))
+                var grid = Path()
+                for i in 1..<4 {
+                    let f = s * CGFloat(i) / 4
+                    grid.move(to: CGPoint(x: f, y: 0)); grid.addLine(to: CGPoint(x: f, y: s))
+                    grid.move(to: CGPoint(x: 0, y: f)); grid.addLine(to: CGPoint(x: s, y: f))
+                }
+                ctx.stroke(grid, with: .color(.white.opacity(0.12)), lineWidth: 0.5)
+                var diag = Path(); diag.move(to: CGPoint(x: 0, y: s)); diag.addLine(to: CGPoint(x: s, y: 0))
+                ctx.stroke(diag, with: .color(.white.opacity(0.2)), lineWidth: 0.5)
+                let f = LUT.curve(points.wrappedValue)
+                var curve = Path()
+                for i in 0...120 {
+                    let x = Double(i) / 120
+                    let p = CGPoint(x: CGFloat(x) * s, y: (1 - CGFloat(min(max(f(x), 0), 1))) * s)
+                    i == 0 ? curve.move(to: p) : curve.addLine(to: p)
+                }
+                ctx.stroke(curve, with: .color(tint), lineWidth: 1.5)
+                for (i, p) in points.wrappedValue.enumerated() {
+                    let c = view(p, s)
+                    let r: CGFloat = i == dragging ? 5 : 4
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(tint))
+                    ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(.black), lineWidth: 1)
+                }
+            }
+            .frame(width: side, height: side)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in drag(v, side: side) }
+                .onEnded { _ in dragging = nil; model.endChange() })
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+
+    private func view(_ p: CurvePoint, _ s: CGFloat) -> CGPoint {
+        CGPoint(x: CGFloat(p.x / 255) * s, y: (1 - CGFloat(p.y / 255)) * s)
+    }
+
+    private func drag(_ v: DragGesture.Value, side s: CGFloat) {
+        var pts = points.wrappedValue.sorted { $0.x < $1.x }
+        if dragging == nil {
+            model.beginChange()
+            if let i = pts.indices.min(by: { hypot(view(pts[$0], s).x - v.startLocation.x, view(pts[$0], s).y - v.startLocation.y)
+                < hypot(view(pts[$1], s).x - v.startLocation.x, view(pts[$1], s).y - v.startLocation.y) }),
+               hypot(view(pts[i], s).x - v.startLocation.x, view(pts[i], s).y - v.startLocation.y) < 10 {
+                dragging = i
+            } else {
+                let x = min(max(Double(v.startLocation.x / s) * 255, 0), 255)
+                let y = LUT.curve(pts)(x / 255) * 255
+                pts.append(CurvePoint(x, y))
+                pts.sort { $0.x < $1.x }
+                dragging = pts.firstIndex { $0.x == x }
+            }
+        }
+        guard let i = dragging, i < pts.count else { return }
+        let outside = v.location.y < -24 || v.location.y > s + 24 || v.location.x < -24 || v.location.x > s + 24
+        if outside && i != 0 && i != pts.count - 1 && pts.count > 2 {
+            pts.remove(at: i)
+            dragging = nil
+            points.wrappedValue = pts
+            return
+        }
+        let lo = i > 0 ? pts[i - 1].x + 1 : 0, hi = i < pts.count - 1 ? pts[i + 1].x - 1 : 255
+        pts[i].x = min(max(Double(v.location.x / s) * 255, lo), hi)
+        pts[i].y = min(max((1 - Double(v.location.y / s)) * 255, 0), 255)
+        points.wrappedValue = pts
+    }
+}
+
+// MARK: - Mask
+
+private struct MaskSection: View {
+    @Bindable var model: LibraryModel
+    let layer: Layer
+
+    var body: some View {
+        PanelSection(title: "Mask", reset: layer.mask == nil ? nil : { model.removeMask(layer.id) }) {
+            if let mask = layer.mask {
+                let b = Binding<Mask>(get: { mask }, set: { m in model.editLayer(layer.id) { $0.mask = m } })
+                HStack {
+                    Button("Select Subject") { model.selectSubject(nil, layer: layer.id) }.controlSize(.small)
+                    Toggle("Invert", isOn: b.invert).controlSize(.small)
+                    Spacer()
+                    Toggle("Overlay", isOn: $model.showMaskOverlay).controlSize(.small)
+                }
+                ParamSlider(model: model, title: "Density", value: Binding(get: { mask.density * 100 }, set: { b.wrappedValue.density = $0 / 100 }),
+                            range: 0...100, defaultValue: 100, suffix: "%")
+                Text(mask.base >= 1 ? "Starts revealed (white)" : "Starts hidden (black)").font(.caption).foregroundStyle(.secondary)
+                ForEach(Array(mask.items.enumerated()), id: \.offset) { i, item in
+                    MaskItemRow(model: model, mask: b, index: i, item: item)
+                }
+            } else {
+                Text("No mask: the layer applies everywhere. Paint with the brush (B), drag a gradient (G / M), or start from a selection.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Select Subject") { model.selectSubject(nil, layer: layer.id) }
+                    Button("Hide All") { model.setMask(layer.id) { $0 = Mask(base: 0) } }
+                }
+                .controlSize(.small)
+            }
+        }
+    }
+}
+
+private struct MaskItemRow: View {
+    @Bindable var model: LibraryModel
+    let mask: Binding<Mask>
+    let index: Int
+    let item: MaskItem
+
+    private var title: String {
+        switch item.shape {
+        case .stroke: "Brush stroke"
+        case .linear: "Linear gradient"
+        case .radial: "Radial gradient"
+        case .subject: "Subject"
+        case .luminance: "Luminance range"
+        case .colorRange: "Color range"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Circle().fill(item.op == .add ? Color.white : .black)
+                    .overlay(Circle().stroke(.gray, lineWidth: 1)).frame(width: 10, height: 10)
+                    .help(item.op == .add ? "Reveals" : "Hides")
+                Text(title).font(.callout)
+                Spacer()
+                Button { mask.wrappedValue.items[index].op = item.op == .add ? .subtract : .add } label: {
+                    Image(systemName: "plusminus")
+                }.buttonStyle(.borderless).help("Switch reveal / hide")
+                Button { mask.wrappedValue.items.remove(at: index) } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless).help("Remove")
+            }
+            if case .luminance(let lo, let hi, let feather) = item.shape {
+                let set = { (l: Double, h: Double, f: Double) in mask.wrappedValue.items[index].shape = .luminance(lo: l, hi: h, feather: f) }
+                ParamSlider(model: model, title: "From", value: Binding(get: { lo * 100 }, set: { set($0 / 100, hi, feather) }), range: 0...100)
+                ParamSlider(model: model, title: "To", value: Binding(get: { hi * 100 }, set: { set(lo, $0 / 100, feather) }), range: 0...100, defaultValue: 100)
+                ParamSlider(model: model, title: "Smoothness", value: Binding(get: { feather * 100 }, set: { set(lo, hi, $0 / 100) }), range: 0...100, defaultValue: 30)
+            }
+            if case .colorRange(let c, let r) = item.shape {
+                ParamSlider(model: model, title: "Range", value: Binding(get: { r * 100 }, set: {
+                    mask.wrappedValue.items[index].shape = .colorRange(color: c, range: $0 / 100) }), range: 1...100, defaultValue: 30)
+            }
+            if case .radial(let cx, let cy, let rx, let ry, let f) = item.shape {
+                ParamSlider(model: model, title: "Feather", value: Binding(get: { f * 100 }, set: {
+                    mask.wrappedValue.items[index].shape = .radial(cx: cx, cy: cy, rx: rx, ry: ry, feather: $0 / 100) }), range: 0...100, defaultValue: 50)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
