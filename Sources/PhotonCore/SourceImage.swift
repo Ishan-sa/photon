@@ -27,6 +27,9 @@ public final class SourceImage: @unchecked Sendable {
     public let colorSpace: CGColorSpace
     /// Metadata from the file (EXIF, TIFF, GPS…).
     public let properties: [CFString: Any]
+    /// True when this is a RAW whose decoder has a lens correction for the camera/lens
+    /// (Enable Profile Corrections). False for JPEG/PNG/HEIC and for RAWs it has no data for.
+    public let lensCorrectionSupported: Bool
 
     private var raw: CIRAWFilter?
     private var asShotTemp: Float = 6500
@@ -43,6 +46,7 @@ public final class SourceImage: @unchecked Sendable {
         if isRAW {
             guard let f = CIRAWFilter(imageURL: url), let out = f.outputImage else { throw SourceError.unreadable(url) }
             raw = f
+            lensCorrectionSupported = f.isLensCorrectionSupported
             asShotTemp = f.neutralTemperature
             asShotTint = f.neutralTint
             size = out.extent.size
@@ -52,6 +56,7 @@ public final class SourceImage: @unchecked Sendable {
             let h = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
             let o = properties[kCGImagePropertyOrientation] as? Int ?? 1
             guard w > 0, h > 0 else { throw SourceError.unreadable(url) }
+            lensCorrectionSupported = false
             size = o >= 5 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
             let cg = CGImageSourceCreateImageAtIndex(isrc, 0, nil)
             colorSpace = cg?.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
@@ -61,6 +66,9 @@ public final class SourceImage: @unchecked Sendable {
     /// The decoded image (origin 0,0), with RAW exposure/white balance or raster white balance applied.
     /// `maxDimension` = long edge of a preview proxy; nil = full resolution.
     /// `lensProfile`: RAW only, let the decoder apply its lens correction where supported.
+    /// CIRAWFilter switches its lens correction ON by default for files that carry correction
+    /// data (e.g. Sony ARW); we set it on every call (the filter is reused across renders), so
+    /// unticked means really off. The output size is the same either way.
     public func image(light: LightParams, maxDimension: CGFloat?, lensProfile: Bool = false) -> CIImage {
         let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         if let f = raw {
@@ -68,6 +76,7 @@ public final class SourceImage: @unchecked Sendable {
             f.isDraftModeEnabled = maxDimension != nil
             f.boostAmount = RAWDefaults.boostAmount
             if f.isLocalToneMapSupported { f.localToneMapAmount = RAWDefaults.localToneMapAmount }
+            if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensProfile }
             f.exposure = RAWDefaults.exposureOffset + Float(light.exposure)
             f.neutralTemperature = asShotTemp * Float(pow(2, light.temperature / 100))
             f.neutralTint = asShotTint + Float(light.tint * 1.5)

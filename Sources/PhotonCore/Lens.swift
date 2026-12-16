@@ -1,8 +1,10 @@
 import CoreImage
+import Foundation
 
 /// Lens Corrections, like Lightroom's panel.
 public struct LensParams: Codable, Equatable, Hashable, Sendable {
     /// RAW only: let the RAW decoder apply the camera's lens correction, where it supports it.
+    /// Off means the decoder's own correction is switched off too (see `SourceImage.image`).
     public var profile = false
     /// Remove colour fringes along high-contrast edges.
     public var removeChromaticAberration = false
@@ -26,8 +28,229 @@ public struct LensParams: Codable, Equatable, Hashable, Sendable {
     public var isDefault: Bool { self == LensParams() }
 }
 
-/// STUB: returns the image unchanged until implemented. Runs right after the photo is decoded
-/// and turned, before noise reduction and tone. (The RAW profile is applied in `SourceImage`.)
+/// Runs right after the photo is decoded and turned, before noise reduction and tone, so it works
+/// on the lens's own light. (The RAW profile is applied in `SourceImage`.)
+///
+/// Order: fringes are removed on the untouched pixels, then vignetting is undone in sensor
+/// positions, then the distortion warp moves everything. Every position is measured from the
+/// image centre in units of the half-diagonal, so a preview proxy and the full-resolution export
+/// match.
 public enum Lens {
-    public static func apply(_ img: CIImage, _ p: LensParams) -> CIImage { img }
+    /// Strongest distortion coefficient (at ±100). Radial model: a pixel at normalised radius r
+    /// reads the source at r·(1 + k·r²); corners sit at r = 1. Below 1/3 the map stays monotonic.
+    static let maxK = 0.25
+    /// Strongest vignetting correction at the corners, in stops (at ±100).
+    static let maxStops = 1.5
+
+    /// `scale` = this image's pixels per full-resolution pixel (preview proxies are below 1), used
+    /// for the fringe search radius. Fringes are a few sensor pixels wide.
+    public static func apply(_ img: CIImage, _ p: LensParams, scale: CGFloat = 1) -> CIImage {
+        guard !p.isDefault, !img.extent.isInfinite, img.extent.width >= 2, img.extent.height >= 2 else { return img }
+        var out = img
+        if p.removeChromaticAberration { out = defringe(out, scale: scale) }
+        if p.vignetting != 0 { out = vignette(out, amount: p.vignetting, midpoint: p.vignettingMidpoint) }
+        if p.distortion != 0 { out = distort(out, amount: p.distortion) }
+        return out
+    }
+
+    // MARK: Distortion
+
+    /// −100…100 → k. Positive fixes barrel (k < 0 pulls the corners out), negative fixes pincushion.
+    static func coefficient(_ amount: Double) -> Double { -min(100, max(-100, amount)) / 100 * maxK }
+
+    /// The zoom that fills the frame: the largest source scale `s` for which every output pixel
+    /// reads from inside the photo, so no empty edges appear (like Lightroom's Constrain Crop).
+    /// Positions are in pixels from the centre; pixel centres span ±(w/2 − ½).
+    static func fillScale(k: Double, width w: Double, height h: Double) -> Double {
+        let ax = max(0.5, w / 2 - 0.5), ay = max(0.5, h / 2 - 0.5)
+        let invR2 = 4 / (w * w + h * h)
+        var worst = 0.0
+        let n = 64
+        for j in 0...n {
+            for i in 0...n {
+                let x = ax * (2 * Double(i) / Double(n) - 1), y = ay * (2 * Double(j) / Double(n) - 1)
+                let f = 1 + k * (x * x + y * y) * invR2
+                worst = max(worst, abs(x * f) / ax, abs(y * f) / ay)
+            }
+        }
+        return worst > 0 ? 1 / worst : 1
+    }
+
+    /// Radial barrel / pincushion correction, scaled to fill, Catmull-Rom sampled.
+    static func distort(_ img: CIImage, amount: Double) -> CIImage {
+        let ext = img.extent
+        let k = coefficient(amount)
+        let w = Double(ext.width), h = Double(ext.height)
+        let s = fillScale(k: k, width: w, height: h)
+        let cx = Double(ext.midX), cy = Double(ext.midY)
+        let invR2 = 4 / (w * w + h * h)
+        // output position → source position, for the region of interest
+        func map(_ x: Double, _ y: Double) -> CGPoint {
+            let dx = x - cx, dy = y - cy
+            let f = s * (1 + k * (dx * dx + dy * dy) * invR2)
+            return CGPoint(x: cx + dx * f, y: cy + dy * f)
+        }
+        let roi: CIKernelROICallback = { _, r in
+            // the map is monotonic along each axis, so the source box of a tile comes from its
+            // outline plus the centre lines inside it (where |x| or |y| can peak)
+            var xs: [Double] = [], ys: [Double] = []
+            let n = 8
+            for i in 0...n {
+                let t = Double(i) / Double(n)
+                xs.append(Double(r.minX) + t * Double(r.width)); ys.append(Double(r.minY) + t * Double(r.height))
+            }
+            if Double(r.minX) < cx && cx < Double(r.maxX) { xs.append(cx) }
+            if Double(r.minY) < cy && cy < Double(r.maxY) { ys.append(cy) }
+            var box = CGRect.null
+            for x in xs { for y in ys { box = box.union(CGRect(origin: map(x, y), size: .zero)) } }
+            let m = 3 + 0.02 * max(box.width, box.height)
+            return box.insetBy(dx: -m, dy: -m).intersection(ext.insetBy(dx: -4, dy: -4))
+        }
+        let out = LensKernels.general("lensDistort").apply(
+            extent: ext, roiCallback: roi,
+            arguments: [img.clampedToExtent(), CIVector(x: CGFloat(cx), y: CGFloat(cy)), invR2, k, s,
+                        CIVector(cgRect: ext)])
+        return out?.cropped(to: ext) ?? img
+    }
+
+    // MARK: Vignetting
+
+    /// −100…100 → stops at the corners; midpoint 0…100 → falloff exponent (higher = only the corners).
+    static func vignetteExponent(_ midpoint: Double) -> Double { pow(8, min(100, max(0, midpoint)) / 100) }
+
+    static func vignette(_ img: CIImage, amount: Double, midpoint: Double) -> CIImage {
+        let ext = img.extent
+        let stops = min(100, max(-100, amount)) / 100 * maxStops
+        let invR = 2 / Double(hypot(ext.width, ext.height))
+        let out = LensKernels.general("lensVignette").apply(
+            extent: ext, roiCallback: { _, r in r },
+            arguments: [img, CIVector(x: ext.midX, y: ext.midY), invR, stops, vignetteExponent(midpoint)])
+        return out?.cropped(to: ext) ?? img
+    }
+
+    // MARK: Chromatic aberration
+
+    /// Desaturates purple and green fringes where the local brightness range is high.
+    static func defringe(_ img: CIImage, scale: CGFloat) -> CIImage {
+        let ext = img.extent
+        let step = max(1, 1.5 * scale)
+        let reach = 3 * step + 2
+        let out = LensKernels.general("lensDefringe").apply(
+            extent: ext, roiCallback: { _, r in r.insetBy(dx: -reach, dy: -reach) },
+            arguments: [img.clampedToExtent(), step])
+        return out?.cropped(to: ext) ?? img
+    }
+}
+
+enum LensKernels {
+    static let source = """
+    #include <CoreImage/CoreImage.h>
+    using namespace metal;
+
+    constant float3 LUM = float3(0.2126, 0.7152, 0.0722);
+    static float3 enc(float3 c) { return pow(max(c, 0.0), float3(1.0 / 2.2)); }
+    static float3 dec(float3 p) { return pow(max(p, 0.0), float3(2.2)); }
+
+    static float4 catmull(float t) {
+        float t2 = t * t, t3 = t2 * t;
+        return float4(-0.5 * t3 + t2 - 0.5 * t,
+                       1.5 * t3 - 2.5 * t2 + 1.0,
+                      -1.5 * t3 + 2.0 * t2 + 0.5 * t,
+                       0.5 * t3 - 0.5 * t2);
+    }
+
+    // Radial distortion: the output pixel at d from the centre reads the source at
+    // centre + d·s·(1 + k·r²), r = |d| / half-diagonal. Catmull-Rom bicubic, clamped to the
+    // 2×2 neighbours so sharp edges don't ring. bounds = source x, y, w, h.
+    [[stitchable]] float4 lensDistort(coreimage::sampler src, float2 centre, float invR2, float k, float s,
+                                      float4 bounds, coreimage::destination dest) {
+        float2 d = dest.coord() - centre;
+        float2 q = centre + d * (s * (1.0 + k * dot(d, d) * invR2));
+        float2 lo = bounds.xy + 0.5, hi = bounds.xy + bounds.zw - 0.5;
+        q = clamp(q, lo, hi);
+        float2 p = q - 0.5;
+        float2 f = fract(p);
+        float2 base = floor(p) + 0.5;
+        float4 wx = catmull(f.x), wy = catmull(f.y);
+        float4 acc = float4(0.0), mn = float4(1e9), mx = float4(-1e9);
+        for (int j = 0; j < 4; j++) {
+            float4 row = float4(0.0);
+            for (int i = 0; i < 4; i++) {
+                float4 c = src.sample(src.transform(clamp(base + float2(float(i - 1), float(j - 1)), lo, hi)));
+                row += c * wx[i];
+                if ((i == 1 || i == 2) && (j == 1 || j == 2)) { mn = min(mn, c); mx = max(mx, c); }
+            }
+            acc += row * wy[j];
+        }
+        return clamp(acc, mn, mx);
+    }
+
+    // Undo lens vignetting: an exposure gain that grows towards the corners, in linear light so
+    // colours keep their balance. r = distance from the centre / half-diagonal (1 at the corners).
+    [[stitchable]] float4 lensVignette(coreimage::sample_t s, float2 centre, float invR, float stops, float expo,
+                                       coreimage::destination dest) {
+        float r = min(length(dest.coord() - centre) * invR, 1.0);
+        float g = exp2(stops * pow(r, expo));
+        return float4(s.rgb * g, s.a);
+    }
+
+    static float hueOf(float3 c) {
+        float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn, h = 0.0;
+        if (d < 1e-5) return -1.0;
+        if (mx == c.r) h = (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0);
+        else if (mx == c.g) h = (c.b - c.r) / d + 2.0;
+        else h = (c.r - c.g) / d + 4.0;
+        return h * 60.0;
+    }
+
+    // How purple (violet…magenta) or fringe-green a hue is, 0…1.
+    static float fringeHue(float h) {
+        if (h < 0.0) return 0.0;
+        float purple = smoothstep(245.0, 268.0, h) * (1.0 - smoothstep(318.0, 340.0, h));
+        float green = smoothstep(80.0, 100.0, h) * (1.0 - smoothstep(140.0, 160.0, h));
+        return max(purple, green);
+    }
+
+    // Remove purple and green fringes: they sit beside high-contrast edges, so a pixel of those
+    // hues is desaturated in proportion to the brightness range around it. Purple or green things
+    // away from strong edges keep their colour.
+    [[stitchable]] float4 lensDefringe(coreimage::sampler src, float step, coreimage::destination dest) {
+        float2 dc = dest.coord();
+        float4 c = src.sample(src.transform(dc));
+        float3 p = enc(c.rgb);
+        float hw = fringeHue(hueOf(p));
+        if (hw <= 0.0) return c;
+        float Y0 = dot(p, LUM);
+        float lo = Y0, hi = Y0;
+        for (int y = -3; y <= 3; y++) {
+            for (int x = -3; x <= 3; x++) {
+                if (x * x + y * y > 10) continue;
+                float Y = dot(enc(src.sample(src.transform(dc + float2(x, y) * step)).rgb), LUM);
+                lo = min(lo, Y); hi = max(hi, Y);
+            }
+        }
+        float w = hw * smoothstep(0.18, 0.4, hi - lo);
+        if (w <= 0.0) return c;
+        // desaturate towards the pixel's own brightness
+        float3 q = mix(p, float3(Y0), w);
+        return float4(dec(q), c.a);
+    }
+    """
+
+    /// Each kernel is compiled from its own tagged copy of the source (see `DetailKernels`).
+    nonisolated(unsafe) private static var compiled: [String: CIKernel] = [:]
+    private static let lock = NSLock()
+
+    static func general(_ name: String) -> CIKernel {
+        lock.lock(); defer { lock.unlock() }
+        if let k = compiled[name] { return k }
+        do {
+            let ks = try CIKernel.kernels(withMetalString: "// photon lens kernel: \(name)\n" + source)
+            guard let k = ks.first(where: { $0.name == name }) else { fatalError("No kernel named \(name)") }
+            compiled[name] = k
+            return k
+        } catch {
+            fatalError("Lens kernels failed to compile: \(error)")
+        }
+    }
 }
