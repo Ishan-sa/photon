@@ -67,6 +67,34 @@ func rawDirection(_ url: URL) throws {
     print("(R+B)/2G base \((base.0 + base.2) / 2 / base.1)  +tint \((m.0 + m.2) / 2 / m.1)  (should rise)")
 }
 
+func export(_ a: [String]) async throws {
+    var a = a
+    var out: URL?
+    var logo = LogoStore.ensureInstalled()
+    var maxKB = 2000
+    if let i = a.firstIndex(of: "--out") { out = URL(fileURLWithPath: a[i + 1]); a.removeSubrange(i...i + 1) }
+    if let i = a.firstIndex(of: "--logo") { logo = URL(fileURLWithPath: a[i + 1]); a.removeSubrange(i...i + 1) }
+    if let i = a.firstIndex(of: "--max-kb") { maxKB = Int(a[i + 1])!; a.removeSubrange(i...i + 1) }
+    let folder = URL(fileURLWithPath: a[0])
+    let preset: ExportPreset = a[1] == "mls" ? .mls : .fullRes
+    let items = try PhotoScanner.scan(folder)
+    let plan = ExportNaming.plan(items)
+    for (item, why) in plan.skipped { print("skip \(item.master.lastPathComponent): \(why)") }
+    let jobs = plan.keep.map { ExportJob(item: $0, settings: Sidecar.load(for: $0.master) ?? EditSettings()) }
+    let dest = out ?? ExportNaming.exportFolder(for: folder, preset: preset)
+    let ex = try Exporter(preset: preset, logoURL: logo, maxBytes: maxKB * 1000)
+    let t0 = Date()
+    let results = await ex.run(jobs, to: dest) { done, total in
+        FileHandle.standardError.write("\r\(done)/\(total)".data(using: .utf8)!)
+    }
+    print("")
+    for r in results {
+        if let e = r.error { print("\(r.name)  ERROR \(e)"); continue }
+        print("\(r.name)  \(Int(r.size.width))x\(Int(r.size.height))  q\(r.quality)  \(r.bytes / 1000) KB\(r.shrunk ? "  (shrunk)" : "")")
+    }
+    print(String(format: "Done: %d photos -> %@ in %.1fs", results.count, dest.path, Date().timeIntervalSince(t0)))
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
 case "tune-raw":
@@ -75,8 +103,11 @@ case "tune-raw":
     try tuneRaw(stride(from: 0, to: files.count - 1, by: 2).map { (files[$0], files[$0 + 1]) })
 case "raw-direction":
     try rawDirection(URL(fileURLWithPath: args[1]))
+case "export":
+    try await export(Array(args.dropFirst()))
 default:
     print("""
+    studio-cli export <folder> <mls|fullres> [--out dir] [--logo png] [--max-kb 2000]
     studio-cli tune-raw <a.ARW> <a.JPG> [...]
     studio-cli raw-direction <file.ARW>
     """)
