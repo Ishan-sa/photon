@@ -190,7 +190,7 @@ private func topLine(_ w: Int, _ h: Int) -> CIImage {
     let back = try JSONDecoder().decode(LensParams.self, from: JSONEncoder().encode(p))
     #expect(back == p && !back.isDefault)
     let partial = try JSONDecoder().decode(LensParams.self, from: Data(#"{"distortion":30}"#.utf8))
-    #expect(partial.distortion == 30 && partial.vignettingMidpoint == 50 && !partial.profile)
+    #expect(partial.distortion == 30 && partial.vignettingMidpoint == 50 && partial.profile)   // profile defaults on
     var e = EditSettings()
     e.lens = p
     let eBack = try JSONDecoder().decode(EditSettings.self, from: JSONEncoder().encode(e))

@@ -20,7 +20,7 @@ public enum Pipeline {
     /// then the Transform warp. Layers sit on this.
     public static func develop(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?) -> CIImage {
         var img = turn(src.image(light: e.light, maxDimension: maxDimension, lensProfile: e.lens.profile), e.quarterTurns)
-        img = Lens.apply(img, e.lens)
+        img = Lens.apply(img, e.lens, scale: detailScale(img, src, e))
         img = Detail.denoise(img, e.detail, scale: detailScale(img, src, e))
         img = Presence.dehaze(img, e.light)
         img = tone(img, e.light, exposureInKernel: !src.isRAW)

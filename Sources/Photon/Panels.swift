@@ -106,7 +106,7 @@ struct SliderRow: View {
                     .onTapGesture(count: 2) { model.change { $0[keyPath: key] = defaultValue } }
                     .help("Double-click to reset")
                 Spacer()
-                TextField("", value: Binding(get: { value }, set: { v in
+                TextField("", value: Binding(get: { value + 0 }, set: { v in
                     model.change { $0[keyPath: key] = min(max(v, range.lowerBound), range.upperBound) }
                 }), format: .number.precision(.fractionLength(decimals)))
                 .multilineTextAlignment(.trailing)

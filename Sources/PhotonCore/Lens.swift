@@ -5,7 +5,8 @@ import Foundation
 public struct LensParams: Codable, Equatable, Hashable, Sendable {
     /// RAW only: let the RAW decoder apply the camera's lens correction, where it supports it.
     /// Off means the decoder's own correction is switched off too (see `SourceImage.image`).
-    public var profile = false
+    /// On by default: Apple's RAW decoder has always applied it, so unedited RAWs keep their look.
+    public var profile = true
     /// Remove colour fringes along high-contrast edges.
     public var removeChromaticAberration = false
     /// −100 (fix pincushion) … 100 (fix barrel).
@@ -18,7 +19,7 @@ public struct LensParams: Codable, Equatable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        profile = (try? c.decodeIfPresent(Bool.self, forKey: .profile)) ?? false
+        profile = (try? c.decodeIfPresent(Bool.self, forKey: .profile)) ?? true
         removeChromaticAberration = (try? c.decodeIfPresent(Bool.self, forKey: .removeChromaticAberration)) ?? false
         distortion = (try? c.decodeIfPresent(Double.self, forKey: .distortion)) ?? 0
         vignetting = (try? c.decodeIfPresent(Double.self, forKey: .vignetting)) ?? 0

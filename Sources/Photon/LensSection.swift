@@ -19,7 +19,7 @@ struct LensSection: View {
     var body: some View {
         PanelSection(title: "Lens Corrections", reset: { model.change { $0.lens = LensParams() } }) {
             VStack(alignment: .leading, spacing: 2) {
-                Toggle("Enable Profile Corrections", isOn: Binding(get: { lens.profile },
+                Toggle("Enable Profile Corrections", isOn: Binding(get: { lens.profile && profileUnavailable == nil },
                                                                    set: { v in model.change { $0.lens.profile = v } }))
                     .controlSize(.small)
                     .disabled(profileUnavailable != nil)

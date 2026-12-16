@@ -43,12 +43,13 @@ public enum AutoTone {
         }
 
         var l = e.light
-        l.exposure = (min(max(renderedEV + solution.ev, -4), 4) * 100).rounded() / 100
-        l.contrast = solution.tone.contrast.rounded()
-        l.highlights = solution.tone.highlights.rounded()
-        l.shadows = solution.tone.shadows.rounded()
-        l.whites = solution.tone.whites.rounded()
-        l.blacks = solution.tone.blacks.rounded()
+        // `+ 0` turns −0 into 0, so the panel never shows "-0"
+        l.exposure = (min(max(renderedEV + solution.ev, -4), 4) * 100).rounded() / 100 + 0
+        l.contrast = solution.tone.contrast.rounded() + 0
+        l.highlights = solution.tone.highlights.rounded() + 0
+        l.shadows = solution.tone.shadows.rounded() + 0
+        l.whites = solution.tone.whites.rounded() + 0
+        l.blacks = solution.tone.blacks.rounded() + 0
         return l
     }
 

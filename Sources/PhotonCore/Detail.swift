@@ -98,7 +98,7 @@ public enum Detail {
         return DetailKernels.general(kernel).apply(
             extent: ext,
             roiCallback: { _, r in r.insetBy(dx: -reach, dy: -reach) },
-            arguments: [img.clampedToExtent(), sigma, step])?.cropped(to: ext) ?? img
+            arguments: [img.clampedToExtent(), sigma, step, bounds(ext)])?.cropped(to: ext) ?? img
     }
 
     /// Unsharp mask on luminance with Lightroom's Amount / Radius / Detail / Masking.
@@ -113,9 +113,13 @@ public enum Detail {
         return DetailKernels.general("sharpen").apply(
             extent: ext,
             roiCallback: { _, r in r.insetBy(dx: -2, dy: -2) },
-            arguments: [img.clampedToExtent(), blurred, amount, limit, masking])?.cropped(to: ext) ?? img
+            arguments: [img.clampedToExtent(), blurred, amount, limit, masking, bounds(ext)])?.cropped(to: ext) ?? img
     }
 }
+
+/// The rect kernels may write to. Core Image can evaluate a kernel past its crop once the
+/// preview scales the image, which drew smeared edge pixels around the photo.
+private func bounds(_ r: CGRect) -> CIVector { CIVector(x: r.minX, y: r.minY, z: r.maxX, w: r.maxY) }
 
 enum DetailKernels {
     static let source = """
@@ -125,6 +129,8 @@ enum DetailKernels {
     constant float3 LUM = float3(0.2126, 0.7152, 0.0722);
     static float3 enc(float3 c) { return pow(max(c, 0.0), float3(1.0 / 2.2)); }
     static float3 dec(float3 p) { return pow(max(p, 0.0), float3(2.2)); }
+
+    static bool outside(float2 p, float4 b) { return p.x < b.x || p.y < b.y || p.x > b.z || p.y > b.w; }
 
     static float3 rgb2hsv(float3 c) {
         float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn, h = 0.0;
@@ -171,8 +177,9 @@ enum DetailKernels {
 
     // Colour noise: keep the pixel's own brightness and average its colour with neighbours of
     // similar brightness and similar colour, so real colour edges (twigs against sky) stay put.
-    [[stitchable]] float4 chromaNR(coreimage::sampler src, float sigmaC, float step, coreimage::destination dest) {
+    [[stitchable]] float4 chromaNR(coreimage::sampler src, float sigmaC, float step, float4 bounds, coreimage::destination dest) {
         float2 dc = dest.coord();
+        if (outside(dc, bounds)) return float4(0.0);
         float4 c = src.sample(src.transform(dc));
         float3 p = enc(c.rgb);
         float Y0 = dot(p, LUM);
@@ -196,8 +203,9 @@ enum DetailKernels {
     }
 
     // Luminance noise: an edge-preserving (bilateral) smooth of brightness only, 7×7 taps.
-    [[stitchable]] float4 lumaNR(coreimage::sampler src, float sigmaR, float step, coreimage::destination dest) {
+    [[stitchable]] float4 lumaNR(coreimage::sampler src, float sigmaR, float step, float4 bounds, coreimage::destination dest) {
         float2 dc = dest.coord();
+        if (outside(dc, bounds)) return float4(0.0);
         float4 c = src.sample(src.transform(dc));
         float3 p = enc(c.rgb);
         float Y0 = dot(p, LUM);
@@ -217,8 +225,9 @@ enum DetailKernels {
     // Unsharp mask on brightness. `limit` caps the boost (Detail: low = no halos);
     // `masking` keeps flat areas (skin, sky) from being sharpened.
     [[stitchable]] float4 sharpen(coreimage::sampler src, coreimage::sampler blur, float amount, float limit,
-                                  float masking, coreimage::destination dest) {
+                                  float masking, float4 bounds, coreimage::destination dest) {
         float2 dc = dest.coord();
+        if (outside(dc, bounds)) return float4(0.0);
         float4 c = src.sample(src.transform(dc));
         float3 p = enc(c.rgb);
         float Yb = dot(enc(blur.sample(blur.transform(dc)).rgb), LUM);
