@@ -1,7 +1,8 @@
 import CoreImage
 import Foundation
 
-/// Gray-world auto white balance: finds temperature/tint so the photo averages to neutral.
+/// Auto white balance: finds temperature/tint so the probably-neutral parts of the photo (or, failing
+/// that, the whole photo) average to grey.
 /// `auto` and `neutral(at:)` give a RAW absolute Kelvin and tint (Lightroom's sliders) and a
 /// JPEG relative ones; the older `estimate` functions return relative values for either.
 public enum AutoWhiteBalance {
@@ -40,9 +41,66 @@ public enum AutoWhiteBalance {
     /// Auto white balance (the menu's Auto): `light` with its white balance replaced so the photo
     /// averages to neutral grey. RAW: absolute Kelvin and tint; others: relative sliders.
     public static func auto(_ src: SourceImage, light: LightParams) -> LightParams {
-        var l = solve(src, light) { l in meanRGB(src.image(light: l, maxDimension: 256)) }
+        // Gray-world alone fails when one colour fills the frame (a green screen, foliage, a
+        // coloured wall): it "neutralises" that colour and casts everything else. So, like
+        // Lightroom, judge from the pixels that are probably neutral: low saturation, neither
+        // near-black nor blown, picked once on the as-shot render. With too few of them, fall
+        // back to the whole frame, and keep Auto within a believable distance of as-shot.
+        let start = light
+        let probe = src.image(light: start, maxDimension: 256)
+        let neutral = neutralCandidates(probe)
+        let mean: (LightParams) -> (Double, Double, Double) = { l in
+            let img = src.image(light: l, maxDimension: 256)
+            if let n = neutral, let m = maskedMean(img, n) { return m }
+            return meanRGB(img)
+        }
+        var l = solve(src, start, mean: mean)
+        if let shot = src.whiteBalance(start), let k = l.whiteBalance.kelvin, let t = l.whiteBalance.tint {
+            // a camera's as-shot guess is rarely off by more than this; beyond it the estimate is the scene's colour
+            l.whiteBalance.kelvin = (min(max(k, shot.kelvin / 1.6), shot.kelvin * 1.6) / 10).rounded() * 10
+            l.whiteBalance.tint = min(max(t, shot.tint - 40), shot.tint + 40).rounded()
+        } else {
+            l.temperature = min(max(l.temperature, start.temperature - 60), start.temperature + 60)
+            l.tint = min(max(l.tint, start.tint - 40), start.tint + 40)
+        }
         l.whiteBalance.mode = .auto
         return l
+    }
+
+    /// Indices of probably-neutral pixels in a small render, or nil when there are too few (< 3%).
+    static func neutralCandidates(_ img: CIImage) -> [Int]? {
+        guard let px = bitmap(img) else { return nil }
+        var idx: [Int] = []
+        let n = px.count / 4
+        for i in 0..<n {
+            let r = Double(px[i * 4]), g = Double(px[i * 4 + 1]), b = Double(px[i * 4 + 2])
+            let mx = max(r, g, b), mn = min(r, g, b)
+            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            // linear light: skip near-black (noise) and near-clipped (no colour information)
+            guard lum > 0.01, mx < 0.92, mx > 0 else { continue }
+            if (mx - mn) / mx < 0.35 { idx.append(i) }
+        }
+        return Double(idx.count) >= Double(n) * 0.03 ? idx : nil
+    }
+
+    static func maskedMean(_ img: CIImage, _ idx: [Int]) -> (Double, Double, Double)? {
+        guard let px = bitmap(img), !idx.isEmpty else { return nil }
+        var r = 0.0, g = 0.0, b = 0.0
+        for i in idx where i * 4 + 2 < px.count {
+            r += Double(px[i * 4]); g += Double(px[i * 4 + 1]); b += Double(px[i * 4 + 2])
+        }
+        let n = Double(idx.count)
+        return (max(r / n, 1e-6), max(g / n, 1e-6), max(b / n, 1e-6))
+    }
+
+    /// Linear RGBA floats of a (small) image, row-major.
+    static func bitmap(_ img: CIImage) -> [Float]? {
+        let w = Int(img.extent.width), h = Int(img.extent.height)
+        guard w > 0, h > 0, w * h <= 1_000_000 else { return nil }
+        var px = [Float](repeating: 0, count: w * h * 4)
+        context.render(img, toBitmap: &px, rowBytes: w * 16, bounds: img.extent, format: .RGBAf,
+                       colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB)!)
+        return px
     }
 
     /// The white balance eyedropper: `e.light` with its white balance replaced so the area around
