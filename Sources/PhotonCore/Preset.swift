@@ -176,7 +176,7 @@ extension Preset {
     public static let builtIns: [Preset] = [
         builtIn("Clean & Bright", "6C0F3F5E-1B7A-4C1E-9D0B-0A1C2E3F4A01") { e in
             e.light.contrast = 8; e.light.highlights = -30; e.light.shadows = 30
-            e.light.whites = 18; e.light.blacks = -4
+            e.light.whites = 15; e.light.blacks = -4
             e.light.texture = 6; e.light.clarity = 4; e.light.dehaze = 3
             e.light.vibrance = 18; e.light.saturation = 0
             e.hsl.luminance[ColorBand.orange.rawValue] = 6
@@ -195,26 +195,28 @@ extension Preset {
             e.effects.grainAmount = 12; e.effects.grainSize = 25; e.effects.grainRoughness = 50
         },
         builtIn("Punchy", "6C0F3F5E-1B7A-4C1E-9D0B-0A1C2E3F4A03") { e in
-            e.light.contrast = 25; e.light.highlights = -25; e.light.shadows = 15
-            e.light.whites = 15; e.light.blacks = -15
+            e.light.contrast = 28; e.light.highlights = -30; e.light.shadows = 22
+            e.light.whites = 15; e.light.blacks = -10
             e.light.texture = 10; e.light.clarity = 12; e.light.dehaze = 6
-            e.light.vibrance = 28; e.light.saturation = 4
+            e.light.vibrance = 30; e.light.saturation = 4
             e.hsl.saturation[ColorBand.blue.rawValue] = 8
             e.hsl.luminance[ColorBand.blue.rawValue] = -10
             e.hsl.saturation[ColorBand.orange.rawValue] = -6
             e.effects.vignetteAmount = -8; e.effects.vignetteMidpoint = 50; e.effects.vignetteFeather = 70
         },
         builtIn("Moody", "6C0F3F5E-1B7A-4C1E-9D0B-0A1C2E3F4A04") { e in
-            e.light.contrast = 12; e.light.highlights = -45; e.light.shadows = -5
-            e.light.whites = -15; e.light.blacks = 12
-            e.light.clarity = 8; e.light.dehaze = 5
-            e.light.vibrance = -8; e.light.saturation = -15
+            e.light.contrast = 10; e.light.highlights = -60; e.light.shadows = -20
+            e.light.whites = -25; e.light.blacks = 15
+            e.light.texture = 4; e.light.clarity = 10; e.light.dehaze = 5
+            e.light.vibrance = -15; e.light.saturation = -10
             e.hsl.hue[ColorBand.green.rawValue] = -15
-            e.hsl.saturation[ColorBand.green.rawValue] = -35
-            e.hsl.luminance[ColorBand.green.rawValue] = -20
-            e.hsl.saturation[ColorBand.yellow.rawValue] = -25
+            e.hsl.saturation[ColorBand.green.rawValue] = -40
+            e.hsl.luminance[ColorBand.green.rawValue] = -25
+            e.hsl.saturation[ColorBand.yellow.rawValue] = -30
+            e.hsl.luminance[ColorBand.yellow.rawValue] = -10
             e.hsl.hue[ColorBand.aqua.rawValue] = 10
-            e.hsl.luminance[ColorBand.blue.rawValue] = -15
+            e.hsl.luminance[ColorBand.blue.rawValue] = -20
+            e.hsl.saturation[ColorBand.orange.rawValue] = -10
             e.effects.vignetteAmount = -18; e.effects.vignetteMidpoint = 40; e.effects.vignetteFeather = 70
             e.effects.grainAmount = 8
         },
@@ -226,8 +228,8 @@ extension Preset {
             e.effects.grainAmount = 15; e.effects.grainSize = 20; e.effects.grainRoughness = 45
         },
         builtIn("B&W High Contrast", "6C0F3F5E-1B7A-4C1E-9D0B-0A1C2E3F4A06") { e in
-            e.light.contrast = 45; e.light.highlights = -15; e.light.shadows = -10
-            e.light.whites = 25; e.light.blacks = -30
+            e.light.contrast = 35; e.light.highlights = -10; e.light.shadows = 10
+            e.light.whites = 25; e.light.blacks = -20
             e.light.texture = 12; e.light.clarity = 20; e.light.dehaze = 8
             e.light.saturation = -100
             e.effects.vignetteAmount = -12; e.effects.vignetteMidpoint = 45; e.effects.vignetteFeather = 65
