@@ -103,6 +103,7 @@ enum EffectsKernels {
     using namespace metal;
 
     constant float3 LUM = float3(0.2126, 0.7152, 0.0722);
+    constant float NOISE_NORM = 1.9;
     static float3 enc(float3 c) { return pow(max(c, 0.0), float3(1.0 / 2.2)); }
     static float3 dec(float3 p) { return pow(max(p, 0.0), float3(2.2)); }
 
@@ -146,13 +147,15 @@ enum EffectsKernels {
         return mix(mix(a, b, u.x), mix(e, g, u.x), u.y);
     }
 
-    // Two rotated lattices averaged, so the grain has no grid direction. `px` = lattice cell in
-    // output pixels: cells smaller than a pixel are averaged away, like a downsized scan.
+    // Three lattices turned 60° apart and summed, so the grain has no grid direction and no
+    // square blobs. `px` = lattice cell in output pixels: cells smaller than a pixel are averaged
+    // away, like a downsized scan. Normalised to a spread of about 1.
     static float grainNoise(float2 q, float px, int seed) {
-        float2 r1 = float2(0.8090 * q.x - 0.5878 * q.y, 0.5878 * q.x + 0.8090 * q.y);
-        float2 r2 = float2(0.3090 * q.x + 0.9511 * q.y, -0.9511 * q.x + 0.3090 * q.y);
-        float n = (vnoise(r1 + 17.3, seed) + vnoise(r2 - 41.7, seed + 7)) * 1.75;
-        return n * min(1.0, px);
+        float2 r1 = float2(0.9397 * q.x - 0.3420 * q.y, 0.3420 * q.x + 0.9397 * q.y);   // 20°
+        float2 r2 = float2(0.1736 * q.x - 0.9848 * q.y, 0.9848 * q.x + 0.1736 * q.y);   // 80°
+        float2 r3 = float2(-0.7660 * q.x - 0.6428 * q.y, 0.6428 * q.x - 0.7660 * q.y);  // 140°
+        float n = vnoise(r1 + 17.3, seed) + vnoise(r2 - 41.7, seed + 7) + vnoise(r3 + 5.9, seed + 13);
+        return n * NOISE_NORM * min(1.0, px);
     }
 
     // frame = (origin x, origin y, full-res pixels per output pixel, grain cell in full-res px);
@@ -164,7 +167,10 @@ enum EffectsKernels {
         float n = grainNoise(q, px, 11);
         n += rough * 0.75 * grainNoise(q * 0.5, px * 2.0, 23);
         n += rough * rough * 0.45 * grainNoise(q * 0.25, px * 4.0, 37);
-        n /= sqrt(1.0 + rough * rough * 0.5625 + rough * rough * rough * rough * 0.2025);
+        // big grains keep a little fine structure inside, so they read as grain, not blur
+        float cell = frame.w, fine = 0.4 * clamp((cell - 1.5) / 3.0, 0.0, 1.0);
+        if (fine > 0.0) n += fine * grainNoise(q * (cell / 0.9), px * (0.9 / cell), 61);
+        n /= sqrt(1.0 + rough * rough * 0.5625 + rough * rough * rough * rough * 0.2025 + fine * fine);
         // rough grain is patchy: its strength drifts across the frame
         float patch = vnoise(q * 0.125 + 3.1, 53);
         n *= max(0.0, 1.0 + rough * 0.7 * patch);

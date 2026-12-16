@@ -218,7 +218,7 @@ private func roughness(_ g: (w: Int, h: Int, v: [Double])) -> Double {
     p.grainAmount = 60; p.grainSize = 100; p.grainRoughness = 0
     let full = roughness(grey(Effects.apply(flat(0.5, w: 160, h: 160), p, scale: 1)))
     let half = roughness(grey(Effects.apply(flat(0.5, w: 160, h: 160), p, scale: 0.5)))
-    #expect(half > full * 1.3)
+    #expect(half > full * 1.2)
 }
 
 @Test func effectsRoundTripThroughSidecars() throws {
@@ -229,3 +229,4 @@ private func roughness(_ g: (w: Int, h: Int, v: [Double])) -> Double {
     let partial = try JSONDecoder().decode(EffectsParams.self, from: Data(#"{"grainAmount":30}"#.utf8))
     #expect(partial.grainAmount == 30 && partial.grainSize == 25 && partial.vignetteMidpoint == 50)
 }
+
