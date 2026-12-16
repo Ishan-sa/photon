@@ -34,9 +34,9 @@ struct ContentView: View {
                 }
                 .help("Fit / 100% (Z or double-click)")
                 .disabled(model.source == nil || model.mode != .normal)
-                Button { } label: { Label("Before", systemImage: "rectangle.split.2x1") }
-                    .help("Hold \\ to see the photo before your edits")
-                    .disabled(true)
+                Toggle(isOn: $model.showOriginal) { Label("Before", systemImage: "rectangle.split.2x1") }
+                    .help("Show the photo before your edits (or hold \\)")
+                    .disabled(model.source == nil)
                 Button { model.exportSheet = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
                     .help("Export (⌘E)")
                     .disabled(model.items.isEmpty)
