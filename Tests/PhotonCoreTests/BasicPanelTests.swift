@@ -326,7 +326,11 @@ private func writePNG(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> (URL, URL) {
     #expect(look.values.light.whiteBalance.isDefault)
     var raw = EditSettings(); raw.light.setRAWWhiteBalance(kelvin: 6100, tint: 3)
     let looked = look.apply(to: raw)
-    #expect(looked.light.whiteBalance == raw.light.whiteBalance && looked.light.contrast == 20 && looked.light.profile.name == "vivid")
+    #expect(looked.light.whiteBalance == raw.light.whiteBalance && looked.light.contrast == 20)
+    // the profile travels in its own "Treatment & Profile" group, not with Light
+    #expect(looked.light.profile.name == raw.light.profile.name)
+    let withProfile = Preset(name: "Look+", from: s, groups: [.light, .profile]).apply(to: raw)
+    #expect(withProfile.light.profile.name == "vivid" && withProfile.light.profile.amount == 80)
 }
 
 @Test func treatmentAndProfileFollowEachOther() {
