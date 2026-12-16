@@ -11,6 +11,7 @@ struct PreviewArea: View {
     @State private var panStart: CGSize?
     @State private var hover: CGPoint?
     @State private var painting = false
+    @State private var pickingSource = false
 
     private var backing: CGFloat { NSApp.keyWindow?.backingScaleFactor ?? NSApp.mainWindow?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
@@ -94,6 +95,26 @@ struct PreviewArea: View {
                     ctx.fill(Path(CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.white))
                 }
             }
+            if model.tool.retouches, !model.showOriginal {
+                if let h = hover {
+                    let rad = model.brushSize / 2 * vt.scale
+                    let ring = Path(ellipseIn: CGRect(x: h.x - rad, y: h.y - rad, width: 2 * rad, height: 2 * rad))
+                    ctx.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 2.5)
+                    ctx.stroke(ring, with: .color(.white), lineWidth: 1)
+                    // where this stroke would copy from
+                    let off = model.cloneOffset ?? model.cloneSource.map { s in let m = maskPoint(h, vt: vt); return CGPoint(x: s.x - m.x, y: s.y - m.y) }
+                    if let off {
+                        let m = maskPoint(h, vt: vt)
+                        let sp = maskToView(CGPoint(x: m.x + off.x, y: m.y + off.y), vt: vt)
+                        let src = Path(ellipseIn: CGRect(x: sp.x - rad, y: sp.y - rad, width: 2 * rad, height: 2 * rad))
+                        ctx.stroke(src, with: .color(.white.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        var plus = Path()
+                        plus.move(to: CGPoint(x: sp.x - 6, y: sp.y)); plus.addLine(to: CGPoint(x: sp.x + 6, y: sp.y))
+                        plus.move(to: CGPoint(x: sp.x, y: sp.y - 6)); plus.addLine(to: CGPoint(x: sp.x, y: sp.y + 6))
+                        ctx.stroke(plus, with: .color(.white), lineWidth: 1)
+                    }
+                }
+            }
             if (model.tool == .brush || model.tool == .eraser), let h = hover, !model.showOriginal {
                 let rad = model.brushSize / 2 * vt.scale
                 let ring = Path(ellipseIn: CGRect(x: h.x - rad, y: h.y - rad, width: 2 * rad, height: 2 * rad))
@@ -148,6 +169,7 @@ struct PreviewArea: View {
                 case .guides: guideChanged(v, vt: vt)
                 case .crop: cropChanged(v, vt: vt, full: full)
                 case .brush, .eraser: brushChanged(v, vt: vt)
+                case .heal, .clone: retouchChanged(v, vt: vt)
                 case .gradient, .radial: gradientChanged(v, vt: vt)
                 case .eyedropper: break
                 }
@@ -160,6 +182,10 @@ struct PreviewArea: View {
                 case .guides: guideEnded(v, vt: vt)
                 case .zoom where click: model.zoomed.toggle(); model.pan = .zero
                 case .eyedropper where click: model.eyedropper(at: maskPoint(v.location, vt: vt))
+                case .heal, .clone:
+                    if pickingSource { model.setCloneSource(maskPoint(v.location, vt: vt)) }
+                    else if model.tool == .heal, model.cloneSource == nil { model.autoHealLastStroke() }
+                    pickingSource = false
                 default: break
                 }
                 // always close the gesture, even if the mode changed mid-drag
@@ -333,5 +359,20 @@ struct PreviewArea: View {
             }
             model.updateLastMaskItem(.radial(cx: a.x, cy: a.y, rx: rx, ry: ry, feather: model.radialFeather / 100))
         }
+    }
+
+    private func retouchChanged(_ v: DragGesture.Value, vt: ViewTransform) {
+        guard let src = model.source else { return }
+        if !painting && !pickingSource {
+            if NSEvent.modifierFlags.contains(.option) { pickingSource = true; return }
+            let ws = model.edit.workingSize(src.size)
+            guard model.beginRetouch(at: maskPoint(v.startLocation, vt: vt), imageWidth: ws.width) else { return }
+            painting = true
+        }
+        guard painting, let last = model.lastRetouchStroke?.stroke.points.last else { return }
+        let ws = model.edit.workingSize(src.size)
+        let p = maskPoint(v.location, vt: vt)
+        guard hypot((p.x - last.x) * ws.width, (p.y - last.y) * ws.height) >= max(1.5, model.brushSize * 0.05) else { return }
+        model.updateLastRetouch { $0.stroke.points.append(CurvePoint(p.x, p.y)) }
     }
 }

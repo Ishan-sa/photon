@@ -196,6 +196,18 @@ enum AdjustKernels {
         return float4(v, v, v, 1.0);
     }
 
+    // Healing: source detail + (target surroundings − source surroundings). The blurred
+    // inputs are premultiplied by the "outside the stroke" weight, which is in w.
+    [[stitchable]] float4 healCombine(coreimage::sample_t src, coreimage::sample_t bt, coreimage::sample_t bs, coreimage::sample_t w) {
+        float k = max(w.r, 1e-4);
+        float3 c = src.rgb + (bt.rgb - bs.rgb) / k;
+        return float4(max(c, 0.0), src.a);
+    }
+
+    [[stitchable]] float4 weightBy(coreimage::sample_t s, coreimage::sample_t w) {
+        return float4(s.rgb * w.r, 1.0);
+    }
+
     // below → top by mask × opacity.
     [[stitchable]] float4 layerMix(coreimage::sample_t below, coreimage::sample_t top, coreimage::sample_t mask, float opacity) {
         return mix(below, top, clamp(mask.r * opacity, 0.0, 1.0));
@@ -394,6 +406,8 @@ extension Adjustment {
                 out = f.outputImage!.cropped(to: ext)
             }
             return Pipeline.tone(out, p.light, exposureInKernel: true)
+        case .retouch(let r):
+            return r.apply(to: img)
         case .solidColor(let c):
             func lin(_ v: Double) -> CGFloat { CGFloat(pow(max(v, 0), 2.2)) }
             let cs = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!

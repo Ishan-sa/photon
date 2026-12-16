@@ -199,10 +199,12 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
     case gradientMap(GradientMap)
     case develop(LocalDevelop)
     case solidColor(RGB)
+    /// Clone Stamp / Healing Brush strokes (and filled areas from Remove).
+    case retouch(Retouch)
 
     public enum Kind: String, CaseIterable, Sendable {
         case brightnessContrast, levels, curves, exposure, vibrance, hueSaturation, colorBalance, blackWhite
-        case photoFilter, channelMixer, selectiveColor, invert, posterize, threshold, gradientMap, develop, solidColor
+        case photoFilter, channelMixer, selectiveColor, invert, posterize, threshold, gradientMap, develop, solidColor, retouch
 
         public var label: String {
             switch self {
@@ -223,6 +225,7 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
             case .gradientMap: "Gradient Map"
             case .develop: "Light & Color"
             case .solidColor: "Solid Color"
+            case .retouch: "Retouch"
             }
         }
 
@@ -245,6 +248,7 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
             case .gradientMap: "rectangle.righthalf.filled"
             case .develop: "camera.aperture"
             case .solidColor: "square.fill"
+            case .retouch: "bandage"
             }
         }
 
@@ -275,6 +279,7 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
             case .gradientMap: .gradientMap(.init())
             case .develop: .develop(.init())
             case .solidColor: .solidColor(RGB(0.5, 0.5, 0.5))
+            case .retouch: .retouch(Retouch())
             }
         }
     }
@@ -298,6 +303,7 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
         case .gradientMap: .gradientMap
         case .develop: .develop
         case .solidColor: .solidColor
+        case .retouch: .retouch
         }
     }
 }

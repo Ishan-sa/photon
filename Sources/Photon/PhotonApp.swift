@@ -198,6 +198,7 @@ enum Debug {
             if a.contains("--develop") { model.selectedLayerID = nil }
             if let t = value("--tool").flatMap(Tool.init(rawValue:)) { model.tool = t }
             if a.contains("--overlay") { model.showMaskOverlay = true }
+            if let b = value("--brush").flatMap(Double.init) { model.brushSize = b }
             if a.contains("--export-sheet") { model.exportSheet = true }
             try? await Task.sleep(for: .milliseconds(500))
             // --drag x1,y1,x2,y2 : a mouse drag in window points (top-left origin)

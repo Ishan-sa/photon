@@ -28,6 +28,10 @@ final class LibraryModel {
     var brushOpacity: Double = 100       // %
     var radialFeather: Double = 50       // %
     var showMaskOverlay = false
+    /// Clone/heal source (normalised photo point) and the offset in use for aligned strokes.
+    var cloneSource: CGPoint?
+    var cloneOffset: CGPoint?
+    var cloneAligned = true
     var showGrid = false
     var gridLines = 12
     var showOriginal = false
@@ -118,6 +122,8 @@ final class LibraryModel {
         selectedGuide = nil
         selectedLayerID = nil
         showMaskOverlay = false
+        cloneSource = nil
+        cloneOffset = nil
         zoomed = false
         pan = .zero
         if id == nil { source = nil } else { loadSource() }

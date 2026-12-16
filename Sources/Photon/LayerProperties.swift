@@ -190,6 +190,18 @@ private struct AdjustmentControls: View {
             let b = bind(p) { .develop($0) }
             LightControls(model: model, light: b.light)
 
+        case .retouch(let r):
+            let heals = r.strokes.filter(\.heal).count
+            Text("\(r.strokes.count - heals) clone and \(heals) heal stroke\(heals == 1 ? "" : "s").")
+                .font(.callout)
+            Text("Clone Stamp (S) and Healing Brush (J): ⌥-click where to copy from, then paint. With no source set, the Healing Brush picks one itself.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Undo Last Stroke") { bind(r) { .retouch($0) }.wrappedValue.strokes.removeLast() }
+                    .disabled(r.strokes.isEmpty)
+                Button("Clear") { bind(r) { .retouch($0) }.wrappedValue.strokes = [] }.disabled(r.strokes.isEmpty)
+            }
+            .controlSize(.small)
         case .solidColor(let c):
             HStack {
                 Text("Fill colour").font(.callout)

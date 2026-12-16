@@ -158,3 +158,81 @@ extension LibraryModel {
         }
     }
 }
+
+// MARK: - Clone Stamp / Healing Brush
+
+extension LibraryModel {
+    /// ⌥-click: where clone/heal strokes copy from.
+    func setCloneSource(_ p: CGPoint) {
+        cloneSource = p
+        cloneOffset = nil
+    }
+
+    /// The Retouch layer strokes go on: the selected one, or a new one above the selection.
+    private func retouchTarget() -> UUID {
+        if let l = selectedLayer, case .retouch = l.adjustment { return l.id }
+        let layer = Layer(.retouch(Retouch()))
+        var e = edit
+        let at = selectedLayerIndex.map { $0 + 1 } ?? e.layers.count
+        e.layers.insert(layer, at: min(at, e.layers.count))
+        edit = e
+        selectedLayerID = layer.id
+        return layer.id
+    }
+
+    /// Starts a clone/heal stroke at `p` (inside beginChange/endChange). Returns false when
+    /// the Clone Stamp has no source yet.
+    @discardableResult
+    func beginRetouch(at p: CGPoint, imageWidth: Double) -> Bool {
+        let heal = tool == .heal
+        var offset: CGPoint
+        if let o = cloneOffset, cloneAligned {
+            offset = o
+        } else if let s = cloneSource {
+            offset = CGPoint(x: s.x - p.x, y: s.y - p.y)
+        } else if heal {
+            offset = .zero          // spot heal: the source is chosen when the stroke ends
+        } else {
+            alert = "⌥-click where the Clone Stamp should copy from first."
+            return false
+        }
+        if cloneSource != nil { cloneOffset = offset }
+        beginChange()
+        let id = retouchTarget()
+        let stroke = BrushStroke(points: [CurvePoint(p.x, p.y)], size: brushSize / imageWidth,
+                                 hardness: brushHardness / 100, flow: 1, opacity: brushOpacity / 100)
+        updateLayerLive(id) { l in
+            guard case .retouch(var r) = l.adjustment else { return }
+            r.strokes.append(RetouchStroke(heal: heal, stroke: stroke, dx: offset.x, dy: offset.y))
+            l.adjustment = .retouch(r)
+        }
+        return true
+    }
+
+    var lastRetouchStroke: RetouchStroke? {
+        guard let l = selectedLayer, case .retouch(let r) = l.adjustment else { return nil }
+        return r.strokes.last
+    }
+
+    func updateLastRetouch(_ body: (inout RetouchStroke) -> Void) {
+        guard let id = selectedLayerID else { return }
+        updateLayerLive(id) { l in
+            guard case .retouch(var r) = l.adjustment, !r.strokes.isEmpty else { return }
+            body(&r.strokes[r.strokes.count - 1])
+            l.adjustment = .retouch(r)
+        }
+    }
+}
+
+extension LibraryModel {
+    /// Spot healing: picks a source for the last heal stroke from nearby texture.
+    func autoHealLastStroke() {
+        guard let src = source, src.url == current?.master, let s = lastRetouchStroke, s.heal, s.dx == 0, s.dy == 0 else { return }
+        var e = edit
+        // the composite under the retouch layer is what the stroke samples
+        if let i = selectedLayerIndex { e.layers = Array(e.layers.prefix(i)) }
+        e.crop = CropRect()
+        let off = SpotHeal.bestOffset(for: s.stroke, in: Pipeline.render(src, e, maxDimension: 1024))
+        updateLastRetouch { $0.dx = off.x; $0.dy = off.y }
+    }
+}

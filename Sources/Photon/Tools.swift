@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The left tool bar, with Photoshop's single-key shortcuts.
 enum Tool: String, CaseIterable, Identifiable {
-    case hand, zoom, crop, guides, brush, eraser, gradient, radial, eyedropper
+    case hand, zoom, crop, guides, heal, clone, brush, eraser, gradient, radial, eyedropper
 
     var id: String { rawValue }
 
@@ -13,6 +13,8 @@ enum Tool: String, CaseIterable, Identifiable {
         case .zoom: "Zoom"
         case .crop: "Crop"
         case .guides: "Upright Guides"
+        case .heal: "Healing Brush"
+        case .clone: "Clone Stamp"
         case .brush: "Mask Brush"
         case .eraser: "Mask Eraser"
         case .gradient: "Linear Gradient Mask"
@@ -27,6 +29,8 @@ enum Tool: String, CaseIterable, Identifiable {
         case .zoom: "Z"
         case .crop: "C"
         case .guides: "U"
+        case .heal: "J"
+        case .clone: "S"
         case .brush: "B"
         case .eraser: "E"
         case .gradient: "G"
@@ -41,6 +45,8 @@ enum Tool: String, CaseIterable, Identifiable {
         case .zoom: "magnifyingglass"
         case .crop: "crop"
         case .guides: "perspective"
+        case .heal: "bandage"
+        case .clone: "seal"
         case .brush: "paintbrush.pointed"
         case .eraser: "eraser"
         case .gradient: "square.bottomhalf.filled"
@@ -52,7 +58,10 @@ enum Tool: String, CaseIterable, Identifiable {
     /// Tools that draw on the selected layer's mask.
     var paintsMask: Bool { [.brush, .eraser, .gradient, .radial].contains(self) }
 
-    static let groups: [[Tool]] = [[.hand, .zoom], [.crop, .guides], [.brush, .eraser, .gradient, .radial], [.eyedropper]]
+    /// Tools that paint Retouch strokes.
+    var retouches: Bool { self == .heal || self == .clone }
+
+    static let groups: [[Tool]] = [[.hand, .zoom], [.crop, .guides], [.heal, .clone], [.brush, .eraser, .gradient, .radial], [.eyedropper]]
 }
 
 struct ToolBar: View {
@@ -120,6 +129,16 @@ struct OptionsBar: View {
                 compactSlider("Flow", value: $model.brushFlow, range: 1...100, format: "%.0f%%")
                 compactSlider("Opacity", value: $model.brushOpacity, range: 1...100, format: "%.0f%%")
                 paintNote
+            case .heal, .clone:
+                compactSlider("Size", value: $model.brushSize, range: 2...1500, format: "%.0f px")
+                compactSlider("Hardness", value: $model.brushHardness, range: 0...100, format: "%.0f%%")
+                compactSlider("Opacity", value: $model.brushOpacity, range: 1...100, format: "%.0f%%")
+                Toggle("Aligned", isOn: $model.cloneAligned).toggleStyle(.checkbox).controlSize(.small)
+                    .help("Keep the same source offset for every stroke (Photoshop's Aligned)")
+                Text(model.cloneSource == nil
+                     ? (model.tool == .heal ? "⌥-click a source, or just paint: it picks one" : "⌥-click where to copy from")
+                     : "Source set. ⌥-click to change")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             case .gradient, .radial:
                 if model.tool == .radial { compactSlider("Feather", value: $model.radialFeather, range: 0...100, format: "%.0f%%") }
                 paintNote
