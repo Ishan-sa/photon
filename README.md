@@ -152,11 +152,75 @@ There's also a command-line tool for batch exports with each photo's saved edits
 .build/release/photon-cli export "<folder>" --format jpeg --long-edge 2048 --max-kb 1500
 ```
 
+## Use it from an AI agent
+
+Photon can be driven by an AI agent through `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server, or through `photon-cli`, whose commands print JSON. Both run the same operations.
+
+Every edit goes into the photo's `<photo>.photon.json` sidecar, like an edit made in the app, so it stays non-destructive. The app reads a photo's sidecar when it first shows that photo, so reopen the folder to see an agent's edits on a photo that is already open.
+
+### Add it to Claude Code
+
+`scripts/build-app.sh` puts both tools inside the app. Then add the server:
+
+```bash
+claude mcp add photon -- /Applications/Photon.app/Contents/MacOS/photon-mcp
+```
+
+To run it from a build instead, use `swift build -c release --product photon-mcp` and point at `.build/release/photon-mcp`. Any MCP client that can start a stdio server works the same way.
+
+### Tools
+
+| MCP tool | `photon-cli` command | What it does |
+| --- | --- | --- |
+| `list_photos` | `list <folder>` | Photos in a folder, RAW+JPEG pairs as one, with which have edits |
+| `photo_info` | `info <photo>` | Sizes, camera details, layers and the current settings |
+| `get_settings` / `set_settings` | `get-settings <photo>` / `set-settings <photo> [json] [--set key=value]` | Read or change Develop settings: light, transform, crop, layers |
+| `list_layer_kinds` | `kinds` | Every adjustment layer kind with its default values |
+| `add_layer` / `update_layer` / `remove_layer` | `add-layer <photo> <kind>`, `update-layer`, `remove-layer` | Adjustment layers with masks, opacity and blend modes |
+| `auto_white_balance` | `auto-wb <photo> [--at x,y]` | Automatic white balance, or neutral at a point |
+| `straighten` | `straighten <photo> --guide x1,y1,x2,y2 …` | Upright with guides |
+| `rotate` | `rotate <photo> cw\|ccw` | Turn 90° |
+| `list_engines` / `remove_object` | `engines` / `remove <photo> --rect x,y,w,h [--engine id]` | Remove things with Content-Aware, LaMa or a cloud engine |
+| `render_preview` | `render <photo> [--view edited\|original\|guides] [--long-edge 1024] [--out file]` | An image of the result, so the agent can look at it |
+| `export` | `export <photos or folder>` | Full-quality export, same options as above |
+| `reset` | `reset <photo>` | Remove all edits |
+
+`photon-cli <command> --help` shows each command's options.
+
+Coordinates are fractions from 0 to 1, measured from the top-left corner:
+
+- **`remove_object` and the white-balance point** use the edited view, as `render_preview` shows it.
+- **Guides for `straighten`** use the `guides` view: the whole photo, upright, before transform and crop.
+- **Masks** use the photo before crop.
+
+For example:
+
+```bash
+photon-cli set-settings photo.jpg --set exposure=0.3 --set shadows=20
+photon-cli add-layer photo.jpg develop --params '{"exposure": 0.4}' --mask subject
+photon-cli add-layer photo.jpg develop --params '{"exposure": -0.5}' --mask linear:0,0,0,0.45
+photon-cli remove photo.jpg --rect 0.62,0.70,0.08,0.12
+photon-cli render photo.jpg --out preview.jpg
+```
+
+Mask specs are written like this:
+- `subject`
+- `linear:x1,y1,x2,y2`
+- `radial:cx,cy,rx,ry[,feather]`
+- `luminance:lo,hi[,feather]`
+- `color:r,g,b[,range]`
+
+Put `-` in front of a spec to subtract it.
+
+Cloud Remove engines use the keys and settings from **Photon ▸ Settings**. The first time a tool reads a key, macOS asks whether it may use the Keychain item.
+
 ## How it's built
 
-- **Structure:** SwiftPM with three targets:
+- **Structure:** SwiftPM with these targets:
   - `PhotonCore`: image maths, layers, masks, pipeline and export, all tested
   - `Photon`: the SwiftUI app
+  - `PhotonAgent`: the operations agents use, shared by the next two
   - `photon-cli`: the command-line tool
+  - `photon-mcp`: the MCP server
 - **Pipeline:** Core Image throughout, with custom Metal kernels for tone, perspective warp, every adjustment layer and mask algebra. The preview and the export run the same code.
 - **Design notes:** `docs/superpowers/specs/`.
