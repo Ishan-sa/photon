@@ -567,8 +567,14 @@ public enum Operations {
 
     /// The photo as an image to look at, long edge at most `longEdge`.
     static func preview(_ ref: PhotoRef, view: View, longEdge: Int) throws -> CGImage {
+        try previewWithHistogram(ref, view: view, longEdge: longEdge).image
+    }
+
+    static func previewWithHistogram(_ ref: PhotoRef, view: View, longEdge: Int) throws -> (image: CGImage, histogram: Histogram?) {
         let (img, e, src) = try renderView(ref, view: view, longEdge: longEdge)
-        return try drawGuides(img, view == .guides ? e : nil, src)
+        let histogram = view == .guides ? nil : Histogram.compute(img, context: histogramContext)
+        let cg = try drawGuides(img, view == .guides ? e : nil, src)
+        return (cg, histogram)
     }
 
     static func drawGuides(_ img: CIImage, _ withGuides: EditSettings?, _ src: SourceImage) throws -> CGImage {
@@ -606,10 +612,11 @@ public enum Operations {
             return v
         } ?? .jpeg
         let quality = try a.optInt("quality") ?? 85
-        let cg = try preview(ref, view: view, longEdge: longEdge)
+        let (cg, histogram) = try previewWithHistogram(ref, view: view, longEdge: longEdge)
         let data = ImageWriter.encode(cg, format: format, quality: quality, metadata: [:])
         var o: [String: JSON] = ["view": .string(view.rawValue), "width": .number(Double(cg.width)), "height": .number(Double(cg.height)),
                                  "bytes": .number(Double(data.count))]
+        if let histogram { o["histogram"] = histogramStats(histogram) }
         if let out = try a.optString("out") {
             let url = path(out)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

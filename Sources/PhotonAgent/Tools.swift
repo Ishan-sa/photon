@@ -91,6 +91,13 @@ public enum Tools {
              summary: "Sets temperature and tint automatically (grey world), or so the area at `point` becomes neutral grey (the eyedropper).",
              properties: ["photo": photo, "point": prop(["array", "string"], "x,y as fractions (0–1) of the edited view, on something that should be neutral.", ["items": ["type": "number"]])],
              required: ["photo"], positionals: ["photo"], aliases: ["at": "point"], run: Operations.autoWhiteBalance),
+        Tool(name: "auto_tone", command: "auto-tone",
+             summary: "Sets exposure, contrast, highlights, shadows, whites and blacks automatically (the Basic panel's Auto) and returns them. White balance, presence and colour stay as they are.",
+             properties: ["photo": photo], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.autoTone),
+        Tool(name: "histogram", command: "histogram",
+             summary: "How the photo's tones are spread, to judge exposure and clipping: highlight and shadow clipping (percent of pixels at pure white or black in any channel; crushedShadows = near-black in all channels), luminance percentiles and means in display values 0–255, mean RGB (a colour cast shows as unequal means on neutral scenes) and 16 luminance buckets (percent of pixels, dark to bright).",
+             properties: ["photo": photo, "view": prop("string", "edited (default) or original.", ["enum": ["edited", "original"]])],
+             required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.histogram),
         Tool(name: "straighten", command: "straighten",
              summary: "Upright with guides: give lines along edges that should end up straight (verticals of buildings, the horizon) and Photon solves rotate, vertical and horizontal perspective. Read guide coordinates off render_preview with view \"guides\" (the whole photo, upright, before transform and crop), where saved guides are drawn in red. Two or more vertical guides correct converging verticals.",
              properties: [
@@ -117,7 +124,7 @@ public enum Tools {
                 "layer": prop(["string", "number"], "An existing Retouch layer to add the fill to. Default: a new \"Remove\" layer on top."),
              ], required: ["photo"], positionals: ["photo"], aliases: ["rect": "rects", "stroke": "strokes"], run: Operations.remove),
         Tool(name: "render_preview", command: "render",
-             summary: "Renders the photo so you can see it. view edited = with all edits (default); original = no edits; guides = the whole photo upright, with lens corrections but before transform, crop and layers, with saved guides drawn.",
+             summary: "Renders the photo so you can see it. view edited = with all edits (default); original = no edits; guides = the whole photo upright, with lens corrections but before transform, crop and layers, with saved guides drawn. The result includes histogram stats for the edited and original views.",
              properties: [
                 "photo": photo, "view": prop("string", "edited, original or guides.", ["enum": ["edited", "original", "guides"]]),
                 "long_edge": prop("integer", "Longest side in pixels (default 1024)."), "format": prop("string", "jpeg (default) or png."),

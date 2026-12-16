@@ -70,3 +70,48 @@ import Testing
         return px
     }
 }
+
+@Suite struct AutoToneAndHistogramTests {
+    init() { _ = Sandbox.ready }
+
+    @Test func autoToneBrightensADarkPhotoAndKeepsTheRest() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d, tint: (-70, -70, -70))
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["clarity=12", "temperature=8"]])
+        let r = try await Sandbox.call("auto_tone", ["photo": .string(p.path)])
+        let e = try #require(try Sidecar.load(for: p))
+        #expect(e.light.exposure > 0)
+        #expect(r["exposure"]?.number == e.light.exposure && r["blacks"]?.number == e.light.blacks)
+        #expect(e.light.clarity == 12 && e.light.temperature == 8)
+        #expect(Set(r.object?.keys.map { $0 } ?? []) == Set(Operations.toneKeys + ["photo"]))
+    }
+
+    @Test func statsReadTheBins() {
+        var h = Histogram()
+        h.luminance = [Float](repeating: 0, count: Histogram.bins)
+        h.red = h.luminance; h.green = h.luminance; h.blue = h.luminance
+        h.luminance[0] = 50; h.luminance[Histogram.bins - 1] = 50        // half black, half white
+        h.red[Histogram.bins - 1] = 1; h.green[0] = 1; h.blue[0] = 1
+        h.highlightClipping = 0.5; h.shadowClipping = 0.25; h.crushedShadows = 0.125
+        let s = Operations.histogramStats(h)
+        #expect(s["highlightClippingPercent"] == 50 && s["shadowClippingPercent"] == 25 && s["crushedShadowsPercent"] == 12.5)
+        #expect(s["luminancePercentiles"]?["p25"] == 1 && s["luminancePercentiles"]?["p75"] == 255)
+        #expect(s["meanLuminance"] == 128)
+        #expect(s["meanRGB"] == [255, 1, 1])
+        let buckets = s["luminanceBuckets"]?.array ?? []
+        #expect(buckets.count == 16 && buckets.first == 50 && buckets.last == 50)
+    }
+
+    @Test func histogramToolAndPreviewReportClipping() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d)
+        let before = try await Sandbox.call("histogram", ["photo": .string(p.path)])
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["exposure=4"]])
+        let after = try await Sandbox.call("histogram", ["photo": .string(p.path)])
+        #expect((after["highlightClippingPercent"]?.number ?? 0) > (before["highlightClippingPercent"]?.number ?? 0))
+        #expect((after["meanLuminance"]?.number ?? 0) > (before["meanLuminance"]?.number ?? 0))
+        let original = try await Sandbox.call("histogram", ["photo": .string(p.path), "view": "original"])
+        #expect(original["meanLuminance"] == before["meanLuminance"])
+        let r = try await Tools.call("render_preview", ["photo": .string(p.path), "long_edge": 64])
+        #expect(r.json["histogram"]?["highlightClippingPercent"] != nil)
+        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("histogram", ["photo": .string(p.path), "view": "guides"]) }
+    }
+}
