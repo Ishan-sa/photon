@@ -103,6 +103,14 @@ case "tune-raw":
     try tuneRaw(stride(from: 0, to: files.count - 1, by: 2).map { (files[$0], files[$0 + 1]) })
 case "raw-direction":
     try rawDirection(URL(fileURLWithPath: args[1]))
+case "debug-raw":
+    let src = try SourceImage(url: URL(fileURLWithPath: args[1]), isRAW: true)
+    for (name, dim) in [("proxy", CGFloat(2560)), ("full", CGFloat(0))] {
+        let img = src.image(light: LightParams(), maxDimension: dim > 0 ? dim : nil)
+        print(name, "extent", img.extent, "size", src.size)
+        let small = img.transformed(by: CGAffineTransform(scaleX: 800 / img.extent.width, y: 800 / img.extent.width))
+        try ctx.writePNGRepresentation(of: small, to: URL(fileURLWithPath: args[2] + "-\(name).png"), format: .RGBA8, colorSpace: srgb)
+    }
 case "export":
     try await export(Array(args.dropFirst()))
 default:

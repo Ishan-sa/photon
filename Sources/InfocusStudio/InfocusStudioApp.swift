@@ -153,15 +153,21 @@ enum Debug {
             if value("--mode") == "guides" { model.mode = .guides }
             if value("--mode") == "crop" { model.mode = .crop }
             if a.contains("--grid") { model.showGrid = true }
+            if a.contains("--export-sheet") { model.exportSheet = true }
             try? await Task.sleep(for: .milliseconds(1500))
             if let out = value("--snapshot") { snapshot(model, to: URL(fileURLWithPath: out)) }
-            if a.contains("--quit") { NSApp.terminate(nil) }
+            if a.contains("--quit") { model.exportSheet = false; model.flushSaves(); exit(0) }
         }
         return true
     }
 
     /// Writes the window (controls) and the rendered preview as PNGs.
     @MainActor static func snapshot(_ model: LibraryModel, to url: URL) {
+        if let sheet = NSApp.windows.compactMap(\.attachedSheet).first, let v = sheet.contentView,
+           let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url.deletingPathExtension().appendingPathExtension("sheet.png"))
+        }
         if let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView?.className.contains("Hosting") == true })?.contentView,
            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: rep)
