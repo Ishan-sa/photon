@@ -192,10 +192,14 @@ To run it from a build instead, use `swift build -c release --product photon-mcp
 | --- | --- | --- |
 | `list_photos` | `list <folder>` | Photos in a folder, RAW+JPEG pairs as one, with which have edits |
 | `photo_info` | `info <photo>` | Sizes, camera details, layers and the current settings |
-| `get_settings` / `set_settings` | `get-settings <photo>` / `set-settings <photo> [json] [--set key=value]` | Read or change Develop settings: light, HSL / Color, Detail, transform, crop, layers |
+| `get_settings` / `set_settings` | `get-settings <photo>` / `set-settings <photo> [json] [--set key=value]` | Read or change Develop settings: light (with presence), HSL / Color, Detail, Lens Corrections, Effects, transform, crop, layers |
 | `list_layer_kinds` | `kinds` | Every adjustment layer kind with its default values |
 | `add_layer` / `update_layer` / `remove_layer` | `add-layer <photo> <kind>`, `update-layer`, `remove-layer` | Adjustment layers with masks, opacity and blend modes |
 | `auto_white_balance` | `auto-wb <photo> [--at x,y]` | Automatic white balance, or neutral at a point |
+| `auto_tone` | `auto-tone <photo>` | The Basic panel's Auto: exposure, contrast, highlights, shadows, whites, blacks |
+| `histogram` | `histogram <photo> [--view original]` | Clipping, luminance percentiles and means, so an agent can judge exposure |
+| `list_presets` / `apply_preset` | `presets [photo]` / `apply-preset <photo> <name>` | Built-in and user presets, with the groups each sets |
+| `save_preset` / `delete_preset` | `save-preset <photo> <name> [--group light …]` / `delete-preset <name>` | Save a photo's look as a preset; delete user presets (built-ins stay) |
 | `straighten` | `straighten <photo> --guide x1,y1,x2,y2 …` | Upright with guides |
 | `rotate` | `rotate <photo> cw\|ccw` | Turn 90° |
 | `list_engines` / `remove_object` | `engines` / `remove <photo> --rect x,y,w,h [--engine id]` | Remove things with Content-Aware, LaMa or a cloud engine |
@@ -216,6 +220,8 @@ For example:
 ```bash
 photon-cli set-settings photo.jpg --set exposure=0.3 --set shadows=20
 photon-cli set-settings photo.jpg --set saturation.blue=-30 --set sharpen=40 --set noise=20
+photon-cli set-settings photo.jpg --set clarity=15 --set distortion=8 --set vignette=-20 --set grain=10
+photon-cli apply-preset photo.jpg "Soft Matte"
 photon-cli add-layer photo.jpg develop --params '{"exposure": 0.4}' --mask subject
 photon-cli add-layer photo.jpg develop --params '{"exposure": -0.5}' --mask linear:0,0,0,0.45
 photon-cli remove photo.jpg --rect 0.62,0.70,0.08,0.12
@@ -225,6 +231,14 @@ photon-cli render photo.jpg --out preview.jpg
 Short keys for `--set`:
 - **HSL / Color:** `saturation.blue`, `hue.orange` or `luminance.aqua`, or the long form `hsl.saturation.blue`. The bands are red, orange, yellow, green, aqua, blue, purple and magenta.
 - **Detail:** `sharpen` (amount, 0–150), `sharpenRadius` (0.5–3), `sharpenDetail`, `sharpenMasking`, `noise` (luminance noise) and `colorNoise`. The last four run 0–100.
+- **Presence:** `texture`, `clarity` and `dehaze`, ±100.
+- **Lens Corrections:**
+  - `lensProfile` and `defringe` (removes chromatic aberration) are true or false. The lens profile only applies to RAW files whose decoder has one; `info` says whether it does.
+  - `distortion` and `vignetting` run ±100, and `vignettingMidpoint` 0–100.
+- **Effects:**
+  - The post-crop vignette: `vignette` (amount) and `vignetteRoundness` run ±100. `vignetteMidpoint`, `vignetteFeather` and `vignetteHighlights` run 0–100.
+  - Grain: `grain` (amount), `grainSize` and `grainRoughness`, each 0–100.
+  - `vignetting` is the lens correction; `vignette` is this creative effect.
 
 Mask specs are written like this:
 - `subject`
@@ -234,6 +248,8 @@ Mask specs are written like this:
 - `color:r,g,b[,range]`
 
 Put `-` in front of a spec to subtract it.
+
+Presets are the same files the app's Presets panel uses (`~/Library/Application Support/Photon/Presets`, or the folder in `PHOTON_PRESETS_DIR`).
 
 Cloud Remove engines use the keys and settings from **Photon ▸ Settings**. The first time a tool reads a key, macOS asks whether it may use the Keychain item.
 

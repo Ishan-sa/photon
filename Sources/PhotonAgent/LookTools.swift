@@ -2,7 +2,7 @@ import CoreImage
 import Foundation
 import PhotonCore
 
-/// Auto tone and the histogram, for agents.
+/// Auto tone, presets and the histogram, for agents.
 extension Operations {
     // MARK: Auto tone
 
@@ -75,5 +75,86 @@ extension Operations {
         var o = histogramStats(Histogram.compute(img, context: histogramContext)).object ?? [:]
         o["view"] = .string(view.rawValue)
         return ToolOutput(result(ref, o))
+    }
+
+    // MARK: Presets
+
+    /// The user's presets, where the app keeps them (PHOTON_PRESETS_DIR overrides it, as in the app).
+    nonisolated(unsafe) public static var presetStore = PresetStore(
+        folder: ProcessInfo.processInfo.environment["PHOTON_PRESETS_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? PresetStore.defaultFolder)
+
+    static func presetJSON(_ p: Preset, appliedTo e: EditSettings? = nil) throws -> JSON {
+        guard case .object(var o) = try JSON(encoding: p) else { return .null }
+        o["builtIn"] = .bool(p.isBuiltIn)
+        o["version"] = nil
+        if let e { o["applied"] = .bool(p.isApplied(to: e)) }
+        return .object(o)
+    }
+
+    /// A preset by id or name (ignoring case): the user's first, then Photon's built-ins.
+    static func findPreset(_ key: String) throws -> Preset {
+        let user = presetStore.list()
+        let all = user + Preset.builtIns
+        if let id = UUID(uuidString: key), let p = all.first(where: { $0.id == id }) { return p }
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        func same(_ p: Preset) -> Bool { p.name.compare(k, options: .caseInsensitive) == .orderedSame }
+        let mine = user.filter(same)
+        if mine.count > 1 { throw AgentError.badArgument("Several presets are called “\(k)”; use its id from list_presets.") }
+        if let p = mine.first ?? Preset.builtIns.first(where: same) { return p }
+        throw AgentError.notFound("No preset “\(k)”. There are: \(all.map(\.name).joined(separator: ", ")).")
+    }
+
+    static func listPresets(_ a: Arguments) throws -> ToolOutput {
+        let e = try a.optString("photo").map { try PhotoRef.resolve($0).settings() }
+        let user = try presetStore.list().map { try presetJSON($0, appliedTo: e) }
+        let builtIn = try Preset.builtIns.map { try presetJSON($0, appliedTo: e) }
+        return ToolOutput(["presets": .array(user + builtIn), "folder": .string(presetStore.folder.path),
+                           "groups": .array(PresetGroup.allCases.map { .string($0.rawValue) })])
+    }
+
+    static func applyPreset(_ a: Arguments) throws -> ToolOutput {
+        let ref = try PhotoRef.resolve(try a.string("photo"))
+        let p = try findPreset(try a.string("preset"))
+        let e = p.apply(to: try ref.settings())
+        try validate(e)
+        try ref.save(e)
+        return ToolOutput(result(ref, ["preset": .string(p.name), "groups": .array(PresetGroup.allCases.filter(p.groups.contains).map { .string($0.rawValue) }),
+                                       "settings": try JSON(encoding: e)]))
+    }
+
+    static func presetGroups(_ a: Arguments) throws -> Set<PresetGroup> {
+        let names = try a.strings("groups").flatMap { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }.filter { !$0.isEmpty }
+        guard !names.isEmpty else { return PresetGroup.defaultSelection }
+        return Set(try names.map { n in
+            guard let g = PresetGroup(rawValue: n) else {
+                throw AgentError.badArgument("Unknown preset group “\(n)”. Use \(PresetGroup.allCases.map(\.rawValue).joined(separator: ", ")).")
+            }
+            return g
+        })
+    }
+
+    static func savePreset(_ a: Arguments) throws -> ToolOutput {
+        let ref = try PhotoRef.resolve(try a.string("photo"))
+        let name = try a.string("name").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw AgentError.badArgument("A preset needs a name.") }
+        func same(_ p: Preset) -> Bool { p.name.compare(name, options: .caseInsensitive) == .orderedSame }
+        if Preset.builtIns.contains(where: same) { throw AgentError.badArgument("“\(name)” is one of Photon's built-in presets; choose another name.") }
+        let groups = try presetGroups(a)
+        let existing = presetStore.list().filter(same)
+        if existing.count > 1 { throw AgentError.badArgument("Several presets are called “\(name)”; delete one first.") }
+        if !existing.isEmpty, !(try a.bool("replace")) {
+            throw AgentError.badArgument("A preset called “\(existing[0].name)” exists; pass replace to overwrite it.")
+        }
+        let p = Preset(name: name, from: try ref.settings(), groups: groups, id: existing.first?.id ?? UUID())
+        let url = try presetStore.save(p)
+        return ToolOutput(["preset": try presetJSON(p), "file": .string(url.path), "replaced": .bool(!existing.isEmpty)])
+    }
+
+    static func deletePreset(_ a: Arguments) throws -> ToolOutput {
+        let p = try findPreset(try a.string("preset"))
+        guard !p.isBuiltIn else { throw AgentError.badArgument("“\(p.name)” is built into Photon and can't be deleted.") }
+        try presetStore.delete(p.id)
+        return ToolOutput(["deleted": .string(p.name)])
     }
 }

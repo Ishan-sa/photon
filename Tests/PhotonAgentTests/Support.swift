@@ -11,6 +11,8 @@ enum Sandbox {
         KeychainStore.service = "com.ishansachdeva.photon.tests"     // never the real keys
         CloudProvider.store = UserDefaults(suiteName: "com.ishansachdeva.photon.agent-tests")!
         Operations.engineCatalog = { [ContentAwareEngine()] }
+        Operations.presetStore = PresetStore(folder: FileManager.default.temporaryDirectory
+            .appendingPathComponent("photon-agent-presets-\(UUID().uuidString)", isDirectory: true))   // never the user's presets
     }()
 
     static func dir() -> URL {

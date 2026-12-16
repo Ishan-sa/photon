@@ -115,3 +115,59 @@ import Testing
         await #expect(throws: AgentError.self) { _ = try await Sandbox.call("histogram", ["photo": .string(p.path), "view": "guides"]) }
     }
 }
+
+@Suite struct PresetToolTests {
+    init() { _ = Sandbox.ready }
+
+    @Test func saveApplyListAndDelete() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d), q = Sandbox.photo(d, "b.jpg")
+        let name = "Look \(UUID().uuidString.prefix(6))"
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["contrast=30", "exposure=1", "grain=20", "sharpen=50"]])
+        let saved = try await Sandbox.call("save_preset", ["photo": .string(p.path), "name": .string(name), "groups": ["light,effects"]])
+        #expect(saved["preset"]?["groups"] == ["light", "effects"])
+        #expect(FileManager.default.fileExists(atPath: saved["file"]?.string ?? ""))
+
+        _ = try await Sandbox.call("apply_preset", ["photo": .string(q.path), "preset": .string(name.uppercased())])
+        let e = try #require(try Sidecar.load(for: q))
+        #expect(e.light.contrast == 30 && e.effects.grainAmount == 20)
+        #expect(e.light.exposure == 0 && e.detail.sharpenAmount == 0)      // not in the preset's groups
+
+        let list = try await Sandbox.call("list_presets", ["photo": .string(q.path)])
+        let mine = try #require(list["presets"]?.array?.first { $0["name"]?.string == name })
+        #expect(mine["applied"] == true && mine["builtIn"] == false)
+        #expect(list["presets"]?.array?.contains { $0["name"] == "Moody" && $0["builtIn"] == true && $0["applied"] == false } == true)
+
+        // same name again needs replace; then it overwrites the same preset
+        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("save_preset", ["photo": .string(p.path), "name": .string(name)]) }
+        let again = try await Sandbox.call("save_preset", ["photo": .string(p.path), "name": .string(name), "replace": true])
+        #expect(again["replaced"] == true && again["preset"]?["id"] == saved["preset"]?["id"])
+        #expect(Operations.presetStore.list().filter { $0.name == name }.count == 1)
+
+        _ = try await Sandbox.call("delete_preset", ["preset": .string(name)])
+        #expect(!Operations.presetStore.list().contains { $0.name == name })
+        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("delete_preset", ["preset": .string(name)]) }
+    }
+
+    @Test func builtInsApplyButCantBeOverwrittenOrDeleted() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d)
+        _ = try await Sandbox.call("apply_preset", ["photo": .string(p.path), "preset": "b&w classic"])
+        #expect(try Sidecar.load(for: p)?.light.saturation == -100)
+        let id = try #require(Preset.builtIns.first { $0.name == "Moody" }?.id.uuidString)
+        _ = try await Sandbox.call("apply_preset", ["photo": .string(p.path), "preset": .string(id)])
+        #expect(try Sidecar.load(for: p)?.light.highlights == -60)
+        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("save_preset", ["photo": .string(p.path), "name": "Punchy"]) }
+        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("delete_preset", ["preset": "Punchy"]) }
+        await #expect(throws: AgentError.self) {
+            _ = try await Sandbox.call("save_preset", ["photo": .string(p.path), "name": "Odd", "groups": ["sparkle"]])
+        }
+        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("apply_preset", ["photo": .string(p.path), "preset": "Nope"]) }
+    }
+
+    @Test func savePresetFromTheCommandLine() throws {
+        let (t, a) = try CLI.parse(["save-preset", "p.jpg", "Warm", "--group", "light", "--group", "whiteBalance", "--replace"])
+        #expect(t.name == "save_preset")
+        #expect(a == ["photo": "p.jpg", "name": "Warm", "groups": ["light", "whiteBalance"], "replace": true])
+        let (u, b) = try CLI.parse(["presets"])
+        #expect(u.name == "list_presets" && b == [:])
+    }
+}
