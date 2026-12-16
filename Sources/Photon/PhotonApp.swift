@@ -300,6 +300,20 @@ enum Debug {
                 sp.gamutWarning = a.contains("--gamut")
                 model.softProof = sp
             }
+            if a.contains("--virtual-copy") { model.createVirtualCopy() }
+            if let n = value("--new-snapshot") { model.newSnapshot(named: n) }
+            // --pick x,y / --pick-rect x,y,w,h answer a pending canvas pick (normalised mask coordinates)
+            if let p = value("--pick") {
+                let n = p.split(separator: ",").compactMap { Double($0) }
+                if n.count == 2, case .point(_, let done)? = model.pendingPick { model.pendingPick = nil; done(CGPoint(x: n[0], y: n[1])) }
+            }
+            if let p = value("--pick-rect") {
+                let n = p.split(separator: ",").compactMap { Double($0) }
+                if n.count == 4, case .rect(_, let done)? = model.pendingPick { model.pendingPick = nil; done(CGRect(x: n[0], y: n[1], width: n[2], height: n[3])) }
+            }
+            for (i, arg) in a.enumerated() where arg == "--layer" && i + 1 < a.count {
+                if let k = Adjustment.Kind(rawValue: a[i + 1]) { model.addLayer(k) }
+            }
             // --ai-mask sky|background|people[:face+hair]|object:x,y,w,h  (on the selected layer, e.g. after --layer exposure)
             for (i, arg) in a.enumerated() where arg == "--ai-mask" && i + 1 < a.count {
                 guard let layer = model.selectedLayer else { break }
@@ -316,20 +330,7 @@ enum Debug {
                 default: break
                 }
             }
-            if a.contains("--virtual-copy") { model.createVirtualCopy() }
-            if let n = value("--new-snapshot") { model.newSnapshot(named: n) }
-            // --pick x,y / --pick-rect x,y,w,h answer a pending canvas pick (normalised mask coordinates)
-            if let p = value("--pick") {
-                let n = p.split(separator: ",").compactMap { Double($0) }
-                if n.count == 2, case .point(_, let done)? = model.pendingPick { model.pendingPick = nil; done(CGPoint(x: n[0], y: n[1])) }
-            }
-            if let p = value("--pick-rect") {
-                let n = p.split(separator: ",").compactMap { Double($0) }
-                if n.count == 4, case .rect(_, let done)? = model.pendingPick { model.pendingPick = nil; done(CGRect(x: n[0], y: n[1], width: n[2], height: n[3])) }
-            }
-            for (i, arg) in a.enumerated() where arg == "--layer" && i + 1 < a.count {
-                if let k = Adjustment.Kind(rawValue: a[i + 1]) { model.addLayer(k) }
-            }
+            if a.contains("--people-sheet"), let l = model.selectedLayer { model.peopleSheetLayer = l.id }
             if a.contains("--subject"), let l = model.selectedLayer { model.selectSubject(nil, layer: l.id) }
             if a.contains("--develop") { model.selectedLayerID = nil }
             if let t = value("--tool").flatMap(Tool.init(rawValue:)) { model.tool = t }

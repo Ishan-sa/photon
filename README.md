@@ -24,13 +24,21 @@ The window has four parts:
 
 - **Histogram:** red, green and blue at the top of the panel, with the camera settings underneath. The corner triangles light up when shadows or highlights clip; click one (or press ⌥J) to see clipped areas on the photo, blue for crushed shadows and red for blown highlights.
 - **Presets:** six built-in looks (Clean & Bright, Soft Matte, Punchy, Moody, B&W Classic, B&W High Contrast) and your own. Click to apply; **+** saves the current settings, picking which groups to include. Right-click your own presets to update, rename or delete them. They're stored in `~/Library/Application Support/Photon/Presets`.
-- **Basic:** white balance, exposure, contrast, highlights, shadows, whites, blacks, Texture, Clarity, Dehaze, vibrance and saturation. **Auto** next to Tone sets the tone sliders for the photo, as Lightroom's Auto does.
+- **Basic:**
+  - *Treatment* (Color or Black & White, with a B&W Mix that replaces HSL / Color in B&W) and *Profile* (Color, Neutral, Vivid, Landscape, Portrait and monochrome looks, each with an Amount).
+  - *White balance:* RAW files show real Kelvin (the camera's as-shot value, 2,000–50,000 K) and Lightroom's tint, with As Shot, Auto, Daylight, Cloudy, Shade, Tungsten, Fluorescent and Flash, and a dropper to click something neutral. JPEGs keep relative sliders.
+  - Then exposure, contrast, highlights, shadows, whites, blacks, Texture, Clarity, Dehaze, vibrance and saturation. **Auto** next to Tone sets the tone sliders for the photo, as Lightroom's Auto does.
   - *Texture* brings out or smooths fine detail, *Clarity* adds or softens midtone punch, and *Dehaze* cuts through haze and fog (or adds it). They also work in Light & Color layers.
 - **HSL / Color:** change the hue, saturation or luminance of one colour (red, orange, yellow, green, aqua, blue, purple, magenta) without touching the rest. Neighbouring colours blend smoothly, and greys are left alone.
 - **Detail:**
   - *Sharpening:* Amount, Radius, Detail (low stops halos, high brings out texture) and Masking (high sharpens edges only, so skin and skies stay smooth).
   - *Noise Reduction:* Luminance smooths grain while keeping edges. Color removes coloured speckles without letting colours bleed across edges.
   - Judge both at 100% (⌘1). The fitted view is a smaller preview where fine detail doesn't show.
+- **Tone Curve:** Lightroom's parametric curve (Highlights, Lights, Darks, Shadows and three split points) plus point curves for RGB, Red, Green and Blue.
+- **Point Color:** click *Pick a colour*, then a colour on the photo, and shift its hue, saturation and luminance; *Range* sets how far it reaches. Up to 8 colours.
+- **Color Grading:** shadow, midtone, highlight and global wheels (drag for hue and saturation, a slider for luminance), with Blending and Balance.
+- **Calibration:** shadows tint and the red, green and blue primaries.
+- **Snapshots and History** (bottom of the panel): save named versions of a photo's settings, kept in its sidecar, and click any step in History to go back to it.
 - **Lens Corrections:** *Enable Profile Corrections* uses the camera's lens data for RAW files (on by default); *Remove Chromatic Aberration* removes colour fringes along edges; *Distortion* fixes barrel or pincushion, filling the frame automatically; *Vignetting* and *Midpoint* brighten or darken the lens's own corners.
 - **Effects:** *Post-Crop Vignetting* (Amount, Midpoint, Roundness, Feather, Highlights) shapes the final frame, and *Grain* (Amount, Size, Roughness) adds film-like grain that looks the same at 100% as in the export.
 
@@ -58,6 +66,19 @@ How masks work:
 - Resize a brush the Photoshop way: hold **⌃⌥** and drag (or **⌥** and right-drag). Left and right change the size, up and down the hardness. On the mask brush, eraser and Remove a plain **⌥**-drag does it too.
 
 Hover over any tool to see its name, key and what it does.
+
+### AI masks
+
+On any layer's mask, **Select ▾** offers *Subject*, *Sky*, *Background*, *People…* (pick people and parts: face, skin, hair, eyebrows, eyes, lips, teeth, clothes) and *Object…* (drag a box around it). On a layer that already has a mask, the same choices can add to it or subtract from it. Everything runs on your Mac with Apple's Vision framework.
+
+### Views, versions and proofing
+
+- **Before / After (Y):** side by side or split, left/right or top/bottom, zoom and pan in sync.
+- **Reference View:** a fixed reference photo beside the one you're editing. Drag one from the filmstrip onto it.
+- **Compare:** the current photo and a candidate; ← → step the candidate, with Swap and Make Select.
+- **Survey (N):** all selected photos in a grid.
+- **Virtual copies:** Photo ▸ Create Virtual Copy (⌥⌘V) adds a second, independent edit of the same photo to the filmstrip. Each copy has its own sidecar and exports as `name-copy-1`.
+- **Soft proofing:** View ▸ Soft Proofing (⌥⌘P) shows how the photo will look in sRGB, Display P3, Adobe RGB or a printer's ICC profile, with Perceptual or Relative intent, paper and ink simulation, and a magenta gamut warning.
 
 ### Moving around the photo
 
