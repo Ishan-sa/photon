@@ -192,3 +192,48 @@ private func fails(_ tool: String, _ args: JSON, _ fragment: String, sourceLocat
         #expect(info["copy"] == 1 && info["snapshots"] == 1 && info["image"]?.string == p.standardizedFileURL.path)
     }
 }
+
+@Suite struct PresetGroupAndProofTests {
+    init() { _ = Sandbox.ready }
+
+    @Test func newPresetGroupsTravel() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d), q = Sandbox.photo(d, "b.jpg")
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["curve.lights=15", "grading.shadows.saturation=20", "redHue=10", "profile=vivid"]])
+        let name = "Grade \(UUID().uuidString.prefix(6))"
+        let saved = try await Sandbox.call("save_preset", ["photo": .string(p.path), "name": .string(name), "groups": ["toneCurve,colorGrading,calibration,profile"]])
+        #expect(saved["preset"]?["groups"] == ["profile", "toneCurve", "colorGrading", "calibration"])
+        _ = try await Sandbox.call("apply_preset", ["photo": .string(q.path), "preset": .string(name)])
+        let e = try #require(try Sidecar.load(for: q))
+        #expect(e.toneCurve.lights == 15 && e.colorGrading.shadows.saturation == 20 && e.calibration.redHue == 10 && e.light.profile.name == "vivid")
+        let list = try await Sandbox.call("list_presets", [:])
+        #expect(list["groups"]?.array?.contains("pointColor") == true)
+        _ = try await Sandbox.call("delete_preset", ["preset": .string(name)])
+    }
+
+    @Test func softProofCountsOutOfGamutPixels() async throws {
+        let d = Sandbox.dir(), p = Sandbox.photo(d, tint: (-80, -60, 150))
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["saturation=100", "vibrance=100"]])
+        let s = try await Sandbox.call("histogram", ["photo": .string(p.path), "proof": "srgb"])
+        let a = try await Sandbox.call("histogram", ["photo": .string(p.path), "proof": "adobe", "intent": "perceptual"])
+        let srgb = try #require(s["softProof"]?["outOfGamutPercent"]?.number), adobe = try #require(a["softProof"]?["outOfGamutPercent"]?.number)
+        #expect(srgb > 0 && adobe <= srgb)
+        #expect(a["softProof"]?["intent"] == "perceptual")
+        let plain = try await Sandbox.call("histogram", ["photo": .string(p.path)])
+        #expect(plain["softProof"] == nil)
+        let r = try await Tools.call("render_preview", ["photo": .string(p.path), "long_edge": 64, "proof": "p3", "gamut_warning": true])
+        #expect(r.json["softProof"]?["profile"] == "Display P3")
+        await fails("histogram", ["photo": .string(p.path), "proof": "/no/such.icc"], "ICC")
+        await fails("histogram", ["photo": .string(p.path), "proof": "srgb", "intent": "absolute"], "intent")
+    }
+
+    @Test func newOptionsFromTheCommandLine() throws {
+        let (t, a) = try CLI.parse(["set-settings", "p.jpg", "--curve", "rgb=0,0;255,250", "--curve", "red=0,5;255,255", "--set", "curve.lights=10"])
+        #expect(t.name == "set_settings" && a["curve"] == ["rgb=0,0;255,250", "red=0,5;255,255"])
+        let (u, b) = try CLI.parse(["add-swatch", "p.jpg", "--at", "0.4,0.5", "--hue-shift", "-20"])
+        #expect(u.name == "add_color_swatch" && b["point"] == ["0.4,0.5"] && b["hue_shift"] == -20)
+        let (v, c) = try CLI.parse(["create-snapshot", "p.jpg", "Before grading"])
+        #expect(v.name == "create_snapshot" && c["name"] == "Before grading")
+        let (w, f) = try CLI.parse(["histogram", "p.jpg", "--proof", "p3"])
+        #expect(w.name == "histogram" && f["proof"] == "p3")
+    }
+}

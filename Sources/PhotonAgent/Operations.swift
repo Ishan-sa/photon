@@ -609,11 +609,14 @@ public enum Operations {
         try previewWithHistogram(ref, view: view, longEdge: longEdge).image
     }
 
-    static func previewWithHistogram(_ ref: PhotoRef, view: View, longEdge: Int) throws -> (image: CGImage, histogram: Histogram?) {
-        let (img, e, src) = try renderView(ref, view: view, longEdge: longEdge)
+    static func previewWithHistogram(_ ref: PhotoRef, view: View, longEdge: Int, proof: SoftProofSettings? = nil)
+        throws -> (image: CGImage, histogram: Histogram?, outOfGamut: Double?) {
+        var (img, e, src) = try renderView(ref, view: view, longEdge: longEdge)
         let histogram = view == .guides ? nil : Histogram.compute(img, context: histogramContext)
+        let gamut = proof.map { outOfGamutPercent(img, $0) }
+        if let proof { img = SoftProof.apply(img, proof) }
         let cg = try drawGuides(img, view == .guides ? e : nil, src)
-        return (cg, histogram)
+        return (cg, histogram, gamut)
     }
 
     static func drawGuides(_ img: CIImage, _ withGuides: EditSettings?, _ src: SourceImage) throws -> CGImage {
@@ -651,11 +654,14 @@ public enum Operations {
             return v
         } ?? .jpeg
         let quality = try a.optInt("quality") ?? 85
-        let (cg, histogram) = try previewWithHistogram(ref, view: view, longEdge: longEdge)
+        var proof = try proofSettings(a)
+        proof?.gamutWarning = try a.bool("gamut_warning")
+        let (cg, histogram, gamut) = try previewWithHistogram(ref, view: view, longEdge: longEdge, proof: proof)
         let data = ImageWriter.encode(cg, format: format, quality: quality, metadata: [:])
         var o: [String: JSON] = ["view": .string(view.rawValue), "width": .number(Double(cg.width)), "height": .number(Double(cg.height)),
                                  "bytes": .number(Double(data.count))]
         if let histogram { o["histogram"] = histogramStats(histogram) }
+        if let proof, let gamut { o["softProof"] = proofJSON(proof, gamut) }
         if let out = try a.optString("out") {
             let url = path(out)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

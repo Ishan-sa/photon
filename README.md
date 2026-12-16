@@ -211,22 +211,26 @@ To run it from a build instead, use `swift build -c release --product photon-mcp
 
 | MCP tool | `photon-cli` command | What it does |
 | --- | --- | --- |
-| `list_photos` | `list <folder>` | Photos in a folder, RAW+JPEG pairs as one, with which have edits |
-| `photo_info` | `info <photo>` | Sizes, camera details, layers and the current settings |
-| `get_settings` / `set_settings` | `get-settings <photo>` / `set-settings <photo> [json] [--set key=value]` | Read or change Develop settings: light (with presence), HSL / Color, Detail, Lens Corrections, Effects, transform, crop, layers |
+| `list_photos` | `list <folder>` | Photos in a folder (RAW+JPEG pairs as one, virtual copies included), with which have edits |
+| `photo_info` | `info <photo>` | Sizes, camera details, a RAW's as-shot white balance, copies, snapshots, layers and the current settings |
+| `get_settings` / `set_settings` | `get-settings <photo>` / `set-settings <photo> [json] [--set key=value] [--curve rgb=x,y;…]` | Read or change Develop settings: Basic (with presence, white balance, profile, treatment), Tone Curve, HSL / Color, Point Color, Color Grading, Detail, Calibration, Lens Corrections, Effects, transform, crop, layers |
 | `list_layer_kinds` | `kinds` | Every adjustment layer kind with its default values |
 | `add_layer` / `update_layer` / `remove_layer` | `add-layer <photo> <kind>`, `update-layer`, `remove-layer` | Adjustment layers with masks, opacity and blend modes |
-| `auto_white_balance` | `auto-wb <photo> [--at x,y]` | Automatic white balance, or neutral at a point |
+| `auto_white_balance` | `auto-wb <photo> [--mode auto\|asShot\|daylight…] [--at x,y]` | White balance: Auto, As Shot, a light source (RAW), or neutral at a point. RAWs get Kelvin |
 | `auto_tone` | `auto-tone <photo>` | The Basic panel's Auto: exposure, contrast, highlights, shadows, whites, blacks |
-| `histogram` | `histogram <photo> [--view original]` | Clipping, luminance percentiles and means, so an agent can judge exposure |
+| `histogram` | `histogram <photo> [--view original] [--proof srgb\|p3\|adobe\|profile.icc]` | Clipping, luminance percentiles and means, so an agent can judge exposure; with a proof, the share of pixels out of gamut |
+| `add_color_swatch` / `remove_color_swatch` | `add-swatch <photo> --at x,y [--hue-shift n]` / `remove-swatch <photo> <n>` | Point Color: pick a colour on the photo and shift the colours near it |
+| `detect_people` | `people <photo>` | The people the people mask finds, numbered left to right, with their boxes |
 | `list_presets` / `apply_preset` | `presets [photo]` / `apply-preset <photo> <name>` | Built-in and user presets, with the groups each sets |
 | `save_preset` / `delete_preset` | `save-preset <photo> <name> [--group light …]` / `delete-preset <name>` | Save a photo's look as a preset; delete user presets (built-ins stay) |
 | `straighten` | `straighten <photo> --guide x1,y1,x2,y2 …` | Upright with guides |
 | `rotate` | `rotate <photo> cw\|ccw` | Turn 90° |
 | `list_engines` / `remove_object` | `engines` / `remove <photo> --rect x,y,w,h [--engine id]` | Remove things with Content-Aware, LaMa or a cloud engine |
-| `render_preview` | `render <photo> [--view edited\|original\|guides] [--long-edge 1024] [--out file]` | An image of the result, so the agent can look at it |
+| `render_preview` | `render <photo> [--view edited\|original\|guides] [--long-edge 1024] [--proof p3 --gamut-warning] [--out file]` | An image of the result, so the agent can look at it, optionally soft-proofed |
 | `export` | `export <photos or folder>` | Full-quality export, same options as above |
-| `reset` | `reset <photo>` | Remove all edits |
+| `list_copies` / `create_copy` / `remove_copy` | `copies <photo>` / `create-copy <photo> [--from original]` / `remove-copy <photo.copy-N>` | Virtual copies; every tool takes a copy's id (`photo.jpg.copy-1`) as the photo |
+| `list_snapshots` / `create_snapshot` / `apply_snapshot` / `delete_snapshot` | `snapshots`, `create-snapshot <photo> [name]`, `apply-snapshot <photo> <name>`, `delete-snapshot` | Named versions of all settings, kept in the sidecar |
+| `reset` | `reset <photo>` | Remove all edits; a sidecar that holds snapshots stays, with default settings |
 
 `photon-cli <command> --help` shows each command's options.
 
@@ -243,6 +247,8 @@ photon-cli set-settings photo.jpg --set exposure=0.3 --set shadows=20
 photon-cli set-settings photo.jpg --set saturation.blue=-30 --set sharpen=40 --set noise=20
 photon-cli set-settings photo.jpg --set clarity=15 --set distortion=8 --set vignette=-20 --set grain=10
 photon-cli apply-preset photo.jpg "Soft Matte"
+photon-cli set-settings photo.jpg --curve "rgb=0,0;64,50;192,210;255,255" --set grading.shadows.hue=210 --set grading.shadows.saturation=25
+photon-cli add-layer photo.jpg develop --params '{"exposure": 0.3}' --mask sky
 photon-cli add-layer photo.jpg develop --params '{"exposure": 0.4}' --mask subject
 photon-cli add-layer photo.jpg develop --params '{"exposure": -0.5}' --mask linear:0,0,0,0.45
 photon-cli remove photo.jpg --rect 0.62,0.70,0.08,0.12
@@ -253,6 +259,14 @@ Short keys for `--set`:
 - **HSL / Color:** `saturation.blue`, `hue.orange` or `luminance.aqua`, or the long form `hsl.saturation.blue`. The bands are red, orange, yellow, green, aqua, blue, purple and magenta.
 - **Detail:** `sharpen` (amount, 0–150), `sharpenRadius` (0.5–3), `sharpenDetail`, `sharpenMasking`, `noise` (luminance noise) and `colorNoise`. The last four run 0–100.
 - **Presence:** `texture`, `clarity` and `dehaze`, ±100.
+- **White balance, profile and treatment:**
+  - `kelvin` (2,000–50,000) and `kelvinTint` (±150) set a RAW's absolute white balance. JPEG, HEIC and PNG photos use the relative `temperature` and `tint`.
+  - `profile` is one of `color`, `neutral`, `vivid`, `landscape`, `portrait` or a monochrome look, and `profileAmount` runs 0–200.
+  - `monochrome` turns Black & White on and off. `mix.<band>` sets the B&W mix, ±100.
+- **Tone Curve:** `curve.highlights`, `curve.lights`, `curve.darks` and `curve.shadows` run ±100. The splits (`shadowSplit`, `midSplit`, `highlightSplit`) run 0–100 and stay in that order. `--curve red=0,10;255,245` sets a point curve for `rgb`, `red`, `green` or `blue`, with values 0–255.
+- **Color Grading:** each wheel (`shadows`, `midtones`, `highlights` or `global`) has a hue (0–360), saturation (0–100) and luminance (±100), written like `grading.shadows.hue`. `blending` runs 0–100 and `balance` ±100.
+- **Calibration:** `shadowsTint`, `redHue`, `redSaturation`, `greenHue`, `greenSaturation`, `blueHue` and `blueSaturation`, each ±100.
+- **Point Color:** add swatches with `add-swatch`. Change one with `pointColor.swatches.<n>.hueShift`, `saturationShift` or `luminanceShift` (±100), or `range` (0–100).
 - **Lens Corrections:**
   - `lensProfile` and `defringe` (removes chromatic aberration) are true or false. The lens profile only applies to RAW files whose decoder has one; `info` says whether it does.
   - `distortion` and `vignetting` run ±100, and `vignettingMidpoint` 0–100.
@@ -262,7 +276,9 @@ Short keys for `--set`:
   - `vignetting` is the lens correction; `vignette` is this creative effect.
 
 Mask specs are written like this:
-- `subject`
+- `subject`, `sky` or `background` (AI)
+- `people`: everyone. `people:0,2` picks people by their number from `people <photo>`. `people:face+hair` or `people:1:eyes+teeth` picks parts: `body`, `face`, `skin`, `hair`, `eyebrows`, `eyes`, `lips`, `teeth` or `clothes`.
+- `object:x,y,w,h`: the main object inside that box (AI)
 - `linear:x1,y1,x2,y2`
 - `radial:cx,cy,rx,ry[,feather]`
 - `luminance:lo,hi[,feather]`

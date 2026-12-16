@@ -74,7 +74,58 @@ extension Operations {
         let img = try renderView(ref, view: view, longEdge: Int(Histogram.maxEdge)).image
         var o = histogramStats(Histogram.compute(img, context: histogramContext)).object ?? [:]
         o["view"] = .string(view.rawValue)
+        if let proof = try proofSettings(a) { o["softProof"] = proofJSON(proof, outOfGamutPercent(img, proof)) }
         return ToolOutput(result(ref, o))
+    }
+
+    // MARK: Soft proof
+
+    /// `proof`: srgb, p3, adobe, or the path of an ICC profile; `intent`: relative (default) or perceptual.
+    static func proofSettings(_ a: Arguments) throws -> SoftProofSettings? {
+        guard let name = try a.optString("proof") else { return nil }
+        var s = SoftProofSettings()
+        switch name.lowercased() {
+        case "srgb": s.profile = .sRGB
+        case "p3", "displayp3", "display-p3": s.profile = .displayP3
+        case "adobe", "adobergb": s.profile = .adobeRGB
+        default:
+            let p = path(name).path
+            guard FileManager.default.fileExists(atPath: p), SoftProof.canLoad(p) else {
+                throw AgentError.badArgument("“proof” is srgb, p3, adobe or the path of an ICC output profile Photon can read.")
+            }
+            s.profile = .icc(path: p)
+        }
+        if let i = try a.optString("intent") {
+            guard let v = ProofIntent(rawValue: i) else { throw AgentError.badArgument("“intent” is relative or perceptual.") }
+            s.intent = v
+        }
+        return s
+    }
+
+    static func proofJSON(_ s: SoftProofSettings, _ outOfGamut: Double) -> JSON {
+        ["profile": .string(s.profile.label), "intent": .string(s.intent.rawValue), "outOfGamutPercent": .number(outOfGamut)]
+    }
+
+    /// Percent of pixels outside the proof's gamut: those the gamut warning paints.
+    static func outOfGamutPercent(_ img: CIImage, _ settings: SoftProofSettings) -> Double {
+        var plain = settings, warned = settings
+        plain.gamutWarning = false; warned.gamutWarning = true
+        let ext = img.extent
+        let k = min(1, Histogram.maxEdge / max(ext.width, ext.height))
+        let w = max(1, Int(ext.width * k)), h = max(1, Int(ext.height * k))
+        func pixels(_ s: SoftProofSettings) -> [UInt8] {
+            let small = SoftProof.apply(img, s)
+                .transformed(by: CGAffineTransform(translationX: -ext.minX, y: -ext.minY).concatenating(CGAffineTransform(scaleX: k, y: k)))
+            var buf = [UInt8](repeating: 0, count: w * h * 4)
+            histogramContext.render(small, toBitmap: &buf, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: h),
+                                    format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+            return buf
+        }
+        let a = pixels(plain), b = pixels(warned)
+        var out = 0
+        for i in stride(from: 0, to: a.count, by: 4)
+            where abs(Int(a[i]) - Int(b[i])) > 3 || abs(Int(a[i + 1]) - Int(b[i + 1])) > 3 || abs(Int(a[i + 2]) - Int(b[i + 2])) > 3 { out += 1 }
+        return (Double(out) / Double(w * h) * 10000).rounded() / 100
     }
 
     // MARK: Presets

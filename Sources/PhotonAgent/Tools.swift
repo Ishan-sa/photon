@@ -42,6 +42,9 @@ private let layerRef = prop(["string", "number"], "Layer index (0 = bottom), id,
 private let maskProp = prop(["array", "string", "object"], "Mask as specs combined in order: \(MaskSpec.help). Coordinates are fractions of the photo before crop. Or a full mask object as in get_settings.", ["items": ["type": "string"]])
 private let paramsProp = prop(["object", "string"], "Values for the adjustment, merged over its current ones (see list_layer_kinds for each kind's fields), e.g. {\"brightness\": 20} for brightnessContrast or {\"exposure\": 0.5} for develop.")
 
+private let proofProp = prop("string", "Soft proof: srgb, p3, adobe or an ICC output profile's path. Adds softProof.outOfGamutPercent (and with render_preview shows the proofed image).")
+private let intentProp = prop("string", "Soft proof rendering intent: relative (default) or perceptual.", ["enum": ["relative", "perceptual"]])
+
 private let getSettingsSummary = "The photo's edit settings (the <photo>.photon.json sidecar) as JSON: light (Basic: tone, presence, white balance, profile, treatment), hsl (HSL / Color, 8 values per property, bands red, orange, yellow, green, aqua, blue, purple, magenta), detail (sharpening, noise reduction), toneCurve, pointColor, colorGrading, calibration, lens (Lens Corrections), effects (post-crop vignette, grain), transform, guides, crop, quarterTurns and layers. Basic's whiteBalance, profile and treatment only appear once they're set."
 
 private let setSettingsSummary = """
@@ -120,7 +123,8 @@ public enum Tools {
              properties: ["photo": photo], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.autoTone),
         Tool(name: "histogram", command: "histogram",
              summary: "How the photo's tones are spread, to judge exposure and clipping: highlight and shadow clipping (percent of pixels at pure white or black in any channel; crushedShadows = near-black in all channels), luminance percentiles and means in display values 0–255, mean RGB (a colour cast shows as unequal means on neutral scenes) and 16 luminance buckets (percent of pixels, dark to bright).",
-             properties: ["photo": photo, "view": prop("string", "edited (default) or original.", ["enum": ["edited", "original"]])],
+             properties: ["photo": photo, "view": prop("string", "edited (default) or original.", ["enum": ["edited", "original"]]),
+                          "proof": proofProp, "intent": intentProp],
              required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.histogram),
         Tool(name: "list_presets", command: "presets",
              summary: "Develop presets: the user's own and Photon's built-ins, with the groups each one sets (\(PresetGroup.allCases.map(\.rawValue).joined(separator: ", "))) and their values. With a photo, says which presets it already wears.",
@@ -214,6 +218,8 @@ public enum Tools {
                 "photo": photo, "view": prop("string", "edited, original or guides.", ["enum": ["edited", "original", "guides"]]),
                 "long_edge": prop("integer", "Longest side in pixels (default 1024)."), "format": prop("string", "jpeg (default) or png."),
                 "quality": prop("integer", "JPEG quality 1–100 (default 85)."), "out": prop("string", "Also save the image to this path."),
+                "proof": proofProp, "intent": intentProp,
+                "gamut_warning": prop("boolean", "With proof: paint out-of-gamut colours magenta in the image."),
              ], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.render),
         Tool(name: "export", command: "export",
              summary: "Exports photos with their edits at full quality, like the app's Export. Default folder: Exports inside the photos' folder.",
