@@ -1,0 +1,83 @@
+import Foundation
+
+/// Lightroom "Basic" panel values. Exposure in EV (±5); everything else ±100.
+public struct LightParams: Codable, Equatable, Sendable {
+    public var exposure: Double = 0
+    public var contrast: Double = 0
+    public var highlights: Double = 0
+    public var shadows: Double = 0
+    public var whites: Double = 0
+    public var blacks: Double = 0
+    public var temperature: Double = 0
+    public var tint: Double = 0
+    public var vibrance: Double = 0
+    public var saturation: Double = 0
+    public init() {}
+
+    public var isDefault: Bool { self == LightParams() }
+    /// Values handled by the tone kernel (everything except white balance).
+    public var toneIsDefault: Bool {
+        exposure == 0 && contrast == 0 && highlights == 0 && shadows == 0 && whites == 0 && blacks == 0
+            && vibrance == 0 && saturation == 0
+    }
+}
+
+public enum CropRatio: String, Codable, CaseIterable, Sendable {
+    case free, original, r3x2, r4x3, r16x9, r1x1
+
+    public var label: String {
+        switch self {
+        case .free: "Free"
+        case .original: "Original"
+        case .r3x2: "3 : 2"
+        case .r4x3: "4 : 3"
+        case .r16x9: "16 : 9"
+        case .r1x1: "1 : 1"
+        }
+    }
+
+    /// Width / height, or nil for free. `original` uses the image's own ratio.
+    public func value(imageAspect: Double) -> Double? {
+        switch self {
+        case .free: nil
+        case .original: imageAspect
+        case .r3x2: imageAspect >= 1 ? 3.0 / 2 : 2.0 / 3
+        case .r4x3: imageAspect >= 1 ? 4.0 / 3 : 3.0 / 4
+        case .r16x9: imageAspect >= 1 ? 16.0 / 9 : 9.0 / 16
+        case .r1x1: 1
+        }
+    }
+}
+
+/// Crop in normalised coordinates of the transformed output (top-left origin).
+public struct CropRect: Codable, Equatable, Sendable {
+    public var x: Double = 0
+    public var y: Double = 0
+    public var w: Double = 1
+    public var h: Double = 1
+    public var ratio: CropRatio = .original
+    public init() {}
+    public init(x: Double, y: Double, w: Double, h: Double, ratio: CropRatio = .free) {
+        self.x = x; self.y = y; self.w = w; self.h = h; self.ratio = ratio
+    }
+    public var isFull: Bool { x <= 0 && y <= 0 && w >= 1 && h >= 1 }
+}
+
+public struct EditSettings: Codable, Equatable, Sendable {
+    public var version: Int = 1
+    public var light = LightParams()
+    public var transform = TransformParams()
+    public var guides: [Guide] = []
+    public var crop = CropRect()
+    public init() {}
+
+    public var isDefault: Bool { light.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull }
+
+    /// Settings that copy/paste between photos (guides and crop are photo-specific).
+    public func pasting(onto target: EditSettings) -> EditSettings {
+        var t = target
+        t.light = light
+        t.transform = transform
+        return t
+    }
+}
