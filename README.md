@@ -1,3 +1,5 @@
+<p align="center"><img src="Resources/icon/photon.svg" width="160" alt="Photon"></p>
+
 # Photon
 
 Photon is a native Mac photo editor that covers the everyday jobs of Lightroom and Photoshop in one app:

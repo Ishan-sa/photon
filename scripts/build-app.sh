@@ -12,7 +12,11 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Photon "$APP/Contents/MacOS/"
 cp .build/release/photon-cli "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
-if [[ ! -f build/AppIcon.icns ]]; then swift scripts/make-icon.swift build/AppIcon.iconset && iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns; fi
+# rebuild the icon when the artwork changes
+if [[ ! -f build/AppIcon.icns || Resources/icon/photon.svg -nt build/AppIcon.icns ]]; then
+  rm -rf build/AppIcon.iconset
+  swift scripts/make-icon.swift build/AppIcon.iconset && iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns
+fi
 cp build/AppIcon.icns "$APP/Contents/Resources/"
 codesign --force --deep -s - "$APP"
 if [[ "${1:-}" != "--no-install" ]]; then
