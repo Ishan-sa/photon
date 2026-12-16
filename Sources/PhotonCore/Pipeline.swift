@@ -4,15 +4,30 @@ public enum Pipeline {
     /// Renders a photo with its edits. The result's extent starts at (0,0).
     /// Size is the (cropped) output at the proxy's scale when `maxDimension` is set.
     public static func render(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?, crop: Bool = true) -> CIImage {
-        var img = turn(src.image(light: e.light, maxDimension: maxDimension), e.quarterTurns)
-        img = tone(img, e.light, exposureInKernel: !src.isRAW)
-        img = warp(img, e.transform)
+        var img = develop(src, e, maxDimension: maxDimension)
         if !e.layers.isEmpty {
             var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
             img = applyLayers(img, e.layers, subjectKey: "\(h.finalize())", photoPath: src.url.path)
         }
+        // sharpening comes last, like Lightroom's output sharpening, so layers don't soften it
+        img = Detail.sharpen(img, e.detail, scale: detailScale(img, src, e))
         if crop, !e.crop.isFull { img = applyCrop(img, e.crop) }
         return img
+    }
+
+    /// The Develop stage: noise reduction, tone, HSL, then the Transform warp. Layers sit on this.
+    public static func develop(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?) -> CIImage {
+        var img = turn(src.image(light: e.light, maxDimension: maxDimension), e.quarterTurns)
+        img = Detail.denoise(img, e.detail, scale: detailScale(img, src, e))
+        img = tone(img, e.light, exposureInKernel: !src.isRAW)
+        img = Detail.hsl(img, e.hsl)
+        return warp(img, e.transform)
+    }
+
+    /// This image's pixels per full-resolution pixel (1 for exports, below 1 for preview proxies).
+    static func detailScale(_ img: CIImage, _ src: SourceImage, _ e: EditSettings) -> CGFloat {
+        let w = e.workingSize(src.size).width
+        return w > 0 ? min(1, img.extent.width / w) : 1
     }
 
     /// Composites adjustment layers (bottom first) over the developed photo.
@@ -47,9 +62,7 @@ public enum Pipeline {
     /// The mask of one layer as it renders on this photo (for the red overlay), before crop.
     public static func layerMask(_ src: SourceImage, _ e: EditSettings, layerID: UUID, maxDimension: CGFloat?) -> CIImage? {
         guard let layer = e.layers.first(where: { $0.id == layerID }), let mask = layer.mask else { return nil }
-        var base = turn(src.image(light: e.light, maxDimension: maxDimension), e.quarterTurns)
-        base = tone(base, e.light, exposureInKernel: !src.isRAW)
-        base = warp(base, e.transform)
+        let base = develop(src, e, maxDimension: maxDimension)
         var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
         let key = "\(h.finalize())"
         return MaskRenderer.render(mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) })

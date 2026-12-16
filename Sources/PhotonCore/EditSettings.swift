@@ -84,6 +84,10 @@ public struct CropRect: Codable, Equatable, Hashable, Sendable {
 public struct EditSettings: Codable, Equatable, Sendable {
     public var version: Int = 1
     public var light = LightParams()
+    /// HSL / Color mixer.
+    public var hsl = HSLParams()
+    /// Sharpening and noise reduction.
+    public var detail = DetailParams()
     public var transform = TransformParams()
     public var guides: [Guide] = []
     public var crop = CropRect()
@@ -97,6 +101,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
         light = try c.decodeIfPresent(LightParams.self, forKey: .light) ?? LightParams()
+        hsl = (try? c.decodeIfPresent(HSLParams.self, forKey: .hsl)) ?? HSLParams()
+        detail = (try? c.decodeIfPresent(DetailParams.self, forKey: .detail)) ?? DetailParams()
         transform = try c.decodeIfPresent(TransformParams.self, forKey: .transform) ?? TransformParams()
         guides = try c.decodeIfPresent([Guide].self, forKey: .guides) ?? []
         crop = try c.decodeIfPresent(CropRect.self, forKey: .crop) ?? CropRect()
@@ -105,7 +111,7 @@ public struct EditSettings: Codable, Equatable, Sendable {
     }
 
     public var isDefault: Bool {
-        light.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty
+        light.isDefault && hsl.isDefault && detail.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty
     }
 
     /// The photo's size after its quarter turns.
@@ -137,6 +143,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
     public func pasting(onto target: EditSettings) -> EditSettings {
         var t = target
         t.light = light
+        t.hsl = hsl
+        t.detail = detail
         t.transform = transform
         // Fill images belong to the photo they were made on, so Remove fills don't travel;
         // a Retouch layer left with nothing on it is dropped.
