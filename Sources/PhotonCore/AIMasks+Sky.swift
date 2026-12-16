@@ -82,6 +82,13 @@ extension AIMasks {
             return (r / k, g / k, b / k, l / k, Float(bottom), count)
         }
         var stats = coreStats()
+        /// Same hue as the sky found so far and at least nearly as bright (brighter is fine: the sky
+        /// gets paler and brighter towards the sun and the horizon).
+        func sameSky(_ i: Int) -> Bool {
+            let sp = img.r[i] + img.g[i] + img.b[i] + 1e-3, sc = stats.r + stats.g + stats.b + 1e-3
+            let dr = img.r[i] / sp - stats.r / sc, dg = img.g[i] / sp - stats.g / sc, db = img.b[i] / sp - stats.b / sc
+            return (dr * dr + dg * dg + db * db).squareRoot() < 0.035 && L.v[i] > stats.l * 0.8
+        }
         if stats.count > 0 {
             for c in 0..<nc where !isCore[c] && comps.size[c] >= max(4, n / 4000) {
                 let d = ((cr[c] - stats.r) * (cr[c] - stats.r) + (cg[c] - stats.g) * (cg[c] - stats.g) + (cb[c] - stats.b) * (cb[c] - stats.b)).squareRoot()
@@ -97,15 +104,12 @@ extension AIMasks {
             let brightFloor = stats.count > n / 100 ? max(0.7, stats.l * 0.9) : 0.75
             var ok = MaskPlane(w: w, h: h)
             for i in 0..<n where cand[i] && core.v[i] == 0 && i / w < h * 45 / 100 && L.v[i] >= brightFloor {
-                if stats.count > 0 {
-                    let dr = img.r[i] - stats.r, dg = img.g[i] - stats.g, db = img.b[i] - stats.b
-                    if dr * dr + dg * dg + db * db > 0.12 * 0.12 { continue }
-                }
+                if stats.count > 0 && !sameSky(i) { continue }
                 ok.v[i] = 1
             }
-            let patch = ok.boxBlur(max(2, Int(Float(max(w, h)) * 0.015)))
+            let patch = ok.boxBlur(max(2, Int(Float(max(w, h)) * 0.008)))
             var added = 0
-            for i in 0..<n where ok.v[i] > 0 && patch.v[i] > 0.9 { core.v[i] = 1; added += 1 }
+            for i in 0..<n where ok.v[i] > 0 && patch.v[i] > 0.75 { core.v[i] = 1; added += 1 }
             if added > 0 && stats.count == 0 {
                 // no top sky: the seeds' own colour is the reference
                 var r: Float = 0, g: Float = 0, b: Float = 0, l: Float = 0
@@ -125,8 +129,7 @@ extension AIMasks {
                 let x = i % w
                 for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && core.v[j] == 0 && cand[j] {
                     let step = abs(img.r[j] - img.r[i]) + abs(img.g[j] - img.g[i]) + abs(img.b[j] - img.b[i])
-                    let dr = img.r[j] - stats.r, dg = img.g[j] - stats.g, db = img.b[j] - stats.b
-                    if step < 0.06 && dr * dr + dg * dg + db * db < 0.12 * 0.12 && L.v[j] > stats.l * 0.8 {
+                    if step < 0.06 && sameSky(j) {
                         core.v[j] = 1; queue.append(Int32(j))
                     }
                 }
