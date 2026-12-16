@@ -178,6 +178,7 @@ private struct LuminanceSlider: View {
         HStack(spacing: 3) {
             Image(systemName: "sun.min").font(.system(size: 8)).foregroundStyle(.secondary)
             Slider(value: Binding(get: { value }, set: { v in
+                guard abs(v - value) > 1e-9 else { return }       // a layout echo, not a move
                 var e = model.edit
                 e[keyPath: key] = v.rounded()
                 model.edit = e

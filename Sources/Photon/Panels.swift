@@ -181,6 +181,7 @@ struct SliderRow: View {
                 .foregroundStyle(value == defaultValue ? .secondary : .primary)
             }
             Slider(value: Binding(get: { value }, set: { v in
+                guard abs(v - value) > 1e-9 else { return }       // a layout echo, not a move
                 var e = model.edit
                 e[keyPath: key] = (v / step).rounded() * step
                 model.edit = e

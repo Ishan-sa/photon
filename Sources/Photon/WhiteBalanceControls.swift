@@ -111,6 +111,7 @@ private struct WBSliderRow: View {
                     .help(help)
                 Spacer()
                 TextField("", value: Binding(get: { current.rounded() + 0 }, set: { v in
+                    guard v != current.rounded() + 0 else { return }       // committing the shown value changes nothing
                     model.change { set(&$0.light, clamp(v)) }
                 }), format: format)
                 .multilineTextAlignment(.trailing)
@@ -120,6 +121,8 @@ private struct WBSliderRow: View {
             }
             VStack(spacing: 0) {
                 Slider(value: Binding(get: { position(clamp(current)) }, set: { p in
+                    // the slider echoes its own position on layout; only a real move may write (and round)
+                    guard abs(p - position(clamp(current))) > 1e-6 else { return }
                     var e = model.edit
                     set(&e.light, clamp((valueAt(p) / step).rounded() * step))
                     model.edit = e

@@ -193,7 +193,10 @@ struct ParamSlider: View {
                 .foregroundStyle(value.wrappedValue == defaultValue ? .secondary : .primary)
                 if !suffix.isEmpty { Text(suffix).font(.caption).foregroundStyle(.secondary) }
             }
-            Slider(value: Binding(get: { value.wrappedValue }, set: { v in value.wrappedValue = (v / step).rounded() * step }),
+            Slider(value: Binding(get: { value.wrappedValue }, set: { v in
+                guard abs(v - value.wrappedValue) > 1e-9 else { return }   // a layout echo, not a move
+                value.wrappedValue = (v / step).rounded() * step
+            }),
                    in: range) { editing in editing ? model.beginChange() : model.endChange() }
                 .controlSize(.small)
         }
