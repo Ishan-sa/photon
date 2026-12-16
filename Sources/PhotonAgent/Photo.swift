@@ -1,0 +1,131 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import PhotonCore
+
+/// A photo named by an agent, resolved the way the app sees it: the JPEG half of a RAW+JPEG
+/// pair is edited through its RAW, so edits land in the sidecar the app reads.
+public struct PhotoRef: Sendable {
+    public let item: PhotoItem
+    public let requested: URL
+    public var master: URL { item.master }
+
+    public static func resolve(_ path: String) throws -> PhotoRef {
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else {
+            throw AgentError.notFound("No file at \(url.path).")
+        }
+        guard !isDir.boolValue else { throw AgentError.badArgument("\(url.path) is a folder; name a photo.") }
+        let ext = url.pathExtension.lowercased()
+        guard PhotoScanner.rasterExtensions.contains(ext) || PhotoScanner.rawExtensions.contains(ext) else {
+            throw AgentError.badArgument("\(url.lastPathComponent) isn't a photo Photon opens (\(Self.supported)).")
+        }
+        let key = url.resolvingSymlinksInPath().path
+        let items = (try? PhotoScanner.scan(url.deletingLastPathComponent())) ?? []
+        if let it = items.first(where: { $0.master.resolvingSymlinksInPath().path == key || $0.companion?.resolvingSymlinksInPath().path == key }) {
+            return PhotoRef(item: it, requested: url)
+        }
+        return PhotoRef(item: PhotoItem(master: url), requested: url)
+    }
+
+    static let supported = (PhotoScanner.rasterExtensions.sorted() + PhotoScanner.rawExtensions.sorted()).joined(separator: ", ")
+
+    public func settings() throws -> EditSettings { try Sidecar.load(for: master) ?? EditSettings() }
+    public func save(_ e: EditSettings) throws { try Sidecar.save(e, for: master) }
+    public func source() throws -> SourceImage { try SourceImage(url: master, isRAW: item.isRAW) }
+
+    /// Set when the agent named the JPEG of a pair: the edits went to the RAW.
+    public var note: String? {
+        requested.resolvingSymlinksInPath() == master.resolvingSymlinksInPath() ? nil
+            : "\(requested.lastPathComponent) is the JPEG of a RAW+JPEG pair; Photon edits \(master.lastPathComponent)."
+    }
+}
+
+// MARK: - Results
+
+public struct ListedPhoto: Codable, Sendable {
+    public var path: String
+    public var name: String
+    public var raw: Bool
+    public var companion: String?
+    public var edited: Bool
+}
+
+public struct LayerSummary: Codable, Sendable {
+    public var index: Int
+    public var id: String
+    public var name: String
+    public var kind: String
+    public var visible: Bool
+    public var opacity: Double
+    public var blend: String
+    public var mask: String?
+
+    init(_ l: Layer, index: Int) {
+        self.index = index
+        id = l.id.uuidString
+        name = l.name
+        kind = l.adjustment.kind.rawValue
+        visible = l.visible
+        opacity = l.opacity
+        blend = l.blend.rawValue
+        mask = l.mask.flatMap { $0.isTrivial ? nil : MaskSpec.describe($0) }
+        if case .retouch(let r) = l.adjustment { name += " (\(r.strokes.count) strokes, \(r.fills.count) fills)" }
+    }
+}
+
+public struct PhotoInfo: Codable, Sendable {
+    public var path: String
+    public var note: String?
+    public var companion: String?
+    public var raw: Bool
+    public var sidecar: String?
+    /// Pixel size of the file, upright.
+    public var width: Int
+    public var height: Int
+    /// Size after the photo's 90° turns (guide pixel coordinates use this).
+    public var workingWidth: Int
+    public var workingHeight: Int
+    /// Full-resolution size an export starts from (after crop).
+    public var outputWidth: Int
+    public var outputHeight: Int
+    public var camera: [String: String]
+    public var layers: [LayerSummary]
+    public var settings: JSON
+}
+
+extension PhotoRef {
+    func info() throws -> PhotoInfo {
+        let src = try source()
+        let e = try settings()
+        let working = e.workingSize(src.size), out = Pipeline.outputSize(src, e)
+        let side = Sidecar.url(for: master)
+        return PhotoInfo(
+            path: master.path, note: note, companion: item.companion?.path, raw: item.isRAW,
+            sidecar: FileManager.default.fileExists(atPath: side.path) ? side.path : nil,
+            width: Int(src.size.width), height: Int(src.size.height),
+            workingWidth: Int(working.width), workingHeight: Int(working.height),
+            outputWidth: Int(out.width), outputHeight: Int(out.height),
+            camera: Self.camera(src.properties),
+            layers: e.layers.enumerated().map { LayerSummary($1, index: $0) },
+            settings: try JSON(encoding: e))
+    }
+
+    static func camera(_ p: [CFString: Any]) -> [String: String] {
+        var out: [String: String] = [:]
+        let tiff = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+        let exif = p[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        func put(_ k: String, _ v: Any?) {
+            guard let v else { return }
+            let s: String
+            if let a = v as? [Any] { s = a.map { "\($0)" }.joined(separator: ", ") } else { s = "\(v)" }
+            if !s.isEmpty { out[k] = s.trimmingCharacters(in: .whitespaces) }
+        }
+        put("make", tiff[kCGImagePropertyTIFFMake]); put("model", tiff[kCGImagePropertyTIFFModel])
+        put("lens", exif[kCGImagePropertyExifLensModel]); put("date", exif[kCGImagePropertyExifDateTimeOriginal])
+        put("iso", exif[kCGImagePropertyExifISOSpeedRatings]); put("fNumber", exif[kCGImagePropertyExifFNumber])
+        put("exposureTime", exif[kCGImagePropertyExifExposureTime]); put("focalLength", exif[kCGImagePropertyExifFocalLength])
+        return out
+    }
+}

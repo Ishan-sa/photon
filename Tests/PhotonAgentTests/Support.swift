@@ -1,0 +1,47 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+@testable import PhotonAgent
+@testable import PhotonCore
+
+/// Puts the agent layer in test mode: no Keychain, no model loading, no app settings.
+enum Sandbox {
+    static let ready: Void = {
+        KeychainStore.service = "com.ishansachdeva.photon.tests"     // never the real keys
+        CloudProvider.store = UserDefaults(suiteName: "com.ishansachdeva.photon.agent-tests")!
+        Operations.engineCatalog = { [ContentAwareEngine()] }
+    }()
+
+    static func dir() -> URL {
+        _ = ready
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("photon-agent-\(UUID().uuidString)")
+        try! FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+
+    /// A small photo: a vertical gradient with a dark square in the middle, tinted by `tint`.
+    @discardableResult
+    static func photo(_ dir: URL, _ name: String = "a.jpg", w: Int = 96, h: Int = 64, tint: (Int, Int, Int) = (0, 0, 0)) -> URL {
+        var data = [UInt8](repeating: 255, count: w * h * 4)
+        for y in 0..<h { for x in 0..<w {
+            let i = (y * w + x) * 4
+            let inSquare = abs(x - w / 2) < w / 8 && abs(y - h / 2) < h / 6
+            let v = inSquare ? 30 : 80 + y * 120 / h
+            data[i] = UInt8(clamping: v + tint.0); data[i + 1] = UInt8(clamping: v + tint.1); data[i + 2] = UInt8(clamping: v + tint.2)
+        } }
+        let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                         provider: CGDataProvider(data: Data(data) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+        let url = dir.appendingPathComponent(name)
+        let type: UTType = url.pathExtension.lowercased() == "png" ? .png : .jpeg
+        let d = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(d, cg, [kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary)
+        precondition(CGImageDestinationFinalize(d))
+        return url
+    }
+
+    static func call(_ tool: String, _ args: JSON) async throws -> JSON {
+        try await Tools.call(tool, args).json
+    }
+}

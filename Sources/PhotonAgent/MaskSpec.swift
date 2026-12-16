@@ -1,0 +1,86 @@
+import Foundation
+import PhotonCore
+
+/// Short text forms for layer masks, so an agent can write `subject` or `linear:0,0,0,0.6`.
+///
+///     subject                      Apple Vision's subject
+///     linear:x1,y1,x2,y2           on at (x1,y1), fading to off at (x2,y2)
+///     radial:cx,cy,rx,ry[,feather] ellipse (radii as fractions of width / height), feather 0…1
+///     luminance:lo,hi[,feather]    brightness between lo and hi (0…1)
+///     color:r,g,b[,range]          colours near r,g,b (0…1 each), range 0…1
+///
+/// Coordinates are fractions (0…1) of the photo before crop, top-left origin. A leading `-`
+/// subtracts the shape instead of adding it. Several specs combine in order.
+public enum MaskSpec {
+    public static let help = "subject | linear:x1,y1,x2,y2 | radial:cx,cy,rx,ry[,feather] | luminance:lo,hi[,feather] | color:r,g,b[,range]; prefix - to subtract"
+
+    public static func parse(_ specs: [String], invert: Bool = false) throws -> Mask {
+        var items: [MaskItem] = []
+        for raw in specs {
+            var s = raw.trimmingCharacters(in: .whitespaces)
+            var op = MaskOp.add
+            if s.hasPrefix("-") { op = .subtract; s.removeFirst() } else if s.hasPrefix("+") { s.removeFirst() }
+            let parts = s.split(separator: ":", maxSplits: 1).map(String.init)
+            let name = parts.first?.lowercased() ?? ""
+            let n: [Double] = try parts.count > 1 ? parts[1].split(separator: ",").map { p in
+                guard let v = Double(p.trimmingCharacters(in: .whitespaces)) else { throw AgentError.badArgument("Mask “\(raw)”: “\(p)” is not a number.") }
+                return v
+            } : []
+            func need(_ lo: Int, _ hi: Int) throws {
+                guard (lo...hi).contains(n.count) else { throw AgentError.badArgument("Mask “\(raw)” needs \(lo == hi ? "\(lo)" : "\(lo) to \(hi)") numbers.") }
+            }
+            let shape: MaskShape
+            switch name {
+            case "subject": try need(0, 0); shape = .subject
+            case "linear": try need(4, 4); shape = .linear(x1: n[0], y1: n[1], x2: n[2], y2: n[3])
+            case "radial": try need(4, 5); shape = .radial(cx: n[0], cy: n[1], rx: n[2], ry: n[3], feather: n.count > 4 ? n[4] : 0.5)
+            case "luminance": try need(2, 3); shape = .luminance(lo: n[0], hi: n[1], feather: n.count > 2 ? n[2] : 0.1)
+            case "color", "colour": try need(3, 4); shape = .colorRange(color: RGB(n[0], n[1], n[2]), range: n.count > 3 ? n[3] : 0.3)
+            default: throw AgentError.badArgument("Unknown mask “\(raw)”. Use \(help).")
+            }
+            items.append(MaskItem(op, shape))
+        }
+        // starting from black when anything adds (Photoshop's "reveal selection"), white otherwise
+        var m = Mask(base: items.contains { $0.op == .add } ? 0 : 1, items: items)
+        m.invert = invert
+        return m
+    }
+
+    /// A mask from tool arguments: a list of specs (or one) or a full Mask object.
+    static func from(_ v: JSON, invert: Bool) throws -> Mask {
+        if let s = v.string { return try parse([s], invert: invert) }
+        if let a = v.array {
+            return try parse(a.map { j in
+                guard let s = j.string else { throw AgentError.badArgument("“mask” must be specs like “subject” or a mask object.") }
+                return s
+            }, invert: invert)
+        }
+        do {
+            var m = try v.decode(Mask.self)
+            if invert { m.invert.toggle() }
+            return m
+        } catch {
+            throw AgentError.badArgument("“mask” object couldn't be read: \(error.localizedDescription)")
+        }
+    }
+
+    /// A one-line description of a mask for listings.
+    public static func describe(_ m: Mask) -> String {
+        let parts = m.items.map { i -> String in
+            let sign = i.op == .add ? "" : "-"
+            func f(_ v: Double) -> String { String(format: "%g", (v * 1000).rounded() / 1000) }
+            switch i.shape {
+            case .subject: return sign + "subject"
+            case .stroke: return sign + "stroke"
+            case .linear(let a, let b, let c, let d): return sign + "linear:\([a, b, c, d].map(f).joined(separator: ","))"
+            case .radial(let a, let b, let c, let d, let e): return sign + "radial:\([a, b, c, d, e].map(f).joined(separator: ","))"
+            case .luminance(let a, let b, let c): return sign + "luminance:\([a, b, c].map(f).joined(separator: ","))"
+            case .colorRange(let c, let r): return sign + "color:\([c.r, c.g, c.b, r].map(f).joined(separator: ","))"
+            }
+        }
+        var s = parts.isEmpty ? (m.base >= 1 ? "all" : "none") : parts.joined(separator: " ")
+        if m.invert { s += " (inverted)" }
+        if m.density < 1 { s += String(format: " density %.2f", m.density) }
+        return s
+    }
+}
