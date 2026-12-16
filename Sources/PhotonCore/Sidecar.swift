@@ -81,6 +81,26 @@ public enum Sidecar {
         return doc.snapshots
     }
 
+    /// Remove-fill images (`FillStore` file names) that the saved edits of `photo` use: its
+    /// settings and snapshots, and those of its virtual copies, which share its fill folder.
+    /// nil when any of those sidecars can't be read, so nothing is cleaned up by mistake.
+    public static func fillsInUse(for photo: URL) -> Set<String>? {
+        let master = VirtualCopy.master(of: photo)
+        var used = Set<String>()
+        func fills(_ e: EditSettings) -> [String] {
+            e.layers.flatMap { l -> [String] in if case .retouch(let r) = l.adjustment { return r.fills.map(\.file) }; return [] }
+        }
+        for v in [master] + VirtualCopy.indices(of: master).map({ VirtualCopy.id(for: master, index: $0) }) {
+            var u = url(for: v)
+            if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: v) }
+            guard FileManager.default.fileExists(atPath: u.path) else { continue }
+            guard let data = try? Data(contentsOf: u), let doc = try? JSONDecoder().decode(Document.self, from: data) else { return nil }
+            used.formUnion(fills(doc.settings))
+            for s in doc.snapshots { used.formUnion(fills(s.settings)) }
+        }
+        return used
+    }
+
     /// The sidecar file: the settings' own keys at the top level (as before snapshots existed, so
     /// every reader of `EditSettings` still reads it), plus a `snapshots` array when there are any.
     struct Document: Codable {

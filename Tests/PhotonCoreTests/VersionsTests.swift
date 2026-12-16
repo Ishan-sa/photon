@@ -226,3 +226,19 @@ private func touch(_ dir: URL, _ names: [String]) {
     #expect(ExportNaming.outputName(for: items[1], options: o) == "DSC01-copy-1-edit.png")
     #expect(ExportNaming.names(for: [items[1], items[1]], options: o) == ["DSC01-copy-1-edit.png", "DSC01-copy-1-edit 2.png"])
 }
+
+@Test func fillsInUseCoverCopiesAndSnapshots() throws {
+    let d = tempDir(); touch(d, ["a.jpg"])
+    let photo = d.appendingPathComponent("a.jpg")
+    func withFill(_ f: String) -> EditSettings {
+        var r = Retouch(); r.fills = [FillPatch(file: f, x: 0, y: 0, w: 0.1, h: 0.1, engine: "content-aware")]
+        var e = EditSettings(); e.layers = [Layer(.retouch(r))]; return e
+    }
+    try Sidecar.save(withFill("master.png"), snapshots: [Snapshot(name: "s", settings: withFill("snap.png"))], for: photo)
+    try Sidecar.save(withFill("copy.png"), for: VirtualCopy.id(for: photo, index: 1))
+    #expect(Sidecar.fillsInUse(for: photo) == ["master.png", "snap.png", "copy.png"])
+    #expect(Sidecar.fillsInUse(for: VirtualCopy.id(for: photo, index: 1)) == ["master.png", "snap.png", "copy.png"])
+    // an unreadable copy means "don't know": nothing may be cleaned up
+    try Data("{ nope".utf8).write(to: VirtualCopy.sidecarURL(for: photo, index: 1))
+    #expect(Sidecar.fillsInUse(for: photo) == nil)
+}
