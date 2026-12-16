@@ -60,9 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Automated check: host the real UI in a plain AppKit window (works even when
             // SwiftUI scenes don't open, e.g. with the display asleep) and run the debug flow.
             let model = LibraryModel()
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
+            // PHOTON_HARNESS_SIZE=WxH (default 1440x900); the content follows the window like the real app
+            let dims = (ProcessInfo.processInfo.environment["PHOTON_HARNESS_SIZE"] ?? "1440x900").split(separator: "x").compactMap { Double($0) }
+            let (W, H) = dims.count == 2 ? (dims[0], dims[1]) : (1440, 900)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: W, height: H),
                              styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
-            w.contentView = NSHostingView(rootView: ContentView(model: model).frame(width: 1440, height: 900))
+            w.contentView = NSHostingView(rootView: ContentView(model: model).frame(minWidth: 1000, minHeight: 640))
             if let screen = Self.targetScreen {
                 w.setFrameOrigin(NSPoint(x: screen.visibleFrame.minX + 20, y: screen.visibleFrame.maxY - w.frame.height - 20))
             }
