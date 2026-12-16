@@ -93,7 +93,7 @@ struct ContentView: View {
             }
             if left {
                 DockView(side: .left, width: widths.left, model: model)
-                DockResizeHandle(side: .left, width: widths.left)
+                DockResizeHandle(side: .left, width: widths.left).zIndex(2)
             }
             VStack(spacing: 0) {
                 if ws.showsOptionsBar {
@@ -111,12 +111,13 @@ struct ContentView: View {
             .clipped()
             .zIndex(-1)
             if right {
-                DockResizeHandle(side: .right, width: widths.right)
+                DockResizeHandle(side: .right, width: widths.right).zIndex(2)
                 DockView(side: .right, width: widths.right, model: model)
             }
         }
         .frame(width: size.width, height: size.height)
         .coordinateSpace(.named(WorkspaceController.space))
+        .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { ws.origin = $0 }
         .overlay { PanelDragOverlay() }
         .onPreferenceChange(PanelFrameKey.self) { v in MainActor.assumeIsolated { ws.cardFrames = v } }
         .onPreferenceChange(DockFrameKey.self) { v in MainActor.assumeIsolated { ws.dockFrames = v } }

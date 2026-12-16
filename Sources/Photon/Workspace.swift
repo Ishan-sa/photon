@@ -69,6 +69,8 @@ final class WorkspaceController {
 
     @ObservationIgnored var cardFrames: [String: CGRect] = [:]
     @ObservationIgnored var dockFrames: [DockSide: CGRect] = [:]
+    /// Where the workspace sits in its window (SwiftUI global space), to map mouse points into it.
+    @ObservationIgnored var origin: CGPoint = .zero
     /// Automated runs (the harness) start from the built-in defaults and never save.
     @ObservationIgnored let persist: Bool
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -165,29 +167,25 @@ final class WorkspaceController {
 
     // MARK: Dragging panels
 
-    func dragMoved(_ id: String, to p: CGPoint) {
-        var d = PanelDrag(id: id, location: p, target: target(at: p, dragging: id))
-        if drag == nil { d.location = p }
-        drag = d
+    private func local(_ m: TrackedMouse) -> CGPoint { CGPoint(x: m.location.x - origin.x, y: m.location.y - origin.y) }
+
+    func dragMoved(_ id: String, _ m: TrackedMouse) {
+        let p = local(m)
+        drag = PanelDrag(id: id, location: p, target: target(at: p, dragging: id))
     }
 
-    func dragEnded(at p: CGPoint) {
+    func dragEnded(_ m: TrackedMouse) {
         guard let d = drag else { return }
+        let p = local(m)
         let t = target(at: p, dragging: d.id)
         drag = nil
         switch t {
         case .dock(let side, let before, _):
             update { $0.move(d.id, to: side, before: before) }
         case .float:
+            // the new window's title bar sits under the pointer
             let width = layout.dock(layout.homeDock(of: d.id)).width
-            var frame: PanelFrame?
-            if let w = Self.mainWindow {
-                // the drop point in screen coordinates; the window's title bar sits on it
-                let local = NSPoint(x: p.x, y: w.contentLayoutRect.maxY - p.y)
-                let s = w.convertPoint(toScreen: local)
-                frame = PanelFrame(x: s.x - 40, y: s.y - 420 + 12, width: width, height: 420)
-            }
-            float(d.id, at: frame)
+            float(d.id, at: PanelFrame(x: m.screen.x - 40, y: m.screen.y - 420 + 12, width: width, height: 420))
         }
     }
 

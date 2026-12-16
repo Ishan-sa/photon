@@ -9,10 +9,13 @@ struct DockView: View {
     @Bindable var model: LibraryModel
 
     private static let padding: CGFloat = 10
+    /// The width the scroll view really gives its contents (less than the dock's when a
+    /// scroll bar takes room).
+    @State private var contentWidth: CGFloat = 0
 
     var body: some View {
         let ws = WorkspaceController.shared
-        let inner = width - Self.padding * 2
+        let inner = max(0, (contentWidth > 0 ? min(contentWidth, width) : width) - Self.padding * 2)
         let ids = ws.layout.dock(side).panels.filter { PanelRegistry.applies($0, model) }
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 10) {
@@ -37,7 +40,8 @@ struct DockView: View {
             }
             .environment(\.panelWidth, inner)
             .padding(Self.padding)
-            .frame(width: width, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
         }
         .scrollIndicators(.automatic)
         .frame(width: width)
@@ -87,23 +91,24 @@ struct DockResizeHandle: View {
 
     var body: some View {
         let ws = WorkspaceController.shared
+        let active = hovering || start != nil
         ZStack(alignment: side == .right ? .leading : .trailing) {
             Color(white: 0.15)
-            Rectangle().fill(hovering || start != nil ? Color.accentColor.opacity(0.8) : Color.black.opacity(0.55))
-                .frame(width: hovering || start != nil ? 2 : 1)
+            Rectangle().fill(active ? Color.accentColor.opacity(0.8) : Color.black.opacity(0.55))
+                .frame(width: active ? 2 : 1)
         }
         .frame(width: 5)
-        .contentShape(Rectangle())
-        .pointerStyle(.columnResize)
-        .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { ws.update(animated: true) { $0.setWidth(side, WorkspaceLayout.defaultDockWidth) } }
-        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-            .onChanged { g in
-                if start == nil { start = width }
-                let dx = g.translation.width
-                ws.update(animated: false) { $0.setWidth(side, Double((start ?? width) + (side == .right ? -dx : dx))) }
-            }
-            .onEnded { _ in start = nil })
+        .overlay {
+            MouseTracker(cursor: .resizeLeftRight, threshold: 1,
+                         onHover: { h in withAnimation(.easeOut(duration: 0.1)) { hovering = h } },
+                         onDoubleClick: { ws.update { $0.setWidth(side, WorkspaceLayout.defaultDockWidth) } },
+                         onDrag: { m in
+                             if start == nil { start = width }
+                             let dx = m.translation.width
+                             ws.update(animated: false) { $0.setWidth(side, Double((start ?? width) + (side == .right ? -dx : dx))) }
+                         },
+                         onEnd: { _ in start = nil })
+        }
         .help("Drag to resize the panel. Double-click for the default width.")
     }
 }
@@ -116,22 +121,23 @@ struct FilmstripResizeHandle: View {
 
     var body: some View {
         let ws = WorkspaceController.shared
+        let active = hovering || start != nil
         ZStack(alignment: .top) {
             Color(white: 0.12)
-            Rectangle().fill(hovering || start != nil ? Color.accentColor.opacity(0.8) : Color.black.opacity(0.55))
-                .frame(height: hovering || start != nil ? 2 : 1)
+            Rectangle().fill(active ? Color.accentColor.opacity(0.8) : Color.black.opacity(0.55))
+                .frame(height: active ? 2 : 1)
         }
         .frame(height: 5)
-        .contentShape(Rectangle())
-        .pointerStyle(.rowResize)
-        .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { ws.update { $0.setFilmstripHeight(WorkspaceLayout.defaultFilmstripHeight) } }
-        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-            .onChanged { g in
-                if start == nil { start = height }
-                ws.update(animated: false) { $0.setFilmstripHeight(Double((start ?? height) - g.translation.height)) }
-            }
-            .onEnded { _ in start = nil })
+        .overlay {
+            MouseTracker(cursor: .resizeUpDown, threshold: 1,
+                         onHover: { h in withAnimation(.easeOut(duration: 0.1)) { hovering = h } },
+                         onDoubleClick: { ws.update { $0.setFilmstripHeight(WorkspaceLayout.defaultFilmstripHeight) } },
+                         onDrag: { m in
+                             if start == nil { start = height }
+                             ws.update(animated: false) { $0.setFilmstripHeight(Double((start ?? height) - m.translation.height)) }
+                         },
+                         onEnd: { _ in start = nil })
+        }
         .help("Drag to resize the filmstrip. Double-click for the default size.")
     }
 }

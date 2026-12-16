@@ -52,7 +52,7 @@ struct LayersPanel: View {
             Picker("", selection: Binding(get: { layer.blend }, set: { b in model.updateLayer(layer.id) { $0.blend = b } })) {
                 ForEach(BlendMode.allCases, id: \.self) { Text($0.label).tag($0) }
             }
-            .labelsHidden().controlSize(.small).frame(width: 104)
+            .labelsHidden().controlSize(.small).frame(maxWidth: 104)
             .help("Blend mode")
         )
     }

@@ -87,9 +87,11 @@ final class FloatingPanels: NSObject, NSWindowDelegate {
 struct FloatingPanelView: View {
     let id: String
     @Bindable var model: LibraryModel
+    @State private var contentWidth: CGFloat = 0
 
     var body: some View {
         GeometryReader { g in
+            let width = contentWidth > 0 ? min(contentWidth, g.size.width) : g.size.width
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 8) {
                     if model.current == nil {
@@ -101,10 +103,11 @@ struct FloatingPanelView: View {
                     } else {
                         PanelContent(id: id, model: model)
                             .environment(\.panelHost, PanelHost(id: id, floating: true))
-                            .environment(\.panelWidth, g.size.width)
+                            .environment(\.panelWidth, width)
                     }
                 }
-                .frame(width: g.size.width, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
             }
             .disabled(model.source == nil)
         }

@@ -400,12 +400,17 @@ enum Debug {
                                        windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
                 }
                 func send(_ e: NSEvent) { if mods.isEmpty { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) } }
+                w.makeKey()                         // SwiftUI controls ignore a first click in a window that isn't key
+                if ProcessInfo.processInfo.environment["PHOTON_TRACE_MOUSE"] != nil, let cv = w.contentView {
+                    let hit = cv.hitTest(cv.convert(NSPoint(x: n[0], y: h - n[1]), from: nil))
+                    print("hit:", hit.map { "\(type(of: $0)) \($0.frame)" } ?? "nil", "super:", hit?.superview.map { "\(type(of: $0))" } ?? "")
+                }
                 send(ev(.leftMouseDown, n[0], n[1]))
                 for t in stride(from: 0.1, through: 1.0, by: 0.1) {
                     try? await Task.sleep(for: .milliseconds(16))
                     send(ev(.leftMouseDragged, n[0] + (n[2] - n[0]) * t, n[1] + (n[3] - n[1]) * t))
                 }
-                if a.contains("--hold") { try? await Task.sleep(for: .milliseconds(300)); print("brush:", Int(model.brushSize), Int(model.brushHardness), "resizing:", model.brushResize != nil); if let out = value("--snapshot") { snapshot(model, to: URL(fileURLWithPath: out)) } }
+                if a.contains("--hold") { try? await Task.sleep(for: .milliseconds(300)); print("brush:", Int(model.brushSize), Int(model.brushHardness), "resizing:", model.brushResize != nil); if let out = value("--snapshot") { snapshot(model, to: URL(fileURLWithPath: out).deletingPathExtension().appendingPathExtension("hold.png")) } }
                 send(ev(.leftMouseUp, n[2], n[3]))
                 try? await Task.sleep(for: .milliseconds(200))
             }

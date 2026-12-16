@@ -82,11 +82,11 @@ struct PanelSection<Content: View>: View {
     @ViewBuilder private var header: some View {
         if let hosted {
             HStack(spacing: 6) {
-                titleLabel
-                    .contentShape(Rectangle())
-                    .onTapGesture { if !hosted.floating { toggle() } }
+                if !hosted.floating {                 // a floating window's title bar names it
+                    titleLabel.overlay { grip(hosted) }
+                }
                 if let accessory { accessory }
-                Spacer(minLength: 4)
+                Color.clear.frame(minWidth: 4, maxWidth: .infinity).overlay { grip(hosted) }
                 if let reset, !collapsed { Button("Reset", action: reset).buttonStyle(.link).font(.caption) }
                 if hosted.floating {
                     Button { workspace.update { $0.dockPanel(hosted.id) } } label: {
@@ -98,10 +98,6 @@ struct PanelSection<Content: View>: View {
                     .opacity(hovering || hosted.floating ? 1 : 0)
             }
             .frame(minHeight: 16)
-            .contentShape(Rectangle())
-            .gesture(hosted.floating ? nil : DragGesture(minimumDistance: 4, coordinateSpace: .named(WorkspaceController.space))
-                .onChanged { workspace.dragMoved(hosted.id, to: $0.location) }
-                .onEnded { workspace.dragEnded(at: $0.location) })
             .contextMenu { PanelMenuItems(id: hosted.id, floating: hosted.floating) }
             .help(hosted.floating ? "" : "Click to fold. Drag to move the panel; drop it on the photo to float it.")
         } else {
@@ -114,6 +110,18 @@ struct PanelSection<Content: View>: View {
                 Spacer()
                 if let reset, !collapsed { Button("Reset", action: reset).buttonStyle(.link).font(.caption) }
             }
+        }
+    }
+
+    /// The header's grab areas: click folds, drag moves the panel (docked panels only).
+    @ViewBuilder private func grip(_ hosted: PanelHost) -> some View {
+        if hosted.floating {
+            Color.clear
+        } else {
+            MouseTracker(cursor: workspace.drag?.id == hosted.id ? .closedHand : nil, threshold: 4,
+                         onClick: toggle,
+                         onDrag: { workspace.dragMoved(hosted.id, $0) },
+                         onEnd: { workspace.dragEnded($0) })
         }
     }
 
@@ -280,7 +288,7 @@ struct CropSection: View {
                 })) {
                     ForEach(CropRatio.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                .labelsHidden().frame(width: 110).controlSize(.small)
+                .labelsHidden().frame(maxWidth: 110).controlSize(.small)
             }
             if model.mode == .crop {
                 Text("Drag the corners or the box. Press Return when done.")
@@ -325,10 +333,7 @@ struct HSLSection: View {
 
     private var colorMixer: some View {
         PanelSection(title: "HSL / Color", reset: { model.change { $0.hsl = HSLParams() } }) {
-            Picker("", selection: $tab) {
-                ForEach(tabs.indices, id: \.self) { Text(tabs[$0]).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            FitSegmented(selection: $tab, labels: tabs, short: ["Hue", "Sat", "Lum"])
             ForEach(ColorBand.allCases) { band in
                 SliderRow(model: model, title: band.label, key: key(band), range: -100...100, dot: band.swatch)
             }
@@ -364,5 +369,34 @@ struct DetailSection: View {
             SliderRow(model: model, title: "Luminance", key: \.detail.noiseLuminance, range: 0...100)
             SliderRow(model: model, title: "Color", key: \.detail.noiseColor, range: 0...100)
         }
+    }
+}
+
+/// A segmented picker that fits its panel: full labels, then short ones, then a pop-up menu,
+/// whichever fits the width it gets (a segmented control can't shrink below its labels).
+struct FitSegmented: View {
+    @Binding var selection: Int
+    let labels: [String]
+    var short: [String]?
+    /// Fill the row (like a plain segmented control), or keep to the labels' width.
+    var stretch = true
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            segmented(labels)
+            if let short { segmented(short) }
+            Picker("", selection: $selection) {
+                ForEach(labels.indices, id: \.self) { Text(labels[$0]).tag($0) }
+            }
+            .labelsHidden().controlSize(.small)
+        }
+    }
+
+    @ViewBuilder private func segmented(_ names: [String]) -> some View {
+        let p = Picker("", selection: $selection) {
+            ForEach(names.indices, id: \.self) { Text(names[$0]).tag($0) }
+        }
+        .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+        if stretch { p } else { p.fixedSize() }
     }
 }

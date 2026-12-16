@@ -29,7 +29,7 @@ struct WhiteBalanceControls: View {
                     Text(m.label).tag(m)
                 }
             }
-            .labelsHidden().controlSize(.small).frame(width: 128)
+            .labelsHidden().controlSize(.small).frame(maxWidth: 128)
         }
         if isRAW, let shot = asShot {
             let eff = light.effectiveWhiteBalance(asShotKelvin: shot.kelvin, asShotTint: shot.tint)

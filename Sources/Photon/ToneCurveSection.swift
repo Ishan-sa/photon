@@ -16,12 +16,7 @@ struct ToneCurveSection: View {
 
     var body: some View {
         PanelSection(title: "Tone Curve", reset: { model.change { $0.toneCurve = ToneCurveParams() } }) {
-            Picker("", selection: $tab) {
-                ForEach(tabs.indices, id: \.self) { i in
-                    Text(tabs[i]).tag(i)
-                }
-            }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            FitSegmented(selection: $tab, labels: tabs, short: ["Param", "Point", "R", "G", "B"])
 
             if tab == 0 {
                 parametric
