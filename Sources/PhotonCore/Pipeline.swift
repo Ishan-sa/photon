@@ -24,6 +24,7 @@ public enum Pipeline {
         img = Lens.apply(img, e.lens, scale: detailScale(img, src, e))
         img = Detail.denoise(img, e.detail, scale: detailScale(img, src, e))
         img = Calibration.apply(img, e.calibration)
+        img = Profiles.apply(img, e.light)          // Basic's Profile and Treatment: the base look
         img = Presence.dehaze(img, e.light)
         img = tone(img, e.light, exposureInKernel: !src.isRAW)
         img = Presence.localContrast(img, e.light)

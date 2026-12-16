@@ -1,16 +1,77 @@
 import Foundation
 
 public struct PhotoItem: Identifiable, Hashable, Sendable {
-    /// The file being edited (the RAW in a RAW+JPEG pair).
+    /// The file being edited (the RAW in a RAW+JPEG pair). A virtual copy shares its master's file.
     public let master: URL
     /// The other half of a RAW+JPEG pair.
     public let companion: URL?
-    public var id: URL { master }
+    /// nil for the photo itself; 1, 2… for its virtual copies (Lightroom's "Copy 1").
+    public let copyIndex: Int?
+    /// The photo's own URL, or for a virtual copy `<photo>.copy-N` (not a file: its edits are in
+    /// `<photo>.copy-N.photon.json`). Use `master` to read pixels.
+    public let id: URL
     public var isRAW: Bool { PhotoScanner.rawExtensions.contains(master.pathExtension.lowercased()) }
+    public var isVirtualCopy: Bool { copyIndex != nil }
     public var displayName: String { master.deletingPathExtension().lastPathComponent }
     public var badge: String? { companion != nil ? "RAW+JPG" : (isRAW ? "RAW" : nil) }
-    public init(master: URL, companion: URL? = nil) {
-        self.master = master; self.companion = companion
+    /// "Copy 1" for a virtual copy.
+    public var copyLabel: String? { copyIndex.map { "Copy \($0)" } }
+    public init(master: URL, companion: URL? = nil, copyIndex: Int? = nil) {
+        self.master = master; self.companion = companion; self.copyIndex = copyIndex
+        id = copyIndex.map { VirtualCopy.id(for: master, index: $0) } ?? master
+    }
+
+    /// This photo's virtual copy number `index`.
+    public func virtualCopy(_ index: Int) -> PhotoItem { PhotoItem(master: master, companion: companion, copyIndex: index) }
+}
+
+/// Virtual copies: extra, independent sets of edits for one photo. Copy N of `photo.ARW` is
+/// identified by the URL `photo.ARW.copy-N` and saves to `photo.ARW.copy-N.photon.json`; there
+/// is no second image file. Readers that only know `<photo>.photon.json` never see the copies.
+public enum VirtualCopy {
+    static let marker = ".copy-"
+
+    /// The id (and sidecar stem) of copy `index` of `master`.
+    public static func id(for master: URL, index: Int) -> URL {
+        master.deletingLastPathComponent().appendingPathComponent(master.lastPathComponent + marker + "\(index)", isDirectory: false)
+    }
+
+    /// The sidecar that holds copy `index` of `master`.
+    public static func sidecarURL(for master: URL, index: Int) -> URL { Sidecar.url(for: id(for: master, index: index)) }
+
+    /// The master and copy number of a virtual copy's id; nil for anything else (a real photo).
+    public static func parse(_ id: URL) -> (master: URL, index: Int)? {
+        let name = id.lastPathComponent
+        guard let r = name.range(of: marker, options: .backwards),
+              let n = Int(name[r.upperBound...]), n > 0, String(n) == name[r.upperBound...] else { return nil }
+        let photo = String(name[..<r.lowerBound])
+        let ext = (photo as NSString).pathExtension.lowercased()
+        guard PhotoScanner.rasterExtensions.contains(ext) || PhotoScanner.rawExtensions.contains(ext) else { return nil }
+        return (id.deletingLastPathComponent().appendingPathComponent(photo, isDirectory: false), n)
+    }
+
+    /// The master photo of an id (the id itself for a real photo).
+    public static func master(of id: URL) -> URL { parse(id)?.master ?? id }
+
+    /// Copy numbers of `master` that have a sidecar among `names` (a listing of its folder), ascending.
+    static func indices(of master: URL, in names: [String]) -> [Int] {
+        let prefix = master.lastPathComponent + marker
+        return names.compactMap { name -> Int? in
+            guard name.hasPrefix(prefix), name.hasSuffix(Sidecar.suffix) else { return nil }
+            let mid = name.dropFirst(prefix.count).dropLast(Sidecar.suffix.count)
+            guard let n = Int(mid), n > 0, String(n) == mid else { return nil }
+            return n
+        }.sorted()
+    }
+
+    /// Copy numbers of `master` saved on disk, ascending.
+    public static func indices(of master: URL) -> [Int] {
+        indices(of: master, in: (try? FileManager.default.contentsOfDirectory(atPath: master.deletingLastPathComponent().path)) ?? [])
+    }
+
+    /// Export file name stem for an item: `photo` or `photo-copy-1`.
+    public static func exportStem(_ item: PhotoItem) -> String {
+        item.master.deletingPathExtension().lastPathComponent + (item.copyIndex.map { "-copy-\($0)" } ?? "")
     }
 }
 
@@ -21,7 +82,8 @@ public enum PhotoScanner {
     /// Which raster file pairs with a RAW, best first.
     static let companionPreference = ["jpg", "jpeg", "heic", "tif", "tiff", "png"]
 
-    public static func scan(_ folder: URL) throws -> [PhotoItem] {
+    /// The photos in `folder`. With `virtualCopies`, each photo's virtual copies follow it.
+    public static func scan(_ folder: URL, virtualCopies: Bool = false) throws -> [PhotoItem] {
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
         var raws: [String: URL] = [:]
         var rasters: [String: [URL]] = [:]
@@ -52,9 +114,14 @@ public enum PhotoScanner {
         }
         items += standaloneRaws.map { PhotoItem(master: $0) }
         items += rasters.values.flatMap { $0 }.map { PhotoItem(master: $0) }
+        if virtualCopies {
+            items += items.flatMap { item in VirtualCopy.indices(of: item.master, in: names).map { item.virtualCopy($0) } }
+        }
         return items.sorted {
             let c = $0.master.lastPathComponent.localizedStandardCompare($1.master.lastPathComponent)
-            return c == .orderedSame ? $0.master.path < $1.master.path : c == .orderedAscending
+            if c != .orderedSame { return c == .orderedAscending }
+            if $0.master.path != $1.master.path { return $0.master.path < $1.master.path }
+            return ($0.copyIndex ?? 0) < ($1.copyIndex ?? 0)
         }
     }
 }

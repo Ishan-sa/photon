@@ -92,6 +92,8 @@ struct NewPresetSheet: View {
         case .light: "tone, presence, color"
         case .detail: "sharpening, noise"
         case .effects: "vignette, grain"
+        case .profile: "look, B&W"
+        case .colorGrading: "wheels"
         default: nil
         }
     }
