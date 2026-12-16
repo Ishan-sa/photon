@@ -48,6 +48,8 @@ final class LibraryModel {
     var showGrid = false
     var gridLines = 12
     var showOriginal = false
+    /// Lightroom's clipping warning on the preview (blown highlights red, crushed shadows blue).
+    var showClipping = false
     /// View zoom: nil = fit on screen, 1 = 100% (one photo pixel per screen pixel).
     var zoom: CGFloat?
     /// Offset of the photo's centre from the view's centre, in view points.
@@ -450,6 +452,7 @@ final class LibraryModel {
                 "inputBVector": CIVector(x: 0.45, y: 0, z: 0, w: 0)])
             img = red.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: img, kCIInputMaskImageKey: hidden])
         }
+        if showClipping, !showOriginal { img = ClippingOverlay.apply(img) }
         let full = cropping && !e.crop.isFull ? Pipeline.outputSize(src, e) : e.workingSize(src.size)
         return (img, full)
     }

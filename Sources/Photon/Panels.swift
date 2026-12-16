@@ -1,7 +1,8 @@
 import PhotonCore
 import SwiftUI
 
-/// Right-hand editing panel: Basic, HSL / Color, Detail, Transform, Crop.
+/// Right-hand editing panel: histogram, Presets, Basic, HSL / Color, Detail, Lens Corrections,
+/// Transform, Effects, Crop (Lightroom's order).
 struct EditPanel: View {
     @Bindable var model: LibraryModel
 
@@ -20,14 +21,18 @@ struct EditPanel: View {
                         Spacer()
                         Button("Reset All") { model.resetAll() }.controlSize(.small).disabled(model.edit.isDefault)
                     }
+                    HistogramPanel(model: model)
                     LayersPanel(model: model)
                     if let layer = model.selectedLayer {
                         LayerProperties(model: model, layer: layer)
                     } else {
+                        PresetsSection(model: model)
                         BasicSection(model: model)
                         HSLSection(model: model)
                         DetailSection(model: model)
+                        LensSection(model: model)
                         TransformSection(model: model)
+                        EffectsSection(model: model)
                         CropSection(model: model)
                     }
                 } else {
@@ -134,12 +139,21 @@ struct BasicSection: View {
             SliderRow(model: model, title: "Temperature", key: \.light.temperature, range: -100...100)
             SliderRow(model: model, title: "Tint", key: \.light.tint, range: -100...100)
             Divider()
+            HStack {
+                Text("Tone").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Auto") { model.autoTone() }.controlSize(.small).help("Set the tone sliders for this photo")
+            }
             SliderRow(model: model, title: "Exposure", key: \.light.exposure, range: -5...5, step: 0.05, decimals: 2)
             SliderRow(model: model, title: "Contrast", key: \.light.contrast, range: -100...100)
             SliderRow(model: model, title: "Highlights", key: \.light.highlights, range: -100...100)
             SliderRow(model: model, title: "Shadows", key: \.light.shadows, range: -100...100)
             SliderRow(model: model, title: "Whites", key: \.light.whites, range: -100...100)
             SliderRow(model: model, title: "Blacks", key: \.light.blacks, range: -100...100)
+            Divider()
+            SliderRow(model: model, title: "Texture", key: \.light.texture, range: -100...100)
+            SliderRow(model: model, title: "Clarity", key: \.light.clarity, range: -100...100)
+            SliderRow(model: model, title: "Dehaze", key: \.light.dehaze, range: -100...100)
             Divider()
             SliderRow(model: model, title: "Vibrance", key: \.light.vibrance, range: -100...100)
             SliderRow(model: model, title: "Saturation", key: \.light.saturation, range: -100...100)

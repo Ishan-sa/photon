@@ -236,6 +236,10 @@ struct LightControls: View {
         ParamSlider(model: model, title: "Whites", value: light.whites, range: -100...100)
         ParamSlider(model: model, title: "Blacks", value: light.blacks, range: -100...100)
         Divider()
+        ParamSlider(model: model, title: "Texture", value: light.texture, range: -100...100)
+        ParamSlider(model: model, title: "Clarity", value: light.clarity, range: -100...100)
+        ParamSlider(model: model, title: "Dehaze", value: light.dehaze, range: -100...100)
+        Divider()
         ParamSlider(model: model, title: "Vibrance", value: light.vibrance, range: -100...100)
         ParamSlider(model: model, title: "Saturation", value: light.saturation, range: -100...100)
     }

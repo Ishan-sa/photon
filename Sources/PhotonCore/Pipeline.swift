@@ -12,21 +12,27 @@ public enum Pipeline {
         // sharpening comes last, like Lightroom's output sharpening, so layers don't soften it
         img = Detail.sharpen(img, e.detail, scale: detailScale(img, src, e))
         if crop, !e.crop.isFull { img = applyCrop(img, e.crop) }
-        return img
+        // post-crop effects work on the final frame
+        return Effects.apply(img, e.effects, scale: detailScale(img, src, e, cropped: crop))
     }
 
-    /// The Develop stage: noise reduction, tone, HSL, then the Transform warp. Layers sit on this.
+    /// The Develop stage: lens corrections, noise reduction, dehaze, tone, texture/clarity, HSL,
+    /// then the Transform warp. Layers sit on this.
     public static func develop(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?) -> CIImage {
-        var img = turn(src.image(light: e.light, maxDimension: maxDimension), e.quarterTurns)
+        var img = turn(src.image(light: e.light, maxDimension: maxDimension, lensProfile: e.lens.profile), e.quarterTurns)
+        img = Lens.apply(img, e.lens)
         img = Detail.denoise(img, e.detail, scale: detailScale(img, src, e))
+        img = Presence.dehaze(img, e.light)
         img = tone(img, e.light, exposureInKernel: !src.isRAW)
+        img = Presence.localContrast(img, e.light)
         img = Detail.hsl(img, e.hsl)
         return warp(img, e.transform)
     }
 
     /// This image's pixels per full-resolution pixel (1 for exports, below 1 for preview proxies).
-    static func detailScale(_ img: CIImage, _ src: SourceImage, _ e: EditSettings) -> CGFloat {
-        let w = e.workingSize(src.size).width
+    static func detailScale(_ img: CIImage, _ src: SourceImage, _ e: EditSettings, cropped: Bool = false) -> CGFloat {
+        var w = e.workingSize(src.size).width
+        if cropped, !e.crop.isFull { w *= CGFloat(e.crop.w) }
         return w > 0 ? min(1, img.extent.width / w) : 1
     }
 

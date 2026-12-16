@@ -13,6 +13,10 @@ public struct LightParams: Codable, Equatable, Hashable, Sendable {
     public var tint: Double = 0
     public var vibrance: Double = 0
     public var saturation: Double = 0
+    /// Presence (−100…100): fine local contrast, mid-size local contrast, haze removal.
+    public var texture: Double = 0
+    public var clarity: Double = 0
+    public var dehaze: Double = 0
     public init() {}
 
     // Missing keys fall back to defaults, so older or newer sidecars still load.
@@ -22,6 +26,7 @@ public struct LightParams: Codable, Equatable, Hashable, Sendable {
         exposure = v(.exposure); contrast = v(.contrast); highlights = v(.highlights); shadows = v(.shadows)
         whites = v(.whites); blacks = v(.blacks); temperature = v(.temperature); tint = v(.tint)
         vibrance = v(.vibrance); saturation = v(.saturation)
+        texture = v(.texture); clarity = v(.clarity); dehaze = v(.dehaze)
     }
 
     public var isDefault: Bool { self == LightParams() }
@@ -88,6 +93,10 @@ public struct EditSettings: Codable, Equatable, Sendable {
     public var hsl = HSLParams()
     /// Sharpening and noise reduction.
     public var detail = DetailParams()
+    /// Lens Corrections: profile, chromatic aberration, distortion, vignetting.
+    public var lens = LensParams()
+    /// Effects: post-crop vignette and grain.
+    public var effects = EffectsParams()
     public var transform = TransformParams()
     public var guides: [Guide] = []
     public var crop = CropRect()
@@ -103,6 +112,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
         light = try c.decodeIfPresent(LightParams.self, forKey: .light) ?? LightParams()
         hsl = (try? c.decodeIfPresent(HSLParams.self, forKey: .hsl)) ?? HSLParams()
         detail = (try? c.decodeIfPresent(DetailParams.self, forKey: .detail)) ?? DetailParams()
+        lens = (try? c.decodeIfPresent(LensParams.self, forKey: .lens)) ?? LensParams()
+        effects = (try? c.decodeIfPresent(EffectsParams.self, forKey: .effects)) ?? EffectsParams()
         transform = try c.decodeIfPresent(TransformParams.self, forKey: .transform) ?? TransformParams()
         guides = try c.decodeIfPresent([Guide].self, forKey: .guides) ?? []
         crop = try c.decodeIfPresent(CropRect.self, forKey: .crop) ?? CropRect()
@@ -111,7 +122,7 @@ public struct EditSettings: Codable, Equatable, Sendable {
     }
 
     public var isDefault: Bool {
-        light.isDefault && hsl.isDefault && detail.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty
+        light.isDefault && hsl.isDefault && detail.isDefault && lens.isDefault && effects.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty
     }
 
     /// The photo's size after its quarter turns.
@@ -145,6 +156,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
         t.light = light
         t.hsl = hsl
         t.detail = detail
+        t.lens = lens
+        t.effects = effects
         t.transform = transform
         // Fill images belong to the photo they were made on, so Remove fills don't travel;
         // a Retouch layer left with nothing on it is dropped.

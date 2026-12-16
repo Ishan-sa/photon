@@ -60,7 +60,8 @@ public final class SourceImage: @unchecked Sendable {
 
     /// The decoded image (origin 0,0), with RAW exposure/white balance or raster white balance applied.
     /// `maxDimension` = long edge of a preview proxy; nil = full resolution.
-    public func image(light: LightParams, maxDimension: CGFloat?) -> CIImage {
+    /// `lensProfile`: RAW only, let the decoder apply its lens correction where supported.
+    public func image(light: LightParams, maxDimension: CGFloat?, lensProfile: Bool = false) -> CIImage {
         let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         if let f = raw {
             f.scaleFactor = Float(scale)

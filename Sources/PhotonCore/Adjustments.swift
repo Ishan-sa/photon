@@ -405,7 +405,9 @@ extension Adjustment {
                 f.targetNeutral = CIVector(x: 6500 * pow(2, -p.light.temperature / 100), y: -p.light.tint)
                 out = f.outputImage!.cropped(to: ext)
             }
-            return Pipeline.tone(out, p.light, exposureInKernel: true)
+            out = Presence.dehaze(out, p.light)
+            out = Pipeline.tone(out, p.light, exposureInKernel: true)
+            return Presence.localContrast(out, p.light)
         case .retouch(let r):
             return r.apply(to: img)
         case .solidColor(let c):

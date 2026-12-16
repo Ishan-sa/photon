@@ -131,6 +131,8 @@ struct StudioCommands: Commands {
             Button("Upright Guides  (U)") { model.mode = model.mode == .guides ? .normal : .guides }
             Button("Crop  (C)") { model.mode = model.mode == .crop ? .normal : .crop }
             Button("Show Grid") { model.showGrid.toggle() }.keyboardShortcut("'", modifiers: .command)
+            Button(model.showClipping ? "Hide Clipping" : "Show Clipping") { model.showClipping.toggle() }
+                .keyboardShortcut("j", modifiers: .option).disabled(model.source == nil)
             Divider()
             Button("Zoom In") { model.zoomStep(1) }.keyboardShortcut("=", modifiers: .command).disabled(model.source == nil)
             Button("Zoom Out") { model.zoomStep(-1) }.keyboardShortcut("-", modifiers: .command).disabled(model.source == nil)
@@ -167,6 +169,8 @@ struct StudioCommands: Commands {
 }
 
 /// Launch arguments used for automated checks:
+///   --set path.to.field=v sets any settings field (lens.distortion=20, effects.grainAmount=40, lens.profile=1)
+///   --clipping, --auto-tone
 ///   --open <folder> [--select <file>] [--set k=v ...] [--mode guides|crop] [--snapshot out.png] [--quit]
 enum Debug {
     @MainActor static func run(_ model: LibraryModel) -> Bool {
@@ -197,6 +201,27 @@ enum Debug {
                 case "masking": e.detail.sharpenMasking = v
                 case "lumnr": e.detail.noiseLuminance = v
                 case "colornr": e.detail.noiseColor = v
+                case let k where k.contains(".") && !k.hasPrefix("hsl."):
+                    // any dotted path into the settings JSON, e.g. lens.distortion=20, effects.grainAmount=40,
+                    // light.clarity=50, lens.profile=1 (1/0 for booleans)
+                    if let data = try? JSONEncoder().encode(e),
+                       var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        let path = k.split(separator: ".").map(String.init)
+                        func set(_ o: [String: Any], _ p: ArraySlice<String>) -> [String: Any] {
+                            var o = o
+                            guard let head = p.first else { return o }
+                            if p.count == 1 {
+                                let isBool = o[head].map { CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() } ?? false
+                                o[head] = isBool ? (v != 0) as Any : v as Any
+                            } else {
+                                o[head] = set(o[head] as? [String: Any] ?? [:], p.dropFirst())
+                            }
+                            return o
+                        }
+                        obj = set(obj, path[...])
+                        if let d2 = try? JSONSerialization.data(withJSONObject: obj),
+                           let e2 = try? JSONDecoder().decode(EditSettings.self, from: d2) { e = e2 }
+                    }
                 default:
                     // hsl.<hue|sat|lum>.<band> = v, e.g. hsl.sat.blue=-100
                     let parts = kv[0].split(separator: ".")
@@ -221,6 +246,8 @@ enum Debug {
             if value("--mode") == "guides" { model.mode = .guides }
             if value("--mode") == "crop" { model.mode = .crop }
             if a.contains("--grid") { model.showGrid = true }
+            if a.contains("--clipping") { model.showClipping = true }
+            if a.contains("--auto-tone") { model.autoTone() }
             for (i, arg) in a.enumerated() where arg == "--layer" && i + 1 < a.count {
                 if let k = Adjustment.Kind(rawValue: a[i + 1]) { model.addLayer(k) }
             }
