@@ -40,7 +40,7 @@ public enum Lens {
     /// reads the source at r·(1 + k·r²); corners sit at r = 1. Below 1/3 the map stays monotonic.
     static let maxK = 0.25
     /// Strongest vignetting correction at the corners, in stops (at ±100).
-    static let maxStops = 1.5
+    static let maxStops = 2.0
 
     /// `scale` = this image's pixels per full-resolution pixel (preview proxies are below 1), used
     /// for the fringe search radius. Fringes are a few sensor pixels wide.
@@ -130,14 +130,15 @@ public enum Lens {
 
     // MARK: Chromatic aberration
 
-    /// Desaturates purple and green fringes where the local brightness range is high.
+    /// Removes colour fringes (purple/green halos and lateral red/cyan, blue/yellow) where the local
+    /// brightness range is high, keeping colours that belong to either side of the edge.
     static func defringe(_ img: CIImage, scale: CGFloat) -> CIImage {
         let ext = img.extent
         let step = max(1, 1.5 * scale)
         let reach = 3 * step + 2
         let out = LensKernels.general("lensDefringe").apply(
             extent: ext, roiCallback: { _, r in r.insetBy(dx: -reach, dy: -reach) },
-            arguments: [img.clampedToExtent(), step])
+            arguments: [img.clampedToExtent(), step, CIVector(cgRect: ext)])
         return out?.cropped(to: ext) ?? img
     }
 }
@@ -164,7 +165,11 @@ enum LensKernels {
     // 2×2 neighbours so sharp edges don't ring. bounds = source x, y, w, h.
     [[stitchable]] float4 lensDistort(coreimage::sampler src, float2 centre, float invR2, float k, float s,
                                       float4 bounds, coreimage::destination dest) {
-        float2 d = dest.coord() - centre;
+        float2 dc = dest.coord();
+        // Core Image can evaluate a kernel past its crop once the result is scaled or moved;
+        // nothing exists outside the photo
+        if (dc.x < bounds.x || dc.y < bounds.y || dc.x > bounds.x + bounds.z || dc.y > bounds.y + bounds.w) return float4(0.0);
+        float2 d = dc - centre;
         float2 q = centre + d * (s * (1.0 + k * dot(d, d) * invR2));
         float2 lo = bounds.xy + 0.5, hi = bounds.xy + bounds.zw - 0.5;
         q = clamp(q, lo, hi);
@@ -203,7 +208,8 @@ enum LensKernels {
         return h * 60.0;
     }
 
-    // How purple (violet…magenta) or fringe-green a hue is, 0…1.
+    // How purple (violet…magenta) or fringe-green a hue is, 0…1: the axial fringes lenses
+    // make around highlights.
     static float fringeHue(float h) {
         if (h < 0.0) return 0.0;
         float purple = smoothstep(245.0, 268.0, h) * (1.0 - smoothstep(318.0, 340.0, h));
@@ -211,16 +217,19 @@ enum LensKernels {
         return max(purple, green);
     }
 
-    // Remove purple and green fringes: they sit beside high-contrast edges, so a pixel of those
-    // hues is desaturated in proportion to the brightness range around it. Purple or green things
-    // away from strong edges keep their colour.
-    [[stitchable]] float4 lensDefringe(coreimage::sampler src, float step, coreimage::destination dest) {
+    // Remove colour fringes along high-contrast edges. Around each pixel the darkest and the
+    // brightest neighbours stand for the two sides of the edge; a pixel in between should carry
+    // a blend of their colours. Colour that neither side has (purple/green halos, the red/cyan
+    // and blue/yellow of lateral CA) is a fringe and is pulled to that blend. A coloured object is
+    // one of the two sides, so its own colour, right up to its edge, stays. Brightness is never
+    // changed.
+    [[stitchable]] float4 lensDefringe(coreimage::sampler src, float step, float4 bounds, coreimage::destination dest) {
         float2 dc = dest.coord();
+        if (dc.x < bounds.x || dc.y < bounds.y || dc.x > bounds.x + bounds.z || dc.y > bounds.y + bounds.w) return float4(0.0);
         float4 c = src.sample(src.transform(dc));
         float3 p = enc(c.rgb);
-        float hw = fringeHue(hueOf(p));
-        if (hw <= 0.0) return c;
         float Y0 = dot(p, LUM);
+        float3 C0 = p - Y0;
         float lo = Y0, hi = Y0;
         for (int y = -3; y <= 3; y++) {
             for (int x = -3; x <= 3; x++) {
@@ -229,11 +238,31 @@ enum LensKernels {
                 lo = min(lo, Y); hi = max(hi, Y);
             }
         }
-        float w = hw * smoothstep(0.18, 0.4, hi - lo);
-        if (w <= 0.0) return c;
-        // desaturate towards the pixel's own brightness
-        float3 q = mix(p, float3(Y0), w);
-        return float4(dec(q), c.a);
+        float range = hi - lo;
+        // purple and green halos are trusted as fringes at gentler edges than other colours
+        float edge = max(smoothstep(0.15, 0.35, range), fringeHue(hueOf(p)) * smoothstep(0.08, 0.25, range));
+        if (edge <= 0.0 || length(C0) < 1e-4) return c;
+        // the colour of each side: neighbours in the darkest / brightest tenth of the range
+        float3 cl = float3(0.0), ch = float3(0.0);
+        float wl = 0.0, wh = 0.0;
+        for (int y = -3; y <= 3; y++) {
+            for (int x = -3; x <= 3; x++) {
+                if (x * x + y * y > 10) continue;
+                float3 n = enc(src.sample(src.transform(dc + float2(x, y) * step)).rgb);
+                float Y = dot(n, LUM);
+                float t = (Y - lo) / range;
+                float a = 1.0 - smoothstep(0.04, 0.12, t), b = smoothstep(0.88, 0.96, t);
+                cl += (n - Y) * a; wl += a;
+                ch += (n - Y) * b; wh += b;
+            }
+        }
+        cl /= max(wl, 1e-4); ch /= max(wh, 1e-4);
+        float t0 = clamp((Y0 - lo) / range, 0.0, 1.0);
+        float3 Ce = mix(cl, ch, t0);
+        // only ever take colour away: keep the expected hue but no more chroma than the pixel had
+        float le = length(Ce), l0 = length(C0);
+        if (le > l0) Ce *= l0 / le;
+        return float4(dec(Y0 + mix(C0, Ce, edge)), c.a);
     }
     """
 

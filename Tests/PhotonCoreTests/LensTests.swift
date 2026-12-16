@@ -166,6 +166,18 @@ private func topLine(_ w: Int, _ h: Int) -> CIImage {
     for (x, y) in [(32, 32), (20, 40), (16, 16)] {
         #expect(abs(saturation(kept.rgb(x, y)) - saturation(purple)) < 0.02)
     }
+    // …and right up to its edge, because the purple is one side of that edge
+    for (x, y) in [(8, 32), (55, 20), (30, 8)] {
+        #expect(saturation(kept.rgb(x, y)) > saturation(purple) * 0.9)
+    }
+
+    // lateral CA: an orange fringe on one side of a dark branch and a cyan one on the other
+    let branch = image(64, 32) { x, _ in
+        x == 28 ? (0.75, 0.5, 0.3) : (29...33).contains(x) ? (0.08, 0.08, 0.08) : x == 34 ? (0.45, 0.7, 0.8) : (0.92, 0.92, 0.92)
+    }
+    let unfringed = Pixels(Lens.apply(branch, lens { $0.removeChromaticAberration = true }))
+    #expect(saturation(unfringed.rgb(28, 16)) < 0.12)
+    #expect(saturation(unfringed.rgb(34, 16)) < 0.12)
     // blue sky against dark branches is not a fringe colour
     let sky = (0.35, 0.55, 0.92)
     let skyEdge = image(64, 32) { x, _ in x < 32 ? (0.05, 0.05, 0.05) : sky }
@@ -195,4 +207,21 @@ private func topLine(_ w: Int, _ h: Int) -> CIImage {
     // the profile flag is ignored for raster images
     let a = src.image(light: LightParams(), maxDimension: nil, lensProfile: true)
     #expect(a.extent.size == CGSize(width: 16, height: 16))
+}
+
+@Test func lensOutputDoesNotLeakWhenPlacedInAView() {
+    // like the app's preview: scale the result down, move it into a bigger canvas, composite
+    let photo = image(300, 200) { x, y in (Double(x % 17) / 17, Double(y % 13) / 13, 0.5) }
+    for p in [LensParams(), lens { $0.removeChromaticAberration = true }, lens { $0.distortion = 30 }, lens { $0.vignetting = 50 }] {
+        let out = Lens.apply(photo, p)
+        let t = CGAffineTransform(scaleX: 0.7, y: 0.7).concatenating(CGAffineTransform(translationX: 40, y: 30))
+        let bg = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(x: 0, y: 0, width: 300, height: 220))
+        let comp = out.transformed(by: t).composited(over: bg).cropped(to: bg.extent)
+        let px = Pixels(comp)
+        // rows above (top-left origin: y < 220-30-140) and columns left of the photo stay background
+        for (x, y) in [(10, 10), (100, 20), (20, 100), (150, 45), (35, 120), (290, 215)] {
+            let c = px.rgb(x, y)
+            #expect(c.0 < 0.01 && c.1 < 0.01 && c.2 > 0.99, "leak \(p) at \(x),\(y): \(c)")
+        }
+    }
 }
