@@ -64,6 +64,9 @@ public enum Operations {
     /// Short names for settings whose own names are long.
     static let shortKeys: [String: [String]] = [
         "sharpen": ["detail", "sharpenAmount"], "noise": ["detail", "noiseLuminance"], "colorNoise": ["detail", "noiseColor"],
+        "vignette": ["effects", "vignetteAmount"], "grain": ["effects", "grainAmount"],
+        "lensProfile": ["lens", "profile"], "defringe": ["lens", "removeChromaticAberration"],
+        "chromaticAberration": ["lens", "removeChromaticAberration"],
     ]
     static let hslProps = ["hue", "saturation", "luminance"]
     static func band(_ name: String) -> Int? {
@@ -219,10 +222,21 @@ public enum Operations {
                 try checkRange(name, x, -100...100)
             }
         }
-        for (k, r) in detailRanges {
-            if let n = tree["detail"]?[k]?.number { try checkRange("detail.\(k)", n, r) }
+        for (group, ranges) in groupRanges {
+            for (k, r) in ranges {
+                if let n = tree[group]?[k]?.number { try checkRange("\(group).\(k)", n, r) }
+            }
         }
     }
+
+    /// Ranges of the Develop sections with their own scales (light and transform are checked in `validate`).
+    static let groupRanges: [String: [String: ClosedRange<Double>]] = [
+        "detail": detailRanges,
+        "lens": ["distortion": -100...100, "vignetting": -100...100, "vignettingMidpoint": 0...100],
+        "effects": ["vignetteAmount": -100...100, "vignetteMidpoint": 0...100, "vignetteRoundness": -100...100,
+                    "vignetteFeather": 0...100, "vignetteHighlights": 0...100,
+                    "grainAmount": 0...100, "grainSize": 0...100, "grainRoughness": 0...100],
+    ]
 
     static let transformRanges: [String: ClosedRange<Double>] = [
         "vertical": -100...100, "horizontal": -100...100, "rotate": -10...10, "aspect": -50...50,
@@ -534,24 +548,35 @@ public enum Operations {
 
     public enum View: String, CaseIterable, Sendable { case edited, original, guides }
 
-    /// The photo as an image to look at, long edge at most `longEdge`.
-    static func preview(_ ref: PhotoRef, view: View, longEdge: Int) throws -> CGImage {
+    /// The photo as Core Image renders it for a view, long edge at most `longEdge`.
+    /// The guides view keeps Lens Corrections: they run before the Transform, so guides sit on
+    /// the corrected photo.
+    static func renderView(_ ref: PhotoRef, view: View, longEdge: Int) throws -> (image: CIImage, settings: EditSettings, source: SourceImage) {
         let src = try ref.source()
         let e = try ref.settings()
         var s: EditSettings
         switch view {
         case .edited: s = e
         case .original: s = EditSettings()
-        case .guides: s = EditSettings(); s.light = e.light; s.quarterTurns = e.quarterTurns
+        case .guides: s = EditSettings(); s.light = e.light; s.lens = e.lens; s.quarterTurns = e.quarterTurns
         }
         let out = Pipeline.outputSize(src, s)
         let k = min(1, Double(longEdge) / max(out.width, out.height, 1))
-        let img = Pipeline.render(src, s, maxDimension: k < 1 ? max(src.size.width, src.size.height) * k : nil)
+        return (Pipeline.render(src, s, maxDimension: k < 1 ? max(src.size.width, src.size.height) * k : nil), e, src)
+    }
+
+    /// The photo as an image to look at, long edge at most `longEdge`.
+    static func preview(_ ref: PhotoRef, view: View, longEdge: Int) throws -> CGImage {
+        let (img, e, src) = try renderView(ref, view: view, longEdge: longEdge)
+        return try drawGuides(img, view == .guides ? e : nil, src)
+    }
+
+    static func drawGuides(_ img: CIImage, _ withGuides: EditSettings?, _ src: SourceImage) throws -> CGImage {
         let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let cg = context.createCGImage(img, from: img.extent, format: .RGBA8, colorSpace: srgb) else {
-            throw AgentError.badArgument("Couldn't render \(ref.master.lastPathComponent).")
+            throw AgentError.badArgument("Couldn't render \(src.url.lastPathComponent).")
         }
-        guard view == .guides, !e.guides.isEmpty else { return cg }
+        guard let e = withGuides, !e.guides.isEmpty else { return cg }
         // draw the guides, as the Upright Guides tool shows them
         let W = cg.width, H = cg.height
         guard let g = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: srgb,

@@ -90,6 +90,8 @@ public struct PhotoInfo: Codable, Sendable {
     /// Full-resolution size an export starts from (after crop).
     public var outputWidth: Int
     public var outputHeight: Int
+    /// RAW whose decoder has a lens profile for this camera and lens (lens.profile uses it).
+    public var lensProfileSupported: Bool
     public var camera: [String: String]
     public var layers: [LayerSummary]
     public var settings: JSON
@@ -107,6 +109,7 @@ extension PhotoRef {
             width: Int(src.size.width), height: Int(src.size.height),
             workingWidth: Int(working.width), workingHeight: Int(working.height),
             outputWidth: Int(out.width), outputHeight: Int(out.height),
+            lensProfileSupported: src.lensCorrectionSupported,
             camera: Self.camera(src.properties),
             layers: e.layers.enumerated().map { LayerSummary($1, index: $0) },
             settings: try JSON(encoding: e))
