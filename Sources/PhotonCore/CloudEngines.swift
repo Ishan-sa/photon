@@ -49,6 +49,16 @@ public enum KeychainStore {
 public enum CloudProvider: String, CaseIterable, Codable, Sendable {
     case openai, gemini, fal, custom
 
+    /// The app's bundle id: its settings domain.
+    public static let appDomain = "com.ishansachdeva.photon"
+    /// Where the non-secret settings live. The command-line tools point this at the app's
+    /// domain so they see the engines turned on in Settings.
+    nonisolated(unsafe) public static var store: UserDefaults = .standard
+    /// Reads the app's settings from a helper tool (no-op inside the app itself).
+    public static func useAppSettings() {
+        if Bundle.main.bundleIdentifier != appDomain, let d = UserDefaults(suiteName: appDomain) { store = d }
+    }
+
     public var label: String {
         switch self {
         case .openai: "OpenAI"
@@ -77,17 +87,17 @@ public enum CloudProvider: String, CaseIterable, Codable, Sendable {
 
     // settings (non-secret) live in UserDefaults
     public var model: String {
-        get { UserDefaults.standard.string(forKey: "cloud.\(rawValue).model").flatMap { $0.isEmpty ? nil : $0 } ?? defaultModel }
-        nonmutating set { UserDefaults.standard.set(newValue, forKey: "cloud.\(rawValue).model") }
+        get { CloudProvider.store.string(forKey: "cloud.\(rawValue).model").flatMap { $0.isEmpty ? nil : $0 } ?? defaultModel }
+        nonmutating set { CloudProvider.store.set(newValue, forKey: "cloud.\(rawValue).model") }
     }
     public var enabled: Bool {
-        get { UserDefaults.standard.bool(forKey: "cloud.\(rawValue).enabled") }
-        nonmutating set { UserDefaults.standard.set(newValue, forKey: "cloud.\(rawValue).enabled") }
+        get { CloudProvider.store.bool(forKey: "cloud.\(rawValue).enabled") }
+        nonmutating set { CloudProvider.store.set(newValue, forKey: "cloud.\(rawValue).enabled") }
     }
     /// Custom server only: where to POST.
     public var endpoint: String {
-        get { UserDefaults.standard.string(forKey: "cloud.\(rawValue).endpoint") ?? "" }
-        nonmutating set { UserDefaults.standard.set(newValue, forKey: "cloud.\(rawValue).endpoint") }
+        get { CloudProvider.store.string(forKey: "cloud.\(rawValue).endpoint") ?? "" }
+        nonmutating set { CloudProvider.store.set(newValue, forKey: "cloud.\(rawValue).endpoint") }
     }
     public var key: String? {
         get { KeychainStore.get(rawValue) }
