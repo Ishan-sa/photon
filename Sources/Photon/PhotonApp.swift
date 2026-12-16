@@ -27,7 +27,10 @@ struct PhotonApp: App {
                 }
         }
         .defaultSize(width: 1440, height: 900)
-        .commands { StudioCommands(model: model) }
+        .commands {
+            StudioCommands(model: model)
+            WorkspaceCommands()
+        }
         Settings { SettingsView() }
     }
 
@@ -60,9 +63,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Automated check: host the real UI in a plain AppKit window (works even when
             // SwiftUI scenes don't open, e.g. with the display asleep) and run the debug flow.
             let model = LibraryModel()
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
+            // PHOTON_HARNESS_SIZE=1000x700 sets the window's size
+            let dims = (ProcessInfo.processInfo.environment["PHOTON_HARNESS_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
+            let size = dims.count == 2 ? NSSize(width: dims[0], height: dims[1]) : NSSize(width: 1440, height: 900)
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                              styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
-            w.contentView = NSHostingView(rootView: ContentView(model: model).frame(width: 1440, height: 900))
+            w.contentView = NSHostingView(rootView: ContentView(model: model).frame(width: size.width, height: size.height))
             if let screen = Self.targetScreen {
                 w.setFrameOrigin(NSPoint(x: screen.visibleFrame.minX + 20, y: screen.visibleFrame.maxY - w.frame.height - 20))
             }
@@ -90,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static func moveWindowsToTargetScreen() {
         guard let screen = targetScreen else { return }
         let v = screen.visibleFrame
-        for w in NSApp.windows where w.isVisible && !w.frame.intersects(v) {
+        for w in NSApp.windows where w.isVisible && !w.frame.intersects(v) && !(w is NSPanel) {
             let size = NSSize(width: min(w.frame.width, v.width - 40), height: min(w.frame.height, v.height - 40))
             w.setFrame(NSRect(x: v.minX + 20, y: v.maxY - size.height - 20, width: size.width, height: size.height), display: true)
         }
@@ -217,6 +223,7 @@ enum Debug {
         let a = CommandLine.arguments
         func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
         guard let folder = value("--open") else { return false }
+        applyWorkspaceFlags(a)
         model.open(URL(fileURLWithPath: folder))
         if let name = value("--select"), let item = model.items.first(where: { $0.master.lastPathComponent == name }) {
             model.select(item.id)
@@ -343,6 +350,12 @@ enum Debug {
             if a.contains("--overlay") { model.showMaskOverlay = true }
             if let b = value("--brush").flatMap(Double.init) { model.brushSize = b }
             if a.contains("--export-sheet") { model.exportSheet = true }
+            // --history-steps n : n small edits, for a long History
+            if let n = value("--history-steps").flatMap(Int.init) {
+                for i in 0..<n { model.change { $0.light.exposure = Double(i % 40) / 20 - 1 } }
+            }
+            // --select-layer <index> (0 = bottom) / --develop selects Develop again
+            if let i = value("--select-layer").flatMap(Int.init), i < model.edit.layers.count { model.selectedLayerID = model.edit.layers[i].id }
             try? await Task.sleep(for: .milliseconds(500))
             if let d = value("--view-rotate").flatMap(Double.init) { model.setViewRotation(d * .pi / 180) }
             // --zoom <percent>[@x,y] : zoom anchored at a preview point
@@ -357,7 +370,7 @@ enum Debug {
                 if n.count == 2 { model.brushResize = BrushResize(anchor: CGPoint(x: n[0], y: n[1]), startSize: model.brushSize, startHardness: model.brushHardness) }
             }
             // --move x,y : a pointer move in window points (hover)
-            if let m = value("--move"), let w = NSApp.windows.first(where: { $0.isVisible }) {
+            if let m = value("--move"), let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) {
                 let n = m.split(separator: ",").compactMap { Double($0) }
                 let h = w.contentView?.bounds.height ?? 0
                 if n.count == 2 {
@@ -374,7 +387,7 @@ enum Debug {
             // --drag x1,y1,x2,y2 : a mouse drag in window points (top-left origin)
             for (i, arg) in a.enumerated() where arg == "--drag" && i + 1 < a.count {
                 let n = a[i + 1].split(separator: ",").compactMap { Double($0) }
-                guard n.count == 4, let w = NSApp.windows.first(where: { $0.isVisible }) else { continue }
+                guard n.count == 4, let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) else { continue }
                 let h = w.contentView?.bounds.height ?? 0
                 // --drag-mods opt|ctrlopt : hold modifiers; such drags go through the app's event queue (and its monitors)
                 let mods: NSEvent.ModifierFlags = switch value("--drag-mods") {
@@ -408,6 +421,35 @@ enum Debug {
         return true
     }
 
+    /// Workspace flags, applied before the photo loads:
+    ///   --mode lightroom|photoshop  --workspace <name>  --hide-docks  --hide-all
+    ///   --dock-width n (right)  --left-width n  --filmstrip-height n
+    ///   --float <id>  --close <id>  --show <id>  --collapse <id>  --move <id>:left|right[:<beforeId>]  (repeatable)
+    @MainActor static func applyWorkspaceFlags(_ a: [String]) {
+        func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
+        func values(_ flag: String) -> [String] { a.indices.filter { a[$0] == flag && $0 + 1 < a.count }.map { a[$0 + 1] } }
+        let ws = WorkspaceController.shared
+        if let m = value("--mode").flatMap(WorkspaceMode.init(rawValue:)) { ws.switchMode(m) }
+        if let n = value("--workspace") { ws.switchTo(n, mode: value("--mode").flatMap(WorkspaceMode.init(rawValue:))) }
+        ws.update(animated: false) { l in
+            if let w = value("--dock-width").flatMap(Double.init) { l.setWidth(.right, w) }
+            if let w = value("--left-width").flatMap(Double.init) { l.setWidth(.left, w) }
+            if let h = value("--filmstrip-height").flatMap(Double.init) { l.setFilmstripHeight(h) }
+            for id in values("--close") { l.close(id) }
+            for id in values("--show") { l.show(id) }
+            for id in values("--collapse") where !l.collapsed.contains(id) { l.toggleCollapsed(id) }
+            for spec in values("--move") {
+                let p = spec.split(separator: ":").map(String.init)
+                if p.count >= 2, let side = DockSide(rawValue: p[1]) { l.move(p[0], to: side, before: p.count > 2 ? p[2] : nil) }
+            }
+        }
+        for id in values("--float") where ws.layout.placement(of: id) != .floating { ws.float(id) }
+        if a.contains("--hide-docks") { ws.chrome = .docksHidden }
+        if a.contains("--hide-all") { ws.chrome = .allHidden }
+        print("workspace:", ws.mode.rawValue, ws.current, "left:", ws.layout.left.panels, "right:", ws.layout.right.panels,
+              "floating:", ws.layout.floating.map(\.id))
+    }
+
     /// Writes the window (controls) and the rendered preview as PNGs.
     @MainActor static func snapshot(_ model: LibraryModel, to url: URL) {
         if let sheet = NSApp.windows.compactMap(\.attachedSheet).first, let v = sheet.contentView,
@@ -415,7 +457,15 @@ enum Debug {
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: url.deletingPathExtension().appendingPathExtension("sheet.png"))
         }
-        if let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView?.className.contains("Hosting") == true })?.contentView,
+        // floating panels: each window (title bar included) as <name>.panel-<id>.png
+        for (id, w) in FloatingPanels.shared.windows where w.isVisible {
+            if let v = w.contentView?.superview ?? w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                let name = url.deletingPathExtension().lastPathComponent + ".panel-\(id).png"
+                try? rep.representation(using: .png, properties: [:])?.write(to: url.deletingLastPathComponent().appendingPathComponent(name))
+            }
+        }
+        if let view = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) && $0.contentView?.className.contains("Hosting") == true })?.contentView,
            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: rep)
             // cacheDisplay can't see Metal content: put the preview frame underneath and blend the

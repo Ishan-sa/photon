@@ -8,25 +8,14 @@ struct ContentView: View {
     @State private var monitors: [Any] = []
     @State private var gesture = TrackpadState()
 
+    private var ws: WorkspaceController { .shared }
+
     var body: some View {
         Group {
             if model.folder == nil {
                 EmptyState(model: model)
             } else {
-                HStack(spacing: 0) {
-                    ToolBar(model: model).zIndex(1)
-                    Divider()
-                    VStack(spacing: 0) {
-                        OptionsBar(model: model)
-                        Divider()
-                        if model.softProof != nil { SoftProofBar(model: model); Divider() }
-                        if model.viewLayout == .single { PreviewArea(model: model) } else { ComparisonArea(model: model) }
-                        Divider()
-                        Filmstrip(model: model)
-                    }
-                    Divider()
-                    EditPanel(model: model)
-                }
+                GeometryReader { g in workspace(size: g.size) }
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -38,6 +27,13 @@ struct ContentView: View {
         .navigationTitle(model.folder == nil ? "Photon" : model.title)
         .navigationSubtitle(model.openedPhotos?.count == 1 ? (model.folder?.lastPathComponent ?? "") : (model.current?.master.lastPathComponent ?? ""))
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Mode", selection: Binding(get: { ws.mode }, set: { ws.switchMode($0) })) {
+                    ForEach(WorkspaceMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .help("Lightroom: the whole photo, with the filmstrip. Photoshop: layers and tools. Same photo, same edits.")
+            }
             ToolbarItemGroup {
                 Button { model.choose() } label: { Label("Open", systemImage: "folder") }
                     .help("Open photos or a folder (⌘O)")
@@ -53,7 +49,19 @@ struct ContentView: View {
                     .help("Export (⌘E)")
                     .disabled(model.items.isEmpty)
             }
+            ToolbarItemGroup {
+                WorkspaceMenu()
+                Toggle(isOn: Binding(get: { ws.layout.left.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.left) })) {
+                    Label("Left Panel", systemImage: "sidebar.left")
+                }
+                .help("Show or hide the left panel (F7)")
+                Toggle(isOn: Binding(get: { ws.layout.right.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.right) })) {
+                    Label("Right Panel", systemImage: "sidebar.right")
+                }
+                .help("Show or hide the right panel (F8). Tab hides both, ⇧Tab everything.")
+            }
         }
+        .sheet(item: Binding(get: { ws.sheet }, set: { ws.sheet = $0 })) { WorkspaceNameSheet(kind: $0) }
         .sheet(isPresented: $model.exportSheet) { ExportSheet(model: model) }
         .sheet(isPresented: Binding(get: { model.peopleSheetLayer != nil }, set: { if !$0 { model.peopleSheetLayer = nil } })) {
             if let id = model.peopleSheetLayer { PeopleMaskSheet(model: model, layerID: id) }
@@ -61,8 +69,57 @@ struct ContentView: View {
         .alert("Photon", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
             Button("OK") { model.alert = nil }
         } message: { Text(model.alert ?? "") }
-        .onAppear(perform: installKeyMonitors)
+        .onAppear {
+            installKeyMonitors()
+            if FloatingPanels.shared.model == nil { FloatingPanels.shared.model = model }
+        }
         .onDisappear { monitors.forEach(NSEvent.removeMonitor); monitors = [] }
+    }
+
+    /// Tool bar | left dock | the photo (options bar, canvas, filmstrip) | right dock. The docks
+    /// get widths that leave the canvas room; the middle column takes what is left and clips, so
+    /// nothing can push a dock off the window.
+    private func workspace(size: CGSize) -> some View {
+        let toolBar = ws.showsToolBar
+        let left = ws.showsDock(.left), right = ws.showsDock(.right)
+        let handles: CGFloat = (left ? 5 : 0) + (right ? 5 : 0)
+        let widths = ws.layout.dockWidths(available: Double(size.width - (toolBar ? 45 : 0) - handles),
+                                          leftShown: left, rightShown: right)
+        let filmstripHeight = CGFloat(ws.layout.filmstripHeight)
+        return HStack(spacing: 0) {
+            if toolBar {
+                ToolBar(model: model).zIndex(1)
+                Divider()
+            }
+            if left {
+                DockView(side: .left, width: widths.left, model: model)
+                DockResizeHandle(side: .left, width: widths.left)
+            }
+            VStack(spacing: 0) {
+                if ws.showsOptionsBar {
+                    OptionsBar(model: model)
+                    Divider()
+                }
+                if model.softProof != nil { SoftProofBar(model: model).frame(minWidth: 0, maxWidth: .infinity).clipped(); Divider() }
+                if model.viewLayout == .single { PreviewArea(model: model) } else { ComparisonArea(model: model) }
+                if ws.showsFilmstrip {
+                    FilmstripResizeHandle(height: filmstripHeight)
+                    Filmstrip(model: model, height: filmstripHeight)
+                }
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .clipped()
+            .zIndex(-1)
+            if right {
+                DockResizeHandle(side: .right, width: widths.right)
+                DockView(side: .right, width: widths.right, model: model)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .coordinateSpace(.named(WorkspaceController.space))
+        .overlay { PanelDragOverlay() }
+        .onPreferenceChange(PanelFrameKey.self) { v in MainActor.assumeIsolated { ws.cardFrames = v } }
+        .onPreferenceChange(DockFrameKey.self) { v in MainActor.assumeIsolated { ws.dockFrames = v } }
     }
 
     /// Single-key shortcuts: Photoshop tool keys, X/D paint colour, O mask overlay, [ ] brush size, \\ before/after, arrows, delete, return, esc.
@@ -156,6 +213,10 @@ struct ContentView: View {
         if model.exportSheet || NSApp.keyWindow?.attachedSheet != nil { return false }
         let mods = e.modifierFlags.intersection([.command, .option, .control])
         guard mods.isEmpty, model.folder != nil else { return false }
+        if e.keyCode == 48 {                      // Tab: hide the docks; ⇧Tab: everything but the photo
+            if down { ws.toggleChrome(e.modifierFlags.contains(.shift) ? .allHidden : .docksHidden) }
+            return true
+        }
         if e.keyCode == 49 {                      // space: hold for the hand
             if model.spaceHand != down {
                 model.spaceHand = down

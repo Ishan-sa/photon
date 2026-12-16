@@ -6,18 +6,7 @@ struct LayersPanel: View {
     @Bindable var model: LibraryModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("LAYERS").font(.caption.weight(.semibold)).foregroundStyle(.secondary).tracking(0.8)
-                Spacer()
-                if let layer = model.selectedLayer {
-                    Picker("", selection: Binding(get: { layer.blend }, set: { b in model.updateLayer(layer.id) { $0.blend = b } })) {
-                        ForEach(BlendMode.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    .labelsHidden().controlSize(.small).frame(width: 104)
-                    .help("Blend mode")
-                }
-            }
+        PanelSection(title: "Layers", accessory: blendPicker) {
             if let layer = model.selectedLayer {
                 ParamSlider(model: model, title: "Opacity", value: Binding(
                     get: { layer.opacity * 100 }, set: { v in model.updateLayerLive(layer.id) { $0.opacity = v / 100 } }),
@@ -54,8 +43,18 @@ struct LayersPanel: View {
             }
             .buttonStyle(.borderless)
         }
-        .padding(12)
-        .background(Color(white: 0.19), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// The selected layer's blend mode, in the header like Photoshop's.
+    private var blendPicker: AnyView? {
+        guard let layer = model.selectedLayer else { return nil }
+        return AnyView(
+            Picker("", selection: Binding(get: { layer.blend }, set: { b in model.updateLayer(layer.id) { $0.blend = b } })) {
+                ForEach(BlendMode.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .labelsHidden().controlSize(.small).frame(width: 104)
+            .help("Blend mode")
+        )
     }
 
     private var maskMenu: some View {

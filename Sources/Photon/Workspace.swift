@@ -1,0 +1,293 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+/// Which workspace panel a view belongs to, and whether it is in a floating window.
+struct PanelHost: Equatable {
+    let id: String
+    let floating: Bool
+}
+
+extension EnvironmentValues {
+    /// Set by a dock or floating window on the panel it shows.
+    @Entry var panelHost: PanelHost?
+    /// How deep a `PanelSection` sits inside other sections (0 = the panel card itself).
+    @Entry var panelDepth = 0
+    /// The width a panel card must fit in (nil outside the workspace).
+    @Entry var panelWidth: CGFloat?
+}
+
+/// Each docked panel card's frame in the workspace coordinate space, for drag and drop.
+struct PanelFrameKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// Each showing dock's frame in the workspace coordinate space.
+struct DockFrameKey: PreferenceKey {
+    static let defaultValue: [DockSide: CGRect] = [:]
+    static func reduce(value: inout [DockSide: CGRect], nextValue: () -> [DockSide: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// A panel being dragged by its header.
+struct PanelDrag: Equatable {
+    enum Target: Equatable {
+        /// Into a dock, before a panel (nil = at the end); `y` is where the drop line goes.
+        case dock(DockSide, before: String?, y: CGFloat)
+        /// Off the docks: it floats where it is dropped.
+        case float
+    }
+
+    var id: String
+    var location: CGPoint
+    var target: Target
+}
+
+enum WorkspaceSheet: String, Identifiable {
+    case new, delete
+    var id: String { rawValue }
+}
+
+/// The app's workspace: the layout on screen, every saved workspace, and transient state
+/// (Tab hiding, a panel drag in progress). One per app, shared by every window.
+@MainActor @Observable
+final class WorkspaceController {
+    static let shared = WorkspaceController()
+    static let space = "workspace"
+    private static let defaultsKey = "workspace.store.v1"
+
+    private(set) var store: WorkspaceStore
+    /// Tab hides the docks, ⇧Tab everything but the photo. Not saved.
+    enum Chrome { case normal, docksHidden, allHidden }
+    var chrome: Chrome = .normal
+    var drag: PanelDrag?
+    var sheet: WorkspaceSheet?
+
+    @ObservationIgnored var cardFrames: [String: CGRect] = [:]
+    @ObservationIgnored var dockFrames: [DockSide: CGRect] = [:]
+    /// Automated runs (the harness) start from the built-in defaults and never save.
+    @ObservationIgnored let persist: Bool
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+
+    init() {
+        persist = !CommandLine.arguments.contains("--harness")
+        if persist, let data = UserDefaults.standard.data(forKey: Self.defaultsKey), let s = try? WorkspaceStore.decoded(data) {
+            store = s
+        } else {
+            store = WorkspaceStore()
+            if persist { migrateCollapsedPanels() }
+        }
+    }
+
+    var layout: WorkspaceLayout { store.layout }
+    var mode: WorkspaceMode { store.mode }
+    var current: String { store.current }
+
+    // MARK: What shows
+
+    var showsToolBar: Bool { layout.toolBarVisible && chrome != .allHidden }
+    var showsOptionsBar: Bool { layout.optionsBarVisible && chrome != .allHidden }
+    var showsFilmstrip: Bool { layout.filmstripVisible && chrome != .allHidden }
+    var showsFloating: Bool { chrome == .normal }
+
+    /// A dock shows when it's switched on and has panels (or while a panel is dragged, as a drop zone).
+    func showsDock(_ side: DockSide) -> Bool {
+        let d = layout.dock(side)
+        return chrome == .normal && d.visible && (!d.panels.isEmpty || drag != nil)
+    }
+
+    // MARK: Changing
+
+    /// Changes the active workspace's layout; it is saved into that workspace.
+    func update(animated: Bool = true, _ body: (inout WorkspaceLayout) -> Void) {
+        var l = store.layout
+        body(&l)
+        guard l != store.layout else { return }
+        if animated {
+            withAnimation(.easeOut(duration: 0.12)) { store.layout = l }
+        } else {
+            store.layout = l
+        }
+        changed()
+    }
+
+    private func changeStore(_ body: (inout WorkspaceStore) -> Void) {
+        var s = store
+        body(&s)
+        guard s != store else { return }
+        store = s
+        changed()
+    }
+
+    private func changed() {
+        scheduleSave()
+        FloatingPanels.shared.sync()
+    }
+
+    func switchMode(_ m: WorkspaceMode) { changeStore { $0.switchMode(m) } }
+    func switchTo(_ name: String, mode: WorkspaceMode? = nil) { changeStore { _ = $0.switchTo(name, mode: mode) } }
+    func resetCurrent() { changeStore { $0.reset() } }
+    func saveNew(_ name: String) { changeStore { _ = $0.saveNew(name) } }
+    func delete(_ name: String) { changeStore { _ = $0.delete(name) } }
+    func customNames(_ m: WorkspaceMode) -> [String] { store.custom.filter { $0.mode == m }.map(\.name) }
+
+    func toggleChrome(_ c: Chrome) {
+        chrome = chrome == c ? .normal : c
+        FloatingPanels.shared.sync()
+    }
+
+    /// Shows a panel (and its dock) or hides it.
+    func toggle(_ id: String) {
+        if chrome != .normal { chrome = .normal }
+        update { $0.toggle(id) }
+    }
+
+    func toggleDock(_ side: DockSide) {
+        if chrome != .normal { chrome = .normal; if layout.dock(side).visible { FloatingPanels.shared.sync(); return } }
+        update(animated: false) { $0.setDockVisible(side, !$0.dock(side).visible) }
+    }
+
+    func float(_ id: String, at frame: PanelFrame? = nil) {
+        update { $0.float(id, frame: frame ?? self.defaultFloatFrame(for: id)) }
+    }
+
+    /// A new floating window sits over the top right of the photo, as wide as its dock.
+    private func defaultFloatFrame(for id: String) -> PanelFrame? {
+        guard let w = Self.mainWindow else { return nil }
+        let width = layout.dock(layout.homeDock(of: id)).width
+        let r = w.frame
+        return PanelFrame(x: r.maxX - width - 360, y: r.maxY - 520, width: width, height: 440)
+    }
+
+    // MARK: Dragging panels
+
+    func dragMoved(_ id: String, to p: CGPoint) {
+        var d = PanelDrag(id: id, location: p, target: target(at: p, dragging: id))
+        if drag == nil { d.location = p }
+        drag = d
+    }
+
+    func dragEnded(at p: CGPoint) {
+        guard let d = drag else { return }
+        let t = target(at: p, dragging: d.id)
+        drag = nil
+        switch t {
+        case .dock(let side, let before, _):
+            update { $0.move(d.id, to: side, before: before) }
+        case .float:
+            let width = layout.dock(layout.homeDock(of: d.id)).width
+            var frame: PanelFrame?
+            if let w = Self.mainWindow {
+                // the drop point in screen coordinates; the window's title bar sits on it
+                let local = NSPoint(x: p.x, y: w.contentLayoutRect.maxY - p.y)
+                let s = w.convertPoint(toScreen: local)
+                frame = PanelFrame(x: s.x - 40, y: s.y - 420 + 12, width: width, height: 420)
+            }
+            float(d.id, at: frame)
+        }
+    }
+
+    /// Where a panel dropped at `p` goes: the dock under the pointer, before the first card whose
+    /// middle is below it; anywhere else it floats.
+    func target(at p: CGPoint, dragging id: String) -> PanelDrag.Target {
+        for side in DockSide.allCases {
+            guard let f = dockFrames[side], f.contains(p) else { continue }
+            let ids = layout.dock(side).panels.filter { cardFrames[$0] != nil }
+            let frames = ids.compactMap { cardFrames[$0] }
+            let i = WorkspaceLayout.dropIndex(pointerY: p.y, cardMidYs: frames.map { Double($0.midY) })
+            let y = i < frames.count ? frames[i].minY - 5 : (frames.last.map { $0.maxY + 5 } ?? f.minY + 60)
+            return .dock(side, before: i < ids.count ? ids[i] : nil, y: y)
+        }
+        return .float
+    }
+
+    // MARK: Saving
+
+    private func scheduleSave() {
+        guard persist else { return }
+        saveTask?.cancel()
+        saveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            saveNow()
+        }
+    }
+
+    func saveNow() {
+        guard persist, let data = try? store.encoded() else { return }
+        UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+    }
+
+    /// Panels folded before workspaces existed stay folded (their old per-title keys).
+    private func migrateCollapsedPanels() {
+        let titles: [String: [String]] = [
+            PanelID.presets: ["Presets"], PanelID.basic: ["Basic"], PanelID.toneCurve: ["Tone Curve"],
+            PanelID.hsl: ["HSL / Color", "B&W"], PanelID.pointColor: ["Point Color"], PanelID.colorGrading: ["Color Grading"],
+            PanelID.detail: ["Detail"], PanelID.lens: ["Lens Corrections"], PanelID.transform: ["Transform"],
+            PanelID.effects: ["Effects"], PanelID.calibration: ["Calibration"], PanelID.crop: ["Crop"],
+            PanelID.snapshots: ["Snapshots"], PanelID.history: ["History"],
+        ]
+        let d = UserDefaults.standard
+        let folded = Set(titles.filter { $0.value.contains { d.bool(forKey: "panel.collapsed.\($0)") } }.map(\.key))
+        guard !folded.isEmpty else { return }
+        for b in WorkspaceLayout.builtIns {
+            var l = b.layout
+            l.collapsed.formUnion(folded)
+            store.states[WorkspaceStore.key(b.mode, b.name)] = l
+        }
+    }
+
+    /// The main editing window (not a floating panel or a sheet).
+    static var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.isVisible && !($0 is NSPanel) && $0.contentView?.className.contains("Hosting") == true }
+    }
+}
+
+// MARK: - The panel menu
+
+/// The ⋯ menu on a panel's header (and its right-click menu): move, float, dock, close.
+struct PanelMenu: View {
+    let id: String
+    let floating: Bool
+
+    var body: some View {
+        Menu {
+            PanelMenuItems(id: id, floating: floating)
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Move, float or close this panel")
+    }
+}
+
+struct PanelMenuItems: View {
+    let id: String
+    let floating: Bool
+    private var ws: WorkspaceController { .shared }
+
+    var body: some View {
+        let placement = ws.layout.placement(of: id)
+        ForEach(DockSide.allCases, id: \.self) { side in
+            if placement != .docked(side, index: ws.layout.dock(side).panels.firstIndex(of: id) ?? -1) {
+                Button("Move to \(side.label) Panel") { ws.update { $0.move(id, to: side) } }
+            }
+        }
+        if floating {
+            Button("Dock") { ws.update { $0.dockPanel(id) } }
+        } else {
+            Button("Float in Window") { ws.float(id) }
+            Button(ws.layout.collapsed.contains(id) ? "Expand" : "Collapse") {
+                ws.update(animated: false) { $0.toggleCollapsed(id) }
+            }
+        }
+        Divider()
+        Button("Close") { ws.update { $0.close(id) } }
+    }
+}

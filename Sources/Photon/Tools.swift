@@ -260,6 +260,9 @@ struct OptionsBar: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 34)
+        // never wider than the photo column: a long set of options is cut off, not pushed out
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .background(Color(white: 0.14))
         .disabled(model.source == nil)
     }
