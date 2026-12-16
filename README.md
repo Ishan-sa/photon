@@ -17,8 +17,17 @@ The window has four parts:
 
 - **Left:** the tool bar.
 - **Above the photo:** the tool's options.
-- **Right:** the Layers panel. The bottom row, **Develop**, is the photo itself: Basic, Transform and Crop. Every layer above it is an adjustment layer with its own blend mode, opacity and mask.
+- **Right:** the Layers panel. The bottom row, **Develop**, is the photo itself: Basic, HSL / Color, Detail, Transform and Crop. Click a section's title to fold it away. Every layer above it is an adjustment layer with its own blend mode, opacity and mask.
 - **Bottom:** the filmstrip.
+
+### Develop panels
+
+- **Basic:** white balance, exposure, contrast, highlights, shadows, whites, blacks, vibrance and saturation.
+- **HSL / Color:** change the hue, saturation or luminance of one colour (red, orange, yellow, green, aqua, blue, purple, magenta) without touching the rest. Neighbouring colours blend smoothly, and greys are left alone.
+- **Detail:**
+  - *Sharpening:* Amount, Radius, Detail (low stops halos, high brings out texture) and Masking (high sharpens edges only, so skin and skies stay smooth).
+  - *Noise Reduction:* Luminance smooths grain while keeping edges. Color removes coloured speckles without letting colours bleed across edges.
+  - Judge both at 100% (⌘1). The fitted view is a smaller preview where fine detail doesn't show.
 
 ### Tools
 
