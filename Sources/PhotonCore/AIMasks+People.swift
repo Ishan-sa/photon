@@ -327,7 +327,18 @@ extension AIMasks {
             switch part {
             case .body: break
             case .face:
-                add(refined(oval * P * skin * features.map { 1 - $0 }))
+                // fill holes inside the face (highlights, freckles, a beauty spot) before taking the
+                // features back out
+                var f = oval * P * skin
+                let holes = MaskPlane.components(f.v.map { $0 < 0.5 }, w, h)
+                var inside = holes.size.map { _ in true }
+                for i in 0..<(w * h) where holes.label[i] >= 0 && oval.v[i] < 0.5 { inside[Int(holes.label[i])] = false }
+                let ovalArea = Int(oval.sum)
+                for i in 0..<(w * h) where holes.label[i] >= 0 {
+                    let c = Int(holes.label[i])
+                    if inside[c] && holes.size[c] < ovalArea / 25 { f.v[i] = max(f.v[i], P.v[i]) }
+                }
+                add(refined(f * features.map { 1 - $0 }))
             case .skin:
                 let notFace = oval.dilated(max(1, w / 400)).map { 1 - $0 }
                 add(refined(P * skin * notFace))

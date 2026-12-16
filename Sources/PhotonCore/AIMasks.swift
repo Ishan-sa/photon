@@ -130,7 +130,7 @@ public enum AIMasks {
                             width: p.rect.width * ext.width, height: p.rect.height * ext.height)
         let sx = target.width / m.extent.width, sy = target.height / m.extent.height
         var placed: CIImage
-        if max(sx, sy) > 1.5, useEdgeUpsample {
+        if max(sx, sy) > 1.5 {
             // scaling up a lot: let the photo's own edges guide the upsample
             let guide = base.cropped(to: target).transformed(by: CGAffineTransform(translationX: -target.minX, y: -target.minY))
             placed = guide.applyingFilter("CIEdgePreserveUpsampleFilter", parameters: [
@@ -144,9 +144,6 @@ public enum AIMasks {
         placed = placed.cropped(to: target)
         return placed.composited(over: black(ext)).cropped(to: ext)
     }
-
-    /// Edge-preserving upsampling when a mask is scaled up onto a big photo (tests turn it off to compare).
-    nonisolated(unsafe) static var useEdgeUpsample = true
 
     // MARK: Vision helpers
 
