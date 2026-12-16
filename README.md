@@ -26,6 +26,9 @@ The window has four parts:
 | Z | Zoom: click to switch between Fit and 100% |
 | C | Crop |
 | U | Upright guides: drag along edges that should be straight, then press **Straighten** |
+| Q | Remove: paint over something and let go; the chosen engine fills it |
+| J | Healing Brush: ⌥-click a source and paint, or just paint and it finds a source |
+| S | Clone Stamp: ⌥-click a source, then paint (Aligned keeps the offset) |
 | B | Mask brush |
 | E | Mask eraser |
 | G | Linear gradient mask |
@@ -55,6 +58,31 @@ Mask sources:
 - colour range
 
 Each mask can be inverted and has a density setting.
+
+### Remove and Generative Fill
+
+The Remove tool (Q) works with any of these engines, picked in its options bar:
+
+| Engine | Needs | Prompts | Notes |
+| --- | --- | --- | --- |
+| Content-Aware | nothing | no | Built in, no AI, offline. Best on texture: sky, grass, walls, floors |
+| LaMa (on this Mac) | a one-time download of about 220 MB | no | Open-source AI removal (Apache 2.0) on your own Mac: free, private, offline |
+| OpenAI / Google Gemini / fal.ai FLUX Fill | your own API key | yes | Type what to add ("a plant") or leave the prompt blank to remove |
+| Custom server | a URL | yes | Your own model, e.g. a self-hosted inpainting server |
+
+Set the engines up in **Photon ▸ Settings ▸ AI & Remove**. Keys stay in the macOS Keychain.
+
+How engines handle your photo:
+- Only the area around the selection goes to an engine. It is scaled to the engine's size, filled, and blended back into the full-resolution photo.
+- Fills are saved as images in a hidden `.<photo>.photon` folder next to the photo, so they're undoable and they export.
+
+A custom server receives `POST` JSON in this form:
+
+```json
+{ "image": "<base64 PNG>", "mask": "<base64 PNG, white = fill>", "prompt": "optional" }
+```
+
+It should reply with the image itself, or with JSON like `{ "image": "<base64>" }`.
 
 ### Other keys
 
