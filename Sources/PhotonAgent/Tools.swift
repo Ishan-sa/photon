@@ -233,6 +233,7 @@ public enum Tools {
              ], required: [], positionals: ["paths"], aliases: [:], run: Operations.export),
     ] + DocTools.all + DocStyleTools.all
         + DocFilterTools.all   // smart filters
+        + DocLensProfileTools.all   // lens correction profiles
         + DocLiquifyTools.all  // liquify
         + RatingTools.all      // ratings, flags, colour labels
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
