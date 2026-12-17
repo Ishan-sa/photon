@@ -147,16 +147,20 @@ extension LayerTransform {
         return H
     }
 
-    /// A content px point on the canvas.
-    public func toCanvas(_ p: CGPoint, content: CGSize) -> CGPoint {
-        guard isDistorted else { return p.applying(affine(content: content)) }
-        return homography(content: content).map(p) ?? p.applying(affine(content: content))
+    /// A content px point on the canvas (through the warp first, unless `warp` is false).
+    public func toCanvas(_ p: CGPoint, content: CGSize, warp: Bool = true) -> CGPoint {
+        let q = warp ? warped(p, content: content) : p
+        guard isDistorted else { return q.applying(affine(content: content)) }
+        return homography(content: content).map(q) ?? q.applying(affine(content: content))
     }
 
-    /// A canvas px point in the content's own px (nil where the content's plane can't reach it).
-    public func toContent(_ p: CGPoint, content: CGSize) -> CGPoint? {
-        guard isDistorted else { return p.applying(affine(content: content).inverted()) }
-        return homography(content: content).inverse().map(p)
+    /// A canvas px point in the content's own px (nil where the content's plane can't reach it,
+    /// or a warp can't be undone there). Through the warp too, unless `warp` is false.
+    public func toContent(_ p: CGPoint, content: CGSize, warp: Bool = true) -> CGPoint? {
+        let q: CGPoint?
+        if isDistorted { q = homography(content: content).inverse().map(p) } else { q = p.applying(affine(content: content).inverted()) }
+        guard let q else { return nil }
+        return warp ? unwarped(q, content: content) : q
     }
 
     /// The same placement with its corners moved to `q` (canvas px, top-left, top-right,
@@ -189,7 +193,7 @@ extension LayerTransform {
         let old = corners(content: content)
         let mapped = old.compactMap { H.map($0) }
         guard mapped.count == 4 else { return self }
-        let centre = toCanvas(CGPoint(x: content.width / 2, y: content.height / 2), content: content)
+        let centre = toCanvas(CGPoint(x: content.width / 2, y: content.height / 2), content: content, warp: false)
         var t = undistorted.applying(H.affine ?? H.tangent(at: centre))
         // keep the distortion when the map is affine and similar (no new skew): only re-measure it
         if let s = t.settingCorners(mapped, content: content) { t = s } else { return self }

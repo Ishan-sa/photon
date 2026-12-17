@@ -241,10 +241,15 @@ public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
     /// before scale and rotation. The content maps onto the canvas by the projective map that takes
     /// its rectangle to the moved corners. nil (or absent in the file) = no distortion.
     public var distortion: [Double]?
+    /// Free Transform ▸ Warp (phase 4): a Bézier patch over the content box, applied to the
+    /// content before the placement (see Warp.swift). nil (or absent in the file) = no warp.
+    public var warp: LayerWarp?
 
-    public init(x: Double, y: Double, scaleX: Double = 1, scaleY: Double = 1, rotation: Double = 0, distortion: [Double]? = nil) {
+    public init(x: Double, y: Double, scaleX: Double = 1, scaleY: Double = 1, rotation: Double = 0, distortion: [Double]? = nil,
+                warp: LayerWarp? = nil) {
         self.x = x; self.y = y; self.scaleX = scaleX; self.scaleY = scaleY; self.rotation = rotation
         self.distortion = LayerTransform.validDistortion(distortion)
+        self.warp = warp
     }
 
     public init(from decoder: Decoder) throws {
@@ -255,6 +260,7 @@ public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
         scaleY = (try? c.decodeIfPresent(Double.self, forKey: .scaleY)) ?? 1
         rotation = (try? c.decodeIfPresent(Double.self, forKey: .rotation)) ?? 0
         distortion = LayerTransform.validDistortion((try? c.decodeIfPresent([Double].self, forKey: .distortion)) ?? nil)
+        warp = (try? c.decodeIfPresent(LayerWarp.self, forKey: .warp)) ?? nil
     }
 
     /// 8 finite numbers, not all ~0; anything else is no distortion.
@@ -291,8 +297,9 @@ public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
             .enumerated().map { i, p in CGPoint(x: p.x + d[i * 2], y: p.y + d[i * 2 + 1]).applying(a) }
     }
 
-    /// Axis-aligned bounds on the canvas.
+    /// Axis-aligned bounds on the canvas (a warp's bent outline included).
     public func bounds(content: CGSize) -> CGRect {
+        if isWarped { return Quad.bounds(warpedOutline(content: content, steps: 16)) }
         guard isDistorted else { return CGRect(origin: .zero, size: content).applying(affine(content: content)) }
         let c = corners(content: content)
         let xs = c.map(\.x), ys = c.map(\.y)
@@ -558,6 +565,8 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     public var spaceBefore: Double = 0
     public var spaceAfter: Double = 0
     public var hyphenate = false
+    /// Type ▸ Warp Text (phase 4): a live warp; the text stays editable. nil = none.
+    public var warp: LayerWarp?
     public init(runs: [TextRun], transform: LayerTransform) { self.runs = runs; self.transform = transform }
     public var plainText: String { runs.map(\.text).joined() }
     public var isParagraph: Bool { boxWidth != nil && boxHeight != nil }
@@ -565,6 +574,7 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case runs, boxWidth, boxHeight, alignment, transform
         case orientation, antiAlias, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter, hyphenate
+        case warp
     }
 
     public init(from decoder: Decoder) throws {
@@ -577,6 +587,7 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
         alignment = v(.alignment, alignment); orientation = v(.orientation, orientation); antiAlias = v(.antiAlias, antiAlias)
         indentLeft = v(.indentLeft, indentLeft); indentRight = v(.indentRight, indentRight); indentFirst = v(.indentFirst, indentFirst)
         spaceBefore = v(.spaceBefore, spaceBefore); spaceAfter = v(.spaceAfter, spaceAfter); hyphenate = v(.hyphenate, hyphenate)
+        warp = (try? c.decodeIfPresent(LayerWarp.self, forKey: .warp)) ?? nil
     }
 }
 

@@ -24,9 +24,9 @@ extension LayerTransform {
         var lin = m; lin.tx = 0; lin.ty = 0
         let l = linear.concatenating(lin)
         let d = LayerTransform.decompose(l, preferFlipX: scaleX < 0 || (scaleX >= 0 && scaleY >= 0))
-        // a distortion lives in the content's own px, so it rides along unchanged
+        // a distortion and a warp live in the content's own px, so they ride along unchanged
         return LayerTransform(x: Double(c.x), y: Double(c.y), scaleX: d.scaleX, scaleY: d.scaleY, rotation: d.rotation,
-                              distortion: distortion)
+                              distortion: distortion, warp: warp)
     }
 
     /// Splits a 2×2 map into rotation (degrees, −180…180) and scales. With a reflection, one
@@ -218,7 +218,7 @@ extension PhotonDocument {
     /// Where a layer sits on the canvas (axis-aligned), from its transform; a group is the union
     /// of its children. nil for full-canvas kinds (adjustment, fill) and empty groups.
     public func bounds(of layer: DocLayer) -> CGRect? {
-        if let t = layer.content.transform { return t.bounds(content: DocumentRenderer.contentSize(of: layer, in: self)) }
+        if let t = layer.content.placement { return t.bounds(content: DocumentRenderer.contentSize(of: layer, in: self)) }
         if layer.isGroup {
             return layer.children.compactMap { bounds(of: $0) }.reduce(nil) { acc, b in acc.map { $0.union(b) } ?? b }
         }
@@ -255,9 +255,9 @@ extension PhotonDocument {
         func hit(_ ls: [DocLayer]) -> UUID? {
             for l in ls.reversed() where l.visible {
                 if l.isGroup { if let h = hit(l.children) { return h }; continue }
-                if let t = l.content.transform {
+                if let t = l.content.placement {
                     let size = DocumentRenderer.contentSize(of: l, in: self)
-                    if t.isDistorted {
+                    if t.isDistorted && !t.isWarped {
                         if Quad.contains(t.corners(content: size), p) { return l.id }
                     } else if let q = t.toContent(p, content: size), q.x >= 0, q.y >= 0, q.x <= size.width, q.y <= size.height {
                         return l.id

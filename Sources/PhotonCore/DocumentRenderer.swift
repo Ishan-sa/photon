@@ -517,18 +517,43 @@ final class DocumentRenderPass {
         var projective: Matrix3?
         /// …and content px → canvas px (top-left origin), at 100%.
         var contentProjective: Matrix3?
+        /// Warp: the content goes through a patch before the placement (`toCanvas` is then only
+        /// the placement's affine part, `contentProjective` the placement).
+        var warp: SpaceWarp?
 
         /// An image in raster space (a linked mask) placed on the canvas `extent`.
         func toCanvas(_ img: CIImage, extent: CGRect) -> CIImage {
+            if let w = warp {
+                return DocPatchWarp.apply(img, patch: w.patch, uvToSource: w.uvToRaster, contentToOutput: w.P,
+                                          domain: CGRect(x: 0, y: 0, width: 1, height: 1), extent: extent, sourceRect: box)
+            }
             guard let P = projective else { return img.transformed(by: toCanvas).cropped(to: extent) }
             return DocWarp.apply(img, P, extent: extent, sourceRect: box)
         }
 
         /// The canvas (`img`, at scale) seen in raster space, over `box`.
         func fromCanvas(_ img: CIImage) -> CIImage {
+            if let w = warp {
+                return DocPatchWarp.pull(img, patch: w.patch, destToUV: w.uvToRaster.inverted(), contentToSource: w.P, extent: box)
+            }
             guard let P = projective else { return img.transformed(by: toCanvas.inverted()).cropped(to: box) }
             return DocWarp.apply(img, P.inverse(), extent: box)
         }
+
+        /// Covers only part of the canvas in a non-affine way (a mask there is black elsewhere).
+        var isBent: Bool { projective != nil || warp != nil }
+    }
+
+    /// A warped layer's maps (see WarpRender.swift).
+    struct SpaceWarp {
+        /// The patch in content px.
+        var patch: WarpPatch
+        /// Warped content px → canvas CI px at scale.
+        var P: Matrix3
+        /// uv → raster px.
+        var uvToRaster: CGAffineTransform
+        /// The content box, px.
+        var size: CGSize
     }
 
     struct Raster {
@@ -551,8 +576,9 @@ final class DocumentRenderPass {
         case .group:
             return Content(placed: composite(l.children, onto: clear), space: nil)
         case .image, .paint, .text, .shape:
-            guard let t = l.content.transform,
-                  let ras = raster(l, need: s * Self.placementScale(t, content: DocumentRenderer.contentSize(of: l, in: doc))) else { return nil }
+            guard let t = l.content.placement,
+                  var ras = raster(l, need: s * Self.placementScale(t, content: DocumentRenderer.contentSize(of: l, in: doc))) else { return nil }
+            ras.transform = t   // with Warp Text
             return placed(ras)
         }
     }
@@ -568,6 +594,18 @@ final class DocumentRenderPass {
         let toCI = CGAffineTransform(a: s, b: 0, c: 0, d: -s, tx: 0, ty: s * CGFloat(doc.canvas.height))
         let M = toContent.concatenating(A).concatenating(toCI)
         let box = CGRect(x: -R.minX * rx, y: (R.maxY - ras.size.height) * ry, width: ras.size.width * rx, height: ras.size.height * ry)
+        if let W = ras.transform.warpPatch(content: ras.size), ras.size.width > 0, ras.size.height > 0 {
+            // Warp: the content through its patch, then the placement (projective when distorted)
+            let Hc = ras.transform.homography(content: ras.size)
+            let P = Matrix3(toCI) * Hc
+            let Wpx = W.scaled(to: ras.size)
+            let uvToRaster = CGAffineTransform(scaleX: ras.size.width, y: ras.size.height).concatenating(toContent.inverted())
+            let dom = CGRect(x: R.minX / ras.size.width, y: R.minY / ras.size.height,
+                             width: R.width / ras.size.width, height: R.height / ras.size.height).insetBy(dx: -0.002, dy: -0.002)
+            let img = DocPatchWarp.apply(ras.image, patch: Wpx, uvToSource: uvToRaster, contentToOutput: P, domain: dom, extent: canvas)
+            return Content(placed: img, space: Space(box: box, toCanvas: M, contentToCanvas: A, own: ras.own, contentProjective: Hc,
+                                                      warp: SpaceWarp(patch: Wpx, P: P, uvToRaster: uvToRaster, size: ras.size)))
+        }
         if ras.transform.isDistorted {
             // Skew / Distort / Perspective: the content's rectangle onto its quad, projectively
             let Hc = ras.transform.homography(content: ras.size)
@@ -582,6 +620,12 @@ final class DocumentRenderPass {
 
     /// Canvas px per content px the placement needs at most (perspective magnifies one side).
     static func placementScale(_ t: LayerTransform, content: CGSize) -> CGFloat {
+        if let W = t.warpPatch(content: content) {
+            // a warp stretches some of the content (the outer edge of an arc…)
+            let st = W.maxStretch()
+            var u = t; u.warp = nil
+            return placementScale(u, content: content) * CGFloat(min(max(st.u, st.v, 1), 8))
+        }
         let base = CGFloat(max(abs(t.scaleX), abs(t.scaleY)))
         guard t.isDistorted, content.width > 0, content.height > 0 else { return base }
         let q = t.corners(content: content)
@@ -625,6 +669,7 @@ final class DocumentRenderPass {
             let rt = DocumentRenderer.textBucket(need, area: rect.width * rect.height)
             var key = t
             key.transform = LayerTransform(x: 0, y: 0)
+            key.warp = nil   // the warp bends the drawn text afterwards
             var hh = Hasher()
             hh.combine("text"); hh.combine(key); hh.combine(doc.canvas.ppi); hh.combine(rt)
             let img = drawn(hh.finalize(), cost: Int(rect.width * rect.height * rt * rt * 4)) {
@@ -710,8 +755,8 @@ final class DocumentRenderPass {
             let base = (sp.own ?? sp.fromCanvas(DocKernels.decode(acc))).cropped(to: sp.box)
             m = sp.toCanvas(MaskRenderer.render(lm.mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) }, key: key, rasters: r.maskLoader)
                 .clampedToExtent(), extent: canvas)
-            // a distorted layer's mask covers only its quad (the layer has no pixels elsewhere)
-            if sp.projective != nil { m = m.composited(over: CIImage(color: .black)).cropped(to: canvas) }
+            // a distorted or warped layer's mask covers only its quad (the layer has no pixels elsewhere)
+            if sp.isBent { m = m.composited(over: CIImage(color: .black)).cropped(to: canvas) }
         } else {
             // the whole canvas (a placed layer's own extent is only its footprint): the mask's space
             let base = DocKernels.decode(c?.space?.own != nil ? c!.placed : acc).composited(over: clear).cropped(to: canvas)
@@ -732,7 +777,12 @@ final class DocumentRenderPass {
         let t = vm.linked ? (c?.space?.contentToCanvas ?? .identity) : .identity
         // path → canvas px at scale (top-left); a distorted layer's linked path goes through its homography
         let path: VectorPath
-        if vm.linked, let Hc = c?.space?.contentProjective {
+        if vm.linked, let w = c?.space?.warp, let Hc = c?.space?.contentProjective {
+            // warped: through the patch (content px → warped content px), then the placement
+            let W = w.patch, size = w.size
+            let bent = vm.path.mapped { p in W.point(Double(p.x / max(size.width, 1e-9)), Double(p.y / max(size.height, 1e-9))) }
+            path = bent.applying(Matrix3(CGAffineTransform(scaleX: s, y: s)) * Hc)
+        } else if vm.linked, let Hc = c?.space?.contentProjective {
             path = vm.path.applying(Matrix3(CGAffineTransform(scaleX: s, y: s)) * Hc)
         } else {
             path = vm.path.applying(t.concatenating(CGAffineTransform(scaleX: s, y: s)))

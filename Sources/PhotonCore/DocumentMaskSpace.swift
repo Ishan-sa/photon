@@ -94,7 +94,10 @@ public enum DocumentMaskOps {
     public static func setVectorMaskLinked(_ linked: Bool, layer l: inout DocLayer, in doc: PhotonDocument) throws {
         guard var vm = l.vectorMask else { throw MaskError.noMask("“\(l.name)” has no vector mask.") }
         guard vm.linked != linked else { return }
-        if let t = l.content.transform {
+        if let t = l.content.placement, t.isWarped {
+            let size = DocumentRenderer.contentSize(of: l, in: doc)   // through the warp too
+            vm.path = linked ? vm.path.mapped { t.toContent($0, content: size) ?? $0 } : vm.path.mapped { t.toCanvas($0, content: size) }
+        } else if let t = l.content.transform {
             let h = t.homography(content: DocumentRenderer.contentSize(of: l, in: doc))   // projective when distorted
             vm.path = vm.path.applying(linked ? h.inverse() : h)
         }
