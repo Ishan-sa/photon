@@ -209,7 +209,7 @@ extension LibraryModel {
     func confirmRemovePhotos() {
         let targets = stackTargets
         guard !targets.isEmpty else { return }
-        if targets.allSatisfy(\.isVirtualCopy), targets.count == 1 { confirmRemoveVirtualCopy(targets[0].id); return }
+        if targets.allSatisfy(\.isVirtualCopy), targets.count == 1, !LRSystem.harness { confirmRemoveVirtualCopy(targets[0].id); return }
         let photos = targets.filter { !$0.isVirtualCopy }
         let copies = targets.filter(\.isVirtualCopy)
         let a = NSAlert()
