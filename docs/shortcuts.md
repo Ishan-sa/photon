@@ -312,6 +312,7 @@ Keys in Lightroom mode never fire in Photoshop mode, and vice versa.
 | ⇧-click | Paint a straight line from the last point |
 | ⌥ (brush) | Temporary eyedropper |
 | ⌥-click (clone/heal) | Set the source |
+| ⌥-drag (eraser) | Erase to History (paints the History Brush source back) |
 | , / . | Previous / next brush preset |
 
 ### Free Transform
