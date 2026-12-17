@@ -239,6 +239,7 @@ To run it from a build instead, use `swift build -c release --product photon-mcp
 | `list_snapshots` / `create_snapshot` / `apply_snapshot` / `delete_snapshot` | `snapshots`, `create-snapshot <photo> [name]`, `apply-snapshot <photo> <name>`, `delete-snapshot` | Named versions of all settings, kept in the sidecar |
 | `reset` | `reset <photo>` | Remove all edits; a sidecar that holds snapshots stays, with default settings |
 | `reset_group` | `reset-group <photo> <group>` | Reset one Develop group (tone, presence, whiteBalance, hue, saturation, luminance, bwMix, sharpening, noiseReduction, vignette, grain, region), like Lightroom's ⌥-click on its label |
+| `targeted_adjust` | `target-adjust <photo> <kind> --at x,y --amount n` | Lightroom's Targeted Adjustment Tool: the tone curve region (toneCurve) or HSL / B&W Mix bands (hue, saturation, luminance, bwMix) of what's at that point move by `amount` |
 
 `photon-cli <command> --help` shows each command's options.
 

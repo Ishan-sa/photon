@@ -244,6 +244,7 @@ public enum Tools {
         + DocActionTools.all    // actions
         + DocBlendTools.all     // blend modes
         + ResetGroupTools.all   // Develop group resets (Reset Tone…)
+        + TargetedAdjustTools.all   // the Targeted Adjustment Tool
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly
