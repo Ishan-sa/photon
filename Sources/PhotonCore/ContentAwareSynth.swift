@@ -164,6 +164,14 @@ public enum ContentAwareSynth {
 
             var newNNF = [Int](repeating: -1, count: W * H)
             let coarse = li < levels.count - 1 ? levels[li + 1] : nil
+            // the hole starts as the coarser level's result (never what was there before)
+            if let c = coarse {
+                for y in 0..<L.th { for x in 0..<L.tw where L.hole[y * W + x] {
+                    let cx = min(c.w - 1, x / 2), cy = min(c.h - 1, y / 2)
+                    let s = (cy * c.w + cx) * 3, d = (y * W + x) * 3
+                    L.rgb[d] = c.rgb[s]; L.rgb[d + 1] = c.rgb[s + 1]; L.rgb[d + 2] = c.rgb[s + 2]
+                } }
+            }
             for t in targets {
                 var q = -1
                 if let c = coarse, !nnf.isEmpty {
@@ -488,12 +496,40 @@ public enum ContentAwareSynth {
     // MARK: Sampling areas
 
     /// Photoshop's Auto sampling: the surroundings of the hole, a band about as wide as the hole
-    /// (at least `minBand` px), inside the picture.
-    public static func autoSample(hole: [Bool], width w: Int, height h: Int, minBand: Float = 16) -> [Bool] {
+    /// (at least `minBand` px), inside the picture. Given the picture, parts of the band that look
+    /// nothing like the hole's immediate surroundings (a car next to the tarmac being filled) are
+    /// left out, as long as enough of the band stays.
+    public static func autoSample(hole: [Bool], width w: Int, height h: Int, minBand: Float = 16, image: CAImage? = nil) -> [Bool] {
         guard let b = CAMask.bounds(hole.map { $0 ? 1 : 0 }, width: w, height: h) else { return [Bool](repeating: true, count: w * h) }
         let band = max(minBand, Float(max(b.width, b.height)) * 0.9)
-        let grown = CAMask.dilate(hole, width: w, height: h, radius: band)
-        return (0..<(w * h)).map { grown[$0] && !hole[$0] }
+        let dist = CAMask.distance(to: hole, width: w, height: h)
+        let area = (0..<(w * h)).map { !hole[$0] && dist[$0] <= band }
+        guard let img = image, img.width == w, img.height == h else { return area }
+        // the colour right around the hole
+        let ringWidth = max(3, band * 0.15)
+        var mean: (Float, Float, Float) = (0, 0, 0), n: Float = 0
+        for i in 0..<(w * h) where !hole[i] && dist[i] <= ringWidth {
+            mean.0 += img.rgb[i * 3]; mean.1 += img.rgb[i * 3 + 1]; mean.2 += img.rgb[i * 3 + 2]; n += 1
+        }
+        guard n > 0 else { return area }
+        mean = (mean.0 / n, mean.1 / n, mean.2 / n)
+        var v: Float = 0
+        for i in 0..<(w * h) where !hole[i] && dist[i] <= ringWidth {
+            let d0 = img.rgb[i * 3] - mean.0, d1 = img.rgb[i * 3 + 1] - mean.1, d2 = img.rgb[i * 3 + 2] - mean.2
+            v += d0 * d0 + d1 * d1 + d2 * d2
+        }
+        let sd = (v / n).squareRoot()
+        let limit = max(0.12, 2.5 * sd)
+        // judged on a smoothed picture, so texture inside a similar area doesn't punch holes in it
+        let r = max(1, Int(band * 0.05))
+        let ch = (0..<3).map { c in CAMask.blur((0..<(w * h)).map { img.rgb[$0 * 3 + c] }, width: w, height: h, radius: r, passes: 1) }
+        var similar = area
+        for i in 0..<(w * h) where area[i] && dist[i] > ringWidth {
+            let d0 = ch[0][i] - mean.0, d1 = ch[1][i] - mean.1, d2 = ch[2][i] - mean.2
+            if (d0 * d0 + d1 * d1 + d2 * d2).squareRoot() > limit { similar[i] = false }
+        }
+        let kept = similar.filter { $0 }.count, all = area.filter { $0 }.count
+        return Float(kept) >= Float(all) * 0.3 ? similar : area
     }
 
     /// Rectangular sampling: a box around the hole, the hole's size again on every side.

@@ -151,6 +151,7 @@ struct FillSheet: View {
         case foreground = "Foreground Color", background = "Background Color", color = "Color…"
         case black = "Black", gray = "50% Gray", white = "White"
         case pattern = "Pattern"                                   // patterns agent
+        case contentAware = "Content-Aware"                        // content-aware agent
         var id: String { rawValue }
     }
     @State private var contents: Contents = .foreground
@@ -174,13 +175,14 @@ struct FillSheet: View {
                 .font(.caption).foregroundStyle(.secondary)
             SheetButtons {
                 if contents == .pattern { doc.fillSelection(pattern: PatternUI.shared.fillPattern, opacity: opacity / 100); return }
+                if contents == .contentAware { ContentAwareFillWorkspace.quickFill(doc); return }   // a new layer, masked by the selection
                 let c: RGB = switch contents {
                 case .foreground: s.foreground
                 case .background: s.background
                 case .color: RGB(picked: color)
                 case .black: RGB(0, 0, 0)
                 case .gray: RGB(0.5, 0.5, 0.5)
-                case .white, .pattern: RGB(1, 1, 1)
+                case .white, .pattern, .contentAware: RGB(1, 1, 1)
                 }
                 doc.fillSelection(c, opacity: opacity / 100)
             }

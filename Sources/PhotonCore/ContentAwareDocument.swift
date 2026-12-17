@@ -37,7 +37,9 @@ public enum ContentAwareDocument {
 
     /// A canvas-sized pixel layer holding `img` (Core Image, canvas coordinates).
     static func bitmapLayer(_ img: CIImage, name: String, in d: PhotonDocument, renderer: DocumentRenderer) throws -> DocLayer {
-        guard let cg = renderer.cgImage(img.cropped(to: canvasRect(d)), colorSpace: d.canvas.colorSpace) else {
+        // over a clear canvas, so the bitmap is canvas-sized whatever the result's own extent
+        let full = img.composited(over: CIImage(color: .clear).cropped(to: canvasRect(d))).cropped(to: canvasRect(d))
+        guard let cg = renderer.cgImage(full, colorSpace: d.canvas.colorSpace) else {
             throw DocumentError.unreadable(renderer.package.directory, "couldn't render the content-aware result")
         }
         let asset = try renderer.package.addAsset(image: cg)

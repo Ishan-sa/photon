@@ -58,6 +58,23 @@ struct ContentAwareTests {
         #expect(err / n < 0.08, "column error \(err / n)")
     }
 
+    @Test func whatWasInTheHoleLeavesNoGhost() {
+        // a bright arrow-like blob on dark grainy tarmac: the fill must not keep a trace of it
+        let w = 90, h = 70
+        var img = Self.texture(w, h, seed: 21)
+        for i in 0..<(w * h) { for c in 0..<3 { img.rgb[i * 3 + c] = 0.15 + (img.rgb[i * 3 + c] - 0.5) * 0.1 } }
+        let blob = (0..<(w * h)).map { i -> Bool in let x = i % w, y = i / w; return abs(x - 45) + abs(y - 35) < 14 }
+        for i in 0..<(w * h) where blob[i] { img.rgb[i * 3] = 0.9; img.rgb[i * 3 + 1] = 0.9; img.rgb[i * 3 + 2] = 0.9 }
+        let hole = CAMask.dilate(blob, width: w, height: h, radius: 3)
+        for ca in ContentAwareFillSettings.ColorAdaptation.allCases {
+            var o = ContentAwareSynth.Options()
+            o.colorAdaptation = ca.strength
+            let out = ContentAwareSynth.fill(img, hole: hole, sample: ContentAwareSynth.autoSample(hole: hole, width: w, height: h), options: o)
+            let inside = Self.stats(out, { blob[$0] }).mean, around = Self.stats(out, { !hole[$0] }).mean
+            #expect(abs(inside - around) < 0.04, "\(ca): blob area \(inside) vs \(around)")
+        }
+    }
+
     @Test func fillOnlyCopiesFromTheSamplingArea() {
         // left half red, right half green; the hole is in the green half but only red may be sampled
         let w = 64, h = 40

@@ -91,6 +91,9 @@ struct PSCommands: Commands {
             PSMenuItem(id: "edit.fill")
             Button("Stroke…") { SelectionUI.shared.sheet = .stroke }.disabled(doc?.selection == nil)
             Divider()
+            // content-aware agent: Content-Aware Fill workspace, Content-Aware Scale (and the J tools' options bars)
+            let _ = ContentAwareToolOptions.install()
+            Button("Content-Aware Fill…") { ContentAwareFillWorkspace.open(doc) }.disabled(doc?.selection == nil || ContentAwareFillWorkspace.isOpen)
             PSMenuItem(id: "edit.contentAwareScale")
             Button("Define Pattern…") { DefinePatternDialog.run(doc) }.disabled(doc == nil)         // patterns agent
             Divider()
@@ -354,6 +357,7 @@ struct PSMenus: Commands {
         if CameraRawWindow.owns(e.window) { return false }                        // it handles its own keys
         if SmartFilterDialog.owns(e.window) { return false }                      // a filter dialog: its own fields and buttons
         if SelectAndMask.isOpen { return SelectAndMask.handleKey(e, down: down) }  // the workspace owns the keys while open
+        if ContentAwareFillWorkspace.isOpen { return ContentAwareFillWorkspace.handleKey(e, down: down) }   // content-aware agent
         // the shortcut list, Preferences and dialogs keep their keys (search fields, OK/Cancel)
         if PSShortcutsWindow.owns(e.window) || PSPreferencesWindow.owns(e.window) || PSDialog.isOpen || e.window?.sheetParent != nil { return false }
         let session = DocumentSession.shared

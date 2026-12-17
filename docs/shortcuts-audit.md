@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 161 checks).
 
-Rows: 152 — works 95, fixed 10, new feature 39, not applicable 8
+Rows: 152 — works 94, fixed 10, new feature 41, not applicable 7
 
 ## Tools
 
@@ -25,7 +25,7 @@ Rows: 152 — works 95, fixed 10, new feature 39, not applicable 8
 | W | Object Selection / Quick Selection / Magic Wand | works |  |
 | C | Crop Tool | works | Perspective Crop and Slice don't exist in Photon. |
 | I | Eyedropper Tool | works | Color Sampler, Ruler and Note don't exist in Photon. |
-| J | Spot Healing / Healing / Remove | works | Patch, Content-Aware Move and Red Eye don't exist; ⇧J cycles Photon's three. |
+| J | Spot Healing / Healing / Patch / Content-Aware Move / Red Eye / Remove | new feature | Patch, Content-Aware Move and Red Eye are new (Patch and Red Eye land on the Retouch layer, Content-Aware Move on a new layer); ⇧J cycles all six. |
 | B | Brush / Pencil | works | Color Replacement and Mixer Brush don't exist. |
 | S | Clone Stamp Tool | works | Pattern Stamp doesn't exist. |
 | Y | History Brush | not applicable | No History Brush: Photon's history keeps whole document states, not pixels to paint back. Y does nothing. |
@@ -80,7 +80,7 @@ Rows: 152 — works 95, fixed 10, new feature 39, not applicable 8
 | ⇧⌥Delete / ⇧⌘Delete | Fill with Foreground, Preserve Transparency / Fill with Background, Preserve Transparency | fixed | Was the plain fill; now only where the layer already has pixels. |
 | ⌘T | Free Transform | works |  |
 | ⇧⌘T | Transform Again | works |  |
-| ⌥⇧⌘C | Content-Aware Scale | not applicable | Photon has no Content-Aware Scale; the menu item shows disabled. |
+| ⌥⇧⌘C | Content-Aware Scale | new feature | Seam carving of the active layer: drag the handles, Return commits a new pixel layer (the original is hidden), Esc cancels. Protect: a saved selection or skin tones. |
 | ⌘K | Preferences… | new feature | Photoshop mode's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.) |
 | ⌥⇧⌘K | Keyboard Shortcuts… | new feature | A searchable list made from this table. |
 

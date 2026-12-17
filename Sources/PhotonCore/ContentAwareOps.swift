@@ -107,8 +107,10 @@ public enum ContentAwareFillOp {
             .intersection(CGRect(origin: .zero, size: canvas))
     }
 
+    /// `composite` (optional) lets Auto sampling leave out areas unlike the hole's surroundings.
     public static func plan(selection: CIImage, canvas: CGSize, settings: ContentAwareFillSettings,
-                            strokes: [ContentAwareSamplingStroke] = [], maxEdge: Int) throws -> Plan {
+                            strokes: [ContentAwareSamplingStroke] = [], maxEdge: Int, composite: CIImage? = nil,
+                            colorSpace: CGColorSpace? = nil) throws -> Plan {
         guard let sb = bounds(of: selection, canvas: canvas), sb.width >= 1, sb.height >= 1 else { throw ContentAwareError.noSelection }
         // context around the hole: as wide as the hole (Auto / Rectangular), plus painted sampling
         let band = max(24, max(sb.width, sb.height) * 1.0)
@@ -127,9 +129,10 @@ public enum ContentAwareFillOp {
         // edge shows fill, not the original
         let hole = CAMask.dilate(sel.map { $0 > 0.02 }, width: w, height: h, radius: max(1.5, Float(frame.k) * 2))
         let minBand = Float(max(8, 16 * frame.k))
+        let picture = composite.map { frame.picture($0, colorSpace: colorSpace) }
         var sample: [Bool]
         switch settings.sampling {
-        case .auto: sample = ContentAwareSynth.autoSample(hole: hole, width: w, height: h, minBand: minBand)
+        case .auto: sample = ContentAwareSynth.autoSample(hole: hole, width: w, height: h, minBand: minBand, image: picture)
         case .rectangular: sample = ContentAwareSynth.rectangularSample(hole: hole, width: w, height: h, minBand: minBand)
         case .custom: sample = [Bool](repeating: false, count: w * h)
         }
@@ -319,7 +322,7 @@ public enum ContentAwareMoveOp {
         // 1. Move: fill the hole the selection leaves
         var base = img
         if o.mode == .move {
-            let sample = ContentAwareSynth.autoSample(hole: src, width: w, height: h, minBand: Float(max(8, 16 * frame.k)))
+            let sample = ContentAwareSynth.autoSample(hole: src, width: w, height: h, minBand: Float(max(8, 16 * frame.k)), image: img)
             var opt = ContentAwareSynth.Options()
             opt.colorAdaptation = 0.45
             base = ContentAwareSynth.fill(img, hole: src, sample: sample, options: opt)
