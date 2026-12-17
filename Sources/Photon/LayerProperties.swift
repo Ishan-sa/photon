@@ -401,6 +401,8 @@ private struct MaskItemRow: View {
         case .background: "Background"
         case .people(let p): p.parts == [.body] ? "People" : "People: " + p.parts.map(\.rawValue).joined(separator: ", ")
         case .object: "Object"
+        case .path: "Selection"
+        case .raster: "Frozen mask"
         }
     }
 

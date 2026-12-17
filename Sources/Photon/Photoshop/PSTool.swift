@@ -1,0 +1,173 @@
+import PhotonCore
+import SwiftUI
+
+/// Photoshop mode's tools, in Photoshop's tool-bar groups with its single-key shortcuts.
+/// Pressing a group's key again (or ⇧+key) cycles through that group, as in Photoshop.
+/// `phase` says when a tool's behaviour ships; tools from later phases show but are disabled.
+enum PSTool: String, CaseIterable, Identifiable, Codable {
+    case move, artboard
+    case rectMarquee, ellipseMarquee
+    case lasso, polygonLasso
+    case objectSelection, quickSelection, magicWand
+    case crop
+    case eyedropper
+    case spotHealing, healing, remove
+    case brush, pencil
+    case cloneStamp
+    case eraser
+    case gradient, paintBucket
+    case pen, freeformPen, addAnchor, deleteAnchor, convertPoint
+    case type, verticalType
+    case pathSelection, directSelection
+    case rectangle, ellipse, polygon, line
+    case hand, rotateView
+    case zoom
+
+    var id: String { rawValue }
+
+    /// The tool-bar column, top to bottom; each inner array is one flyout group.
+    static let groups: [[PSTool]] = [
+        [.move],
+        [.rectMarquee, .ellipseMarquee],
+        [.lasso, .polygonLasso],
+        [.objectSelection, .quickSelection, .magicWand],
+        [.crop],
+        [.eyedropper],
+        [.spotHealing, .healing, .remove],
+        [.brush, .pencil],
+        [.cloneStamp],
+        [.eraser],
+        [.gradient, .paintBucket],
+        [.pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint],
+        [.type, .verticalType],
+        [.pathSelection, .directSelection],
+        [.rectangle, .ellipse, .polygon, .line],
+        [.hand, .rotateView],
+        [.zoom],
+    ]
+
+    var group: [PSTool] { Self.groups.first { $0.contains(self) } ?? [self] }
+
+    var label: String {
+        switch self {
+        case .move: "Move Tool"
+        case .artboard: "Artboard Tool"
+        case .rectMarquee: "Rectangular Marquee Tool"
+        case .ellipseMarquee: "Elliptical Marquee Tool"
+        case .lasso: "Lasso Tool"
+        case .polygonLasso: "Polygonal Lasso Tool"
+        case .objectSelection: "Object Selection Tool"
+        case .quickSelection: "Quick Selection Tool"
+        case .magicWand: "Magic Wand Tool"
+        case .crop: "Crop Tool"
+        case .eyedropper: "Eyedropper Tool"
+        case .spotHealing: "Spot Healing Brush Tool"
+        case .healing: "Healing Brush Tool"
+        case .remove: "Remove Tool"
+        case .brush: "Brush Tool"
+        case .pencil: "Pencil Tool"
+        case .cloneStamp: "Clone Stamp Tool"
+        case .eraser: "Eraser Tool"
+        case .gradient: "Gradient Tool"
+        case .paintBucket: "Paint Bucket Tool"
+        case .pen: "Pen Tool"
+        case .freeformPen: "Freeform Pen Tool"
+        case .addAnchor: "Add Anchor Point Tool"
+        case .deleteAnchor: "Delete Anchor Point Tool"
+        case .convertPoint: "Convert Point Tool"
+        case .type: "Horizontal Type Tool"
+        case .verticalType: "Vertical Type Tool"
+        case .pathSelection: "Path Selection Tool"
+        case .directSelection: "Direct Selection Tool"
+        case .rectangle: "Rectangle Tool"
+        case .ellipse: "Ellipse Tool"
+        case .polygon: "Polygon Tool"
+        case .line: "Line Tool"
+        case .hand: "Hand Tool"
+        case .rotateView: "Rotate View Tool"
+        case .zoom: "Zoom Tool"
+        }
+    }
+
+    /// Photoshop's shortcut key (nil: none).
+    var key: Character? {
+        switch self {
+        case .move, .artboard: "v"
+        case .rectMarquee, .ellipseMarquee: "m"
+        case .lasso, .polygonLasso: "l"
+        case .objectSelection, .quickSelection, .magicWand: "w"
+        case .crop: "c"
+        case .eyedropper: "i"
+        case .spotHealing, .healing, .remove: "j"
+        case .brush, .pencil: "b"
+        case .cloneStamp: "s"
+        case .eraser: "e"
+        case .gradient, .paintBucket: "g"
+        case .pen, .freeformPen: "p"
+        case .addAnchor, .deleteAnchor, .convertPoint: nil
+        case .type, .verticalType: "t"
+        case .pathSelection, .directSelection: "a"
+        case .rectangle, .ellipse, .polygon, .line: "u"
+        case .hand: "h"
+        case .rotateView: "r"
+        case .zoom: "z"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .move: "arrow.up.and.down.and.arrow.left.and.right"
+        case .artboard: "rectangle.on.rectangle"
+        case .rectMarquee: "rectangle.dashed"
+        case .ellipseMarquee: "circle.dashed"
+        case .lasso: "lasso"
+        case .polygonLasso: "skew"
+        case .objectSelection: "square.dashed.inset.filled"
+        case .quickSelection: "paintbrush.pointed"
+        case .magicWand: "wand.and.stars"
+        case .crop: "crop"
+        case .eyedropper: "eyedropper"
+        case .spotHealing: "bandage"
+        case .healing: "bandage.fill"
+        case .remove: "eraser.line.dashed"
+        case .brush: "paintbrush"
+        case .pencil: "pencil"
+        case .cloneStamp: "seal"
+        case .eraser: "eraser"
+        case .gradient: "square.bottomhalf.filled"
+        case .paintBucket: "drop"
+        case .pen: "pencil.tip"
+        case .freeformPen: "scribble"
+        case .addAnchor: "plus.circle"
+        case .deleteAnchor: "minus.circle"
+        case .convertPoint: "chevron.up"
+        case .type: "textformat"
+        case .verticalType: "textformat.size"
+        case .pathSelection: "cursorarrow"
+        case .directSelection: "cursorarrow.rays"
+        case .rectangle: "rectangle"
+        case .ellipse: "circle"
+        case .polygon: "hexagon"
+        case .line: "line.diagonal"
+        case .hand: "hand.raised"
+        case .rotateView: "rotate.right"
+        case .zoom: "magnifyingglass"
+        }
+    }
+
+    /// The design's phase that makes this tool work (later ones show disabled until then).
+    var phase: Int {
+        switch self {
+        case .move, .crop, .eyedropper, .spotHealing, .healing, .remove, .brush, .cloneStamp, .eraser,
+             .gradient, .hand, .rotateView, .zoom, .objectSelection: 1
+        case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .quickSelection, .magicWand,
+             .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
+        case .pencil, .paintBucket, .type, .verticalType, .rectangle, .ellipse, .polygon, .line: 3
+        case .artboard: 4
+        }
+    }
+
+    /// Phases shipped so far; raise as each phase lands.
+    static var shippedPhase = 1
+    var isAvailable: Bool { phase <= Self.shippedPhase }
+}

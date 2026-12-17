@@ -350,6 +350,10 @@ public enum MaskShape: Codable, Equatable, Hashable, Sendable {
     case people(PeopleSelection)
     /// AI: the object inside a box (normalised, top-left origin).
     case object(x: Double, y: Double, w: Double, h: Double)
+    /// A filled outline (lasso, marquee, path-made selections), normalised 0…1, top-left origin.
+    case path(VectorPath)
+    /// A frozen grey mask stored in a document package's `masks/` folder (white = reveal).
+    case raster(id: String)
 }
 
 public struct MaskItem: Codable, Equatable, Hashable, Sendable {
@@ -446,7 +450,18 @@ extension MaskShape {
         case .object(let x, let y, let w, let h):
             let a = q.point(x, y), b = q.point(x + w, y + h)
             return .object(x: min(a.0, b.0), y: min(a.1, b.1), w: abs(b.0 - a.0), h: abs(b.1 - a.1))
-        default: return self                                            // subject, luminance, colour, AI: follow the pixels
+        case .path(let v):
+            return .path(VectorPath(subpaths: v.subpaths.map { sp in
+                var sp = sp
+                sp.nodes = sp.nodes.map { n in
+                    var n = n
+                    func t(_ p: CGPoint) -> CGPoint { let r = q.point(Double(p.x), Double(p.y)); return CGPoint(x: r.0, y: r.1) }
+                    n.anchor = t(n.anchor); n.inHandle = t(n.inHandle); n.outHandle = t(n.outHandle)
+                    return n
+                }
+                return sp
+            }, evenOdd: v.evenOdd))
+        default: return self                                            // subject, luminance, colour, AI, rasters: follow the pixels
         }
     }
 }

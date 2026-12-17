@@ -15,7 +15,9 @@ public enum MaskRenderer {
     ///   - base: the developed photo the mask lives on (used by luminance and colour-range items).
     ///   - subject: Select Subject's mask for this photo, sized to `base`, if available.
     ///   - key: identifies the photo and its geometry, for caching AI mask detection.
-    public static func render(_ mask: Mask, base: CIImage, subject: (() -> CIImage?)?, key: String = "") -> CIImage {
+    ///   - rasters: loads a frozen `.raster` mask by id (documents); it is stretched over the extent.
+    public static func render(_ mask: Mask, base: CIImage, subject: (() -> CIImage?)?, key: String = "",
+                              rasters: ((String) -> CIImage?)? = nil) -> CIImage {
         let ext = base.extent
         var m = CIImage(color: CIColor(red: mask.base, green: mask.base, blue: mask.base)).cropped(to: ext)
         var batch: [MaskItem] = []
@@ -26,7 +28,7 @@ public enum MaskRenderer {
         }
         for item in mask.items {
             switch item.shape {
-            case .stroke, .linear, .radial:
+            case .stroke, .linear, .radial, .path:
                 if let op = batch.first?.op, op != item.op { flush() }
                 batch.append(item)
             case .subject:
@@ -44,6 +46,14 @@ public enum MaskRenderer {
             case .sky, .background, .people, .object:
                 flush()
                 m = combine(m, AIMasks.render(item.shape, base: base, key: key), subtract: item.op == .subtract)
+            case .raster(let id):
+                flush()
+                if let r = rasters?(id), r.extent.width > 0, r.extent.height > 0 {
+                    let fitted = r.transformed(by: CGAffineTransform(translationX: -r.extent.minX, y: -r.extent.minY)
+                        .concatenating(CGAffineTransform(scaleX: ext.width / r.extent.width, y: ext.height / r.extent.height))
+                        .concatenating(CGAffineTransform(translationX: ext.minX, y: ext.minY))).cropped(to: ext)
+                    m = combine(m, fitted, subtract: item.op == .subtract)
+                }
             }
         }
         flush()
@@ -90,8 +100,14 @@ public enum MaskRenderer {
 
         for item in items {
             switch item.shape {
-            case .sky, .background, .people, .object, .subject, .luminance, .colorRange:
+            case .sky, .background, .people, .object, .subject, .luminance, .colorRange, .raster:
                 continue                                                // rendered from the photo, not drawn
+            case .path(let v):
+                ctx.saveGState()
+                ctx.setFillColor(gray: 1, alpha: 1)
+                ctx.addPath(v.applying(CGAffineTransform(a: W, b: 0, c: 0, d: -H, tx: 0, ty: H)).cgPath)
+                if v.evenOdd { ctx.fillPath(using: .evenOdd) } else { ctx.fillPath() }
+                ctx.restoreGState()
             case .stroke(let s):
                 drawStroke(s, in: ctx, W: W, H: H)
             case .linear(let x1, let y1, let x2, let y2):

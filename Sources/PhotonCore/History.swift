@@ -304,6 +304,8 @@ public enum HistoryLabel {
         case .background: "Background"
         case .people: "People"
         case .object: "Object"
+        case .path: "Selection"
+        case .raster: "Mask"
         }
     }
 }

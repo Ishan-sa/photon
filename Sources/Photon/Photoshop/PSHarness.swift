@@ -1,0 +1,35 @@
+import Foundation
+import PhotonCore
+
+/// Harness flags for Photoshop mode (automated screenshots). Each feature adds its own flags in
+/// its own `PSHarness` extension; `run` calls them in a fixed order after the library opened.
+///
+///   files:     --new-doc WxH[:white|black|transparent]  --doc <file.photon>  --edit-in-ps  --place <file>
+///   layers:    --ps-new-layer  --ps-adjustment <kind>  --ps-fill <hex>  --ps-group  --ps-select-layer <name>  --ps-layer-set k=v
+///   transform: --ps-transform x,y,scale,rotation  --ps-free-transform  --ps-canvas-size WxH  --ps-image-size WxH
+///   masks:     --ps-mask reveal|hide  --ps-ai subject|sky|background|people  --ps-mask-overlay
+///   cameraRaw: --ps-camera-raw (opens the window for the active image layer)
+///   chrome:    --ps-tool <rawValue>  (plus the existing --mode/--workspace flags)
+@MainActor enum PSHarness {
+    static func run(_ a: [String], library: LibraryModel) async {
+        let s = DocumentSession.shared
+        await files(a, session: s, library: library)
+        await layers(a, session: s)
+        await transform(a, session: s)
+        await masks(a, session: s)
+        await cameraRaw(a, session: s)
+        await chrome(a, session: s)
+        if let d = s.active {
+            print("ps-doc:", d.title, "\(d.document.canvas.width)x\(d.document.canvas.height)",
+                  "layers:", d.document.allLayers.map { "\($0.name)[\($0.kindLabel)]" },
+                  "active:", d.activeLayer?.name ?? "-", "tool:", s.tool.rawValue)
+        }
+    }
+
+    static func value(_ a: [String], _ flag: String) -> String? {
+        a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil }
+    }
+    static func values(_ a: [String], _ flag: String) -> [String] {
+        a.indices.filter { a[$0] == flag && $0 + 1 < a.count }.map { a[$0 + 1] }
+    }
+}

@@ -415,6 +415,7 @@ enum Debug {
                 send(ev(.leftMouseUp, n[2], n[3]))
                 try? await Task.sleep(for: .milliseconds(200))
             }
+            await PSHarness.run(a, library: model)
             try? await Task.sleep(for: .milliseconds(1500))
             for _ in 0..<600 where model.removing { try? await Task.sleep(for: .milliseconds(100)) }
             if let a = model.alert { print("ALERT:", a) }

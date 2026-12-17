@@ -1,0 +1,96 @@
+import AppKit
+import Observation
+import PhotonCore
+
+/// Photoshop mode's app-wide state: the open documents (tabs), the active one, the current
+/// tool and its shared settings, colours, and which sheet is up.
+@MainActor @Observable
+final class DocumentSession {
+    static let shared = DocumentSession()
+
+    var documents: [DocumentModel] = []
+    var activeID: UUID?
+    var active: DocumentModel? { documents.first { $0.id == activeID } ?? documents.last }
+
+    /// The Lightroom side (the library), for Edit in Photoshop and the filmstrip.
+    weak var library: LibraryModel?
+
+    // Tools
+    var tool: PSTool = .move
+    /// The last tool used in each flyout group, shown on the tool bar.
+    var groupChoice: [Int: PSTool] = [:]
+    /// Foreground / background colours (D resets, X swaps).
+    var foreground = RGB(0, 0, 0)
+    var background = RGB(1, 1, 1)
+    /// Brush-family settings shared by Brush, Eraser, healing and clone (Photoshop keeps them per
+    /// tool; one set is enough for now). Size in canvas px at 100%.
+    var brushSize: Double = 60
+    var brushHardness: Double = 50     // %
+    var brushOpacity: Double = 100     // %
+    var brushFlow: Double = 100        // %
+    /// Move tool's Auto-Select.
+    var autoSelect = false
+    /// Spacebar held: drags pan whatever the tool.
+    var spaceHand = false
+
+    /// A sheet over the Photoshop window.
+    var sheet: PSSheet?
+    var alert: String?
+
+    var hasDocuments: Bool { !documents.isEmpty }
+
+    func add(_ doc: DocumentModel) {
+        documents.append(doc)
+        activeID = doc.id
+    }
+
+    func activate(_ doc: DocumentModel) { activeID = doc.id }
+
+    /// Takes a document out of the tabs (no prompts; `close` in the files extension asks first).
+    func remove(_ doc: DocumentModel) {
+        guard let i = documents.firstIndex(where: { $0.id == doc.id }) else { return }
+        documents.remove(at: i)
+        if activeID == doc.id { activeID = documents.isEmpty ? nil : documents[min(i, documents.count - 1)].id }
+    }
+
+    /// Next/previous tab (⌃Tab / ⌃⇧Tab).
+    func cycleTabs(forward: Bool) {
+        guard documents.count > 1, let a = active, let i = documents.firstIndex(where: { $0.id == a.id }) else { return }
+        activeID = documents[(i + (forward ? 1 : documents.count - 1)) % documents.count].id
+    }
+
+    func swapColors() { swap(&foreground, &background) }
+    func resetColors() { foreground = RGB(0, 0, 0); background = RGB(1, 1, 1) }
+
+    /// Selects a tool by its key; pressing the same key again (or with ⇧) cycles its group.
+    func selectTool(key: Character, cycle: Bool) {
+        let candidates = PSTool.allCases.filter { $0.key == key && $0.isAvailable }
+        guard let first = candidates.first else { return }
+        let group = first.group.filter(\.isAvailable)
+        if group.contains(tool), cycle || tool.key == key, group.count > 1, let i = group.firstIndex(of: tool) {
+            if cycle { tool = group[(i + 1) % group.count] }
+        } else {
+            tool = groupChoice[PSTool.groups.firstIndex(of: first.group) ?? -1] ?? first
+        }
+        if let gi = PSTool.groups.firstIndex(of: tool.group) { groupChoice[gi] = tool }
+    }
+}
+
+/// Sheets in Photoshop mode. Each case's view lives with the feature that owns it.
+enum PSSheet: Identifiable, Equatable {
+    case newDocument
+    case imageSize
+    case canvasSize
+    case exportAs
+    case layerStyle(UUID)
+
+    var id: String {
+        switch self {
+        case .newDocument: "new"
+        case .imageSize: "imageSize"
+        case .canvasSize: "canvasSize"
+        case .exportAs: "export"
+        case .layerStyle(let id): "style-\(id)"
+        }
+    }
+}

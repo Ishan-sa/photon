@@ -1,0 +1,78 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+/// Maps between canvas pixels (top-left origin) and the canvas view's points (top-left origin).
+/// The canvas view (chrome agent) builds it from zoom, pan and view rotation every layout.
+struct CanvasMapping: Equatable {
+    /// View points per canvas pixel.
+    var scale: CGFloat = 1
+    /// View point where the canvas centre is drawn.
+    var center: CGPoint = .zero
+    /// View rotation, radians (display only).
+    var rotation: CGFloat = 0
+    var canvasSize: CGSize = .zero
+
+    func toView(_ p: CGPoint) -> CGPoint {
+        let dx = (p.x - canvasSize.width / 2) * scale, dy = (p.y - canvasSize.height / 2) * scale
+        let c = cos(rotation), s = sin(rotation)
+        return CGPoint(x: center.x + dx * c - dy * s, y: center.y + dx * s + dy * c)
+    }
+
+    func toCanvas(_ v: CGPoint) -> CGPoint {
+        let dx = v.x - center.x, dy = v.y - center.y
+        let c = cos(-rotation), s = sin(-rotation)
+        let rx = dx * c - dy * s, ry = dx * s + dy * c
+        return CGPoint(x: rx / scale + canvasSize.width / 2, y: ry / scale + canvasSize.height / 2)
+    }
+}
+
+/// A pointer event on the document canvas.
+struct CanvasEvent {
+    /// Canvas px, top-left origin.
+    var point: CGPoint
+    /// View points, top-left origin (for screen-space thresholds and handles).
+    var viewPoint: CGPoint
+    var modifiers: NSEvent.ModifierFlags
+    var clickCount: Int = 1
+    var pressure: Double = 1
+}
+
+/// What a tool does with the pointer on the canvas. One instance per tool kind, owned by the
+/// feature that implements the tool. The canvas view routes events to `CanvasTools.handler`.
+@MainActor protocol CanvasToolHandler: AnyObject {
+    func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession)
+    func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession)
+    func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession)
+    /// Pointer moved without a button (brush outline, hover highlights).
+    func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession)
+    /// Return / Enter and Escape while this tool is active; true if handled.
+    func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool
+    /// Drawn above the canvas, in view coordinates (handles, outlines, previews).
+    func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView?
+    var cursor: NSCursor { get }
+}
+
+extension CanvasToolHandler {
+    func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) {}
+    func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool { false }
+    func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? { nil }
+    var cursor: NSCursor { .arrow }
+}
+
+@MainActor enum CanvasTools {
+    /// The handler for the session's tool on this document. Free Transform, when active, takes
+    /// over whatever the tool. Hand, Zoom and Rotate View are handled by the canvas view itself.
+    static func handler(for tool: PSTool, doc: DocumentModel) -> CanvasToolHandler? {
+        if doc.transformState.isActive { return TransformToolHandler.shared }
+        switch tool {
+        case .move: return MoveToolHandler.shared
+        case .crop: return PSCropToolHandler.shared
+        case .brush, .eraser, .gradient: return MaskPaintToolHandler.shared
+        case .objectSelection: return ObjectSelectToolHandler.shared
+        case .spotHealing, .healing, .remove, .cloneStamp: return RetouchToolHandler.shared
+        case .eyedropper: return EyedropperToolHandler.shared
+        default: return nil
+        }
+    }
+}

@@ -120,6 +120,8 @@ public enum MaskSpec {
                 return sign + "people" + (p.people.map { ":" + $0.map(String.init).joined(separator: ",") } ?? "")
                     + (p.parts == [.body] ? "" : ":" + p.parts.map(\.rawValue).joined(separator: "+"))
             case .object(let a, let b, let c, let d): return sign + "object:\([a, b, c, d].map(f).joined(separator: ","))"
+            case .path(let v): return sign + "path:\(v.subpaths.map(\.nodes.count).reduce(0, +)) points"
+            case .raster(let id): return sign + "raster:\(id)"
             }
         }
         var s = parts.isEmpty ? (m.base >= 1 ? "all" : "none") : parts.joined(separator: " ")

@@ -1,0 +1,585 @@
+import CoreGraphics
+import Foundation
+
+// Photoshop-mode documents: a canvas holding a tree of layers, saved as a `.photon` package.
+// See docs/superpowers/specs/2026-12-16-photoshop-documents-design.md.
+//
+// Coordinates: canvas pixels, top-left origin. Layer transforms map a layer's own content
+// (its pixels, top-left origin) onto the canvas. Linked masks are normalised (0…1) to the
+// layer's own content; unlinked masks and selections are normalised to the canvas.
+
+public struct PhotonDocument: Codable, Equatable, Sendable {
+    public static let currentVersion = 1
+    public var version = PhotonDocument.currentVersion
+    public var canvas: DocCanvas
+    /// The photo this document was made from (absolute path), so it sits beside it in the filmstrip.
+    public var source: String?
+    /// Bottom to top, like `EditSettings.layers`.
+    public var layers: [DocLayer]
+    public var guides: [DocGuide] = []
+    public var savedSelections: [NamedSelection] = []
+
+    public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
+        self.canvas = canvas; self.layers = layers; self.source = source
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+        canvas = try c.decode(DocCanvas.self, forKey: .canvas)
+        source = try? c.decodeIfPresent(String.self, forKey: .source)
+        layers = (try? c.decodeIfPresent(LossyArray<DocLayer>.self, forKey: .layers))?.values ?? []
+        guides = (try? c.decodeIfPresent(LossyArray<DocGuide>.self, forKey: .guides))?.values ?? []
+        savedSelections = (try? c.decodeIfPresent(LossyArray<NamedSelection>.self, forKey: .savedSelections))?.values ?? []
+    }
+
+    public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }
+}
+
+public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
+    public var width: Int
+    public var height: Int
+    public var ppi: Double = 300
+    public var colorSpace: DocColorSpace = .sRGB
+    public init(width: Int, height: Int, ppi: Double = 300, colorSpace: DocColorSpace = .sRGB) {
+        self.width = max(1, width); self.height = max(1, height); self.ppi = ppi; self.colorSpace = colorSpace
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        width = max(1, try c.decode(Int.self, forKey: .width))
+        height = max(1, try c.decode(Int.self, forKey: .height))
+        ppi = (try? c.decodeIfPresent(Double.self, forKey: .ppi)) ?? 300
+        colorSpace = (try? c.decodeIfPresent(DocColorSpace.self, forKey: .colorSpace)) ?? .sRGB
+    }
+}
+
+public enum DocColorSpace: String, Codable, CaseIterable, Sendable {
+    case sRGB, displayP3
+    public var label: String { self == .sRGB ? "sRGB" : "Display P3" }
+    public var cgSpace: CGColorSpace { CGColorSpace(name: self == .sRGB ? CGColorSpace.sRGB : CGColorSpace.displayP3)! }
+}
+
+public struct DocGuide: Codable, Equatable, Hashable, Sendable {
+    public var vertical: Bool
+    /// Canvas px.
+    public var position: Double
+    public init(vertical: Bool, position: Double) { self.vertical = vertical; self.position = position }
+}
+
+public struct NamedSelection: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public var id = UUID()
+    public var name: String
+    /// Canvas space.
+    public var mask: Mask
+    public init(name: String, mask: Mask) { self.name = name; self.mask = mask }
+}
+
+// MARK: - Layers
+
+public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
+    public var id = UUID()
+    public var name: String
+    public var visible = true
+    /// 0…1. Fades everything, layer styles included.
+    public var opacity: Double = 1
+    /// 0…1. Fades the content but not the layer styles (Photoshop's Fill).
+    public var fill: Double = 1
+    /// Groups use `GroupContent.passThrough` instead when it is on.
+    public var blend: BlendMode = .normal
+    public var locks = LayerLocks()
+    public var colorLabel: LayerColorLabel = .none
+    /// Clipped to the layer below (Photoshop's clipping mask).
+    public var clipped = false
+    /// Photoshop's locked Background layer: no transparency, no moving, always at the bottom.
+    public var isBackground = false
+    public var mask: LayerMask?
+    public var vectorMask: VectorMask?
+    public var styles: [LayerStyle] = []
+    public var content: LayerContent
+
+    public init(_ content: LayerContent, name: String? = nil) {
+        self.content = content
+        self.name = name ?? content.defaultName
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        content = try c.decode(LayerContent.self, forKey: .content)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? content.defaultName
+        visible = (try? c.decodeIfPresent(Bool.self, forKey: .visible)) ?? true
+        opacity = (try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1
+        fill = (try? c.decodeIfPresent(Double.self, forKey: .fill)) ?? 1
+        blend = (try? c.decodeIfPresent(BlendMode.self, forKey: .blend)) ?? .normal
+        locks = (try? c.decodeIfPresent(LayerLocks.self, forKey: .locks)) ?? LayerLocks()
+        colorLabel = (try? c.decodeIfPresent(LayerColorLabel.self, forKey: .colorLabel)) ?? .none
+        clipped = (try? c.decodeIfPresent(Bool.self, forKey: .clipped)) ?? false
+        isBackground = (try? c.decodeIfPresent(Bool.self, forKey: .isBackground)) ?? false
+        mask = try? c.decodeIfPresent(LayerMask.self, forKey: .mask)
+        vectorMask = try? c.decodeIfPresent(VectorMask.self, forKey: .vectorMask)
+        styles = (try? c.decodeIfPresent(LossyArray<LayerStyle>.self, forKey: .styles))?.values ?? []
+    }
+
+    public var isGroup: Bool { if case .group = content { return true }; return false }
+    public var children: [DocLayer] { if case .group(let g) = content { return g.children }; return [] }
+    /// The kind shown in the UI (Photoshop's layer kinds).
+    public var kindLabel: String { content.kindLabel }
+}
+
+public struct LayerLocks: Codable, Equatable, Hashable, Sendable {
+    public var transparency = false
+    public var pixels = false
+    public var position = false
+    public var all = false
+    public init() {}
+    public var any: Bool { transparency || pixels || position || all }
+    public var canMove: Bool { !(position || all) }
+    public var canPaint: Bool { !(pixels || all) }
+}
+
+public enum LayerColorLabel: String, Codable, CaseIterable, Sendable {
+    case none, red, orange, yellow, green, blue, violet, gray
+}
+
+public enum LayerContent: Codable, Equatable, Sendable {
+    /// A placed photo or image: a smart object with its own Camera Raw settings.
+    case image(ImageContent)
+    /// Brush/pencil/bucket strokes (Photoshop's empty pixel layer, ⇧⌘N).
+    case paint(PaintContent)
+    /// An adjustment layer: one of the existing adjustment kinds, Retouch included.
+    case adjustment(Adjustment)
+    /// Solid colour or gradient fill layer.
+    case fill(FillContent)
+    case text(TextContent)
+    case shape(ShapeContent)
+    case group(GroupContent)
+
+    public var defaultName: String {
+        switch self {
+        case .image: "Image"
+        case .paint: "Layer"
+        case .adjustment(let a): a.kind.label
+        case .fill(let f): f.kind.isGradient ? "Gradient Fill" : "Color Fill"
+        case .text(let t): String(t.plainText.prefix(24)).isEmpty ? "Text" : String(t.plainText.prefix(24))
+        case .shape: "Shape"
+        case .group: "Group"
+        }
+    }
+
+    public var kindLabel: String {
+        switch self {
+        case .image: "Smart Object"
+        case .paint: "Pixel Layer"
+        case .adjustment: "Adjustment Layer"
+        case .fill: "Fill Layer"
+        case .text: "Text Layer"
+        case .shape: "Shape Layer"
+        case .group: "Group"
+        }
+    }
+
+    /// The layer's placement on the canvas, for kinds that have one.
+    public var transform: LayerTransform? {
+        get {
+            switch self {
+            case .image(let i): i.transform
+            case .paint(let p): p.transform
+            case .text(let t): t.transform
+            case .shape(let s): s.transform
+            default: nil
+            }
+        }
+        set {
+            guard let t = newValue else { return }
+            switch self {
+            case .image(var i): i.transform = t; self = .image(i)
+            case .paint(var p): p.transform = t; self = .paint(p)
+            case .text(var x): x.transform = t; self = .text(x)
+            case .shape(var s): s.transform = t; self = .shape(s)
+            default: break
+            }
+        }
+    }
+}
+
+/// Where a layer's content sits on the canvas: its centre (canvas px), scale, rotation and flips.
+/// The content's own size comes from the content (an image's pixel size, a shape's bounds…).
+public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
+    /// Centre of the content on the canvas, px.
+    public var x: Double
+    public var y: Double
+    /// 1 = one content pixel per canvas pixel. Negative = flipped.
+    public var scaleX: Double = 1
+    public var scaleY: Double = 1
+    /// Degrees, clockwise on screen.
+    public var rotation: Double = 0
+    public init(x: Double, y: Double, scaleX: Double = 1, scaleY: Double = 1, rotation: Double = 0) {
+        self.x = x; self.y = y; self.scaleX = scaleX; self.scaleY = scaleY; self.rotation = rotation
+    }
+    /// Centred on the canvas at 100%.
+    public static func centred(in canvas: DocCanvas) -> LayerTransform {
+        LayerTransform(x: Double(canvas.width) / 2, y: Double(canvas.height) / 2)
+    }
+
+    /// Content px (top-left origin, size `content`) → canvas px (top-left origin).
+    public func affine(content: CGSize) -> CGAffineTransform {
+        CGAffineTransform(translationX: x, y: y)
+            .rotated(by: rotation * .pi / 180)
+            .scaledBy(x: scaleX, y: scaleY)
+            .translatedBy(x: -content.width / 2, y: -content.height / 2)
+    }
+
+    /// The content's four corners on the canvas (top-left, top-right, bottom-right, bottom-left).
+    public func corners(content: CGSize) -> [CGPoint] {
+        let a = affine(content: content)
+        return [CGPoint(x: 0, y: 0), CGPoint(x: content.width, y: 0),
+                CGPoint(x: content.width, y: content.height), CGPoint(x: 0, y: content.height)].map { $0.applying(a) }
+    }
+
+    /// Axis-aligned bounds on the canvas.
+    public func bounds(content: CGSize) -> CGRect {
+        CGRect(origin: .zero, size: content).applying(affine(content: content))
+    }
+}
+
+public struct ImageContent: Codable, Equatable, Sendable {
+    /// File name inside the package's `assets/` folder.
+    public var assetID: String
+    /// The original file's name, for the UI.
+    public var originalName: String?
+    /// Camera Raw settings for this layer (crop, local layers and retouching included).
+    public var settings: EditSettings
+    /// Rendered size of the layer at 100% (the developed, cropped photo), px.
+    public var pixelWidth: Int
+    public var pixelHeight: Int
+    public var transform: LayerTransform
+    /// Eraser strokes, normalised to the layer's own content (non-destructive erasing).
+    public var erase: [BrushStroke] = []
+
+    public init(assetID: String, originalName: String? = nil, settings: EditSettings = EditSettings(),
+                pixelWidth: Int, pixelHeight: Int, transform: LayerTransform) {
+        self.assetID = assetID; self.originalName = originalName; self.settings = settings
+        self.pixelWidth = pixelWidth; self.pixelHeight = pixelHeight; self.transform = transform
+    }
+    public var contentSize: CGSize { CGSize(width: pixelWidth, height: pixelHeight) }
+}
+
+public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
+    public var stroke: BrushStroke
+    public var color: RGB
+    /// Erases what earlier strokes painted instead of painting.
+    public var erase = false
+    public init(stroke: BrushStroke, color: RGB, erase: Bool = false) { self.stroke = stroke; self.color = color; self.erase = erase }
+}
+
+/// A Paint Bucket / Fill (⇧F5) fill: a colour through a mask (a selection), in content space.
+public struct PaintFill: Codable, Equatable, Hashable, Sendable {
+    public var color: RGB
+    public var area: Mask
+    public var opacity: Double = 1
+    public init(color: RGB, area: Mask, opacity: Double = 1) { self.color = color; self.area = area; self.opacity = opacity }
+}
+
+public struct PaintContent: Codable, Equatable, Sendable {
+    /// Strokes and fills in painting order; strokes normalised to the content (canvas-sized by default).
+    public var strokes: [PaintStroke] = []
+    public var fills: [PaintFill] = []
+    /// Embedded pixels under the strokes (merge/stamp results, pasted bitmaps), if any.
+    public var bitmapAssetID: String?
+    /// Content size, px (the canvas size when created).
+    public var width: Int
+    public var height: Int
+    public var transform: LayerTransform
+    public init(width: Int, height: Int, transform: LayerTransform, bitmapAssetID: String? = nil) {
+        self.width = width; self.height = height; self.transform = transform; self.bitmapAssetID = bitmapAssetID
+    }
+    public var contentSize: CGSize { CGSize(width: width, height: height) }
+}
+
+public enum GradientStyle: String, Codable, CaseIterable, Sendable { case linear, radial, angle, reflected, diamond }
+
+public struct GradientFill: Codable, Equatable, Hashable, Sendable {
+    public var stops: [GradientStop] = [GradientStop(0, .black), GradientStop(1, .white)]
+    /// Per-stop opacity, same count as `stops` (missing = 1).
+    public var opacities: [Double] = []
+    public var style: GradientStyle = .linear
+    /// Degrees; 90 = bottom to top, as in Photoshop.
+    public var angle: Double = 90
+    /// Percent, 100 = the gradient spans the canvas.
+    public var scale: Double = 100
+    public var reverse = false
+    public init() {}
+}
+
+public struct FillContent: Codable, Equatable, Hashable, Sendable {
+    public enum Kind: Codable, Equatable, Hashable, Sendable {
+        case solid(RGB)
+        case gradient(GradientFill)
+        public var isGradient: Bool { if case .gradient = self { return true }; return false }
+    }
+    public var kind: Kind
+    public init(_ kind: Kind) { self.kind = kind }
+}
+
+public enum TextAlignment: String, Codable, CaseIterable, Sendable { case left, center, right, justify }
+
+public struct TextRun: Codable, Equatable, Hashable, Sendable {
+    public var text: String
+    /// PostScript font name, e.g. "HelveticaNeue-Bold".
+    public var font: String = "HelveticaNeue"
+    /// Points at the document's ppi (Photoshop's type size); px = size × ppi / 72.
+    public var size: Double = 36
+    public var color: RGB = .black
+    /// 1/1000 em, like Photoshop.
+    public var tracking: Double = 0
+    /// Points; nil = auto (120%).
+    public var leading: Double?
+    public var baselineShift: Double = 0
+    public var allCaps = false
+    public var underline = false
+    public init(_ text: String) { self.text = text }
+}
+
+public struct TextContent: Codable, Equatable, Hashable, Sendable {
+    public var runs: [TextRun]
+    /// Paragraph text box size in content px; nil = point text.
+    public var boxWidth: Double?
+    public var boxHeight: Double?
+    public var alignment: TextAlignment = .left
+    /// Centre of the text's bounds on the canvas, with scale/rotation.
+    public var transform: LayerTransform
+    public init(runs: [TextRun], transform: LayerTransform) { self.runs = runs; self.transform = transform }
+    public var plainText: String { runs.map(\.text).joined() }
+}
+
+public enum StrokeAlignment: String, Codable, CaseIterable, Sendable { case inside, center, outside }
+
+public struct ShapeStroke: Codable, Equatable, Hashable, Sendable {
+    public var color: RGB = .black
+    public var width: Double = 3
+    public var alignment: StrokeAlignment = .inside
+    /// Dash and gap lengths in multiples of the width; empty = solid.
+    public var dash: [Double] = []
+    public init() {}
+}
+
+/// A live shape's editable geometry (Photoshop's Live Shape Properties), in content px.
+public enum LiveShape: Codable, Equatable, Hashable, Sendable {
+    /// Corner radii: top-left, top-right, bottom-right, bottom-left.
+    case rectangle(width: Double, height: Double, radii: [Double])
+    case ellipse(width: Double, height: Double)
+    case polygon(radius: Double, sides: Int, starRatio: Double, cornerRadius: Double)
+    case line(length: Double, weight: Double)
+}
+
+public struct ShapeContent: Codable, Equatable, Hashable, Sendable {
+    /// The outline in content px (top-left of the shape's bounds = 0,0).
+    public var path: VectorPath
+    /// Set while the shape is still a live rectangle/ellipse/polygon/line.
+    public var live: LiveShape?
+    public var fill: FillContent?
+    public var stroke: ShapeStroke?
+    public var transform: LayerTransform
+    public init(path: VectorPath, live: LiveShape? = nil, fill: FillContent? = FillContent(.solid(.black)),
+                stroke: ShapeStroke? = nil, transform: LayerTransform) {
+        self.path = path; self.live = live; self.fill = fill; self.stroke = stroke; self.transform = transform
+    }
+}
+
+public struct GroupContent: Codable, Equatable, Sendable {
+    /// Bottom to top.
+    public var children: [DocLayer]
+    /// Photoshop's Pass Through blend (the default for groups). When off, `DocLayer.blend` applies
+    /// to the group's isolated composite.
+    public var passThrough = true
+    /// Folded in the Layers panel.
+    public var collapsed = false
+    public init(children: [DocLayer] = []) { self.children = children }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        children = (try? c.decodeIfPresent(LossyArray<DocLayer>.self, forKey: .children))?.values ?? []
+        passThrough = (try? c.decodeIfPresent(Bool.self, forKey: .passThrough)) ?? true
+        collapsed = (try? c.decodeIfPresent(Bool.self, forKey: .collapsed)) ?? false
+    }
+}
+
+// MARK: - Masks on layers
+
+/// A layer mask: today's `Mask`, plus Photoshop's enable/link switches and feather.
+public struct LayerMask: Codable, Equatable, Hashable, Sendable {
+    public var mask: Mask
+    public var enabled = true
+    /// Linked masks live in the layer's own space and move with it; unlinked masks in canvas space.
+    public var linked = true
+    /// Gaussian feather, px at 100%.
+    public var feather: Double = 0
+    public init(_ mask: Mask = Mask(), linked: Bool = true) { self.mask = mask; self.linked = linked }
+}
+
+public struct VectorMask: Codable, Equatable, Hashable, Sendable {
+    /// Canvas px when unlinked; the layer's content px when linked.
+    public var path: VectorPath
+    public var enabled = true
+    public var linked = true
+    public var density: Double = 1
+    public var feather: Double = 0
+    /// Reveal outside the path instead of inside.
+    public var invert = false
+    public init(path: VectorPath) { self.path = path }
+}
+
+// MARK: - Layer styles (Photoshop's fx)
+
+public struct StyleShadow: Codable, Equatable, Hashable, Sendable {
+    public var color = RGB(0, 0, 0)
+    public var blend: BlendMode = .multiply
+    public var opacity: Double = 0.75
+    /// Degrees, 120 = light from the top left (Photoshop's default global light).
+    public var angle: Double = 120
+    public var distance: Double = 5
+    public var spread: Double = 0
+    public var size: Double = 5
+    public init() {}
+}
+
+public struct StyleGlow: Codable, Equatable, Hashable, Sendable {
+    public var color = RGB(1, 1, 0.75)
+    public var blend: BlendMode = .screen
+    public var opacity: Double = 0.75
+    public var spread: Double = 0
+    public var size: Double = 5
+    public init() {}
+}
+
+public struct StyleBevel: Codable, Equatable, Hashable, Sendable {
+    public var depth: Double = 100
+    public var size: Double = 5
+    public var soften: Double = 0
+    public var angle: Double = 120
+    public var altitude: Double = 30
+    public var up = true
+    public init() {}
+}
+
+public enum LayerStyle: Codable, Equatable, Hashable, Sendable {
+    case dropShadow(StyleShadow)
+    case innerShadow(StyleShadow)
+    case outerGlow(StyleGlow)
+    case innerGlow(StyleGlow)
+    case stroke(ShapeStroke)
+    case colorOverlay(color: RGB, blend: BlendMode, opacity: Double)
+    case gradientOverlay(GradientFill, blend: BlendMode, opacity: Double)
+    case bevel(StyleBevel)
+}
+
+// MARK: - Tree helpers
+
+extension PhotonDocument {
+    /// Every layer, depth first, bottom to top (a group comes after its children).
+    public var allLayers: [DocLayer] {
+        func walk(_ ls: [DocLayer]) -> [DocLayer] { ls.flatMap { walk($0.children) + [$0] } }
+        return walk(layers)
+    }
+
+    public func layer(_ id: UUID) -> DocLayer? { allLayers.first { $0.id == id } }
+
+    /// The group holding `id` (nil = top level), and its index there.
+    public func location(of id: UUID) -> (parent: UUID?, index: Int)? {
+        func find(_ ls: [DocLayer], _ parent: UUID?) -> (UUID?, Int)? {
+            if let i = ls.firstIndex(where: { $0.id == id }) { return (parent, i) }
+            for l in ls where l.isGroup { if let r = find(l.children, l.id) { return r } }
+            return nil
+        }
+        return find(layers, nil).map { (parent: $0.0, index: $0.1) }
+    }
+
+    /// The siblings list that holds `parent`'s children (top level for nil).
+    public func children(of parent: UUID?) -> [DocLayer] {
+        guard let parent else { return layers }
+        return layer(parent)?.children ?? []
+    }
+
+    /// Changes one layer in place. Returns false if there's no such layer.
+    @discardableResult
+    public mutating func update(_ id: UUID, _ change: (inout DocLayer) -> Void) -> Bool {
+        func walk(_ ls: inout [DocLayer]) -> Bool {
+            for i in ls.indices {
+                if ls[i].id == id { change(&ls[i]); return true }
+                if case .group(var g) = ls[i].content, walk(&g.children) { ls[i].content = .group(g); return true }
+            }
+            return false
+        }
+        return walk(&layers)
+    }
+
+    /// Replaces the children list of `parent` (top level for nil).
+    public mutating func setChildren(of parent: UUID?, _ children: [DocLayer]) {
+        guard let parent else { layers = children; return }
+        update(parent) { l in if case .group(var g) = l.content { g.children = children; l.content = .group(g) } }
+    }
+
+    /// Removes and returns a layer (and its children, for a group).
+    @discardableResult
+    public mutating func remove(_ id: UUID) -> DocLayer? {
+        guard let loc = location(of: id) else { return nil }
+        var sibs = children(of: loc.parent)
+        let l = sibs.remove(at: loc.index)
+        setChildren(of: loc.parent, sibs)
+        return l
+    }
+
+    /// Inserts directly above `above` (in its group), or at the top of `parent`/the document.
+    public mutating func insert(_ layer: DocLayer, above: UUID? = nil, inGroup parent: UUID? = nil) {
+        if let above, let loc = location(of: above) {
+            var sibs = children(of: loc.parent)
+            sibs.insert(layer, at: loc.index + 1)
+            setChildren(of: loc.parent, sibs)
+        } else {
+            var sibs = children(of: parent)
+            sibs.append(layer)
+            setChildren(of: parent, sibs)
+        }
+    }
+
+    /// The layer below `id` among its siblings (what a clipped layer clips to is the nearest
+    /// unclipped one below).
+    public func clippingBase(of id: UUID) -> DocLayer? {
+        guard let loc = location(of: id) else { return nil }
+        let sibs = children(of: loc.parent)
+        var i = loc.index - 1
+        while i >= 0 { if !sibs[i].clipped { return sibs[i] }; i -= 1 }
+        return nil
+    }
+
+    /// A name not yet used, like Photoshop's "Layer 3".
+    public func uniqueName(_ base: String) -> String {
+        let names = Set(allLayers.map(\.name))
+        if !names.contains(base) { return base }
+        var n = 2
+        while names.contains("\(base) \(n)") { n += 1 }
+        return "\(base) \(n)"
+    }
+
+    /// Photoshop's numbering for new pixel layers: "Layer 1", "Layer 2"…
+    public func nextLayerName() -> String {
+        let names = Set(allLayers.map(\.name))
+        var n = 1
+        while names.contains("Layer \(n)") { n += 1 }
+        return "Layer \(n)"
+    }
+}
+
+extension DocLayer {
+    /// The content's own size (px), the space linked masks and erase strokes are normalised to.
+    /// Full-canvas kinds (adjustment, fill, group) use the canvas.
+    public func contentSize(canvas: DocCanvas) -> CGSize {
+        switch content {
+        case .image(let i): i.contentSize
+        case .paint(let p): p.contentSize
+        case .shape(let s): s.path.bounds.size == .zero ? CGSize(width: 1, height: 1) : s.path.bounds.size
+        case .text(let t):
+            CGSize(width: t.boxWidth ?? 1, height: t.boxHeight ?? 1)   // point text: measured by the renderer
+        default: CGSize(width: canvas.width, height: canvas.height)
+        }
+    }
+}

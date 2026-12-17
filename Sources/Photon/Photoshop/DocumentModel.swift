@@ -1,0 +1,182 @@
+import AppKit
+import CoreImage
+import Observation
+import PhotonCore
+
+/// One open Photoshop-mode document: its data, file, selection, view and history.
+/// Every edit goes through `change(label:_:)` (or begin/endGesture for drags) so it becomes
+/// one History step, like Photoshop.
+@MainActor @Observable
+final class DocumentModel: Identifiable {
+    let id = UUID()
+    /// The working package (saved location, or an untitled one in Application Support).
+    private(set) var package: DocumentPackage
+    /// Composites this document; replaced when Save As moves the package.
+    private(set) var renderer: DocumentRenderer
+    /// Where it's saved; nil until the first Save.
+    private(set) var fileURL: URL?
+
+    var document: PhotonDocument {
+        didSet { if document != oldValue { isDirty = true; revision &+= 1 } }
+    }
+    /// Bumped on every change, so views/caches can key on it cheaply.
+    private(set) var revision = 0
+    private(set) var isDirty = false
+
+    // Layers panel selection. `activeLayerID` is the one Properties shows and tools act on.
+    var selectedLayerIDs: [UUID] = []
+    var activeLayerID: UUID? {
+        get { selectedLayerIDs.last }
+        set { selectedLayerIDs = newValue.map { [$0] } ?? [] }
+    }
+    /// True when the active layer's mask thumbnail is targeted (painting edits the mask).
+    var targetsMask = false
+    /// The current selection (canvas space), nil = nothing selected. Phase 2 fills this in.
+    var selection: Mask?
+
+    // Per-tool state, each type owned by the feature that implements the tool.
+    var transformState = TransformToolState()
+    var cropState = PSCropState()
+    var maskToolState = MaskToolState()
+    var retouchState = RetouchToolState()
+
+    // View (per document, like Photoshop's tabs).
+    /// nil = fit on screen; 1 = 100%.
+    var zoom: CGFloat?
+    /// Offset of the canvas centre from the view centre, view points.
+    var pan = CGSize.zero
+    /// Display-only rotation, radians.
+    var viewRotation: CGFloat = 0
+    /// What the canvas view last laid out: canvas px → view points scale, and the view size.
+    var viewScale: CGFloat = 1
+    var viewSize: CGSize = .zero
+
+    // History
+    struct Step: Identifiable, Equatable {
+        let id = UUID()
+        let label: String
+        let document: PhotonDocument
+    }
+    /// States before each step, oldest first; `steps[i].label` names the change that followed it.
+    private(set) var undoStack: [Step] = []
+    private(set) var redoStack: [Step] = []
+    /// The state History shows as the document's opening state.
+    private(set) var openingState: PhotonDocument
+    static let historyLimit = 50
+    @ObservationIgnored private var gestureStart: PhotonDocument?
+    @ObservationIgnored private var gestureLabel: String?
+
+    init(document: PhotonDocument, package: DocumentPackage, fileURL: URL?) {
+        self.document = document
+        self.package = package
+        self.fileURL = fileURL
+        self.renderer = DocumentRenderer(package: package)
+        self.openingState = document
+        self.activeLayerID = document.layers.last?.id
+    }
+
+    var title: String {
+        fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
+    }
+
+    var activeLayer: DocLayer? { activeLayerID.flatMap { document.layer($0) } }
+    var selectedLayers: [DocLayer] { selectedLayerIDs.compactMap { document.layer($0) } }
+
+    // MARK: Changes
+
+    /// One undoable step.
+    func change(label: String, _ body: (inout PhotonDocument) -> Void) {
+        var d = document
+        body(&d)
+        guard d != document else { return }
+        if gestureStart == nil { push(label: label, before: document) } else if gestureLabel == nil { gestureLabel = label }
+        document = d
+    }
+
+    /// Changes during a drag or slider; `endGesture` records them as one step.
+    func beginGesture(label: String? = nil) {
+        if gestureStart == nil { gestureStart = document; gestureLabel = label }
+    }
+
+    /// Live edit inside a gesture (no history entry of its own).
+    func live(_ body: (inout PhotonDocument) -> Void) {
+        if gestureStart == nil { beginGesture() }
+        var d = document
+        body(&d)
+        if d != document { document = d }
+    }
+
+    func endGesture(label: String? = nil) {
+        guard let start = gestureStart else { return }
+        gestureStart = nil
+        let l = label ?? gestureLabel ?? "Edit"
+        gestureLabel = nil
+        if start != document { push(label: l, before: start) }
+    }
+
+    private func push(label: String, before: PhotonDocument) {
+        undoStack.append(Step(label: label, document: before))
+        if undoStack.count > Self.historyLimit {
+            openingState = undoStack.removeFirst().document
+        }
+        redoStack.removeAll()
+    }
+
+    var canUndo: Bool { !undoStack.isEmpty }
+    var canRedo: Bool { !redoStack.isEmpty }
+    var undoLabel: String? { undoStack.last?.label }
+    var redoLabel: String? { redoStack.last?.label }
+
+    func undo() {
+        guard let s = undoStack.popLast() else { return }
+        redoStack.append(Step(label: s.label, document: document))
+        document = s.document
+        dropMissingSelection()
+    }
+
+    func redo() {
+        guard let s = redoStack.popLast() else { return }
+        undoStack.append(Step(label: s.label, document: document))
+        document = s.document
+        dropMissingSelection()
+    }
+
+    /// History panel rows: the opening state, then each step (newest last).
+    var historyLabels: [String] { ["Open"] + undoStack.map(\.label) + redoStack.reversed().map(\.label) }
+    /// Index into `historyLabels` of the current state.
+    var historyPosition: Int { undoStack.count }
+
+    /// Jumps to a History row (0 = the opening state).
+    func goToHistory(_ index: Int) {
+        while historyPosition > index, canUndo { undo() }
+        while historyPosition < index, canRedo { redo() }
+    }
+
+    private func dropMissingSelection() {
+        selectedLayerIDs = selectedLayerIDs.filter { document.layer($0) != nil }
+        if selectedLayerIDs.isEmpty, let top = document.layers.last { selectedLayerIDs = [top.id] }
+    }
+
+    // MARK: File state (the files agent drives these)
+
+    /// After a save: new location (Save As) and clean state.
+    func didSave(to package: DocumentPackage, url: URL) {
+        if package.directory != self.package.directory { renderer = DocumentRenderer(package: package) }
+        self.package = package
+        self.fileURL = url
+        isDirty = false
+        DocumentPackage.clearRecovery(documentID: id)
+    }
+
+    /// Replaces the document from disk (reload after an outside change); not an undo step.
+    func reload(_ doc: PhotonDocument) {
+        document = doc
+        isDirty = false
+        undoStack.removeAll(); redoStack.removeAll()
+        openingState = doc
+        dropMissingSelection()
+    }
+
+    /// Marks unsaved changes (e.g. recovered state).
+    func markDirty() { isDirty = true }
+}
