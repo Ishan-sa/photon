@@ -250,6 +250,16 @@ extension PSHarness {
         }
         let stay = keepEditing || value(a, "--ps-type-select") != nil
         for (i, (flag, spec)) in ordered.enumerated() {
+            // the harness runs its steps from a task, not from events, so the text's undo wouldn't
+            // close a group between them: each editing step is its own group, as each key press or
+            // click is when typing
+            let um = ed.editing != nil && !["--ps-type-undo", "--ps-type-caret"].contains(flag) ? ed.textView?.undoManager : nil
+            let grouped = um.map { $0.groupingLevel == 0 } ?? false
+            if grouped, let um { um.groupsByEvent = false; um.beginUndoGrouping() }
+            defer { if grouped, let um { if um.groupingLevel > 0 { um.endUndoGrouping() }; um.groupsByEvent = true } }
+            if ProcessInfo.processInfo.environment["PHOTON_TRACE_UNDO"] != nil, let um = ed.textView?.undoManager {
+                print("ps-type: undo", flag, spec, "level", um.groupingLevel, "top", um.undoActionName)
+            }
             let p = spec.split(separator: ",", omittingEmptySubsequences: false)
             if flag == "--ps-type-keys" { await type(spec.replacingOccurrences(of: "\\n", with: "\n")); continue }
             if flag == "--ps-type-caret" {
@@ -277,6 +287,7 @@ extension PSHarness {
                 continue
             }
             if flag == "--ps-type-undo" {
+                print("ps-type: undo", ed.textView?.undoManager?.undoActionName ?? "-")
                 ed.textView?.undoManager?.undo()
                 try? await Task.sleep(for: .milliseconds(100))
                 continue

@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 @testable import PhotonCore
 import Testing
@@ -172,6 +173,10 @@ import Testing
         let first = lay.lines.filter { $0.paragraph == 0 }, second = lay.lines.filter { $0.paragraph == 1 }
         #expect(first.count > 2 && second.count == first.count)
         #expect(abs(first[0].rect.width - 150) < 1, "justified")
+        // the justified glyphs reach the box's right edge, not past it (the trailing space isn't stretched out)
+        let pc = lay.pieces[first[0].pieces[0]]
+        let ink = CTLineGetImageBounds(pc.ct, nil)
+        #expect(pc.origin.x + ink.maxX <= 150.5 && pc.origin.x + ink.maxX > 145, "\(pc.origin.x + ink.maxX)")
         #expect(second[0].rect.width < 149, "left aligned, not justified")
         // hyphenate only the second paragraph
         let sentence = "The extraordinarily wonderful"

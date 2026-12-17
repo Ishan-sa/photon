@@ -662,12 +662,16 @@ final class TypeEditor: NSObject {
             }
             if let first = parts.first, let last = parts.last {
                 let all = NSRange(location: first.0.location, length: last.0.location + last.0.length - first.0.location)
+                // its own step of the text's undo, not merged into the typing around it
+                tv.breakUndoCoalescing()
                 if tv.shouldChangeText(in: all, replacementString: nil) {
                     storage.beginEditing()
                     for (r, st) in parts { storage.addAttribute(.photonParagraphStyle, value: TypeParagraphBox(st), range: r) }
                     storage.endEditing()
                     tv.didChangeText()
+                    tv.undoManager?.setActionName(label)
                 }
+                tv.breakUndoCoalescing()
             }
             // an empty last paragraph has no characters to carry it: the layer keeps it
             if emptyLast { let li = ranges.count - 1; editContent { $0 = $0.paragraphsStyled(li...li, change) } }

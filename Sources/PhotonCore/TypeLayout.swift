@@ -297,7 +297,7 @@ public final class TypeLayout: @unchecked Sendable {
                 case .justifyAll: justify = true
                 default: break
                 }
-                if justify, let c = ct, r.width - r.trailing > avail * 0.5, let j = CTLineCreateJustifiedLine(c, 1, Double(avail + r.trailing)) { ct = j } else { justify = false }
+                if justify, let c = ct, r.width - r.trailing > avail * 0.5, let j = CTLineCreateJustifiedLine(c, 1, Double(avail)) { ct = j } else { justify = false }
                 let visW = justify ? avail : r.width - r.trailing
                 let x = indent + (justify ? 0 : (avail - visW) * f)
                 out.append(Placed(ct: ct, x: x, w: justify ? avail : r.width, visible: baseline + r.descent <= H + 0.5))
