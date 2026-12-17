@@ -1,0 +1,475 @@
+import Foundation
+
+// Photoshop mode's keyboard shortcuts, as plain data: every row of docs/shortcuts.md's Photoshop
+// section maps to entries here (Mac defaults of Adobe Photoshop). The app runs the dispatched
+// entries through one key handler (Photoshop/Chrome/PSCommands.swift's PSKeys) and its menus show
+// the same keys; Edit ▸ Keyboard Shortcuts lists the table; docs/shortcuts-audit.md is generated
+// from it (PSShortcutTableTests checks it's current).
+
+/// The key itself, without modifiers.
+public enum PSKeyBase: Hashable, Sendable {
+    /// A printable key as it is unshifted on a US keyboard: "a", "]", "/", "=", "1"…
+    case char(String)
+    /// F1…F19.
+    case function(Int)
+    case tab, space, delete, escape, enter
+    case left, right, up, down
+
+    public var glyph: String {
+        switch self {
+        case .char(let c):
+            switch c {
+            case "-": "−"
+            default: c.uppercased()
+            }
+        case .function(let n): "F\(n)"
+        case .tab: "Tab"
+        case .space: "Space"
+        case .delete: "Delete"
+        case .escape: "Esc"
+        case .enter: "Return"
+        case .left: "←"
+        case .right: "→"
+        case .up: "↑"
+        case .down: "↓"
+        }
+    }
+}
+
+/// A key with modifiers, e.g. ⌥⇧⌘N.
+public struct PSKeyCombo: Hashable, Sendable, CustomStringConvertible {
+    public var key: PSKeyBase
+    public var command = false, shift = false, option = false, control = false
+
+    public init(key: PSKeyBase, command: Bool = false, shift: Bool = false, option: Bool = false, control: Bool = false) {
+        self.key = key; self.command = command; self.shift = shift; self.option = option; self.control = control
+    }
+
+    /// "opt+shift+cmd+n", "f5", "shift+tab", "cmd+=", "delete", "ctrl+cmd+f".
+    public init(_ spec: String) {
+        var parts = spec.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
+        // "cmd++" / "shift++": a trailing empty part means the key is "+"
+        if parts.count >= 2, parts.last == "", parts[parts.count - 2] == "" { parts.removeLast(2); parts.append("+") }
+        let name = parts.last ?? ""
+        for m in parts.dropLast() {
+            switch m {
+            case "cmd": command = true
+            case "shift": shift = true
+            case "opt": option = true
+            case "ctrl": control = true
+            default: break
+            }
+        }
+        switch name {
+        case "tab": key = .tab
+        case "space": key = .space
+        case "delete": key = .delete
+        case "esc": key = .escape
+        case "return": key = .enter
+        case "left": key = .left
+        case "right": key = .right
+        case "up": key = .up
+        case "down": key = .down
+        default:
+            if name.count >= 2, name.hasPrefix("f"), let n = Int(name.dropFirst()) { key = .function(n) } else { key = .char(name) }
+        }
+    }
+
+    /// Photoshop's order: ⌃⌥⇧⌘ then the key.
+    public var symbol: String {
+        (control ? "⌃" : "") + (option ? "⌥" : "") + (shift ? "⇧" : "") + (command ? "⌘" : "") + key.glyph
+    }
+
+    public var description: String { symbol }
+}
+
+/// Where a row stands in Photon (docs/shortcuts-audit.md's status column).
+public enum PSShortcutStatus: String, Sendable {
+    /// Bound before this pass, checked.
+    case works
+    /// Was bound wrong or not at all; now bound to the existing command.
+    case fixed
+    /// The command was built for its shortcut.
+    case new
+    /// Photon has no such feature; the keys do nothing (a menu item may show disabled).
+    case notApplicable = "n/a"
+
+    public var label: String {
+        switch self {
+        case .works: "works"
+        case .fixed: "fixed"
+        case .new: "new feature"
+        case .notApplicable: "not applicable"
+        }
+    }
+}
+
+public struct PSShortcut: Sendable, Identifiable {
+    public let id: String
+    /// The docs/shortcuts.md heading it sits under ("File", "Layer"…).
+    public let section: String
+    public let title: String
+    /// Every key that triggers it (empty for mouse gestures).
+    public let combos: [PSKeyCombo]
+    /// The Keys cell of the docs/shortcuts.md row it covers, verbatim.
+    public let row: String
+    /// True: the key handler runs it from this table. False: a tool, panel or gesture handles it
+    /// (listed for reference, and so the menus and the Keyboard Shortcuts window show it).
+    public let dispatched: Bool
+    /// Keys shared with another entry are told apart by context ("painting tool", "Move tool"…).
+    public let context: String?
+    public let status: PSShortcutStatus
+    public let note: String
+}
+
+public enum PSShortcutTable {
+    public static let sections = ["Tools", "File", "Edit", "Image", "Layer", "Masks (Layers panel gestures)", "Select", "Filter",
+                                  "View", "Panels and screen", "Painting and brushes", "Free Transform", "Move tool"]
+
+    /// The ⇧⌥ letter of each blend mode, Photoshop's order (Normal … Luminosity).
+    public static let blendLetters: [(letter: String, mode: String)] = [
+        ("n", "normal"), ("m", "multiply"), ("s", "screen"), ("o", "overlay"), ("f", "softLight"), ("h", "hardLight"),
+        ("d", "colorDodge"), ("b", "colorBurn"), ("k", "darken"), ("g", "lighten"), ("e", "difference"), ("x", "exclusion"),
+        ("u", "hue"), ("t", "saturation"), ("c", "color"), ("y", "luminosity"),
+    ]
+
+    public static func entry(_ id: String) -> PSShortcut? { byID[id] }
+
+    /// The dispatched entry for a key press, if any. `context` picks between entries sharing keys.
+    public static func dispatched(for combo: PSKeyCombo) -> [PSShortcut] {
+        all.filter { $0.dispatched && $0.combos.contains(combo) }
+    }
+
+    private static let byID: [String: PSShortcut] = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+    // MARK: The table
+
+    public static let all: [PSShortcut] = tools + file + edit + image + layer + masks + select + filter + view + panels + painting + transform + move
+
+    private static func e(_ id: String, _ section: String, _ title: String, _ keys: [String], row: String,
+                          dispatched: Bool = true, context: String? = nil, _ status: PSShortcutStatus = .works, _ note: String = "") -> PSShortcut {
+        PSShortcut(id: id, section: section, title: title, combos: keys.map(PSKeyCombo.init), row: row, dispatched: dispatched,
+                   context: context, status: status, note: note)
+    }
+
+    private static func tool(_ id: String, _ key: String, _ title: String, row: String, _ status: PSShortcutStatus = .works, _ note: String = "") -> PSShortcut {
+        e("tool.\(id)", "Tools", title, [key, "shift+\(key)"], row: row, dispatched: false, context: "tools", status, note)
+    }
+
+    static let tools: [PSShortcut] = [
+        tool("move", "v", "Move Tool", row: "V", .works, "Artboard ships with the artboards feature; until then V is Move."),
+        tool("marquee", "m", "Rectangular / Elliptical Marquee", row: "M"),
+        tool("lasso", "l", "Lasso / Polygonal Lasso", row: "L", .works, "Photon has no Magnetic Lasso; ⇧L cycles the two it has."),
+        tool("select", "w", "Object Selection / Quick Selection / Magic Wand", row: "W"),
+        tool("crop", "c", "Crop Tool", row: "C", .works, "Perspective Crop and Slice don't exist in Photon."),
+        tool("eyedropper", "i", "Eyedropper Tool", row: "I", .works, "Color Sampler, Ruler and Note don't exist in Photon."),
+        tool("healing", "j", "Spot Healing / Healing / Remove", row: "J", .works, "Patch, Content-Aware Move and Red Eye don't exist; ⇧J cycles Photon's three."),
+        tool("brush", "b", "Brush / Pencil", row: "B", .works, "Color Replacement and Mixer Brush don't exist."),
+        tool("stamp", "s", "Clone Stamp Tool", row: "S", .works, "Pattern Stamp doesn't exist."),
+        tool("history", "y", "History Brush", row: "Y", .notApplicable,
+             "No History Brush: Photon's history keeps whole document states, not pixels to paint back. Y does nothing."),
+        tool("eraser", "e", "Eraser Tool", row: "E", .works, "Background and Magic Eraser don't exist."),
+        tool("gradient", "g", "Gradient / Paint Bucket", row: "G"),
+        tool("dodge", "o", "Dodge / Burn / Sponge", row: "O", .new,
+             "Built non-destructively: Dodge and Burn paint white/black onto a 50% grey Overlay layer; Sponge paints the mask of a Hue/Saturation layer. ⇧O cycles."),
+        tool("pen", "p", "Pen / Freeform Pen", row: "P", .works, "Curvature Pen doesn't exist."),
+        tool("type", "t", "Horizontal / Vertical Type", row: "T", .works, "Type Mask tools don't exist."),
+        tool("pathSelect", "a", "Path Selection / Direct Selection", row: "A"),
+        tool("shape", "u", "Rectangle / Ellipse / Polygon / Line", row: "U", .works, "Triangle and Custom Shape don't exist."),
+        tool("hand", "h", "Hand Tool", row: "H"),
+        tool("rotateView", "r", "Rotate View Tool", row: "R"),
+        tool("zoom", "z", "Zoom Tool", row: "Z"),
+        e("tool.defaultColors", "Tools", "Default Foreground/Background Colors", ["d"], row: "D", dispatched: false),
+        e("tool.swapColors", "Tools", "Swap Foreground/Background Colors", ["x"], row: "X", dispatched: false),
+        e("tool.quickMask", "Tools", "Quick Mask", ["q"], row: "Q", dispatched: false),
+        e("tool.screenMode", "Tools", "Cycle Screen Modes", ["f", "shift+f"], row: "F", .fixed,
+          "Standard → Full Screen with Menu Bar (the window fills the screen, panels stay) → Full Screen (panels and bars hidden, black around the canvas); ⇧F goes back."),
+        e("tool.spaceHand", "Tools", "Temporary Hand", ["space"], row: "Space", dispatched: false),
+        e("tool.tempZoomIn", "Tools", "Temporary Zoom In", ["cmd+space"], row: "⌘Space / ⌥⌘Space", dispatched: false, .new,
+          "Hold and click (or drag) to zoom. macOS takes ⌘Space for Spotlight unless that shortcut is changed in System Settings."),
+        e("tool.tempZoomOut", "Tools", "Temporary Zoom Out", ["opt+cmd+space"], row: "⌘Space / ⌥⌘Space", dispatched: false, .new),
+    ]
+
+    static let file: [PSShortcut] = [
+        e("file.new", "File", "New…", ["cmd+n"], row: "⌘N"),
+        e("file.open", "File", "Open…", ["cmd+o"], row: "⌘O"),
+        e("file.openAs", "File", "Open As…", ["opt+shift+cmd+o"], row: "⌥⇧⌘O", .fixed, "The Open panel; Photon reads the format from the file."),
+        e("file.close", "File", "Close", ["cmd+w"], row: "⌘W"),
+        e("file.closeAll", "File", "Close All", ["opt+cmd+w"], row: "⌥⌘W"),
+        e("file.save", "File", "Save", ["cmd+s"], row: "⌘S"),
+        e("file.saveAs", "File", "Save As…", ["shift+cmd+s"], row: "⇧⌘S"),
+        e("file.saveCopyPSD", "File", "Save a Copy as PSD…", ["opt+cmd+s"], row: "⌥⌘S"),
+        e("file.saveForWeb", "File", "Save for Web (Legacy)…", ["opt+shift+cmd+s"], row: "⌥⇧⌘S", .fixed, "Opens Export As, which replaced it."),
+        e("file.exportAs", "File", "Export As…", ["opt+shift+cmd+w"], row: "⌥⇧⌘W"),
+        e("file.print", "File", "Print…", ["cmd+p"], row: "⌘P", .new, "Prints the flattened composite through the macOS print panel."),
+        e("file.quit", "File", "Quit", ["cmd+q"], row: "⌘Q", dispatched: false, .works, "The app menu's Quit."),
+    ]
+
+    static let edit: [PSShortcut] = [
+        e("edit.undo", "Edit", "Undo", ["cmd+z"], row: "⌘Z"),
+        e("edit.redo", "Edit", "Redo", ["shift+cmd+z"], row: "⇧⌘Z"),
+        e("edit.toggleLastState", "Edit", "Toggle Last State", ["opt+cmd+z"], row: "⌥⌘Z", .fixed,
+          "Was a second Undo; now undoes the last step, and pressed again redoes it."),
+        e("edit.cut", "Edit", "Cut", ["cmd+x"], row: "⌘X / ⌘C / ⌘V", .new,
+          "Copies the selected pixels of the active layer, then hides them through the layer's mask (non-destructive)."),
+        e("edit.copy", "Edit", "Copy", ["cmd+c"], row: "⌘X / ⌘C / ⌘V", .new,
+          "The active layer inside the selection's bounds (the whole canvas without one), as a PNG on the pasteboard."),
+        e("edit.paste", "Edit", "Paste", ["cmd+v"], row: "⌘X / ⌘C / ⌘V", .works, "A new layer, centred on the view (images and photo files)."),
+        e("edit.copyMerged", "Edit", "Copy Merged", ["shift+cmd+c"], row: "⇧⌘C", .new, "Like Copy, from the visible composite."),
+        e("edit.pasteInPlace", "Edit", "Paste in Place", ["shift+cmd+v"], row: "⇧⌘V", .new, "Back at the spot it was copied from."),
+        e("edit.pasteInto", "Edit", "Paste Into", ["opt+shift+cmd+v"], row: "⌥⇧⌘V", .new,
+          "A new layer with a mask from the selection (the selection is dropped, as in Photoshop)."),
+        e("edit.fill", "Edit", "Fill…", ["shift+f5"], row: "⇧F5"),
+        e("edit.fillForeground", "Edit", "Fill with Foreground", ["opt+delete"], row: "⌥Delete"),
+        e("edit.fillBackground", "Edit", "Fill with Background", ["cmd+delete"], row: "⌘Delete"),
+        e("edit.fillForegroundPreserve", "Edit", "Fill with Foreground, Preserve Transparency", ["shift+opt+delete"],
+          row: "⇧⌥Delete / ⇧⌘Delete", .fixed, "Was the plain fill; now only where the layer already has pixels."),
+        e("edit.fillBackgroundPreserve", "Edit", "Fill with Background, Preserve Transparency", ["shift+cmd+delete"],
+          row: "⇧⌥Delete / ⇧⌘Delete", .fixed),
+        e("edit.freeTransform", "Edit", "Free Transform", ["cmd+t"], row: "⌘T"),
+        e("edit.transformAgain", "Edit", "Transform Again", ["shift+cmd+t"], row: "⇧⌘T"),
+        e("edit.contentAwareScale", "Edit", "Content-Aware Scale", ["opt+shift+cmd+c"], row: "⌥⇧⌘C", .notApplicable,
+          "Photon has no Content-Aware Scale; the menu item shows disabled."),
+        e("edit.preferences", "Edit", "Preferences…", ["cmd+k"], row: "⌘K", .new,
+          "Photoshop mode's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.)"),
+        e("edit.keyboardShortcuts", "Edit", "Keyboard Shortcuts…", ["opt+shift+cmd+k"], row: "⌥⇧⌘K", .new,
+          "A searchable list made from this table."),
+    ]
+
+    static let image: [PSShortcut] = [
+        e("image.levels", "Image", "Levels…", ["cmd+l"], row: "⌘L", .new, adjustmentNote),
+        e("image.curves", "Image", "Curves…", ["cmd+m"], row: "⌘M", .new, adjustmentNote),
+        e("image.hueSaturation", "Image", "Hue/Saturation…", ["cmd+u"], row: "⌘U", .new, adjustmentNote),
+        e("image.colorBalance", "Image", "Color Balance…", ["cmd+b"], row: "⌘B", .new, adjustmentNote),
+        e("image.blackWhite", "Image", "Black & White…", ["opt+shift+cmd+b"], row: "⌥⇧⌘B", .new, adjustmentNote),
+        e("image.invert", "Image", "Invert", ["cmd+i"], row: "⌘I", .new, adjustmentNote + " With the mask targeted it inverts the mask, as in Photoshop."),
+        e("image.desaturate", "Image", "Desaturate", ["shift+cmd+u"], row: "⇧⌘U", .new, "A clipped Hue/Saturation layer at Saturation −100."),
+        e("image.autoTone", "Image", "Auto Tone", ["shift+cmd+l"], row: "⇧⌘L", .new,
+          "A clipped Levels layer: each channel's black and white points clip 0.1% of the composite (Enhance Per Channel Contrast)."),
+        e("image.autoContrast", "Image", "Auto Contrast", ["opt+shift+cmd+l"], row: "⌥⇧⌘L", .new,
+          "A clipped Levels layer: one black and white point for all channels (Enhance Monochromatic Contrast)."),
+        e("image.autoColor", "Image", "Auto Color", ["shift+cmd+b"], row: "⇧⌘B", .new,
+          "A clipped Levels layer: per-channel points plus gammas that pull the midtones neutral (Find Dark & Light Colors, Snap Neutral Midtones)."),
+        e("image.imageSize", "Image", "Image Size…", ["opt+cmd+i"], row: "⌥⌘I"),
+        e("image.canvasSize", "Image", "Canvas Size…", ["opt+cmd+c"], row: "⌥⌘C"),
+    ]
+
+    static let adjustmentNote = "Photon is non-destructive: adds the adjustment layer clipped to the active layer and opens Properties (Photoshop's destructive version can't touch smart objects anyway)."
+
+    static let layer: [PSShortcut] = [
+        e("layer.newDialog", "Layer", "New Layer…", ["shift+cmd+n"], row: "⇧⌘N", .new,
+          "The New Layer dialog: name, colour, mode, opacity, use previous layer to create clipping mask."),
+        e("layer.new", "Layer", "New Layer", ["opt+shift+cmd+n"], row: "⌥⇧⌘N", .fixed),
+        e("layer.viaCopy", "Layer", "Layer via Copy", ["cmd+j"], row: "⌘J"),
+        e("layer.viaCut", "Layer", "Layer via Cut", ["shift+cmd+j"], row: "⇧⌘J"),
+        e("layer.group", "Layer", "Group Layers", ["cmd+g"], row: "⌘G / ⇧⌘G"),
+        e("layer.ungroup", "Layer", "Ungroup Layers", ["shift+cmd+g"], row: "⌘G / ⇧⌘G"),
+        e("layer.clip", "Layer", "Create/Release Clipping Mask", ["opt+cmd+g"], row: "⌥⌘G"),
+        e("layer.forward", "Layer", "Bring Forward", ["cmd+]"], row: "⌘] / ⌘["),
+        e("layer.backward", "Layer", "Send Backward", ["cmd+["], row: "⌘] / ⌘["),
+        e("layer.front", "Layer", "Bring to Front", ["shift+cmd+]"], row: "⇧⌘] / ⇧⌘["),
+        e("layer.back", "Layer", "Send to Back", ["shift+cmd+["], row: "⇧⌘] / ⇧⌘["),
+        e("layer.merge", "Layer", "Merge Down / Merge Layers", ["cmd+e"], row: "⌘E"),
+        e("layer.mergeVisible", "Layer", "Merge Visible", ["shift+cmd+e"], row: "⇧⌘E"),
+        e("layer.stampVisible", "Layer", "Stamp Visible", ["opt+shift+cmd+e"], row: "⌥⇧⌘E"),
+        e("layer.lock", "Layer", "Lock Layers", ["cmd+/"], row: "⌘/", .new, "Toggles Lock All on the selected layers."),
+        e("layer.hide", "Layer", "Hide Layers", ["cmd+,"], row: "⌘,", .new, "Hides the selected layers (again: shows them)."),
+        e("layer.selectAll", "Layer", "Select All Layers", ["opt+cmd+a"], row: "⌥⌘A"),
+        e("layer.selectNext", "Layer", "Select Next Layer (up)", ["opt+]"], row: "⌥] / ⌥[", .new),
+        e("layer.selectPrevious", "Layer", "Select Previous Layer (down)", ["opt+["], row: "⌥] / ⌥[", .new),
+        e("layer.addNext", "Layer", "Add Next Layer to Selection", ["shift+opt+]"], row: "⇧⌥] / ⇧⌥[", .new),
+        e("layer.addPrevious", "Layer", "Add Previous Layer to Selection", ["shift+opt+["], row: "⇧⌥] / ⇧⌥[", .new),
+        e("layer.selectTop", "Layer", "Select Top Layer", ["opt+."], row: "⌥. / ⌥,", .new),
+        e("layer.selectBottom", "Layer", "Select Bottom Layer", ["opt+,"], row: "⌥. / ⌥,", .new),
+        e("layer.opacity", "Layer", "Layer Opacity 10%…100%", digits(shift: false), row: "1–0 (non-painting tool)", dispatched: false,
+          context: "non-painting tool", .works, "Two quick digits set an exact value."),
+        e("layer.fill", "Layer", "Layer Fill 10%…100%", digits(shift: true), row: "⇧1–0", dispatched: false, context: "non-painting tool"),
+        e("layer.blendNext", "Layer", "Next Blend Mode", ["shift+="], row: "⇧+ / ⇧−", .new, blendNote),
+        e("layer.blendPrevious", "Layer", "Previous Blend Mode", ["shift+-"], row: "⇧+ / ⇧−", .new, blendNote),
+    ] + blendLetters.map { b in
+        e("layer.blend.\(b.mode)", "Layer", "Blend Mode: \(blendTitle(b.mode))", ["shift+opt+\(b.letter)"],
+          row: "⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y", .new, blendNote)
+    } + [
+        e("layer.blendExtra", "Layer", "Linear Burn, Linear Dodge, Vivid Light, Linear Light, Hard Mix, Pin Light, Dissolve",
+          ["shift+opt+a", "shift+opt+w", "shift+opt+j", "shift+opt+l", "shift+opt+v", "shift+opt+z", "shift+opt+i", "shift+opt+q"],
+          row: "⇧⌥A / ⇧⌥W / ⇧⌥J / ⇧⌥L / ⇧⌥V / ⇧⌥Z / ⇧⌥I / ⇧⌥Q", .notApplicable,
+          "Photon's compositor has Photoshop's 16 core modes only; these keys do nothing."),
+        e("layer.lockTransparency", "Layer", "Lock Transparent Pixels", ["/"], row: "/", .new, "Toggles the lock on the selected layers."),
+    ]
+
+    static let blendNote = "On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too."
+
+    static func blendTitle(_ mode: String) -> String {
+        ["normal": "Normal", "multiply": "Multiply", "screen": "Screen", "overlay": "Overlay", "softLight": "Soft Light",
+         "hardLight": "Hard Light", "colorDodge": "Color Dodge", "colorBurn": "Color Burn", "darken": "Darken", "lighten": "Lighten",
+         "difference": "Difference", "exclusion": "Exclusion", "hue": "Hue", "saturation": "Saturation", "color": "Color",
+         "luminosity": "Luminosity"][mode] ?? mode
+    }
+
+    static func digits(shift: Bool) -> [String] { (0...9).map { (shift ? "shift+" : "") + String($0) } }
+
+    static let masks: [PSShortcut] = [
+        gesture("mask.viewOnly", "Masks (Layers panel gestures)", "View Mask Only", "⌥-click mask thumbnail"),
+        gesture("mask.disable", "Masks (Layers panel gestures)", "Disable/Enable Mask", "⇧-click mask thumbnail"),
+        gesture("mask.loadSelection", "Masks (Layers panel gestures)", "Load as Selection", "⌘-click thumbnail"),
+        gesture("mask.combineSelection", "Masks (Layers panel gestures)", "Add / Subtract / Intersect with Selection",
+                "⇧⌘-click / ⌥⌘-click / ⇧⌥⌘-click"),
+        gesture("mask.hideAll", "Masks (Layers panel gestures)", "Hide-All Mask", "⌥-click Add Mask"),
+        e("mask.overlay", "Masks (Layers panel gestures)", "Mask Overlay (rubylith)", ["\\"], row: "\\", dispatched: false),
+        e("mask.target", "Masks (Layers panel gestures)", "Target Layer Mask", ["cmd+\\"], row: "⌘\\"),
+        e("mask.targetComposite", "Masks (Layers panel gestures)", "Target Layer (RGB)", ["cmd+2"], row: "⌘2"),
+        gesture("mask.clipLine", "Masks (Layers panel gestures)", "Create/Release Clipping Mask", "⌥-click line between layers"),
+        gesture("mask.solo", "Masks (Layers panel gestures)", "Show Only This Layer", "⌥-click eye"),
+    ]
+
+    static func gesture(_ id: String, _ section: String, _ title: String, _ row: String, _ status: PSShortcutStatus = .works, _ note: String = "") -> PSShortcut {
+        PSShortcut(id: id, section: section, title: title, combos: [], row: row, dispatched: false, context: nil, status: status, note: note)
+    }
+
+    static let select: [PSShortcut] = [
+        e("select.all", "Select", "All", ["cmd+a"], row: "⌘A"),
+        e("select.deselect", "Select", "Deselect", ["cmd+d"], row: "⌘D"),
+        e("select.reselect", "Select", "Reselect", ["shift+cmd+d"], row: "⇧⌘D"),
+        e("select.inverse", "Select", "Inverse", ["shift+cmd+i"], row: "⇧⌘I"),
+        e("select.selectAndMask", "Select", "Select and Mask…", ["opt+cmd+r"], row: "⌥⌘R"),
+        e("select.feather", "Select", "Feather…", ["shift+f6"], row: "⇧F6"),
+        gesture("select.modifiers", "Select", "Add / Subtract / Intersect", "⇧ / ⌥ / ⇧⌥ while selecting"),
+        e("select.nudge", "Select", "Nudge the Selection Outline", ["left", "right", "up", "down", "shift+left", "shift+right", "shift+up", "shift+down"],
+          row: "Arrows (selection tool)", dispatched: false, context: "selection tool"),
+    ]
+
+    static let filter: [PSShortcut] = [
+        e("filter.cameraRaw", "Filter", "Camera Raw Filter…", ["shift+cmd+a"], row: "⇧⌘A"),
+        e("filter.liquify", "Filter", "Liquify…", ["shift+cmd+x"], row: "⇧⌘X", .notApplicable, "Photon has no Liquify; shown disabled."),
+        e("filter.lensCorrection", "Filter", "Lens Correction…", ["shift+cmd+r"], row: "⇧⌘R", .notApplicable,
+          "No Lens Correction filter (the Camera Raw Filter's Lens panel covers it); shown disabled."),
+        e("filter.vanishingPoint", "Filter", "Vanishing Point…", ["opt+cmd+v"], row: "⌥⌘V", .notApplicable, "Photon has no Vanishing Point; shown disabled."),
+        e("filter.last", "Filter", "Last Filter", ["ctrl+cmd+f"], row: "⌃⌘F"),
+    ]
+
+    static let view: [PSShortcut] = [
+        e("view.zoomIn", "View", "Zoom In", ["cmd+=", "shift+cmd+="], row: "⌘+ / ⌘−"),
+        e("view.zoomOut", "View", "Zoom Out", ["cmd+-"], row: "⌘+ / ⌘−"),
+        e("view.fit", "View", "Fit on Screen", ["cmd+0"], row: "⌘0"),
+        e("view.actualPixels", "View", "100%", ["cmd+1"], row: "⌘1"),
+        e("view.proofColors", "View", "Proof Colors", ["cmd+y"], row: "⌘Y", .new, "Lightroom mode's soft proof on the canvas (sRGB until set up)."),
+        e("view.gamutWarning", "View", "Gamut Warning", ["shift+cmd+y"], row: "⇧⌘Y", .new, "Colours outside the proof profile's gamut show in Lightroom mode's warning colour."),
+        e("view.rulers", "View", "Rulers", ["cmd+r"], row: "⌘R", .new, "Along the canvas top and left in the Preferences' units; drag from one to make a guide."),
+        e("view.extras", "View", "Extras", ["cmd+h"], row: "⌘H", .new,
+          "Shows/hides guides, grid and the selection edges together. Hide Photon moves to ⌃⌘H, as in Photoshop."),
+        e("view.grid", "View", "Grid", ["cmd+'"], row: "⌘'", .new),
+        e("view.guides", "View", "Guides", ["cmd+;"], row: "⌘;", .new),
+        e("view.snap", "View", "Snap", ["shift+cmd+;"], row: "⇧⌘;", .new, "Move, Marquee and Crop snap to guides and the canvas edges and centre."),
+        e("view.lockGuides", "View", "Lock Guides", ["opt+cmd+;"], row: "⌥⌘;", .new),
+    ]
+
+    static let panels: [PSShortcut] = [
+        e("panels.hideAll", "Panels and screen", "Hide Panels and Tool Bar", ["tab"], row: "Tab", .fixed, "Was ⇧Tab's job; Tab now hides the tool bar and options bar too."),
+        e("panels.hideKeepTools", "Panels and screen", "Hide Panels, Keep the Tool Bar", ["shift+tab"], row: "⇧Tab", .fixed),
+        e("panels.brushSettings", "Panels and screen", "Brush Settings", ["f5"], row: "F5", .new,
+          "A Brush Settings panel: presets, size, hardness, spacing, smoothing, opacity, flow."),
+        e("panels.color", "Panels and screen", "Color", ["f6"], row: "F6", .new, "Photon has no Color panel; F6 opens the foreground Color Picker."),
+        e("panels.layers", "Panels and screen", "Layers", ["f7"], row: "F7", .fixed, "Was Lightroom's Left Panel."),
+        e("panels.info", "Panels and screen", "Info", ["f8"], row: "F8", .notApplicable, "Photon has no Info panel; F8 does nothing (it no longer toggles Lightroom's Right Panel)."),
+        e("panels.actions", "Panels and screen", "Actions", ["opt+f9"], row: "⌥F9", .notApplicable, "Photon has no Actions."),
+        e("panels.nextTab", "Panels and screen", "Next Document", ["ctrl+tab"], row: "⌃Tab / ⌃⇧Tab", dispatched: false),
+        e("panels.previousTab", "Panels and screen", "Previous Document", ["ctrl+shift+tab"], row: "⌃Tab / ⌃⇧Tab", dispatched: false),
+    ]
+
+    static let painting: [PSShortcut] = [
+        e("paint.size", "Painting and brushes", "Brush Size", ["[", "]"], row: "[ / ]", dispatched: false),
+        e("paint.hardness", "Painting and brushes", "Brush Hardness", ["shift+[", "shift+]"], row: "⇧[ / ⇧]", dispatched: false),
+        gesture("paint.resizeDrag", "Painting and brushes", "Resize and Hardness", "⌃⌥-drag"),
+        e("paint.opacity", "Painting and brushes", "Tool Opacity 10%…100%", digits(shift: false), row: "1–0",
+          dispatched: false, context: "painting tool"),
+        e("paint.flow", "Painting and brushes", "Tool Flow", digits(shift: true), row: "⇧1–0", dispatched: false, context: "painting tool"),
+        gesture("paint.straightLine", "Painting and brushes", "Straight Line from the Last Point", "⇧-click"),
+        gesture("paint.eyedropper", "Painting and brushes", "Temporary Eyedropper", "⌥ (brush)"),
+        gesture("paint.cloneSource", "Painting and brushes", "Set the Source", "⌥-click (clone/heal)"),
+        e("paint.previousPreset", "Painting and brushes", "Previous Brush Preset", [","], row: ", / .", .new,
+          "Steps through the Brush Settings panel's presets (Photoshop's General Brushes)."),
+        e("paint.nextPreset", "Painting and brushes", "Next Brush Preset", ["."], row: ", / .", .new),
+    ]
+
+    static let transform: [PSShortcut] = [
+        e("transform.commit", "Free Transform", "Commit", ["return"], row: "Return / Enter", dispatched: false, context: "Free Transform"),
+        e("transform.cancel", "Free Transform", "Cancel", ["esc"], row: "Esc", dispatched: false, context: "Free Transform"),
+        gesture("transform.free", "Free Transform", "Free (Non-Proportional) Scale", "⇧-drag handle"),
+        gesture("transform.centre", "Free Transform", "From the Centre", "⌥-drag"),
+        gesture("transform.distort", "Free Transform", "Distort", "⌘-drag corner"),
+        gesture("transform.skew", "Free Transform", "Skew", "⇧⌘-drag side"),
+        gesture("transform.perspective", "Free Transform", "Perspective", "⌥⇧⌘-drag corner"),
+        gesture("transform.rotate15", "Free Transform", "Rotate in 15° Steps", "⇧-rotate"),
+    ]
+
+    static let move: [PSShortcut] = [
+        e("move.nudge", "Move tool", "Nudge 1 / 10 px", ["left", "right", "up", "down", "shift+left", "shift+right", "shift+up", "shift+down"],
+          row: "Arrows / ⇧arrows", dispatched: false, context: "Move tool"),
+        gesture("move.duplicate", "Move tool", "Duplicate and Move", "⌥-drag"),
+        gesture("move.autoSelect", "Move tool", "Auto-Select Toggle", "⌘-click"),
+        gesture("move.constrain", "Move tool", "Constrain", "⇧-drag"),
+    ]
+
+    // MARK: Audit
+
+    /// docs/shortcuts-audit.md: every row with its status, grouped as docs/shortcuts.md is.
+    public static func auditMarkdown() -> String {
+        var out = """
+        # Photoshop mode shortcut audit
+
+        Generated from `Sources/PhotonCore/PSShortcutTable.swift` (run `PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable`
+        to refresh). One line per row of docs/shortcuts.md's Photoshop section; the keys are Adobe Photoshop's Mac defaults.
+
+        Status: **works** (bound before this pass and checked), **fixed** (was wrong or missing, now bound),
+        **new feature** (built for the shortcut), **not applicable** (Photon has no such feature; why is in the note).
+        Keys in Photoshop mode never reach Lightroom mode's handlers and vice versa: Photoshop mode's key handler
+        takes them first and the Lightroom menus aren't installed in Photoshop mode.
+
+
+        """
+        let counts = Dictionary(grouping: rows(), by: \.status).mapValues(\.count)
+        out += "Rows: \(rows().count) — " + [PSShortcutStatus.works, .fixed, .new, .notApplicable]
+            .map { "\($0.label) \(counts[$0] ?? 0)" }.joined(separator: ", ") + "\n"
+        for s in sections {
+            let r = rows().filter { $0.section == s }
+            guard !r.isEmpty else { continue }
+            out += "\n## \(s)\n\n| Keys | Action | Status | Notes |\n|---|---|---|---|\n"
+            for x in r {
+                out += "| \(escape(x.row)) | \(escape(x.titles)) | \(x.status.label) | \(escape(x.notes)) |\n"
+            }
+        }
+        return out
+    }
+
+    /// One audit row per docs row: its entries' titles, the "weakest" status and their notes.
+    public struct AuditRow: Sendable {
+        public let section: String
+        public let row: String
+        public let titles: String
+        public let status: PSShortcutStatus
+        public let notes: String
+    }
+
+    public static func rows() -> [AuditRow] {
+        var seen: [String] = []
+        var byRow: [String: [PSShortcut]] = [:]
+        for x in all {
+            let k = x.section + "\u{1}" + x.row
+            if byRow[k] == nil { seen.append(k) }
+            byRow[k, default: []].append(x)
+        }
+        let rank: [PSShortcutStatus: Int] = [.notApplicable: 0, .new: 1, .fixed: 2, .works: 3]
+        return seen.map { k in
+            let xs = byRow[k]!
+            let status = xs.map(\.status).min { rank[$0]! < rank[$1]! }!
+            var titles: [String] = []
+            for t in xs.map(\.title) where !titles.contains(t) { titles.append(t) }
+            var notes: [String] = []
+            for n in xs.map(\.note) where !n.isEmpty && !notes.contains(n) { notes.append(n) }
+            return AuditRow(section: xs[0].section, row: xs[0].row, titles: titles.count > 4 ? "\(titles.count) blend modes" : titles.joined(separator: " / "),
+                            status: status, notes: notes.joined(separator: " "))
+        }
+    }
+
+    private static func escape(_ s: String) -> String { s.replacingOccurrences(of: "|", with: "\\|") }
+}

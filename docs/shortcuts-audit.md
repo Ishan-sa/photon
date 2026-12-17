@@ -1,0 +1,228 @@
+# Photoshop mode shortcut audit
+
+Generated from `Sources/PhotonCore/PSShortcutTable.swift` (run `PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable`
+to refresh). One line per row of docs/shortcuts.md's Photoshop section; the keys are Adobe Photoshop's Mac defaults.
+
+Status: **works** (bound before this pass and checked), **fixed** (was wrong or missing, now bound),
+**new feature** (built for the shortcut), **not applicable** (Photon has no such feature; why is in the note).
+Keys in Photoshop mode never reach Lightroom mode's handlers and vice versa: Photoshop mode's key handler
+takes them first and the Lightroom menus aren't installed in Photoshop mode.
+
+Rows: 152 — works 96, fixed 9, new feature 39, not applicable 8
+
+## Tools
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| V | Move Tool | works | Artboard ships with the artboards feature; until then V is Move. |
+| M | Rectangular / Elliptical Marquee | works |  |
+| L | Lasso / Polygonal Lasso | works | Photon has no Magnetic Lasso; ⇧L cycles the two it has. |
+| W | Object Selection / Quick Selection / Magic Wand | works |  |
+| C | Crop Tool | works | Perspective Crop and Slice don't exist in Photon. |
+| I | Eyedropper Tool | works | Color Sampler, Ruler and Note don't exist in Photon. |
+| J | Spot Healing / Healing / Remove | works | Patch, Content-Aware Move and Red Eye don't exist; ⇧J cycles Photon's three. |
+| B | Brush / Pencil | works | Color Replacement and Mixer Brush don't exist. |
+| S | Clone Stamp Tool | works | Pattern Stamp doesn't exist. |
+| Y | History Brush | not applicable | No History Brush: Photon's history keeps whole document states, not pixels to paint back. Y does nothing. |
+| E | Eraser Tool | works | Background and Magic Eraser don't exist. |
+| G | Gradient / Paint Bucket | works |  |
+| O | Dodge / Burn / Sponge | new feature | Built non-destructively: Dodge and Burn paint white/black onto a 50% grey Overlay layer; Sponge paints the mask of a Hue/Saturation layer. ⇧O cycles. |
+| P | Pen / Freeform Pen | works | Curvature Pen doesn't exist. |
+| T | Horizontal / Vertical Type | works | Type Mask tools don't exist. |
+| A | Path Selection / Direct Selection | works |  |
+| U | Rectangle / Ellipse / Polygon / Line | works | Triangle and Custom Shape don't exist. |
+| H | Hand Tool | works |  |
+| R | Rotate View Tool | works |  |
+| Z | Zoom Tool | works |  |
+| D | Default Foreground/Background Colors | works |  |
+| X | Swap Foreground/Background Colors | works |  |
+| Q | Quick Mask | works |  |
+| F | Cycle Screen Modes | fixed | Standard → Full Screen with Menu Bar (the window fills the screen, panels stay) → Full Screen (panels and bars hidden, black around the canvas); ⇧F goes back. |
+| Space | Temporary Hand | works |  |
+| ⌘Space / ⌥⌘Space | Temporary Zoom In / Temporary Zoom Out | new feature | Hold and click (or drag) to zoom. macOS takes ⌘Space for Spotlight unless that shortcut is changed in System Settings. |
+
+## File
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| ⌘N | New… | works |  |
+| ⌘O | Open… | works |  |
+| ⌥⇧⌘O | Open As… | fixed | The Open panel; Photon reads the format from the file. |
+| ⌘W | Close | works |  |
+| ⌥⌘W | Close All | works |  |
+| ⌘S | Save | works |  |
+| ⇧⌘S | Save As… | works |  |
+| ⌥⌘S | Save a Copy as PSD… | works |  |
+| ⌥⇧⌘S | Save for Web (Legacy)… | fixed | Opens Export As, which replaced it. |
+| ⌥⇧⌘W | Export As… | works |  |
+| ⌘P | Print… | new feature | Prints the flattened composite through the macOS print panel. |
+| ⌘Q | Quit | works | The app menu's Quit. |
+
+## Edit
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| ⌘Z | Undo | works |  |
+| ⇧⌘Z | Redo | works |  |
+| ⌥⌘Z | Toggle Last State | fixed | Was a second Undo; now undoes the last step, and pressed again redoes it. |
+| ⌘X / ⌘C / ⌘V | Cut / Copy / Paste | new feature | Copies the selected pixels of the active layer, then hides them through the layer's mask (non-destructive). The active layer inside the selection's bounds (the whole canvas without one), as a PNG on the pasteboard. A new layer, centred on the view (images and photo files). |
+| ⇧⌘C | Copy Merged | new feature | Like Copy, from the visible composite. |
+| ⇧⌘V | Paste in Place | new feature | Back at the spot it was copied from. |
+| ⌥⇧⌘V | Paste Into | new feature | A new layer with a mask from the selection (the selection is dropped, as in Photoshop). |
+| ⇧F5 | Fill… | works |  |
+| ⌥Delete | Fill with Foreground | works |  |
+| ⌘Delete | Fill with Background | works |  |
+| ⇧⌥Delete / ⇧⌘Delete | Fill with Foreground, Preserve Transparency / Fill with Background, Preserve Transparency | fixed | Was the plain fill; now only where the layer already has pixels. |
+| ⌘T | Free Transform | works |  |
+| ⇧⌘T | Transform Again | works |  |
+| ⌥⇧⌘C | Content-Aware Scale | not applicable | Photon has no Content-Aware Scale; the menu item shows disabled. |
+| ⌘K | Preferences… | new feature | Photoshop mode's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.) |
+| ⌥⇧⌘K | Keyboard Shortcuts… | new feature | A searchable list made from this table. |
+
+## Image
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| ⌘L | Levels… | new feature | Photon is non-destructive: adds the adjustment layer clipped to the active layer and opens Properties (Photoshop's destructive version can't touch smart objects anyway). |
+| ⌘M | Curves… | new feature | Photon is non-destructive: adds the adjustment layer clipped to the active layer and opens Properties (Photoshop's destructive version can't touch smart objects anyway). |
+| ⌘U | Hue/Saturation… | new feature | Photon is non-destructive: adds the adjustment layer clipped to the active layer and opens Properties (Photoshop's destructive version can't touch smart objects anyway). |
+| ⌘B | Color Balance… | new feature | Photon is non-destructive: adds the adjustment layer clipped to the active layer and opens Properties (Photoshop's destructive version can't touch smart objects anyway). |
+| ⌥⇧⌘B | Black & White… | new feature | Photon is non-destructive: adds the adjustment layer clipped to the active layer and opens Properties (Photoshop's destructive version can't touch smart objects anyway). |
+| ⌘I | Invert | new feature | Photon is non-destructive: adds the adjustment layer clipped to the active layer and opens Properties (Photoshop's destructive version can't touch smart objects anyway). With the mask targeted it inverts the mask, as in Photoshop. |
+| ⇧⌘U | Desaturate | new feature | A clipped Hue/Saturation layer at Saturation −100. |
+| ⇧⌘L | Auto Tone | new feature | A clipped Levels layer: each channel's black and white points clip 0.1% of the composite (Enhance Per Channel Contrast). |
+| ⌥⇧⌘L | Auto Contrast | new feature | A clipped Levels layer: one black and white point for all channels (Enhance Monochromatic Contrast). |
+| ⇧⌘B | Auto Color | new feature | A clipped Levels layer: per-channel points plus gammas that pull the midtones neutral (Find Dark & Light Colors, Snap Neutral Midtones). |
+| ⌥⌘I | Image Size… | works |  |
+| ⌥⌘C | Canvas Size… | works |  |
+
+## Layer
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| ⇧⌘N | New Layer… | new feature | The New Layer dialog: name, colour, mode, opacity, use previous layer to create clipping mask. |
+| ⌥⇧⌘N | New Layer | fixed |  |
+| ⌘J | Layer via Copy | works |  |
+| ⇧⌘J | Layer via Cut | works |  |
+| ⌘G / ⇧⌘G | Group Layers / Ungroup Layers | works |  |
+| ⌥⌘G | Create/Release Clipping Mask | works |  |
+| ⌘] / ⌘[ | Bring Forward / Send Backward | works |  |
+| ⇧⌘] / ⇧⌘[ | Bring to Front / Send to Back | works |  |
+| ⌘E | Merge Down / Merge Layers | works |  |
+| ⇧⌘E | Merge Visible | works |  |
+| ⌥⇧⌘E | Stamp Visible | works |  |
+| ⌘/ | Lock Layers | new feature | Toggles Lock All on the selected layers. |
+| ⌘, | Hide Layers | new feature | Hides the selected layers (again: shows them). |
+| ⌥⌘A | Select All Layers | works |  |
+| ⌥] / ⌥[ | Select Next Layer (up) / Select Previous Layer (down) | new feature |  |
+| ⇧⌥] / ⇧⌥[ | Add Next Layer to Selection / Add Previous Layer to Selection | new feature |  |
+| ⌥. / ⌥, | Select Top Layer / Select Bottom Layer | new feature |  |
+| 1–0 (non-painting tool) | Layer Opacity 10%…100% | works | Two quick digits set an exact value. |
+| ⇧1–0 | Layer Fill 10%…100% | works |  |
+| ⇧+ / ⇧− | Next Blend Mode / Previous Blend Mode | new feature | On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too. |
+| ⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y | 16 blend modes | new feature | On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too. |
+| ⇧⌥A / ⇧⌥W / ⇧⌥J / ⇧⌥L / ⇧⌥V / ⇧⌥Z / ⇧⌥I / ⇧⌥Q | Linear Burn, Linear Dodge, Vivid Light, Linear Light, Hard Mix, Pin Light, Dissolve | not applicable | Photon's compositor has Photoshop's 16 core modes only; these keys do nothing. |
+| / | Lock Transparent Pixels | new feature | Toggles the lock on the selected layers. |
+
+## Masks (Layers panel gestures)
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| ⌥-click mask thumbnail | View Mask Only | works |  |
+| ⇧-click mask thumbnail | Disable/Enable Mask | works |  |
+| ⌘-click thumbnail | Load as Selection | works |  |
+| ⇧⌘-click / ⌥⌘-click / ⇧⌥⌘-click | Add / Subtract / Intersect with Selection | works |  |
+| ⌥-click Add Mask | Hide-All Mask | works |  |
+| \ | Mask Overlay (rubylith) | works |  |
+| ⌘\ | Target Layer Mask | works |  |
+| ⌘2 | Target Layer (RGB) | works |  |
+| ⌥-click line between layers | Create/Release Clipping Mask | works |  |
+| ⌥-click eye | Show Only This Layer | works |  |
+
+## Select
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| ⌘A | All | works |  |
+| ⌘D | Deselect | works |  |
+| ⇧⌘D | Reselect | works |  |
+| ⇧⌘I | Inverse | works |  |
+| ⌥⌘R | Select and Mask… | works |  |
+| ⇧F6 | Feather… | works |  |
+| ⇧ / ⌥ / ⇧⌥ while selecting | Add / Subtract / Intersect | works |  |
+| Arrows (selection tool) | Nudge the Selection Outline | works |  |
+
+## Filter
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| ⇧⌘A | Camera Raw Filter… | works |  |
+| ⇧⌘X | Liquify… | not applicable | Photon has no Liquify; shown disabled. |
+| ⇧⌘R | Lens Correction… | not applicable | No Lens Correction filter (the Camera Raw Filter's Lens panel covers it); shown disabled. |
+| ⌥⌘V | Vanishing Point… | not applicable | Photon has no Vanishing Point; shown disabled. |
+| ⌃⌘F | Last Filter | works |  |
+
+## View
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| ⌘+ / ⌘− | Zoom In / Zoom Out | works |  |
+| ⌘0 | Fit on Screen | works |  |
+| ⌘1 | 100% | works |  |
+| ⌘Y | Proof Colors | new feature | Lightroom mode's soft proof on the canvas (sRGB until set up). |
+| ⇧⌘Y | Gamut Warning | new feature | Colours outside the proof profile's gamut show in Lightroom mode's warning colour. |
+| ⌘R | Rulers | new feature | Along the canvas top and left in the Preferences' units; drag from one to make a guide. |
+| ⌘H | Extras | new feature | Shows/hides guides, grid and the selection edges together. Hide Photon moves to ⌃⌘H, as in Photoshop. |
+| ⌘' | Grid | new feature |  |
+| ⌘; | Guides | new feature |  |
+| ⇧⌘; | Snap | new feature | Move, Marquee and Crop snap to guides and the canvas edges and centre. |
+| ⌥⌘; | Lock Guides | new feature |  |
+
+## Panels and screen
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| Tab | Hide Panels and Tool Bar | fixed | Was ⇧Tab's job; Tab now hides the tool bar and options bar too. |
+| ⇧Tab | Hide Panels, Keep the Tool Bar | fixed |  |
+| F5 | Brush Settings | new feature | A Brush Settings panel: presets, size, hardness, spacing, smoothing, opacity, flow. |
+| F6 | Color | new feature | Photon has no Color panel; F6 opens the foreground Color Picker. |
+| F7 | Layers | fixed | Was Lightroom's Left Panel. |
+| F8 | Info | not applicable | Photon has no Info panel; F8 does nothing (it no longer toggles Lightroom's Right Panel). |
+| ⌥F9 | Actions | not applicable | Photon has no Actions. |
+| ⌃Tab / ⌃⇧Tab | Next Document / Previous Document | works |  |
+
+## Painting and brushes
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| [ / ] | Brush Size | works |  |
+| ⇧[ / ⇧] | Brush Hardness | works |  |
+| ⌃⌥-drag | Resize and Hardness | works |  |
+| 1–0 | Tool Opacity 10%…100% | works |  |
+| ⇧1–0 | Tool Flow | works |  |
+| ⇧-click | Straight Line from the Last Point | works |  |
+| ⌥ (brush) | Temporary Eyedropper | works |  |
+| ⌥-click (clone/heal) | Set the Source | works |  |
+| , / . | Previous Brush Preset / Next Brush Preset | new feature | Steps through the Brush Settings panel's presets (Photoshop's General Brushes). |
+
+## Free Transform
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| Return / Enter | Commit | works |  |
+| Esc | Cancel | works |  |
+| ⇧-drag handle | Free (Non-Proportional) Scale | works |  |
+| ⌥-drag | From the Centre | works |  |
+| ⌘-drag corner | Distort | works |  |
+| ⇧⌘-drag side | Skew | works |  |
+| ⌥⇧⌘-drag corner | Perspective | works |  |
+| ⇧-rotate | Rotate in 15° Steps | works |  |
+
+## Move tool
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| Arrows / ⇧arrows | Nudge 1 / 10 px | works |  |
+| ⌥-drag | Duplicate and Move | works |  |
+| ⌘-click | Auto-Select Toggle | works |  |
+| ⇧-drag | Constrain | works |  |
