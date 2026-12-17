@@ -167,6 +167,7 @@ public enum DocumentLayerOps {
         let after = order[(lastIdx + 1)...].first { !gone.contains($0) }
         let before = order[..<lastIdx].last { !gone.contains($0) }
         for id in top { doc.remove(id) }
+        normalizeClipping(in: &doc)
         return after ?? before
     }
 
@@ -188,6 +189,7 @@ public enum DocumentLayerOps {
         var sibs = doc.children(of: loc.parent)
         sibs[loc.index] = g
         doc.setChildren(of: loc.parent, sibs)
+        normalizeClipping(in: &doc)
         return g.id
     }
 
@@ -240,6 +242,7 @@ public enum DocumentLayerOps {
             }
             doc.setChildren(of: parent, sibs)
         }
+        normalizeClipping(in: &doc)
     }
 
     /// Drag and drop in the Layers panel: moves the layers into `parent` (nil = top level) at
@@ -267,6 +270,7 @@ public enum DocumentLayerOps {
         if let p = parent {
             doc.update(p) { l in if case .group(var c) = l.content { c.collapsed = false; l.content = .group(c) } }
         }
+        clipMoved(movingLayers.map(\.id), in: &doc)
         return doc != before
     }
 
@@ -309,15 +313,86 @@ public enum DocumentLayerOps {
         return bg.id
     }
 
-    /// ⌥⌘G: clips the selected layers to the layer below (or releases them when the first is clipped).
-    public static func toggleClipping(_ ids: [UUID], in doc: inout PhotonDocument) {
-        let top = topmost(ids, in: doc).filter { id in
-            guard let l = doc.layer(id), !l.isBackground, let loc = doc.location(of: id) else { return false }
-            return loc.index > 0
+    /// Whether `id` can be clipped to the layer below it: not a Background, not the lowest layer
+    /// of its group (or of the document), and not sitting on a Background (Photoshop can't use the
+    /// Background as a clipping base).
+    public static func canClip(_ id: UUID, in doc: PhotonDocument) -> Bool {
+        guard let l = doc.layer(id), !l.isBackground, let loc = doc.location(of: id), loc.index > 0 else { return false }
+        return !doc.children(of: loc.parent)[loc.index - 1].isBackground
+    }
+
+    /// Whether ⌥⌘G would release (the active layer is clipped) rather than create.
+    public static func clippingReleases(_ ids: [UUID], active: UUID? = nil, in doc: PhotonDocument) -> Bool {
+        (active ?? ids.last).flatMap { doc.layer($0) }?.clipped ?? false
+    }
+
+    /// Whether ⌥⌘G does anything for this selection (the menu item's enabled state).
+    public static func canToggleClipping(_ ids: [UUID], active: UUID? = nil, in doc: PhotonDocument) -> Bool {
+        if clippingReleases(ids, active: active, in: doc) { return true }
+        return topmost(ids, in: doc).contains { canClip($0, in: doc) }
+    }
+
+    /// ⌥⌘G, Photoshop's Create / Release Clipping Mask, decided by the active layer:
+    /// - create: every selected layer that can be clipped clips to the layer below it (several
+    ///   selected layers above one base all join its set);
+    /// - release: each selected clipped layer leaves its set, with every clipped layer above it.
+    public static func toggleClipping(_ ids: [UUID], active: UUID? = nil, in doc: inout PhotonDocument) {
+        let top = topmost(ids, in: doc)
+        if clippingReleases(ids, active: active, in: doc) {
+            for id in top where doc.layer(id)?.clipped == true { release(id, in: &doc) }
+        } else {
+            for id in top where canClip(id, in: doc) { doc.update(id) { $0.clipped = true } }
         }
-        guard let first = top.first, let l = doc.layer(first) else { return }
-        let clip = !l.clipped
-        for id in top { doc.update(id) { $0.clipped = clip } }
+    }
+
+    /// Releases `id` from its clipping set together with the clipped layers above it.
+    public static func release(_ id: UUID, in doc: inout PhotonDocument) {
+        guard let loc = doc.location(of: id) else { return }
+        var sibs = doc.children(of: loc.parent)
+        var i = loc.index
+        while i < sibs.count, sibs[i].clipped { sibs[i].clipped = false; i += 1 }
+        doc.setChildren(of: loc.parent, sibs)
+    }
+
+    /// ⌥-click on the line between `upper` and the layer below it: releases `upper` (and the clipped
+    /// layers above it) when it's clipped, else clips it. Returns false when it can't be clipped.
+    @discardableResult
+    public static func toggleClipLine(above upper: UUID, in doc: inout PhotonDocument) -> Bool {
+        guard let l = doc.layer(upper) else { return false }
+        if l.clipped { release(upper, in: &doc); return true }
+        guard canClip(upper, in: doc) else { return false }
+        doc.update(upper) { $0.clipped = true }
+        return true
+    }
+
+    /// After layers moved in the panel: a moved layer dropped inside a clipping set (under a clipped
+    /// layer) joins it; dropped anywhere else it's released, as in Photoshop. Then `normalizeClipping`.
+    static func clipMoved(_ moved: [UUID], in doc: inout PhotonDocument) {
+        var parents: [UUID?] = []
+        for id in moved { let p = doc.location(of: id)?.parent; if !parents.contains(p) { parents.append(p) } }
+        let set = Set(moved)
+        for parent in parents {
+            var sibs = doc.children(of: parent)
+            for i in sibs.indices.reversed() where set.contains(sibs[i].id) {   // top down, so a block follows its top
+                sibs[i].clipped = i + 1 < sibs.count && sibs[i + 1].clipped && !sibs[i].isBackground
+            }
+            doc.setChildren(of: parent, sibs)
+        }
+        normalizeClipping(in: &doc)
+    }
+
+    /// Clears `clipped` where nothing can be clipped to: the lowest layer of each list and a layer
+    /// sitting on a Background.
+    public static func normalizeClipping(in doc: inout PhotonDocument) {
+        func fix(_ ls: inout [DocLayer]) {
+            for i in ls.indices {
+                if ls[i].clipped && (i == 0 || ls[i - 1].isBackground || ls[i].isBackground) { ls[i].clipped = false }
+                if case .group(var g) = ls[i].content { fix(&g.children); ls[i].content = .group(g) }
+            }
+        }
+        var ls = doc.layers
+        fix(&ls)
+        if ls != doc.layers { doc.layers = ls }
     }
 
     /// True if this layer is the base of a clipping set (the layer directly above it is clipped).
