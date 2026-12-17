@@ -145,6 +145,15 @@ public enum Remover {
     /// fill, before crop) and returns the patch image plus where it goes.
     public static func run(engine: InpaintEngine, composite: CIImage, strokes: [BrushStroke], prompt: String?,
                            photo: URL) async throws -> FillPatch {
+        let (patch, box) = try await fill(engine: engine, composite: composite, strokes: strokes, prompt: prompt)
+        let file = try FillStore.save(patch, for: photo)
+        return FillPatch(file: file, x: box.minX, y: box.minY, w: box.width, h: box.height, engine: engine.id, prompt: prompt)
+    }
+
+    /// The fill image (RGBA, alpha = the feathered selection) and where it goes (normalised,
+    /// top-left origin), without storing it anywhere. Documents keep it in their package.
+    public static func fill(engine: InpaintEngine, composite: CIImage, strokes: [BrushStroke],
+                            prompt: String?) async throws -> (CGImage, CGRect) {
         let ext = composite.extent
         let W = ext.width, H = ext.height
         let sel = Mask(base: 0, items: strokes.map { MaskItem(.add, .stroke($0)) })
@@ -206,8 +215,6 @@ public enum Remover {
             kCIInputMaskImageKey: featherSel,
         ]).cropped(to: CGRect(x: 0, y: 0, width: box.width, height: box.height))
         guard let patch = ctx.createCGImage(rgba, from: rgba.extent, format: .RGBA8, colorSpace: srgb) else { throw InpaintError.badResult }
-        let file = try FillStore.save(patch, for: photo)
-        return FillPatch(file: file, x: Double(box.minX / W), y: Double(box.minY / H), w: Double(box.width / W), h: Double(box.height / H),
-                         engine: engine.id, prompt: prompt)
+        return (patch, CGRect(x: box.minX / W, y: box.minY / H, width: box.width / W, height: box.height / H))
     }
 }

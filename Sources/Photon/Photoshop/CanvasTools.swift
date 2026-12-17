@@ -65,6 +65,7 @@ extension CanvasToolHandler {
     /// over whatever the tool. Hand, Zoom and Rotate View are handled by the canvas view itself.
     static func handler(for tool: PSTool, doc: DocumentModel) -> CanvasToolHandler? {
         if doc.transformState.isActive { return TransformToolHandler.shared }
+        if doc.maskToolState.pickingColorRange { return MaskPaintToolHandler.shared }   // Color Range's pick
         switch tool {
         case .move: return MoveToolHandler.shared
         case .crop: return PSCropToolHandler.shared

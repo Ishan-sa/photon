@@ -4,40 +4,634 @@ import SwiftUI
 
 // Owner: masks agent. Phase 1: today's mask features on document layers — Brush/Eraser/Gradient
 // on the targeted mask, AI selects (frozen into the package), luminance/colour range, overlay.
+//
+// Photoshop's rules, as they apply here:
+// - Brush paints the foreground colour as grey (black hides, white reveals); Eraser paints the
+//   background colour. Adjustment layers always paint their mask; other layers paint it when its
+//   thumbnail is targeted, or (image layers, until phase 3's pixel painting) when there is no
+//   other way to paint them. A layer without a mask gets a white one first.
+// - Eraser on an image layer that isn't targeting its mask adds non-destructive erase strokes.
+// - Gradient draws foreground → background along the drag; radial with ⌥ or the options bar.
+// - Masks on placed layers are linked (in the layer's own space), so strokes are mapped through
+//   the inverse of the layer's transform.
+
+enum MaskGradientStyle: String, CaseIterable, Identifiable {
+    case linear, radial
+    var id: String { rawValue }
+    var label: String { self == .linear ? "Linear" : "Radial" }
+}
 
 struct MaskToolState {
     /// Show the active mask as a red overlay (\).
     var showOverlay = false
+    /// The Gradient tool's style (options bar); ⌥ when starting a drag makes it radial too.
+    var gradientStyle: MaskGradientStyle = .linear
+    /// Pointer over the canvas (canvas px), for the brush outline.
+    var hover: CGPoint?
+    /// The gradient being dragged (canvas px), for its guide line.
+    var gradientStart: CGPoint?
+    var gradientEnd: CGPoint?
+    var gradientRadial = false
+    /// Object Selection's box while dragging (canvas px).
+    var objectBox: CGRect?
+    /// Set while an AI mask is being computed (shown in the status bar / overlay).
+    var busy: String?
+    /// The next canvas click picks a colour range for the active layer's mask.
+    var pickingColorRange = false
+    /// Where the last brush stroke ended (⇧-click draws a straight line from there).
+    var lastPoint: CGPoint?
 }
+
+enum AISelectKind: String, CaseIterable {
+    case subject, sky, background, people
+
+    var shape: MaskShape {
+        switch self {
+        case .subject: .subject
+        case .sky: .sky
+        case .background: .background
+        case .people: .people(PeopleSelection())
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .subject: "Select Subject"
+        case .sky: "Select Sky"
+        case .background: "Select Background"
+        case .people: "Select People"
+        }
+    }
+}
+
+// MARK: - Brush, Eraser, Gradient
 
 final class MaskPaintToolHandler: CanvasToolHandler {
     static let shared = MaskPaintToolHandler()
-    func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {}
-    func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {}
-    func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {}
+
+    private enum Target { case mask(UUID), erase(UUID), paint(UUID, erase: Bool) }
+    private var target: Target?
+    private var space: DocumentMaskSpace?
+    private var points: [CGPoint] = []
+    private var label = ""
+    private var startView: CGPoint = .zero
+    private var gradientLayer: UUID?
+
+    func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        target = nil; gradientLayer = nil
+        if doc.maskToolState.pickingColorRange {
+            doc.maskToolState.pickingColorRange = false
+            doc.addColorRange(at: e.point, subtract: e.modifiers.contains(.option))
+            return
+        }
+        guard let layer = doc.activeLayer else { session.alert = "Select a layer first."; return }
+        guard !layer.locks.all else { session.alert = "“\(layer.name)” is locked."; return }
+        if session.tool == .gradient {
+            doc.maskToolState.gradientStart = e.point
+            doc.maskToolState.gradientEnd = e.point
+            doc.maskToolState.gradientRadial = doc.maskToolState.gradientStyle == .radial || e.modifiers.contains(.option)
+            startView = e.viewPoint
+            return
+        }
+        beginStroke(e, layer: layer, doc: doc, session: session)
+    }
+
+    func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        doc.maskToolState.hover = e.point
+        if session.tool == .gradient { dragGradient(e, doc: doc, session: session); return }
+        guard target != nil, let last = points.last else { return }
+        // a new point once the pointer has moved a few canvas px
+        guard hypot(e.point.x - last.x, e.point.y - last.y) >= max(1.5, session.brushSize * 0.04) else { return }
+        points.append(e.point)
+        updateStroke(doc: doc, session: session)
+    }
+
+    func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        if session.tool == .gradient {
+            if gradientLayer != nil { doc.endGesture(label: "Gradient Tool") }
+            gradientLayer = nil
+            doc.maskToolState.gradientStart = nil
+            doc.maskToolState.gradientEnd = nil
+            return
+        }
+        guard target != nil else { return }
+        doc.endGesture(label: label)
+        doc.maskToolState.lastPoint = points.last
+        target = nil; points = []
+    }
+
+    func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) {
+        doc.maskToolState.hover = e?.point
+    }
+
+    func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
+        BrushKeys.handle(event, doc: doc, session: session)
+    }
+
+    func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
+        AnyView(MaskToolOverlay(doc: doc, session: session, mapping: mapping))
+    }
+
+    var cursor: NSCursor { .crosshair }
+
+    // MARK: Strokes
+
+    private func beginStroke(_ e: CanvasEvent, layer: DocLayer, doc: DocumentModel, session: DocumentSession) {
+        let erasing = session.tool == .eraser
+        let t: Target
+        switch layer.content {
+        case .adjustment: t = .mask(layer.id)
+        case _ where doc.targetsMask: t = .mask(layer.id)
+        case .image where erasing: t = .erase(layer.id)
+        case .paint: t = .paint(layer.id, erase: erasing)
+        default: t = .mask(layer.id)
+        }
+        if case .mask = t {} else if !layer.locks.canPaint {
+            session.alert = "“\(layer.name)” has its pixels locked."; return
+        }
+        target = t
+        label = session.tool.label
+        // ⇧-click: a straight line from where the last stroke ended
+        if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
+        doc.beginGesture(label: label)
+        switch t {
+        case .mask(let id):
+            let colour = erasing ? session.background : session.foreground
+            let (op, strength) = DocumentMasks.paint(colour)
+            let snapshot = doc.document
+            let pts = points
+            doc.live { d in
+                DocumentModel.makeMaskable(&d, id)
+                d.update(id) { l in
+                    if l.mask == nil { l.mask = LayerMask(Mask(base: 1)) }
+                    let sp = DocumentMaskSpace(layer: l, in: snapshot)
+                    l.mask!.mask.items.append(MaskItem(op, .stroke(Self.stroke(pts, sp, session, strength: strength))))
+                }
+            }
+            if let l = doc.document.layer(id) { space = DocumentMaskSpace(layer: l, in: doc.document) }
+            doc.targetsMask = true
+        case .erase(let id):
+            guard let l = doc.document.layer(id) else { return }
+            let sp = DocumentMaskSpace(layer: l, in: doc.document, linked: true)
+            space = sp
+            doc.live { d in
+                d.update(id) { l in
+                    guard case .image(var ic) = l.content else { return }
+                    ic.erase.append(Self.stroke(points, sp, session, strength: 1))
+                    l.content = .image(ic)
+                }
+            }
+        case .paint(let id, let erase):
+            guard let l = doc.document.layer(id) else { return }
+            let sp = DocumentMaskSpace(layer: l, in: doc.document, linked: true)
+            space = sp
+            let colour = session.foreground
+            doc.live { d in
+                d.update(id) { l in
+                    guard case .paint(var p) = l.content else { return }
+                    p.strokes.append(PaintStroke(stroke: Self.stroke(points, sp, session, strength: 1), color: colour, erase: erase))
+                    l.content = .paint(p)
+                }
+            }
+        }
+    }
+
+    private func updateStroke(doc: DocumentModel, session: DocumentSession) {
+        guard let target, let sp = space else { return }
+        let pts = points
+        doc.live { d in
+            switch target {
+            case .mask(let id):
+                d.update(id) { l in
+                    guard var lm = l.mask, let i = lm.mask.items.indices.last, case .stroke(var s) = lm.mask.items[i].shape else { return }
+                    s.points = Self.stroke(pts, sp, session, strength: 1).points
+                    lm.mask.items[i].shape = .stroke(s)
+                    l.mask = lm
+                }
+            case .erase(let id):
+                d.update(id) { l in
+                    guard case .image(var ic) = l.content, !ic.erase.isEmpty else { return }
+                    ic.erase[ic.erase.count - 1].points = Self.stroke(pts, sp, session, strength: 1).points
+                    l.content = .image(ic)
+                }
+            case .paint(let id, _):
+                d.update(id) { l in
+                    guard case .paint(var p) = l.content, !p.strokes.isEmpty else { return }
+                    p.strokes[p.strokes.count - 1].stroke.points = Self.stroke(pts, sp, session, strength: 1).points
+                    l.content = .paint(p)
+                }
+            }
+        }
+    }
+
+    static func stroke(_ pts: [CGPoint], _ sp: DocumentMaskSpace, _ s: DocumentSession, strength: Double) -> BrushStroke {
+        sp.stroke(pts, diameter: s.brushSize, hardness: s.brushHardness / 100, flow: s.brushFlow / 100,
+                  opacity: s.brushOpacity / 100 * strength)
+    }
+
+    // MARK: Gradient
+
+    private func dragGradient(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        guard let start = doc.maskToolState.gradientStart else { return }
+        var end = e.point
+        if e.modifiers.contains(.shift) {                      // ⇧: 45° steps
+            let dx = end.x - start.x, dy = end.y - start.y
+            let a = (atan2(dy, dx) / (.pi / 4)).rounded() * (.pi / 4), r = hypot(dx, dy)
+            end = CGPoint(x: start.x + cos(a) * r, y: start.y + sin(a) * r)
+        }
+        doc.maskToolState.gradientEnd = end
+        if gradientLayer == nil {
+            guard hypot(e.viewPoint.x - startView.x, e.viewPoint.y - startView.y) > 3, let layer = doc.activeLayer else { return }
+            gradientLayer = layer.id
+            doc.beginGesture(label: "Gradient Tool")
+            let fg = session.foreground, bg = session.background
+            let shape = gradientShape(start, end, layer: layer, doc: doc)
+            doc.live { d in
+                DocumentModel.makeMaskable(&d, layer.id)
+                d.update(layer.id) { l in
+                    var lm = l.mask ?? LayerMask(Mask(base: 1))
+                    DocumentMasks.appendGradient(shape, foreground: fg, background: bg, to: &lm.mask)
+                    l.mask = lm
+                }
+            }
+            doc.targetsMask = true
+            return
+        }
+        guard let id = gradientLayer, let layer = doc.document.layer(id) else { return }
+        let shape = gradientShape(start, end, layer: layer, doc: doc)
+        doc.live { d in
+            d.update(id) { l in
+                guard var lm = l.mask, !lm.mask.items.isEmpty else { return }
+                lm.mask.items[lm.mask.items.count - 1].shape = shape
+                l.mask = lm
+            }
+        }
+    }
+
+    private func gradientShape(_ a: CGPoint, _ b: CGPoint, layer: DocLayer, doc: DocumentModel) -> MaskShape {
+        var l = layer
+        if l.mask == nil { l.mask = LayerMask() }
+        let sp = DocumentMaskSpace(layer: l, in: doc.document)
+        if doc.maskToolState.gradientRadial {
+            return sp.radial(center: a, radius: max(1, hypot(b.x - a.x, b.y - a.y)), feather: 1)
+        }
+        return sp.linear(from: a, to: b)
+    }
 }
+
+/// `[` / `]` brush size, ⇧`[` / ⇧`]` hardness, `\` mask overlay, as in Photoshop.
+@MainActor enum BrushKeys {
+    static func handle(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
+        guard let ch = event.charactersIgnoringModifiers?.first else { return false }
+        let shift = event.modifierFlags.contains(.shift)
+        switch ch {
+        case "[", "{":
+            if shift || ch == "{" { session.brushHardness = max(0, session.brushHardness - 25) } else { session.stepBrushSize(up: false) }
+            return true
+        case "]", "}":
+            if shift || ch == "}" { session.brushHardness = min(100, session.brushHardness + 25) } else { session.stepBrushSize(up: true) }
+            return true
+        case "\\":
+            doc.toggleMaskOverlay()
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+extension DocumentSession {
+    /// Photoshop's `[` / `]` steps: finer for small brushes.
+    func stepBrushSize(up: Bool) {
+        func step(_ s: Double) -> Double { s < 10 ? 1 : s < 100 ? 10 : s < 200 ? 25 : s < 500 ? 50 : 100 }
+        let s = brushSize
+        brushSize = min(5000, max(1, up ? s + step(s) : s - step(s - 0.5)))
+    }
+}
+
+// MARK: - Object Selection
 
 /// Object Selection (W): drag a box, the object becomes the active layer's mask.
 final class ObjectSelectToolHandler: CanvasToolHandler {
     static let shared = ObjectSelectToolHandler()
-    func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {}
-    func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {}
-    func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {}
+    private var start: CGPoint?
+
+    func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        start = e.point
+        doc.maskToolState.objectBox = nil
+    }
+
+    func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        guard let s = start else { return }
+        doc.maskToolState.objectBox = CGRect(x: min(s.x, e.point.x), y: min(s.y, e.point.y),
+                                             width: abs(e.point.x - s.x), height: abs(e.point.y - s.y))
+    }
+
+    func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        defer { start = nil; doc.maskToolState.objectBox = nil }
+        guard let box = doc.maskToolState.objectBox, box.width >= 4, box.height >= 4 else { return }
+        doc.selectObject(box, subtract: e.modifiers.contains(.option))
+    }
+
+    func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
+        AnyView(MaskToolOverlay(doc: doc, session: session, mapping: mapping))
+    }
+
+    var cursor: NSCursor { .crosshair }
 }
 
-enum AISelectKind { case subject, sky, background, people }
+// MARK: - Mask commands
 
 extension DocumentModel {
+    /// Photoshop: a mask can't go on the Background, so adding one turns it into “Layer 0”.
+    static func makeMaskable(_ d: inout PhotonDocument, _ id: UUID) {
+        guard let l = d.layer(id), l.isBackground else { return }
+        let name = d.uniqueName("Layer 0")
+        d.update(id) { $0.isBackground = false; $0.name = name; $0.locks = LayerLocks() }
+    }
+
     /// Layer ▸ Layer Mask ▸ Reveal All / Hide All.
-    func addMask(revealAll: Bool) {}
-    func deleteMask() {}
-    func invertMask() {}
+    func addMask(revealAll: Bool) {
+        guard let l = activeLayer else { return }
+        if l.mask == nil {
+            change(label: "Add Layer Mask") { d in
+                Self.makeMaskable(&d, l.id)
+                d.update(l.id) { $0.mask = LayerMask(Mask(base: revealAll ? 1 : 0)) }
+            }
+        }
+        targetsMask = true
+    }
+
+    func deleteMask() {
+        guard let l = activeLayer, l.mask != nil else { return }
+        change(label: "Delete Layer Mask") { d in d.update(l.id) { $0.mask = nil } }
+        targetsMask = false
+    }
+
+    func invertMask() {
+        updateMask(label: "Invert") { $0.mask.invert.toggle() }
+    }
+
+    /// Changes the active layer's mask (Properties: density, feather, enable…); one History step.
+    func updateMask(label: String, _ body: (inout LayerMask) -> Void) {
+        guard let l = activeLayer, l.mask != nil else { return }
+        change(label: label) { d in d.update(l.id) { x in if var m = x.mask { body(&m); x.mask = m } } }
+    }
+
+    /// Live mask edit inside a slider drag (`endGesture` makes it one step).
+    func updateMaskLive(_ body: (inout LayerMask) -> Void) {
+        guard let l = activeLayer, l.mask != nil else { return }
+        live { d in d.update(l.id) { x in if var m = x.mask { body(&m); x.mask = m } } }
+    }
+
+    func toggleMaskOverlay() { maskToolState.showOverlay.toggle() }
+
     /// Select ▸ Subject / Sky / Background / People on the active layer's mask (frozen raster).
-    func aiMask(_ kind: AISelectKind, subtract: Bool) {}
+    func aiMask(_ kind: AISelectKind, subtract: Bool) {
+        Task { await computeAIMask(kind.shape, label: kind.label, subtract: subtract) }
+    }
+
+    /// Object Selection: the object inside `box` (canvas px).
+    func selectObject(_ box: CGRect, subtract: Bool) {
+        guard var l = activeLayer else { return }
+        if l.mask == nil { l.mask = LayerMask() }
+        let r = DocumentMaskSpace(layer: l, in: document).box(box)
+        guard r.width > 0, r.height > 0 else { return }
+        Task { await computeAIMask(.object(x: r.minX, y: r.minY, w: r.width, h: r.height), label: "Object Selection", subtract: subtract) }
+    }
+
+    /// Runs an image-derived mask on what the active layer's mask sees, freezes it into the
+    /// package and adds it to the mask. A fresh selection on a blank mask replaces it (hide all +
+    /// the selection); otherwise it adds, or subtracts with `subtract`.
+    func computeAIMask(_ shape: MaskShape, label: String, subtract: Bool) async {
+        guard let layer = activeLayer else { DocumentSession.shared.alert = "Select a layer first."; return }
+        guard !layer.locks.all else { DocumentSession.shared.alert = "“\(layer.name)” is locked."; return }
+        guard maskToolState.busy == nil else { return }
+        var probe = layer
+        if probe.mask == nil { probe.mask = LayerMask() }
+        let space = DocumentMaskSpace(layer: probe, in: document)
+        let doc = document, renderer = renderer, package = package, p = probe
+        maskToolState.busy = label
+        let result: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+            Result {
+                let base = DocMaskEngine.base(for: p, space: space, doc: doc, renderer: renderer, maxEdge: DocumentMasks.frozenMaxEdge)
+                return try DocumentMasks.freeze(shape, base: base, key: UUID().uuidString, into: package)
+            }
+        }.value
+        maskToolState.busy = nil
+        switch result {
+        case .failure(let err): DocumentSession.shared.alert = err.localizedDescription
+        case .success(let id):
+            change(label: label) { d in
+                Self.makeMaskable(&d, layer.id)
+                d.update(layer.id) { l in
+                    var lm = l.mask ?? LayerMask(Mask(base: subtract ? 1 : 0))
+                    if !subtract && lm.mask.isTrivial { lm.mask = Mask(base: 0) }
+                    lm.mask.items.append(MaskItem(subtract ? .subtract : .add, .raster(id: id)))
+                    lm.recipes[id] = shape
+                    l.mask = lm
+                }
+            }
+            if activeLayerID == layer.id { targetsMask = true }
+        }
+    }
+
+    /// Whether the active layer's mask has frozen items that can be recomputed.
+    var canRecomputeMask: Bool {
+        guard let lm = activeLayer?.mask else { return false }
+        return lm.mask.items.contains { if case .raster(let id) = $0.shape { return lm.recipes[id] != nil }; return false }
+    }
+
+    /// Recompute: re-runs every frozen AI item of the active layer's mask on what it sees now.
+    func recomputeMask() async {
+        guard let layer = activeLayer, let lm = layer.mask, maskToolState.busy == nil else { return }
+        let jobs: [(String, MaskShape)] = lm.mask.items.compactMap {
+            if case .raster(let id) = $0.shape, let r = lm.recipes[id] { return (id, r) }
+            return nil
+        }
+        guard !jobs.isEmpty else { return }
+        let space = DocumentMaskSpace(layer: layer, in: document)
+        let doc = document, renderer = renderer, package = package
+        maskToolState.busy = "Recompute"
+        let result: Result<[String: String], Error> = await Task.detached(priority: .userInitiated) {
+            Result {
+                let base = DocMaskEngine.base(for: layer, space: space, doc: doc, renderer: renderer, maxEdge: DocumentMasks.frozenMaxEdge)
+                var map: [String: String] = [:]
+                for (old, shape) in jobs { map[old] = try DocumentMasks.freeze(shape, base: base, key: UUID().uuidString, into: package) }
+                return map
+            }
+        }.value
+        maskToolState.busy = nil
+        switch result {
+        case .failure(let err): DocumentSession.shared.alert = err.localizedDescription
+        case .success(let map):
+            change(label: "Recompute Mask") { d in
+                d.update(layer.id) { l in
+                    guard var m = l.mask else { return }
+                    for i in m.mask.items.indices {
+                        if case .raster(let id) = m.mask.items[i].shape, let new = map[id] {
+                            m.mask.items[i].shape = .raster(id: new)
+                            m.recipes[new] = m.recipes.removeValue(forKey: id)
+                        }
+                    }
+                    l.mask = m
+                }
+            }
+        }
+    }
+
     /// Luminance / colour range items on the active layer's mask.
-    func addLuminanceRange() {}
+    func addLuminanceRange() {
+        guard let l = activeLayer else { return }
+        change(label: "Luminance Range") { d in
+            Self.makeMaskable(&d, l.id)
+            d.update(l.id) { x in
+                var lm = x.mask ?? LayerMask(Mask(base: 0))
+                if lm.mask.isTrivial { lm.mask.base = 0 }
+                lm.mask.items.append(MaskItem(.add, .luminance(lo: 0.6, hi: 1, feather: 0.3)))
+                x.mask = lm
+            }
+        }
+        targetsMask = true
+    }
+
+    /// Color Range: the next click on the canvas picks the colour.
+    func beginColorRangePick() { maskToolState.pickingColorRange = true }
+
+    /// Adds a colour range around the colour at `p` (canvas px) to the active layer's mask.
+    func addColorRange(at p: CGPoint, subtract: Bool) {
+        guard var layer = activeLayer else { return }
+        if layer.mask == nil { layer.mask = LayerMask() }
+        let space = DocumentMaskSpace(layer: layer, in: document)
+        let n = space.normalised(p)
+        guard (0...1).contains(n.x), (0...1).contains(n.y) else { return }
+        let base = DocMaskEngine.base(for: layer, space: space, doc: document, renderer: renderer, maxEdge: 1024)
+        let e = base.extent
+        let c = DocumentMasks.sampleColor(base, at: CGPoint(x: e.minX + n.x * e.width, y: e.minY + (1 - n.y) * e.height))
+        let id = layer.id
+        change(label: "Color Range") { d in
+            Self.makeMaskable(&d, id)
+            d.update(id) { x in
+                var lm = x.mask ?? LayerMask(Mask(base: subtract ? 1 : 0))
+                if !subtract && lm.mask.isTrivial { lm.mask.base = 0 }
+                lm.mask.items.append(MaskItem(subtract ? .subtract : .add, .colorRange(color: c, range: 0.3)))
+                x.mask = lm
+            }
+        }
+        targetsMask = true
+    }
 }
 
+// MARK: - Harness
+
 extension PSHarness {
-    static func masks(_ a: [String], session: DocumentSession) async {}   // stub: this feature's harness flags
+    /// masks: --ps-mask reveal|hide  --ps-ai subject|sky|background|people  --ps-object x,y,w,h
+    ///        --ps-stroke x1,y1,x2,y2 (canvas px, Brush through the handler; repeatable)
+    ///        --ps-erase x1,y1,x2,y2  --ps-gradient x1,y1,x2,y2[,radial]  --ps-mask-overlay
+    ///        --ps-mask-dump <file.png> (writes the active layer's mask on the canvas)
+    ///        --ps-mask-png <out.png> (composite + red overlay + tool overlay)  --ps-mask-tool <tool>  --ps-mask-hover x,y
+    ///        --ps-mask-layer <name>  --ps-mask-demo <photo> (a test document when none is open)
+    ///        --ps-spot x1,y1,x2,y2  --ps-clone sx,sy,x1,y1,x2,y2  --ps-remove x1,y1,x2,y2 (Retouch tools)
+    static func masks(_ a: [String], session: DocumentSession) async {
+        if session.active == nil, let photo = value(a, "--ps-mask-demo") { maskDemo(photo, session: session) }
+        guard let doc = session.active else { return }
+        if let n = value(a, "--ps-mask-layer"), let l = doc.document.allLayers.last(where: { $0.name == n }) { doc.activeLayerID = l.id }
+        if let v = value(a, "--ps-mask") { doc.addMask(revealAll: v != "hide") }
+        for v in values(a, "--ps-ai") {
+            let sub = v.hasPrefix("-")
+            guard let kind = AISelectKind(rawValue: String(v.drop { $0 == "-" || $0 == "+" })) else { print("ps-ai: unknown \(v)"); continue }
+            await doc.computeAIMask(kind.shape, label: kind.label, subtract: sub)
+        }
+        if let v = value(a, "--ps-object"), let r = numbers(v), r.count == 4 {
+            var l = doc.activeLayer
+            if l?.mask == nil { l?.mask = LayerMask() }
+            if let l {
+                let b = DocumentMaskSpace(layer: l, in: doc.document).box(CGRect(x: r[0], y: r[1], width: r[2], height: r[3]))
+                await doc.computeAIMask(.object(x: b.minX, y: b.minY, w: b.width, h: b.height), label: "Object Selection", subtract: false)
+            }
+        }
+        func drag(_ tool: PSTool, _ v: String, option: Bool = false) {
+            guard let n = numbers(v), n.count >= 4 else { return }
+            let saved = session.tool
+            session.tool = tool
+            let h = MaskPaintToolHandler.shared
+            let mods: NSEvent.ModifierFlags = option ? [.option] : []
+            let steps = 24
+            for i in 0...steps {
+                let t = CGFloat(i) / CGFloat(steps)
+                let p = CGPoint(x: n[0] + (n[2] - n[0]) * t, y: n[1] + (n[3] - n[1]) * t)
+                let e = CanvasEvent(point: p, viewPoint: CGPoint(x: p.x * 4, y: p.y * 4), modifiers: mods)
+                i == 0 ? h.down(e, doc: doc, session: session) : h.drag(e, doc: doc, session: session)
+                if i == steps { h.up(e, doc: doc, session: session) }
+            }
+            session.tool = saved
+        }
+        for v in values(a, "--ps-stroke") { drag(.brush, v) }
+        for v in values(a, "--ps-erase") { drag(.eraser, v) }
+        for v in values(a, "--ps-gradient") { drag(.gradient, v, option: v.hasSuffix("radial")) }
+        await retouch(a, doc: doc, session: session)
+        if a.contains("--ps-mask-overlay") { doc.maskToolState.showOverlay = true }
+        if let l = doc.activeLayer {
+            if let lm = l.mask {
+                print("ps-mask:", l.name, "base:", lm.mask.base, "items:", lm.mask.items.map { "\($0.op.rawValue):\(Self.shapeName($0.shape))" },
+                      "frozen:", lm.recipes.count, "linked:", lm.linked, "overlay:", doc.maskToolState.showOverlay)
+            }
+            if case .image(let ic) = l.content, !ic.erase.isEmpty { print("ps-erase:", l.name, ic.erase.count, "strokes") }
+        }
+        if let t = value(a, "--ps-mask-tool").flatMap(PSTool.init(rawValue:)) { session.tool = t }
+        if let v = value(a, "--ps-mask-hover"), let n = numbers(v), n.count == 2 {
+            doc.maskToolState.hover = CGPoint(x: n[0], y: n[1]); doc.retouchState.hover = CGPoint(x: n[0], y: n[1])
+        }
+        if let out = value(a, "--ps-mask-png") { MaskDebugRender.write(doc: doc, session: session, to: URL(fileURLWithPath: out)) }
+        if let out = value(a, "--ps-mask-dump"), let id = doc.activeLayerID {
+            let k = min(1, 1500 / CGFloat(max(doc.document.canvas.width, doc.document.canvas.height)))
+            if let m = DocMaskEngine.maskOnCanvas(id, doc: doc.document, renderer: doc.renderer, scale: k),
+               let cg = MaskRaster.cgImage(m) {
+                try? DocumentPackage.writePNG(cg, to: URL(fileURLWithPath: out))
+                print("ps-mask-dump:", out, cg.width, "x", cg.height)
+            }
+        }
+    }
+
+    /// --ps-mask-demo <photo>: a test document without the files feature — the photo as an image
+    /// layer (scaled 80%, turned 10°) under an Invert adjustment; the image layer is active.
+    static func maskDemo(_ path: String, session: DocumentSession) {
+        let url = URL(fileURLWithPath: path)
+        guard let pkg = try? DocumentPackage.newUntitled(), let asset = try? pkg.addAsset(copying: url),
+              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int else {
+            print("ps-mask-demo: can't read \(path)"); return
+        }
+        let canvas = DocCanvas(width: w, height: h)
+        let image = DocLayer(.image(ImageContent(assetID: asset, originalName: url.lastPathComponent, pixelWidth: w, pixelHeight: h,
+                                                 transform: LayerTransform(x: Double(w) / 2, y: Double(h) / 2, scaleX: 0.8, scaleY: 0.8, rotation: 10))),
+                             name: "Photo")
+        let doc = DocumentModel(document: PhotonDocument(canvas: canvas, layers: [image, DocLayer(.adjustment(.invert), name: "Invert")]),
+                                package: pkg, fileURL: nil)
+        doc.activeLayerID = image.id
+        session.add(doc)
+    }
+
+    static func numbers(_ v: String) -> [CGFloat]? {
+        let n = v.split(separator: ",").compactMap { Double($0) }.map { CGFloat($0) }
+        return n.isEmpty ? nil : n
+    }
+
+    static func shapeName(_ s: MaskShape) -> String {
+        switch s {
+        case .stroke(let b): "stroke(\(b.points.count))"
+        case .linear: "linear"
+        case .radial: "radial"
+        case .subject: "subject"
+        case .luminance: "luminance"
+        case .colorRange: "colorRange"
+        case .sky: "sky"
+        case .background: "background"
+        case .people: "people"
+        case .object: "object"
+        case .path: "path"
+        case .raster(let id): "raster(\(id.prefix(8)))"
+        }
+    }
 }
