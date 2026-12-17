@@ -1,0 +1,253 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+import ImageIO
+
+// Layer masks on documents: which space a mask lives in, turning canvas gestures into mask
+// items, rendering a layer's mask onto the canvas, and frozen (raster) image-derived masks.
+//
+// Spaces (see the design doc's Coordinates):
+// - a linked mask on a layer with its own placement (image, paint, shape, paragraph text) is
+//   normalised to the layer's untransformed content, so it moves and scales with the layer;
+// - unlinked masks, and every mask on a full-canvas layer (adjustment, fill, group), are
+//   normalised to the canvas.
+
+/// The space a layer's mask (or an image layer's erase strokes) is normalised to.
+public struct DocumentMaskSpace: Equatable, Sendable {
+    /// Size of the space in px: the layer's content, or the canvas.
+    public let size: CGSize
+    /// Mask px (top-left origin, 0…size) → canvas px (top-left origin).
+    public let toCanvas: CGAffineTransform
+    /// True when the space is the canvas itself.
+    public let isCanvas: Bool
+
+    /// The space `layer`'s mask lives in; `linked` overrides the mask's own switch (erase
+    /// strokes always use the content).
+    public init(layer: DocLayer, canvas: DocCanvas, linked: Bool? = nil) {
+        let link = linked ?? layer.mask?.linked ?? true
+        let content = layer.contentSize(canvas: canvas)
+        if link, let t = layer.content.transform, content.width > 1, content.height > 1 {
+            self.init(size: content, toCanvas: t.affine(content: content), isCanvas: false)
+        } else {
+            self.init(canvas: canvas)
+        }
+    }
+
+    /// Canvas space.
+    public init(canvas: DocCanvas) {
+        self.init(size: CGSize(width: canvas.width, height: canvas.height), toCanvas: .identity, isCanvas: true)
+    }
+
+    public init(size: CGSize, toCanvas: CGAffineTransform, isCanvas: Bool = false) {
+        self.size = size; self.toCanvas = toCanvas; self.isCanvas = isCanvas
+    }
+
+    public var fromCanvas: CGAffineTransform { toCanvas.inverted() }
+
+    /// Canvas px per mask px (the geometric mean of the layer's scale).
+    public var scale: CGFloat {
+        let t = toCanvas
+        return max(abs(t.a * t.d - t.b * t.c).squareRoot(), 1e-6)
+    }
+
+    /// Canvas px → normalised mask coordinates (0…1, top-left origin).
+    public func normalised(_ p: CGPoint) -> CGPoint {
+        let q = p.applying(fromCanvas)
+        return CGPoint(x: q.x / size.width, y: q.y / size.height)
+    }
+
+    /// Normalised mask coordinates → canvas px.
+    public func canvasPoint(_ n: CGPoint) -> CGPoint {
+        CGPoint(x: n.x * size.width, y: n.y * size.height).applying(toCanvas)
+    }
+
+    /// A brush diameter in canvas px as `BrushStroke.size` (a fraction of the space's width).
+    public func strokeSize(diameter: Double) -> Double {
+        diameter / Double(scale) / Double(size.width)
+    }
+
+    /// A brush stroke from canvas-px points.
+    public func stroke(_ points: [CGPoint], diameter: Double, hardness: Double, flow: Double = 1, opacity: Double = 1) -> BrushStroke {
+        BrushStroke(points: points.map { let n = normalised($0); return CurvePoint(n.x, n.y) },
+                    size: strokeSize(diameter: diameter), hardness: hardness, flow: flow, opacity: opacity)
+    }
+
+    /// A linear gradient fully on at `from`, off at `to` (canvas px).
+    public func linear(from a: CGPoint, to b: CGPoint) -> MaskShape {
+        let p = normalised(a), q = normalised(b)
+        return .linear(x1: p.x, y1: p.y, x2: q.x, y2: q.y)
+    }
+
+    /// A circle centred at `center` with `radius` (canvas px), on inside, fading out by `feather` (0…1).
+    public func radial(center c: CGPoint, radius: Double, feather: Double) -> MaskShape {
+        let n = normalised(c)
+        let r = radius / Double(scale)
+        return .radial(cx: n.x, cy: n.y, rx: r / Double(size.width), ry: r / Double(size.height), feather: feather)
+    }
+
+    /// A canvas-px rectangle as the normalised box (top-left origin) that covers it in this space.
+    public func box(_ r: CGRect) -> CGRect {
+        let pts = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
+                   CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)].map(normalised)
+        let xs = pts.map(\.x), ys = pts.map(\.y)
+        let x0 = max(0, xs.min()!), y0 = max(0, ys.min()!), x1 = min(1, xs.max()!), y1 = min(1, ys.max()!)
+        return CGRect(x: x0, y: y0, width: max(0, x1 - x0), height: max(0, y1 - y0))
+    }
+
+    /// Core Image transform (y-up) from this space rendered at `size × k` onto the canvas at `scale`
+    /// (y-up, extent origin 0,0).
+    public func ciTransform(maskScale k: CGFloat, canvasHeight: CGFloat, scale: CGFloat) -> CGAffineTransform {
+        // mask CI px → mask top-left px → canvas top-left px → canvas CI px at `scale`
+        let fromCI = CGAffineTransform(a: 1 / k, b: 0, c: 0, d: -1 / k, tx: 0, ty: size.height)
+        let toCI = CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: 0, ty: canvasHeight * scale)
+        return fromCI.concatenating(toCanvas).concatenating(toCI)
+    }
+}
+
+/// Grey mask rasters (white = reveal): the frozen image-derived masks in a package's `masks/`.
+/// Stored as 8-bit DeviceGray PNG and read back without colour management, so values round-trip.
+public enum MaskRaster {
+    private final class Box: NSObject, @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
+    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 64; return c }()
+    nonisolated(unsafe) static let ctx = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: NSNull()])
+
+    /// A grey CIImage (value in red) as an 8-bit grey CGImage of its extent.
+    public static func cgImage(_ mask: CIImage) -> CGImage? {
+        let ext = mask.extent.integral
+        let w = Int(ext.width), h = Int(ext.height)
+        guard w > 0, h > 0, !ext.isInfinite else { return nil }
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        ctx.render(mask, toBitmap: &rgba, rowBytes: w * 4, bounds: ext, format: .RGBA8, colorSpace: nil)
+        var grey = [UInt8](repeating: 0, count: w * h)
+        for i in 0..<(w * h) { grey[i] = rgba[i * 4] }
+        guard let provider = CGDataProvider(data: Data(grey) as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w,
+                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    /// A grey CGImage as a mask CIImage (value in r, g and b; extent at the origin).
+    public static func ciImage(_ cg: CGImage) -> CIImage {
+        // expand to RGBA bytes ourselves: CI would otherwise colour-manage a grey image
+        let w = cg.width, h = cg.height
+        var grey = [UInt8](repeating: 0, count: w * h)
+        if let c = CGContext(data: &grey, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                             space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) {
+            c.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        var rgba = [UInt8](repeating: 255, count: w * h * 4)
+        for i in 0..<(w * h) { rgba[i * 4] = grey[i]; rgba[i * 4 + 1] = grey[i]; rgba[i * 4 + 2] = grey[i] }
+        return CIImage(bitmapData: Data(rgba), bytesPerRow: w * 4, size: CGSize(width: w, height: h),
+                       format: .RGBA8, colorSpace: nil)
+    }
+
+    /// Reads a stored mask (cached by path).
+    public static func load(_ url: URL) -> CIImage? {
+        let key = url.path as NSString
+        if let hit = cache.object(forKey: key) { return hit.image }
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let img = ciImage(cg)
+        cache.setObject(Box(img), forKey: key)
+        return img
+    }
+}
+
+extension DocumentPackage {
+    /// A frozen mask from `masks/`, or nil if it's missing.
+    public func maskImage(_ id: String) -> CIImage? { MaskRaster.load(maskURL(id)) }
+
+    /// Freezes a grey mask image into `masks/` and returns its id for `MaskShape.raster`.
+    public func freezeMask(_ grey: CIImage) throws -> String {
+        guard let cg = MaskRaster.cgImage(grey) else { throw DocumentError.unreadable(directory, "can't make the mask image") }
+        return try addMask(cg)
+    }
+}
+
+public enum DocumentMasks {
+    /// Longest edge frozen AI masks are stored at.
+    public static var frozenMaxEdge: CGFloat = 2048
+
+    /// Runs an image-derived mask (subject, sky, background, people, object) on `base`; the result
+    /// is grey with `base`'s extent. Black if nothing was found.
+    public static func compute(_ shape: MaskShape, base: CIImage, key: String) -> CIImage {
+        let ext = base.extent
+        switch shape {
+        case .subject:
+            return SubjectMasker.mask(for: base, key: key) ?? CIImage(color: .black).cropped(to: ext)
+        case .sky, .background, .people, .object:
+            return AIMasks.render(shape, base: base, key: key)
+        default:
+            return MaskRenderer.render(Mask(base: 0, items: [MaskItem(.add, shape)]), base: base, subject: nil)
+        }
+    }
+
+    /// Computes `shape` on `base` (scaled to at most `frozenMaxEdge`) and stores it in the package.
+    /// Returns the raster id. `base` is in the mask's own space (its extent is the whole space).
+    public static func freeze(_ shape: MaskShape, base: CIImage, key: String, into package: DocumentPackage) throws -> String {
+        let ext = base.extent
+        let k = min(1, frozenMaxEdge / max(ext.width, ext.height))
+        let small = base.transformed(by: CGAffineTransform(translationX: -ext.minX, y: -ext.minY).concatenating(CGAffineTransform(scaleX: k, y: k)))
+        let r = CGRect(x: 0, y: 0, width: (ext.width * k).rounded(), height: (ext.height * k).rounded())
+        let m = compute(shape, base: small.cropped(to: r), key: key).cropped(to: r)
+        return try package.freezeMask(m)
+    }
+
+    /// A layer's mask rendered on the canvas: grey (value in red), extent (0, 0, canvas × scale),
+    /// Core Image's y-up. Linked masks on placed layers are rendered in the layer's own space and
+    /// mapped through its transform; outside the layer's content the mask reveals.
+    ///
+    /// - Parameter base: what image-reading items (luminance, colour range, subject) look at, on the
+    ///   canvas at `scale` (the layer's own pixels for image layers, the composite below otherwise).
+    public static func render(_ lm: LayerMask, layer: DocLayer, canvas: DocCanvas, scale: CGFloat,
+                              base: CIImage?, package: DocumentPackage?, key: String = "") -> CIImage {
+        let canvasRect = CGRect(x: 0, y: 0, width: CGFloat(canvas.width) * scale, height: CGFloat(canvas.height) * scale)
+        let space = DocumentMaskSpace(layer: layer, canvas: canvas, linked: lm.linked)
+        let rasters: ((String) -> CIImage?)? = package.map { p in { p.maskImage($0) } }
+        var out: CIImage
+        if space.isCanvas {
+            let b = base?.cropped(to: canvasRect) ?? CIImage(color: .black).cropped(to: canvasRect)
+            let src = b.extent.isEmpty ? CIImage(color: .black).cropped(to: canvasRect) : b
+            out = MaskRenderer.render(lm.mask, base: src, subject: { SubjectMasker.mask(for: src, key: key) }, key: key, rasters: rasters)
+        } else {
+            // the mask at about the resolution it lands on the canvas
+            let k = min(max(space.scale * scale, 0.01), MaskRenderer.maxBitmapEdge / max(space.size.width, space.size.height))
+            let maskRect = CGRect(x: 0, y: 0, width: max(1, (space.size.width * k).rounded()), height: max(1, (space.size.height * k).rounded()))
+            let toCanvas = space.ciTransform(maskScale: k, canvasHeight: CGFloat(canvas.height), scale: scale)
+            let src: CIImage
+            if let base {
+                src = base.transformed(by: toCanvas.inverted()).cropped(to: maskRect)
+            } else {
+                src = CIImage(color: .black).cropped(to: maskRect)
+            }
+            let m = MaskRenderer.render(lm.mask, base: src, subject: { SubjectMasker.mask(for: src, key: key) }, key: key, rasters: rasters)
+            // outside the content: reveal (the layer has no pixels there anyway)
+            out = m.transformed(by: toCanvas).composited(over: CIImage(color: .white)).cropped(to: canvasRect)
+        }
+        if lm.feather > 0 {
+            out = out.clampedToExtent().applyingGaussianBlur(sigma: lm.feather * Double(scale)).cropped(to: canvasRect)
+        }
+        return out
+    }
+
+    /// Photoshop's grey for a colour: what Brush paints on a mask.
+    public static func grey(_ c: RGB) -> Double { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+    /// How a brush or gradient in colour `c` paints a mask: white reveals, black hides; greys
+    /// paint the nearer of the two at partial strength.
+    public static func paint(_ c: RGB) -> (op: MaskOp, strength: Double) {
+        let g = grey(c)
+        return g >= 0.5 ? (.add, g) : (.subtract, 1 - g)
+    }
+
+    /// Adds a gradient item drawn from `from` (foreground) to `to` (background). On a mask with no
+    /// items yet, the mask's base becomes the background grey first, so the result matches
+    /// Photoshop's gradient (foreground at the start, background at the end).
+    public static func appendGradient(_ shape: MaskShape, foreground: RGB, background: RGB, to m: inout Mask) {
+        let f = grey(foreground), b = grey(background)
+        if m.items.isEmpty { m.base = b; m.invert = false }
+        // the item is on at the start: paint toward the foreground there
+        let op: MaskOp = f > b ? .add : f < b ? .subtract : paint(foreground).op
+        m.items.append(MaskItem(op, shape))
+    }
+}

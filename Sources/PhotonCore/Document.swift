@@ -413,7 +413,17 @@ public struct LayerMask: Codable, Equatable, Hashable, Sendable {
     public var linked = true
     /// Gaussian feather, px at 100%.
     public var feather: Double = 0
+    /// How each frozen `.raster` item was made (keyed by raster id), so Recompute can re-run it.
+    public var recipes: [String: MaskShape] = [:]
     public init(_ mask: Mask = Mask(), linked: Bool = true) { self.mask = mask; self.linked = linked }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mask = try c.decode(Mask.self, forKey: .mask)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+        linked = (try? c.decodeIfPresent(Bool.self, forKey: .linked)) ?? true
+        feather = (try? c.decodeIfPresent(Double.self, forKey: .feather)) ?? 0
+        recipes = (try? c.decodeIfPresent([String: MaskShape].self, forKey: .recipes)) ?? [:]
+    }
 }
 
 public struct VectorMask: Codable, Equatable, Hashable, Sendable {
