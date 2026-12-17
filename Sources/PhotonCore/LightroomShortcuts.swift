@@ -1,0 +1,311 @@
+import Foundation
+
+// Lightroom mode's keyboard: every row of the Lightroom section of docs/shortcuts.md, as a table
+// the app dispatches from, the ⌘/ help lists and the tests check against the doc.
+
+/// Where a binding applies. More specific scopes win over less specific ones when both are active
+/// (X rejects a photo, but in the crop overlay it swaps the crop's orientation).
+public enum LRScope: String, CaseIterable, Sendable {
+    /// A brush tool is in use (mask brush, eraser, Remove, heal, clone).
+    case brush
+    /// The crop overlay is up.
+    case crop
+    /// A mask (layer) is selected.
+    case masking
+    /// Library module, Grid view.
+    case grid
+    /// Anywhere in Lightroom mode.
+    case global
+
+    /// Lookup order: the most specific first.
+    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .global]
+}
+
+/// A key with its modifiers, by hardware key code (Lightroom's keys sit in the same places
+/// whatever the keyboard layout prints on them, and ⇧ doesn't change which key it is).
+public struct LRKey: Hashable, Sendable, CustomStringConvertible {
+    public var code: UInt16
+    public var command = false
+    public var option = false
+    public var shift = false
+    public var control = false
+
+    public init(_ code: UInt16, command: Bool = false, option: Bool = false, shift: Bool = false, control: Bool = false) {
+        self.code = code; self.command = command; self.option = option; self.shift = shift; self.control = control
+    }
+
+    public static func cmd(_ code: UInt16) -> LRKey { LRKey(code, command: true) }
+    public static func shift(_ code: UInt16) -> LRKey { LRKey(code, shift: true) }
+    public static func opt(_ code: UInt16) -> LRKey { LRKey(code, option: true) }
+
+    public var description: String {
+        (control ? "⌃" : "") + (option ? "⌥" : "") + (shift ? "⇧" : "") + (command ? "⌘" : "") + (LRKeyCode.names[code] ?? "#\(code)")
+    }
+}
+
+/// ANSI key codes used by the table.
+public enum LRKeyCode {
+    public static let a: UInt16 = 0, s: UInt16 = 1, d: UInt16 = 2, f: UInt16 = 3, h: UInt16 = 4, g: UInt16 = 5
+    public static let z: UInt16 = 6, x: UInt16 = 7, c: UInt16 = 8, v: UInt16 = 9, b: UInt16 = 11, q: UInt16 = 12
+    public static let w: UInt16 = 13, e: UInt16 = 14, r: UInt16 = 15, y: UInt16 = 16, t: UInt16 = 17
+    public static let equal: UInt16 = 24, minus: UInt16 = 27, rightBracket: UInt16 = 30, o: UInt16 = 31
+    public static let u: UInt16 = 32, leftBracket: UInt16 = 33, i: UInt16 = 34, p: UInt16 = 35, returnKey: UInt16 = 36
+    public static let l: UInt16 = 37, j: UInt16 = 38, quote: UInt16 = 39, k: UInt16 = 40, backslash: UInt16 = 42
+    public static let comma: UInt16 = 43, slash: UInt16 = 44, n: UInt16 = 45, m: UInt16 = 46, period: UInt16 = 47
+    public static let tab: UInt16 = 48, space: UInt16 = 49, grave: UInt16 = 50, delete: UInt16 = 51, escape: UInt16 = 53
+    public static let keypadPlus: UInt16 = 69, keypadMinus: UInt16 = 78, keypadEnter: UInt16 = 76
+    public static let f5: UInt16 = 96, f6: UInt16 = 97, f7: UInt16 = 98, f8: UInt16 = 100
+    public static let home: UInt16 = 115, end: UInt16 = 119, forwardDelete: UInt16 = 117
+    public static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
+    /// Top-row and keypad digits.
+    public static let digits: [UInt16] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25]
+    public static let keypadDigits: [UInt16] = [82, 83, 84, 85, 86, 87, 88, 89, 91, 92]
+
+    public static let names: [UInt16: String] = {
+        var out: [UInt16: String] = [
+            a: "A", s: "S", d: "D", f: "F", h: "H", g: "G", z: "Z", x: "X", c: "C", v: "V", b: "B", q: "Q", w: "W", e: "E",
+            r: "R", y: "Y", t: "T", equal: "=", minus: "−", rightBracket: "]", o: "O", u: "U", leftBracket: "[", i: "I",
+            p: "P", returnKey: "Return", l: "L", j: "J", quote: "'", k: "K", backslash: "\\", comma: ",", slash: "/",
+            n: "N", m: "M", period: ".", tab: "Tab", space: "Space", grave: "`", delete: "Delete", escape: "Esc",
+            keypadPlus: "+ (keypad)", keypadMinus: "− (keypad)", f5: "F5", f6: "F6", f7: "F7", f8: "F8",
+            home: "Home", end: "End", forwardDelete: "⌦", left: "←", right: "→", down: "↓", up: "↑",
+        ]
+        for (i, c) in digits.enumerated() { out[c] = "\(i)" }
+        for (i, c) in keypadDigits.enumerated() { out[c] = "\(i) (keypad)" }
+        return out
+    }()
+}
+
+/// Everything a Lightroom-mode key does.
+public enum LRAction: String, CaseIterable, Sendable {
+    // views and panels
+    case gridView, loupeView, compareView, surveyView, develop, libraryModule, developModule
+    case toggleSidePanels, toggleAllPanels, toggleTopPanel, toggleFilmstrip, toggleLeftPanel, toggleRightPanel
+    case toggleToolbar, lightsOut, fullScreenPreview, cycleScreenMode, cycleInfoOverlay, toggleInfoOverlay, shortcutsHelp
+    // zoom and navigation
+    case toggleZoom, spaceZoom, zoomIn, zoomOut, previousPhoto, nextPhoto, firstPhoto, lastPhoto
+    // rating, flags, labels: handled by LibraryEdit.forKey (⇧ / Caps Lock move on)
+    case libraryKey
+    case quickCollection, showQuickCollection
+    // selection and library
+    case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, showInFinder, find, filterBar
+    case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
+    // develop
+    case beforeAfter, beforeAfterLeftRight, beforeAfterTopBottom, beforeAfterSplit, clipping
+    case nextSlider, previousSlider, sliderUp, sliderDown, sliderUpLarge, sliderDownLarge
+    case blackAndWhite, whiteBalanceSelector, autoTone, autoWhiteBalance, resetAll
+    case cropOverlay, cropLockAspect, cropSwapOrientation, cropAutoStraighten, cropCycleGuide, cropCycleGuideOrientation
+    case guidedUpright, removeTool, togglePins, maskingPanel, brushMask, linearMask, radialMask, rangeMask
+    case maskOverlay, maskOverlayColor, brushSmaller, brushLarger, featherSmaller, featherLarger
+    case newSnapshot, newPreset, copySettings, copySettingsDialog, pasteSettings, pasteFromPrevious
+    case syncSettingsDialog, syncSettings, undo, redo
+    // export and other apps
+    case export, exportWithPrevious, editInPhotoshop, editInOtherApp
+
+    /// Holding the key repeats it (steps); everything else fires once per press.
+    public var repeats: Bool {
+        [.zoomIn, .zoomOut, .previousPhoto, .nextPhoto, .sliderUp, .sliderDown, .sliderUpLarge, .sliderDownLarge,
+         .brushSmaller, .brushLarger, .featherSmaller, .featherLarger, .undo, .redo, .libraryKey].contains(self)
+    }
+}
+
+/// One binding: a key, what it does, and where.
+public struct LRBinding: Hashable, Sendable {
+    public var key: LRKey
+    public var action: LRAction
+    public var scope: LRScope
+    /// ⇧ (and Caps Lock) don't change it: the rating, flag and label keys (⇧ moves on to the next photo).
+    public var anyShift: Bool
+
+    public init(_ key: LRKey, _ action: LRAction, _ scope: LRScope = .global, anyShift: Bool = false) {
+        self.key = key; self.action = action; self.scope = scope; self.anyShift = anyShift
+    }
+
+    public func matches(_ k: LRKey) -> Bool {
+        k.code == key.code && k.command == key.command && k.option == key.option && k.control == key.control
+            && (anyShift || k.shift == key.shift)
+    }
+
+    /// Two bindings a key press couldn't tell apart in the same scope.
+    public func collides(with o: LRBinding) -> Bool {
+        scope == o.scope && key.code == o.key.code && key.command == o.key.command && key.option == o.key.option
+            && key.control == o.key.control && (anyShift || o.anyShift || key.shift == o.key.shift)
+    }
+}
+
+/// The doc's sections, in its order.
+public enum LRSection: String, CaseIterable, Sendable {
+    case views = "Views and panels"
+    case zoom = "Zoom and navigation"
+    case rating = "Rating, flags, labels"
+    case library = "Selection and library"
+    case develop = "Develop"
+    case export = "Export and other apps"
+}
+
+/// One row of docs/shortcuts.md: the keys as the doc writes them, the action, and its bindings.
+/// Gesture rows (⌥-drag, double-click…) have no key bindings; the views handle them.
+public struct LRRow: Sendable {
+    public var keys: String
+    public var title: String
+    public var section: LRSection
+    public var bindings: [LRBinding]
+
+    public init(_ keys: String, _ title: String, _ section: LRSection, _ bindings: [LRBinding]) {
+        self.keys = keys; self.title = title; self.section = section; self.bindings = bindings
+    }
+
+    public var isGesture: Bool { bindings.isEmpty }
+}
+
+public enum LRShortcuts {
+    private typealias K = LRKeyCode
+
+    public static let rows: [LRRow] = {
+        func b(_ k: LRKey, _ a: LRAction, _ s: LRScope = .global) -> LRBinding { LRBinding(k, a, s) }
+        func lib(_ k: LRKey) -> LRBinding { LRBinding(k, .libraryKey, .global, anyShift: true) }
+        let digits = { (r: ClosedRange<Int>) in r.flatMap { [lib(LRKey(K.digits[$0])), lib(LRKey(K.keypadDigits[$0]))] } }
+        return [
+            // Views and panels
+            LRRow("G", "Grid view (Library)", .views, [b(LRKey(K.g), .gridView)]),
+            LRRow("E", "Loupe view", .views, [b(LRKey(K.e), .loupeView)]),
+            LRRow("C", "Compare view", .views, [b(LRKey(K.c), .compareView)]),
+            LRRow("N", "Survey view", .views, [b(LRKey(K.n), .surveyView)]),
+            LRRow("D", "Develop", .views, [b(LRKey(K.d), .develop)]),
+            LRRow("⌥⌘1 / ⌥⌘2", "Library / Develop module", .views,
+                  [b(LRKey(K.digits[1], command: true, option: true), .libraryModule),
+                   b(LRKey(K.digits[2], command: true, option: true), .developModule)]),
+            LRRow("Tab", "Hide/show side panels", .views, [b(LRKey(K.tab), .toggleSidePanels)]),
+            LRRow("⇧Tab", "Hide/show all panels", .views, [b(.shift(K.tab), .toggleAllPanels)]),
+            LRRow("F5", "Top panel (module picker)", .views, [b(LRKey(K.f5), .toggleTopPanel)]),
+            LRRow("F6", "Filmstrip", .views, [b(LRKey(K.f6), .toggleFilmstrip)]),
+            LRRow("F7 / F8", "Left / right panels", .views, [b(LRKey(K.f7), .toggleLeftPanel), b(LRKey(K.f8), .toggleRightPanel)]),
+            LRRow("T", "Toolbar", .views, [b(LRKey(K.t), .toggleToolbar)]),
+            LRRow("L", "Lights out (cycle)", .views, [b(LRKey(K.l), .lightsOut)]),
+            LRRow("F", "Full-screen preview", .views, [b(LRKey(K.f), .fullScreenPreview)]),
+            LRRow("⇧F", "Cycle screen modes", .views, [b(.shift(K.f), .cycleScreenMode)]),
+            LRRow("I / ⌘I", "Cycle info overlay / show info overlay", .views,
+                  [b(LRKey(K.i), .cycleInfoOverlay), b(.cmd(K.i), .toggleInfoOverlay)]),
+            LRRow("⌘/", "Module shortcuts help", .views, [b(.cmd(K.slash), .shortcutsHelp)]),
+
+            // Zoom and navigation
+            LRRow("Z or Space", "Toggle zoom (fit ↔ 1:1)", .zoom, [b(LRKey(K.z), .toggleZoom), b(LRKey(K.space), .spaceZoom)]),
+            LRRow("⌘= / ⌘−", "Zoom in / out", .zoom,
+                  [b(.cmd(K.equal), .zoomIn), b(.cmd(K.minus), .zoomOut), b(LRKey(K.equal, command: true, shift: true), .zoomIn)]),
+            LRRow("Space-drag", "Pan", .zoom, []),
+            LRRow("← / →", "Previous / next photo", .zoom, [b(LRKey(K.left), .previousPhoto), b(LRKey(K.right), .nextPhoto)]),
+            LRRow("⌘← / ⌘→", "Previous / next photo (Develop)", .zoom, [b(.cmd(K.left), .previousPhoto), b(.cmd(K.right), .nextPhoto)]),
+            LRRow("Home / End", "First / last photo", .zoom, [b(LRKey(K.home), .firstPhoto), b(LRKey(K.end), .lastPhoto)]),
+
+            // Rating, flags, labels (LibraryEdit.forKey has the meaning of each)
+            LRRow("0–5", "Rating none–5 stars", .rating, digits(0...5)),
+            LRRow("] / [", "Increase / decrease rating", .rating, [lib(LRKey(K.rightBracket)), lib(LRKey(K.leftBracket))]),
+            LRRow("P", "Pick", .rating, [lib(LRKey(K.p))]),
+            LRRow("X", "Reject", .rating, [lib(LRKey(K.x))]),
+            LRRow("U", "Unflag", .rating, [lib(LRKey(K.u))]),
+            LRRow("\\`", "Toggle pick", .rating, [lib(LRKey(K.grave))]),
+            LRRow("⌘↑ / ⌘↓", "Raise / lower flag status", .rating, [lib(.cmd(K.up)), lib(.cmd(K.down))]),
+            LRRow("6 / 7 / 8 / 9", "Red / yellow / green / blue label", .rating, digits(6...9)),
+            LRRow("⇧+rating/flag/label key", "Set and move to the next photo", .rating, []),
+            LRRow("Caps Lock", "Auto-advance after rating/flagging", .rating, []),
+            LRRow("B", "Add to Quick Collection", .rating, [b(LRKey(K.b), .quickCollection)]),
+            LRRow("⌘B", "Show Quick Collection", .rating, [b(.cmd(K.b), .showQuickCollection)]),
+
+            // Selection and library
+            LRRow("⌘A", "Select all", .library, [b(.cmd(K.a), .selectAll)]),
+            LRRow("⌘D", "Select none", .library, [b(.cmd(K.d), .selectNone)]),
+            LRRow("⌘'", "Create virtual copy", .library, [b(.cmd(K.quote), .virtualCopy)]),
+            LRRow("⌘G / ⇧⌘G", "Group into stack / unstack", .library,
+                  [b(.cmd(K.g), .groupStack), b(LRKey(K.g, command: true, shift: true), .unstack)]),
+            LRRow("S", "Collapse/expand stack", .library, [b(LRKey(K.s), .toggleStack)]),
+            LRRow("⌘R", "Show in Finder", .library, [b(.cmd(K.r), .showInFinder)]),
+            LRRow("⌘F", "Find (library filter text)", .library, [b(.cmd(K.f), .find)]),
+            LRRow("\\", "Library filter bar (Grid)", .library, [b(LRKey(K.backslash), .filterBar, .grid)]),
+            LRRow("⌘L", "Enable/disable filters", .library, [b(.cmd(K.l), .toggleFilters)]),
+            LRRow("⌘K / ⇧⌘K", "Add / edit keywords", .library,
+                  [b(.cmd(K.k), .addKeywords), b(LRKey(K.k, command: true, shift: true), .editKeywords)]),
+            LRRow("⌘[ / ⌘]", "Rotate left / right", .library, [b(.cmd(K.leftBracket), .rotateLeft), b(.cmd(K.rightBracket), .rotateRight)]),
+            LRRow("⇧⌘I", "Import", .library, [b(LRKey(K.i, command: true, shift: true), .importPhotos)]),
+            LRRow("Delete", "Remove photo", .library, [b(LRKey(K.delete), .removePhoto), b(LRKey(K.forwardDelete), .removePhoto)]),
+
+            // Develop
+            LRRow("\\", "Before / after", .develop, [b(LRKey(K.backslash), .beforeAfter)]),
+            LRRow("Y", "Before/after left-right", .develop, [b(LRKey(K.y), .beforeAfterLeftRight)]),
+            LRRow("⌥Y", "Before/after top-bottom", .develop, [b(.opt(K.y), .beforeAfterTopBottom)]),
+            LRRow("⇧Y", "Before/after split screen", .develop, [b(.shift(K.y), .beforeAfterSplit)]),
+            LRRow("J", "Clipping indicators", .develop, [b(LRKey(K.j), .clipping)]),
+            LRRow("⌥-drag slider", "Clipping preview (Exposure, Whites, Blacks, sharpening, masking)", .develop, []),
+            LRRow("Double-click slider name", "Reset slider", .develop, []),
+            LRRow("⇧-double-click slider", "Auto value (Whites/Blacks)", .develop, []),
+            LRRow(". / ,", "Next / previous Basic slider", .develop, [b(LRKey(K.period), .nextSlider), b(LRKey(K.comma), .previousSlider)]),
+            LRRow("= / − (⇧ for larger)", "Increase / decrease the selected slider", .develop,
+                  [b(LRKey(K.equal), .sliderUp), b(LRKey(K.minus), .sliderDown),
+                   b(.shift(K.equal), .sliderUpLarge), b(.shift(K.minus), .sliderDownLarge),
+                   b(LRKey(K.keypadPlus), .sliderUp), b(LRKey(K.keypadMinus), .sliderDown),
+                   b(.shift(K.keypadPlus), .sliderUpLarge), b(.shift(K.keypadMinus), .sliderDownLarge)]),
+            LRRow("V", "Convert to black and white", .develop, [b(LRKey(K.v), .blackAndWhite)]),
+            LRRow("W", "White balance selector", .develop, [b(LRKey(K.w), .whiteBalanceSelector)]),
+            LRRow("⌘U", "Auto tone", .develop, [b(.cmd(K.u), .autoTone)]),
+            LRRow("⇧⌘U", "Auto white balance", .develop, [b(LRKey(K.u, command: true, shift: true), .autoWhiteBalance)]),
+            LRRow("⇧⌘R", "Reset all settings", .develop, [b(LRKey(K.r, command: true, shift: true), .resetAll)]),
+            LRRow("R", "Crop overlay", .develop, [b(LRKey(K.r), .cropOverlay)]),
+            LRRow("A", "Crop: lock aspect", .develop, [b(LRKey(K.a), .cropLockAspect, .crop)]),
+            LRRow("X", "Crop: swap orientation", .develop, [b(LRKey(K.x), .cropSwapOrientation, .crop)]),
+            LRRow("⇧A", "Crop: auto straighten", .develop, [b(.shift(K.a), .cropAutoStraighten, .crop)]),
+            LRRow("⌘-drag (crop)", "Straighten tool", .develop, []),
+            LRRow("O", "Crop: cycle guide overlays", .develop, [b(LRKey(K.o), .cropCycleGuide, .crop)]),
+            LRRow("⇧O", "Crop: cycle guide overlay orientation", .develop, [b(.shift(K.o), .cropCycleGuideOrientation, .crop)]),
+            LRRow("⇧T", "Guided Upright", .develop, [b(.shift(K.t), .guidedUpright)]),
+            LRRow("Q", "Remove / spot healing", .develop, [b(LRKey(K.q), .removeTool)]),
+            LRRow("H", "Hide/show spot pins", .develop, [b(LRKey(K.h), .togglePins)]),
+            LRRow("⇧W", "Masking panel", .develop, [b(.shift(K.w), .maskingPanel)]),
+            LRRow("K", "Brush mask", .develop, [b(LRKey(K.k), .brushMask)]),
+            LRRow("M", "Linear gradient mask", .develop, [b(LRKey(K.m), .linearMask)]),
+            LRRow("⇧M", "Radial gradient mask", .develop, [b(.shift(K.m), .radialMask)]),
+            LRRow("⇧J", "Range mask", .develop, [b(.shift(K.j), .rangeMask)]),
+            LRRow("O (masking)", "Mask overlay", .develop, [b(LRKey(K.o), .maskOverlay, .masking)]),
+            LRRow("⇧O", "Cycle mask overlay colour", .develop, [b(.shift(K.o), .maskOverlayColor, .masking)]),
+            LRRow("[ / ]", "Brush size", .develop, [b(LRKey(K.leftBracket), .brushSmaller, .brush), b(LRKey(K.rightBracket), .brushLarger, .brush)]),
+            LRRow("⇧[ / ⇧]", "Brush feather", .develop,
+                  [b(.shift(K.leftBracket), .featherSmaller, .brush), b(.shift(K.rightBracket), .featherLarger, .brush)]),
+            LRRow("⌥ (brush)", "Erase", .develop, []),
+            LRRow("⌘N", "New snapshot", .develop, [b(.cmd(K.n), .newSnapshot)]),
+            LRRow("⇧⌘N", "New preset", .develop, [b(LRKey(K.n, command: true, shift: true), .newPreset)]),
+            LRRow("⌘C / ⇧⌘C", "Copy settings / copy settings (dialog)", .develop,
+                  [b(.cmd(K.c), .copySettings), b(LRKey(K.c, command: true, shift: true), .copySettingsDialog)]),
+            LRRow("⌘V", "Paste settings", .develop, [b(.cmd(K.v), .pasteSettings)]),
+            LRRow("⌥⌘V", "Paste from previous", .develop, [b(LRKey(K.v, command: true, option: true), .pasteFromPrevious)]),
+            LRRow("⇧⌘S", "Sync settings (dialog)", .develop, [b(LRKey(K.s, command: true, shift: true), .syncSettingsDialog)]),
+            LRRow("⌥⌘S", "Sync settings (no dialog)", .develop, [b(LRKey(K.s, command: true, option: true), .syncSettings)]),
+            LRRow("⌘Z / ⇧⌘Z", "Undo / redo", .develop, [b(.cmd(K.z), .undo), b(LRKey(K.z, command: true, shift: true), .redo)]),
+
+            // Export and other apps
+            LRRow("⇧⌘E", "Export", .export, [b(LRKey(K.e, command: true, shift: true), .export)]),
+            LRRow("⌥⇧⌘E", "Export with previous", .export, [b(LRKey(K.e, command: true, option: true, shift: true), .exportWithPrevious)]),
+            LRRow("⌘E", "Edit in Photoshop (here: Photoshop mode)", .export, [b(.cmd(K.e), .editInPhotoshop)]),
+            LRRow("⌥⌘E", "Edit in other application", .export, [b(LRKey(K.e, command: true, option: true), .editInOtherApp)]),
+        ]
+    }()
+
+    public static var bindings: [LRBinding] { rows.flatMap(\.bindings) }
+
+    /// The binding a key press means where `active` scopes apply (the most specific wins).
+    public static func binding(for key: LRKey, active: Set<LRScope>) -> LRBinding? {
+        for scope in LRScope.priority where active.contains(scope) || scope == .global {
+            if let hit = table[scope]?.first(where: { $0.matches(key) }) { return hit }
+        }
+        return nil
+    }
+
+    public static func action(for key: LRKey, active: Set<LRScope>) -> LRAction? { binding(for: key, active: active)?.action }
+
+    private static let table: [LRScope: [LRBinding]] = Dictionary(grouping: bindings, by: \.scope)
+
+    /// Pairs of bindings a key press couldn't tell apart (the tests want none).
+    public static func collisions() -> [(LRBinding, LRBinding)] {
+        let all = bindings
+        var out: [(LRBinding, LRBinding)] = []
+        for i in all.indices { for j in all.indices where j > i && all[i].collides(with: all[j]) { out.append((all[i], all[j])) } }
+        return out
+    }
+}
