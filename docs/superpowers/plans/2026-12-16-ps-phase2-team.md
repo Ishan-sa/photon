@@ -1,0 +1,11 @@
+# Photoshop mode phase 2: team brief
+
+Rules: exactly as in `2026-12-16-ps-phase1-team.md` (read it): own worktree/branch, small plain commits, **never any Co-Authored-By/AI trailer, never push**, own only your files, `swift build` + `swift test` green, harness only with `PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950`, scratch copies of photos, report at the end.
+
+Spec: `docs/superpowers/specs/2026-12-16-photoshop-documents-design.md`, phase 2. Shortcuts: `docs/shortcuts.md` (Photoshop section) — use those exact keys.
+
+Phase 1 is merged and working: documents (`PhotonDocument`, `DocumentPackage`, `DocumentFactory`), the compositor (`DocumentRenderer`: `render`, `render(layers:)`, `maskImage`, `vectorMaskImage`, `contentSize(of:in:)`, `bounds(of:in:)`), layer ops (`DocumentLayerOps`, `DocumentModel` layer commands in `Photoshop/DocumentLayers.swift`), Layers/Properties panels (`Photoshop/Layers/`), Move/Free Transform/Crop/Image menu (`TransformTools.swift`, `DocumentOps`), masks on documents (`MaskTools.swift`, `Masks/`, `PhotonCore/DocumentMasks*.swift`: canvas↔layer space mapping, frozen `.raster` masks with recipes), retouch, Camera Raw window, the Photoshop chrome (`Photoshop/Chrome/`: canvas `DocCanvasView`, `PSBars` options bar with `PSOptionsBar.register(tool) { session, doc in AnyView }`, `PSToolBar`, `PSCommands` menus + keys, `PSDock`), files, CLI/MCP `doc` commands (`PhotonAgent/DocOperations.swift`, `DocTools.swift`).
+
+Phase 2 groundwork (just committed): `PhotonDocument.paths` / `workPath`, `NamedPath`; `DocumentModel.selection` (canvas-normalised `Mask`), `previousSelection`, `selectionRevision`, `quickMask`, `activePathID`; `MaskShape.path(VectorPath)` (normalised) and `.raster(id:)`; stubs in `Photoshop/Selection.swift`, `Photoshop/SmartSelection.swift`, `Photoshop/PenTools.swift`; tool routing in `CanvasTools.swift`; `PSSheet.colorRange` / `.modifySelection(kind)`; the canvas draws `SelectionOverlay` for any tool; `PSTool.shippedPhase = 2` (phase-2 tools are enabled in the tool bar).
+
+Menus live in `Photoshop/Chrome/PSCommands.swift` (chrome-owned). In phase 2 several agents add menu items there: keep your edits to the menu section you are told to own, small and self-contained, so merges stay clean.
