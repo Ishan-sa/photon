@@ -23,7 +23,6 @@ final class TransformToolHandler: CanvasToolHandler {
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {}
 }
 
-enum AlignEdge { case left, horizontalCenter, right, top, verticalCenter, bottom }
 
 extension DocumentModel {
     /// ⌘T on the selected layers.
