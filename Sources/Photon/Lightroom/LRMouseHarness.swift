@@ -47,6 +47,10 @@ enum LRMouseHarness {
             try? await Task.sleep(for: .milliseconds(700))
             print("after click \(spec):", LibraryHarness.state(model))
         }
+        if a.contains("--lr-print-collapsed") {
+            let l = WorkspaceController.shared.layout
+            print("collapsed right:", l.right.panels.filter { l.collapsed.contains($0) }, "solo:", PanelHeaderMenu.isSolo(.right))
+        }
         if let p = value("--lr-right-click") {
             let n = p.split(separator: ",").compactMap { Double($0) }
             if n.count == 2 { await rightClick(at: CGPoint(x: n[0], y: n[1])) }
@@ -86,6 +90,10 @@ enum LRMouseHarness {
             guard let l = m.selectedLayer ?? m.edit.layers.last else { return [] }
             return LRContextMenu.layer(m, l, rename: { print("layer rename asks for a name") })
         case "histogram": return LRContextMenu.histogram(m)
+        case "panel":
+            let id = parts.count > 1 ? parts[1] : PanelID.basic
+            guard case .docked(let side, _) = WorkspaceController.shared.layout.placement(of: id) else { return [] }
+            return PanelHeaderMenu.items(side: side, id: id)
         default: return []
         }
     }

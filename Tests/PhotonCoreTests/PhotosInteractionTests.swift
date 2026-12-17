@@ -68,4 +68,24 @@ import Testing
         a.light.exposure = 0
         #expect(h.undo(from: now) == a)
     }
+
+    // MARK: Panel headers: ⌘-click (expand / collapse all), Solo Mode
+
+    @Test func expandAndCollapseAllActOnOneSide() {
+        var l = WorkspaceLayout(left: DockLayout(panels: ["presets", "history"]), right: DockLayout(panels: ["basic", "detail", "effects"]))
+        l.setAllCollapsed(true, in: .right)
+        #expect(l.collapsed == ["basic", "detail", "effects"])
+        l.toggleCollapsed("presets")
+        l.setAllCollapsed(false, in: .right)
+        #expect(l.collapsed == ["presets"])
+    }
+
+    @Test func soloOpensOnePanelAndFoldsTheRestOfItsDock() {
+        var l = WorkspaceLayout(left: DockLayout(panels: ["presets", "history"]), right: DockLayout(panels: ["basic", "detail", "effects"]))
+        l.collapsed = ["detail"]
+        l.soloExpand("detail")
+        #expect(l.collapsed == ["basic", "effects"])
+        l.soloExpand("nowhere")                      // not docked: nothing changes
+        #expect(l.collapsed == ["basic", "effects"])
+    }
 }

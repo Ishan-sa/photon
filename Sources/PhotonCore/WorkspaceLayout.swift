@@ -294,6 +294,19 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
         if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
     }
 
+    /// Lightroom's Expand All / Collapse All (⌘-click a panel header): every panel in the dock.
+    public mutating func setAllCollapsed(_ fold: Bool, in side: DockSide) {
+        let ids = Set(dock(side).panels)
+        if fold { collapsed.formUnion(ids) } else { collapsed.subtract(ids) }
+    }
+
+    /// Lightroom's Solo Mode: `id` opens and every other panel in its dock folds.
+    public mutating func soloExpand(_ id: String) {
+        guard case .docked(let side, _) = placement(of: id) else { return }
+        collapsed.formUnion(dock(side).panels.filter { $0 != id })
+        collapsed.remove(id)
+    }
+
     public static func clampDockWidth(_ w: Double) -> Double {
         w.isFinite ? min(max(w, minDockWidth), maxDockWidth) : defaultDockWidth
     }

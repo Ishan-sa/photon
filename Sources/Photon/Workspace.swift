@@ -275,24 +275,76 @@ struct PanelMenu: View {
 struct PanelMenuItems: View {
     let id: String
     let floating: Bool
-    private var ws: WorkspaceController { .shared }
 
-    var body: some View {
+    var body: some View { LRMenuContent(items: PanelHeaderMenu.all(id: id, floating: floating)) }
+}
+
+/// Lightroom's right-click on a panel header, and its ⌥-click (Solo Mode) and ⌘-click (expand or
+/// collapse every panel of that side). Solo Mode is kept per side.
+@MainActor
+enum PanelHeaderMenu {
+    static func soloKey(_ side: DockSide) -> String { "lr.soloMode.\(side.rawValue)" }
+    static func isSolo(_ side: DockSide) -> Bool { UserDefaults.standard.bool(forKey: soloKey(side)) }
+
+    /// The whole header menu: in Photos mode Lightroom's items first, then moving, floating,
+    /// folding and closing the panel.
+    static func all(id: String, floating: Bool) -> [LRMenuItem] {
+        let ws = WorkspaceController.shared
         let placement = ws.layout.placement(of: id)
-        ForEach(DockSide.allCases, id: \.self) { side in
-            if placement != .docked(side, index: ws.layout.dock(side).panels.firstIndex(of: id) ?? -1) {
-                Button("Move to \(side.label) Panel") { ws.update { $0.move(id, to: side) } }
-            }
+        var out: [LRMenuItem] = []
+        if ws.mode == .lightroom, case .docked(let side, _) = placement { out = items(side: side, id: id) + [.divider] }
+        for side in DockSide.allCases where placement != .docked(side, index: ws.layout.dock(side).panels.firstIndex(of: id) ?? -1) {
+            out.append(.action("Move to \(side.label) Panel") { ws.update { $0.move(id, to: side) } })
         }
         if floating {
-            Button("Dock") { ws.update { $0.dockPanel(id) } }
+            out.append(.action("Dock") { ws.update { $0.dockPanel(id) } })
         } else {
-            Button("Float in Window") { ws.float(id) }
-            Button(ws.layout.collapsed.contains(id) ? "Expand" : "Collapse") {
+            out.append(.action("Float in Window") { ws.float(id) })
+            out.append(.action(ws.layout.collapsed.contains(id) ? "Expand" : "Collapse") {
                 ws.update(animated: false) { $0.toggleCollapsed(id) }
-            }
+            })
         }
-        Divider()
-        Button("Close") { ws.update { $0.close(id) } }
+        return out + [.divider, .action("Close") { ws.update { $0.close(id) } }]
+    }
+
+    static func items(side: DockSide, id: String) -> [LRMenuItem] {
+        let ws = WorkspaceController.shared
+        let panels = PanelRegistry.ids.filter { $0 != PanelID.toolStrip || ws.mode == .lightroom }
+        let mine = panels.filter { ws.layout.homeDock(of: $0) == side }
+        return mine.map { p in
+            .action(PanelRegistry.title(p), checked: ws.layout.isShowing(p)) { ws.update { $0.toggle(p) } }
+        } + [
+            .divider,
+            .action("Solo Mode", checked: isSolo(side)) { setSolo(!isSolo(side), side: side, id: id) },
+            .action("Expand All") { ws.update(animated: false) { $0.setAllCollapsed(false, in: side) } },
+            .action("Collapse All") { ws.update(animated: false) { $0.setAllCollapsed(true, in: side) } },
+        ]
+    }
+
+    static func setSolo(_ on: Bool, side: DockSide, id: String) {
+        UserDefaults.standard.set(on, forKey: soloKey(side))
+        if on { WorkspaceController.shared.update(animated: false) { $0.soloExpand(id) } }
+    }
+
+    /// A click on a docked panel's header, Lightroom's way: ⌘ folds or opens every panel of the
+    /// side, ⌥ toggles Solo Mode, and in Solo Mode opening one folds the others. True if handled.
+    static func click(_ id: String) -> Bool {
+        let ws = WorkspaceController.shared
+        guard ws.mode == .lightroom, case .docked(let side, _) = ws.layout.placement(of: id) else { return false }
+        let f = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        let folded = ws.layout.collapsed.contains(id)
+        if f.contains(.command) {
+            ws.update(animated: false) { $0.setAllCollapsed(!folded, in: side) }
+            return true
+        }
+        if f.contains(.option) {
+            setSolo(!isSolo(side), side: side, id: id)
+            return true
+        }
+        if isSolo(side), folded {
+            ws.update(animated: false) { $0.soloExpand(id) }
+            return true
+        }
+        return false
     }
 }

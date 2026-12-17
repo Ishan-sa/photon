@@ -39,6 +39,7 @@ struct PanelSection<Content: View>: View {
 
     private func toggle() {
         withAnimation(.easeOut(duration: 0.15)) {
+            if let hosted, !hosted.floating, PanelHeaderMenu.click(hosted.id) { return }
             if let hosted { workspace.update(animated: false) { $0.toggleCollapsed(hosted.id) } } else { storedCollapsed.toggle() }
         }
     }
@@ -123,7 +124,8 @@ struct PanelSection<Content: View>: View {
             MouseTracker(cursor: workspace.drag?.id == hosted.id ? .closedHand : nil, threshold: 4,
                          onClick: toggle,
                          onDrag: { workspace.dragMoved(hosted.id, $0) },
-                         onEnd: { workspace.dragEnded($0) })
+                         onEnd: { workspace.dragEnded($0) },
+                         menu: { PanelHeaderMenu.all(id: hosted.id, floating: hosted.floating) })
         }
     }
 

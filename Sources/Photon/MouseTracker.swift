@@ -47,6 +47,8 @@ struct MouseTracker: NSViewRepresentable {
     var onDoubleClick: (() -> Void)?
     var onDrag: ((TrackedMouse) -> Void)?
     var onEnd: ((TrackedMouse) -> Void)?
+    /// The right-click (and ⌃-click) menu, built when it opens.
+    var menu: (@MainActor () -> [LRMenuItem])?
 
     func makeNSView(context: Context) -> TrackerView { TrackerView() }
 
@@ -78,7 +80,16 @@ struct MouseTracker: NSViewRepresentable {
         override func mouseEntered(with event: NSEvent) { tracker?.onHover?(true) }
         override func mouseExited(with event: NSEvent) { if !dragging { tracker?.onHover?(false) } }
 
+        override func menu(for event: NSEvent) -> NSMenu? {
+            guard let items = tracker?.menu?() else { return super.menu(for: event) }
+            return LRMenuNS.menu(items)
+        }
+
         override func mouseDown(with event: NSEvent) {
+            if event.modifierFlags.contains(.control), !event.modifierFlags.contains(.option), let m = menu(for: event), tracker?.menu != nil {
+                NSMenu.popUpContextMenu(m, with: event, for: self)       // ⌃-click: the Mac's other right-click
+                return
+            }
             start = event.locationInWindow
             if ProcessInfo.processInfo.environment["PHOTON_TRACE_MOUSE"] != nil { print("tracker down", frame, event.locationInWindow) }
             dragging = false
