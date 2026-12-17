@@ -20,6 +20,10 @@ import PhotonCore
         await selections(a, session: s)
         await smartSelections(a, session: s)
         await paths(a, session: s)
+        await typeTool(a, session: s)
+        await shapes(a, session: s)
+        await painting(a, session: s)
+        await styles(a, session: s)
         await cameraRaw(a, session: s)
         await chrome(a, session: s)
         if let d = s.active {

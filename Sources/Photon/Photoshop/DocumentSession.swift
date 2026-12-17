@@ -85,9 +85,12 @@ enum PSSheet: Identifiable, Equatable {
     case layerStyle(UUID)
     case colorRange
     case modifySelection(String)
+    /// Photoshop's Color Picker for the foreground (true) or background colour.
+    case colorPicker(foreground: Bool)
 
     var id: String {
         switch self {
+        case .colorPicker(let f): f ? "picker-fg" : "picker-bg"
         case .colorRange: "colorRange"
         case .modifySelection(let k): "modify-\(k)"
         case .newDocument: "new"

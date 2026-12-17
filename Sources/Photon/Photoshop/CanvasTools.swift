@@ -69,7 +69,11 @@ extension CanvasToolHandler {
         switch tool {
         case .move: return MoveToolHandler.shared
         case .crop: return PSCropToolHandler.shared
-        case .brush, .eraser, .gradient: return MaskPaintToolHandler.shared
+        // Brush/Pencil/Eraser/Gradient decide per target: paint layer pixels, or a mask (painting agent)
+        case .brush, .pencil, .eraser, .gradient: return PaintToolHandler.shared
+        case .paintBucket: return PaintBucketToolHandler.shared
+        case .type, .verticalType: return TypeToolHandler.shared
+        case .rectangle, .ellipse, .polygon, .line: return ShapeToolHandler.shared
         case .objectSelection: return ObjectSelectToolHandler.shared
         case .spotHealing, .healing, .remove, .cloneStamp: return RetouchToolHandler.shared
         case .eyedropper: return EyedropperToolHandler.shared

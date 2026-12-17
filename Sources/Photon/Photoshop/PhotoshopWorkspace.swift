@@ -118,7 +118,8 @@ struct PSSheetView: View {
         case .imageSize: if let d = session.active { ImageSizeSheet(doc: d) }
         case .canvasSize: if let d = session.active { CanvasSizeSheet(doc: d) }
         case .exportAs: if let d = session.active { DocExportSheet(doc: d) }
-        case .layerStyle: Text("Layer Style comes in phase 3").padding()
+        case .layerStyle(let id): if let d = session.active { LayerStyleSheet(doc: d, layerID: id) }
+        case .colorPicker(let fg): PSColorPickerSheet(session: session, foreground: fg)
         case .colorRange: if let d = session.active { ColorRangeSheet(doc: d) }
         case .modifySelection(let k): if let d = session.active { ModifySelectionSheet(doc: d, kind: k) }
         }
