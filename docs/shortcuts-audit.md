@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 161 checks).
 
-Rows: 152 — works 95, fixed 10, new feature 39, not applicable 8
+Rows: 152 — works 95, fixed 10, new feature 40, not applicable 7
 
 ## Tools
 
@@ -162,7 +162,7 @@ Rows: 152 — works 95, fixed 10, new feature 39, not applicable 8
 | Keys | Action | Status | Notes |
 |---|---|---|---|
 | ⇧⌘A | Camera Raw Filter… | works |  |
-| ⇧⌘X | Liquify… | not applicable | Photon has no Liquify; shown disabled. |
+| ⇧⌘X | Liquify… | new feature | Opens the Liquify workspace; OK adds a Liquify smart filter (double-click its row to edit the mesh). |
 | ⇧⌘R | Lens Correction… | not applicable | No Lens Correction filter (the Camera Raw Filter's Lens panel covers it); shown disabled. |
 | ⌥⌘V | Vanishing Point… | not applicable | Photon has no Vanishing Point; shown disabled. |
 | ⌃⌘F | Last Filter | works |  |

@@ -341,7 +341,8 @@ public enum PSShortcutTable {
 
     static let filter: [PSShortcut] = [
         e("filter.cameraRaw", "Filter", "Camera Raw Filter…", ["shift+cmd+a"], row: "⇧⌘A"),
-        e("filter.liquify", "Filter", "Liquify…", ["shift+cmd+x"], row: "⇧⌘X", .notApplicable, "Photon has no Liquify; shown disabled."),
+        e("filter.liquify", "Filter", "Liquify…", ["shift+cmd+x"], row: "⇧⌘X", .new,
+          "Opens the Liquify workspace; OK adds a Liquify smart filter (double-click its row to edit the mesh)."),
         e("filter.lensCorrection", "Filter", "Lens Correction…", ["shift+cmd+r"], row: "⇧⌘R", .notApplicable,
           "No Lens Correction filter (the Camera Raw Filter's Lens panel covers it); shown disabled."),
         e("filter.vanishingPoint", "Filter", "Vanishing Point…", ["opt+cmd+v"], row: "⌥⌘V", .notApplicable, "Photon has no Vanishing Point; shown disabled."),

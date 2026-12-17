@@ -174,7 +174,8 @@ import SwiftUI
         case "select.feather": return Action(enabled: hasSelection) { _ in session.sheet = .modifySelection("feather") }
         // Filter
         case "filter.cameraRaw": return Action(enabled: { CameraRawWindow.canOpen(session.active) }) { _ in CameraRawWindow.openForActiveLayer(in: session.active) }
-        case "filter.liquify", "filter.lensCorrection", "filter.vanishingPoint": return Action(enabled: never) { _ in }
+        case "filter.liquify": return Action(enabled: { LiquifyWorkspace.canOpen(doc) }) { _ in LiquifyWorkspace.open(in: doc) }
+        case "filter.lensCorrection", "filter.vanishingPoint": return Action(enabled: never) { _ in }
         case "filter.last":
             return Action(enabled: { SmartFilterUI.shared.last != nil && doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil },
                           run: d { $0.applyLastFilter() })

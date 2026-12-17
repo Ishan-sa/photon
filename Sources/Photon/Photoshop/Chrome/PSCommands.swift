@@ -353,6 +353,7 @@ struct PSMenus: Commands {
     static func handle(_ e: NSEvent, down: Bool) -> Bool {
         if CameraRawWindow.owns(e.window) { return false }                        // it handles its own keys
         if SmartFilterDialog.owns(e.window) { return false }                      // a filter dialog: its own fields and buttons
+        if LiquifyWorkspace.owns(e.window) { return false }                       // Liquify handles its own keys
         if SelectAndMask.isOpen { return SelectAndMask.handleKey(e, down: down) }  // the workspace owns the keys while open
         // the shortcut list, Preferences and dialogs keep their keys (search fields, OK/Cancel)
         if PSShortcutsWindow.owns(e.window) || PSPreferencesWindow.owns(e.window) || PSDialog.isOpen || e.window?.sheetParent != nil { return false }
