@@ -57,10 +57,11 @@ struct WorkspaceCommands: Commands {
                 Toggle("Filmstrip", isOn: Binding(get: { ws.layout.filmstripVisible }, set: { v in ws.update(animated: false) { $0.filmstripVisible = v } }))
                     .keyboardShortcut(functionKey(NSF6FunctionKey), modifiers: [])
             }
+            // F7 / F8 are Lightroom's; in Photoshop mode they're Layers and Info (Photoshop/Chrome/PSCommands.swift)
             Toggle("Left Panel", isOn: Binding(get: { ws.layout.left.visible }, set: { _ in ws.toggleDock(.left) }))
-                .keyboardShortcut(functionKey(NSF7FunctionKey), modifiers: [])
+                .keyboardShortcut(ws.mode == .lightroom ? KeyboardShortcut(functionKey(NSF7FunctionKey), modifiers: []) : nil)
             Toggle("Right Panel", isOn: Binding(get: { ws.layout.right.visible }, set: { _ in ws.toggleDock(.right) }))
-                .keyboardShortcut(functionKey(NSF8FunctionKey), modifiers: [])
+                .keyboardShortcut(ws.mode == .lightroom ? KeyboardShortcut(functionKey(NSF8FunctionKey), modifiers: []) : nil)
             Button(ws.chrome == .docksHidden ? "Show Panels  (Tab)" : "Hide Panels  (Tab)") { ws.toggleChrome(.docksHidden) }
             Button(ws.chrome == .allHidden ? "Show Everything  (⇧Tab)" : "Hide Everything  (⇧Tab)") { ws.toggleChrome(.allHidden) }
             Divider()

@@ -24,6 +24,8 @@ final class MoveToolHandler: CanvasToolHandler {
 
     private var startPoint = CGPoint.zero
     private var startTransforms: [UUID: LayerTransform] = [:]
+    /// The moved layers' box at mouse-down, for View ▸ Snap (shortcuts agent).
+    private var snapBox: CGRect?
     /// The drag went to a transform handle: Free Transform handles it.
     private var forwarding = false
 
@@ -56,13 +58,17 @@ final class MoveToolHandler: CanvasToolHandler {
             doc.document.layer(id)?.content.transform.map { (id, $0) }
         })
         if !startTransforms.isEmpty { doc.beginGesture(label: "Move") }
+        snapBox = doc.transformBoxForSelection().map { b in
+            let xs = b.corners.map(\.x), ys = b.corners.map(\.y)
+            return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+        }
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         if forwarding { TransformToolHandler.shared.drag(e, doc: doc, session: session); return }
         guard !startTransforms.isEmpty else { return }
         var d = CGPoint(x: e.point.x - startPoint.x, y: e.point.y - startPoint.y)
-        if e.modifiers.contains(.shift) { d = constrainTo45(d) }
+        if e.modifiers.contains(.shift) { d = constrainTo45(d) } else { d = PSSnap.delta(d, box: snapBox, doc: doc) }
         let starts = startTransforms
         doc.live { doc in
             for (id, t) in starts {

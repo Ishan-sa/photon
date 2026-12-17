@@ -32,6 +32,7 @@ import PhotonCore
         await selectAndMask(a, session: s)
         await psdExport(a, session: s)
         await chrome(a, session: s)
+        await shortcuts(a, session: s)
         if let d = s.active {
             print("ps-doc:", d.title, "\(d.document.canvas.width)x\(d.document.canvas.height)",
                   "layers:", d.document.allLayers.map { "\($0.name)[\($0.kindLabel)]" },

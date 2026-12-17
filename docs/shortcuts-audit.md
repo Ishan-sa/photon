@@ -8,7 +8,7 @@ Status: **works** (bound before this pass and checked), **fixed** (was wrong or 
 Keys in Photoshop mode never reach Lightroom mode's handlers and vice versa: Photoshop mode's key handler
 takes them first and the Lightroom menus aren't installed in Photoshop mode.
 
-Rows: 152 — works 96, fixed 9, new feature 39, not applicable 8
+Rows: 152 — works 95, fixed 10, new feature 39, not applicable 8
 
 ## Tools
 
@@ -32,12 +32,12 @@ Rows: 152 — works 96, fixed 9, new feature 39, not applicable 8
 | A | Path Selection / Direct Selection | works |  |
 | U | Rectangle / Ellipse / Polygon / Line | works | Triangle and Custom Shape don't exist. |
 | H | Hand Tool | works |  |
-| R | Rotate View Tool | works |  |
+| R | Rotate View Tool | fixed | R after H kept the Hand (they share a tool-bar group); now R always picks Rotate View. |
 | Z | Zoom Tool | works |  |
 | D | Default Foreground/Background Colors | works |  |
 | X | Swap Foreground/Background Colors | works |  |
 | Q | Quick Mask | works |  |
-| F | Cycle Screen Modes | fixed | Standard → Full Screen with Menu Bar (the window fills the screen, panels stay) → Full Screen (panels and bars hidden, black around the canvas); ⇧F goes back. |
+| F | Cycle Screen Modes | fixed | Standard → Full Screen with Menu Bar (the window fills the screen, panels stay) → Full Screen (panels and bars hidden too); ⇧F goes back. |
 | Space | Temporary Hand | works |  |
 | ⌘Space / ⌥⌘Space | Temporary Zoom In / Temporary Zoom Out | new feature | Hold and click (or drag) to zoom. macOS takes ⌘Space for Spotlight unless that shortcut is changed in System Settings. |
 
@@ -112,7 +112,7 @@ Rows: 152 — works 96, fixed 9, new feature 39, not applicable 8
 | ⇧⌘E | Merge Visible | works |  |
 | ⌥⇧⌘E | Stamp Visible | works |  |
 | ⌘/ | Lock Layers | new feature | Toggles Lock All on the selected layers. |
-| ⌘, | Hide Layers | new feature | Hides the selected layers (again: shows them). |
+| ⌘, | Hide Layers | new feature | Hides the selected layers (again: shows them). In Photoshop mode ⌘, no longer opens Photon's Settings (the app menu item still does); Photoshop's Preferences are ⌘K. |
 | ⌥⌘A | Select All Layers | works |  |
 | ⌥] / ⌥[ | Select Next Layer (up) / Select Previous Layer (down) | new feature |  |
 | ⇧⌥] / ⇧⌥[ | Add Next Layer to Selection / Add Previous Layer to Selection | new feature |  |

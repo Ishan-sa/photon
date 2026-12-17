@@ -73,7 +73,8 @@ final class DocumentModel: Identifiable {
     private(set) var redoStack: [Step] = []
     /// The state History shows as the document's opening state.
     private(set) var openingState: PhotonDocument
-    static let historyLimit = 50
+    /// Preferences ▸ History States (50 by default).
+    static var historyLimit: Int { PSPreferences.shared.historyStates }
     @ObservationIgnored private var gestureStart: PhotonDocument?
     @ObservationIgnored private var gestureLabel: String?
     @ObservationIgnored private var gestureSelection: Mask?
@@ -140,7 +141,7 @@ final class DocumentModel: Identifiable {
 
     private func push(label: String, before: PhotonDocument, selection sel: Mask?) {
         undoStack.append(Step(label: label, document: before, selection: sel))
-        if undoStack.count > Self.historyLimit {
+        while undoStack.count > Self.historyLimit {
             openingState = undoStack.removeFirst().document
         }
         redoStack.removeAll()

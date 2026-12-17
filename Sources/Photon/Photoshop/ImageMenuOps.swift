@@ -34,16 +34,17 @@ final class PSCropToolHandler: CanvasToolHandler {
         } else if doc.cropState.box != nil {
             doc.cropState.drag = .rotate(from: e.point, box: box)
         } else {
-            doc.cropState.drag = .draw(from: e.point)
+            doc.cropState.drag = .draw(from: PSSnap.point(e.point, doc: doc))
         }
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard let drag = doc.cropState.drag else { return }
         let shift = e.modifiers.contains(.shift), option = e.modifiers.contains(.option)
+        let sp = PSSnap.point(e.point, doc: doc)                  // View ▸ Snap (shortcuts agent)
         switch drag {
         case .draw(let from):
-            var w = e.point.x - from.x, h = e.point.y - from.y
+            var w = sp.x - from.x, h = sp.y - from.y
             if shift { let s = max(abs(w), abs(h)); w = s * (w < 0 ? -1 : 1); h = s * (h < 0 ? -1 : 1) }
             let rect = option ? CGRect(x: from.x - abs(w), y: from.y - abs(h), width: abs(w) * 2, height: abs(h) * 2)
                               : CGRect(x: from.x, y: from.y, width: w, height: h).standardized
@@ -54,7 +55,7 @@ final class PSCropToolHandler: CanvasToolHandler {
             doc.cropState.box = box.moved(by: d)
         case .scale(let h, let box):
             // Crop is free by default; ⇧ keeps the aspect.
-            doc.cropState.box = box.resized(h, to: e.point, proportional: shift, fromCenter: option)
+            doc.cropState.box = box.resized(h, to: sp, proportional: shift, fromCenter: option)
         case .rotate(let from, let box):
             doc.cropState.box = box.rotated(from: from, to: e.point, snap: shift)
         }

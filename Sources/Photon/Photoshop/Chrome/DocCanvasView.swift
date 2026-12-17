@@ -129,15 +129,17 @@ struct DocCanvasView: View {
             ZStack(alignment: .topLeading) {
                 DocCanvasRepresentable(doc: doc, session: session, state: CanvasViewState(
                     revision: doc.revision, zoom: doc.zoom, pan: doc.pan, rotation: doc.viewRotation,
-                    tool: session.tool, spaceHand: session.spaceHand, transforming: doc.transformState.isActive))
+                    tool: session.tool, spaceHand: session.spaceHand, transforming: doc.transformState.isActive,
+                    proof: PSViewOptions.shared.proof, tempZoom: PSViewOptions.shared.tempZoom != nil))
                 // \ shows the active layer's mask in red whatever the tool, like Photoshop's rubylith
                 if doc.maskToolState.viewMaskOnly { DocMaskViewOverlay(doc: doc, mapping: m) }   // ⌥-click a mask thumbnail: the mask alone
                 if doc.maskToolState.showOverlay { DocMaskRedOverlay(doc: doc, mapping: m).allowsHitTesting(false) }
-                // marching ants / Quick Mask, whatever the tool
-                SelectionOverlay(doc: doc, mapping: m).allowsHitTesting(false)
+                // marching ants / Quick Mask, whatever the tool (View ▸ Extras hides the edges)
+                if PSViewOptions.shared.showsSelectionEdges || doc.quickMask { SelectionOverlay(doc: doc, mapping: m).allowsHitTesting(false) }
                 if let h = CanvasTools.handler(for: session.tool, doc: doc), let overlay = h.overlay(doc: doc, session: session, mapping: m) {
                     overlay.allowsHitTesting(false)
                 }
+                PSViewExtrasOverlay(doc: doc, mapping: m)                 // shortcuts agent: grid, guides, rulers
                 if let r = session.brushResizeRing, r.docID == doc.id {
                     Circle().stroke(Color.white, lineWidth: 1.5)
                         .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 0.5).padding(1.5))
@@ -162,6 +164,10 @@ struct CanvasViewState: Equatable {
     var tool: PSTool
     var spaceHand: Bool
     var transforming: Bool
+    /// View ▸ Proof Colors / Gamut Warning (nil = off).
+    var proof: SoftProofSettings? = nil
+    /// ⌘Space / ⌥⌘Space held.
+    var tempZoom = false
 }
 
 /// ⌃⌥-drag brush resize in progress (the ring is drawn where it started).
@@ -228,6 +234,7 @@ final class DocCanvasNSView: NSView {
         var revision: Int
         var scale: CGFloat
         var rect: CGRect           // canvas px, top-left origin
+        var proof: SoftProofSettings? = nil
     }
     private var shown: RenderKey?
     private var inFlight: RenderKey?
@@ -390,14 +397,15 @@ final class DocCanvasNSView: NSView {
         } else {
             rect = visible.insetBy(dx: -visible.width * 0.35, dy: -visible.height * 0.35).intersection(canvas).integral
         }
-        if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.rect.contains(visible) { return }
-        if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.rect.contains(visible) { return }
-        let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect)
+        let proof = PSViewOptions.shared.proof
+        if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.proof == proof, s.rect.contains(visible) { return }
+        if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.proof == proof, f.rect.contains(visible) { return }
+        let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect, proof: proof)
         let renderer = doc.renderer, document = doc.document, space = doc.document.canvas.colorSpace
         let job: () -> Void = { [weak self] in
             self?.inFlight = key
             Self.queue.async {
-                let image = Self.render(renderer: renderer, document: document, scale: scale, rect: rect, space: space)
+                let image = Self.render(renderer: renderer, document: document, scale: scale, rect: rect, space: space, proof: proof)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { self?.finished(key, image: image) }
                 }
@@ -407,9 +415,10 @@ final class DocCanvasNSView: NSView {
     }
 
     nonisolated private static func render(renderer: DocumentRenderer, document: PhotonDocument, scale: CGFloat,
-                                           rect: CGRect, space: DocColorSpace) -> (CGImage, CGRect)? {
+                                           rect: CGRect, space: DocColorSpace, proof: SoftProofSettings? = nil) -> (CGImage, CGRect)? {
         let h = CGFloat(document.canvas.height)
-        let full = renderer.render(document, scale: scale)
+        var full = renderer.render(document, scale: scale)
+        if let proof { full = SoftProof.apply(full, proof).cropped(to: full.extent) }
         // whole pixels inside the box: a partly covered edge pixel would show as a light seam
         let raw = CGRect(x: rect.minX * scale, y: (h - rect.maxY) * scale, width: rect.width * scale, height: rect.height * scale)
             .intersection(full.extent)
@@ -430,7 +439,7 @@ final class DocCanvasNSView: NSView {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             imageLayer.contents = cg
-            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: r)
+            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: r, proof: key.proof)
             lastImage = cg
             placeImage(rect: r)
             CATransaction.commit()
@@ -495,6 +504,7 @@ final class DocCanvasNSView: NSView {
     }
 
     private var navTool: PSTool? {
+        if PSViewOptions.shared.tempZoom != nil { return .zoom }        // ⌘Space / ⌥⌘Space held
         guard let session, let doc, !doc.transformState.isActive else { return nil }
         return [.hand, .zoom, .rotateView].contains(session.tool) ? session.tool : nil
     }

@@ -150,7 +150,7 @@ final class MarqueeToolHandler: CanvasToolHandler {
         op = modOp ?? SelectionUI.shared.options.mode
         shiftArmed = modOp == nil || !shift
         optionArmed = modOp == nil || !option
-        start = e.point
+        start = PSSnap.point(e.point, doc: doc)           // View ▸ Snap (shortcuts agent)
         startView = e.viewPoint
         spaceFrom = nil
         drawing = true
@@ -192,7 +192,8 @@ final class MarqueeToolHandler: CanvasToolHandler {
             doc.selectionTool.marquee = CGRect(x: e.point.x, y: e.point.y, width: o.fixedW, height: o.fixedH)
             return
         }
-        var dx = e.point.x - start.x, dy = e.point.y - start.y
+        let sp = PSSnap.point(e.point, doc: doc)
+        var dx = sp.x - start.x, dy = sp.y - start.y
         if o.style == .fixedRatio, o.ratioW > 0, o.ratioH > 0 {
             let k = CGFloat(o.ratioH / o.ratioW)
             if abs(dy) < abs(dx) * k { dy = (dy < 0 ? -1 : 1) * abs(dx) * k } else { dx = (dx < 0 ? -1 : 1) * abs(dy) / k }

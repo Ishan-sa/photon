@@ -70,7 +70,9 @@ final class DocumentSession {
         if group.contains(tool), cycle || tool.key == key, group.count > 1, let i = group.firstIndex(of: tool) {
             if cycle { tool = group[(i + 1) % group.count] }
         } else {
-            tool = groupChoice[PSTool.groups.firstIndex(of: first.group) ?? -1] ?? first
+            // the group's last-used tool, if it answers to this key (Hand and Rotate View share a group but not a key)
+            let remembered = groupChoice[PSTool.groups.firstIndex(of: first.group) ?? -1]
+            tool = remembered.flatMap { $0.key == key && $0.isAvailable ? $0 : nil } ?? first
         }
         if let gi = PSTool.groups.firstIndex(of: tool.group) { groupChoice[gi] = tool }
     }

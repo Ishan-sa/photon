@@ -1,0 +1,269 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+// What each dispatched entry of `PSShortcutTable` does. PSKeys (Chrome/PSCommands.swift) runs these
+// for key presses, and the menus call the same actions through `PSMenuItem`, so a menu item and
+// its keys can't drift apart.
+
+@MainActor enum PSShortcutActions {
+    struct Action {
+        var enabled: () -> Bool = { true }
+        var run: (_ combo: PSKeyCombo?) -> Void
+    }
+
+    private static var session: DocumentSession { .shared }
+    private static var doc: DocumentModel? { session.active }
+    private static var ws: WorkspaceController { .shared }
+
+    static func isEnabled(_ id: String) -> Bool { action(id)?.enabled() ?? false }
+
+    /// Runs `id` if it's enabled; false if it isn't (or has no action).
+    @discardableResult static func perform(_ id: String, combo: PSKeyCombo? = nil) -> Bool {
+        guard let a = action(id), a.enabled() else { return false }
+        a.run(combo)
+        return true
+    }
+
+    // MARK: Keys → table
+
+    /// The key press as a table combo (the unshifted US-layout character for printable keys).
+    static func combo(_ e: NSEvent) -> PSKeyCombo? {
+        let f = e.modifierFlags
+        let base: PSKeyBase
+        switch e.keyCode {
+        case 48: base = .tab
+        case 49: base = .space
+        case 51, 117: base = .delete
+        case 53: base = .escape
+        case 36, 76: base = .enter
+        case 123: base = .left
+        case 124: base = .right
+        case 125: base = .down
+        case 126: base = .up
+        default:
+            if let n = functionKeys[e.keyCode] { base = .function(n); break }
+            if let c = baseCharacters[e.keyCode] { base = .char(c); break }
+            var s = (e.characters(byApplyingModifiers: []) ?? e.charactersIgnoringModifiers ?? "").lowercased()
+            s = unshifted[s] ?? s
+            guard s.count == 1 else { return nil }
+            base = .char(s)
+        }
+        return PSKeyCombo(key: base, command: f.contains(.command), shift: f.contains(.shift), option: f.contains(.option),
+                          control: f.contains(.control))
+    }
+
+    /// US ANSI key codes → their unshifted character (layout-independent table lookups; posted
+    /// harness events carry these codes too).
+    static let baseCharacters: [UInt16: String] = [
+        0: "a", 1: "s", 2: "d", 3: "f", 4: "h", 5: "g", 6: "z", 7: "x", 8: "c", 9: "v", 11: "b", 12: "q", 13: "w", 14: "e",
+        15: "r", 16: "y", 17: "t", 18: "1", 19: "2", 20: "3", 21: "4", 22: "6", 23: "5", 24: "=", 25: "9", 26: "7", 27: "-",
+        28: "8", 29: "0", 30: "]", 31: "o", 32: "u", 33: "[", 34: "i", 35: "p", 37: "l", 38: "j", 39: "'", 40: "k", 41: ";",
+        42: "\\", 43: ",", 44: "/", 45: "n", 46: "m", 47: ".", 50: "`",
+        82: "0", 83: "1", 84: "2", 85: "3", 86: "4", 87: "5", 88: "6", 89: "7", 91: "8", 92: "9", 78: "-", 69: "=",
+    ]
+    static let functionKeys: [UInt16: Int] = [122: 1, 120: 2, 99: 3, 118: 4, 96: 5, 97: 6, 98: 7, 100: 8, 101: 9, 109: 10, 103: 11, 111: 12]
+    private static let unshifted: [String: String] = ["{": "[", "}": "]", "+": "=", "_": "-", ":": ";", "\"": "'", "<": ",", ">": ".", "?": "/",
+                                                       "|": "\\", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8",
+                                                       "(": "9", ")": "0", "~": "`"]
+
+    /// The dispatched entry for a key press, if any.
+    static func entry(for e: NSEvent) -> (PSShortcut, PSKeyCombo)? {
+        guard let c = combo(e), let x = PSShortcutTable.dispatched(for: c).first else { return nil }
+        return (x, c)
+    }
+
+    // MARK: Actions
+
+    static func action(_ id: String) -> Action? {
+        let hasDoc: () -> Bool = { doc != nil }
+        let hasLayer: () -> Bool = { doc?.activeLayer != nil }
+        let hasSelection: () -> Bool = { doc?.selection != nil }
+        let never: () -> Bool = { false }
+        func d(_ body: @escaping (DocumentModel) -> Void) -> (PSKeyCombo?) -> Void { { _ in if let x = doc { body(x) } } }
+
+        if id.hasPrefix("layer.blend."), let mode = PhotonCore.BlendMode(rawValue: String(id.dropFirst(12))) {
+            return Action(enabled: { doc?.blendableSelection.isEmpty == false }, run: d { $0.setBlendFromKeys(mode) })
+        }
+        switch id {
+        // File
+        case "file.new": return Action { _ in session.sheet = .newDocument }
+        case "file.open", "file.openAs": return Action { _ in session.presentOpenPanel() }
+        case "file.close": return Action { _ in if let x = doc { session.close(x) } else { NSApp.keyWindow?.performClose(nil) } }
+        case "file.closeAll": return Action(enabled: { session.hasDocuments }) { _ in for x in session.documents { if !session.close(x) { break } } }
+        case "file.save": return Action(enabled: hasDoc, run: d { session.save($0) })
+        case "file.saveAs": return Action(enabled: hasDoc, run: d { session.saveAs($0) })
+        case "file.saveCopyPSD": return Action(enabled: hasDoc, run: d { session.saveCopyAsPSD($0) })
+        case "file.saveForWeb", "file.exportAs": return Action(enabled: hasDoc) { _ in session.sheet = .exportAs }
+        case "file.print": return Action(enabled: hasDoc, run: d { PSPrint.run($0) })
+        // Edit
+        case "edit.undo": return Action(enabled: { doc?.canUndo == true }, run: d { $0.undo() })
+        case "edit.redo": return Action(enabled: { doc?.canRedo == true }, run: d { $0.redo() })
+        case "edit.toggleLastState": return Action(enabled: { doc.map { PSToggleLastState.canToggle($0) } ?? false }, run: d { PSToggleLastState.toggle($0) })
+        case "edit.cut": return Action(enabled: { hasSelection() && hasLayer() }, run: d { PSClipboard.cut($0) })
+        case "edit.copy": return Action(enabled: hasLayer, run: d { PSClipboard.copy($0, merged: false) })
+        case "edit.copyMerged": return Action(enabled: hasDoc, run: d { PSClipboard.copy($0, merged: true) })
+        case "edit.paste": return Action(enabled: hasDoc, run: d { PSClipboard.paste($0, inPlace: false) })
+        case "edit.pasteInPlace": return Action(enabled: hasDoc, run: d { PSClipboard.paste($0, inPlace: true) })
+        case "edit.pasteInto": return Action(enabled: { hasSelection() && PSClipboard.hasImage }, run: d { PSClipboard.pasteInto($0) })
+        case "edit.fill": return Action(enabled: hasLayer) { _ in SelectionUI.shared.sheet = .fill }
+        case "edit.fillForeground": return Action(enabled: hasLayer, run: d { $0.fillSelection(session.foreground) })
+        case "edit.fillBackground": return Action(enabled: hasLayer, run: d { $0.fillSelection(session.background) })
+        case "edit.fillForegroundPreserve": return Action(enabled: hasLayer, run: d { $0.fillPreservingTransparency(session.foreground) })
+        case "edit.fillBackgroundPreserve": return Action(enabled: hasLayer, run: d { $0.fillPreservingTransparency(session.background) })
+        case "edit.freeTransform": return Action(enabled: hasLayer, run: d { $0.beginFreeTransform() })
+        case "edit.transformAgain": return Action(enabled: { doc?.canTransformAgain == true }, run: d { $0.transformAgain() })
+        case "edit.contentAwareScale": return Action(enabled: never) { _ in }
+        case "edit.preferences": return Action { _ in PSPreferencesWindow.show() }
+        case "edit.keyboardShortcuts": return Action { _ in PSShortcutsWindow.show() }
+        // Image
+        case "image.levels": return adjustment(.levels)
+        case "image.curves": return adjustment(.curves)
+        case "image.hueSaturation": return adjustment(.hueSaturation)
+        case "image.colorBalance": return adjustment(.colorBalance)
+        case "image.blackWhite": return adjustment(.blackWhite)
+        case "image.invert":
+            return Action(enabled: hasLayer, run: d { x in
+                if x.targetsMask, x.activeLayer?.mask != nil { x.invertMask() } else { x.addClippedAdjustment(.invert, kind: .invert) }
+            })
+        case "image.desaturate":
+            var h = HueSaturation(); h.master.saturation = -100
+            return Action(enabled: hasLayer, run: d { $0.addClippedAdjustment(.hueSaturation(h), kind: .hueSaturation, name: "Desaturate") })
+        case "image.autoTone": return Action(enabled: hasLayer, run: d { $0.addAutoLevels(.tone) })
+        case "image.autoContrast": return Action(enabled: hasLayer, run: d { $0.addAutoLevels(.contrast) })
+        case "image.autoColor": return Action(enabled: hasLayer, run: d { $0.addAutoLevels(.color) })
+        case "image.imageSize": return Action(enabled: hasDoc) { _ in session.sheet = .imageSize }
+        case "image.canvasSize": return Action(enabled: hasDoc) { _ in session.sheet = .canvasSize }
+        // Layer
+        case "layer.newDialog": return Action(enabled: hasDoc, run: d { PSNewLayerDialog.present($0) })
+        case "layer.new": return Action(enabled: hasDoc, run: d { $0.newPixelLayer() })
+        case "layer.viaCopy": return Action(enabled: hasLayer, run: d { $0.layerViaCopy() })
+        case "layer.viaCut": return Action(enabled: hasSelection, run: d { $0.layerViaCut() })
+        case "layer.group": return Action(enabled: hasLayer, run: d { $0.groupSelected() })
+        case "layer.ungroup": return Action(enabled: { doc?.canUngroupSelected == true }, run: d { $0.ungroupSelected() })
+        case "layer.clip": return Action(enabled: { doc?.canToggleClipping == true }, run: d { $0.toggleClipping() })
+        case "layer.forward": return Action(enabled: hasLayer, run: d { $0.arrangeSelected(.forward) })
+        case "layer.backward": return Action(enabled: hasLayer, run: d { $0.arrangeSelected(.backward) })
+        case "layer.front": return Action(enabled: hasLayer, run: d { $0.arrangeSelected(.front) })
+        case "layer.back": return Action(enabled: hasLayer, run: d { $0.arrangeSelected(.back) })
+        case "layer.merge": return Action(enabled: { doc?.mergePlan != nil }, run: d { $0.mergeDown() })
+        case "layer.mergeVisible": return Action(enabled: hasDoc, run: d { $0.mergeVisible() })
+        case "layer.stampVisible": return Action(enabled: hasDoc, run: d { $0.stampVisible() })
+        case "layer.lock": return Action(enabled: { doc?.selectedLayers.contains { !$0.isBackground } == true }, run: d { $0.toggleLockAll() })
+        case "layer.hide": return Action(enabled: { doc?.selectedLayers.isEmpty == false }, run: d { $0.toggleHideSelected() })
+        case "layer.lockTransparency": return Action(enabled: { doc?.selectedLayers.contains { !$0.isBackground } == true }, run: d { $0.toggleLockTransparency() })
+        case "layer.selectAll": return Action(enabled: hasDoc, run: d { $0.selectAllLayers() })
+        case "layer.selectNext": return Action(enabled: hasDoc, run: d { $0.stepLayerSelection(up: true, add: false) })
+        case "layer.selectPrevious": return Action(enabled: hasDoc, run: d { $0.stepLayerSelection(up: false, add: false) })
+        case "layer.addNext": return Action(enabled: hasDoc, run: d { $0.stepLayerSelection(up: true, add: true) })
+        case "layer.addPrevious": return Action(enabled: hasDoc, run: d { $0.stepLayerSelection(up: false, add: true) })
+        case "layer.selectTop": return Action(enabled: hasDoc, run: d { $0.selectEndLayer(top: true) })
+        case "layer.selectBottom": return Action(enabled: hasDoc, run: d { $0.selectEndLayer(top: false) })
+        case "layer.blendNext": return Action(enabled: { doc?.blendableSelection.isEmpty == false }, run: d { $0.cycleBlend(by: 1) })
+        case "layer.blendPrevious": return Action(enabled: { doc?.blendableSelection.isEmpty == false }, run: d { $0.cycleBlend(by: -1) })
+        case "layer.blendExtra": return Action(enabled: never) { _ in }
+        // Masks
+        case "mask.target": return Action(enabled: { doc?.activeLayer?.mask != nil }, run: d { $0.targetLayerMask() })
+        case "mask.targetComposite": return Action(enabled: hasLayer, run: d { $0.targetComposite() })
+        // Select
+        case "select.all": return Action(enabled: hasDoc, run: d { $0.selectAll() })
+        case "select.deselect": return Action(enabled: hasSelection, run: d { $0.deselect() })
+        case "select.reselect": return Action(enabled: { doc?.previousSelection != nil }, run: d { $0.reselect() })
+        case "select.inverse": return Action(enabled: hasSelection, run: d { $0.inverseSelection() })
+        case "select.selectAndMask": return Action(enabled: { doc != nil && !SelectAndMask.isOpen }) { _ in SelectAndMask.open(doc) }
+        case "select.feather": return Action(enabled: hasSelection) { _ in session.sheet = .modifySelection("feather") }
+        // Filter
+        case "filter.cameraRaw": return Action(enabled: { CameraRawWindow.canOpen(session.active) }) { _ in CameraRawWindow.openForActiveLayer(in: session.active) }
+        case "filter.liquify", "filter.lensCorrection", "filter.vanishingPoint": return Action(enabled: never) { _ in }
+        case "filter.last":
+            return Action(enabled: { SmartFilterUI.shared.last != nil && doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil },
+                          run: d { $0.applyLastFilter() })
+        // View
+        case "view.zoomIn": return Action(enabled: hasDoc, run: d { $0.zoomStep(1) })
+        case "view.zoomOut": return Action(enabled: hasDoc, run: d { $0.zoomStep(-1) })
+        case "view.fit": return Action(enabled: hasDoc, run: d { $0.fitOnScreen() })
+        case "view.actualPixels": return Action(enabled: hasDoc, run: d { $0.actualPixels() })
+        case "view.proofColors": return Action { _ in PSViewOptions.shared.proofColors.toggle() }
+        case "view.gamutWarning": return Action { _ in PSViewOptions.shared.gamutWarning.toggle() }
+        case "view.rulers": return Action { _ in PSViewOptions.shared.rulers.toggle() }
+        case "view.extras": return Action { _ in PSViewOptions.shared.extras.toggle() }
+        case "view.grid": return Action { _ in PSViewOptions.shared.grid.toggle(); PSViewOptions.shared.extras = true }
+        case "view.guides": return Action { _ in PSViewOptions.shared.guides.toggle(); PSViewOptions.shared.extras = true }
+        case "view.snap": return Action { _ in PSViewOptions.shared.snap.toggle() }
+        case "view.lockGuides": return Action { _ in PSViewOptions.shared.lockGuides.toggle() }
+        // Panels and screen
+        case "panels.hideAll": return Action { _ in ws.toggleChrome(.allHidden) }
+        case "panels.hideKeepTools": return Action { _ in ws.toggleChrome(.docksHidden) }
+        case "panels.brushSettings": return Action { _ in PSBrushSettingsPanel.toggle() }
+        case "panels.color": return Action { _ in session.sheet = .colorPicker(foreground: true) }
+        case "panels.layers": return Action { _ in ws.toggle(PanelID.layers) }
+        case "panels.info", "panels.actions": return Action(enabled: never) { _ in }
+        case "tool.screenMode": return Action { c in PSScreenMode.cycle(forward: c?.shift != true) }
+        // Painting
+        case "paint.previousPreset": return Action { _ in PSBrushPresets.step(-1) }
+        case "paint.nextPreset": return Action { _ in PSBrushPresets.step(1) }
+        default: return nil
+        }
+    }
+
+    private static func adjustment(_ k: Adjustment.Kind) -> Action {
+        Action(enabled: { doc?.activeLayer != nil }) { _ in doc?.addClippedAdjustment(k.defaultAdjustment, kind: k) }
+    }
+}
+
+// MARK: - Menus
+
+extension View {
+    /// The table's first key for `id` as this menu item's shortcut (display; PSKeys runs the keys).
+    @ViewBuilder func psKey(_ id: String) -> some View {
+        if let c = PSShortcutTable.entry(id)?.combos.first, let ks = c.keyboardShortcut {
+            self.keyboardShortcut(ks)
+        } else {
+            self
+        }
+    }
+}
+
+extension PSKeyCombo {
+    var keyboardShortcut: KeyboardShortcut? {
+        let k: KeyEquivalent
+        switch key {
+        case .char(let c): guard let ch = c.first else { return nil }; k = KeyEquivalent(ch)
+        case .function(let n):
+            let codes = [NSF1FunctionKey, NSF2FunctionKey, NSF3FunctionKey, NSF4FunctionKey, NSF5FunctionKey, NSF6FunctionKey,
+                         NSF7FunctionKey, NSF8FunctionKey, NSF9FunctionKey, NSF10FunctionKey, NSF11FunctionKey, NSF12FunctionKey]
+            guard n >= 1, n <= codes.count, let u = UnicodeScalar(codes[n - 1]) else { return nil }
+            k = KeyEquivalent(Character(u))
+        case .tab: k = .tab
+        case .space: k = .space
+        case .delete: k = .delete
+        case .escape: k = .escape
+        case .enter: k = .return
+        case .left: k = .leftArrow
+        case .right: k = .rightArrow
+        case .up: k = .upArrow
+        case .down: k = .downArrow
+        }
+        var m: EventModifiers = []
+        if command { m.insert(.command) }
+        if shift { m.insert(.shift) }
+        if option { m.insert(.option) }
+        if control { m.insert(.control) }
+        return KeyboardShortcut(k, modifiers: m)
+    }
+}
+
+/// A menu item for a table entry: its title (or `title`), its action, enabled state and keys.
+struct PSMenuItem: View {
+    let id: String
+    var title: String?
+    var help: String?
+
+    var body: some View {
+        let x = PSShortcutTable.entry(id)
+        Button(title ?? x?.title ?? id) { PSShortcutActions.perform(id) }
+            .psKey(id)
+            .disabled(!PSShortcutActions.isEnabled(id))
+            .help(help ?? (x?.status == .notApplicable ? x?.note ?? "" : ""))
+    }
+}

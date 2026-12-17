@@ -3,81 +3,100 @@ import PhotonCore
 import SwiftUI
 
 /// Photoshop mode's menu bar: File, Edit, Image, Layer, Type, Select, Filter, View (and the shared
-/// Window and Help), with Photoshop's shortcuts. Items call the document/session APIs.
+/// Window and Help), with Photoshop's shortcuts. Items with a shortcut are `PSMenuItem`s: their
+/// title, keys and action come from `PSShortcutTable` / `PSShortcutActions` (Shortcuts/), the same
+/// actions PSKeys runs when the keys are pressed.
 struct PSCommands: Commands {
     var session: DocumentSession { .shared }
     var doc: DocumentModel? { session.active }
     private var editingText: Bool { NSApp.keyWindow?.firstResponder is NSTextView }
 
     var body: some Commands {
+        // App menu: ⌘H is View ▸ Extras and ⌘, Hide Layers in Photoshop, so Hide moves to ⌃⌘H and
+        // Photoshop's Preferences (⌘K) take the Settings slot.
+        CommandGroup(replacing: .appSettings) {
+            PSMenuItem(id: "edit.preferences", title: "Preferences…")
+        }
+        CommandGroup(replacing: .appVisibility) {
+            Button("Hide Photon") { NSApp.hide(nil) }.keyboardShortcut("h", modifiers: [.control, .command])
+            Button("Hide Others") { NSApp.hideOtherApplications(nil) }.keyboardShortcut("h", modifiers: [.option, .command])
+            Button("Show All") { NSApp.unhideAllApplications(nil) }
+        }
+        // ⌘M is Curves: Minimize moves to ⌃⌘M, as in Photoshop
+        CommandGroup(replacing: .windowSize) {
+            Button("Minimize") { NSApp.keyWindow?.performMiniaturize(nil) }.keyboardShortcut("m", modifiers: [.control, .command])
+            Button("Zoom") { NSApp.keyWindow?.performZoom(nil) }
+        }
         // File
         CommandGroup(replacing: .newItem) {
-            Button("New…") { session.sheet = .newDocument }.keyboardShortcut("n")
-            Button("Open…") { session.presentOpenPanel() }.keyboardShortcut("o")
+            PSMenuItem(id: "file.new")
+            PSMenuItem(id: "file.open")
             Menu("Open Recent") {
                 ForEach(session.recentDocuments, id: \.self) { url in
                     Button(url.deletingPathExtension().lastPathComponent) { session.open(url) }
                 }
                 if session.recentDocuments.isEmpty { Text("No Recent Documents") }
             }
+            PSMenuItem(id: "file.openAs")
             Divider()
-            Button("Close") {
-                if let d = doc { session.close(d) } else { NSApp.keyWindow?.performClose(nil) }
-            }
-            .keyboardShortcut("w")
-            Button("Close All") { for d in session.documents { if !session.close(d) { break } } }
-                .keyboardShortcut("w", modifiers: [.command, .option])
-                .disabled(!session.hasDocuments)
+            PSMenuItem(id: "file.close")
+            PSMenuItem(id: "file.closeAll")
         }
         CommandGroup(replacing: .saveItem) {
-            Button("Save") { if let d = doc { session.save(d) } }.keyboardShortcut("s").disabled(doc == nil)
-            Button("Save As…") { if let d = doc { session.saveAs(d) } }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(doc == nil)
-            // PSD agent
-            Button("Save a Copy as PSD…") { if let d = doc { session.saveCopyAsPSD(d) } }
-                .keyboardShortcut("s", modifiers: [.command, .option]).disabled(doc == nil)
+            PSMenuItem(id: "file.save")
+            PSMenuItem(id: "file.saveAs")
+            PSMenuItem(id: "file.saveCopyPSD")                                     // PSD agent
         }
         CommandGroup(replacing: .importExport) {
             Button("Place Embedded…") { if let d = doc { session.placeEmbedded(into: d) } }.disabled(doc == nil)
             Button("Place Linked…") { if let d = doc { session.placeLinked(into: d) } }.disabled(doc == nil)    // linked agent
             Menu("Export") {
                 Button("Quick Export as PNG") { if let d = doc { session.quickExportPNG(d) } }
-                Button("Export As…") { session.sheet = .exportAs }.keyboardShortcut("w", modifiers: [.command, .option, .shift])
+                PSMenuItem(id: "file.exportAs")
+                PSMenuItem(id: "file.saveForWeb")
             }
             .disabled(doc == nil)
+        }
+        CommandGroup(replacing: .printItem) {
+            PSMenuItem(id: "file.print")
         }
         // Edit
         CommandGroup(replacing: .undoRedo) {
             Button(doc?.undoLabel.map { "Undo \($0)" } ?? "Undo") {
                 if editingText { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) } else { doc?.undo() }
             }
-            .keyboardShortcut("z")
+            .psKey("edit.undo")
             Button(doc?.redoLabel.map { "Redo \($0)" } ?? "Redo") {
                 if editingText { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) } else { doc?.redo() }
             }
-            .keyboardShortcut("z", modifiers: [.command, .shift])
-            Button("Step Backward") { doc?.undo() }.keyboardShortcut("z", modifiers: [.command, .option]).disabled(doc?.canUndo != true)
+            .psKey("edit.redo")
+            PSMenuItem(id: "edit.toggleLastState")
         }
         CommandGroup(replacing: .pasteboard) {
-            Button("Cut") { if editingText { NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) } }.keyboardShortcut("x")
-            Button("Copy") { if editingText { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) } }.keyboardShortcut("c")
+            Button("Cut") { if editingText { NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) } else { PSShortcutActions.perform("edit.cut") } }
+                .psKey("edit.cut")
+            Button("Copy") { if editingText { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) } else { PSShortcutActions.perform("edit.copy") } }
+                .psKey("edit.copy")
+            PSMenuItem(id: "edit.copyMerged")
             Button("Paste") {
-                if editingText { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) }
-                else if let d = doc { session.paste(into: d) }
+                if editingText { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) } else { PSShortcutActions.perform("edit.paste") }
             }
-            .keyboardShortcut("v")
+            .psKey("edit.paste")
+            Menu("Paste Special") {
+                PSMenuItem(id: "edit.pasteInPlace")
+                PSMenuItem(id: "edit.pasteInto")
+            }
             Divider()
             // selections: Edit ▸ Fill / Stroke
-            Button("Fill…") { SelectionUI.shared.sheet = .fill }
-                .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(UInt32(NSF5FunctionKey))!)), modifiers: .shift)
-                .disabled(doc?.activeLayer == nil)
+            PSMenuItem(id: "edit.fill")
             Button("Stroke…") { SelectionUI.shared.sheet = .stroke }.disabled(doc?.selection == nil)
             Divider()
+            PSMenuItem(id: "edit.contentAwareScale")
             Button("Define Pattern…") { DefinePatternDialog.run(doc) }.disabled(doc == nil)         // patterns agent
             Divider()
-            Button("Free Transform") { doc?.beginFreeTransform() }.keyboardShortcut("t").disabled(doc == nil)
+            PSMenuItem(id: "edit.freeTransform")
             Menu("Transform") {
-                Button("Again") { doc?.transformAgain() }
-                    .keyboardShortcut("t", modifiers: [.command, .shift]).disabled(doc?.canTransformAgain != true)
+                PSMenuItem(id: "edit.transformAgain", title: "Again")
                 Divider()
                 ForEach([TransformMode.scale, .rotate, .skew, .distort, .perspective], id: \.self) { m in
                     Button(m.title) { doc?.beginFreeTransform(mode: m) }
@@ -92,6 +111,8 @@ struct PSCommands: Commands {
                 Button("Flip Vertical") { doc?.flipSelected(horizontal: false) }
             }
             .disabled(doc == nil)
+            Divider()
+            PSMenuItem(id: "edit.keyboardShortcuts")
         }
     }
 }
@@ -104,8 +125,24 @@ struct PSMenus: Commands {
 
     var body: some Commands {
         CommandMenu("Image") {
-            Button("Image Size…") { session.sheet = .imageSize }.keyboardShortcut("i", modifiers: [.command, .option])
-            Button("Canvas Size…") { session.sheet = .canvasSize }.keyboardShortcut("c", modifiers: [.command, .option])
+            Menu("Adjustments") {
+                PSMenuItem(id: "image.levels")
+                PSMenuItem(id: "image.curves")
+                PSMenuItem(id: "image.hueSaturation")
+                PSMenuItem(id: "image.colorBalance")
+                PSMenuItem(id: "image.blackWhite")
+                Divider()
+                PSMenuItem(id: "image.invert")
+                PSMenuItem(id: "image.desaturate")
+            }
+            .help("Photon adds these as adjustment layers clipped to the active layer")
+            Divider()
+            PSMenuItem(id: "image.autoTone")
+            PSMenuItem(id: "image.autoContrast")
+            PSMenuItem(id: "image.autoColor")
+            Divider()
+            PSMenuItem(id: "image.imageSize")
+            PSMenuItem(id: "image.canvasSize")
             Menu("Image Rotation") {
                 Button("180°") { doc?.rotateCanvas(quarterTurns: 2) }
                 Button("90° Clockwise") { doc?.rotateCanvas(quarterTurns: 1) }
@@ -122,14 +159,13 @@ struct PSMenus: Commands {
         CommandMenu("Layer") {
             Group {
             Menu("New") {
-                Button("Layer…") { doc?.newPixelLayer() }.keyboardShortcut("n", modifiers: [.command, .shift])
+                PSMenuItem(id: "layer.newDialog", title: "Layer…")
                 Button("Layer from Background…") { doc?.convertBackground() }
                     .disabled(doc?.document.layers.first?.isBackground != true)
                 Button("Group from Layers…") { doc?.groupSelected() }
                 Divider()
-                Button("Layer via Copy") { doc?.layerViaCopy() }.keyboardShortcut("j")
-                Button("Layer via Cut") { doc?.layerViaCut() }.keyboardShortcut("j", modifiers: [.command, .shift])
-                    .disabled(doc?.selection == nil)
+                PSMenuItem(id: "layer.viaCopy")
+                PSMenuItem(id: "layer.viaCut")
             }
             Button("Duplicate Layer…") { doc?.duplicateSelected() }
             Button("Delete Layer") { doc?.deleteSelected() }
@@ -163,8 +199,8 @@ struct PSMenus: Commands {
                 Button(m?.linked == false ? "Link" : "Unlink") { if let d = doc, let id = d.activeLayerID { d.toggleMaskLinked(id) } }.disabled(m == nil)
                 Button("Invert") { doc?.invertMask() }.disabled(m == nil)
                 Divider()
-                Button("Target Layer Mask") { doc?.targetLayerMask() }.keyboardShortcut("\\").disabled(m == nil)
-                Button("Target Layer") { doc?.targetComposite() }.keyboardShortcut("2").disabled(doc?.activeLayer == nil)
+                PSMenuItem(id: "mask.target")
+                PSMenuItem(id: "mask.targetComposite")
             }
             Menu("Vector Mask") {
                 Button("Reveal All") { doc?.addVectorMask(revealAll: true) }
@@ -186,23 +222,24 @@ struct PSMenus: Commands {
                 let _ = ShapeToolOptionsBar.install()
                 Button("Shape") { doc?.rasterizeShape() }.disabled(doc?.canRasterizeShape != true)
             }
-            Button(doc?.clippingReleases == true ? "Release Clipping Mask" : "Create Clipping Mask") { doc?.toggleClipping() }
-                .keyboardShortcut("g", modifiers: [.command, .option]).disabled(doc?.canToggleClipping != true)
+            PSMenuItem(id: "layer.clip", title: doc?.clippingReleases == true ? "Release Clipping Mask" : "Create Clipping Mask")
             Divider()
-            Button("Group Layers") { doc?.groupSelected() }.keyboardShortcut("g")
-            Button("Ungroup Layers") { doc?.ungroupSelected() }.keyboardShortcut("g", modifiers: [.command, .shift])
+            PSMenuItem(id: "layer.group", title: "Group Layers")
+            PSMenuItem(id: "layer.ungroup", title: "Ungroup Layers")
+            PSMenuItem(id: "layer.hide")
             Menu("Arrange") {
-                Button("Bring to Front") { doc?.arrangeSelected(.front) }.keyboardShortcut("]", modifiers: [.command, .shift])
-                Button("Bring Forward") { doc?.arrangeSelected(.forward) }.keyboardShortcut("]")
-                Button("Send Backward") { doc?.arrangeSelected(.backward) }.keyboardShortcut("[")
-                Button("Send to Back") { doc?.arrangeSelected(.back) }.keyboardShortcut("[", modifiers: [.command, .shift])
+                PSMenuItem(id: "layer.front")
+                PSMenuItem(id: "layer.forward")
+                PSMenuItem(id: "layer.backward")
+                PSMenuItem(id: "layer.back")
             }
             }
             Group {
+            PSMenuItem(id: "layer.lock")
             Divider()
-            Button("Merge Down") { doc?.mergeDown() }.keyboardShortcut("e")
-            Button("Merge Visible") { doc?.mergeVisible() }.keyboardShortcut("e", modifiers: [.command, .shift])
-            Button("Stamp Visible") { doc?.stampVisible() }.keyboardShortcut("e", modifiers: [.command, .option, .shift])
+            PSMenuItem(id: "layer.merge", title: doc?.mergePlan?.label ?? "Merge Down")
+            PSMenuItem(id: "layer.mergeVisible")
+            PSMenuItem(id: "layer.stampVisible")
             Button("Flatten Image") { doc?.flatten() }
             }
         }
@@ -216,13 +253,13 @@ struct PSMenus: Commands {
             Button("All") {
                 if editingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } else { doc?.selectAll() }
             }
-            .keyboardShortcut("a")
-            Button("Deselect") { doc?.deselect() }.keyboardShortcut("d").disabled(doc?.selection == nil)
-            Button("Reselect") { doc?.reselect() }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(doc?.previousSelection == nil)
-            Button("Inverse") { doc?.inverseSelection() }.keyboardShortcut("i", modifiers: [.command, .shift]).disabled(doc?.selection == nil)
+            .psKey("select.all")
+            PSMenuItem(id: "select.deselect")
+            PSMenuItem(id: "select.reselect")
+            PSMenuItem(id: "select.inverse")
             Group {
             Divider()
-            Button("All Layers") { doc?.selectAllLayers() }.keyboardShortcut("a", modifiers: [.command, .option]).disabled(doc == nil)
+            PSMenuItem(id: "layer.selectAll", title: "All Layers")
             Divider()
             // smart-selection agent: Color Range, Subject, Sky, Modify (and the W tools' options bars)
             let _ = SmartSelectionOptions.install()
@@ -230,16 +267,14 @@ struct PSMenus: Commands {
             Button("Subject") { doc?.selectSubject() }.disabled(doc == nil)
             Button("Sky") { doc?.selectSky() }.disabled(doc == nil)
             // select-and-mask agent
-            Button("Select and Mask…") { SelectAndMask.open(doc) }
-                .keyboardShortcut("r", modifiers: [.command, .option]).disabled(doc == nil || SelectAndMask.isOpen)
+            PSMenuItem(id: "select.selectAndMask")
             Divider()
             Menu("Modify") {
                 Button("Border…") { session.sheet = .modifySelection("border") }
                 Button("Smooth…") { session.sheet = .modifySelection("smooth") }
                 Button("Expand…") { session.sheet = .modifySelection("expand") }
                 Button("Contract…") { session.sheet = .modifySelection("contract") }
-                Button("Feather…") { session.sheet = .modifySelection("feather") }
-                    .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(NSF6FunctionKey)!)), modifiers: .shift)
+                PSMenuItem(id: "select.feather")
             }
             .disabled(doc?.selection == nil)
             Button(doc?.quickMask == true ? "Exit Quick Mask  (Q)" : "Edit in Quick Mask Mode  (Q)") { doc?.toggleQuickMask() }
@@ -251,56 +286,98 @@ struct PSMenus: Commands {
         CommandMenu("Filter") {
             SmartFilterMenuTop(doc: doc)                                   // smart filters agent: Last Filter (⌃⌘F)
             Divider()
-            Button("Camera Raw Filter…") { CameraRawWindow.openForActiveLayer(in: session.active) }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(!CameraRawWindow.canOpen(session.active))
+            PSMenuItem(id: "filter.cameraRaw")
+            PSMenuItem(id: "filter.lensCorrection")
+            PSMenuItem(id: "filter.liquify")
+            PSMenuItem(id: "filter.vanishingPoint")
             Divider()
             SmartFilterMenuItems(doc: doc)                                 // Blur, Distort, Noise, Pixelate, Sharpen, Stylize, Other
         }
         // View: into the system View menu (a second "View" can't replace it, so it sits before Image)
         CommandGroup(before: .toolbar) {
-            Button("Zoom In") { doc?.zoomStep(1) }.keyboardShortcut("=").disabled(doc == nil)
-            Button("Zoom Out") { doc?.zoomStep(-1) }.keyboardShortcut("-").disabled(doc == nil)
-            Button("Fit on Screen") { doc?.fitOnScreen() }.keyboardShortcut("0").disabled(doc == nil)
-            Button("100%") { doc?.actualPixels() }.keyboardShortcut("1").disabled(doc == nil)
+            let v = PSViewOptions.shared
+            PSMenuItem(id: "view.proofColors", title: (v.proofColors ? "✓ " : "") + "Proof Colors")
+            PSMenuItem(id: "view.gamutWarning", title: (v.gamutWarning ? "✓ " : "") + "Gamut Warning")
+            Divider()
+            PSMenuItem(id: "view.zoomIn")
+            PSMenuItem(id: "view.zoomOut")
+            PSMenuItem(id: "view.fit")
+            PSMenuItem(id: "view.actualPixels")
             Button("Reset View Rotation") { doc?.resetViewRotation() }.keyboardShortcut(.escape, modifiers: .shift)
                 .disabled((doc?.viewRotation ?? 0) == 0)
-            Divider()
-            Button(doc?.maskToolState.showOverlay == true ? "Hide Mask Overlay  (\\)" : "Show Mask Overlay  (\\)") {
-                doc?.maskToolState.showOverlay.toggle()
+            Menu("Screen Mode") {
+                ForEach(PSScreenMode.allCases, id: \.rawValue) { m in
+                    Button((PSScreenMode.current == m ? "✓ " : "") + m.label) { PSScreenMode.set(m) }
+                }
             }
-            .disabled(doc?.activeLayer?.mask == nil)
-            Button("Rulers") {}.keyboardShortcut("r").disabled(true)
             Divider()
+            Group {
+            PSMenuItem(id: "view.extras", title: (v.extras ? "✓ " : "") + "Extras")
+            Menu("Show") {
+                PSMenuItem(id: "view.guides", title: (v.guides ? "✓ " : "") + "Guides")
+                PSMenuItem(id: "view.grid", title: (v.grid ? "✓ " : "") + "Grid")
+                Button(doc?.maskToolState.showOverlay == true ? "Hide Mask Overlay  (\\)" : "Show Mask Overlay  (\\)") {
+                    doc?.maskToolState.showOverlay.toggle()
+                }
+                .disabled(doc?.activeLayer?.mask == nil)
+            }
+            PSMenuItem(id: "view.rulers", title: (v.rulers ? "✓ " : "") + "Rulers")
+            PSMenuItem(id: "view.snap", title: (v.snap ? "✓ " : "") + "Snap")
+            PSMenuItem(id: "view.lockGuides", title: (v.lockGuides ? "✓ " : "") + "Lock Guides")
+            Button("Clear Guides") { doc?.change(label: "Clear Guides") { $0.guides.removeAll() } }
+                .disabled(doc?.document.guides.isEmpty != false)
+            Button("New Guide…") { if let d = doc { PSNewGuideDialog.present(d) } }.disabled(doc == nil)
+            }
+            Divider()
+        }
+        // Window: Photoshop's panel keys (the shared Window menu lists the panels themselves)
+        CommandGroup(after: .windowArrangement) {
+            Divider()
+            PSMenuItem(id: "panels.brushSettings")
+            PSMenuItem(id: "panels.color", title: "Color…")
+            PSMenuItem(id: "panels.layers", title: "Layers")
+            PSMenuItem(id: "panels.info")
+            PSMenuItem(id: "panels.actions")
         }
     }
 }
 
 // MARK: - Keys
 
-/// Photoshop mode's single keys: tools (⇧ cycles a group), D, X, [ ], { }, F, \, Tab/⇧Tab, Space
-/// for the hand, arrows with Move, Delete, Return/Esc for the tool, ⌃Tab between documents.
+/// Photoshop mode's keys. Everything `PSShortcutTable` marks as dispatched runs from there (⌘/⌥/⌃
+/// combos and function keys before the active tool, single keys after it); the rest is here:
+/// tools (⇧ cycles a group), D, X, Q, [ ], { }, \, Space for the hand, ⌘Space / ⌥⌘Space to zoom,
+/// arrows, Delete, Return/Esc for the tool, number keys, ⌃Tab between documents.
 @MainActor enum PSKeys {
     static func handle(_ e: NSEvent, down: Bool) -> Bool {
         if CameraRawWindow.owns(e.window) { return false }                        // it handles its own keys
         if SmartFilterDialog.owns(e.window) { return false }                      // a filter dialog: its own fields and buttons
         if SelectAndMask.isOpen { return SelectAndMask.handleKey(e, down: down) }  // the workspace owns the keys while open
+        // the shortcut list, Preferences and dialogs keep their keys (search fields, OK/Cancel)
+        if PSShortcutsWindow.owns(e.window) || PSPreferencesWindow.owns(e.window) || PSDialog.isOpen || e.window?.sheetParent != nil { return false }
         let session = DocumentSession.shared
-        let ws = WorkspaceController.shared
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }          // typing in a field
         if NSApp.keyWindow?.attachedSheet != nil || session.sheet != nil { return false }
         let mods = e.modifierFlags.intersection([.command, .option, .control])
         let shift = e.modifierFlags.contains(.shift)
+        if e.keyCode == 49, mods == [.command] || mods == [.command, .option] || PSViewOptions.shared.tempZoom != nil {
+            // ⌘Space / ⌥⌘Space: hold to zoom in / out with a click, whatever the tool
+            let want: PSViewOptions.TempZoom? = down ? (mods.contains(.option) ? .zoomOut : .zoomIn) : nil
+            if PSViewOptions.shared.tempZoom != want { PSViewOptions.shared.tempZoom = want }
+            (want == nil ? NSCursor.arrow : DocCanvasNSView.symbolCursor(want == .zoomOut ? "minus.magnifyingglass" : "plus.magnifyingglass")).set()
+            return true
+        }
         if e.keyCode == 48, mods == [.control] {                                  // ⌃Tab / ⌃⇧Tab
             if down { session.cycleTabs(forward: !shift) }
             return true
         }
-        if e.keyCode == 51 || e.keyCode == 117, mods == [.option] || mods == [.command], let doc = session.active {
-            // ⌥⌫ fills with the foreground colour, ⌘⌫ with the background (⇧: same, transparency kept)
-            if down { doc.fillSelection(mods == [.option] ? session.foreground : session.background) }
+        // ⌘/⌥/⌃ combos and function keys: the table, before any tool sees them
+        let early = !mods.isEmpty || PSShortcutActions.functionKeys[e.keyCode] != nil
+        if early, let (x, c) = PSShortcutActions.entry(for: e) {
+            if down, !PSShortcutActions.perform(x.id, combo: c) { NSSound.beep() }
             return true
         }
-        guard mods.isEmpty, let doc = session.active else { return false }
+        guard mods.isEmpty else { return false }
         if e.keyCode == 49 {                                                       // space: hold for the hand
             if session.spaceHand != down {
                 session.spaceHand = down
@@ -308,14 +385,19 @@ struct PSMenus: Commands {
             }
             return true
         }
-        guard down else { return false }
-        if e.keyCode == 48 {                                                       // Tab / ⇧Tab
-            ws.toggleChrome(shift ? .allHidden : .docksHidden)
-            return true
+        guard down, let doc = session.active else {
+            // single-key table entries that don't need a document (Tab, F)
+            if down, let (x, c) = PSShortcutActions.entry(for: e), PSShortcutActions.perform(x.id, combo: c) { return true }
+            return false
         }
         // the active tool first (Return commits, Esc cancels…)
         if let h = CanvasTools.handler(for: session.tool, doc: doc), h.key(e, doc: doc, session: session) { return true }
         if PaintKeys.handle(e, doc: doc, session: session) { return true }          // 1…0: tool or layer opacity (⇧: flow / Fill)
+        // single keys from the table: Tab / ⇧Tab, F / ⇧F, /, , and ., ⇧+ / ⇧−
+        if let (x, c) = PSShortcutActions.entry(for: e) {
+            if !PSShortcutActions.perform(x.id, combo: c) { NSSound.beep() }
+            return true
+        }
         switch e.keyCode {
         case 123, 124, 125, 126:                                                   // arrows nudge with Move / Free Transform
             let step: Double = shift ? 10 : 1
@@ -360,9 +442,6 @@ struct PSMenus: Commands {
         case "d": session.resetColors(); return true
         case "q": doc.toggleQuickMask(); return true
         case "x": session.swapColors(); return true
-        case "f":                                                                  // screen modes
-            ws.toggleChrome(ws.chrome == .normal ? .docksHidden : ws.chrome == .docksHidden ? .allHidden : ws.chrome)
-            return true
         default: break
         }
         if let c = ch.first, ch.count == 1, PSTool.allCases.contains(where: { $0.key == c }) {
