@@ -241,7 +241,9 @@ struct PSDTests {
         DocumentFactory.lockAsBackground(&bg)
         var dev = LocalDevelop(); dev.light.exposure = 1
         var styled = try paint("Styled", 8, 8, at: CGPoint(x: 8, y: 8), (0, 0, 255))
-        styled.styles = [.stroke(StyleStroke())]
+        // two pattern overlays: Photoshop has one per layer, so these bake (a single style goes as an effect)
+        var dots = StylePatternOverlay(PatternFill(.dots)); dots.opacity = 0.5
+        styled.styles = [.patternOverlay(StylePatternOverlay(PatternFill(.checker))), .patternOverlay(dots)]
         let doc = PhotonDocument(canvas: canvas, layers: [bg, DocLayer(.adjustment(.develop(dev)), name: "Light & Color"), styled])
         let (data, report) = try PSDExport.data(doc, renderer: renderer)
         #expect(report.rasterized == ["Light & Color"])

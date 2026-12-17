@@ -332,6 +332,7 @@ struct PSDDescriptor: Equatable {
     }
 
     subscript(_ key: String) -> PSDValue? { items.first { $0.0 == key }?.1 }
+    var keys: [String] { items.map(\.0) }
     func number(_ key: String) -> Double? { self[key]?.number }
     func bool(_ key: String) -> Bool? { if case .bool(let b)? = self[key] { return b }; return nil }
     func object(_ key: String) -> PSDDescriptor? { if case .object(let o)? = self[key] { return o }; return nil }

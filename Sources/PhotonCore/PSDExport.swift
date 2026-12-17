@@ -11,7 +11,8 @@ import Foundation
 /// Pixel kinds (image, paint, text, shape, gradient fills and the Background) are their own content
 /// rendered on transparency, cropped to their bounds. Adjustments Photoshop has become real
 /// adjustment layers (PSDAdjustments); Light & Color and Retouch are baked into a pixel layer named
-/// "… (rasterized)". Layer styles are baked into their layer's pixels (with its masks). The merged
+/// "… (rasterized)". Layer styles go as Photoshop layer effects ('lfx2', PSDEffects); ones Photoshop
+/// can't hold are baked into their layer's pixels (with its masks). The merged
 /// image at the end is `DocumentRenderer.render(doc, scale: 1)`.
 public enum PSDExport {
     public struct Report: Equatable, Sendable {
@@ -22,6 +23,8 @@ public enum PSDExport {
         public var rasterized: [String] = []
         /// Layers whose styles were baked into their pixels (with their masks).
         public var bakedStyles: [String] = []
+        /// Layers whose styles went as Photoshop layer effects ('lfx2').
+        public var effects: [String] = []
         /// Other things Photoshop won't get (Blend If, group styles…).
         public var notes: [String] = []
         public var bytes = 0
@@ -35,7 +38,8 @@ public enum PSDExport {
         b.emit(doc.layers, topLevel: true)
         var f = PSDFile(width: c.width, height: c.height)
         f.layers = b.records
-        f.resources = resources(doc)
+        f.resources = resources(doc) + PSDEffects.globalLightResources(doc)
+        if let patt = PSDEffects.pattBlock(b.effectPatterns, assets: renderer.package.assetsDirectory) { f.globalBlocks.append(patt) }
         let comp = b.composite()
         f.composite = comp.data
         f.channels = comp.channels
@@ -91,6 +95,8 @@ public enum PSDExport {
         var records: [PSDLayerRecord] = []
         var report = Report()
         private var nextID = 2
+        /// Patterns the layer effects use (written as the global 'Patt' block).
+        var effectPatterns: [PatternFill] = []
 
         /// Rows rendered at once when a layer or the composite is encoded in bands.
         static let bandRows = 512
@@ -169,7 +175,12 @@ public enum PSDExport {
                 r.blocks.append(PSDFile.Block(key: "lsct", data: s.data))
                 r.blocks.append(fillBlock(l.fill))
                 addMasks(l, to: &r)
-                if l.hasActiveStyles { report.notes.append("“\(l.name)”: a group's layer styles aren't saved in the PSD.") }
+                if !l.styles.isEmpty, PSDEffects.representable(l.styles) {
+                    r.blocks += PSDEffects.blocks(l.styles, patterns: &effectPatterns)      // layer effects (PSDEffects.swift)
+                    report.effects.append(l.name)
+                } else if l.hasActiveStyles {
+                    report.notes.append("“\(l.name)”: a group's layer styles aren't saved in the PSD.")
+                }
                 records.append(r)
                 report.layers += 1
 
@@ -190,7 +201,7 @@ public enum PSDExport {
                 }
 
             case .fill(let f):
-                if !background, !l.hasActiveStyles, case .solid(let c) = f.kind {
+                if !background, !l.hasActiveStyles || PSDEffects.representable(l.styles), case .solid(let c) = f.kind {
                     solidFill(l, c)
                 } else {
                     pixelLayer(l, background: background)
@@ -211,6 +222,8 @@ public enum PSDExport {
             r.blocks.insert(PSDAdjustments.soco(c), at: 0)
             r.blocks.append(fillBlock(l.fill))
             addMasks(l, to: &r)
+            r.blocks += PSDEffects.blocks(l.styles, patterns: &effectPatterns)
+            if !l.styles.isEmpty { report.effects.append(l.name) }
             records.append(r)
             report.layers += 1
         }
@@ -234,7 +247,8 @@ public enum PSDExport {
         /// A pixel layer of the layer's own content. With layer styles, the styles and masks are
         /// baked in (Fill too); otherwise the masks are written as masks and Fill as 'iOpa'.
         func pixelLayer(_ l: DocLayer, background: Bool) {
-            let bake = l.hasActiveStyles
+            // styles Photoshop has go as layer effects ('lfx2'); the others are baked in
+            let bake = l.hasActiveStyles && (background || !PSDEffects.representable(l.styles))
             var m = l
             m.visible = true; m.opacity = 1; m.blend = .normal; m.clipped = false; m.blendIf = nil
             if !bake { m.mask = nil; m.vectorMask = nil; m.fill = 1; m.styles = [] }
@@ -253,6 +267,8 @@ public enum PSDExport {
                 if bake {
                     report.bakedStyles.append(l.name)
                 } else {
+                    r.blocks += PSDEffects.blocks(l.styles, patterns: &effectPatterns)
+                    if !l.styles.isEmpty { report.effects.append(l.name) }
                     addMasks(l, to: &r)
                     if let shape = shapeBlocks(l) {
                         r.blocks.insert(contentsOf: shape, at: 0)

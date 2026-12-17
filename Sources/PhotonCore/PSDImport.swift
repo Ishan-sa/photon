@@ -42,7 +42,9 @@ public enum PSDImport {
             if let layer = try b.compositeLayer() { b.top = [layer] }
             else { return try composite(of: data, url: fallbackURL, into: package, reason: "it has no layers") }
         }
-        return Result(document: PhotonDocument(canvas: b.canvas, layers: b.top), warnings: b.warnings)
+        var doc = PhotonDocument(canvas: b.canvas, layers: b.top)
+        if let gl = PSDEffects.globalLight(file) { doc.globalLightAngle = gl.angle; doc.globalLightAltitude = gl.altitude }
+        return Result(document: doc, warnings: b.warnings)
     }
 
     /// A flattened open through ImageIO: the merged image as a locked Background pixel layer.
@@ -74,6 +76,10 @@ public enum PSDImport {
         private var approxBlend: Set<String> = []
         private var artboards = 0
         private var customRanges: [String] = []
+        /// Layer effects read into styles (PSDEffects.swift): the file's patterns, and what didn't come across.
+        private lazy var filePatterns: [PSDEffects.FilePattern] = PSDEffects.readPatterns(file.globalBlocks)
+        private var embeddedPatterns: [String: PatternFill] = [:]
+        private var effectNotes: [String: Set<String>] = [:]
 
         /// An artboard group's rectangle (canvas px), from its 'artb' descriptor.
         static func artboardRect(_ rec: PSDLayerRecord) -> CGRect? {
@@ -126,6 +132,7 @@ public enum PSDImport {
                     g.collapsed = rec.sectionType == 2
                     var l = DocLayer(.group(g), name: rec.displayName)
                     try common(rec, &l, content: nil)
+                    effects(rec, &l)
                     if key != "pass" { l.blend = blend(key, rec.displayName) }
                     if l.vectorMask == nil, let r = Self.artboardRect(rec) {
                         // an artboard: a group clipped to its area
@@ -149,6 +156,9 @@ public enum PSDImport {
             if !withEffects.isEmpty {
                 warnings.append("Layer effects aren't imported (\(withEffects.joined(separator: ", "))).")
             }
+            for (note, names) in effectNotes.sorted(by: { $0.key < $1.key }) {
+                warnings.append("Layer effects: \(note) (\(names.sorted().joined(separator: ", "))).")
+            }
             if !customRanges.isEmpty {
                 warnings.append("Hue/Saturation colour ranges Photoshop had widened or moved use Photon's standard ranges (\(customRanges.joined(separator: ", "))).")
             }
@@ -167,9 +177,43 @@ public enum PSDImport {
         }
 
         /// One non-group record as a layer (nil = skipped).
-        mutating func layer(_ rec: PSDLayerRecord, bottom: Bool) throws -> DocLayer? {
+        /// A 'Ptrn' reference as a Photon pattern: Photon's built-ins, the library, else the
+        /// file's own tile embedded in the document.
+        mutating func effectPattern(name: String, id: String) -> PatternFill? {
+            if id.hasPrefix("photon-builtin-"), let b = BuiltInPattern(rawValue: String(id.dropFirst("photon-builtin-".count))) { return PatternFill(b) }
+            if let hit = embeddedPatterns[id] { return hit }
+            if let fp = filePatterns.first(where: { $0.id == id }) ?? filePatterns.first(where: { $0.name == name && id.isEmpty }),
+               let asset = try? package.addAsset(image: fp.image) {
+                let p = PatternFill(patternID: id.isEmpty ? "psd-" + fp.name : id, name: fp.name, assetID: asset)
+                embeddedPatterns[id] = p
+                return p
+            }
+            if let lib = PatternLibrary.shared.find(id) ?? PatternLibrary.shared.find(name) { return lib }
+            return nil
+        }
+
+        /// The record's layer effects as styles (nil: none, or none readable).
+        mutating func effects(_ rec: PSDLayerRecord, _ l: inout DocLayer) {
             let name = rec.displayName
-            if rec.block("lfx2") != nil || rec.block("lrFX") != nil || rec.block("lmfx") != nil { withEffects.append(name) }
+            var me = self
+            let read = PSDEffects.read(rec) { n, id in me.effectPattern(name: n, id: id) }
+            self = me
+            if let read {
+                l.styles = read.styles
+                for n in read.notes { effectNotes[n, default: []].insert(name) }
+            } else if rec.block("lfx2") != nil || rec.block("lrFX") != nil || rec.block("lmfx") != nil {
+                withEffects.append(name)
+            }
+        }
+
+        mutating func layer(_ rec: PSDLayerRecord, bottom: Bool) throws -> DocLayer? {
+            var l = try layerWithoutEffects(rec, bottom: bottom)
+            if l != nil, !(l!.isBackground) { effects(rec, &l!) }
+            return l
+        }
+
+        mutating func layerWithoutEffects(_ rec: PSDLayerRecord, bottom: Bool) throws -> DocLayer? {
+            let name = rec.displayName
             if let a = PSDAdjustments.adjustment(rec) {
                 if PSDAdjustments.hasCustomHueRanges(rec) { customRanges.append(name) }
                 var l = DocLayer(.adjustment(a), name: name)
