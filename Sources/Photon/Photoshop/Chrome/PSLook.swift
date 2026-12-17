@@ -33,7 +33,7 @@ enum PSLook {
     static let toolBarWidth: CGFloat = 40
 
     /// Labels used for the modes in the UI (kept here and in `WorkspaceMode.label`).
-    static let modeName = "Photoshop"
+    static let modeName = "Compose"
 }
 
 /// A small text button for the bars (compact, Photoshop-dark).

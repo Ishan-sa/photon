@@ -86,12 +86,12 @@ public enum CLI {
 
     public static var help: String {
         Tools.all.filter { !$0.command.hasPrefix("doc ") }.map { "\(usage($0))\n      \($0.summary)" }.joined(separator: "\n")
-            + "\n" + "photon-cli doc <command> …\n      Photoshop-mode documents (.photon packages): `photon-cli doc --help` lists the commands."
+            + "\n" + "photon-cli doc <command> …\n      Compose documents (.photon packages): `photon-cli doc --help` lists the commands."
     }
 
     /// The `photon-cli doc …` commands.
     public static var docHelp: String {
-        "Photoshop-mode documents (.photon packages). Layers are named by id, exact name or #n (top = #1).\n\n"
+        "Compose documents (.photon packages). Layers are named by id, exact name or #n (top = #1).\n\n"
             + (Tools.all + Tools.commandOnly).filter { $0.command.hasPrefix("doc ") }
                 .map { "\(usage($0))\n      \($0.summary)" }.joined(separator: "\n")
     }

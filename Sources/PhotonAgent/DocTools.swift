@@ -27,7 +27,7 @@ enum DocTools {
     /// Listed in MCP's tools/list (and photon-cli doc <command>).
     static let all: [Tool] = [
         Tool(name: "photon_doc_new", command: "doc new",
-             summary: "Makes a Photoshop-mode document (a .photon package): blank with width × height px (or a preset: \(DocumentPreset.all.map(\.name).joined(separator: ", "))) and a background (white, black, transparent or #rrggbb, which becomes a locked Background layer), or from a photo, whose current Photon edits come along and whose document sits beside it.",
+             summary: "Makes a Compose document (a .photon package): blank with width × height px (or a preset: \(DocumentPreset.all.map(\.name).joined(separator: ", "))) and a background (white, black, transparent or #rrggbb, which becomes a locked Background layer), or from a photo, whose current Photon edits come along and whose document sits beside it.",
              properties: [
                 "doc": prop("string", "Where to save the new document (.photon is added if missing). Optional with “from”: then it goes beside the photo."),
                 "width": prop("integer", "Canvas width, px."), "height": prop("integer", "Canvas height, px."),

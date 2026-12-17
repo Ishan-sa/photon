@@ -245,7 +245,7 @@ public enum PSShortcutTable {
         e("edit.contentAwareScale", "Edit", "Content-Aware Scale", ["opt+shift+cmd+c"], row: "⌥⇧⌘C", .new,
           "Seam carving of the active layer: drag the handles, Return commits a new pixel layer (the original is hidden), Esc cancels. Protect: a saved selection or skin tones."),
         e("edit.preferences", "Edit", "Preferences…", ["cmd+k"], row: "⌘K", .new,
-          "Photoshop mode's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.)"),
+          "Compose's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.)"),
         e("edit.keyboardShortcuts", "Edit", "Keyboard Shortcuts…", ["opt+shift+cmd+k"], row: "⌥⇧⌘K", .new,
           "A searchable list made from this table."),
     ]
@@ -287,7 +287,7 @@ public enum PSShortcutTable {
         e("layer.mergeVisible", "Layer", "Merge Visible", ["shift+cmd+e"], row: "⇧⌘E"),
         e("layer.stampVisible", "Layer", "Stamp Visible", ["opt+shift+cmd+e"], row: "⌥⇧⌘E"),
         e("layer.lock", "Layer", "Lock Layers", ["cmd+/"], row: "⌘/", .new, "Toggles Lock All on the selected layers."),
-        e("layer.hide", "Layer", "Hide Layers", ["cmd+,"], row: "⌘,", .new, "Hides the selected layers (again: shows them). In Photoshop mode ⌘, no longer opens Photon's Settings (the app menu item still does); Photoshop's Preferences are ⌘K."),
+        e("layer.hide", "Layer", "Hide Layers", ["cmd+,"], row: "⌘,", .new, "Hides the selected layers (again: shows them). In Compose ⌘, no longer opens Photon's Settings (the app menu item still does); Photoshop's Preferences are ⌘K."),
         e("layer.selectAll", "Layer", "Select All Layers", ["opt+cmd+a"], row: "⌥⌘A"),
         e("layer.selectNext", "Layer", "Select Next Layer (up)", ["opt+]"], row: "⌥] / ⌥[", .new),
         e("layer.selectPrevious", "Layer", "Select Previous Layer (down)", ["opt+["], row: "⌥] / ⌥[", .new),
@@ -363,8 +363,8 @@ public enum PSShortcutTable {
         e("view.zoomOut", "View", "Zoom Out", ["cmd+-"], row: "⌘+ / ⌘−"),
         e("view.fit", "View", "Fit on Screen", ["cmd+0"], row: "⌘0"),
         e("view.actualPixels", "View", "100%", ["cmd+1"], row: "⌘1"),
-        e("view.proofColors", "View", "Proof Colors", ["cmd+y"], row: "⌘Y", .new, "Lightroom mode's soft proof on the canvas (sRGB until set up)."),
-        e("view.gamutWarning", "View", "Gamut Warning", ["shift+cmd+y"], row: "⇧⌘Y", .new, "Colours outside the proof profile's gamut show in Lightroom mode's warning colour."),
+        e("view.proofColors", "View", "Proof Colors", ["cmd+y"], row: "⌘Y", .new, "The Photos mode's soft proof on the canvas (sRGB until set up)."),
+        e("view.gamutWarning", "View", "Gamut Warning", ["shift+cmd+y"], row: "⇧⌘Y", .new, "Colours outside the proof profile's gamut show in the Photos mode's warning colour."),
         e("view.rulers", "View", "Rulers", ["cmd+r"], row: "⌘R", .new, "Along the canvas top and left in the Preferences' units; drag from one to make a guide."),
         e("view.extras", "View", "Extras", ["cmd+h"], row: "⌘H", .new,
           "Shows/hides guides, grid and the selection edges together. Hide Photon moves to ⌃⌘H, as in Photoshop."),
@@ -380,7 +380,7 @@ public enum PSShortcutTable {
         e("panels.brushSettings", "Panels and screen", "Brush Settings", ["f5"], row: "F5", .new,
           "A Brush Settings panel: presets, size, hardness, spacing, smoothing, opacity, flow."),
         e("panels.color", "Panels and screen", "Color", ["f6"], row: "F6", .new, "Photon has no Color panel; F6 opens the foreground Color Picker."),
-        e("panels.layers", "Panels and screen", "Layers", ["f7"], row: "F7", .fixed, "Was Lightroom's Left Panel."),
+        e("panels.layers", "Panels and screen", "Layers", ["f7"], row: "F7", .fixed, "Was the Photos mode's Left Panel."),
         e("panels.info", "Panels and screen", "Info", ["f8"], row: "F8", .new,
           "The Info panel: RGB/HSB/Lab under the pointer, X/Y in the ruler units, the selection's or transform's W/H, colour samplers, the document size and the tool's hint."),
         e("panels.actions", "Panels and screen", "Actions", ["opt+f9"], row: "⌥F9", .new,
@@ -456,15 +456,15 @@ public enum PSShortcutTable {
     /// docs/shortcuts-audit.md: every row with its status, grouped as docs/shortcuts.md is.
     public static func auditMarkdown() -> String {
         var out = """
-        # Photoshop mode shortcut audit
+        # Compose shortcut audit (Photoshop keys)
 
         Generated from `Sources/PhotonCore/PSShortcutTable.swift` (run `PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable`
         to refresh). One line per row of docs/shortcuts.md's Photoshop section; the keys are Adobe Photoshop's Mac defaults.
 
         Status: **works** (bound before this pass and checked), **fixed** (was wrong or missing, now bound),
         **new feature** (built for the shortcut), **not applicable** (Photon has no such feature; why is in the note).
-        Keys in Photoshop mode never reach Lightroom mode's handlers and vice versa: Photoshop mode's key handler
-        takes them first and the Lightroom menus aren't installed in Photoshop mode.
+        Keys in Compose never reach the Photos mode's handlers and vice versa: Compose's key handler
+        takes them first and the Photos menus aren't installed in Compose.
         The menus show the same keys, but they don't run them: SwiftUI menu shortcuts didn't fire from posted
         events, so one key handler (PSKeys) runs every dispatched row before the menus see it. SwiftUI keeps
         one menu item per key, so after a mode switch a few items show no key (⌘, stays on Settings…,

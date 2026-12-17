@@ -76,7 +76,7 @@ struct Filmstrip: View {
             .contextMenu {
                 LibraryPhotoMenus(model: model) { if !model.selection.contains(item.id) { model.select(item.id) } }
                 Divider()
-                Button("Edit in Photoshop Mode") {
+                Button("Edit in Compose") {
                     if model.currentID != item.id { model.select(item.id) }
                     DocumentSession.shared.editInPhotoshop(from: model)
                 }
@@ -98,9 +98,9 @@ struct Filmstrip: View {
             .id(d.url)
             .onTapGesture(count: 2) { docs.open(d.url) }
             .onTapGesture { docs.selected = d.url }
-            .help("\(d.name): a Photoshop-mode document. Double-click or press Return to open it.")
+            .help("\(d.name): a Compose document. Double-click or press Return to open it.")
             .contextMenu {
-                Button("Open in Photoshop Mode") { docs.open(d.url) }
+                Button("Open in Compose") { docs.open(d.url) }
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.url]) }
             }
     }

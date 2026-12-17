@@ -9,6 +9,13 @@ Photon is a native Mac photo editor that covers the everyday jobs of Lightroom a
 - Photoshop-style adjustment layers with masks
 - export
 
+It has two modes, switched at the top of the window:
+
+- **Photos:** your photos and their develop settings (Library and Develop), always saved next to each photo.
+- **Compose:** layered documents (`.photon`): image, adjustment, fill, text, shape and pixel layers, with masks, selections, layer styles and smart filters. ⌘E opens the current photo in Compose.
+
+The keyboard shortcuts match Lightroom Classic in Photos and Photoshop in Compose, so muscle memory carries over.
+
 ## Use it
 
 Open **Photon** from Applications, then open photos with ⌘O: one photo, several, or a whole folder (⇧⌘O). You can also drop photos or folders on the window, or use **Open With ▸ Photon** in Finder.
@@ -286,7 +293,7 @@ Mask specs are written like this:
 
 Put `-` in front of a spec to subtract it.
 
-### Photoshop-mode documents
+### Compose documents
 
 `photon-cli doc …` and the `photon_doc_*` MCP tools work on `.photon` documents: a canvas with a stack of layers. Each change saves `document.json` and a fresh `preview.jpg`, so a document open in Photon reloads with it. Name a layer by its id, its exact name, or `#n` in Layers-panel order (`#1` is the top row, and a group's layers follow it). `photon-cli doc --help` lists every command.
 

@@ -20,7 +20,7 @@ struct ContentView: View {
                     ForEach(WorkspaceMode.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .help("Lightroom: your photos and their develop settings, with the filmstrip. Photoshop: documents built from layers.")
+                .help("Photos: your photos and their develop settings, with the filmstrip. Compose: documents built from layers.")
             }
             if photoshop { photoshopToolbar } else { lightroomToolbar }
         }

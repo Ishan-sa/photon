@@ -15,7 +15,7 @@ struct PSStartScreen: View {
                 VStack(alignment: .leading, spacing: 28) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Welcome to \(PSLook.modeName) mode").font(.system(size: 26, weight: .semibold))
-                        Text("Documents hold layers: photos, adjustments, fills and groups. Your photos and their Lightroom edits are never changed.")
+                        Text("Documents hold layers: photos, adjustments, fills and groups. Your photos and their edits in Photos are never changed.")
                             .font(.system(size: 13)).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 12) {

@@ -1,12 +1,12 @@
-# Photoshop mode shortcut audit
+# Compose shortcut audit (Photoshop keys)
 
 Generated from `Sources/PhotonCore/PSShortcutTable.swift` (run `PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable`
 to refresh). One line per row of docs/shortcuts.md's Photoshop section; the keys are Adobe Photoshop's Mac defaults.
 
 Status: **works** (bound before this pass and checked), **fixed** (was wrong or missing, now bound),
 **new feature** (built for the shortcut), **not applicable** (Photon has no such feature; why is in the note).
-Keys in Photoshop mode never reach Lightroom mode's handlers and vice versa: Photoshop mode's key handler
-takes them first and the Lightroom menus aren't installed in Photoshop mode.
+Keys in Compose never reach the Photos mode's handlers and vice versa: Compose's key handler
+takes them first and the Photos menus aren't installed in Compose.
 The menus show the same keys, but they don't run them: SwiftUI menu shortcuts didn't fire from posted
 events, so one key handler (PSKeys) runs every dispatched row before the menus see it. SwiftUI keeps
 one menu item per key, so after a mode switch a few items show no key (⌘, stays on Settings…,
@@ -81,7 +81,7 @@ Rows: 166 — works 104, fixed 13, new feature 48, not applicable 1
 | ⌘T | Free Transform | works |  |
 | ⇧⌘T | Transform Again | works |  |
 | ⌥⇧⌘C | Content-Aware Scale | new feature | Seam carving of the active layer: drag the handles, Return commits a new pixel layer (the original is hidden), Esc cancels. Protect: a saved selection or skin tones. |
-| ⌘K | Preferences… | new feature | Photoshop mode's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.) |
+| ⌘K | Preferences… | new feature | Compose's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.) |
 | ⌥⇧⌘K | Keyboard Shortcuts… | new feature | A searchable list made from this table. |
 
 ## Image
@@ -117,7 +117,7 @@ Rows: 166 — works 104, fixed 13, new feature 48, not applicable 1
 | ⇧⌘E | Merge Visible | works |  |
 | ⌥⇧⌘E | Stamp Visible | works |  |
 | ⌘/ | Lock Layers | new feature | Toggles Lock All on the selected layers. |
-| ⌘, | Hide Layers | new feature | Hides the selected layers (again: shows them). In Photoshop mode ⌘, no longer opens Photon's Settings (the app menu item still does); Photoshop's Preferences are ⌘K. |
+| ⌘, | Hide Layers | new feature | Hides the selected layers (again: shows them). In Compose ⌘, no longer opens Photon's Settings (the app menu item still does); Photoshop's Preferences are ⌘K. |
 | ⌥⌘A | Select All Layers | works |  |
 | ⌥] / ⌥[ | Select Next Layer (up) / Select Previous Layer (down) | new feature |  |
 | ⇧⌥] / ⇧⌥[ | Add Next Layer to Selection / Add Previous Layer to Selection | new feature |  |
@@ -178,8 +178,8 @@ Rows: 166 — works 104, fixed 13, new feature 48, not applicable 1
 | ⌘+ / ⌘− | Zoom In / Zoom Out | works |  |
 | ⌘0 | Fit on Screen | works |  |
 | ⌘1 | 100% | works |  |
-| ⌘Y | Proof Colors | new feature | Lightroom mode's soft proof on the canvas (sRGB until set up). |
-| ⇧⌘Y | Gamut Warning | new feature | Colours outside the proof profile's gamut show in Lightroom mode's warning colour. |
+| ⌘Y | Proof Colors | new feature | The Photos mode's soft proof on the canvas (sRGB until set up). |
+| ⇧⌘Y | Gamut Warning | new feature | Colours outside the proof profile's gamut show in the Photos mode's warning colour. |
 | ⌘R | Rulers | new feature | Along the canvas top and left in the Preferences' units; drag from one to make a guide. |
 | ⌘H | Extras | new feature | Shows/hides guides, grid and the selection edges together. Hide Photon moves to ⌃⌘H, as in Photoshop. |
 | ⌘' | Grid | new feature |  |
@@ -195,7 +195,7 @@ Rows: 166 — works 104, fixed 13, new feature 48, not applicable 1
 | ⇧Tab | Hide Panels, Keep the Tool Bar | fixed |  |
 | F5 | Brush Settings | new feature | A Brush Settings panel: presets, size, hardness, spacing, smoothing, opacity, flow. |
 | F6 | Color | new feature | Photon has no Color panel; F6 opens the foreground Color Picker. |
-| F7 | Layers | fixed | Was Lightroom's Left Panel. |
+| F7 | Layers | fixed | Was the Photos mode's Left Panel. |
 | F8 | Info | new feature | The Info panel: RGB/HSB/Lab under the pointer, X/Y in the ruler units, the selection's or transform's W/H, colour samplers, the document size and the tool's hint. |
 | ⌥F9 | Actions | new feature | The Actions panel: record document commands, play them on the active document, or File ▸ Automate ▸ Batch on a folder (also photon-cli doc action). |
 | ⌃Tab / ⌃⇧Tab | Next Document / Previous Document | works |  |

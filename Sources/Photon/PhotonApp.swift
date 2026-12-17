@@ -230,7 +230,7 @@ struct StudioCommands: Commands {
                 Button("Next Screen Mode  (⇧F)") { model.cycleScreenMode() }
                 Button(model.topPanelHidden ? "Show Top Panel  (F5)" : "Hide Top Panel  (F5)") { model.toggleTopPanel() }
                 Button("Toolbar  (T)") { WorkspaceController.shared.update(animated: false) { $0.optionsBarVisible.toggle() } }
-                Button("Lightroom Shortcuts") { model.showShortcutsHelp.toggle() }.keyboardShortcut("/")
+                Button("Photos Shortcuts") { model.showShortcutsHelp.toggle() }.keyboardShortcut("/")
             }
             Section {
                 Button("Zoom In") { model.lrZoom(1) }.keyboardShortcut("=", modifiers: .command).disabled(model.source == nil)
@@ -243,7 +243,7 @@ struct StudioCommands: Commands {
             }
         }
         CommandMenu("Photo") {
-            Button("Edit in Photoshop Mode") { DocumentSession.shared.editInPhotoshop(from: model) }   // switches mode with it open
+            Button("Edit in Compose") { DocumentSession.shared.editInPhotoshop(from: model) }   // switches mode with it open
                 .keyboardShortcut("e").disabled(model.source == nil)
             Button("Edit in Other Application…") { model.editInOtherApplication() }.keyboardShortcut("e", modifiers: [.command, .option])
                 .disabled(model.current == nil)

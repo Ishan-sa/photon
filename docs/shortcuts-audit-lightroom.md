@@ -1,4 +1,4 @@
-# Lightroom mode shortcut audit
+# Photos mode shortcut audit (Lightroom Classic keys)
 
 Every row of the Lightroom section of `docs/shortcuts.md`, checked against Photon's Lightroom
 mode (Lightroom Classic, Mac keys). "Before" is what the keys did when the audit started
@@ -12,8 +12,8 @@ How it's wired: `LRShortcuts` (`Sources/PhotonCore/LightroomShortcuts.swift`) ho
 key bindings with a scope (brush, crop, masking, grid, global; the most specific wins).
 `LRKeys` (`Sources/Photon/Lightroom/LRKeys.swift`) handles every one of them, ⌘ keys included,
 from the window's key monitor, before the menus see the event, so they work the same from the
-keyboard, from posted events (the harness) and whatever window is in front. Photoshop mode never
-reaches `LRKeys` (it goes to `PSKeys`), and `LRKeys` is never asked in Photoshop mode. Tests
+keyboard, from posted events (the harness) and whatever window is in front. Compose never
+reaches `LRKeys` (it goes to `PSKeys`), and `LRKeys` is never asked in Compose. Tests
 (`LightroomShortcutsTests`) read `docs/shortcuts.md` and check every Lightroom row is in the
 table in order, every key row has bindings, no two bindings collide in a scope, and every
 action has a key.
@@ -134,7 +134,7 @@ action has a key.
 |---|---|---|---|
 | ⇧⌘E | Export | works | works |
 | ⌥⇧⌘E | Export with previous | missing | fixed: the last export's settings and folder, no dialog (the dialog opens if there were none or files of the same names are there) |
-| ⌘E | Edit in Photoshop (here: Photoshop mode) | works | works |
+| ⌘E | Edit in Photoshop (here: Compose) | works | works |
 | ⌥⌘E | Edit in other application | missing | fixed: choose an app (remembered), the photo opens in it (Lightroom's "Edit Original") |
 
 ## Not applicable / limits

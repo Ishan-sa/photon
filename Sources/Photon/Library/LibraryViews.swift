@@ -220,7 +220,7 @@ struct LibraryFilterBar: View {
             Text(kindTitle).font(.system(size: 11))
         }
         .menuStyle(.borderlessButton).fixedSize()
-        .help("RAW, JPEG and other files, virtual copies or Photoshop-mode documents")
+        .help("RAW, JPEG and other files, virtual copies or Compose documents")
         TextField("File name", text: Binding(get: { f.text }, set: { v in model.updateFilter { $0.text = v } }))
             .textFieldStyle(.roundedBorder).controlSize(.small).font(.system(size: 11))
             .frame(width: 130)

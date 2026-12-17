@@ -40,9 +40,9 @@ struct WorkspaceCommands: Commands {
     var body: some Commands {
         CommandGroup(before: .windowArrangement) {
             let ws = WorkspaceController.shared
-            Toggle("Lightroom Mode", isOn: Binding(get: { ws.mode == .lightroom }, set: { _ in ws.switchMode(.lightroom) }))
+            Toggle("Photos Mode", isOn: Binding(get: { ws.mode == .lightroom }, set: { _ in ws.switchMode(.lightroom) }))
                 .keyboardShortcut("l", modifiers: [.control, .command])
-            Toggle("Photoshop Mode", isOn: Binding(get: { ws.mode == .photoshop }, set: { _ in ws.switchMode(.photoshop) }))
+            Toggle("Compose Mode", isOn: Binding(get: { ws.mode == .photoshop }, set: { _ in ws.switchMode(.photoshop) }))
                 .keyboardShortcut("p", modifiers: [.control, .command])
             Menu("Workspace") { WorkspaceMenuItems() }
             Divider()

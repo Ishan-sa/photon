@@ -9,7 +9,7 @@ struct PSShortcutTableTests {
     /// (section, keys cell) of every row of docs/shortcuts.md's Photoshop section.
     private static func docRows() throws -> [(String, String)] {
         let text = try String(contentsOf: repo.appendingPathComponent("docs/shortcuts.md"), encoding: .utf8)
-        guard let start = text.range(of: "## Photoshop mode") else { return [] }
+        guard let start = text.range(of: "## Compose mode") else { return [] }
         var section = ""
         var rows: [(String, String)] = []
         for line in text[start.upperBound...].split(separator: "\n", omittingEmptySubsequences: false) {

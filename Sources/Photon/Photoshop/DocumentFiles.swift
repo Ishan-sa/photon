@@ -69,7 +69,7 @@ extension DocumentSession {
             let settings = ((try? Sidecar.load(for: url)) ?? nil) ?? EditSettings()
             makeDocument(fromPhoto: url, settings: settings)
         } else {
-            alert = "Photon can't open “\(url.lastPathComponent)” in Photoshop mode. Choose a Photon document or a photo."
+            alert = "Photon can't open “\(url.lastPathComponent)” in Compose. Choose a Photon document or a photo."
         }
     }
 

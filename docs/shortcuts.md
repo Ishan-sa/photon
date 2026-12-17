@@ -1,12 +1,12 @@
 # Shortcut parity: Photoshop and Lightroom Classic
 
 Ishan's ask (2026-12-16): "all Photoshop and Lightroom shortcuts exactly." Every row below
-should work in the matching Photon mode with the same keys (Mac defaults of Adobe Photoshop
+should work in the matching Photon mode (Photos for Lightroom Classic keys, Compose for Photoshop keys) with the same keys (Mac defaults of Adobe Photoshop
 and Lightroom Classic). Where Photon has no such feature yet, the shortcut ships with the
 feature. The shortcut pass after the Photoshop phases goes through this list row by row.
-Keys in Lightroom mode never fire in Photoshop mode, and vice versa.
+Keys in Photos never fire in Compose, and vice versa.
 
-## Lightroom mode (Lightroom Classic)
+## Photos mode (Lightroom Classic keys)
 
 ### Views and panels
 | Keys | Action |
@@ -124,10 +124,10 @@ Keys in Lightroom mode never fire in Photoshop mode, and vice versa.
 |---|---|
 | ⇧⌘E | Export |
 | ⌥⇧⌘E | Export with previous |
-| ⌘E | Edit in Photoshop (here: Photoshop mode) |
+| ⌘E | Edit in Photoshop (here: Compose) |
 | ⌥⌘E | Edit in other application |
 
-## Photoshop mode (Adobe Photoshop)
+## Compose mode (Adobe Photoshop keys)
 
 ### Tools
 | Keys | Tool (⇧+key cycles the group) |

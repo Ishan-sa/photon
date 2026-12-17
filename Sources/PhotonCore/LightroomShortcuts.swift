@@ -282,7 +282,7 @@ public enum LRShortcuts {
             // Export and other apps
             LRRow("⇧⌘E", "Export", .export, [b(LRKey(K.e, command: true, shift: true), .export)]),
             LRRow("⌥⇧⌘E", "Export with previous", .export, [b(LRKey(K.e, command: true, option: true, shift: true), .exportWithPrevious)]),
-            LRRow("⌘E", "Edit in Photoshop (here: Photoshop mode)", .export, [b(.cmd(K.e), .editInPhotoshop)]),
+            LRRow("⌘E", "Edit in Photoshop (here: Compose)", .export, [b(.cmd(K.e), .editInPhotoshop)]),
             LRRow("⌥⌘E", "Edit in other application", .export, [b(LRKey(K.e, command: true, option: true), .editInOtherApp)]),
         ]
     }()

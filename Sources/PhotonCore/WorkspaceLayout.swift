@@ -4,12 +4,13 @@ import Foundation
 // order, which float in their own windows, which are closed, how wide the docks are and which
 // window chrome shows. The app draws it; everything here is pure so it can be tested.
 
-/// The two top-level modes. Both edit the same photo with the same settings; only the layout
+/// The two top-level modes, shown as Photos and Compose (the case names are internal and stay
+/// for saved layouts). Both edit the same photo with the same settings; only the layout
 /// and emphasis change.
 public enum WorkspaceMode: String, Codable, CaseIterable, Sendable {
     case lightroom, photoshop
 
-    public var label: String { self == .lightroom ? "Lightroom" : "Photoshop" }
+    public var label: String { self == .lightroom ? "Photos" : "Compose" }
 }
 
 public enum DockSide: String, Codable, CaseIterable, Sendable {

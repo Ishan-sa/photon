@@ -8,7 +8,7 @@ import Testing
         let doc = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("docs/shortcuts.md")
         let text = try String(contentsOf: doc, encoding: .utf8)
-        guard let start = text.range(of: "## Lightroom mode"), let end = text.range(of: "## Photoshop mode") else { return [] }
+        guard let start = text.range(of: "## Photos mode"), let end = text.range(of: "## Compose mode") else { return [] }
         var rows: [(String, String)] = []
         for line in text[start.upperBound..<end.lowerBound].split(separator: "\n") where line.hasPrefix("| ") {
             let cells = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }

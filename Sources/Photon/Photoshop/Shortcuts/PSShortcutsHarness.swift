@@ -592,7 +592,7 @@ extension PSHarness {
         check("F7", "Layers panel toggled", ws.layout.isShowing(PanelID.layers) != layers)
         await press("f7")
         await press("f8")
-        check("F8", "Info n/a: Lightroom's Right Panel untouched", ws.layout.right.visible == right)
+        check("F8", "Info n/a: the Photos mode's Right Panel untouched", ws.layout.right.visible == right)
         await press("f5")
         check("F5", "Brush Settings panel", PSBrushSettingsPanel.isOpen)
         await press("f5")
@@ -676,7 +676,7 @@ extension PSHarness {
         await press("shift+opt+m")
         await press("cmd+/")
         await press("opt+shift+cmd+n")
-        check("(Lightroom) ⇧⌥M ⌘/ ⌥⇧⌘N", "Photoshop keys don't touch the document", doc.document == before)
+        check("(Photos) ⇧⌥M ⌘/ ⌥⇧⌘N", "Compose keys don't touch the document", doc.document == before)
         ws.switchMode(.photoshop)
         try? await Task.sleep(for: .milliseconds(500))
     }

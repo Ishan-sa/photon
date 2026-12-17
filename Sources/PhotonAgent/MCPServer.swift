@@ -13,7 +13,7 @@ public final class MCPServer {
     Coordinates are fractions (0–1) with the origin at the top left: for remove_object and \
     auto_white_balance they refer to the edited view (render_preview, view edited); for straighten they \
     refer to the guides view (render_preview, view guides); layer masks use the photo before crop. \
-    The photon_doc_* tools edit Photoshop-mode documents (.photon packages: a canvas with a layer stack); \
+    The photon_doc_* tools edit Compose documents (.photon packages: a canvas with a layer stack); \
     start with photon_doc_info and look with photon_doc_render. Their layers are named by id, exact name \
     or #n (top = #1), and their positions are canvas pixels.
     """
