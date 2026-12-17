@@ -20,6 +20,8 @@ final class SmartFilterPanel: NSPanel {
     var filter: SmartFilter
     /// The canvas shows the filter while this is on.
     var preview = true
+    /// Lens Correction's grid over the preview square (on by default, as in Photoshop).
+    var showGrid = true
     /// Preview square: zoom (1 = 100%) and centre (canvas px).
     var zoom: CGFloat = 1
     var center: CGPoint
@@ -98,6 +100,11 @@ final class SmartFilterPanel: NSPanel {
         let canvas = CGRect(x: 0, y: 0, width: doc.document.canvas.width, height: doc.document.canvas.height)
         let vis = b.intersection(canvas).isNull ? canvas : b.intersection(canvas)
         self.state = SmartFilterDialogState(kind: kind, filter: filter, center: CGPoint(x: vis.midX, y: vis.midY))
+        // Lens Correction opens on the whole layer (its square is 420 pt = 840 px), as Photoshop's does
+        if kind == .settings && filter.kind == .lensCorrection {
+            state.zoom = min(1, 840 / max(b.width, b.height, 1))
+            state.center = CGPoint(x: b.midX, y: b.midY)
+        }
         self.label = kind == .blending ? "Edit Filter Blending Options" : isNew ? filter.kind.label : "Edit \(filter.kind.label)"
         super.init()
         doc.beginGesture(label: label)
@@ -219,23 +226,49 @@ struct SmartFilterDialogView: View {
 
     static let square: CGFloat = 220
 
+    /// Lens Correction's layout, as in Photoshop: a large preview on the left, the settings on
+    /// the right in one-line rows.
+    private var wide: Bool { state.filter.kind == .lensCorrection && state.kind == .settings }
+    private var side: CGFloat { wide ? 420 : Self.square }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 16) {
-                previewSquare
-                VStack(spacing: 8) {
-                    Button("OK", action: ok).keyboardShortcut(.defaultAction).frame(width: 90)
-                    Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).frame(width: 90)
-                    Toggle("Preview", isOn: $state.preview).toggleStyle(.checkbox).padding(.top, 4)
-                        .onChange(of: state.preview) { _, _ in update() }
+        Group {
+            if wide {
+                HStack(alignment: .top, spacing: 18) {
+                    previewSquare
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 10) {
+                            Toggle("Preview", isOn: $state.preview).toggleStyle(.checkbox)
+                                .onChange(of: state.preview) { _, _ in update() }
+                            Toggle("Show Grid", isOn: $state.showGrid).toggleStyle(.checkbox)
+                            Spacer()
+                            Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).frame(width: 80)
+                            Button("OK", action: ok).keyboardShortcut(.defaultAction).frame(width: 80)
+                        }
+                        Divider()
+                        settings
+                    }
+                    .frame(width: 430)
                 }
-                .controlSize(.regular)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .top, spacing: 16) {
+                        previewSquare
+                        VStack(spacing: 8) {
+                            Button("OK", action: ok).keyboardShortcut(.defaultAction).frame(width: 90)
+                            Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).frame(width: 90)
+                            Toggle("Preview", isOn: $state.preview).toggleStyle(.checkbox).padding(.top, 4)
+                                .onChange(of: state.preview) { _, _ in update() }
+                        }
+                        .controlSize(.regular)
+                    }
+                    Divider()
+                    if state.kind == .blending { blendingControls } else { settings }
+                }
+                .frame(width: 368)
             }
-            Divider()
-            if state.kind == .blending { blendingControls } else { settings }
         }
         .padding(16)
-        .frame(width: 400)
         .background(Color(white: 0.2))
         .onChange(of: state.filter) { _, _ in update() }
         .task(id: PreviewKey(filter: state.filter, zoom: state.zoom, center: state.center, revision: doc.revision)) { await renderPreview() }
@@ -258,9 +291,10 @@ struct SmartFilterDialogView: View {
                 if let img = state.image {
                     Image(decorative: img, scale: 2).resizable().interpolation(state.zoom > 1 ? .none : .medium)
                 }
+                if wide && state.showGrid { PreviewGrid(step: 24) }
                 if state.busy { ProgressView().controlSize(.small).opacity(0.6) }
             }
-            .frame(width: Self.square, height: Self.square)
+            .frame(width: side, height: side)
             .clipped()
             .overlay(Rectangle().stroke(Color(white: 0.1), lineWidth: 1))
             .gesture(DragGesture(minimumDistance: 1)
@@ -298,7 +332,7 @@ struct SmartFilterDialogView: View {
         filters[index] = f
         let d = doc.document, renderer = doc.renderer, id = layerID
         let zoom = state.zoom
-        let side = Self.square * 2 / zoom                     // canvas px across the square
+        let side = self.side * 2 / zoom                       // canvas px across the square
         let rect = CGRect(x: state.center.x - side / 2, y: state.center.y - side / 2, width: side, height: side)
         state.busy = true
         let img = await Task.detached(priority: .userInitiated) { () -> CGImage? in
@@ -317,8 +351,13 @@ struct SmartFilterDialogView: View {
 
     private var settings: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(state.filter.kind.params, id: \.key) { p in
-                SmartFilterParamRow(param: p, value: Binding(get: { state.filter.value(p.key) }, set: { state.filter[p.key] = $0 }))
+            let params = state.filter.kind.params
+            ForEach(Array(params.enumerated()), id: \.element.key) { i, p in
+                if !p.section.isEmpty && (i == 0 || params[i - 1].section != p.section) {
+                    Text(p.section).font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(white: 0.75))
+                        .padding(.top, i == 0 ? 0 : 4)
+                }
+                SmartFilterParamRow(param: p, value: Binding(get: { state.filter.value(p.key) }, set: { state.filter[p.key] = $0 }), compact: wide)
             }
         }
     }
@@ -344,9 +383,20 @@ struct SmartFilterDialogView: View {
 struct SmartFilterParamRow: View {
     let param: SmartFilterParam
     @Binding var value: Double
+    /// One line: label, slider, number (Lens Correction's long list).
+    var compact = false
 
     var body: some View {
-        if param.isToggle {
+        if compact && param.choices.isEmpty && !param.isToggle {
+            HStack(spacing: 8) {
+                Text(param.label + ":").frame(width: 168, alignment: .leading)
+                Slider(value: Binding(get: { t(value) }, set: { value = param.clamp(v($0)) }), in: 0...1)
+                    .controlSize(.small)
+                TextField("", value: Binding(get: { value }, set: { value = param.clamp($0) }), format: .number.precision(.fractionLength(0...param.decimals)))
+                    .textFieldStyle(.roundedBorder).frame(width: 62).multilineTextAlignment(.trailing)
+                Text(param.unit).foregroundStyle(.secondary).frame(width: 14, alignment: .leading)
+            }
+        } else if param.isToggle {
             Toggle(param.label, isOn: Binding(get: { value >= 0.5 }, set: { value = $0 ? 1 : 0 })).toggleStyle(.checkbox)
         } else if !param.choices.isEmpty {
             HStack {
@@ -382,5 +432,27 @@ struct SmartFilterParamRow: View {
         let raw = param.min + x * (param.max - param.min)
         let k = pow(10, Double(param.decimals))
         return (raw * k).rounded() / k
+    }
+}
+
+/// Lens Correction's alignment grid: thin lines every `step` points, to line up verticals and the
+/// horizon against.
+struct PreviewGrid: View {
+    let step: CGFloat
+
+    private struct Lines: Shape {
+        let step: CGFloat
+        func path(in r: CGRect) -> Path {
+            var p = Path()
+            var x = step
+            while x < r.width { p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: r.height)); x += step }
+            var y = step
+            while y < r.height { p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: r.width, y: y)); y += step }
+            return p
+        }
+    }
+
+    var body: some View {
+        Lines(step: step).stroke(Color(white: 0.5).opacity(0.9), lineWidth: 0.75).allowsHitTesting(false)
     }
 }

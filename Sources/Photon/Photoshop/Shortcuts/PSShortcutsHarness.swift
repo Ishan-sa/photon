@@ -224,6 +224,7 @@ extension PSHarness {
         await panels()
         await editAndSelect(photo.id)
         await isolation()
+        await filters(photo.id)
 
         print("suite: \(passed) passed, \(failed.count) failed")
         for f in failed { print("suite FAILED:", f) }
@@ -647,6 +648,17 @@ extension PSHarness {
     }
 
     /// Lightroom mode never sees Photoshop's keys and vice versa.
+    /// ⇧⌘R: Filter ▸ Lens Correction opens its dialog on the photo; Cancel adds nothing.
+    func filters(_ photo: UUID) async {
+        doc.select([photo])
+        let before = doc.document.layer(photo)?.filters.count ?? 0
+        await press("shift+cmd+r")
+        check("⇧⌘R", "Lens Correction dialog", SmartFilterDialog.current?.state.filter.kind == .lensCorrection)
+        SmartFilterDialog.current?.cancel()
+        try? await Task.sleep(for: .milliseconds(100))
+        check("⇧⌘R Cancel", "no filter added", SmartFilterDialog.current == nil && doc.document.layer(photo)?.filters.count == before)
+    }
+
     func isolation() async {
         let ws = WorkspaceController.shared
         let before = doc.document

@@ -29,6 +29,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case mosaic, colorHalftone
     // Filter ▸ Liquify (its own workspace; the mesh is in `SmartFilter.liquify`)
     case liquify
+    // Filter ▸ Lens Correction (Photoshop's Custom tab; no lens-profile database)
+    case lensCorrection
 
     public var label: String {
         switch self {
@@ -58,6 +60,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .mosaic: "Mosaic"
         case .colorHalftone: "Color Halftone"
         case .liquify: "Liquify"
+        case .lensCorrection: "Lens Correction"
         }
     }
 
@@ -72,6 +75,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .pinch, .twirl, .spherize, .ripple, .wave: "Distort"
         case .mosaic, .colorHalftone: "Pixelate"
         case .liquify: "Liquify"
+        case .lensCorrection: "Lens Correction"
         }
     }
 
@@ -175,6 +179,19 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
                     P("amount", "Amount", 1, 500, 100, unit: "%")]
         case .findEdges, .liquify:
             return []
+        case .lensCorrection:
+            // Photoshop's Custom tab, in its order; Edge is the Auto Correction tab's
+            return [P("distortion", "Remove Distortion", -100, 100, 0, decimals: 2, section: "Geometric Distortion"),
+                    P("redcyan", "Fix Red/Cyan Fringe", -100, 100, 0, section: "Chromatic Aberration"),
+                    P("greenmagenta", "Fix Green/Magenta Fringe", -100, 100, 0, section: "Chromatic Aberration"),
+                    P("blueyellow", "Fix Blue/Yellow Fringe", -100, 100, 0, section: "Chromatic Aberration"),
+                    P("vignette", "Amount", -100, 100, 0, section: "Vignette"),
+                    P("midpoint", "Midpoint", 0, 100, 50, section: "Vignette"),
+                    P("vertical", "Vertical Perspective", -100, 100, 0, section: "Transform"),
+                    P("horizontal", "Horizontal Perspective", -100, 100, 0, section: "Transform"),
+                    P("angle", "Angle", 0, 360, 0, unit: "°", decimals: 2, section: "Transform"),
+                    P("scale", "Scale", 50, 150, 100, unit: "%", section: "Transform"),
+                    P("edge", "Edge", 0, 3, 1, choices: ["Edge Extension", "Transparency", "Black Color", "White Color"], section: "Edge")]
         case .pinch:
             return [P("amount", "Amount", -100, 100, 50, unit: "%")]
         case .twirl:
@@ -215,11 +232,14 @@ public struct SmartFilterParam: Sendable, Equatable {
     public let isToggle: Bool
     /// A size in px at 100% (scales with the render scale).
     public let isPixels: Bool
+    /// The dialog's group heading ("" for none).
+    public let section: String
 
     public init(_ key: String, _ label: String, _ min: Double, _ max: Double, _ def: Double, unit: String = "",
-                decimals: Int = 0, choices: [String] = [], toggle: Bool = false, px: Bool = false) {
+                decimals: Int = 0, choices: [String] = [], toggle: Bool = false, px: Bool = false, section: String = "") {
         self.key = key; self.label = label; self.min = min; self.max = max; self.defaultValue = def
         self.unit = unit; self.decimals = decimals; self.choices = choices; self.isToggle = toggle; self.isPixels = px
+        self.section = section
     }
 
     public func clamp(_ v: Double) -> Double {
@@ -309,9 +329,9 @@ public enum SmartFilterParams {
 
     public static var kindsHelp: String { SmartFilterKind.allCases.map(\.cliName).joined(separator: ", ") }
 
-    /// "radius=4,amount=50%" or ["radius=4", "amount=50"] → pairs.
+    /// "radius=4,amount=50%", "radius=4 amount=50%" or ["radius=4", "amount=50"] → pairs.
     public static func pairs(_ words: [String]) throws -> [(String, String)] {
-        try words.flatMap { $0.split(separator: ",", omittingEmptySubsequences: true).map(String.init) }.map { w in
+        try words.flatMap { $0.split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init) }.map { w in
             guard let eq = w.firstIndex(of: "=") else { throw BadValue("“\(w)”: expected key=value") }
             return (String(w[..<eq]).trimmingCharacters(in: .whitespaces).lowercased(),
                     String(w[w.index(after: eq)...]).trimmingCharacters(in: .whitespaces))

@@ -434,6 +434,9 @@ public enum SmartFilterEngine {
 
         case .liquify:
             return liquify(f, img, ctx)
+
+        case .lensCorrection:
+            return LensCorrection.apply(f, img, ctx)
         }
     }
 

@@ -83,4 +83,17 @@ import Testing
         let r = try await cli(["doc", "filter", url.path, "Paint", "add", "find-edges"])
         #expect(r["filters"]?.array?.count == 1)
     }
+
+    @Test func lensCorrection() async throws {
+        let dir = Sandbox.dir(), photo = Sandbox.photo(dir, "lens.jpg", w: 96, h: 64)
+        let url = URL(fileURLWithPath: try #require(try await cli(["doc", "new", "--from", photo.path])["doc"]?.string))
+        let name = try layer(url).name
+        let r = try await cli(["doc", "filter", url.path, name, "add", "lens-correction", "distortion=12 vertical=-25", "scale=105,edge=black"])
+        let v = try #require(r["filters"]?.array?.first?["values"])
+        #expect(r["filters"]?.array?.first?["kind"] == "lens-correction")
+        #expect(v["distortion"] == "12.00" && v["vertical"] == "-25" && v["scale"] == "105" && v["edge"] == "Black Color")
+        let f = try layer(url).filters[0]
+        #expect(f.kind == .lensCorrection && f.value("edge") == 2)
+        await #expect(throws: (any Error).self) { try await cli(["doc", "filter", url.path, name, "set", "1", "edge=purple"]) }
+    }
 }
