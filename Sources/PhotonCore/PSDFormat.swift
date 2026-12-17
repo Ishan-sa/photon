@@ -138,51 +138,71 @@ public enum PackBits {
     public static func encode(_ row: [UInt8]) -> [UInt8] { row.withUnsafeBufferPointer { encode($0) } }
 
     static func encode(_ row: UnsafeBufferPointer<UInt8>, into out: inout [UInt8]) {
-        let n = row.count
-        var i = 0
+        guard let src = row.baseAddress, row.count > 0 else { return }
+        let scratch = UnsafeMutablePointer<UInt8>.allocate(capacity: maxEncoded(row.count))
+        defer { scratch.deallocate() }
+        let k = encode(src, row.count, into: scratch)
+        out.append(contentsOf: UnsafeBufferPointer(start: scratch, count: k))
+    }
+
+    /// The most bytes `n` bytes can take compressed.
+    static func maxEncoded(_ n: Int) -> Int { n + (n + 127) / 128 + 1 }
+
+    /// Compresses `n` bytes at `s` into `d` (room for `maxEncoded(n)`); returns the bytes written.
+    /// While loops over raw pointers, so it is quick in debug builds too.
+    static func encode(_ s: UnsafePointer<UInt8>, _ n: Int, into d: UnsafeMutablePointer<UInt8>) -> Int {
+        var i = 0, o = 0
         while i < n {
-            // a run of at least 2 equal bytes (3 breaks even inside literals; 2 at the start of one)
+            // a run of at least 2 equal bytes
+            let v = s[i]
             var run = 1
-            while i + run < n, run < 128, row[i + run] == row[i] { run += 1 }
+            while i &+ run < n, run < 128, s[i &+ run] == v { run &+= 1 }
             if run >= 2 {
-                out.append(UInt8(bitPattern: Int8(1 - run)))
-                out.append(row[i])
-                i += run
+                d[o] = UInt8(bitPattern: Int8(1 - run)); d[o &+ 1] = v
+                o &+= 2; i &+= run
                 continue
             }
             // literals until a run of 3 starts (or 128 bytes)
             let start = i
-            while i < n, i - start < 128 {
-                if i + 2 < n, row[i] == row[i + 1], row[i] == row[i + 2] { break }
-                i += 1
+            while i < n, i &- start < 128 {
+                if i &+ 2 < n, s[i] == s[i &+ 1], s[i] == s[i &+ 2] { break }
+                i &+= 1
             }
-            let count = i - start
-            out.append(UInt8(count - 1))
-            for k in start..<i { out.append(row[k]) }
+            let count = i &- start
+            d[o] = UInt8(count - 1)
+            (d + o + 1).update(from: s + start, count: count)
+            o &+= 1 &+ count
         }
+        return o
     }
 
     /// Decompresses into exactly `count` bytes (short input is zero-filled; extra is ignored).
     public static func decode(_ src: Data, count: Int) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: count)
-        src.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
-            let s = p.bindMemory(to: UInt8.self)
-            var i = 0, o = 0
-            while i < s.count, o < count {
-                let h = Int(Int8(bitPattern: s[i])); i += 1
-                if h >= 0 {
-                    let n = h + 1
-                    for k in 0..<n where i + k < s.count && o < count { out[o] = s[i + k]; o += 1 }
-                    i += n
-                } else if h != -128 {
-                    let n = 1 - h
-                    guard i < s.count else { break }
-                    let v = s[i]; i += 1
-                    for _ in 0..<n where o < count { out[o] = v; o += 1 }
-                }
-            }
+        out.withUnsafeMutableBufferPointer { o in
+            src.withUnsafeBytes { s in decode(s.bindMemory(to: UInt8.self), into: o) }
         }
         return out
+    }
+
+    /// Decompresses `s` into `out` (all of it; short input leaves zeros).
+    static func decode(_ s: UnsafeBufferPointer<UInt8>, into out: UnsafeMutableBufferPointer<UInt8>) {
+        let n = s.count, count = out.count
+        var i = 0, o = 0
+        while i < n, o < count {
+            let h = Int(Int8(bitPattern: s[i])); i += 1
+            if h >= 0 {
+                let k = min(h + 1, n - i, count - o)
+                if k > 0 { (out.baseAddress! + o).update(from: s.baseAddress! + i, count: k) }
+                o += k; i += h + 1
+            } else if h != -128 {
+                guard i < n else { break }
+                let k = min(1 - h, count - o)
+                let v = s[i]; i += 1
+                if k > 0 { (out.baseAddress! + o).update(repeating: v, count: k) }
+                o += k
+            }
+        }
     }
 }
 
@@ -199,11 +219,24 @@ struct PSDChannelBuilder {
         self.probe = probe
     }
 
+    private var scratch: [UInt8] = []
+
     mutating func append(_ row: UnsafeBufferPointer<UInt8>) {
-        let before = packed.count
-        PackBits.encode(row, into: &packed)
-        counts.append(UInt16(clamping: packed.count - before))
-        if allEqual { allEqual = !row.contains { $0 != probe } }
+        guard let p = row.baseAddress else { counts.append(0); return }
+        append(p, row.count)
+    }
+
+    /// Appends one row of `n` bytes.
+    mutating func append(_ p: UnsafePointer<UInt8>, _ n: Int) {
+        let need = PackBits.maxEncoded(n)
+        if scratch.count < need { scratch = [UInt8](repeating: 0, count: need) }
+        let k = scratch.withUnsafeMutableBufferPointer { PackBits.encode(p, n, into: $0.baseAddress!) }
+        scratch.withUnsafeBufferPointer { packed.append(contentsOf: UnsafeBufferPointer(rebasing: $0[0..<k])) }
+        counts.append(UInt16(clamping: k))
+        if allEqual {
+            var i = 0
+            while i < n { if p[i] != probe { allEqual = false; break }; i &+= 1 }
+        }
     }
 
     mutating func append(_ row: [UInt8]) { row.withUnsafeBufferPointer { append($0) } }

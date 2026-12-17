@@ -72,6 +72,16 @@ public enum PSDImport {
         private var skipped: [String] = []
         private var withEffects: [String] = []
         private var approxBlend: Set<String> = []
+        private var artboards = 0
+
+        /// An artboard group's rectangle (canvas px), from its 'artb' descriptor.
+        static func artboardRect(_ rec: PSDLayerRecord) -> CGRect? {
+            guard let d = rec.block("artb") ?? rec.block("artd") ?? rec.block("abdd"),
+                  let desc = try? PSDDescriptor.read(block: d), let r = desc.object("artboardRect"),
+                  let t = r.number("Top "), let l = r.number("Left"), let b = r.number("Btom"), let g = r.number("Rght"),
+                  g > l, b > t else { return nil }
+            return CGRect(x: l, y: t, width: g - l, height: b - t)
+        }
 
         init(_ file: PSDFile, _ package: DocumentPackage) {
             self.file = file; self.package = package
@@ -116,6 +126,13 @@ public enum PSDImport {
                     var l = DocLayer(.group(g), name: rec.displayName)
                     try common(rec, &l, content: nil)
                     if key != "pass" { l.blend = blend(key, rec.displayName) }
+                    if l.vectorMask == nil, let r = Self.artboardRect(rec) {
+                        // an artboard: a group clipped to its area
+                        var vm = VectorMask(path: .rectangle(r))
+                        vm.linked = false
+                        l.vectorMask = vm
+                        artboards += 1
+                    }
                     stack[stack.count - 1].append(l)
                     continue
                 default:
@@ -130,6 +147,9 @@ public enum PSDImport {
             }
             if !withEffects.isEmpty {
                 warnings.append("Layer effects aren't imported (\(withEffects.joined(separator: ", "))).")
+            }
+            if artboards > 0 {
+                warnings.append("Artboards became groups clipped to their area by a vector mask.")
             }
             if !approxBlend.isEmpty {
                 warnings.append("Blend modes Photon doesn't have were approximated: \(approxBlend.sorted().joined(separator: ", ")).")
@@ -203,9 +223,18 @@ public enum PSDImport {
             let n = w * h
             guard r.count >= n, g.count >= n, b.count >= n else { return nil }
             var px = [UInt8](repeating: 255, count: n * 4)
-            for i in 0..<n {
-                px[i * 4] = r[i]; px[i * 4 + 1] = g[i]; px[i * 4 + 2] = b[i]
-                if let a, i < a.count { px[i * 4 + 3] = a[i] }
+            // while loops over raw pointers: fast in debug builds too
+            px.withUnsafeMutableBufferPointer { ob in
+                let o = ob.baseAddress!
+                func put(_ src: [UInt8], _ k: Int) {
+                    src.withUnsafeBufferPointer { sb in
+                        let s = sb.baseAddress!
+                        var i = 0
+                        while i < n { o[i &* 4 &+ k] = s[i]; i &+= 1 }
+                    }
+                }
+                put(r, 0); put(g, 1); put(b, 2)
+                if let a, a.count >= n { put(a, 3) }
             }
             guard let provider = CGDataProvider(data: Data(px) as CFData) else { return nil }
             let info: CGImageAlphaInfo = a == nil ? .noneSkipLast : .last

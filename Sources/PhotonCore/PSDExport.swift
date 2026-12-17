@@ -162,9 +162,10 @@ public enum PSDExport {
                 emit(g.children, topLevel: false)
                 var r = base(l)
                 r.flags = 0x18 | (l.visible ? 0 : 0x02)
-                if g.passThrough { r.blendKey = "pass" }
+                // Pass Through lives in the section divider; the record says Normal, as Photoshop writes it
+                if g.passThrough { r.blendKey = "norm" }
                 r.channels = emptyChannels()
-                var s = PSDBytes(); s.u32(g.collapsed ? 2 : 1); s.key("8BIM"); s.key(r.blendKey); s.u32(0)
+                var s = PSDBytes(); s.u32(g.collapsed ? 2 : 1); s.key("8BIM"); s.key(g.passThrough ? "pass" : r.blendKey); s.u32(0)
                 r.blocks.append(PSDFile.Block(key: "lsct", data: s.data))
                 r.blocks.append(fillBlock(l.fill))
                 addMasks(l, to: &r)
@@ -203,6 +204,7 @@ public enum PSDExport {
         /// A Solid Color fill layer ('SoCo') with its colour as full-canvas pixels.
         func solidFill(_ l: DocLayer, _ c: RGB) {
             var r = base(l)
+            r.flags = 0x18 | (l.visible ? 0 : 0x02)
             r.rect = canvasRect
             let v = Self.encode(c, space: space)
             r.channels = [(-1, 255), (0, v.0), (1, v.1), (2, v.2)].map { PSDFile.Channel(id: $0.0, data: Self.constantPlane($0.1, w: W, h: H)) }
@@ -309,64 +311,85 @@ public enum PSDExport {
         /// its painted pixels when it is small enough to render at once.
         func encodePixels(_ img: CIImage, region: PSDFile.Rect, trim: Bool, alpha: Bool) -> (rect: PSDFile.Rect, channels: [PSDFile.Channel]) {
             guard !region.isEmpty else { return (PSDFile.Rect(), emptyChannels(alpha: alpha)) }
+            var builders = (0..<4).map { _ in PSDChannelBuilder(rows: region.height) }
             var rect = region
-            var whole: [UInt8]?
             if trim, region.width * region.height <= Self.trimLimit {
                 let buf = renderRows(img, region)
-                let w = region.width
-                var minX = w, maxX = -1, minY = region.height, maxY = -1
-                for y in 0..<region.height {
-                    let o = y * w * 4
-                    for x in 0..<w where buf[o + x * 4 + 3] != 0 {
-                        if x < minX { minX = x }; if x > maxX { maxX = x }
-                        if y < minY { minY = y }; if y > maxY { maxY = y }
-                    }
+                guard let box = buf.withUnsafeBufferPointer({ Self.alphaBox($0.baseAddress!, w: region.width, h: region.height) }) else {
+                    return (PSDFile.Rect(), emptyChannels(alpha: alpha))
                 }
-                guard maxX >= 0 else { return (PSDFile.Rect(), emptyChannels(alpha: alpha)) }
-                rect = PSDFile.Rect(top: region.top + minY, left: region.left + minX, bottom: region.top + maxY + 1, right: region.left + maxX + 1)
-                if rect == region {
-                    whole = buf
-                } else {
-                    // copy out the trimmed rows
-                    let tw = rect.width
-                    var t = [UInt8](repeating: 0, count: tw * rect.height * 4)
-                    for y in 0..<rect.height {
-                        let src = ((minY + y) * w + minX) * 4
-                        t.replaceSubrange((y * tw * 4)..<((y + 1) * tw * 4), with: buf[src..<(src + tw * 4)])
-                    }
-                    whole = t
+                rect = PSDFile.Rect(top: region.top + box.top, left: region.left + box.left,
+                                    bottom: region.top + box.bottom, right: region.left + box.right)
+                buf.withUnsafeBufferPointer { p in
+                    let start = p.baseAddress! + (box.top * region.width + box.left) * 4
+                    Self.split(start, rowBytes: region.width * 4, w: rect.width, rows: rect.height, matte: false, into: &builders)
                 }
-            }
-            let w = rect.width
-            var builders = (0..<4).map { _ in PSDChannelBuilder(rows: rect.height) }
-            var rows = [[UInt8]](repeating: [UInt8](repeating: 0, count: w), count: 4)
-            func take(_ buf: [UInt8], rowsIn n: Int) {
-                for y in 0..<n {
-                    let o = y * w * 4
-                    for x in 0..<w {
-                        let a = buf[o + x * 4 + 3]
-                        rows[0][x] = a
-                        for c in 0..<3 {
-                            let v = buf[o + x * 4 + c]
-                            rows[c + 1][x] = a == 0 ? 0 : a == 255 ? v : UInt8(min(255, (Int(v) * 255 + Int(a) / 2) / Int(a)))
-                        }
-                    }
-                    for c in 0..<4 { builders[c].append(rows[c]) }
-                }
-            }
-            if let whole {
-                take(whole, rowsIn: rect.height)
             } else {
                 var y = rect.top
                 while y < rect.bottom {
                     let n = min(Self.bandRows, rect.bottom - y)
-                    take(renderRows(img, PSDFile.Rect(top: y, left: rect.left, bottom: y + n, right: rect.right)), rowsIn: n)
+                    let buf = renderRows(img, PSDFile.Rect(top: y, left: rect.left, bottom: y + n, right: rect.right))
+                    buf.withUnsafeBufferPointer { p in
+                        Self.split(p.baseAddress!, rowBytes: rect.width * 4, w: rect.width, rows: n, matte: false, into: &builders)
+                    }
                     y += n
                 }
             }
             let ids = alpha ? [-1, 0, 1, 2] : [0, 1, 2]
             let chans = ids.map { id in PSDFile.Channel(id: id, data: builders[id + 1].layerChannelData) }
             return (rect, chans)
+        }
+
+        /// The box (in `w`×`h` RGBA pixels) holding every pixel whose alpha isn't 0; nil when none.
+        static func alphaBox(_ p: UnsafePointer<UInt8>, w: Int, h: Int) -> PSDFile.Rect? {
+            var minX = w, maxX = -1, minY = h, maxY = -1
+            var y = 0
+            while y < h {
+                let row = p + y &* w &* 4
+                var x = 0, first = -1, last = -1
+                while x < w { if row[x &* 4 &+ 3] != 0 { if first < 0 { first = x }; last = x }; x &+= 1 }
+                if first >= 0 {
+                    if first < minX { minX = first }; if last > maxX { maxX = last }
+                    if y < minY { minY = y }; maxY = y
+                }
+                y &+= 1
+            }
+            return maxX < 0 ? nil : PSDFile.Rect(top: minY, left: minX, bottom: maxY + 1, right: maxX + 1)
+        }
+
+        /// Premultiplied RGBA rows → alpha, red, green, blue channel rows (builders 0…3): colour
+        /// unpremultiplied, or matted on white (`matte`, the merged image's convention).
+        static func split(_ p: UnsafePointer<UInt8>, rowBytes: Int, w: Int, rows n: Int, matte: Bool, into b: inout [PSDChannelBuilder]) {
+            let planes = UnsafeMutablePointer<UInt8>.allocate(capacity: w * 4)
+            defer { planes.deallocate() }
+            var y = 0
+            while y < n {
+                let row = p + y &* rowBytes
+                var x = 0
+                while x < w {
+                    let px = row + x &* 4
+                    let a = px[3]
+                    planes[x] = a
+                    if matte {
+                        let m = 255 &- Int(a)
+                        planes[w &+ x] = UInt8(min(255, Int(px[0]) &+ m))
+                        planes[2 &* w &+ x] = UInt8(min(255, Int(px[1]) &+ m))
+                        planes[3 &* w &+ x] = UInt8(min(255, Int(px[2]) &+ m))
+                    } else if a == 255 {
+                        planes[w &+ x] = px[0]; planes[2 &* w &+ x] = px[1]; planes[3 &* w &+ x] = px[2]
+                    } else if a == 0 {
+                        planes[w &+ x] = 0; planes[2 &* w &+ x] = 0; planes[3 &* w &+ x] = 0
+                    } else {
+                        let ai = Int(a), half = ai / 2
+                        planes[w &+ x] = UInt8(min(255, (Int(px[0]) &* 255 &+ half) / ai))
+                        planes[2 &* w &+ x] = UInt8(min(255, (Int(px[1]) &* 255 &+ half) / ai))
+                        planes[3 &* w &+ x] = UInt8(min(255, (Int(px[2]) &* 255 &+ half) / ai))
+                    }
+                    x &+= 1
+                }
+                for c in 0..<4 { b[c].append(planes + c * w, w) }
+                y &+= 1
+            }
         }
 
         // MARK: Masks
@@ -381,21 +404,32 @@ public enum PSDExport {
                 var buf = [UInt8](repeating: 0, count: W * n * 4)
                 DocumentRenderer.context.render(img, toBitmap: &buf, rowBytes: W * 4, bounds: CGRect(x: 0, y: H - y - n, width: W, height: n),
                                                 format: .RGBA8, colorSpace: nil)
-                for i in 0..<(W * n) { grey[y * W + i] = buf[i * 4] }
+                grey.withUnsafeMutableBufferPointer { g in
+                    buf.withUnsafeBufferPointer { s in
+                        let d = g.baseAddress! + y * W, src = s.baseAddress!
+                        var i = 0
+                        while i < W &* n { d[i] = src[i &* 4]; i &+= 1 }
+                    }
+                }
                 y += n
             }
             func bbox(_ def: UInt8) -> PSDFile.Rect? {
-                var minX = W, maxX = -1, minY = H, maxY = -1
-                for yy in 0..<H {
-                    let o = yy * W
-                    var rowAny = false
-                    for x in 0..<W where grey[o + x] != def {
-                        rowAny = true
-                        if x < minX { minX = x }; if x > maxX { maxX = x }
+                grey.withUnsafeBufferPointer { gp in
+                    let g = gp.baseAddress!
+                    var minX = W, maxX = -1, minY = H, maxY = -1
+                    var yy = 0
+                    while yy < H {
+                        let row = g + yy &* W
+                        var x = 0, first = -1, last = -1
+                        while x < W { if row[x] != def { if first < 0 { first = x }; last = x }; x &+= 1 }
+                        if first >= 0 {
+                            if first < minX { minX = first }; if last > maxX { maxX = last }
+                            if yy < minY { minY = yy }; maxY = yy
+                        }
+                        yy &+= 1
                     }
-                    if rowAny { if yy < minY { minY = yy }; maxY = yy }
+                    return maxX < 0 ? nil : PSDFile.Rect(top: minY, left: minX, bottom: maxY + 1, right: maxX + 1)
                 }
-                return maxX < 0 ? nil : PSDFile.Rect(top: minY, left: minX, bottom: maxY + 1, right: maxX + 1)
             }
             let white = bbox(255), black = bbox(0)
             let def: UInt8
@@ -442,28 +476,20 @@ public enum PSDExport {
         func composite() -> (data: Data, channels: Int) {
             let img = renderer.render(doc, scale: 1)
             var b = (0..<4).map { _ in PSDChannelBuilder(rows: H) }
-            var rows = [[UInt8]](repeating: [UInt8](repeating: 0, count: W), count: 4)
             var y = 0
             while y < H {
                 let n = min(Self.bandRows, H - y)
                 let buf = renderRows(img, PSDFile.Rect(top: y, left: 0, bottom: y + n, right: W))
-                for yy in 0..<n {
-                    let o = yy * W * 4
-                    for x in 0..<W {
-                        let a = buf[o + x * 4 + 3]
-                        for c in 0..<3 { rows[c][x] = UInt8(min(255, Int(buf[o + x * 4 + c]) + 255 - Int(a))) }
-                        rows[3][x] = a
-                    }
-                    for c in 0..<4 { b[c].append(rows[c]) }
-                }
+                buf.withUnsafeBufferPointer { p in Self.split(p.baseAddress!, rowBytes: W * 4, w: W, rows: n, matte: true, into: &b) }
                 y += n
             }
-            let n = b[3].allEqual ? 3 : 4
+            // builders: alpha, red, green, blue; the merged image is red, green, blue (alpha)
+            let order = b[0].allEqual ? [1, 2, 3] : [1, 2, 3, 0]
             var out = PSDBytes()
             out.u16(1)
-            for c in 0..<n { for k in b[c].counts { out.u16(k) } }
-            for c in 0..<n { out.bytes(b[c].packed) }
-            return (out.data, n)
+            for c in order { for k in b[c].counts { out.u16(k) } }
+            for c in order { out.bytes(b[c].packed) }
+            return (out.data, order.count)
         }
     }
 }

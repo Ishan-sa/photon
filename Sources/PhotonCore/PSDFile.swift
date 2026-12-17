@@ -182,13 +182,23 @@ struct PSDFile {
             counts.reserveCapacity(planes * h)
             for _ in 0..<(planes * h) { counts.append(Int(try c.u16())) }
             for p in 0..<planes {
-                var plane = [UInt8]()
-                plane.reserveCapacity(rowBytes * h)
-                for y in 0..<h {
-                    let n = counts[p * h + y]
-                    let row = PackBits.decode(try c.bytes(n), count: rowBytes)
-                    plane.append(contentsOf: row)
+                var plane = [UInt8](repeating: 0, count: rowBytes * h)
+                let total = counts[(p * h)..<((p + 1) * h)].reduce(0, +)
+                try c.need(total)
+                let start = c.pos
+                c.data.withUnsafeBytes { (all: UnsafeRawBufferPointer) in
+                    let src = all.bindMemory(to: UInt8.self)
+                    plane.withUnsafeMutableBufferPointer { dst in
+                        var at = start - c.data.startIndex
+                        for y in 0..<h {
+                            let n = counts[p * h + y]
+                            PackBits.decode(UnsafeBufferPointer(rebasing: src[at..<(at + n)]),
+                                            into: UnsafeMutableBufferPointer(rebasing: dst[(y * rowBytes)..<((y + 1) * rowBytes)]))
+                            at += n
+                        }
+                    }
                 }
+                c.pos = start + total
                 raw.append(plane)
             }
         case 2, 3:
