@@ -27,6 +27,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case pinch, twirl, spherize, ripple, wave
     // Pixelate
     case mosaic, colorHalftone
+    // Filter ▸ Liquify (its own workspace; the mesh is in `SmartFilter.liquify`)
+    case liquify
 
     public var label: String {
         switch self {
@@ -55,6 +57,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .wave: "Wave"
         case .mosaic: "Mosaic"
         case .colorHalftone: "Color Halftone"
+        case .liquify: "Liquify"
         }
     }
 
@@ -68,6 +71,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .emboss, .findEdges: "Stylize"
         case .pinch, .twirl, .spherize, .ripple, .wave: "Distort"
         case .mosaic, .colorHalftone: "Pixelate"
+        case .liquify: "Liquify"
         }
     }
 
@@ -107,8 +111,9 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Whether choosing it opens a dialog (Find Edges applies at once, as in Photoshop).
-    public var hasDialog: Bool { !params.isEmpty }
+    /// Whether choosing it opens a dialog (Find Edges applies at once, as in Photoshop; Liquify
+    /// opens its workspace).
+    public var hasDialog: Bool { !params.isEmpty || self == .liquify }
 
     /// The settings, in the dialog's order, with Photoshop's defaults.
     public var params: [SmartFilterParam] {
@@ -168,7 +173,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             return [P("angle", "Angle", -360, 360, 135, unit: "°"),
                     P("height", "Height", 1, 100, 3, unit: "Pixels", px: true),
                     P("amount", "Amount", 1, 500, 100, unit: "%")]
-        case .findEdges:
+        case .findEdges, .liquify:
             return []
         case .pinch:
             return [P("amount", "Amount", -100, 100, 50, unit: "%")]
@@ -242,6 +247,8 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     /// received, as Photoshop's per-filter Mode and Opacity.
     public var blend: BlendMode = .normal
     public var opacity: Double = 1
+    /// Liquify's mesh (nil for other kinds, and for a Liquify that moved nothing yet).
+    public var liquify: LiquifyMesh?
 
     public init(_ kind: SmartFilterKind, _ values: [String: Double] = [:]) {
         self.kind = kind
@@ -257,6 +264,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         values = (try? c.decodeIfPresent([String: Double].self, forKey: .values)) ?? [:]
         blend = (try? c.decodeIfPresent(BlendMode.self, forKey: .blend)) ?? .normal
         opacity = min(max((try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1, 0), 1)
+        liquify = kind == .liquify ? (try? c.decodeIfPresent(LiquifyMesh.self, forKey: .liquify)) ?? nil : nil
     }
 
     /// A setting (the kind's default when absent), clamped to its range.
@@ -272,7 +280,8 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
 
     /// "Radius: 4.0 Pixels" style summary for lists and the CLI.
     public var summary: String {
-        kind.params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
+        if kind == .liquify { return liquify?.summary ?? "no distortion" }
+        return kind.params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
     }
 }
 
@@ -319,7 +328,7 @@ public enum SmartFilterParams {
                 f.enabled = try bool(v)
                 continue
             case "blend", "mode":
-                guard let m = BlendMode.allCases.first(where: { $0.rawValue.lowercased() == v.lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: " ", with: "") })
+                guard let m = BlendMode.parse(v)
                 else { throw BadValue("“\(v)”: blend is one of \(BlendMode.allCases.map(\.rawValue).joined(separator: ", "))") }
                 f.blend = m
                 continue

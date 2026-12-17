@@ -50,7 +50,7 @@ struct LayersPanel: View {
         guard let layer = model.selectedLayer else { return nil }
         return AnyView(
             Picker("", selection: Binding(get: { layer.blend }, set: { b in model.updateLayer(layer.id) { $0.blend = b } })) {
-                ForEach(BlendMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                BlendModePickerItems()
             }
             .labelsHidden().controlSize(.small).frame(maxWidth: 104)
             .help("Blend mode")

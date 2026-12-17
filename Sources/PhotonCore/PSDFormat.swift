@@ -274,24 +274,25 @@ public enum PSDBlend {
         case .saturation: "sat "
         case .color: "colr"
         case .luminosity: "lum "
+        case .dissolve: "diss"
+        case .darkerColor: "dkCl"
+        case .linearBurn: "lbrn"
+        case .lighterColor: "lgCl"
+        case .linearDodge: "lddg"
+        case .vividLight: "vLit"
+        case .linearLight: "lLit"
+        case .pinLight: "pLit"
+        case .hardMix: "hMix"
+        case .subtract: "fsub"
+        case .divide: "fdiv"
         }
     }
 
-    /// The Photon blend mode for a key, and whether it is exact (Photoshop has modes Photon lacks:
-    /// those map to the nearest one). nil for unknown keys.
+    /// The Photon blend mode for a key, and whether it is exact (Photon has all 27 of Photoshop's
+    /// layer modes; `pass` is a group's Pass Through). nil for unknown keys.
     public static func mode(_ key: String) -> (BlendMode, exact: Bool)? {
         for m in BlendMode.allCases where Self.key(m) == key { return (m, true) }
-        switch key {
-        case "diss": return (.normal, false)
-        case "lbrn": return (.colorBurn, false)
-        case "lddg", "fdiv": return (.colorDodge, false)
-        case "dkCl": return (.darken, false)
-        case "lgCl": return (.lighten, false)
-        case "vLit", "lLit", "pLit", "hMix": return (.hardLight, false)
-        case "fsub": return (.difference, false)
-        case "pass": return (.normal, true)
-        default: return nil
-        }
+        return key == "pass" ? (.normal, true) : nil
     }
 }
 

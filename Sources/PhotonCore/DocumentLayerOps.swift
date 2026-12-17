@@ -581,7 +581,7 @@ public enum DocumentLayerOps {
             if norm == "passthrough" {
                 guard case .group(var g) = layer.content else { throw SetError.badValue(key, v) }
                 g.passThrough = true; layer.content = .group(g)
-            } else if let b = BlendMode.allCases.first(where: { $0.rawValue.lowercased() == norm || $0.label.lowercased().replacingOccurrences(of: " ", with: "") == norm }) {
+            } else if let b = BlendMode.parse(v) {
                 layer.blend = b
                 if case .group(var g) = layer.content { g.passThrough = false; layer.content = .group(g) }
             } else { throw SetError.badValue(key, v) }

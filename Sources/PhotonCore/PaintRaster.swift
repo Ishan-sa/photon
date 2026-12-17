@@ -125,6 +125,10 @@ public enum PaintRaster {
                 g.translateBy(x: -box.minX, y: -box.minY)
                 drawCoverage(s, in: g, W: W, H: H)
                 guard let dab = g.makeImage() else { continue }
+                if !s.erase, s.behind != true, s.sourceAssetID == nil, let m = s.mode, softwareModes.contains(m) {
+                    blendStroke(s, mode: m, dab: dab, box: box, in: ctx, full: full, mask: mask)
+                    continue
+                }
                 ctx.saveGState()
                 if let clip = s.clip {
                     guard let cm = mask(clip) else { ctx.restoreGState(); continue }
@@ -150,6 +154,7 @@ public enum PaintRaster {
                     ctx.setFillColor(gray: 0, alpha: 1)
                 } else {
                     ctx.setFillColor(LayerRaster.color(s.color))
+                    if s.behind == true { ctx.setBlendMode(.destinationOver) } else if let m = s.mode, let cg = Self.cgMode(m) { ctx.setBlendMode(cg) }
                 }
                 ctx.fill(box)
                 ctx.restoreGState()
@@ -166,6 +171,45 @@ public enum PaintRaster {
                 ctx.restoreGState()
             }
         }
+    }
+
+    // MARK: Brush modes
+
+    /// Modes Core Graphics composites as Photoshop does (the non-separable four, on sRGB numbers).
+    static func cgMode(_ m: BlendMode) -> CGBlendMode? {
+        switch m {
+        case .hue: .hue
+        case .saturation: .saturation
+        case .color: .color
+        case .luminosity: .luminosity
+        default: nil
+        }
+    }
+
+    /// Modes painted pixel by pixel with the compositor's formulas (`BlendMath`): every separable
+    /// one, Darker / Lighter Color and Dissolve.
+    static let softwareModes: Set<BlendMode> = Set(BlendMode.allCases).subtracting([.normal, .hue, .saturation, .color, .luminosity])
+
+    /// A stroke in `mode` onto the layer's pixels in `ctx` (8-bit premultiplied RGBA): the dabs in
+    /// the stroke's colour go into a scratch bitmap the size of `box`, then blend in one by one.
+    static func blendStroke(_ s: PaintStroke, mode: BlendMode, dab: CGImage, box: CGRect, in ctx: CGContext, full: CGRect,
+                            mask: (Mask) -> CGImage?) {
+        let bw = Int(box.width), bh = Int(box.height)
+        guard bw > 0, bh > 0, ctx.bitsPerComponent == 8, ctx.bitsPerPixel == 32, let dst = ctx.data,
+              let src = LayerRaster.rgbaContext(bw, bh), let sp = src.data else { return }
+        src.translateBy(x: -box.minX, y: -box.minY)
+        if let clip = s.clip {
+            guard let cm = mask(clip) else { return }
+            src.clip(to: full, mask: cm)
+        }
+        src.clip(to: box, mask: dab)
+        src.setFillColor(LayerRaster.color(s.color))
+        src.fill(box)
+        // rows top first in memory: the box's top row is the context's row (height − box.maxY)
+        let seed = UInt32(truncatingIfNeeded: s.stroke.points.first.map { Int($0.x * 65_521 + $0.y * 7_919) } ?? 0)
+        BlendMath.composite(sp.assumingMemoryBound(to: UInt8.self), w: bw, h: bh, srcRow: src.bytesPerRow,
+                            onto: dst.assumingMemoryBound(to: UInt8.self), dstRow: ctx.bytesPerRow,
+                            x0: Int(box.minX), y0: ctx.height - Int(box.maxY), mode: mode, seed: seed)
     }
 
     // MARK: Gradients

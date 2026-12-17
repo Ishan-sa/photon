@@ -11,9 +11,9 @@ The menus show the same keys, but they don't run them: SwiftUI menu shortcuts di
 events, so one key handler (PSKeys) runs every dispatched row before the menus see it. SwiftUI keeps
 one menu item per key, so after a mode switch a few items show no key (⌘, stays on Settings…,
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
-`--ps-shortcut-suite` (real key events through the app's event queue, 161 checks).
+`--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 152 — works 95, fixed 10, new feature 42, not applicable 5
+Rows: 153 — works 95, fixed 10, new feature 45, not applicable 3
 
 ## Tools
 
@@ -124,9 +124,10 @@ Rows: 152 — works 95, fixed 10, new feature 42, not applicable 5
 | ⌥. / ⌥, | Select Top Layer / Select Bottom Layer | new feature |  |
 | 1–0 (non-painting tool) | Layer Opacity 10%…100% | works | Two quick digits set an exact value. |
 | ⇧1–0 | Layer Fill 10%…100% | works |  |
-| ⇧+ / ⇧− | Next Blend Mode / Previous Blend Mode | new feature | On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too. |
-| ⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y | 16 blend modes | new feature | On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too. |
-| ⇧⌥A / ⇧⌥W / ⇧⌥J / ⇧⌥L / ⇧⌥V / ⇧⌥Z / ⇧⌥I / ⇧⌥Q | Linear Burn, Linear Dodge, Vivid Light, Linear Light, Hard Mix, Pin Light, Dissolve | not applicable | Photon's compositor has Photoshop's 16 core modes only; these keys do nothing. |
+| ⇧+ / ⇧− | Next Blend Mode / Previous Blend Mode | new feature | On the selected layers; with the Brush or Pencil, the brush's Mode in the options bar instead, as in Photoshop. |
+| ⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y | 16 blend modes | new feature | On the selected layers; with the Brush or Pencil, the brush's Mode in the options bar instead, as in Photoshop. |
+| ⇧⌥I, A, W, V, J, Z, L | 7 blend modes | new feature | On the selected layers; with the Brush or Pencil, the brush's Mode in the options bar instead, as in Photoshop. |
+| ⇧⌥Q / ⇧⌥R | Brush Mode: Behind / Clear | new feature | Brush and Pencil only (Photoshop's brush-only modes): Behind paints under the layer's pixels, Clear erases. |
 | / | Lock Transparent Pixels | new feature | Toggles the lock on the selected layers. |
 
 ## Masks (Layers panel gestures)
@@ -162,7 +163,7 @@ Rows: 152 — works 95, fixed 10, new feature 42, not applicable 5
 | Keys | Action | Status | Notes |
 |---|---|---|---|
 | ⇧⌘A | Camera Raw Filter… | works |  |
-| ⇧⌘X | Liquify… | not applicable | Photon has no Liquify; shown disabled. |
+| ⇧⌘X | Liquify… | new feature | Opens the Liquify workspace; OK adds a Liquify smart filter (double-click its row to edit the mesh). |
 | ⇧⌘R | Lens Correction… | not applicable | No Lens Correction filter (the Camera Raw Filter's Lens panel covers it); shown disabled. |
 | ⌥⌘V | Vanishing Point… | not applicable | Photon has no Vanishing Point; shown disabled. |
 | ⌃⌘F | Last Filter | works |  |

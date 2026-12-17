@@ -299,7 +299,7 @@ public enum DocOperations {
     // MARK: doc add-layer
 
     static func blend(_ s: String) throws -> BlendMode {
-        guard let b = BlendMode(rawValue: s) ?? BlendMode.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(s) == .orderedSame }) else {
+        guard let b = BlendMode.parse(s) else {
             throw AgentError.badArgument("Unknown blend “\(s)”. Use \(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")) (passThrough for groups).")
         }
         return b

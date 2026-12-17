@@ -17,6 +17,8 @@ struct SmartFilterContext {
     var scale: CGFloat
     var extent: CGRect
     var bounds: CGRect
+    /// The layer's bounds, not clipped to the canvas (Liquify's mesh spans them).
+    var layerFrame: CGRect? = nil
 }
 
 enum SmartFilterKernels {
@@ -429,6 +431,9 @@ public enum SmartFilterEngine {
                 kCIInputAngleKey: f.value("angle") * .pi / 180, kCIInputSharpnessKey: 0.7,
                 "inputGCR": 1, "inputUCR": 0.5]).cropped(to: ext)
             return SmartFilterKernels.color("sfOnAlpha", ext, [h, img]) ?? img
+
+        case .liquify:
+            return liquify(f, img, ctx)
         }
     }
 

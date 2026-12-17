@@ -15,6 +15,8 @@ import SwiftUI
     var smoothing: Double = 10
     /// Pen pressure controls the size (needs a tablet).
     var pressureSize = false
+    /// Brush/Pencil: the stroke's blend mode against the layer's pixels (BrushModes.swift).
+    var brushMode: BrushMode = .normal
 
     var gradientStyle: GradientStyle = .linear
     var gradientReverse = false
@@ -166,6 +168,7 @@ struct BrushOptionsBar: View {
             PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%", help: "⇧[ and ⇧] change it")
         }
         BarDivider()
+        if BrushMode.tools.contains(t) { BrushModePicker(settings: settings) }
         PSValueField(title: "Opacity", value: $session.brushOpacity, range: 1...100, unit: "%", help: "1…0 set it; type two digits for an exact value")
         if t != .pencil { PSValueField(title: "Flow", value: $session.brushFlow, range: 1...100, unit: "%", help: "⇧1…⇧0 set it") }
         PSValueField(title: "Smoothing", value: $settings.smoothing, range: 0...100, unit: "%", help: "The brush trails the pointer for steadier lines")

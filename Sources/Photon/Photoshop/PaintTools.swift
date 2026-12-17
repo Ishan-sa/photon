@@ -196,7 +196,7 @@ final class PaintToolHandler: CanvasToolHandler {
         if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
         pressures = points.map { _ in s.pressureSize ? e.pressure : 1 }
         brush = e.point
-        if erasing {
+        if erasing || BrushMode.current(for: tool) != .normal {   // brush modes: the real stroke, live
             mode = .erase
             let item = stroke(doc: doc, session: session)
             doc.live { d in if let it = item { PaintOps.append(.stroke(it), to: id, in: &d) } }
@@ -215,10 +215,11 @@ final class PaintToolHandler: CanvasToolHandler {
         guard let id = layerID, let l = doc.document.layer(id) else { return nil }
         let pencil = session.tool == .pencil
         let usePressure = PaintSettings.shared.pressureSize && pressures.contains { $0 < 0.999 }
+        let bm = BrushMode.current(for: session.tool)
         return PaintOps.stroke(points, pressures: usePressure ? pressures : nil, layer: l, in: doc.document, color: color,
                                diameter: session.brushSize, hardness: session.brushHardness / 100, opacity: session.brushOpacity / 100,
                                flow: pencil ? 1 : session.brushFlow / 100, spacing: PaintSettings.shared.spacing / 100,
-                               aliased: pencil, erase: erasing, clip: clip)
+                               aliased: pencil, erase: erasing || bm == .clear, clip: clip, mode: bm.blend, behind: bm == .behind)
     }
 
     private func dragStroke(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
@@ -381,6 +382,7 @@ extension PSHarness {
     /// --ps-paint-gradient x1,y1,x2,y2[,linear|radial|angle|reflected|diamond][,reverse]
     /// --ps-bucket x,y[,#hex]  --ps-bucket-all  --ps-bucket-tolerance n
     /// --ps-paint-answer new|cancel (the "can't paint this layer" alert)
+    /// (a --ps-paint part mode=<blend mode|behind|clear> sets the brush's Mode for that stroke and after)
     /// --ps-paint-live x1,y1,x2,y2 (a stroke left mid-drag, for the preview overlay)
     /// --ps-paint-keys <digits> (number keys; a leading ^ = with ⇧)  --ps-color-picker fg|bg (opens the sheet)
     static func painting(_ a: [String], session: DocumentSession) async {
@@ -406,6 +408,9 @@ extension PSHarness {
             let n = parts.compactMap { Double($0) }.map { CGFloat($0) }
             guard n.count >= 4 else { return }
             if let c = hexColor(parts) { session.foreground = c }
+            if let m = parts.first(where: { $0.hasPrefix("mode=") }).map({ String($0.dropFirst(5)) }) {   // brush Mode (BrushModes.swift)
+                ps.brushMode = m == "behind" ? .behind : m == "clear" ? .clear : PhotonCore.BlendMode.parse(m).map { .blend($0) } ?? .normal
+            }
             let saved = session.tool
             session.tool = parts.compactMap { PSTool(rawValue: String($0)) }.first ?? t
             let h = PaintToolHandler.shared

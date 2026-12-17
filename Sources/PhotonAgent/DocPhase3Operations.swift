@@ -267,7 +267,16 @@ extension DocOperations {
             if opacity > 1 { opacity /= 100 }
             try Operations.checkRange("hardness", hard, 0...1); try Operations.checkRange("opacity", opacity, 0...1)
             let s = space.stroke(pts, diameter: size, hardness: hard, opacity: opacity)
-            p.items.append(.stroke(PaintStroke(stroke: s, color: c, erase: try a.bool("erase"))))
+            var mode = BlendMode.normal, behind = false
+            if let m = try a.optString("mode") {
+                if m.lowercased() == "behind" { behind = true } else {
+                    guard let b = BlendMode.parse(m) else {
+                        throw AgentError.badArgument("Unknown brush mode “\(m)”. Use behind or a blend mode (doc blend-modes lists them).")
+                    }
+                    mode = b
+                }
+            }
+            p.items.append(.stroke(PaintStroke(stroke: s, color: c, erase: try a.bool("erase"), mode: mode, behind: behind)))
             o["strokes"] = .number(Double(p.strokes.count))
         case "fill", "bucket":
             guard !words.isEmpty else { throw AgentError.badArgument("fill takes an area: all, selection:<path> (canvas px) or mask specs (\(MaskSpec.help)).") }

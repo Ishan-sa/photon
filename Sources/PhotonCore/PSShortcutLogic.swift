@@ -39,11 +39,8 @@ public enum PSLayerNavigation {
 }
 
 public enum PSBlendCycle {
-    /// Photoshop's blend-mode menu order, limited to the modes Photon renders; nil = Pass Through
-    /// (groups only, first).
-    public static let order: [BlendMode] = [.normal, .darken, .multiply, .colorBurn, .lighten, .screen, .colorDodge,
-                                            .overlay, .softLight, .hardLight, .difference, .exclusion,
-                                            .hue, .saturation, .color, .luminosity]
+    /// Photoshop's blend-mode menu order (all 27 layer modes); nil = Pass Through (groups only, first).
+    public static let order: [BlendMode] = BlendMode.menuGroups.flatMap { $0 }
 
     /// ⇧+ (+1) / ⇧− (−1) from `current` (nil = Pass Through), wrapping round.
     public static func next(_ current: BlendMode?, by step: Int, group: Bool) -> BlendMode? {

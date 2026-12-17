@@ -29,6 +29,7 @@ import PhotonCore
         await painting(a, session: s)
         await styles(a, session: s)
         await smartFilters(a, session: s)
+        await liquify(a, session: s)
         await patterns(a, session: s)
         await cameraRaw(a, session: s)
         await selectAndMask(a, session: s)

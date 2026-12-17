@@ -70,7 +70,7 @@ struct PSNewLayerView: View {
                     Text("Mode:")
                     HStack {
                         Picker("", selection: $values.mode) {
-                            ForEach(PSBlendCycle.order, id: \.self) { Text($0.label).tag($0) }
+                            BlendModePickerItems()
                         }
                         .labelsHidden().frame(width: 140)
                         Text("Opacity:")

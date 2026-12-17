@@ -354,15 +354,24 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     public var pressures: [Double]?
     /// The selection the stroke was painted through, in the layer's content space; nil = none.
     public var clip: Mask?
+    /// The brush's blend mode against what the layer already holds (Photoshop's options-bar Mode);
+    /// nil = Normal.
+    public var mode: BlendMode?
+    /// The brush's Behind mode: paints only where the layer is transparent (under its pixels).
+    public var behind: Bool?
     /// The History Brush: an embedded raster (asset id) of this layer as it was at an earlier
     /// History state, at the layer's content size. The dabs paint those pixels back (transparency
     /// included) instead of `color`. nil = an ordinary stroke. See DocHistoryBrush.swift.
     public var sourceAssetID: String?
 
     public init(stroke: BrushStroke, color: RGB, erase: Bool = false, aliased: Bool = false, spacing: Double? = nil,
-                pressures: [Double]? = nil, clip: Mask? = nil, sourceAssetID: String? = nil) {
+                pressures: [Double]? = nil, clip: Mask? = nil, mode: BlendMode? = nil, behind: Bool = false,
+                sourceAssetID: String? = nil) {
         self.stroke = stroke; self.color = color; self.erase = erase; self.aliased = aliased
-        self.spacing = spacing; self.pressures = pressures; self.clip = clip; self.sourceAssetID = sourceAssetID
+        self.spacing = spacing; self.pressures = pressures; self.clip = clip
+        self.mode = mode == .normal ? nil : mode
+        self.behind = behind ? true : nil
+        self.sourceAssetID = sourceAssetID
     }
 
     public init(from decoder: Decoder) throws {
@@ -374,6 +383,8 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
         spacing = try? c.decodeIfPresent(Double.self, forKey: .spacing)
         pressures = try? c.decodeIfPresent([Double].self, forKey: .pressures)
         clip = try? c.decodeIfPresent(Mask.self, forKey: .clip)
+        mode = try? c.decodeIfPresent(BlendMode.self, forKey: .mode)
+        behind = try? c.decodeIfPresent(Bool.self, forKey: .behind)
         sourceAssetID = try? c.decodeIfPresent(String.self, forKey: .sourceAssetID)
     }
 }

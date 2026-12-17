@@ -328,15 +328,24 @@ extension PSHarness {
         }
         await press("shift+opt+n")
         await press("shift+=")
-        check("⇧+", "next blend mode (Darken)", active?.blend == .darken)
+        check("⇧+", "next blend mode (Dissolve)", active?.blend == .dissolve)
         await press("shift+=")
-        check("⇧+ ⇧+", "then Multiply", active?.blend == .multiply)
+        check("⇧+ ⇧+", "then Darken", active?.blend == .darken)
         await press("shift+-")
         await press("shift+-")
         check("⇧− ⇧−", "back to Normal", active?.blend == .normal)
-        let ext = active?.blend
-        await press("shift+opt+a")
-        check("⇧⌥A", "Linear Burn n/a: unchanged", active?.blend == ext)
+        await press("shift+opt+q")
+        check("⇧⌥Q", "Behind is the brush's only: layer unchanged", active?.blend == .normal)
+        // with the Brush the same keys set the brush's Mode, not the layer's
+        session.tool = .brush
+        await press("shift+opt+m")
+        check("⇧⌥M (Brush)", "brush Mode Multiply, layer unchanged", PaintSettings.shared.brushMode == .blend(.multiply) && active?.blend == .normal)
+        await press("shift+=")
+        check("⇧+ (Brush)", "brush Mode steps to Color Burn", PaintSettings.shared.brushMode == .blend(.colorBurn))
+        await press("shift+opt+r")
+        check("⇧⌥R (Brush)", "brush Mode Clear", PaintSettings.shared.brushMode == .clear)
+        await press("shift+opt+n")
+        session.tool = .move
         // opacity / fill keys with Move
         await press("5")
         try? await Task.sleep(for: .seconds(1))

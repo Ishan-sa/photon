@@ -114,7 +114,7 @@ CMYK and print separations, 3D, video and timeline, actions, third-party plug-in
 - `id` and `name`, with a double-click to rename;
 - `visible`;
 - `opacity` and `fill`. Fill does not fade layer styles; Opacity does.
-- `blend`: today's 16 modes, plus Pass Through for groups and Dissolve;
+- `blend`: all 27 of Photoshop's layer modes (Dissolve, Darker/Lighter Color, Linear Burn/Dodge, Vivid/Linear/Pin Light, Hard Mix, Subtract and Divide included), plus Pass Through for groups; paint strokes carry the brush's own Mode (or Behind);
 - locks: transparency, pixels, position, all;
 - a colour label;
 - `clipped` (clips to the layer below);
