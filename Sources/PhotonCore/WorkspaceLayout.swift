@@ -43,6 +43,9 @@ public enum PanelID {
     public static let history = "history"
     /// Photoshop mode only: the Work Path, saved paths and vector masks.
     public static let paths = "paths"
+    /// Photoshop mode only: type (Window ▸ Character / Paragraph).
+    public static let character = "character"
+    public static let paragraph = "paragraph"
 
     /// Every panel, in the canonical order used when one is reopened into a dock.
     public static let all = [histogram, toolStrip, properties, layers, adjustments, layerProperties, presets,
@@ -58,7 +61,7 @@ public enum PanelID {
 
     /// Photoshop mode's panels. There Properties, Layers, Adjustments and History are the
     /// document's own; Camera Raw sliders only live in Filter ▸ Camera Raw Filter.
-    public static let photoshop = [histogram, properties, layers, adjustments, paths, history]
+    public static let photoshop = [histogram, properties, layers, adjustments, paths, character, paragraph, history]
 
     /// Panels that exist only in Lightroom mode (the Develop sliders, presets, snapshots…).
     public static let lightroomOnly = all.filter { !photoshop.contains($0) }
@@ -377,11 +380,11 @@ public extension WorkspaceLayout {
                 .lightroom, right: [P.histogram, P.layerProperties, P.basic], rightWidth: 280, toolBar: false, filmstrip: false)),
             // Photoshop: documents, layers and tools; no Camera Raw sliders anywhere
             BuiltInWorkspace(mode: .photoshop, name: "Essentials", layout: make(
-                .photoshop, right: [P.properties, P.layers, P.adjustments, P.paths, P.history],
-                collapsed: [P.paths], toolBar: true, filmstrip: false)),
+                .photoshop, right: [P.properties, P.layers, P.adjustments, P.paths, P.character, P.paragraph, P.history],
+                collapsed: [P.paths, P.character, P.paragraph], toolBar: true, filmstrip: false)),
             BuiltInWorkspace(mode: .photoshop, name: "Photography", layout: make(
-                .photoshop, right: [P.histogram, P.properties, P.layers, P.adjustments, P.paths, P.history],
-                collapsed: [P.adjustments, P.paths], toolBar: true, filmstrip: false)),
+                .photoshop, right: [P.histogram, P.properties, P.layers, P.adjustments, P.paths, P.character, P.paragraph, P.history],
+                collapsed: [P.adjustments, P.paths, P.character, P.paragraph], toolBar: true, filmstrip: false)),
             BuiltInWorkspace(mode: .photoshop, name: "Retouch", layout: make(
                 .photoshop, right: [P.layers, P.properties, P.history], rightWidth: 270,
                 collapsed: [P.history], toolBar: true, filmstrip: false)),

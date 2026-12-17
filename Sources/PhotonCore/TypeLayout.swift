@@ -104,7 +104,7 @@ public final class TypeLayout: @unchecked Sendable {
     static let colorKey = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
 
     /// The runs with no text that still carry a style: the first run (or the default).
-    static func baseRun(_ t: TextContent) -> TextRun { t.runs.first { !$0.text.isEmpty } ?? t.runs.first ?? TextRun("") }
+    public static func baseRun(_ t: TextContent) -> TextRun { t.runs.first { !$0.text.isEmpty } ?? t.runs.first ?? TextRun("") }
 
     static func font(_ r: TextRun, px: CGFloat) -> CTFont {
         var m = CGAffineTransform(a: CGFloat(r.horizontalScale / 100), b: 0,
