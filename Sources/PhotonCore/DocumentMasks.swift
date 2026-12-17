@@ -20,6 +20,9 @@ public struct DocumentMaskSpace: Equatable, Sendable {
     public let toCanvas: CGAffineTransform
     /// True when the space is the canvas itself.
     public let isCanvas: Bool
+    /// A distorted layer (Skew / Distort / Perspective): mask px → canvas px, projective.
+    /// `toCanvas` is then the placement's affine part only.
+    public private(set) var projective: Matrix3?
 
     /// The space `layer`'s mask lives in; `linked` overrides the mask's own switch (erase
     /// strokes always use the content).
@@ -36,6 +39,7 @@ public struct DocumentMaskSpace: Equatable, Sendable {
         let link = linked ?? layer.mask?.linked ?? true
         if link, let t = layer.content.transform, content.width > 1, content.height > 1 {
             self.init(size: content, toCanvas: t.affine(content: content), isCanvas: false)
+            if t.isDistorted { projective = t.homography(content: content) }
         } else {
             self.init(canvas: canvas)
         }
@@ -60,13 +64,14 @@ public struct DocumentMaskSpace: Equatable, Sendable {
 
     /// Canvas px → normalised mask coordinates (0…1, top-left origin).
     public func normalised(_ p: CGPoint) -> CGPoint {
-        let q = p.applying(fromCanvas)
+        let q = projective.flatMap { $0.inverse().map(p) } ?? p.applying(fromCanvas)
         return CGPoint(x: q.x / size.width, y: q.y / size.height)
     }
 
     /// Normalised mask coordinates → canvas px.
     public func canvasPoint(_ n: CGPoint) -> CGPoint {
-        CGPoint(x: n.x * size.width, y: n.y * size.height).applying(toCanvas)
+        let q = CGPoint(x: n.x * size.width, y: n.y * size.height)
+        return projective.flatMap { $0.map(q) } ?? q.applying(toCanvas)
     }
 
     /// A brush diameter in canvas px as `BrushStroke.size` (a fraction of the space's width).
@@ -109,6 +114,14 @@ public struct DocumentMaskSpace: Equatable, Sendable {
         let fromCI = CGAffineTransform(a: 1 / k, b: 0, c: 0, d: -1 / k, tx: 0, ty: size.height)
         let toCI = CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: 0, ty: canvasHeight * scale)
         return fromCI.concatenating(toCanvas).concatenating(toCI)
+    }
+
+    /// As `ciTransform`, projective, for a distorted layer (nil otherwise).
+    public func ciProjective(maskScale k: CGFloat, canvasHeight: CGFloat, scale: CGFloat) -> Matrix3? {
+        guard let H = projective else { return nil }
+        let fromCI = CGAffineTransform(a: 1 / k, b: 0, c: 0, d: -1 / k, tx: 0, ty: size.height)
+        let toCI = CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: 0, ty: canvasHeight * scale)
+        return Matrix3(toCI) * H * Matrix3(fromCI)
     }
 }
 
@@ -222,6 +235,17 @@ public enum DocumentMasks {
             let k = min(max(space.scale * scale, 0.01), MaskRenderer.maxBitmapEdge / max(space.size.width, space.size.height))
             let maskRect = CGRect(x: 0, y: 0, width: max(1, (space.size.width * k).rounded()), height: max(1, (space.size.height * k).rounded()))
             let toCanvas = space.ciTransform(maskScale: k, canvasHeight: CGFloat(canvas.height), scale: scale)
+            if let P = space.ciProjective(maskScale: k, canvasHeight: CGFloat(canvas.height), scale: scale) {
+                // a distorted layer: through its homography (black outside its quad)
+                let src = base.map { DocWarp.apply($0, P.inverse(), extent: maskRect) } ?? CIImage(color: .black).cropped(to: maskRect)
+                let m = MaskRenderer.render(lm.mask, base: src, subject: { SubjectMasker.mask(for: src, key: key) }, key: key, rasters: rasters)
+                out = DocWarp.apply(m.clampedToExtent(), P, extent: canvasRect, sourceRect: maskRect)
+                    .composited(over: CIImage(color: .black)).cropped(to: canvasRect)
+                if lm.feather > 0 {
+                    out = out.clampedToExtent().applyingGaussianBlur(sigma: lm.feather * Double(scale)).cropped(to: canvasRect)
+                }
+                return out
+            }
             let src: CIImage
             if let base {
                 src = base.transformed(by: toCanvas.inverted()).cropped(to: maskRect)

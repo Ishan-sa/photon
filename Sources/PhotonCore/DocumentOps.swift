@@ -111,6 +111,7 @@ public enum DocumentOps {
             contentScale = (Double(nw) / Double(p.width), Double(nh) / Double(p.height))
             p.width = nw; p.height = nh
             p.transform.scaleX /= contentScale.0; p.transform.scaleY /= contentScale.1
+            p.transform.distortion = grown(p.transform.distortion, contentScale.0, contentScale.1)
             l.content = .paint(p)
         case .text(var t):
             // type grows uniformly (by the height factor); any difference stays in the placement
@@ -122,6 +123,7 @@ public enum DocumentOps {
             }
             t.boxWidth = t.boxWidth.map { $0 * sy }; t.boxHeight = t.boxHeight.map { $0 * sy }
             t.transform.scaleX /= sy; t.transform.scaleY /= sy
+            t.transform.distortion = grown(t.transform.distortion, sy, sy)
             l.content = .text(t)
         case .shape(var sh):
             contentScale = (sx, sy)
@@ -129,6 +131,7 @@ public enum DocumentOps {
             sh.live = sh.live.map { scaled($0, sx: sx, sy: sy) }
             sh.stroke = sh.stroke.map { var k = $0; k.width *= s; return k }
             sh.transform.scaleX /= sx; sh.transform.scaleY /= sy
+            sh.transform.distortion = grown(sh.transform.distortion, sx, sy)
             l.content = .shape(sh)
         default: break
         }
@@ -140,6 +143,11 @@ public enum DocumentOps {
         if var v = l.vectorMask { v.feather *= s; l.vectorMask = v }
         l.styles = l.styles.map { scaled($0, by: s) }
         return l
+    }
+
+    /// Distortion offsets (content px) after the content grew by `sx`, `sy`.
+    static func grown(_ d: [Double]?, _ sx: Double, _ sy: Double) -> [Double]? {
+        d.map { d in d.enumerated().map { $0.offset % 2 == 0 ? $0.element * sx : $0.element * sy } }
     }
 
     static func scaled(_ live: LiveShape, sx: Double, sy: Double) -> LiveShape {

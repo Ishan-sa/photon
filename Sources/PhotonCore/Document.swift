@@ -215,7 +215,8 @@ public enum LayerContent: Codable, Equatable, Sendable {
     }
 }
 
-/// Where a layer's content sits on the canvas: its centre (canvas px), scale, rotation and flips.
+/// Where a layer's content sits on the canvas: its centre (canvas px), scale, rotation and flips,
+/// plus (phase 3) an optional distortion for Skew, Distort and Perspective.
 /// The content's own size comes from the content (an image's pixel size, a shape's bounds…).
 public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
     /// Centre of the content on the canvas, px.
@@ -226,15 +227,44 @@ public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
     public var scaleY: Double = 1
     /// Degrees, clockwise on screen.
     public var rotation: Double = 0
-    public init(x: Double, y: Double, scaleX: Double = 1, scaleY: Double = 1, rotation: Double = 0) {
+    /// Free Transform's Skew / Distort / Perspective: how far each corner of the content (top-left,
+    /// top-right, bottom-right, bottom-left) moves, as 8 numbers dx0, dy0 … dx3, dy3 in content px
+    /// before scale and rotation. The content maps onto the canvas by the projective map that takes
+    /// its rectangle to the moved corners. nil (or absent in the file) = no distortion.
+    public var distortion: [Double]?
+
+    public init(x: Double, y: Double, scaleX: Double = 1, scaleY: Double = 1, rotation: Double = 0, distortion: [Double]? = nil) {
         self.x = x; self.y = y; self.scaleX = scaleX; self.scaleY = scaleY; self.rotation = rotation
+        self.distortion = LayerTransform.validDistortion(distortion)
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        x = try c.decode(Double.self, forKey: .x)
+        y = try c.decode(Double.self, forKey: .y)
+        scaleX = (try? c.decodeIfPresent(Double.self, forKey: .scaleX)) ?? 1
+        scaleY = (try? c.decodeIfPresent(Double.self, forKey: .scaleY)) ?? 1
+        rotation = (try? c.decodeIfPresent(Double.self, forKey: .rotation)) ?? 0
+        distortion = LayerTransform.validDistortion((try? c.decodeIfPresent([Double].self, forKey: .distortion)) ?? nil)
+    }
+
+    /// 8 finite numbers, not all ~0; anything else is no distortion.
+    public static func validDistortion(_ d: [Double]?) -> [Double]? {
+        guard let d, d.count == 8, d.allSatisfy(\.isFinite), d.contains(where: { abs($0) > 1e-6 }) else { return nil }
+        return d
+    }
+
     /// Centred on the canvas at 100%.
     public static func centred(in canvas: DocCanvas) -> LayerTransform {
         LayerTransform(x: Double(canvas.width) / 2, y: Double(canvas.height) / 2)
     }
 
-    /// Content px (top-left origin, size `content`) → canvas px (top-left origin).
+    /// True when Skew / Distort / Perspective has moved the corners.
+    public var isDistorted: Bool { distortion != nil }
+
+    /// The placement without its distortion (centre, scale, rotation, flips): content px (top-left
+    /// origin, size `content`) → canvas px (top-left origin). Exact for undistorted layers; for
+    /// distorted ones use `homography(content:)` or `toCanvas(_:content:)`.
     public func affine(content: CGSize) -> CGAffineTransform {
         CGAffineTransform(translationX: x, y: y)
             .rotated(by: rotation * .pi / 180)
@@ -242,16 +272,22 @@ public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
             .translatedBy(x: -content.width / 2, y: -content.height / 2)
     }
 
-    /// The content's four corners on the canvas (top-left, top-right, bottom-right, bottom-left).
+    /// The content's four corners on the canvas (top-left, top-right, bottom-right, bottom-left),
+    /// distortion included.
     public func corners(content: CGSize) -> [CGPoint] {
         let a = affine(content: content)
+        let d = distortion ?? Array(repeating: 0, count: 8)
         return [CGPoint(x: 0, y: 0), CGPoint(x: content.width, y: 0),
-                CGPoint(x: content.width, y: content.height), CGPoint(x: 0, y: content.height)].map { $0.applying(a) }
+                CGPoint(x: content.width, y: content.height), CGPoint(x: 0, y: content.height)]
+            .enumerated().map { i, p in CGPoint(x: p.x + d[i * 2], y: p.y + d[i * 2 + 1]).applying(a) }
     }
 
     /// Axis-aligned bounds on the canvas.
     public func bounds(content: CGSize) -> CGRect {
-        CGRect(origin: .zero, size: content).applying(affine(content: content))
+        guard isDistorted else { return CGRect(origin: .zero, size: content).applying(affine(content: content)) }
+        let c = corners(content: content)
+        let xs = c.map(\.x), ys = c.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
     }
 }
 
