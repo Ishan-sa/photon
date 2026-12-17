@@ -517,6 +517,11 @@ final class DocCanvasNSView: NSView {
         guard let doc, let session else { return }
         let p = point(e)
         let f = e.modifierFlags
+        // ⌃-click is a right-click on the Mac (⌃⌥-drag with a brush resizes it instead)
+        if f.contains(.control), !(Self.brushTools.contains(session.tool) && f.contains(.option)) {
+            contextMenu(e)
+            return
+        }
         // rulers and guides (View ▸ Rulers / Guides): drag out a new guide, move one with the Move tool
         if !session.spaceHand, PSViewOptions.shared.tempZoom == nil, !doc.transformState.isActive,
            let g = PSGuideDrag.begin(at: p, doc: doc, tool: session.tool, mapping: mapping) {
@@ -548,6 +553,23 @@ final class DocCanvasNSView: NSView {
             drag = .tool
             h.down(canvasEvent(e), doc: doc, session: session)
         }
+    }
+
+    /// Right-click (or ⌃-click): Photoshop's context menu for the tool and state. It never
+    /// reaches the tool, so nothing paints, moves or deselects.
+    override func rightMouseDown(with e: NSEvent) {
+        window?.makeFirstResponder(self)
+        contextMenu(e)
+    }
+
+    override func rightMouseDragged(with e: NSEvent) {}
+    override func rightMouseUp(with e: NSEvent) {}
+
+    private func contextMenu(_ e: NSEvent) {
+        guard let doc, let session, drag == nil else { return }
+        if session.spaceHand || PSViewOptions.shared.tempZoom != nil { return }
+        let p = point(e)
+        CanvasContextMenu.show(in: self, event: e, doc: doc, session: session, point: mapping.toCanvas(p), viewPoint: p)
     }
 
     override func mouseDragged(with e: NSEvent) {
