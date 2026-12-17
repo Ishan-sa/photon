@@ -71,13 +71,14 @@ struct LayersPanelBody: View {
             topBar
             VStack(spacing: 0) {
                 let maskTarget = maskDrag.flatMap { maskDropRow(at: $0, rows: rows) }
+                let fxTarget = LayerFXDrag.shared.drag.flatMap { fxDropRow(at: $0, rows: rows) }   // styles agent
                 ForEach(Array(rows.enumerated()), id: \.element.id) { k, row in
                     DocLayerRow(doc: doc, row: row, rows: rows.map(\.id), editingID: $editingID,
                              isDragged: dragging.contains(row.id) && dragY != nil,
                              dropInto: drop == .into(row.id),
                              clipBelow: k + 1 < rows.count && Self.isClipLine(row, rows[k + 1]),
                              clipAbove: k > 0 && Self.isClipLine(rows[k - 1], row) ? rows[k - 1].id : nil,
-                             maskDropHere: maskTarget == row.id,
+                             maskDropHere: maskTarget == row.id || fxTarget == row.id,
                              onDrag: { y in dragChanged(row, y: y, rows: rows) },
                              onDrop: { dragEnded() },
                              onMaskDrag: { vector, y in maskDrag = MaskDrag(source: row.id, vector: vector, y: y) },
@@ -96,6 +97,7 @@ struct LayersPanelBody: View {
             }
             .coordinateSpace(name: Self.space)
             .onPreferenceChange(RowFramesKey.self) { frames = $0 }
+            .onChange(of: LayerFXDrag.shared.serial) { fxDropped(rows: rows) }
             .overlay(alignment: .topLeading) { dropLine }
             .background(Color(white: 0.15))
             .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -205,6 +207,19 @@ struct LayersPanelBody: View {
         defer { maskDrag = nil }
         guard let d = maskDrag, let target = maskDropRow(at: d, rows: rows) else { return }
         doc.transferMask(from: d.source, to: target, copy: copy, vector: d.vector)
+    }
+
+    /// The row a dragged fx icon or effect row is over (not its own layer's).
+    private func fxDropRow(at d: LayerFXDrag.Drag, rows: [LayerRowItem]) -> UUID? {
+        guard let row = rows.first(where: { frames[$0.id].map { d.y >= $0.minY && d.y < $0.maxY } ?? false }),
+              row.id != d.source, doc.canHaveStyles(row.layer) else { return nil }
+        return row.id
+    }
+
+    private func fxDropped(rows: [LayerRowItem]) {
+        guard let (d, copy) = LayerFXDrag.shared.dropped, doc.document.layer(d.source) != nil,
+              let target = fxDropRow(at: d, rows: rows) else { return }
+        doc.transferStyles(from: d.source, to: target, index: d.index, copy: copy)
     }
 
     private func dragChanged(_ row: LayerRowItem, y: CGFloat, rows: [LayerRowItem]) {

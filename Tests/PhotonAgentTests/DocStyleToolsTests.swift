@@ -55,4 +55,64 @@ import Testing
         _ = try await cli(["doc", "style", url.path, "Box", "clear"])
         #expect(try layer(url, "Box").styles.isEmpty)
     }
+
+    @Test func blendingOptionsFromTheCommandLine() async throws {
+        let url = Sandbox.dir().appendingPathComponent("blending.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "100", "--height", "80", "--replace"])
+        _ = try await cli(["doc", "add-layer", url.path, "--fill", "#3366cc", "--name", "Box"])
+        // every option, in both spellings
+        _ = try await cli(["doc", "set", url.path, "Box", "knockout=deep", "channels=rg", "blend-interior=on", "blend-clipped=off",
+                           "transparency-shapes=off", "mask-hides-effects=on", "blending.vectorMaskHidesEffects=true", "fill=40%"])
+        let b = try layer(url, "Box").blending
+        #expect(b.knockout == .deep && b.red && b.green && !b.blue)
+        #expect(b.blendInteriorAsGroup && !b.blendClippedAsGroup && !b.transparencyShapesLayer && b.layerMaskHidesEffects && b.vectorMaskHidesEffects)
+        #expect(abs(try layer(url, "Box").fill - 0.4) < 1e-9, "plain keys still apply alongside")
+        // doc info shows them
+        let info = try await cli(["doc", "info", url.path, "Box"])
+        let shown = info["layer"]?["blending"] ?? info["blending"]
+        #expect(shown?["knockout"] == "deep" && shown?["channels"] == "rg" && shown?["blend-clipped"] == "off", "\(info)")
+        // the MCP tool: an object of options
+        _ = try await Sandbox.call("photon_doc_set", ["doc": .string(url.path), "layer": "Box",
+                                                       "set": ["knockout": "none", "channels": "rgb", "blend_interior": false, "blendClipped": true,
+                                                               "transparency-shapes": "on", "mask-hides-effects": "off", "vector-mask-hides-effects": "off"]])
+        #expect(try layer(url, "Box").advancedBlending == nil, "all back to Photoshop's defaults")
+        await #expect(throws: AgentError.self) { try await cli(["doc", "set", url.path, "Box", "knockout=sideways"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "set", url.path, "Box", "channels=rgbx"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "set", url.path, "Box", "blend-interior=maybe"]) }
+        // clear resets them with the styles
+        _ = try await cli(["doc", "set", url.path, "Box", "knockout=shallow"])
+        _ = try await cli(["doc", "style", url.path, "Box", "clear"])
+        #expect(try layer(url, "Box").advancedBlending == nil)
+    }
+
+    @Test func copyAndMoveStylesBetweenLayers() async throws {
+        let url = Sandbox.dir().appendingPathComponent("transfer.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "100", "--height", "80", "--replace"])
+        _ = try await cli(["doc", "add-layer", url.path, "--fill", "#3366cc", "--name", "A"])
+        _ = try await cli(["doc", "add-layer", url.path, "--fill", "#cc6633", "--name", "B"])
+        _ = try await cli(["doc", "style", url.path, "A", "add", "drop-shadow"])
+        _ = try await cli(["doc", "style", url.path, "A", "add", "stroke"])
+        _ = try await cli(["doc", "style", url.path, "B", "add", "outer-glow"])
+        // copy all: they replace B's, A keeps them
+        var r = try await cli(["doc", "style", url.path, "A", "copy-to", "B"])
+        #expect(r["did"] == "Copy Effects" && r["targetStyles"]?.array?.count == 2)
+        var a = try layer(url, "A"), b = try layer(url, "B")
+        #expect(a.styles.count == 2 && b.styles.map(\.kind) == [.dropShadow, .stroke])
+        // move one: added to B, gone from A
+        _ = try await cli(["doc", "style", url.path, "B", "clear"])
+        r = try await cli(["doc", "style", url.path, "A", "move-to", "B", "--effect", "stroke"])
+        #expect(r["did"] == "Move Effect")
+        a = try layer(url, "A"); b = try layer(url, "B")
+        #expect(a.styles.map(\.kind) == [.dropShadow] && b.styles.map(\.kind) == [.stroke])
+        // effect=… after the target works too
+        r = try await cli(["doc", "style", url.path, "A", "move-to", "B", "effect=1"])
+        a = try layer(url, "A"); b = try layer(url, "B")
+        #expect(a.styles.isEmpty && b.styles.count == 2)
+        // MCP, and the errors
+        r = try await Sandbox.call("photon_doc_style", ["doc": .string(url.path), "layer": "B", "action": "copy-to", "to": "A"])
+        #expect(try layer(url, "A").styles.count == 2)
+        await #expect(throws: AgentError.self) { try await cli(["doc", "style", url.path, "B", "copy-to", "B"]) }
+        _ = try await cli(["doc", "add-layer", url.path, "--adjustment", "invert", "--name", "Inv"])
+        await #expect(throws: AgentError.self) { try await cli(["doc", "style", url.path, "B", "copy-to", "Inv"]) }
+    }
 }

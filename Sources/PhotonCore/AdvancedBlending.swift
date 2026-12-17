@@ -85,6 +85,71 @@ public struct AdvancedBlending: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+// MARK: - Keys (photon-cli `doc set`, the harness)
+
+extension AdvancedBlending {
+    /// The `doc set` keys, in the dialog's order.
+    public static let keys = ["channels", "knockout", "blend-interior", "blend-clipped", "transparency-shapes",
+                              "mask-hides-effects", "vector-mask-hides-effects"]
+
+    public struct BadValue: Error, CustomStringConvertible {
+        public let description: String
+    }
+
+    /// A key in any spelling ("blend-interior", "blendInteriorAsGroup", "blend_interior_effects"…)
+    /// as one of `keys`; nil when it isn't one.
+    public static func key(_ raw: String) -> String? {
+        let k = raw.lowercased().filter { $0.isLetter }
+        switch k {
+        case "channels", "channel": return "channels"
+        case "knockout": return "knockout"
+        case "blendinterior", "blendinteriorasgroup", "blendinteriorgroup", "blendinterioreffects", "blendinterioreffectsasgroup", "infx":
+            return "blend-interior"
+        case "blendclipped", "blendclippedasgroup", "blendclippedgroup", "blendclippedlayers", "blendclippedlayersasgroup", "clbl":
+            return "blend-clipped"
+        case "transparencyshapes", "transparencyshapeslayer", "tsly": return "transparency-shapes"
+        case "maskhideseffects", "layermaskhideseffects", "lmgm": return "mask-hides-effects"
+        case "vectormaskhideseffects", "vmgm": return "vector-mask-hides-effects"
+        default: return nil
+        }
+    }
+
+    static func flag(_ v: String, _ key: String) throws -> Bool {
+        switch v.lowercased() {
+        case "on", "true", "yes", "1": return true
+        case "off", "false", "no", "0": return false
+        default: throw BadValue(description: "\(key) is on or off, not “\(v)”.")
+        }
+    }
+
+    /// Sets one option from a key (see `key`) and a value: channels letters (rgb, rg, none…),
+    /// knockout none/shallow/deep, the checkboxes on/off.
+    public mutating func set(_ rawKey: String, _ v: String) throws {
+        guard let k = Self.key(rawKey) else { throw BadValue(description: "“\(rawKey)” isn't a blending option; they are \(Self.keys.joined(separator: ", ")).") }
+        switch k {
+        case "channels":
+            guard setChannels(v) else { throw BadValue(description: "channels are letters of r, g and b (rgb, rg, b…), or none.") }
+        case "knockout":
+            guard let x = Knockout(rawValue: v.lowercased()) else { throw BadValue(description: "knockout is none, shallow or deep.") }
+            knockout = x
+        case "blend-interior": blendInteriorAsGroup = try Self.flag(v, k)
+        case "blend-clipped": blendClippedAsGroup = try Self.flag(v, k)
+        case "transparency-shapes": transparencyShapesLayer = try Self.flag(v, k)
+        case "mask-hides-effects": layerMaskHidesEffects = try Self.flag(v, k)
+        default: vectorMaskHidesEffects = try Self.flag(v, k)
+        }
+    }
+
+    /// Every option as `keys` → value (for `doc info`).
+    public var described: [(String, String)] {
+        func onOff(_ b: Bool) -> String { b ? "on" : "off" }
+        return [("channels", channelLetters.isEmpty ? "none" : channelLetters), ("knockout", knockout.rawValue),
+                ("blend-interior", onOff(blendInteriorAsGroup)), ("blend-clipped", onOff(blendClippedAsGroup)),
+                ("transparency-shapes", onOff(transparencyShapesLayer)), ("mask-hides-effects", onOff(layerMaskHidesEffects)),
+                ("vector-mask-hides-effects", onOff(vectorMaskHidesEffects))]
+    }
+}
+
 extension DocLayer {
     /// The Advanced Blending options (Photoshop's defaults when the layer has none stored).
     public var blending: AdvancedBlending {

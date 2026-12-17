@@ -331,6 +331,8 @@ struct PSDLayerRecord {
     /// bit 0 transparency protected, bit 1 hidden, bit 3 (bit 4 is useful), bit 4 pixel data irrelevant.
     var flags: UInt8 = 0x08
     var mask: PSDFile.MaskData?
+    /// Blend If's blending ranges (PSDBlending.swift); nil = everything blends.
+    var blendingRanges: Data?
     var name = ""
     var blocks: [PSDFile.Block] = []
 
@@ -378,8 +380,10 @@ struct PSDLayerRecord {
             } else {
                 e.u32(0)
             }
-            e.section { br in                               // blending ranges: everything blends
-                for _ in 0..<4 { br.bytes([0, 0, 255, 255]); br.bytes([0, 0, 255, 255]) }
+            e.section { br in                               // blending ranges (Blend If; default: everything blends)
+                if let r = blendingRanges { br.bytes(r) } else {
+                    for _ in 0..<4 { br.bytes([0, 0, 255, 255]); br.bytes([0, 0, 255, 255]) }
+                }
             }
             e.pascal(name, pad: 4)
             for blk in blocks {
@@ -411,7 +415,8 @@ struct PSDLayerRecord {
             r.mask = try readMask(&m, length: ml)
             try e.skip(ml)
         }
-        try e.skip(Int(try e.u32()))                     // blending ranges
+        let brl = Int(try e.u32())                       // blending ranges (Blend If)
+        if brl > 0 { r.blendingRanges = try e.bytes(brl) }
         r.name = try e.pascal(pad: 4)
         while e.remaining >= 12 {
             let sig = try e.key()

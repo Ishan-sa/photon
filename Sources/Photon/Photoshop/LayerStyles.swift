@@ -15,6 +15,7 @@ import SwiftUI
         var opacity: Double
         var fill: Double
         var blendIf: BlendIf?
+        var advanced: AdvancedBlending?
     }
     static var copied: Copied?
 }
@@ -67,7 +68,8 @@ extension DocumentModel {
 
     func copyLayerStyle() {
         guard let l = activeLayer else { return }
-        LayerStyleClipboard.copied = .init(styles: l.styles, blend: l.blend, opacity: l.opacity, fill: l.fill, blendIf: l.blendIf)
+        LayerStyleClipboard.copied = .init(styles: l.styles, blend: l.blend, opacity: l.opacity, fill: l.fill, blendIf: l.blendIf,
+                                           advanced: l.advancedBlending)
     }
 
     var canPasteLayerStyle: Bool { LayerStyleClipboard.copied != nil && selectedLayers.contains { canHaveStyles($0) } }
@@ -80,18 +82,30 @@ extension DocumentModel {
             for id in ids {
                 d.update(id) { l in
                     l.styles = c.styles; l.blendIf = c.blendIf; l.fill = c.fill; l.opacity = c.opacity
+                    l.advancedBlending = c.advanced
                     if !DocumentLayerOps.isPassThroughGroup(l) { l.blend = c.blend }
                 }
             }
         }
     }
 
-    var canClearLayerStyle: Bool { selectedLayers.contains { !$0.styles.isEmpty || $0.blendIf != nil } }
+    var canClearLayerStyle: Bool { selectedLayers.contains { !$0.styles.isEmpty || $0.blendIf != nil || $0.advancedBlending != nil } }
 
     func clearLayerStyle() {
         let ids = selectedLayerIDs
         change(label: "Clear Layer Style") { d in
-            for id in ids { d.update(id) { $0.styles = []; $0.blendIf = nil } }
+            for id in ids { d.update(id) { $0.styles = []; $0.blendIf = nil; $0.advancedBlending = nil } }
+        }
+    }
+
+    /// Layers panel: the fx icon or an effect row dragged onto another layer moves its effects
+    /// (all, or the one at `index`); ⌥ copies them. One History step.
+    func transferStyles(from source: UUID, to target: UUID, index: Int? = nil, copy: Bool) {
+        guard let t = document.layer(target), canHaveStyles(t), source != target else { NSSound.beep(); return }
+        var trial = document
+        do { try StyleTransfer.transfer(from: source, to: target, index: index, copy: copy, in: &trial) } catch { NSSound.beep(); return }
+        change(label: StyleTransfer.label(copy: copy, one: index != nil)) { d in
+            try? StyleTransfer.transfer(from: source, to: target, index: index, copy: copy, in: &d)
         }
     }
 
@@ -508,7 +522,8 @@ struct LayerStyleMenuItems: View {
             Button(k.label + "…") { doc?.openLayerStyle(k) }.disabled(!can)
         }
         Divider()
-        Button("Copy Layer Style") { doc?.copyLayerStyle() }.disabled(doc?.activeLayer.map { $0.styles.isEmpty && $0.blendIf == nil } ?? true)
+        Button("Copy Layer Style") { doc?.copyLayerStyle() }
+            .disabled(doc?.activeLayer.map { $0.styles.isEmpty && $0.blendIf == nil && $0.advancedBlending == nil } ?? true)
         Button("Paste Layer Style") { doc?.pasteLayerStyle() }.disabled(doc?.canPasteLayerStyle != true)
         Button("Clear Layer Style") { doc?.clearLayerStyle() }.disabled(doc?.canClearLayerStyle != true)
         Divider()
@@ -551,6 +566,11 @@ extension PSHarness {
     /// --ps-global-light a[,alt]    the document's Global Light
     /// --ps-blend-if ch:this|under:bl,bh,wl,wh   Blend If on the active layer (ch gray/red/green/blue)
     /// --ps-style-copy-to <name>    Copy Layer Style from the active layer, paste onto <name>
+    /// --ps-blending k=v[,k=v…]     Advanced Blending on the active layer (keys as `doc set`:
+    ///                               channels, knockout, blend-interior, blend-clipped,
+    ///                               transparency-shapes, mask-hides-effects, vector-mask-hides-effects)
+    /// --ps-style-drag from>to[>copy][>n]  drag layer from's fx icon (or its effect n, from 1)
+    ///                               onto layer to, as in the Layers panel (copy: ⌥ held)
     /// --ps-hide-effects            Hide All Effects
     /// --ps-style-sheet [kind|blending]  open the Layer Style dialog at the end (the snapshot shows it);
     ///   then --ps-style-edit k=v (on its style, repeatable), --ps-style-edit-light <angle>,
@@ -597,6 +617,22 @@ extension PSHarness {
                     let keep = doc.selectedLayerIDs
                     doc.select([target.id]); doc.pasteLayerStyle(); doc.select(keep)
                 }
+            case "--ps-blending":
+                guard let v, let id = doc.activeLayerID, var b = doc.document.layer(id)?.blending else { break }
+                for kv in v.split(separator: ",") {
+                    let p = kv.split(separator: "=", maxSplits: 1).map(String.init)
+                    guard p.count == 2 else { continue }
+                    do { try b.set(p[0], p[1]) } catch { print("ps-blending:", error) }
+                }
+                let nb = b
+                doc.change(label: "Blending Options") { $0.update(id) { $0.blending = nb } }
+            case "--ps-style-drag":
+                let p = (v ?? "").split(separator: ">").map(String.init)
+                guard p.count >= 2, let from = doc.document.allLayers.last(where: { $0.name == p[0] }),
+                      let to = doc.document.allLayers.last(where: { $0.name == p[1] }) else { break }
+                let copy = p.dropFirst(2).contains("copy")
+                let n = p.dropFirst(2).compactMap { Int($0) }.first.map { $0 - 1 }
+                doc.transferStyles(from: from.id, to: to.id, index: n, copy: copy)
             case "--ps-hide-effects": doc.setAllEffects(visible: false)
             case "--ps-style-sheet": sheet = .some(v)
             default: break
@@ -621,8 +657,9 @@ extension PSHarness {
                 }
             }
         }
-        for l in doc.document.allLayers where !l.styles.isEmpty || l.blendIf != nil {
-            print("ps-styles:", l.name, l.styles.map { "\($0.kind.rawValue)\($0.enabled ? "" : "(off)")" }, l.blendIf == nil ? "" : "blendIf")
+        for l in doc.document.allLayers where !l.styles.isEmpty || l.blendIf != nil || l.advancedBlending != nil {
+            print("ps-styles:", l.name, l.styles.map { "\($0.kind.rawValue)\($0.enabled ? "" : "(off)")" }, l.blendIf == nil ? "" : "blendIf",
+                  l.advancedBlending.map { b in b.described.map { "\($0.0)=\($0.1)" }.joined(separator: " ") } ?? "")
         }
         print("ps-styles: global light", doc.document.globalLightAngle, doc.document.globalLightAltitude, "history:", doc.undoLabel ?? "-")
     }

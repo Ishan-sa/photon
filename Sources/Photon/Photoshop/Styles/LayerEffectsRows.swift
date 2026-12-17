@@ -10,6 +10,35 @@ import SwiftUI
     func toggle(_ id: UUID) { if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) } }
 }
 
+/// The fx icon or an effect row being dragged onto another layer in the Layers panel: a plain
+/// drag moves the effects, ⌥ held at the drop copies them (Photoshop). The panel resolves the row
+/// under the pointer (`LayersPanelBody`) and calls `DocumentModel.transferStyles`.
+@MainActor @Observable final class LayerFXDrag {
+    static let shared = LayerFXDrag()
+    struct Drag: Equatable {
+        var source: UUID
+        /// One effect (its index), nil = all of them.
+        var index: Int?
+        /// The pointer, in the Layers panel's row space.
+        var y: CGFloat
+    }
+    var drag: Drag?
+    /// The last finished drag and whether ⌥ was down; `serial` changes with each drop.
+    private(set) var dropped: (drag: Drag, copy: Bool)?
+    private(set) var serial = 0
+
+    func gesture(source: UUID, index: Int?) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(LayersPanelBody.space))
+            .onChanged { [self] g in drag = Drag(source: source, index: index, y: g.location.y) }
+            .onEnded { [self] _ in
+                guard let d = drag else { return }
+                drag = nil
+                dropped = (d, LayerClick.modifiers.contains(.option))
+                serial += 1
+            }
+    }
+}
+
 /// The fx badge on a layer row: click opens the Layer Style dialog, the triangle folds the
 /// effect rows.
 struct LayerFXBadge: View {
@@ -22,7 +51,8 @@ struct LayerFXBadge: View {
             Text("fx").font(.system(size: 10, weight: .semibold).italic())
                 .foregroundStyle(layer.hasActiveStyles ? Color(white: 0.8) : Color(white: 0.45))
                 .onTapGesture { doc.openLayerStyle(layer: layer.id) }
-                .help("Layer styles: open the Layer Style dialog")
+                .gesture(LayerFXDrag.shared.gesture(source: layer.id, index: nil))
+                .help("Layer styles: click to open the Layer Style dialog · drag to another layer to move them (⌥: copy)")
             Image(systemName: "chevron.right")
                 .font(.system(size: 7, weight: .bold))
                 .rotationEffect(.degrees(open ? 90 : 0))
@@ -53,10 +83,12 @@ struct LayerEffectsRows: View {
                         Text("Effects")
                     }
                 } open: { doc.openLayerStyle(layer: layer.id) }
+                .gesture(LayerFXDrag.shared.gesture(source: layer.id, index: nil))
                 ForEach(Array(layer.styles.enumerated()), id: \.offset) { i, st in
                     row(eyeOn: st.enabled, dim: !st.enabled, indent: 16, action: { doc.toggleStyle(layer.id, index: i) }) {
                         Text(st.kind.label)
                     } open: { doc.openLayerStyle(st.kind, layer: layer.id) }
+                    .gesture(LayerFXDrag.shared.gesture(source: layer.id, index: i))
                 }
             }
         }

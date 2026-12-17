@@ -324,6 +324,8 @@ public enum PSDImport {
             if let f = rec.block("iOpa"), let v = f.first { l.fill = Double(v) / 255 }
             l.visible = !rec.hidden
             l.clipped = rec.clipping != 0
+            l.blendIf = PSDBlending.blendIf(rec.blendingRanges)           // Blend If
+            l.advancedBlending = PSDBlending.read(rec)                    // knockout, channels, the checkboxes
             let region = content ?? canvasRect
             if let m = try layerMask(rec, region: region) { l.mask = m }
             if vectorMask, let d = rec.block("vmsk") ?? rec.block("vsms"), d.count >= 8 {

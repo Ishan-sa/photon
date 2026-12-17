@@ -316,4 +316,69 @@ struct AdvancedBlendingTests {
         l.blending = AdvancedBlending()
         #expect(l.advancedBlending == nil)
     }
+
+    // MARK: PSD
+
+    @Test func psdRoundTripsBlendingOptionsAndBlendIf() throws {
+        var a = try square((200, 40, 40), name: "A")
+        a.blending.knockout = .shallow
+        a.blending.blue = false
+        a.blending.blendInteriorAsGroup = true
+        a.blending.blendClippedAsGroup = false
+        a.blending.transparencyShapesLayer = false
+        a.blending.layerMaskHidesEffects = true
+        a.blending.vectorMaskHidesEffects = true
+        var bi = BlendIf()
+        bi.gray.this = BlendIfRange(10, 40, 200, 230)
+        bi.red.underlying = BlendIfRange(0, 0, 128, 128)
+        a.blendIf = bi
+        var b = try square((40, 200, 40), name: "B")
+        b.blending.knockout = .deep
+        let c = try square((40, 40, 200), name: "C")              // defaults: no blocks
+        let doc = PhotonDocument(canvas: DocCanvas(width: 40, height: 40), layers: [solid(1, 1, 1, "White"), a, b, c])
+        let (data, report) = try PSDExport.data(doc, renderer: renderer)
+        #expect(!report.notes.contains { $0.contains("Blend If") })
+        let file = try PSDFile.parse(data)
+        let ra = try #require(file.layers.first { $0.displayName == "A" })
+        #expect(ra.block("knko") == Data([1, 0, 0, 0]) && ra.block("infx") == Data([1, 0, 0, 0]) && ra.block("clbl") == Data([0, 0, 0, 0]))
+        #expect(ra.block("tsly") == Data([0, 0, 0, 0]) && ra.block("lmgm") == Data([1, 0, 0, 0]) && ra.block("vmgm") == Data([1, 0, 0, 0]))
+        #expect(ra.block("brst") == Data([0, 0, 0, 2]), "blue (channel 2) left out")
+        #expect(ra.blendingRanges?.prefix(8) == Data([10, 40, 200, 230, 0, 0, 255, 255]))
+        #expect(file.layers.first { $0.displayName == "B" }?.block("knko") == Data([2, 0, 0, 0]))
+        let rc = try #require(file.layers.first { $0.displayName == "C" })
+        #expect(rc.block("knko") == nil && rc.block("brst") == nil)
+
+        let dir = DocumentPackage(directory: TestImages.dir().appendingPathComponent("AdvBack-\(UUID().uuidString).photon", isDirectory: true))
+        try dir.ensureFolders()
+        let back = try PSDImport.read(data: data, into: dir).document
+        let ba = try #require(back.allLayers.first { $0.name == "A" })
+        #expect(ba.blending == a.blending)
+        #expect(ba.blendIf == bi)
+        #expect(back.allLayers.first { $0.name == "B" }?.blending.knockout == .deep)
+        let bc = try #require(back.allLayers.first { $0.name == "C" })
+        #expect(bc.advancedBlending == nil && bc.blendIf == nil)
+    }
+
+    // MARK: Moving effects between layers
+
+    @Test func dragEffectsMovesOrCopies() throws {
+        var a = solid(1, 0, 0, "A"), b = solid(0, 1, 0, "B")
+        a.styles = [.dropShadow(StyleShadow()), .stroke(StyleStroke())]
+        b.styles = [.outerGlow(StyleGlow())]
+        var doc = PhotonDocument(canvas: DocCanvas(width: 10, height: 10), layers: [a, b])
+        try StyleTransfer.transfer(from: a.id, to: b.id, copy: true, in: &doc)
+        #expect(doc.layer(a.id)?.styles.count == 2 && doc.layer(b.id)?.styles.map(\.kind) == [.dropShadow, .stroke], "all: replaces the target's")
+        try StyleTransfer.transfer(from: a.id, to: b.id, index: 1, copy: false, in: &doc)
+        #expect(doc.layer(a.id)?.styles.map(\.kind) == [.dropShadow], "moved one")
+        #expect(doc.layer(b.id)?.styles.map(\.kind) == [.dropShadow, .stroke, .stroke], "strokes can repeat")
+        doc.update(b.id) { $0.styles = [.bevel(StyleBevel())] }
+        doc.update(a.id) { $0.styles = [.bevel(StyleBevel()), .satin(StyleSatin())] }
+        try StyleTransfer.transfer(from: a.id, to: b.id, index: 0, copy: true, in: &doc)
+        #expect(doc.layer(b.id)?.styles.count == 1, "one Bevel per layer: replaced")
+        #expect(throws: StyleTransfer.Failure.sameLayer) { try StyleTransfer.transfer(from: a.id, to: a.id, copy: true, in: &doc) }
+        var adj = DocLayer(.adjustment(.invert)); adj.name = "Inv"
+        doc.layers.append(adj)
+        #expect(throws: StyleTransfer.Failure.cannotHaveStyles("Inv")) { try StyleTransfer.transfer(from: a.id, to: adj.id, copy: true, in: &doc) }
+        #expect(StyleTransfer.label(copy: true, one: false) == "Copy Effects" && StyleTransfer.label(copy: false, one: true) == "Move Effect")
+    }
 }

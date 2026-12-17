@@ -36,7 +36,7 @@ public enum DocActionLayerPlace: Codable, Equatable, Hashable, Sendable {
 /// Some of a layer's properties, as set by one step (the rest of the layer is left alone).
 public struct DocLayerPatch: Codable, Equatable, Sendable {
     /// The properties this patch sets: name, visible, opacity, fill, blend, locks, colorLabel,
-    /// clipped, mask, vectorMask, styles, blendIf, filters, filterMask, content.
+    /// clipped, mask, vectorMask, styles, blendIf, advancedBlending, filters, filterMask, content.
     public var fields: [String]
     /// Their values (a group's children are not part of it).
     public var layer: DocLayer
@@ -47,7 +47,7 @@ public struct DocLayerPatch: Codable, Equatable, Sendable {
     }
 
     public static let allFields = ["name", "visible", "opacity", "fill", "blend", "locks", "colorLabel", "clipped",
-                                   "mask", "vectorMask", "styles", "blendIf", "filters", "filterMask", "content"]
+                                   "mask", "vectorMask", "styles", "blendIf", "advancedBlending", "filters", "filterMask", "content"]
 
     /// The layer without its children (a group's own settings only).
     public static func stripped(_ l: DocLayer) -> DocLayer {
@@ -74,6 +74,7 @@ public struct DocLayerPatch: Codable, Equatable, Sendable {
         if x.vectorMask != y.vectorMask { f.append("vectorMask") }
         if x.styles != y.styles { f.append("styles") }
         if x.blendIf != y.blendIf { f.append("blendIf") }
+        if x.advancedBlending != y.advancedBlending { f.append("advancedBlending") }
         if x.filters != y.filters { f.append("filters") }
         if x.filterMask != y.filterMask { f.append("filterMask") }
         if x.content != y.content { f.append("content") }
@@ -96,6 +97,7 @@ public struct DocLayerPatch: Codable, Equatable, Sendable {
             case "vectorMask": l.vectorMask = v.vectorMask
             case "styles": l.styles = v.styles
             case "blendIf": l.blendIf = v.blendIf
+            case "advancedBlending": l.advancedBlending = v.advancedBlending
             case "filters": l.filters = v.filters
             case "filterMask": l.filterMask = v.filterMask
             case "content":
@@ -127,6 +129,7 @@ public struct DocLayerPatch: Codable, Equatable, Sendable {
             case "vectorMask": v.vectorMask == nil ? "Delete Vector Mask" : "Vector Mask"
             case "styles": v.styles.isEmpty ? "Clear Layer Style" : "Layer Style"
             case "blendIf": "Blend If"
+            case "advancedBlending": "Advanced Blending"
             case "filters": v.filters.isEmpty ? "Clear Smart Filters" : "Smart Filters (\(v.filters.count))"
             case "filterMask": "Filter Mask"
             case "content": DocLayerPatch.contentSummary(v.content)

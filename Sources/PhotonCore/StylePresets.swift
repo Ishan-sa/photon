@@ -14,10 +14,13 @@ public struct StylePreset: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var opacity: Double?
     public var fill: Double?
     public var blendIf: BlendIf?
+    /// Advanced Blending (channels, knockout, the checkboxes), with the other blending options.
+    public var advanced: AdvancedBlending?
 
     public init(id: String = UUID().uuidString, name: String, styles: [LayerStyle], blend: BlendMode? = nil, opacity: Double? = nil,
-                fill: Double? = nil, blendIf: BlendIf? = nil) {
+                fill: Double? = nil, blendIf: BlendIf? = nil, advanced: AdvancedBlending? = nil) {
         self.id = id; self.name = name; self.styles = styles; self.blend = blend; self.opacity = opacity; self.fill = fill; self.blendIf = blendIf
+        self.advanced = advanced
     }
 
     public init(from decoder: Decoder) throws {
@@ -29,12 +32,13 @@ public struct StylePreset: Codable, Equatable, Hashable, Sendable, Identifiable 
         opacity = try? c.decodeIfPresent(Double.self, forKey: .opacity)
         fill = try? c.decodeIfPresent(Double.self, forKey: .fill)
         blendIf = try? c.decodeIfPresent(BlendIf.self, forKey: .blendIf)
+        advanced = try? c.decodeIfPresent(AdvancedBlending.self, forKey: .advanced)
     }
 
     /// The layer's styles (and blending options when `blending`) as a preset.
     public init(name: String, from l: DocLayer, effects: Bool = true, blending: Bool = true) {
         self.init(name: name, styles: effects ? l.styles : [], blend: blending ? l.blend : nil, opacity: blending ? l.opacity : nil,
-                  fill: blending ? l.fill : nil, blendIf: blending ? l.blendIf : nil)
+                  fill: blending ? l.fill : nil, blendIf: blending ? l.blendIf : nil, advanced: blending ? l.advancedBlending : nil)
     }
 
     public var isBuiltIn: Bool { id.hasPrefix("builtin.") }
@@ -47,6 +51,7 @@ public struct StylePreset: Codable, Equatable, Hashable, Sendable, Identifiable 
         if let opacity { l.opacity = opacity }
         if let fill { l.fill = fill }
         if blend != nil || blendIf != nil { l.blendIf = blendIf }
+        if blend != nil || advanced != nil { l.advancedBlending = advanced }
     }
 }
 

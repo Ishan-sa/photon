@@ -25,7 +25,7 @@ public enum PSDExport {
         public var bakedStyles: [String] = []
         /// Layers whose styles went as Photoshop layer effects ('lfx2').
         public var effects: [String] = []
-        /// Other things Photoshop won't get (Blend If, group styles…).
+        /// Other things Photoshop won't get (group styles…).
         public var notes: [String] = []
         public var bytes = 0
     }
@@ -130,6 +130,9 @@ public enum PSDExport {
             r.blocks.append(PSDFile.Block(key: "luni", data: luni.data))
             var id = PSDBytes(); id.u32(UInt32(nextID)); nextID += 1
             r.blocks.append(PSDFile.Block(key: "lyid", data: id.data))
+            // Blending Options: Blend If as the blending ranges, Advanced Blending as its blocks
+            if l.blendIf != nil { r.blendingRanges = PSDBlending.ranges(l.blendIf) }
+            r.blocks += PSDBlending.blocks(l.advancedBlending)
             return r
         }
 
@@ -154,7 +157,6 @@ public enum PSDExport {
         }
 
         func emitLayer(_ l: DocLayer, background: Bool) {
-            if l.blendIf != nil { report.notes.append("“\(l.name)”: Blend If isn't saved in the PSD.") }
             switch l.content {
             case .group(let g):
                 var div = PSDLayerRecord()
@@ -251,6 +253,8 @@ public enum PSDExport {
             let bake = l.hasActiveStyles && (background || !PSDEffects.representable(l.styles))
             var m = l
             m.visible = true; m.opacity = 1; m.blend = .normal; m.clipped = false; m.blendIf = nil
+            // the pixels alone: knockout and channels act when Photoshop blends them ('knko', 'brst')
+            var ab = m.blending; ab.knockout = .none; ab.red = true; ab.green = true; ab.blue = true; m.blending = ab
             if !bake { m.mask = nil; m.vectorMask = nil; m.fill = 1; m.styles = [] }
             var d = doc
             d.update(l.id) { $0 = m }

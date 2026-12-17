@@ -145,6 +145,11 @@ public enum DocOperations {
                                "enabled": .bool(v.enabled), "linked": .bool(v.linked), "invert": .bool(v.invert), "feather": r2(v.feather)]
         }
         if !l.styles.isEmpty { o["styles"] = .number(Double(l.styles.count)) }
+        if l.blendIf != nil { o["blendIf"] = true }
+        if let b = l.advancedBlending {
+            // Blending Options ▸ Advanced Blending, shown when any differs from Photoshop's defaults
+            o["blending"] = .object(Dictionary(uniqueKeysWithValues: b.described.map { ($0.0, JSON.string($0.1)) }))
+        }
         if let t = l.content.transform {
             o["transform"] = ["x": r2(t.x), "y": r2(t.y), "scaleX": .number((t.scaleX * 10000).rounded() / 10000),
                               "scaleY": .number((t.scaleY * 10000).rounded() / 10000), "rotation": r2(t.rotation)]
@@ -406,6 +411,7 @@ public enum DocOperations {
         var tree = try JSON(encoding: l)
         var leaves: [[String]] = []
         var notes: [String] = []
+        var blending: AdvancedBlending?          // Blending Options ▸ Advanced Blending (AdvancedBlending.swift)
         for (rawKey, rawValue) in sets {
             var parts = rawKey.trimmingCharacters(in: .whitespaces).split(separator: ".").map(String.init)
             guard let head = parts.first else { throw AgentError.badArgument("Empty key.") }
@@ -453,6 +459,15 @@ public enum DocOperations {
                 guard let b = v.bool else { throw AgentError.badArgument("\(head) is true or false.") }
                 if head == "passThrough" { g.passThrough = b } else { g.collapsed = b }
                 l.content = .group(g)
+            case let k where k == "blending" || (parts.count == 1 && AdvancedBlending.key(k) != nil):
+                guard k != "blending" || parts.count == 2 else {
+                    throw AgentError.badArgument("Write blending.<option>=…, or the option alone: \(AdvancedBlending.keys.joined(separator: ", ")).")
+                }
+                let name = k == "blending" ? parts[1] : k
+                let text = v.string ?? v.bool.map { $0 ? "on" : "off" } ?? v.number.map { $0 == 0 ? "off" : "on" } ?? ""
+                var b = blending ?? l.blending
+                do { try b.set(name, text) } catch let e as AdvancedBlending.BadValue { throw AgentError.badArgument(e.description) }
+                blending = b
             case "color":
                 guard case .fill = l.content else { throw AgentError.badArgument("color is for fill layers.") }
                 guard let s = v.string else { throw AgentError.badArgument("color is #rrggbb.") }
@@ -464,7 +479,7 @@ public enum DocOperations {
                 }
                 let key = parts[0]
                 guard layerKeys.contains(key) else {
-                    throw AgentError.badArgument("Unknown key “\(rawKey)”. Use name, visible, opacity, fill, blend, clipped, transform.x/y/scaleX/scaleY/rotation, locks.position (…transparency, pixels, all), colorLabel, mask.enabled/linked/feather/density/invert, vectorMask.enabled/invert/feather/density, passThrough and collapsed (groups), color (fill layers), text.content/size/font/color/tracking/leading/align (text layers), shape.fill/stroke/radius (shape layers), develop.<setting> (image layers) or params.<field> (adjustment layers).")
+                    throw AgentError.badArgument("Unknown key “\(rawKey)”. Use name, visible, opacity, fill, blend, clipped, the blending options (\(AdvancedBlending.keys.joined(separator: ", "))), transform.x/y/scaleX/scaleY/rotation, locks.position (…transparency, pixels, all), colorLabel, mask.enabled/linked/feather/density/invert, vectorMask.enabled/invert/feather/density, passThrough and collapsed (groups), color (fill layers), text.content/size/font/color/tracking/leading/align (text layers), shape.fill/stroke/radius (shape layers), develop.<setting> (image layers) or params.<field> (adjustment layers).")
                 }
                 if key == "name" { v = .string(v.string ?? (v.number.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? rawValue.serialized())) }
                 if key == "opacity" || key == "fill" { v = percent(v); if let n = v.number { try Operations.checkRange(key, n, 0...1) } }
@@ -525,6 +540,7 @@ public enum DocOperations {
             }
             l = linked
         }
+        if let blending { l.blending = blending }
         if let tj = transform {
             let t: LayerTransform
             do { t = try tj.decode(LayerTransform.self) } catch { throw AgentError.badArgument("transform: \(Operations.describe(error))") }

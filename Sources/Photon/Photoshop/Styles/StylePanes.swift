@@ -4,7 +4,8 @@ import SwiftUI
 
 // The Layer Style dialog's right-hand panes, one per style, with Photoshop's groups and labels.
 
-/// Blending Options: General Blending, Advanced Blending (Fill), Blend If.
+/// Blending Options: General Blending, Advanced Blending (Fill, Channels, Knockout, the five
+/// checkboxes), Blend If, as in Photoshop.
 struct BlendingOptionsPane: View {
     @Bindable var editor: LayerStyleEditor
     @State private var channel: BlendIfChannel = .gray
@@ -25,6 +26,27 @@ struct BlendingOptionsPane: View {
             }
             FXSection(title: "Advanced Blending") {
                 FXPercent(label: "Fill Opacity:", value: binding(\.fill))
+                FXRow(label: "Channels:") {
+                    Toggle("R", isOn: adv(\.red)).toggleStyle(.checkbox)
+                    Toggle("G", isOn: adv(\.green)).toggleStyle(.checkbox)
+                    Toggle("B", isOn: adv(\.blue)).toggleStyle(.checkbox)
+                }
+                FXRow(label: "Knockout:") {
+                    Picker("", selection: adv(\.knockout)) {
+                        ForEach(AdvancedBlending.Knockout.allCases) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden().frame(width: 100)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Blend Interior Effects as Group", isOn: adv(\.blendInteriorAsGroup))
+                    Toggle("Blend Clipped Layers as Group", isOn: adv(\.blendClippedAsGroup))
+                    Toggle("Transparency Shapes Layer", isOn: adv(\.transparencyShapesLayer))
+                    Toggle("Layer Mask Hides Effects", isOn: adv(\.layerMaskHidesEffects))
+                    Toggle("Vector Mask Hides Effects", isOn: adv(\.vectorMaskHidesEffects))
+                }
+                .toggleStyle(.checkbox)
+                .font(.system(size: 12))
+                .padding(.leading, FXLayout.label + 8)
             }
             FXSection(title: "Blend If") {
                 FXRow(label: "Blend If:") {
@@ -42,6 +64,17 @@ struct BlendingOptionsPane: View {
 
     private func binding<T>(_ kp: WritableKeyPath<DocLayer, T>) -> Binding<T> {
         Binding(get: { editor.work[keyPath: kp] }, set: { editor.work[keyPath: kp] = $0; editor.push() })
+    }
+
+    /// One Advanced Blending option (stored only when it differs from Photoshop's defaults).
+    private func adv<T>(_ kp: WritableKeyPath<AdvancedBlending, T>) -> Binding<T> {
+        Binding(get: { editor.work.blending[keyPath: kp] },
+                set: { v in
+                    var b = editor.work.blending
+                    b[keyPath: kp] = v
+                    editor.work.blending = b
+                    editor.push()
+                })
     }
 
     private func blendIf(_ kp: WritableKeyPath<BlendIf.Pair, BlendIfRange>) -> Binding<BlendIfRange> {
