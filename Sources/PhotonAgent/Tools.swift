@@ -231,10 +231,13 @@ public enum Tools {
                 "watermark": prop("string", "PNG to place in the corner."), "strip_location": prop("boolean", "Remove GPS data."),
                 "suffix": prop("string", "Added to file names."), "out": prop("string", "Destination folder."),
              ], required: [], positionals: ["paths"], aliases: [:], run: Operations.export),
-    ]
+    ] + DocTools.all
+
+    /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
+    public static let commandOnly: [Tool] = DocTools.commandOnly
 
     public static func named(_ name: String) -> Tool? { all.first { $0.name == name } }
-    public static func command(_ name: String) -> Tool? { all.first { $0.command == name } }
+    public static func command(_ name: String) -> Tool? { (all + commandOnly).first { $0.command == name } }
 
     /// Runs a tool by MCP name.
     public static func call(_ name: String, _ args: JSON) async throws -> ToolOutput {
