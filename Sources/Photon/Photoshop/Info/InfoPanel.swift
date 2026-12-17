@@ -154,7 +154,7 @@ struct InfoPanelBody: View {
                 }
                 .pickerStyle(.menu).controlSize(.small).fixedSize()
                 Spacer()
-                if !pts.isEmpty { Button("Clear Samplers") { samplers.clear(doc) }.controlSize(.small) }
+                if !pts.isEmpty { Button("Clear") { samplers.clear(doc) }.controlSize(.small).help("Delete every colour sampler") }
             }
         }
     }
