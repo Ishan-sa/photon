@@ -160,7 +160,7 @@ struct LayersPanelBody: View {
             Image(systemName: "fx").foregroundStyle(.tertiary).help("Layer styles come in phase 3")
             Button {
                 let hide = LayerClick.modifiers.contains(.option)
-                doc.addMask(revealAll: !hide)
+                if doc.selection != nil { doc.maskFromSelection(hide: hide) } else { doc.addMask(revealAll: !hide) }
             } label: { Image(systemName: "circle.square") }
             .disabled(active == nil || active?.isBackground == true || active?.mask != nil)
             .help("Add layer mask (⌥-click: hide all)")
