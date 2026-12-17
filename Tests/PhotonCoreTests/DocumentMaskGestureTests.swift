@@ -52,6 +52,14 @@ struct DocumentMaskGestureTests {
         return worst
     }
 
+    /// The chain icon, through the shared `DocumentMaskOps`.
+    func relink(_ linked: Bool, _ id: UUID, vector: Bool = false, _ doc: inout PhotonDocument) throws {
+        var l = doc.layer(id)!
+        if vector { try DocumentMaskOps.setVectorMaskLinked(linked, layer: &l, in: doc) }
+        else { try DocumentMaskOps.setMaskLinked(linked, layer: &l, in: doc, package: package) }
+        doc.update(id) { $0 = l }
+    }
+
     func close(_ a: CGPoint, _ b: CGPoint, _ tol: CGFloat = 1e-6) -> Bool { abs(a.x - b.x) < tol && abs(a.y - b.y) < tol }
 
     // MARK: Link / unlink
@@ -63,7 +71,7 @@ struct DocumentMaskGestureTests {
         let dot = space.stroke([p, CGPoint(x: 340, y: 200)], diameter: 24, hardness: 1)
         l.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .stroke(dot))]))
         var doc = PhotonDocument(canvas: canvas, layers: [white(), l])
-        try DocumentMasks.setLinked(false, layer: l.id, in: &doc, package: package)
+        try relink(false, l.id, &doc)
         let u = doc.layer(l.id)!
         #expect(u.mask!.linked == false)
         guard case .stroke(let s) = u.mask!.mask.items[0].shape else { Issue.record("not a stroke"); return }
@@ -72,7 +80,7 @@ struct DocumentMaskGestureTests {
         #expect(close(c.canvasPoint(CGPoint(x: s.points[0].x, y: s.points[0].y)), p, 1e-6))
         #expect(abs(s.size * Double(canvas.width) - 24) < 1e-6)
         // and back again
-        try DocumentMasks.setLinked(true, layer: l.id, in: &doc, package: package)
+        try relink(true, l.id, &doc)
         guard case .stroke(let back) = doc.layer(l.id)!.mask!.mask.items[0].shape else { return }
         #expect(abs(back.points[0].x - dot.points[0].x) < 1e-9 && abs(back.points[0].y - dot.points[0].y) < 1e-9)
         #expect(abs(back.size - dot.size) < 1e-9)
@@ -90,7 +98,7 @@ struct DocumentMaskGestureTests {
         l.mask = LayerMask(Mask(base: 0, items: items))
         let before = maskOnCanvas(l)
         var doc = PhotonDocument(canvas: canvas, layers: [white(), l])
-        try DocumentMasks.setLinked(false, layer: l.id, in: &doc, package: package)
+        try relink(false, l.id, &doc)
         var after = doc.layer(l.id)!
         #expect(!after.mask!.linked)
         // inside the layer the mask is the same (outside it a linked mask always reveals)
@@ -119,7 +127,7 @@ struct DocumentMaskGestureTests {
         l.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .raster(id: id))]))
         l.mask!.recipes[id] = .object(x: 0, y: 0, w: 0.5, h: 1)
         var doc = PhotonDocument(canvas: canvas, layers: [white(), l])
-        try DocumentMasks.setLinked(false, layer: l.id, in: &doc, package: package)
+        try relink(false, l.id, &doc)
         let u = doc.layer(l.id)!.mask!
         guard case .raster(let new) = u.mask.items[0].shape else { Issue.record("no raster"); return }
         #expect(new != id)
@@ -136,7 +144,7 @@ struct DocumentMaskGestureTests {
         var adj = DocLayer(.adjustment(.invert))
         adj.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .linear(x1: 0.2, y1: 0.5, x2: 0.8, y2: 0.5))]))
         var doc = PhotonDocument(canvas: canvas, layers: [white(), adj])
-        try DocumentMasks.setLinked(false, layer: adj.id, in: &doc, package: package)
+        try relink(false, adj.id, &doc)
         #expect(doc.layer(adj.id)!.mask!.mask == adj.mask!.mask)
         #expect(!doc.layer(adj.id)!.mask!.linked)
     }
@@ -145,7 +153,7 @@ struct DocumentMaskGestureTests {
         var l = try imageLayer(rotation: 0, scale: 2)
         l.vectorMask = VectorMask(path: .rectangle(CGRect(x: 0, y: 0, width: 100, height: 100)))    // content px
         var doc = PhotonDocument(canvas: canvas, layers: [white(), l])
-        try DocumentMasks.setLinked(false, layer: l.id, vector: true, in: &doc, package: package)
+        try relink(false, l.id, vector: true, &doc)
         let vm = doc.layer(l.id)!.vectorMask!
         #expect(!vm.linked)
         #expect(vm.path.bounds.integral == CGRect(x: 100, y: 100, width: 200, height: 200))

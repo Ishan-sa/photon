@@ -2,27 +2,11 @@ import CoreGraphics
 import CoreImage
 import Foundation
 
-// The mask gestures of Photoshop's Layers panel as pure operations on a document: link/unlink
-// (the mask changes space without moving on the canvas), drag a mask to another layer, Apply
-// Layer Mask, and masks as selections.
+// The mask gestures of Photoshop's Layers panel as pure operations on a document: drag a mask to
+// another layer, Apply Layer Mask (image, pixel, text and shape layers), and masks as selections.
+// Moving a mask between spaces (link/unlink) is `DocumentMaskOps` (DocumentMaskSpace.swift).
 
 extension DocumentMaskSpace {
-    /// Normalised coordinates in this space → normalised coordinates in `other`, through the canvas.
-    public func normalisedMap(to other: DocumentMaskSpace) -> CGAffineTransform {
-        CGAffineTransform(scaleX: size.width, y: size.height)
-            .concatenating(toCanvas)
-            .concatenating(other.fromCanvas)
-            .concatenating(CGAffineTransform(scaleX: 1 / other.size.width, y: 1 / other.size.height))
-    }
-
-    /// True if both spaces put the mask on the same canvas pixels.
-    func sameAs(_ o: DocumentMaskSpace) -> Bool {
-        func eq(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 1e-9 * max(1, abs(a), abs(b)) }
-        let a = toCanvas, b = o.toCanvas
-        return eq(size.width, o.size.width) && eq(size.height, o.size.height)
-            && eq(a.a, b.a) && eq(a.b, b.b) && eq(a.c, b.c) && eq(a.d, b.d) && eq(a.tx, b.tx) && eq(a.ty, b.ty)
-    }
-
     /// A raster's Core Image px (y up, `w`×`h` stretched over the whole space) → canvas px (top-left origin).
     func rasterToCanvas(w: CGFloat, h: CGFloat) -> CGAffineTransform {
         CGAffineTransform(a: size.width / w, b: 0, c: 0, d: -size.height / h, tx: 0, ty: size.height).concatenating(toCanvas)
@@ -31,108 +15,7 @@ extension DocumentMaskSpace {
 
 extension DocumentMasks {
 
-    // MARK: - Moving a mask between spaces
-
-    /// `shape` re-expressed in space `b` so it covers the same canvas pixels it covered in `a`.
-    /// Image-reading items (luminance, colour range, live AI) have no position and stay as they are;
-    /// frozen `.raster` items need `reraster` (see `convert(_:from:to:package:)`).
-    public static func convert(_ shape: MaskShape, from a: DocumentMaskSpace, to b: DocumentMaskSpace) -> MaskShape {
-        let t = a.normalisedMap(to: b)
-        func p(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y).applying(t) }
-        switch shape {
-        case .stroke(var s):
-            s.points = s.points.map { let q = p($0.x, $0.y); return CurvePoint(q.x, q.y) }
-            // diameter in canvas px, then back into b's width fraction
-            let d = s.size * Double(a.size.width * a.scale)
-            s.size = d / Double(b.scale * b.size.width)
-            return .stroke(s)
-        case .linear(let x1, let y1, let x2, let y2):
-            let q1 = p(x1, y1), q2 = p(x2, y2)
-            return .linear(x1: q1.x, y1: q1.y, x2: q2.x, y2: q2.y)
-        case .radial(let cx, let cy, let rx, let ry, let feather):
-            let c = p(cx, cy)
-            let k = Double(a.scale / b.scale)
-            return .radial(cx: c.x, cy: c.y, rx: rx * Double(a.size.width) * k / Double(b.size.width),
-                           ry: ry * Double(a.size.height) * k / Double(b.size.height), feather: feather)
-        case .path(let v):
-            return .path(v.applying(t))
-        case .object(let x, let y, let w, let h):
-            let r = CGRect(x: x, y: y, width: w, height: h).applying(t)
-            return .object(x: r.minX, y: r.minY, w: r.width, h: r.height)
-        case .subject, .luminance, .colorRange, .sky, .background, .people, .raster:
-            return shape
-        }
-    }
-
-    /// A mask moved from space `a` to space `b`; `reraster` makes a new frozen raster for each
-    /// `.raster` item (returning its new id).
-    public static func convert(_ m: Mask, from a: DocumentMaskSpace, to b: DocumentMaskSpace,
-                               reraster: (String) throws -> String) rethrows -> Mask {
-        var out = m
-        for i in out.items.indices {
-            if case .raster(let id) = out.items[i].shape {
-                out.items[i].shape = .raster(id: try reraster(id))
-            } else {
-                out.items[i].shape = convert(out.items[i].shape, from: a, to: b)
-            }
-        }
-        return out
-    }
-
-    /// A layer mask moved from space `a` to space `b`: strokes, gradients, paths and boxes are
-    /// mapped; frozen rasters are re-rendered into `b` and frozen anew (their recipes follow).
-    /// Without a package, rasters stay as they are.
-    public static func convert(_ lm: LayerMask, from a: DocumentMaskSpace, to b: DocumentMaskSpace,
-                               package: DocumentPackage?) throws -> LayerMask {
-        if a.sameAs(b) { return lm }
-        var out = lm
-        var recipes: [String: MaskShape] = [:]
-        out.mask = try convert(lm.mask, from: a, to: b) { id in
-            guard let package else { return id }
-            let new = try reraster(id, from: a, to: b, package: package)
-            if let r = lm.recipes[id] { recipes[new] = convert(r, from: a, to: b) }
-            return new
-        }
-        if package == nil { recipes = lm.recipes.mapValues { convert($0, from: a, to: b) } }
-        out.recipes = recipes
-        return out
-    }
-
-    /// A frozen raster re-rendered into another space and frozen into the package; returns the new id.
-    public static func reraster(_ id: String, from a: DocumentMaskSpace, to b: DocumentMaskSpace,
-                                package: DocumentPackage) throws -> String {
-        guard let img = package.maskImage(id) else { return id }
-        let w = img.extent.width, h = img.extent.height
-        let k = min(1, frozenMaxEdge / max(b.size.width, b.size.height))
-        let W = max(1, (b.size.width * k).rounded()), H = max(1, (b.size.height * k).rounded())
-        let t = a.rasterToCanvas(w: w, h: h).concatenating(b.rasterToCanvas(w: W, h: H).inverted())
-        let out = img.clampedToExtent().transformed(by: t).cropped(to: CGRect(x: 0, y: 0, width: W, height: H))
-        return try package.freezeMask(out)
-    }
-
-    // MARK: - Link / unlink
-
-    /// The chain icon: links (`true`) or unlinks the layer's mask (or vector mask), converting its
-    /// items between the layer's own space and the canvas so nothing moves.
-    public static func setLinked(_ linked: Bool, layer id: UUID, vector: Bool = false,
-                                 in doc: inout PhotonDocument, package: DocumentPackage?) throws {
-        guard let l = doc.layer(id) else { return }
-        if vector {
-            guard var vm = l.vectorMask, vm.linked != linked else { return }
-            let from = vectorToCanvas(vm, layer: l, in: doc)
-            vm.linked = linked
-            let to = vectorToCanvas(vm, layer: l, in: doc)
-            vm.path = vm.path.applying(from.concatenating(to.inverted()))
-            doc.update(id) { $0.vectorMask = vm }
-        } else {
-            guard let lm = l.mask, lm.linked != linked else { return }
-            let from = DocumentMaskSpace(layer: l, in: doc, linked: lm.linked)
-            let to = DocumentMaskSpace(layer: l, in: doc, linked: linked)
-            var out = try convert(lm, from: from, to: to, package: package)
-            out.linked = linked
-            doc.update(id) { $0.mask = out }
-        }
-    }
+    // MARK: - Spaces (link/unlink itself is `DocumentMaskOps.setMaskLinked`)
 
     /// A vector mask's path px (content px when linked on a placed layer, else canvas px) → canvas px.
     public static func vectorToCanvas(_ vm: VectorMask, layer: DocLayer, in doc: PhotonDocument) -> CGAffineTransform {
@@ -162,7 +45,7 @@ extension DocumentMasks {
             let from = DocumentMaskSpace(layer: s, in: doc, linked: lm.linked)
             let to = DocumentMaskSpace(layer: d, in: doc, linked: lm.linked)
             // frozen rasters are never rewritten in place, so a copy may share them
-            let out = try convert(lm, from: from, to: to, package: package)
+            let out = try DocumentMaskOps.convert(lm, from: from, to: to, package: package)
             doc.update(dst) { $0.mask = out }
             if !copy { doc.update(src) { $0.mask = nil } }
         }
@@ -183,7 +66,7 @@ extension DocumentMasks {
     /// A layer mask as a selection (canvas-normalised): its items mapped onto the canvas.
     public static func selection(from lm: LayerMask, layer: DocLayer, in doc: PhotonDocument, package: DocumentPackage?) throws -> Mask {
         let from = DocumentMaskSpace(layer: layer, in: doc, linked: lm.linked)
-        return try convert(lm, from: from, to: DocumentMaskSpace(canvas: doc.canvas), package: package).mask
+        return try DocumentMaskOps.convert(lm, from: from, to: DocumentMaskSpace(canvas: doc.canvas), package: package).mask
     }
 
     /// A canvas-normalised selection as items of `layer`'s mask (in the mask's own space).
@@ -191,7 +74,7 @@ extension DocumentMasks {
                                  in doc: PhotonDocument, package: DocumentPackage?) throws -> Mask {
         let to = DocumentMaskSpace(layer: layer, in: doc, linked: linked)
         var lm = LayerMask(sel)
-        lm = try convert(lm, from: DocumentMaskSpace(canvas: doc.canvas), to: to, package: package)
+        lm = try DocumentMaskOps.convert(lm, from: DocumentMaskSpace(canvas: doc.canvas), to: to, package: package)
         return lm.mask
     }
 
@@ -225,7 +108,7 @@ extension DocumentMasks {
             let rid = try reraster(fromCanvas: m, canvas: doc.canvas, to: own, package: renderer.package)
             lm = LayerMask(Mask(base: 0, items: [MaskItem(.add, .raster(id: rid))]), linked: true)
         } else {
-            lm = try convert(lm, from: current, to: own, package: renderer.package)
+            lm = try DocumentMaskOps.convert(lm, from: current, to: own, package: renderer.package)
             lm.linked = true
         }
         lm.enabled = true

@@ -73,7 +73,12 @@ extension DocumentModel {
         var failure: Error?
         let what = vector ? "Vector Mask" : "Layer Mask"
         change(label: linked ? "Link \(what)" : "Unlink \(what)") { d in
-            do { try DocumentMasks.setLinked(linked, layer: id, vector: vector, in: &d, package: package) } catch { failure = error }
+            guard var l = d.layer(id) else { return }
+            do {
+                if vector { try DocumentMaskOps.setVectorMaskLinked(linked, layer: &l, in: d) }
+                else { try DocumentMaskOps.setMaskLinked(linked, layer: &l, in: d, package: package) }
+                d.update(id) { $0 = l }
+            } catch { failure = error }
         }
         if let failure { report(failure) }
     }
