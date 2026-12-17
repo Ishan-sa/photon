@@ -32,7 +32,8 @@ struct LibraryGrid: View {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
                             GridCell(item: item, index: i + 1, image: model.thumbnails[item.id], metadata: model.metadata(item.id),
                                      isCurrent: item.id == model.currentID, isSelected: model.selection.contains(item.id),
-                                     isEdited: model.isEdited(item.id), stack: stacks[item.id], size: cell)
+                                     isEdited: model.isEdited(item.id), stack: stacks[item.id], size: cell,
+                                     actions: GridCellActions(model: model, item: item))
                                 .id(item.id)
                                 .onTapGesture(count: 2) {
                                     model.select(item.id)
@@ -61,6 +62,24 @@ struct LibraryGrid: View {
     }
 }
 
+/// What a grid cell's badges do when clicked (Lightroom's grid cells are controls too): the flag
+/// toggles Flagged, a star sets that rating (the same star again clears it), the arrows turn the
+/// photo, the edited badge opens it in Develop, the keyword badge opens its keywords.
+@MainActor
+struct GridCellActions {
+    let model: LibraryModel
+    let item: PhotoItem
+
+    func flag() { model.applyLibrary(.togglePick, to: item) }
+    func rate(_ n: Int) { model.applyLibrary(.rating(model.metadata(item.id).rating == n ? 0 : n), to: item) }
+    func rotate(clockwise: Bool) {
+        model.focusForMenu(item.id)
+        model.whenSourceReady { model.rotate(clockwise: clockwise) }
+    }
+    func develop() { model.select(item.id); model.goToDevelop() }
+    func keywords() { model.focusForMenu(item.id); model.keywordSheet = .edit }
+}
+
 /// One grid cell: Lightroom's numbered tile with the photo centred, the flag at the top left, the
 /// stack count at the top right, stars and the colour label under the photo.
 private struct GridCell: View {
@@ -73,6 +92,8 @@ private struct GridCell: View {
     let isEdited: Bool
     let stack: (index: Int, count: Int)?
     let size: CGFloat
+    let actions: GridCellActions
+    @State private var hovering = false
 
     var body: some View {
         let photo = size - 26
@@ -89,12 +110,36 @@ private struct GridCell: View {
             }
             .frame(width: photo, height: photo - 14)
             HStack(spacing: 4) {
-                if metadata.rating > 0 { StarsView(rating: metadata.rating, size: 8) } else {
-                    HStack(spacing: 1) { ForEach(0..<5, id: \.self) { _ in Circle().fill(Color.white.opacity(0.25)).frame(width: 2.5, height: 2.5) } }
+                if hovering { rotateArrow(clockwise: false) }
+                // click a star to rate (Lightroom's cells); dots stand for the stars not given
+                HStack(spacing: 1) {
+                    ForEach(1...5, id: \.self) { n in
+                        Group {
+                            if n <= metadata.rating {
+                                Image(systemName: "star.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
+                            } else {
+                                Circle().fill(Color.white.opacity(hovering ? 0.5 : 0.25)).frame(width: 2.5, height: 2.5)
+                            }
+                        }
+                        .frame(width: 10, height: 12)
+                        .contentShape(Rectangle())
+                        .onTapGesture { actions.rate(n) }
+                        .help("\(n) star\(n == 1 ? "" : "s")")
+                    }
                 }
                 Spacer(minLength: 0)
-                if isEdited { Image(systemName: "slider.horizontal.3").font(.system(size: 8)).foregroundStyle(.secondary).help("Edited") }
+                if !metadata.keywords.isEmpty {
+                    Image(systemName: "tag.fill").font(.system(size: 8)).foregroundStyle(.secondary)
+                        .contentShape(Rectangle()).onTapGesture { actions.keywords() }
+                        .help("Keywords: \(metadata.keywords.joined(separator: ", ")). Click to edit them.")
+                }
+                if isEdited {
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 8)).foregroundStyle(.secondary)
+                        .contentShape(Rectangle()).onTapGesture { actions.develop() }
+                        .help("Edited. Click to open it in Develop.")
+                }
                 if metadata.quick { Circle().fill(Color.white.opacity(0.8)).frame(width: 6, height: 6).help("In the Quick Collection") }
+                if hovering { rotateArrow(clockwise: true) }
             }
             .frame(height: 12)
             .padding(.horizontal, 8)
@@ -108,12 +153,17 @@ private struct GridCell: View {
                 .padding(.leading, 5).padding(.top, 1).allowsHitTesting(false)
         }
         .overlay(alignment: .topLeading) {
-            if metadata.flag != .none {
-                Image(systemName: metadata.flag == .pick ? "flag.fill" : "flag.slash.fill")
+            // the flag: shown when set, an outline on hover; a click toggles Flagged
+            if metadata.flag != .none || hovering {
+                Image(systemName: metadata.flag == .pick ? "flag.fill" : metadata.flag == .reject ? "flag.slash.fill" : "flag")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(metadata.flag == .pick ? Color.white : Color(red: 1, green: 0.45, blue: 0.4))
-                    .padding(5).padding(.leading, size > 150 ? 22 : 14)
-                    .help(metadata.flag.label)
+                    .foregroundStyle(metadata.flag == .pick ? Color.white : metadata.flag == .reject ? Color(red: 1, green: 0.45, blue: 0.4)
+                                                                                                    : Color.white.opacity(0.5))
+                    .padding(5)
+                    .contentShape(Rectangle())
+                    .onTapGesture { actions.flag() }
+                    .padding(.leading, size > 150 ? 22 : 14)
+                    .help(metadata.flag == .none ? "Click to flag" : "\(metadata.flag.label). Click to toggle the flag.")
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -136,7 +186,18 @@ private struct GridCell: View {
         .overlay(RoundedRectangle(cornerRadius: 3)
             .stroke(isCurrent ? Color.white.opacity(0.9) : (isSelected ? Color.white.opacity(0.45) : .black.opacity(0.4)), lineWidth: isCurrent ? 2 : 1))
         .contentShape(Rectangle())
+        .onHover { hovering = $0 }
         .help(item.displayName)
+    }
+
+    /// Lightroom's rotate arrows at the cell's bottom corners, on hover.
+    private func rotateArrow(clockwise: Bool) -> some View {
+        Image(systemName: clockwise ? "arrow.clockwise" : "arrow.counterclockwise")
+            .font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.75))
+            .frame(width: 12, height: 12)
+            .contentShape(Rectangle())
+            .onTapGesture { actions.rotate(clockwise: clockwise) }
+            .help(clockwise ? "Rotate right (⌘])" : "Rotate left (⌘[)")
     }
 
     /// Lightroom lightens a selected cell, and the current one most; a label tints it a little.

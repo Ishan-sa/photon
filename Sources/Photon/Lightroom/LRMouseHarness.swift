@@ -51,9 +51,28 @@ enum LRMouseHarness {
             let parts = spec.split(separator: ":")
             let n = parts[0].split(separator: ",").compactMap { Double($0) }
             guard n.count == 2 else { continue }
-            click(at: CGPoint(x: n[0], y: n[1]), count: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, mods: mods)
+            await click(at: CGPoint(x: n[0], y: n[1]), count: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, mods: mods)
             try? await Task.sleep(for: .milliseconds(700))
             print("after click \(spec):", LibraryHarness.state(model))
+        }
+        // --lr-grid-badge flag|star:N|rotate-left|rotate-right|develop|keywords : what a click on that badge of the
+        // current photo's grid cell does (SwiftUI taps inside the grid's scroll view don't take posted clicks)
+        for spec in values("--lr-grid-badge") {
+            guard let cur = model.current else { continue }
+            let act = GridCellActions(model: model, item: cur)
+            let p = spec.split(separator: ":")
+            switch p[0] {
+            case "flag": act.flag()
+            case "star": act.rate(p.count > 1 ? Int(p[1]) ?? 1 : 1)
+            case "rotate-left": act.rotate(clockwise: false)
+            case "rotate-right": act.rotate(clockwise: true)
+            case "develop": act.develop()
+            case "keywords": act.keywords()
+            default: continue
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+            let m = model.metadata(cur.id)
+            print("grid badge \(spec): \(m.rating)★ \(m.flag.rawValue) turns=\(model.settings(for: cur.id).quarterTurns) module=\(model.module.rawValue) sheet=\(model.keywordSheet?.rawValue ?? "-")")
         }
         for spec in values("--lr-drag") {
             let n = spec.split(separator: ",").compactMap { Double($0) }
@@ -119,10 +138,20 @@ enum LRMouseHarness {
     }
 
     /// Posts a left click (count 2: a double-click) through the app's event queue.
-    @MainActor static func click(at p: CGPoint, count: Int, mods: NSEvent.ModifierFlags = []) {
+    @MainActor static func click(at p: CGPoint, count: Int, mods: NSEvent.ModifierFlags = []) async {
         guard let w = window else { return }
         w.makeKey()
         let h = w.contentView?.bounds.height ?? 0
+        if ProcessInfo.processInfo.environment["PHOTON_TRACE_MOUSE"] != nil, let cv = w.contentView {
+            let hit = cv.hitTest(cv.convert(NSPoint(x: p.x, y: h - p.y), from: nil))
+            print("click hit:", hit.map { "\(type(of: $0)) \($0.frame)" } ?? "nil")
+        }
+        // the pointer arrives first, as a mouse's would (hover-driven views need it)
+        if let mv = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: p.x, y: h - p.y), modifierFlags: mods,
+                                       timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                       context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+            w.sendEvent(mv)
+        }
         for c in 1...max(1, count) {
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: p.x, y: h - p.y), modifierFlags: mods,
@@ -130,6 +159,7 @@ enum LRMouseHarness {
                                               context: nil, eventNumber: 0, clickCount: c, pressure: 1) {
                     // straight to the window, like --drag: SwiftUI's gestures skip queued clicks on a window that isn't key
                     if mods.isEmpty, !CommandLine.arguments.contains("--lr-queue") { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) }
+                    try? await Task.sleep(for: .milliseconds(30))           // a press lasts a moment
                 }
             }
         }

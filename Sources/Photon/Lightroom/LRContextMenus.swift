@@ -318,6 +318,15 @@ enum LoupeBackground: Int, CaseIterable {
 }
 
 extension LibraryModel {
+    /// A click on a grid cell's flag or stars: that photo alone, as in Lightroom.
+    func applyLibrary(_ edit: LibraryEdit, to item: PhotoItem) {
+        guard isolatedPhoto == nil else { return }
+        let (result, failure) = catalog.apply(edit, to: [item])
+        if let failure { alert = failure }
+        catalog.showToast(edit.message(result: result, count: 1))
+        keepCurrentVisible()
+    }
+
     /// A context menu acts on the photo it was opened on: the selection stays when that photo is
     /// part of it (the photo becomes the current one), otherwise the photo alone is selected.
     func focusForMenu(_ id: URL) {
