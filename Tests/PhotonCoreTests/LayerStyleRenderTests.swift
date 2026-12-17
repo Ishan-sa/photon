@@ -108,6 +108,37 @@ struct LayerStyleRenderTests {
         #expect(near(px(out, 20, 20), (0, 0, 0, 255)))
     }
 
+    @Test func strokeOnShapeAndTextLayers() throws {
+        // a 20×20 shape layer (centre 30,30 → 20…40)
+        var shape = DocLayer(.shape(ShapeContent(path: .rectangle(CGRect(x: 0, y: 0, width: 20, height: 20)),
+                                                 fill: FillContent(.solid(RGB(0, 0, 1))), transform: LayerTransform(x: 30, y: 30))))
+        var st = StyleStroke(); st.width = 4; st.color = RGB(1, 0, 0)
+        shape.styles = [.stroke(st)]
+        var out = renderer.render(doc([solid(1, 1, 1), shape], 60, 60), scale: 1)
+        #expect(near(px(out, 17, 30), (255, 0, 0, 255)), "outside the shape: \(px(out, 17, 30))")
+        #expect(near(px(out, 30, 30), (0, 0, 255, 255)))
+        #expect(near(px(out, 14, 30), (255, 255, 255, 255)))
+        // corners round off, as in Photoshop: diagonal 3 px out is in, 4 px out of both edges isn't
+        #expect(px(out, 18, 18).1 < 60, "\(px(out, 18, 18))")
+        #expect(px(out, 16, 16).1 > 200, "\(px(out, 16, 16))")
+
+        // a text layer: the stroke hugs the glyphs, outside their pixels
+        var run = TextRun("IH"); run.font = "HelveticaNeue-Bold"; run.size = 40; run.color = .black
+        var text = DocLayer(.text(TextContent(runs: [run], transform: LayerTransform(x: 100, y: 50))))
+        func reds(_ img: CIImage) -> Int {
+            let p = TestImages.pixels(img)
+            return stride(from: 0, to: p.p.count, by: 4).filter { p.p[$0] > 0.8 && p.p[$0 + 1] < 0.1 && p.p[$0 + 3] > 0.9 }.count
+        }
+        let plain = renderer.render(PhotonDocument(canvas: DocCanvas(width: 200, height: 100, ppi: 72), layers: [solid(1, 1, 1), text]), scale: 1)
+        text.styles = [.stroke(st)]
+        out = renderer.render(PhotonDocument(canvas: DocCanvas(width: 200, height: 100, ppi: 72), layers: [solid(1, 1, 1), text]), scale: 1)
+        #expect(reds(plain) == 0 && reds(out) > 300, "stroked text: \(reds(out)) red px")
+        // black glyphs stay black inside
+        let p0 = TestImages.pixels(plain).p, p1 = TestImages.pixels(out).p
+        let dark = stride(from: 0, to: p0.count, by: 4).filter { p0[$0] < 0.02 && p0[$0 + 3] > 0.99 }
+        #expect(!dark.isEmpty && dark.allSatisfy { p1[$0] < 0.05 })
+    }
+
     @Test func outsideStrokeHasNoSeamAndHidesInsideAtFillZero() throws {
         var sq = try square((0, 0, 255))
         var st = StyleStroke(); st.width = 2; st.color = RGB(1, 0, 0)
