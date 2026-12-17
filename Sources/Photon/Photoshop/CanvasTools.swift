@@ -65,6 +65,7 @@ extension CanvasToolHandler {
     /// over whatever the tool. Hand, Zoom and Rotate View are handled by the canvas view itself.
     static func handler(for tool: PSTool, doc: DocumentModel) -> CanvasToolHandler? {
         if doc.transformState.isActive { return TransformToolHandler.shared }
+        if ContentAwareScaleMode.isActive(doc) { return ContentAwareScaleHandler.shared }    // content-aware agent: ⌥⇧⌘C
         if doc.maskToolState.pickingColorRange { return MaskPaintToolHandler.shared }   // Color Range's pick
         switch tool {
         case .move: return MoveToolHandler.shared
@@ -77,6 +78,7 @@ extension CanvasToolHandler {
         case .rectangle, .ellipse, .polygon, .line: return ShapeToolHandler.shared
         case .objectSelection: return ObjectSelectToolHandler.shared
         case .spotHealing, .healing, .remove, .cloneStamp: return RetouchToolHandler.shared
+        case .patch, .contentAwareMove, .redEye: return ContentAwareToolHandler.shared      // content-aware agent
         case .eyedropper: return EyedropperToolHandler.shared
         case .rectMarquee, .ellipseMarquee: return MarqueeToolHandler.shared
         case .lasso, .polygonLasso: return LassoToolHandler.shared

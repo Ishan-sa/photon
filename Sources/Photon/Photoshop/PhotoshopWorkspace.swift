@@ -23,6 +23,7 @@ struct PhotoshopWorkspace: View {
         }
         .background(PSLook.deep)
         .overlay { SelectAndMaskOverlay() }                // select-and-mask agent: the workspace takes the window
+        .overlay { ContentAwareOverlay() }                 // content-aware agent: Content-Aware Fill workspace, Scale bar
         .onAppear { PathTools.registerOptions() }
         .sheet(item: $session.sheet) { PSSheetView(sheet: $0, session: session) }
         .alert("Photon", isPresented: Binding(get: { session.alert != nil }, set: { if !$0 { session.alert = nil } })) {

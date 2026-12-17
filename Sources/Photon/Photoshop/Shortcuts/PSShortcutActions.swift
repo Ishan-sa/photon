@@ -117,7 +117,7 @@ import SwiftUI
         case "edit.fillBackgroundPreserve": return Action(enabled: hasLayer, run: d { $0.fillPreservingTransparency(session.background) })
         case "edit.freeTransform": return Action(enabled: hasLayer, run: d { $0.beginFreeTransform() })
         case "edit.transformAgain": return Action(enabled: { doc?.canTransformAgain == true }, run: d { $0.transformAgain() })
-        case "edit.contentAwareScale": return Action(enabled: never) { _ in }
+        case "edit.contentAwareScale": return Action(enabled: { ContentAwareScaleMode.canBegin(doc) }, run: d { ContentAwareScaleMode.begin($0) })   // content-aware agent
         case "edit.preferences": return Action { _ in PSPreferencesWindow.show() }
         case "edit.keyboardShortcuts": return Action { _ in PSShortcutsWindow.show() }
         // Image

@@ -12,6 +12,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     case crop
     case eyedropper
     case spotHealing, healing, remove
+    /// Photoshop's Patch, Content-Aware Move and Red Eye (content-aware agent, ContentAware/).
+    case patch, contentAwareMove, redEye
     case brush, pencil
     case cloneStamp
     case eraser
@@ -35,7 +37,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         [.objectSelection, .quickSelection, .magicWand],
         [.crop],
         [.eyedropper],
-        [.spotHealing, .healing, .remove],
+        [.spotHealing, .healing, .patch, .contentAwareMove, .redEye, .remove],
         [.brush, .pencil],
         [.cloneStamp],
         [.eraser],
@@ -67,6 +69,9 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .spotHealing: "Spot Healing Brush Tool"
         case .healing: "Healing Brush Tool"
         case .remove: "Remove Tool"
+        case .patch: "Patch Tool"
+        case .contentAwareMove: "Content-Aware Move Tool"
+        case .redEye: "Red Eye Tool"
         case .brush: "Brush Tool"
         case .pencil: "Pencil Tool"
         case .cloneStamp: "Clone Stamp Tool"
@@ -104,7 +109,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .objectSelection, .quickSelection, .magicWand: "w"
         case .crop: "c"
         case .eyedropper: "i"
-        case .spotHealing, .healing, .remove: "j"
+        case .spotHealing, .healing, .remove, .patch, .contentAwareMove, .redEye: "j"
         case .brush, .pencil: "b"
         case .cloneStamp: "s"
         case .eraser: "e"
@@ -137,6 +142,9 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .spotHealing: "bandage"
         case .healing: "bandage.fill"
         case .remove: "eraser.line.dashed"
+        case .patch: "square.on.square.dashed"
+        case .contentAwareMove: "arrow.up.and.down.and.arrow.left.and.right.circle"
+        case .redEye: "eye"
         case .brush: "paintbrush"
         case .pencil: "pencil"
         case .cloneStamp: "seal"
@@ -172,7 +180,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .gradient, .hand, .rotateView, .zoom, .objectSelection: 1
         case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .quickSelection, .magicWand,
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
-        case .pencil, .paintBucket, .dodge, .burn, .sponge, .type, .verticalType, .rectangle, .ellipse, .polygon, .line: 3
+        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .type, .verticalType, .rectangle, .ellipse, .polygon, .line: 3
         case .artboard: 4
         }
     }
