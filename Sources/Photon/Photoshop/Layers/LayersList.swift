@@ -509,6 +509,7 @@ struct DocLayerRow: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
             if case .image = layer.content { CameraRawWindow.open(layer: layer.id, in: doc) }
+            if case .text = layer.content { TypeEditor.shared.editLayer(layer.id, in: doc, selectAll: true) }   // type agent
         }
         .simultaneousGesture(TapGesture().onEnded { thumbTap(.content) })
         .help(layer.isGroup ? layer.name : thumbHelp)

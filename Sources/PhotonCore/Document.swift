@@ -473,7 +473,17 @@ public struct FillContent: Codable, Equatable, Hashable, Sendable {
     public init(_ kind: Kind) { self.kind = kind }
 }
 
-public enum TextAlignment: String, Codable, CaseIterable, Sendable { case left, center, right, justify }
+/// Paragraph alignment, Photoshop's seven: `justify` justifies every line but the last of each
+/// paragraph, which sits left (`justifyCenter` / `justifyRight`: centred / right; `justifyAll`: justified too).
+public enum TextAlignment: String, Codable, CaseIterable, Sendable { case left, center, right, justify, justifyCenter, justifyRight, justifyAll }
+
+/// Photoshop's kerning choices: the font's pair kerning, optical (approximated by the font's), or none.
+public enum TextKerning: String, Codable, CaseIterable, Sendable { case metrics, optical, none }
+
+public enum TextOrientation: String, Codable, CaseIterable, Sendable { case horizontal, vertical }
+
+/// Type ▸ Anti-Alias. `none` draws aliased glyphs; the others are smoothed.
+public enum TextAntiAlias: String, Codable, CaseIterable, Sendable { case none, sharp, crisp, strong, smooth }
 
 public struct TextRun: Codable, Equatable, Hashable, Sendable {
     public var text: String
@@ -489,7 +499,37 @@ public struct TextRun: Codable, Equatable, Hashable, Sendable {
     public var baselineShift: Double = 0
     public var allCaps = false
     public var underline = false
+    // Character panel (phase 3); all optional in the file.
+    public var kerning: TextKerning = .metrics
+    /// Percent.
+    public var horizontalScale: Double = 100
+    public var verticalScale: Double = 100
+    public var fauxBold = false
+    public var fauxItalic = false
+    public var smallCaps = false
+    public var strikethrough = false
     public init(_ text: String) { self.text = text }
+
+    enum CodingKeys: String, CodingKey {
+        case text, font, size, color, tracking, leading, baselineShift, allCaps, underline
+        case kerning, horizontalScale, verticalScale, fauxBold, fauxItalic, smallCaps, strikethrough
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? ""
+        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? d }
+        font = v(.font, font); size = v(.size, size); color = v(.color, color); tracking = v(.tracking, tracking)
+        leading = (try? c.decodeIfPresent(Double.self, forKey: .leading)) ?? nil
+        baselineShift = v(.baselineShift, baselineShift); allCaps = v(.allCaps, allCaps); underline = v(.underline, underline)
+        kerning = v(.kerning, kerning); horizontalScale = v(.horizontalScale, horizontalScale); verticalScale = v(.verticalScale, verticalScale)
+        fauxBold = v(.fauxBold, fauxBold); fauxItalic = v(.fauxItalic, fauxItalic); smallCaps = v(.smallCaps, smallCaps)
+        strikethrough = v(.strikethrough, strikethrough)
+    }
+
+    /// The run's character attributes without its text (runs with equal styles merge).
+    public var style: TextRun { var r = self; r.text = ""; return r }
+    public func sameStyle(_ o: TextRun) -> Bool { style == o.style }
 }
 
 public struct TextContent: Codable, Equatable, Hashable, Sendable {
@@ -500,8 +540,35 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     public var alignment: TextAlignment = .left
     /// Centre of the text's bounds on the canvas, with scale/rotation.
     public var transform: LayerTransform
+    // Paragraph panel and Type menu (phase 3); all optional in the file. Indents and spacing in points.
+    public var orientation: TextOrientation = .horizontal
+    public var antiAlias: TextAntiAlias = .sharp
+    public var indentLeft: Double = 0
+    public var indentRight: Double = 0
+    public var indentFirst: Double = 0
+    public var spaceBefore: Double = 0
+    public var spaceAfter: Double = 0
+    public var hyphenate = false
     public init(runs: [TextRun], transform: LayerTransform) { self.runs = runs; self.transform = transform }
     public var plainText: String { runs.map(\.text).joined() }
+    public var isParagraph: Bool { boxWidth != nil && boxHeight != nil }
+
+    enum CodingKeys: String, CodingKey {
+        case runs, boxWidth, boxHeight, alignment, transform
+        case orientation, antiAlias, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter, hyphenate
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        runs = (try? c.decodeIfPresent([TextRun].self, forKey: .runs)) ?? []
+        transform = try c.decode(LayerTransform.self, forKey: .transform)
+        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? d }
+        boxWidth = (try? c.decodeIfPresent(Double.self, forKey: .boxWidth)) ?? nil
+        boxHeight = (try? c.decodeIfPresent(Double.self, forKey: .boxHeight)) ?? nil
+        alignment = v(.alignment, alignment); orientation = v(.orientation, orientation); antiAlias = v(.antiAlias, antiAlias)
+        indentLeft = v(.indentLeft, indentLeft); indentRight = v(.indentRight, indentRight); indentFirst = v(.indentFirst, indentFirst)
+        spaceBefore = v(.spaceBefore, spaceBefore); spaceAfter = v(.spaceAfter, spaceAfter); hyphenate = v(.hyphenate, hyphenate)
+    }
 }
 
 public enum StrokeAlignment: String, Codable, CaseIterable, Sendable { case inside, center, outside }

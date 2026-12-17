@@ -69,61 +69,19 @@ enum LayerRaster {
 
     // MARK: Text
 
-    /// Core Text string for a text layer at the document's ppi (px = pt × ppi / 72).
-    static func attributed(_ t: TextContent, ppi: Double) -> NSAttributedString {
-        let k = CGFloat(ppi / 72)
-        let s = NSMutableAttributedString()
-        var align: CTTextAlignment
-        switch t.alignment {
-        case .left: align = .left
-        case .center: align = .center
-        case .right: align = .right
-        case .justify: align = .justified
-        }
-        for run in t.runs where !run.text.isEmpty {
-            let px = max(CGFloat(run.size) * k, 0.5)
-            let font = CTFontCreateWithName(run.font as CFString, px, nil)
-            var attrs: [NSAttributedString.Key: Any] = [
-                NSAttributedString.Key(kCTFontAttributeName as String): font,
-                NSAttributedString.Key(kCTForegroundColorAttributeName as String): color(run.color),
-                NSAttributedString.Key(kCTKernAttributeName as String): CGFloat(run.tracking / 1000) * px,
-            ]
-            if run.underline { attrs[NSAttributedString.Key(kCTUnderlineStyleAttributeName as String)] = CTUnderlineStyle.single.rawValue }
-            if run.baselineShift != 0 { attrs[NSAttributedString.Key(kCTBaselineOffsetAttributeName as String)] = CGFloat(run.baselineShift) * k }
-            var settings: [CTParagraphStyleSetting] = []
-            withUnsafeBytes(of: &align) { p in
-                settings.append(CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: p.baseAddress!))
-            }
-            var lead = CGFloat(run.leading ?? 0) * k
-            if run.leading != nil {
-                withUnsafeBytes(of: &lead) { p in
-                    settings.append(CTParagraphStyleSetting(spec: .minimumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: p.baseAddress!))
-                    settings.append(CTParagraphStyleSetting(spec: .maximumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: p.baseAddress!))
-                }
-            }
-            attrs[NSAttributedString.Key(kCTParagraphStyleAttributeName as String)] = CTParagraphStyleCreate(settings, settings.count)
-            s.append(NSAttributedString(string: run.allCaps ? run.text.uppercased() : run.text, attributes: attrs))
-        }
-        return s
-    }
+    /// The text's own size in px: the box for paragraph text, the measured lines for point text
+    /// (Photoshop's rules, see `TypeLayout`).
+    static func textSize(_ t: TextContent, ppi: Double) -> CGSize { TypeLayout.cached(t, ppi: ppi).size }
 
-    /// The text's own size in px: the box for paragraph text, the measured lines for point text.
-    static func textSize(_ t: TextContent, ppi: Double) -> CGSize {
-        if let w = t.boxWidth, let h = t.boxHeight { return CGSize(width: max(1, w), height: max(1, h)) }
-        let fs = CTFramesetterCreateWithAttributedString(attributed(t, ppi: ppi))
-        let s = CTFramesetterSuggestFrameSizeWithConstraints(fs, CFRange(location: 0, length: 0), nil,
-                                                             CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude), nil)
-        return CGSize(width: max(1, ceil(s.width) + 1), height: max(1, ceil(s.height)))
-    }
-
-    /// The text drawn at `r` raster px per content px, covering (0, 0, size).
-    static func text(_ t: TextContent, ppi: Double, size: CGSize, r: CGFloat) -> CIImage {
-        let w = Int((size.width * r).rounded(.up)), h = Int((size.height * r).rounded(.up))
+    /// The text drawn at `r` raster px per content px over `rect` (content px, top-left origin):
+    /// the box plus room for glyphs that overhang it. Drawn as vectors at that scale, so it stays
+    /// sharp however far the layer is scaled up.
+    static func text(_ t: TextContent, ppi: Double, rect: CGRect, r: CGFloat) -> CIImage {
+        let w = Int((rect.width * r).rounded(.up)), h = Int((rect.height * r).rounded(.up))
         guard let ctx = rgbaContext(w, h) else { return CIImage.empty() }
         ctx.scaleBy(x: r, y: r)
-        let fs = CTFramesetterCreateWithAttributedString(attributed(t, ppi: ppi))
-        let path = CGPath(rect: CGRect(origin: .zero, size: size), transform: nil)
-        CTFrameDraw(CTFramesetterCreateFrame(fs, CFRange(location: 0, length: 0), path, nil), ctx)
+        ctx.translateBy(x: -rect.minX, y: 0)
+        TypeLayout.cached(t, ppi: ppi).draw(in: ctx, flipHeight: rect.maxY)
         guard let cg = ctx.makeImage() else { return CIImage.empty() }
         return encoded(cg)
     }

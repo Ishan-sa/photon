@@ -193,9 +193,7 @@ struct PSMenus: Commands {
             Button("Flatten Image") { doc?.flatten() }
             }
         }
-        CommandMenu("Type") {
-            Button("Type tools come in phase 3") {}.disabled(true)
-        }
+        CommandMenu("Type") { TypeMenuItems(session: session) }   // type agent
         CommandMenu("Select") {
             Button("All") {
                 if editingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } else { doc?.selectAll() }
