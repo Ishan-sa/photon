@@ -86,6 +86,7 @@ struct LayersPanelBody: View {
                         .background(GeometryReader { g in
                             Color.clear.preference(key: RowFramesKey.self, value: [row.id: g.frame(in: .named(Self.space))])
                         })
+                    LayerEffectsRows(doc: doc, layer: row.layer, depth: row.depth)   // styles agent: Photoshop's effect rows
                 }
                 if rows.isEmpty {
                     Text(filters.isEmpty ? "No layers" : "No layers of this kind")
@@ -164,7 +165,7 @@ struct LayersPanelBody: View {
         HStack(spacing: 12) {
             Spacer(minLength: 0)
             Image(systemName: "link").foregroundStyle(.tertiary).help("Link layers (later)")
-            Image(systemName: "fx").foregroundStyle(.tertiary).help("Layer styles come in phase 3")
+            LayerStyleFXMenu(doc: doc)
             Button {
                 doc.addMaskButton(hide: LayerClick.modifiers.contains(.option))
             } label: { Image(systemName: "circle.square") }
@@ -452,11 +453,10 @@ struct DocLayerRow: View {
                 vectorThumbnail(v)
             }
             name.padding(.leading, 4)
-            Spacer(minLength: 2)
-            if !layer.styles.isEmpty {
-                Text("fx").font(.system(size: 10, weight: .semibold).italic()).foregroundStyle(Color(white: 0.75))
-                    .help("Layer styles")
-            }
+            // empty space: double-click opens the Layer Style dialog (Photoshop)
+            Color.clear.frame(minWidth: 2, maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                .onTapGesture(count: 2) { doc.openLayerStyle(layer: layer.id, blending: layer.styles.isEmpty) }
+            if !layer.styles.isEmpty { LayerFXBadge(doc: doc, layer: layer) }
             if layer.isBackground || layer.locks.all {
                 Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(Color(white: 0.7))
                     .onTapGesture(count: 2) { if layer.isBackground { doc.convertBackground() } }

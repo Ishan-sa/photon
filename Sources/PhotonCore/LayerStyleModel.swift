@@ -358,6 +358,19 @@ extension LayerStyle {
         }
     }
 
+    /// Sizes and distances × `k` (Image Size, previews).
+    public func scaled(by k: Double) -> LayerStyle {
+        switch self {
+        case .dropShadow(var x): x.distance *= k; x.size *= k; return .dropShadow(x)
+        case .innerShadow(var x): x.distance *= k; x.size *= k; return .innerShadow(x)
+        case .outerGlow(var x): x.size *= k; return .outerGlow(x)
+        case .innerGlow(var x): x.size *= k; return .innerGlow(x)
+        case .stroke(var x): x.width *= k; return .stroke(x)
+        case .bevel(var x): x.size *= k; x.soften *= k; return .bevel(x)
+        case .colorOverlay, .gradientOverlay: return self
+        }
+    }
+
     /// How far (px at 100%) the style reaches outside the layer's pixels.
     public var reach: Double {
         switch self {

@@ -120,6 +120,7 @@ struct PSMenus: Commands {
             Button("Duplicate Layer…") { doc?.duplicateSelected() }
             Button("Delete Layer") { doc?.deleteSelected() }
             Divider()
+            Menu("Layer Style") { LayerStyleMenuItems(doc: doc) }   // styles agent
             Menu("New Fill Layer") {
                 Button("Solid Color…") { doc?.newFillLayer(.solid(session.foreground)) }
                 Button("Gradient…") { doc?.newFillLayer(.gradient(GradientFill())) }
