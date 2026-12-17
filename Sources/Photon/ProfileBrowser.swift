@@ -51,7 +51,7 @@ struct BWMixControls: View {
 
     var body: some View {
         HStack {
-            Text("B&W Mix").font(.caption).foregroundStyle(.secondary)
+            GroupLabel(model: model, group: .bwMix, font: .caption)
             Spacer()
             Button("Auto") { model.change { $0.light.treatment.mix = Profiles.autoMix } }
                 .controlSize(.small).help("A starting mix: skin a little lighter, skies and foliage a little deeper")

@@ -243,6 +243,7 @@ public enum Tools {
         + DocPSDTools.all       // PSD export and import
         + DocActionTools.all    // actions
         + DocBlendTools.all     // blend modes
+        + ResetGroupTools.all   // Develop group resets (Reset Tone…)
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly

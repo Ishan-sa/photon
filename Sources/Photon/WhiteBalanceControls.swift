@@ -21,7 +21,7 @@ struct WhiteBalanceControls: View {
                 .buttonStyle(.borderless).controlSize(.small)
                 .help("White Balance Selector: click something that should be neutral grey")
                 .disabled(model.estimatingWB)
-            Text("WB").font(.callout)
+            GroupLabel(model: model, group: .whiteBalance, title: "WB", font: .callout, primary: true)
             Spacer()
             if model.estimatingWB { ProgressView().controlSize(.mini) }
             Picker("", selection: Binding(get: { light.whiteBalanceMode(isRAW: isRAW) }, set: { model.setWhiteBalance($0) })) {

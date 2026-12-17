@@ -8,6 +8,8 @@ import PhotonCore
 ///   --lr-right-click x,y          a real right-click (window points, top-left origin): prints the menu that opens
 ///   --lr-click x,y[:2]            a real left click (or double-click) at a window point (repeatable)
 ///   --lr-mods opt|cmd|shift       modifiers held for --lr-click
+///   --lr-queue                    --lr-click through the app's event queue (its monitors see it: double-click resets)
+///   --lr-option                   ⌥ goes down (and stays): Lightroom's "Reset Tone" labels
 enum LRMouseHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
         func values(_ flag: String) -> [String] { a.indices.filter { a[$0] == flag && $0 + 1 < a.count }.map { a[$0 + 1] } }
@@ -32,6 +34,11 @@ enum LRMouseHarness {
         case "shift": .shift
         default: []
         }
+        if a.contains("--lr-option") {
+            flags(.option)
+            try? await Task.sleep(for: .milliseconds(400))
+            print("option held:", ModifierState.shared.option)
+        }
         for spec in values("--lr-click") {
             let parts = spec.split(separator: ":")
             let n = parts[0].split(separator: ",").compactMap { Double($0) }
@@ -44,6 +51,15 @@ enum LRMouseHarness {
             let n = p.split(separator: ",").compactMap { Double($0) }
             if n.count == 2 { await rightClick(at: CGPoint(x: n[0], y: n[1])) }
         }
+    }
+
+    /// ⌥ (or any modifiers) going down, as the keyboard sends it; [] lets go.
+    @MainActor static func flags(_ f: NSEvent.ModifierFlags) {
+        guard let w = window, let e = NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: f,
+                                                       timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                                       context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false,
+                                                       keyCode: 58) else { return }
+        NSApp.postEvent(e, atStart: false)
     }
 
     /// The menu for a harness target name.
@@ -85,7 +101,7 @@ enum LRMouseHarness {
                                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
                                               context: nil, eventNumber: 0, clickCount: c, pressure: 1) {
                     // straight to the window, like --drag: SwiftUI's gestures skip queued clicks on a window that isn't key
-                    if mods.isEmpty { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) }
+                    if mods.isEmpty, !CommandLine.arguments.contains("--lr-queue") { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) }
                 }
             }
         }

@@ -9,7 +9,7 @@ struct EffectsSection: View {
 
     var body: some View {
         PanelSection(title: "Effects", reset: { model.change { $0.effects = EffectsParams() } }) {
-            Text("Post-Crop Vignetting").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            GroupLabel(model: model, group: .vignette)
             SliderRow(model: model, title: "Amount", key: \.effects.vignetteAmount, range: -100...100)
             Group {
                 SliderRow(model: model, title: "Midpoint", key: \.effects.vignetteMidpoint, range: 0...100, defaultValue: 50)
@@ -21,7 +21,7 @@ struct EffectsSection: View {
                 .disabled(fx.vignetteAmount >= 0)
                 .help("Keeps bright areas bright under a darkening vignette")
             Divider()
-            Text("Grain").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            GroupLabel(model: model, group: .grain)
             SliderRow(model: model, title: "Amount", key: \.effects.grainAmount, range: 0...100)
             Group {
                 SliderRow(model: model, title: "Size", key: \.effects.grainSize, range: 0...100, defaultValue: 25)

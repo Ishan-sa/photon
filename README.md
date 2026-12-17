@@ -238,6 +238,7 @@ To run it from a build instead, use `swift build -c release --product photon-mcp
 | `list_copies` / `create_copy` / `remove_copy` | `copies <photo>` / `create-copy <photo> [--from original]` / `remove-copy <photo.copy-N>` | Virtual copies; every tool takes a copy's id (`photo.jpg.copy-1`) as the photo |
 | `list_snapshots` / `create_snapshot` / `apply_snapshot` / `delete_snapshot` | `snapshots`, `create-snapshot <photo> [name]`, `apply-snapshot <photo> <name>`, `delete-snapshot` | Named versions of all settings, kept in the sidecar |
 | `reset` | `reset <photo>` | Remove all edits; a sidecar that holds snapshots stays, with default settings |
+| `reset_group` | `reset-group <photo> <group>` | Reset one Develop group (tone, presence, whiteBalance, hue, saturation, luminance, bwMix, sharpening, noiseReduction, vignette, grain, region), like Lightroom's ⌥-click on its label |
 
 `photon-cli <command> --help` shows each command's options.
 

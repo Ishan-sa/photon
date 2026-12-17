@@ -253,7 +253,7 @@ struct BasicSection: View {
             WhiteBalanceControls(model: model)
             Divider()
             HStack {
-                Text("Tone").font(.caption).foregroundStyle(.secondary)
+                GroupLabel(model: model, group: .tone, font: .caption)
                 Spacer()
                 Button("Auto") { model.autoTone() }.controlSize(.small).help("Set the tone sliders for this photo")
             }
@@ -264,6 +264,7 @@ struct BasicSection: View {
             SliderRow(model: model, title: "Whites", key: \.light.whites, range: -100...100)
             SliderRow(model: model, title: "Blacks", key: \.light.blacks, range: -100...100)
             Divider()
+            GroupLabel(model: model, group: .presence, font: .caption)
             SliderRow(model: model, title: "Texture", key: \.light.texture, range: -100...100)
             SliderRow(model: model, title: "Clarity", key: \.light.clarity, range: -100...100)
             SliderRow(model: model, title: "Dehaze", key: \.light.dehaze, range: -100...100)
@@ -388,6 +389,7 @@ struct HSLSection: View {
     private var colorMixer: some View {
         PanelSection(title: "HSL / Color", reset: { model.change { $0.hsl = HSLParams() } }) {
             FitSegmented(selection: $tab, labels: tabs, short: ["Hue", "Sat", "Lum"])
+            GroupLabel(model: model, group: [DevelopGroup.hue, .saturation, .luminance][min(max(tab, 0), 2)])
             ForEach(ColorBand.allCases) { band in
                 SliderRow(model: model, title: band.label, key: key(band), range: -100...100, dot: band.swatch)
             }
@@ -413,13 +415,13 @@ struct DetailSection: View {
                 Label("Zoom to 100% (⌘1) to judge sharpening and noise.", systemImage: "magnifyingglass")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Text("Sharpening").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            GroupLabel(model: model, group: .sharpening)
             SliderRow(model: model, title: "Amount", key: \.detail.sharpenAmount, range: 0...150)
             SliderRow(model: model, title: "Radius", key: \.detail.sharpenRadius, range: 0.5...3, step: 0.1, decimals: 1, defaultValue: 1)
             SliderRow(model: model, title: "Detail", key: \.detail.sharpenDetail, range: 0...100, defaultValue: 25)
             SliderRow(model: model, title: "Masking", key: \.detail.sharpenMasking, range: 0...100)
             Divider()
-            Text("Noise Reduction").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            GroupLabel(model: model, group: .noiseReduction)
             SliderRow(model: model, title: "Luminance", key: \.detail.noiseLuminance, range: 0...100)
             SliderRow(model: model, title: "Color", key: \.detail.noiseColor, range: 0...100)
         }

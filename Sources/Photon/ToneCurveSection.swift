@@ -38,7 +38,7 @@ struct ToneCurveSection: View {
     @ViewBuilder private var parametric: some View {
         ParametricCurvePreview(params: p)
         HStack {
-            Text("Region").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            GroupLabel(model: model, group: .region)
             Spacer()
             Button("Reset") {
                 model.change {
