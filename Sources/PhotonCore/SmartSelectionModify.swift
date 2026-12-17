@@ -191,7 +191,9 @@ public enum SelectionMorphology {
                     var acc: Float = 0
                     for i in -r...r { acc += t[min(h - 1, max(0, i)) * w + x] }
                     for y in 0..<h {
-                        o[y * w + x] = acc * k
+                        // sliding sums leave ±1e-7 residue: snap it so empty stays exactly empty
+                        let v = acc * k
+                        o[y * w + x] = v < 1e-5 ? 0 : v > 1 - 1e-5 ? 1 : v
                         acc += t[min(h - 1, y + r + 1) * w + x] - t[max(0, y - r) * w + x]
                     }
                 }

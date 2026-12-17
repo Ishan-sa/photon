@@ -156,11 +156,12 @@ struct SmartSelectionTests {
         #expect(s[140, 100] == 0)
         let b = s.bounds(threshold: 0.5)!
         #expect(abs(b.minX - 30) <= 2 && abs(b.maxX - 90) <= 2)
-        // a second dab on the background selects the background, not the disc
+        // a dab on the background selects the background around it (as far as its reach), not the disc
         q.reset()
-        q.addDab(x: 140, y: 20, radius: 6)
+        q.addDab(x: 110, y: 60, radius: 6)
         let bg = q.finish()
-        #expect(bg[150, 110] == 1 && bg[60, 60] == 0)
+        #expect(bg[140, 60] == 1 && bg[100, 30] == 1)
+        #expect(bg[60, 60] == 0 && bg[85, 60] == 0)
     }
 
     @Test func bitmapsRoundTripThroughCoreImageTopRowFirst() {
