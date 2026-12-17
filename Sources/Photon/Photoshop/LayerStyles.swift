@@ -566,9 +566,10 @@ extension PSHarness {
     /// --ps-global-light a[,alt]    the document's Global Light
     /// --ps-blend-if ch:this|under:bl,bh,wl,wh   Blend If on the active layer (ch gray/red/green/blue)
     /// --ps-style-copy-to <name>    Copy Layer Style from the active layer, paste onto <name>
-    /// --ps-blending k=v[,k=v…]     Advanced Blending on the active layer (keys as `doc set`:
+    /// --ps-blending k=v[,k=v…]     Blending Options on the active layer (keys as `doc set`:
     ///                               channels, knockout, blend-interior, blend-clipped,
-    ///                               transparency-shapes, mask-hides-effects, vector-mask-hides-effects)
+    ///                               transparency-shapes, mask-hides-effects, vector-mask-hides-effects;
+    ///                               and fill, opacity, blend as --ps-layer-set)
     /// --ps-style-drag from>to[>copy][>n]  drag layer from's fx icon (or its effect n, from 1)
     ///                               onto layer to, as in the Layers panel (copy: ⌥ held)
     /// --ps-hide-effects            Hide All Effects
@@ -618,14 +619,17 @@ extension PSHarness {
                     doc.select([target.id]); doc.pasteLayerStyle(); doc.select(keep)
                 }
             case "--ps-blending":
-                guard let v, let id = doc.activeLayerID, var b = doc.document.layer(id)?.blending else { break }
+                // Advanced Blending keys, or any layer key (fill=0.3, blend=hardMix…) as --ps-layer-set takes
+                guard let v, let id = doc.activeLayerID, var l = doc.document.layer(id) else { break }
                 for kv in v.split(separator: ",") {
                     let p = kv.split(separator: "=", maxSplits: 1).map(String.init)
                     guard p.count == 2 else { continue }
-                    do { try b.set(p[0], p[1]) } catch { print("ps-blending:", error) }
+                    do {
+                        if AdvancedBlending.key(p[0]) != nil { try l.blending.set(p[0], p[1]) } else { try DocumentLayerOps.set(p[0], p[1], on: &l) }
+                    } catch { print("ps-blending:", error) }
                 }
-                let nb = b
-                doc.change(label: "Blending Options") { $0.update(id) { $0.blending = nb } }
+                let nl = l
+                doc.change(label: "Blending Options") { $0.update(id) { $0 = nl } }
             case "--ps-style-drag":
                 let p = (v ?? "").split(separator: ">").map(String.init)
                 guard p.count >= 2, let from = doc.document.allLayers.last(where: { $0.name == p[0] }),
