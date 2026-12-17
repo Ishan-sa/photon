@@ -28,6 +28,23 @@ import SwiftUI
     }
 }
 
+extension TransformDebugRender {
+    /// --ps-sheet-png imageSize|canvasSize:out.png — the sheet drawn offscreen (real AppKit controls).
+    static func writeSheet(_ spec: String, doc: DocumentModel) {
+        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return }
+        let view: AnyView = parts[0] == "canvasSize" ? AnyView(CanvasSizeSheet(doc: doc)) : AnyView(ImageSizeSheet(doc: doc))
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark).background(Color(white: 0.18)))
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.frame = CGRect(origin: .zero, size: host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
+        print("ps-sheet-png:", parts[1])
+    }
+}
+
 /// The canvas and each placed layer's turned box, labelled.
 private struct LayerSketch: View {
     let doc: PhotonDocument

@@ -521,6 +521,7 @@ extension PSHarness {
         // Simulated pointer drags through the current tool, canvas px: x1,y1,x2,y2[,shift|option|command…]
         for v in values(a, "--ps-tx-drag") { simulateDrag(v, doc: doc, session: session) }
         for v in values(a, "--ps-tx-key") { simulateKey(v, doc: doc, session: session) }
+        if let v = value(a, "--ps-sheet-png") { TransformDebugRender.writeSheet(v, doc: doc) }
         if let out = value(a, "--ps-transform-png") { TransformDebugRender.write(doc: doc, session: session, to: URL(fileURLWithPath: out)) }
         print("ps-transform:", "\(doc.document.canvas.width)x\(doc.document.canvas.height)",
               doc.document.allLayers.compactMap { l in
