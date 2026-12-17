@@ -113,9 +113,18 @@ struct DocumentMaskGestureTests {
         }
         #expect(worst < 0.08, "unlinked mask differs by \(worst)")
         // moving the layer now leaves the mask where it was on the canvas
+        let unmoved = maskOnCanvas(after)
         after.content.transform?.x += 50
+        #expect(maxDiff(maskOnCanvas(after), unmoved) == 0)
+        // and the compositor agrees
         doc.update(l.id) { $0 = after }
-        #expect(maxDiff(maskOnCanvas(doc.layer(l.id)!), maskOnCanvas(after)) == 0)
+        let r = try #require(renderer.maskImage(l.id, in: doc, scale: 1))
+        var bad: [String] = []
+        for y in stride(from: 5, to: 400, by: 40) { for x in stride(from: 5, to: 600, by: 40) {
+            let p = CGPoint(x: x, y: y); let a = sample(r, p), b = sample(unmoved, p)
+            if abs(a - b) > 0.05 { bad.append("\(x),\(y): \(a) vs \(b)") }
+        } }
+        #expect(bad.isEmpty, "compositor's unlinked mask differs: \(bad.prefix(12))")
     }
 
     @Test func frozenRastersAreReRenderedIntoTheOtherSpace() throws {
