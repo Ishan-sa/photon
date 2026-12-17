@@ -57,7 +57,7 @@ struct DocumentMaskTests {
         #expect(DocumentMaskSpace(layer: DocLayer(.adjustment(.invert)), canvas: canvas).isCanvas)
     }
 
-    @Test func linkedMaskRendersWhereItWasPainted() {
+    @Test func linkedMaskRendersWhereItWasPainted() throws {
         var layer = imageLayer()
         let space = DocumentMaskSpace(layer: layer, canvas: canvas)
         // hide the whole layer, then paint back a dot at canvas (300, 120)
@@ -68,6 +68,14 @@ struct DocumentMaskTests {
         #expect(sample(img, CGPoint(x: 300, y: 120), canvasHeight: 400) > 0.9)       // painted
         #expect(sample(img, CGPoint(x: 300, y: 260), canvasHeight: 400) < 0.1)       // inside the layer, hidden
         #expect(sample(img, CGPoint(x: 50, y: 200), canvasHeight: 400) > 0.9)        // outside the layer: reveals
+        // rendered whole (not pixel by pixel), outside the layer still reveals: Core Image moves
+        // the transform into the mask's kernels, which are opaque black outside their extent
+        let cg = try #require(MaskRaster.cgImage(img))
+        let whole = MaskRaster.ciImage(cg)
+        #expect(sample(whole, CGPoint(x: 5, y: 5), canvasHeight: 400) > 0.9)
+        #expect(sample(whole, CGPoint(x: 595, y: 395), canvasHeight: 400) > 0.9)
+        #expect(sample(whole, CGPoint(x: 300, y: 120), canvasHeight: 400) > 0.9)
+        #expect(sample(whole, CGPoint(x: 300, y: 260), canvasHeight: 400) < 0.1)
         // at half scale the dot is still in the same place on the canvas
         let half = DocumentMasks.render(layer.mask!, layer: layer, canvas: canvas, scale: 0.5, base: nil, package: nil)
         #expect(sample(half, CGPoint(x: 150, y: 60), canvasHeight: 200) > 0.9)

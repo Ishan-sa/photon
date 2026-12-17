@@ -221,8 +221,14 @@ public enum DocumentMasks {
                 src = CIImage(color: .black).cropped(to: maskRect)
             }
             let m = MaskRenderer.render(lm.mask, base: src, subject: { SubjectMasker.mask(for: src, key: key) }, key: key, rasters: rasters)
-            // outside the content: reveal (the layer has no pixels there anyway)
-            out = m.transformed(by: toCanvas).composited(over: CIImage(color: .white)).cropped(to: canvasRect)
+            // Outside the content: reveal (the layer has no pixels there anyway). The mask's own
+            // kernels are opaque everywhere once Core Image moves the transform into them, so
+            // the content's outline is its own plain image, used as the blend mask.
+            let region = CIImage(color: .white).cropped(to: maskRect).transformed(by: toCanvas)
+            out = m.transformed(by: toCanvas).applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: CIImage(color: .white),
+                kCIInputMaskImageKey: region.composited(over: CIImage(color: .black)),
+            ]).cropped(to: canvasRect)
         }
         if lm.feather > 0 {
             out = out.clampedToExtent().applyingGaussianBlur(sigma: lm.feather * Double(scale)).cropped(to: canvasRect)
@@ -249,5 +255,34 @@ public enum DocumentMasks {
         // the item is on at the start: paint toward the foreground there
         let op: MaskOp = f > b ? .add : f < b ? .subtract : paint(foreground).op
         m.items.append(MaskItem(op, shape))
+    }
+}
+
+extension DocumentMasks {
+    nonisolated(unsafe) static let sampleContext = CIContext(options: [.cacheIntermediates: false])
+
+    /// The average colour of `img` in a `radius` px square around `p` (Core Image coordinates),
+    /// gamma-encoded like the colour-range kernel expects.
+    public static func sampleColor(_ img: CIImage, at p: CGPoint, radius: CGFloat = 3) -> RGB {
+        let r = CGRect(x: p.x - radius, y: p.y - radius, width: 2 * radius + 1, height: 2 * radius + 1).intersection(img.extent)
+        guard !r.isEmpty else { return .white }
+        let f = CIFilter(name: "CIAreaAverage")!
+        f.setValue(img, forKey: kCIInputImageKey)
+        f.setValue(CIVector(cgRect: r), forKey: kCIInputExtentKey)
+        var px = [Float](repeating: 0, count: 4)
+        sampleContext.render(f.outputImage!, toBitmap: &px, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                             format: .RGBAf, colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB)!)
+        func enc(_ v: Float) -> Double { pow(min(max(Double(v), 0), 1), 1 / 2.2) }
+        return RGB(enc(px[0]), enc(px[1]), enc(px[2]))
+    }
+
+    /// True if rendering `m` needs the image under it (luminance, colour range, live AI items).
+    public static func readsImage(_ m: Mask) -> Bool {
+        m.items.contains { item in
+            switch item.shape {
+            case .stroke, .linear, .radial, .path, .raster: false
+            default: true
+            }
+        }
     }
 }
