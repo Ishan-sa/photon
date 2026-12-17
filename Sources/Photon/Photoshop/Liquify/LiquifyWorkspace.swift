@@ -131,7 +131,8 @@ final class LiquifyPanel: NSPanel {
 
     // MARK: Keys
 
-    /// This window's keys, before the menus and Photoshop mode's own handler.
+    /// This window's keys, before the menus. Photoshop mode's own handler (PSKeys) also sends every
+    /// key here while Liquify is open, so the document underneath never sees them (it's modal).
     private func installMonitors() {
         let keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] e in
             guard let self, e.window === self.panel else { return e }
@@ -144,7 +145,7 @@ final class LiquifyPanel: NSPanel {
         let m = model
         if e.type == .flagsChanged { m.altDown = e.modifierFlags.contains(.option); return false }
         let down = e.type == .keyDown
-        if panel.firstResponder is NSTextView { return false }             // typing in a Properties field
+        if e.window === panel, panel.firstResponder is NSTextView { return false }   // typing in a Properties field
         let mods = e.modifierFlags.intersection([.command, .option, .control])
         let shift = e.modifierFlags.contains(.shift)
         if e.keyCode == 49 {                                               // space: hold for the hand
@@ -161,7 +162,8 @@ final class LiquifyPanel: NSPanel {
             case "-": m.zoomStep(-1)
             case "0": m.fit()
             case "1": m.setZoom(1 / PSView.backing)
-            case "q", "w", "h", "`": return false                          // quit, close, hide, window cycling
+            case "q", "h", "`": return false                               // quit, hide, window cycling
+            case "w": return e.window !== panel                            // ⌘W closes Liquify (Cancel), never the document
             default: break
             }
             return true

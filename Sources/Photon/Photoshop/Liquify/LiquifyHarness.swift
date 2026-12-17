@@ -13,12 +13,23 @@ import PhotonCore
 ///   --ps-liquify-view mesh,mask,backdrop,noimage   --ps-liquify-zoom fit|<pct>   --ps-liquify-tool <name>
 ///   --snapshot out.png               with the workspace open, also writes out.liquify.png
 ///   --ps-liquify-ok | --ps-liquify-cancel
+///   --ps-liquify-keys "shift+cmd+x;s;…"   real key events, first (⇧⌘X opens it; then tool keys, ⌘Z…)
 extension PSHarness {
     static func liquify(_ a: [String], session: DocumentSession) async {
         guard a.contains(where: { $0.hasPrefix("--ps-liquify") }), let doc = session.active else { return }
         if a.contains("--ps-liquify") { LiquifyWorkspace.open(in: doc) }
         if let n = value(a, "--ps-liquify-edit").flatMap(Int.init), let id = doc.activeLayerID {
             LiquifyWorkspace.edit(layer: id, index: n - 1, in: doc)
+        }
+        if let spec = value(a, "--ps-liquify-keys") {
+            for k in spec.split(separator: ";").map(String.init) {
+                await press(k)
+                try? await Task.sleep(for: .milliseconds(150))
+                let m = LiquifyWorkspace.current?.model
+                print("ps-liquify-key:", k, "→ open:", LiquifyWorkspace.isOpen, "tool:", m?.tool.rawValue ?? "-",
+                      "brush:", m.map { Int($0.brush.size) } ?? 0, "undo:", m?.canUndo ?? false, "mesh:", m?.mesh.summary ?? "-",
+                      "doc tool:", session.tool.rawValue, "history:", doc.historyLabels)
+            }
         }
         guard let w = LiquifyWorkspace.current else { report(doc); return }
         let m = w.model
