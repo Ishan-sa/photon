@@ -18,12 +18,12 @@ extension PSTool {
         case .spotHealing: "Paint over spots: it fills from around them."
         case .healing: "⌥-click a source, then paint to blend its texture in."
         case .remove: "Paint over something to make it disappear."
-        case .brush: "Paint on the active layer's mask with the foreground colour."
-        case .pencil: "Hard-edged painting."
+        case .brush: "Paint with the foreground colour: on a pixel layer, or its mask when targeted. ⌥ picks a colour."
+        case .pencil: "Hard-edged, aliased painting with the foreground colour."
         case .cloneStamp: "⌥-click a source, then paint to copy it exactly."
-        case .eraser: "Paint to hide parts of the active layer's mask."
-        case .gradient: "Drag to fade the active layer's mask in a straight line."
-        case .paintBucket: "Click to fill similar colours."
+        case .eraser: "Erase a pixel layer's paint. On a smart object it erases non-destructively."
+        case .gradient: "Drag to draw a foreground-to-background gradient, or to fade the targeted mask."
+        case .paintBucket: "Click to fill similar colours with the foreground colour."
         case .pen, .freeformPen: "Draw paths with anchor points and curves."
         case .addAnchor, .deleteAnchor, .convertPoint: "Edit a path's anchor points."
         case .type, .verticalType: "Click for point text, drag for a paragraph."
@@ -48,6 +48,7 @@ struct PSToolBar: View {
     private var chrome: PSChromeState { .shared }
 
     var body: some View {
+        let _ = PaintOptions.install()          // painting tools' options bars
         VStack(spacing: 2) {
             ForEach(Array(PSTool.groups.enumerated()), id: \.offset) { i, group in
                 if [1, 4, 6, 11, 15].contains(i) { Rectangle().fill(Color.white.opacity(0.08)).frame(width: 22, height: 1).padding(.vertical, 3) }
@@ -200,11 +201,11 @@ struct PSColorSwatches: View {
         VStack(spacing: 3) {
             ZStack(alignment: .topLeading) {
                 chip(session.background).offset(x: 9, y: 9)
-                    .onTapGesture { PSColorPanel.edit(\.background, session: session) }
-                    .help("Background colour")
+                    .onTapGesture { session.sheet = .colorPicker(foreground: false) }
+                    .help("Background colour: click for the Color Picker")
                 chip(session.foreground)
-                    .onTapGesture { PSColorPanel.edit(\.foreground, session: session) }
-                    .help("Foreground colour")
+                    .onTapGesture { session.sheet = .colorPicker(foreground: true) }
+                    .help("Foreground colour: click for the Color Picker")
             }
             .frame(width: 27, height: 27, alignment: .topLeading)
             HStack(spacing: 5) {

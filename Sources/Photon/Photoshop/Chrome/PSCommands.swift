@@ -278,6 +278,7 @@ struct PSMenus: Commands {
         }
         // the active tool first (Return commits, Esc cancels…)
         if let h = CanvasTools.handler(for: session.tool, doc: doc), h.key(e, doc: doc, session: session) { return true }
+        if PaintKeys.handle(e, doc: doc, session: session) { return true }          // 1…0: tool or layer opacity (⇧: flow / Fill)
         switch e.keyCode {
         case 123, 124, 125, 126:                                                   // arrows nudge with Move / Free Transform
             let step: Double = shift ? 10 : 1
