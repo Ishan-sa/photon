@@ -215,7 +215,9 @@ extension DocumentModel {
     }
 
     /// Select ▸ Color Range… on the composite.
-    func colorRangeSelect(mode: ColorRangeSelect.Mode, add: [RGB], subtract: [RGB], fuzziness: Double, invert: Bool) async {
+    /// With `intoMask` (opened from the mask's Properties) the result becomes the active layer's mask instead.
+    func colorRangeSelect(mode: ColorRangeSelect.Mode, add: [RGB], subtract: [RGB], fuzziness: Double, invert: Bool,
+                          intoMask: Bool = false) async {
         let st = SmartSelectionState.shared
         guard st.busy == nil else { return }
         st.busy = "Color Range"
@@ -231,7 +233,8 @@ extension DocumentModel {
         case .failure(let e): DocumentSession.shared.alert = e.localizedDescription
         case .success(let (id, empty)):
             if empty { DocumentSession.shared.alert = "No pixels are more than 50% selected."; return }
-            setSelection(SmartSelectionEngine.mask(id), op: .replace, label: "Color Range")
+            if intoMask { applySelectionToMask(SmartSelectionEngine.mask(id), label: "Color Range") }
+            else { setSelection(SmartSelectionEngine.mask(id), op: .replace, label: "Color Range") }
         }
     }
 }

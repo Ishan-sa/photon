@@ -9,7 +9,7 @@ extension PSHarness {
     ///   --ps-quick-preview x1,y1,x2,y2[,…][,size=N]              the same stroke left mid-drag (live region shows)
     ///   --ps-modify expand:10|contract:10|feather:8|smooth:4|border:6
     ///   --ps-select-subject  --ps-select-sky  --ps-object-select x,y,w,h
-    ///   --ps-color-range #hex[,fuzziness][,invert]  or  highlights|midtones|shadows|skin[,fuzziness]
+    ///   --ps-color-range #hex[,fuzziness][,invert][,mask]   (mask: into the active layer's mask, as from Properties)  or  highlights|midtones|shadows|skin[,fuzziness]
     ///   --ps-color-range-sheet  --ps-modify-sheet <kind>      open the sheets
     ///   --ps-smart-sheets-png <file> both sheets drawn side by side in a dark panel (to check their layout)
     ///   --ps-selection-png <file>    the selection as a grey PNG (≤ 2048 px)
@@ -74,7 +74,8 @@ extension PSHarness {
                 if mode == .sampled { guard let c = hexColor(first) else { continue }; add = [c] }
                 let fuzz = nums.first ?? st.fuzziness
                 let t0 = Date()
-                await doc.colorRangeSelect(mode: mode, add: add, subtract: [], fuzziness: fuzz, invert: parts.contains("invert"))
+                await doc.colorRangeSelect(mode: mode, add: add, subtract: [], fuzziness: fuzz, invert: parts.contains("invert"),
+                                           intoMask: parts.contains("mask"))
                 await report("color range \(arg) in \(ms(t0))", doc)
             case "--ps-color-range-sheet":
                 session.sheet = .colorRange

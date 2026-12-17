@@ -22,6 +22,9 @@ struct ColorRangeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Color Range").font(.headline)
+            if doc.maskToolState.colorRangeForMask, let l = doc.activeLayer {
+                Text("OK puts the range into “\(l.name)”'s mask.").font(.caption).foregroundStyle(.secondary)
+            }
             HStack {
                 Text("Select:").frame(width: 70, alignment: .trailing)
                 Picker("", selection: $st.colorRangeMode) {
@@ -48,7 +51,7 @@ struct ColorRangeSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     Button("OK") { apply() }.keyboardShortcut(.defaultAction).frame(width: 90)
-                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).frame(width: 90)
+                    Button("Cancel") { doc.maskToolState.colorRangeForMask = false; dismiss() }.keyboardShortcut(.cancelAction).frame(width: 90)
                     Divider().frame(width: 90)
                     HStack(spacing: 4) {
                         samplerButton(.pick, "eyedropper", "Pick a colour (replaces the samples)")
@@ -66,6 +69,7 @@ struct ColorRangeSheet: View {
         .padding(18)
         .frame(width: 520)
         .task { await load() }
+        .onDisappear { doc.maskToolState.colorRangeForMask = false }   // closed any other way
     }
 
     private var preview: some View {
@@ -142,10 +146,13 @@ struct ColorRangeSheet: View {
 
     private func apply() {
         let st = self.st, doc = self.doc
+        // opened from the mask's Properties: OK writes the mask (the flag is spent either way)
+        let intoMask = doc.maskToolState.colorRangeForMask
+        doc.maskToolState.colorRangeForMask = false
         dismiss()
         Task {
             await doc.colorRangeSelect(mode: st.colorRangeMode, add: st.colorSamples, subtract: st.colorSubtract,
-                                       fuzziness: st.fuzziness, invert: st.colorRangeInvert)
+                                       fuzziness: st.fuzziness, invert: st.colorRangeInvert, intoMask: intoMask)
         }
     }
 
