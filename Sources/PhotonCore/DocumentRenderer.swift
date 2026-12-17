@@ -115,6 +115,15 @@ public final class DocumentRenderer: @unchecked Sendable {
         return t.bounds(content: contentSize(of: l, in: doc))
     }
 
+    /// Raster px per content px for type: quarter-octave steps up to 8× (so scaled-up text is
+    /// drawn, not enlarged), kept under about 24 megapixels.
+    static func textBucket(_ r: CGFloat, area: CGFloat) -> CGFloat {
+        guard r.isFinite, r > 0 else { return 1 }
+        let k = pow(2, (log2(r) * 4).rounded(.up) / 4)
+        let cap = (24_000_000 / max(area, 1)).squareRoot()
+        return max(min(k, 8, max(cap, 1.0 / 256)), 1.0 / 256)
+    }
+
     static func shapeContentSize(_ s: ShapeContent) -> CGSize {
         let b = s.path.bounds
         return CGSize(width: max(b.width, 1), height: max(b.height, 1))
@@ -582,14 +591,18 @@ final class DocumentRenderPass {
             return Raster(image: img, rect: CGRect(origin: .zero, size: size), size: size, transform: p.transform, own: nil)
 
         case .text(let t):
-            let size = LayerRaster.textSize(t, ppi: doc.canvas.ppi)
+            // vector type: drawn at the scale it is shown at (above 100% too), never resampled up
+            let lay = TypeLayout.cached(t, ppi: doc.canvas.ppi)
+            let size = lay.size, rect = lay.rasterRect
+            let rt = DocumentRenderer.textBucket(need, area: rect.width * rect.height)
+            var key = t
+            key.transform = LayerTransform(x: 0, y: 0)
             var hh = Hasher()
-            hh.combine("text"); hh.combine(t.runs); hh.combine(t.boxWidth); hh.combine(t.boxHeight); hh.combine(t.alignment)
-            hh.combine(doc.canvas.ppi); hh.combine(rb)
-            let img = drawn(hh.finalize(), cost: Int(size.width * size.height * rb * rb * 4)) {
-                LayerRaster.text(t, ppi: doc.canvas.ppi, size: size, r: rb)
+            hh.combine("text"); hh.combine(key); hh.combine(doc.canvas.ppi); hh.combine(rt)
+            let img = drawn(hh.finalize(), cost: Int(rect.width * rect.height * rt * rt * 4)) {
+                LayerRaster.text(t, ppi: doc.canvas.ppi, rect: rect, r: rt)
             }
-            return Raster(image: img, rect: CGRect(origin: .zero, size: size), size: size, transform: t.transform, own: nil)
+            return Raster(image: img, rect: rect, size: size, transform: t.transform, own: nil)
 
         case .shape(let sh):
             let size = DocumentRenderer.shapeContentSize(sh)
