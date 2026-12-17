@@ -36,9 +36,9 @@ extension DocumentSession {
         p.canChooseDirectories = true            // `.photon` is a folder until the bundle registers it
         p.allowsMultipleSelection = true
         p.treatsFilePackagesAsDirectories = false
-        p.allowedContentTypes = [DocumentPackage.contentType, .image, .rawImage]
+        p.allowedContentTypes = [DocumentPackage.contentType, Self.psdType, .image, .rawImage]
         p.prompt = "Open"
-        p.message = "Choose a Photon document, or a photo to make a document from"
+        p.message = "Choose a Photon document, a Photoshop file, or a photo to make a document from"
         if let dir = library?.folder { p.directoryURL = dir }
         guard p.runModal() == .OK else { return }
         for url in p.urls { open(url) }
@@ -63,6 +63,8 @@ extension DocumentSession {
             } catch {
                 alert = error.localizedDescription
             }
+        } else if Self.isPSD(url) {
+            openPSD(url)                         // PSD agent: Photoshop files become documents beside them
         } else if DocumentFactory.isPhoto(url) {
             let settings = ((try? Sidecar.load(for: url)) ?? nil) ?? EditSettings()
             makeDocument(fromPhoto: url, settings: settings)
@@ -77,7 +79,7 @@ extension DocumentSession {
         let photoshop = WorkspaceController.shared.mode == .photoshop
         var rest: [URL] = []
         for u in urls {
-            if u.pathExtension.lowercased() == DocumentPackage.pathExtension || (photoshop && DocumentFactory.isPhoto(u)) {
+            if u.pathExtension.lowercased() == DocumentPackage.pathExtension || Self.isPSD(u) || (photoshop && DocumentFactory.isPhoto(u)) {
                 open(u)
             } else {
                 rest.append(u)
@@ -281,6 +283,9 @@ extension DocumentSession {
     /// or centred on `point` in canvas px); the last one is selected and starts in Free Transform.
     /// Filmstrip drags pass photo ids: a virtual copy places its master with the copy's settings.
     func place(_ files: [URL], into doc: DocumentModel, at point: CGPoint?) {
+        for f in files where Self.isPSD(f) { openPSD(f) }   // a dropped .psd opens as its own document
+        let files = files.filter { !Self.isPSD($0) }
+        guard !files.isEmpty else { return }
         var layers: [DocLayer] = []
         var failed: [String] = []
         for f in files {

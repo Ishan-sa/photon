@@ -3,7 +3,8 @@ import PhotonCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// File ▸ Export ▸ Export As… (⌥⇧⌘W): the flattened document as JPEG, PNG, TIFF or HEIC.
+/// File ▸ Export ▸ Export As… (⌥⇧⌘W): the flattened document as JPEG, PNG, TIFF or HEIC, or
+/// (PSD agent) a layered Photoshop file.
 struct DocExportSheet: View {
     @Bindable var doc: DocumentModel
     @Environment(\.dismiss) private var dismiss
@@ -12,8 +13,12 @@ struct DocExportSheet: View {
     @State private var running = false
     @State private var problem: String?
     @State private var done: (url: URL, size: CGSize)?
+    /// Export as a layered PSD (full size, the document's colour space) instead of `options.format`.
+    @State private var psd = DocExportSheet.startWithPSD
+    /// The harness opens the sheet with PSD chosen (not remembered, so it never sticks for the user).
+    @MainActor static var startWithPSD = false
 
-    private var outputSize: CGSize { options.targetSize(for: doc.document.size) }
+    private var outputSize: CGSize { psd ? doc.document.size : options.targetSize(for: doc.document.size) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -33,11 +38,18 @@ struct DocExportSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Form {
                 Section {
-                    Picker("Format", selection: $options.format) {
-                        ForEach(ExportOptions.Format.allCases, id: \.self) { Text($0.label).tag($0) }
+                    Picker("Format", selection: Binding(get: { psd ? "psd" : options.format.rawValue }, set: { v in
+                        psd = v == "psd"
+                        if let f = ExportOptions.Format(rawValue: v) { options.format = f }
+                    })) {
+                        ForEach(ExportOptions.Format.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+                        Text("PSD").tag("psd")
                     }
                     .pickerStyle(.segmented)
-                    if options.format.isLossy {
+                    if psd {
+                        Text("Layers, masks, groups and adjustment layers, at full size in the document's colour space.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if options.format.isLossy {
                         LabeledContent("Quality") {
                             HStack {
                                 Slider(value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0) }), in: 40...100, step: 1)
@@ -57,10 +69,19 @@ struct DocExportSheet: View {
                         Text(options.format == .png || options.format == .tiff ? "Transparent areas stay transparent." : "")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Picker("Colour", selection: $options.colorProfile) {
-                        ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) }
+                    if !psd {
+                        Picker("Colour", selection: $options.colorProfile) {
+                            ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
                     }
                 }
+                if psd {
+                    Section {
+                        LabeledContent("Image size") {
+                            Text("\(Int(outputSize.width)) × \(Int(outputSize.height)) px").monospacedDigit().foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
                 Section {
                     Picker("Size", selection: $options.resize) {
                         ForEach(ExportOptions.Resize.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -74,9 +95,10 @@ struct DocExportSheet: View {
                         Text("\(Int(outputSize.width)) × \(Int(outputSize.height)) px").monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
+                }
             }
             .formStyle(.grouped)
-            .frame(height: options.format.isLossy ? 330 : 280)
+            .frame(height: psd ? 200 : options.format.isLossy ? 330 : 280)
             if let problem { Text(problem).foregroundStyle(.red).font(.caption) }
             HStack {
                 if running { ProgressView().controlSize(.small); Text("Exporting…").font(.caption) }
@@ -91,6 +113,7 @@ struct DocExportSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Exported “\(d.url.lastPathComponent)” (\(Int(d.size.width)) × \(Int(d.size.height)) px).", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
+            if let problem { Text(problem).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer()
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.url]) }
@@ -101,6 +124,7 @@ struct DocExportSheet: View {
 
     private func export() {
         optionsData = (try? JSONEncoder().encode(options)) ?? Data()
+        if psd { exportPSD(); return }
         let p = NSSavePanel()
         p.allowedContentTypes = [options.format.utType]
         p.nameFieldStringValue = doc.title + "." + options.format.fileExtension
@@ -113,6 +137,29 @@ struct DocExportSheet: View {
         Task {
             switch await DocExporter.export(document, renderer: renderer, options: options, to: url) {
             case .success(let size): done = (url, size)
+            case .failure(let e): problem = e.localizedDescription
+            }
+            running = false
+        }
+    }
+
+    /// PSD agent: Export As ▸ PSD.
+    private func exportPSD() {
+        let p = NSSavePanel()
+        p.allowedContentTypes = [DocumentSession.psdType]
+        p.nameFieldStringValue = doc.title + ".psd"
+        p.directoryURL = DocumentSession.shared.defaultDirectory(for: doc)
+        p.canCreateDirectories = true
+        guard p.runModal() == .OK, let url = p.url else { return }
+        let document = doc.document, renderer = doc.renderer
+        running = true
+        problem = nil
+        Task {
+            switch await DocumentSession.writePSD(document, renderer: renderer, to: url) {
+            case .success(let r):
+                done = (url, CGSize(width: r.width, height: r.height))
+                let note = DocumentSession.describe(r)
+                if !note.isEmpty { problem = note }
             case .failure(let e): problem = e.localizedDescription
             }
             running = false

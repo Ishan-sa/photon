@@ -32,6 +32,9 @@ struct PSCommands: Commands {
         CommandGroup(replacing: .saveItem) {
             Button("Save") { if let d = doc { session.save(d) } }.keyboardShortcut("s").disabled(doc == nil)
             Button("Save As…") { if let d = doc { session.saveAs(d) } }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(doc == nil)
+            // PSD agent
+            Button("Save a Copy as PSD…") { if let d = doc { session.saveCopyAsPSD(d) } }
+                .keyboardShortcut("s", modifiers: [.command, .option]).disabled(doc == nil)
         }
         CommandGroup(replacing: .importExport) {
             Button("Place Embedded…") { if let d = doc { session.placeEmbedded(into: d) } }.disabled(doc == nil)

@@ -12,7 +12,7 @@ import ImageIO
 /// blocks are skipped; 16- and 32-bit channels come in as 8-bit. Files Photon can't take apart
 /// (PSB, CMYK, Lab, no layers) open as their merged image on a Background.
 public enum PSDImport {
-    public struct Result {
+    public struct Result: Sendable {
         public var document: PhotonDocument
         /// What didn't come across exactly (skipped layers, effects, approximated blend modes…).
         public var warnings: [String]
@@ -73,6 +73,7 @@ public enum PSDImport {
         private var withEffects: [String] = []
         private var approxBlend: Set<String> = []
         private var artboards = 0
+        private var customRanges: [String] = []
 
         /// An artboard group's rectangle (canvas px), from its 'artb' descriptor.
         static func artboardRect(_ rec: PSDLayerRecord) -> CGRect? {
@@ -148,6 +149,9 @@ public enum PSDImport {
             if !withEffects.isEmpty {
                 warnings.append("Layer effects aren't imported (\(withEffects.joined(separator: ", "))).")
             }
+            if !customRanges.isEmpty {
+                warnings.append("Hue/Saturation colour ranges Photoshop had widened or moved use Photon's standard ranges (\(customRanges.joined(separator: ", "))).")
+            }
             if artboards > 0 {
                 warnings.append("Artboards became groups clipped to their area by a vector mask.")
             }
@@ -167,6 +171,7 @@ public enum PSDImport {
             let name = rec.displayName
             if rec.block("lfx2") != nil || rec.block("lrFX") != nil || rec.block("lmfx") != nil { withEffects.append(name) }
             if let a = PSDAdjustments.adjustment(rec) {
+                if PSDAdjustments.hasCustomHueRanges(rec) { customRanges.append(name) }
                 var l = DocLayer(.adjustment(a), name: name)
                 try common(rec, &l, content: nil)
                 return l

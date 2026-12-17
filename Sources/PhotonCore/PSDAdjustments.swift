@@ -191,6 +191,18 @@ enum PSDAdjustments {
         return nil
     }
 
+    /// True when a 'hue2' block moved a colour range away from Photoshop's defaults (Photon's
+    /// Hue/Saturation ranges are fixed, so such edits land on the default ranges).
+    static func hasCustomHueRanges(_ rec: PSDLayerRecord) -> Bool {
+        guard let d = rec.block("hue2"), d.count >= 100 else { return false }
+        var c = PSDCursor(d, from: 16)
+        for i in 0..<6 {
+            guard let v = try? (0..<4).map({ _ in try c.i16() }), (try? c.skip(6)) != nil else { return false }
+            if v != hueRanges[i] { return true }
+        }
+        return false
+    }
+
     /// The adjustment a record's blocks describe, if Photon has it.
     static func adjustment(_ rec: PSDLayerRecord) -> Adjustment? {
         for blk in rec.blocks where keys.contains(blk.key) {
