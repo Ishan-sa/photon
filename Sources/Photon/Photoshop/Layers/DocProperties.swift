@@ -177,7 +177,7 @@ struct TransformFields: View {
     }
 
     private func field(_ label: String, _ value: Double, _ enabled: Bool, _ make: @escaping (Double) -> LayerTransform) -> some View {
-        ScrubbyField(label: label, value: (value * 10).rounded() / 10, range: -100_000...100_000, suffix: "px", decimals: 0,
+        ScrubbyField(label: label, value: value.rounded() == 0 ? 0 : value.rounded(), range: -100_000...100_000, suffix: "px", decimals: 0,
                      fieldWidth: 54, pointsPerUnit: 1, showsSlider: false, enabled: enabled,
                      begin: { doc.beginGesture(label: "Transform") },
                      set: { v in apply { make(v) } },

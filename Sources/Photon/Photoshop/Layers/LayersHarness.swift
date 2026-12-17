@@ -7,7 +7,9 @@ import SwiftUI
 /// Edit in Photoshop) exists: every layer kind the Layers panel draws differently.
 @MainActor enum LayersDemo {
     static func document(width: Int, height: Int, photo: URL? = nil) -> DocumentModel? {
-        guard let package = try? DocumentPackage.newUntitled() else { return nil }
+        // In the temporary folder: demo runs leave nothing in Application Support.
+        let package = DocumentPackage(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("layers-demo-\(UUID().uuidString).\(DocumentPackage.pathExtension)", isDirectory: true))
         let canvas = DocCanvas(width: width, height: height, ppi: 300)
         var doc = PhotonDocument(canvas: canvas)
         var bg = DocLayer(.fill(FillContent(.solid(.white))), name: "Background")
@@ -86,7 +88,19 @@ import SwiftUI
         w.orderFrontRegardless()
         window = w
         try? await Task.sleep(for: .milliseconds(800))
-        for (i, arg) in a.enumerated() where i + 1 < a.count && (arg == "--ps-panels-click" || arg == "--ps-panels-drag") {
+        for (i, arg) in a.enumerated() where i + 1 < a.count && arg.hasPrefix("--ps-panels-") && arg != "--ps-panels-snapshot" {
+            if arg == "--ps-panels-key" {
+                // delete | return | escape
+                let code: UInt16 = switch a[i + 1] { case "return": 36; case "escape": 53; default: 51 }
+                let chars = switch a[i + 1] { case "return": "\r"; case "escape": "\u{1b}"; default: "\u{7f}" }
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: w.windowNumber, context: nil, characters: chars,
+                                                charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) { post(e) }
+                }
+                try? await Task.sleep(for: .milliseconds(400))
+                continue
+            }
             let spec = a[i + 1].split(separator: ":").map(String.init)
             let n = spec[0].split(separator: ",").compactMap { Double($0) }
             let mods: NSEvent.ModifierFlags = switch spec.count > 1 ? spec[1] : "" {
@@ -156,7 +170,8 @@ private struct LayersHarnessView: View {
         }
         .environment(\.panelWidth, nil)
         .padding(10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(white: 0.11))
     }
 }
