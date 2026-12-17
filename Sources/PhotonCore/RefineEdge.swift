@@ -373,7 +373,7 @@ public enum RefineEdge {
     /// The local mean colour of the `known` pixels around every pixel (normalised convolution,
     /// coarse to fine), on a reduced copy for speed. Returns the estimate and its weight.
     static func estimateColors(_ col: Planes, known: Plane, reach: Double) -> (Planes, Plane) {
-        let f = min(8, max(1, Int(reach / 6)))
+        let f = min(8, max(2, Int(reach / 4)))
         let w = col.w, h = col.h
         let small = col.downsampled(f), ks = known.downsampled(f)
         let rs = reach / Double(f)

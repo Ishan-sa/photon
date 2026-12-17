@@ -300,7 +300,8 @@ struct DocMaskSection: View {
         }), range: 0...250, step: 0.1, decimals: 1, suffix: "px")
         Text("REFINE").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
         HStack {
-            Button("Select and Mask…") {}.disabled(true).help("Comes in a later phase")
+            Button("Select and Mask…") { onLayer { SelectAndMask.open(doc, maskOf: layer.id) } }
+                .help("Refine this mask's edge in the Select and Mask workspace (⌥⌘R)")
             Button("Color Range…") { onLayer { doc.openColorRangeForMask() } }
             Button("Invert") { onLayer { doc.invertMask() } }
         }

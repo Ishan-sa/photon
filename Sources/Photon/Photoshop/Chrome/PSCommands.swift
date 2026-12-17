@@ -212,6 +212,9 @@ struct PSMenus: Commands {
             Button("Color Range…") { session.sheet = .colorRange }.disabled(doc == nil)
             Button("Subject") { doc?.selectSubject() }.disabled(doc == nil)
             Button("Sky") { doc?.selectSky() }.disabled(doc == nil)
+            // select-and-mask agent
+            Button("Select and Mask…") { SelectAndMask.open(doc) }
+                .keyboardShortcut("r", modifiers: [.command, .option]).disabled(doc == nil || SelectAndMask.isOpen)
             Divider()
             Menu("Modify") {
                 Button("Border…") { session.sheet = .modifySelection("border") }
@@ -259,6 +262,7 @@ struct PSMenus: Commands {
 @MainActor enum PSKeys {
     static func handle(_ e: NSEvent, down: Bool) -> Bool {
         if CameraRawWindow.owns(e.window) { return false }                        // it handles its own keys
+        if SelectAndMask.isOpen { return SelectAndMask.handleKey(e, down: down) }  // the workspace owns the keys while open
         let session = DocumentSession.shared
         let ws = WorkspaceController.shared
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }          // typing in a field
