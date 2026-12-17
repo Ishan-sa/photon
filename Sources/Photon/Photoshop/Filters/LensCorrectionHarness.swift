@@ -79,6 +79,7 @@ extension PSHarness {
             }
         }
         if a.contains("--ps-lens-keycheck") { await keyCheck(dlg, ui: ui, session: session) }
+        try? await Task.sleep(for: .milliseconds(300))          // the preview starts rendering the changes
         print("ps-lens:", "tab:", ui.tab.rawValue, "tool:", ui.tool.rawValue, "profiles:", ui.profiles?.count ?? -1,
               "matches:", ui.matches.prefix(3).map { "\($0.profile.displayName) [\($0.reason)]" },
               "criteria:", [ui.make, ui.model, ui.lens].map { $0.isEmpty ? "All" : $0 },
