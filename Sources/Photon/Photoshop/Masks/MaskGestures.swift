@@ -353,6 +353,6 @@ extension PSHarness {
             print("ps-mask-layer:", l.name, "[\(l.kindLabel)]", parts.joined(separator: " "))
         }
         print("ps-mask-state: active:", doc.activeLayer?.name ?? "-", "targetsMask:", doc.targetsMask, "targetsVector:", doc.targetsVectorMask,
-              "viewMaskOnly:", doc.maskToolState.viewMaskOnly, "history:", doc.historyLabels)
+              "viewMaskOnly:", doc.maskToolState.viewMaskOnly, "selection:", doc.selection.map { "\($0.items.count) items" } ?? "none", "history:", doc.historyLabels)
     }
 }
