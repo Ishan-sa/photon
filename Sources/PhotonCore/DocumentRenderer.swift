@@ -369,12 +369,21 @@ final class DocumentRenderPass {
         case .adjustment(let a):
             return adjust(l, a, onto: acc)
         case .group(let g) where g.passThrough:
-            // children composite straight onto what is below; the group's mask and opacity then
-            // mix between before and after
-            let after = composite(g.children, onto: acc)
+            // Children composite straight onto what is below; the group's mask and Opacity × Fill
+            // then mix between before and after. Layer styles come from the group's own merged
+            // content (as Photoshop computes a group's fx) and go under it at Opacity only, so
+            // Fill 0 keeps them, as on any layer.
             let m = masks(l, below: acc, content: nil)
-            if m == nil, l.opacity >= 1 { return after }
-            return DocKernels.mix(acc, after, mask: m, opacity: l.opacity, extent: canvas)
+            var below = acc
+            if !l.styles.isEmpty, let c = content(l) {
+                for st in styles(l, DocKernels.scale(c.placed, by: m)) {
+                    below = DocKernels.blend(st.image, onto: below, mode: st.blend, opacity: st.opacity * l.opacity, extent: canvas)
+                }
+            }
+            let after = composite(g.children, onto: below)
+            let k = l.opacity * l.fill
+            if m == nil, k >= 1 { return after }
+            return DocKernels.mix(below, after, mask: m, opacity: k, extent: canvas)
         default:
             guard let out = output(l, below: acc) else { return acc }
             return place(out, l, onto: acc)
@@ -390,8 +399,14 @@ final class DocumentRenderPass {
             return acc
         }
         if case .adjustment = base.content {
-            // nothing to clip to: the layers composite as they are
-            return composite(clipped, onto: compositeLayer(base, onto: acc), ignoreClipping: true)
+            // Photoshop: an adjustment layer's "pixels" are its masks. The clipped layers
+            // composite onto the adjusted backdrop and show only where the base reveals, at the
+            // base's Opacity (its Fill only fades the adjustment itself).
+            let adjusted = compositeLayer(base, onto: acc)
+            let after = composite(clipped, onto: adjusted, ignoreClipping: true)
+            let m = masks(base, below: acc, content: nil)
+            if m == nil, base.opacity >= 1 { return after }
+            return DocKernels.mix(adjusted, after, mask: m, opacity: base.opacity, extent: canvas)
         }
         guard let out = output(base, below: acc) else { return acc }
         var set = DocKernels.clipBackdrop(out.masked, fill: base.fill)
@@ -607,6 +622,7 @@ final class DocumentRenderPass {
         let k = "\(key)" as NSString
         if let hit = cache.drawn.object(forKey: k) { return hit.image }
         let img = make()
+        cache.countDraw()
         cache.drawn.setObject(.init(img), forKey: k, cost: max(cost, 1))
         return img
     }
@@ -660,18 +676,36 @@ final class DocumentRenderPass {
     }
 
     /// The vector mask on the canvas: path in content px (linked) or canvas px (unlinked).
+    /// Drawn only over the path's bounds (black elsewhere) and cached by path, placement and
+    /// size, so documents with many vector masks neither redraw them nor hold canvas-sized
+    /// bitmaps for small shapes.
     func vectorMask(_ l: DocLayer, content c: Content?, force: Bool) -> CIImage? {
         guard let vm = l.vectorMask, vm.enabled || force else { return nil }
         let t = vm.linked ? (c?.space?.contentToCanvas ?? .identity) : .identity
-        let w = Int(canvas.width.rounded(.up)), h = Int(canvas.height.rounded(.up))
-        var hh = Hasher()
-        hh.combine("vmask"); hh.combine(vm.path); hh.combine(w); hh.combine(h); hh.combine(s)
-        for v in [t.a, t.b, t.c, t.d, t.tx, t.ty] { hh.combine(v) }
-        var m = drawn(hh.finalize(), cost: w * h) {
-            guard let cg = LayerRaster.pathMask(vm.path, w: w, h: h, transform: t.concatenating(CGAffineTransform(scaleX: s, y: s)))
-            else { return DocKernels.white(canvas) }
-            return LayerRaster.encoded(cg)
-        }.cropped(to: canvas)
+        let toPx = t.concatenating(CGAffineTransform(scaleX: s, y: s))        // path → canvas px at scale (top-left)
+        let H = canvas.height
+        let box = vm.path.isEmpty ? .null
+            : vm.path.applying(toPx).bounds.insetBy(dx: -1, dy: -1).intersection(CGRect(origin: .zero, size: canvas.size)).integral
+        var m: CIImage
+        if box.isNull || box.isEmpty {
+            m = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
+        } else {
+            let w = Int(box.width), h = Int(box.height)
+            var hh = Hasher()
+            hh.combine("vmask"); hh.combine(vm.path); hh.combine(box.minX); hh.combine(box.minY); hh.combine(w); hh.combine(h)
+            for v in [toPx.a, toPx.b, toPx.c, toPx.d, toPx.tx, toPx.ty] { hh.combine(v) }
+            let tile = drawn(hh.finalize(), cost: w * h) {
+                let local = toPx.concatenating(CGAffineTransform(translationX: -box.minX, y: -box.minY))
+                guard let cg = LayerRaster.pathMask(vm.path, w: w, h: h, transform: local) else {
+                    return CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
+                }
+                return LayerRaster.encoded(cg)
+            }
+            // tile (y up, origin 0,0) → its place on the canvas (CI y up)
+            m = tile.transformed(by: CGAffineTransform(translationX: box.minX, y: H - box.maxY))
+                .composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)))
+                .cropped(to: canvas)
+        }
         if vm.feather > 0 {
             m = m.clampedToExtent().applyingGaussianBlur(sigma: vm.feather * Double(s)).cropped(to: canvas)
         }

@@ -37,6 +37,9 @@ final class DocumentRenderCache: @unchecked Sendable {
     private(set) var developRuns = 0
     private(set) var prefixResumes = 0
     func count(develop: Bool) { lock.lock(); if develop { developRuns += 1 } else { prefixResumes += 1 }; lock.unlock() }
+    /// How often a paint, text, shape or vector-mask raster was drawn (cache misses, for tests).
+    private(set) var drawRuns = 0
+    func countDraw() { lock.lock(); drawRuns += 1; lock.unlock() }
     private var settingsMemo: [UUID: (EditSettings, Int)] = [:]
     private var lastPrefixHashes: [Int] = []
 

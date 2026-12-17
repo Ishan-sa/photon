@@ -86,11 +86,6 @@ public enum DocOperations {
         throw AgentError.badArgument("Several layers are called “\(r)” (\(named.map { "#\($0.index)" }.joined(separator: ", "))); use #n or the id.")
     }
 
-    static func isDescendant(_ id: UUID, of ancestor: UUID, in doc: PhotonDocument) -> Bool {
-        var cur = doc.location(of: id)?.parent
-        while let p = cur { if p == ancestor { return true }; cur = doc.location(of: p)?.parent }
-        return false
-    }
 
     // MARK: Describing
 
@@ -127,9 +122,7 @@ public enum DocOperations {
 
     /// Canvas px bounds of a layer: its transformed content, or the canvas for full-canvas kinds.
     static func bounds(_ l: DocLayer, _ doc: PhotonDocument) -> CGRect? {
-        if case .text(let t) = l.content, t.boxWidth == nil { return nil }   // point text: measured by the renderer
-        if let t = l.content.transform { return t.bounds(content: l.contentSize(canvas: doc.canvas)) }
-        return CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)
+        DocumentRenderer.bounds(of: l, in: doc) ?? CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)
     }
 
     /// One layer as JSON (children nested for groups). `full` adds develop settings and paths.
@@ -302,14 +295,6 @@ public enum DocOperations {
 
     // MARK: doc add-layer
 
-    /// A name like Photoshop's "Group 1", "Color Fill 2".
-    static func numbered(_ doc: PhotonDocument, _ base: String) -> String {
-        let names = Set(doc.allLayers.map(\.name))
-        var n = 1
-        while names.contains("\(base) \(n)") { n += 1 }
-        return "\(base) \(n)"
-    }
-
     static func blend(_ s: String) throws -> BlendMode {
         guard let b = BlendMode(rawValue: s) ?? BlendMode.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(s) == .orderedSame }) else {
             throw AgentError.badArgument("Unknown blend “\(s)”. Use \(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")) (passThrough for groups).")
@@ -348,18 +333,15 @@ public enum DocOperations {
                   kind != .retouch else {
                 throw AgentError.badArgument("Unknown adjustment “\(k)”. Use one of \(Adjustment.Kind.allCases.filter { $0 != .retouch }.map(\.rawValue).joined(separator: ", ")).")
             }
-            layer = DocLayer(.adjustment(try Operations.adjustment(kind.defaultAdjustment, params: a.raw["params"])))
-            layer.name = d.doc.uniqueName(kind.label)
+            // as the app makes them: "Curves 1", with a white mask
+            layer = DocumentLayerOps.makeAdjustmentLayer(kind, in: d.doc)
+            layer.content = .adjustment(try Operations.adjustment(kind.defaultAdjustment, params: a.raw["params"]))
         case "fill":
-            layer = DocLayer(.fill(FillContent(.solid(try color(try a.string("fill"))))))
-            layer.name = numbered(d.doc, "Color Fill")
+            layer = DocumentLayerOps.makeFillLayer(.solid(try color(try a.string("fill"))), in: d.doc)
         case "group":
-            layer = DocLayer(.group(GroupContent()))
-            layer.name = numbered(d.doc, "Group")
+            layer = DocumentLayerOps.makeGroup(in: d.doc)
         case "paint":
-            let c = d.doc.canvas
-            layer = DocLayer(.paint(PaintContent(width: c.width, height: c.height, transform: .centred(in: c))))
-            layer.name = d.doc.nextLayerName()
+            layer = DocumentLayerOps.makePixelLayer(in: d.doc)
         default:
             throw AgentError.badArgument("\(kinds[0].capitalized) layers come with phase 3 of Photoshop mode (the type and shape tools); they can't be added yet.")
         }
@@ -374,8 +356,6 @@ public enum DocOperations {
                 if case .group(var g) = layer.content { g.passThrough = false; layer.content = .group(g) }
             }
         }
-        layer.clipped = try a.bool("clipped")
-
         let above = try a.optString("above").map { try resolve(d.doc, $0) }
         let group = try a.optString("in_group").map { try resolve(d.doc, $0) }
         if let group, !group.isGroup { throw AgentError.badArgument("“\(group.name)” isn't a group.") }
@@ -383,6 +363,7 @@ public enum DocOperations {
             throw AgentError.badArgument("“\(above.name)” isn't in “\(group.name)”; give one of above / in_group.")
         }
         d.doc.insert(layer, above: above?.id, inGroup: group?.id)
+        if try a.bool("clipped") { try clip(&d.doc, layer.id, true) }
         try save(d)
         var o: [String: JSON] = ["added": .string(layer.id.uuidString)]
         if !notes.isEmpty { o["notes"] = .array(notes.map { .string($0) }) }
@@ -511,7 +492,17 @@ public enum DocOperations {
             for p in leaves where Operations.value(tree, at: p) != Operations.value(check, at: p) {
                 throw AgentError.badArgument("“\(p.joined(separator: "."))” can't be \(Operations.value(tree, at: p)?.serialized() ?? "null") (Photon read it as \(Operations.value(check, at: p)?.serialized() ?? "nothing")).")
             }
-            l = back
+            // linking or unlinking a mask keeps it where it is on the canvas, as doc mask link does
+            var linked = back
+            if let was = l.mask?.linked, let now = back.mask?.linked, was != now {
+                linked.mask?.linked = was
+                do { try DocumentMaskOps.setMaskLinked(now, layer: &linked, in: d.doc, package: d.package) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            }
+            if let was = l.vectorMask?.linked, let now = back.vectorMask?.linked, was != now {
+                linked.vectorMask?.linked = was
+                do { try DocumentMaskOps.setVectorMaskLinked(now, layer: &linked, in: d.doc) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            }
+            l = linked
         }
         if let tj = transform {
             let t: LayerTransform
@@ -530,7 +521,9 @@ public enum DocOperations {
             l.content = .image(i)
         }
         if l.isBackground && l.clipped { throw AgentError.badArgument("The Background layer can't be clipped.") }
+        let wasClipped = d.doc.layer(l.id)?.clipped ?? false
         d.doc.update(l.id) { $0 = l }
+        if l.clipped != wasClipped { d.doc.update(l.id) { $0.clipped = wasClipped }; try clip(&d.doc, l.id, l.clipped) }
         try save(d)
         var o: [String: JSON] = [:]
         if !notes.isEmpty { o["notes"] = .array(notes.map { .string($0) }) }
@@ -565,6 +558,12 @@ public enum DocOperations {
 
     // MARK: doc mask
 
+    /// Words `doc mask` takes besides mask specs.
+    static let maskActions: Set<String> = ["enable", "disable", "link", "unlink", "apply", "delete", "remove", "none", "clear", "invert"]
+
+    /// `doc mask <doc> <layer> …`: specs (reveal, hide, mask specs, selection:<shape>) make a new
+    /// mask; actions (enable, disable, link, unlink, invert, density=…, feather=…) change it; apply
+    /// bakes it into a pixel layer; delete removes it.
     static func mask(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
         var l = try resolve(d.doc, try a.string("layer"))
@@ -574,37 +573,115 @@ public enum DocOperations {
         if let v = a.raw["spec"], !v.isNull {
             if v.object != nil { object = v } else { specs = try a.strings("spec") }
         }
-        let words = specs.map { $0.lowercased() }
-        let editOnly = specs.isEmpty && object == nil
-        if words.count == 1, ["none", "remove", "delete", "clear"].contains(words[0]) {
+        // split the words: actions, key=value switches, and specs
+        var actions: [String] = []
+        var density = try a.optDouble("density"), feather = try a.optDouble("feather")
+        var shapes: [String] = []
+        for w in specs {
+            let lw = w.lowercased()
+            if maskActions.contains(lw) { actions.append(lw == "remove" || lw == "none" || lw == "clear" ? "delete" : lw); continue }
+            if let eq = w.firstIndex(of: "="), case let key = w[..<eq].lowercased(), ["density", "feather"].contains(key) {
+                let raw = String(w[w.index(after: eq)...])
+                var v = Double(raw.replacingOccurrences(of: "%", with: ""))
+                if raw.hasSuffix("%"), let x = v { v = x / 100 }
+                guard let v else { throw AgentError.badArgument("“\(w)”: \(key) needs a number.") }
+                if key == "density" { density = v } else { feather = v }
+                continue
+            }
+            shapes.append(w)
+        }
+        if actions.contains("delete") {
+            guard actions == ["delete"], shapes.isEmpty, object == nil else { throw AgentError.badArgument("delete removes the mask; it goes alone.") }
             guard l.mask != nil else { throw AgentError.badArgument("“\(l.name)” has no layer mask.") }
             l.mask = nil
-        } else {
+            d.doc.update(l.id) { $0 = l }
+            try save(d)
+            return try result(d, ["deleted": true], layer: l.id)
+        }
+        let words = shapes.map { $0.lowercased() }
+        let units = try a.optString("units") ?? "px"
+        guard ["px", "pixels", "fraction", "fractions"].contains(units) else { throw AgentError.badArgument("“units” is px (default) or fraction.") }
+        if !shapes.isEmpty || object != nil {
             if l.isBackground { throw AgentError.badArgument("The Background layer can't have a mask; make it a normal layer first (doc set <doc> \"\(l.name)\" isBackground=false).") }
-            var lm: LayerMask
-            if editOnly {
-                guard let m = l.mask else { throw AgentError.badArgument("Give a mask spec: reveal, hide, \(MaskSpec.help).") }
-                lm = m
-            } else {
-                let m: Mask
-                if words.count == 1, ["reveal", "white", "all"].contains(words[0]) { m = Mask(base: 1) }
-                else if words.count == 1, ["hide", "black"].contains(words[0]) { m = Mask(base: 0) }
-                else { m = try MaskSpec.from(object ?? .array(specs.map { .string($0) }), invert: false) }
-                lm = LayerMask(m, linked: true)
-                if let old = l.mask { lm.feather = old.feather; lm.enabled = old.enabled; lm.linked = old.linked }
-                let ai = m.items.contains { item in
-                    switch item.shape { case .subject, .sky, .background, .people, .object: true; default: false }
+            let old = l.mask
+            let linked = old?.linked ?? true
+            var m: Mask
+            if words.count == 1, ["reveal", "white", "all"].contains(words[0]) { m = Mask(base: 1) }
+            else if words.count == 1, ["hide", "black"].contains(words[0]) { m = Mask(base: 0) }
+            else if let object { m = try MaskSpec.from(object, invert: false) }
+            else {
+                // selection:<shape> items are canvas paths, mapped into the mask's space; the rest are mask specs
+                let space = DocumentMaskSpace(layer: l, in: d.doc, linked: linked)
+                var items: [MaskItem] = []
+                var plain: [String] = []
+                func flushPlain() throws {
+                    guard !plain.isEmpty else { return }
+                    items += try MaskSpec.parse(plain).items
+                    plain = []
                 }
-                if ai { notes.append("AI masks (subject, sky, background, people, object) are stored as recipes here; the app computes and freezes them into masks/ when it opens the document.") }
+                for w in shapes {
+                    var body = w, op = MaskOp.add
+                    if body.hasPrefix("-") { op = .subtract; body.removeFirst() } else if body.hasPrefix("+") { body.removeFirst() }
+                    let parts = body.split(separator: ":", maxSplits: 1).map(String.init)
+                    guard parts.count == 2, ["selection", "select", "sel"].contains(parts[0].lowercased()) else { plain.append(w); continue }
+                    try flushPlain()
+                    let path = try PathSpec.parse(parts[1], canvas: d.doc.canvas, fractions: units.hasPrefix("fraction"), doc: d.doc)
+                    items.append(MaskItem(op, space.shape(canvasPath: path)))
+                }
+                try flushPlain()
+                m = Mask(base: items.contains { $0.op == .add } ? 0 : 1, items: items)
             }
-            if a.has("linked") { lm.linked = try a.bool("linked") }
-            if a.has("enabled") { lm.enabled = try a.bool("enabled") }
-            if try a.bool("invert") { lm.mask.invert.toggle() }
-            if let f = try a.optDouble("feather") { try Operations.checkRange("feather", f, 0...1000); lm.feather = f }
-            if let v = try a.optDouble("density") { try Operations.checkRange("density", v, 0...1); lm.mask.density = v }
+            var lm = LayerMask(m, linked: linked)
+            if let old { lm.feather = old.feather; lm.enabled = old.enabled }
+            let ai = m.items.contains { item in
+                switch item.shape { case .subject, .sky, .background, .people, .object: true; default: false }
+            }
+            if ai { notes.append("AI masks (subject, sky, background, people, object) are stored as recipes here; the app computes and freezes them into masks/ when it opens the document.") }
             l.mask = lm
-            notes.append(lm.linked ? "Mask coordinates are fractions (0–1) of the layer's own content, before its transform (a linked mask moves with the layer)."
-                                   : "Mask coordinates are fractions (0–1) of the canvas (an unlinked mask stays put when the layer moves).")
+        } else if l.mask == nil {
+            throw AgentError.badArgument("“\(l.name)” has no layer mask. Give one: reveal, hide, selection:<shape>, \(MaskSpec.help).")
+        }
+        guard var lm = l.mask else { throw AgentError.badArgument("“\(l.name)” has no layer mask.") }
+        // switches, flags first (MCP), then words
+        if a.has("enabled") { lm.enabled = try a.bool("enabled") }
+        if try a.bool("invert") { lm.mask.invert.toggle() }
+        if let f = feather { try Operations.checkRange("feather", f, 0...1000); lm.feather = f }
+        if let v = density { try Operations.checkRange("density", v, 0...1); lm.mask.density = v }
+        for act in actions {
+            switch act {
+            case "enable": lm.enabled = true
+            case "disable": lm.enabled = false
+            case "invert": lm.mask.invert.toggle()
+            default: break
+            }
+        }
+        l.mask = lm
+        var link: Bool? = a.has("linked") ? try a.bool("linked") : nil
+        if actions.contains("link") { link = true }
+        if actions.contains("unlink") { link = false }
+        if actions.contains("link") && actions.contains("unlink") { throw AgentError.badArgument("link or unlink, not both.") }
+        if let link, link != lm.linked {
+            if shapes.isEmpty && object == nil {
+                // an existing mask: keep it where it is on the canvas
+                do { try DocumentMaskOps.setMaskLinked(link, layer: &l, in: d.doc, package: d.package) } catch { throw AgentError.badArgument(error.localizedDescription) }
+                if l.content.transform == nil { notes.append("“\(l.name)” covers the whole canvas, so its mask is on the canvas either way.") }
+            } else {
+                // a new mask given in fractions: they are fractions of the space asked for
+                l.mask?.linked = link
+            }
+        }
+        if actions.contains("apply") {
+            d.doc.update(l.id) { $0 = l }
+            if let why = DocumentMaskOps.applyRefusal(l) { throw AgentError.badArgument(why) }
+            do { try DocumentMaskOps.apply(l.id, in: &d.doc, renderer: DocumentRenderer(package: d.package)) } catch {
+                throw AgentError.badArgument(error.localizedDescription)
+            }
+            try save(d)
+            return try result(d, ["applied": true], layer: l.id)
+        }
+        if let lm = l.mask, !shapes.isEmpty || object != nil {
+            notes.append(lm.linked ? "Mask spec coordinates are fractions (0–1) of the layer's own content, before its transform (a linked mask moves with the layer); selection:<shape> is in canvas px."
+                                   : "Mask spec coordinates are fractions (0–1) of the canvas (an unlinked mask stays put when the layer moves); selection:<shape> is in canvas px.")
         }
         d.doc.update(l.id) { $0 = l }
         try save(d)
@@ -612,35 +689,6 @@ public enum DocOperations {
     }
 
     // MARK: doc vector-mask
-
-    /// `rect:x,y,w,h[,radius]`, `ellipse:x,y,w,h`, `polygon:x1,y1,x2,y2,…` in canvas px (or fractions).
-    static func vectorPath(_ spec: String, canvas: DocCanvas, fractions: Bool) throws -> VectorPath {
-        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
-        let name = parts.first?.lowercased() ?? ""
-        let n: [Double] = try parts.count > 1 ? parts[1].split(separator: ",").map { p in
-            guard let v = Double(p.trimmingCharacters(in: .whitespaces)) else { throw AgentError.badArgument("Vector mask “\(spec)”: “\(p)” is not a number.") }
-            return v
-        } : []
-        let W = Double(canvas.width), H = Double(canvas.height)
-        func x(_ v: Double) -> Double { fractions ? v * W : v }
-        func y(_ v: Double) -> Double { fractions ? v * H : v }
-        switch name {
-        case "rect", "rectangle", "ellipse":
-            guard n.count == 4 || (name != "ellipse" && n.count == 5) else {
-                throw AgentError.badArgument("Vector mask “\(spec)” is \(name):x,y,w,h\(name == "ellipse" ? "" : "[,radius]").")
-            }
-            let r = CGRect(x: x(n[0]), y: y(n[1]), width: x(n[2]), height: y(n[3]))
-            guard r.width > 0, r.height > 0 else { throw AgentError.badArgument("Vector mask “\(spec)”: width and height must be above 0.") }
-            if name == "ellipse" { return .ellipse(in: r) }
-            let radius = n.count == 5 ? (fractions ? n[4] * min(W, H) : n[4]) : 0
-            return .rectangle(r, radii: Array(repeating: radius, count: 4))
-        case "polygon", "path":
-            guard n.count >= 6, n.count % 2 == 0 else { throw AgentError.badArgument("Vector mask “\(spec)” is polygon:x1,y1,x2,y2,x3,y3,… (3 points or more).") }
-            return .polygon(stride(from: 0, to: n.count, by: 2).map { CGPoint(x: x(n[$0]), y: y(n[$0 + 1])) })
-        default:
-            throw AgentError.badArgument("Unknown vector mask “\(spec)”. Use rect:x,y,w,h[,radius], ellipse:x,y,w,h, polygon:x1,y1,x2,y2,… or none.")
-        }
-    }
 
     static func vectorMask(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
@@ -655,16 +703,23 @@ public enum DocOperations {
             if let spec {
                 let units = try a.optString("units") ?? "px"
                 guard ["px", "pixels", "fraction", "fractions"].contains(units) else { throw AgentError.badArgument("“units” is px (default) or fraction.") }
-                let canvasPath = try vectorPath(spec, canvas: d.doc.canvas, fractions: units.hasPrefix("fraction"))
+                let canvasPath: VectorPath
+                switch spec.lowercased() {
+                case "reveal", "reveal-all", "white": canvasPath = VectorPath()
+                case "hide", "hide-all", "black": canvasPath = VectorPath()
+                default: canvasPath = try PathSpec.parse(spec, canvas: d.doc.canvas, fractions: units.hasPrefix("fraction"), doc: d.doc)
+                }
                 // linked, like Photoshop: stored in the layer's own content space
                 var path = canvasPath
                 if let t = l.content.transform {
-                    path = canvasPath.applying(t.affine(content: l.contentSize(canvas: d.doc.canvas)).inverted())
+                    path = canvasPath.applying(t.affine(content: DocumentRenderer.contentSize(of: l, in: d.doc)).inverted())
                 }
                 vm = VectorMask(path: path)
                 if let old = l.vectorMask { vm.feather = old.feather; vm.density = old.density; vm.enabled = old.enabled }
+                // Photoshop's Reveal All is an empty path shown inverted (nothing hidden); Hide All an empty path
+                if ["reveal", "reveal-all", "white"].contains(spec.lowercased()) { vm.invert = true }
             } else {
-                guard let old = l.vectorMask else { throw AgentError.badArgument("Give a shape: rect:x,y,w,h, ellipse:x,y,w,h, polygon:… or none.") }
+                guard let old = l.vectorMask else { throw AgentError.badArgument("Give a shape: \(PathSpec.help), reveal, hide or none.") }
                 vm = old
             }
             if try a.bool("invert") { vm.invert.toggle() }
@@ -672,14 +727,82 @@ public enum DocOperations {
             if let f = try a.optDouble("feather") { try Operations.checkRange("feather", f, 0...1000); vm.feather = f }
             if let v = try a.optDouble("density") { try Operations.checkRange("density", v, 0...1); vm.density = v }
             l.vectorMask = vm
+            if a.has("linked") {
+                do { try DocumentMaskOps.setVectorMaskLinked(try a.bool("linked"), layer: &l, in: d.doc) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            }
         }
         d.doc.update(l.id) { $0 = l }
         try save(d)
         return try result(d, [:], layer: l.id)
     }
 
-    // MARK: doc arrange: move, group, ungroup, delete, duplicate
+    // MARK: doc path
 
+    /// The Paths panel: saved paths (canvas px) and the Work Path.
+    static func path(_ a: Arguments) throws -> ToolOutput {
+        var d = try open(a)
+        let action = (try a.optString("action") ?? "list").lowercased()
+        func describe(_ name: String, _ p: VectorPath, work: Bool = false) -> JSON {
+            var o: [String: JSON] = ["name": .string(name), "bounds": rect(p.bounds),
+                                     "subpaths": .number(Double(p.subpaths.count)),
+                                     "points": .number(Double(p.subpaths.map(\.nodes.count).reduce(0, +))),
+                                     "svg": .string(PathSpec.svgData(p))]
+            if work { o["work"] = true }
+            return .object(o)
+        }
+        func list() -> JSON {
+            var out = d.doc.paths.map { describe($0.name, $0.path) }
+            if let w = d.doc.workPath, !w.isEmpty { out.append(describe("Work Path", w, work: true)) }
+            return .array(out)
+        }
+        let isWork = { (n: String) in ["work", "work path", "workpath"].contains(n.lowercased()) }
+        switch action {
+        case "list", "info":
+            return ToolOutput(["doc": .string(d.url.path), "paths": list(), "canvas": canvasJSON(d.doc.canvas),
+                               "note": "Paths are canvas px, top-left origin. svg is the path as SVG path data."])
+        case "add", "set", "save":
+            let name = try a.string("name").trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { throw AgentError.badArgument("Name the path.") }
+            let data = try a.strings("data").joined(separator: " ")
+            guard !data.isEmpty else { throw AgentError.badArgument("Give the path: \(PathSpec.help), SVG path data, or points like 10,10 90,10 50,80.") }
+            let units = try a.optString("units") ?? "px"
+            guard ["px", "pixels", "fraction", "fractions"].contains(units) else { throw AgentError.badArgument("“units” is px (default) or fraction.") }
+            let p = try PathSpec.parse(data, canvas: d.doc.canvas, fractions: units.hasPrefix("fraction"), doc: d.doc)
+            if isWork(name) {
+                d.doc.workPath = p
+            } else if let i = d.doc.paths.firstIndex(where: { $0.name == name }) {
+                guard try a.bool("replace") || action == "set" else {
+                    throw AgentError.badArgument("There's already a path “\(name)”; pass replace to change it.")
+                }
+                d.doc.paths[i].path = p
+            } else {
+                d.doc.paths.append(NamedPath(name: name, path: p))
+            }
+            try save(d)
+            return ToolOutput(["doc": .string(d.url.path), "path": describe(isWork(name) ? "Work Path" : name, p, work: isWork(name)), "paths": list()])
+        case "delete", "remove":
+            let name = try a.string("name").trimmingCharacters(in: .whitespaces)
+            if isWork(name) {
+                guard d.doc.workPath != nil else { throw AgentError.notFound("The document has no Work Path.") }
+                d.doc.workPath = nil
+            } else {
+                guard let i = d.doc.paths.firstIndex(where: { $0.name == name }) ?? d.doc.paths.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+                    _ = try PathSpec.saved(name, in: d.doc)        // the not-found message, with the names
+                    throw AgentError.notFound("No path “\(name)”.")
+                }
+                d.doc.paths.remove(at: i)
+            }
+            try save(d)
+            return ToolOutput(["doc": .string(d.url.path), "deleted": .string(name), "paths": list()])
+        default:
+            throw AgentError.badArgument("“action” is add, list or delete.")
+        }
+    }
+
+    // MARK: doc arrange: move, group, ungroup, delete, duplicate, forward/backward/front/back
+
+    /// The arrange actions, through the app's layer commands (`DocumentLayerOps`), so agents and
+    /// the Layers panel follow the same Photoshop rules.
     static func arrange(_ a: Arguments) throws -> ToolOutput {
         let action = try a.string("action")
         var refs = try a.strings("layers")
@@ -687,6 +810,7 @@ public enum DocOperations {
         guard !refs.isEmpty else { throw AgentError.badArgument("Name the layer(s) to \(action).") }
         var d = try open(a)
         let layers = try refs.map { try resolve(d.doc, $0) }
+        let ids = layers.map(\.id)
         var o: [String: JSON] = [:]
         var focus: UUID?
         switch action {
@@ -695,52 +819,45 @@ public enum DocOperations {
             try move(&d.doc, layers[0], a)
             focus = layers[0].id
         case "group":
-            let g = try group(&d.doc, layers, name: try a.optString("name"))
+            if let b = layers.first(where: \.isBackground) { throw AgentError.badArgument("“\(b.name)” is the Background layer; it can't go into a group.") }
+            guard let g = DocumentLayerOps.group(ids, in: &d.doc) else { throw AgentError.badArgument("Nothing to group.") }
+            if let n = try a.optString("name") { d.doc.update(g) { $0.name = n } }
             o["group"] = .string(g.uuidString)
             focus = g
         case "ungroup":
-            var freed: [JSON] = []
-            for g in layers {
-                guard case .group(let gc) = g.content, let loc = d.doc.location(of: g.id) else { throw AgentError.badArgument("“\(g.name)” isn't a group.") }
-                var sibs = d.doc.children(of: loc.parent)
-                sibs.replaceSubrange(loc.index...loc.index, with: gc.children)
-                d.doc.setChildren(of: loc.parent, sibs)
-                freed += gc.children.map { .string($0.id.uuidString) }
-            }
-            o["ungrouped"] = .array(freed)
+            if let l = layers.first(where: { !$0.isGroup }) { throw AgentError.badArgument("“\(l.name)” isn't a group.") }
+            o["ungrouped"] = .array(DocumentLayerOps.ungroup(ids, in: &d.doc).map { .string($0.uuidString) })
         case "delete":
-            var removed: [JSON] = []
-            for l in layers where d.doc.layer(l.id) != nil {
-                d.doc.remove(l.id)
-                removed.append(.string(l.name))
+            guard DocumentLayerOps.canDelete(ids, in: d.doc) else {
+                throw AgentError.badArgument("A document keeps at least one layer, as in Photoshop; add another before deleting these.")
             }
-            o["deleted"] = .array(removed)
+            let top = Set(DocumentLayerOps.topmost(ids, in: d.doc))
+            var seen = Set<UUID>()
+            o["deleted"] = .array(layers.filter { top.contains($0.id) && seen.insert($0.id).inserted }.map { .string($0.name) })
+            DocumentLayerOps.delete(ids, in: &d.doc)
         case "duplicate":
-            var made: [JSON] = []
-            for l in layers {
-                var copy = fresh(l)
-                copy.name = try a.optString("name") ?? d.doc.uniqueName("\(l.name) copy")
-                copy.isBackground = false
-                d.doc.insert(copy, above: l.id)
-                made.append(.string(copy.id.uuidString))
-                focus = copy.id
+            let made = DocumentLayerOps.duplicate(ids, in: &d.doc)
+            if let n = try a.optString("name") { for id in made { d.doc.update(id) { $0.name = n } } }
+            o["duplicated"] = .array(made.map { .string($0.uuidString) })
+            focus = made.last
+        case "forward", "backward", "front", "back":
+            if let b = layers.first(where: \.isBackground) { throw AgentError.badArgument("“\(b.name)” is the Background layer; it stays at the bottom.") }
+            let move: DocumentLayerOps.Arrange = switch action {
+            case "forward": .forward
+            case "backward": .backward
+            case "front": .front
+            default: .back
             }
-            o["duplicated"] = .array(made)
+            DocumentLayerOps.arrange(ids, move, in: &d.doc)
+            focus = ids.count == 1 ? ids[0] : nil
         default:
-            throw AgentError.badArgument("“action” is move, group, ungroup, delete or duplicate.")
+            throw AgentError.badArgument("“action” is move, group, ungroup, delete, duplicate, forward, backward, front or back.")
         }
         try save(d)
         return try result(d, o, layer: focus)
     }
 
-    /// A deep copy with new ids (children too).
-    static func fresh(_ l: DocLayer) -> DocLayer {
-        var c = l
-        c.id = UUID()
-        if case .group(var g) = c.content { g.children = g.children.map(fresh); c.content = .group(g) }
-        return c
-    }
-
+    /// Moves one layer above or below another, to the top or bottom of its group, or into a group.
     static func move(_ doc: inout PhotonDocument, _ l: DocLayer, _ a: Arguments) throws {
         if l.isBackground { throw AgentError.badArgument("The Background layer stays at the bottom; make it a normal layer first (isBackground=false).") }
         let above = try a.optString("above").map { try resolve(doc, $0) }
@@ -759,44 +876,73 @@ public enum DocOperations {
         guard given <= 1, given + (into != nil ? 1 : 0) >= 1, !(into != nil && (above != nil || below != nil)) else {
             throw AgentError.badArgument("Say where: above <layer>, below <layer>, top, bottom, or into <group> (optionally with top/bottom).")
         }
-        for t in [above, below, into ?? nil].compactMap({ $0 }) {
-            if t.id == l.id || isDescendant(t.id, of: l.id, in: doc) { throw AgentError.badArgument("A layer can't move relative to itself or into its own group.") }
+        for t in [above, below, into ?? nil].compactMap({ $0 }) where DocumentLayerOps.isInside(t.id, l.id, in: doc) {
+            throw AgentError.badArgument("A layer can't move relative to itself or into its own group.")
         }
         guard let from = doc.location(of: l.id) else { return }
-        doc.remove(l.id)
-        if let above {
-            doc.insert(l, above: above.id)
-        } else if let below {
-            guard let loc = doc.location(of: below.id) else { return }
-            if loc.parent == nil, loc.index == 0, below.isBackground { throw AgentError.badArgument("Nothing goes below the Background layer.") }
-            var sibs = doc.children(of: loc.parent)
-            sibs.insert(l, at: loc.index)
-            doc.setChildren(of: loc.parent, sibs)
+        // where it goes: a list and an index in it, counted before the move
+        let parent: UUID?, index: Int
+        if let t = above ?? below, let loc = doc.location(of: t.id) {
+            if below != nil, t.isBackground { throw AgentError.badArgument("Nothing goes below the Background layer.") }
+            parent = loc.parent
+            index = above != nil ? loc.index + 1 : loc.index
         } else {
-            let parent: UUID? = into.map { $0?.id } ?? from.parent
-            var sibs = doc.children(of: parent)
-            if bottom {
-                let floor = parent == nil && sibs.first?.isBackground == true ? 1 : 0
-                sibs.insert(l, at: floor)
-            } else { sibs.append(l) }
-            doc.setChildren(of: parent, sibs)
+            parent = into.map { $0?.id } ?? from.parent
+            index = bottom ? 0 : doc.children(of: parent).count
         }
+        DocumentLayerOps.move([l.id], into: parent, at: index, in: &doc)
     }
 
-    /// Group Layers (⌘G): a new group where the topmost of them was, holding them in their order.
-    static func group(_ doc: inout PhotonDocument, _ layers: [DocLayer], name: String?) throws -> UUID {
-        if let b = layers.first(where: \.isBackground) { throw AgentError.badArgument("“\(b.name)” is the Background layer; it can't go into a group.") }
-        let ids = Set(layers.map(\.id))
-        // panel order, top first; a layer inside a group that's also being grouped goes along with it
-        let picked = rows(doc).filter { r in
-            ids.contains(r.layer.id) && !ids.contains { other in other != r.layer.id && isDescendant(r.layer.id, of: other, in: doc) }
+    // MARK: doc clip
+
+    /// Photoshop's Create / Release Clipping Mask on one layer. Create clips it to the layer below
+    /// (not the Background, not the bottom layer of its group). Release takes it and the clipped
+    /// layers above it out of the set; on a clipping base it releases the base's set. Returns the
+    /// layers that changed.
+    @discardableResult
+    static func clip(_ doc: inout PhotonDocument, _ id: UUID, _ on: Bool) throws -> [UUID] {
+        guard let l = doc.layer(id), let loc = doc.location(of: id) else { throw AgentError.notFound("No such layer.") }
+        let sibs = doc.children(of: loc.parent)
+        if on {
+            if l.isBackground { throw AgentError.badArgument("The Background layer can't be clipped.") }
+            guard loc.index > 0 else {
+                throw AgentError.badArgument("“\(l.name)” is the bottom layer\(loc.parent == nil ? "" : " of its group"): there's nothing below it to clip to.")
+            }
+            guard !l.clipped else { return [] }
+            doc.update(id) { $0.clipped = true }
+            return [id]
         }
-        guard let topmost = picked.first else { throw AgentError.badArgument("Nothing to group.") }
-        let g = DocLayer(.group(GroupContent()), name: name ?? numbered(doc, "Group"))
-        doc.insert(g, above: topmost.layer.id)
-        let children = picked.reversed().compactMap { doc.remove($0.layer.id) }      // bottom to top
-        doc.update(g.id) { if case .group(var gc) = $0.content { gc.children = children; $0.content = .group(gc) } }
-        return g.id
+        var changed: [UUID] = []
+        var i = loc.index
+        if !l.clipped {
+            guard DocumentLayerOps.isClippingBase(id, in: doc) else { throw AgentError.badArgument("“\(l.name)” isn't clipped.") }
+            i += 1
+        }
+        while i < sibs.count, sibs[i].clipped {
+            doc.update(sibs[i].id) { $0.clipped = false }
+            changed.append(sibs[i].id)
+            i += 1
+        }
+        return changed
+    }
+
+    static func clipCommand(_ a: Arguments) throws -> ToolOutput {
+        var d = try open(a)
+        let l = try resolve(d.doc, try a.string("layer"))
+        let state: Bool
+        if let b = a.raw["state"]?.bool { state = b } else {
+            switch (try a.optString("state") ?? "toggle").lowercased() {
+            case "on", "true", "yes", "clip", "create": state = true
+            case "off", "false", "no", "release", "unclip": state = false
+            case "toggle": state = !l.clipped
+            case let s: throw AgentError.badArgument("“\(s)”: say on (clip to the layer below), off (release) or toggle.")
+            }
+        }
+        let changed = try clip(&d.doc, l.id, state)
+        try save(d)
+        var o: [String: JSON] = ["changed": .array(changed.compactMap { d.doc.layer($0).map { .string($0.name) } })]
+        if let base = d.doc.clippingBase(of: l.id), d.doc.layer(l.id)?.clipped == true { o["base"] = .string(base.name) }
+        return try result(d, o, layer: l.id)
     }
 
     // MARK: doc canvas: canvas size, image size, rotate
