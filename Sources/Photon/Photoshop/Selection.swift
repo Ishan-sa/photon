@@ -184,7 +184,9 @@ extension DocumentModel {
     /// Edit ▸ Fill: `color` at `opacity` into the selection (everything without one). A targeted
     /// mask (and adjustment/fill layers) get its grey; a paint layer gets a `PaintFill`; other
     /// layers get a new paint layer above holding the fill.
-    func fillSelection(_ color: RGB, opacity: Double = 1, label: String = "Fill") {
+    /// `preserveTransparency` (the dialog's checkbox; always on for a layer with Lock Transparent
+    /// Pixels) keeps a paint layer's alpha. A paint layer with its pixels locked refuses, as Photoshop.
+    func fillSelection(_ color: RGB, opacity: Double = 1, label: String = "Fill", preserveTransparency: Bool = false) {
         let sel = selection ?? DocumentSelection.all
         guard let layer = activeForEdit() else { return }
         if paintsMask(layer) {
@@ -193,13 +195,21 @@ extension DocumentModel {
             }
             return
         }
-        paintFill(sel, color: color, opacity: opacity, onto: layer, label: label)
+        if let why = Self.fillRefusal(layer, label: label) { DocumentSession.shared.alert = why; return }
+        paintFill(sel, color: color, opacity: opacity, onto: layer, label: label, preserve: preserveTransparency)
     }
 
-    private func paintFill(_ area: Mask, color: RGB, opacity: Double, onto layer: DocLayer, label: String) {
+    /// Photoshop's refusal to Fill or Stroke a paint layer whose pixels are locked (painting agent).
+    static func fillRefusal(_ l: DocLayer, label: String) -> String? {
+        guard case .paint = l.content, !l.locks.canPaint else { return nil }
+        return "Could not complete the \(label) command because the layer “\(l.name)” is locked."
+    }
+
+    private func paintFill(_ area: Mask, color: RGB, opacity: Double, onto layer: DocLayer, label: String, preserve: Bool = false) {
         var target: UUID?
         let ok = edit(label) { d in
-            target = try DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer.id, in: &d, package: package)
+            target = try DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer.id, in: &d, package: package,
+                                                     preserveTransparency: preserve)
         }
         if ok, let target, target != layer.id { selectedLayerIDs = [target]; targetsMask = false }
     }
@@ -209,6 +219,7 @@ extension DocumentModel {
     func strokeSelection(width: Double, color: RGB, alignment: StrokeAlignment, opacity: Double = 1) {
         guard let sel = selection else { NSSound.beep(); return }
         guard let layer = activeForEdit() else { return }
+        if let why = Self.fillRefusal(layer, label: "Stroke") { DocumentSession.shared.alert = why; return }
         let area: Mask
         do { area = try DocumentSelection.strokeArea(sel, width: width, alignment: alignment, canvas: document.size, package: package) }
         catch { fail(error); return }

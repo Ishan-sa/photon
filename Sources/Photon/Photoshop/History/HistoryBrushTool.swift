@@ -59,7 +59,7 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
         source = asset
         clip = doc.selection.flatMap { try? PaintOps.clip($0, for: layer, in: doc.document, package: doc.package) }
         if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
-        pressures = points.map { _ in PaintSettings.shared.pressureSize ? e.pressure : 1 }
+        pressures = points.map { _ in PaintSettings.shared.pressure.isEmpty ? 1 : e.pressure }
         if let s = stroke(doc: doc, session: session) { doc.live { d in PaintOps.append(.stroke(s), to: id, in: &d) } }
     }
 
@@ -67,7 +67,7 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
         doc.maskToolState.hover = e.point
         guard layerID != nil, let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= max(1, session.brushSize * 0.05) else { return }
         points.append(e.point)
-        pressures.append(PaintSettings.shared.pressureSize ? e.pressure : 1)
+        pressures.append(PaintSettings.shared.pressure.isEmpty ? 1 : e.pressure)
         update(doc: doc, session: session)
     }
 
@@ -130,11 +130,16 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
 
     private func stroke(doc: DocumentModel, session: DocumentSession) -> PaintStroke? {
         guard let id = layerID, let l = doc.document.layer(id), let source else { return nil }
-        let usePressure = PaintSettings.shared.pressureSize && pressures.contains { $0 < 0.999 }
+        // the Eraser's Erase to History (painting agent) paints with the Eraser's Mode: Pencil or Block tips
+        let ps = PaintSettings.shared
+        let em: PaintOps.EraserMode? = session.tool == .eraser ? ps.eraserMode : nil
+        let block = em == .block, pencil = em == .pencil
+        let usePressure = !block && !ps.pressure.isEmpty && pressures.contains { $0 < 0.999 }
         return DocHistoryBrush.stroke(points, pressures: usePressure ? pressures : nil, layer: l, in: doc.document, source: source,
-                                      diameter: session.brushSize, hardness: session.brushHardness / 100,
-                                      opacity: session.brushOpacity / 100, flow: session.brushFlow / 100,
-                                      spacing: PaintSettings.shared.spacing / 100, clip: clip)
+                                      diameter: block ? PaintToolHandler.blockSize(doc) : session.brushSize,
+                                      hardness: session.brushHardness / 100,
+                                      opacity: session.brushOpacity / 100, flow: pencil ? 1 : session.brushFlow / 100,
+                                      spacing: ps.spacing / 100, clip: clip, aliased: pencil, square: block, pressure: ps.pressure)
     }
 
     /// Replaces the stroke being painted (the last item) with the longer one.

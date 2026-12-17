@@ -63,6 +63,12 @@ final class PaintToolHandler: CanvasToolHandler {
             Self.sample(e.point, doc: doc, session: session)
             return
         }
+        // Erase to History (the checkbox, or ⌥ while erasing): the History Brush with the Eraser's tip
+        if tool == .eraser, PaintSettings.shared.eraseToHistory || e.modifiers.contains(.option), !doc.quickMask {
+            mode = .delegate(HistoryBrushToolHandler.shared)
+            HistoryBrushToolHandler.shared.down(e, doc: doc, session: session)
+            return
+        }
         let target = PaintTarget.resolve(tool, doc: doc)
         switch target {
         case .quickMask, .mask, .imageErase:
@@ -188,21 +194,26 @@ final class PaintToolHandler: CanvasToolHandler {
             doc.maskToolState.gradientRadial = PaintSettings.shared.gradientStyle == .radial
             return
         }
-        // the Eraser on what was the Background paints the background colour
+        // the Eraser on what was the Background paints the background colour (and on a layer
+        // whose transparent pixels are locked: PaintOps turns the erase into paint)
         erasing = tool == .eraser && !onBackground
         color = tool == .eraser ? session.background : session.foreground
         clip = clipFor(id, doc: doc)
         let s = PaintSettings.shared
         if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
-        pressures = points.map { _ in s.pressureSize ? e.pressure : 1 }
+        pressures = points.map { _ in pressureOn ? e.pressure : 1 }
         brush = e.point
-        if erasing || BrushMode.current(for: tool) != .normal {   // brush modes: the real stroke, live
+        let locked = doc.document.layer(id)?.locks.transparency == true
+        // the preview overlay can't show these exactly: paint the real stroke, live
+        let live = erasing || locked || brushMode(doc: doc, session: session) != .normal || eraserMode(session) == .block
+            || !s.pressure.subtracting(.size).isEmpty
+        if live {
             mode = .erase
             let item = stroke(doc: doc, session: session)
             doc.live { d in if let it = item { PaintOps.append(.stroke(it), to: id, in: &d) } }
         } else {
             mode = .stroke
-            let pencil = tool == .pencil
+            let pencil = tool == .pencil || eraserMode(session) == .pencil
             PaintPreview.shared.begin(doc: doc, color: color, diameter: session.brushSize, hardness: pencil ? 1 : session.brushHardness / 100,
                                       flow: pencil ? 1 : session.brushFlow / 100, opacity: session.brushOpacity / 100,
                                       spacing: s.spacing / 100, aliased: pencil, selection: doc.selection)
@@ -210,16 +221,40 @@ final class PaintToolHandler: CanvasToolHandler {
         }
     }
 
+    /// Pen pressure is read when it controls anything (a mouse reads as full pressure anyway).
+    private var pressureOn: Bool { !PaintSettings.shared.pressure.isEmpty }
+
+    /// The Eraser's Mode, nil for the other tools.
+    private func eraserMode(_ session: DocumentSession) -> PaintOps.EraserMode? {
+        session.tool == .eraser ? PaintSettings.shared.eraserMode : nil
+    }
+
+    /// The Brush/Pencil Mode for the layer: Behind and Clear paint as Normal on a layer with Lock
+    /// Transparent Pixels (Photoshop greys them out).
+    private func brushMode(doc: DocumentModel, session: DocumentSession) -> BrushMode {
+        let bm = BrushMode.current(for: session.tool)
+        let locked = (layerID.flatMap { doc.document.layer($0) } ?? doc.activeLayer)?.locks.transparency == true
+        return locked && !bm.worksWithLockedTransparency ? .normal : bm
+    }
+
+    /// The Block eraser's side in canvas px: a fixed size on screen.
+    static func blockSize(_ doc: DocumentModel) -> Double {
+        PaintOps.EraserMode.blockScreenSize / max(doc.viewScale, 1e-3)
+    }
+
     /// The stroke so far as a paint item for the current layer.
     private func stroke(doc: DocumentModel, session: DocumentSession) -> PaintStroke? {
         guard let id = layerID, let l = doc.document.layer(id) else { return nil }
-        let pencil = session.tool == .pencil
-        let usePressure = PaintSettings.shared.pressureSize && pressures.contains { $0 < 0.999 }
-        let bm = BrushMode.current(for: session.tool)
+        let em = eraserMode(session)
+        let pencil = session.tool == .pencil || em == .pencil, block = em == .block
+        let ps = PaintSettings.shared
+        let usePressure = !block && pressureOn && pressures.contains { $0 < 0.999 }
+        let bm = brushMode(doc: doc, session: session)
         return PaintOps.stroke(points, pressures: usePressure ? pressures : nil, layer: l, in: doc.document, color: color,
-                               diameter: session.brushSize, hardness: session.brushHardness / 100, opacity: session.brushOpacity / 100,
-                               flow: pencil ? 1 : session.brushFlow / 100, spacing: PaintSettings.shared.spacing / 100,
-                               aliased: pencil, erase: erasing || bm == .clear, clip: clip, mode: bm.blend, behind: bm == .behind)
+                               diameter: block ? Self.blockSize(doc) : session.brushSize, hardness: session.brushHardness / 100,
+                               opacity: session.brushOpacity / 100, flow: pencil ? 1 : session.brushFlow / 100, spacing: ps.spacing / 100,
+                               aliased: pencil, erase: erasing || bm == .clear, clip: clip, mode: bm.blend, behind: bm == .behind,
+                               square: block, pressure: ps.pressure)
     }
 
     private func dragStroke(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
@@ -230,7 +265,7 @@ final class PaintToolHandler: CanvasToolHandler {
         let k = (d - string) / d
         brush = CGPoint(x: brush.x + dx * k, y: brush.y + dy * k)
         guard let last = points.last, hypot(brush.x - last.x, brush.y - last.y) >= max(1, session.brushSize * 0.03) else { return }
-        add(brush, pressure: PaintSettings.shared.pressureSize ? e.pressure : 1, doc: doc, session: session)
+        add(brush, pressure: pressureOn ? e.pressure : 1, doc: doc, session: session)
     }
 
     private func add(_ p: CGPoint, pressure: Double, doc: DocumentModel, session: DocumentSession) {

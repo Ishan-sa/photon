@@ -13,8 +13,25 @@ import SwiftUI
     var spacing: Double = 10
     /// Smoothing (lazy mouse), %: the brush trails the pointer on a string this long.
     var smoothing: Double = 10
-    /// Pen pressure controls the size (needs a tablet).
+    /// Pen pressure controls the size (needs a tablet; a mouse is full pressure).
     var pressureSize = false
+    /// Pen pressure controls the opacity (the options-bar button next to Opacity).
+    var pressureOpacity = false
+    /// Pen pressure controls the flow (Brush Settings ▸ Transfer ▸ Flow Jitter: Pen Pressure).
+    var pressureFlow = false
+    /// The Eraser's Mode: Brush, Pencil or Block.
+    var eraserMode: PaintOps.EraserMode = .brush
+    /// The Eraser paints the History Brush source back instead of erasing (⌥ while erasing does it too).
+    var eraseToHistory = false
+
+    /// What pen pressure controls on a stroke now.
+    var pressure: PenPressure {
+        var p: PenPressure = []
+        if pressureSize { p.insert(.size) }
+        if pressureOpacity { p.insert(.opacity) }
+        if pressureFlow { p.insert(.flow) }
+        return p
+    }
     /// Brush/Pencil: the stroke's blend mode against the layer's pixels (BrushModes.swift).
     var brushMode: BrushMode = .normal
 
@@ -77,7 +94,10 @@ enum PaintTarget: Equatable {
             return l.locks.canPaint ? .pixels(l.id) : .refuse("Could not use the \(name) because the layer “\(l.name)” has its pixels locked.")
         case .adjustment, .fill: return .mask
         case .group: return .refuse("Could not use the \(name) because the target layer is a group.")
-        case .image: return tool == .eraser ? .imageErase : .ask(l.id)
+        case .image:
+            guard tool == .eraser else { return .ask(l.id) }
+            // its non-destructive erasing would make pixels transparent
+            return l.locks.transparency ? .refuse("Could not use the eraser because the layer “\(l.name)” has its transparent pixels locked.") : .imageErase
         case .text, .shape: return .ask(l.id)
         }
     }
@@ -89,7 +109,10 @@ enum PaintTarget: Equatable {
         switch resolve(tool, doc: doc) {
         case .quickMask: return "Quick Mask: painting the selection"
         case .mask: return doc.targetsFilterMask ? "Painting \(n)'s filter mask" : "Painting \(n)'s mask"
-        case .pixels: return "Painting \(n)"
+        case .pixels:
+            guard doc.activeLayer?.locks.transparency == true else { return "Painting \(n)" }
+            return tool == .eraser ? "Transparent pixels locked: the Eraser paints the background colour on \(n)"
+                                   : "Painting \(n) (transparent pixels locked)"
         case .imageErase: return "Erasing \(n) (non-destructive)"
         case .newLayer: return tool == .eraser ? "The Background: paints the background colour on a new layer" : "Paints a new layer above \(n)"
         case .ask: return "\(n) isn't pixels: paint a new layer above it"
@@ -162,25 +185,64 @@ struct BrushOptionsBar: View {
 
     var body: some View {
         let t = session.tool
+        let em: PaintOps.EraserMode? = t == .eraser ? settings.eraserMode : nil
+        let block = em == .block, pencil = t == .pencil || em == .pencil
         PSColorChip(session: session, foreground: t != .eraser || isBackground)
-        PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it; ⌃⌥-drag on the canvas")
-        if t != .pencil {
-            PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%", help: "⇧[ and ⇧] change it")
+        if t == .eraser { EraserModePicker(settings: settings) }
+        if !block {
+            PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it; ⌃⌥-drag on the canvas")
+            if !pencil {
+                PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%", help: "⇧[ and ⇧] change it")
+            }
         }
         BarDivider()
-        if BrushMode.tools.contains(t) { BrushModePicker(settings: settings) }
-        PSValueField(title: "Opacity", value: $session.brushOpacity, range: 1...100, unit: "%", help: "1…0 set it; type two digits for an exact value")
-        if t != .pencil { PSValueField(title: "Flow", value: $session.brushFlow, range: 1...100, unit: "%", help: "⇧1…⇧0 set it") }
+        if BrushMode.tools.contains(t) { BrushModePicker(settings: settings, transparencyLocked: transparencyLocked) }
+        if !block {
+            PSValueField(title: "Opacity", value: $session.brushOpacity, range: 1...100, unit: "%", help: "1…0 set it; type two digits for an exact value")
+            PressureButton(isOn: $settings.pressureOpacity, help: "Always use pressure for opacity (a pen tablet; a mouse paints at full opacity)")
+            if !pencil { PSValueField(title: "Flow", value: $session.brushFlow, range: 1...100, unit: "%", help: "⇧1…⇧0 set it") }
+        }
         PSValueField(title: "Smoothing", value: $settings.smoothing, range: 0...100, unit: "%", help: "The brush trails the pointer for steadier lines")
-        PSValueField(title: "Spacing", value: $settings.spacing, range: 1...200, unit: "%", help: "Distance between brush dabs, % of the size")
-        Toggle(isOn: $settings.pressureSize) { Image(systemName: "hand.draw") }
-            .toggleStyle(.button).controlSize(.small)
-            .help("Pen pressure controls the size")
+        if !block {
+            PSValueField(title: "Spacing", value: $settings.spacing, range: 1...200, unit: "%", help: "Distance between brush dabs, % of the size")
+            PressureButton(isOn: $settings.pressureSize, help: "Always use pressure for size (a pen tablet)")
+        }
+        if t == .eraser {
+            Toggle("Erase to History", isOn: $settings.eraseToHistory).toggleStyle(.checkbox).controlSize(.small)
+                .help("Paints the History Brush source back instead of erasing (or hold ⌥ while erasing)")
+        }
         BarDivider()
-        BarHint(text: PaintTarget.hint(t, doc: doc) + "  ·  ⇧-click: straight line" + (t == .eraser ? "" : "  ·  ⌥: eyedropper"))
+        BarHint(text: PaintTarget.hint(t, doc: doc) + "  ·  ⇧-click: straight line" + (t == .eraser ? "  ·  ⌥: erase to history" : "  ·  ⌥: eyedropper"))
     }
 
     private var isBackground: Bool { doc?.activeLayer?.isBackground == true }
+    private var transparencyLocked: Bool { doc?.activeLayer?.locks.transparency == true }
+}
+
+/// Photoshop's pressure buttons (the pen-on-a-circle icons in the options bar).
+struct PressureButton: View {
+    @Binding var isOn: Bool
+    let help: String
+    var body: some View {
+        Toggle(isOn: $isOn) { Image(systemName: "hand.draw") }
+            .toggleStyle(.button).controlSize(.small)
+            .help(help)
+    }
+}
+
+/// The Eraser's Mode pop-up: Brush, Pencil or Block.
+struct EraserModePicker: View {
+    @Bindable var settings: PaintSettings
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Mode:").foregroundStyle(.secondary)
+            Picker("", selection: $settings.eraserMode) {
+                ForEach(PaintOps.EraserMode.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .labelsHidden().controlSize(.small).frame(width: 78)
+            .help("Brush: soft or hard round; Pencil: hard-edged; Block: a fixed-size square, no opacity or flow")
+        }
+    }
 }
 
 struct GradientOptionsBar: View {

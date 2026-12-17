@@ -128,7 +128,10 @@ extension DocumentModel {
 
     /// Edit ▸ Fill ▸ Pattern (⇧F5): the pattern into the selection (or the whole layer) on the
     /// active pixel layer, or a new one above a layer that isn't paintable.
-    func fillSelection(pattern p: PatternFill, opacity: Double = 1) {
+    func fillSelection(pattern p: PatternFill, opacity: Double = 1, preserveTransparency: Bool = false) {
+        if let l = activeLayer, let why = l.locks.all ? "“\(l.name)” is locked." : Self.fillRefusal(l, label: "Fill") {
+            DocumentSession.shared.alert = why; return
+        }
         guard let embedded = try? PatternLibrary.shared.embed(p, into: package) else { NSSound.beep(); return }
         let sel = selection ?? DocumentSelection.all
         let active = activeLayerID
@@ -136,7 +139,8 @@ extension DocumentModel {
         var target: UUID?
         var failure: Error?
         change(label: "Fill") { d in
-            do { target = try DocumentSelection.paintFill(sel, color: .black, opacity: opacity, layer: active, in: &d, package: pkg, pattern: embedded) }
+            do { target = try DocumentSelection.paintFill(sel, color: .black, opacity: opacity, layer: active, in: &d, package: pkg, pattern: embedded,
+                                                          preserveTransparency: preserveTransparency) }
             catch { failure = error }
         }
         if let failure { DocumentSession.shared.alert = failure.localizedDescription; return }

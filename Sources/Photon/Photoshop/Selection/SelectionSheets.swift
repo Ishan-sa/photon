@@ -157,6 +157,15 @@ struct FillSheet: View {
     @State private var contents: Contents = .foreground
     @State private var color: Color = .black
     @State private var opacity: Double = 100
+    @State private var preserve = false
+
+    /// Preserve Transparency: available on pixel layers; forced on when the layer's transparent
+    /// pixels are locked (as Photoshop greys it, checked).
+    private var layerLocked: Bool { doc.activeLayer?.locks.transparency == true }
+    private var canPreserve: Bool {
+        guard let l = doc.activeLayer, case .paint = l.content, !doc.targetsMask || l.mask == nil else { return false }
+        return contents != .contentAware
+    }
 
     var body: some View {
         let s = DocumentSession.shared
@@ -171,10 +180,17 @@ struct FillSheet: View {
                 Slider(value: $opacity, in: 1...100).frame(width: 160)
                 Text("\(Int(opacity))%").monospacedDigit().frame(width: 40, alignment: .trailing)
             }
+            Toggle("Preserve Transparency", isOn: Binding(get: { (preserve || layerLocked) && canPreserve }, set: { preserve = $0 }))
+                .toggleStyle(.checkbox)
+                .disabled(!canPreserve || layerLocked)
+                .help(layerLocked ? "The layer's transparent pixels are locked" : "Fill only where the layer already has pixels, keeping its transparency")
             Text(doc.selection == nil ? "Fills the whole layer (nothing is selected)." : "Fills the selection.")
                 .font(.caption).foregroundStyle(.secondary)
             SheetButtons {
-                if contents == .pattern { doc.fillSelection(pattern: PatternUI.shared.fillPattern, opacity: opacity / 100); return }
+                let keep = preserve && canPreserve                 // the layer's own lock applies anyway
+                if contents == .pattern {
+                    doc.fillSelection(pattern: PatternUI.shared.fillPattern, opacity: opacity / 100, preserveTransparency: keep); return
+                }
                 if contents == .contentAware { ContentAwareFillWorkspace.quickFill(doc); return }   // a new layer, masked by the selection
                 let c: RGB = switch contents {
                 case .foreground: s.foreground
@@ -184,7 +200,7 @@ struct FillSheet: View {
                 case .gray: RGB(0.5, 0.5, 0.5)
                 case .white, .pattern, .contentAware: RGB(1, 1, 1)
                 }
-                doc.fillSelection(c, opacity: opacity / 100)
+                doc.fillSelection(c, opacity: opacity / 100, preserveTransparency: keep)
             }
         }
         .padding(20)
