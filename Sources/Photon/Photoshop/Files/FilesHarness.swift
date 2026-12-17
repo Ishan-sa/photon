@@ -11,6 +11,7 @@ import PhotonCore
 ///   --ps-paste                                       paste the pasteboard's image into the active document
 ///   --ps-save <path.photon>                          save the active document there (Save As, no panel)
 ///   --ps-export <file.jpg|png|tif|heic>              flattened export of the active document
+///   --ps-wait <seconds>                              wait (e.g. for an outside change to be picked up)
 extension PSHarness {
     static func files(_ a: [String], session: DocumentSession, library: LibraryModel) async {
         session.library = library
@@ -49,6 +50,11 @@ extension PSHarness {
                 case .failure(let e): print("ps-export failed:", e.localizedDescription)
                 }
             }
+        }
+        if let secs = value(a, "--ps-wait").flatMap(Double.init) {
+            let before = session.active?.document
+            try? await Task.sleep(for: .seconds(secs))
+            if let d = session.active { print("ps-wait: reloaded:", before != d.document, "layers:", d.document.layers.map(\.name)) }
         }
         if let al = session.alert { print("ps-files alert:", al) }
         for d in session.documents {

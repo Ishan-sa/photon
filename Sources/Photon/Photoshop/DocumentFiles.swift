@@ -279,12 +279,16 @@ extension DocumentSession {
 
     /// Each file becomes an image layer above the active layer (fitted inside the canvas, centred,
     /// or centred on `point` in canvas px); the last one is selected and starts in Free Transform.
+    /// Filmstrip drags pass photo ids: a virtual copy places its master with the copy's settings.
     func place(_ files: [URL], into doc: DocumentModel, at point: CGPoint?) {
         var layers: [DocLayer] = []
         var failed: [String] = []
         for f in files {
             do {
-                var l = try DocumentFactory.imageLayer(for: f, canvas: doc.document.canvas, into: doc.package)
+                // a photo (or a filmstrip virtual copy) comes with its Photon edits, if it has any
+                let settings = (try? Sidecar.load(for: f)) ?? nil
+                var l = try DocumentFactory.imageLayer(for: VirtualCopy.master(of: f), canvas: doc.document.canvas, into: doc.package,
+                                                       settings: settings)
                 if let point { l.content.transform?.x = Double(point.x); l.content.transform?.y = Double(point.y) }
                 layers.append(l)
             } catch {
