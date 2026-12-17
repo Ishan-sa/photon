@@ -77,7 +77,7 @@ final class ContentAwareToolHandler: CanvasToolHandler {
             if lassoOp == .replace, doc.selection != nil { doc.setSelection(nil, label: "Deselect") }
             return
         }
-        doc.setSelection(DocumentSelection.polygon(pts, canvas: doc.document.size), op: lassoOp, label: session.tool.label)
+        doc.setSelection(DocumentSelection.polygon(pts, canvas: doc.document.size), op: lassoOp, label: "Lasso")
     }
 
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
