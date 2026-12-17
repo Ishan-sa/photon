@@ -38,6 +38,7 @@ struct PSCommands: Commands {
         }
         CommandGroup(replacing: .importExport) {
             Button("Place Embedded…") { if let d = doc { session.placeEmbedded(into: d) } }.disabled(doc == nil)
+            Button("Place Linked…") { if let d = doc { session.placeLinked(into: d) } }.disabled(doc == nil)    // linked agent
             Menu("Export") {
                 Button("Quick Export as PNG") { if let d = doc { session.quickExportPNG(d) } }
                 Button("Export As…") { session.sheet = .exportAs }.keyboardShortcut("w", modifiers: [.command, .option, .shift])
@@ -71,6 +72,8 @@ struct PSCommands: Commands {
                 .disabled(doc?.activeLayer == nil)
             Button("Stroke…") { SelectionUI.shared.sheet = .stroke }.disabled(doc?.selection == nil)
             Divider()
+            Button("Define Pattern…") { DefinePatternDialog.run(doc) }.disabled(doc == nil)         // patterns agent
+            Divider()
             Button("Free Transform") { doc?.beginFreeTransform() }.keyboardShortcut("t").disabled(doc == nil)
             Menu("Transform") {
                 Button("Again") { doc?.transformAgain() }
@@ -79,7 +82,7 @@ struct PSCommands: Commands {
                 ForEach([TransformMode.scale, .rotate, .skew, .distort, .perspective], id: \.self) { m in
                     Button(m.title) { doc?.beginFreeTransform(mode: m) }
                 }
-                Button("Warp") {}.disabled(true)
+                Button("Warp") { doc?.beginWarp() }.disabled(doc?.canWarp != true)
                 Divider()
                 Button("Rotate 180°") { doc?.rotateSelected180() }
                 Button("Rotate 90° Clockwise") { doc?.rotateSelected90(clockwise: true) }
@@ -135,6 +138,7 @@ struct PSMenus: Commands {
             Menu("New Fill Layer") {
                 Button("Solid Color…") { doc?.newFillLayer(.solid(session.foreground)) }
                 Button("Gradient…") { doc?.newFillLayer(.gradient(GradientFill())) }
+                Button("Pattern…") { if let d = doc { PatternFillDialog.newLayer(in: d) } }   // patterns agent
             }
             Menu("New Adjustment Layer") {
                 ForEach(Array(Adjustment.Kind.groups.enumerated()), id: \.offset) { i, group in
@@ -173,6 +177,11 @@ struct PSMenus: Commands {
                 Button("Rasterize") { doc?.rasterizeVectorMask() }.disabled(doc?.activeLayer?.vectorMask == nil)
             }
             .disabled(doc?.activeLayer == nil)
+            Menu("Smart Objects") {                                                // linked agent
+                let _ = LinkedWatch.install
+                SmartObjectMenuItems(doc: doc)
+            }
+            .disabled(doc == nil)
             Menu("Rasterize") {                                                    // shapes agent
                 let _ = ShapeToolOptionsBar.install()
                 Button("Shape") { doc?.rasterizeShape() }.disabled(doc?.canRasterizeShape != true)
@@ -197,7 +206,12 @@ struct PSMenus: Commands {
             Button("Flatten Image") { doc?.flatten() }
             }
         }
-        CommandMenu("Type") { TypeMenuItems(session: session) }   // type agent
+        CommandMenu("Type") {
+            TypeMenuItems(session: session)   // type agent
+            Divider()
+            Button("Warp Text…") { if let d = session.active { WarpTextPanel.present(d) } }   // warp agent
+                .disabled(!WarpTextPanel.canOpen(session.active))
+        }
         CommandMenu("Select") {
             Button("All") {
                 if editingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } else { doc?.selectAll() }
@@ -215,6 +229,9 @@ struct PSMenus: Commands {
             Button("Color Range…") { session.sheet = .colorRange }.disabled(doc == nil)
             Button("Subject") { doc?.selectSubject() }.disabled(doc == nil)
             Button("Sky") { doc?.selectSky() }.disabled(doc == nil)
+            // select-and-mask agent
+            Button("Select and Mask…") { SelectAndMask.open(doc) }
+                .keyboardShortcut("r", modifiers: [.command, .option]).disabled(doc == nil || SelectAndMask.isOpen)
             Divider()
             Menu("Modify") {
                 Button("Border…") { session.sheet = .modifySelection("border") }
@@ -232,9 +249,13 @@ struct PSMenus: Commands {
             }
         }
         CommandMenu("Filter") {
+            SmartFilterMenuTop(doc: doc)                                   // smart filters agent: Last Filter (⌃⌘F)
+            Divider()
             Button("Camera Raw Filter…") { CameraRawWindow.openForActiveLayer(in: session.active) }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(!CameraRawWindow.canOpen(session.active))
+            Divider()
+            SmartFilterMenuItems(doc: doc)                                 // Blur, Distort, Noise, Pixelate, Sharpen, Stylize, Other
         }
         // View: into the system View menu (a second "View" can't replace it, so it sits before Image)
         CommandGroup(before: .toolbar) {
@@ -262,6 +283,8 @@ struct PSMenus: Commands {
 @MainActor enum PSKeys {
     static func handle(_ e: NSEvent, down: Bool) -> Bool {
         if CameraRawWindow.owns(e.window) { return false }                        // it handles its own keys
+        if SmartFilterDialog.owns(e.window) { return false }                      // a filter dialog: its own fields and buttons
+        if SelectAndMask.isOpen { return SelectAndMask.handleKey(e, down: down) }  // the workspace owns the keys while open
         let session = DocumentSession.shared
         let ws = WorkspaceController.shared
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }          // typing in a field

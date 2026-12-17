@@ -156,6 +156,7 @@ public enum DocOperations {
             o["image"] = ["asset": .string(i.assetID), "originalName": i.originalName.map { .string($0) } ?? .null,
                           "pixelWidth": .number(Double(i.pixelWidth)), "pixelHeight": .number(Double(i.pixelHeight)),
                           "edited": .bool(!i.settings.isDefault), "erased": .number(Double(i.erase.count))]
+            DocPatternTools.describe(i, into: &o)
             if full { o["develop"] = try JSON(encoding: i.settings) }
         case .paint(let p):
             o["paint"] = ["items": .number(Double(p.items.count)), "strokes": .number(Double(p.strokes.count)), "fills": .number(Double(p.fills.count)),
@@ -167,6 +168,7 @@ public enum DocOperations {
             switch f.kind {
             case .solid(let c): o["color"] = .string(hex(c))
             case .gradient(let g): o["gradient"] = try JSON(encoding: g)
+            case .pattern(let p): o["pattern"] = DocPatternTools.describe(p)
             }
         case .text(let t):
             o["text"] = .string(t.plainText)
@@ -306,7 +308,7 @@ public enum DocOperations {
     static func addLayer(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
         // with --shape, --fill is the shape's own fill
-        let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape"]
+        let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape", "pattern"]
             .filter { a.has($0) && (a.raw[$0]?.bool != false) && !($0 == "fill" && a.has("shape")) }
         guard kinds.count == 1 else {
             throw AgentError.badArgument(kinds.isEmpty ? "Say what to add: image <file>, adjustment <kind>, fill <#hex>, paint, group, text \"…\" or shape rect|ellipse|polygon|line:x,y,w,h."
@@ -347,12 +349,14 @@ public enum DocOperations {
             layer = DocumentLayerOps.makePixelLayer(in: d.doc)
         case "text":
             layer = try textLayer(a, in: d.doc)
+        case "pattern":
+            layer = try DocPatternTools.patternLayer(a, package: d.package, in: d.doc)
         default:
             layer = try shapeLayer(a, in: d.doc)
         }
         // options that belong to one kind
         let own: [String: [String]] = ["text": ["font", "size", "color", "at", "box", "align"],
-                                       "shape": ["stroke", "radius", "sides", "weight"]]
+                                       "shape": ["stroke", "radius", "sides", "weight"], "pattern": ["scale", "angle"]]
         for (kind, keys) in own where kinds[0] != kind {
             if let k = keys.first(where: { a.has($0) }) { throw AgentError.badArgument("“\(k)” goes with a \(kind) layer.") }
         }

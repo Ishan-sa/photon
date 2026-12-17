@@ -52,12 +52,14 @@ enum LayerRaster {
     /// A paint layer at `w`×`h` px: the embedded bitmap, then its items in the order they were made
     /// (`PaintRaster`), all in content space normalised to the layer. `fillMask` renders a mask
     /// (fill areas, stroke clips, gradient areas) as grey at `w`×`h`.
-    static func paint(_ p: PaintContent, w: Int, h: Int, bitmap: CGImage?, fillMask: (Mask) -> CGImage?) -> CIImage {
+    /// Pattern fills read their tiles from `assets` (the document's embedded copies) or the library.
+    static func paint(_ p: PaintContent, w: Int, h: Int, bitmap: CGImage?, assets: URL? = nil, fillMask: (Mask) -> CGImage?) -> CIImage {
         guard let ctx = rgbaContext(w, h) else { return CIImage.empty() }
         let full = CGRect(x: 0, y: 0, width: w, height: h)
         if let bitmap { ctx.interpolationQuality = .high; ctx.draw(bitmap, in: full) }
         var masks: [Mask: CGImage] = [:]
-        PaintRaster.draw(p.items, in: ctx, w: w, h: h) { m in
+        PaintRaster.draw(p.items, in: ctx, w: w, h: h, pattern: { PatternTiles.tile($0, assets: assets) },
+                         patternScale: CGFloat(w) / CGFloat(max(p.width, 1))) { m in
             if let hit = masks[m] { return hit }
             let img = fillMask(m)
             masks[m] = img

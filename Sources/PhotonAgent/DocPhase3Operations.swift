@@ -141,8 +141,10 @@ extension DocOperations {
             }
         case "align", "alignment":
             t.alignment = try alignment(str())
+        case "warp":   // Warp Text (DocWarpTools)
+            do { t.warp = try DocWarpTools.parse(str()) } catch let e as DocWarpTools.BadWarp { throw AgentError.badArgument(e.description) }
         default:
-            throw AgentError.badArgument("Text keys are text.content, text.size (pt), text.font, text.color, text.tracking, text.leading (pt or auto) and text.align.")
+            throw AgentError.badArgument("Text keys are text.content, text.size (pt), text.font, text.color, text.tracking, text.leading (pt or auto), text.align and text.warp (arc,50 · none).")
         }
         l.content = .text(t)
         if l.name == oldName { l.name = l.content.defaultName }   // Photoshop names text layers after their text
@@ -393,6 +395,7 @@ extension DocOperations {
             switch s.fill?.kind {
             case .solid(let c)?: x["fill"] = .string(hex(c))
             case .gradient?: x["fill"] = "gradient"
+            case .pattern(let p)?: x["fill"] = .string("pattern:" + p.name)
             case nil: x["fill"] = "none"
             }
             if let k = s.stroke { x["stroke"] = ["color": .string(hex(k.color)), "width": r2(k.width), "align": .string(k.alignment.rawValue)] }

@@ -17,7 +17,7 @@ import SwiftUI
 }
 
 /// Hit radius for handles, in canvas px (8 view points at the current zoom).
-@MainActor private func handleRadius(_ doc: DocumentModel) -> Double { 8 / Double(max(doc.viewScale, 0.0001)) }
+@MainActor func handleRadius(_ doc: DocumentModel) -> Double { 8 / Double(max(doc.viewScale, 0.0001)) }
 
 final class MoveToolHandler: CanvasToolHandler {
     static let shared = MoveToolHandler()
@@ -127,6 +127,11 @@ final class TransformToolHandler: CanvasToolHandler {
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard var s = doc.transformState.session else { return }
         if e.clickCount >= 2, s.contains(e.point) { doc.commitTransform(); return }   // double-click inside commits
+        if s.mode == .warp {                                                          // Warp mode: WarpTool.swift
+            WarpGesture.down(e, doc: doc, session: &s, radius: handleRadius(doc))
+            doc.transformState.session = s
+            return
+        }
         let cmd = e.modifiers.contains(.command), shift = e.modifiers.contains(.shift), opt = e.modifiers.contains(.option)
         let r = handleRadius(doc)
         let ref = s.referencePoint
@@ -158,6 +163,11 @@ final class TransformToolHandler: CanvasToolHandler {
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard var s = doc.transformState.session, let drag = s.drag else { return }
+        if WarpGesture.drag(e, doc: doc, session: &s) {
+            doc.transformState.session = s
+            doc.applyTransformBox()
+            return
+        }
         let shift = e.modifiers.contains(.shift), option = e.modifiers.contains(.option)
         switch drag {
         case .move(let from, let box):
@@ -185,6 +195,8 @@ final class TransformToolHandler: CanvasToolHandler {
         case .reference(let from, let start):
             let d = s.localDelta(from: from, to: e.point)
             s.reference = CGPoint(x: start.x + d.x, y: start.y + d.y)
+        case .warpPoint, .warpSurface, .warpBend:
+            break
         }
         doc.transformState.session = s
         doc.applyTransformBox()
@@ -207,6 +219,7 @@ final class TransformToolHandler: CanvasToolHandler {
 
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
         guard let s = doc.transformState.session else { return nil }
+        if s.mode == .warp { return WarpGesture.overlay(doc: doc, session: s, mapping: mapping) }
         let outlines = s.layerIDs.count > 1 ? s.layerIDs.compactMap { id in doc.document.layer(id).flatMap { doc.document.corners(of: $0) } } : []
         var label: String?
         switch s.drag {
@@ -262,6 +275,7 @@ extension DocumentModel {
         if var s = transformState.session {
             s.mode = mode
             transformState.session = s
+            if mode == .warp { beginWarp() }
             return
         }
         NudgeBurst.finish(self)
@@ -278,6 +292,7 @@ extension DocumentModel {
         }
         transformState.session = s
         beginGesture(label: mode == .free ? "Free Transform" : mode.title)
+        if mode == .warp { beginWarp() }   // one layer, starting from its own warp
     }
 
     func commitTransform() {
@@ -323,6 +338,8 @@ extension DocumentModel {
                 let target = t.corners(content: size).compactMap { H.map($0) }
                 let u = target.count == 4 ? t.applying(m).settingCorners(target, content: size) : nil
                 d.update(id) { $0.content.transform = u ?? t.applying(H, content: size) }
+                // Warp: the session's warp (on the text for Warp Text, else on the transform)
+                if let w = s.warp, s.layerIDs.count == 1 { d.update(id) { $0.content.setWarp(w) } }
             }
         }
     }
@@ -503,7 +520,9 @@ struct TransformOptionsView: View {
     @Bindable var doc: DocumentModel
 
     var body: some View {
-        if let s = doc.transformState.session {
+        if let s = doc.transformState.session, s.mode == .warp {
+            WarpOptionsView(doc: doc)
+        } else if let s = doc.transformState.session {
             let skew = QuadGesture.skewAngles(s.local, aspect: s.aspect)
             HStack(spacing: 10) {
                 ReferenceLocator(reference: s.reference) { r in edit { $0.reference = r } }
@@ -528,10 +547,10 @@ struct TransformOptionsView: View {
                     edit { $0.local = QuadGesture.skewed(horizontal: QuadGesture.skewAngles($0.local, aspect: $0.aspect).horizontal, vertical: v, aspect: $0.aspect) }
                 }
                 Divider().frame(height: 16)
-                Toggle(isOn: .constant(false)) { Image(systemName: "square.grid.3x3") }
+                Toggle(isOn: Binding(get: { false }, set: { if $0 { doc.beginWarp() } })) { Image(systemName: "square.grid.3x3") }
                     .toggleStyle(.button)
-                    .disabled(true)
-                    .help("Warp (not available yet)")
+                    .disabled(!doc.canWarp)
+                    .help(doc.canWarp ? "Switch between Free Transform and Warp modes" : "Warp works on one layer at a time")
                 Spacer().frame(width: 8)
                 Button { doc.cancelTransform() } label: { Image(systemName: "nosign") }.help("Cancel transform (Esc)")
                 Button { doc.commitTransform() } label: { Image(systemName: "checkmark") }.help("Commit transform (Return)")
@@ -670,6 +689,7 @@ extension PSHarness {
         for v in values(a, "--ps-tx-drag") { simulateDrag(v, doc: doc, session: session) }
         for v in values(a, "--ps-tx-key") { simulateKey(v, doc: doc, session: session) }
         for _ in a.filter({ $0 == "--ps-transform-again" }) { doc.transformAgain() }
+        await warp(a, session: session)   // --ps-warp… (WarpTool.swift)
         if let v = value(a, "--ps-sheet-png") { TransformDebugRender.writeSheet(v, doc: doc) }
         if let out = value(a, "--ps-transform-png") { TransformDebugRender.write(doc: doc, session: session, to: URL(fileURLWithPath: out)) }
         print("ps-transform:", "\(doc.document.canvas.width)x\(doc.document.canvas.height)",
@@ -677,6 +697,7 @@ extension PSHarness {
                   doc.document.bounds(of: l).map { b in
                       "\(l.name)@\(Int(b.minX.rounded())),\(Int(b.minY.rounded())) \(Int(b.width.rounded()))x\(Int(b.height.rounded()))"
                         + (l.content.transform.map { String(format: " %.0f°", $0.rotation) } ?? "")
+                        + (l.content.effectiveWarp.map { " warp " + $0.summary } ?? "")
                         + (l.content.transform?.isDistorted == true
                            ? " quad " + (doc.document.corners(of: l) ?? []).map { "\(Int($0.x.rounded())),\(Int($0.y.rounded()))" }.joined(separator: " ") : "")
                   }

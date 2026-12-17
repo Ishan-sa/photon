@@ -268,7 +268,7 @@ public enum PSDExport {
         /// whose vector mask ('vmsk') is the outline (the pixels stay for other readers).
         func shapeBlocks(_ l: DocLayer) -> [PSDFile.Block]? {
             guard case .shape(let s) = l.content, s.stroke == nil, case .solid(let c)? = s.fill?.kind,
-                  l.vectorMask == nil, !s.transform.isDistorted, !s.path.isEmpty else { return nil }
+                  l.vectorMask == nil, l.filters.isEmpty, !s.transform.isDistorted, !s.transform.isWarped, !s.path.isEmpty else { return nil }
             let b = s.path.bounds
             let path = s.path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))
                 .applying(s.transform.affine(content: DocumentRenderer.shapeContentSize(s)))
@@ -301,6 +301,9 @@ public enum PSDExport {
         /// Where a layer's pixels can be: its content's bounds (with room for strokes, glyph
         /// overhangs and antialiasing) on the canvas.
         func region(of l: DocLayer) -> PSDFile.Rect {
+            // smart filters (blurs…) and warped type reach past the content's box: render the canvas, then trim
+            if !l.filters.isEmpty { return canvasRect }
+            if case .text(let t) = l.content, t.warp != nil { return canvasRect }
             guard let b = DocumentRenderer.bounds(of: l, in: doc) else { return canvasRect }
             var pad: CGFloat = 2
             let t = l.content.transform

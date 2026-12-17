@@ -33,7 +33,7 @@ struct ExportSheet: View {
         .frame(width: 520)
         .onAppear {
             if let o = try? JSONDecoder().decode(ExportOptions.self, from: optionsData) { options = o }
-            onlySelected = model.selection.count > 1
+            onlySelected = model.selection.count > 1 || model.catalog.takeExportSelected()   // Export Picks
         }
         .confirmationDialog("Some files in “\(destination?.lastPathComponent ?? "")” have the same names", isPresented: $confirmReplace) {
             Button("Replace Them") { start() }

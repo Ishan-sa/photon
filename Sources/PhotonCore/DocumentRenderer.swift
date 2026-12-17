@@ -24,7 +24,15 @@ public final class DocumentRenderer: @unchecked Sendable {
     public let package: DocumentPackage
     let cache = DocumentRenderCache()
 
-    public init(package: DocumentPackage) { self.package = package }
+    /// How deep this renderer sits inside nested smart objects (a document in a document…).
+    let depth: Int
+    /// Nested `.photon` smart objects: their renderer and document, by package path.
+    private var nested: [String: (modified: Date?, doc: PhotonDocument, renderer: DocumentRenderer)] = [:]
+    private let nestedLock = NSLock()
+    static let maxNesting = 4
+
+    public init(package: DocumentPackage) { self.package = package; depth = 0 }
+    init(package: DocumentPackage, depth: Int) { self.package = package; self.depth = depth }
 
     /// The whole canvas, composited.
     public func render(_ doc: PhotonDocument, scale: CGFloat) -> CIImage {
@@ -166,10 +174,10 @@ public final class DocumentRenderer: @unchecked Sendable {
 
     // MARK: Loading (cached)
 
-    func source(_ assetID: String) -> DocumentRenderCache.Source? {
+    func source(_ assetID: String, url known: URL? = nil) -> DocumentRenderCache.Source? {
         let key = assetID as NSString
         if let hit = cache.sources.object(forKey: key) { return hit }
-        let url = package.assetURL(assetID)
+        let url = known ?? package.assetURL(assetID)
         let raw = PhotoScanner.rawExtensions.contains(url.pathExtension.lowercased())
         guard let src = try? SourceImage(url: url, isRAW: raw) else { return nil }
         let s = DocumentRenderCache.Source(src)
@@ -202,10 +210,14 @@ public final class DocumentRenderer: @unchecked Sendable {
 
     /// An image layer's developed photo (linear, origin 0,0) at `bucket` raster px per content px.
     func developed(_ layerID: UUID, _ i: ImageContent, bucket rb: CGFloat) -> CIImage? {
+        // linked and nested smart objects (LinkedAssets.swift): keyed by the file's date too
+        let url = LinkedAssets.url(i, package: package)
+        if LinkedAssets.isDocument(url) { return nestedDocument(url, i, bucket: rb) }
+        let srcKey = i.linkedPath.map { "\($0)@\(i.linkedModified?.timeIntervalSinceReferenceDate ?? 0)" } ?? i.assetID
         let sh = cache.settingsHash(layerID, i.settings)
-        let key = "\(i.assetID)|\(sh)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)" as NSString
+        let key = "\(srcKey)|\(sh)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)" as NSString
         if let hit = cache.developed.object(forKey: key) { return hit.image }
-        guard let src = source(i.assetID) else { return nil }
+        guard let src = source(srcKey, url: url) else { return nil }
         src.lock.lock()
         let e = i.settings
         let full = Pipeline.outputSize(src.image, e)
@@ -216,6 +228,33 @@ public final class DocumentRenderer: @unchecked Sendable {
         // rendered while the source is locked: its recipe depends on the decoder's current state
         let (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
         src.lock.unlock()
+        guard out.extent.width >= 1, out.extent.height >= 1 else { return nil }
+        cache.developed.setObject(.init(out), forKey: key, cost: max(cost, 1))
+        return out
+    }
+
+    /// A nested (or linked) `.photon` smart object: that document's composite (linear, origin 0,0)
+    /// at `bucket` raster px per content px, rendered by its own renderer and cached by the
+    /// document's modification date.
+    func nestedDocument(_ url: URL, _ i: ImageContent, bucket rb: CGFloat) -> CIImage? {
+        guard depth < Self.maxNesting else { return nil }
+        let modified = LinkedAssets.modified(url)
+        let key = "doc|\(url.path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)" as NSString
+        if let hit = cache.developed.object(forKey: key) { return hit.image }
+        nestedLock.lock()
+        var entry = nested[url.path]
+        if entry == nil || !LinkedAssets.same(entry?.modified, modified) {
+            guard let d = try? DocumentPackage(directory: url).read() else { nestedLock.unlock(); return nil }
+            entry = (modified, d, entry?.renderer ?? DocumentRenderer(package: DocumentPackage(directory: url), depth: depth + 1))
+            entry?.renderer.invalidate()
+            nested[url.path] = entry
+        }
+        nestedLock.unlock()
+        guard let (_, d, child) = entry else { return nil }
+        let k = rb * CGFloat(max(i.pixelWidth, 1)) / CGFloat(max(d.canvas.width, 1))
+        let img = child.render(d, scale: k)
+        cache.count(develop: true)
+        let (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
         guard out.extent.width >= 1, out.extent.height >= 1 else { return nil }
         cache.developed.setObject(.init(out), forKey: key, cost: max(cost, 1))
         return out
@@ -451,7 +490,8 @@ final class DocumentRenderPass {
     }
 
     func output(_ l: DocLayer, below acc: CIImage) -> Output? {
-        guard let c = content(l) else { return nil }
+        guard var c = content(l) else { return nil }
+        c = smartFiltered(l, c, below: acc)   // smart filters (SmartFilterRender.swift)
         let masked = DocKernels.scale(c.placed, by: masks(l, below: acc, content: c))
         let fx = l.hasActiveStyles ? styleStack(l, masked, footprint: c.space == nil ? canvas : c.placed.extent, below: acc) : StyleStack()
         return Output(masked: masked, styles: fx)
@@ -517,18 +557,43 @@ final class DocumentRenderPass {
         var projective: Matrix3?
         /// …and content px → canvas px (top-left origin), at 100%.
         var contentProjective: Matrix3?
+        /// Warp: the content goes through a patch before the placement (`toCanvas` is then only
+        /// the placement's affine part, `contentProjective` the placement).
+        var warp: SpaceWarp?
 
         /// An image in raster space (a linked mask) placed on the canvas `extent`.
         func toCanvas(_ img: CIImage, extent: CGRect) -> CIImage {
+            if let w = warp {
+                return DocPatchWarp.apply(img, patch: w.patch, uvToSource: w.uvToRaster, contentToOutput: w.P,
+                                          domain: CGRect(x: 0, y: 0, width: 1, height: 1), extent: extent, sourceRect: box)
+            }
             guard let P = projective else { return img.transformed(by: toCanvas).cropped(to: extent) }
             return DocWarp.apply(img, P, extent: extent, sourceRect: box)
         }
 
         /// The canvas (`img`, at scale) seen in raster space, over `box`.
         func fromCanvas(_ img: CIImage) -> CIImage {
+            if let w = warp {
+                return DocPatchWarp.pull(img, patch: w.patch, destToUV: w.uvToRaster.inverted(), contentToSource: w.P, extent: box)
+            }
             guard let P = projective else { return img.transformed(by: toCanvas.inverted()).cropped(to: box) }
             return DocWarp.apply(img, P.inverse(), extent: box)
         }
+
+        /// Covers only part of the canvas in a non-affine way (a mask there is black elsewhere).
+        var isBent: Bool { projective != nil || warp != nil }
+    }
+
+    /// A warped layer's maps (see WarpRender.swift).
+    struct SpaceWarp {
+        /// The patch in content px.
+        var patch: WarpPatch
+        /// Warped content px → canvas CI px at scale.
+        var P: Matrix3
+        /// uv → raster px.
+        var uvToRaster: CGAffineTransform
+        /// The content box, px.
+        var size: CGSize
     }
 
     struct Raster {
@@ -547,12 +612,13 @@ final class DocumentRenderPass {
         case .adjustment:
             return nil
         case .fill(let f):
-            return Content(placed: fillImage(f.kind, box: canvas), space: nil)
+            return Content(placed: fillImage(f.kind, box: canvas, k: s), space: nil)
         case .group:
             return Content(placed: composite(l.children, onto: clear), space: nil)
         case .image, .paint, .text, .shape:
-            guard let t = l.content.transform,
-                  let ras = raster(l, need: s * Self.placementScale(t, content: DocumentRenderer.contentSize(of: l, in: doc))) else { return nil }
+            guard let t = l.content.placement,
+                  var ras = raster(l, need: s * Self.placementScale(t, content: DocumentRenderer.contentSize(of: l, in: doc))) else { return nil }
+            ras.transform = t   // with Warp Text
             return placed(ras)
         }
     }
@@ -568,6 +634,18 @@ final class DocumentRenderPass {
         let toCI = CGAffineTransform(a: s, b: 0, c: 0, d: -s, tx: 0, ty: s * CGFloat(doc.canvas.height))
         let M = toContent.concatenating(A).concatenating(toCI)
         let box = CGRect(x: -R.minX * rx, y: (R.maxY - ras.size.height) * ry, width: ras.size.width * rx, height: ras.size.height * ry)
+        if let W = ras.transform.warpPatch(content: ras.size), ras.size.width > 0, ras.size.height > 0 {
+            // Warp: the content through its patch, then the placement (projective when distorted)
+            let Hc = ras.transform.homography(content: ras.size)
+            let P = Matrix3(toCI) * Hc
+            let Wpx = W.scaled(to: ras.size)
+            let uvToRaster = CGAffineTransform(scaleX: ras.size.width, y: ras.size.height).concatenating(toContent.inverted())
+            let dom = CGRect(x: R.minX / ras.size.width, y: R.minY / ras.size.height,
+                             width: R.width / ras.size.width, height: R.height / ras.size.height).insetBy(dx: -0.002, dy: -0.002)
+            let img = DocPatchWarp.apply(ras.image, patch: Wpx, uvToSource: uvToRaster, contentToOutput: P, domain: dom, extent: canvas)
+            return Content(placed: img, space: Space(box: box, toCanvas: M, contentToCanvas: A, own: ras.own, contentProjective: Hc,
+                                                      warp: SpaceWarp(patch: Wpx, P: P, uvToRaster: uvToRaster, size: ras.size)))
+        }
         if ras.transform.isDistorted {
             // Skew / Distort / Perspective: the content's rectangle onto its quad, projectively
             let Hc = ras.transform.homography(content: ras.size)
@@ -582,6 +660,12 @@ final class DocumentRenderPass {
 
     /// Canvas px per content px the placement needs at most (perspective magnifies one side).
     static func placementScale(_ t: LayerTransform, content: CGSize) -> CGFloat {
+        if let W = t.warpPatch(content: content) {
+            // a warp stretches some of the content (the outer edge of an arc…)
+            let st = W.maxStretch()
+            var u = t; u.warp = nil
+            return placementScale(u, content: content) * CGFloat(min(max(st.u, st.v, 1), 8))
+        }
         let base = CGFloat(max(abs(t.scaleX), abs(t.scaleY)))
         guard t.isDistorted, content.width > 0, content.height > 0 else { return base }
         let q = t.corners(content: content)
@@ -609,7 +693,7 @@ final class DocumentRenderPass {
             var hh = Hasher()
             hh.combine("paint"); hh.combine(p.items); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h)
             let img = drawn(hh.finalize(), cost: w * h * 4) {
-                LayerRaster.paint(p, w: w, h: h, bitmap: r.bitmap(p.bitmapAssetID)) { [r] m in
+                LayerRaster.paint(p, w: w, h: h, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory) { [r] m in
                     let ext = CGRect(x: 0, y: 0, width: w, height: h)
                     let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)
                     return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: r.maskLoader),
@@ -625,6 +709,7 @@ final class DocumentRenderPass {
             let rt = DocumentRenderer.textBucket(need, area: rect.width * rect.height)
             var key = t
             key.transform = LayerTransform(x: 0, y: 0)
+            key.warp = nil   // the warp bends the drawn text afterwards
             var hh = Hasher()
             hh.combine("text"); hh.combine(key); hh.combine(doc.canvas.ppi); hh.combine(rt)
             let img = drawn(hh.finalize(), cost: Int(rect.width * rect.height * rt * rt * 4)) {
@@ -651,7 +736,7 @@ final class DocumentRenderPass {
                 if let fm = out.fill, let f = sh.fill {
                     let box = CGRect(x: pad * rb, y: pad * rb, width: size.width * rb, height: size.height * rb)
                     // over clear: the raster must cover all of `ext`, or `placed` would stretch it
-                    fill = DocKernels.scale(fillImage(f.kind, box: box).cropped(to: ext), by: LayerRaster.encoded(fm)).composited(over: clear)
+                    fill = DocKernels.scale(fillImage(f.kind, box: box, k: rb).cropped(to: ext), by: LayerRaster.encoded(fm)).composited(over: clear)
                 }
                 let all = out.stroke.map { $0.composited(over: fill) } ?? fill
                 return DocumentRenderCache.materialize(all, context: DocumentRenderer.context).0
@@ -672,11 +757,18 @@ final class DocumentRenderPass {
         return img
     }
 
-    /// A fill layer's colour or gradient (gradients span `box`), encoded, over `box`.
-    func fillImage(_ kind: FillContent.Kind, box: CGRect) -> CIImage {
+    /// A fill layer's colour, gradient or pattern (gradients span `box`; patterns tile from its
+    /// top-left at `k` image px per canvas/content px), encoded, over `box`.
+    func fillImage(_ kind: FillContent.Kind, box: CGRect, k: CGFloat = 1) -> CIImage {
         switch kind {
         case .solid(let c): DocKernels.constant(c.r, c.g, c.b, extent: box)
         case .gradient(let g): LayerRaster.gradient(g, box: box, extent: box)
+        case .pattern(let p):
+            if let tile = PatternTiles.tile(p, assets: r.package.assetsDirectory) {
+                PatternTiles.image(p, tile: tile, box: box, k: k)
+            } else {
+                DocKernels.constant(0, 0, 0, 0, extent: box)
+            }
         }
     }
 
@@ -710,8 +802,8 @@ final class DocumentRenderPass {
             let base = (sp.own ?? sp.fromCanvas(DocKernels.decode(acc))).cropped(to: sp.box)
             m = sp.toCanvas(MaskRenderer.render(lm.mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) }, key: key, rasters: r.maskLoader)
                 .clampedToExtent(), extent: canvas)
-            // a distorted layer's mask covers only its quad (the layer has no pixels elsewhere)
-            if sp.projective != nil { m = m.composited(over: CIImage(color: .black)).cropped(to: canvas) }
+            // a distorted or warped layer's mask covers only its quad (the layer has no pixels elsewhere)
+            if sp.isBent { m = m.composited(over: CIImage(color: .black)).cropped(to: canvas) }
         } else {
             // the whole canvas (a placed layer's own extent is only its footprint): the mask's space
             let base = DocKernels.decode(c?.space?.own != nil ? c!.placed : acc).composited(over: clear).cropped(to: canvas)
@@ -732,7 +824,12 @@ final class DocumentRenderPass {
         let t = vm.linked ? (c?.space?.contentToCanvas ?? .identity) : .identity
         // path → canvas px at scale (top-left); a distorted layer's linked path goes through its homography
         let path: VectorPath
-        if vm.linked, let Hc = c?.space?.contentProjective {
+        if vm.linked, let w = c?.space?.warp, let Hc = c?.space?.contentProjective {
+            // warped: through the patch (content px → warped content px), then the placement
+            let W = w.patch, size = w.size
+            let bent = vm.path.mapped { p in W.point(Double(p.x / max(size.width, 1e-9)), Double(p.y / max(size.height, 1e-9))) }
+            path = bent.applying(Matrix3(CGAffineTransform(scaleX: s, y: s)) * Hc)
+        } else if vm.linked, let Hc = c?.space?.contentProjective {
             path = vm.path.applying(Matrix3(CGAffineTransform(scaleX: s, y: s)) * Hc)
         } else {
             path = vm.path.applying(t.concatenating(CGAffineTransform(scaleX: s, y: s)))

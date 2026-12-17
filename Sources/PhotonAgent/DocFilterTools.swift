@@ -1,0 +1,142 @@
+import Foundation
+import PhotonCore
+
+/// `photon-cli doc filter <doc> <layer> add <kind> [k=v…] | set <n> k=v… | remove <n> | move <n> <to> | clear | mask … | list`
+/// and the `photon_doc_filter` MCP tool: Photoshop's Smart Filters on a document layer.
+enum DocFilterTools {
+    private static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
+        var o = extra
+        o["type"] = type
+        o["description"] = .string(description)
+        return .object(o)
+    }
+
+    static let all: [Tool] = [
+        Tool(name: "photon_doc_filter", command: "doc filter",
+             summary: """
+             A layer's Smart Filters (Photoshop's non-destructive filters), applied in order to the layer's own pixels before its masks and styles. Only image, pixel, text and shape layers take them. action add <kind> [key=value…]: a new filter on top of the stack with Photoshop's defaults (kinds: \(SmartFilterParams.kindsHelp)). set <n> key=value…: change filter n (its number in list, from 1 = the first applied). remove <n>. move <n> <to>: reorder (order matters). clear: every filter and the filter mask. mask reveal|hide|delete|enable|disable|invert: the filter mask (hide = black: no filtering until painted). list (default): the filters and their settings. Keys per kind are listed by list; sizes are px at 100% (gaussian-blur radius=4, unsharp-mask amount=80 radius=1.5 threshold=2, add-noise amount=10% distribution=gaussian mono=on, motion-blur angle=30 distance=20). Every filter also takes enabled=on|off (its eye), blend=<mode> and opacity=0–1 or % (its blending options).
+             """,
+             properties: [
+                "doc": DocTools.doc, "layer": DocTools.layer,
+                "action": prop("string", "list (default), add, set, remove, move, clear or mask.",
+                               ["enum": ["list", "add", "set", "remove", "move", "clear", "mask"]]),
+                "kind": prop("string", "add: the filter kind; set/remove/move: its number in list (from 1); mask: reveal, hide, delete, enable, disable or invert."),
+                "set": prop(["array", "object", "string"], "key=value strings, or an object {key: value}; move: the new number.", ["items": ["type": "string"]]),
+             ], required: ["doc", "layer"], positionals: ["doc", "layer", "action", "kind", "set"], aliases: [:], run: run),
+    ]
+
+    static func pairs(_ a: Arguments) throws -> [(String, String)] {
+        guard let v = a.raw["set"], !v.isNull else { return [] }
+        if case .object(let o) = v {
+            return o.sorted { $0.key < $1.key }.map { k, j in
+                (k.lowercased(), j.string ?? j.number.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? j.bool.map { $0 ? "on" : "off" } ?? "")
+            }
+        }
+        do { return try SmartFilterParams.pairs(try a.strings("set")) } catch { throw AgentError.badArgument("\(error)") }
+    }
+
+    /// A filter by number in list (from 1), or by kind (its first one).
+    static func index(_ ref: String, in filters: [SmartFilter]) throws -> Int {
+        if let n = Int(ref.trimmingCharacters(in: CharacterSet(charactersIn: "#"))) {
+            guard filters.indices.contains(n - 1) else {
+                throw AgentError.badArgument("The layer has \(filters.count) smart filter\(filters.count == 1 ? "" : "s"); there's no #\(n).")
+            }
+            return n - 1
+        }
+        guard let k = SmartFilterKind.named(ref) else { throw AgentError.badArgument("“\(ref)”: give a filter's number in list (from 1).") }
+        guard let i = filters.firstIndex(where: { $0.kind == k }) else { throw AgentError.badArgument("The layer has no \(k.label).") }
+        return i
+    }
+
+    static func describe(_ l: DocLayer) -> JSON {
+        .array(l.filters.enumerated().map { i, f in
+            var o: [String: JSON] = ["n": .number(Double(i + 1)), "kind": .string(f.kind.cliName), "label": .string(f.kind.label),
+                                     "enabled": .bool(f.enabled), "blend": .string(f.blend.rawValue), "opacity": .number(f.opacity)]
+            var vals: [String: JSON] = [:]
+            for (k, v) in SmartFilterParams.describe(f) { vals[k] = .string(v) }
+            o["values"] = .object(vals)
+            return .object(o)
+        })
+    }
+
+    static func maskJSON(_ l: DocLayer) -> JSON {
+        guard let m = l.filterMask else { return .null }
+        return ["enabled": .bool(m.enabled), "linked": .bool(m.linked), "items": .number(Double(m.mask.items.count)),
+                "base": .number(m.mask.base), "invert": .bool(m.mask.invert)]
+    }
+
+    static func run(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        let l = try DocOperations.resolve(d.doc, try a.string("layer"))
+        let action = (try a.optString("action") ?? "list").lowercased()
+        var filters = l.filters
+        var mask = l.filterMask
+        var changed = false
+        func needsPixels() throws {
+            guard l.canHaveSmartFilters else {
+                throw AgentError.badArgument("“\(l.name)” is a \(l.kindLabel.lowercased()): smart filters go on image, pixel, text and shape layers (as in Photoshop).")
+            }
+        }
+        switch action {
+        case "list":
+            break
+        case "add":
+            try needsPixels()
+            guard let name = try a.optString("kind"), let k = SmartFilterKind.named(name) else {
+                throw AgentError.badArgument("add needs a kind: \(SmartFilterParams.kindsHelp).")
+            }
+            do { filters.append(try SmartFilterParams.apply(try pairs(a), to: SmartFilter(k))) }
+            catch let e as SmartFilterParams.BadValue { throw AgentError.badArgument(e.description) }
+            changed = true
+        case "set":
+            let i = try index(try a.string("kind"), in: filters)
+            let p = try pairs(a)
+            guard !p.isEmpty else { throw AgentError.badArgument("set needs key=value pairs.") }
+            do { filters[i] = try SmartFilterParams.apply(p, to: filters[i]) }
+            catch let e as SmartFilterParams.BadValue { throw AgentError.badArgument(e.description) }
+            changed = true
+        case "remove", "delete":
+            filters.remove(at: try index(try a.string("kind"), in: filters))
+            if filters.isEmpty { mask = nil }                 // Photoshop drops the filter mask with the last filter
+            changed = true
+        case "move":
+            let i = try index(try a.string("kind"), in: filters)
+            let words = (try? a.strings("set")) ?? []
+            let toWord = words.first.map { $0.hasPrefix("to=") ? String($0.dropFirst(3)) : $0 }
+            guard let t = toWord.flatMap({ Int($0) }), (1...filters.count).contains(t) else {
+                throw AgentError.badArgument("move needs the new number, 1…\(filters.count).")
+            }
+            let f = filters.remove(at: i)
+            filters.insert(f, at: t - 1)
+            changed = true
+        case "clear":
+            filters = []; mask = nil
+            changed = true
+        case "mask":
+            try needsPixels()
+            let what = (try a.optString("kind") ?? "reveal").lowercased()
+            switch what {
+            case "reveal", "add": mask = LayerMask(Mask(base: 1))
+            case "hide": mask = LayerMask(Mask(base: 0))
+            case "delete", "remove": mask = nil
+            case "enable", "disable":
+                guard mask != nil else { throw AgentError.badArgument("The layer has no filter mask.") }
+                mask?.enabled = what == "enable"
+            case "invert":
+                guard mask != nil else { throw AgentError.badArgument("The layer has no filter mask.") }
+                mask?.mask.invert.toggle()
+            default: throw AgentError.badArgument("“\(what)”: mask takes reveal, hide, delete, enable, disable or invert.")
+            }
+            changed = true
+        default:
+            throw AgentError.badArgument("“\(action)”: say list, add, set, remove, move, clear or mask.")
+        }
+        if changed {
+            if !filters.isEmpty, mask == nil, action == "add", l.filters.isEmpty { mask = LayerMask(Mask(base: 1)) }   // Photoshop adds a white filter mask
+            d.doc.update(l.id) { $0.filters = filters; $0.filterMask = mask }
+            try DocOperations.save(d)
+        }
+        let now = d.doc.layer(l.id) ?? l
+        return try DocOperations.result(d, ["filters": describe(now), "filterMask": maskJSON(now)], layer: l.id)
+    }
+}
