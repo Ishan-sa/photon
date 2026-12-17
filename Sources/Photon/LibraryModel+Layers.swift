@@ -116,10 +116,11 @@ extension LibraryModel {
     }
 
     /// Starts a mask item from a tool gesture (inside beginChange/endChange).
-    func beginMaskItem(_ shape: MaskShape) {
+    /// `erase` (⌥ held, Lightroom's erase) paints the other way.
+    func beginMaskItem(_ shape: MaskShape, erase: Bool = false) {
         beginChange()
         let id = paintTarget()
-        let op: MaskOp = effectivePaintReveals ? .add : .subtract
+        let op: MaskOp = effectivePaintReveals != erase ? .add : .subtract
         updateLayerLive(id) { l in
             var m = l.mask ?? Mask()
             m.items.append(MaskItem(op, shape))

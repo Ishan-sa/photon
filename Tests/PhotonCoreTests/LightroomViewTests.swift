@@ -99,3 +99,44 @@ import UniformTypeIdentifiers
         #expect(BasicSliderKeys.adjusted(-90, key: \.light.blacks, up: false, large: true) == -100)
     }
 }
+
+@Suite struct AutoStraightenTests {
+    /// Dark lines on light grey, leaning `deg` (y down), with a few blobs of texture.
+    static func lines(_ deg: Double, w: Int = 300, h: Int = 200) -> [Float] {
+        let t = deg * .pi / 180
+        var g = [Float](repeating: 0.7, count: w * h)
+        for y in 0..<h {
+            for x in 0..<w {
+                // distance along the normal of the leaning lines
+                let d = -Double(x) * sin(t) + Double(y) * cos(t)
+                let m = (d.truncatingRemainder(dividingBy: 40) + 40).truncatingRemainder(dividingBy: 40)
+                let dist = min(abs(m - 2), 40 - abs(m - 2))            // to the line's middle
+                g[y * w + x] = Float(0.1 + 0.6 * min(1, max(0, dist - 1)))   // soft (anti-aliased) edges
+            }
+        }
+        return g
+    }
+
+    @Test func findsTheLean() throws {
+        for deg in [3.0, -2.5, 0, 7] {
+            let est = try #require(AutoStraighten.estimate(grey: Self.lines(deg), width: 300, height: 200))
+            #expect(abs(est - deg) < 0.35, "\(deg) → \(est)")
+        }
+    }
+
+    @Test func minusTheLeanLevelsTheLines() throws {
+        // a line leaning 4° through the output matrix with rotate = −4 comes out level
+        var p = TransformParams(); p.rotate = -4; p.constrainCrop = false
+        let H = Geometry.buildH(p, width: 300, height: 200, s: 1)
+        let t = 4.0 * .pi / 180
+        let a = H.apply(150 - 100 * cos(t), 100 - 100 * sin(t)), b = H.apply(150 + 100 * cos(t), 100 + 100 * sin(t))
+        #expect(abs(a.y / a.w - b.y / b.w) < 1e-6)
+    }
+
+    @Test func flatNoiseHasNoAnswer() {
+        var rng = SystemRandomNumberGenerator()
+        let g = (0..<(200 * 200)).map { _ in Float.random(in: 0...1, using: &rng) }
+        #expect(AutoStraighten.estimate(grey: g, width: 200, height: 200) == nil)
+        #expect(AutoStraighten.estimate(grey: [Float](repeating: 0.5, count: 100 * 100), width: 100, height: 100) == nil)
+    }
+}

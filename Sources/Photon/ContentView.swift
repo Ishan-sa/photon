@@ -73,10 +73,10 @@ struct ContentView: View {
             Button { model.toggleFit() } label: {
                 Label("Zoom", systemImage: model.zoom != nil ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
             }
-            .help("Fit / 100% (F). Pinch, ⌥-scroll or ⌘+ / ⌘− to zoom")
+            .help("Fit / 1:1 (Z or Space). Pinch, ⌥-scroll or ⌘+ / ⌘− to zoom")
             .disabled(model.source == nil || model.mode != .normal)
             Toggle(isOn: $model.showOriginal) { Label("Before", systemImage: "rectangle.split.2x1") }
-                .help("Show the photo before your edits (or hold \\)")
+                .help("Show the photo before your edits (\\)")
                 .disabled(model.source == nil)
             Button { model.exportSheet = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
                 .help("Export (⇧⌘E)")
@@ -97,36 +97,66 @@ struct ContentView: View {
 
     /// Tool bar | left dock | the photo (options bar, canvas, filmstrip) | right dock. The docks
     /// get widths that leave the canvas room; the middle column takes what is left and clips, so
-    /// nothing can push a dock off the window.
-    private func workspace(size: CGSize) -> some View {
-        let toolBar = ws.showsToolBar
-        let left = ws.showsDock(.left), right = ws.showsDock(.right)
+    /// nothing can push a dock off the window. In the Library module the docks hold the library
+    /// panels and the centre is the Grid (G) or Loupe; F shows the photo alone, L dims the rest.
+    @ViewBuilder private func workspace(size: CGSize) -> some View {
+        if model.fullPreview {
+            centre
+                .frame(width: size.width, height: size.height)
+                .background(Color.black)
+                .overlay { ShortcutsHelpView(model: model) }
+        } else {
+            panels(size: size)
+        }
+    }
+
+    /// The photo in the middle: Grid, Loupe or one of the comparison views.
+    @ViewBuilder private var centre: some View {
+        Group {
+            switch model.viewLayout {
+            case .grid: LibraryGrid(model: model)
+            case .single: PreviewArea(model: model).overlay { InfoOverlayView(model: model) }
+            default: ComparisonArea(model: model)
+            }
+        }
+        .overlay { LibraryToastView(catalog: model.catalog) }
+    }
+
+    private func panels(size: CGSize) -> some View {
+        let library = model.module == .library
+        let toolBar = ws.showsToolBar && !library
+        let left = ws.showsDock(.left) || (library && ws.chrome == .normal && ws.layout.left.visible)
+        let right = ws.showsDock(.right) || (library && ws.chrome == .normal && ws.layout.right.visible)
         let handles: CGFloat = (left ? 5 : 0) + (right ? 5 : 0)
         let widths = ws.layout.dockWidths(available: Double(size.width - (toolBar ? 45 : 0) - handles),
                                           leftShown: left, rightShown: right)
         let filmstripHeight = CGFloat(ws.layout.filmstripHeight)
+        let dim = model.lightsOut.coverOpacity
         return HStack(spacing: 0) {
             if toolBar {
-                ToolBar(model: model).zIndex(1)
+                ToolBar(model: model).zIndex(1).lightsOut(dim)
                 Divider()
             }
             if left {
-                DockView(side: .left, width: widths.left, model: model)
+                Group {
+                    if library { LibraryDock(side: .left, width: widths.left, model: model) } else { DockView(side: .left, width: widths.left, model: model) }
+                }
+                .lightsOut(dim)
                 DockResizeHandle(side: .left, width: widths.left).zIndex(2)
             }
             VStack(spacing: 0) {
-                if ws.showsOptionsBar {
-                    OptionsBar(model: model)
+                if ws.showsOptionsBar, !library || model.viewLayout == .single {
+                    OptionsBar(model: model).lightsOut(dim)
                     Divider()
                 }
                 if model.softProof != nil { SoftProofBar(model: model).frame(minWidth: 0, maxWidth: .infinity).clipped(); Divider() }
-                Group {
-                    if model.viewLayout == .single { PreviewArea(model: model) } else { ComparisonArea(model: model) }
-                }
-                .overlay { LibraryToastView(catalog: model.catalog) }
+                centre
                 if ws.showsFilmstrip {
-                    FilmstripResizeHandle(height: filmstripHeight)
-                    Filmstrip(model: model, height: filmstripHeight)
+                    Group {
+                        FilmstripResizeHandle(height: filmstripHeight)
+                        Filmstrip(model: model, height: filmstripHeight)
+                    }
+                    .lightsOut(dim)
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
@@ -134,13 +164,17 @@ struct ContentView: View {
             .zIndex(-1)
             if right {
                 DockResizeHandle(side: .right, width: widths.right).zIndex(2)
-                DockView(side: .right, width: widths.right, model: model)
+                Group {
+                    if library { LibraryDock(side: .right, width: widths.right, model: model) } else { DockView(side: .right, width: widths.right, model: model) }
+                }
+                .lightsOut(dim)
             }
         }
         .frame(width: size.width, height: size.height)
         .coordinateSpace(.named(WorkspaceController.space))
         .background { CoordinateAnchor { ws.anchors.add($0) } }
         .overlay { PanelDragOverlay() }
+        .overlay { ShortcutsHelpView(model: model) }
         .onPreferenceChange(PanelFrameKey.self) { v in MainActor.assumeIsolated { ws.cardFrames = v } }
         .onPreferenceChange(DockFrameKey.self) { v in MainActor.assumeIsolated { ws.dockFrames = v } }
     }
@@ -212,7 +246,7 @@ struct ContentView: View {
         case .leftMouseDown, .rightMouseDown:
             guard !photoshop, canvasReady, !model.showOriginal, model.toolHasBrush, let p = canvasPoint(e) else { return false }
             let f = e.modifierFlags
-            let free = [Tool.brush, .eraser, .remove].contains(model.tool)
+            let free = [Tool.remove, .heal, .clone].contains(model.tool)     // ⌥-drag with the mask brush erases (Lightroom)
             let wants = e.type == .rightMouseDown
                 ? f.contains(.option)
                 : f.contains([.control, .option]) || (free && f.contains(.option) && !f.contains(.command))
@@ -237,76 +271,9 @@ struct ContentView: View {
         if photoshop { return PSKeys.handle(e, down: down) }
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }      // typing in a field
         if model.exportSheet || NSApp.keyWindow?.attachedSheet != nil { return false }
-        // Lightroom's rating, flag and label keys (Library/LibraryKeys.swift)
-        if down, model.folder != nil, LibraryKeys.handle(e, model: model) { return true }
-        let mods = e.modifierFlags.intersection([.command, .option, .control])
-        guard mods.isEmpty, model.folder != nil else { return false }
-        if e.keyCode == 48 {                      // Tab: hide the docks; ⇧Tab: everything but the photo
-            if down { ws.toggleChrome(e.modifierFlags.contains(.shift) ? .allHidden : .docksHidden) }
-            return true
-        }
-        if e.keyCode == 49 {                      // space: hold for the hand
-            if model.spaceHand != down {
-                model.spaceHand = down
-                (down ? NSCursor.openHand : NSCursor.arrow).set()
-            }
-            return true
-        }
-        if e.keyCode == 42 {                      // backslash: hold for before
-            model.showOriginal = down
-            return true
-        }
-        guard down else { return false }
-        switch e.keyCode {
-        case 123, 124:                            // ← →: the next photo, or Compare's next candidate
-            let d = e.keyCode == 123 ? -1 : 1
-            if model.viewLayout == .compare {
-                model.compareID = CompareCycle.step(model.compareID, by: d, items: model.items.map(\.id),
-                                                    selection: model.selection, select: model.currentID)
-            } else {
-                model.step(d)
-            }
-            return true
-        case 51, 117:                             // delete
-            if model.mode == .guides, let i = model.selectedGuide, i < model.edit.guides.count {
-                model.change { $0.guides.remove(at: i) }
-                model.selectedGuide = nil
-                return true
-            }
-            if model.selectedLayer != nil { model.deleteSelectedLayer(); return true }
-            return false
-        case 36, 76:                              // return / enter
-            if model.mode != .normal { model.mode = .normal; return true }
-            return false
-        case 53:                                  // esc
-            if model.pendingPick != nil { model.pendingPick = nil; return true }
-            if model.viewLayout != .single { model.viewLayout = .single; return true }
-            if model.mode != .normal { model.mode = .normal; model.selectedGuide = nil; return true }
-            if model.tool == .rotateView, model.viewRotation != 0 { model.resetViewRotation(); return true }
-            if model.zoom != nil { model.fitOnScreen(); return true }
-            return false
-        default: break
-        }
-        let ch = e.charactersIgnoringModifiers?.lowercased() ?? ""
-        if ch == "t", e.modifierFlags.contains(.shift) {          // ⇧T: Guided Upright (U is Unflag)
-            model.mode = model.mode == .guides ? .normal : .guides
-            return true
-        }
-        if let t = Tool.allCases.first(where: { $0.key.lowercased() == ch }) {
-            model.tool = t
-            return true
-        }
-        switch ch {
-        case "x": model.paintReveals.toggle(); return true
-        case "d": model.paintReveals = false; return true
-        case "o": if model.selectedLayer?.mask != nil { model.showMaskOverlay.toggle() }; return true
-        case "[": model.brushSize = max(2, model.brushSize / 1.2); return true
-        case "]": model.brushSize = min(1500, model.brushSize * 1.2); return true
-        case "f": model.toggleFit(); return true
-        case "y": model.viewLayout = model.viewLayout == .beforeAfter ? .single : .beforeAfter; return true
-        case "n": model.viewLayout = model.viewLayout == .survey ? .single : .survey; return true
-        default: return false
-        }
+        guard model.folder != nil else { return false }
+        // every Lightroom Classic key (Lightroom/LRKeys.swift, from LRShortcuts)
+        return LRKeys.handle(e, down: down, model: model)
     }
 }
 
@@ -319,6 +286,9 @@ private struct LibrarySheets: ViewModifier {
         content
             .sheet(item: Binding(get: { ws.sheet }, set: { ws.sheet = $0 })) { WorkspaceNameSheet(kind: $0) }
             .sheet(isPresented: $model.exportSheet) { ExportSheet(model: model) }
+            .sheet(item: $model.keywordSheet) { KeywordSheet(model: model, kind: $0) }
+            .sheet(item: $model.settingsSheet) { SettingsGroupsSheet(model: model, kind: $0) }
+            .sheet(isPresented: $model.presetSheet) { NewPresetSheet(model: model, library: PresetLibrary.shared) }
             .sheet(isPresented: Binding(get: { model.peopleSheetLayer != nil }, set: { if !$0 { model.peopleSheetLayer = nil } })) {
                 if let id = model.peopleSheetLayer { PeopleMaskSheet(model: model, layerID: id) }
             }
@@ -353,4 +323,11 @@ private struct EmptyState: View {
 final class TrackpadState {
     var rotation: CGFloat = 0
     var rotating = false
+}
+
+extension View {
+    /// L's cover over everything but the photo: none, 80% dark, black.
+    func lightsOut(_ opacity: Double) -> some View {
+        overlay { if opacity > 0 { Color.black.opacity(opacity).allowsHitTesting(false) } }
+    }
 }

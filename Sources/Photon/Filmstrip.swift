@@ -27,10 +27,13 @@ struct Filmstrip: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            LibraryFilterBar(model: model)
+            // the Grid has its own filter bar (\\) at the top
+            if !(model.viewLayout == .grid && model.gridFilterBar) { LibraryFilterBar(model: model) }
             strip
         }
     }
+
+    private var stackPositions: [URL: (index: Int, count: Int)] { model.catalog.stackPositions(model.items) }
 
     private var strip: some View {
         ScrollViewReader { proxy in
@@ -61,7 +64,8 @@ struct Filmstrip: View {
     private func photo(_ item: PhotoItem) -> some View {
         Thumb(item: item, image: model.thumbnails[item.id], isCurrent: item.id == model.currentID && docs.selected == nil,
               isSelected: model.selection.contains(item.id), isEdited: model.isEdited(item.id),
-              metadata: model.metadata(item.id), size: thumbSize, showsName: showsNames)
+              metadata: model.metadata(item.id), size: thumbSize, showsName: showsNames,
+              stack: stackPositions[item.id])
             .id(item.id)
             .draggable(item.id)          // drop on the Reference View pane
             .onTapGesture {
@@ -148,6 +152,8 @@ private struct Thumb: View {
     let metadata: LibraryMetadata
     let size: CGSize
     let showsName: Bool
+    /// "1 of 3" in a stack (S folds it).
+    var stack: (index: Int, count: Int)?
 
     var body: some View {
         VStack(spacing: 3) {
@@ -181,6 +187,17 @@ private struct Thumb: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if !showsName && isEdited { Circle().fill(Color.orange).frame(width: 6, height: 6).padding(4) }
+            }
+            .overlay(alignment: .topTrailing) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    if let stack {
+                        Text("\(stack.index)/\(stack.count)").font(.system(size: 8, weight: .bold)).padding(.horizontal, 3).padding(.vertical, 1)
+                            .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 2)).foregroundStyle(.white)
+                            .help("Stack of \(stack.count): S collapses or expands it")
+                    }
+                    if metadata.quick { Circle().fill(Color.white.opacity(0.85)).frame(width: 6, height: 6).help("In the Quick Collection") }
+                }
+                .padding(.top, item.badge == nil ? 3 : 18).padding(.trailing, 3)
             }
             .overlay(RoundedRectangle(cornerRadius: 3)
                 .stroke(isCurrent ? Color.white : (isSelected ? Color.accentColor : .clear), lineWidth: isCurrent ? 2 : 1.5))

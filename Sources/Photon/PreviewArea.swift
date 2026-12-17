@@ -16,6 +16,8 @@ struct PreviewArea: View {
     @State private var hover: CGPoint?
     @State private var painting = false
     @State private var pickingSource = false
+    /// ⌘-drag in the crop overlay: the line being drawn to straighten along (view points).
+    @State private var straightenLine: (start: CGPoint, end: CGPoint)?
 
     private var backing: CGFloat { NSApp.keyWindow?.backingScaleFactor ?? NSApp.mainWindow?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
@@ -27,6 +29,22 @@ struct PreviewArea: View {
             ZStack {
                 MetalPreview(image: preview?.image, fullSize: full, transform: vt, owner: model)
                 overlay(vt: vt, full: full, resizeAnchor: model.brushResize?.anchor, size: model.brushSize, hardness: model.brushHardness)
+                if model.lightsOut != .on || model.fullPreview {
+                    // L (and F): the window round the photo goes dark, then black
+                    Canvas { ctx, size in
+                        ctx.concatenate(vt.canvasRotation)
+                        var p = Path(CGRect(x: -size.width * 2, y: -size.height * 2, width: size.width * 5, height: size.height * 5))
+                        p.addRect(vt.unrotated.rect)
+                        ctx.fill(p, with: .color(.black.opacity(model.fullPreview ? 1 : model.lightsOut.coverOpacity)), style: FillStyle(eoFill: true))
+                    }
+                    .allowsHitTesting(false)
+                }
+                if let l = straightenLine {
+                    Path { p in p.move(to: l.start); p.addLine(to: l.end) }
+                        .stroke(Color.white, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                        .shadow(color: .black, radius: 1)
+                        .allowsHitTesting(false)
+                }
                 if model.source == nil, model.current != nil {
                     ProgressView().controlSize(.large)
                 }
@@ -142,20 +160,20 @@ struct PreviewArea: View {
                 var shade = Path(r); shade.addRect(cr)
                 ctx.fill(shade, with: .color(.black.opacity(0.55)), style: FillStyle(eoFill: true))
                 ctx.stroke(Path(cr), with: .color(.white), lineWidth: 1)
-                var thirds = Path()
-                for i in 1...2 {
-                    let fx = cr.minX + cr.width * CGFloat(i) / 3, fy = cr.minY + cr.height * CGFloat(i) / 3
-                    thirds.move(to: CGPoint(x: fx, y: cr.minY)); thirds.addLine(to: CGPoint(x: fx, y: cr.maxY))
-                    thirds.move(to: CGPoint(x: cr.minX, y: fy)); thirds.addLine(to: CGPoint(x: cr.maxX, y: fy))
+                // O cycles the guide overlay, ⇧O turns it (Lightroom's crop overlays)
+                var guides = Path()
+                for (a, b) in model.cropGuide.lines(orientation: model.cropGuideOrientation) {
+                    guides.move(to: CGPoint(x: cr.minX + a.x * cr.width, y: cr.minY + a.y * cr.height))
+                    guides.addLine(to: CGPoint(x: cr.minX + b.x * cr.width, y: cr.minY + b.y * cr.height))
                 }
-                ctx.stroke(thirds, with: .color(.white.opacity(0.4)), lineWidth: 0.5)
+                ctx.stroke(guides, with: .color(.white.opacity(0.45)), lineWidth: 0.6)
                 for p in [CGPoint(x: cr.minX, y: cr.minY), CGPoint(x: cr.maxX, y: cr.minY), CGPoint(x: cr.minX, y: cr.maxY), CGPoint(x: cr.maxX, y: cr.maxY)] {
                     ctx.fill(Path(CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.white))
                 }
             }
             if model.tool == .remove, !model.showOriginal, let src = model.source {
                 let ws = model.edit.workingSize(src.size)
-                for s in model.removeStrokes {
+                for s in model.removeStrokes where model.showPins {
                     var path = Path()
                     for (i, p) in s.points.enumerated() {
                         let v = maskToView(CGPoint(x: p.x, y: p.y), vt: vt)
@@ -205,7 +223,7 @@ struct PreviewArea: View {
                                with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 }
             }
-            if (model.tool == .gradient || model.tool == .radial), let shape = model.lastMaskShape {
+            if (model.tool == .gradient || model.tool == .radial), model.showPins, let shape = model.lastMaskShape {
                 switch shape {
                 case .linear(let x1, let y1, let x2, let y2):
                     let a = maskToView(CGPoint(x: x1, y: y1), vt: vt), b = maskToView(CGPoint(x: x2, y: y2), vt: vt)
@@ -246,6 +264,7 @@ struct PreviewArea: View {
                 }
                 if model.pendingPick != nil { return }
                 if panStart != nil || model.tool == .hand || (model.spaceHand && !painting) {
+                    if model.spaceHand { model.spaceDragged = true }
                     if panStart == nil { panStart = CGSize(width: vt.center.x - view.width / 2, height: vt.center.y - view.height / 2) }
                     model.setPan(CGSize(width: panStart!.width + v.translation.width, height: panStart!.height + v.translation.height))
                     return
@@ -266,7 +285,13 @@ struct PreviewArea: View {
                     if NSEvent.modifierFlags.contains(.shift) { angle = (angle / (.pi / 12)).rounded() * (.pi / 12) }   // 15° steps
                     model.setViewRotation(angle)
                 case .guides: guideChanged(v, vt: vt)
-                case .crop: cropChanged(v, vt: vt, full: full)
+                case .crop:
+                    // ⌘-drag: Lightroom's straighten tool, a line along something that should be level
+                    if straightenLine != nil || (cropDrag == nil && NSEvent.modifierFlags.contains(.command)) {
+                        straightenLine = (v.startLocation, v.location)
+                    } else {
+                        cropChanged(v, vt: vt, full: full)
+                    }
                 case .brush, .eraser: brushChanged(v, vt: vt)
                 case .heal, .clone: retouchChanged(v, vt: vt)
                 case .remove: removeChanged(v, vt: vt)
@@ -296,6 +321,10 @@ struct PreviewArea: View {
                 painting = false
                 let click = hypot(v.translation.width, v.translation.height) < 3
                 if panned { model.endChange(); return }
+                if let l = straightenLine {
+                    straightenLine = nil
+                    model.straighten(alongViewLine: l.start, l.end)
+                }
                 switch model.tool {
                 case .guides: guideEnded(v, vt: vt)
                 case .zoom where click && !scrubbed:
@@ -450,7 +479,8 @@ struct PreviewArea: View {
             let s0 = maskPoint(v.startLocation, vt: vt)
             model.beginMaskItem(.stroke(BrushStroke(points: [CurvePoint(s0.x, s0.y)], size: model.brushSize / ws.width,
                                                     hardness: model.brushHardness / 100, flow: model.brushFlow / 100,
-                                                    opacity: model.brushOpacity / 100)))
+                                                    opacity: model.brushOpacity / 100)),
+                                erase: NSEvent.modifierFlags.contains(.option))          // ⌥: Lightroom's erase
         }
         guard case .stroke(var stroke) = model.lastMaskShape, let last = stroke.points.last else { return }
         // add a point once the pointer has moved a few photo pixels

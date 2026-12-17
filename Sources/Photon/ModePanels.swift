@@ -10,11 +10,11 @@ struct ToolStripPanel: View {
     var body: some View {
         PanelSection(title: "Tools") {
             HStack(spacing: 4) {
-                toolButton(.crop, help: "Crop (C)")
+                toolButton(.crop, help: "Crop (R)")
                 toolButton(.remove, help: "Remove (Q): paint over something to make it disappear")
                 healClone
                 masking
-                toolButton(.eyedropper, symbol: "eyedropper.halffull", help: "White balance (I): click something neutral grey")
+                toolButton(.eyedropper, symbol: "eyedropper.halffull", help: "White balance (W): click something neutral grey")
             }
             .frame(maxWidth: .infinity)
         }
@@ -50,7 +50,7 @@ struct ToolStripPanel: View {
             model.tool = active ? .hand : .heal
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .help("Heal (J) / Clone (S). Click for Healing; hold for the choice.")
+        .help("Heal / Clone (Q is Remove). Click for Healing; hold for the choice.")
         .accessibilityLabel("Heal or Clone")
     }
 
@@ -74,7 +74,7 @@ struct ToolStripPanel: View {
             model.tool = active ? .hand : .brush
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .help("Masking: click for the brush; hold for gradients and AI selections")
+        .help("Masking: click for the brush (K); hold for gradients (M, ⇧M) and AI selections")
         .accessibilityLabel("Masking")
     }
 

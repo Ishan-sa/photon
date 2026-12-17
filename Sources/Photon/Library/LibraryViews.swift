@@ -138,8 +138,9 @@ struct LibraryFilterBar: View {
 
     private var countText: String {
         let all = model.items.count
-        let shown = catalog.isFiltering ? model.visibleItems.count : all
-        return shown == all ? "\(all) photo\(all == 1 ? "" : "s")" : "\(shown) of \(all) photos"
+        let shown = model.visibleItems.count
+        let base = shown == all ? "\(all) photo\(all == 1 ? "" : "s")" : "\(shown) of \(all) photos"
+        return catalog.showingQuickCollection ? "Quick Collection: " + base : base
     }
 
     @ViewBuilder private var criteria: some View {

@@ -22,7 +22,7 @@ struct ComparisonArea: View {
             Divider()
             Group {
                 switch model.viewLayout {
-                case .single: EmptyView()
+                case .single, .grid: EmptyView()
                 case .beforeAfter: beforeAfter
                 case .reference: reference
                 case .compare: compare
@@ -55,12 +55,12 @@ struct ComparisonArea: View {
             case .reference: referenceControls
             case .compare: compareControls
             case .survey: surveyControls
-            case .single: EmptyView()
+            case .single, .grid: EmptyView()
             }
             Spacer(minLength: 8)
             Button { model.viewLayout = .single } label: { Label("Loupe", systemImage: "rectangle") }
                 .controlSize(.small)
-                .help("Back to the single photo (Esc)")
+                .help("Back to the single photo (E or Esc)")
         }
         .padding(.horizontal, 12)
         .frame(height: 34)
@@ -74,6 +74,7 @@ struct ComparisonArea: View {
         case .reference: "pin"
         case .compare: "rectangle.split.2x1.fill"
         case .survey: "square.grid.2x2"
+        case .grid: "square.grid.3x3"
         }
     }
 
@@ -91,7 +92,7 @@ struct ComparisonArea: View {
             }
             .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
             .help("Left / Right or Top / Bottom")
-            hint("Before = default settings.  Y or Esc to leave")
+            hint("Before = default settings.  Y left/right, ⌥Y top/bottom, ⇧Y split, \\ or Esc to leave")
         }
     }
 
