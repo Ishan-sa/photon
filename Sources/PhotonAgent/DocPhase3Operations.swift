@@ -506,8 +506,20 @@ extension DocOperations {
             }
         case "none", "reset", "clear":
             d.doc.update(l.id) { $0.content.transform = t.undistorted }
+        case "rotate-180", "rotate180", "180", "rotate-cw", "cw", "rotate-ccw", "ccw", "flip-h", "flip-horizontal", "flip-v", "flip-vertical":
+            // Edit ▸ Transform ▸ Rotate 180° / 90° CW / 90° CCW / Flip, about the layer's centre
+            let linear: CGAffineTransform = switch action {
+            case "rotate-cw", "cw": CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)
+            case "rotate-ccw", "ccw": CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0)
+            case "flip-h", "flip-horizontal": CGAffineTransform(scaleX: -1, y: 1)
+            case "flip-v", "flip-vertical": CGAffineTransform(scaleX: 1, y: -1)
+            default: CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0)
+            }
+            guard let b = d.doc.bounds(of: [l.id]) else { throw AgentError.badArgument("“\(l.name)” has no bounds to turn about.") }
+            let m = CGAffineTransform(translationX: -b.midX, y: -b.midY).concatenating(linear).concatenating(CGAffineTransform(translationX: b.midX, y: b.midY))
+            d.doc.transformLayers([l.id], by: m)
         default:
-            throw AgentError.badArgument("transform does distort x1,y1,…,x4,y4 (top-left, top-right, bottom-right, bottom-left, canvas px), skew h[,v] (degrees), perspective side,px or none.")
+            throw AgentError.badArgument("transform does distort x1,y1,…,x4,y4 (top-left, top-right, bottom-right, bottom-left, canvas px), skew h[,v] (degrees), perspective side,px, rotate-180, rotate-cw, rotate-ccw, flip-h, flip-v or none.")
         }
         if let corners {
             guard let u = t.settingCorners(corners, content: size) else { throw fold() }

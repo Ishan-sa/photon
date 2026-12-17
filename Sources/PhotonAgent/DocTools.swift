@@ -147,10 +147,11 @@ enum DocTools {
                 "units": prop("string", "fill paths: px (default) or fraction of the canvas.", ["enum": ["px", "fraction"]]),
              ], required: ["doc", "layer", "action"], positionals: ["doc", "layer", "action", "data"], aliases: [:], run: DocOperations.paint),
         Tool(name: "photon_doc_transform", command: "doc transform",
-             summary: "Free Transform's Skew, Distort and Perspective on an image, pixel, text or shape layer (move, scale and rotate are doc set transform.*). distort x1,y1,x2,y2,x3,y3,x4,y4: the layer's corners (top-left, top-right, bottom-right, bottom-left) in canvas px. skew h[,v]: degrees (positive h slides the top edge right, positive v the right edge down). perspective side,px: that side (top, bottom, left, right) narrows by px at each end, the opposite side stays; or 8 corner numbers. none: back to a plain rectangle. Corners must make a convex shape. doc info lists a distorted layer's corners.",
+             summary: "Free Transform's Skew, Distort and Perspective, and Edit ▸ Transform's rotations and flips, on an image, pixel, text or shape layer (move, scale and rotate are doc set transform.*). distort x1,y1,x2,y2,x3,y3,x4,y4: the layer's corners (top-left, top-right, bottom-right, bottom-left) in canvas px. skew h[,v]: degrees (positive h slides the top edge right, positive v the right edge down). perspective side,px: that side (top, bottom, left, right) narrows by px at each end, the opposite side stays; or 8 corner numbers. rotate-180, rotate-cw, rotate-ccw, flip-h, flip-v: Edit ▸ Transform's Rotate 180° / 90° Clockwise / 90° Counter Clockwise / Flip Horizontal / Flip Vertical, about the layer's centre (no values). none: back to a plain rectangle. Corners must make a convex shape. doc info lists a distorted layer's corners.",
              properties: [
                 "doc": doc, "layer": layer,
-                "action": prop("string", "distort, skew, perspective or none.", ["enum": ["distort", "skew", "perspective", "none"]]),
+                "action": prop("string", "distort, skew, perspective, rotate-180, rotate-cw, rotate-ccw, flip-h, flip-v or none.",
+                                ["enum": ["distort", "skew", "perspective", "rotate-180", "rotate-cw", "rotate-ccw", "flip-h", "flip-v", "none"]]),
                 "values": prop(["array", "string"], "The numbers (commas or separate words).", ["items": ["type": "string"]]),
              ], required: ["doc", "layer", "action"], positionals: ["doc", "layer", "action", "values"], aliases: [:], run: DocOperations.transform),
         Tool(name: "photon_doc_render", command: "doc render",

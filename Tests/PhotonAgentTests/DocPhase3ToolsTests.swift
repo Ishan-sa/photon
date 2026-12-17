@@ -201,6 +201,37 @@ import Testing
         await #expect(throws: AgentError.self) { try await cli(["doc", "transform", url.path, "R", "skew", "95"]) }
     }
 
+    @Test func transformRotateAndFlip() async throws {
+        let url = try await newDoc("rf")
+        _ = try await cli(["doc", "add-layer", url.path, "--shape", "rect:100,100,200,100", "--name", "R"])
+        func box() throws -> CGRect { try #require(read(url).bounds(of: try layer(url, "R"))) }
+        let start = try box()
+        // 90° clockwise about the centre: 200 × 100 becomes 100 × 200, same centre
+        _ = try await cli(["doc", "transform", url.path, "R", "rotate-cw"])
+        let r = try box()
+        let rot = try layer(url, "R").content.transform?.rotation ?? 0
+        #expect(abs(r.width - 100) < 1e-6 && abs(r.height - 200) < 1e-6 && abs(r.midX - start.midX) < 1e-6 && abs(r.midY - start.midY) < 1e-6)
+        #expect(abs(rot - 90) < 1e-6)
+        _ = try await cli(["doc", "transform", url.path, "R", "rotate-ccw"])
+        let back = try layer(url, "R").content.transform?.rotation ?? 1
+        #expect(abs(back) < 1e-6)
+        // 180°, and the flips (a negative scale, the box stays put)
+        _ = try await cli(["doc", "transform", url.path, "R", "rotate-180"])
+        let half = try layer(url, "R").content.transform?.rotation ?? 0
+        #expect(abs(abs(half) - 180) < 1e-6)
+        _ = try await cli(["doc", "transform", url.path, "R", "rotate-180"])
+        _ = try await cli(["doc", "transform", url.path, "R", "flip-h"])
+        let f = try layer(url, "R").content.transform
+        #expect((f?.scaleX ?? 1) < 0 && (f?.scaleY ?? -1) > 0)
+        let flipped = try box()
+        #expect(close(flipped.origin, start.origin, 1e-6))
+        _ = try await cli(["doc", "transform", url.path, "R", "flip-v"])
+        let v = try layer(url, "R").content.transform
+        let after = try box()
+        #expect(v != f && close(after.origin, start.origin, 1e-6) && abs(after.width - start.width) < 1e-6)
+        await #expect(throws: AgentError.self) { try await cli(["doc", "transform", url.path, "Background", "flip-h"]) }
+    }
+
     @Test func phase3CommandsAreListed() throws {
         for c in ["doc paint", "doc transform"] { #expect(Tools.command(c) != nil) }
         #expect(Tools.named("photon_doc_transform") != nil && Tools.named("photon_doc_paint") != nil)
