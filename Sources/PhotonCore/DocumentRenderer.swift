@@ -279,19 +279,14 @@ public final class DocumentRenderer: @unchecked Sendable {
         var out = base
         let subject = { SubjectMasker.mask(for: base, key: subjectKey) }
         for layer in layers where layer.visible && layer.opacity > 0 {
-            var top: CIImage
+            let top: CIImage
             if case .retouch(let r) = layer.adjustment {
                 top = placeFills(Retouch(strokes: r.strokes).apply(to: out), r.fills, load: fill).cropped(to: ext)
             } else {
                 top = layer.adjustment.apply(to: out).cropped(to: ext)
             }
-            if let name = layer.blend.filterName {
-                top = top.applyingFilter(name, parameters: [kCIInputBackgroundImageKey: out]).cropped(to: ext)
-            }
             let m = layer.mask.flatMap { $0.isTrivial ? nil : MaskRenderer.render($0, base: base, subject: subject, key: subjectKey) }
-            if m == nil && layer.opacity >= 1 { out = top; continue }
-            let one = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: ext)
-            out = AdjustKernels.color("layerMix").apply(extent: ext, arguments: [out, top, m ?? one, layer.opacity]) ?? out
+            out = Pipeline.mixLayer(layer, top, over: out, mask: m, extent: ext)
         }
         return out
     }
@@ -465,11 +460,11 @@ final class DocumentRenderPass {
         set = DocKernels.alphaMul(set, out.masked)
         let bi = blendIfMask(base, out.masked, below: acc)
         guard !out.styles.isEmpty else {
-            return DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, extent: canvas)
+            return DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, seed: DocKernels.seed(for: base.id), extent: canvas)
         }
         guard base.opacity > 0 else { return acc }
         var a = applyStyles(out.styles.behind, onto: acc)
-        a = DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, extent: canvas)
+        a = DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, seed: DocKernels.seed(for: base.id), extent: canvas)
         a = applyStyles(out.styles.top, onto: a)
         return base.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: base.opacity, extent: canvas)
     }
@@ -505,11 +500,12 @@ final class DocumentRenderPass {
         guard !out.styles.isEmpty else {
             guard l.fill > 0 else { return acc }
             let src = DocKernels.scale(out.masked, by: nil, l.fill)
-            return DocKernels.blend(src, onto: acc, mode: l.blend, opacity: l.opacity, mask: bi, extent: canvas)
+            return DocKernels.blend(src, onto: acc, mode: l.blend, opacity: l.opacity, mask: bi, seed: DocKernels.seed(for: l.id), extent: canvas)
         }
         var a = applyStyles(out.styles.behind, onto: acc)
         if l.fill > 0 {
-            a = DocKernels.blend(DocKernels.scale(out.masked, by: nil, l.fill), onto: a, mode: l.blend, opacity: 1, mask: bi, extent: canvas)
+            a = DocKernels.blend(DocKernels.scale(out.masked, by: nil, l.fill), onto: a, mode: l.blend, opacity: 1, mask: bi,
+                                 seed: DocKernels.seed(for: l.id), extent: canvas)
         }
         a = applyStyles(out.styles.overContent, onto: a)
         return l.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: l.opacity, extent: canvas)
@@ -527,7 +523,8 @@ final class DocumentRenderPass {
             out = a.apply(to: lin)
         }
         let adjusted = DocKernels.encode(out.cropped(to: canvas).premultiplyingAlpha())
-        return DocKernels.adjustMix(acc, adjusted, mask: masks(l, below: acc, content: nil), opacity: k, mode: l.blend, extent: canvas)
+        return DocKernels.adjustMix(acc, adjusted, mask: masks(l, below: acc, content: nil), opacity: k, mode: l.blend,
+                                    seed: DocKernels.seed(for: l.id), extent: canvas)
     }
 
     // MARK: Layer styles

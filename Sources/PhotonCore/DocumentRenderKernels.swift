@@ -57,9 +57,14 @@ enum DocKernels {
     static float dodge1(float b, float s) { return b <= 0.0 ? 0.0 : (s >= 1.0 ? 1.0 : min(1.0, b / (1.0 - s))); }
     static float burn1(float b, float s) { return b >= 1.0 ? 1.0 : (s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b) / s)); }
 
-    // Mode numbers follow BlendMode.allCases.
+    // Adobe's definitions for the rest (b = backdrop, s = source, 0…1 per channel).
+    static float vivid1(float b, float s) { return s <= 0.5 ? burn1(b, 2.0 * s) : dodge1(b, 2.0 * s - 1.0); }
+    static float pin1(float b, float s) { return s <= 0.5 ? min(b, 2.0 * s) : max(b, 2.0 * s - 1.0); }
+    static float divide1(float b, float s) { return s <= 0.0 ? (b <= 0.0 ? 0.0 : 1.0) : min(1.0, b / s); }
+
+    // Mode numbers are BlendMode.index (the first 16 kept from before the rest were added).
     static float3 blendRGB(float3 b, float3 s, int m) {
-        if (m == 0) { return s; }
+        if (m == 0 || m == 16) { return s; }   // Normal; Dissolve picks pixels, then paints them Normal
         b = clamp(b, 0.0, 1.0); s = clamp(s, 0.0, 1.0);
         switch (m) {
             case 1: return b * s;
@@ -77,6 +82,16 @@ enum DocKernels {
             case 13: return setLum(setSat(b, sat3(s)), lum3(b));
             case 14: return setLum(s, lum3(b));
             case 15: return setLum(b, lum3(s));
+            case 17: return (s.r + s.g + s.b) < (b.r + b.g + b.b) ? s : b;     // Darker Color: lower channel total
+            case 18: return max(b + s - 1.0, 0.0);                             // Linear Burn
+            case 19: return (s.r + s.g + s.b) > (b.r + b.g + b.b) ? s : b;     // Lighter Color
+            case 20: return min(b + s, 1.0);                                   // Linear Dodge (Add)
+            case 21: return float3(vivid1(b.r, s.r), vivid1(b.g, s.g), vivid1(b.b, s.b));
+            case 22: return clamp(b + 2.0 * s - 1.0, 0.0, 1.0);               // Linear Light
+            case 23: return float3(pin1(b.r, s.r), pin1(b.g, s.g), pin1(b.b, s.b));
+            case 24: return select(float3(0.0), float3(1.0), b + s >= 1.0);    // Hard Mix (Vivid Light thresholded)
+            case 25: return max(b - s, 0.0);                                   // Subtract
+            case 26: return float3(divide1(b.r, s.r), divide1(b.g, s.g), divide1(b.b, s.b));
         }
         return s;
     }
@@ -93,6 +108,30 @@ enum DocKernels {
         float3 B = blendRGB(Cb, Cs, int(mode + 0.5));
         float3 co = as * (1.0 - ab) * Cs + ab * (1.0 - as) * Cb + as * ab * B;
         return float4(co, as + ab * (1.0 - as));
+    }
+
+    // Dissolve's per-pixel threshold: a stable hash of the pixel and the layer's seed in [0, 1).
+    static float dissolveNoise(float2 p, float seed) {
+        uint x = uint(int(floor(p.x))) * 0x8da6b343u ^ uint(int(floor(p.y))) * 0xd8163841u ^ uint(seed) * 0xcb1ab31fu;
+        x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+        return float(x >> 8) / 16777216.0;
+    }
+
+    // Dissolve: where the source's coverage (alpha × mask × opacity) beats the pixel's random
+    // threshold it shows fully opaque, elsewhere not at all.
+    [[stitchable]] float4 docDissolve(coreimage::sample_t dst, coreimage::sample_t src, coreimage::sample_t mask, float opacity, float seed, coreimage::destination dest) {
+        float as = src.a * clamp(mask.r * opacity, 0.0, 1.0);
+        if (as <= 0.0 || dissolveNoise(dest.coord(), seed) >= as) { return dst; }
+        return float4(src.rgb / max(src.a, 1e-6), 1.0);
+    }
+
+    // An adjustment layer in Dissolve: the adjusted colour or the one below, pixel by pixel.
+    [[stitchable]] float4 docAdjustDissolve(coreimage::sample_t below, coreimage::sample_t adj, coreimage::sample_t mask, float opacity, float seed, coreimage::destination dest) {
+        float a = below.a;
+        if (a <= 0.0) { return below; }
+        float k = clamp(mask.r * opacity, 0.0, 1.0);
+        if (k <= 0.0 || dissolveNoise(dest.coord(), seed) >= k) { return below; }
+        return float4(adj.rgb / max(adj.a, 1e-6) * a, a);
     }
 
     // Adjustment layers: the adjusted colours blend into the colours below; alpha stays.
@@ -206,14 +245,30 @@ enum DocKernels {
         return color("docConst").apply(extent: extent, arguments: [white, CIVector(x: r, y: g, z: b, w: a)]) ?? white
     }
 
-    static func blend(_ src: CIImage, onto dst: CIImage, mode: BlendMode, opacity: Double, mask: CIImage? = nil, extent: CGRect) -> CIImage {
+    /// `src` over `dst` in `mode`. `seed` picks Dissolve's pattern (stable per layer: `seed(for:)`).
+    static func blend(_ src: CIImage, onto dst: CIImage, mode: BlendMode, opacity: Double, mask: CIImage? = nil,
+                      seed: Double = 0, extent: CGRect) -> CIImage {
         if mode == .normal, opacity >= 1, mask == nil { return src.composited(over: dst).cropped(to: extent) }
         let m = mask ?? white(extent)
+        if mode == .dissolve {
+            return color("docDissolve").apply(extent: extent, arguments: [dst, src, m, opacity, seed]) ?? dst
+        }
         return color("docBlend").apply(extent: extent, arguments: [dst, src, m, opacity, Double(mode.index)]) ?? dst
     }
 
-    static func adjustMix(_ below: CIImage, _ adjusted: CIImage, mask: CIImage?, opacity: Double, mode: BlendMode, extent: CGRect) -> CIImage {
-        color("docAdjustMix").apply(extent: extent, arguments: [below, adjusted, mask ?? white(extent), opacity, Double(mode.index)]) ?? below
+    static func adjustMix(_ below: CIImage, _ adjusted: CIImage, mask: CIImage?, opacity: Double, mode: BlendMode,
+                          seed: Double = 0, extent: CGRect) -> CIImage {
+        if mode == .dissolve {
+            return color("docAdjustDissolve").apply(extent: extent, arguments: [below, adjusted, mask ?? white(extent), opacity, seed]) ?? below
+        }
+        return color("docAdjustMix").apply(extent: extent, arguments: [below, adjusted, mask ?? white(extent), opacity, Double(mode.index)]) ?? below
+    }
+
+    /// Dissolve's seed for a layer: a hash of its id, so the speckle stays put as it is edited.
+    static func seed(for id: UUID) -> Double {
+        var h: UInt32 = 2166136261
+        for b in id.uuidString.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+        return Double(h & 0xFFFF)
     }
 
     static func mix(_ before: CIImage, _ after: CIImage, mask: CIImage?, opacity: Double, extent: CGRect) -> CIImage {
@@ -260,6 +315,36 @@ enum DocKernels {
 }
 
 extension BlendMode {
-    /// The mode's number in the compositor's kernels.
-    var index: Int { BlendMode.allCases.firstIndex(of: self) ?? 0 }
+    /// The mode's number in the compositor's kernels (`blendRGB`): fixed, whatever the menu order.
+    var index: Int {
+        switch self {
+        case .normal: 0
+        case .multiply: 1
+        case .screen: 2
+        case .overlay: 3
+        case .softLight: 4
+        case .hardLight: 5
+        case .colorDodge: 6
+        case .colorBurn: 7
+        case .darken: 8
+        case .lighten: 9
+        case .difference: 10
+        case .exclusion: 11
+        case .hue: 12
+        case .saturation: 13
+        case .color: 14
+        case .luminosity: 15
+        case .dissolve: 16
+        case .darkerColor: 17
+        case .linearBurn: 18
+        case .lighterColor: 19
+        case .linearDodge: 20
+        case .vividLight: 21
+        case .linearLight: 22
+        case .pinLight: 23
+        case .hardMix: 24
+        case .subtract: 25
+        case .divide: 26
+        }
+    }
 }
