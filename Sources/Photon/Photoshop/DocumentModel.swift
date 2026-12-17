@@ -31,8 +31,17 @@ final class DocumentModel: Identifiable {
     }
     /// True when the active layer's mask thumbnail is targeted (painting edits the mask).
     var targetsMask = false
-    /// The current selection (canvas space), nil = nothing selected. Phase 2 fills this in.
-    var selection: Mask?
+    /// The current selection, canvas-normalised (0…1), nil = nothing selected. Not part of the
+    /// document file; changing it is still a History step, as in Photoshop. Use `setSelection`.
+    var selection: Mask? { didSet { selectionRevision &+= 1 } }
+    /// The last selection before Deselect, for Reselect (⇧⌘D).
+    var previousSelection: Mask?
+    /// Bumped when the selection changes (marching ants and caches key on it).
+    private(set) var selectionRevision = 0
+    /// Quick Mask (Q): the selection is shown and edited as a red overlay.
+    var quickMask = false
+    /// The path the Paths panel / Pen tool is working on: nil = the Work Path, else a saved path's id.
+    var activePathID: UUID?
 
     // Per-tool state, each type owned by the feature that implements the tool.
     var transformState = TransformToolState()

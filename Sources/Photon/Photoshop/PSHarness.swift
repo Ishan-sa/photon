@@ -17,6 +17,9 @@ import PhotonCore
         await layers(a, session: s)
         await transform(a, session: s)
         await masks(a, session: s)
+        await selections(a, session: s)
+        await smartSelections(a, session: s)
+        await paths(a, session: s)
         await cameraRaw(a, session: s)
         await chrome(a, session: s)
         if let d = s.active {

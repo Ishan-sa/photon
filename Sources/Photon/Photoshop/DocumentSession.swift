@@ -83,9 +83,13 @@ enum PSSheet: Identifiable, Equatable {
     case canvasSize
     case exportAs
     case layerStyle(UUID)
+    case colorRange
+    case modifySelection(String)
 
     var id: String {
         switch self {
+        case .colorRange: "colorRange"
+        case .modifySelection(let k): "modify-\(k)"
         case .newDocument: "new"
         case .imageSize: "imageSize"
         case .canvasSize: "canvasSize"

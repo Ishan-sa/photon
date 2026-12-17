@@ -168,6 +168,6 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     }
 
     /// Phases shipped so far; raise as each phase lands.
-    static var shippedPhase = 1
+    static var shippedPhase = 2
     var isAvailable: Bool { phase <= Self.shippedPhase }
 }

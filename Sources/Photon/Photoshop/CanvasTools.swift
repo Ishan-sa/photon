@@ -73,6 +73,12 @@ extension CanvasToolHandler {
         case .objectSelection: return ObjectSelectToolHandler.shared
         case .spotHealing, .healing, .remove, .cloneStamp: return RetouchToolHandler.shared
         case .eyedropper: return EyedropperToolHandler.shared
+        case .rectMarquee, .ellipseMarquee: return MarqueeToolHandler.shared
+        case .lasso, .polygonLasso: return LassoToolHandler.shared
+        case .magicWand: return MagicWandToolHandler.shared
+        case .quickSelection: return QuickSelectionToolHandler.shared
+        case .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint: return PenToolHandler.shared
+        case .pathSelection, .directSelection: return PathSelectionToolHandler.shared
         default: return nil
         }
     }

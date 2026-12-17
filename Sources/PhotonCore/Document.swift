@@ -18,6 +18,9 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     public var layers: [DocLayer]
     public var guides: [DocGuide] = []
     public var savedSelections: [NamedSelection] = []
+    /// Paths panel: saved paths (canvas px) and the Work Path the Pen draws into.
+    public var paths: [NamedPath] = []
+    public var workPath: VectorPath?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -31,6 +34,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         layers = (try? c.decodeIfPresent(LossyArray<DocLayer>.self, forKey: .layers))?.values ?? []
         guides = (try? c.decodeIfPresent(LossyArray<DocGuide>.self, forKey: .guides))?.values ?? []
         savedSelections = (try? c.decodeIfPresent(LossyArray<NamedSelection>.self, forKey: .savedSelections))?.values ?? []
+        paths = (try? c.decodeIfPresent(LossyArray<NamedPath>.self, forKey: .paths))?.values ?? []
+        workPath = try? c.decodeIfPresent(VectorPath.self, forKey: .workPath)
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }
@@ -72,6 +77,14 @@ public struct NamedSelection: Codable, Equatable, Hashable, Sendable, Identifiab
     /// Canvas space.
     public var mask: Mask
     public init(name: String, mask: Mask) { self.name = name; self.mask = mask }
+}
+
+public struct NamedPath: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public var id = UUID()
+    public var name: String
+    /// Canvas px.
+    public var path: VectorPath
+    public init(name: String, path: VectorPath) { self.name = name; self.path = path }
 }
 
 // MARK: - Layers
