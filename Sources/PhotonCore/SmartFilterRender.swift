@@ -34,7 +34,8 @@ extension DocumentRenderPass {
         h.combine(doc.canvas.ppi)
         let key = "\(h.finalize())" as NSString
         if let hit = cache.drawn.object(forKey: key) { return hit.image }
-        let ctx = SmartFilterContext(scale: s, extent: canvas, bounds: filterBounds(l))
+        var ctx = SmartFilterContext(scale: s, extent: canvas, bounds: filterBounds(l))
+        if l.filters.contains(where: { $0.kind == .liquify }) { ctx.layerFrame = LiquifyRender.frame(of: l, in: doc, scale: s) }
         var img = c.placed
         for f in l.filters where f.enabled { img = SmartFilterEngine.apply(f, to: img, ctx) }
         SmartFilterEngine.countRun()
