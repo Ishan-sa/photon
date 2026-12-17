@@ -17,6 +17,7 @@ struct DockView: View {
         let ws = WorkspaceController.shared
         let inner = max(0, (contentWidth > 0 ? min(contentWidth, width) : width) - Self.padding * 2)
         let ids = ws.layout.dock(side).panels.filter { PanelRegistry.applies($0, model) }
+        VStack(spacing: 0) {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 10) {
                 if side == .right { PhotoHeader(model: model) }
@@ -44,6 +45,8 @@ struct DockView: View {
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
         }
         .scrollIndicators(.automatic)
+            if model.current != nil { DevelopFooter(side: side, model: model) }
+        }
         .frame(width: width)
         .frame(maxHeight: .infinity)
         .background(Color(white: 0.15))
@@ -54,6 +57,47 @@ struct DockView: View {
                 Color.clear.preference(key: DockFrameKey.self, value: [side: g.frame(in: .named(WorkspaceController.space))])
             }
         }
+    }
+}
+
+/// The buttons under Develop's side panels, as in Lightroom: Copy… / Paste under the left one,
+/// Previous / Reset under the right (Sync… / Reset with several photos selected). Holding ⌥ turns
+/// Copy… into Copy and Sync… into Sync, which skip their dialogs.
+struct DevelopFooter: View {
+    let side: DockSide
+    @Bindable var model: LibraryModel
+
+    var body: some View {
+        let option = ModifierState.shared.option
+        HStack(spacing: 6) {
+            if side == .left {
+                button(option ? "Copy" : "Copy…", help: "Copy settings (⇧⌘C); ⌥-click copies them all without the dialog (⌘C)") {
+                    if option { model.copySettings(); model.catalog.showToast("Copied settings") } else { model.settingsSheet = .copy }
+                }
+                button("Paste", help: "Paste settings (⌘V)") { model.pasteSettings() }
+                    .disabled(!model.canPaste)
+            } else {
+                if model.selection.count > 1 {
+                    button(option ? "Sync" : "Sync…", help: "Sync settings to the selected photos (⇧⌘S); ⌥-click syncs without the dialog (⌥⌘S)") {
+                        if option { model.syncToSelected() } else { model.settingsSheet = .sync }
+                    }
+                } else {
+                    button("Previous", help: "The previous photo's settings (⌥⌘V)") { model.pasteFromPrevious() }
+                        .disabled(model.previousID == nil)
+                }
+                button("Reset", help: "Reset all settings (⇧⌘R)") { model.resetAll() }
+                    .disabled(model.edit.isDefault)
+            }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(Color(white: 0.12))
+        .overlay(alignment: .top) { Rectangle().fill(Color.black.opacity(0.5)).frame(height: 1) }
+        .onAppear { ModifierState.shared.install() }
+    }
+
+    private func button(_ title: String, help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).frame(maxWidth: .infinity) }.help(help)
     }
 }
 
