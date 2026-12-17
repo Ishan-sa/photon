@@ -78,14 +78,17 @@ struct ScrubbyField: View {
 
 /// Photoshop's blend-mode list, grouped as in its popup (Pass Through first for groups).
 enum BlendMenu {
-    static let groups: [[PhotonCore.BlendMode]] = [
-        [.normal],
-        [.darken, .multiply, .colorBurn],
-        [.lighten, .screen, .colorDodge],
-        [.overlay, .softLight, .hardLight],
-        [.difference, .exclusion],
-        [.hue, .saturation, .color, .luminosity],
-    ]
+    static let groups: [[PhotonCore.BlendMode]] = PhotonCore.BlendMode.menuGroups
+}
+
+/// A Picker's items for every blend mode, in Photoshop's groups with separators between them.
+struct BlendModePickerItems: View {
+    var body: some View {
+        ForEach(Array(BlendMenu.groups.enumerated()), id: \.offset) { i, g in
+            if i > 0 { Divider() }
+            ForEach(g, id: \.self) { m in Text(m.label).tag(m) }
+        }
+    }
 }
 
 /// The blend popup at the top of the Layers panel; nil = Pass Through.

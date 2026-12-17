@@ -166,7 +166,7 @@ public enum PSDImport {
                 warnings.append("Artboards became groups clipped to their area by a vector mask.")
             }
             if !approxBlend.isEmpty {
-                warnings.append("Blend modes Photon doesn't have were approximated: \(approxBlend.sorted().joined(separator: ", ")).")
+                warnings.append("Unknown blend modes became Normal: \(approxBlend.sorted().joined(separator: ", ")).")
             }
         }
 

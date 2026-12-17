@@ -98,12 +98,7 @@ extension RGB {
 struct FXModePopup: View {
     @Binding var mode: PhotonCore.BlendMode
     var body: some View {
-        Picker("", selection: $mode) {
-            ForEach(Array(BlendMenu.groups.enumerated()), id: \.offset) { i, g in
-                if i > 0 { Divider() }
-                ForEach(g, id: \.self) { m in Text(m.label).tag(m) }
-            }
-        }
+        Picker("", selection: $mode) { BlendModePickerItems() }
         .labelsHidden()
         .frame(width: 130)
     }

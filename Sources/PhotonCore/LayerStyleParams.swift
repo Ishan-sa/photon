@@ -91,8 +91,7 @@ public enum LayerStyleParams {
     }
 
     public static func blend(_ v: String) throws -> BlendMode {
-        let k = v.lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: " ", with: "")
-        guard let m = BlendMode.allCases.first(where: { $0.rawValue.lowercased() == k }) else {
+        guard let m = BlendMode.parse(v) else {
             throw BadValue("“\(v)”: blend is one of \(BlendMode.allCases.map(\.rawValue).joined(separator: ", "))")
         }
         return m

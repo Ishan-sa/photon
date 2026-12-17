@@ -55,6 +55,7 @@ final class SmartFilterPanel: NSPanel {
     static func open(_ kind: SmartFilterKind, in doc: DocumentModel?, values: [String: Double]? = nil) {
         guard let doc, doc.canAddSmartFilter, let id = doc.activeLayerID else { NSSound.beep(); return }
         guard current == nil else { current?.bringForward(); return }
+        if kind == .liquify { LiquifyWorkspace.open(in: doc); return }
         // the values used last time for this kind, as Photoshop remembers them
         let last = SmartFilterUI.shared.last
         var f = SmartFilter(kind, values ?? (last?.kind == kind ? last!.values : [:]))
@@ -70,6 +71,7 @@ final class SmartFilterPanel: NSPanel {
     static func edit(layer id: UUID, index i: Int, in doc: DocumentModel) {
         guard current == nil, let l = doc.document.layer(id), l.filters.indices.contains(i) else { NSSound.beep(); return }
         guard l.filters[i].kind.hasDialog else { return }
+        if l.filters[i].kind == .liquify { LiquifyWorkspace.edit(layer: id, index: i, in: doc); return }   // its own workspace
         if doc.selectedLayerIDs != [id] { doc.select([id]) }
         let d = SmartFilterDialog(doc: doc, layer: id, index: i, filter: l.filters[i], isNew: false, kind: .settings)
         current = d
@@ -326,7 +328,7 @@ struct SmartFilterDialogView: View {
             HStack {
                 Text("Mode:").frame(width: 70, alignment: .leading)
                 Picker("", selection: $state.filter.blend) {
-                    ForEach(PhotonCore.BlendMode.allCases, id: \.self) { m in Text(m.label).tag(m) }
+                    BlendModePickerItems()
                 }
                 .labelsHidden()
                 .frame(width: 160)

@@ -25,23 +25,49 @@ public struct GradientStop: Codable, Equatable, Hashable, Sendable {
 // MARK: - Blend modes
 
 public enum BlendMode: String, Codable, CaseIterable, Sendable {
-    case normal, multiply, screen, overlay, softLight, hardLight, colorDodge, colorBurn
-    case darken, lighten, difference, exclusion, hue, saturation, color, luminosity
+    // Photoshop's 27 modes in its menu order (Pass Through, for groups, is `GroupContent.passThrough`).
+    case normal, dissolve
+    case darken, multiply, colorBurn, linearBurn, darkerColor
+    case lighten, screen, colorDodge, linearDodge, lighterColor
+    case overlay, softLight, hardLight, vividLight, linearLight, pinLight, hardMix
+    case difference, exclusion, subtract, divide
+    case hue, saturation, color, luminosity
+
+    /// Photoshop's blend menu: the modes in its groups (separators between them).
+    public static let menuGroups: [[BlendMode]] = [
+        [.normal, .dissolve],
+        [.darken, .multiply, .colorBurn, .linearBurn, .darkerColor],
+        [.lighten, .screen, .colorDodge, .linearDodge, .lighterColor],
+        [.overlay, .softLight, .hardLight, .vividLight, .linearLight, .pinLight, .hardMix],
+        [.difference, .exclusion, .subtract, .divide],
+        [.hue, .saturation, .color, .luminosity],
+    ]
 
     public var label: String {
         switch self {
         case .normal: "Normal"
+        case .dissolve: "Dissolve"
+        case .darken: "Darken"
         case .multiply: "Multiply"
+        case .colorBurn: "Color Burn"
+        case .linearBurn: "Linear Burn"
+        case .darkerColor: "Darker Color"
+        case .lighten: "Lighten"
         case .screen: "Screen"
+        case .colorDodge: "Color Dodge"
+        case .linearDodge: "Linear Dodge (Add)"
+        case .lighterColor: "Lighter Color"
         case .overlay: "Overlay"
         case .softLight: "Soft Light"
         case .hardLight: "Hard Light"
-        case .colorDodge: "Color Dodge"
-        case .colorBurn: "Color Burn"
-        case .darken: "Darken"
-        case .lighten: "Lighten"
+        case .vividLight: "Vivid Light"
+        case .linearLight: "Linear Light"
+        case .pinLight: "Pin Light"
+        case .hardMix: "Hard Mix"
         case .difference: "Difference"
         case .exclusion: "Exclusion"
+        case .subtract: "Subtract"
+        case .divide: "Divide"
         case .hue: "Hue"
         case .saturation: "Saturation"
         case .color: "Color"
@@ -49,10 +75,23 @@ public enum BlendMode: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Core Image filter that puts input over background in this mode.
+    /// A blend name typed by a person or an agent: the raw value or the label, any case, spaces,
+    /// hyphens and the "(Add)" ignored ("linear-dodge", "Linear Dodge (Add)", "add" all work).
+    public static func parse(_ s: String) -> BlendMode? {
+        func norm(_ x: String) -> String {
+            x.lowercased().replacingOccurrences(of: "(add)", with: "")
+                .filter { $0.isLetter }
+        }
+        let k = norm(s)
+        guard !k.isEmpty else { return nil }
+        if k == "add" { return .linearDodge }
+        return allCases.first { norm($0.rawValue) == k || norm($0.label) == k }
+    }
+
+    /// Core Image filter that puts input over background in this mode (Lightroom-mode layers);
+    /// nil for Normal and for the modes Core Image lacks, which use the compositor's kernel.
     var filterName: String? {
         switch self {
-        case .normal: nil
         case .multiply: "CIMultiplyBlendMode"
         case .screen: "CIScreenBlendMode"
         case .overlay: "CIOverlayBlendMode"
@@ -68,6 +107,7 @@ public enum BlendMode: String, Codable, CaseIterable, Sendable {
         case .saturation: "CISaturationBlendMode"
         case .color: "CIColorBlendMode"
         case .luminosity: "CILuminosityBlendMode"
+        default: nil
         }
     }
 }

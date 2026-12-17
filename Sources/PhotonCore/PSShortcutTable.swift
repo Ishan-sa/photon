@@ -132,7 +132,16 @@ public enum PSShortcutTable {
         ("n", "normal"), ("m", "multiply"), ("s", "screen"), ("o", "overlay"), ("f", "softLight"), ("h", "hardLight"),
         ("d", "colorDodge"), ("b", "colorBurn"), ("k", "darken"), ("g", "lighten"), ("e", "difference"), ("x", "exclusion"),
         ("u", "hue"), ("t", "saturation"), ("c", "color"), ("y", "luminosity"),
+        // the rest of Photoshop's keyed modes (Darker/Lighter Color, Subtract and Divide have none)
+        ("i", "dissolve"), ("a", "linearBurn"), ("w", "linearDodge"), ("v", "vividLight"), ("j", "linearLight"),
+        ("z", "pinLight"), ("l", "hardMix"),
     ]
+
+    /// The docs/shortcuts.md row of a ⇧⌥ blend letter (the first 16 share one row, the rest another).
+    static func blendRow(_ letter: String) -> String {
+        (blendLetters.firstIndex { $0.letter == letter } ?? 0) >= 16
+            ? "⇧⌥I, A, W, V, J, Z, L" : "⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y"
+    }
 
     public static func entry(_ id: String) -> PSShortcut? { byID[id] }
 
@@ -289,23 +298,16 @@ public enum PSShortcutTable {
         e("layer.blendPrevious", "Layer", "Previous Blend Mode", ["shift+-"], row: "⇧+ / ⇧−", .new, blendNote),
     ] + blendLetters.map { b in
         e("layer.blend.\(b.mode)", "Layer", "Blend Mode: \(blendTitle(b.mode))", ["shift+opt+\(b.letter)"],
-          row: "⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y", .new, blendNote)
+          row: blendRow(b.letter), .new, blendNote)
     } + [
-        e("layer.blendExtra", "Layer", "Linear Burn, Linear Dodge, Vivid Light, Linear Light, Hard Mix, Pin Light, Dissolve",
-          ["shift+opt+a", "shift+opt+w", "shift+opt+j", "shift+opt+l", "shift+opt+v", "shift+opt+z", "shift+opt+i", "shift+opt+q"],
-          row: "⇧⌥A / ⇧⌥W / ⇧⌥J / ⇧⌥L / ⇧⌥V / ⇧⌥Z / ⇧⌥I / ⇧⌥Q", .notApplicable,
-          "Photon's compositor has Photoshop's 16 core modes only; these keys do nothing."),
+        e("layer.blendExtra", "Layer", "Brush Mode: Behind / Clear", ["shift+opt+q", "shift+opt+r"],
+          row: "⇧⌥Q / ⇧⌥R", .new, "Brush and Pencil only (Photoshop's brush-only modes): Behind paints under the layer's pixels, Clear erases."),
         e("layer.lockTransparency", "Layer", "Lock Transparent Pixels", ["/"], row: "/", .new, "Toggles the lock on the selected layers."),
     ]
 
-    static let blendNote = "On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too."
+    static let blendNote = "On the selected layers; with the Brush or Pencil, the brush's Mode in the options bar instead, as in Photoshop."
 
-    static func blendTitle(_ mode: String) -> String {
-        ["normal": "Normal", "multiply": "Multiply", "screen": "Screen", "overlay": "Overlay", "softLight": "Soft Light",
-         "hardLight": "Hard Light", "colorDodge": "Color Dodge", "colorBurn": "Color Burn", "darken": "Darken", "lighten": "Lighten",
-         "difference": "Difference", "exclusion": "Exclusion", "hue": "Hue", "saturation": "Saturation", "color": "Color",
-         "luminosity": "Luminosity"][mode] ?? mode
-    }
+    static func blendTitle(_ mode: String) -> String { BlendMode(rawValue: mode)?.label ?? mode }
 
     static func digits(shift: Bool) -> [String] { (0...9).map { (shift ? "shift+" : "") + String($0) } }
 
@@ -341,7 +343,8 @@ public enum PSShortcutTable {
 
     static let filter: [PSShortcut] = [
         e("filter.cameraRaw", "Filter", "Camera Raw Filter…", ["shift+cmd+a"], row: "⇧⌘A"),
-        e("filter.liquify", "Filter", "Liquify…", ["shift+cmd+x"], row: "⇧⌘X", .notApplicable, "Photon has no Liquify; shown disabled."),
+        e("filter.liquify", "Filter", "Liquify…", ["shift+cmd+x"], row: "⇧⌘X", .new,
+          "Opens the Liquify workspace; OK adds a Liquify smart filter (double-click its row to edit the mesh)."),
         e("filter.lensCorrection", "Filter", "Lens Correction…", ["shift+cmd+r"], row: "⇧⌘R", .notApplicable,
           "No Lens Correction filter (the Camera Raw Filter's Lens panel covers it); shown disabled."),
         e("filter.vanishingPoint", "Filter", "Vanishing Point…", ["opt+cmd+v"], row: "⌥⌘V", .notApplicable, "Photon has no Vanishing Point; shown disabled."),
@@ -429,7 +432,7 @@ public enum PSShortcutTable {
         events, so one key handler (PSKeys) runs every dispatched row before the menus see it. SwiftUI keeps
         one menu item per key, so after a mode switch a few items show no key (⌘, stays on Settings…,
         ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
-        `--ps-shortcut-suite` (real key events through the app's event queue, 161 checks).
+        `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
 
         """

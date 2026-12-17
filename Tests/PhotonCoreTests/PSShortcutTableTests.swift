@@ -75,11 +75,24 @@ struct PSShortcutTableTests {
         #expect(PSKeyCombo("opt+delete").key == .delete)
     }
 
-    @Test func blendLettersCoverTheSixteenModes() {
-        #expect(PSShortcutTable.blendLetters.count == 16)
-        #expect(Set(PSShortcutTable.blendLetters.map(\.letter)).count == 16)
+    @Test func blendLettersCoverEveryKeyedMode() {
+        #expect(PSShortcutTable.blendLetters.count == 23)
+        #expect(Set(PSShortcutTable.blendLetters.map(\.letter)).count == 23)
         for b in PSShortcutTable.blendLetters { #expect(BlendMode(rawValue: b.mode) != nil, "\(b.mode)") }
-        #expect(PSShortcutTable.blendLetters.map(\.mode) == BlendMode.allCases.map(\.rawValue))
+        // Photoshop has no keys for Darker Color, Lighter Color, Subtract and Divide
+        let unkeyed: Set<BlendMode> = [.darkerColor, .lighterColor, .subtract, .divide]
+        #expect(Set(PSShortcutTable.blendLetters.compactMap { BlendMode(rawValue: $0.mode) }) == Set(BlendMode.allCases).subtracting(unkeyed))
+        let photoshop: [String: BlendMode] = ["n": .normal, "i": .dissolve, "k": .darken, "m": .multiply, "b": .colorBurn,
+                                              "a": .linearBurn, "g": .lighten, "s": .screen, "d": .colorDodge, "w": .linearDodge,
+                                              "o": .overlay, "f": .softLight, "h": .hardLight, "v": .vividLight, "j": .linearLight,
+                                              "z": .pinLight, "l": .hardMix, "e": .difference, "x": .exclusion, "u": .hue,
+                                              "t": .saturation, "c": .color, "y": .luminosity]
+        for b in PSShortcutTable.blendLetters { #expect(photoshop[b.letter]?.rawValue == b.mode, "⇧⌥\(b.letter.uppercased())") }
+        for b in PSShortcutTable.blendLetters {
+            let e = PSShortcutTable.entry("layer.blend.\(b.mode)")
+            #expect(e?.combos == [PSKeyCombo("shift+opt+\(b.letter)")] && e?.dispatched == true && e?.status == .new, "\(b.mode)")
+        }
+        #expect(PSShortcutTable.entry("layer.blend.linearDodge")?.title == "Blend Mode: Linear Dodge (Add)")
     }
 
     /// docs/shortcuts-audit.md is generated from the table; PHOTON_WRITE_AUDIT=1 rewrites it.

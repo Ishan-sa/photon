@@ -34,10 +34,12 @@ public enum PaintOps {
     /// A stroke through canvas-px `points` on paint layer `layer` (diameter in canvas px).
     public static func stroke(_ points: [CGPoint], pressures: [Double]? = nil, layer: DocLayer, in d: PhotonDocument,
                               color: RGB, diameter: Double, hardness: Double, opacity: Double, flow: Double,
-                              spacing: Double?, aliased: Bool, erase: Bool, clip: Mask?) -> PaintStroke {
+                              spacing: Double?, aliased: Bool, erase: Bool, clip: Mask?,
+                              mode: BlendMode = .normal, behind: Bool = false) -> PaintStroke {
         let sp = space(layer, in: d)
         return PaintStroke(stroke: sp.stroke(points, diameter: diameter, hardness: aliased ? 1 : hardness, flow: flow, opacity: opacity),
-                           color: color, erase: erase, aliased: aliased, spacing: spacing, pressures: pressures, clip: clip)
+                           color: color, erase: erase, aliased: aliased, spacing: spacing, pressures: pressures, clip: clip,
+                           mode: mode, behind: behind)
     }
 
     /// A gradient dragged from `a` to `b` (canvas px) on paint layer `layer`.
