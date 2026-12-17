@@ -22,6 +22,7 @@ struct PhotoshopWorkspace: View {
             }
         }
         .background(PSLook.deep)
+        .onAppear { PathTools.registerOptions() }
         .sheet(item: $session.sheet) { PSSheetView(sheet: $0, session: session) }
         .alert("Photon", isPresented: Binding(get: { session.alert != nil }, set: { if !$0 { session.alert = nil } })) {
             Button("OK") { session.alert = nil }

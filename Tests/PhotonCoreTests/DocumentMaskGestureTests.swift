@@ -237,19 +237,6 @@ struct DocumentMaskGestureTests {
 
     // MARK: Selections
 
-    @Test func vectorMaskAsASelection() throws {
-        var l = try imageLayer(rotation: 0, scale: 2)
-        let vm = VectorMask(path: .rectangle(CGRect(x: 0, y: 0, width: 100, height: 100)))
-        l.vectorMask = vm
-        let doc = PhotonDocument(canvas: canvas, layers: [white(), l])
-        let sel = DocumentMasks.selection(from: vm, layer: l, in: doc)
-        #expect(sel.base == 0 && sel.items.count == 1)
-        if case .path(let p) = sel.items[0].shape {
-            let b = p.bounds
-            #expect(abs(b.minX - 100.0 / 600) < 1e-9 && abs(b.width - 200.0 / 600) < 1e-9 && abs(b.minY - 0.25) < 1e-9)
-        }
-    }
-
     @Test func selectionBecomesMaskItemsInTheLayersSpace() throws {
         let l = try imageLayer(rotation: 0, scale: 2)      // content (0…200) → canvas (100…500)
         let doc = PhotonDocument(canvas: canvas, layers: [white(), l])

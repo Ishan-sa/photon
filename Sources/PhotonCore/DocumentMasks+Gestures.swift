@@ -3,7 +3,7 @@ import CoreImage
 import Foundation
 
 // The mask gestures of Photoshop's Layers panel as pure operations on a document: drag a mask to
-// another layer, Apply Layer Mask (image, pixel, text and shape layers), and masks as selections.
+// another layer, Apply Layer Mask (image, pixel, text and shape layers), and selections written into a mask.
 // Moving a mask between spaces (link/unlink) is `DocumentMaskOps` (DocumentMaskSpace.swift).
 
 extension DocumentMaskSpace {
@@ -52,22 +52,7 @@ extension DocumentMasks {
         return true
     }
 
-    // MARK: - Masks as selections, selections as masks
-
-    /// A vector mask as a selection (canvas-normalised), for ⌘-click on its thumbnail.
-    public static func selection(from vm: VectorMask, layer: DocLayer, in doc: PhotonDocument) -> Mask {
-        let t = vectorToCanvas(vm, layer: layer, in: doc)
-            .concatenating(CGAffineTransform(scaleX: 1 / CGFloat(doc.canvas.width), y: 1 / CGFloat(doc.canvas.height)))
-        let path = MaskShape.path(vm.path.applying(t))
-        if vm.invert { return Mask(base: 1, items: vm.path.isEmpty ? [] : [MaskItem(.subtract, path)]) }
-        return Mask(base: 0, items: vm.path.isEmpty ? [] : [MaskItem(.add, path)])
-    }
-
-    /// A layer mask as a selection (canvas-normalised): its items mapped onto the canvas.
-    public static func selection(from lm: LayerMask, layer: DocLayer, in doc: PhotonDocument, package: DocumentPackage?) throws -> Mask {
-        let from = DocumentMaskSpace(layer: layer, in: doc, linked: lm.linked)
-        return try DocumentMaskOps.convert(lm, from: from, to: DocumentMaskSpace(canvas: doc.canvas), package: package).mask
-    }
+    // MARK: - Selections as masks
 
     /// A canvas-normalised selection as items of `layer`'s mask (in the mask's own space).
     public static func maskItems(fromSelection sel: Mask, layer: DocLayer, linked: Bool,

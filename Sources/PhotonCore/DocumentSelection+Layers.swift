@@ -1,0 +1,178 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+
+// What a selection does to layers, as pure functions on a document (the app's DocumentModel
+// wraps each in one History step): Layer via Copy / Cut, Delete, Fill onto masks and paint
+// layers, Stroke's area, Add Mask from the selection.
+
+extension DocumentSelection {
+    /// The selection normalised to `space`: its own items when they map, else one frozen raster.
+    public static func mask(_ sel: Mask, in space: DocumentMaskSpace, canvas: CGSize, package: DocumentPackage) throws -> Mask {
+        if let m = mapped(sel, canvas: canvas, to: space) { return m }
+        let img = image(sel, canvas: canvas, in: space, rasters: rasters(package))
+        return try frozenSelection(img, into: package)
+    }
+
+    /// Paints the selection onto a mask in `space`: `.add` reveals it, `.subtract` hides it.
+    public static func paint(_ sel: Mask, _ op: MaskOp, onto m: inout Mask, space: DocumentMaskSpace, canvas: CGSize,
+                             package: DocumentPackage) throws {
+        if isAll(sel) { m = Mask(base: op == .add ? 1 : 0); return }
+        var s = try mask(sel, in: space, canvas: canvas, package: package)
+        if !isUnion(s) {
+            let r = rasterSize(canvas: space.size)
+            s = try frozenSelection(image(s, width: r.width, height: r.height, rasters: rasters(package)), into: package)
+        }
+        m.items += s.items.map { MaskItem(op, $0.shape) }
+    }
+
+    /// The space a new linked mask on `layer` would use (its content for placed layers, else the canvas).
+    public static func linkedSpace(_ layer: DocLayer, in d: PhotonDocument) -> DocumentMaskSpace {
+        var l = layer
+        l.mask = LayerMask(Mask(), linked: true)
+        return DocumentMaskSpace(layer: l, in: d)
+    }
+
+    /// The space `layer`'s mask uses (a new one would be linked).
+    public static func maskSpace(_ layer: DocLayer, in d: PhotonDocument) -> DocumentMaskSpace {
+        layer.mask == nil ? linkedSpace(layer, in: d) : DocumentMaskSpace(layer: layer, in: d)
+    }
+
+    /// Photoshop: a mask can't go on the Background, so it becomes an ordinary layer (“Layer 0”).
+    public static func makeMaskable(_ d: inout PhotonDocument, _ id: UUID) {
+        guard let l = d.layer(id), l.isBackground else { return }
+        let name = d.uniqueName("Layer 0")
+        d.update(id) { $0.isBackground = false; $0.name = name; $0.locks = LayerLocks() }
+    }
+
+    /// ⌘J / ⇧⌘J with a selection: a copy of `id` directly above it whose mask is the selection
+    /// (Photoshop copies a layer's pixels, not its mask; adjustment, fill and group copies keep
+    /// their own mask, limited to the selection). `cut` also hides the area on the original
+    /// through its mask. Returns the copy's id.
+    @discardableResult
+    public static func layerVia(cut: Bool, layer id: UUID, selection sel: Mask, in d: inout PhotonDocument,
+                                package: DocumentPackage) throws -> UUID? {
+        guard let layer = d.layer(id) else { return nil }
+        let canvas = d.size
+        var copyMask: LayerMask
+        switch layer.content {
+        case .adjustment, .fill, .group:
+            let space = DocumentMaskSpace(canvas: d.canvas)
+            var lm = layer.mask ?? LayerMask(Mask(base: 1), linked: false)
+            if lm.mask.isTrivial {
+                lm.mask = try mask(sel, in: space, canvas: canvas, package: package)
+                lm.recipes = [:]
+            } else {
+                try paint(inverse(sel), .subtract, onto: &lm.mask, space: maskSpace(layer, in: d), canvas: canvas, package: package)
+            }
+            copyMask = lm
+        default:
+            copyMask = LayerMask(try mask(sel, in: linkedSpace(layer, in: d), canvas: canvas, package: package), linked: true)
+        }
+        var cutMask: LayerMask?
+        if cut {
+            var lm = layer.mask ?? LayerMask(Mask(base: 1), linked: true)
+            try paint(sel, .subtract, onto: &lm.mask, space: maskSpace(layer, in: d), canvas: canvas, package: package)
+            cutMask = lm
+        }
+        var c = DocumentLayerOps.freshCopy(layer)
+        c.name = d.nextLayerName()
+        if c.isBackground { c.isBackground = false; c.locks = LayerLocks() }
+        c.mask = copyMask
+        if let cutMask {
+            makeMaskable(&d, id)
+            d.update(id) { $0.mask = cutMask }
+        }
+        d.insert(c, above: id)
+        return c.id
+    }
+
+    /// Delete with a selection: the area hidden on `id` through its mask (made if needed).
+    public static func clear(_ sel: Mask, layer id: UUID, in d: inout PhotonDocument, package: DocumentPackage) throws {
+        guard let layer = d.layer(id) else { return }
+        var lm = layer.mask ?? LayerMask(Mask(base: 1), linked: true)
+        try paint(sel, .subtract, onto: &lm.mask, space: maskSpace(layer, in: d), canvas: d.size, package: package)
+        makeMaskable(&d, id)
+        d.update(id) { $0.mask = lm }
+    }
+
+    /// Fill on a mask: grey `color` at `opacity` into the selection (m(1 − oS), then + o·g·S).
+    public static func fillMask(_ sel: Mask, color: RGB, opacity: Double, layer id: UUID, in d: inout PhotonDocument,
+                                package: DocumentPackage) throws {
+        guard let layer = d.layer(id) else { return }
+        let space = maskSpace(layer, in: d)
+        var lm = layer.mask ?? LayerMask(Mask(base: 1), linked: true)
+        let g = DocumentMasks.grey(color), o = min(max(opacity, 0), 1)
+        if o >= 1, g <= 0.001 {
+            try paint(sel, .subtract, onto: &lm.mask, space: space, canvas: d.size, package: package)
+        } else if o >= 1, g >= 0.999 {
+            try paint(sel, .add, onto: &lm.mask, space: space, canvas: d.size, package: package)
+        } else {
+            let s = image(sel, canvas: d.size, in: space, rasters: rasters(package))
+            func scaled(_ k: Double) -> CIImage {
+                s.applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: k, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: k, y: 0, z: 0, w: 0),
+                    "inputBVector": CIVector(x: k, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+                ]).cropped(to: s.extent)
+            }
+            lm.mask.items.append(MaskItem(.subtract, .raster(id: try freeze(scaled(o), into: package))))
+            if g > 0.001 { lm.mask.items.append(MaskItem(.add, .raster(id: try freeze(scaled(o * g), into: package)))) }
+        }
+        makeMaskable(&d, id)
+        d.update(id) { $0.mask = lm }
+    }
+
+    /// A `PaintFill` of `area` (canvas-normalised) on paint layer `id`, or on a new paint layer
+    /// placed above `id` (or at the top) when `id` isn't a paintable paint layer. Returns the
+    /// layer that got it.
+    @discardableResult
+    public static func paintFill(_ area: Mask, color: RGB, opacity: Double, layer id: UUID?, in d: inout PhotonDocument,
+                                 package: DocumentPackage) throws -> UUID {
+        var target: DocLayer
+        var isNew = false
+        if let id, let l = d.layer(id), case .paint = l.content, l.locks.canPaint {
+            target = l
+        } else {
+            target = DocumentLayerOps.makePixelLayer(in: d)
+            isNew = true
+        }
+        let space = DocumentMaskSpace(layer: target, in: d, linked: true)
+        let fill = PaintFill(color: color, area: try mask(area, in: space, canvas: d.size, package: package), opacity: min(max(opacity, 0), 1))
+        func add(_ c: LayerContent) -> LayerContent {
+            guard case .paint(var p) = c else { return c }
+            p.fills.append(fill)
+            return .paint(p)
+        }
+        if isNew {
+            target.content = add(target.content)
+            return DocumentLayerOps.insertNew(target, active: id, in: &d)
+        }
+        d.update(target.id) { $0.content = add($0.content) }
+        return target.id
+    }
+
+    /// Edit ▸ Stroke's area: a band `width` canvas px wide along the selection's edge, frozen.
+    public static func strokeArea(_ sel: Mask, width: Double, alignment: StrokeAlignment, canvas: CGSize,
+                                  package: DocumentPackage) throws -> Mask {
+        let r = rasterSize(canvas: canvas)
+        let k = Double(r.width) / Double(canvas.width)
+        let grey = image(sel, width: r.width, height: r.height, rasters: rasters(package))
+        return try frozenSelection(strokeBand(grey, width: width * k, alignment: alignment), into: package)
+    }
+
+    /// Add Layer Mask with a selection: a mask revealing it (`hide`: hiding it). Fails (returns
+    /// false) when the layer already has a mask that does something.
+    @discardableResult
+    public static func maskFromSelection(_ sel: Mask, hide: Bool, layer id: UUID, in d: inout PhotonDocument,
+                                         package: DocumentPackage) throws -> Bool {
+        guard let layer = d.layer(id) else { return false }
+        if let m = layer.mask, !m.mask.isTrivial { return false }
+        var lm = layer.mask ?? LayerMask(Mask(), linked: true)
+        lm.mask = try mask(hide ? inverse(sel) : sel, in: maskSpace(layer, in: d), canvas: d.size, package: package)
+        lm.recipes = [:]
+        let m = lm
+        makeMaskable(&d, id)
+        d.update(id) { $0.mask = m }
+        return true
+    }
+}

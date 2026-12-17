@@ -1,0 +1,278 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+// Owner: selections agent. The selection tools' options bar, and the Edit ▸ Fill / Stroke and
+// Select ▸ Save / Load Selection sheets.
+
+// MARK: - Options bar
+
+@MainActor enum SelectionOptionsBar {
+    /// Registers the Marquee and Lasso options with the options bar (once).
+    static let registerOnce: Void = {
+        for t in [PSTool.rectMarquee, .ellipseMarquee, .lasso, .polygonLasso] {
+            PSOptionsBar.register(t) { session, _ in AnyView(SelectionOptionsView(tool: session.tool)) }
+        }
+    }()
+}
+
+struct SelectionOptionsView: View {
+    let tool: PSTool
+    @Bindable private var ui = SelectionUI.shared
+
+    var body: some View {
+        HStack(spacing: 10) {
+            SelectionModeButtons(mode: $ui.options.mode)
+            divider
+            PSValueField(title: "Feather", value: $ui.options.feather, range: 0...250, unit: "px",
+                         help: "Softens the edge of new selections")
+            if tool == .rectMarquee || tool == .ellipseMarquee {
+                divider
+                Text("Style:").foregroundStyle(.secondary)
+                Picker("", selection: $ui.options.style) {
+                    ForEach(MarqueeStyle.allCases) { Text($0.label).tag($0) }
+                }
+                .labelsHidden().controlSize(.small).fixedSize()
+                if ui.options.style != .normal {
+                    let ratio = ui.options.style == .fixedRatio
+                    number("W:", ratio ? $ui.options.ratioW : $ui.options.fixedW, unit: ratio ? "" : "px")
+                    Button { swapWH() } label: { Image(systemName: "arrow.left.arrow.right") }
+                        .buttonStyle(.plain).help("Swap width and height")
+                    number("H:", ratio ? $ui.options.ratioH : $ui.options.fixedH, unit: ratio ? "" : "px")
+                }
+            }
+            hint(tool == .polygonLasso ? "Click points; double-click or click the start to close. Delete removes a point."
+                 : tool == .lasso ? "⌥ while drawing for straight segments"
+                 : "⇧ adds, ⌥ subtracts, ⇧⌥ intersects. Drag inside the selection to move it.")
+        }
+    }
+
+    private var divider: some View { Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1, height: 18) }
+    private func hint(_ s: String) -> some View { Text(s).foregroundStyle(.secondary).lineLimit(1) }
+
+    private func number(_ title: String, _ v: Binding<Double>, unit: String) -> some View {
+        HStack(spacing: 3) {
+            Text(title).foregroundStyle(.secondary)
+            TextField("", value: v, format: .number.precision(.fractionLength(0...2)))
+                .textFieldStyle(.roundedBorder).controlSize(.small).frame(width: 52)
+            if !unit.isEmpty { Text(unit).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func swapWH() {
+        var o = ui.options
+        if o.style == .fixedRatio { swap(&o.ratioW, &o.ratioH) } else { swap(&o.fixedW, &o.fixedH) }
+        ui.options = o
+    }
+}
+
+/// New / Add / Subtract / Intersect, as Photoshop's four little squares.
+struct SelectionModeButtons: View {
+    @Binding var mode: SelectionOp
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(SelectionOp.allCases, id: \.self) { op in
+                Button { mode = op } label: {
+                    Image(systemName: Self.symbol(op)).font(.system(size: 12))
+                        .frame(width: 24, height: 20)
+                        .background(mode == op ? Color.accentColor.opacity(0.45) : Color.white.opacity(0.04),
+                                    in: RoundedRectangle(cornerRadius: 3))
+                }
+                .buttonStyle(.plain)
+                .help(Self.help(op))
+            }
+        }
+    }
+
+    static func symbol(_ op: SelectionOp) -> String {
+        switch op {
+        case .replace: "rectangle"
+        case .add: "plus.rectangle.on.rectangle"
+        case .subtract: "minus.rectangle"
+        case .intersect: "rectangle.on.rectangle"
+        }
+    }
+
+    static func help(_ op: SelectionOp) -> String {
+        switch op {
+        case .replace: "New selection"
+        case .add: "Add to selection (⇧)"
+        case .subtract: "Subtract from selection (⌥)"
+        case .intersect: "Intersect with selection (⇧⌥)"
+        }
+    }
+}
+
+// MARK: - Sheets
+
+/// Presents the selection sheets for the document on screen.
+struct SelectionSheetHost: View {
+    let doc: DocumentModel
+    @Bindable private var ui = SelectionUI.shared
+
+    var body: some View {
+        Color.clear
+            .sheet(item: $ui.sheet) { s in
+                switch s {
+                case .fill: FillSheet(doc: doc)
+                case .stroke: StrokeSheet(doc: doc)
+                case .save: SaveSelectionSheet(doc: doc)
+                case .load: LoadSelectionSheet(doc: doc)
+                }
+            }
+    }
+}
+
+fileprivate extension RGB {
+    init(picked c: Color) {
+        let n = NSColor(c).usingColorSpace(.sRGB) ?? .black
+        self.init(Double(n.redComponent), Double(n.greenComponent), Double(n.blueComponent))
+    }
+    var pickerColor: Color { Color(.sRGB, red: r, green: g, blue: b) }
+}
+
+private struct SheetButtons: View {
+    let ok: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        HStack {
+            Spacer()
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("OK") { ok(); dismiss() }.keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+/// Edit ▸ Fill (⇧F5).
+struct FillSheet: View {
+    let doc: DocumentModel
+    enum Contents: String, CaseIterable, Identifiable {
+        case foreground = "Foreground Color", background = "Background Color", color = "Color…"
+        case black = "Black", gray = "50% Gray", white = "White"
+        var id: String { rawValue }
+    }
+    @State private var contents: Contents = .foreground
+    @State private var color: Color = .black
+    @State private var opacity: Double = 100
+
+    var body: some View {
+        let s = DocumentSession.shared
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Fill").font(.headline)
+            Picker("Contents:", selection: $contents) { ForEach(Contents.allCases) { Text($0.rawValue).tag($0) } }
+                .frame(width: 300)
+            if contents == .color { ColorPicker("Color:", selection: $color, supportsOpacity: false) }
+            HStack {
+                Text("Opacity:")
+                Slider(value: $opacity, in: 1...100).frame(width: 160)
+                Text("\(Int(opacity))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+            }
+            Text(doc.selection == nil ? "Fills the whole layer (nothing is selected)." : "Fills the selection.")
+                .font(.caption).foregroundStyle(.secondary)
+            SheetButtons {
+                let c: RGB = switch contents {
+                case .foreground: s.foreground
+                case .background: s.background
+                case .color: RGB(picked: color)
+                case .black: RGB(0, 0, 0)
+                case .gray: RGB(0.5, 0.5, 0.5)
+                case .white: RGB(1, 1, 1)
+                }
+                doc.fillSelection(c, opacity: opacity / 100)
+            }
+        }
+        .padding(20)
+        .frame(width: 360)
+        .onAppear { color = s.foreground.pickerColor }
+    }
+}
+
+/// Edit ▸ Stroke.
+struct StrokeSheet: View {
+    let doc: DocumentModel
+    @State private var width: Double = 3
+    @State private var color: Color = .black
+    @State private var location: StrokeAlignment = .center
+    @State private var opacity: Double = 100
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Stroke").font(.headline)
+            HStack {
+                Text("Width:")
+                TextField("", value: $width, format: .number).textFieldStyle(.roundedBorder).frame(width: 60)
+                Text("px")
+                Spacer()
+                ColorPicker("Color:", selection: $color, supportsOpacity: false)
+            }
+            Picker("Location:", selection: $location) {
+                Text("Inside").tag(StrokeAlignment.inside)
+                Text("Center").tag(StrokeAlignment.center)
+                Text("Outside").tag(StrokeAlignment.outside)
+            }
+            .pickerStyle(.radioGroup).horizontalRadioGroupLayout()
+            HStack {
+                Text("Opacity:")
+                Slider(value: $opacity, in: 1...100).frame(width: 160)
+                Text("\(Int(opacity))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+            }
+            Text("Strokes onto the active pixel layer, or a new one.").font(.caption).foregroundStyle(.secondary)
+            SheetButtons {
+                doc.strokeSelection(width: max(1, width), color: RGB(picked: color), alignment: location, opacity: opacity / 100)
+            }
+            .disabled(doc.selection == nil)
+        }
+        .padding(20)
+        .frame(width: 380)
+        .onAppear { color = DocumentSession.shared.foreground.pickerColor }
+    }
+}
+
+/// Select ▸ Save Selection…
+struct SaveSelectionSheet: View {
+    let doc: DocumentModel
+    @State private var name = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Save Selection").font(.headline)
+            TextField("Name", text: $name).textFieldStyle(.roundedBorder).frame(width: 280)
+            SheetButtons { doc.saveSelection(name: name) }
+        }
+        .padding(20)
+        .onAppear { name = "Alpha \(doc.document.savedSelections.count + 1)" }
+    }
+}
+
+/// Select ▸ Load Selection…
+struct LoadSelectionSheet: View {
+    let doc: DocumentModel
+    @State private var chosen: UUID?
+    @State private var op: SelectionOp = .replace
+    @State private var invert = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Load Selection").font(.headline)
+            Picker("Channel:", selection: $chosen) {
+                ForEach(doc.document.savedSelections) { Text($0.name).tag(Optional($0.id)) }
+            }
+            .frame(width: 300)
+            Toggle("Invert", isOn: $invert)
+            Picker("Operation:", selection: $op) {
+                Text("New Selection").tag(SelectionOp.replace)
+                Text("Add to Selection").tag(SelectionOp.add)
+                Text("Subtract from Selection").tag(SelectionOp.subtract)
+                Text("Intersect with Selection").tag(SelectionOp.intersect)
+            }
+            .pickerStyle(.radioGroup)
+            .disabled(doc.selection == nil)
+            SheetButtons {
+                guard let id = chosen, let s = doc.document.savedSelections.first(where: { $0.id == id }) else { return }
+                doc.setSelection(invert ? DocumentSelection.inverse(s.mask) : s.mask, op: doc.selection == nil ? .replace : op, label: "Load Selection")
+            }
+            .disabled(chosen == nil)
+        }
+        .padding(20)
+        .onAppear { chosen = doc.document.savedSelections.last?.id }
+    }
+}

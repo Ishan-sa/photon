@@ -27,7 +27,7 @@ extension DocumentModel {
         if changed {
             targetsMask = defaultTargetsMask
             maskToolState.viewMaskOnly = false
-            maskToolState.vectorTarget = nil
+            targetsVectorMask = false
         }
     }
 

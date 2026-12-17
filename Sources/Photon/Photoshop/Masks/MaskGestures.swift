@@ -16,12 +16,6 @@ extension DocumentModel {
 
     // MARK: Targets
 
-    /// The active layer's vector mask thumbnail is targeted (its own white frame).
-    var targetsVectorMask: Bool {
-        guard let id = activeLayerID, !targetsMask else { return false }
-        return maskToolState.vectorTarget == id && activeLayer?.vectorMask != nil
-    }
-
     /// A plain click on a thumbnail: selects the layer and targets that part.
     func target(_ part: LayerThumbPart, of id: UUID) {
         if selectedLayerIDs != [id] { select([id]) }
@@ -29,14 +23,14 @@ extension DocumentModel {
         switch part {
         case .content:
             targetsMask = false
-            maskToolState.vectorTarget = nil
+            targetsVectorMask = false
             maskToolState.viewMaskOnly = false
         case .mask:
             targetsMask = l?.mask != nil
-            maskToolState.vectorTarget = nil
+            targetsVectorMask = false
         case .vector:
             targetsMask = false
-            maskToolState.vectorTarget = l?.vectorMask != nil ? id : nil
+            targetsVectorMask = l?.vectorMask != nil      // the Pen then edits the vector mask
             maskToolState.viewMaskOnly = false
         }
     }
@@ -103,9 +97,7 @@ extension DocumentModel {
         switch part {
         case .content: loadLayerAsSelection(id, mask: false, op: op)
         case .mask: if l.mask != nil { loadLayerAsSelection(id, mask: true, op: op) }
-        case .vector:
-            guard let vm = l.vectorMask else { return }
-            setSelection(DocumentMasks.selection(from: vm, layer: l, in: document), op: op, label: "Load Selection")
+        case .vector: if l.vectorMask != nil { loadLayerAsSelection(id, mask: false, op: op, vector: true) }
         }
     }
 
@@ -151,8 +143,7 @@ extension DocumentModel {
         if l.mask == nil {
             if selection != nil { maskFromSelection(hide: hide) } else { addMask(revealAll: !hide) }
         } else if l.vectorMask == nil {
-            addVectorMask(revealAll: !hide)          // the paths agent's Layer ▸ Vector Mask
-            if activeLayer?.vectorMask != nil { target(.vector, of: l.id) }
+            addVectorMask(revealAll: !hide)          // Layer ▸ Vector Mask (targets it)
         } else {
             NSSound.beep()
         }

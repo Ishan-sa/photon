@@ -42,8 +42,6 @@ struct MaskToolState {
     var lastPoint: CGPoint?
     /// ⌥-click on a mask thumbnail: the canvas shows the active layer's mask alone, in grey.
     var viewMaskOnly = false
-    /// The layer whose vector mask thumbnail is targeted (its own frame in the Layers panel).
-    var vectorTarget: UUID?
     /// Select ▸ Color Range… was opened from the mask's Properties: its OK writes to the active
     /// layer's mask (`applyColorRangeToMask` / `applySelectionToMask`) instead of the selection.
     var colorRangeForMask = false
@@ -91,6 +89,7 @@ final class MaskPaintToolHandler: CanvasToolHandler {
             doc.addColorRange(at: e.point, subtract: e.modifiers.contains(.option))
             return
         }
+        if doc.quickMask { QuickMaskPainter.shared.down(e, doc: doc, session: session); return }   // Quick Mask paints the selection
         guard let layer = doc.activeLayer else { session.alert = "Select a layer first."; return }
         guard !layer.locks.all else { session.alert = "“\(layer.name)” is locked."; return }
         if session.tool == .gradient {
@@ -105,6 +104,7 @@ final class MaskPaintToolHandler: CanvasToolHandler {
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         doc.maskToolState.hover = e.point
+        if QuickMaskPainter.shared.painting { QuickMaskPainter.shared.drag(e, doc: doc, session: session); return }
         if session.tool == .gradient { dragGradient(e, doc: doc, session: session); return }
         guard target != nil, let last = points.last else { return }
         // a new point once the pointer has moved a few canvas px
@@ -114,6 +114,7 @@ final class MaskPaintToolHandler: CanvasToolHandler {
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        if QuickMaskPainter.shared.painting { QuickMaskPainter.shared.up(e, doc: doc, session: session); return }
         if session.tool == .gradient {
             if gradientLayer != nil { doc.endGesture(label: "Gradient Tool") }
             gradientLayer = nil
