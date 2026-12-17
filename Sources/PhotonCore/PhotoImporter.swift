@@ -1,0 +1,302 @@
+import Foundation
+import ImageIO
+
+/// One photo an import can bring in. A RAW+JPEG pair is one candidate: the RAW is the photo
+/// (the file Photon edits) and the JPEG its partner, which is only copied when asked for.
+public struct ImportCandidate: Identifiable, Hashable, Sendable {
+    /// The photo's file (the RAW of a pair).
+    public let master: URL
+    /// The JPEG (or HEIC, TIFF…) shot with a RAW.
+    public let companion: URL?
+    /// EXIF capture time, if the file has one.
+    public let captureDate: Date?
+    /// The file's own date: the earlier of its creation and modification dates.
+    public let fileDate: Date
+    /// The master's size in bytes.
+    public let size: Int64
+
+    public var id: URL { master }
+    public var name: String { master.lastPathComponent }
+    /// Capture time, else the file's date: what sorting and date folders use.
+    public var date: Date { captureDate ?? fileDate }
+    public var isRAW: Bool { PhotoScanner.rawExtensions.contains(master.pathExtension.lowercased()) }
+    /// The file to make a thumbnail from (a camera JPEG is quicker to read than its RAW).
+    public var thumbnailSource: URL { companion ?? master }
+    /// What Photon would show it as.
+    public var item: PhotoItem { PhotoItem(master: master, companion: companion) }
+
+    public init(master: URL, companion: URL? = nil, captureDate: Date? = nil, fileDate: Date = .distantPast, size: Int64 = 0) {
+        self.master = master; self.companion = companion; self.captureDate = captureDate; self.fileDate = fileDate; self.size = size
+    }
+}
+
+/// How an import brings photos in.
+public struct ImportOptions: Sendable, Equatable {
+    /// Where copies go. nil: Add, the photos are used where they are.
+    public var destination: URL?
+    /// Copies go into `yyyy/yyyy-MM-dd` folders (capture date, else the file's date).
+    public var byDate = false
+    /// Copy each RAW's JPEG partner too (off: only the RAW).
+    public var withPartner = false
+    /// Skip a photo when a file with its name and size is already where it would go.
+    public var skipDuplicates = true
+
+    public init(destination: URL? = nil, byDate: Bool = false, withPartner: Bool = false, skipDuplicates: Bool = true) {
+        self.destination = destination; self.byDate = byDate; self.withPartner = withPartner; self.skipDuplicates = skipDuplicates
+    }
+}
+
+/// One photo of a copy plan: where its files go.
+public struct ImportStep: Sendable, Equatable {
+    public let candidate: ImportCandidate
+    /// Where the photo's file goes.
+    public let target: URL
+    /// Where its JPEG partner goes (only with `withPartner`).
+    public let partnerTarget: URL?
+    /// For a suspected duplicate, the file already at the destination.
+    public let existing: URL?
+}
+
+/// What a copy will do before it does it.
+public struct ImportPlan: Sendable, Equatable {
+    /// Photos to copy.
+    public var copies: [ImportStep] = []
+    /// Suspected duplicates left out (only when `skipDuplicates`).
+    public var duplicates: [ImportStep] = []
+}
+
+/// What a copy did.
+public struct ImportResult: Sendable, Equatable {
+    /// The copied photos (the files Photon edits), in plan order.
+    public var imported: [URL] = []
+    /// JPEG partners copied next to their RAWs.
+    public var partners: [URL] = []
+    /// Suspected duplicates skipped: the files already at the destination.
+    public var duplicates: [URL] = []
+    /// Photos that couldn't be copied, with why.
+    public var failures: [Failure] = []
+
+    public struct Failure: Sendable, Equatable {
+        public let source: URL
+        public let reason: String
+    }
+}
+
+public enum ImportSort: String, CaseIterable, Sendable {
+    case captureTime, name
+    public var label: String { self == .captureTime ? "Capture Time" : "File Name" }
+}
+
+/// Lightroom's Import: lists a source's photos (RAW+JPEG pairs as one) and copies the chosen ones
+/// to a destination. Copying never moves, changes or deletes a source file, and never replaces a
+/// file at the destination: a name that's taken gets a free one (`-2`, `-3`…), and a file with the
+/// same name and size already there counts as a duplicate.
+public enum PhotoImporter {
+    // MARK: Listing
+
+    /// The photos in `sources` (folders and/or photo files), RAW+JPEG pairs as one. A photo file
+    /// chosen on its own brings its pair (choosing a pair's JPEG gives the pair, edited as the RAW).
+    /// Hidden files and `.photon` documents are skipped. Ordered by capture time.
+    public static func candidates(in sources: [URL], includeSubfolders: Bool = false) throws -> [ImportCandidate] {
+        let fm = FileManager.default
+        var items: [PhotoItem] = []
+        var seen = Set<String>()
+        func add(_ list: [PhotoItem]) {
+            for i in list where seen.insert(i.master.standardizedFileURL.path).inserted { items.append(i) }
+        }
+        var wanted: [URL: Set<String>] = [:]          // folder → chosen file names
+        for src in sources {
+            var dir: ObjCBool = false
+            guard fm.fileExists(atPath: src.path, isDirectory: &dir) else {
+                throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: src.path])
+            }
+            if dir.boolValue {
+                for folder in try folders(in: src, recursive: includeSubfolders) { add((try? PhotoScanner.scan(folder)) ?? []) }
+            } else {
+                wanted[src.deletingLastPathComponent(), default: []].insert(src.lastPathComponent.lowercased())
+            }
+        }
+        for (folder, names) in wanted.sorted(by: { $0.key.path < $1.key.path }) {
+            add(((try? PhotoScanner.scan(folder)) ?? []).filter { i in
+                names.contains(i.master.lastPathComponent.lowercased()) || (i.companion.map { names.contains($0.lastPathComponent.lowercased()) } ?? false)
+            })
+        }
+        return sorted(items.map(candidate), by: .captureTime)
+    }
+
+    /// `folder` and, when `recursive`, every folder under it (not hidden ones, not `.photon` documents).
+    static func folders(in folder: URL, recursive: Bool) throws -> [URL] {
+        _ = try FileManager.default.contentsOfDirectory(atPath: folder.path)      // unreadable: say so
+        guard recursive else { return [folder] }
+        var out = [folder]
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
+        guard let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return out }
+        for case let u as URL in e {
+            let v = try? u.resourceValues(forKeys: Set(keys))
+            guard v?.isDirectory == true, v?.isSymbolicLink != true else { continue }
+            if u.pathExtension.lowercased() == DocumentPackage.pathExtension { e.skipDescendants(); continue }
+            out.append(u)
+        }
+        return out
+    }
+
+    /// A photo with its dates and size read from the file (no pixels decoded).
+    public static func candidate(_ item: PhotoItem) -> ImportCandidate {
+        let a = (try? FileManager.default.attributesOfItem(atPath: item.master.path)) ?? [:]
+        let dates = [a[.creationDate], a[.modificationDate]].compactMap { $0 as? Date }
+        let size = (a[.size] as? NSNumber)?.int64Value ?? 0
+        let captured = captureDate(item.companion ?? item.master) ?? (item.companion != nil ? captureDate(item.master) : nil)
+        return ImportCandidate(master: item.master, companion: item.companion, captureDate: captured,
+                               fileDate: dates.min() ?? .distantPast, size: size)
+    }
+
+    /// The EXIF capture time (DateTimeOriginal, else the TIFF date), if any.
+    public static func captureDate(_ url: URL) -> Date? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
+        let exif = p[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        let tiff = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+        guard let s = (exif[kCGImagePropertyExifDateTimeOriginal] ?? exif[kCGImagePropertyExifDateTimeDigitized] ?? tiff[kCGImagePropertyTIFFDateTime]) as? String
+        else { return nil }
+        return PhotoInfo.exifDate(s)
+    }
+
+    public static func sorted(_ list: [ImportCandidate], by sort: ImportSort) -> [ImportCandidate] {
+        list.sorted { a, b in
+            if sort == .captureTime, a.date != b.date { return a.date < b.date }
+            let c = a.name.localizedStandardCompare(b.name)
+            if c != .orderedSame { return c == .orderedAscending }
+            return a.master.path < b.master.path
+        }
+    }
+
+    /// Candidates whose file (or partner) is named in `names` (file names or names without the
+    /// extension, any case). Throws for a name that matches nothing.
+    public static func only(_ names: [String], in list: [ImportCandidate]) throws -> [ImportCandidate] {
+        let keys = names.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        func matches(_ c: ImportCandidate, _ k: String) -> Bool {
+            [c.master, c.companion].compactMap { $0 }.contains { u in
+                u.lastPathComponent.lowercased() == k || u.deletingPathExtension().lastPathComponent.lowercased() == k
+            }
+        }
+        let missing = keys.filter { k in !list.contains { matches($0, k) } }
+        guard missing.isEmpty else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "No photo named \(missing.map { "“\($0)”" }.joined(separator: ", ")) in the source."])
+        }
+        return list.filter { c in keys.contains { matches(c, $0) } }
+    }
+
+    // MARK: Copying
+
+    /// `yyyy/yyyy-MM-dd` for a date, in local time.
+    public static func dateFolder(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy"
+        let year = f.string(from: date)
+        f.dateFormat = "yyyy-MM-dd"
+        return "\(year)/\(f.string(from: date))"
+    }
+
+    /// The folder a candidate's copy goes into.
+    public static func folder(for c: ImportCandidate, _ o: ImportOptions) -> URL? {
+        guard let dest = o.destination else { return nil }
+        return o.byDate ? dest.appendingPathComponent(dateFolder(c.date), isDirectory: true) : dest
+    }
+
+    /// Where each photo would go and which are suspected duplicates (a file with the same name and
+    /// size already in its folder). Names already taken, at the destination or by an earlier photo
+    /// of this import, get `-2`, `-3`… with the RAW and its partner kept on the same name.
+    public static func plan(_ list: [ImportCandidate], options o: ImportOptions) -> ImportPlan {
+        var plan = ImportPlan()
+        guard o.destination != nil else { return plan }
+        var listings: [URL: [String: URL]] = [:]       // folder → lowercased name → file
+        var taken: [URL: Set<String>] = [:]             // names this plan uses, per folder
+        func listing(_ folder: URL) -> [String: URL] {
+            if let l = listings[folder] { return l }
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            let l = Dictionary(names.map { ($0.lowercased(), folder.appendingPathComponent($0)) }, uniquingKeysWith: { a, _ in a })
+            listings[folder] = l
+            return l
+        }
+        for c in list {
+            guard let folder = folder(for: c, o) else { continue }
+            let there = listing(folder)
+            let partner = o.withPartner ? c.companion : nil
+            if let existing = there[c.name.lowercased()], size(of: existing) == c.size {
+                let step = ImportStep(candidate: c, target: existing, partnerTarget: nil, existing: existing)
+                if o.skipDuplicates { plan.duplicates.append(step); continue }
+            }
+            // a free stem for the photo and its partner together
+            let stem = c.master.deletingPathExtension().lastPathComponent
+            let exts = [c.master.pathExtension] + (partner.map { [$0.pathExtension] } ?? [])
+            var n = 1
+            var name = stem
+            func free(_ s: String) -> Bool {
+                exts.allSatisfy { e in
+                    let file = (s + "." + e).lowercased()
+                    return there[file] == nil && !(taken[folder]?.contains(file) ?? false)
+                }
+            }
+            while !free(name) { n += 1; name = "\(stem)-\(n)" }
+            for e in exts { taken[folder, default: []].insert((name + "." + e).lowercased()) }
+            plan.copies.append(ImportStep(candidate: c, target: folder.appendingPathComponent(name + "." + c.master.pathExtension),
+                                          partnerTarget: partner.map { folder.appendingPathComponent(name + "." + $0.pathExtension) },
+                                          existing: nil))
+        }
+        return plan
+    }
+
+    /// Copies the plan's photos. Sources are only read; nothing at the destination is replaced
+    /// (a name taken since planning makes that photo fail rather than overwrite). `progress` gets
+    /// (done, total) after each photo.
+    public static func perform(_ plan: ImportPlan, progress: ((Int, Int) -> Void)? = nil) -> ImportResult {
+        let fm = FileManager.default
+        var r = ImportResult()
+        r.duplicates = plan.duplicates.compactMap(\.existing)
+        for (i, step) in plan.copies.enumerated() {
+            defer { progress?(i + 1, plan.copies.count) }
+            do {
+                try fm.createDirectory(at: step.target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try copy(step.candidate.master, to: step.target, size: step.candidate.size)
+                r.imported.append(step.target)
+                if let p = step.partnerTarget, let src = step.candidate.companion {
+                    do {
+                        try copy(src, to: p, size: size(of: src))
+                        r.partners.append(p)
+                    } catch {
+                        r.failures.append(.init(source: src, reason: error.localizedDescription))
+                    }
+                }
+            } catch {
+                r.failures.append(.init(source: step.candidate.master, reason: error.localizedDescription))
+            }
+        }
+        return r
+    }
+
+    /// Plans and copies in one go.
+    public static func copy(_ list: [ImportCandidate], options: ImportOptions, progress: ((Int, Int) -> Void)? = nil) -> ImportResult {
+        perform(plan(list, options: options), progress: progress)
+    }
+
+    /// Copies one file; never replaces one. A copy that comes out the wrong size is moved to the
+    /// Trash (it's ours, just made) and reported.
+    static func copy(_ src: URL, to dst: URL, size expected: Int64) throws {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: dst.path) {
+            throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: dst.path,
+                                                              NSLocalizedDescriptionKey: "“\(dst.lastPathComponent)” is already there."])
+        }
+        try fm.copyItem(at: src, to: dst)
+        if expected > 0, size(of: dst) != expected {
+            try? fm.trashItem(at: dst, resultingItemURL: nil)
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "The copy of “\(src.lastPathComponent)” came out incomplete."])
+        }
+    }
+
+    static func size(of url: URL) -> Int64 {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? -1
+    }
+}

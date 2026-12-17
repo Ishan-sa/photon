@@ -168,6 +168,11 @@ private struct GridCell: View {
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 3) {
+                if let badge = item.badge {
+                    Text(badge).font(.system(size: 8, weight: .bold)).padding(.horizontal, 3).padding(.vertical, 1)
+                        .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 2)).foregroundStyle(.white)
+                        .help(item.editingNote)
+                }
                 if let copy = item.copyLabel {
                     Text(copy).font(.system(size: 8, weight: .bold)).padding(.horizontal, 3).padding(.vertical, 1)
                         .background(Color.accentColor.opacity(0.85), in: RoundedRectangle(cornerRadius: 2)).foregroundStyle(.white)
@@ -187,7 +192,7 @@ private struct GridCell: View {
             .stroke(isCurrent ? Color.white.opacity(0.9) : (isSelected ? Color.white.opacity(0.45) : .black.opacity(0.4)), lineWidth: isCurrent ? 2 : 1))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .help(item.displayName)
+        .help(item.editingNote)
     }
 
     /// Lightroom's rotate arrows at the cell's bottom corners, on hover.

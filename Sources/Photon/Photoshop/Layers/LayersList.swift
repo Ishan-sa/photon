@@ -529,6 +529,7 @@ struct DocLayerRow: View {
             if case .text = layer.content { TypeEditor.shared.editLayer(layer.id, in: doc, selectAll: true) }   // type agent
         }
         .simultaneousGesture(TapGesture().onEnded { thumbTap(.content) })
+        .contextMenu { if layer.isGroup { LayerContextMenu(doc: doc, layerID: layer.id, rename: { startRename() }) } else { LayerThumbnailMenu(doc: doc, layerID: layer.id) } }
         .help(layer.isGroup ? layer.name : thumbHelp)
     }
 
@@ -579,6 +580,7 @@ struct DocLayerRow: View {
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { thumbTap(.mask) })
         .gesture(maskDragGesture(vector: false))
+        .contextMenu { LayerMaskThumbnailMenu(doc: doc, layerID: layer.id, vector: false) }
         .help("Layer mask: click to paint on it · ⇧-click disable · ⌥-click view alone · ⌘-click load as selection · drag to another layer (⌥: copy)")
     }
 
@@ -602,6 +604,7 @@ struct DocLayerRow: View {
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { thumbTap(.vector) })
         .gesture(maskDragGesture(vector: true))
+        .contextMenu { LayerMaskThumbnailMenu(doc: doc, layerID: layer.id, vector: true) }
         .help("Vector mask: ⇧-click disable · ⌘-click load as selection · drag to another layer (⌥: copy)")
     }
 
@@ -715,44 +718,102 @@ struct LayerContextMenu: View {
         { if !doc.selectedLayerIDs.contains(layerID) { doc.select([layerID]) }; body() }
     }
 
+    /// Photoshop's Layers panel menu (right-click on a layer's name), in its order. Rename is a
+    /// double-click on the name, as in Photoshop.
     var body: some View {
         let l = doc.document.layer(layerID)
         let many = doc.selectedLayerIDs.count > 1 && doc.selectedLayerIDs.contains(layerID)
-        Button("Rename Layer…", action: on(rename))
+        let ids = doc.selectedLayerIDs.contains(layerID) ? doc.selectedLayerIDs : [layerID]
+        Button("Blending Options…", action: on { doc.openLayerStyle(layer: layerID, blending: true) })
+            .disabled(!doc.canHaveStyles(l))
+        Divider()
         Button(many ? "Duplicate Layers" : "Duplicate Layer", action: on { doc.duplicateSelected() })
         Button(many ? "Delete Layers" : "Delete Layer", action: on { doc.deleteSelected() })
-        Divider()
         Button("Group from Layers", action: on { doc.groupSelected() }).disabled(l?.isBackground == true)
         if l?.isGroup == true { Button("Ungroup Layers", action: on { doc.ungroupSelected() }) }
         if l?.isBackground == true { Button("Layer from Background…", action: on { doc.convertBackground() }) }
         Divider()
+        Button("Quick Export as PNG", action: on { DocumentSession.shared.quickExportPNG(doc) })
+        Button("Export As…", action: on { DocumentSession.shared.sheet = .exportAs })
+        SmartObjectContextItems(doc: doc, layerID: layerID)                                // linked agent
+        Divider()
+        Button("Rasterize Layer", action: on { if l?.isTextLayer == true { doc.rasterizeTypeLayer() } else { doc.rasterizeShape() } })
+            .disabled(l?.isTextLayer != true && l?.isShapeLayer != true)
+        Divider()
         if let m = l?.mask {
             Button(m.enabled ? "Disable Layer Mask" : "Enable Layer Mask", action: on { doc.toggleMaskEnabled(layerID) })
-            Button(m.linked ? "Unlink Layer Mask" : "Link Layer Mask", action: on { doc.toggleMaskLinked(layerID) })
-            Button("Apply Layer Mask", action: on { doc.applyMask() }).disabled(l.map(DocumentMasks.canApply) != true)
-            Button("Invert Layer Mask", action: on { doc.invertMask() })
-            Button("Delete Layer Mask", action: on { doc.deleteMask() })
-        } else {
-            Button("Add Layer Mask", action: on { doc.addMask(revealAll: true) })
         }
         if let v = l?.vectorMask {
             Button(v.enabled ? "Disable Vector Mask" : "Enable Vector Mask", action: on { doc.toggleMaskEnabled(layerID, vector: true) })
-            Button("Delete Vector Mask", action: on { doc.deleteVectorMask() })
         }
-        let ids = doc.selectedLayerIDs.contains(layerID) ? doc.selectedLayerIDs : [layerID]
         Button(DocumentLayerOps.clippingReleases(ids, in: doc.document) ? "Release Clipping Mask" : "Create Clipping Mask",
                action: on { doc.toggleClipping() })
             .disabled(!DocumentLayerOps.canToggleClipping(ids, in: doc.document))
-        SmartObjectContextItems(doc: doc, layerID: layerID)                                // linked agent
+        Divider()
+        Button("Copy Layer Style", action: on { doc.copyLayerStyle() })
+            .disabled(l.map { $0.styles.isEmpty && $0.blendIf == nil && $0.advancedBlending == nil } ?? true)
+        Button("Paste Layer Style", action: on { doc.pasteLayerStyle() }).disabled(LayerStyleClipboard.copied == nil || !doc.canHaveStyles(l))
+        Button("Clear Layer Style", action: on { doc.clearLayerStyle() })
+            .disabled(l.map { $0.styles.isEmpty && $0.blendIf == nil && $0.advancedBlending == nil } ?? true)
         Divider()
         let plan = doc.selectedLayerIDs.contains(layerID) ? doc.mergePlan : DocumentLayerOps.mergePlan([layerID], in: doc.document)
         Button(plan?.label ?? "Merge Down", action: on { doc.mergeDown() }).disabled(plan == nil)
         Button("Merge Visible", action: on { doc.mergeVisible() })
-        Button("Stamp Visible", action: on { doc.stampVisible() })
         Button("Flatten Image", action: on { doc.flatten() })
         Divider()
         ForEach(LayerColorLabel.allCases, id: \.self) { c in
-            Button(c.label, action: on { doc.setColorLabel(c) })
+            Toggle(c.label, isOn: Binding(get: { l?.colorLabel == c }, set: { _ in on { doc.setColorLabel(c) }() }))
         }
     }
+}
+
+/// Right-click on a layer's thumbnail (Photoshop: Select Pixels).
+struct LayerThumbnailMenu: View {
+    @Bindable var doc: DocumentModel
+    let layerID: UUID
+
+    var body: some View {
+        Button("Select Pixels") { doc.loadAsSelection(layerID, part: .content, op: .replace) }
+    }
+}
+
+/// Right-click on a layer mask's (or vector mask's) thumbnail: Photoshop's mask menu.
+struct LayerMaskThumbnailMenu: View {
+    @Bindable var doc: DocumentModel
+    let layerID: UUID
+    let vector: Bool
+
+    private func on(_ body: @escaping () -> Void) -> () -> Void {
+        { if doc.activeLayerID != layerID || !doc.selectedLayerIDs.contains(layerID) { doc.select([layerID]) }; body() }
+    }
+
+    var body: some View {
+        let l = doc.document.layer(layerID)
+        let part: LayerThumbPart = vector ? .vector : .mask
+        if vector {
+            Button(l?.vectorMask?.enabled == false ? "Enable Vector Mask" : "Disable Vector Mask",
+                   action: on { doc.toggleMaskEnabled(layerID, vector: true) })
+            Button("Delete Vector Mask", action: on { doc.deleteVectorMask() })
+            Button("Rasterize Vector Mask", action: on { doc.rasterizeVectorMask() })
+        } else {
+            Button(l?.mask?.enabled == false ? "Enable Layer Mask" : "Disable Layer Mask", action: on { doc.toggleMaskEnabled(layerID) })
+            Button("Delete Layer Mask", action: on { doc.deleteMask() })
+            Button("Apply Layer Mask", action: on { doc.applyMask() }).disabled(l.map(DocumentMasks.canApply) != true)
+        }
+        Divider()
+        let noun = vector ? "Vector Mask" : "Mask"
+        Button("Add \(noun) To Selection") { doc.loadAsSelection(layerID, part: part, op: .add) }
+        Button("Subtract \(noun) From Selection") { doc.loadAsSelection(layerID, part: part, op: .subtract) }.disabled(doc.selection == nil)
+        Button("Intersect \(noun) With Selection") { doc.loadAsSelection(layerID, part: part, op: .intersect) }.disabled(doc.selection == nil)
+        if !vector {
+            Divider()
+            Button("Select and Mask…", action: on { doc.target(.mask, of: layerID); SelectAndMask.open(doc) })
+                .disabled(SelectAndMask.isOpen)
+        }
+    }
+}
+
+private extension DocLayer {
+    var isTextLayer: Bool { if case .text = content { return true }; return false }
+    var isShapeLayer: Bool { if case .shape = content { return true }; return false }
 }

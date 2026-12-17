@@ -210,7 +210,7 @@ struct ContentView: View {
     }
 
     private var canvasReady: Bool {
-        model.source != nil && !model.exportSheet && NSApp.keyWindow?.attachedSheet == nil
+        model.source != nil && !model.exportSheet && model.importSession == nil && NSApp.keyWindow?.attachedSheet == nil
     }
 
     /// Pinch to zoom, two-finger rotate to turn the view, scroll to pan, ⌥/⌘-scroll to zoom.
@@ -270,7 +270,20 @@ struct ContentView: View {
         // each mode has its own keys: Lightroom's never fire in Photoshop mode and vice versa
         if photoshop { return PSKeys.handle(e, down: down) }
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }      // typing in a field
-        if model.exportSheet || NSApp.keyWindow?.attachedSheet != nil { return false }
+        // the Import window's ⌘A / ⌘D check all / none (Lightroom's select keys there); its other keys are its own
+        if let s = model.importSession {
+            if down, e.window?.sheetParent != nil, NSApp.modalWindow == nil,
+               e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+                switch e.charactersIgnoringModifiers?.lowercased() {
+                case "a": s.checkAll(); return true
+                case "d": s.uncheckAll(); return true
+                default: break
+                }
+            }
+            return false
+        }
+        // keys typed in a sheet (Export, Keywords…) belong to it
+        if model.exportSheet || e.window?.sheetParent != nil || NSApp.keyWindow?.attachedSheet != nil { return false }
         guard model.folder != nil else { return false }
         // every Lightroom Classic key (Lightroom/LRKeys.swift, from LRShortcuts)
         return LRKeys.handle(e, down: down, model: model)
@@ -286,6 +299,9 @@ private struct LibrarySheets: ViewModifier {
         content
             .sheet(item: Binding(get: { ws.sheet }, set: { ws.sheet = $0 })) { WorkspaceNameSheet(kind: $0) }
             .sheet(isPresented: $model.exportSheet) { ExportSheet(model: model) }
+            .sheet(isPresented: Binding(get: { model.importSession != nil }, set: { if !$0 { model.importSession = nil } })) {
+                if let s = model.importSession { ImportSheet(model: model, session: s) }
+            }
             .sheet(item: $model.keywordSheet) { KeywordSheet(model: model, kind: $0) }
             .sheet(item: $model.settingsSheet) { SettingsGroupsSheet(model: model, kind: $0) }
             .sheet(isPresented: $model.presetSheet) { NewPresetSheet(model: model, library: PresetLibrary.shared) }
@@ -308,6 +324,7 @@ private struct EmptyState: View {
             HStack(spacing: 12) {
                 Button("Open Photo…") { model.choose() }.controlSize(.large).keyboardShortcut("o")
                 Button("Open Folder…") { model.chooseFolder() }.controlSize(.large)
+                Button("Import…") { model.importPhotos() }.controlSize(.large).help("Choose photos from a folder, card or drive (⇧⌘I)")
             }
             Text("or drop photos or a folder here").font(.callout).foregroundStyle(.secondary)
             if let name = model.lastOpenedName {

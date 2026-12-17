@@ -71,6 +71,16 @@ private struct CatalogPanel: View {
 private struct FolderPanel: View {
     @Bindable var model: LibraryModel
 
+    /// The deepest folder holding all of `folders`.
+    private func commonParent(_ folders: [URL]) -> URL {
+        var parts = folders[0].pathComponents
+        for f in folders.dropFirst() {
+            let p = f.pathComponents
+            parts = Array(zip(parts, p).prefix { $0 == $1 }.map(\.0))
+        }
+        return parts.isEmpty ? URL(fileURLWithPath: "/") : URL(fileURLWithPath: NSString.path(withComponents: parts))
+    }
+
     var body: some View {
         PanelSection(title: "Folders") {
             HStack(spacing: 6) {
@@ -79,10 +89,19 @@ private struct FolderPanel: View {
                 Spacer()
                 Text("\(model.items.count)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             }
-            if let f = model.folder {
-                Text(f.deletingLastPathComponent().path).font(.caption).foregroundStyle(.tertiary).lineLimit(2).truncationMode(.head)
+            let folders = model.folders
+            if folders.count > 1 {
+                // photos opened one by one or imported can come from several folders
+                Text("In \(folders.count) folders under \(commonParent(folders).path)").font(.caption).foregroundStyle(.tertiary).lineLimit(2).truncationMode(.head)
+                    .help(folders.map(\.path).joined(separator: "\n"))
+            } else if let f = folders.first ?? model.folder {
+                Text(model.openedPhotos == nil ? f.deletingLastPathComponent().path : f.path).font(.caption).foregroundStyle(.tertiary).lineLimit(2).truncationMode(.head)
             }
-            Button("Open Folder…  (⇧⌘I)") { model.importPhotos() }.controlSize(.small)
+            HStack {
+                Button("Import…") { model.importPhotos() }.help("Import photos: pick which ones, add them where they are or copy them (⇧⌘I)")
+                Button("Open Folder…") { model.chooseFolder() }.help("Every photo of a folder (⇧⌘O)")
+            }
+            .controlSize(.small)
             if model.catalog.isFiltering {
                 Divider()
                 Text("Filter: \(model.catalog.filter.summary)").font(.caption).foregroundStyle(.secondary)
@@ -104,6 +123,7 @@ private struct MetadataPanel: View {
         PanelSection(title: "Metadata") {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
                 line("File Name", info.fileName)
+                if let c = item.companion { line("Partner", "\(c.lastPathComponent) (\(item.partnerKind ?? "")), not edited") }
                 if let c = item.copyLabel { line("Copy Name", c) }
                 line("Folder", item.master.deletingLastPathComponent().lastPathComponent)
                 line("Rating", m.rating == 0 ? "–" : String(repeating: "★", count: m.rating))

@@ -513,6 +513,11 @@ final class DocCanvasNSView: NSView {
     private static let brushTools: Set<PSTool> = [.brush, .pencil, .eraser, .spotHealing, .healing, .remove, .cloneStamp]
 
     override func mouseDown(with e: NSEvent) {
+        // ⌃-click is a right-click on the Mac (⌃⌥-drag with a brush resizes it instead)
+        if let session, e.modifierFlags.contains(.control), !(Self.brushTools.contains(session.tool) && e.modifierFlags.contains(.option)) {
+            rightMouseDown(with: e)
+            return
+        }
         window?.makeFirstResponder(self)
         guard let doc, let session else { return }
         let p = point(e)
@@ -548,6 +553,24 @@ final class DocCanvasNSView: NSView {
             drag = .tool
             h.down(canvasEvent(e), doc: doc, session: session)
         }
+    }
+
+    /// Right-click (or ⌃-click): Photoshop's context menu for the tool and state. It never
+    /// reaches the tool, so nothing paints, moves or deselects.
+    override func rightMouseDown(with e: NSEvent) {
+        // text being typed keeps the keyboard (the Type menu acts on its selection)
+        if let doc, !TypeEditor.shared.isEditing(doc) { window?.makeFirstResponder(self) }
+        contextMenu(e)
+    }
+
+    override func rightMouseDragged(with e: NSEvent) {}
+    override func rightMouseUp(with e: NSEvent) {}
+
+    private func contextMenu(_ e: NSEvent) {
+        guard let doc, let session, drag == nil else { return }
+        if session.spaceHand || PSViewOptions.shared.tempZoom != nil { return }
+        let p = point(e)
+        CanvasContextMenu.show(in: self, event: e, doc: doc, session: session, point: mapping.toCanvas(p), viewPoint: p)
     }
 
     override func mouseDragged(with e: NSEvent) {

@@ -14,6 +14,7 @@ import PhotonCore
 ///   --lr-keys keys may be any letter, digit, = - , . / ' \\ ` [ ], space, tab, return, esc, delete,
 ///                home, end, f5–f8 and arrows, with shift+ cmd+ opt+ ctrl+ caps+ (e.g. "g cmd+b opt+cmd+1")
 ///   --lr-snap-after n:out.png    a snapshot after the n-th key (repeatable)
+///   --lr-open a,b,…              open these photos and/or folders together (as File ▸ Open or a drop), then Reopen
 enum LibraryHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
         func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
@@ -21,6 +22,12 @@ enum LibraryHarness {
         guard a.contains(where: { $0.hasPrefix("--lr-") }) else { return }
         try? await Task.sleep(for: .milliseconds(400))       // XMP read, thumbnails
 
+        if let paths = value("--lr-open") {
+            model.open(urls: paths.split(separator: ",").map { URL(fileURLWithPath: String($0)) })
+            print("opened: title “\(model.title)” items \(model.items.map(\.id.lastPathComponent)) folders \(model.folders.count) reopen “\(model.lastOpenedName ?? "-")”")
+            model.reopenLast()
+            print("reopened: title “\(model.title)” items \(model.items.count)")
+        }
         if a.contains("--lr-clear-filter") { model.clearFilter() }
         let names = list("--lr-select")
         if !names.isEmpty {
@@ -95,7 +102,7 @@ enum LibraryHarness {
     }
 
     /// "3", "shift+p", "cmd+up", "]", "`", "left": a key down and up through the event queue.
-    @MainActor static func press(_ spec: String) {
+    @MainActor static func press(_ spec: String, in window: NSWindow? = nil) {
         var parts = spec.lowercased().split(separator: "+").map(String.init)
         let key = parts.removeLast()
         var mods: NSEvent.ModifierFlags = []
@@ -119,7 +126,7 @@ enum LibraryHarness {
         for (i, c) in LRKeyCode.digits.enumerated() { codes["\(i)"] = (c, "\(i)") }
         for (code, name) in LRKeyCode.names where name.count == 1 && name.first!.isLetter { codes[name.lowercased()] = (code, name.lowercased()) }
         guard let (code, ch) = codes[key],
-              let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) else { return }
+              let w = window ?? NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) else { return }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
                                         windowNumber: w.windowNumber, context: nil, characters: mods.contains(.shift) ? ch.uppercased() : ch,
