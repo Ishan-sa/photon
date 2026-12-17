@@ -87,6 +87,12 @@ Keys in Photos never fire in Compose, and vice versa.
 | = / − (⇧ for larger) | Increase / decrease the selected slider |
 | V | Convert to black and white |
 | W | White balance selector |
+| ⌥⇧⌘T | Targeted adjustment: tone curve |
+| ⌥⇧⌘H / ⌥⇧⌘S / ⌥⇧⌘L | Targeted adjustment: hue / saturation / luminance |
+| ⌥⇧⌘G | Targeted adjustment: B&W mix |
+| ⌥⇧⌘N | Targeted adjustment off |
+| Double-click or ⌥-click group label | Reset group (Tone, Presence, Sharpening…) |
+| ⌘-click / ⌥-click panel header | Expand or collapse all panels / solo mode |
 | ⌘U | Auto tone |
 | ⇧⌘U | Auto white balance |
 | ⇧⌘R | Reset all settings |

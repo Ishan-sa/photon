@@ -356,6 +356,26 @@ extension LibraryModel {
         tool = .eyedropper
     }
 
+    /// ⌥⇧⌘T / H / S / L / G: the Targeted Adjustment Tool for that panel, or off again. Its panel
+    /// opens, and B&W Mix switches the photo to Black & White as Lightroom does.
+    func toggleTargeted(_ t: TargetedAdjustment) {
+        guard source != nil else { return }
+        if targeted == t { targeted = nil; return }
+        goToDevelop()
+        if viewLayout != .single { viewLayout = .single }
+        selectedLayerID = nil
+        tool = .hand
+        if t == .bwMix, !edit.light.isMonochrome { toggleBlackAndWhite() }
+        let panel = t == .toneCurve ? PanelID.toneCurve : PanelID.hsl
+        if !ws.layout.isShowing(panel) { ws.toggle(panel) }
+        if ws.layout.collapsed.contains(panel) { ws.update(animated: false) { $0.toggleCollapsed(panel) } }
+        if [.hue, .saturation, .luminance].contains(t) {
+            UserDefaults.standard.set([TargetedAdjustment.hue, .saturation, .luminance].firstIndex(of: t) ?? 0, forKey: "panel.hsl.tab")
+        }
+        targeted = t
+        catalog.showToast("Targeted Adjustment: \(t.label). Drag up or down on the photo")
+    }
+
     /// R: the crop overlay on or off.
     func toggleCropOverlay() {
         goToDevelop()

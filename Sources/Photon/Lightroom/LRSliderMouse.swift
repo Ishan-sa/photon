@@ -123,3 +123,29 @@ struct ScrubbyValue: View {
         if let v = Double(cleaned), v != value { commit(min(max(v, range.lowerBound), range.upperBound)) }
     }
 }
+
+/// Lightroom's target icon beside a panel's group: turns the Targeted Adjustment Tool on for it.
+struct TargetButton: View {
+    @Bindable var model: LibraryModel
+    let target: TargetedAdjustment
+
+    private var keys: String {
+        switch target {
+        case .toneCurve: "⌥⇧⌘T"
+        case .hue: "⌥⇧⌘H"
+        case .saturation: "⌥⇧⌘S"
+        case .luminance: "⌥⇧⌘L"
+        case .bwMix: "⌥⇧⌘G"
+        }
+    }
+
+    var body: some View {
+        let on = model.targeted == target
+        Button { model.toggleTargeted(target) } label: {
+            Image(systemName: "scope").font(.system(size: 11, weight: on ? .bold : .regular))
+                .foregroundStyle(on ? Color.accentColor : .secondary)
+        }
+        .buttonStyle(.borderless)
+        .help("Targeted Adjustment (\(keys)): drag up or down on the photo to change the \(target.label.lowercased()) of what's under the pointer")
+    }
+}

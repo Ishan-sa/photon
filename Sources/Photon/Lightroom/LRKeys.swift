@@ -67,6 +67,7 @@ import PhotonCore
         case LRKeyCode.escape:
             if model.fullPreview { model.fullPreview = false; return true }
             if model.pendingPick != nil { model.pendingPick = nil; return true }
+            if model.targeted != nil { model.targeted = nil; return true }
             if model.clippingPreview != nil { model.clippingPreview = nil; return true }
             if model.viewLayout != .single && model.viewLayout != .grid { model.viewLayout = .single; return true }
             if model.mode != .normal { model.mode = .normal; model.selectedGuide = nil; return true }
@@ -155,6 +156,12 @@ import PhotonCore
         case .sliderDownLarge: m.nudgeSlider(up: false, large: true)
         case .blackAndWhite: m.toggleBlackAndWhite()
         case .whiteBalanceSelector: m.whiteBalanceSelector()
+        case .targetToneCurve: m.toggleTargeted(.toneCurve)
+        case .targetHue: m.toggleTargeted(.hue)
+        case .targetSaturation: m.toggleTargeted(.saturation)
+        case .targetLuminance: m.toggleTargeted(.luminance)
+        case .targetBWMix: m.toggleTargeted(.bwMix)
+        case .targetOff: m.targeted = nil
         case .autoTone: m.autoTone()
         case .autoWhiteBalance: m.autoWhiteBalance()
         case .resetAll: m.resetAll()

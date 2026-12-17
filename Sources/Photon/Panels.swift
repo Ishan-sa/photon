@@ -394,7 +394,11 @@ struct HSLSection: View {
     private var colorMixer: some View {
         PanelSection(title: "HSL / Color", reset: { model.change { $0.hsl = HSLParams() } }) {
             FitSegmented(selection: $tab, labels: tabs, short: ["Hue", "Sat", "Lum"])
-            GroupLabel(model: model, group: [DevelopGroup.hue, .saturation, .luminance][min(max(tab, 0), 2)])
+            HStack(spacing: 6) {
+                GroupLabel(model: model, group: [DevelopGroup.hue, .saturation, .luminance][min(max(tab, 0), 2)])
+                TargetButton(model: model, target: [TargetedAdjustment.hue, .saturation, .luminance][min(max(tab, 0), 2)])
+                Spacer()
+            }
             ForEach(ColorBand.allCases) { band in
                 SliderRow(model: model, title: band.label, key: key(band), range: -100...100, dot: band.swatch)
             }

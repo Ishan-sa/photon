@@ -39,6 +39,7 @@ struct ToneCurveSection: View {
         ParametricCurvePreview(params: p)
         HStack {
             GroupLabel(model: model, group: .region)
+            TargetButton(model: model, target: .toneCurve)
             Spacer()
             Button("Reset") {
                 model.change {

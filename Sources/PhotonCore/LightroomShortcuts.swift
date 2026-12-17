@@ -99,6 +99,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case maskOverlay, maskOverlayColor, brushSmaller, brushLarger, featherSmaller, featherLarger
     case newSnapshot, newPreset, copySettings, copySettingsDialog, pasteSettings, pasteFromPrevious
     case syncSettingsDialog, syncSettings, undo, redo
+    case targetToneCurve, targetHue, targetSaturation, targetLuminance, targetBWMix, targetOff
     // export and other apps
     case export, exportWithPrevious, editInPhotoshop, editInOtherApp
 
@@ -245,6 +246,15 @@ public enum LRShortcuts {
                    b(.shift(K.keypadPlus), .sliderUpLarge), b(.shift(K.keypadMinus), .sliderDownLarge)]),
             LRRow("V", "Convert to black and white", .develop, [b(LRKey(K.v), .blackAndWhite)]),
             LRRow("W", "White balance selector", .develop, [b(LRKey(K.w), .whiteBalanceSelector)]),
+            LRRow("⌥⇧⌘T", "Targeted adjustment: tone curve", .develop, [b(LRKey(K.t, command: true, option: true, shift: true), .targetToneCurve)]),
+            LRRow("⌥⇧⌘H / ⌥⇧⌘S / ⌥⇧⌘L", "Targeted adjustment: hue / saturation / luminance", .develop,
+                  [b(LRKey(K.h, command: true, option: true, shift: true), .targetHue),
+                   b(LRKey(K.s, command: true, option: true, shift: true), .targetSaturation),
+                   b(LRKey(K.l, command: true, option: true, shift: true), .targetLuminance)]),
+            LRRow("⌥⇧⌘G", "Targeted adjustment: B&W mix", .develop, [b(LRKey(K.g, command: true, option: true, shift: true), .targetBWMix)]),
+            LRRow("⌥⇧⌘N", "Targeted adjustment off", .develop, [b(LRKey(K.n, command: true, option: true, shift: true), .targetOff)]),
+            LRRow("Double-click or ⌥-click group label", "Reset group (Tone, Presence, Sharpening…)", .develop, []),
+            LRRow("⌘-click / ⌥-click panel header", "Expand or collapse all panels / solo mode", .develop, []),
             LRRow("⌘U", "Auto tone", .develop, [b(.cmd(K.u), .autoTone)]),
             LRRow("⇧⌘U", "Auto white balance", .develop, [b(LRKey(K.u, command: true, shift: true), .autoWhiteBalance)]),
             LRRow("⇧⌘R", "Reset all settings", .develop, [b(LRKey(K.r, command: true, shift: true), .resetAll)]),

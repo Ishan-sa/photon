@@ -203,6 +203,21 @@ struct StudioCommands: Commands {
                 }
                 .disabled(model.source == nil)
                 Button(check(model.showClipping) + "Clipping Indicators  (J)") { model.showClipping.toggle() }.disabled(model.source == nil)
+                Menu("Target Adjustment") {
+                    Button(check(model.targeted == .toneCurve) + "Tone Curve") { model.toggleTargeted(.toneCurve) }
+                        .keyboardShortcut("t", modifiers: [.command, .option, .shift])
+                    Button(check(model.targeted == .hue) + "Hue") { model.toggleTargeted(.hue) }
+                        .keyboardShortcut("h", modifiers: [.command, .option, .shift])
+                    Button(check(model.targeted == .saturation) + "Saturation") { model.toggleTargeted(.saturation) }
+                        .keyboardShortcut("s", modifiers: [.command, .option, .shift])
+                    Button(check(model.targeted == .luminance) + "Luminance") { model.toggleTargeted(.luminance) }
+                        .keyboardShortcut("l", modifiers: [.command, .option, .shift])
+                    Button(check(model.targeted == .bwMix) + "Black & White Mix") { model.toggleTargeted(.bwMix) }
+                        .keyboardShortcut("g", modifiers: [.command, .option, .shift])
+                    Divider()
+                    Button("None") { model.targeted = nil }.keyboardShortcut("n", modifiers: [.command, .option, .shift])
+                }
+                .disabled(model.source == nil)
                 Menu("Info Overlay") {
                     Button(check(model.infoOverlay == .info1) + "Info 1") { model.infoOverlay = .info1; model.lastInfoOverlay = .info1 }
                     Button(check(model.infoOverlay == .info2) + "Info 2") { model.infoOverlay = .info2; model.lastInfoOverlay = .info2 }

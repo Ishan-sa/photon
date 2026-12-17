@@ -104,6 +104,8 @@ final class LibraryModel {
     var cropGuideOrientation = 0
     /// H: the gradient handles and Remove strokes on the photo ("pins").
     var showPins = true
+    /// Lightroom's Targeted Adjustment Tool, when on: a drag on the photo moves these sliders.
+    var targeted: TargetedAdjustment?
     /// ⇧O with a mask: the overlay's colour (index into `LRMaskOverlay.colors`).
     var maskOverlayColor = 0
     /// The photo that was current before this one (⌥⌘V pastes its settings).

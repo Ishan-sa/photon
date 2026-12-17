@@ -154,4 +154,38 @@ import Testing
         #expect(SliderNudge.scrubbed(0, dx: -500, range: -100...100, step: 1) == -100)
         #expect(SliderNudge.scrubbed(1, dx: 3, range: 0.5...3, step: 0.1) == 1.3)
     }
+
+    // MARK: Targeted Adjustment Tool
+
+    @Test func colourIsSharedBetweenTheTwoNearestBands() {
+        let red = TargetedAdjustment.bandWeights(hue: 0)
+        #expect(red[ColorBand.red.rawValue] == 1 && red.reduce(0, +) == 1)
+        let between = TargetedAdjustment.bandWeights(hue: 15)          // halfway red → orange
+        #expect(abs(between[0] - 0.5) < 1e-9 && abs(between[1] - 0.5) < 1e-9)
+        let wrap = TargetedAdjustment.bandWeights(hue: 337.5)          // halfway magenta → red
+        #expect(abs(wrap[7] - 0.5) < 1e-9 && abs(wrap[0] - 0.5) < 1e-9)
+        #expect(abs(TargetedAdjustment.hue(RGB(0, 0, 1)) - 240) < 1e-9)
+    }
+
+    @Test func draggingUpOnAColourRaisesItsBands() {
+        let e = EditSettings()
+        let blue = RGB(0.1, 0.2, 0.9)                                    // hue 232.5°: mostly blue, a little purple
+        let t = TargetedAdjustment.saturation.target(for: blue, in: e)
+        let after = TargetedAdjustment.saturation.apply(t, to: e, dy: -60)  // 60 points up
+        let b = ColorBand.blue.rawValue, a = ColorBand.purple.rawValue
+        #expect(after.hsl.saturation[b] == 25 && after.hsl.saturation[a] == 5)
+        #expect(after.hsl.saturation[b] + after.hsl.saturation[a] == 30)
+        #expect(after.hsl.saturation[ColorBand.red.rawValue] == 0 && after.hsl.hue == e.hsl.hue)
+        let down = TargetedAdjustment.bwMix.apply(TargetedAdjustment.bwMix.target(for: blue, in: e), to: e, dy: 400)
+        #expect(down.light.treatment.mix[b] < 0 && down.light.treatment.mix.allSatisfy { $0 >= -100 })
+    }
+
+    @Test func toneCurveTargetsTheRegionOfTheBrightness() {
+        let e = EditSettings()
+        func region(_ v: Double) -> Int? { TargetedAdjustment.toneCurve.target(for: RGB(v, v, v), in: e).region }
+        #expect(region(0.1) == 0 && region(0.4) == 1 && region(0.6) == 2 && region(0.9) == 3)
+        let t = TargetedAdjustment.toneCurve.target(for: RGB(0.6, 0.6, 0.6), in: e)
+        let after = TargetedAdjustment.toneCurve.apply(t, to: e, dy: -40)
+        #expect(after.toneCurve.lights == 20 && after.toneCurve.darks == 0)
+    }
 }

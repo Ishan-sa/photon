@@ -23,6 +23,8 @@ struct PreviewArea: View {
     @State private var heldZoom = false
     /// The press is a right-click (or ⌃-click): the context menu's, not the tool's.
     @State private var rightClick = false
+    /// A Targeted Adjustment drag: what it moves (picked where it started) and the settings then.
+    @State private var tatDrag: (target: TargetedAdjustment.Target, start: EditSettings)?
     /// Right-click outside the photo: Lightroom's Background Options.
     @AppStorage(LoupeBackground.key) private var loupeBackground = LoupeBackground.darkGray.rawValue
 
@@ -83,6 +85,19 @@ struct PreviewArea: View {
                         Spacer()
                     }
                     .padding(.top, 12).allowsHitTesting(false)
+                }
+                if let t = model.targeted {
+                    VStack {
+                        HStack(spacing: 8) {
+                            Image(systemName: "scope")
+                            Text("Targeted Adjustment: \(t.label). Drag up or down on the photo").font(.callout)
+                            Button("Done") { model.targeted = nil }.controlSize(.small)
+                        }
+                        .foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color.black.opacity(0.7), in: Capsule())
+                        Spacer()
+                    }
+                    .padding(.top, 12)
                 }
                 if let b = pickBox {
                     Path(CGRect(x: min(b.start.x, b.end.x), y: min(b.start.y, b.end.y),
@@ -276,6 +291,17 @@ struct PreviewArea: View {
                     return
                 }
                 if model.pendingPick != nil { return }
+                // the Targeted Adjustment Tool: up or down moves the sliders for what's under the pointer
+                if let t = model.targeted, model.tool == .hand, !model.spaceHand, panStart == nil, !model.showOriginal {
+                    if tatDrag == nil, let src = model.source {
+                        let start = model.edit
+                        let color = AutoWhiteBalance.sampleColor(src, start, at: maskPoint(v.startLocation, vt: vt))
+                        tatDrag = (t.target(for: color, in: start), start)
+                        model.beginChange()
+                    }
+                    if let d = tatDrag { model.edit = t.apply(d.target, to: d.start, dy: v.translation.height) }
+                    return
+                }
                 if panStart != nil || model.tool == .hand || (model.spaceHand && !painting) {
                     if model.spaceHand { model.spaceDragged = true }
                     if panStart == nil, model.tool == .hand, !model.spaceHand, model.zoom == nil {
@@ -321,6 +347,7 @@ struct PreviewArea: View {
             .onEnded { v in
                 if ProcessInfo.processInfo.environment["PHOTON_TRACE_MOUSE"] != nil { print("loupe gesture end", v.translation, "right", rightClick, "panStart", panStart as Any, "held", heldZoom) }
                 if rightClick { rightClick = false; return }
+                if tatDrag != nil { tatDrag = nil; model.endChange(); return }
                 if let pick = model.pendingPick {
                     // a panel asked for a click or a box: answer it and do nothing else
                     pickBox = nil
