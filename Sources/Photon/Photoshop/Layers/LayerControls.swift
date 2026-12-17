@@ -242,4 +242,45 @@ struct LayerKindIcon: View {
     static var modifiers: NSEvent.ModifierFlags {
         (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).intersection(.deviceIndependentFlagsMask)
     }
+
+    /// The click being handled, so a thumbnail can claim it from its row.
+    static var stamp: TimeInterval { NSApp.currentEvent?.timestamp ?? -1 }
+    /// The click a thumbnail (or the clip line) already acted on: the row's own click skips it.
+    static var consumed: TimeInterval?
+
+    static func consume() { consumed = stamp }
+
+    /// Runs the row's click after the thumbnails had their turn on the same event.
+    static func afterThumbnails(_ body: @escaping @MainActor () -> Void) {
+        let s = stamp
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if consumed == s { return }
+                body()
+            }
+        }
+    }
+
+    /// Photoshop's clipping cursor (a square with the clip arrow), shown on the line between two
+    /// layers while ⌥ is held.
+    static let clipCursor: NSCursor = {
+        let size = NSSize(width: 22, height: 22)
+        let img = NSImage(size: size, flipped: false) { r in
+            let sq = NSRect(x: 9, y: 2, width: 10, height: 10)
+            NSColor.white.setFill(); NSBezierPath(rect: sq.insetBy(dx: -1.5, dy: -1.5)).fill()
+            NSColor.black.setFill(); NSBezierPath(rect: sq).fill()
+            let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .bold)
+            if let a = NSImage(systemSymbolName: "arrow.turn.left.down", accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
+                let ar = NSRect(x: 1, y: 8, width: 13, height: 13)
+                for (dx, dy) in [(-1.0, 0.0), (1, 0), (0, -1), (0, 1)] {
+                    let tinted = a.copy() as! NSImage
+                    tinted.lockFocus(); NSColor.white.set(); NSRect(origin: .zero, size: tinted.size).fill(using: .sourceAtop); tinted.unlockFocus()
+                    tinted.draw(in: ar.offsetBy(dx: dx, dy: dy))
+                }
+                a.draw(in: ar)
+            }
+            return true
+        }
+        return NSCursor(image: img, hotSpot: NSPoint(x: 11, y: 11))
+    }()
 }

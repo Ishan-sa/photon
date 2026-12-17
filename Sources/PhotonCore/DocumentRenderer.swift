@@ -666,7 +666,8 @@ final class DocumentRenderPass {
             m = MaskRenderer.render(lm.mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) }, key: key, rasters: r.maskLoader)
                 .clampedToExtent().transformed(by: sp.toCanvas).cropped(to: canvas)
         } else {
-            let base = DocKernels.decode(c?.space?.own != nil ? c!.placed : acc).cropped(to: canvas)
+            // the whole canvas (a placed layer's own extent is only its footprint): the mask's space
+            let base = DocKernels.decode(c?.space?.own != nil ? c!.placed : acc).composited(over: clear).cropped(to: canvas)
             m = MaskRenderer.render(lm.mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) }, key: key, rasters: r.maskLoader)
         }
         if lm.feather > 0 {

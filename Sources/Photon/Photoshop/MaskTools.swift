@@ -40,6 +40,11 @@ struct MaskToolState {
     var pickingColorRange = false
     /// Where the last brush stroke ended (⇧-click draws a straight line from there).
     var lastPoint: CGPoint?
+    /// ⌥-click on a mask thumbnail: the canvas shows the active layer's mask alone, in grey.
+    var viewMaskOnly = false
+    /// Select ▸ Color Range… was opened from the mask's Properties: its OK writes to the active
+    /// layer's mask (`applyColorRangeToMask` / `applySelectionToMask`) instead of the selection.
+    var colorRangeForMask = false
 }
 
 enum AISelectKind: String, CaseIterable {
@@ -540,6 +545,7 @@ extension PSHarness {
     ///        --ps-mask-png <out.png> (composite + red overlay + tool overlay)  --ps-mask-tool <tool>  --ps-mask-hover x,y
     ///        --ps-mask-layer <name>  --ps-mask-demo <photo> (a test document when none is open)
     ///        --ps-spot x1,y1,x2,y2  --ps-clone sx,sy,x1,y1,x2,y2  --ps-remove x1,y1,x2,y2 (Retouch tools)
+    ///        and the Layers-panel gestures (`maskGestures`: --ps-mask-link, --ps-mask-move, --ps-apply-mask…)
     static func masks(_ a: [String], session: DocumentSession) async {
         if session.active == nil, let photo = value(a, "--ps-mask-demo") { maskDemo(photo, session: session) }
         guard let doc = session.active else { return }
@@ -578,6 +584,7 @@ extension PSHarness {
         for v in values(a, "--ps-erase") { drag(.eraser, v) }
         for v in values(a, "--ps-gradient") { drag(.gradient, v, option: v.hasSuffix("radial")) }
         await retouch(a, doc: doc, session: session)
+        await maskGestures(a, doc: doc, session: session)
         if a.contains("--ps-mask-overlay") { doc.maskToolState.showOverlay = true }
         if let l = doc.activeLayer {
             if let lm = l.mask {

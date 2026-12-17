@@ -241,69 +241,132 @@ struct FillEditor: View {
 
 // MARK: - Masks
 
-/// Properties ▸ Masks: Density, Feather, Invert and the mask commands (the masks feature
-/// implements them; this only calls them).
+/// Properties ▸ Masks, as Photoshop lays it out: Layer Mask / Vector Mask switch, Density and
+/// Feather, Refine (Select and Mask…, Color Range…, Invert), then load-as-selection, Apply Mask,
+/// Disable/Enable and Delete. Shows the vector mask's settings when its thumbnail is targeted.
 struct DocMaskSection: View {
     @Bindable var doc: DocumentModel
     let layer: DocLayer
 
+    private var showsVector: Bool { layer.vectorMask != nil && (doc.targetsVectorMask || layer.mask == nil) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Divider()
-            HStack {
-                Text("MASK").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+            HStack(spacing: 6) {
+                Text("MASKS").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
                 Spacer()
-                if let m = layer.mask {
-                    Button { update("Enable Layer Mask") { $0.mask?.enabled.toggle() } } label: {
-                        Image(systemName: m.enabled ? "eye" : "eye.slash")
-                    }
-                    .buttonStyle(.borderless).help(m.enabled ? "Disable mask" : "Enable mask")
-                    Button { update("Link Layer Mask") { $0.mask?.linked.toggle() } } label: {
-                        Image(systemName: m.linked ? "link" : "link.badge.plus")
-                    }
-                    .buttonStyle(.borderless).help(m.linked ? "Unlink the mask from the layer" : "Link the mask to the layer")
-                    Button { doc.select([layer.id]); doc.deleteMask() } label: { Image(systemName: "trash") }
-                        .buttonStyle(.borderless).help("Delete mask")
+                kindButton("Layer Mask", symbol: "circle.square", on: layer.mask != nil && !showsVector) {
+                    onLayer { if layer.mask == nil { doc.addMask(revealAll: true) } else { doc.target(.mask, of: layer.id) } }
+                }
+                kindButton("Vector Mask", symbol: "pencil.and.outline", on: showsVector) {
+                    onLayer { if layer.vectorMask == nil { doc.addVectorMask(revealAll: true) } else { doc.target(.vector, of: layer.id) } }
                 }
             }
-            if let m = layer.mask {
-                let g = doc.editGesture("Mask Properties")
-                GestureSlider(gesture: g, title: "Density", value: Binding(get: { (m.mask.density * 100).rounded() }, set: { v in
-                    update("Mask Properties") { $0.mask?.mask.density = v / 100 }
-                }), range: 0...100, defaultValue: 100, suffix: "%")
-                GestureSlider(gesture: g, title: "Feather", value: Binding(get: { m.feather }, set: { v in
-                    update("Mask Properties") { $0.mask?.feather = v }
-                }), range: 0...250, step: 0.1, decimals: 1, suffix: "px")
-                HStack {
-                    Menu("Select") {
-                        Button("Subject") { onLayer { doc.aiMask(.subject, subtract: false) } }
-                        Button("Sky") { onLayer { doc.aiMask(.sky, subtract: false) } }
-                        Button("Background") { onLayer { doc.aiMask(.background, subtract: false) } }
-                        Button("People") { onLayer { doc.aiMask(.people, subtract: false) } }
-                        Divider()
-                        Menu("Subtract") {
-                            Button("Subject") { onLayer { doc.aiMask(.subject, subtract: true) } }
-                            Button("Sky") { onLayer { doc.aiMask(.sky, subtract: true) } }
-                            Button("People") { onLayer { doc.aiMask(.people, subtract: true) } }
-                        }
-                    }
-                    .fixedSize()
-                    Button("Luminance Range") { onLayer { doc.addLuminanceRange() } }
-                    Spacer()
-                    Button("Invert") { onLayer { doc.invertMask() } }
-                }
-                .controlSize(.small)
-                Text(m.mask.items.isEmpty ? (m.mask.base >= 1 ? "Reveals everything (white)." : "Hides everything (black).")
-                                          : "\(m.mask.items.count) mask item\(m.mask.items.count == 1 ? "" : "s"). Paint with the Brush (B) to add, Eraser (E) to remove.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if showsVector, let v = layer.vectorMask {
+                vectorSection(v)
+            } else if let m = layer.mask {
+                maskSection(m)
             } else {
                 HStack {
-                    Button("Add Mask") { onLayer { doc.addMask(revealAll: true) } }
+                    Button("Add Mask") { onLayer { doc.addMaskButton(hide: false) } }
                     Button("Hide All") { onLayer { doc.addMask(revealAll: false) } }
                 }
                 .controlSize(.small)
             }
         }
+    }
+
+    private func kindButton(_ title: String, symbol: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11))
+                .frame(width: 22, height: 18)
+                .background(on ? Color(white: 0.32) : .clear, in: RoundedRectangle(cornerRadius: 3))
+        }
+        .buttonStyle(.plain)
+        .help(on ? title : "Select or add a \(title.lowercased())")
+    }
+
+    @ViewBuilder private func maskSection(_ m: LayerMask) -> some View {
+        let g = doc.editGesture("Mask Properties")
+        Text(m.enabled ? "Layer Mask" : "Layer Mask (disabled)").font(.callout.weight(.semibold))
+        GestureSlider(gesture: g, title: "Density", value: Binding(get: { (m.mask.density * 100).rounded() }, set: { v in
+            update("Mask Properties") { $0.mask?.mask.density = v / 100 }
+        }), range: 0...100, defaultValue: 100, suffix: "%")
+        GestureSlider(gesture: g, title: "Feather", value: Binding(get: { m.feather }, set: { v in
+            update("Mask Properties") { $0.mask?.feather = v }
+        }), range: 0...250, step: 0.1, decimals: 1, suffix: "px")
+        Text("REFINE").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+        HStack {
+            Button("Select and Mask…") {}.disabled(true).help("Comes in a later phase")
+            Button("Color Range…") { onLayer { doc.openColorRangeForMask() } }
+            Button("Invert") { onLayer { doc.invertMask() } }
+        }
+        .controlSize(.small)
+        HStack {
+            Menu("Select") {
+                Button("Subject") { onLayer { doc.aiMask(.subject, subtract: false) } }
+                Button("Sky") { onLayer { doc.aiMask(.sky, subtract: false) } }
+                Button("Background") { onLayer { doc.aiMask(.background, subtract: false) } }
+                Button("People") { onLayer { doc.aiMask(.people, subtract: false) } }
+                Divider()
+                Menu("Subtract") {
+                    Button("Subject") { onLayer { doc.aiMask(.subject, subtract: true) } }
+                    Button("Sky") { onLayer { doc.aiMask(.sky, subtract: true) } }
+                    Button("People") { onLayer { doc.aiMask(.people, subtract: true) } }
+                }
+            }
+            .fixedSize()
+            Button("Luminance Range") { onLayer { doc.addLuminanceRange() } }
+        }
+        .controlSize(.small)
+        Text(m.mask.items.isEmpty ? (m.mask.base >= 1 ? "Reveals everything (white)." : "Hides everything (black).")
+                                  : "\(m.mask.items.count) mask item\(m.mask.items.count == 1 ? "" : "s"). Paint with the Brush (B) to add, Eraser (E) to remove.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        bottomRow(enabled: m.enabled, linked: m.linked, vector: false)
+    }
+
+    @ViewBuilder private func vectorSection(_ v: VectorMask) -> some View {
+        let g = doc.editGesture("Vector Mask Properties")
+        Text(v.enabled ? "Vector Mask" : "Vector Mask (disabled)").font(.callout.weight(.semibold))
+        GestureSlider(gesture: g, title: "Density", value: Binding(get: { (v.density * 100).rounded() }, set: { x in
+            update("Vector Mask Properties") { $0.vectorMask?.density = x / 100 }
+        }), range: 0...100, defaultValue: 100, suffix: "%")
+        GestureSlider(gesture: g, title: "Feather", value: Binding(get: { v.feather }, set: { x in
+            update("Vector Mask Properties") { $0.vectorMask?.feather = x }
+        }), range: 0...250, step: 0.1, decimals: 1, suffix: "px")
+        Text(v.path.isEmpty ? (v.invert ? "Reveals everything: draw a path with the Pen (P) to cut it." : "Hides everything.")
+                            : "\(v.path.subpaths.count) path\(v.path.subpaths.count == 1 ? "" : "s").")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        bottomRow(enabled: v.enabled, linked: v.linked, vector: true)
+    }
+
+    /// Load selection · Apply Mask · link · Disable/Enable · Delete.
+    private func bottomRow(enabled: Bool, linked: Bool, vector: Bool) -> some View {
+        HStack(spacing: 12) {
+            Spacer()
+            Button { doc.loadAsSelection(layer.id, part: vector ? .vector : .mask, op: .replace) } label: {
+                Image(systemName: "circle.dashed")
+            }
+            .help("Load selection from mask")
+            if !vector {
+                Button { onLayer { doc.applyMask() } } label: { Image(systemName: "square.and.arrow.down.on.square") }
+                    .disabled(!DocumentMasks.canApply(layer))
+                    .help(DocumentMasks.canApply(layer) ? "Apply Mask: bake it into the layer's pixels"
+                                                         : "Apply Mask needs pixels: not on adjustment, fill or group layers")
+            }
+            Button { doc.toggleMaskLinked(layer.id, vector: vector) } label: {
+                Image(systemName: linked ? "link" : "link.badge.plus")
+            }
+            .help(linked ? "Unlink the mask from the layer" : "Link the mask to the layer")
+            Button { doc.toggleMaskEnabled(layer.id, vector: vector) } label: {
+                Image(systemName: enabled ? "eye" : "eye.slash")
+            }
+            .help(enabled ? "Disable mask" : "Enable mask")
+            Button { onLayer { if vector { doc.deleteVectorMask() } else { doc.deleteMask() } } } label: { Image(systemName: "trash") }
+                .help("Delete mask")
+        }
+        .buttonStyle(.borderless)
     }
 
     private func update(_ label: String, _ body: @escaping (inout DocLayer) -> Void) {

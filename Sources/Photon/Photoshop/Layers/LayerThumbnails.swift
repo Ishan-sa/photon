@@ -19,13 +19,16 @@ final class LayerThumbnails {
 
     private(set) var content: [UUID: CGImage] = [:]
     private(set) var masks: [UUID: CGImage] = [:]
+    private(set) var vectors: [UUID: CGImage] = [:]
 
     /// What each cached picture was made from.
     @ObservationIgnored private var contentKey: [UUID: ContentKey] = [:]
     @ObservationIgnored private var maskKey: [UUID: MaskKey] = [:]
+    @ObservationIgnored private var vectorKey: [UUID: VectorKey] = [:]
 
     private struct ContentKey: Equatable { var content: LayerContent; var canvas: DocCanvas }
     private struct MaskKey: Equatable { var mask: LayerMask; var transform: LayerTransform?; var canvas: DocCanvas }
+    private struct VectorKey: Equatable { var mask: VectorMask; var transform: LayerTransform?; var canvas: DocCanvas }
 
     /// Kinds whose thumbnail is a picture of their pixels (the rest show an icon or a swatch).
     static func hasPixels(_ l: DocLayer) -> Bool {
@@ -65,6 +68,21 @@ final class LayerThumbnails {
                 guard !Task.isCancelled else { return }
                 maskKey[id] = key
                 masks[id] = img
+            }
+        }
+        if let v = layer.vectorMask {
+            let key = VectorKey(mask: v, transform: layer.content.transform, canvas: d.canvas)
+            if vectorKey[id] != key {
+                if vectors[id] != nil { try? await Task.sleep(for: .milliseconds(150)) }
+                guard !Task.isCancelled else { return }
+                let scale = Self.maxEdge / CGFloat(max(d.canvas.width, d.canvas.height))
+                let img = await Task.detached(priority: .utility) { () -> CGImage? in
+                    guard let ci = renderer.vectorMaskImage(id, in: d, scale: scale), !ci.extent.isInfinite, !ci.extent.isEmpty else { return nil }
+                    return DocumentRenderer.context.createCGImage(ci, from: ci.extent)
+                }.value
+                guard !Task.isCancelled else { return }
+                vectorKey[id] = key
+                vectors[id] = img
             }
         }
     }

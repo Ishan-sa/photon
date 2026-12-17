@@ -103,16 +103,19 @@ import SwiftUI
             }
             let spec = a[i + 1].split(separator: ":").map(String.init)
             let n = spec[0].split(separator: ",").compactMap { Double($0) }
-            let mods: NSEvent.ModifierFlags = switch spec.count > 1 ? spec[1] : "" {
-            case "cmd": .command
-            case "shift": .shift
-            case "opt": .option
-            default: []
+            var mods: NSEvent.ModifierFlags = []
+            for m in (spec.count > 1 ? spec[1] : "").split(separator: "+") {
+                switch m {
+                case "cmd": mods.insert(.command)
+                case "shift": mods.insert(.shift)
+                case "opt": mods.insert(.option)
+                default: break
+                }
             }
             if arg == "--ps-panels-click", n.count == 2 {
                 await click(w, n[0], n[1], mods: mods, double: spec.count > 1 && spec[1] == "double")
             } else if n.count == 4 {
-                await drag(w, from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3]))
+                await drag(w, from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3]), mods: mods)
             }
             try? await Task.sleep(for: .milliseconds(400))
         }
@@ -146,15 +149,15 @@ import SwiftUI
         }
     }
 
-    static func drag(_ w: NSWindow, from a: CGPoint, to b: CGPoint) async {
+    static func drag(_ w: NSWindow, from a: CGPoint, to b: CGPoint, mods: NSEvent.ModifierFlags = []) async {
         w.makeKey()
-        post(event(w, .leftMouseDown, a.x, a.y))
+        post(event(w, .leftMouseDown, a.x, a.y, mods: mods))
         for t in stride(from: 0.1, through: 1.0, by: 0.1) {
             try? await Task.sleep(for: .milliseconds(20))
-            post(event(w, .leftMouseDragged, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
+            post(event(w, .leftMouseDragged, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, mods: mods))
         }
         try? await Task.sleep(for: .milliseconds(100))
-        post(event(w, .leftMouseUp, b.x, b.y))
+        post(event(w, .leftMouseUp, b.x, b.y, mods: mods))
     }
 }
 

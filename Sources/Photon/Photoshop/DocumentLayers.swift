@@ -24,7 +24,11 @@ extension DocumentModel {
         if let a = active ?? s.last { s.removeAll { $0 == a }; s.append(a) }
         let changed = s.last != activeLayerID
         selectedLayerIDs = s
-        if changed { targetsMask = defaultTargetsMask }
+        if changed {
+            targetsMask = defaultTargetsMask
+            maskToolState.viewMaskOnly = false
+            targetsVectorMask = false
+        }
     }
 
     /// Adjustment and fill layers have nothing to paint but their mask, so Photoshop targets it.
@@ -141,11 +145,18 @@ extension DocumentModel {
         change(label: "Layer Order") { _ = Ops.move(ids, into: parent, at: index, in: &$0) }
     }
 
-    /// ⌥⌘G: Create / Release Clipping Mask.
+    /// ⌥⌘G: Create / Release Clipping Mask (decided by the active layer, as the menu title says).
     func toggleClipping() {
-        let clip = !(activeLayer?.clipped ?? false)
-        change(label: clip ? "Create Clipping Mask" : "Release Clipping Mask") { Ops.toggleClipping(selectedLayerIDs, in: &$0) }
+        guard canToggleClipping else { NSSound.beep(); return }
+        let release = clippingReleases
+        change(label: release ? "Release Clipping Mask" : "Create Clipping Mask") {
+            Ops.toggleClipping(selectedLayerIDs, active: activeLayerID, in: &$0)
+        }
     }
+
+    /// The Layer menu's title for ⌥⌘G: true = "Release Clipping Mask".
+    var clippingReleases: Bool { Ops.clippingReleases(selectedLayerIDs, active: activeLayerID, in: document) }
+    var canToggleClipping: Bool { Ops.canToggleClipping(selectedLayerIDs, active: activeLayerID, in: document) }
 
     // MARK: Merging
 
