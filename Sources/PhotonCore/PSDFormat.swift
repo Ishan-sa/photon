@@ -1,0 +1,402 @@
+import Foundation
+
+// Low-level pieces of Adobe's Photoshop file format (PSD, version 1): big-endian byte writing and
+// reading, PackBits (RLE) rows, blend-mode keys, and action descriptors (the 'Objc' structures
+// newer blocks such as SoCo, vibA and blwh hold). The document-level writer and reader are in
+// PSDExport.swift and PSDImport.swift; adjustment blocks in PSDAdjustments.swift.
+
+public enum PSDError: Error, LocalizedError, Equatable {
+    case notAPSD
+    case truncated
+    case unsupported(String)
+    case tooLarge(Int, Int)
+    public var errorDescription: String? {
+        switch self {
+        case .notAPSD: "The file isn't a Photoshop document."
+        case .truncated: "The Photoshop document is damaged (it ends too early)."
+        case .unsupported(let why): "Photon can't read this Photoshop document: \(why)."
+        case .tooLarge(let w, let h): "\(w) × \(h) px is larger than a PSD can hold (30,000 px a side)."
+        }
+    }
+}
+
+// MARK: - Writing
+
+/// Big-endian bytes.
+struct PSDBytes {
+    var data = Data()
+
+    mutating func u8(_ v: UInt8) { data.append(v) }
+    mutating func u16(_ v: UInt16) { data.append(UInt8(v >> 8)); data.append(UInt8(v & 0xFF)) }
+    mutating func i16(_ v: Int) { u16(UInt16(bitPattern: Int16(clamping: v))) }
+    mutating func u32(_ v: UInt32) { for s in stride(from: 24, through: 0, by: -8) { data.append(UInt8((v >> UInt32(s)) & 0xFF)) } }
+    mutating func i32(_ v: Int) { u32(UInt32(bitPattern: Int32(clamping: v))) }
+    mutating func f32(_ v: Double) { u32(Float(v).bitPattern) }
+    mutating func f64(_ v: Double) { let b = v.bitPattern; u32(UInt32(b >> 32)); u32(UInt32(b & 0xFFFF_FFFF)) }
+    mutating func bytes(_ d: Data) { data.append(d) }
+    mutating func bytes(_ d: [UInt8]) { data.append(contentsOf: d) }
+    mutating func zeros(_ n: Int) { if n > 0 { data.append(contentsOf: [UInt8](repeating: 0, count: n)) } }
+    /// A four-character code ('8BIM', 'norm', 'hue '…).
+    mutating func key(_ k: String) {
+        let b = Array(k.utf8.prefix(4))
+        bytes(b + [UInt8](repeating: 0x20, count: 4 - b.count))
+    }
+    /// Pascal string (MacRoman-ish: non-ASCII becomes "?"), padded so the whole is a multiple of `pad`.
+    mutating func pascal(_ s: String, pad: Int) {
+        let b = Array(s.unicodeScalars.map { $0.isASCII ? UInt8($0.value) : UInt8(ascii: "?") }.prefix(255))
+        u8(UInt8(b.count)); bytes(b)
+        let total = 1 + b.count
+        zeros((pad - total % pad) % pad)
+    }
+    /// Photoshop's Unicode string: a 4-byte count of UTF-16 units, then the units (big-endian).
+    mutating func unicode(_ s: String, nullTerminated: Bool = false) {
+        var units = Array(s.utf16)
+        if nullTerminated { units.append(0) }
+        u32(UInt32(units.count))
+        for u in units { u16(u) }
+    }
+    /// Pads to a multiple of `n`.
+    mutating func align(_ n: Int) { zeros((n - data.count % n) % n) }
+
+    /// A length-prefixed section: 4-byte length, then whatever `body` writes, padded to `pad`.
+    mutating func section(pad: Int = 1, _ body: (inout PSDBytes) -> Void) {
+        var inner = PSDBytes()
+        body(&inner)
+        inner.align(pad)
+        u32(UInt32(inner.data.count))
+        bytes(inner.data)
+    }
+}
+
+// MARK: - Reading
+
+/// A cursor over big-endian bytes; every read throws `.truncated` past the end.
+struct PSDCursor {
+    let data: Data
+    var pos: Int
+    let end: Int
+
+    init(_ data: Data, from: Int = 0, to: Int? = nil) {
+        self.data = data
+        pos = data.startIndex + from
+        end = to.map { data.startIndex + $0 } ?? data.endIndex
+    }
+
+    var remaining: Int { end - pos }
+    var isAtEnd: Bool { pos >= end }
+
+    mutating func need(_ n: Int) throws { if n < 0 || pos + n > end { throw PSDError.truncated } }
+    mutating func u8() throws -> UInt8 { try need(1); defer { pos += 1 }; return data[pos] }
+    mutating func u16() throws -> UInt16 { try need(2); defer { pos += 2 }; return UInt16(data[pos]) << 8 | UInt16(data[pos + 1]) }
+    mutating func i16() throws -> Int { Int(Int16(bitPattern: try u16())) }
+    mutating func u32() throws -> UInt32 {
+        try need(4); defer { pos += 4 }
+        return UInt32(data[pos]) << 24 | UInt32(data[pos + 1]) << 16 | UInt32(data[pos + 2]) << 8 | UInt32(data[pos + 3])
+    }
+    mutating func i32() throws -> Int { Int(Int32(bitPattern: try u32())) }
+    mutating func u64() throws -> UInt64 { UInt64(try u32()) << 32 | UInt64(try u32()) }
+    mutating func f32() throws -> Double { Double(Float(bitPattern: try u32())) }
+    mutating func f64() throws -> Double { Double(bitPattern: UInt64(try u32()) << 32 | UInt64(try u32())) }
+    mutating func bytes(_ n: Int) throws -> Data { try need(n); defer { pos += n }; return data.subdata(in: pos..<(pos + n)) }
+    mutating func skip(_ n: Int) throws { try need(n); pos += n }
+    mutating func key() throws -> String {
+        let d = try bytes(4)
+        return String(decoding: d, as: UTF8.self)
+    }
+    mutating func pascal(pad: Int) throws -> String {
+        let n = Int(try u8())
+        let d = try bytes(n)
+        let total = 1 + n
+        try skip((pad - total % pad) % pad)
+        return String(data: d, encoding: .macOSRoman) ?? String(decoding: d, as: UTF8.self)
+    }
+    mutating func unicode() throws -> String {
+        let n = Int(try u32())
+        guard n <= remaining / 2 else { throw PSDError.truncated }
+        var units: [UInt16] = []
+        units.reserveCapacity(n)
+        for _ in 0..<n { units.append(try u16()) }
+        while units.last == 0 { units.removeLast() }
+        return String(decoding: units, as: UTF16.self)
+    }
+    /// The offset from the start of `data` (for slicing).
+    var offset: Int { pos - data.startIndex }
+}
+
+// MARK: - PackBits
+
+/// PackBits run-length coding, as PSD channel rows use it.
+public enum PackBits {
+    /// One row, compressed.
+    public static func encode(_ row: UnsafeBufferPointer<UInt8>) -> [UInt8] {
+        var out: [UInt8] = []
+        out.reserveCapacity(row.count / 2 + 2)
+        encode(row, into: &out)
+        return out
+    }
+
+    public static func encode(_ row: [UInt8]) -> [UInt8] { row.withUnsafeBufferPointer { encode($0) } }
+
+    static func encode(_ row: UnsafeBufferPointer<UInt8>, into out: inout [UInt8]) {
+        let n = row.count
+        var i = 0
+        while i < n {
+            // a run of at least 2 equal bytes (3 breaks even inside literals; 2 at the start of one)
+            var run = 1
+            while i + run < n, run < 128, row[i + run] == row[i] { run += 1 }
+            if run >= 2 {
+                out.append(UInt8(bitPattern: Int8(1 - run)))
+                out.append(row[i])
+                i += run
+                continue
+            }
+            // literals until a run of 3 starts (or 128 bytes)
+            let start = i
+            while i < n, i - start < 128 {
+                if i + 2 < n, row[i] == row[i + 1], row[i] == row[i + 2] { break }
+                i += 1
+            }
+            let count = i - start
+            out.append(UInt8(count - 1))
+            for k in start..<i { out.append(row[k]) }
+        }
+    }
+
+    /// Decompresses into exactly `count` bytes (short input is zero-filled; extra is ignored).
+    public static func decode(_ src: Data, count: Int) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: count)
+        src.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
+            let s = p.bindMemory(to: UInt8.self)
+            var i = 0, o = 0
+            while i < s.count, o < count {
+                let h = Int(Int8(bitPattern: s[i])); i += 1
+                if h >= 0 {
+                    let n = h + 1
+                    for k in 0..<n where i + k < s.count && o < count { out[o] = s[i + k]; o += 1 }
+                    i += n
+                } else if h != -128 {
+                    let n = 1 - h
+                    guard i < s.count else { break }
+                    let v = s[i]; i += 1
+                    for _ in 0..<n where o < count { out[o] = v; o += 1 }
+                }
+            }
+        }
+        return out
+    }
+}
+
+/// Builds one channel's RLE-compressed data row by row (rows are appended top to bottom).
+struct PSDChannelBuilder {
+    var counts: [UInt16] = []
+    var packed: [UInt8] = []
+    /// True while every byte seen so far was `probe` (used to tell an opaque composite).
+    var allEqual = true
+    let probe: UInt8
+
+    init(rows: Int = 0, probe: UInt8 = 255) {
+        counts.reserveCapacity(rows)
+        self.probe = probe
+    }
+
+    mutating func append(_ row: UnsafeBufferPointer<UInt8>) {
+        let before = packed.count
+        PackBits.encode(row, into: &packed)
+        counts.append(UInt16(clamping: packed.count - before))
+        if allEqual { allEqual = !row.contains { $0 != probe } }
+    }
+
+    mutating func append(_ row: [UInt8]) { row.withUnsafeBufferPointer { append($0) } }
+
+    /// The layer channel's data: compression 1 (RLE), row byte counts, rows.
+    var layerChannelData: Data {
+        var b = PSDBytes()
+        if counts.isEmpty { b.u16(0); return b.data }   // no rows: raw, nothing
+        b.u16(1)
+        for c in counts { b.u16(c) }
+        b.bytes(packed)
+        return b.data
+    }
+}
+
+// MARK: - Blend modes
+
+public enum PSDBlend {
+    /// Photoshop's blend-mode key for a Photon blend mode.
+    public static func key(_ m: BlendMode) -> String {
+        switch m {
+        case .normal: "norm"
+        case .multiply: "mul "
+        case .screen: "scrn"
+        case .overlay: "over"
+        case .softLight: "sLit"
+        case .hardLight: "hLit"
+        case .colorDodge: "div "
+        case .colorBurn: "idiv"
+        case .darken: "dark"
+        case .lighten: "lite"
+        case .difference: "diff"
+        case .exclusion: "smud"
+        case .hue: "hue "
+        case .saturation: "sat "
+        case .color: "colr"
+        case .luminosity: "lum "
+        }
+    }
+
+    /// The Photon blend mode for a key, and whether it is exact (Photoshop has modes Photon lacks:
+    /// those map to the nearest one). nil for unknown keys.
+    public static func mode(_ key: String) -> (BlendMode, exact: Bool)? {
+        for m in BlendMode.allCases where Self.key(m) == key { return (m, true) }
+        switch key {
+        case "diss": return (.normal, false)
+        case "lbrn": return (.colorBurn, false)
+        case "lddg", "fdiv": return (.colorDodge, false)
+        case "dkCl": return (.darken, false)
+        case "lgCl": return (.lighten, false)
+        case "vLit", "lLit", "pLit", "hMix": return (.hardLight, false)
+        case "fsub": return (.difference, false)
+        case "pass": return (.normal, true)
+        default: return nil
+        }
+    }
+}
+
+// MARK: - Descriptors
+
+/// A value in a Photoshop action descriptor.
+indirect enum PSDValue: Equatable {
+    case long(Int)
+    case double(Double)
+    case bool(Bool)
+    case text(String)
+    case object(PSDDescriptor)
+    case enumerated(type: String, value: String)
+    case unitFloat(unit: String, value: Double)
+    case list([PSDValue])
+    case raw(Data)
+
+    var number: Double? {
+        switch self {
+        case .long(let v): Double(v)
+        case .double(let v): v
+        case .unitFloat(_, let v): v
+        default: nil
+        }
+    }
+}
+
+/// Photoshop's action descriptor ('Objc'): a class id and keyed values, written after a 4-byte
+/// version (16) where blocks hold one.
+struct PSDDescriptor: Equatable {
+    var classID: String = "null"
+    var items: [(String, PSDValue)] = []
+
+    init(_ classID: String = "null", _ items: [(String, PSDValue)] = []) { self.classID = classID; self.items = items }
+
+    static func == (a: PSDDescriptor, b: PSDDescriptor) -> Bool {
+        a.classID == b.classID && a.items.count == b.items.count && zip(a.items, b.items).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+    }
+
+    subscript(_ key: String) -> PSDValue? { items.first { $0.0 == key }?.1 }
+    func number(_ key: String) -> Double? { self[key]?.number }
+    func bool(_ key: String) -> Bool? { if case .bool(let b)? = self[key] { return b }; return nil }
+    func object(_ key: String) -> PSDDescriptor? { if case .object(let o)? = self[key] { return o }; return nil }
+
+    // MARK: Writing
+
+    /// The block form: version 16, then the descriptor.
+    var blockData: Data {
+        var b = PSDBytes()
+        b.u32(16)
+        write(&b)
+        return b.data
+    }
+
+    func write(_ b: inout PSDBytes) {
+        b.unicode("", nullTerminated: true)
+        Self.writeID(classID, &b)
+        b.u32(UInt32(items.count))
+        for (k, v) in items {
+            Self.writeID(k, &b)
+            Self.write(v, &b)
+        }
+    }
+
+    /// Keys and class ids: four-character codes as (0, code), longer ones as (length, string).
+    static func writeID(_ s: String, _ b: inout PSDBytes) {
+        let u = Array(s.utf8)
+        if u.count == 4 { b.u32(0); b.bytes(u) } else { b.u32(UInt32(u.count)); b.bytes(u) }
+    }
+
+    static func write(_ v: PSDValue, _ b: inout PSDBytes) {
+        switch v {
+        case .long(let n): b.key("long"); b.i32(n)
+        case .double(let d): b.key("doub"); b.f64(d)
+        case .bool(let x): b.key("bool"); b.u8(x ? 1 : 0)
+        case .text(let s): b.key("TEXT"); b.unicode(s, nullTerminated: true)
+        case .object(let o): b.key("Objc"); o.write(&b)
+        case .enumerated(let t, let e): b.key("enum"); writeID(t, &b); writeID(e, &b)
+        case .unitFloat(let u, let d): b.key("UntF"); b.key(u); b.f64(d)
+        case .list(let l): b.key("VlLs"); b.u32(UInt32(l.count)); for x in l { write(x, &b) }
+        case .raw(let d): b.key("tdta"); b.u32(UInt32(d.count)); b.bytes(d)
+        }
+    }
+
+    // MARK: Reading
+
+    /// Reads the block form (version 16 first).
+    static func read(block: Data) throws -> PSDDescriptor {
+        var c = PSDCursor(block)
+        guard try c.u32() == 16 else { throw PSDError.unsupported("an unknown descriptor version") }
+        return try read(&c)
+    }
+
+    static func read(_ c: inout PSDCursor) throws -> PSDDescriptor {
+        _ = try c.unicode()
+        let cls = try readID(&c)
+        let n = Int(try c.u32())
+        guard n < 10_000 else { throw PSDError.truncated }
+        var d = PSDDescriptor(cls)
+        for _ in 0..<n {
+            let k = try readID(&c)
+            d.items.append((k, try readValue(&c)))
+        }
+        return d
+    }
+
+    static func readID(_ c: inout PSDCursor) throws -> String {
+        let n = Int(try c.u32())
+        let d = try c.bytes(n == 0 ? 4 : n)
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    static func readValue(_ c: inout PSDCursor) throws -> PSDValue {
+        let type = try c.key()
+        switch type {
+        case "long": return .long(try c.i32())
+        case "doub": return .double(try c.f64())
+        case "bool": return .bool(try c.u8() != 0)
+        case "TEXT": return .text(try c.unicode())
+        case "Objc", "GlbO": return .object(try read(&c))
+        case "enum": return .enumerated(type: try readID(&c), value: try readID(&c))
+        case "UntF": let u = try c.key(); return .unitFloat(unit: u, value: try c.f64())
+        case "UnFl":
+            let u = try c.key(); let n = Int(try c.u32())
+            var vals: [PSDValue] = []
+            for _ in 0..<n { vals.append(.unitFloat(unit: u, value: try c.f64())) }
+            return .list(vals)
+        case "VlLs":
+            let n = Int(try c.u32())
+            guard n < 100_000 else { throw PSDError.truncated }
+            var l: [PSDValue] = []
+            for _ in 0..<n { l.append(try readValue(&c)) }
+            return .list(l)
+        case "tdta": return .raw(try c.bytes(Int(try c.u32())))
+        case "comp": return .long(Int(truncatingIfNeeded: try c.u64()))
+        case "type", "GlbC": _ = try c.unicode(); return .text(try readID(&c))
+        case "alis": return .raw(try c.bytes(Int(try c.u32())))
+        default: throw PSDError.unsupported("a descriptor value of type \(type)")
+        }
+    }
+}
