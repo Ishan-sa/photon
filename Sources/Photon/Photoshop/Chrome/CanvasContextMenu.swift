@@ -107,9 +107,8 @@ import SwiftUI
         if let r = CanvasMenuModel.cropRatios.first(where: { $0.id == id }) {
             let canvas = doc.document.canvasRect
             let ratio = r.ratio ?? Double(canvas.width / max(canvas.height, 1))
-            let box = doc.cropState.box ?? TransformBox(rect: canvas)
-            let f = CanvasMenuModel.fit(ratio: ratio, in: CGRect(x: 0, y: 0, width: abs(box.width), height: abs(box.height)))
-            doc.cropState.box = TransformBox(center: box.center, width: Double(f.width), height: Double(f.height), rotation: box.rotation)
+            // the largest box of that ratio on the image, as Photoshop's presets make it
+            doc.cropState.box = TransformBox(rect: CanvasMenuModel.fit(ratio: ratio, in: canvas))
             return true
         }
         switch id {

@@ -223,6 +223,7 @@ extension PSHarness {
         await view()
         await panels()
         await editAndSelect(photo.id)
+        await contextMenus(photo.id)
         await isolation()
         await filters(photo.id)
 
@@ -654,6 +655,67 @@ extension PSHarness {
         await press("right shift+right")
         check("→ ⇧→", "nudge 1 + 10 px", abs((active?.content.transform?.x ?? 0) - x - 11) < 0.01)
         await press("cmd+z cmd+z")
+    }
+
+    /// The canvas right-click menus (Chrome/CanvasContextMenu.swift): built for the state, chosen
+    /// items act, and a real right-click / ⌃-click opens them without touching the document.
+    func contextMenus(_ photo: UUID) async {
+        let d = doc
+        if d.transformState.isActive { d.cancelTransform() }
+        d.deselect()
+        d.select([photo])
+        session.tool = .move
+        MoveToolSettings.showTransformControls = true
+        guard let box = d.transformBoxForSelection() else { check("context menus", "photo has a box", false); return }
+        let c = box.center
+        func titles(_ p: CGPoint) -> [String] { CanvasContextMenuProbe.menu(d, session: session, at: p).items.filter { !$0.isSeparator }.map(\.title) }
+        func pick(_ t: String, _ p: CGPoint) -> Bool { CanvasContextMenuProbe.pick(t, doc: d, session: session, at: p) }
+        let transformMenu = ["Free Transform", "Scale", "Rotate", "Skew", "Distort", "Perspective", "Warp", "Content-Aware Scale",
+                             "Rotate 180°", "Rotate 90° Clockwise", "Rotate 90° Counter Clockwise", "Flip Horizontal", "Flip Vertical"]
+        check("right-click (Move, in the box)", "Free Transform menu", titles(c) == transformMenu, "\(titles(c))")
+        check("… ▸ Skew", "Free Transform in Skew mode", pick("Skew", c) && d.transformState.session?.mode == .skew)
+        let r = await CanvasContextMenuProbe.rightClick(d, at: c)
+        check("right-click (Free Transform)", "the menu opens, nothing changes", r.hasPrefix("menu opened (13 items: Free Transform") && r.hasSuffix("document unchanged"), r)
+        check("… ▸ Rotate 180°", "the box turns", pick("Rotate 180°", c) && abs(abs(d.transformState.session?.box.rotation ?? 0) - 180) < 0.5)
+        check("… ▸ Distort", "mode switches", pick("Distort", c) && d.transformState.session?.mode == .distort)
+        await press("esc")
+        check("Esc", "transform cancelled", !d.transformState.isActive)
+        // outside the box: the layers under the pointer
+        let outside = CGPoint(x: 3, y: 3)
+        let under = d.document.hitTestAll(outside).compactMap { d.document.layer($0)?.name }
+        if !box.contains(outside) {
+            check("right-click (Move, outside)", "layer picker lists the layers under the pointer", titles(outside) == under && under.contains("Background"), "\(titles(outside))")
+            check("… ▸ Background", "selects it", pick("Background", outside) && active?.name == "Background")
+        }
+        d.select([photo])
+        // selection tools
+        session.tool = .rectMarquee
+        d.selectAll()
+        let sel = CanvasContextMenuProbe.menu(d, session: session, at: c).items
+        check("right-click (Marquee, selection)", "Deselect ⌘D first, Content-Aware Fill… last",
+              sel.first?.title == "Deselect" && sel.first?.shortcut?.symbol == "⌘D" && sel.first?.enabled == true && sel.last?.title == "Content-Aware Fill…")
+        check("… ▸ Deselect", "no selection", pick("Deselect", c) && d.selection == nil)
+        check("right-click (Marquee, none)", "Select All / Reselect", Array(titles(c).prefix(2)) == ["Select All", "Reselect"])
+        check("… ▸ Reselect", "selection back", pick("Reselect", c) && d.selection != nil)
+        let layers = d.document.allLayers.count
+        check("… ▸ Layer via Copy", "a new layer", pick("Layer via Copy", c) && d.document.allLayers.count == layers + 1)
+        d.undo()
+        d.deselect()
+        d.select([photo])
+        // painting tools: the brush preset picker, nothing painted
+        session.tool = .brush
+        let b = await CanvasContextMenuProbe.rightClick(d, at: c, control: true)
+        check("⌃-click (Brush)", "brush preset picker, nothing painted", b == "brush preset picker shown; document unchanged", b)
+        PSBrushPicker.close()
+        // crop ratios
+        session.tool = .crop
+        check("right-click (Crop) ▸ 1 : 1", "square crop box", pick("1 : 1 (Square)", c) && d.cropState.box.map { abs($0.width - $0.height) < 0.5 } == true)
+        check("… ▸ Reset", "crop box gone", pick("Reset", c) && !d.cropState.isActive)
+        // zoom tool
+        session.tool = .zoom
+        check("right-click (Zoom) ▸ 200%", "zoom 200%", pick("200%", c) && d.zoomLabel == "200%", d.zoomLabel)
+        d.fitOnScreen()
+        session.tool = .move
     }
 
     /// Lightroom mode never sees Photoshop's keys and vice versa.
