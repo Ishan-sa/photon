@@ -492,7 +492,34 @@ public struct GradientFill: Codable, Equatable, Hashable, Sendable {
     /// Percent, 100 = the gradient spans the canvas.
     public var scale: Double = 100
     public var reverse = false
+    /// Gradient Editor (GradientEditing.swift): each colour segment's midpoint (0.05…0.95 of the
+    /// way between its stops, in location order; missing = 0.5), and opacity stops with their own
+    /// locations (when set they replace `opacities`).
+    public var midpoints: [Double] = []
+    public var opacityStops: [GradientOpacityStop] = []
     public init() {}
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        stops = (try? c.decodeIfPresent([GradientStop].self, forKey: .stops)) ?? [GradientStop(0, .black), GradientStop(1, .white)]
+        opacities = (try? c.decodeIfPresent([Double].self, forKey: .opacities)) ?? []
+        style = (try? c.decodeIfPresent(GradientStyle.self, forKey: .style)) ?? .linear
+        angle = (try? c.decodeIfPresent(Double.self, forKey: .angle)) ?? 90
+        scale = (try? c.decodeIfPresent(Double.self, forKey: .scale)) ?? 100
+        reverse = (try? c.decodeIfPresent(Bool.self, forKey: .reverse)) ?? false
+        midpoints = (try? c.decodeIfPresent([Double].self, forKey: .midpoints)) ?? []
+        opacityStops = (try? c.decodeIfPresent([GradientOpacityStop].self, forKey: .opacityStops)) ?? []
+    }
+}
+
+/// A Gradient Editor opacity stop: opacity 0…1 at a location 0…1, and the midpoint (0.05…0.95)
+/// of the segment to its right.
+public struct GradientOpacityStop: Codable, Equatable, Hashable, Sendable {
+    public var location: Double
+    public var opacity: Double
+    public var midpoint: Double = 0.5
+    public init(_ location: Double, _ opacity: Double, midpoint: Double = 0.5) {
+        self.location = location; self.opacity = opacity; self.midpoint = midpoint
+    }
 }
 
 public struct FillContent: Codable, Equatable, Hashable, Sendable {
