@@ -326,7 +326,7 @@ struct SmartFilterDialogView: View {
             HStack {
                 Text("Mode:").frame(width: 70, alignment: .leading)
                 Picker("", selection: $state.filter.blend) {
-                    ForEach(PhotonCore.BlendMode.allCases, id: \.self) { m in Text(m.label).tag(m) }
+                    BlendModePickerItems()
                 }
                 .labelsHidden()
                 .frame(width: 160)

@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 161 checks).
 
-Rows: 152 — works 95, fixed 10, new feature 39, not applicable 8
+Rows: 153 — works 95, fixed 10, new feature 40, not applicable 8
 
 ## Tools
 
@@ -126,7 +126,8 @@ Rows: 152 — works 95, fixed 10, new feature 39, not applicable 8
 | ⇧1–0 | Layer Fill 10%…100% | works |  |
 | ⇧+ / ⇧− | Next Blend Mode / Previous Blend Mode | new feature | On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too. |
 | ⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y | 16 blend modes | new feature | On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too. |
-| ⇧⌥A / ⇧⌥W / ⇧⌥J / ⇧⌥L / ⇧⌥V / ⇧⌥Z / ⇧⌥I / ⇧⌥Q | Linear Burn, Linear Dodge, Vivid Light, Linear Light, Hard Mix, Pin Light, Dissolve | not applicable | Photon's compositor has Photoshop's 16 core modes only; these keys do nothing. |
+| ⇧⌥I, A, W, V, J, Z, L | 7 blend modes | new feature | On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too. |
+| ⇧⌥Q / ⇧⌥R | Behind / Clear (painting tools) | not applicable | Photoshop's brush-only modes; Photon's brushes have no blend mode, so these keys do nothing. |
 | / | Lock Transparent Pixels | new feature | Toggles the lock on the selected layers. |
 
 ## Masks (Layers panel gestures)

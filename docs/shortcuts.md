@@ -235,7 +235,8 @@ Keys in Lightroom mode never fire in Photoshop mode, and vice versa.
 | ⇧1–0 | Layer Fill 10%–100% |
 | ⇧+ / ⇧− | Next / previous blend mode |
 | ⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y | Blend modes: Normal, Multiply, Screen, Overlay, Soft Light, Hard Light, Color Dodge, Color Burn, Darken, Lighten, Difference, Exclusion, Hue, Saturation, Color, Luminosity |
-| ⇧⌥A / ⇧⌥W / ⇧⌥J / ⇧⌥L / ⇧⌥V / ⇧⌥Z / ⇧⌥I / ⇧⌥Q | Linear Burn, Linear Dodge, Vivid Light, Linear Light, Hard Mix, Pin Light, Dissolve, … |
+| ⇧⌥I, A, W, V, J, Z, L | Blend modes: Dissolve, Linear Burn, Linear Dodge (Add), Vivid Light, Linear Light, Pin Light, Hard Mix |
+| ⇧⌥Q / ⇧⌥R | Behind / Clear (painting tools) |
 | / | Lock transparent pixels |
 
 ### Masks (Layers panel gestures)

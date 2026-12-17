@@ -38,8 +38,12 @@ struct PSShortcutLogicTests {
     }
 
     @Test func blendCycleFollowsPhotoshopsMenu() {
-        #expect(PSBlendCycle.next(.normal, by: 1, group: false) == .darken)
+        #expect(PSBlendCycle.next(.normal, by: 1, group: false) == .dissolve)
+        #expect(PSBlendCycle.next(.dissolve, by: 1, group: false) == .darken)
         #expect(PSBlendCycle.next(.darken, by: 1, group: false) == .multiply)
+        #expect(PSBlendCycle.next(.colorBurn, by: 1, group: false) == .linearBurn)
+        #expect(PSBlendCycle.next(.hardMix, by: 1, group: false) == .difference)
+        #expect(PSBlendCycle.next(.divide, by: 1, group: false) == .hue)
         #expect(PSBlendCycle.next(.normal, by: -1, group: false) == .luminosity)        // wraps
         #expect(PSBlendCycle.next(nil, by: 1, group: true) == .normal)                 // Pass Through first for groups
         #expect(PSBlendCycle.next(.normal, by: -1, group: true) == nil)

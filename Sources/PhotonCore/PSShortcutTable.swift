@@ -132,7 +132,16 @@ public enum PSShortcutTable {
         ("n", "normal"), ("m", "multiply"), ("s", "screen"), ("o", "overlay"), ("f", "softLight"), ("h", "hardLight"),
         ("d", "colorDodge"), ("b", "colorBurn"), ("k", "darken"), ("g", "lighten"), ("e", "difference"), ("x", "exclusion"),
         ("u", "hue"), ("t", "saturation"), ("c", "color"), ("y", "luminosity"),
+        // the rest of Photoshop's keyed modes (Darker/Lighter Color, Subtract and Divide have none)
+        ("i", "dissolve"), ("a", "linearBurn"), ("w", "linearDodge"), ("v", "vividLight"), ("j", "linearLight"),
+        ("z", "pinLight"), ("l", "hardMix"),
     ]
+
+    /// The docs/shortcuts.md row of a ⇧⌥ blend letter (the first 16 share one row, the rest another).
+    static func blendRow(_ letter: String) -> String {
+        (blendLetters.firstIndex { $0.letter == letter } ?? 0) >= 16
+            ? "⇧⌥I, A, W, V, J, Z, L" : "⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y"
+    }
 
     public static func entry(_ id: String) -> PSShortcut? { byID[id] }
 
@@ -289,23 +298,17 @@ public enum PSShortcutTable {
         e("layer.blendPrevious", "Layer", "Previous Blend Mode", ["shift+-"], row: "⇧+ / ⇧−", .new, blendNote),
     ] + blendLetters.map { b in
         e("layer.blend.\(b.mode)", "Layer", "Blend Mode: \(blendTitle(b.mode))", ["shift+opt+\(b.letter)"],
-          row: "⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y", .new, blendNote)
+          row: blendRow(b.letter), .new, blendNote)
     } + [
-        e("layer.blendExtra", "Layer", "Linear Burn, Linear Dodge, Vivid Light, Linear Light, Hard Mix, Pin Light, Dissolve",
-          ["shift+opt+a", "shift+opt+w", "shift+opt+j", "shift+opt+l", "shift+opt+v", "shift+opt+z", "shift+opt+i", "shift+opt+q"],
-          row: "⇧⌥A / ⇧⌥W / ⇧⌥J / ⇧⌥L / ⇧⌥V / ⇧⌥Z / ⇧⌥I / ⇧⌥Q", .notApplicable,
-          "Photon's compositor has Photoshop's 16 core modes only; these keys do nothing."),
+        e("layer.blendExtra", "Layer", "Behind / Clear (painting tools)", ["shift+opt+q", "shift+opt+r"],
+          row: "⇧⌥Q / ⇧⌥R", .notApplicable,
+          "Photoshop's brush-only modes; Photon's brushes have no blend mode, so these keys do nothing."),
         e("layer.lockTransparency", "Layer", "Lock Transparent Pixels", ["/"], row: "/", .new, "Toggles the lock on the selected layers."),
     ]
 
     static let blendNote = "On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too."
 
-    static func blendTitle(_ mode: String) -> String {
-        ["normal": "Normal", "multiply": "Multiply", "screen": "Screen", "overlay": "Overlay", "softLight": "Soft Light",
-         "hardLight": "Hard Light", "colorDodge": "Color Dodge", "colorBurn": "Color Burn", "darken": "Darken", "lighten": "Lighten",
-         "difference": "Difference", "exclusion": "Exclusion", "hue": "Hue", "saturation": "Saturation", "color": "Color",
-         "luminosity": "Luminosity"][mode] ?? mode
-    }
+    static func blendTitle(_ mode: String) -> String { BlendMode(rawValue: mode)?.label ?? mode }
 
     static func digits(shift: Bool) -> [String] { (0...9).map { (shift ? "shift+" : "") + String($0) } }
 
