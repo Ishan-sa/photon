@@ -76,6 +76,8 @@ final class LibraryModel {
     var selectedGuide: Int?
     var alert: String?
     var exportSheet = false
+    /// Ratings, flags, colour labels and the Library Filter (Library/LibraryCatalog.swift).
+    let catalog = LibraryCatalog()
 
     /// Preview source for the current photo (proxy-backed).
     private(set) var source: SourceImage?
@@ -174,6 +176,7 @@ final class LibraryModel {
                 watcher = FolderWatcher { [weak self] in
                     self?.reloadChangedSidecars()
                     self?.refreshVirtualCopies()
+                    self?.reloadLibraryMetadata()
                 }
             }
             watcher?.watch(Set(found.map { $0.master.deletingLastPathComponent().standardizedFileURL }))
@@ -183,7 +186,8 @@ final class LibraryModel {
             source = nil
             gestureStart = nil
             saveFailureShown = false
-            select(found.first?.id, extend: false)
+            loadLibraryMetadata()
+            select(visibleItems.first?.id, extend: false)
             loadThumbnails()
         }
     }
@@ -266,10 +270,15 @@ final class LibraryModel {
         if id == nil { source = nil } else { loadSource() }
     }
 
+    /// ← →: the previous or next photo the Library Filter shows.
     func step(_ delta: Int) {
-        guard let cur = currentID, let i = items.firstIndex(where: { $0.id == cur }) else { return }
-        let j = min(max(i + delta, 0), items.count - 1)
-        if j != i { select(items[j].id) }
+        let shown = visibleItems
+        guard let cur = currentID, let i = shown.firstIndex(where: { $0.id == cur }) else {
+            if let first = shown.first { select(first.id) }
+            return
+        }
+        let j = min(max(i + delta, 0), shown.count - 1)
+        if j != i { select(shown[j].id) }
     }
 
     private func loadSource() {

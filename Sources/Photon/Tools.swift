@@ -31,7 +31,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .zoom: "Z"
         case .rotateView: "R"
         case .crop: "C"
-        case .guides: "U"
+        case .guides: "⇧T"
         case .remove: "Q"
         case .heal: "J"
         case .clone: "S"

@@ -131,6 +131,35 @@ private func touch(_ dir: URL, _ names: [String]) {
         #expect(LibraryEdit.rating(1).apply(to: full) == LibraryMetadata(rating: 1, flag: .pick, label: .yellow))
     }
 
+    @Test func keysFollowLightroom() {
+        #expect(LibraryEdit.forKey(29) == .rating(0) && LibraryEdit.forKey(20) == .rating(3) && LibraryEdit.forKey(23) == .rating(5))
+        #expect(LibraryEdit.forKey(85) == .rating(3))                             // keypad 3
+        #expect(LibraryEdit.forKey(22) == .toggleLabel(.red) && LibraryEdit.forKey(26) == .toggleLabel(.yellow))
+        #expect(LibraryEdit.forKey(28) == .toggleLabel(.green) && LibraryEdit.forKey(25) == .toggleLabel(.blue))
+        #expect(LibraryEdit.forKey(30) == .raiseRating && LibraryEdit.forKey(33) == .lowerRating)
+        #expect(LibraryEdit.forKey(35) == .flag(.pick) && LibraryEdit.forKey(7) == .flag(.reject) && LibraryEdit.forKey(32) == .flag(.none))
+        #expect(LibraryEdit.forKey(50) == .togglePick)
+        #expect(LibraryEdit.forKey(126, command: true) == .raiseFlag && LibraryEdit.forKey(125, command: true) == .lowerFlag)
+        #expect(LibraryEdit.forKey(20, command: true) == nil)                     // ⌘3 isn't a rating
+        // the tool in use keeps its keys
+        #expect(LibraryEdit.forKey(30, brushSizing: true) == nil && LibraryEdit.forKey(7, maskPainting: true) == nil)
+        #expect(LibraryEdit.forKey(11) == nil)                                    // B: a tool
+        #expect(LibraryEdit.raiseRating.repeats && !LibraryEdit.togglePick.repeats && !LibraryEdit.rating(2).repeats)
+    }
+
+    @Test func aKeyActsOnTheWholeSelection() {
+        let selection = [LibraryMetadata(rating: 1, label: .red), LibraryMetadata(rating: 4, flag: .reject), LibraryMetadata(label: .red)]
+        #expect(LibraryEdit.rating(3).apply(toAll: selection).map(\.rating) == [3, 3, 3])
+        #expect(LibraryEdit.raiseRating.apply(toAll: selection).map(\.rating) == [2, 5, 1])
+        #expect(LibraryEdit.flag(.pick).apply(toAll: selection).allSatisfy { $0.flag == .pick })
+        // 6 on a mixed selection sets red everywhere; on an all-red one it clears
+        let red = LibraryEdit.toggleLabel(.red).apply(toAll: selection)
+        #expect(red.allSatisfy { $0.label == .red })
+        #expect(LibraryEdit.toggleLabel(.red).apply(toAll: red).allSatisfy { $0.label == .none })
+        // the rest of each photo's metadata stays its own
+        #expect(red.map(\.rating) == [1, 4, 0] && red[1].flag == .reject)
+    }
+
     @Test func toastMessages() {
         #expect(LibraryEdit.rating(3).message(result: LibraryMetadata(rating: 3), count: 1) == "Rating set to 3 stars")
         #expect(LibraryEdit.raiseRating.message(result: LibraryMetadata(rating: 1), count: 1) == "Rating set to 1 star")

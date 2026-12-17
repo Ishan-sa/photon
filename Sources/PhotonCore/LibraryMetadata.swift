@@ -99,6 +99,53 @@ public enum LibraryEdit: Equatable, Sendable {
         return m
     }
 
+    /// The change on every target at once (the selected photos): toggles look at all of them.
+    public func apply(toAll list: [LibraryMetadata]) -> [LibraryMetadata] {
+        list.map { apply(to: $0, all: list) }
+    }
+
+    /// Lightroom Classic's key for a change (docs/shortcuts.md): 0–5 rating, ] / [ up and down,
+    /// P pick, X reject, U unflag, ` toggle pick, ⌘↑ / ⌘↓ flag up and down, 6–9 red, yellow, green,
+    /// blue (top row or keypad). `brushSizing`: [ ] size the brush in use instead; `maskPainting`:
+    /// X swaps the mask brush's paint instead. ⇧ (set and move on) is the caller's.
+    public static func forKey(_ keyCode: UInt16, command: Bool = false, brushSizing: Bool = false, maskPainting: Bool = false) -> LibraryEdit? {
+        if command {
+            switch keyCode {
+            case 126: return .raiseFlag
+            case 125: return .lowerFlag
+            default: return nil
+            }
+        }
+        if let n = digit(keyCode) {
+            switch n {
+            case 0...5: return .rating(n)
+            case 6: return .toggleLabel(.red)
+            case 7: return .toggleLabel(.yellow)
+            case 8: return .toggleLabel(.green)
+            default: return .toggleLabel(.blue)
+            }
+        }
+        switch keyCode {
+        case 30: return brushSizing ? nil : .raiseRating        // ]
+        case 33: return brushSizing ? nil : .lowerRating        // [
+        case 35: return .flag(.pick)                             // P
+        case 7: return maskPainting ? nil : .flag(.reject)       // X
+        case 32: return .flag(.none)                             // U
+        case 50: return .togglePick                              // `
+        default: return nil
+        }
+    }
+
+    /// The number on a top-row or keypad digit key.
+    static func digit(_ keyCode: UInt16) -> Int? {
+        let row: [UInt16: Int] = [29: 0, 18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9]
+        let pad: [UInt16: Int] = [82: 0, 83: 1, 84: 2, 85: 3, 86: 4, 87: 5, 88: 6, 89: 7, 91: 8, 92: 9]
+        return row[keyCode] ?? pad[keyCode]
+    }
+
+    /// Changes holding the key repeats (the others fire once per press).
+    public var repeats: Bool { [.raiseRating, .lowerRating, .raiseFlag, .lowerFlag].contains(self) }
+
     /// Lightroom's on-canvas message after the change ("Rating set to 3 stars", "Flag as Pick").
     public func message(result: LibraryMetadata, count: Int) -> String {
         let text: String
