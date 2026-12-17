@@ -265,7 +265,7 @@ struct LiquifyCanvas: NSViewRepresentable {
 
     func updateNSView(_ v: LiquifyCanvasNSView, context: Context) {
         // read what the drawing depends on, so SwiftUI redraws when it changes
-        _ = (model.rendered, model.backdrop, model.loaded, model.mesh, model.hover, model.zoom, model.pan, model.tool,
+        _ = (model.rendered, model.meshOverlay, model.backdrop, model.loaded, model.mesh, model.hover, model.zoom, model.pan, model.tool,
              model.brush, model.spaceHand, model.showMesh, model.meshSize, model.showMask, model.showImage, model.showBackdrop,
              model.backdropOpacity, model.backdropInFront, model.preview, model.altDown)
         v.model = model
@@ -352,14 +352,7 @@ final class LiquifyCanvasNSView: NSView {
             ctx.draw(mask, in: CGRect(origin: .zero, size: mr.size))
             ctx.restoreGState()
         }
-        if m.showMesh {
-            let p = CGMutablePath()
-            p.addPath(m.meshPath(), transform: toView)
-            ctx.addPath(p)
-            ctx.setLineWidth(0.6)
-            ctx.setStrokeColor(NSColor(white: 0.55, alpha: 0.9).cgColor)
-            ctx.strokePath()
-        }
+        if m.showMesh { image(m.meshOverlay) }
         // brush outline
         if m.tool.isBrush, !m.spaceHand, let h = m.hover {
             let p = m.toView(h), d = max(2, m.brush.size * s)

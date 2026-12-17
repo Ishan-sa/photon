@@ -227,7 +227,7 @@ public struct LiquifyMesh: Equatable, Hashable, Sendable {
                 CGPoint(x: q.x - side.dx * w, y: q.y - side.dy * w)
             }
         case .twirlClockwise:
-            let a = (alt ? -1.0 : 1.0) * 0.12 * rate * pressure
+            let a = (alt ? -1.0 : 1.0) * 0.08 * rate * pressure
             compose(at: p, radius: R, brush: brush) { q, w in
                 let t = -a * w
                 let dx = q.x - p.x, dy = q.y - p.y

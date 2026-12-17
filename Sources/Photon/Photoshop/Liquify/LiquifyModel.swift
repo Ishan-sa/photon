@@ -26,8 +26,8 @@ import PhotonCore
 
     // View options
     var showImage = true
-    var showMesh = false
-    var meshSize = 1                  // 0 small, 1 medium, 2 large
+    var showMesh = false { didSet { if showMesh != oldValue { render() } } }
+    var meshSize = 1 { didSet { if meshSize != oldValue { render() } } }    // 0 small, 1 medium, 2 large
     var showMask = true
     var showBackdrop = false
     var backdropOpacity: Double = 50
@@ -39,6 +39,9 @@ import PhotonCore
     private(set) var input: CIImage?
     private(set) var original: CGImage?
     private(set) var rendered: CGImage?
+    /// Show Mesh: a grid through the mesh nodes, warped by the same kernel (exact, unlike lines
+    /// through moved nodes).
+    private(set) var meshOverlay: CGImage?
     private(set) var backdrop: CGImage?
     private(set) var loaded = false
     @ObservationIgnored private var rendering = false
@@ -117,12 +120,19 @@ import PhotonCore
         rendering = true
         dirty = false
         let m = mesh, f = frame, renderer = doc.renderer, cs = doc.document.canvas.colorSpace
+        let every = showMesh ? meshEvery : 0
         Task {
-            let img = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            let (img, grid) = await Task.detached(priority: .userInitiated) { () -> (CGImage?, CGImage?) in
                 let out = LiquifyRender.apply(m, to: input, frame: f, extent: input.extent)
-                return renderer.cgImage(out, colorSpace: cs)
+                var grid: CGImage?
+                if every > 0, let g = Self.gridImage(m, frame: f, extent: input.extent, every: every) {
+                    let warped = LiquifyRender.apply(m, to: CIImage(cgImage: g), frame: f, extent: input.extent)
+                    grid = renderer.cgImage(warped, colorSpace: cs)
+                }
+                return (renderer.cgImage(out, colorSpace: cs), grid)
             }.value
             rendered = img
+            meshOverlay = grid
             rendering = false
             if dirty { render() }
         }
@@ -272,10 +282,35 @@ import PhotonCore
 
     func fit() { zoom = nil; pan = .zero }
 
-    /// The deformed mesh lines (every few nodes), document px, for Show Mesh.
+    /// Grid lines every this many nodes (Mesh Size: small, medium, large).
+    private var meshEvery: Int {
+        let n = max(mesh.cols, mesh.rows)
+        return max(1, [n / 64, n / 32, n / 16][min(max(meshSize, 0), 2)])
+    }
+
+    /// The unwarped grid: lines through every `every`th node over `frame` (working space, y up).
+    nonisolated static func gridImage(_ m: LiquifyMesh, frame f: CGRect, extent: CGRect, every: Int) -> CGImage? {
+        let w = Int(extent.width), h = Int(extent.height)
+        guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.translateBy(x: -extent.minX, y: -extent.minY)
+        ctx.setStrokeColor(CGColor(gray: 0.75, alpha: 0.8))
+        ctx.setLineWidth(max(1, min(f.width, f.height) / 1400))
+        let cw = f.width / CGFloat(m.cols - 1), ch = f.height / CGFloat(m.rows - 1)
+        var i = 0
+        while i < m.cols { let x = f.minX + CGFloat(i) * cw; ctx.move(to: CGPoint(x: x, y: f.minY)); ctx.addLine(to: CGPoint(x: x, y: f.maxY)); i += every }
+        var j = 0
+        while j < m.rows { let y = f.maxY - CGFloat(j) * ch; ctx.move(to: CGPoint(x: f.minX, y: y)); ctx.addLine(to: CGPoint(x: f.maxX, y: y)); j += every }
+        ctx.strokePath()
+        return ctx.makeImage()
+    }
+
+    /// The deformed mesh lines (every few nodes), document px: an approximation (the CLI's
+    /// description and tests; the workspace draws `meshOverlay`).
     func meshPath() -> CGPath {
         let m = mesh
-        let every = max(1, [m.cols / 60, m.cols / 30, m.cols / 15][min(max(meshSize, 0), 2)])
+        let every = meshEvery
         let sx = meshRect.width / m.width, sy = meshRect.height / m.height
         func at(_ i: Int, _ j: Int) -> CGPoint {
             // where the content at the node went (the backward map, inverted to first order)
