@@ -65,6 +65,8 @@ final class DocumentModel: Identifiable {
         let id = UUID()
         let label: String
         let document: PhotonDocument
+        /// The selection in this state (selections aren't in the file, but undo restores them).
+        var selection: Mask? = nil
     }
     /// States before each step, oldest first; `steps[i].label` names the change that followed it.
     private(set) var undoStack: [Step] = []
@@ -74,6 +76,7 @@ final class DocumentModel: Identifiable {
     static let historyLimit = 50
     @ObservationIgnored private var gestureStart: PhotonDocument?
     @ObservationIgnored private var gestureLabel: String?
+    @ObservationIgnored private var gestureSelection: Mask?
 
     init(document: PhotonDocument, package: DocumentPackage, fileURL: URL?) {
         self.document = document
@@ -103,13 +106,13 @@ final class DocumentModel: Identifiable {
         var d = document
         body(&d)
         guard d != document else { return }
-        if gestureStart == nil { push(label: label, before: document) } else if gestureLabel == nil { gestureLabel = label }
+        if gestureStart == nil { push(label: label, before: document, selection: selection) } else if gestureLabel == nil { gestureLabel = label }
         document = d
     }
 
     /// Changes during a drag or slider; `endGesture` records them as one step.
     func beginGesture(label: String? = nil) {
-        if gestureStart == nil { gestureStart = document; gestureLabel = label }
+        if gestureStart == nil { gestureStart = document; gestureLabel = label; gestureSelection = selection }
     }
 
     /// Live edit inside a gesture (no history entry of its own).
@@ -125,11 +128,18 @@ final class DocumentModel: Identifiable {
         gestureStart = nil
         let l = label ?? gestureLabel ?? "Edit"
         gestureLabel = nil
-        if start != document { push(label: l, before: start) }
+        if start != document { push(label: l, before: start, selection: gestureSelection) }
     }
 
-    private func push(label: String, before: PhotonDocument) {
-        undoStack.append(Step(label: label, document: before))
+    /// A selection change as its own History step (the document is unchanged). `before` is the
+    /// selection to go back to on undo.
+    func recordSelectionStep(label: String, before: Mask?) {
+        guard before != selection else { return }
+        push(label: label, before: document, selection: before)
+    }
+
+    private func push(label: String, before: PhotonDocument, selection sel: Mask?) {
+        undoStack.append(Step(label: label, document: before, selection: sel))
         if undoStack.count > Self.historyLimit {
             openingState = undoStack.removeFirst().document
         }
@@ -143,15 +153,17 @@ final class DocumentModel: Identifiable {
 
     func undo() {
         guard let s = undoStack.popLast() else { return }
-        redoStack.append(Step(label: s.label, document: document))
+        redoStack.append(Step(label: s.label, document: document, selection: selection))
         document = s.document
+        if s.selection != selection { selection = s.selection }
         dropMissingSelection()
     }
 
     func redo() {
         guard let s = redoStack.popLast() else { return }
-        undoStack.append(Step(label: s.label, document: document))
+        undoStack.append(Step(label: s.label, document: document, selection: selection))
         document = s.document
+        if s.selection != selection { selection = s.selection }
         dropMissingSelection()
     }
 
