@@ -350,7 +350,7 @@ enum DocProbe {
 
         let mcp = Set(Tools.all.map(\.name))
         for name in ["photon_doc_new", "photon_doc_info", "photon_doc_add_layer", "photon_doc_set", "photon_doc_mask", "photon_doc_vector_mask",
-                     "photon_doc_arrange", "photon_doc_canvas", "photon_doc_render", "photon_doc_export"] {
+                     "photon_doc_clip", "photon_doc_path", "photon_doc_arrange", "photon_doc_canvas", "photon_doc_render", "photon_doc_export"] {
             #expect(mcp.contains(name), "\(name)")
         }
         #expect(Tools.commandOnly.allSatisfy { !mcp.contains($0.name) && Tools.command($0.command) != nil })

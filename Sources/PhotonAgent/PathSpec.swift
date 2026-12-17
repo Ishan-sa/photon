@@ -122,6 +122,9 @@ public enum PathSpec {
             lastCubic = c2
         }
 
+        guard case .command(let first)? = tokens.first, first == "M" || first == "m" else {
+            throw AgentError.badArgument("SVG path “\(d)” must start with M.")
+        }
         while !tokens.isEmpty {
             if case .command(let c) = tokens.first! {
                 tokens.removeFirst()
