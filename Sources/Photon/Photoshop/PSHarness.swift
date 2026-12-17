@@ -24,7 +24,10 @@ import PhotonCore
         await shapes(a, session: s)
         await painting(a, session: s)
         await styles(a, session: s)
+        await smartFilters(a, session: s)
+        await patterns(a, session: s)
         await cameraRaw(a, session: s)
+        await selectAndMask(a, session: s)
         await chrome(a, session: s)
         if let d = s.active {
             print("ps-doc:", d.title, "\(d.document.canvas.width)x\(d.document.canvas.height)",

@@ -1,0 +1,86 @@
+import Foundation
+import Testing
+@testable import PhotonAgent
+@testable import PhotonCore
+
+/// `doc filter` / photon_doc_filter: smart filters from the command line and MCP.
+@Suite struct DocFilterToolsTests {
+    init() { _ = Sandbox.ready }
+
+    func cli(_ argv: [String]) async throws -> JSON {
+        let (tool, args) = try CLI.parse(argv)
+        return try await tool.call(args).json
+    }
+
+    func layer(_ url: URL) throws -> DocLayer {
+        try #require(try DocumentPackage(directory: url).read().allLayers.first { $0.canHaveSmartFilters })
+    }
+
+    @Test func addListSetMoveRemoveRoundTrip() async throws {
+        let dir = Sandbox.dir(), photo = Sandbox.photo(dir, "p.jpg", w: 96, h: 64)
+        let r0 = try await cli(["doc", "new", "--from", photo.path])
+        let url = URL(fileURLWithPath: try #require(r0["doc"]?.string))
+        let name = try layer(url).name
+
+        var r = try await cli(["doc", "filter", url.path, name, "add", "gaussian", "radius=4"])
+        #expect(r["filters"]?.array?.count == 1)
+        #expect(r["filters"]?.array?.first?["values"]?["radius"] == "4.0")
+        #expect(r["filterMask"]?["enabled"] == true, "Photoshop adds a white filter mask with the first filter")
+        _ = try await cli(["doc", "filter", url.path, name, "add", "unsharp-mask", "amount=80", "radius=1.5", "threshold=2"])
+        _ = try await cli(["doc", "filter", url.path, name, "add", "add-noise", "amount=10%,distribution=gaussian", "mono=on"])
+        var l = try layer(url)
+        #expect(l.filters.map(\.kind) == [.gaussianBlur, .unsharpMask, .addNoise])
+        #expect(l.filters[1].value("amount") == 80 && l.filters[1].value("radius") == 1.5 && l.filters[1].value("threshold") == 2)
+        #expect(l.filters[2].value("distribution") == 1 && l.filters[2].value("mono") == 1)
+
+        // set: values, eye and blending options
+        _ = try await cli(["doc", "filter", url.path, name, "set", "1", "radius=6", "opacity=50%", "blend=screen"])
+        _ = try await cli(["doc", "filter", url.path, name, "set", "3", "enabled=off"])
+        l = try layer(url)
+        #expect(l.filters[0].value("radius") == 6 && l.filters[0].opacity == 0.5 && l.filters[0].blend == .screen)
+        #expect(!l.filters[2].enabled)
+
+        // move and list
+        _ = try await cli(["doc", "filter", url.path, name, "move", "1", "3"])
+        r = try await cli(["doc", "filter", url.path, name])
+        #expect(r["filters"]?.array?.map { $0["kind"]?.string ?? "" } == ["unsharp-mask", "add-noise", "gaussian-blur"])
+
+        // the filtered render differs from the plain one
+        let doc = try DocumentPackage(directory: url).read()
+        var plain = doc
+        plain.update(l.id) { $0.filters = [] }
+        let renderer = DocumentRenderer(package: DocumentPackage(directory: url))
+        let a = renderer.cgImage(renderer.render(doc, scale: 1), colorSpace: doc.canvas.colorSpace)
+        let b = renderer.cgImage(renderer.render(plain, scale: 1), colorSpace: doc.canvas.colorSpace)
+        #expect(a?.dataProvider?.data as Data? != b?.dataProvider?.data as Data?)
+
+        // the filter mask
+        r = try await cli(["doc", "filter", url.path, name, "mask", "hide"])
+        #expect(r["filterMask"]?["base"] == 0)
+        r = try await cli(["doc", "filter", url.path, name, "mask", "disable"])
+        #expect(r["filterMask"]?["enabled"] == false)
+
+        // remove, MCP, errors, clear
+        r = try await cli(["doc", "filter", url.path, name, "remove", "2"])
+        #expect(r["filters"]?.array?.count == 2)
+        r = try await Sandbox.call("photon_doc_filter", ["doc": .string(url.path), "layer": .string(name), "action": "add",
+                                                          "kind": "motion-blur", "set": ["angle": 30, "distance": 20]])
+        #expect(r["filters"]?.array?.last?["values"]?["distance"] == "20")
+        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "add", "oil-paint"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "add", "gaussian", "wobble=3"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "remove", "9"]) }
+        _ = try await cli(["doc", "filter", url.path, name, "clear"])
+        l = try layer(url)
+        #expect(l.filters.isEmpty && l.filterMask == nil)
+    }
+
+    @Test func fillAndAdjustmentLayersRefuseFilters() async throws {
+        let url = Sandbox.dir().appendingPathComponent("f.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "40", "--height", "40", "--replace"])
+        _ = try await cli(["doc", "add-layer", url.path, "--fill", "#3366cc", "--name", "Box"])
+        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, "Box", "add", "gaussian"]) }
+        _ = try await cli(["doc", "add-layer", url.path, "--paint", "--name", "Paint"])
+        let r = try await cli(["doc", "filter", url.path, "Paint", "add", "find-edges"])
+        #expect(r["filters"]?.array?.count == 1)
+    }
+}

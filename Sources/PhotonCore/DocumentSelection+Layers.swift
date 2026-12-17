@@ -127,7 +127,7 @@ extension DocumentSelection {
     /// layer that got it.
     @discardableResult
     public static func paintFill(_ area: Mask, color: RGB, opacity: Double, layer id: UUID?, in d: inout PhotonDocument,
-                                 package: DocumentPackage) throws -> UUID {
+                                 package: DocumentPackage, pattern: PatternFill? = nil) throws -> UUID {
         var target: DocLayer
         var isNew = false
         if let id, let l = d.layer(id), case .paint = l.content, l.locks.canPaint {
@@ -137,7 +137,8 @@ extension DocumentSelection {
             isNew = true
         }
         let space = DocumentMaskSpace(layer: target, in: d, linked: true)
-        let fill = PaintFill(color: color, area: try mask(area, in: space, canvas: d.size, package: package), opacity: min(max(opacity, 0), 1))
+        let fill = PaintFill(color: color, area: try mask(area, in: space, canvas: d.size, package: package), opacity: min(max(opacity, 0), 1),
+                             pattern: pattern)
         func add(_ c: LayerContent) -> LayerContent {
             guard case .paint(var p) = c else { return c }
             p.items.append(.fill(fill))

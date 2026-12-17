@@ -74,13 +74,15 @@ enum AISelectKind: String, CaseIterable {
 final class MaskPaintToolHandler: CanvasToolHandler {
     static let shared = MaskPaintToolHandler()
 
-    private enum Target { case mask(UUID), erase(UUID), paint(UUID, erase: Bool) }
+    private enum Target { case mask(UUID), erase(UUID), paint(UUID, erase: Bool), filterMask(UUID) }
     private var target: Target?
     private var space: DocumentMaskSpace?
     private var points: [CGPoint] = []
     private var label = ""
     private var startView: CGPoint = .zero
     private var gradientLayer: UUID?
+    /// The gradient goes into the layer's filter mask (smart filters).
+    private var gradientFilter = false
 
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         target = nil; gradientLayer = nil
@@ -149,12 +151,13 @@ final class MaskPaintToolHandler: CanvasToolHandler {
         let t: Target
         switch layer.content {
         case .adjustment: t = .mask(layer.id)
+        case _ where doc.targetsFilterMask: t = .filterMask(layer.id)      // smart filters: the targeted filter mask
         case _ where doc.targetsMask: t = .mask(layer.id)
         case .image where erasing: t = .erase(layer.id)
         case .paint: t = .paint(layer.id, erase: erasing)
         default: t = .mask(layer.id)
         }
-        if case .mask = t {} else if !layer.locks.canPaint {
+        if case .mask = t {} else if case .filterMask = t {} else if !layer.locks.canPaint {
             session.alert = "“\(layer.name)” has its pixels locked."; return
         }
         target = t
@@ -178,6 +181,20 @@ final class MaskPaintToolHandler: CanvasToolHandler {
             }
             if let l = doc.document.layer(id) { space = DocumentMaskSpace(layer: l, in: doc.document) }
             doc.targetsMask = true
+        case .filterMask(let id):
+            // the filter mask paints like a layer mask, in its own space (linked or canvas)
+            let colour = erasing ? session.background : session.foreground
+            let (op, strength) = DocumentMasks.paint(colour)
+            let snapshot = doc.document
+            let pts = points
+            doc.live { d in
+                d.update(id) { l in
+                    if l.filterMask == nil { l.filterMask = LayerMask(Mask(base: 1)) }
+                    let sp = DocumentMaskSpace(layer: l, in: snapshot, linked: l.filterMask!.linked)
+                    l.filterMask!.mask.items.append(MaskItem(op, .stroke(Self.stroke(pts, sp, session, strength: strength))))
+                }
+            }
+            if let l = doc.document.layer(id) { space = DocumentMaskSpace(layer: l, in: doc.document, linked: l.filterMask?.linked ?? true) }
         case .erase(let id):
             guard let l = doc.document.layer(id) else { return }
             let sp = DocumentMaskSpace(layer: l, in: doc.document, linked: true)
@@ -215,6 +232,13 @@ final class MaskPaintToolHandler: CanvasToolHandler {
                     s.points = Self.stroke(pts, sp, session, strength: 1).points
                     lm.mask.items[i].shape = .stroke(s)
                     l.mask = lm
+                }
+            case .filterMask(let id):
+                d.update(id) { l in
+                    guard var fm = l.filterMask, let i = fm.mask.items.indices.last, case .stroke(var s) = fm.mask.items[i].shape else { return }
+                    s.points = Self.stroke(pts, sp, session, strength: 1).points
+                    fm.mask.items[i].shape = .stroke(s)
+                    l.filterMask = fm
                 }
             case .erase(let id):
                 d.update(id) { l in
@@ -254,6 +278,19 @@ final class MaskPaintToolHandler: CanvasToolHandler {
             gradientLayer = layer.id
             doc.beginGesture(label: "Gradient Tool")
             let fg = session.foreground, bg = session.background
+            gradientFilter = doc.targetsFilterMask && layer.filterMask != nil
+            if gradientFilter {                                    // smart filters: the targeted filter mask
+                var fl = layer; fl.mask = layer.filterMask
+                let shape = gradientShape(start, end, layer: fl, doc: doc)
+                doc.live { d in
+                    d.update(layer.id) { l in
+                        var fm = l.filterMask ?? LayerMask(Mask(base: 1))
+                        DocumentMasks.appendGradient(shape, foreground: fg, background: bg, to: &fm.mask)
+                        l.filterMask = fm
+                    }
+                }
+                return
+            }
             let shape = gradientShape(start, end, layer: layer, doc: doc)
             doc.live { d in
                 DocumentModel.makeMaskable(&d, layer.id)
@@ -267,6 +304,18 @@ final class MaskPaintToolHandler: CanvasToolHandler {
             return
         }
         guard let id = gradientLayer, let layer = doc.document.layer(id) else { return }
+        if gradientFilter {
+            var fl = layer; fl.mask = layer.filterMask
+            let shape = gradientShape(start, end, layer: fl, doc: doc)
+            doc.live { d in
+                d.update(id) { l in
+                    guard var fm = l.filterMask, !fm.mask.items.isEmpty else { return }
+                    fm.mask.items[fm.mask.items.count - 1].shape = shape
+                    l.filterMask = fm
+                }
+            }
+            return
+        }
         let shape = gradientShape(start, end, layer: layer, doc: doc)
         doc.live { d in
             d.update(id) { l in

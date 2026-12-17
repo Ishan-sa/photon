@@ -17,12 +17,27 @@ struct Filmstrip: View {
         Set(model.items.map { $0.master.deletingLastPathComponent().standardizedFileURL })
     }
 
+    /// The filmstrip's entries the Library Filter lets through (documents count as unrated, unflagged).
+    private var entries: [FilmstripEntry] {
+        docs.arrange(model.visibleItems, onlyMatching: model.openedPhotos != nil).filter { entry in
+            if case .document(let d) = entry { return model.catalog.showsDocument(named: d.name) }
+            return true
+        }
+    }
+
     var body: some View {
+        VStack(spacing: 0) {
+            LibraryFilterBar(model: model)
+            strip
+        }
+    }
+
+    private var strip: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: true) {
                 LazyHStack(spacing: 6) {
                     // documents made in Photoshop mode sit beside their photo (only theirs when single photos were opened)
-                    ForEach(docs.arrange(model.items, onlyMatching: model.openedPhotos != nil)) { entry in
+                    ForEach(entries) { entry in
                         switch entry {
                         case .photo(let item): photo(item)
                         case .document(let d): document(d)
@@ -46,7 +61,7 @@ struct Filmstrip: View {
     private func photo(_ item: PhotoItem) -> some View {
         Thumb(item: item, image: model.thumbnails[item.id], isCurrent: item.id == model.currentID && docs.selected == nil,
               isSelected: model.selection.contains(item.id), isEdited: model.isEdited(item.id),
-              size: thumbSize, showsName: showsNames)
+              metadata: model.metadata(item.id), size: thumbSize, showsName: showsNames)
             .id(item.id)
             .draggable(item.id)          // drop on the Reference View pane
             .onTapGesture {
@@ -55,6 +70,8 @@ struct Filmstrip: View {
                 model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
             }
             .contextMenu {
+                LibraryPhotoMenus(model: model) { if !model.selection.contains(item.id) { model.select(item.id) } }
+                Divider()
                 Button("Edit in Photoshop Mode") {
                     if model.currentID != item.id { model.select(item.id) }
                     DocumentSession.shared.editInPhotoshop(from: model)
@@ -127,6 +144,8 @@ private struct Thumb: View {
     let isCurrent: Bool
     let isSelected: Bool
     let isEdited: Bool
+    /// Rating, flag and colour label (Library/LibraryViews.swift draws them).
+    let metadata: LibraryMetadata
     let size: CGSize
     let showsName: Bool
 
@@ -141,6 +160,7 @@ private struct Thumb: View {
                     }
                 }
                 .frame(width: size.width, height: size.height)
+                .modifier(LibraryBadges(metadata: metadata, compact: !showsName, starsTrailing: item.isVirtualCopy))
                 if let badge = item.badge {
                     Text(badge).font(.system(size: 8, weight: .bold)).padding(.horizontal, 4).padding(.vertical, 1)
                         .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 3)).foregroundStyle(.white)

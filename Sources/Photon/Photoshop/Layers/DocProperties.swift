@@ -52,9 +52,14 @@ struct DocLayerProperties: View {
                     Spacer()
                     Text("\(i.pixelWidth) × \(i.pixelHeight)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                Button("Edit in Camera Raw…") { CameraRawWindow.open(layer: layer.id, in: doc) }
-                    .controlSize(.small)
-                    .help("Filter ▸ Camera Raw Filter (⇧⌘A): this layer's own develop settings")
+                if LinkedAssets.holdsDocument(i) {                                          // linked agent: a nested document
+                    Button("Edit Contents") { doc.editContents(layer.id) }.controlSize(.small)
+                        .help("Opens the smart object's document in a tab; saving it updates this layer")
+                } else {
+                    Button("Edit in Camera Raw…") { CameraRawWindow.open(layer: layer.id, in: doc) }
+                        .controlSize(.small)
+                        .help("Filter ▸ Camera Raw Filter (⇧⌘A): this layer's own develop settings")
+                }
             case .paint, .text:
                 if layer.isBackground { backgroundSection } else { TransformFields(doc: doc, layer: layer) }
             case .shape:
@@ -237,6 +242,8 @@ struct FillEditor: View {
                              set: { v in var n = g; n.scale = v; set(.gradient(n), label: label) }, end: { doc.endGesture() })
             }
             Toggle("Reverse", isOn: bind.reverse).controlSize(.small)
+        case .pattern(let p):                                                                    // patterns agent
+            PatternFillEditor(doc: doc, layer: layer, pattern: p)
         }
     }
 }
@@ -300,7 +307,8 @@ struct DocMaskSection: View {
         }), range: 0...250, step: 0.1, decimals: 1, suffix: "px")
         Text("REFINE").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
         HStack {
-            Button("Select and Mask…") {}.disabled(true).help("Comes in a later phase")
+            Button("Select and Mask…") { onLayer { SelectAndMask.open(doc, maskOf: layer.id) } }
+                .help("Refine this mask's edge in the Select and Mask workspace (⌥⌘R)")
             Button("Color Range…") { onLayer { doc.openColorRangeForMask() } }
             Button("Invert") { onLayer { doc.invertMask() } }
         }

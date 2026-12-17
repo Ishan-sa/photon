@@ -45,6 +45,7 @@ enum ShapePaint: Equatable {
         case nil: self = .none
         case .solid(let c)?: self = .solid(c)
         case .gradient(let g)?: self = .gradient(g)
+        case .pattern?: self = .none                       // patterns agent: shapes don't offer pattern fills yet
         }
     }
 

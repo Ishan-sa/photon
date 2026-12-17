@@ -116,6 +116,10 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     public var styles: [LayerStyle] = []
     /// Blending Options ▸ Blend If; nil = everything blends.
     public var blendIf: BlendIf?
+    /// Smart Filters, applied in order (see SmartFilterModel.swift); empty = none.
+    public var filters: [SmartFilter] = []
+    /// The Smart Filters' mask (where the filters show); nil = everywhere.
+    public var filterMask: LayerMask?
     public var content: LayerContent
 
     public init(_ content: LayerContent, name: String? = nil) {
@@ -140,6 +144,8 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
         vectorMask = try? c.decodeIfPresent(VectorMask.self, forKey: .vectorMask)
         styles = (try? c.decodeIfPresent(LossyArray<LayerStyle>.self, forKey: .styles))?.values ?? []
         blendIf = try? c.decodeIfPresent(BlendIf.self, forKey: .blendIf)
+        filters = (try? c.decodeIfPresent(LossyArray<SmartFilter>.self, forKey: .filters))?.values ?? []
+        filterMask = try? c.decodeIfPresent(LayerMask.self, forKey: .filterMask)
     }
 
     public var isGroup: Bool { if case .group = content { return true }; return false }
@@ -181,7 +187,7 @@ public enum LayerContent: Codable, Equatable, Sendable {
         case .image: "Image"
         case .paint: "Layer"
         case .adjustment(let a): a.kind.label
-        case .fill(let f): f.kind.isGradient ? "Gradient Fill" : "Color Fill"
+        case .fill(let f): f.kind.isGradient ? "Gradient Fill" : f.kind.isPattern ? "Pattern Fill" : "Color Fill"
         case .text(let t): String(t.plainText.prefix(24)).isEmpty ? "Text" : String(t.plainText.prefix(24))
         case .shape: "Shape"
         case .group: "Group"
@@ -320,6 +326,12 @@ public struct ImageContent: Codable, Equatable, Sendable {
     public var transform: LayerTransform
     /// Eraser strokes, normalised to the layer's own content (non-destructive erasing).
     public var erase: [BrushStroke] = []
+    /// A linked smart object (File ▸ Place Linked…): the file on disk it shows instead of an
+    /// embedded asset (absolute path). nil = embedded. See LinkedAssets.swift.
+    public var linkedPath: String?
+    /// The linked file's (or a nested document's) modification date when the layer last read it;
+    /// a newer file on disk updates the layer.
+    public var linkedModified: Date?
 
     public init(assetID: String, originalName: String? = nil, settings: EditSettings = EditSettings(),
                 pixelWidth: Int, pixelHeight: Int, transform: LayerTransform) {
@@ -366,7 +378,11 @@ public struct PaintFill: Codable, Equatable, Hashable, Sendable {
     public var color: RGB
     public var area: Mask
     public var opacity: Double = 1
-    public init(color: RGB, area: Mask, opacity: Double = 1) { self.color = color; self.area = area; self.opacity = opacity }
+    /// Fill with a pattern instead of the colour (Edit ▸ Fill ▸ Pattern, the Paint Bucket's Pattern source).
+    public var pattern: PatternFill?
+    public init(color: RGB, area: Mask, opacity: Double = 1, pattern: PatternFill? = nil) {
+        self.color = color; self.area = area; self.opacity = opacity; self.pattern = pattern
+    }
 }
 
 /// A Gradient tool drag on a paint layer: Photoshop's gradient from `start` to `end`
@@ -483,7 +499,10 @@ public struct FillContent: Codable, Equatable, Hashable, Sendable {
     public enum Kind: Codable, Equatable, Hashable, Sendable {
         case solid(RGB)
         case gradient(GradientFill)
+        /// A Pattern fill layer (Pattern.swift).
+        case pattern(PatternFill)
         public var isGradient: Bool { if case .gradient = self { return true }; return false }
+        public var isPattern: Bool { if case .pattern = self { return true }; return false }
     }
     public var kind: Kind
     public init(_ kind: Kind) { self.kind = kind }

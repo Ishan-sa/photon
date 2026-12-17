@@ -355,16 +355,17 @@ extension DocumentModel {
         case .success(let m?): area = m
         }
         let color = session.foreground, opacity = s.bucketOpacity / 100, pkgRef = package
+        let pattern = PatternUI.shared.bucketFill(into: package)          // patterns agent: Source: Pattern
         var filled: UUID?
         change(label: "Paint Bucket") { d in
             switch target {
             case .mask:
                 if let id = layer { try? DocumentSelection.fillMask(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef); filled = id }
             case .pixels(let id):
-                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef)
+                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef, pattern: pattern)
             default:
                 // the Background, a smart object…: a new pixel layer above it
-                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer, in: &d, package: pkgRef)
+                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer, in: &d, package: pkgRef, pattern: pattern)
             }
         }
         if case .mask = target { targetsMask = true } else if let filled { selectedLayerIDs = [filled]; targetsMask = false }
