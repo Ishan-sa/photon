@@ -286,6 +286,34 @@ Mask specs are written like this:
 
 Put `-` in front of a spec to subtract it.
 
+### Photoshop-mode documents
+
+`photon-cli doc …` and the `photon_doc_*` MCP tools work on `.photon` documents: a canvas with a stack of layers. Each change saves `document.json` and a fresh `preview.jpg`, so a document open in Photon reloads with it. Name a layer by its id, its exact name, or `#n` in Layers-panel order (`#1` is the top row, and a group's layers follow it). `photon-cli doc --help` lists every command.
+
+| MCP tool | `photon-cli doc` command | What it does |
+| --- | --- | --- |
+| `photon_doc_new` | `doc new <out.photon> --width W --height H [--background white\|black\|transparent\|#hex] [--ppi n]`, or `doc new --from <photo>` | A blank document (or a preset), or one made from a photo with its edits |
+| `photon_doc_info` | `doc info <doc> [layer]` | The canvas and layer tree as JSON; with a layer, all of it (develop settings included) |
+| `photon_doc_add_layer` | `doc add-layer <doc> --image <file> \| --adjustment <kind> [--json params] \| --fill <#hex> \| --paint \| --group [--name n] [--above <layer>] [--in-group <group>]` | Add a layer. Text and shape layers come in phase 3 |
+| `photon_doc_set` | `doc set <doc> <layer> key=value…` | `name`, `visible`, `opacity`, `fill`, `blend`, `clipped`, `transform.x/y/scaleX/scaleY/rotation`, locks, mask switches, `params.<field>` (adjustments) and `develop.<setting>` (image layers, same keys as `set-settings`) |
+| `photon_doc_mask` | `doc mask <doc> <layer> <spec…> [--invert] [--feather px]` | A layer mask: `reveal`, `hide`, `none` or the mask specs below, as fractions of the layer's own content |
+| `photon_doc_vector_mask` | `doc vector-mask <doc> <layer> rect:x,y,w,h \| ellipse:x,y,w,h \| polygon:… \| none` | A vector mask, in canvas px |
+| `photon_doc_arrange` | `doc move-layer <doc> <layer> --above <l> \| --below <l> \| --top \| --bottom \| --into <group>`, `doc group`, `doc ungroup`, `doc delete-layer`, `doc duplicate-layer` | Reorder, group, ungroup, delete and duplicate |
+| `photon_doc_canvas` | `doc canvas-size <doc> --width --height [--anchor]`, `doc image-size <doc> --width \| --height \| --percent`, `doc rotate <doc> cw\|ccw\|180\|flip-h\|flip-v` | Canvas Size, Image Size and Image Rotation |
+| `photon_doc_render` | `doc render <doc> [--size 1024] [--out file]` | An image of the composite, to look at |
+| `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q]` | The flattened document at full size |
+
+```bash
+photon-cli doc new poster.photon --width 1080 --height 1350 --background "#101418"
+photon-cli doc add-layer poster.photon --image photo.jpg
+photon-cli doc set poster.photon "#1" transform.scaleX=0.8 transform.scaleY=0.8 develop.exposure=0.3
+photon-cli doc add-layer poster.photon --adjustment curves --above "#1"
+photon-cli doc mask poster.photon Curves subject --invert
+photon-cli doc render poster.photon --out poster-preview.jpg
+```
+
+AI masks (subject, sky, people…) are saved as recipes; the app works them out and freezes them when it opens the document.
+
 Presets are the same files the app's Presets panel uses (`~/Library/Application Support/Photon/Presets`, or the folder in `PHOTON_PRESETS_DIR`).
 
 Cloud Remove engines use the keys and settings from **Photon ▸ Settings**. The first time a tool reads a key, macOS asks whether it may use the Keychain item.
