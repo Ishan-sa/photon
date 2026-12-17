@@ -104,6 +104,11 @@ public enum DocActionPlayer {
         case .addLayer(let template, let p):
             var l = DocumentLayerOps.freshCopy(template)
             l.name = renumbered(template, in: ctx.doc)
+            // a pixel layer recorded on another canvas (or written by hand) is an empty canvas-sized one here
+            if case .paint(let p) = l.content, p.items.isEmpty, p.bitmapAssetID == nil,
+               p.width != ctx.doc.canvas.width || p.height != ctx.doc.canvas.height {
+                l.content = .paint(PaintContent(width: ctx.doc.canvas.width, height: ctx.doc.canvas.height, transform: .centred(in: ctx.doc.canvas)))
+            }
             try place(l, p, &ctx)
             DocumentLayerOps.normalizeClipping(in: &ctx.doc)
             ctx.active = l.id

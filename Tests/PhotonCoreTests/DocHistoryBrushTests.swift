@@ -97,6 +97,8 @@ struct DocHistoryBrushTests {
         let out = renderer.render(now, scale: 1)
         #expect(px(out, 20, 20) == (255, 0, 0, 255))
         #expect(px(out, 3, 20) == (0, 0, 255, 255))
+        // with that layer active, the next stroke keeps painting it from the composite
+        #expect(try DocHistoryBrush.target(active: id, current: now, source: earlier) == .composite(id))
     }
 
     @Test func refusesWhenTheLayerDidNotExist() throws {

@@ -48,6 +48,9 @@ public enum PanelID {
     public static let paragraph = "paragraph"
     /// Photoshop mode only: the Patterns library (Window ▸ Patterns).
     public static let patterns = "patterns"
+    /// Photoshop mode only: the Info panel (F8) and Actions (⌥F9).
+    public static let info = "info"
+    public static let actions = "actions"
 
     /// Every panel, in the canonical order used when one is reopened into a dock.
     public static let all = [histogram, toolStrip, properties, layers, adjustments, layerProperties, presets,
@@ -63,7 +66,7 @@ public enum PanelID {
 
     /// Photoshop mode's panels. There Properties, Layers, Adjustments and History are the
     /// document's own; Camera Raw sliders only live in Filter ▸ Camera Raw Filter.
-    public static let photoshop = [histogram, properties, layers, adjustments, paths, character, paragraph, patterns, history]
+    public static let photoshop = [histogram, properties, layers, adjustments, paths, character, paragraph, patterns, history, info, actions]
 
     /// Panels that exist only in Lightroom mode (the Develop sliders, presets, snapshots…).
     public static let lightroomOnly = all.filter { !photoshop.contains($0) }

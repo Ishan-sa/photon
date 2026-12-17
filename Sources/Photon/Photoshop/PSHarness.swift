@@ -11,10 +11,12 @@ import PhotonCore
 ///   masks:     --ps-mask reveal|hide  --ps-ai subject|sky|background|people  --ps-mask-overlay
 ///   cameraRaw: --ps-camera-raw (opens the window for the active image layer)
 ///   chrome:    --ps-tool <rawValue>  (plus the existing --mode/--workspace flags)
+///   history/info/actions: --ps-history-*, --ps-action-*, --ps-act-*, --ps-panels, --ps-sampler, --ps-info (History/HistoryHarness.swift)
 @MainActor enum PSHarness {
     static func run(_ a: [String], library: LibraryModel) async {
         let s = DocumentSession.shared
         await files(a, session: s, library: library)
+        await actionsStart(a, session: s)              // history/info/actions: recording starts before the edits
         await psdOpen(a, session: s)
         await layers(a, session: s)
         await transform(a, session: s)
@@ -31,6 +33,7 @@ import PhotonCore
         await cameraRaw(a, session: s)
         await selectAndMask(a, session: s)
         await psdExport(a, session: s)
+        await historyInfoActions(a, session: s)
         await chrome(a, session: s)
         await shortcuts(a, session: s)
         if let d = s.active {

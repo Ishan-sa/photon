@@ -14,14 +14,16 @@ public enum DocActionBatch {
         public var format: ExportOptions.Format = .jpeg
         public var quality = 90
         public var longEdge: Int?
-        /// Keep the documents: `.photon` inputs are saved in place; photos become `.photon`
-        /// documents in `folder` (or beside the photo without one).
+        /// Keep photos as documents: each becomes a `.photon` document in `folder` (or beside the
+        /// photo without one).
         public var saveDocuments = false
+        /// `.photon` inputs are saved in place (Photoshop's Save and Close).
+        public var saveInputDocuments = true
 
         public init(folder: URL? = nil, format: ExportOptions.Format = .jpeg, quality: Int = 90, longEdge: Int? = nil,
-                    saveDocuments: Bool = false) {
+                    saveDocuments: Bool = false, saveInputDocuments: Bool = true) {
             self.folder = folder; self.format = format; self.quality = quality; self.longEdge = longEdge
-            self.saveDocuments = saveDocuments
+            self.saveDocuments = saveDocuments; self.saveInputDocuments = saveInputDocuments
         }
     }
 
@@ -109,7 +111,7 @@ public enum DocActionBatch {
                 try DocActionPlayer.export(ctx.doc, renderer: renderer, format: o.format, quality: o.quality, longEdge: o.longEdge, to: out)
                 r.outputs.append(out)
             }
-            if o.saveDocuments {
+            if isDoc ? o.saveInputDocuments : o.saveDocuments {
                 try package.write(ctx.doc, preview: preview(ctx.doc, renderer: ctx.renderer))
                 package.collectGarbage(keeping: ctx.doc)
                 r.document = package.directory

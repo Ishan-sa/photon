@@ -14,6 +14,8 @@ public enum DocHistoryBrush {
         case layer(UUID)
         /// A new pixel layer at the top, from the source state's composite.
         case newLayer
+        /// A History Brush layer made earlier (only composite strokes on it): more of the same.
+        case composite(UUID)
     }
 
     public enum Refusal: Error, LocalizedError, Equatable {
@@ -32,13 +34,24 @@ public enum DocHistoryBrush {
     /// What painting layer `active` from `source` does: its own pixels when it is a paint layer that
     /// already existed in the source state as a paint layer, else a new layer from the composite.
     public static func target(active: UUID?, current: PhotonDocument, source: PhotonDocument) throws -> Target {
-        if let id = active, let l = current.layer(id), case .paint = l.content {
-            guard let then = source.layer(id) else { throw Refusal.noCorrespondingLayer }
-            if case .paint = then.content { return .layer(id) }
+        let sameCanvas = source.canvas.width == current.canvas.width && source.canvas.height == current.canvas.height
+        if let id = active, let l = current.layer(id), case .paint(let p) = l.content {
+            if let then = source.layer(id), case .paint = then.content { return .layer(id) }
+            if isCompositeLayer(p, canvas: current.canvas) {
+                guard sameCanvas else { throw Refusal.canvasChanged }
+                return .composite(id)
+            }
             throw Refusal.noCorrespondingLayer
         }
-        guard source.canvas.width == current.canvas.width, source.canvas.height == current.canvas.height else { throw Refusal.canvasChanged }
+        guard sameCanvas else { throw Refusal.canvasChanged }
         return .newLayer
+    }
+
+    /// A canvas-sized pixel layer holding only History Brush strokes (one this tool made).
+    static func isCompositeLayer(_ p: PaintContent, canvas: DocCanvas) -> Bool {
+        p.bitmapAssetID == nil && !p.items.isEmpty && p.width == canvas.width && p.height == canvas.height
+            && p.transform == .centred(in: canvas)
+            && p.items.allSatisfy { if case .stroke(let s) = $0 { return s.sourceAssetID != nil }; return false }
     }
 
     /// Paint layer `id` as it was in `source`, drawn at `width`×`height` (the layer's content size
@@ -66,7 +79,7 @@ public enum DocHistoryBrush {
             guard let l = current.layer(id), case .paint(let p) = l.content else { throw Refusal.noCorrespondingLayer }
             guard let img = layerRaster(id, in: source, width: p.width, height: p.height, renderer: renderer) else { throw Refusal.unreadable }
             return try renderer.package.addAsset(image: img)
-        case .newLayer:
+        case .newLayer, .composite:
             return try DocumentLayerOps.renderAsset(source, ids: nil, renderer: renderer)
         }
     }

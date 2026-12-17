@@ -56,6 +56,9 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.saveForWeb")
             }
             .disabled(doc == nil)
+            Menu("Automate") {                                                          // actions agent
+                Button("Batch…") { ActionsBatchDialog.present(action: nil) }
+            }
         }
         CommandGroup(replacing: .printItem) {
             PSMenuItem(id: "file.print")
@@ -337,6 +340,7 @@ struct PSMenus: Commands {
             PSMenuItem(id: "panels.brushSettings")
             PSMenuItem(id: "panels.color", title: "Color…")
             PSMenuItem(id: "panels.layers", title: "Layers")
+            let _ = HistoryBrushToolHandler.installOptionsBar()                         // history agent
             PSMenuItem(id: "panels.info")
             PSMenuItem(id: "panels.actions")
         }

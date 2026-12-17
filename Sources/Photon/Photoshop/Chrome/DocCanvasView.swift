@@ -553,6 +553,7 @@ final class DocCanvasNSView: NSView {
     override func mouseDragged(with e: NSEvent) {
         guard let doc, let session, let d = drag else { return }
         let p = point(e)
+        InfoPointer.shared.move(doc, to: mapping.toCanvas(p))                    // Info panel
         switch d {
         case .pan(let start, let from):
             doc.setPan(CGSize(width: start.width + p.x - from.x, height: start.height + p.y - from.y))
@@ -595,11 +596,13 @@ final class DocCanvasNSView: NSView {
     }
 
     override func mouseMoved(with e: NSEvent) {
+        if let doc { InfoPointer.shared.move(doc, to: mapping.toCanvas(point(e))) }   // Info panel
         guard let doc, let session, navTool == nil, !session.spaceHand else { return }
         handler?.hover(canvasEvent(e), doc: doc, session: session)
     }
 
     override func mouseExited(with e: NSEvent) {
+        InfoPointer.shared.move(nil, to: nil)
         guard let doc, let session else { return }
         handler?.hover(nil, doc: doc, session: session)
     }

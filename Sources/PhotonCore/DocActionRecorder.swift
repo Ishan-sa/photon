@@ -23,9 +23,8 @@ public struct DocActionRecorder: Sendable {
         if let a = activeBefore, let l = before.layer(a), let last = lastActive, last != a, Self.needsActive(cmds) {
             steps.append(DocActionStep(.selectLayer(.named(l.name))))
         }
-        for (i, c) in cmds.enumerated() {
-            steps.append(DocActionStep(title: cmds.count == 1 ? label : (i == 0 ? label : c.summary), c))
-        }
+        // titled by what they do ("Set current layer: Opacity 70%"), the History label for renders
+        for c in cmds { steps.append(DocActionStep(title: c.summary, c)) }
         lastActive = .some(Self.activeAfter(cmds, before: before, after: after, activeBefore: activeBefore))
     }
 

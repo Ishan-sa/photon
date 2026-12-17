@@ -84,6 +84,8 @@ extension CanvasToolHandler {
         case .quickSelection: return QuickSelectionToolHandler.shared
         case .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint: return PenToolHandler.shared
         case .pathSelection, .directSelection: return PathSelectionToolHandler.shared
+        case .historyBrush: return HistoryBrushToolHandler.shared                  // history agent
+        case .colorSampler: return ColorSamplerToolHandler.shared                  // info agent
         default: return nil
         }
     }
