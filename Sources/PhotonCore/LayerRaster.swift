@@ -184,42 +184,59 @@ enum LayerRaster {
 
     /// Room a shape's stroke needs beyond its path bounds, content px.
     static func shapePad(_ s: ShapeContent) -> CGFloat {
-        guard let st = s.stroke, st.width > 0 else { return 1 }
-        switch st.alignment {
-        case .inside: return 1
-        case .center: return CGFloat(st.width) / 2 + 1
-        case .outside: return CGFloat(st.width) + 1
-        }
+        ShapeGeometry.strokeOutset(s.stroke) + 1
     }
 
     /// A shape's fill area (grey) and stroke (encoded RGBA) at `r` px per content px over `rect`.
+    /// Strokes follow the outline of the combined shape: with several components (or path
+    /// operations) each component's stroke is kept only near the combined edge, so overlapping
+    /// and subtracted parts don't leave lines inside or outside the shape.
     static func shape(_ s: ShapeContent, rect: CGRect, r: CGFloat) -> (fill: CGImage?, stroke: CIImage?, w: Int, h: Int) {
         let w = max(1, Int((rect.width * r).rounded(.up))), h = max(1, Int((rect.height * r).rounded(.up)))
         let t = CGAffineTransform(translationX: -rect.minX, y: -rect.minY).concatenating(CGAffineTransform(scaleX: r, y: r))
-        let fill = s.fill == nil ? nil : pathMask(s.path, w: w, h: h, transform: t)
+        let area = pathMask(PathEditing.closedForFill(s.path), w: w, h: h, transform: t)
+        let fill = s.fill == nil ? nil : area
         var stroke: CIImage?
         if let st = s.stroke, st.width > 0, let ctx = rgbaContext(w, h) {
             let toPx = t.concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: CGFloat(h)))
             let path = s.path.applying(toPx).cgPath
             let lw = CGFloat(st.width) * r
-            ctx.setStrokeColor(color(st.color))
-            ctx.setLineJoin(.miter)
-            if !st.dash.isEmpty { ctx.setLineDash(phase: 0, lengths: st.dash.map { CGFloat($0) * lw }) }
-            let inside = pathMask(s.path, w: w, h: h, transform: t)
             let full = CGRect(x: 0, y: 0, width: w, height: h)
+            ctx.setShouldAntialias(true)
+            ctx.setStrokeColor(color(st.color))
+            let join: CGLineJoin = switch st.join ?? .miter { case .miter: .miter; case .round: .round; case .bevel: .bevel }
+            let cap: CGLineCap = switch st.cap ?? .butt { case .butt: .butt; case .round: .round; case .square: .square }
+            ctx.setLineJoin(join)
+            ctx.setLineCap(cap)
+            ctx.setMiterLimit(ShapeGeometry.miterLimit)
+            if !st.dash.isEmpty {
+                // a dot (0 length) needs round or square caps to show
+                if st.dash.contains(0), (st.cap ?? .butt) == .butt { ctx.setLineCap(.round) }
+                ctx.setLineDash(phase: 0, lengths: st.dash.map { max(CGFloat($0) * lw, 0.001) })
+            }
+            let live = s.path.subpaths.filter { $0.nodes.count > 1 }
+            let compound = live.count > 1 || s.path.evenOdd
+            if compound, let area {
+                let (grow, shrink): (CGFloat, CGFloat) = switch st.alignment {
+                case .center: (lw / 2 + 1.5, lw / 2 + 1.5)
+                case .inside: (1, lw + 1.5)
+                case .outside: (lw + 1.5, 1)
+                }
+                if let band = edgeBand(area, grow: grow, shrink: shrink) { ctx.clip(to: full, mask: band) }
+            }
             switch st.alignment {
             case .center:
                 ctx.setLineWidth(lw); ctx.addPath(path); ctx.strokePath()
             case .inside:
                 ctx.saveGState()
-                if let inside { ctx.clip(to: full, mask: inside) }
+                if let area { ctx.clip(to: full, mask: area) }
                 ctx.setLineWidth(lw * 2); ctx.addPath(path); ctx.strokePath()
                 ctx.restoreGState()
             case .outside:
                 ctx.beginTransparencyLayer(auxiliaryInfo: nil)
                 ctx.setLineWidth(lw * 2); ctx.addPath(path); ctx.strokePath()
-                if let inside {
-                    ctx.saveGState(); ctx.clip(to: full, mask: inside)
+                if let area {
+                    ctx.saveGState(); ctx.clip(to: full, mask: area)
                     ctx.setBlendMode(.clear); ctx.fill(full); ctx.restoreGState()
                 }
                 ctx.endTransparencyLayer()
@@ -227,6 +244,18 @@ enum LayerRaster {
             stroke = ctx.makeImage().map(encoded)
         }
         return (fill, stroke, w, h)
+    }
+
+    /// The pixels within `grow` px outside and `shrink` px inside the edge of a grey area mask.
+    static func edgeBand(_ area: CGImage, grow: CGFloat, shrink: CGFloat) -> CGImage? {
+        let img = CIImage(cgImage: area, options: [.colorSpace: NSNull()])
+        let ext = img.extent
+        let dilated = grow > 0.5 ? img.clampedToExtent().applyingFilter("CIMorphologyMaximum", parameters: ["inputRadius": grow]).cropped(to: ext) : img
+        // outside the raster counts as outside the shape when shrinking
+        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: ext.insetBy(dx: -shrink - 2, dy: -shrink - 2))
+        let eroded = shrink > 0.5 ? img.composited(over: black).applyingFilter("CIMorphologyMinimum", parameters: ["inputRadius": shrink]).cropped(to: ext) : img
+        let band = eroded.applyingFilter("CISubtractBlendMode", parameters: [kCIInputBackgroundImageKey: dilated]).cropped(to: ext)
+        return grayCG(band, context: DocumentRenderer.context)
     }
 
     // MARK: Gradients
