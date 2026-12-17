@@ -202,7 +202,9 @@ final class SelectAndMaskModel {
 
     static let rememberKey = "SelectAndMask.remember"
     static let settingsKey = "SelectAndMask.settings"
-    nonisolated(unsafe) static let context = CIContext(options: [.cacheIntermediates: false])
+    /// Blends in gamma-encoded sRGB, as Photoshop's view modes do (75 % on black looks 75 % dark).
+    nonisolated(unsafe) static let context = CIContext(options: [.cacheIntermediates: false,
+                                                                 .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
 
     init(doc: DocumentModel, maskOf layer: UUID?) {
         self.doc = doc
