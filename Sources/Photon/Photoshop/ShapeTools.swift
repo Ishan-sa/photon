@@ -281,8 +281,9 @@ extension PSHarness {
     ///   --ps-shape-tool rectangle|ellipse|polygon|line   (selects the tool)
     ///   --ps-shape-drag x1,y1,x2,y2[:shift|opt]   drives the tool's handler with canvas-px pointer events
     ///   --ps-shape-live k=v   Properties edits on the active shape: w, h, radius, radii (a,b,c,d), sides, star, weight
+    ///   --ps-shape-direct x1,y1,x2,y2 / --ps-shape-move x1,y1,x2,y2   Direct / Path Selection drags on the shape's path
     ///   --ps-shape-rasterize   Layer ▸ Rasterize ▸ Shape
-    ///   --ps-pen-shape   the Pen in Shape mode
+    ///   --ps-pen-shape on|off   the Pen in Shape mode   --ps-shape-pen "x,y;x,y;…[;close][;shift]"   Pen clicks in Shape mode
     static func shapes(_ a: [String], session: DocumentSession) async {
         ShapeToolOptionsBar.install()
         guard let doc = session.active else { return }
@@ -354,6 +355,36 @@ extension PSHarness {
                 for t in stride(from: 0.1, through: 1.0, by: 0.1) {
                     h.drag(ev(n[0] + (n[2] - n[0]) * t, n[1] + (n[3] - n[1]) * t), doc: doc, session: session)
                 }
+                h.up(ev(n[2], n[3]), doc: doc, session: session)
+            case "--ps-shape-pen":
+                // Pen clicks in Shape mode, "x,y;x,y;…[;close]" (⇧ held with a trailing ";shift")
+                for _ in 0..<40 where doc.viewSize.width == 0 { try? await Task.sleep(for: .milliseconds(100)) }
+                o.penShape = true
+                session.tool = .pen
+                var parts = v.split(separator: ";").map(String.init)
+                let shift = parts.last == "shift"
+                if shift { parts.removeLast() }
+                if parts.last == "close", let f = parts.first { parts[parts.count - 1] = f }
+                let m = doc.mapping
+                for (k, part) in parts.enumerated() {
+                    let n = part.split(separator: ",").compactMap { Double($0) }
+                    guard n.count == 2 else { continue }
+                    let c = CGPoint(x: n[0], y: n[1])
+                    let e = CanvasEvent(point: c, viewPoint: m.toView(c), modifiers: shift && k == 0 ? .shift : [])
+                    PenToolHandler.shared.down(e, doc: doc, session: session)
+                    PenToolHandler.shared.up(e, doc: doc, session: session)
+                }
+                doc.pathState.drawing = nil
+            case "--ps-shape-direct", "--ps-shape-move":
+                // Direct Selection / Path Selection drag on the active shape's path, canvas px
+                let n = v.split(separator: ",").compactMap { Double($0) }
+                guard n.count == 4 else { continue }
+                for _ in 0..<40 where doc.viewSize.width == 0 { try? await Task.sleep(for: .milliseconds(100)) }
+                session.tool = arg == "--ps-shape-direct" ? .directSelection : .pathSelection
+                let m = doc.mapping, h = PathSelectionToolHandler.shared
+                func ev(_ x: Double, _ y: Double) -> CanvasEvent { CanvasEvent(point: CGPoint(x: x, y: y), viewPoint: m.toView(CGPoint(x: x, y: y)), modifiers: []) }
+                h.down(ev(n[0], n[1]), doc: doc, session: session)
+                for t in stride(from: 0.1, through: 1.0, by: 0.1) { h.drag(ev(n[0] + (n[2] - n[0]) * t, n[1] + (n[3] - n[1]) * t), doc: doc, session: session) }
                 h.up(ev(n[2], n[3]), doc: doc, session: session)
             case "--ps-shape-live":
                 liveEdit(v, doc: doc)

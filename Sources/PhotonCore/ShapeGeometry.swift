@@ -165,8 +165,25 @@ public enum ShapeGeometry {
         return CGAffineTransform(translationX: -b.minX, y: -b.minY).concatenating(s.transform.affine(content: contentSize(s)))
     }
 
-    /// The shape's outline on the canvas.
-    public static func canvasPath(_ s: ShapeContent) -> VectorPath { s.path.applying(toCanvas(s)) }
+    /// The shape's outline on the canvas. A distorted placement (Skew/Distort/Perspective) maps
+    /// each anchor and handle through its homography (close for curves, exact for corners).
+    public static func canvasPath(_ s: ShapeContent) -> VectorPath {
+        guard s.transform.isDistorted else { return s.path.applying(toCanvas(s)) }
+        let b = s.path.bounds, size = contentSize(s)
+        return map(s.path) { s.transform.toCanvas(CGPoint(x: $0.x - b.minX, y: $0.y - b.minY), content: size) }
+    }
+
+    static func map(_ p: VectorPath, _ f: (CGPoint) -> CGPoint) -> VectorPath {
+        var v = p
+        for i in v.subpaths.indices {
+            for j in v.subpaths[i].nodes.indices {
+                var n = v.subpaths[i].nodes[j]
+                n.anchor = f(n.anchor); n.inHandle = f(n.inHandle); n.outHandle = f(n.outHandle)
+                v.subpaths[i].nodes[j] = n
+            }
+        }
+        return v
+    }
 
     /// Moves the placement so that `p` (path px) lands on `canvas`, keeping rotation and scale.
     public static func place(_ s: inout ShapeContent, contentPoint p: CGPoint, at canvas: CGPoint) {
@@ -183,7 +200,15 @@ public enum ShapeGeometry {
         let A = toCanvas(s)
         guard abs(A.a * A.d - A.b * A.c) > 1e-12 else { return false }
         let old = s.path.applying(CGAffineTransform(translationX: -s.path.bounds.minX, y: -s.path.bounds.minY))
-        let q = p.applying(A.inverted())
+        var q = p.applying(A.inverted())
+        if s.transform.isDistorted {
+            // back through the homography; the distortion stays as it is (approximate if the bounds change)
+            let b = s.path.bounds, size = contentSize(s)
+            q = map(p) { c in
+                let x = s.transform.toContent(c, content: size) ?? c.applying(A.inverted())
+                return CGPoint(x: x.x + b.minX, y: x.y + b.minY)
+            }
+        }
         let nb = q.bounds
         let size = CGSize(width: max(nb.width, 1), height: max(nb.height, 1))
         let centre = CGPoint(x: nb.minX + size.width / 2, y: nb.minY + size.height / 2).applying(A)

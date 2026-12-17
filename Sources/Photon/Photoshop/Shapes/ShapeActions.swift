@@ -95,7 +95,7 @@ extension DocumentModel {
             let area = PathEditing.fillArea(PathEditing.closedForFill(canvasPath), layer: l, in: d)
             d.update(id) { x in
                 guard case .paint(var p) = x.content else { return }
-                p.fills.append(PaintFill(color: color, area: area))
+                p.items.append(.fill(PaintFill(color: color, area: area)))
                 x.content = .paint(p)
             }
         }
