@@ -237,6 +237,7 @@ public enum Tools {
         + DocLiquifyTools.all  // liquify
         + RatingTools.all      // ratings, flags, colour labels
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
+        + ImportTools.all      // import: list a card's photos, copy them (RAW only by default)
         + DocPatternTools.all   // patterns and smart objects
         + DocRefineTools.all    // select and mask: doc refine-mask
         + DocWarpTools.all      // warp
