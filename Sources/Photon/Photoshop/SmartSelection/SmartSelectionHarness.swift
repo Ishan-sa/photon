@@ -1,5 +1,6 @@
 import AppKit
 import PhotonCore
+import SwiftUI
 
 extension PSHarness {
     /// Smart selection flags, run in the order given (coordinates in canvas px):
@@ -10,6 +11,7 @@ extension PSHarness {
     ///   --ps-select-subject  --ps-select-sky  --ps-object-select x,y,w,h
     ///   --ps-color-range #hex[,fuzziness][,invert]  or  highlights|midtones|shadows|skin[,fuzziness]
     ///   --ps-color-range-sheet  --ps-modify-sheet <kind>      open the sheets
+    ///   --ps-smart-sheets-png <file> both sheets drawn side by side in a dark panel (to check their layout)
     ///   --ps-selection-png <file>    the selection as a grey PNG (≤ 2048 px)
     ///   --ps-selection-debug <file>  the composite with everything unselected tinted red
     static func smartSelections(_ a: [String], session: DocumentSession) async {
@@ -80,6 +82,8 @@ extension PSHarness {
             case "--ps-modify-sheet":
                 session.sheet = .modifySelection(arg)
                 try? await Task.sleep(for: .milliseconds(300))
+            case "--ps-smart-sheets-png":
+                await sheetsImage(doc, to: URL(fileURLWithPath: arg))
             case "--ps-selection-png":
                 guard let sel = doc.selection else { print("ps-smart: no selection to write"); continue }
                 let d = doc.document, r = doc.renderer
@@ -91,6 +95,24 @@ extension PSHarness {
             default: break
             }
         }
+    }
+
+    private static func sheetsImage(_ doc: DocumentModel, to url: URL) async {
+        let size = NSSize(width: 900, height: 470)
+        let w = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        w.appearance = NSAppearance(named: .darkAqua)
+        w.contentView = NSHostingView(rootView: HStack(alignment: .top, spacing: 20) {
+            ColorRangeSheet(doc: doc).background(Color(white: 0.17))
+            ModifySelectionSheet(doc: doc, kind: "feather").background(Color(white: 0.17))
+        }.padding(10).frame(width: size.width, height: size.height, alignment: .topLeading).background(Color(white: 0.1)))
+        if let screen = AppDelegate.targetScreen { w.setFrameOrigin(NSPoint(x: screen.visibleFrame.minX + 40, y: screen.visibleFrame.minY + 40)) }
+        w.orderFrontRegardless()
+        try? await Task.sleep(for: .milliseconds(1500))
+        if let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        }
+        w.close()
     }
 
     private static func ms(_ t0: Date) -> String { "\(Int(Date().timeIntervalSince(t0) * 1000)) ms" }
