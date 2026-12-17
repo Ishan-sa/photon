@@ -36,6 +36,23 @@ struct InfoOverlayView: View {
 struct ShortcutsHelpView: View {
     @Bindable var model: LibraryModel
 
+    enum Entry { case header(LRSection), row(LRRow) }
+
+    /// The sections' rows in `count` columns of about the same length (a header never ends a column).
+    static func columns(_ sections: [LRSection], count: Int) -> [[Entry]] {
+        var all: [Entry] = []
+        for s in sections { all.append(.header(s)); all += LRShortcuts.rows.filter { $0.section == s }.map(Entry.row) }
+        let per = Int((Double(all.count) / Double(count)).rounded(.up))
+        var out: [[Entry]] = [[]]
+        for e in all {
+            if out[out.count - 1].count >= per, out.count < count {
+                if case .header? = out[out.count - 1].last { } else { out.append([]) }
+            }
+            out[out.count - 1].append(e)
+        }
+        return out
+    }
+
     var body: some View {
         if model.showShortcutsHelp {
             let sections: [LRSection] = model.module == .library ? [.views, .zoom, .rating, .library, .export] : [.views, .zoom, .develop, .rating, .export]
@@ -48,19 +65,27 @@ struct ShortcutsHelpView: View {
                             Spacer()
                             Text("Lightroom Classic keys · any key closes").font(.caption).foregroundStyle(.secondary)
                         }
-                        LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading),
-                                            GridItem(.flexible(), alignment: .topLeading)], alignment: .leading, spacing: 18) {
-                            ForEach(sections, id: \.self) { s in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(s.rawValue.uppercased()).font(.caption.weight(.semibold)).tracking(0.8).foregroundStyle(.secondary)
-                                    ForEach(LRShortcuts.rows.filter { $0.section == s }, id: \.title) { r in
-                                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                            Text(r.keys.replacingOccurrences(of: "\\`", with: "`")).font(.system(size: 11, weight: .semibold).monospaced())
-                                                .frame(width: 118, alignment: .trailing)
-                                            Text(r.title).font(.system(size: 11)).foregroundStyle(.white.opacity(0.85))
+                        HStack(alignment: .top, spacing: 22) {
+                            ForEach(Array(Self.columns(sections, count: 3).enumerated()), id: \.offset) { _, column in
+                                VStack(alignment: .leading, spacing: 3) {
+                                    ForEach(Array(column.enumerated()), id: \.offset) { _, entry in
+                                        switch entry {
+                                        case .header(let s):
+                                            Text(s.rawValue.uppercased()).font(.caption.weight(.semibold)).tracking(0.8).foregroundStyle(.secondary)
+                                                .padding(.top, 8)
+                                        case .row(let r):
+                                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                                Text(r.keys.replacingOccurrences(of: "\\`", with: "`"))
+                                                    .font(.system(size: 11, weight: .semibold).monospaced())
+                                                    .lineLimit(1).minimumScaleFactor(0.7)
+                                                    .frame(width: 150, alignment: .trailing)
+                                                Text(r.title).font(.system(size: 11)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                                                    .minimumScaleFactor(0.8)
+                                            }
                                         }
                                     }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
                             }
                         }
                     }

@@ -91,7 +91,7 @@ extension LibraryModel {
     func photoInfo(_ item: PhotoItem) -> PhotoInfo {
         if let i = infoCache[item.id] { return i }
         var i = PhotoInfo.read(item.master)
-        i.fileName = item.displayName
+        if let c = item.copyLabel { i.fileName += " (\(c))" }
         infoCache[item.id] = i
         return i
     }
