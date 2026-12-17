@@ -297,6 +297,7 @@ extension PSHarness {
     ///   --ps-apply-mask                       Properties ▸ Apply Mask
     ///   --ps-target layer|mask|vector         ⌘2 / ⌘\ / a click on the vector thumbnail
     ///   --ps-mask-view                        ⌥-click on the active layer's mask thumbnail
+    ///   --ps-mask-panels <out.png>            the layer panels in a window after all that (with --ps-panels-click/drag)
     static func maskGestures(_ a: [String], doc: DocumentModel, session: DocumentSession) async {
         func named(_ n: String) -> UUID? { doc.document.allLayers.last { $0.name == n }?.id }
         func pair(_ v: String) -> (UUID, UUID)? {
@@ -340,7 +341,11 @@ extension PSHarness {
             }
         }
         if a.contains("--ps-mask-view"), let id = doc.activeLayerID { doc.toggleViewMaskOnly(id) }
-        let flags = ["--ps-vector-test", "--ps-mask-link", "--ps-vector-link", "--ps-mask-move", "--ps-mask-copy", "--ps-vector-move",
+        if let out = value(a, "--ps-mask-panels") {
+            // the layer panels after the mask gestures (plays --ps-panels-click / --ps-panels-drag too)
+            await LayersHarnessWindow.snapshot(session: session, to: URL(fileURLWithPath: out), args: a)
+        }
+        let flags = ["--ps-mask-panels", "--ps-vector-test", "--ps-mask-link", "--ps-vector-link", "--ps-mask-move", "--ps-mask-copy", "--ps-vector-move",
                      "--ps-mask-disable", "--ps-vector-disable", "--ps-clip-line", "--ps-apply-mask", "--ps-target", "--ps-mask-view"]
         guard a.contains(where: flags.contains) || a.contains("--ps-clip") else { return }
         for l in doc.document.allLayers {
