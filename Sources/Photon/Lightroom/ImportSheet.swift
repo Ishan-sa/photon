@@ -255,13 +255,17 @@ private struct ImportCell: View {
         }
         .padding(6)
         .frame(maxWidth: .infinity)
-        .background(checked ? Color.white.opacity(0.09) : Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 5))
+        .background(checked && duplicate == nil ? Color.white.opacity(0.09) : Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 5))
         .overlay(alignment: .topLeading) {
-            Image(systemName: checked ? "checkmark.square.fill" : "square")
+            // a suspected duplicate is skipped whatever its check mark says: show it greyed, as Lightroom does
+            let skipped = duplicate != nil
+            Image(systemName: skipped ? "minus.square" : checked ? "checkmark.square.fill" : "square")
                 .font(.system(size: 15))
-                .foregroundStyle(checked ? Color.white : Color.white.opacity(0.5), checked ? Color.accentColor : .clear)
+                .foregroundStyle(skipped ? Color.white.opacity(0.35) : checked ? Color.white : Color.white.opacity(0.5),
+                                 checked && !skipped ? Color.accentColor : .clear)
                 .padding(4)
-                .help(checked ? "Will be imported: click to leave it out (⇧-click for a range)" : "Left out: click to import it")
+                .help(skipped ? "Already in the destination: it won't be copied again (turn off “Don't import suspected duplicates” to copy it anyway)"
+                      : checked ? "Will be imported: click to leave it out (⇧-click for a range)" : "Left out: click to import it")
         }
         .overlay(alignment: .topTrailing) {
             if let badge = item.badge {
