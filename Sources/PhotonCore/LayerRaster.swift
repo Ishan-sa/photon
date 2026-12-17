@@ -205,22 +205,11 @@ enum LayerRaster {
     /// Colour and opacity along a gradient fill as an encoded premultiplied 1-px-high strip.
     static func gradientLUT(_ g: GradientFill) -> CIImage {
         let n = 256
-        let pairs = g.stops.enumerated().map { (i, s) in (s.location, i < g.opacities.count ? g.opacities[i] : 1.0) }
-            .sorted { $0.0 < $1.0 }
-        func opacity(_ t: Double) -> Double {
-            guard let f = pairs.first, let l = pairs.last else { return 1 }
-            if t <= f.0 { return f.1 }
-            if t >= l.0 { return l.1 }
-            for i in 0..<(pairs.count - 1) where t <= pairs[i + 1].0 {
-                let a = pairs[i], b = pairs[i + 1], u = (t - a.0) / max(b.0 - a.0, 1e-9)
-                return a.1 + (b.1 - a.1) * u
-            }
-            return l.1
-        }
         var data = [Float](repeating: 0, count: n * 4)
         for i in 0..<n {
+            // colour and opacity stops with their midpoints (GradientEditing.swift)
             let t = Double(i) / Double(n - 1)
-            let c = LUT.gradient(g.stops, t), a = min(max(opacity(t), 0), 1)
+            let c = g.color(at: t), a = min(max(g.opacity(at: t), 0), 1)
             data[i * 4] = Float(c.r * a); data[i * 4 + 1] = Float(c.g * a); data[i * 4 + 2] = Float(c.b * a); data[i * 4 + 3] = Float(a)
         }
         return CIImage(bitmapData: Data(bytes: data, count: data.count * 4), bytesPerRow: n * 16,

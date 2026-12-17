@@ -150,31 +150,26 @@ struct FXDial: View {
     }
 }
 
-/// A gradient: its preview (a menu of presets) and its two end colours.
+/// A gradient: its preview (click it for the Gradient Editor), a menu of presets, and its two
+/// end colours.
 struct FXGradientPicker: View {
     @Binding var gradient: GradientFill
-
-    struct Preset { let name: String; let stops: [GradientStop]; let opacities: [Double] }
-    static var presets: [Preset] {
-        let fg = DocumentSession.shared.foreground, bg = DocumentSession.shared.background
-        return [
-            Preset(name: "Foreground to Background", stops: [GradientStop(0, fg), GradientStop(1, bg)], opacities: []),
-            Preset(name: "Foreground to Transparent", stops: [GradientStop(0, fg), GradientStop(1, fg)], opacities: [1, 0]),
-            Preset(name: "Black, White", stops: [GradientStop(0, .black), GradientStop(1, .white)], opacities: []),
-            Preset(name: "Violet, Orange", stops: [GradientStop(0, RGB(0.16, 0.04, 0.55)), GradientStop(1, RGB(1, 0.43, 0))], opacities: []),
-            Preset(name: "Blue, Red, Yellow", stops: [GradientStop(0, RGB(0.04, 0, 0.72)), GradientStop(0.5, RGB(1, 0, 0)), GradientStop(1, RGB(1, 0.98, 0))], opacities: []),
-            Preset(name: "Spectrum", stops: [GradientStop(0, RGB(1, 0, 0)), GradientStop(0.17, RGB(1, 1, 0)), GradientStop(0.33, RGB(0, 1, 0)),
-                                             GradientStop(0.5, RGB(0, 1, 1)), GradientStop(0.67, RGB(0, 0, 1)), GradientStop(0.83, RGB(1, 0, 1)),
-                                             GradientStop(1, RGB(1, 0, 0))], opacities: []),
-        ]
-    }
+    @State private var editing = false
 
     var body: some View {
         HStack(spacing: 6) {
             swatch.frame(width: 150, height: 18)
+                .contentShape(Rectangle())
+                .onTapGesture { editing = true }
+                .help("Click to edit the gradient")
+                .popover(isPresented: $editing) { GradientEditorView(gradient: $gradient) }
             Menu {
-                ForEach(Self.presets, id: \.name) { p in
-                    Button(p.name) { gradient.stops = p.stops; gradient.opacities = p.opacities }
+                let fg = DocumentSession.shared.foreground, bg = DocumentSession.shared.background
+                ForEach(GradientPreset.builtIn(foreground: fg, background: bg) + GradientPresetLibrary.shared.saved) { p in
+                    Button(p.name) {
+                        gradient.stops = p.gradient.stops; gradient.opacities = p.gradient.opacities
+                        gradient.midpoints = p.gradient.midpoints; gradient.opacityStops = p.gradient.opacityStops
+                    }
                 }
             } label: {
                 Image(systemName: "chevron.down")
@@ -188,28 +183,31 @@ struct FXGradientPicker: View {
         }
     }
 
-    private func stop(_ i: Int) -> Binding<RGB> {
-        Binding(get: { gradient.stops.indices.contains(i) ? gradient.stops[i].color : .black },
-                set: { if gradient.stops.indices.contains(i) { gradient.stops[i].color = $0 } })
+    /// The first and last stops by location.
+    private func stop(_ n: Int) -> Binding<RGB> {
+        Binding(get: {
+            let s = gradient.sortedStops
+            return n == 0 ? (s.first?.color ?? .black) : (s.last?.color ?? .white)
+        }, set: { c in
+            let order = gradient.stops.indices.sorted { gradient.stops[$0].location < gradient.stops[$1].location }
+            guard let i = n == 0 ? order.first : order.last else { return }
+            gradient.stops[i].color = c
+        })
     }
 
     private var swatch: some View {
-        ZStack {
-            Checkerboard(cell: 4)
-            LinearGradient(stops: gradient.stops.enumerated().map { i, s in
-                let a = i < gradient.opacities.count ? gradient.opacities[i] : 1
-                return Gradient.Stop(color: Color(.sRGB, red: s.color.r, green: s.color.g, blue: s.color.b, opacity: a), location: s.location)
-            }, startPoint: .leading, endPoint: .trailing)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 2))
-        .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(white: 0.4)))
+        FXGradientBar(gradient: gradient)
+            .clipShape(RoundedRectangle(cornerRadius: 2))
+            .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(white: 0.4)))
     }
 }
 
-/// Style, angle, scale and reverse of a gradient (Gradient Overlay, gradient Stroke).
+/// Style, angle, scale and reverse of a gradient (Gradient Overlay, gradient Stroke; a Stroke
+/// also offers Shape Burst).
 struct FXGradientFields: View {
     @Binding var gradient: GradientFill
     @Binding var align: Bool
+    var shapeBurst: Binding<Bool>?
 
     var body: some View {
         FXRow(label: "Gradient:") {
@@ -217,13 +215,40 @@ struct FXGradientFields: View {
             Toggle("Reverse", isOn: $gradient.reverse).toggleStyle(.checkbox)
         }
         FXRow(label: "Style:") {
-            Picker("", selection: $gradient.style) {
-                ForEach(GradientStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            Picker("", selection: Binding(get: { shapeBurst?.wrappedValue == true ? "shapeBurst" : gradient.style.rawValue },
+                                          set: { v in
+                                              if v == "shapeBurst" { shapeBurst?.wrappedValue = true; return }
+                                              shapeBurst?.wrappedValue = false
+                                              if let st = GradientStyle(rawValue: v) { gradient.style = st }
+                                          })) {
+                ForEach(GradientStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0.rawValue) }
+                if shapeBurst != nil { Text("Shape Burst").tag("shapeBurst") }
             }
             .labelsHidden().frame(width: 110)
             Toggle("Align with Layer", isOn: $align).toggleStyle(.checkbox)
         }
-        FXAngle(label: "Angle:", angle: $gradient.angle)
-        FXSlider(label: "Scale:", value: $gradient.scale, range: 10...150, unit: "%")
+        if shapeBurst?.wrappedValue != true {
+            FXAngle(label: "Angle:", angle: $gradient.angle)
+            FXSlider(label: "Scale:", value: $gradient.scale, range: 10...150, unit: "%")
+        }
+    }
+}
+
+/// A pattern from the Patterns library with its scale (and angle), Link with Layer and Snap to
+/// Origin (Pattern Overlay, a pattern Stroke, Bevel's Texture).
+struct FXPatternFields: View {
+    @Binding var pattern: PatternFill
+    var angle = true
+
+    var body: some View {
+        FXRow(label: "Pattern:") {
+            PatternPickerButton(selection: $pattern, size: 26)
+            Text(pattern.name).foregroundStyle(.secondary).lineLimit(1)
+            Button("Snap to Origin") { pattern.snapToOrigin() }.controlSize(.small)
+                .disabled(pattern.offsetX == 0 && pattern.offsetY == 0)
+        }
+        if angle { FXAngle(label: "Angle:", angle: $pattern.angle) }
+        FXSlider(label: "Scale:", value: $pattern.scale, range: 1...1000, unit: "%")
+        FXRow(label: "") { Toggle("Link with Layer", isOn: $pattern.linked).toggleStyle(.checkbox) }
     }
 }

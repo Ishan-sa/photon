@@ -99,6 +99,46 @@ extension DocumentModel {
     func setGlobalLight(angle: Double, altitude: Double) {
         change(label: "Global Light") { $0.globalLightAngle = angle; $0.globalLightAltitude = altitude }
     }
+
+    /// Library patterns the styles use, copied into the document so it renders anywhere.
+    func embedStylePatterns(_ styles: [LayerStyle]) -> [LayerStyle] {
+        styles.contains { !$0.patterns.isEmpty } ? PatternLibrary.shared.embed(styles, into: package) : styles
+    }
+
+    /// Styles panel: a click applies the style to every selected layer that can have styles
+    /// (replacing theirs; `add`, ⇧-click, adds to them).
+    func applyStylePreset(_ p: StylePreset, add: Bool = false) {
+        let ids = selectedLayers.filter { canHaveStyles($0) }.map(\.id)
+        guard !ids.isEmpty else { NSSound.beep(); return }
+        var preset = p
+        preset.styles = embedStylePatterns(p.styles)
+        change(label: "Apply Style") { d in
+            for id in ids { d.update(id) { preset.apply(to: &$0, add: add) } }
+        }
+    }
+
+    /// New Style…: the active layer's styles (and blending options) saved to the Styles panel.
+    @discardableResult
+    func saveStylePreset(name: String, effects: Bool = true, blending: Bool = true) -> StylePreset? {
+        guard let l = activeLayer else { return nil }
+        let n = name.trimmingCharacters(in: .whitespaces)
+        let p = StylePreset(name: n.isEmpty ? "Style \(StylePresetLibrary.shared.saved.count + 1)" : n, from: l, effects: effects, blending: blending)
+        do { try StylePresetLibrary.shared.add(p) } catch { DocumentSession.shared.alert = error.localizedDescription; return nil }
+        StylesPanelModel.shared.reload()
+        return p
+    }
+
+    var canCreateStyleLayers: Bool { activeLayer?.hasActiveStyles == true && canStyleActiveLayer }
+
+    /// Layer ▸ Layer Style ▸ Create Layers: each effect as its own pixel layer.
+    func createLayersFromStyles() {
+        guard let id = activeLayerID, canCreateStyleLayers else { NSSound.beep(); return }
+        var failure: Error?
+        change(label: "Create Layers") { d in
+            do { try LayerStyleLayers.createLayers(id, in: &d, renderer: renderer) } catch { failure = error }
+        }
+        if let failure { DocumentSession.shared.alert = failure.localizedDescription }
+    }
 }
 
 // MARK: - The Layer Style dialog
@@ -209,7 +249,7 @@ final class LayerStyleEditor {
     func ok() {
         // styles only looked at in this session (added, then unchecked) don't stay
         let keep = work.styles.indices.filter { work.styles[$0].enabled || originalKinds.contains($0) }
-        work.styles = keep.map { work.styles[$0] }
+        work.styles = doc.embedStylePatterns(keep.map { work.styles[$0] })
         preview = true
         push()
         finished = true
@@ -252,7 +292,7 @@ struct LayerStyleSheet: View {
                 Color.clear
             }
         }
-        .frame(width: 860, height: 560)
+        .frame(width: 900, height: 620)
         .onAppear {
             guard editor == nil, let e = LayerStyleEditor(doc: doc, layerID: layerID) else { return }
             switch Self.pending {
@@ -272,6 +312,7 @@ extension LayerStyleSheet.Pending: Equatable {}
 struct LayerStyleDialog: View {
     @Bindable var editor: LayerStyleEditor
     let done: (Bool) -> Void
+    @State private var naming = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -306,7 +347,10 @@ struct LayerStyleDialog: View {
                 if idx.isEmpty {
                     styleRow(kind, index: nil)
                 } else {
-                    ForEach(idx, id: \.self) { i in styleRow(kind, index: i, showPlus: i == idx.first) }
+                    ForEach(idx, id: \.self) { i in
+                        styleRow(kind, index: i, showPlus: i == idx.first)
+                        if kind == .bevel { bevelSubRows(i) }
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -348,6 +392,28 @@ struct LayerStyleDialog: View {
         }
     }
 
+    /// Bevel & Emboss's Contour and Texture, indented under it as in Photoshop.
+    @ViewBuilder private func bevelSubRows(_ i: Int) -> some View {
+        if case .bevel(let b) = editor.styles[i] {
+            ForEach([("Contour", b.contourEnabled), ("Texture", b.textureEnabled)], id: \.0) { name, on in
+                row(selected: false) {
+                    HStack(spacing: 6) {
+                        Image(systemName: on ? "checkmark.square.fill" : "square")
+                            .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                        Text(name).font(.system(size: 11))
+                    }
+                    .padding(.leading, 26)
+                } tap: {
+                    guard case .bevel(var x) = editor.styles[i] else { return }
+                    if name == "Contour" { x.contourEnabled.toggle() } else { x.textureEnabled.toggle() }
+                    var st = LayerStyle.bevel(x); st.enabled = editor.styles[i].enabled
+                    editor.setStyle(i, st)
+                    editor.pane = .style(i)
+                }
+            }
+        }
+    }
+
     private func row(selected: Bool, @ViewBuilder _ content: () -> some View, tap: @escaping () -> Void) -> some View {
         content()
             .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
@@ -376,7 +442,19 @@ struct LayerStyleDialog: View {
         VStack(spacing: 10) {
             Button("OK") { done(true) }.keyboardShortcut(.defaultAction).frame(maxWidth: .infinity)
             Button("Cancel") { done(false) }.keyboardShortcut(.cancelAction).frame(maxWidth: .infinity)
-            Button("New Style…") {}.disabled(true).frame(maxWidth: .infinity)
+            Button("New Style…") { naming = true }.frame(maxWidth: .infinity)
+                .popover(isPresented: $naming) {
+                    NewStylePrompt { name, effects, blending in
+                        naming = false
+                        guard let name else { return }
+                        var l = editor.work
+                        l.styles = editor.doc.embedStylePatterns(l.styles.filter(\.enabled))
+                        let p = StylePreset(name: name.isEmpty ? "Style \(StylePresetLibrary.shared.saved.count + 1)" : name,
+                                            from: l, effects: effects, blending: blending)
+                        try? StylePresetLibrary.shared.add(p)
+                        StylesPanelModel.shared.reload()
+                    }
+                }
             Toggle("Preview", isOn: $editor.preview).toggleStyle(.checkbox).font(.system(size: 12))
                 .frame(maxWidth: .infinity, alignment: .leading)
             StylePreviewSwatch(editor: editor)
@@ -403,13 +481,14 @@ struct StylePreviewSwatch: View {
         .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color(white: 0.3)))
     }
 
-    static func render(_ styles: [LayerStyle], light: (Double, Double), with renderer: DocumentRenderer) -> CGImage? {
+    static func render(_ styles: [LayerStyle], light: (Double, Double), with renderer: DocumentRenderer, fill: Double = 1) -> CGImage? {
         var d = PhotonDocument(canvas: DocCanvas(width: 160, height: 160))
         d.globalLightAngle = light.0; d.globalLightAltitude = light.1
         var sq = DocLayer(.shape(ShapeContent(path: .rectangle(CGRect(x: 0, y: 0, width: 90, height: 90), radii: [10, 10, 10, 10]),
                                              fill: FillContent(.solid(RGB(0.62, 0.62, 0.62))), transform: LayerTransform(x: 80, y: 80))))
         // the swatch is small: scale styles down so they read like they do on a layer
         sq.styles = styles.map { $0.scaled(by: 0.6) }
+        sq.fill = fill
         d.layers = [sq]
         return renderer.cgImage(renderer.render(d, scale: 1), colorSpace: .sRGB)
     }
@@ -434,6 +513,7 @@ struct LayerStyleMenuItems: View {
         Button("Clear Layer Style") { doc?.clearLayerStyle() }.disabled(doc?.canClearLayerStyle != true)
         Divider()
         Button("Global Light…") { if let doc { GlobalLightPanel.present(doc) } }.disabled(doc == nil)
+        Button("Create Layers") { doc?.createLayersFromStyles() }.disabled(doc?.canCreateStyleLayers != true)
         Divider()
         let showing = doc?.anyEffectShowing == true
         Button(showing || doc?.hasAnyEffects != true ? "Hide All Effects" : "Show All Effects") { doc?.setAllEffects(visible: !showing) }

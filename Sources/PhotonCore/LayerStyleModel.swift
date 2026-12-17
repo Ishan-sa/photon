@@ -33,6 +33,9 @@ public struct StyleShadow: Codable, Equatable, Hashable, Sendable {
     public var noise: Double = 0
     /// Drop Shadow: hidden under the layer's own pixels (shows when Fill is lowered).
     public var knocksOut = true
+    /// Quality ▸ Contour: reshapes the shadow's fall-off (Linear = as blurred).
+    public var contour = StyleContour.linear
+    public var antiAlias = false
     public init() {}
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -40,6 +43,8 @@ public struct StyleShadow: Codable, Equatable, Hashable, Sendable {
         color = c.lenient(.color, RGB(0, 0, 0))
         blend = c.lenient(.blend, .multiply)
         opacity = c.lenient(.opacity, 0.75)
+        contour = c.lenient(.contour, StyleContour.linear)
+        antiAlias = c.lenient(.antiAlias, false)
         angle = c.lenient(.angle, 120)
         useGlobalLight = c.lenient(.useGlobalLight, false)
         distance = c.lenient(.distance, 5)
@@ -77,6 +82,9 @@ public struct StyleGlow: Codable, Equatable, Hashable, Sendable {
     /// Inner Glow only: from the edge (default) or from the centre.
     public var source: GlowSource = .edge
     public var noise: Double = 0
+    /// Quality ▸ Contour (with Range picking the part of it the glow uses).
+    public var contour = StyleContour.linear
+    public var antiAlias = false
     public init() {}
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -91,7 +99,15 @@ public struct StyleGlow: Codable, Equatable, Hashable, Sendable {
         range = c.lenient(.range, 50)
         source = c.lenient(.source, .edge)
         noise = c.lenient(.noise, 0)
+        contour = c.lenient(.contour, StyleContour.linear)
+        antiAlias = c.lenient(.antiAlias, false)
     }
+}
+
+/// Stroke's Fill Type.
+public enum StrokeFillType: String, Codable, CaseIterable, Sendable {
+    case color, gradient, pattern
+    public var label: String { rawValue.capitalized }
 }
 
 /// Stroke: a crisp outline outside, inside or centred on the layer's edge.
@@ -101,10 +117,18 @@ public struct StyleStroke: Codable, Equatable, Hashable, Sendable {
     public var width: Double = 3
     public var position: StrokeAlignment = .outside
     public var color = RGB(0, 0, 0)
-    /// Fill Type Gradient when set (else Color).
-    public var gradient: GradientFill?
+    /// The gradient for Fill Type Gradient (kept while another type is chosen).
+    public var gradient: GradientFill? {
+        didSet { if gradient != nil, oldValue == nil, fillType == .color { fillType = .gradient } else if gradient == nil, fillType == .gradient { fillType = .color } }
+    }
     /// The gradient spans the layer's bounds (else the canvas).
     public var alignWithLayer = true
+    /// Gradient Style Shape Burst: the gradient runs across the stroke's width, following its shape.
+    public var shapeBurst = false
+    /// The pattern for Fill Type Pattern.
+    public var pattern: PatternFill?
+    /// Color, Gradient or Pattern.
+    public var fillType: StrokeFillType = .color
     public var blend: BlendMode = .normal
     public var opacity: Double = 1
     public init() {}
@@ -118,6 +142,11 @@ public struct StyleStroke: Codable, Equatable, Hashable, Sendable {
         color = c.lenient(.color, RGB(0, 0, 0))
         gradient = c.lenient(.gradient, nil)
         alignWithLayer = c.lenient(.alignWithLayer, true)
+        shapeBurst = c.lenient(.shapeBurst, false)
+        pattern = c.lenient(.pattern, nil)
+        // before Fill Type was stored, a gradient meant Gradient
+        fillType = c.lenient(.fillType, gradient != nil ? .gradient : .color)
+        if fillType == .pattern, pattern == nil { fillType = .color }
         blend = c.lenient(.blend, .normal)
         opacity = c.lenient(.opacity, 1)
     }
@@ -160,13 +189,14 @@ public struct StyleGradientOverlay: Codable, Equatable, Hashable, Sendable {
 }
 
 public enum BevelStyle: String, Codable, CaseIterable, Sendable {
-    case innerBevel, outerBevel, emboss, pillowEmboss
+    case innerBevel, outerBevel, emboss, pillowEmboss, strokeEmboss
     public var label: String {
         switch self {
         case .innerBevel: "Inner Bevel"
         case .outerBevel: "Outer Bevel"
         case .emboss: "Emboss"
         case .pillowEmboss: "Pillow Emboss"
+        case .strokeEmboss: "Stroke Emboss"
         }
     }
 }
@@ -204,6 +234,19 @@ public struct StyleBevel: Codable, Equatable, Hashable, Sendable {
     public var shadowColor = RGB(0, 0, 0)
     public var shadowBlend: BlendMode = .multiply
     public var shadowOpacity: Double = 0.75
+    /// Shading ▸ Gloss Contour: reshapes the lighting (Ring and Cone give a metallic look).
+    public var glossContour = StyleContour.linear
+    public var glossAntiAlias = false
+    /// Elements ▸ Contour: the edge's profile (the height across the bevel), Range 0…100%.
+    public var contourEnabled = false
+    public var contour = StyleContour.linear
+    public var contourAntiAlias = false
+    public var contourRange: Double = 50
+    /// Elements ▸ Texture: a pattern bumps the surface. Depth −1000…1000 %.
+    public var textureEnabled = false
+    public var texture = PatternFill(.paper)
+    public var textureDepth: Double = 100
+    public var textureInvert = false
     public init() {}
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -223,6 +266,63 @@ public struct StyleBevel: Codable, Equatable, Hashable, Sendable {
         shadowColor = c.lenient(.shadowColor, RGB(0, 0, 0))
         shadowBlend = c.lenient(.shadowBlend, .multiply)
         shadowOpacity = c.lenient(.shadowOpacity, 0.75)
+        glossContour = c.lenient(.glossContour, StyleContour.linear)
+        glossAntiAlias = c.lenient(.glossAntiAlias, false)
+        contourEnabled = c.lenient(.contourEnabled, false)
+        contour = c.lenient(.contour, StyleContour.linear)
+        contourAntiAlias = c.lenient(.contourAntiAlias, false)
+        contourRange = c.lenient(.contourRange, 50)
+        textureEnabled = c.lenient(.textureEnabled, false)
+        texture = c.lenient(.texture, PatternFill(.paper))
+        textureDepth = c.lenient(.textureDepth, 100)
+        textureInvert = c.lenient(.textureInvert, false)
+    }
+}
+
+/// Satin: an inner, silky shading from two offset, blurred copies of the layer's shape.
+public struct StyleSatin: Codable, Equatable, Hashable, Sendable {
+    public var enabled = true
+    public var color = RGB(0, 0, 0)
+    public var blend: BlendMode = .multiply
+    public var opacity: Double = 0.5
+    /// Degrees (Satin has no Global Light).
+    public var angle: Double = 19
+    public var distance: Double = 11
+    public var size: Double = 14
+    public var contour = StyleContour.gaussian
+    public var antiAlias = true
+    public var invert = true
+    public init() {}
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = c.lenient(.enabled, true)
+        color = c.lenient(.color, RGB(0, 0, 0))
+        blend = c.lenient(.blend, .multiply)
+        opacity = c.lenient(.opacity, 0.5)
+        angle = c.lenient(.angle, 19)
+        distance = c.lenient(.distance, 11)
+        size = c.lenient(.size, 14)
+        contour = c.lenient(.contour, StyleContour.gaussian)
+        antiAlias = c.lenient(.antiAlias, true)
+        invert = c.lenient(.invert, true)
+    }
+}
+
+/// Pattern Overlay: a pattern from the Patterns library over the layer's shape. Scale, angle,
+/// Link with Layer (`linked`) and the origin live in the pattern.
+public struct StylePatternOverlay: Codable, Equatable, Hashable, Sendable {
+    public var enabled = true
+    public var pattern = PatternFill(.checker)
+    public var blend: BlendMode = .normal
+    public var opacity: Double = 1
+    public init() {}
+    public init(_ pattern: PatternFill) { self.pattern = pattern }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = c.lenient(.enabled, true)
+        pattern = c.lenient(.pattern, PatternFill(.checker))
+        blend = c.lenient(.blend, .normal)
+        opacity = c.lenient(.opacity, 1)
     }
 }
 
@@ -235,12 +335,14 @@ public enum LayerStyle: Codable, Equatable, Hashable, Sendable {
     case colorOverlay(StyleColorOverlay)
     case gradientOverlay(StyleGradientOverlay)
     case bevel(StyleBevel)
+    case satin(StyleSatin)
+    case patternOverlay(StylePatternOverlay)
 }
 
 /// The kinds of layer style, in the Layer Style dialog's order (Photoshop lists the one that
 /// composites on top first).
 public enum LayerStyleKind: String, Codable, CaseIterable, Sendable, Identifiable {
-    case bevel, stroke, innerShadow, innerGlow, colorOverlay, gradientOverlay, outerGlow, dropShadow
+    case bevel, stroke, innerShadow, innerGlow, satin, colorOverlay, gradientOverlay, patternOverlay, outerGlow, dropShadow
     public var id: String { rawValue }
 
     public var label: String {
@@ -253,6 +355,8 @@ public enum LayerStyleKind: String, Codable, CaseIterable, Sendable, Identifiabl
         case .gradientOverlay: "Gradient Overlay"
         case .outerGlow: "Outer Glow"
         case .dropShadow: "Drop Shadow"
+        case .satin: "Satin"
+        case .patternOverlay: "Pattern Overlay"
         }
     }
 
@@ -262,19 +366,21 @@ public enum LayerStyleKind: String, Codable, CaseIterable, Sendable, Identifiabl
         switch self {
         case .dropShadow: 0
         case .outerGlow: 1
-        case .gradientOverlay: 2
-        case .colorOverlay: 3
-        case .innerGlow: 4
-        case .innerShadow: 5
-        case .stroke: 6
-        case .bevel: 7
+        case .patternOverlay: 2
+        case .gradientOverlay: 3
+        case .colorOverlay: 4
+        case .satin: 5
+        case .innerGlow: 6
+        case .innerShadow: 7
+        case .stroke: 8
+        case .bevel: 9
         }
     }
 
     /// Composites under the layer's content.
     public var isBehind: Bool { self == .dropShadow || self == .outerGlow }
     /// Composites over the content, inside its shape.
-    public var isInterior: Bool { [.gradientOverlay, .colorOverlay, .innerGlow, .innerShadow].contains(self) }
+    public var isInterior: Bool { [.patternOverlay, .gradientOverlay, .colorOverlay, .satin, .innerGlow, .innerShadow].contains(self) }
 
     /// Photoshop's defaults for a newly added style.
     public var defaultStyle: LayerStyle {
@@ -287,6 +393,8 @@ public enum LayerStyleKind: String, Codable, CaseIterable, Sendable, Identifiabl
         case .colorOverlay: return .colorOverlay(StyleColorOverlay())
         case .gradientOverlay: return .gradientOverlay(StyleGradientOverlay())
         case .bevel: var x = StyleBevel(); x.useGlobalLight = true; return .bevel(x)
+        case .satin: return .satin(StyleSatin())
+        case .patternOverlay: return .patternOverlay(StylePatternOverlay())
         }
     }
 
@@ -300,6 +408,7 @@ public enum LayerStyleKind: String, Codable, CaseIterable, Sendable, Identifiabl
         case "glow": return .outerGlow
         case "overlay", "color": return .colorOverlay
         case "gradient": return .gradientOverlay
+        case "pattern": return .patternOverlay
         default: return allCases.first { $0.rawValue.lowercased() == k }
         }
     }
@@ -314,6 +423,8 @@ public enum LayerStyleKind: String, Codable, CaseIterable, Sendable, Identifiabl
         case .gradientOverlay: "gradient-overlay"
         case .outerGlow: "outer-glow"
         case .dropShadow: "drop-shadow"
+        case .satin: "satin"
+        case .patternOverlay: "pattern-overlay"
         }
     }
 }
@@ -329,6 +440,8 @@ extension LayerStyle {
         case .colorOverlay: .colorOverlay
         case .gradientOverlay: .gradientOverlay
         case .bevel: .bevel
+        case .satin: .satin
+        case .patternOverlay: .patternOverlay
         }
     }
 
@@ -342,6 +455,8 @@ extension LayerStyle {
             case .colorOverlay(let x): x.enabled
             case .gradientOverlay(let x): x.enabled
             case .bevel(let x): x.enabled
+            case .satin(let x): x.enabled
+            case .patternOverlay(let x): x.enabled
             }
         }
         set {
@@ -354,6 +469,8 @@ extension LayerStyle {
             case .colorOverlay(var x): x.enabled = newValue; self = .colorOverlay(x)
             case .gradientOverlay(var x): x.enabled = newValue; self = .gradientOverlay(x)
             case .bevel(var x): x.enabled = newValue; self = .bevel(x)
+            case .satin(var x): x.enabled = newValue; self = .satin(x)
+            case .patternOverlay(var x): x.enabled = newValue; self = .patternOverlay(x)
             }
         }
     }
@@ -366,7 +483,9 @@ extension LayerStyle {
         case .outerGlow(var x): x.size *= k; return .outerGlow(x)
         case .innerGlow(var x): x.size *= k; return .innerGlow(x)
         case .stroke(var x): x.width *= k; return .stroke(x)
-        case .bevel(var x): x.size *= k; x.soften *= k; return .bevel(x)
+        case .bevel(var x): x.size *= k; x.soften *= k; x.texture.scale *= k; return .bevel(x)
+        case .satin(var x): x.distance *= k; x.size *= k; return .satin(x)
+        case .patternOverlay(var x): x.pattern.scale *= k; return .patternOverlay(x)
         case .colorOverlay, .gradientOverlay: return self
         }
     }
@@ -379,6 +498,7 @@ extension LayerStyle {
         case .outerGlow(let x), .innerGlow(let x): x.size + 2
         case .stroke(let x): x.position == .inside ? 1 : x.width + 1
         case .bevel(let x): x.style == .innerBevel ? 1 : x.size + x.soften + 2
+        case .satin(let x): x.distance + x.size + 2
         default: 1
         }
     }
@@ -492,5 +612,37 @@ public struct BlendIf: Codable, Equatable, Hashable, Sendable {
             * red.this.weight(t.0) * red.underlying.weight(u.0)
             * green.this.weight(t.1) * green.underlying.weight(u.1)
             * blue.this.weight(t.2) * blue.underlying.weight(u.2)
+    }
+}
+
+// MARK: - Patterns in styles
+
+extension LayerStyle {
+    /// The patterns the style draws with (Pattern Overlay, a pattern Stroke, a Bevel texture).
+    public var patterns: [PatternFill] {
+        switch self {
+        case .patternOverlay(let x): [x.pattern]
+        case .stroke(let x): x.fillType == .pattern ? x.pattern.map { [$0] } ?? [] : []
+        case .bevel(let x): x.textureEnabled ? [x.texture] : []
+        default: []
+        }
+    }
+
+    /// The style with each of its patterns replaced by `f(pattern)`.
+    public func mapPatterns(_ f: (PatternFill) throws -> PatternFill) rethrows -> LayerStyle {
+        switch self {
+        case .patternOverlay(var x): x.pattern = try f(x.pattern); return .patternOverlay(x)
+        case .stroke(var x): if let p = x.pattern { x.pattern = try f(p) }; return .stroke(x)
+        case .bevel(var x): x.texture = try f(x.texture); return .bevel(x)
+        default: return self
+        }
+    }
+}
+
+extension PatternLibrary {
+    /// Copies the library patterns `styles` use into the document (see `embed`); built-ins and
+    /// already embedded ones stay as they are. A pattern that can't be found is left unembedded.
+    public func embed(_ styles: [LayerStyle], into package: DocumentPackage) -> [LayerStyle] {
+        styles.map { st in st.mapPatterns { p in (try? embed(p, into: package)) ?? p } }
     }
 }

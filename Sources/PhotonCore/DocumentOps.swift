@@ -160,19 +160,7 @@ public enum DocumentOps {
         }
     }
 
-    static func scaled(_ style: LayerStyle, by s: Double) -> LayerStyle {
-        func shadow(_ x: StyleShadow) -> StyleShadow { var x = x; x.distance *= s; x.size *= s; return x }
-        func glow(_ x: StyleGlow) -> StyleGlow { var x = x; x.size *= s; return x }
-        switch style {
-        case .dropShadow(let x): return .dropShadow(shadow(x))
-        case .innerShadow(let x): return .innerShadow(shadow(x))
-        case .outerGlow(let x): return .outerGlow(glow(x))
-        case .innerGlow(let x): return .innerGlow(glow(x))
-        case .stroke(var k): k.width *= s; return .stroke(k)
-        case .bevel(var b): b.size *= s; b.soften *= s; return .bevel(b)
-        case .colorOverlay, .gradientOverlay: return style
-        }
-    }
+    static func scaled(_ style: LayerStyle, by s: Double) -> LayerStyle { style.scaled(by: s) }
 
     /// Canvas Size: changes the canvas, keeping layers where they are relative to `anchor`.
     /// New area is transparent (a fill-layer Background simply covers it).

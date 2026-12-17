@@ -72,6 +72,8 @@ struct StylePane: View {
             case .colorOverlay: colorOverlay
             case .gradientOverlay: gradientOverlay
             case .bevel: bevel
+            case .satin: satin
+            case .patternOverlay: patternOverlay
             }
             HStack {
                 Spacer()
@@ -111,6 +113,7 @@ struct StylePane: View {
             FXSlider(label: "Size:", value: x.size, range: 0...250)
         }
         FXSection(title: "Quality") {
+            FXContourPicker(contour: x.contour, antiAlias: x.antiAlias)
             FXPercent(label: "Noise:", value: x.noise)
             if drop {
                 FXRow(label: "") { Toggle("Layer Knocks Out Drop Shadow", isOn: x.knocksOut).toggleStyle(.checkbox) }
@@ -165,6 +168,7 @@ struct StylePane: View {
             FXSlider(label: "Size:", value: x.size, range: 0...250)
         }
         FXSection(title: "Quality") {
+            FXContourPicker(contour: x.contour, antiAlias: x.antiAlias)
             FXSlider(label: "Range:", value: x.range, range: 1...100, unit: "%")
         }
     }
@@ -188,18 +192,26 @@ struct StylePane: View {
         }
         FXSection(title: "Fill") {
             FXRow(label: "Fill Type:") {
-                Picker("", selection: Binding(get: { x.wrappedValue.gradient != nil },
-                                              set: { x.wrappedValue.gradient = $0 ? (x.wrappedValue.gradient ?? GradientFill()) : nil })) {
-                    Text("Color").tag(false)
-                    Text("Gradient").tag(true)
+                Picker("", selection: Binding(get: { x.wrappedValue.fillType },
+                                              set: { t in
+                                                  var v = x.wrappedValue
+                                                  if t == .gradient, v.gradient == nil { v.gradient = GradientFill() }
+                                                  if t == .pattern, v.pattern == nil { v.pattern = PatternFill(.checker) }
+                                                  v.fillType = t
+                                                  x.wrappedValue = v
+                                              })) {
+                    ForEach(StrokeFillType.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 .labelsHidden().frame(width: 110)
             }
-            if x.wrappedValue.gradient == nil {
+            switch x.wrappedValue.fillType {
+            case .color:
                 FXRow(label: "Color:") { FXColorWell(color: x.color) }
-            } else {
+            case .gradient:
                 FXGradientFields(gradient: Binding(get: { x.wrappedValue.gradient ?? GradientFill() }, set: { x.wrappedValue.gradient = $0 }),
-                                 align: x.alignWithLayer)
+                                 align: x.alignWithLayer, shapeBurst: x.shapeBurst)
+            case .pattern:
+                FXPatternFields(pattern: Binding(get: { x.wrappedValue.pattern ?? PatternFill(.checker) }, set: { x.wrappedValue.pattern = $0 }))
             }
         }
     }
@@ -220,6 +232,32 @@ struct StylePane: View {
             FXRow(label: "Blend Mode:") { FXModePopup(mode: x.blend) }
             FXPercent(label: "Opacity:", value: x.opacity)
             FXGradientFields(gradient: x.gradient, align: x.alignWithLayer)
+        }
+    }
+
+    // MARK: Satin
+
+    @ViewBuilder private var satin: some View {
+        let x = payload({ if case .satin(let v) = $0 { v } else { nil } }, { .satin($0) }, StyleSatin())
+        FXSection(title: "Structure") {
+            FXRow(label: "Blend Mode:") { FXModePopup(mode: x.blend); FXColorWell(color: x.color) }
+            FXPercent(label: "Opacity:", value: x.opacity)
+            FXAngle(label: "Angle:", angle: x.angle)
+            FXSlider(label: "Distance:", value: x.distance, range: 1...250)
+            FXSlider(label: "Size:", value: x.size, range: 0...250)
+            FXContourPicker(contour: x.contour, antiAlias: x.antiAlias)
+            FXRow(label: "") { Toggle("Invert", isOn: x.invert).toggleStyle(.checkbox) }
+        }
+    }
+
+    // MARK: Pattern Overlay
+
+    @ViewBuilder private var patternOverlay: some View {
+        let x = payload({ if case .patternOverlay(let v) = $0 { v } else { nil } }, { .patternOverlay($0) }, StylePatternOverlay())
+        FXSection(title: "Pattern") {
+            FXRow(label: "Blend Mode:") { FXModePopup(mode: x.blend) }
+            FXPercent(label: "Opacity:", value: x.opacity)
+            FXPatternFields(pattern: x.pattern)
         }
     }
 
@@ -250,10 +288,26 @@ struct StylePane: View {
             FXSlider(label: "Altitude:", value: Binding(get: { uses ? editor.lightAltitude : x.wrappedValue.altitude },
                                                         set: { if uses { editor.setLight(altitude: $0) } else { x.wrappedValue.altitude = $0 } }),
                      range: 0...90, unit: "°")
+            FXContourPicker(label: "Gloss Contour:", contour: x.glossContour, antiAlias: x.glossAntiAlias)
             FXRow(label: "Highlight Mode:") { FXModePopup(mode: x.highlightBlend); FXColorWell(color: x.highlightColor) }
             FXPercent(label: "Opacity:", value: x.highlightOpacity)
             FXRow(label: "Shadow Mode:") { FXModePopup(mode: x.shadowBlend); FXColorWell(color: x.shadowColor) }
             FXPercent(label: "Opacity:", value: x.shadowOpacity)
+        }
+        FXSection(title: "Contour") {
+            FXRow(label: "") { Toggle("Contour", isOn: x.contourEnabled).toggleStyle(.checkbox) }
+            if x.wrappedValue.contourEnabled {
+                FXContourPicker(contour: x.contour, antiAlias: x.contourAntiAlias)
+                FXSlider(label: "Range:", value: x.contourRange, range: 1...100, unit: "%")
+            }
+        }
+        FXSection(title: "Texture") {
+            FXRow(label: "") { Toggle("Texture", isOn: x.textureEnabled).toggleStyle(.checkbox) }
+            if x.wrappedValue.textureEnabled {
+                FXPatternFields(pattern: x.texture, angle: false)
+                FXSlider(label: "Depth:", value: x.textureDepth, range: -1000...1000, unit: "%")
+                FXRow(label: "") { Toggle("Invert", isOn: x.textureInvert).toggleStyle(.checkbox) }
+            }
         }
     }
 }

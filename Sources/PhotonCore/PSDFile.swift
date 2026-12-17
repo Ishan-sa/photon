@@ -21,6 +21,8 @@ struct PSDFile {
     var mergedTransparency = false
     /// The image data section as written (compression code first); empty = none.
     var composite = Data()
+    /// Global additional layer information after the layer records ('Patt' patterns…).
+    var globalBlocks: [Block] = []
 
     static let maxSide = 30_000
 
@@ -86,6 +88,11 @@ struct PSDFile {
                 for l in layers { for c in l.channels { li.bytes(c.data) } }
             }
             lm.u32(0)                                    // global layer mask info
+            for blk in globalBlocks {
+                lm.key("8BIM"); lm.key(blk.key)
+                var d = PSDBytes(); d.bytes(blk.data); d.align(4)
+                lm.u32(UInt32(d.data.count)); lm.bytes(d.data)
+            }
         }
         b.bytes(composite)
         return b.data
@@ -141,6 +148,18 @@ struct PSDFile {
                         lc.pos += len
                     }
                     f.layers.append(r)
+                }
+            }
+            // global layer mask info, then global additional layer information (patterns…)
+            if liEnd <= lmEnd {
+                var g = PSDCursor(data, from: liEnd, to: lmEnd)
+                if let gm = try? g.u32(), Int(gm) <= g.remaining {
+                    try? g.skip(Int(gm))
+                    while g.remaining >= 12 {
+                        guard let sig = try? g.key(), sig == "8BIM" || sig == "8B64", let key = try? g.key(),
+                              let len = try? Int(g.u32()), len <= g.remaining, let d = try? g.bytes(len) else { break }
+                        f.globalBlocks.append(Block(key: key, data: d))
+                    }
                 }
             }
         }

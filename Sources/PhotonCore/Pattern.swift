@@ -351,6 +351,7 @@ extension PhotonDocument {
                 for item in p.items { if case .fill(let f) = item, let pt = f.pattern { out.append(pt) } }
             default: break
             }
+            out += l.styles.flatMap(\.patterns)        // Pattern Overlay, pattern Stroke, Bevel texture
         }
         return out
     }

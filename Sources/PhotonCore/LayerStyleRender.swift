@@ -101,6 +101,54 @@ enum FXKernels {
         return float4(which < 0.5 ? hi : sh);
     }
 
+    // A contour: the mask's value through a 256-entry curve. `support` keeps it 0 where the
+    // effect never reached (else a contour starting high would fill the whole region).
+    [[stitchable]] float4 fxContour(coreimage::sampler m, coreimage::sampler lut, float support) {
+        float a = clamp(m.sample(m.coord()).a, 0.0, 1.0);
+        float n = lut.size().x;
+        float v = lut.sample(lut.transform(float2(a * (n - 1.0) + 0.5, 0.5))).r;
+        if (support > 0.5) { v *= smoothstep(0.0, 0.004, a); }
+        return float4(clamp(v, 0.0, 1.0));
+    }
+    // Satin: the difference of two offset copies.
+    [[stitchable]] float4 fxAbsDiff(coreimage::sample_t a, coreimage::sample_t b) { return float4(clamp(abs(a.a - b.a), 0.0, 1.0)); }
+    // A bump texture added to a height map: (luminance − ½) × amount.
+    [[stitchable]] float4 fxTexAdd(coreimage::sample_t h, coreimage::sample_t t, float amount) {
+        float l = t.a > 0.0 ? dot(t.rgb / t.a, float3(0.3, 0.59, 0.11)) : 0.5;
+        return float4(h.a + (l - 0.5) * amount);
+    }
+    // Shape Burst: a gradient across a stroke's width from distance fields outside (fo) and
+    // inside (fi) the shape. mode 0 outside, 1 inside, 2 centre. The colour is premultiplied.
+    [[stitchable]] float4 fxShapeBurst(coreimage::sampler fo, coreimage::sampler fi, coreimage::sampler lut, float w, float mode, float reverse) {
+        float4 a = fo.sample(fo.coord()), b = fi.sample(fi.coord());
+        float dOut = a.z > 0.5 ? length(a.xy) : 0.0;
+        float dIn = b.z > 0.5 ? length(b.xy) : 0.0;
+        int md = int(mode + 0.5);
+        float t;
+        if (md == 0) { t = dOut / max(w, 1e-3); }
+        else if (md == 1) { t = dIn / max(w, 1e-3); }
+        else { t = max(dOut, dIn) / max(w * 0.5, 1e-3); }
+        t = clamp(t, 0.0, 1.0);
+        if (reverse > 0.5) { t = 1.0 - t; }
+        float n = lut.size().x;
+        return lut.sample(lut.transform(float2(t * (n - 1.0) + 0.5, 0.5)));
+    }
+    // Bevel shading with a Gloss Contour: the light's angle to the surface goes through the curve.
+    [[stitchable]] float4 fxBevelGloss(coreimage::sampler h, coreimage::sampler lut, float3 light, float k, float which, coreimage::destination dest) {
+        float2 p = dest.coord();
+        float l = h.sample(h.transform(p + float2(-1.0, 0.0))).a;
+        float r = h.sample(h.transform(p + float2(1.0, 0.0))).a;
+        float d = h.sample(h.transform(p + float2(0.0, -1.0))).a;
+        float u = h.sample(h.transform(p + float2(0.0, 1.0))).a;
+        float3 n = normalize(float3(-(r - l) * 0.5 * k, -(u - d) * 0.5 * k, 1.0));
+        float nn = lut.size().x;
+        float v = lut.sample(lut.transform(float2(clamp(dot(n, light), 0.0, 1.0) * (nn - 1.0) + 0.5, 0.5))).r;
+        float flat = lut.sample(lut.transform(float2(clamp(light.z, 0.0, 1.0) * (nn - 1.0) + 0.5, 0.5))).r;
+        float hi = clamp((v - flat) / max(1.0 - flat, 1e-3), 0.0, 1.0);
+        float sh = clamp((flat - v) / max(flat, 1e-3), 0.0, 1.0);
+        return float4(which < 0.5 ? hi : sh);
+    }
+
     // Blend If: the weight of each pixel from this layer's and the underlying sRGB numbers.
     // Each range is (black low, black high, white low, white high), 0…1.
     static float bifW(float v, float4 r) {
@@ -197,8 +245,11 @@ extension DocumentRenderPass {
         }
 
         let box = styleBox(l)
+        let strokeReach = active.filter { $0.kind == .stroke }.map(\.reach).max() ?? 0
         for st in active.sorted(by: { $0.kind.stackOrder < $1.kind.stackOrder }) {
-            let roi = fp.insetBy(dx: -CGFloat(st.reach) * s - 2, dy: -CGFloat(st.reach) * s - 2).intersection(canvas).integral
+            var reach = st.reach
+            if case .bevel(let b) = st, b.style == .strokeEmboss { reach += strokeReach + b.size + b.soften }
+            let roi = fp.insetBy(dx: -CGFloat(reach) * s - 2, dy: -CGFloat(reach) * s - 2).intersection(canvas).integral
             guard !roi.isEmpty else { continue }
             // over the whole region (not just the content's bounds), so grows have room to grow
             let A = FXKernels.apply("fxAlpha", roi, [masked.cropped(to: fp)])
@@ -208,6 +259,8 @@ extension DocumentRenderPass {
                 h.combine("fx"); h.combine(alphaKey); h.combine(st); h.combine(roi.minX); h.combine(roi.minY)
                 h.combine(roi.width); h.combine(roi.height); h.combine(box.minX); h.combine(box.minY); h.combine(box.width); h.combine(box.height)
                 h.combine(doc.globalLightAngle); h.combine(doc.globalLightAltitude)
+                // Stroke Emboss embosses the layer's stroke
+                if case .bevel(let b) = st, b.style == .strokeEmboss { h.combine(active.filter { $0.kind == .stroke }) }
                 key = "fx-\(h.finalize())" as NSString
             }
             for (i, part) in render(st, A, l: l, roi: roi, box: box).enumerated() {
@@ -228,7 +281,27 @@ extension DocumentRenderPass {
                 }
             }
         }
-        return stack
+        return blendIfStyles(stack, l, masked, below: acc)
+    }
+
+    /// Blend If reaches the styles too: the effects over the content fade with the full weight
+    /// (This Layer and Underlying), the ones behind it with the Underlying Layer ranges only
+    /// (they have no pixels of the layer's own to test).
+    func blendIfStyles(_ stack: StyleStack, _ l: DocLayer, _ masked: CIImage, below acc: CIImage) -> StyleStack {
+        guard let b = l.blendIf, !b.isDefault, !stack.isEmpty else { return stack }
+        var out = stack
+        if let full = blendIfMask(l, masked, below: acc) {
+            out.interior = stack.interior.map { StyleImage(image: DocKernels.scale($0.image, by: full), blend: $0.blend, opacity: $0.opacity) }
+            out.top = stack.top.map { StyleImage(image: DocKernels.scale($0.image, by: full), blend: $0.blend, opacity: $0.opacity) }
+        }
+        var under = BlendIf()
+        for ch in BlendIfChannel.allCases { under[ch].underlying = b[ch].underlying }
+        var u = l
+        u.blendIf = under
+        if !under.isDefault, let m = blendIfMask(u, masked, below: acc) {
+            out.behind = stack.behind.map { StyleImage(image: DocKernels.scale($0.image, by: m), blend: $0.blend, opacity: $0.opacity) }
+        }
+        return out
     }
 
     private func isImageLayer(_ l: DocLayer) -> Bool { if case .image = l.content { return true }; return false }
@@ -252,6 +325,7 @@ extension DocumentRenderPass {
             // light comes from `angle`, so the shadow falls the other way (y up)
             let dx = -cos(ang) * d.distance * k, dy = -sin(ang) * d.distance * k
             var m = spreadBlur(A, size: d.size * k, spread: d.spread, roi: roi)
+            m = contoured(m, d.contour, antiAlias: d.antiAlias, roi: roi)
             m = m.transformed(by: CGAffineTransform(translationX: dx, y: dy)).cropped(to: roi)
             if d.noise > 0 { m = noise(m, d.noise, roi) }
             if d.knocksOut, l.fill < 1 { m = FXKernels.apply("fxCut", roi, [m, A]) }
@@ -263,6 +337,7 @@ extension DocumentRenderPass {
             // the inverted alpha (1 all around the content: the region reaches size + distance past it)
             let inv = FXKernels.apply("fxInvert", roi, [A])
             var m = spreadBlur(inv, size: d.size * k, spread: d.spread, roi: roi)
+            m = contoured(m, d.contour, antiAlias: d.antiAlias, roi: roi)
             m = m.transformed(by: CGAffineTransform(translationX: dx, y: dy)).cropped(to: roi)
             if d.noise > 0 { m = noise(m, d.noise, roi) }
             m = FXKernels.apply("fxMul", roi, [m, A])
@@ -302,9 +377,23 @@ extension DocumentRenderPass {
                 group = .top
             }
             let img: CIImage
-            if let g = st.gradient {
+            switch st.fillType {
+            case .gradient where st.shapeBurst:
+                let g = st.gradient ?? GradientFill()
+                let lut = LayerRaster.gradientLUT(g)
+                let reach = w + 2
+                let fo = distance(A, inside: false, reach: reach, roi: roi), fi = distance(A, inside: true, reach: reach, roi: roi)
+                let mode: Double = switch st.position { case .outside: 0; case .inside: 1; case .center: 2 }
+                let burst = FXKernels.kernel("fxShapeBurst").apply(extent: roi, roiCallback: { i, r in i == 2 ? lut.extent : r },
+                                                                   arguments: [fo, fi, lut, w, mode, g.reverse ? 1.0 : 0.0]) ?? CIImage.empty()
+                img = DocKernels.scale(burst, by: ring)
+            case .gradient:
+                let g = st.gradient ?? GradientFill()
                 img = DocKernels.scale(LayerRaster.gradient(g, box: st.alignWithLayer ? box : canvas, extent: roi), by: ring)
-            } else {
+            case .pattern:
+                guard let p = st.pattern, let pat = patternImage(p, box: box, roi: roi) else { return [] }
+                img = DocKernels.scale(pat, by: ring)
+            case .color:
                 img = DocKernels.tint(ring, st.color)
             }
             return [FXPart(image: img, blend: st.blend, opacity: st.opacity, group: group)]
@@ -317,8 +406,70 @@ extension DocumentRenderPass {
             return [FXPart(image: DocKernels.scale(g, by: A), blend: o.blend, opacity: o.opacity, group: .interior)]
 
         case .bevel(let b):
-            return bevel(b, A, roi: roi)
+            if b.style == .strokeEmboss {
+                // embosses the stroke's ring (nothing without a stroke, as in Photoshop)
+                guard let sx = l.activeStyles.lazy.compactMap({ if case .stroke(let x) = $0 { x } else { nil } }).first, sx.width > 0 else { return [] }
+                let w = sx.width * k
+                let shape: CIImage = switch sx.position {
+                case .outside: morph(A, w, max: true, roi: roi)
+                case .inside: A
+                case .center: morph(A, w / 2, max: true, roi: roi)
+                }
+                let core: CIImage = switch sx.position {
+                case .outside: A
+                case .inside: morph(A, w, max: false, roi: roi)
+                case .center: morph(A, w / 2, max: false, roi: roi)
+                }
+                let ring = FXKernels.apply("fxCut", roi, [shape, core])
+                return bevel(b, shape, roi: roi, box: box, area: ring)
+            }
+            return bevel(b, A, roi: roi, box: box)
+
+        case .satin(let x):
+            let ang = x.angle * .pi / 180
+            let dx = cos(ang) * x.distance * k, dy = sin(ang) * x.distance * k
+            var b = A.cropped(to: roi)
+            let sigma = x.size * k / 2
+            if sigma > 0.01 { b = b.clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: roi) }
+            let a1 = b.transformed(by: CGAffineTransform(translationX: dx, y: dy)).cropped(to: roi)
+            let a2 = b.transformed(by: CGAffineTransform(translationX: -dx, y: -dy)).cropped(to: roi)
+            var m = FXKernels.apply("fxAbsDiff", roi, [a1, a2])
+            m = contoured(m, x.contour, antiAlias: x.antiAlias, roi: roi, support: false)
+            if x.invert { m = FXKernels.apply("fxInvert", roi, [m]) }
+            m = FXKernels.apply("fxMul", roi, [m, A])
+            return [FXPart(image: DocKernels.tint(m, x.color), blend: x.blend, opacity: x.opacity, group: .interior)]
+
+        case .patternOverlay(let o):
+            guard let pat = patternImage(o.pattern, box: box, roi: roi) else { return [] }
+            return [FXPart(image: DocKernels.scale(pat, by: A), blend: o.blend, opacity: o.opacity, group: .interior)]
         }
+    }
+
+    /// A pattern tiled over `roi`, starting at the layer box's top-left when linked (else the
+    /// canvas's), plus its offset, as `PatternTiles.image` lays it.
+    func patternImage(_ p: PatternFill, box: CGRect, roi: CGRect) -> CIImage? {
+        guard let tile = PatternTiles.tile(p, assets: r.package.assetsDirectory) else { return nil }
+        let origin = p.linked ? box : canvas
+        let th = CGFloat(tile.height)
+        let q = CGFloat(p.scale / 100) * s
+        let a = CGFloat(p.angle * .pi / 180)
+        let M = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: th)
+            .concatenating(CGAffineTransform(scaleX: q, y: q))
+            .concatenating(CGAffineTransform(rotationAngle: -a))
+            .concatenating(CGAffineTransform(translationX: CGFloat(p.offsetX) * s, y: CGFloat(p.offsetY) * s))
+            .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: origin.minX, ty: origin.maxY))
+        let t = NSAffineTransform()
+        t.transformStruct = NSAffineTransformStruct(m11: M.a, m12: M.b, m21: M.c, m22: M.d, tX: M.tx, tY: M.ty)
+        return CIImage(cgImage: tile, options: [.colorSpace: NSNull()])
+            .applyingFilter("CIAffineTile", parameters: [kCIInputTransformKey: t]).cropped(to: roi)
+    }
+
+    /// `m` through a contour (unchanged for Linear).
+    func contoured(_ m: CIImage, _ c: StyleContour, antiAlias: Bool, roi: CGRect, support: Bool = true) -> CIImage {
+        guard !c.isLinear else { return m }
+        let lut = c.lut(antiAlias: antiAlias)
+        return FXKernels.kernel("fxContour").apply(extent: roi, roiCallback: { i, r in i == 0 ? r : lut.extent },
+                                                   arguments: [m, lut, support ? 1.0 : 0.0]) ?? m
     }
 
     // MARK: Building blocks
@@ -350,7 +501,7 @@ extension DocumentRenderPass {
         if abs(g.range - 50) > 0.5 {
             out = FXKernels.apply("fxRange", roi, [out, 50 / max(g.range, 1)])
         }
-        return out
+        return contoured(out, g.contour, antiAlias: g.antiAlias, roi: roi)
     }
 
     private func glowColor(_ m: CIImage, _ g: StyleGlow, outer: Bool, roi: CGRect) -> CIImage {
@@ -406,7 +557,8 @@ extension DocumentRenderPass {
 
     // MARK: Bevel & Emboss
 
-    private func bevel(_ b: StyleBevel, _ A: CIImage, roi: CGRect) -> [FXPart] {
+    /// `area`: where the shading shows (Stroke Emboss: the stroke's ring), nil = by style.
+    private func bevel(_ b: StyleBevel, _ A: CIImage, roi: CGRect, box: CGRect, area: CIImage? = nil) -> [FXPart] {
         let k = Double(s)
         let size = max(b.size * k, 0.5)
         // g: 0.5 at the edge, 1 at `size` inside, 0 at `size` outside
@@ -423,27 +575,45 @@ extension DocumentRenderPass {
             if b.technique == .chiselSoft { g = g.applyingGaussianBlur(sigma: max(size / 8, 0.5)).cropped(to: roi) }
         }
         // height map 0…1 per style
-        let h: CIImage
+        var h: CIImage
         switch b.style {
-        case .innerBevel: h = FXKernels.apply("fxRemap", roi, [g, 2.0, -1.0, 0.0])
+        case .innerBevel, .strokeEmboss: h = FXKernels.apply("fxRemap", roi, [g, 2.0, -1.0, 0.0])
         case .outerBevel: h = FXKernels.apply("fxRemap", roi, [g, 2.0, 0.0, 0.0])
         case .emboss: h = g
         case .pillowEmboss: h = FXKernels.apply("fxRemap", roi, [g, 1.0, 0.0, 1.0])
         }
+        // Elements ▸ Contour: the profile across the bevel; Range stretches (low) or squeezes it
+        if b.contourEnabled, !b.contour.isLinear || abs(b.contourRange - 50) > 0.5 {
+            let r = min(max(b.contourRange, 1), 100) / 100
+            if abs(r - 0.5) > 0.005 { h = FXKernels.apply("fxRemap", roi, [h, 0.5 / r, 0.0, 0.0]) }
+            h = contoured(h, b.contour, antiAlias: b.contourAntiAlias, roi: roi, support: false)
+        }
         let span: Double = b.style == .emboss ? 2 * size : size
         let depth = min(max(b.depth, 1), 1000) / 100
         let kz = span * depth * (b.up ? 1 : -1)
+        // Elements ▸ Texture: the pattern's brightness bumps the surface, a few px at 100%
+        if b.textureEnabled, abs(b.textureDepth) > 0.5, abs(kz) > 1e-3, let tex = patternImage(b.texture, box: box, roi: roi) {
+            let bump = 4 * k * b.textureDepth / 100 * (b.textureInvert ? -1 : 1) * (b.up ? 1 : -1)
+            h = FXKernels.apply("fxTexAdd", roi, [h, tex, bump / kz])
+        }
         let ang = (b.useGlobalLight ? doc.globalLightAngle : b.angle) * .pi / 180
         let alt = min(max(b.useGlobalLight ? doc.globalLightAltitude : b.altitude, 0), 90) * .pi / 180
         let light = CIVector(x: cos(ang) * cos(alt), y: sin(ang) * cos(alt), z: sin(alt))
-        let kern = FXKernels.kernel("fxBevel")
         let hm = h.clampedToExtent()
+        let gloss = b.glossContour.isLinear ? nil : b.glossContour.lut(antiAlias: b.glossAntiAlias)
         func shade(_ which: Double) -> CIImage {
-            var m = kern.apply(extent: roi, roiCallback: { _, r in r.insetBy(dx: -2, dy: -2) },
-                               arguments: [hm, light, kz, which]) ?? CIImage.empty()
+            var m: CIImage
+            if let gloss {
+                m = FXKernels.kernel("fxBevelGloss").apply(extent: roi, roiCallback: { i, r in i == 1 ? gloss.extent : r.insetBy(dx: -2, dy: -2) },
+                                                          arguments: [hm, gloss, light, kz, which]) ?? CIImage.empty()
+            } else {
+                m = FXKernels.kernel("fxBevel").apply(extent: roi, roiCallback: { _, r in r.insetBy(dx: -2, dy: -2) },
+                                                     arguments: [hm, light, kz, which]) ?? CIImage.empty()
+            }
             if b.soften > 0 { m = m.clampedToExtent().applyingGaussianBlur(sigma: b.soften * k / 2).cropped(to: roi) }
+            if let area { return FXKernels.apply("fxMul", roi, [m, area]) }
             switch b.style {
-            case .innerBevel: m = FXKernels.apply("fxMul", roi, [m, A])
+            case .innerBevel, .strokeEmboss: m = FXKernels.apply("fxMul", roi, [m, A])
             case .outerBevel: m = FXKernels.apply("fxCut", roi, [m, A])
             case .emboss, .pillowEmboss: break
             }
