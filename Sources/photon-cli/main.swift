@@ -93,7 +93,7 @@ case "install-lama":
         try await LaMaModel.download { p in FileHandle.standardError.write(String(format: "\r%3.0f%%", p * 100).data(using: .utf8)!) }
     }
     print("\nInstalled:", LaMaModel.compiled.path, "input", LaMaModel.engine().map { "\($0.workingSize) px" } ?? "(failed to load)")
-case let cmd? where Tools.command(cmd) != nil:
+case let cmd? where Tools.command(cmd) != nil || cmd == "doc":
     // agent commands: JSON out (export prints a summary unless --json)
     CloudProvider.useAppSettings()
     Operations.exportProgress = { done, total in FileHandle.standardError.write("\r\(done)/\(total)".data(using: .utf8)!) }

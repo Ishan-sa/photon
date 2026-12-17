@@ -26,9 +26,10 @@ struct PhotoshopWorkspace: View {
         .alert("Photon", isPresented: Binding(get: { session.alert != nil }, set: { if !$0 { session.alert = nil } })) {
             Button("OK") { session.alert = nil }
         } message: { Text(session.alert ?? "") }
-        .onChange(of: session.documents.compactMap(\.fileURL)) { _, urls in urls.forEach(PSRecents.add) }
         .onChange(of: session.tool) { _, t in
             if let gi = PSTool.groups.firstIndex(of: t.group) { session.groupChoice[gi] = t }
+            // picking another tool applies Free Transform, as in Photoshop
+            if let d = session.active, d.transformState.isActive { d.commitTransform() }
         }
     }
 
@@ -158,7 +159,7 @@ extension PSHarness {
             print("ps-view: zoom", d.zoomLabel, "scale", d.viewScale, "view", d.viewSize, "rotation", d.viewRotationDegrees)
         }
         if let keys = value(a, "--ps-keys") {
-            for k in keys.split(separator: ",").map(String.init) { await type(k) }
+            for k in keys.split(separator: ",").map(String.init) { await typeKey(k) }
             try? await Task.sleep(for: .milliseconds(200))
             print("ps-keys:", keys, "tool:", session.tool.rawValue, "fg:", session.foreground, "bg:", session.background,
                   "brush:", Int(session.brushSize), Int(session.brushHardness), "chrome:", WorkspaceController.shared.chrome,
@@ -175,7 +176,7 @@ extension PSHarness {
     }
 
     /// Posts a key press (e.g. "v", "shift+m", "]", "space") to the main window.
-    static func type(_ spec: String) async {
+    static func typeKey(_ spec: String) async {
         guard let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) else { return }
         let parts = spec.split(separator: "+").map(String.init)
         var mods: NSEvent.ModifierFlags = []

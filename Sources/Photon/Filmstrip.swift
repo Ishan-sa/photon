@@ -10,30 +10,23 @@ struct Filmstrip: View {
     private var showsNames: Bool { height >= 96 }
     private var thumbHeight: CGFloat { max(30, height - (showsNames ? 38 : 22)) }
 
+    private var docs: FolderDocuments { .shared }
+    private var thumbSize: CGSize { CGSize(width: (thumbHeight * 1.513).rounded(), height: thumbHeight) }
+    /// The library's folders (photos opened one by one can come from several).
+    private var folders: Set<URL> {
+        Set(model.items.map { $0.master.deletingLastPathComponent().standardizedFileURL })
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: true) {
                 LazyHStack(spacing: 6) {
-                    ForEach(model.items) { item in
-                        Thumb(item: item, image: model.thumbnails[item.id], isCurrent: item.id == model.currentID,
-                              isSelected: model.selection.contains(item.id), isEdited: model.isEdited(item.id),
-                              size: CGSize(width: (thumbHeight * 1.513).rounded(), height: thumbHeight), showsName: showsNames)
-                            .id(item.id)
-                            .draggable(item.id)          // drop on the Reference View pane
-                            .onTapGesture {
-                                let f = NSEvent.modifierFlags
-                                model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
-                            }
-                            .contextMenu {
-                                Button("Create Virtual Copy") {
-                                    if model.currentID != item.id { model.select(item.id) }
-                                    model.createVirtualCopy()
-                                }
-                                if item.isVirtualCopy {
-                                    Divider()
-                                    Button("Remove Virtual Copy…", role: .destructive) { model.confirmRemoveVirtualCopy(item.id) }
-                                }
-                            }
+                    // documents made in Photoshop mode sit beside their photo (only theirs when single photos were opened)
+                    ForEach(docs.arrange(model.items, onlyMatching: model.openedPhotos != nil)) { entry in
+                        switch entry {
+                        case .photo(let item): photo(item)
+                        case .document(let d): document(d)
+                        }
                     }
                 }
                 .padding(.horizontal, 10)
@@ -46,6 +39,85 @@ struct Filmstrip: View {
         .frame(height: height)
         .frame(minWidth: 0, maxWidth: .infinity)
         .background(Color(white: 0.12))
+        .onAppear { docs.installKeyMonitor(); docs.track(folders) }
+        .onChange(of: folders) { _, f in docs.track(f) }
+    }
+
+    private func photo(_ item: PhotoItem) -> some View {
+        Thumb(item: item, image: model.thumbnails[item.id], isCurrent: item.id == model.currentID && docs.selected == nil,
+              isSelected: model.selection.contains(item.id), isEdited: model.isEdited(item.id),
+              size: thumbSize, showsName: showsNames)
+            .id(item.id)
+            .draggable(item.id)          // drop on the Reference View pane
+            .onTapGesture {
+                let f = NSEvent.modifierFlags
+                docs.selected = nil
+                model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
+            }
+            .contextMenu {
+                Button("Edit in Photoshop Mode") {
+                    if model.currentID != item.id { model.select(item.id) }
+                    DocumentSession.shared.editInPhotoshop(from: model)
+                }
+                Divider()
+                Button("Create Virtual Copy") {
+                    if model.currentID != item.id { model.select(item.id) }
+                    model.createVirtualCopy()
+                }
+                if item.isVirtualCopy {
+                    Divider()
+                    Button("Remove Virtual Copy…", role: .destructive) { model.confirmRemoveVirtualCopy(item.id) }
+                }
+            }
+    }
+
+    private func document(_ d: FolderDocuments.Entry) -> some View {
+        DocumentThumb(entry: d, image: docs.previews[d.url], isSelected: docs.selected == d.url,
+                      size: thumbSize, showsName: showsNames)
+            .id(d.url)
+            .onTapGesture(count: 2) { docs.open(d.url) }
+            .onTapGesture { docs.selected = d.url }
+            .help("\(d.name): a Photoshop-mode document. Double-click or press Return to open it.")
+            .contextMenu {
+                Button("Open in Photoshop Mode") { docs.open(d.url) }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.url]) }
+            }
+    }
+}
+
+/// A Photoshop-mode document in the filmstrip: its flattened preview with a "PS" badge.
+private struct DocumentThumb: View {
+    let entry: FolderDocuments.Entry
+    let image: NSImage?
+    let isSelected: Bool
+    let size: CGSize
+    let showsName: Bool
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Group {
+                if let image {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                } else {
+                    Rectangle().fill(Color(white: 0.2))
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .overlay(alignment: .topTrailing) {
+                Text("PS").font(.system(size: 8, weight: .heavy)).padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(Color(red: 0.19, green: 0.47, blue: 0.95), in: RoundedRectangle(cornerRadius: 3)).foregroundStyle(.white)
+                    .padding(3)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(isSelected ? Color.white : .clear, lineWidth: 2))
+            if showsName {
+                Text(entry.name).font(.system(size: 10)).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(isSelected ? .white : .secondary)
+                    .frame(width: size.width)
+            }
+        }
+        .padding(3)
+        .background(isSelected ? Color.white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 5))
+        .contentShape(Rectangle())
     }
 }
 

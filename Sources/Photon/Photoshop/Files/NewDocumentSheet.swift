@@ -1,0 +1,127 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+/// File ▸ New… (⌘N in Photoshop mode): name, preset, size, resolution, background, colour space.
+struct NewDocumentSheet: View {
+    @Bindable var session: DocumentSession
+    @Environment(\.dismiss) private var dismiss
+
+    @AppStorage("ps.newDoc.preset") private var presetName = "Instagram Portrait"
+    @State private var name = ""
+    @State private var width = 1080
+    @State private var height = 1350
+    @State private var ppi = 72.0
+    @State private var background: DocumentBackground = .white
+    @State private var color = Color(red: 0.9, green: 0.9, blue: 0.9)
+    @State private var colorSpace: DocColorSpace = .sRGB
+    @State private var suggestedName = ""
+
+    static let custom = "Custom"
+    static let photoSize = "Photo size"
+
+    /// The current library photo's cropped output size, when there is one.
+    private var photoSize: CGSize? {
+        guard let lib = session.library, let src = lib.source, lib.current != nil else { return nil }
+        let s = Pipeline.outputSize(src, lib.edit)
+        return s.width >= 1 && s.height >= 1 ? s : nil
+    }
+
+    private var presetNames: [String] {
+        (photoSize != nil ? [Self.photoSize] : []) + DocumentPreset.all.map(\.name) + [Self.custom]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("New Document").font(.title2.bold())
+            Form {
+                TextField("Name", text: $name, prompt: Text(suggestedName))
+                Picker("Preset", selection: Binding(get: { presetNames.contains(presetName) ? presetName : Self.custom },
+                                                    set: { applyPreset($0) })) {
+                    ForEach(presetNames, id: \.self) { n in
+                        if n == Self.custom { Divider() }
+                        Text(label(n)).tag(n)
+                    }
+                }
+                LabeledContent("Width") { pixels($width) }
+                LabeledContent("Height") {
+                    HStack {
+                        pixels($height)
+                        Button {
+                            swap(&width, &height)
+                            presetName = Self.custom
+                        } label: { Image(systemName: "arrow.left.arrow.right") }
+                            .buttonStyle(.borderless).help("Swap width and height")
+                    }
+                }
+                LabeledContent("Resolution") {
+                    HStack {
+                        TextField("", value: $ppi, format: .number.precision(.fractionLength(0...2))).frame(width: 80)
+                            .onChange(of: ppi) { _, _ in if presetName != Self.photoSize { presetName = matchingPreset() } }
+                        Text("pixels/inch").foregroundStyle(.secondary)
+                    }
+                }
+                Picker("Background", selection: $background) {
+                    ForEach(DocumentBackground.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                if background == .color {
+                    ColorPicker("Colour", selection: $color, supportsOpacity: false)
+                }
+                Picker("Colour space", selection: $colorSpace) {
+                    ForEach(DocColorSpace.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Text("\(width) × \(height) px").foregroundStyle(.secondary).monospacedDigit()
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Create") { create() }.keyboardShortcut(.defaultAction).disabled(width < 1 || height < 1)
+            }
+        }
+        .padding(22)
+        .frame(width: 460)
+        .onAppear {
+            suggestedName = DocumentFileState.shared.peekUntitledName()
+            applyPreset(presetNames.contains(presetName) ? presetName : (photoSize != nil ? Self.photoSize : DocumentPreset.all[1].name))
+        }
+    }
+
+    private func pixels(_ v: Binding<Int>) -> some View {
+        HStack {
+            TextField("", value: v, format: .number.grouping(.never)).frame(width: 80)
+                .onChange(of: v.wrappedValue) { _, _ in presetName = matchingPreset() }
+            Text("px").foregroundStyle(.secondary)
+        }
+    }
+
+    private func label(_ n: String) -> String {
+        if n == Self.photoSize, let s = photoSize { return "Photo size (\(Int(s.width)) × \(Int(s.height)))" }
+        if let p = DocumentPreset.all.first(where: { $0.name == n }), !n.contains("×") { return "\(n) (\(p.width) × \(p.height))" }
+        return n
+    }
+
+    private func applyPreset(_ n: String) {
+        if n == Self.photoSize, let s = photoSize {
+            width = Int(s.width); height = Int(s.height); ppi = 300
+        } else if let p = DocumentPreset.all.first(where: { $0.name == n }) {
+            width = p.width; height = p.height; ppi = p.ppi
+        }
+        presetName = n
+    }
+
+    /// The preset these numbers match (Custom when none).
+    private func matchingPreset() -> String {
+        if presetName == Self.photoSize, let s = photoSize, Int(s.width) == width, Int(s.height) == height { return Self.photoSize }
+        return DocumentPreset.all.first { $0.width == width && $0.height == height && $0.ppi == ppi }?.name ?? Self.custom
+    }
+
+    private func create() {
+        let c = NSColor(color).usingColorSpace(.sRGB) ?? .white
+        session.newDocument(width: max(1, min(width, 30_000)), height: max(1, min(height, 30_000)), ppi: max(1, ppi),
+                            background: background, color: RGB(Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent)),
+                            colorSpace: colorSpace, name: name.isEmpty ? nil : name)
+        dismiss()
+        session.sheet = nil
+    }
+}

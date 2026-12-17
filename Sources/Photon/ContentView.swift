@@ -229,6 +229,7 @@ struct ContentView: View {
     }
 
     private func handleKey(_ e: NSEvent, down: Bool) -> Bool {
+        if CameraRawWindow.owns(e.window) { return false }                     // it handles its own keys
         // each mode has its own keys: Lightroom's never fire in Photoshop mode and vice versa
         if photoshop { return PSKeys.handle(e, down: down) }
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }      // typing in a field

@@ -2,35 +2,6 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
-/// Recently opened or saved documents (newest first), kept in UserDefaults.
-@MainActor enum PSRecents {
-    static let key = "ps.recentDocuments"
-    static let limit = 12
-    /// Automated runs never touch the real list.
-    private static var persist: Bool { !CommandLine.arguments.contains("--harness") }
-
-    static var urls: [URL] {
-        (UserDefaults.standard.stringArray(forKey: key) ?? [])
-            .map { URL(fileURLWithPath: $0) }
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
-    }
-
-    static func add(_ url: URL) {
-        guard persist, !DocumentPackage(directory: url).isUntitled else { return }
-        var list = UserDefaults.standard.stringArray(forKey: key) ?? []
-        list.removeAll { $0 == url.path }
-        list.insert(url.path, at: 0)
-        UserDefaults.standard.set(Array(list.prefix(limit)), forKey: key)
-    }
-
-    static func remove(_ url: URL) {
-        guard persist else { return }
-        var list = UserDefaults.standard.stringArray(forKey: key) ?? []
-        list.removeAll { $0 == url.path }
-        UserDefaults.standard.set(list, forKey: key)
-    }
-}
-
 /// Photoshop mode with no document open: New, Open, quick presets and recent documents.
 struct PSStartScreen: View {
     @Bindable var session: DocumentSession
@@ -74,7 +45,7 @@ struct PSStartScreen: View {
             .background(Color(white: 0.095))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { recents = PSRecents.urls }
+        .onAppear { recents = session.recentDocuments }
         .dropDestination(for: URL.self) { urls, _ in
             for u in urls { session.open(u) }
             return !urls.isEmpty
@@ -179,7 +150,6 @@ struct PSStartScreen: View {
         .buttonStyle(PSTileStyle())
         .contextMenu {
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            Button("Remove from Recent") { PSRecents.remove(url); recents = PSRecents.urls }
         }
     }
 }

@@ -15,10 +15,10 @@ struct PSCommands: Commands {
             Button("New…") { session.sheet = .newDocument }.keyboardShortcut("n")
             Button("Open…") { session.presentOpenPanel() }.keyboardShortcut("o")
             Menu("Open Recent") {
-                ForEach(PSRecents.urls, id: \.self) { url in
+                ForEach(session.recentDocuments, id: \.self) { url in
                     Button(url.deletingPathExtension().lastPathComponent) { session.open(url) }
                 }
-                if PSRecents.urls.isEmpty { Text("No Recent Documents") }
+                if session.recentDocuments.isEmpty { Text("No Recent Documents") }
             }
             Divider()
             Button("Close") {
@@ -64,6 +64,7 @@ struct PSCommands: Commands {
             Divider()
             Button("Free Transform") { doc?.beginFreeTransform() }.keyboardShortcut("t").disabled(doc == nil)
             Menu("Transform") {
+                Button("Rotate 180°") { doc?.rotateSelected180() }
                 Button("Rotate 90° Clockwise") { doc?.rotateSelected90(clockwise: true) }
                 Button("Rotate 90° Counter Clockwise") { doc?.rotateSelected90(clockwise: false) }
                 Divider()
@@ -171,11 +172,9 @@ struct PSMenus: Commands {
             }
         }
         CommandMenu("Filter") {
-            Button("Camera Raw Filter…") {
-                if let d = doc, let l = d.activeLayer, case .image = l.content { CameraRawWindow.open(layer: l.id, in: d) }
-            }
-            .keyboardShortcut("a", modifiers: [.command, .shift])
-            .disabled(!activeIsImage)
+            Button("Camera Raw Filter…") { CameraRawWindow.openForActiveLayer(in: session.active) }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(!CameraRawWindow.canOpen(session.active))
         }
         // View: into the system View menu (a second "View" can't replace it, so it sits before Image)
         CommandGroup(before: .toolbar) {
@@ -194,11 +193,6 @@ struct PSMenus: Commands {
             Divider()
         }
     }
-
-    private var activeIsImage: Bool {
-        guard let l = doc?.activeLayer, case .image = l.content else { return false }
-        return true
-    }
 }
 
 // MARK: - Keys
@@ -207,6 +201,7 @@ struct PSMenus: Commands {
 /// for the hand, arrows with Move, Delete, Return/Esc for the tool, ⌃Tab between documents.
 @MainActor enum PSKeys {
     static func handle(_ e: NSEvent, down: Bool) -> Bool {
+        if CameraRawWindow.owns(e.window) { return false }                        // it handles its own keys
         let session = DocumentSession.shared
         let ws = WorkspaceController.shared
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }          // typing in a field

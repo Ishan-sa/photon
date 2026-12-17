@@ -104,7 +104,9 @@ struct PSOptionsBar: View {
             .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
             .help(t.label)
             divider
-            if let custom = Self.registered[t] {
+            if let doc, doc.transformState.isActive {
+                TransformOptionsView(doc: doc)
+            } else if let custom = Self.registered[t] {
                 custom(session, doc)
             } else {
                 options(t, doc)
@@ -121,30 +123,7 @@ struct PSOptionsBar: View {
     @ViewBuilder private func options(_ t: PSTool, _ doc: DocumentModel?) -> some View {
         switch t {
         case .move:
-            Toggle("Auto-Select", isOn: $session.autoSelect).toggleStyle(.checkbox).controlSize(.small)
-                .help("Clicking picks the layer under the pointer")
-            Text("Layer").foregroundStyle(.secondary)
-            divider
-            let n = doc?.selectedLayerIDs.count ?? 0
-            HStack(spacing: 0) {
-                alignButton("align.horizontal.left", "Align left edges", .left, doc, enabled: n >= 1)
-                alignButton("align.horizontal.center", "Align horizontal centres", .horizontalCenter, doc, enabled: n >= 1)
-                alignButton("align.horizontal.right", "Align right edges", .right, doc, enabled: n >= 1)
-                Spacer().frame(width: 6)
-                alignButton("align.vertical.top", "Align top edges", .top, doc, enabled: n >= 1)
-                alignButton("align.vertical.center", "Align vertical centres", .verticalCenter, doc, enabled: n >= 1)
-                alignButton("align.vertical.bottom", "Align bottom edges", .bottom, doc, enabled: n >= 1)
-            }
-            divider
-            HStack(spacing: 0) {
-                distributeButton("distribute.horizontal.left", "Distribute left edges", .left, doc, enabled: n >= 3)
-                distributeButton("distribute.horizontal.center", "Distribute horizontal centres", .horizontalCenter, doc, enabled: n >= 3)
-                distributeButton("distribute.horizontal.right", "Distribute right edges", .right, doc, enabled: n >= 3)
-                Spacer().frame(width: 6)
-                distributeButton("distribute.vertical.top", "Distribute top edges", .top, doc, enabled: n >= 3)
-                distributeButton("distribute.vertical.center", "Distribute vertical centres", .verticalCenter, doc, enabled: n >= 3)
-                distributeButton("distribute.vertical.bottom", "Distribute bottom edges", .bottom, doc, enabled: n >= 3)
-            }
+            MoveOptionsView(session: session)
             divider
             PSBarButton(title: "Free Transform", symbol: "skew", help: "⌘T") { doc?.beginFreeTransform() }
         case .brush, .pencil, .eraser:
@@ -201,14 +180,6 @@ struct PSOptionsBar: View {
 
     private func hex(_ c: RGB) -> String {
         String(format: "#%02X%02X%02X", Int((c.r * 255).rounded()), Int((c.g * 255).rounded()), Int((c.b * 255).rounded()))
-    }
-
-    private func alignButton(_ symbol: String, _ help: String, _ e: AlignEdge, _ doc: DocumentModel?, enabled: Bool) -> some View {
-        PSBarButton(title: "", symbol: symbol, help: help, disabled: !enabled) { doc?.align(e) }
-    }
-
-    private func distributeButton(_ symbol: String, _ help: String, _ e: AlignEdge, _ doc: DocumentModel?, enabled: Bool) -> some View {
-        PSBarButton(title: "", symbol: symbol, help: help, disabled: !enabled) { doc?.distribute(e) }
     }
 
     @ViewBuilder private func brushControls(flow: Bool, hardness: Bool = true) -> some View {

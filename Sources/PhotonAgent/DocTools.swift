@@ -1,0 +1,159 @@
+import Foundation
+import PhotonCore
+
+/// The `photon_doc_*` MCP tools and their `photon-cli doc …` commands, for Photoshop-mode documents.
+enum DocTools {
+    private static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
+        var o = extra
+        o["type"] = type
+        o["description"] = .string(description)
+        return .object(o)
+    }
+
+    static let doc = prop("string", "Path to a Photon document (a .photon package).")
+    static let layer = prop("string", "A layer: its id, exact name, or #n in Layers-panel order (#1 = top row; a group's children follow it). doc info lists them.")
+    static let layers = prop(["array", "string"], "Layers by id, exact name or #n (top = #1).", ["items": ["type": "string"]])
+
+    static let addLayerSummary = """
+    Adds a layer to a document, on top (or above a layer, or at the top of a group). One of: image (a photo or image file, embedded as a smart object fitted inside the canvas, with its Photon edits), adjustment (a kind from list_layer_kinds, with params), fill (a solid colour #rrggbb), paint (an empty pixel layer) or group. Text and shape layers come with phase 3.
+    """
+    static let setSummary = """
+    Changes a document layer with key=value pairs: name, visible (or hidden), opacity and fill (0–1 or 50%), blend (\(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")); passThrough for groups), clipped (clipping mask to the layer below), transform.x / transform.y (centre, canvas px), transform.scaleX / scaleY (1 = 100%, negative flips), transform.rotation (degrees clockwise), locks.position / transparency / pixels / all, colorLabel, isBackground, mask.enabled / linked / feather (px) / density / invert, vectorMask.enabled / invert / feather / density, passThrough and collapsed (groups), color (fill layers, #rrggbb), params.<field> (adjustment layers, as in list_layer_kinds) and develop.<setting> for image layers: the photo's own Camera Raw settings with the same keys as set_settings (develop.exposure, develop.light.contrast, develop.saturation.blue, develop.crop.w…).
+    """
+    static let maskSummary = """
+    Sets a layer mask: reveal (white), hide (black), none (removes it), or specs combined in order: \(MaskSpec.help). Coordinates are fractions (0–1) of the layer's own content before its transform (linked, the default: the mask moves with the layer), or of the canvas when linked is false. AI masks (subject, sky, people…) are stored as recipes; the app freezes them when it opens the document. With no spec, changes the existing mask's invert / feather / density / enabled / linked.
+    """
+
+    /// Listed in MCP's tools/list (and photon-cli doc <command>).
+    static let all: [Tool] = [
+        Tool(name: "photon_doc_new", command: "doc new",
+             summary: "Makes a Photoshop-mode document (a .photon package): blank with width × height px (or a preset: \(DocumentPreset.all.map(\.name).joined(separator: ", "))) and a background (white, black, transparent or #rrggbb, which becomes a locked Background layer), or from a photo, whose current Photon edits come along and whose document sits beside it.",
+             properties: [
+                "doc": prop("string", "Where to save the new document (.photon is added if missing). Optional with “from”: then it goes beside the photo."),
+                "width": prop("integer", "Canvas width, px."), "height": prop("integer", "Canvas height, px."),
+                "background": prop("string", "white (default), black, transparent or #rrggbb."),
+                "ppi": prop("number", "Resolution (default 300)."), "preset": prop("string", "A document preset by name."),
+                "color_space": prop("string", "sRGB (default) or displayP3.", ["enum": ["sRGB", "displayP3"]]),
+                "from": prop("string", "A photo to open as a document (its edits apply; the photo becomes the Background)."),
+                "replace": prop("boolean", "Start over if the document exists (the old one goes to the Trash)."),
+             ], required: [], positionals: ["doc"], aliases: [:], run: DocOperations.new),
+        Tool(name: "photon_doc_info", command: "doc info",
+             summary: "A document's canvas and its layer tree as JSON, top first: id, #index, name, kind, visibility, opacity, fill, blend, clipping, locks, mask summary, transform and bounds (canvas px), plus each kind's own details. With `layer`, one layer in full (an image layer's develop settings, mask and path data).",
+             properties: ["doc": doc, "layer": layer], required: ["doc"], positionals: ["doc", "layer"], aliases: [:], run: DocOperations.info),
+        Tool(name: "photon_doc_add_layer", command: "doc add-layer",
+             summary: addLayerSummary,
+             properties: [
+                "doc": doc,
+                "image": prop("string", "A photo or image file to place (embedded)."),
+                "adjustment": prop("string", "Adjustment kind, e.g. curves, hueSaturation, develop, blackWhite (list_layer_kinds has them all)."),
+                "params": prop(["object", "string"], "With adjustment: its values, merged over the defaults (see list_layer_kinds)."),
+                "fill": prop("string", "A solid colour fill layer: #rrggbb."),
+                "paint": prop("boolean", "An empty pixel layer (Photoshop's New Layer)."),
+                "group": prop("boolean", "An empty group."),
+                "text": prop("string", "Text layers: phase 3."), "shape": prop("string", "Shape layers: phase 3."),
+                "name": prop("string", "Layer name (default: Photoshop's, e.g. Curves, Color Fill 1, Group 1, Layer 1)."),
+                "above": layer, "in_group": prop("string", "Put it at the top of this group (id, name or #n)."),
+                "opacity": prop("number", "0–1."), "blend": prop("string", "Blend mode."), "clipped": prop("boolean", "Clip it to the layer below."),
+             ], required: ["doc"], positionals: ["doc"], aliases: ["json": "params"], run: DocOperations.addLayer),
+        Tool(name: "photon_doc_set", command: "doc set",
+             summary: setSummary,
+             properties: ["doc": doc, "layer": layer,
+                          "set": prop(["array", "object", "string"], "key=value strings, or an object {key: value}.", ["items": ["type": "string"]])],
+             required: ["doc", "layer", "set"], positionals: ["doc", "layer", "set"], aliases: [:], run: DocOperations.set),
+        Tool(name: "photon_doc_mask", command: "doc mask",
+             summary: maskSummary,
+             properties: [
+                "doc": doc, "layer": layer,
+                "spec": prop(["array", "string", "object"], "reveal, hide, none, or mask specs (combined in order), or a full mask object.", ["items": ["type": "string"]]),
+                "invert": prop("boolean", "Invert the mask."), "feather": prop("number", "Feather, px."),
+                "density": prop("number", "0–1."), "enabled": prop("boolean", "Turn the mask on or off (Photoshop's shift-click)."),
+                "linked": prop("boolean", "Linked to the layer (default) or fixed to the canvas."),
+             ], required: ["doc", "layer"], positionals: ["doc", "layer", "spec"], aliases: [:], run: DocOperations.mask),
+        Tool(name: "photon_doc_vector_mask", command: "doc vector-mask",
+             summary: "Sets a layer's vector mask from a shape in canvas px (or fractions of the canvas with units fraction): rect:x,y,w,h[,radius], ellipse:x,y,w,h, polygon:x1,y1,x2,y2,…, or none to remove it. It's stored linked, in the layer's own space, so it moves with the layer. With no shape, changes invert / feather / density / enabled.",
+             properties: [
+                "doc": doc, "layer": layer, "spec": prop("string", "rect:…, ellipse:…, polygon:… or none."),
+                "units": prop("string", "px (default) or fraction.", ["enum": ["px", "fraction"]]),
+                "invert": prop("boolean", "Reveal outside the shape."), "feather": prop("number", "Feather, px."),
+                "density": prop("number", "0–1."), "enabled": prop("boolean", "Turn it on or off."),
+             ], required: ["doc", "layer"], positionals: ["doc", "layer", "spec"], aliases: [:], run: DocOperations.vectorMask),
+        Tool(name: "photon_doc_arrange", command: "doc arrange",
+             summary: "Arranges layers. action move: one layer above or below another, to the top or bottom of its group, or into a group (into root = the top level). group: puts the layers in a new group where the topmost was (⌘G). ungroup: frees a group's layers (⇧⌘G). delete. duplicate: a copy just above (⌘J).",
+             properties: [
+                "doc": doc, "action": prop("string", "move, group, ungroup, delete or duplicate.", ["enum": ["move", "group", "ungroup", "delete", "duplicate"]]),
+                "layers": layers, "above": prop("string", "move: put it just above this layer."), "below": prop("string", "move: just below this layer."),
+                "top": prop("boolean", "move: to the top of its group (or of `into`)."), "bottom": prop("boolean", "move: to the bottom."),
+                "into": prop("string", "move: into this group (or root for the top level)."),
+                "name": prop("string", "group / duplicate: the new layer's name."),
+             ], required: ["doc", "action", "layers"], positionals: ["doc", "action", "layers"], aliases: ["layer": "layers"], run: DocOperations.arrange),
+        Tool(name: "photon_doc_canvas", command: "doc canvas",
+             summary: "Whole-document changes from the Image menu. action canvas_size: new width/height in px, layers stay put relative to `anchor` (default center). image_size: scales the canvas and every layer to width and/or height (one keeps the aspect ratio) or a percent. rotate: direction cw, ccw, 180, flip-h or flip-v.",
+             properties: [
+                "doc": doc, "action": prop("string", "canvas_size, image_size or rotate.", ["enum": ["canvas_size", "image_size", "rotate"]]),
+                "width": prop("integer", "px."), "height": prop("integer", "px."), "percent": prop("number", "image_size: scale, percent."),
+                "anchor": prop("string", "canvas_size: \(CanvasAnchor.allCases.map(\.rawValue).joined(separator: ", ")).", ["enum": .array(CanvasAnchor.allCases.map { .string($0.rawValue) })]),
+                "direction": prop("string", "rotate: cw, ccw, 180, flip-h or flip-v."),
+             ], required: ["doc", "action"], positionals: ["doc", "action"], aliases: [:], run: DocOperations.canvas),
+        Tool(name: "photon_doc_render", command: "doc render",
+             summary: "Renders the composited document so you can see it (transparency shows as such in PNG, white in JPEG). Look at it after changes.",
+             properties: [
+                "doc": doc, "size": prop("integer", "Long edge, px (default 1024; never above the canvas)."),
+                "format": prop("string", "jpeg (default, or from out's extension) or png."), "quality": prop("integer", "JPEG quality 1–100 (default 85)."),
+                "out": prop("string", "Also save the image to this path."),
+             ], required: ["doc"], positionals: ["doc"], aliases: [:], run: DocOperations.render),
+        Tool(name: "photon_doc_export", command: "doc export",
+             summary: "Exports the flattened document at full size (or a long edge) like File ▸ Export: JPEG and HEIC on white, PNG and TIFF keep transparency. Default: <document>.jpg beside the document.",
+             properties: [
+                "doc": doc, "out": prop("string", "Output file (its extension picks the format unless `format` is given)."),
+                "format": prop("string", "jpeg (default), png, tiff or heic."), "quality": prop("integer", "1–100 (default 90)."),
+                "size": prop("integer", "Long edge, px (default: full size)."),
+             ], required: ["doc"], positionals: ["doc"], aliases: [:], run: DocOperations.export),
+    ]
+
+    /// Command-line spellings of arrange and canvas actions (not listed in MCP: photon_doc_arrange
+    /// and photon_doc_canvas cover them).
+    static let commandOnly: [Tool] = [
+        Tool(name: "doc_move_layer", command: "doc move-layer",
+             summary: "Moves a layer: --above <layer>, --below <layer>, --top, --bottom, or --into <group> (root = top level), optionally with --top/--bottom.",
+             properties: ["doc": doc, "layer": layer, "above": layer, "below": layer,
+                          "top": prop("boolean", "To the top."), "bottom": prop("boolean", "To the bottom."), "into": prop("string", "A group, or root.")],
+             required: ["doc", "layer"], positionals: ["doc", "layer"], aliases: [:], run: { try DocOperations.arrange(action("move", $0)) }),
+        Tool(name: "doc_group", command: "doc group",
+             summary: "Puts layers into a new group where the topmost of them was (⌘G).",
+             properties: ["doc": doc, "layers": layers, "name": prop("string", "Group name.")],
+             required: ["doc", "layers"], positionals: ["doc", "layers"], aliases: [:], run: { try DocOperations.arrange(action("group", $0)) }),
+        Tool(name: "doc_ungroup", command: "doc ungroup",
+             summary: "Frees a group's layers and removes the group (⇧⌘G).",
+             properties: ["doc": doc, "layers": layers],
+             required: ["doc", "layers"], positionals: ["doc", "layers"], aliases: [:], run: { try DocOperations.arrange(action("ungroup", $0)) }),
+        Tool(name: "doc_delete_layer", command: "doc delete-layer",
+             summary: "Deletes layers (a group with everything in it).",
+             properties: ["doc": doc, "layers": layers],
+             required: ["doc", "layers"], positionals: ["doc", "layers"], aliases: [:], run: { try DocOperations.arrange(action("delete", $0)) }),
+        Tool(name: "doc_duplicate_layer", command: "doc duplicate-layer",
+             summary: "Duplicates a layer just above itself (⌘J).",
+             properties: ["doc": doc, "layer": layer, "name": prop("string", "The copy's name (default “<name> copy”).")],
+             required: ["doc", "layer"], positionals: ["doc", "layer"], aliases: [:], run: { try DocOperations.arrange(action("duplicate", $0)) }),
+        Tool(name: "doc_canvas_size", command: "doc canvas-size",
+             summary: "Canvas Size: new --width/--height in px; layers stay put relative to --anchor (default center).",
+             properties: ["doc": doc, "width": prop("integer", "px."), "height": prop("integer", "px."),
+                          "anchor": prop("string", CanvasAnchor.allCases.map(\.rawValue).joined(separator: ", "))],
+             required: ["doc"], positionals: ["doc"], aliases: [:], run: { try DocOperations.canvas(action("canvas_size", $0)) }),
+        Tool(name: "doc_image_size", command: "doc image-size",
+             summary: "Image Size: scales the canvas and every layer to --width and/or --height (one keeps the aspect ratio) or --percent.",
+             properties: ["doc": doc, "width": prop("integer", "px."), "height": prop("integer", "px."), "percent": prop("number", "Scale, percent.")],
+             required: ["doc"], positionals: ["doc"], aliases: [:], run: { try DocOperations.canvas(action("image_size", $0)) }),
+        Tool(name: "doc_rotate", command: "doc rotate",
+             summary: "Image Rotation: cw, ccw, 180, flip-h or flip-v.",
+             properties: ["doc": doc, "direction": prop("string", "cw, ccw, 180, flip-h or flip-v.")],
+             required: ["doc", "direction"], positionals: ["doc", "direction"], aliases: [:], run: { try DocOperations.canvas(action("rotate", $0)) }),
+    ]
+
+    /// The arguments with `action` added (and a single `layer` as `layers`).
+    static func action(_ name: String, _ a: Arguments) throws -> Arguments {
+        var o = a.raw
+        o["action"] = .string(name)
+        if let l = o.removeValue(forKey: "layer") { o["layers"] = .array([l]) }
+        return try Arguments(.object(o))
+    }
+}
