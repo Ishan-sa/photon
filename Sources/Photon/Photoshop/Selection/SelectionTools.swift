@@ -89,6 +89,8 @@ extension PSTool {
         doc.selectionTool.moveOffset = nil
         if abs(o.width) >= 0.5 || abs(o.height) >= 0.5 {
             doc.moveSelection(dx: Double(o.width.rounded()), dy: Double(o.height.rounded()))
+        } else {
+            doc.deselect()          // a click inside the selection drops it, as in Photoshop
         }
     }
 }

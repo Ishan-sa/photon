@@ -12,7 +12,7 @@ extension PSHarness {
     /// --ps-fill-sel #rrggbb[,opacity] · --ps-stroke-sel width,#rrggbb,inside|center|outside · --ps-crop-sel
     /// --ps-save-sel <name> · --ps-load-sel <name>[:op] · --ps-load-layer <layer name>[:mask]
     /// --ps-quick-mask (toggle) · --ps-qm-stroke x1,y1,x2,y2[,black] (Brush in Quick Mask) · --ps-sel-undo <n>
-    /// --ps-sel-sheet fill|stroke|save|load · --ps-sel-tool <rawValue> · --ps-sel-dump <out.png>
+    /// --ps-sel-sheet fill|stroke|save|load · --ps-sel-tool <rawValue> · --ps-sel-dump <out.png> · --ps-sel-wait <s> · --ps-sel-late (report again after --ps-keys)
     static func selections(_ a: [String], session: DocumentSession) async {
         _ = SelectionOptionsBar.registerOnce
         guard a.contains(where: { $0.hasPrefix("--ps-sel") || $0.hasPrefix("--ps-select") || selectionFlags.contains($0) }) else { return }
@@ -85,6 +85,7 @@ extension PSHarness {
             case "--ps-sel-tool": if let t = arg().flatMap(PSTool.init(rawValue:)) { session.tool = t }
             case "--ps-sel-sheet": if let s = arg().flatMap(SelectionSheet.init(rawValue:)) { SelectionUI.shared.sheet = s }
             case "--ps-sel-dump": if let v = arg() { dump(doc, to: v) }
+            case "--ps-sel-wait": try? await Task.sleep(for: .seconds(arg().flatMap(Double.init) ?? 1))
             default: break
             }
             i += 1
@@ -93,6 +94,13 @@ extension PSHarness {
         print("ps-sel:", doc.selection.map { "base:\($0.base) items:\($0.items.map { "\($0.op.rawValue):\(shapeName($0.shape))" }) invert:\($0.invert)" } ?? "none",
               "bounds:", b, "quickMask:", doc.quickMask, "saved:", doc.document.savedSelections.map(\.name))
         print("ps-history:", doc.historyLabels.suffix(12))
+        if a.contains("--ps-sel-late") {       // again after later flags (--ps-keys) have run
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1300))
+                print("ps-sel-late:", doc.selection.map { "items:\($0.items.count) base:\($0.base)" } ?? "none",
+                      "quickMask:", doc.quickMask, "history:", doc.historyLabels.suffix(12))
+            }
+        }
         // let the outline trace finish before the snapshot
         _ = SelectionOutlines.shared.outline(doc: doc, scale: doc.viewScale, wait: true)
     }

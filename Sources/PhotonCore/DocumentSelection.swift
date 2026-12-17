@@ -391,6 +391,20 @@ public enum DocumentSelection {
         return CGRect(x: b.minX * kx, y: b.minY * ky, width: b.width * kx, height: b.height * ky).intersection(canvasRect)
     }
 
+    /// How selected a canvas point is (0…1), read from a raster of at most `maxEdge` px.
+    public static func value(_ m: Mask?, at p: CGPoint, canvas: CGSize, rasters: ((String) -> CIImage?)?, maxEdge: CGFloat = 2048) -> Double {
+        guard let m else { return 0 }
+        if isPathOnly(m), let o = outline(m, canvas: canvas) { return o.contains(p) ? 1 : 0 }
+        let s = rasterSize(canvas: canvas, maxEdge: maxEdge)
+        let x = Int(p.x / canvas.width * CGFloat(s.width)), y = Int(p.y / canvas.height * CGFloat(s.height))
+        guard x >= 0, y >= 0, x < s.width, y < s.height else { return 0 }
+        var px = [UInt8](repeating: 0, count: 4)
+        // Core Image is y-up: row y from the top is s.height − 1 − y from the bottom
+        MaskRaster.ctx.render(image(m, width: s.width, height: s.height, rasters: rasters), toBitmap: &px, rowBytes: 4,
+                              bounds: CGRect(x: x, y: s.height - 1 - y, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
+        return Double(px[0]) / 255
+    }
+
     /// True if nothing is selected (at 50%).
     public static func isEmpty(_ m: Mask?, canvas: CGSize, rasters: ((String) -> CIImage?)?) -> Bool {
         guard let m else { return true }

@@ -101,6 +101,12 @@ struct MarchingAnts: View {
         return stale
     }
 
+    /// The outline traced for the current selection, if there is one yet.
+    func cached(doc: DocumentModel) -> CGPath? {
+        guard let hit = cache[doc.id], hit.key.revision == doc.selectionRevision, hit.key.doc == doc.id else { return nil }
+        return hit.path
+    }
+
     /// Canvas px → canvas view points (the mapping's scale, rotation and centre), plus an offset in canvas px.
     static func viewTransform(_ m: CanvasMapping, offset: CGSize = .zero) -> CGAffineTransform {
         CGAffineTransform(translationX: -m.canvasSize.width / 2 + offset.width, y: -m.canvasSize.height / 2 + offset.height)

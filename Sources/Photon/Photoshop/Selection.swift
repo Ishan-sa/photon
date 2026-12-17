@@ -103,9 +103,9 @@ extension DocumentModel {
 
     /// True if the canvas point is inside the selection (at 50%).
     func selectionContains(_ p: CGPoint) -> Bool {
-        guard selection != nil else { return false }
-        guard let o = SelectionOutlines.shared.outline(doc: self, scale: viewScale, wait: true) else { return false }
-        return o.contains(p, using: .evenOdd)
+        guard let s = selection else { return false }
+        if let o = SelectionOutlines.shared.cached(doc: self) { return o.contains(p, using: .evenOdd) }
+        return DocumentSelection.value(s, at: p, canvas: document.size, rasters: selectionRasters) >= 0.5
     }
 
     /// The selection's bounds on the canvas (px), nil if nothing is selected.

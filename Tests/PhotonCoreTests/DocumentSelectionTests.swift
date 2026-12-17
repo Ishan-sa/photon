@@ -160,6 +160,18 @@ struct DocumentSelectionTests {
         #expect(p.contains(CGPoint(x: 200, y: 100), using: .evenOdd) && !p.contains(CGPoint(x: 110, y: 50), using: .evenOdd))
     }
 
+    @Test func valueAtAPoint() throws {
+        #expect(DocumentSelection.value(left, at: CGPoint(x: 30, y: 30), canvas: canvas, rasters: nil) == 1)
+        #expect(DocumentSelection.value(left, at: CGPoint(x: 300, y: 30), canvas: canvas, rasters: nil) == 0)
+        let pkg = try tempPackage()
+        let img = DocumentSelection.combineImage(left, right, op: .intersect, width: 400, height: 200, rasters: nil)
+        let m = try DocumentSelection.frozenSelection(img, into: pkg)
+        let r = DocumentSelection.rasters(pkg)
+        #expect(DocumentSelection.value(m, at: CGPoint(x: 180, y: 60), canvas: canvas, rasters: r) > 0.99)
+        #expect(DocumentSelection.value(m, at: CGPoint(x: 180, y: 160), canvas: canvas, rasters: r) < 0.01)   // y from the top
+        #expect(DocumentSelection.value(m, at: CGPoint(x: 30, y: 60), canvas: canvas, rasters: r) < 0.01)
+    }
+
     @Test func emptyAndBounds() {
         #expect(DocumentSelection.isEmpty(nil, canvas: canvas, rasters: nil))
         guard case .mask(let none?) = DocumentSelection.combine(left, left, op: .subtract) else { Issue.record("subtract"); return }
