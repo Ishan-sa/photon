@@ -32,12 +32,13 @@ enum DocPatchWarp {
 
     // Output px → (inverse placement r0..r2) warped content px → Newton from the seed → uv →
     // source px (sa, sb). 4 taps through the local Jacobian so squeezed areas don't shimmer.
-    // dom: the uv range drawn (umin, vmin, umax, vmax); tol: content px.
+    // dom: the uv range drawn (umin, vmin, umax, vmax); tol: content px; orient: the patch's
+    // orientation (sign of its Jacobian in the middle).
     [[stitchable]] float4 docPatchWarp(coreimage::sampler src, coreimage::sampler seed,
                                        float3 r0, float3 r1, float3 r2,
                                        float4 cx0, float4 cx1, float4 cx2, float4 cx3,
                                        float4 cy0, float4 cy1, float4 cy2, float4 cy3,
-                                       float3 sa, float3 sb, float4 sm, float4 dom, float tol,
+                                       float3 sa, float3 sb, float4 sm, float4 dom, float tol, float orient,
                                        coreimage::destination dest) {
         float2 dc = dest.coord();
         float3 q = float3(dc, 1.0);
@@ -58,7 +59,8 @@ enum DocPatchWarp {
         patchEval(uv, cx0, cx1, cx2, cx3, cy0, cy1, cy2, cy3, p, pu, pv);
         if (length(c - p) > tol) return float4(0.0);
         float det = pu.x * pv.y - pv.x * pu.y;
-        if (abs(det) < 1e-12) return float4(0.0);
+        // where the extended polynomial folds back over itself (turned inside out): nothing
+        if (abs(det) < 1e-12 || det * orient <= 0.0) return float4(0.0);
         float4 acc = float4(0.0);
         for (int j = 0; j < 2; j++) {
             for (int i = 0; i < 2; i++) {
@@ -66,7 +68,10 @@ enum DocPatchWarp {
                 float wt = dot(r2, qt);
                 if (wt <= 0.0) continue;
                 float2 ct = float2(dot(r0, qt), dot(r1, qt)) / wt - c;
-                float2 t = uv + float2(pv.y * ct.x - pv.x * ct.y, -pu.y * ct.x + pu.x * ct.y) / det;
+                float2 dt = float2(pv.y * ct.x - pv.x * ct.y, -pu.y * ct.x + pu.x * ct.y) / det;
+                // near a crease the local inverse blows up: keep the taps close to the pixel
+                if (length(dt) * sqrt(abs(det)) > 4.0 * length(ct) + 1e-3) dt = float2(0.0);
+                float2 t = uv + dt;
                 if (t.x < dom.x || t.y < dom.y || t.x > dom.z || t.y > dom.w) continue;
                 float3 t3 = float3(t, 1.0);
                 acc += src.sample(src.transform(float2(dot(sa, t3), dot(sb, t3))));
@@ -143,12 +148,14 @@ enum DocPatchWarp {
         let a = uvToSource
         // Newton's tolerance: half an output px, in content px (at least 0.05)
         let tol = Float(max(0.05, 0.5 / max(scaleOf(P, at: seed.centre), 1e-6)))
+        let mid = W.eval(0.5, 0.5)
+        let orient: Float = mid.du.x * mid.dv.y - mid.dv.x * mid.du.y >= 0 ? 1 : -1
         var args: [Any] = [img, seedImg]
         args += inv
         args += controlArgs(W)
         args += [CIVector(x: a.a, y: a.c, z: a.tx), CIVector(x: a.b, y: a.d, z: a.ty),
                  CIVector(x: seed.origin.x, y: seed.origin.y, z: seed.scale.x, w: seed.scale.y),
-                 CIVector(x: domain.minX, y: domain.minY, z: domain.maxX, w: domain.maxY), tol]
+                 CIVector(x: domain.minX, y: domain.minY, z: domain.maxX, w: domain.maxY), tol, orient]
         return kernel("docPatchWarp").apply(extent: out, roiCallback: { i, _ in i == 0 ? roi : seedRect }, arguments: args)?
             .cropped(to: out) ?? CIImage.empty()
     }
@@ -236,12 +243,20 @@ enum DocPatchWarp {
                     }
                 }
             }
+            // cells outside the content box first: where the extended polynomial folds back over the
+            // box, the box's own (u, v) wins
+            var cells: [(o: Double, a: Int)] = []
             for j in 0..<g {
                 for i in 0..<g {
                     let a = j * (g + 1) + i
-                    tri(a, a + 1, a + g + 2)
-                    tri(a, a + g + 2, a + g + 1)
+                    let c = CGPoint(x: (uvs[a].x + uvs[a + g + 2].x) / 2, y: (uvs[a].y + uvs[a + g + 2].y) / 2)
+                    let o = max(0, -Double(c.x), Double(c.x) - 1) + max(0, -Double(c.y), Double(c.y) - 1)
+                    cells.append((o, a))
                 }
+            }
+            for c in cells.sorted(by: { $0.o > $1.o }) {
+                tri(c.a, c.a + 1, c.a + g + 2)
+                tri(c.a, c.a + g + 2, c.a + g + 1)
             }
             // grow by two cells: pixels at the edge (centre just outside a triangle) get a seed
             for _ in 0..<2 {

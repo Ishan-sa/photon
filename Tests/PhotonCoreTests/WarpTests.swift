@@ -275,3 +275,30 @@ struct WarpTests {
         #expect(q.bounds.minY < -0.05 && q.bounds.maxY > 1.05)
     }
 }
+
+extension WarpTests {
+    /// Where the extended polynomial folds back (fisheye, inflate…), nothing stray is drawn
+    /// outside the layer's bounds, at any scale.
+    @Test func noStrayPixelsAroundWarpedText() throws {
+        let (_, r) = try renderSetup()
+        for style in WarpStyle.presets {
+            var run = TextRun("fisheye"); run.size = 40; run.color = .black
+            var text = TextContent(runs: [run], transform: LayerTransform(x: 200, y: 100))
+            text.warp = LayerWarp(style: style, bend: 50)
+            let layer = DocLayer(.text(text))
+            let doc = PhotonDocument(canvas: DocCanvas(width: 400, height: 200), layers: [layer])
+            let b = try #require(doc.bounds(of: layer))
+            for scale in [1.0, 0.683] {
+                let p = TestImages.pixels(r.render(doc, scale: scale))
+                let box = CGRect(x: b.minX * scale, y: b.minY * scale, width: b.width * scale, height: b.height * scale).insetBy(dx: -3, dy: -3)
+                var stray: [CGPoint] = []
+                for y in 0..<p.h {
+                    for x in 0..<p.w where p.p[(y * p.w + x) * 4 + 3] > 0.02 && !box.contains(CGPoint(x: x, y: y)) {
+                        stray.append(CGPoint(x: x, y: y))
+                    }
+                }
+                #expect(stray.isEmpty, "\(style) at \(scale): \(stray.count) stray, e.g. \(stray.prefix(5)) outside \(box)")
+            }
+        }
+    }
+}

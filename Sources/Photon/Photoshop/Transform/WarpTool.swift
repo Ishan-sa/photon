@@ -304,6 +304,7 @@ struct WarpOptionsView: View {
 /// distortions. Changes show live; OK makes one History step; the text stays editable.
 @MainActor enum WarpTextPanel {
     static var panel: NSPanel?
+    static var model: WarpTextModel?
 
     static func canOpen(_ doc: DocumentModel?) -> Bool {
         if case .text? = doc?.activeLayer?.content { return true }
@@ -323,11 +324,13 @@ struct WarpOptionsView: View {
             doc.endGesture(label: "Warp Text")
             if let parent = p.sheetParent { parent.endSheet(p) } else { p.orderOut(nil) }
             panel = nil
+            Self.model = nil
         }
         let model = WarpTextModel(warp: start ?? LayerWarp(style: .arc, bend: 50)) { w in
             doc.live { d in d.update(id) { $0.content.setWarp(w) } }
         }
         model.none = start == nil
+        Self.model = model
         p.contentView = NSHostingView(rootView: WarpTextView(model: model, done: close).environment(\.colorScheme, .dark))
         panel = p
         if let w = NSApp.mainWindow ?? NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) {
@@ -457,8 +460,13 @@ extension PSHarness {
         if a.contains("--ps-warp-text-panel") {
             WarpTextPanel.present(doc)
             try? await Task.sleep(for: .milliseconds(400))
-            if let p = WarpTextPanel.panel, let out = value(a, "--snapshot"), let v = p.contentView,
-               let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            // drawn offscreen with real AppKit controls (a sheet's own window isn't in --snapshot)
+            if WarpTextPanel.panel != nil, let m = WarpTextPanel.model, let out = value(a, "--snapshot") {
+                let v = NSHostingView(rootView: WarpTextView(model: m, done: { _ in }).environment(\.colorScheme, .dark).background(Color(white: 0.18)))
+                v.appearance = NSAppearance(named: .darkAqua)
+                v.frame = CGRect(origin: .zero, size: v.fittingSize)
+                v.layoutSubtreeIfNeeded()
+                guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
                 v.cacheDisplay(in: v.bounds, to: rep)
                 let url = URL(fileURLWithPath: out).deletingPathExtension().appendingPathExtension("warptext.png")
                 try? rep.representation(using: .png, properties: [:])?.write(to: url)

@@ -401,7 +401,7 @@ enum WarpPresets {
         let t = y / k                              // 0 top … 1 bottom
         let Yc = y - k / 2
         let dy = 2 * Yc / k                        // −1…1
-        let amp = 0.35 * b * k.squareRoot()        // edge displacement at 100 %, in widths
+        let amp = b * min(0.9 * k, 0.4)            // edge displacement at 100 %, in widths
         let hump = 1 - s * s
         switch style {
         case .custom:
@@ -411,8 +411,10 @@ enum WarpPresets {
                 let q = bend(.arc, -b, x: x, y: k - y, k: k)
                 return CGPoint(x: q.x, y: k - q.y)
             }
-            var th = b * .pi                       // 100 % sweeps half a circle
-            th = min(th, 1 / (0.55 * k))           // the inner edge keeps a radius (no folding)
+            var th = b * .pi                       // 100 % sweeps half a circle (wide content)
+            // tall content: the inner edge keeps about a third of the middle's radius (no fan to a point)
+            let thMax = 1.3 / k
+            th = thMax * tanh(th / thMax)
             guard th > 1e-9 else { return CGPoint(x: x, y: y) }
             let R = 1 / th                         // the middle line keeps its length
             let phi = X * th
@@ -433,16 +435,17 @@ enum WarpPresets {
             let c = min(max(0.6 * b, -1), 0.9)
             return CGPoint(x: 0.5 + X * (1 + 0.25 * b * (1 - t)), y: k - (k - y) * (1 - c * s * s))
         case .flag:
-            return CGPoint(x: x, y: y - 0.6 * amp * sin(2 * .pi * x))
+            return CGPoint(x: x, y: y - 0.8 * amp * sin(2 * .pi * x))
         case .wave:
-            return CGPoint(x: x, y: y - 0.6 * amp * sin(2 * .pi * x + t * .pi / 2))
+            // the top waves more than the bottom: the band's thickness waves too, the ends stay put
+            return CGPoint(x: x, y: y - 0.8 * amp * sin(2 * .pi * x) * (1.25 - 0.75 * t))
         case .fish:
             return CGPoint(x: x, y: k / 2 + Yc * (1 + 0.5 * b * sin(2 * .pi * x)))
         case .rise:
             return CGPoint(x: x, y: y - 0.8 * amp * sin(.pi * X))
         case .fisheye:
             let r2 = (s * s + dy * dy) / 2
-            let f = 1 + 0.5 * b * (1 - r2)
+            let f = 1 + 0.55 * b * (1 - r2)       // more and a single patch folds near the corners
             return CGPoint(x: 0.5 + X * f, y: k / 2 + Yc * f)
         case .inflate:
             return CGPoint(x: 0.5 + X * (1 + 0.5 * b * (1 - dy * dy)), y: k / 2 + Yc * (1 + 0.5 * b * hump))
