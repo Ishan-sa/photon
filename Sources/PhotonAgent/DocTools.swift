@@ -21,7 +21,7 @@ enum DocTools {
     Changes a document layer with key=value pairs: name, visible (or hidden), opacity and fill (0–1 or 50%), blend (\(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")); passThrough for groups), clipped (clipping mask to the layer below), transform.x / transform.y (centre, canvas px), transform.scaleX / scaleY (1 = 100%, negative flips), transform.rotation (degrees clockwise), locks.position / transparency / pixels / all, colorLabel, isBackground, mask.enabled / linked / feather (px) / density / invert, vectorMask.enabled / invert / feather / density, passThrough and collapsed (groups), color (fill layers, #rrggbb), params.<field> (adjustment layers, as in list_layer_kinds) and develop.<setting> for image layers: the photo's own Camera Raw settings with the same keys as set_settings (develop.exposure, develop.light.contrast, develop.saturation.blue, develop.crop.w…).
     """
     static let maskSummary = """
-    Sets a layer mask: reveal (white), hide (black), none (removes it), or specs combined in order: \(MaskSpec.help). Coordinates are fractions (0–1) of the layer's own content before its transform (linked, the default: the mask moves with the layer), or of the canvas when linked is false. AI masks (subject, sky, people…) are stored as recipes; the app freezes them when it opens the document. With no spec, changes the existing mask's invert / feather / density / enabled / linked.
+    A layer's mask. A new mask: reveal (white), hide (black), selection:<shape> (reveal inside a canvas-px shape, like Add Mask with a selection: \(PathSpec.help); prefix - to subtract), or specs combined in order: \(MaskSpec.help). Spec coordinates are fractions (0–1) of the layer's own content before its transform (linked, the default: the mask moves with the layer), or of the canvas when unlinked. AI masks (subject, sky, people…) are stored as recipes; the app freezes them when it opens the document. Then, or on the existing mask: enable / disable (Photoshop's shift-click), link / unlink (the mask stays where it is on the canvas and from then on moves with the layer, or stays put), invert, density=0.5, feather=4 (px), apply (bakes it into a pixel layer, as Apply Layer Mask) or delete.
     """
 
     /// Listed in MCP's tools/list (and photon-cli doc <command>).
@@ -64,23 +64,40 @@ enum DocTools {
              summary: maskSummary,
              properties: [
                 "doc": doc, "layer": layer,
-                "spec": prop(["array", "string", "object"], "reveal, hide, none, or mask specs (combined in order), or a full mask object.", ["items": ["type": "string"]]),
+                "spec": prop(["array", "string", "object"], "Words, in any order: reveal, hide, selection:<shape>, mask specs, enable, disable, link, unlink, invert, density=…, feather=…, apply, delete; or a full mask object.", ["items": ["type": "string"]]),
                 "invert": prop("boolean", "Invert the mask."), "feather": prop("number", "Feather, px."),
                 "density": prop("number", "0–1."), "enabled": prop("boolean", "Turn the mask on or off (Photoshop's shift-click)."),
-                "linked": prop("boolean", "Linked to the layer (default) or fixed to the canvas."),
+                "linked": prop("boolean", "Link to the layer (moves with it) or unlink (fixed to the canvas); an existing mask keeps its place."),
+                "units": prop("string", "selection:<shape> coordinates: px (default) or fraction of the canvas.", ["enum": ["px", "fraction"]]),
              ], required: ["doc", "layer"], positionals: ["doc", "layer", "spec"], aliases: [:], run: DocOperations.mask),
         Tool(name: "photon_doc_vector_mask", command: "doc vector-mask",
-             summary: "Sets a layer's vector mask from a shape in canvas px (or fractions of the canvas with units fraction): rect:x,y,w,h[,radius], ellipse:x,y,w,h, polygon:x1,y1,x2,y2,…, or none to remove it. It's stored linked, in the layer's own space, so it moves with the layer. With no shape, changes invert / feather / density / enabled.",
+             summary: "Sets a layer's vector mask from a path in canvas px (or fractions of the canvas with units fraction): \(PathSpec.help) (svg: takes SVG path data, M L H V C S Q Z, absolute and relative; path: a saved path or work), reveal or hide (Layer ▸ Vector Mask ▸ Reveal All / Hide All), or none to remove it. It's stored linked, in the layer's own space, so it moves with the layer. With no path, changes invert / feather / density / enabled / linked.",
              properties: [
-                "doc": doc, "layer": layer, "spec": prop("string", "rect:…, ellipse:…, polygon:… or none."),
+                "doc": doc, "layer": layer, "spec": prop("string", "rect:…, ellipse:…, polygon:…, svg:<d>, path:<name>, reveal, hide or none."),
                 "units": prop("string", "px (default) or fraction.", ["enum": ["px", "fraction"]]),
                 "invert": prop("boolean", "Reveal outside the shape."), "feather": prop("number", "Feather, px."),
                 "density": prop("number", "0–1."), "enabled": prop("boolean", "Turn it on or off."),
+                "linked": prop("boolean", "Link to the layer (moves with it) or unlink (fixed to the canvas); it keeps its place."),
              ], required: ["doc", "layer"], positionals: ["doc", "layer", "spec"], aliases: [:], run: DocOperations.vectorMask),
-        Tool(name: "photon_doc_arrange", command: "doc arrange",
-             summary: "Arranges layers. action move: one layer above or below another, to the top or bottom of its group, or into a group (into root = the top level). group: puts the layers in a new group where the topmost was (⌘G). ungroup: frees a group's layers (⇧⌘G). delete. duplicate: a copy just above (⌘J).",
+        Tool(name: "photon_doc_clip", command: "doc clip",
+             summary: "Clipping mask (⌥⌘G): on clips the layer to the layer below, so it shows only inside that layer's pixels (an adjustment or fill layer's mask counts as its pixels). Not for the Background or the bottom layer of a group. off releases it and the clipped layers above it (on a clipping base: its whole set). Default: toggle.",
              properties: [
-                "doc": doc, "action": prop("string", "move, group, ungroup, delete or duplicate.", ["enum": ["move", "group", "ungroup", "delete", "duplicate"]]),
+                "doc": doc, "layer": layer,
+                "state": prop(["string", "boolean"], "on, off or toggle (default)."),
+             ], required: ["doc", "layer"], positionals: ["doc", "layer", "state"], aliases: [:], run: DocOperations.clipCommand),
+        Tool(name: "photon_doc_path", command: "doc path",
+             summary: "The Paths panel. list: saved paths and the Work Path, with bounds and SVG path data. add <name> <path>: saves a path in canvas px (or fractions with units fraction): \(PathSpec.help), SVG path data, or points like 10,10 90,10 50,80; name work for the Work Path; replace to overwrite. delete <name>. Use saved paths with doc vector-mask path:<name> and doc mask selection:path:<name>.",
+             properties: [
+                "doc": doc, "action": prop("string", "list (default), add or delete.", ["enum": ["list", "add", "delete"]]),
+                "name": prop("string", "The path's name (work = the Work Path)."),
+                "data": prop(["array", "string"], "add: the path (several words are joined, so SVG data needn't be quoted).", ["items": ["type": "string"]]),
+                "units": prop("string", "px (default) or fraction.", ["enum": ["px", "fraction"]]),
+                "replace": prop("boolean", "add: overwrite a path with that name."),
+             ], required: ["doc"], positionals: ["doc", "action", "name", "data"], aliases: [:], run: DocOperations.path),
+        Tool(name: "photon_doc_arrange", command: "doc arrange",
+             summary: "Arranges layers, with the Layers panel's rules. action move: one layer above or below another, to the top or bottom of its group, or into a group (into root = the top level). forward / backward / front / back: ⌘] ⌘[ ⇧⌘] ⇧⌘[ within each layer's group. group: puts the layers in a new group where the topmost was (⌘G). ungroup: frees a group's layers (⇧⌘G). delete (a document keeps one layer at least). duplicate: a copy just above (⌘J).",
+             properties: [
+                "doc": doc, "action": prop("string", "move, forward, backward, front, back, group, ungroup, delete or duplicate.", ["enum": ["move", "forward", "backward", "front", "back", "group", "ungroup", "delete", "duplicate"]]),
                 "layers": layers, "above": prop("string", "move: put it just above this layer."), "below": prop("string", "move: just below this layer."),
                 "top": prop("boolean", "move: to the top of its group (or of `into`)."), "bottom": prop("boolean", "move: to the bottom."),
                 "into": prop("string", "move: into this group (or root for the top level)."),

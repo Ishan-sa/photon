@@ -62,6 +62,12 @@ struct PSCommands: Commands {
             }
             .keyboardShortcut("v")
             Divider()
+            // selections: Edit ▸ Fill / Stroke
+            Button("Fill…") { SelectionUI.shared.sheet = .fill }
+                .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(UInt32(NSF5FunctionKey))!)), modifiers: .shift)
+                .disabled(doc?.activeLayer == nil)
+            Button("Stroke…") { SelectionUI.shared.sheet = .stroke }.disabled(doc?.selection == nil)
+            Divider()
             Button("Free Transform") { doc?.beginFreeTransform() }.keyboardShortcut("t").disabled(doc == nil)
             Menu("Transform") {
                 Button("Rotate 180°") { doc?.rotateSelected180() }
@@ -95,7 +101,7 @@ struct PSMenus: Commands {
                 Button("Flip Canvas Vertical") { doc?.flipCanvas(horizontal: false) }
             }
             Divider()
-            Button("Crop") {}.disabled(true)
+            Button("Crop") { doc?.cropToSelection() }.disabled(doc?.selection == nil)
             Button("Trim…") { doc?.trim() }
             Button("Reveal All") { doc?.revealAll() }
         }
@@ -106,8 +112,12 @@ struct PSMenus: Commands {
                 Button("Layer from Background…") { doc?.convertBackground() }
                     .disabled(doc?.document.layers.first?.isBackground != true)
                 Button("Group from Layers…") { doc?.groupSelected() }
+                Divider()
+                Button("Layer via Copy") { doc?.layerViaCopy() }.keyboardShortcut("j")
+                Button("Layer via Cut") { doc?.layerViaCut() }.keyboardShortcut("j", modifiers: [.command, .shift])
+                    .disabled(doc?.selection == nil)
             }
-            Button("Duplicate Layer…") { doc?.duplicateSelected() }.keyboardShortcut("j")
+            Button("Duplicate Layer…") { doc?.duplicateSelected() }
             Button("Delete Layer") { doc?.deleteSelected() }
             Divider()
             Menu("New Fill Layer") {
@@ -154,10 +164,13 @@ struct PSMenus: Commands {
             Button("Type tools come in phase 3") {}.disabled(true)
         }
         CommandMenu("Select") {
-            Button("All") { if editingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } }.keyboardShortcut("a")
-            Button("Deselect") {}.keyboardShortcut("d").disabled(true)
-            Button("Reselect") {}.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(true)
-            Button("Inverse") {}.keyboardShortcut("i", modifiers: [.command, .shift]).disabled(true)
+            Button("All") {
+                if editingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } else { doc?.selectAll() }
+            }
+            .keyboardShortcut("a")
+            Button("Deselect") { doc?.deselect() }.keyboardShortcut("d").disabled(doc?.selection == nil)
+            Button("Reselect") { doc?.reselect() }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(doc?.previousSelection == nil)
+            Button("Inverse") { doc?.inverseSelection() }.keyboardShortcut("i", modifiers: [.command, .shift]).disabled(doc?.selection == nil)
             Group {
             Divider()
             Button("All Layers") { doc?.selectAllLayers() }.keyboardShortcut("a", modifiers: [.command, .option]).disabled(doc == nil)
@@ -177,8 +190,10 @@ struct PSMenus: Commands {
                     .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(NSF6FunctionKey)!)), modifiers: .shift)
             }
             .disabled(doc?.selection == nil)
-            Button("Save Selection…") {}.disabled(true)
-            Button("Load Selection…") {}.disabled(true)
+            Button(doc?.quickMask == true ? "Exit Quick Mask  (Q)" : "Edit in Quick Mask Mode  (Q)") { doc?.toggleQuickMask() }
+                .disabled(doc == nil)
+            Button("Save Selection…") { SelectionUI.shared.sheet = .save }.disabled(doc?.selection == nil)
+            Button("Load Selection…") { SelectionUI.shared.sheet = .load }.disabled(doc?.document.savedSelections.isEmpty != false)
             }
         }
         CommandMenu("Filter") {
@@ -222,6 +237,11 @@ struct PSMenus: Commands {
             if down { session.cycleTabs(forward: !shift) }
             return true
         }
+        if e.keyCode == 51 || e.keyCode == 117, mods == [.option] || mods == [.command], let doc = session.active {
+            // ⌥⌫ fills with the foreground colour, ⌘⌫ with the background (⇧: same, transparency kept)
+            if down { doc.fillSelection(mods == [.option] ? session.foreground : session.background) }
+            return true
+        }
         guard mods.isEmpty, let doc = session.active else { return false }
         if e.keyCode == 49 {                                                       // space: hold for the hand
             if session.spaceHand != down {
@@ -239,8 +259,13 @@ struct PSMenus: Commands {
         if let h = CanvasTools.handler(for: session.tool, doc: doc), h.key(e, doc: doc, session: session) { return true }
         switch e.keyCode {
         case 123, 124, 125, 126:                                                   // arrows nudge with Move / Free Transform
-            guard session.tool == .move || doc.transformState.isActive else { return false }
             let step: Double = shift ? 10 : 1
+            if session.tool.isSelectionTool, doc.selection != nil, !doc.transformState.isActive {   // the selection outline
+                let v: (Double, Double) = [123: (-step, 0), 124: (step, 0), 125: (0, step), 126: (0, -step)][e.keyCode] ?? (0, 0)
+                doc.nudgeSelection(dx: v.0, dy: v.1)
+                return true
+            }
+            guard session.tool == .move || doc.transformState.isActive else { return false }
             let d: (Double, Double) = switch e.keyCode {
             case 123: (-step, 0)
             case 124: (step, 0)
@@ -249,8 +274,9 @@ struct PSMenus: Commands {
             }
             doc.nudge(dx: d.0, dy: d.1)
             return true
-        case 51, 117:                                                              // delete: the selected layers
-            guard doc.selection == nil, !doc.selectedLayerIDs.isEmpty else { return false }
+        case 51, 117:                                                              // delete: the selected area, else the selected layers
+            if doc.selection != nil { doc.clearSelectedArea(); return true }
+            guard !doc.selectedLayerIDs.isEmpty else { return false }
             doc.deleteSelected()
             return true
         case 36, 76:                                                               // return / enter
@@ -273,6 +299,7 @@ struct PSMenus: Commands {
         let ch = raw.lowercased()
         switch ch {
         case "d": session.resetColors(); return true
+        case "q": doc.toggleQuickMask(); return true
         case "x": session.swapColors(); return true
         case "f":                                                                  // screen modes
             ws.toggleChrome(ws.chrome == .normal ? .docksHidden : ws.chrome == .docksHidden ? .allHidden : ws.chrome)

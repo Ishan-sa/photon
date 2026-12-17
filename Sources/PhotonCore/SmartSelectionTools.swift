@@ -5,9 +5,9 @@ import Foundation
 /// Magic Wand: pixels whose colour is within `tolerance` (0…255, per channel, like Photoshop) of
 /// the clicked pixel; only those connected to it when `contiguous`.
 public enum MagicWand {
-    public static func select(_ img: RGBABitmap, x: Int, y: Int, tolerance: Int, contiguous: Bool) -> SelectionBitmap {
+    public static func select(_ img: RGBABitmap, x: Int, y: Int, tolerance: Int, contiguous: Bool) -> SelectionMatte {
         let w = img.width, h = img.height
-        var out = SelectionBitmap(width: w, height: h)
+        var out = SelectionMatte(width: w, height: h)
         guard x >= 0, y >= 0, x < w, y < h else { return out }
         let tol = Int32(max(0, min(255, tolerance)))
         img.pixels.withUnsafeBufferPointer { p in
@@ -235,7 +235,7 @@ public final class QuickSelection: @unchecked Sendable {
     }
 
     /// Runs the growth as far as `reach` and returns the region (hard-edged).
-    public func grow() -> SelectionBitmap {
+    public func grow() -> SelectionMatte {
         let w = width, h = height
         let es2 = 1 / (edgeScale * edgeScale), cs2 = 1 / (colorScale * colorScale)
         let ew = edgeWeight, cw = colorWeight, limit = colorLimit, reach = self.reach
@@ -263,23 +263,23 @@ public final class QuickSelection: @unchecked Sendable {
                 push(nd, q)
             }
         }
-        return SelectionBitmap(width: w, height: h, values: inside)
+        return SelectionMatte(width: w, height: h, values: inside)
     }
 
     /// The stroke's region, recomputed with everything it learned, as Photoshop leaves it:
     /// small holes closed, the edge anti-aliased.
-    public func finish() -> SelectionBitmap {
+    public func finish() -> SelectionMatte {
         Self.cleanUp(regrow())
     }
 
     /// The region recomputed from scratch (the incremental one can lag behind colours learned late).
-    public func regrow() -> SelectionBitmap {
+    public func regrow() -> SelectionMatte {
         clearDistances()
         for s in seeds { dist[Int(s)] = 0; push(0, Int(s)) }
         return grow()
     }
 
-    public static func cleanUp(_ s: SelectionBitmap) -> SelectionBitmap {
+    public static func cleanUp(_ s: SelectionMatte) -> SelectionMatte {
         let closed = SelectionMorphology.contract(SelectionMorphology.expand(s, by: 2), by: 2)
         // keep everything that was grown (closing never removes), then soften the edge a little
         var c = closed
@@ -343,8 +343,8 @@ public enum ColorRangeSelect {
     }
 
     public static func select(_ img: LabImage, mode: Mode, add: [SIMD3<Float>], subtract: [SIMD3<Float>] = [],
-                              fuzziness: Double, invert: Bool = false) -> SelectionBitmap {
-        var out = SelectionBitmap(width: img.width, height: img.height)
+                              fuzziness: Double, invert: Bool = false) -> SelectionMatte {
+        var out = SelectionMatte(width: img.width, height: img.height)
         let f = Float(max(0, min(200, fuzziness)))
         img.lab.withUnsafeBufferPointer { l in
             out.values.withUnsafeMutableBufferPointer { o in

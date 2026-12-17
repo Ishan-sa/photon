@@ -6,8 +6,9 @@ import Foundation
 // a grey selection (0…1 per pixel) and an RGBA picture of the document. Plain arrays, row 0 at
 // the top, so the loops are simple and run anywhere.
 
-/// A grey selection: 0 = not selected, 1 = selected. Row 0 is the top row.
-public struct SelectionBitmap: Equatable, Sendable {
+/// A grey selection in floats (0 = not selected, 1 = selected), for the smart selections' pixel
+/// work; `DocumentSelection`'s 8-bit `SelectionMatte` is what gets frozen. Row 0 is the top row.
+public struct SelectionMatte: Equatable, Sendable {
     public var width: Int
     public var height: Int
     public var values: [Float]
@@ -50,7 +51,7 @@ public struct SelectionBitmap: Equatable, Sendable {
     public var selectedCount: Int { values.reduce(0) { $0 + ($1 >= 0.5 ? 1 : 0) } }
 
     /// Combines `other` (same size) into this one: add = max, subtract = a × (1 − b), intersect = min.
-    public mutating func combine(_ other: SelectionBitmap, _ op: SelectionCombine) {
+    public mutating func combine(_ other: SelectionMatte, _ op: SelectionOp) {
         precondition(other.width == width && other.height == height)
         values.withUnsafeMutableBufferPointer { a in
             other.values.withUnsafeBufferPointer { b in
@@ -66,12 +67,12 @@ public struct SelectionBitmap: Equatable, Sendable {
         }
     }
 
-    public func inverted() -> SelectionBitmap {
-        SelectionBitmap(width: width, height: height, values: values.map { 1 - $0 })
+    public func inverted() -> SelectionMatte {
+        SelectionMatte(width: width, height: height, values: values.map { 1 - $0 })
     }
 
     /// Bilinear resample to `w × h`.
-    public func resized(width w: Int, height h: Int) -> SelectionBitmap {
+    public func resized(width w: Int, height h: Int) -> SelectionMatte {
         if w == width && h == height { return self }
         var out = [Float](repeating: 0, count: w * h)
         let sx = Float(width) / Float(w), sy = Float(height) / Float(h)
@@ -90,15 +91,24 @@ public struct SelectionBitmap: Equatable, Sendable {
                 }
             }
         }
-        return SelectionBitmap(width: w, height: h, values: out)
+        return SelectionMatte(width: w, height: h, values: out)
     }
 
     /// Softens a hard edge by about a pixel (anti-alias): a 3×3 average.
-    public func antialiased() -> SelectionBitmap {
+    public func antialiased() -> SelectionMatte {
         SelectionMorphology.boxBlur(self, radius: 1)
     }
 
     // MARK: Images
+
+    public init(_ b: SelectionBitmap) {
+        self.init(width: b.width, height: b.height, values: b.pixels.map { Float($0) / 255 })
+    }
+
+    /// As the 8-bit bitmap selections freeze (`DocumentSelection.freeze`).
+    public var bitmap: SelectionBitmap {
+        SelectionBitmap(width: width, height: height, pixels: values.map { UInt8(max(0, min(255, ($0 * 255).rounded()))) })
+    }
 
     /// An 8-bit grey image (white = selected), for `DocumentPackage.addMask`.
     public func cgImage() -> CGImage? {
@@ -134,9 +144,6 @@ public struct SelectionBitmap: Equatable, Sendable {
         self.init(width: w, height: h, values: v)
     }
 }
-
-/// How a new selection combines with the one there is (mirrors the app's `SelectionOp`).
-public enum SelectionCombine: String, Sendable, CaseIterable { case replace, add, subtract, intersect }
 
 /// An RGBA picture (8 bits a channel, not premultiplied). Row 0 is the top row.
 public struct RGBABitmap: Sendable {

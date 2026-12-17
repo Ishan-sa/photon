@@ -41,11 +41,7 @@ final class SmartSelectionState {
 
     /// ⇧ adds, ⌥ subtracts, ⇧⌥ intersects; otherwise the options bar's mode.
     static func op(_ mods: NSEvent.ModifierFlags, mode: SelectionOp) -> SelectionOp {
-        let s = mods.contains(.shift), o = mods.contains(.option)
-        if s && o { return .intersect }
-        if s { return .add }
-        if o { return .subtract }
-        return mode
+        SelectionOp.from(shift: mods.contains(.shift), option: mods.contains(.option)) ?? mode
     }
 
     // MARK: Caches

@@ -117,12 +117,6 @@ extension PSHarness {
 
     private static func ms(_ t0: Date) -> String { "\(Int(Date().timeIntervalSince(t0) * 1000)) ms" }
 
-    private static func hexColor(_ s: String) -> RGB? {
-        let h = s.hasPrefix("#") ? String(s.dropFirst()) : s
-        guard h.count == 6, let v = Int(h, radix: 16) else { return nil }
-        return RGB(Double((v >> 16) & 255) / 255, Double((v >> 8) & 255) / 255, Double(v & 255) / 255)
-    }
-
     /// Prints the selection's bounds (canvas px, > 50%) and how much of the canvas it covers.
     private static func report(_ what: String, _ doc: DocumentModel) async {
         guard let sel = doc.selection else { print("ps-smart:", what, "→ no selection"); return }
@@ -145,7 +139,7 @@ extension PSHarness {
         return await Task.detached { () -> CGImage? in
             let s = SmartSelectionEngine.size(d.canvas, maxEdge: 1600)
             let src = SmartSelectionEngine.source(doc: d, renderer: r, layer: nil, maxEdge: 1600)
-            let m = sel.map { SmartSelectionEngine.bitmap($0, doc: d, renderer: r, width: s.w, height: s.h) } ?? SelectionBitmap(width: s.w, height: s.h, fill: 1)
+            let m = sel.map { SmartSelectionEngine.bitmap($0, doc: d, renderer: r, width: s.w, height: s.h) } ?? SelectionMatte(width: s.w, height: s.h, fill: 1)
             var px = src.pixels
             for i in 0..<(min(src.width * src.height, m.width * m.height)) {
                 let v = m.values[i], t = (1 - v) * 0.6

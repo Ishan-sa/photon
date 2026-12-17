@@ -15,41 +15,24 @@ import SwiftUI
     }
 }
 
-/// Photoshop's New / Add / Subtract / Intersect selection buttons.
-struct SelectionModeButtons: View {
+/// Quick Selection's New / Add / Subtract buttons, styled like the selection tools' four
+/// (`SelectionModeButtons`, which Magic Wand and Object Selection use as they are).
+struct QuickSelectionModeButtons: View {
     @Binding var mode: SelectionOp
-    var modes: [SelectionOp] = SelectionOp.allCases
+    let modes: [SelectionOp] = [.replace, .add, .subtract]
 
     var body: some View {
-        HStack(spacing: 1) {
-            ForEach(modes, id: \.self) { m in
-                Button { mode = m } label: {
-                    Image(systemName: Self.symbol(m)).font(.system(size: 11))
+        HStack(spacing: 2) {
+            ForEach(modes, id: \.self) { op in
+                Button { mode = op } label: {
+                    Image(systemName: SelectionModeButtons.symbol(op)).font(.system(size: 12))
                         .frame(width: 24, height: 20)
-                        .background(mode == m ? Color.white.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 3))
-                        .contentShape(Rectangle())
+                        .background(mode == op ? Color.accentColor.opacity(0.45) : Color.white.opacity(0.04),
+                                    in: RoundedRectangle(cornerRadius: 3))
                 }
                 .buttonStyle(.plain)
-                .help(Self.help(m))
+                .help(SelectionModeButtons.help(op))
             }
-        }
-    }
-
-    static func symbol(_ m: SelectionOp) -> String {
-        switch m {
-        case .replace: "square"
-        case .add: "plus.square.on.square"
-        case .subtract: "minus.square"
-        case .intersect: "square.on.square.intersection.dashed"
-        }
-    }
-
-    static func help(_ m: SelectionOp) -> String {
-        switch m {
-        case .replace: "New selection"
-        case .add: "Add to selection (⇧)"
-        case .subtract: "Subtract from selection (⌥)"
-        case .intersect: "Intersect with selection (⇧⌥)"
         }
     }
 }
@@ -86,7 +69,7 @@ struct QuickSelectionOptions: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            SelectionModeButtons(mode: $st.quickMode, modes: [.replace, .add, .subtract])
+            QuickSelectionModeButtons(mode: $st.quickMode)
             OptionsDivider()
             PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it")
             Toggle("Sample All Layers", isOn: $st.sampleAllLayers).toggleStyle(.checkbox).controlSize(.small)

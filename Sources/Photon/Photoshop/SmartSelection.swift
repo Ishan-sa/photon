@@ -42,7 +42,7 @@ enum SelectionModify: Equatable {
     }
 
     /// Applies to a bitmap whose pixels are `k` canvas px each.
-    func apply(_ s: SelectionBitmap, k: Double) -> SelectionBitmap {
+    func apply(_ s: SelectionMatte, k: Double) -> SelectionMatte {
         let a = amount * k
         switch self {
         case .expand: return SelectionMorphology.expand(s, by: a)
@@ -76,31 +76,25 @@ enum SmartSelectionEngine {
         return RGBABitmap(ciImage: img.cropped(to: CGRect(x: 0, y: 0, width: s.w, height: s.h)))
     }
 
-    /// The selection `sel` (canvas-normalised) as a `w × h` bitmap.
-    static func bitmap(_ sel: Mask, doc: PhotonDocument, renderer: DocumentRenderer, width w: Int, height h: Int) -> SelectionBitmap {
-        let rect = CGRect(x: 0, y: 0, width: w, height: h)
-        let k = CGFloat(w) / CGFloat(max(1, doc.canvas.width))
-        let base = DocumentMasks.readsImage(sel) ? renderer.render(doc, scale: k).cropped(to: rect) : CIImage(color: .black).cropped(to: rect)
-        let pkg = renderer.package
-        let m = MaskRenderer.render(sel, base: base, subject: { SubjectMasker.mask(for: base, key: "selection") },
-                                    key: "selection", rasters: { pkg.maskImage($0) })
-        return SelectionBitmap(ciImage: m.cropped(to: rect))
+    /// The selection `sel` (canvas-normalised) as a `w × h` matte (via `DocumentSelection`).
+    static func bitmap(_ sel: Mask, doc: PhotonDocument, renderer: DocumentRenderer, width w: Int, height h: Int) -> SelectionMatte {
+        SelectionMatte(DocumentSelection.bitmap(sel, width: w, height: h, rasters: DocumentSelection.rasters(renderer.package)))
     }
 
-    /// Stores the bitmap in the package's masks/ and returns its id.
-    static func freeze(_ s: SelectionBitmap, into package: DocumentPackage) throws -> String {
-        guard let cg = s.cgImage() else { throw DocumentError.unreadable(package.directory, "can't make the selection image") }
-        return try package.addMask(cg)
+    /// Freezes the matte as a selection raster (in the package's masks/ and in memory, so the live
+    /// selection survives garbage collection) and returns its id.
+    static func freeze(_ s: SelectionMatte, into package: DocumentPackage) throws -> String {
+        try DocumentSelection.freeze(s.bitmap, into: package)
     }
 
     /// A selection made of one frozen raster.
     static func mask(_ id: String) -> Mask { Mask(base: 0, items: [MaskItem(.add, .raster(id: id))]) }
 
     /// A grey picture of a selection (white = selected), for previews.
-    static func greyImage(_ s: SelectionBitmap) -> CGImage? { s.cgImage() }
+    static func greyImage(_ s: SelectionMatte) -> CGImage? { s.cgImage() }
 
     /// The selection as a translucent tint (blue, or red for subtracting), for live previews.
-    static func tint(_ s: SelectionBitmap, subtract: Bool) -> CGImage? {
+    static func tint(_ s: SelectionMatte, subtract: Bool) -> CGImage? {
         let n = s.width * s.height
         guard n > 0 else { return nil }
         var px = [UInt8](repeating: 0, count: n * 4)
@@ -206,9 +200,9 @@ extension DocumentModel {
             Result {
                 let s = SmartSelectionEngine.size(d.canvas, maxEdge: DocumentMasks.frozenMaxEdge)
                 let base = r.render(d, scale: s.k).cropped(to: CGRect(x: 0, y: 0, width: s.w, height: s.h))
-                let id = try DocumentMasks.freeze(shape, base: base, key: UUID().uuidString, into: pkg)
-                let found = pkg.maskImage(id).map { !SelectionBitmap(ciImage: $0).isEmpty } ?? false
-                return (id, found)
+                let grey = DocumentMasks.compute(shape, base: base, key: UUID().uuidString)
+                let m = SelectionMatte(ciImage: grey.cropped(to: base.extent))
+                return (try SmartSelectionEngine.freeze(m, into: pkg), !m.isEmpty)
             }
         }.value
         switch result {

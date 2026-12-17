@@ -26,8 +26,8 @@ struct SmartSelectionTests {
         }
     }
 
-    func rect(_ w: Int, _ h: Int, _ r: CGRect) -> SelectionBitmap {
-        var s = SelectionBitmap(width: w, height: h)
+    func rect(_ w: Int, _ h: Int, _ r: CGRect) -> SelectionMatte {
+        var s = SelectionMatte(width: w, height: h)
         for y in Int(r.minY)..<Int(r.maxY) { for x in Int(r.minX)..<Int(r.maxX) { s[x, y] = 1 } }
         return s
     }
@@ -68,7 +68,7 @@ struct SmartSelectionTests {
         let c = SelectionMorphology.contract(s, by: 10)
         #expect(c.bounds(threshold: 0.5) == CGRect(x: 60, y: 50, width: 40, height: 10))
         // the canvas edge is not an edge of the selection
-        let all = SelectionBitmap(width: 50, height: 40, fill: 1)
+        let all = SelectionMatte(width: 50, height: 40, fill: 1)
         #expect(SelectionMorphology.contract(all, by: 5) == all)
     }
 
@@ -168,10 +168,10 @@ struct SmartSelectionTests {
         // white in Core Image's upper half (y-up) is the bitmap's top rows
         let ci = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 20, width: 30, height: 20))
             .composited(over: CIImage(color: .black)).cropped(to: CGRect(x: 0, y: 0, width: 30, height: 40))
-        let s = SelectionBitmap(ciImage: ci)
+        let s = SelectionMatte(ciImage: ci)
         #expect(s.width == 30 && s.height == 40)
         #expect(s[5, 5] == 1 && s[5, 35] == 0)
-        let back = SelectionBitmap(ciImage: s.ciImage()!)
+        let back = SelectionMatte(ciImage: s.ciImage()!)
         #expect(back == s)
         // resizing keeps the halves
         let big = s.resized(width: 60, height: 80)

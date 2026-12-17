@@ -4,7 +4,7 @@ import Foundation
 /// effect at canvas bounds" off: the canvas edge doesn't count as an edge of the selection.
 public enum SelectionMorphology {
     /// Grows the selection by `r` px (round corners).
-    public static func expand(_ s: SelectionBitmap, by r: Double) -> SelectionBitmap {
+    public static func expand(_ s: SelectionMatte, by r: Double) -> SelectionMatte {
         guard r > 0 else { return s }
         let d = distance(s) { $0 >= 0.5 }
         var out = s
@@ -18,7 +18,7 @@ public enum SelectionMorphology {
     }
 
     /// Shrinks the selection by `r` px.
-    public static func contract(_ s: SelectionBitmap, by r: Double) -> SelectionBitmap {
+    public static func contract(_ s: SelectionMatte, by r: Double) -> SelectionMatte {
         guard r > 0 else { return s }
         let d = distance(s) { $0 < 0.5 }
         var out = s
@@ -32,7 +32,7 @@ public enum SelectionMorphology {
     }
 
     /// A band `width` px wide along the selection's edge (half inside, half outside).
-    public static func border(_ s: SelectionBitmap, width w: Double) -> SelectionBitmap {
+    public static func border(_ s: SelectionMatte, width w: Double) -> SelectionMatte {
         guard w > 0 else { return s }
         let outer = expand(s, by: w / 2), inner = contract(s, by: w / 2)
         var out = outer
@@ -41,7 +41,7 @@ public enum SelectionMorphology {
     }
 
     /// Rounds off corners and removes specks: a majority vote over a `(2r+1)²` square.
-    public static func smooth(_ s: SelectionBitmap, radius r: Int) -> SelectionBitmap {
+    public static func smooth(_ s: SelectionMatte, radius r: Int) -> SelectionMatte {
         guard r > 0 else { return s }
         let m = boxMean(s, radius: r)
         var out = m
@@ -55,7 +55,7 @@ public enum SelectionMorphology {
     }
 
     /// Softens the edge with a Gaussian of `sigma` px (Photoshop's feather radius).
-    public static func feather(_ s: SelectionBitmap, radius sigma: Double) -> SelectionBitmap {
+    public static func feather(_ s: SelectionMatte, radius sigma: Double) -> SelectionMatte {
         guard sigma > 0 else { return s }
         var out = s
         for r in boxRadii(sigma: sigma, passes: 3) where r > 0 { out = boxBlur(out, radius: r) }
@@ -66,7 +66,7 @@ public enum SelectionMorphology {
 
     /// Euclidean distance from every pixel to the nearest pixel where `isFeature` (0 on features;
     /// a huge number if there are none). Felzenszwalb–Huttenlocher, linear time.
-    public static func distance(_ s: SelectionBitmap, isFeature: (Float) -> Bool) -> [Float] {
+    public static func distance(_ s: SelectionMatte, isFeature: (Float) -> Bool) -> [Float] {
         let w = s.width, h = s.height
         let inf: Float = 1e12
         var f = [Float](repeating: 0, count: w * h)
@@ -136,7 +136,7 @@ public enum SelectionMorphology {
     }
 
     /// Mean over a `(2r+1)²` square, the canvas edge clamped (summed-area table).
-    static func boxMean(_ s: SelectionBitmap, radius r: Int) -> SelectionBitmap {
+    static func boxMean(_ s: SelectionMatte, radius r: Int) -> SelectionMatte {
         let w = s.width, h = s.height
         var sat = [Double](repeating: 0, count: (w + 1) * (h + 1))
         s.values.withUnsafeBufferPointer { v in
@@ -163,11 +163,11 @@ public enum SelectionMorphology {
                 }
             }
         }
-        return SelectionBitmap(width: w, height: h, values: out)
+        return SelectionMatte(width: w, height: h, values: out)
     }
 
     /// A box blur of radius `r` with the edges clamped (separable, sliding sums).
-    public static func boxBlur(_ s: SelectionBitmap, radius r: Int) -> SelectionBitmap {
+    public static func boxBlur(_ s: SelectionMatte, radius r: Int) -> SelectionMatte {
         guard r > 0 else { return s }
         let w = s.width, h = s.height
         var tmp = [Float](repeating: 0, count: w * h), out = [Float](repeating: 0, count: w * h)
@@ -199,7 +199,7 @@ public enum SelectionMorphology {
                 }
             }
         }
-        return SelectionBitmap(width: w, height: h, values: out)
+        return SelectionMatte(width: w, height: h, values: out)
     }
 
     /// Box radii whose repeated blur approximates a Gaussian of `sigma`.
