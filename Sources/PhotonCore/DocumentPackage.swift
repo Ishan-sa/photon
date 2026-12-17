@@ -68,7 +68,10 @@ public final class DocumentPackage: @unchecked Sendable {
         return DocumentPackage(directory: url)
     }
 
-    public var isUntitled: Bool { directory.path.hasPrefix(Self.untitledDirectory.path) }
+    /// A working package straight inside Untitled (not a smart object's document nested in one).
+    public var isUntitled: Bool {
+        directory.standardizedFileURL.deletingLastPathComponent().path == Self.untitledDirectory.standardizedFileURL.path
+    }
 
     func ensureFolders() throws {
         let fm = FileManager.default
@@ -115,7 +118,8 @@ public final class DocumentPackage: @unchecked Sendable {
 
     // MARK: Assets
 
-    public func assetURL(_ id: String) -> URL { assetsDirectory.appendingPathComponent(id) }
+    /// An absolute path (a linked smart object's file, see LinkedAssets.swift) is returned as it is.
+    public func assetURL(_ id: String) -> URL { id.hasPrefix("/") ? URL(fileURLWithPath: id) : assetsDirectory.appendingPathComponent(id) }
     public func maskURL(_ id: String) -> URL { masksDirectory.appendingPathComponent(id) }
 
     /// Copies a file in; returns its asset id ("<uuid>.<ext>").
@@ -232,6 +236,7 @@ extension PhotonDocument {
             }
         }
         for sel in savedSelections { mask(sel.mask) }
+        s.formUnion(patternAssets)
         return s
     }
 }

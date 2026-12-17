@@ -141,6 +141,7 @@ struct StudioCommands: Commands {
             Button("Open…") { model.choose() }.keyboardShortcut("o")
             Button("Open Folder…") { model.chooseFolder() }.keyboardShortcut("o", modifiers: [.command, .shift])
             Button("Export…") { model.exportSheet = true }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.items.isEmpty)
+            Button("Export Picks…") { model.exportPicks() }.disabled(model.items.isEmpty)
         }
         CommandGroup(replacing: .undoRedo) {
             Button("Undo") {
@@ -160,12 +161,16 @@ struct StudioCommands: Commands {
             }.keyboardShortcut("v")
             Button("Select All Photos") {
                 if editingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
-                else { model.selection = Set(model.items.map(\.id)) }
+                else { model.selection = Set(model.visibleItems.map(\.id)) }
             }.keyboardShortcut("a")
+            Divider()
+            LibrarySelectMenus(model: model)
         }
         CommandMenu("Photo") {
             Button("Edit in Photoshop Mode") { DocumentSession.shared.editInPhotoshop(from: model) }   // switches mode with it open
             .keyboardShortcut("e").disabled(model.source == nil)
+            Divider()
+            LibraryPhotoMenus(model: model)
             Divider()
             Button("Previous Photo") { model.step(-1) }
             Button("Next Photo") { model.step(1) }
@@ -182,7 +187,7 @@ struct StudioCommands: Commands {
                 .disabled(model.current == nil)
             Button("Reset All Edits") { model.resetAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
             Divider()
-            Button("Upright Guides  (U)") { model.mode = model.mode == .guides ? .normal : .guides }
+            Button("Upright Guides  (⇧T)") { model.mode = model.mode == .guides ? .normal : .guides }
             Button("Crop  (C)") { model.mode = model.mode == .crop ? .normal : .crop }
             Button("Show Grid") { model.showGrid.toggle() }.keyboardShortcut("'", modifiers: .command)
             Button(model.showClipping ? "Hide Clipping" : "Show Clipping") { model.showClipping.toggle() }
@@ -206,6 +211,7 @@ struct StudioCommands: Commands {
             Button("Reset View Rotation") { model.resetViewRotation() }
                 .keyboardShortcut(.escape, modifiers: .shift).disabled(model.viewRotation == 0)
         }
+        CommandMenu("Library") { LibraryFilterMenu(model: model) }
         CommandMenu("Layer") {
             Menu("New Adjustment Layer") {
                 ForEach(Array(Adjustment.Kind.groups.enumerated()), id: \.offset) { i, group in
@@ -433,6 +439,7 @@ enum Debug {
                 send(ev(.leftMouseUp, n[2], n[3]))
                 try? await Task.sleep(for: .milliseconds(200))
             }
+            await LibraryHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             if a.contains("--ps-dump-menus") == false, a.contains("--dump-menus") { PSHarness.dumpMenus() }
             try? await Task.sleep(for: .milliseconds(1500))

@@ -233,6 +233,7 @@ struct LayerKindIcon: View {
                 .map { .init(color: $0.color.layerSwatch, location: $0.location) },
                            startPoint: .leading, endPoint: .trailing)
                 .clipShape(RoundedRectangle(cornerRadius: 2))
+        case .pattern(let p): PatternSwatch(pattern: p, assets: DocumentSession.shared.active?.package.assetsDirectory, size: 28)   // patterns agent
         }
     }
 }

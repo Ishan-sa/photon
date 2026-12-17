@@ -120,7 +120,10 @@ struct ContentView: View {
                     Divider()
                 }
                 if model.softProof != nil { SoftProofBar(model: model).frame(minWidth: 0, maxWidth: .infinity).clipped(); Divider() }
-                if model.viewLayout == .single { PreviewArea(model: model) } else { ComparisonArea(model: model) }
+                Group {
+                    if model.viewLayout == .single { PreviewArea(model: model) } else { ComparisonArea(model: model) }
+                }
+                .overlay { LibraryToastView(catalog: model.catalog) }
                 if ws.showsFilmstrip {
                     FilmstripResizeHandle(height: filmstripHeight)
                     Filmstrip(model: model, height: filmstripHeight)
@@ -234,6 +237,8 @@ struct ContentView: View {
         if photoshop { return PSKeys.handle(e, down: down) }
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }      // typing in a field
         if model.exportSheet || NSApp.keyWindow?.attachedSheet != nil { return false }
+        // Lightroom's rating, flag and label keys (Library/LibraryKeys.swift)
+        if down, model.folder != nil, LibraryKeys.handle(e, model: model) { return true }
         let mods = e.modifierFlags.intersection([.command, .option, .control])
         guard mods.isEmpty, model.folder != nil else { return false }
         if e.keyCode == 48 {                      // Tab: hide the docks; ⇧Tab: everything but the photo
@@ -283,6 +288,10 @@ struct ContentView: View {
         default: break
         }
         let ch = e.charactersIgnoringModifiers?.lowercased() ?? ""
+        if ch == "t", e.modifierFlags.contains(.shift) {          // ⇧T: Guided Upright (U is Unflag)
+            model.mode = model.mode == .guides ? .normal : .guides
+            return true
+        }
         if let t = Tool.allCases.first(where: { $0.key.lowercased() == ch }) {
             model.tool = t
             return true

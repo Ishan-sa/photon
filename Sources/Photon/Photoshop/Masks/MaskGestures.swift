@@ -19,6 +19,7 @@ extension DocumentModel {
     /// A plain click on a thumbnail: selects the layer and targets that part.
     func target(_ part: LayerThumbPart, of id: UUID) {
         if selectedLayerIDs != [id] { select([id]) }
+        targetsFilterMask = false                                  // smart filters: the filter mask is no longer targeted
         let l = document.layer(id)
         switch part {
         case .content:
