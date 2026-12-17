@@ -29,11 +29,7 @@ struct ImportSheet: View {
         .frame(width: 1120, height: 720)
         .background(Color(white: 0.13))
         .preferredColorScheme(.dark)
-        // ⌘A / ⌘D: check all / none (the sheet's own keys; the library's never fire under a sheet)
-        .background {
-            Button("") { session.checkAll() }.keyboardShortcut("a").hidden()
-            Button("") { session.uncheckAll() }.keyboardShortcut("d").hidden()
-        }
+        // ⌘A / ⌘D (check all / none) are handled with the window's keys (ContentView.handleKey)
     }
 
     // MARK: Top: From, Add / Copy, To

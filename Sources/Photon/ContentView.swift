@@ -270,8 +270,20 @@ struct ContentView: View {
         // each mode has its own keys: Lightroom's never fire in Photoshop mode and vice versa
         if photoshop { return PSKeys.handle(e, down: down) }
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }      // typing in a field
-        // keys typed in a sheet (Import, Export…) belong to it
-        if model.exportSheet || model.importSession != nil || e.window?.sheetParent != nil || NSApp.keyWindow?.attachedSheet != nil { return false }
+        // the Import window's ⌘A / ⌘D check all / none (Lightroom's select keys there); its other keys are its own
+        if let s = model.importSession {
+            if down, e.window?.sheetParent != nil, NSApp.modalWindow == nil,
+               e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+                switch e.charactersIgnoringModifiers?.lowercased() {
+                case "a": s.checkAll(); return true
+                case "d": s.uncheckAll(); return true
+                default: break
+                }
+            }
+            return false
+        }
+        // keys typed in a sheet (Export, Keywords…) belong to it
+        if model.exportSheet || e.window?.sheetParent != nil || NSApp.keyWindow?.attachedSheet != nil { return false }
         guard model.folder != nil else { return false }
         // every Lightroom Classic key (Lightroom/LRKeys.swift, from LRShortcuts)
         return LRKeys.handle(e, down: down, model: model)

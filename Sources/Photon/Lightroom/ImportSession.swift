@@ -291,6 +291,8 @@ final class ImportSession {
 ///   --import-subfolders  --import-copy <dest>  --import-by-date  --import-with-jpeg
 ///   --import-allow-duplicates  --import-merge  --import-sort name
 ///   --import-only a.ARW,b    check only these   --import-uncheck a.ARW,b   uncheck these
+///   --import-keys "cmd+d cmd+a"  key presses sent to the sheet (as --lr-keys)
+///   --import-clicks "a.JPG shift:c.JPG"   clicks on photos' cells (shift: a ⇧-click range)
 ///   --import-snapshot out.png   the window with the sheet (out.sheet.png is the sheet alone)
 ///   --import-run                press Import, then print what the window shows
 enum ImportHarness {
@@ -316,6 +318,21 @@ enum ImportHarness {
         if !list("--import-only").isEmpty { s.checkOnly(list("--import-only")) }
         for n in list("--import-uncheck") {
             if let c = s.candidates.first(where: { $0.name.lowercased() == n.lowercased() }), s.checked.contains(c.id) { s.toggle(c.id) }
+        }
+        if let keys = value("--import-keys") {
+            try? await Task.sleep(for: .milliseconds(500))
+            let sheet = NSApp.windows.first { $0.sheetParent != nil && $0.isVisible }
+            for k in keys.split(separator: " ") {
+                LibraryHarness.press(String(k), in: sheet)
+                try? await Task.sleep(for: .milliseconds(200))
+                print("import key \(k): \(s.checked.count) of \(s.candidates.count) checked; library selection \(model.selection.count)")
+            }
+        }
+        for spec in (value("--import-clicks") ?? "").split(separator: " ").map(String.init) {
+            let shift = spec.hasPrefix("shift:")
+            let name = shift ? String(spec.dropFirst(6)) : spec
+            if let c = s.candidates.first(where: { $0.name.lowercased() == name.lowercased() }) { s.toggle(c.id, range: shift) }
+            print("import click \(spec): checked \(s.chosen.map(\.name))")
         }
         print("import sheet: from \(s.source?.title ?? "-") (\(s.includeSubfolders ? "with" : "no") subfolders) \(s.copy ? "copy to \(s.destination?.path ?? "-")\(s.byDate ? " by date" : "")\(s.withPartner ? " +jpeg" : "")" : "add");",
               "\(s.checked.count) of \(s.candidates.count) selected; import \(s.importCount); duplicates \(s.duplicates.count)\(s.problem.map { "; problem: \($0)" } ?? "")")
