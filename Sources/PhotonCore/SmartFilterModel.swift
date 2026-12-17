@@ -1,0 +1,382 @@
+import Foundation
+
+// Smart Filters (Photoshop's non-destructive filters on a layer).
+//
+// A layer with pixels (image, paint, text, shape) keeps a list of filters, applied in order
+// (first = bottom row of the panel's list) to its content after it is rendered and placed on the
+// canvas and before its masks and styles. Each filter has its own eye and its own blending
+// options (mode + opacity, like Edit ▸ Fade). One filter mask per layer limits where the whole
+// stack shows. Adjustment, fill and group layers take no filters, as in Photoshop (until a group
+// is converted to a smart object).
+//
+// Values are kept by key (see `SmartFilterKind.params`), so files stay readable and new keys
+// decode leniently. Radii and distances are px at 100% and scale with the render scale.
+
+public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
+    // Blur
+    case gaussianBlur, boxBlur, motionBlur, radialBlur, surfaceBlur, lensBlur
+    // Sharpen
+    case unsharpMask, smartSharpen
+    // Noise
+    case addNoise, median, reduceNoise, dustAndScratches
+    // Other
+    case highPass, minimum, maximum, offset
+    // Stylize
+    case emboss, findEdges
+    // Distort
+    case pinch, twirl, spherize, ripple, wave
+    // Pixelate
+    case mosaic, colorHalftone
+
+    public var label: String {
+        switch self {
+        case .gaussianBlur: "Gaussian Blur"
+        case .boxBlur: "Box Blur"
+        case .motionBlur: "Motion Blur"
+        case .radialBlur: "Radial Blur"
+        case .surfaceBlur: "Surface Blur"
+        case .lensBlur: "Lens Blur"
+        case .unsharpMask: "Unsharp Mask"
+        case .smartSharpen: "Smart Sharpen"
+        case .addNoise: "Add Noise"
+        case .median: "Median"
+        case .reduceNoise: "Reduce Noise"
+        case .dustAndScratches: "Dust & Scratches"
+        case .highPass: "High Pass"
+        case .minimum: "Minimum"
+        case .maximum: "Maximum"
+        case .offset: "Offset"
+        case .emboss: "Emboss"
+        case .findEdges: "Find Edges"
+        case .pinch: "Pinch"
+        case .twirl: "Twirl"
+        case .spherize: "Spherize"
+        case .ripple: "Ripple"
+        case .wave: "Wave"
+        case .mosaic: "Mosaic"
+        case .colorHalftone: "Color Halftone"
+        }
+    }
+
+    /// The Filter menu's submenu.
+    public var menu: String {
+        switch self {
+        case .gaussianBlur, .boxBlur, .motionBlur, .radialBlur, .surfaceBlur, .lensBlur: "Blur"
+        case .unsharpMask, .smartSharpen: "Sharpen"
+        case .addNoise, .median, .reduceNoise, .dustAndScratches: "Noise"
+        case .highPass, .minimum, .maximum, .offset: "Other"
+        case .emboss, .findEdges: "Stylize"
+        case .pinch, .twirl, .spherize, .ripple, .wave: "Distort"
+        case .mosaic, .colorHalftone: "Pixelate"
+        }
+    }
+
+    /// Submenus in the Filter menu's order (Photoshop's), each with its kinds in menu order.
+    public static let menus: [(String, [SmartFilterKind])] = [
+        ("Blur", [.boxBlur, .gaussianBlur, .lensBlur, .motionBlur, .radialBlur, .surfaceBlur]),
+        ("Distort", [.pinch, .ripple, .spherize, .twirl, .wave]),
+        ("Noise", [.addNoise, .dustAndScratches, .median, .reduceNoise]),
+        ("Pixelate", [.colorHalftone, .mosaic]),
+        ("Sharpen", [.smartSharpen, .unsharpMask]),
+        ("Stylize", [.emboss, .findEdges]),
+        ("Other", [.highPass, .maximum, .minimum, .offset]),
+    ]
+
+    /// The command-line name (gaussian-blur, unsharp-mask…).
+    public var cliName: String {
+        rawValue.reduce(into: "") { s, c in
+            if c.isUppercase { s += "-" + c.lowercased() } else { s.append(c) }
+        }.replacingOccurrences(of: "-and-", with: "-")
+    }
+
+    /// By CLI name, raw value, label or a short alias ("gaussian", "unsharp", "usm", "noise").
+    public static func named(_ s: String) -> SmartFilterKind? {
+        let k = s.lowercased().replacingOccurrences(of: "_", with: "-").replacingOccurrences(of: " ", with: "-")
+            .replacingOccurrences(of: "&", with: "").replacingOccurrences(of: "--", with: "-")
+        let aliases: [String: SmartFilterKind] = [
+            "gaussian": .gaussianBlur, "blur": .gaussianBlur, "box": .boxBlur, "motion": .motionBlur, "radial": .radialBlur,
+            "surface": .surfaceBlur, "lens": .lensBlur, "unsharp": .unsharpMask, "usm": .unsharpMask, "sharpen": .smartSharpen,
+            "smart": .smartSharpen, "noise": .addNoise, "dust": .dustAndScratches, "dust-scratches": .dustAndScratches,
+            "high-pass": .highPass, "highpass": .highPass, "min": .minimum, "max": .maximum, "edges": .findEdges,
+            "halftone": .colorHalftone, "pixelate": .mosaic, "denoise": .reduceNoise,
+        ]
+        if let a = aliases[k] { return a }
+        return allCases.first {
+            $0.cliName == k || $0.rawValue.lowercased() == k.replacingOccurrences(of: "-", with: "")
+                || $0.label.lowercased().replacingOccurrences(of: " & ", with: "-").replacingOccurrences(of: " ", with: "-") == k
+        }
+    }
+
+    /// Whether choosing it opens a dialog (Find Edges applies at once, as in Photoshop).
+    public var hasDialog: Bool { !params.isEmpty }
+
+    /// The settings, in the dialog's order, with Photoshop's defaults.
+    public var params: [SmartFilterParam] {
+        typealias P = SmartFilterParam
+        switch self {
+        case .gaussianBlur:
+            return [P("radius", "Radius", 0.1, 1000, 1, unit: "Pixels", decimals: 1, px: true)]
+        case .boxBlur:
+            return [P("radius", "Radius", 1, 2000, 10, unit: "Pixels", px: true)]
+        case .motionBlur:
+            return [P("angle", "Angle", -360, 360, 0, unit: "°"),
+                    P("distance", "Distance", 1, 2000, 10, unit: "Pixels", px: true)]
+        case .radialBlur:
+            return [P("amount", "Amount", 1, 100, 10),
+                    P("method", "Blur Method", 0, 1, 0, choices: ["Spin", "Zoom"]),
+                    P("centerx", "Center X", 0, 100, 50, unit: "%"),
+                    P("centery", "Center Y", 0, 100, 50, unit: "%")]
+        case .surfaceBlur:
+            return [P("radius", "Radius", 1, 100, 5, unit: "Pixels", px: true),
+                    P("threshold", "Threshold", 2, 255, 15, unit: "levels")]
+        case .lensBlur:
+            return [P("radius", "Radius", 0, 100, 15, unit: "Pixels", px: true),
+                    P("brightness", "Specular Brightness", 0, 100, 0),
+                    P("threshold", "Specular Threshold", 0, 255, 255, unit: "levels")]
+        case .unsharpMask:
+            return [P("amount", "Amount", 1, 500, 50, unit: "%"),
+                    P("radius", "Radius", 0.1, 1000, 1, unit: "Pixels", decimals: 1, px: true),
+                    P("threshold", "Threshold", 0, 255, 0, unit: "levels")]
+        case .smartSharpen:
+            return [P("amount", "Amount", 1, 500, 200, unit: "%"),
+                    P("radius", "Radius", 0.1, 64, 1, unit: "Pixels", decimals: 1, px: true),
+                    P("noise", "Reduce Noise", 0, 100, 10, unit: "%")]
+        case .addNoise:
+            return [P("amount", "Amount", 0.1, 400, 12.5, unit: "%", decimals: 1),
+                    P("distribution", "Distribution", 0, 1, 0, choices: ["Uniform", "Gaussian"]),
+                    P("mono", "Monochromatic", 0, 1, 0, toggle: true)]
+        case .median:
+            return [P("radius", "Radius", 1, 500, 1, unit: "Pixels", px: true)]
+        case .reduceNoise:
+            return [P("strength", "Strength", 0, 10, 6),
+                    P("details", "Preserve Details", 0, 100, 60, unit: "%"),
+                    P("color", "Reduce Color Noise", 0, 100, 45, unit: "%"),
+                    P("sharpen", "Sharpen Details", 0, 100, 25, unit: "%")]
+        case .dustAndScratches:
+            return [P("radius", "Radius", 1, 500, 1, unit: "Pixels", px: true),
+                    P("threshold", "Threshold", 0, 255, 0, unit: "levels")]
+        case .highPass:
+            return [P("radius", "Radius", 0.1, 1000, 10, unit: "Pixels", decimals: 1, px: true)]
+        case .minimum, .maximum:
+            return [P("radius", "Radius", 1, 500, 1, unit: "Pixels", px: true),
+                    P("preserve", "Preserve", 0, 1, 0, choices: ["Squareness", "Roundness"])]
+        case .offset:
+            return [P("horizontal", "Horizontal", -30000, 30000, 0, unit: "pixels right", px: true),
+                    P("vertical", "Vertical", -30000, 30000, 0, unit: "pixels down", px: true),
+                    P("undefined", "Undefined Areas", 0, 2, 2, choices: ["Set to Transparent", "Repeat Edge Pixels", "Wrap Around"])]
+        case .emboss:
+            return [P("angle", "Angle", -360, 360, 135, unit: "°"),
+                    P("height", "Height", 1, 100, 3, unit: "Pixels", px: true),
+                    P("amount", "Amount", 1, 500, 100, unit: "%")]
+        case .findEdges:
+            return []
+        case .pinch:
+            return [P("amount", "Amount", -100, 100, 50, unit: "%")]
+        case .twirl:
+            return [P("angle", "Angle", -999, 999, 50, unit: "°")]
+        case .spherize:
+            return [P("amount", "Amount", -100, 100, 100, unit: "%")]
+        case .ripple:
+            return [P("amount", "Amount", -999, 999, 100, unit: "%"),
+                    P("size", "Size", 0, 2, 1, choices: ["Small", "Medium", "Large"])]
+        case .wave:
+            return [P("wavelength", "Wavelength", 1, 999, 120, unit: "Pixels", px: true),
+                    P("amplitude", "Amplitude", 1, 999, 35, unit: "Pixels", px: true),
+                    P("type", "Type", 0, 2, 0, choices: ["Sine", "Triangle", "Square"])]
+        case .mosaic:
+            return [P("cell", "Cell Size", 2, 200, 8, unit: "square", px: true)]
+        case .colorHalftone:
+            return [P("radius", "Max. Radius", 4, 127, 8, unit: "Pixels", px: true),
+                    P("angle", "Screen Angle", -360, 360, 45, unit: "°")]
+        }
+    }
+
+    public func param(_ key: String) -> SmartFilterParam? { params.first { $0.key == key } }
+
+    /// Photoshop's defaults.
+    public var defaults: [String: Double] { Dictionary(uniqueKeysWithValues: params.map { ($0.key, $0.defaultValue) }) }
+}
+
+/// One setting of a filter: a number in a range, a choice (stored as its index) or a switch (0/1).
+public struct SmartFilterParam: Sendable, Equatable {
+    public let key: String
+    public let label: String
+    public let min: Double
+    public let max: Double
+    public let defaultValue: Double
+    public let unit: String
+    public let decimals: Int
+    public let choices: [String]
+    public let isToggle: Bool
+    /// A size in px at 100% (scales with the render scale).
+    public let isPixels: Bool
+
+    public init(_ key: String, _ label: String, _ min: Double, _ max: Double, _ def: Double, unit: String = "",
+                decimals: Int = 0, choices: [String] = [], toggle: Bool = false, px: Bool = false) {
+        self.key = key; self.label = label; self.min = min; self.max = max; self.defaultValue = def
+        self.unit = unit; self.decimals = decimals; self.choices = choices; self.isToggle = toggle; self.isPixels = px
+    }
+
+    public func clamp(_ v: Double) -> Double {
+        guard v.isFinite else { return defaultValue }
+        let c = Swift.min(Swift.max(v, min), max)
+        return choices.isEmpty && !isToggle ? c : c.rounded()
+    }
+
+    /// The value as the CLI and the list show it ("4.0", "Gaussian", "on").
+    public func format(_ v: Double) -> String {
+        if isToggle { return v >= 0.5 ? "on" : "off" }
+        if !choices.isEmpty { return choices[Int(clamp(v))] }
+        return decimals > 0 ? String(format: "%.\(decimals)f", v) : (v == v.rounded() ? String(Int(v)) : String(format: "%.2f", v))
+    }
+}
+
+public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public var id = UUID()
+    public var kind: SmartFilterKind
+    /// The eye on its row.
+    public var enabled = true
+    /// Settings by key (missing keys use the kind's default).
+    public var values: [String: Double] = [:]
+    /// Blending options (double-click the row's icon): how the result mixes with what the filter
+    /// received, as Photoshop's per-filter Mode and Opacity.
+    public var blend: BlendMode = .normal
+    public var opacity: Double = 1
+
+    public init(_ kind: SmartFilterKind, _ values: [String: Double] = [:]) {
+        self.kind = kind
+        self.values = kind.defaults.merging(values) { $1 }
+        for p in kind.params { self.values[p.key] = p.clamp(self.values[p.key] ?? p.defaultValue) }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        kind = try c.decode(SmartFilterKind.self, forKey: .kind)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+        values = (try? c.decodeIfPresent([String: Double].self, forKey: .values)) ?? [:]
+        blend = (try? c.decodeIfPresent(BlendMode.self, forKey: .blend)) ?? .normal
+        opacity = min(max((try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1, 0), 1)
+    }
+
+    /// A setting (the kind's default when absent), clamped to its range.
+    public func value(_ key: String) -> Double {
+        guard let p = kind.param(key) else { return values[key] ?? 0 }
+        return p.clamp(values[key] ?? p.defaultValue)
+    }
+
+    public subscript(_ key: String) -> Double {
+        get { value(key) }
+        set { values[key] = kind.param(key)?.clamp(newValue) ?? newValue }
+    }
+
+    /// "Radius: 4.0 Pixels" style summary for lists and the CLI.
+    public var summary: String {
+        kind.params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
+    }
+}
+
+extension DocLayer {
+    /// Photoshop takes smart filters on layers with pixels: image, paint, text and shape layers
+    /// (adjustment, fill and group layers have the Filter menu disabled).
+    public var canHaveSmartFilters: Bool {
+        switch content {
+        case .image, .paint, .text, .shape: true
+        default: false
+        }
+    }
+
+    /// Filters that render (eye on), on a layer that takes them.
+    public var hasActiveSmartFilters: Bool { canHaveSmartFilters && filters.contains { $0.enabled } }
+}
+
+// MARK: - key=value (CLI, MCP, harness)
+
+public enum SmartFilterParams {
+    public struct BadValue: Error, CustomStringConvertible {
+        public let description: String
+        public init(_ s: String) { description = s }
+    }
+
+    public static var kindsHelp: String { SmartFilterKind.allCases.map(\.cliName).joined(separator: ", ") }
+
+    /// "radius=4,amount=50%" or ["radius=4", "amount=50"] → pairs.
+    public static func pairs(_ words: [String]) throws -> [(String, String)] {
+        try words.flatMap { $0.split(separator: ",", omittingEmptySubsequences: true).map(String.init) }.map { w in
+            guard let eq = w.firstIndex(of: "=") else { throw BadValue("“\(w)”: expected key=value") }
+            return (String(w[..<eq]).trimmingCharacters(in: .whitespaces).lowercased(),
+                    String(w[w.index(after: eq)...]).trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    /// Applies pairs to a filter: its own keys (by key or label), plus enabled, blend, opacity.
+    public static func apply(_ pairs: [(String, String)], to filter: SmartFilter) throws -> SmartFilter {
+        var f = filter
+        for (k, v) in pairs {
+            let key = k.lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "_", with: "")
+            switch key {
+            case "enabled", "visible", "on":
+                f.enabled = try bool(v)
+                continue
+            case "blend", "mode":
+                guard let m = BlendMode.allCases.first(where: { $0.rawValue.lowercased() == v.lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: " ", with: "") })
+                else { throw BadValue("“\(v)”: blend is one of \(BlendMode.allCases.map(\.rawValue).joined(separator: ", "))") }
+                f.blend = m
+                continue
+            case "opacity":
+                let d = try number(v)
+                f.opacity = min(max(v.hasSuffix("%") || d > 1 ? d / 100 : d, 0), 1)
+                continue
+            default: break
+            }
+            guard let p = f.kind.params.first(where: {
+                $0.key == key || $0.label.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ".", with: "") == key
+            }) ?? alias(key, f.kind) else {
+                let keys = f.kind.params.map(\.key).joined(separator: ", ")
+                throw BadValue("\(f.kind.label) has no “\(k)” (keys: \(keys.isEmpty ? "none" : keys), enabled, blend, opacity)")
+            }
+            if p.isToggle { f[p.key] = try bool(v) ? 1 : 0; continue }
+            if !p.choices.isEmpty {
+                if let i = p.choices.firstIndex(where: { $0.lowercased().hasPrefix(v.lowercased()) || $0.lowercased().replacingOccurrences(of: " ", with: "-") == v.lowercased() }) {
+                    f[p.key] = Double(i)
+                } else if let n = Int(v), p.choices.indices.contains(n) {
+                    f[p.key] = Double(n)
+                } else {
+                    throw BadValue("“\(v)”: \(p.label) is one of \(p.choices.joined(separator: ", "))")
+                }
+                continue
+            }
+            f[p.key] = try number(v)
+        }
+        return f
+    }
+
+    static func alias(_ key: String, _ kind: SmartFilterKind) -> SmartFilterParam? {
+        let map = ["r": "radius", "size": "radius", "dist": "distance", "length": "distance", "x": "horizontal", "y": "vertical",
+                   "dx": "horizontal", "dy": "vertical", "monochromatic": "mono", "gaussian": "distribution", "uniform": "distribution",
+                   "preservedetails": "details", "reducecolornoise": "color", "sharpendetails": "sharpen", "reducenoise": "noise",
+                   "cellsize": "cell", "amplitude": "amplitude", "spin": "method", "zoom": "method"]
+        return map[key].flatMap { kind.param($0) }
+    }
+
+    public static func number(_ v: String) throws -> Double {
+        let t = v.trimmingCharacters(in: CharacterSet(charactersIn: "%°px "))
+        guard let d = Double(t), d.isFinite else { throw BadValue("“\(v)” isn't a number") }
+        return d
+    }
+
+    public static func bool(_ v: String) throws -> Bool {
+        switch v.lowercased() {
+        case "1", "true", "yes", "on": return true
+        case "0", "false", "no", "off": return false
+        default: throw BadValue("“\(v)”: say on or off")
+        }
+    }
+
+    /// Key → shown value, for lists.
+    public static func describe(_ f: SmartFilter) -> [String: String] {
+        var o: [String: String] = [:]
+        for p in f.kind.params { o[p.key] = p.format(f.value(p.key)) }
+        return o
+    }
+}

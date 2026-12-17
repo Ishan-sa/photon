@@ -1,0 +1,384 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+// Owner: smart filters agent. A filter's dialog, as in Photoshop: a zoomable preview square of the
+// layer with the filter, the settings, OK / Cancel and a Preview switch for the live preview on
+// the canvas. Also the per-filter Blending Options dialog (Mode + Opacity).
+//
+// The dialog edits the document live inside one gesture: OK records it as one History step
+// (named after the filter), Cancel puts the layer back as it was (no step).
+
+/// The panel: a window of its own (the canvas stays visible beside it) that takes key focus.
+final class SmartFilterPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+@MainActor @Observable final class SmartFilterDialogState {
+    enum Kind { case settings, blending }
+    let kind: Kind
+    var filter: SmartFilter
+    /// The canvas shows the filter while this is on.
+    var preview = true
+    /// Preview square: zoom (1 = 100%) and centre (canvas px).
+    var zoom: CGFloat = 1
+    var center: CGPoint
+    var image: CGImage?
+    var busy = false
+
+    init(kind: Kind, filter: SmartFilter, center: CGPoint) {
+        self.kind = kind; self.filter = filter; self.center = center
+    }
+}
+
+@MainActor final class SmartFilterDialog: NSObject, NSWindowDelegate {
+    /// The open dialog (one at a time, like Photoshop's modal filter dialogs).
+    static var current: SmartFilterDialog?
+    static func owns(_ w: NSWindow?) -> Bool { w != nil && w === current?.panel }
+
+    let doc: DocumentModel
+    let layerID: UUID
+    let index: Int
+    let isNew: Bool
+    let state: SmartFilterDialogState
+    private let before: DocLayer
+    private let label: String
+    private(set) var panel: SmartFilterPanel!
+    private var closing = false
+
+    private var quiet: Bool { CommandLine.arguments.contains("--harness") || AppDelegate.targetScreen != nil }
+
+    // MARK: Opening
+
+    /// Filter ▸ <kind>…: a new filter on the active layer, with its dialog (Find Edges, which has
+    /// no settings, applies at once).
+    static func open(_ kind: SmartFilterKind, in doc: DocumentModel?, values: [String: Double]? = nil) {
+        guard let doc, doc.canAddSmartFilter, let id = doc.activeLayerID else { NSSound.beep(); return }
+        guard current == nil else { current?.bringForward(); return }
+        // the values used last time for this kind, as Photoshop remembers them
+        let last = SmartFilterUI.shared.last
+        var f = SmartFilter(kind, values ?? (last?.kind == kind ? last!.values : [:]))
+        guard kind.hasDialog else { doc.addSmartFilter(f, to: id); return }
+        f.id = UUID()
+        let i = doc.document.layer(id)?.filters.count ?? 0
+        let d = SmartFilterDialog(doc: doc, layer: id, index: i, filter: f, isNew: true, kind: .settings)
+        current = d
+        d.show()
+    }
+
+    /// Double-click a filter's name: its dialog with its values.
+    static func edit(layer id: UUID, index i: Int, in doc: DocumentModel) {
+        guard current == nil, let l = doc.document.layer(id), l.filters.indices.contains(i) else { NSSound.beep(); return }
+        guard l.filters[i].kind.hasDialog else { return }
+        if doc.selectedLayerIDs != [id] { doc.select([id]) }
+        let d = SmartFilterDialog(doc: doc, layer: id, index: i, filter: l.filters[i], isNew: false, kind: .settings)
+        current = d
+        d.show()
+    }
+
+    /// Double-click a filter's blending icon: Blending Options (Mode, Opacity).
+    static func blending(layer id: UUID, index i: Int, in doc: DocumentModel) {
+        guard current == nil, let l = doc.document.layer(id), l.filters.indices.contains(i) else { NSSound.beep(); return }
+        if doc.selectedLayerIDs != [id] { doc.select([id]) }
+        let d = SmartFilterDialog(doc: doc, layer: id, index: i, filter: l.filters[i], isNew: false, kind: .blending)
+        current = d
+        d.show()
+    }
+
+    private init(doc: DocumentModel, layer id: UUID, index: Int, filter: SmartFilter, isNew: Bool, kind: SmartFilterDialogState.Kind) {
+        self.doc = doc
+        self.layerID = id
+        self.index = index
+        self.isNew = isNew
+        self.before = doc.document.layer(id)!
+        let b = DocumentRenderer.bounds(of: before, in: doc.document)
+            ?? CGRect(x: 0, y: 0, width: doc.document.canvas.width, height: doc.document.canvas.height)
+        let canvas = CGRect(x: 0, y: 0, width: doc.document.canvas.width, height: doc.document.canvas.height)
+        let vis = b.intersection(canvas).isNull ? canvas : b.intersection(canvas)
+        self.state = SmartFilterDialogState(kind: kind, filter: filter, center: CGPoint(x: vis.midX, y: vis.midY))
+        self.label = kind == .blending ? "Edit Filter Blending Options" : isNew ? filter.kind.label : "Edit \(filter.kind.label)"
+        super.init()
+        doc.beginGesture(label: label)
+        if isNew { doc.live { DocumentModel.append(filter, to: id, in: &$0) } }
+        makePanel()
+    }
+
+    private func makePanel() {
+        let title = state.kind == .blending ? "Blending Options (\(state.filter.kind.label))" : state.filter.kind.label
+        let p = SmartFilterPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 400),
+                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        p.title = title
+        p.isReleasedWhenClosed = false
+        p.hidesOnDeactivate = false
+        p.becomesKeyOnlyIfNeeded = false
+        p.level = .floating
+        p.appearance = NSAppearance(named: .darkAqua)
+        p.delegate = self
+        let view = SmartFilterDialogView(state: state, doc: doc, layerID: layerID, index: index,
+                                         update: { [weak self] in self?.apply() },
+                                         ok: { [weak self] in self?.commit() },
+                                         cancel: { [weak self] in self?.cancel() })
+        let host = NSHostingView(rootView: view)
+        p.contentView = host
+        p.setContentSize(host.fittingSize)
+        panel = p
+    }
+
+    func show() {
+        // beside the document, on its screen (PHOTON_WINDOW_SCREEN: that screen)
+        let docWindow = NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && !($0 is NSPanel) }
+        let screen = AppDelegate.targetScreen ?? docWindow?.screen ?? NSScreen.main
+        if let v = (docWindow?.frame).flatMap({ f in screen.map { $0.visibleFrame.intersection(f) } }) ?? screen?.visibleFrame {
+            let s = panel.frame.size
+            panel.setFrameOrigin(NSPoint(x: v.minX + 90, y: v.maxY - s.height - 120))
+        }
+        if quiet { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) }
+    }
+
+    func bringForward() { if quiet { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) } }
+
+    // MARK: Live edit, OK, Cancel
+
+    /// The dialog's values onto the canvas. Preview off shows the layer as it was before.
+    func apply() {
+        let id = layerID, i = index, f = state.filter, preview = state.preview, b = before
+        let blending = state.kind == .blending
+        doc.live { d in
+            d.update(id) { l in
+                guard l.filters.indices.contains(i) else { return }
+                if blending {
+                    let src = preview || !b.filters.indices.contains(i) ? f : b.filters[i]
+                    l.filters[i].blend = src.blend
+                    l.filters[i].opacity = src.opacity
+                } else {
+                    var g = f
+                    g.enabled = preview
+                    l.filters[i] = g
+                }
+            }
+        }
+    }
+
+    func commit() {
+        var f = state.filter
+        let id = layerID, i = index, b = before, blending = state.kind == .blending
+        f.enabled = isNew || !b.filters.indices.contains(i) ? true : b.filters[i].enabled
+        doc.live { d in
+            d.update(id) { l in
+                guard l.filters.indices.contains(i) else { return }
+                if blending { l.filters[i].blend = f.blend; l.filters[i].opacity = f.opacity; return }
+                l.filters[i] = f
+            }
+        }
+        doc.endGesture(label: label)
+        if state.kind == .settings { SmartFilterUI.shared.last = f }
+        close()
+    }
+
+    func cancel() {
+        let id = layerID, b = before
+        doc.live { d in d.update(id) { $0 = b } }
+        doc.endGesture(label: label)                 // nothing changed: no History step
+        close()
+    }
+
+    private func close() {
+        guard !closing else { return }
+        closing = true
+        panel.close()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if !closing { closing = true; cancel() }      // the close button is Cancel
+        panel.contentView = nil
+        if Self.current === self { Self.current = nil }
+        if !quiet, let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) { w.makeKeyAndOrderFront(nil) }
+    }
+
+    // MARK: Harness
+
+    func snapshot(to url: URL) {
+        guard let v = panel.contentView?.superview ?? panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+}
+
+// MARK: - The view
+
+struct SmartFilterDialogView: View {
+    @Bindable var state: SmartFilterDialogState
+    let doc: DocumentModel
+    let layerID: UUID
+    let index: Int
+    let update: () -> Void
+    let ok: () -> Void
+    let cancel: () -> Void
+
+    static let square: CGFloat = 220
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 16) {
+                previewSquare
+                VStack(spacing: 8) {
+                    Button("OK", action: ok).keyboardShortcut(.defaultAction).frame(width: 90)
+                    Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).frame(width: 90)
+                    Toggle("Preview", isOn: $state.preview).toggleStyle(.checkbox).padding(.top, 4)
+                        .onChange(of: state.preview) { _, _ in update() }
+                }
+                .controlSize(.regular)
+            }
+            Divider()
+            if state.kind == .blending { blendingControls } else { settings }
+        }
+        .padding(16)
+        .frame(width: 400)
+        .background(Color(white: 0.2))
+        .onChange(of: state.filter) { _, _ in update() }
+        .task(id: PreviewKey(filter: state.filter, zoom: state.zoom, center: state.center, revision: doc.revision)) { await renderPreview() }
+    }
+
+    // MARK: Preview square
+
+    private struct PreviewKey: Hashable {
+        var filter: SmartFilter; var zoom: CGFloat; var center: CGPoint; var revision: Int
+        func hash(into h: inout Hasher) { h.combine(filter); h.combine(zoom); h.combine(center.x); h.combine(center.y); h.combine(revision) }
+        static func == (a: Self, b: Self) -> Bool { a.filter == b.filter && a.zoom == b.zoom && a.center == b.center && a.revision == b.revision }
+    }
+
+    @State private var dragStart: CGPoint?
+
+    private var previewSquare: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Checkerboard(cell: 6)
+                if let img = state.image {
+                    Image(decorative: img, scale: 2).resizable().interpolation(state.zoom > 1 ? .none : .medium)
+                }
+                if state.busy { ProgressView().controlSize(.small).opacity(0.6) }
+            }
+            .frame(width: Self.square, height: Self.square)
+            .clipped()
+            .overlay(Rectangle().stroke(Color(white: 0.1), lineWidth: 1))
+            .gesture(DragGesture(minimumDistance: 1)
+                .onChanged { g in
+                    if dragStart == nil { dragStart = state.center }
+                    let k = 2 / state.zoom          // canvas px per point (2 device px per point)
+                    state.center = CGPoint(x: dragStart!.x - g.translation.width * k, y: dragStart!.y - g.translation.height * k)
+                }
+                .onEnded { _ in dragStart = nil })
+            .help("Drag to look at another part of the layer")
+            HStack(spacing: 10) {
+                Button { zoom(-1) } label: { Image(systemName: "minus.magnifyingglass") }.buttonStyle(.borderless)
+                Text("\(Int((state.zoom * 100).rounded()))%").font(.caption).monospacedDigit().frame(width: 44)
+                Button { zoom(1) } label: { Image(systemName: "plus.magnifyingglass") }.buttonStyle(.borderless)
+            }
+            .foregroundStyle(Color(white: 0.85))
+        }
+    }
+
+    static let zooms: [CGFloat] = [0.0625, 0.125, 0.25, 0.5, 1, 2, 4, 8]
+
+    private func zoom(_ step: Int) {
+        let i = Self.zooms.firstIndex { $0 >= state.zoom - 1e-6 } ?? 4
+        state.zoom = Self.zooms[min(max(i + step, 0), Self.zooms.count - 1)]
+    }
+
+    private func renderPreview() async {
+        try? await Task.sleep(for: .milliseconds(40))
+        guard !Task.isCancelled, let l = doc.document.layer(layerID) else { return }
+        var filters = Array(l.filters.prefix(index + 1))
+        guard filters.indices.contains(index) else { return }
+        var f = state.filter
+        if state.kind == .blending { var g = filters[index]; g.blend = f.blend; g.opacity = f.opacity; f = g }
+        f.enabled = true
+        filters[index] = f
+        let d = doc.document, renderer = doc.renderer, id = layerID
+        let zoom = state.zoom
+        let side = Self.square * 2 / zoom                     // canvas px across the square
+        let rect = CGRect(x: state.center.x - side / 2, y: state.center.y - side / 2, width: side, height: side)
+        state.busy = true
+        let img = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard let ci = renderer.filterPreview(id, in: d, filters: filters, scale: zoom, rect: rect) else { return nil }
+            let H = CGFloat(d.canvas.height)
+            let full = CGRect(x: rect.minX * zoom, y: (H - rect.maxY) * zoom, width: rect.width * zoom, height: rect.height * zoom).integral
+            let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: full)
+            return renderer.cgImage(ci.composited(over: clear), colorSpace: d.canvas.colorSpace)
+        }.value
+        guard !Task.isCancelled else { return }
+        state.image = img
+        state.busy = false
+    }
+
+    // MARK: Settings
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(state.filter.kind.params, id: \.key) { p in
+                SmartFilterParamRow(param: p, value: Binding(get: { state.filter.value(p.key) }, set: { state.filter[p.key] = $0 }))
+            }
+        }
+    }
+
+    private var blendingControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Mode:").frame(width: 70, alignment: .leading)
+                Picker("", selection: $state.filter.blend) {
+                    ForEach(PhotonCore.BlendMode.allCases, id: \.self) { m in Text(m.label).tag(m) }
+                }
+                .labelsHidden()
+                .frame(width: 160)
+            }
+            SmartFilterParamRow(param: SmartFilterParam("opacity", "Opacity", 0, 100, 100, unit: "%"),
+                                value: Binding(get: { state.filter.opacity * 100 }, set: { state.filter.opacity = min(max($0 / 100, 0), 1) }))
+        }
+    }
+}
+
+/// One setting: a number with its unit and a slider (wide pixel ranges use a curved slider so
+/// small radii stay easy to set), a pop-up for choices, or a checkbox.
+struct SmartFilterParamRow: View {
+    let param: SmartFilterParam
+    @Binding var value: Double
+
+    var body: some View {
+        if param.isToggle {
+            Toggle(param.label, isOn: Binding(get: { value >= 0.5 }, set: { value = $0 ? 1 : 0 })).toggleStyle(.checkbox)
+        } else if !param.choices.isEmpty {
+            HStack {
+                Text(param.label + ":").frame(width: 120, alignment: .leading)
+                Picker("", selection: Binding(get: { Int(value) }, set: { value = Double($0) })) {
+                    ForEach(Array(param.choices.enumerated()), id: \.offset) { i, c in Text(c).tag(i) }
+                }
+                .labelsHidden()
+                .frame(width: 180)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(param.label + ":").frame(width: 120, alignment: .leading)
+                    TextField("", value: Binding(get: { value }, set: { value = param.clamp($0) }), format: .number.precision(.fractionLength(0...param.decimals)))
+                        .textFieldStyle(.roundedBorder).frame(width: 70).multilineTextAlignment(.trailing)
+                    Text(param.unit).foregroundStyle(.secondary)
+                }
+                Slider(value: Binding(get: { t(value) }, set: { value = param.clamp(v($0)) }), in: 0...1)
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    /// Curved for ranges that span three decades or more.
+    private var curved: Bool { param.isPixels && param.min >= 0 && param.max >= 400 }
+    private func t(_ v: Double) -> Double {
+        let x = (v - param.min) / (param.max - param.min)
+        return curved ? pow(max(x, 0), 1.0 / 3) : x
+    }
+    private func v(_ t: Double) -> Double {
+        let x = curved ? t * t * t : t
+        let raw = param.min + x * (param.max - param.min)
+        let k = pow(10, Double(param.decimals))
+        return (raw * k).rounded() / k
+    }
+}
