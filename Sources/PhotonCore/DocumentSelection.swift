@@ -379,7 +379,10 @@ public enum DocumentSelection {
         let canvasRect = CGRect(origin: .zero, size: canvas)
         if isPathOnly(m), let outline = outline(m, canvas: canvas) {
             let b = outline.boundingBoxOfPath.intersection(canvasRect)
-            return b.isNull || b.isEmpty ? nil : b
+            guard !b.isNull, !b.isEmpty else { return nil }
+            // path booleans leave float noise; whole pixels stay whole (Crop uses `integral`)
+            func snap(_ v: CGFloat) -> CGFloat { abs(v - v.rounded()) < 1e-3 ? v.rounded() : v }
+            return CGRect(x: snap(b.minX), y: snap(b.minY), width: snap(b.maxX) - snap(b.minX), height: snap(b.maxY) - snap(b.minY))
         }
         let s = rasterSize(canvas: canvas, maxEdge: maxEdge)
         let bmp = bitmap(m, width: s.width, height: s.height, rasters: rasters)
