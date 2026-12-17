@@ -14,7 +14,7 @@ enum DocFilterTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_filter", command: "doc filter",
              summary: """
-             A layer's Smart Filters (Photoshop's non-destructive filters), applied in order to the layer's own pixels before its masks and styles. Only image, pixel, text and shape layers take them. action add <kind> [key=value…]: a new filter on top of the stack with Photoshop's defaults (kinds: \(SmartFilterParams.kindsHelp)). set <n> key=value…: change filter n (its number in list, from 1 = the first applied). remove <n>. move <n> <to>: reorder (order matters). clear: every filter and the filter mask. mask reveal|hide|delete|enable|disable|invert: the filter mask (hide = black: no filtering until painted). list (default): the filters and their settings. Keys per kind are listed by list; sizes are px at 100% (gaussian-blur radius=4, unsharp-mask amount=80 radius=1.5 threshold=2, add-noise amount=10% distribution=gaussian mono=on, motion-blur angle=30 distance=20, lens-correction distortion=12 vertical=-25 angle=1.5 scale=105 edge=edge-extension). lens-correction is Filter ▸ Lens Correction: distortion (Remove Distortion, + fixes barrel), redcyan / greenmagenta / blueyellow (the fringe fixes), vignette and midpoint, vertical / horizontal perspective (−vertical straightens verticals that lean in at the top), angle (degrees clockwise), scale (50–150%) and edge (edge-extension, transparency, black, white). Every filter also takes enabled=on|off (its eye), blend=<mode> and opacity=0–1 or % (its blending options).
+             A layer's Smart Filters (Photoshop's non-destructive filters), applied in order to the layer's own pixels before its masks and styles. Only image, pixel, text and shape layers take them. action add <kind> [key=value…]: a new filter on top of the stack with Photoshop's defaults (kinds: \(SmartFilterParams.kindsHelp)). set <n> key=value…: change filter n (its number in list, from 1 = the first applied). remove <n>. move <n> <to>: reorder (order matters). clear: every filter and the filter mask. mask reveal|hide|delete|enable|disable|invert: the filter mask (hide = black: no filtering until painted). list (default): the filters and their settings. Keys per kind are listed by list; sizes are px at 100% (gaussian-blur radius=4, unsharp-mask amount=80 radius=1.5 threshold=2, add-noise amount=10% distribution=gaussian mono=on, motion-blur angle=30 distance=20, lens-correction distortion=12 vertical=-25 angle=1.5 scale=105 edge=edge-extension). lens-correction is Filter ▸ Lens Correction: distortion (Remove Distortion, + fixes barrel), redcyan / greenmagenta / blueyellow (the fringe fixes), vignette and midpoint, vertical / horizontal perspective (−vertical straightens verticals that lean in at the top), angle (degrees clockwise), scale (50–150%) and edge (edge-extension, transparency, black, white); its Auto Correction tab is a lens profile: profile=auto (matched to the photo's camera and lens; the result says which), profile="<profile name>", profile=/path/to/file.lcp or profile=none, with geometric=, ca=, vignette-profile= and auto-scale= (on|off); photon_doc_lens_profiles lists the profiles. Every filter also takes enabled=on|off (its eye), blend=<mode> and opacity=0–1 or % (its blending options).
              """,
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
@@ -32,7 +32,7 @@ enum DocFilterTools {
                 (k.lowercased(), j.string ?? j.number.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? j.bool.map { $0 ? "on" : "off" } ?? "")
             }
         }
-        do { return try SmartFilterParams.pairs(try a.strings("set")) } catch { throw AgentError.badArgument("\(error)") }
+        return try DocLensProfileTools.words(try a.strings("set"))   // profile="<name, with spaces>" stays whole
     }
 
     /// A filter by number in list (from 1), or by kind (its first one).
@@ -48,13 +48,14 @@ enum DocFilterTools {
         return i
     }
 
-    static func describe(_ l: DocLayer) -> JSON {
+    static func describe(_ l: DocLayer, lens: LensProfileContext? = nil) -> JSON {
         .array(l.filters.enumerated().map { i, f in
             var o: [String: JSON] = ["n": .number(Double(i + 1)), "kind": .string(f.kind.cliName), "label": .string(f.kind.label),
                                      "enabled": .bool(f.enabled), "blend": .string(f.blend.rawValue), "opacity": .number(f.opacity)]
             var vals: [String: JSON] = [:]
             for (k, v) in SmartFilterParams.describe(f) { vals[k] = .string(v) }
             o["values"] = .object(vals)
+            if let p = f.lensProfile { o["profile"] = DocLensProfileTools.correctionJSON(p, context: lens) }
             return .object(o)
         })
     }
@@ -85,15 +86,13 @@ enum DocFilterTools {
             guard let name = try a.optString("kind"), let k = SmartFilterKind.named(name) else {
                 throw AgentError.badArgument("add needs a kind: \(SmartFilterParams.kindsHelp).")
             }
-            do { filters.append(try SmartFilterParams.apply(try pairs(a), to: SmartFilter(k))) }
-            catch let e as SmartFilterParams.BadValue { throw AgentError.badArgument(e.description) }
+            filters.append(try DocLensProfileTools.apply(try pairs(a), to: SmartFilter(k), layer: l, doc: d))
             changed = true
         case "set":
             let i = try index(try a.string("kind"), in: filters)
             let p = try pairs(a)
             guard !p.isEmpty else { throw AgentError.badArgument("set needs key=value pairs.") }
-            do { filters[i] = try SmartFilterParams.apply(p, to: filters[i]) }
-            catch let e as SmartFilterParams.BadValue { throw AgentError.badArgument(e.description) }
+            filters[i] = try DocLensProfileTools.apply(p, to: filters[i], layer: l, doc: d)
             changed = true
         case "remove", "delete":
             filters.remove(at: try index(try a.string("kind"), in: filters))
@@ -137,6 +136,7 @@ enum DocFilterTools {
             try DocOperations.save(d)
         }
         let now = d.doc.layer(l.id) ?? l
-        return try DocOperations.result(d, ["filters": describe(now), "filterMask": maskJSON(now)], layer: l.id)
+        let lens = now.filters.contains { $0.lensProfile != nil } ? LensProfileContext.layer(now, in: d.doc, package: d.package) : nil
+        return try DocOperations.result(d, ["filters": describe(now, lens: lens), "filterMask": maskJSON(now)], layer: l.id)
     }
 }

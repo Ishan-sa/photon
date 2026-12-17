@@ -27,6 +27,8 @@ final class SmartFilterPanel: NSPanel {
     var center: CGPoint
     var image: CGImage?
     var busy = false
+    /// Lens Correction's tabs, tools, grid and lens profiles (LensCorrectionDialog.swift).
+    var lens: LensCorrectionUIState?
 
     init(kind: Kind, filter: SmartFilter, center: CGPoint) {
         self.kind = kind; self.filter = filter; self.center = center
@@ -104,6 +106,7 @@ final class SmartFilterPanel: NSPanel {
         if kind == .settings && filter.kind == .lensCorrection {
             state.zoom = min(1, 840 / max(b.width, b.height, 1))
             state.center = CGPoint(x: b.midX, y: b.midY)
+            state.lens = LensCorrectionUIState(context: LensProfileContext.layer(before, in: doc.document, package: doc.package), filter: filter, isNew: isNew)
         }
         self.label = kind == .blending ? "Edit Filter Blending Options" : isNew ? filter.kind.label : "Edit \(filter.kind.label)"
         super.init()
@@ -133,7 +136,18 @@ final class SmartFilterPanel: NSPanel {
         panel = p
     }
 
+    /// Lens Correction: the zoom and centre that show the whole layer (⌘0).
+    var fittedZoom: CGFloat {
+        let b = DocumentRenderer.bounds(of: before, in: doc.document) ?? .zero
+        return min(1, 840 / max(b.width, b.height, 1))
+    }
+    var layerCentre: CGPoint {
+        let b = DocumentRenderer.bounds(of: before, in: doc.document) ?? .zero
+        return CGPoint(x: b.midX, y: b.midY)
+    }
+
     func show() {
+        state.lens?.start(self)
         // beside the document, on its screen (PHOTON_WINDOW_SCREEN: that screen)
         let docWindow = NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && !($0 is NSPanel) }
         let screen = AppDelegate.targetScreen ?? docWindow?.screen ?? NSScreen.main
@@ -142,6 +156,7 @@ final class SmartFilterPanel: NSPanel {
             panel.setFrameOrigin(NSPoint(x: v.minX + 90, y: v.maxY - s.height - 120))
         }
         if quiet { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) }
+        if state.lens != nil { panel.makeFirstResponder(nil) }     // the tool keys, not a field
     }
 
     func bringForward() { if quiet { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) } }
@@ -199,6 +214,7 @@ final class SmartFilterPanel: NSPanel {
 
     func windowWillClose(_ notification: Notification) {
         if !closing { closing = true; cancel() }      // the close button is Cancel
+        state.lens?.stop()
         panel.contentView = nil
         if Self.current === self { Self.current = nil }
         if !quiet, let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) { w.makeKeyAndOrderFront(nil) }
@@ -229,27 +245,12 @@ struct SmartFilterDialogView: View {
     /// Lens Correction's layout, as in Photoshop: a large preview on the left, the settings on
     /// the right in one-line rows.
     private var wide: Bool { state.filter.kind == .lensCorrection && state.kind == .settings }
-    private var side: CGFloat { wide ? 420 : Self.square }
+    private var side: CGFloat { wide ? LensCorrectionDialogLayout.side : Self.square }
 
     var body: some View {
         Group {
-            if wide {
-                HStack(alignment: .top, spacing: 18) {
-                    previewSquare
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 10) {
-                            Toggle("Preview", isOn: $state.preview).toggleStyle(.checkbox)
-                                .onChange(of: state.preview) { _, _ in update() }
-                            Toggle("Show Grid", isOn: $state.showGrid).toggleStyle(.checkbox)
-                            Spacer()
-                            Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).frame(width: 80)
-                            Button("OK", action: ok).keyboardShortcut(.defaultAction).frame(width: 80)
-                        }
-                        Divider()
-                        settings
-                    }
-                    .frame(width: 430)
-                }
+            if wide, let lens = state.lens {
+                LensCorrectionDialogLayout(state: state, ui: lens, update: update, ok: ok, cancel: cancel)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 16) {
@@ -439,20 +440,26 @@ struct SmartFilterParamRow: View {
 /// horizon against.
 struct PreviewGrid: View {
     let step: CGFloat
+    /// Where the lines start (Lens Correction's Move Grid tool) and their colour.
+    var offset: CGSize = .zero
+    var color = Color(white: 0.5)
 
     private struct Lines: Shape {
         let step: CGFloat
+        let offset: CGSize
         func path(in r: CGRect) -> Path {
             var p = Path()
-            var x = step
+            var x = offset.width.truncatingRemainder(dividingBy: step)
+            if x <= 0 { x += step }
             while x < r.width { p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: r.height)); x += step }
-            var y = step
+            var y = offset.height.truncatingRemainder(dividingBy: step)
+            if y <= 0 { y += step }
             while y < r.height { p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: r.width, y: y)); y += step }
             return p
         }
     }
 
     var body: some View {
-        Lines(step: step).stroke(Color(white: 0.5).opacity(0.9), lineWidth: 0.75).allowsHitTesting(false)
+        Lines(step: max(step, 2), offset: offset).stroke(color.opacity(0.9), lineWidth: 0.75).allowsHitTesting(false)
     }
 }

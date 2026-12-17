@@ -67,6 +67,7 @@ extension PSHarness {
         if let n = value(a, "--ps-filter-edit").flatMap(Int.init) { SmartFilterDialog.edit(layer: id, index: n - 1, in: doc) }
         if let n = value(a, "--ps-filter-blending").flatMap(Int.init) { SmartFilterDialog.blending(layer: id, index: n - 1, in: doc) }
         if let dlg = SmartFilterDialog.current {
+            await lensCorrection(a, dialog: dlg, session: session)   // --ps-lens-* (LensCorrectionHarness.swift)
             let sets = values(a, "--ps-filter-dialog-set")
             if !sets.isEmpty, let f = try? SmartFilterParams.apply(try SmartFilterParams.pairs(sets), to: dlg.state.filter) {
                 dlg.state.filter = f
