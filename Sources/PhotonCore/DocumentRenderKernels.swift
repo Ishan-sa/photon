@@ -1,0 +1,265 @@
+import CoreImage
+import Foundation
+
+/// Metal kernels for the document compositor.
+///
+/// The compositor works on **gamma-encoded, premultiplied** RGBA (the sRGB curve, as Photoshop
+/// blends an sRGB document's numbers). Content arrives either already encoded (drawn layers,
+/// tagged with no colour space) or linear (developed photos) and goes through `docEncode`; the
+/// finished canvas goes back through `docDecode` so Core Image's output matching sees linear light.
+enum DocKernels {
+    static let source = """
+    #include <CoreImage/CoreImage.h>
+    using namespace metal;
+
+    static float encC(float c) { float a = abs(c); return sign(c) * (a <= 0.0031308 ? a * 12.92 : 1.055 * pow(a, 1.0 / 2.4) - 0.055); }
+    static float decC(float c) { float a = abs(c); return sign(c) * (a <= 0.04045 ? a / 12.92 : pow((a + 0.055) / 1.055, 2.4)); }
+
+    // Linear premultiplied → encoded premultiplied (sign-preserving, so wide-gamut values survive).
+    [[stitchable]] float4 docEncode(coreimage::sample_t s) {
+        if (s.a <= 0.0) { return float4(0.0); }
+        float3 c = s.rgb / s.a;
+        return float4(float3(encC(c.r), encC(c.g), encC(c.b)) * s.a, s.a);
+    }
+
+    [[stitchable]] float4 docDecode(coreimage::sample_t s) {
+        if (s.a <= 0.0) { return float4(0.0); }
+        float3 c = s.rgb / s.a;
+        return float4(float3(decC(c.r), decC(c.g), decC(c.b)) * s.a, s.a);
+    }
+
+    [[stitchable]] float4 docConst(coreimage::sample_t s, float4 c) {
+        return float4(c.rgb * c.a, c.a);
+    }
+
+    // Photoshop's non-separable modes (W3C formulas, Rec.601 weights as Photoshop uses).
+    static float lum3(float3 c) { return dot(c, float3(0.3, 0.59, 0.11)); }
+    static float3 clipColor(float3 c) {
+        float l = lum3(c);
+        float n = min(c.r, min(c.g, c.b)), x = max(c.r, max(c.g, c.b));
+        if (n < 0.0) { c = l + (c - l) * l / max(l - n, 1e-6); }
+        if (x > 1.0) { c = l + (c - l) * (1.0 - l) / max(x - l, 1e-6); }
+        return c;
+    }
+    static float3 setLum(float3 c, float l) { return clipColor(c + (l - lum3(c))); }
+    static float sat3(float3 c) { return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); }
+    static float3 setSat(float3 c, float s) {
+        float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+        if (mx <= mn) { return float3(0.0); }
+        return (c - mn) * s / (mx - mn);
+    }
+    static float softLight1(float b, float s) {
+        return s <= 0.5 ? b - (1.0 - 2.0 * s) * b * (1.0 - b) : b + (2.0 * s - 1.0) * (sqrt(b) - b);
+    }
+    static float hardLight1(float b, float s) {
+        return s <= 0.5 ? 2.0 * b * s : 1.0 - 2.0 * (1.0 - b) * (1.0 - s);
+    }
+    static float dodge1(float b, float s) { return b <= 0.0 ? 0.0 : (s >= 1.0 ? 1.0 : min(1.0, b / (1.0 - s))); }
+    static float burn1(float b, float s) { return b >= 1.0 ? 1.0 : (s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b) / s)); }
+
+    // Mode numbers follow BlendMode.allCases.
+    static float3 blendRGB(float3 b, float3 s, int m) {
+        if (m == 0) { return s; }
+        b = clamp(b, 0.0, 1.0); s = clamp(s, 0.0, 1.0);
+        switch (m) {
+            case 1: return b * s;
+            case 2: return b + s - b * s;
+            case 3: return float3(hardLight1(s.r, b.r), hardLight1(s.g, b.g), hardLight1(s.b, b.b));
+            case 4: return float3(softLight1(b.r, s.r), softLight1(b.g, s.g), softLight1(b.b, s.b));
+            case 5: return float3(hardLight1(b.r, s.r), hardLight1(b.g, s.g), hardLight1(b.b, s.b));
+            case 6: return float3(dodge1(b.r, s.r), dodge1(b.g, s.g), dodge1(b.b, s.b));
+            case 7: return float3(burn1(b.r, s.r), burn1(b.g, s.g), burn1(b.b, s.b));
+            case 8: return min(b, s);
+            case 9: return max(b, s);
+            case 10: return abs(b - s);
+            case 11: return b + s - 2.0 * b * s;
+            case 12: return setLum(setSat(s, sat3(b)), lum3(b));
+            case 13: return setLum(setSat(b, sat3(s)), lum3(b));
+            case 14: return setLum(s, lum3(b));
+            case 15: return setLum(b, lum3(s));
+        }
+        return s;
+    }
+
+    // Source over backdrop in a blend mode (premultiplied in and out), source coverage scaled by
+    // mask × opacity. co = cs(1−ab) + cb(1−as) + as·ab·B(Cb, Cs).
+    [[stitchable]] float4 docBlend(coreimage::sample_t dst, coreimage::sample_t src, coreimage::sample_t mask, float opacity, float mode) {
+        float k = clamp(mask.r * opacity, 0.0, 1.0);
+        float as = src.a * k;
+        if (as <= 0.0) { return dst; }
+        float ab = dst.a;
+        float3 Cs = src.rgb / max(src.a, 1e-6);
+        float3 Cb = ab > 0.0 ? dst.rgb / ab : float3(0.0);
+        float3 B = blendRGB(Cb, Cs, int(mode + 0.5));
+        float3 co = as * (1.0 - ab) * Cs + ab * (1.0 - as) * Cb + as * ab * B;
+        return float4(co, as + ab * (1.0 - as));
+    }
+
+    // Adjustment layers: the adjusted colours blend into the colours below; alpha stays.
+    [[stitchable]] float4 docAdjustMix(coreimage::sample_t below, coreimage::sample_t adj, coreimage::sample_t mask, float opacity, float mode) {
+        float a = below.a;
+        if (a <= 0.0) { return below; }
+        float k = clamp(mask.r * opacity, 0.0, 1.0);
+        float3 Cb = below.rgb / a;
+        float3 Cs = adj.rgb / max(adj.a, 1e-6);
+        float3 B = blendRGB(Cb, Cs, int(mode + 0.5));
+        return float4(mix(Cb, B, k) * a, a);
+    }
+
+    // Pass Through groups: between before and after by mask × opacity.
+    [[stitchable]] float4 docMix(coreimage::sample_t before, coreimage::sample_t after, coreimage::sample_t mask, float opacity) {
+        return mix(before, after, clamp(mask.r * opacity, 0.0, 1.0));
+    }
+
+    // Premultiplied image × (grey mask × f).
+    [[stitchable]] float4 docScale(coreimage::sample_t s, coreimage::sample_t m, float f) {
+        return s * clamp(m.r * f, 0.0, 1.0);
+    }
+
+    // Premultiplied image × another image's alpha (clipping sets).
+    [[stitchable]] float4 docAlphaMul(coreimage::sample_t s, coreimage::sample_t a) {
+        return s * clamp(a.a, 0.0, 1.0);
+    }
+
+    // The base of a clipping set as the backdrop its clipped layers paint on: its colour at Fill
+    // opacity, ignoring its own transparency (that is applied to the whole set afterwards).
+    [[stitchable]] float4 docClipBackdrop(coreimage::sample_t s, float fill) {
+        if (s.a <= 0.0) { return float4(0.0); }
+        return float4(s.rgb / s.a * fill, fill);
+    }
+
+    [[stitchable]] float4 docErase(coreimage::sample_t s, coreimage::sample_t m) {
+        return s * clamp(1.0 - m.r, 0.0, 1.0);
+    }
+
+    // A colour (encoded) in the shape of an image's alpha.
+    [[stitchable]] float4 docTint(coreimage::sample_t s, float3 color, float opacity) {
+        float a = clamp(s.a * opacity, 0.0, 1.0);
+        return float4(color * a, a);
+    }
+
+    [[stitchable]] float4 docMaskMul(coreimage::sample_t a, coreimage::sample_t b) {
+        float v = a.r * b.r;
+        return float4(v, v, v, 1.0);
+    }
+
+    [[stitchable]] float4 docMaskFinish(coreimage::sample_t m, float invert, float density) {
+        float v = invert > 0.5 ? 1.0 - m.r : m.r;
+        v = 1.0 - density * (1.0 - v);
+        return float4(v, v, v, 1.0);
+    }
+
+    [[stitchable]] float4 docAlphaToGrey(coreimage::sample_t s) {
+        return float4(s.a, s.a, s.a, 1.0);
+    }
+
+    // Gradient fills. geom = (centre x, centre y, angle radians, half length), CI pixels (y up).
+    // Styles: 0 linear, 1 radial, 2 angle, 3 reflected, 4 diamond.
+    [[stitchable]] float4 docGradient(coreimage::sampler lut, float4 geom, float style, float reverse, coreimage::destination dest) {
+        float2 p = dest.coord() - geom.xy;
+        float2 d = float2(cos(geom.z), sin(geom.z));
+        float along = dot(p, d);
+        float across = dot(p, float2(-d.y, d.x));
+        float L = max(geom.w, 1e-4);
+        int st = int(style + 0.5);
+        float t;
+        if (st == 0) { t = along / (2.0 * L) + 0.5; }
+        else if (st == 1) { t = length(p) / L; }
+        else if (st == 2) { t = atan2(across, along) / 6.2831853; t = t - floor(t); }
+        else if (st == 3) { t = abs(along) / L; }
+        else { t = (abs(along) + abs(across)) / L; }
+        t = clamp(t, 0.0, 1.0);
+        if (reverse > 0.5) { t = 1.0 - t; }
+        float n = lut.size().x;
+        return lut.sample(lut.transform(float2(t * (n - 1.0) + 0.5, 0.5)));
+    }
+    """
+
+    /// Each kernel is compiled from its own tagged copy of the source (Core Image otherwise mixes
+    /// up kernels that come from one shared string; see `AdjustKernels`).
+    nonisolated(unsafe) private static var compiled: [String: CIKernel] = [:]
+    private static let lock = NSLock()
+
+    static func kernel(_ name: String) -> CIKernel {
+        lock.lock(); defer { lock.unlock() }
+        if let k = compiled[name] { return k }
+        do {
+            let ks = try CIKernel.kernels(withMetalString: "// photon document kernel: \(name)\n" + source)
+            guard let k = ks.first(where: { $0.name == name }) else { fatalError("No kernel named \(name)") }
+            compiled[name] = k
+            return k
+        } catch {
+            fatalError("Document kernels failed to compile: \(error)")
+        }
+    }
+
+    static func color(_ name: String) -> CIColorKernel { kernel(name) as! CIColorKernel }
+
+    // MARK: Helpers (all keep `extent`)
+
+    static func encode(_ i: CIImage) -> CIImage { color("docEncode").apply(extent: i.extent, arguments: [i]) ?? i }
+    static func decode(_ i: CIImage) -> CIImage { color("docDecode").apply(extent: i.extent, arguments: [i]) ?? i }
+
+    /// A flat encoded colour (no colour management: the numbers are the compositor's).
+    static func constant(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1, extent: CGRect) -> CIImage {
+        let white = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: extent)
+        return color("docConst").apply(extent: extent, arguments: [white, CIVector(x: r, y: g, z: b, w: a)]) ?? white
+    }
+
+    static func blend(_ src: CIImage, onto dst: CIImage, mode: BlendMode, opacity: Double, mask: CIImage? = nil, extent: CGRect) -> CIImage {
+        if mode == .normal, opacity >= 1, mask == nil { return src.composited(over: dst).cropped(to: extent) }
+        let m = mask ?? white(extent)
+        return color("docBlend").apply(extent: extent, arguments: [dst, src, m, opacity, Double(mode.index)]) ?? dst
+    }
+
+    static func adjustMix(_ below: CIImage, _ adjusted: CIImage, mask: CIImage?, opacity: Double, mode: BlendMode, extent: CGRect) -> CIImage {
+        color("docAdjustMix").apply(extent: extent, arguments: [below, adjusted, mask ?? white(extent), opacity, Double(mode.index)]) ?? below
+    }
+
+    static func mix(_ before: CIImage, _ after: CIImage, mask: CIImage?, opacity: Double, extent: CGRect) -> CIImage {
+        color("docMix").apply(extent: extent, arguments: [before, after, mask ?? white(extent), opacity]) ?? after
+    }
+
+    static func scale(_ i: CIImage, by mask: CIImage?, _ f: Double = 1) -> CIImage {
+        if mask == nil && f >= 1 { return i }
+        return color("docScale").apply(extent: i.extent, arguments: [i, mask ?? white(i.extent), f]) ?? i
+    }
+
+    static func alphaMul(_ i: CIImage, _ a: CIImage) -> CIImage {
+        color("docAlphaMul").apply(extent: i.extent, arguments: [i, a]) ?? i
+    }
+
+    static func clipBackdrop(_ i: CIImage, fill: Double) -> CIImage {
+        color("docClipBackdrop").apply(extent: i.extent, arguments: [i, fill]) ?? i
+    }
+
+    static func erase(_ i: CIImage, _ m: CIImage) -> CIImage {
+        color("docErase").apply(extent: i.extent, arguments: [i, m]) ?? i
+    }
+
+    static func tint(_ i: CIImage, _ c: RGB, opacity: Double = 1) -> CIImage {
+        color("docTint").apply(extent: i.extent, arguments: [i, CIVector(x: c.r, y: c.g, z: c.b), opacity]) ?? i
+    }
+
+    static func maskMul(_ a: CIImage, _ b: CIImage) -> CIImage {
+        color("docMaskMul").apply(extent: a.extent, arguments: [a, b]) ?? a
+    }
+
+    static func maskFinish(_ m: CIImage, invert: Bool, density: Double) -> CIImage {
+        if !invert && density >= 1 { return m }
+        return color("docMaskFinish").apply(extent: m.extent, arguments: [m, invert ? 1.0 : 0.0, density]) ?? m
+    }
+
+    static func alphaToGrey(_ i: CIImage) -> CIImage {
+        color("docAlphaToGrey").apply(extent: i.extent, arguments: [i]) ?? i
+    }
+
+    static func white(_ extent: CGRect) -> CIImage {
+        CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: extent)
+    }
+}
+
+extension BlendMode {
+    /// The mode's number in the compositor's kernels.
+    var index: Int { BlendMode.allCases.firstIndex(of: self) ?? 0 }
+}
