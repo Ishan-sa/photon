@@ -401,6 +401,24 @@ struct LensProfileTests {
         #expect(throws: SmartFilterParams.BadValue.self) { try LensProfileOptions.apply([("profile", "No Such Lens")], to: f, context: ctx, library: lib) }
     }
 
+    @Test func lastFilterResolvesAgainForAnotherPhoto() throws {
+        let lib = LensProfileLibrary.at([try Self.folder()])
+        let wide = LensProfileContext(shot: LensShotInfo(make: "Testco", model: "Testcam X1", lens: "TL 16-35mm F4", focalLength: 16))
+        let auto = try #require(try LensProfileOptions.apply([("profile", "auto"), ("ca", "off")], to: SmartFilter(.lensCorrection),
+                                                             context: wide, library: lib).lensProfile)
+        // Auto on a photo from the 50 mm picks the 50 mm; on one with no match, no profile
+        let fifty = LensProfileContext(shot: LensShotInfo(make: "Testco", model: "Testcam X1", lens: "TL 50mm F1.8", focalLength: 50))
+        #expect(LensProfileOptions.reresolved(auto, context: fifty, library: lib)?.lens == "TL 50mm F1.8")
+        #expect(LensProfileOptions.reresolved(auto, context: fifty, library: lib)?.chromatic == false)
+        #expect(LensProfileOptions.reresolved(auto, context: LensProfileContext(), library: lib) == nil)
+        // a chosen profile follows the new photo's focal length
+        var chosen = auto; chosen.automatic = false
+        let tele = LensProfileContext(shot: LensShotInfo(make: "Testco", lens: "TL 16-35mm F4", focalLength: 35))
+        #expect(LensProfileOptions.reresolved(chosen, context: tele, library: lib)?.distortion?.k1 == 0.1)
+        // …and stays as it was where the profile isn't installed
+        #expect(LensProfileOptions.reresolved(chosen, context: tele, library: .at([TestImages.dir().appendingPathComponent("none")])) == chosen)
+    }
+
     @Test func storedCorrectionRoundTripsAndDecodesLeniently() throws {
         let lib = LensProfileLibrary.at([try Self.folder()])
         let shot = LensShotInfo(make: "Testco", model: "Testcam X1", lens: "TL 16-35mm F4", focalLength: 16, fNumber: 8)

@@ -130,6 +130,20 @@ public enum LensProfileOptions {
         }
     }
 
+    /// A profile carried to another layer (Filter ▸ Last Filter): Auto matches again for that
+    /// layer's photo (nil when nothing matches), a chosen profile is resolved again for its shot
+    /// (kept as it is when the profile isn't installed here).
+    public static func reresolved(_ c: LensProfileCorrection, context: LensProfileContext,
+                                  library lib: LensProfileLibrary = .shared) -> LensProfileCorrection? {
+        if c.automatic {
+            guard let m = lib.best(for: context.shot), let p = try? lib.profile(m.profile) else { return nil }
+            return LensProfileCorrection.resolve(p, context: context, automatic: true).keepingSwitches(of: c)
+        }
+        guard let s = lib.index().first(where: { $0.profileName == c.profileName && URL(fileURLWithPath: $0.path).lastPathComponent == c.file }),
+              let p = try? lib.profile(s) else { return c }
+        return LensProfileCorrection.resolve(p, context: context, automatic: false).keepingSwitches(of: c)
+    }
+
     static func noMatch(_ c: LensProfileContext, _ lib: LensProfileLibrary) -> String {
         if lib.index().isEmpty { return "No lens profiles found (Adobe's Camera Raw profiles aren't installed); load a file with profile=/path/to/file.lcp" }
         guard let s = c.shot else {
