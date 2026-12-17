@@ -188,10 +188,8 @@ struct SliderRow: View {
             HStack(spacing: 6) {
                 if let dot { Circle().fill(dot).frame(width: 9, height: 9) }
                 Text(title).font(.callout)
-                    .onTapGesture(count: 2) {
-                        if autoKey, NSEvent.modifierFlags.contains(.shift) { model.autoValue(key) } else { model.change { $0[keyPath: key] = defaultValue } }
-                    }
-                    .help(autoKey ? "Double-click to reset, ⇧-double-click for the auto value" : "Double-click to reset")
+                    .onTapGesture(count: 2) { resetValue() }
+                    .help(autoKey ? "Double-click the name or the slider to reset, ⇧-double-click for the auto value" : "Double-click the name or the slider to reset")
                 Spacer()
                 TextField("", value: Binding(get: { value + 0 }, set: { v in
                     model.change { $0[keyPath: key] = min(max(v, range.lowerBound), range.upperBound) }
@@ -206,6 +204,7 @@ struct SliderRow: View {
                 GradientSlider(value: binding, range: range, colors: track) { editing in
                     editing ? model.beginChange() : model.endChange()
                 }
+                .resetsOnDoubleClick(resetValue)
             } else {
                 Slider(value: binding, in: range) { editing in
                     if editing {
@@ -217,6 +216,7 @@ struct SliderRow: View {
                     }
                 }
                 .controlSize(.small)
+                .resetsOnDoubleClick(resetValue)
             }
         }
         .padding(.horizontal, focused ? 4 : 0)
@@ -226,6 +226,11 @@ struct SliderRow: View {
         }
         .padding(.horizontal, focused ? -4 : 0)
         .padding(.vertical, focused ? -2 : 0)
+    }
+
+    /// Double-click (name or slider): back to the default; ⇧ on Whites/Blacks: the auto value.
+    private func resetValue() {
+        if autoKey, NSEvent.modifierFlags.contains(.shift) { model.autoValue(key) } else { model.change { $0[keyPath: key] = defaultValue } }
     }
 
     private var binding: Binding<Double> {
