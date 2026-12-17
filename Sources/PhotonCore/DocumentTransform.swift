@@ -271,6 +271,29 @@ extension PhotonDocument {
         return hit(layers)
     }
 
+    /// Every visible layer under `p`, top first (the Move tool's right-click layer picker); the
+    /// same test as `hitTest`, which returns the first of these.
+    public func hitTestAll(_ p: CGPoint) -> [UUID] {
+        var out: [UUID] = []
+        func hit(_ ls: [DocLayer]) {
+            for l in ls.reversed() where l.visible {
+                if l.isGroup { hit(l.children); continue }
+                if let t = l.content.placement {
+                    let size = DocumentRenderer.contentSize(of: l, in: self)
+                    if t.isDistorted && !t.isWarped {
+                        if Quad.contains(t.corners(content: size), p) { out.append(l.id) }
+                    } else if let q = t.toContent(p, content: size), q.x >= 0, q.y >= 0, q.x <= size.width, q.y <= size.height {
+                        out.append(l.id)
+                    }
+                } else if case .fill = l.content, canvasRect.contains(p) {
+                    out.append(l.id)
+                }
+            }
+        }
+        hit(layers)
+        return out
+    }
+
     /// Re-places layers: `transforms` maps each id to its new placement.
     public mutating func setTransforms(_ transforms: [UUID: LayerTransform]) {
         for (id, t) in transforms { update(id) { $0.content.transform = t } }
