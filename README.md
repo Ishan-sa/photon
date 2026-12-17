@@ -162,7 +162,7 @@ It should reply with the image itself, or with JSON like `{ "image": "<base64>" 
 | ⌥⌘S | Sync this photo's settings to the selected photos |
 | ⌘E | Export |
 
-You can double-click any slider's name to reset it.
+You can double-click any slider's name to reset it. The mouse works as in Lightroom Classic too: right-click menus on photos, panels, presets, history and curve points, ⌥ for "Reset Tone" and friends, ↑ / ↓ over a slider, scrubbing the numbers, the Targeted Adjustment Tool; `docs/photos-mode-interaction-audit.md` has the list.
 
 **Edits never touch your originals.** Everything is saved in a small `<photo>.photon.json` file next to the photo, like Lightroom's .xmp files. Masks are stored as strokes and shapes, so the files stay small.
 
