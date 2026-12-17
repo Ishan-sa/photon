@@ -513,15 +513,15 @@ final class DocCanvasNSView: NSView {
     private static let brushTools: Set<PSTool> = [.brush, .pencil, .eraser, .spotHealing, .healing, .remove, .cloneStamp]
 
     override func mouseDown(with e: NSEvent) {
+        // ⌃-click is a right-click on the Mac (⌃⌥-drag with a brush resizes it instead)
+        if let session, e.modifierFlags.contains(.control), !(Self.brushTools.contains(session.tool) && e.modifierFlags.contains(.option)) {
+            rightMouseDown(with: e)
+            return
+        }
         window?.makeFirstResponder(self)
         guard let doc, let session else { return }
         let p = point(e)
         let f = e.modifierFlags
-        // ⌃-click is a right-click on the Mac (⌃⌥-drag with a brush resizes it instead)
-        if f.contains(.control), !(Self.brushTools.contains(session.tool) && f.contains(.option)) {
-            contextMenu(e)
-            return
-        }
         // rulers and guides (View ▸ Rulers / Guides): drag out a new guide, move one with the Move tool
         if !session.spaceHand, PSViewOptions.shared.tempZoom == nil, !doc.transformState.isActive,
            let g = PSGuideDrag.begin(at: p, doc: doc, tool: session.tool, mapping: mapping) {
@@ -558,7 +558,8 @@ final class DocCanvasNSView: NSView {
     /// Right-click (or ⌃-click): Photoshop's context menu for the tool and state. It never
     /// reaches the tool, so nothing paints, moves or deselects.
     override func rightMouseDown(with e: NSEvent) {
-        window?.makeFirstResponder(self)
+        // text being typed keeps the keyboard (the Type menu acts on its selection)
+        if let doc, !TypeEditor.shared.isEditing(doc) { window?.makeFirstResponder(self) }
         contextMenu(e)
     }
 

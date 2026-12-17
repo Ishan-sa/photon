@@ -13,7 +13,14 @@ extension PSHarness {
     ///   --ps-context-click            then posts a real right-click there and prints what opened
     ///                                 (the menu is read and closed, or the brush picker shown)
     ///   --ps-context-ctrl-click       the same with a ⌃-click
+    ///   --ps-right-click x,y          a right-click at a window point (top-left; the Layers panel's
+    ///                                 menus): prints the menu that opens
     static func contextMenus(_ a: [String], session: DocumentSession) async {
+        await canvasMenu(a, session: session)
+        await rightClicks(a)
+    }
+
+    private static func canvasMenu(_ a: [String], session: DocumentSession) async {
         guard let spec = value(a, "--ps-context-menu"), let doc = session.active else { return }
         var rest = spec
         var at: CGPoint?
@@ -49,6 +56,18 @@ extension PSHarness {
         if a.contains("--ps-context-ctrl-click") {
             let r = await CanvasContextMenuProbe.rightClick(doc, at: p, control: true)
             print("ps-context-ctrl-click:", r)
+        }
+    }
+}
+
+extension PSHarness {
+    static func rightClicks(_ a: [String]) async {
+        // --ps-right-click x,y (window points, top-left): any view's context menu (the Layers panel's
+        // rows, thumbnails and masks); prints the menu that opens, then closes it
+        for spec in values(a, "--ps-right-click") {
+            let n = spec.split(separator: ",").compactMap { Double($0) }
+            guard n.count == 2 else { continue }
+            print("ps-right-click:", spec, "→", await CanvasContextMenuProbe.rightClickWindow(at: CGPoint(x: n[0], y: n[1])))
         }
     }
 }
@@ -97,6 +116,33 @@ extension PSHarness {
         if let b = doc.cropState.box { parts.append("crop=\(Int(b.width.rounded()))x\(Int(b.height.rounded()))") }
         parts.append("undo=\(doc.undoLabel ?? "-") zoom=\(doc.zoomLabel) revision=\(doc.revision)")
         return parts.joined(separator: " ")
+    }
+
+    /// A right-click at a point of the main window (points from its top-left): the titles of the
+    /// menu that opens (any menu: SwiftUI's context menus too), which is then closed.
+    static func rightClickWindow(at p: CGPoint) async -> String {
+        guard let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) && $0.contentView?.className.contains("Hosting") == true }),
+              let h = w.contentView?.bounds.height else { return "no window" }
+        try? await Task.sleep(for: .milliseconds(300))
+        var opened: [String]?
+        let token = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            guard let m = note.object as? NSMenu else { return }
+            MainActor.assumeIsolated {
+                opened = m.items.filter { !$0.isHidden }.map { $0.isSeparatorItem ? "—" : $0.title + ($0.isEnabled ? "" : " (disabled)") + ($0.state == .on ? " ✓" : "") }
+                RunLoop.main.perform(inModes: [.eventTracking, .default, .common]) { m.cancelTrackingWithoutAnimation() }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        w.makeKey()
+        let wp = NSPoint(x: p.x, y: h - p.y)
+        for t in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+            if let e = NSEvent.mouseEvent(with: t, location: wp, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                w.sendEvent(e)
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        return opened.map { "menu (\($0.filter { $0 != "—" }.count) items): " + $0.joined(separator: " | ") } ?? "no menu"
     }
 
     /// Posts a real right-click (rightMouseDown) at canvas point `p` to the canvas's window: the
