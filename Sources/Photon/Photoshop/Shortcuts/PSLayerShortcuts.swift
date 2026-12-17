@@ -79,6 +79,8 @@ extension DocumentModel {
         }()
         if paintsMask || layer.isBackground { fillSelection(color); return }
         guard layer.locks.canPaint else { NSSound.beep(); return }
+        // a pixel layer: a fill that keeps its alpha exactly (painting agent)
+        if case .paint = layer.content { fillSelection(color, preserveTransparency: true); return }
         let size = document.size
         let r = DocumentSelection.rasterSize(canvas: size)
         let k = CGFloat(r.width) / size.width

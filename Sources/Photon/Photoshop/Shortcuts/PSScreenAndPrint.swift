@@ -189,6 +189,8 @@ struct PSBrushSettingsView: View {
             row("Opacity", $session.brushOpacity, 1...100, "%")
             row("Flow", $session.brushFlow, 1...100, "%")
             Toggle("Pressure controls size", isOn: $settings.pressureSize).toggleStyle(.checkbox)
+            Toggle("Pressure controls opacity", isOn: $settings.pressureOpacity).toggleStyle(.checkbox)   // painting agent
+            Toggle("Pressure controls flow", isOn: $settings.pressureFlow).toggleStyle(.checkbox)
         }
         .font(.system(size: 11))
         .padding(12)

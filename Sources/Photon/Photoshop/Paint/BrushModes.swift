@@ -38,6 +38,9 @@ enum BrushMode: Hashable {
         return all[((i + by) % all.count + all.count) % all.count]
     }
 
+    /// Behind and Clear change transparency, so a layer with Lock Transparent Pixels paints them as Normal.
+    var worksWithLockedTransparency: Bool { if case .blend = self { true } else { false } }
+
     /// The Mode a stroke by `tool` paints in (Normal for tools without one).
     @MainActor static func current(for tool: PSTool) -> BrushMode {
         tools.contains(tool) ? PaintSettings.shared.brushMode : .normal
@@ -47,14 +50,18 @@ enum BrushMode: Hashable {
 /// The options bar's Mode pop-up.
 struct BrushModePicker: View {
     @Bindable var settings: PaintSettings
+    /// Lock Transparent Pixels on the target layer: Behind and Clear are unavailable (Photoshop greys them).
+    var transparencyLocked = false
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("Mode:").foregroundStyle(.secondary)
+            Text("Mode:").foregroundStyle(.secondary).fixedSize()
             Picker("", selection: $settings.brushMode) {
                 ForEach(Array(BrushMode.menu.enumerated()), id: \.offset) { i, g in
                     if i > 0 { Divider() }
-                    ForEach(g, id: \.self) { m in Text(m.label).tag(m) }
+                    ForEach(g, id: \.self) { m in
+                        Text(m.label).tag(m).disabled(transparencyLocked && !m.worksWithLockedTransparency)
+                    }
                 }
             }
             .labelsHidden()

@@ -396,6 +396,7 @@ public enum PSShortcutTable {
         gesture("paint.straightLine", "Painting and brushes", "Straight Line from the Last Point", "⇧-click"),
         gesture("paint.eyedropper", "Painting and brushes", "Temporary Eyedropper", "⌥ (brush)"),
         gesture("paint.cloneSource", "Painting and brushes", "Set the Source", "⌥-click (clone/heal)"),
+        gesture("paint.eraseToHistory", "Painting and brushes", "Erase to History", "⌥-drag (eraser)"),
         e("paint.previousPreset", "Painting and brushes", "Previous Brush Preset", [","], row: ", / .", .new,
           "Steps through the Brush Settings panel's presets (Photoshop's General Brushes)."),
         e("paint.nextPreset", "Painting and brushes", "Next Brush Preset", ["."], row: ", / .", .new),

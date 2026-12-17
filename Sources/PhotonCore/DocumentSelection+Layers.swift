@@ -126,8 +126,10 @@ extension DocumentSelection {
     /// placed above `id` (or at the top) when `id` isn't a paintable paint layer. Returns the
     /// layer that got it.
     @discardableResult
+    /// `preserveTransparency` (Edit ▸ Fill's checkbox) fills only where the layer has pixels, keeping
+    /// its alpha; a layer with Lock Transparent Pixels always does.
     public static func paintFill(_ area: Mask, color: RGB, opacity: Double, layer id: UUID?, in d: inout PhotonDocument,
-                                 package: DocumentPackage, pattern: PatternFill? = nil) throws -> UUID {
+                                 package: DocumentPackage, pattern: PatternFill? = nil, preserveTransparency: Bool = false) throws -> UUID {
         var target: DocLayer
         var isNew = false
         if let id, let l = d.layer(id), case .paint = l.content, l.locks.canPaint {
@@ -138,7 +140,7 @@ extension DocumentSelection {
         }
         let space = DocumentMaskSpace(layer: target, in: d, linked: true)
         let fill = PaintFill(color: color, area: try mask(area, in: space, canvas: d.size, package: package), opacity: min(max(opacity, 0), 1),
-                             pattern: pattern)
+                             pattern: pattern, preserveAlpha: !isNew && (preserveTransparency || target.locks.transparency))
         func add(_ c: LayerContent) -> LayerContent {
             guard case .paint(var p) = c else { return c }
             p.items.append(.fill(fill))
