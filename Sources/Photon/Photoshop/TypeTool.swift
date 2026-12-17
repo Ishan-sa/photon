@@ -215,7 +215,8 @@ extension PSHarness {
     ///   --ps-type-panels (show Character + Paragraph) · --ps-type-menu rasterize|workpath|shape|paragraph|point|vertical|horizontal
     ///   --ps-type-caret a[,b] (caret / selection while editing) · --ps-type-para key=value (the Paragraph
     ///   panel on the paragraphs the caret or selection touches: align, indent, right, first, before, after, hyphenate)
-    ///   --ps-type-shortcut l|c|r|j|f (⇧⌘ key events into the text, as typed) · --ps-type-undo (⌘Z in the text)
+    ///   --ps-type-shortcut l|c|r|j|f (⇧⌘ key events into the text, as typed) · --ps-type-undo 1 (⌘Z in the text)
+    ///   --ps-type-commit 1 (✓: ends editing; then --ps-type-para sets every paragraph of the selected layer)
     ///   `\n` in the text is a return.
     static func typeTool(_ a: [String], session: DocumentSession) async {
         TypeTools.install()
@@ -238,7 +239,7 @@ extension PSHarness {
         // flags run in order, so each --ps-type-set styles the text made just before it
         let ordered: [(String, String)] = a.indices.compactMap { i in
             guard i + 1 < a.count, ["--ps-type", "--ps-type-box", "--ps-type-set", "--ps-type-click", "--ps-type-drag", "--ps-type-keys",
-                                       "--ps-type-caret", "--ps-type-para", "--ps-type-shortcut", "--ps-type-undo"].contains(a[i]) else { return nil }
+                                       "--ps-type-caret", "--ps-type-para", "--ps-type-shortcut", "--ps-type-undo", "--ps-type-commit"].contains(a[i]) else { return nil }
             return (a[i], a[i + 1])
         }
         let lastMake = ordered.lastIndex { $0.0 == "--ps-type" || $0.0 == "--ps-type-box" }
@@ -253,7 +254,7 @@ extension PSHarness {
             // the harness runs its steps from a task, not from events, so the text's undo wouldn't
             // close a group between them: each editing step is its own group, as each key press or
             // click is when typing
-            let um = ed.editing != nil && !["--ps-type-undo", "--ps-type-caret"].contains(flag) ? ed.textView?.undoManager : nil
+            let um = ed.editing != nil && ["--ps-type-para", "--ps-type-shortcut", "--ps-type-keys", "--ps-type-set"].contains(flag) ? ed.textView?.undoManager : nil
             let grouped = um.map { $0.groupingLevel == 0 } ?? false
             if grouped, let um { um.groupsByEvent = false; um.beginUndoGrouping() }
             defer { if grouped, let um { if um.groupingLevel > 0 { um.endUndoGrouping() }; um.groupsByEvent = true } }
@@ -286,6 +287,7 @@ extension PSHarness {
                 try? await Task.sleep(for: .milliseconds(100))
                 continue
             }
+            if flag == "--ps-type-commit" { ed.commit(); try? await Task.sleep(for: .milliseconds(60)); continue }
             if flag == "--ps-type-undo" {
                 print("ps-type: undo", ed.textView?.undoManager?.undoActionName ?? "-")
                 ed.textView?.undoManager?.undo()
