@@ -542,6 +542,7 @@ enum Debug {
                   "zoom:", model.zoom.map { Int($0 * 100) } ?? -1, "rot:", model.viewRotationDegrees, "brush:", Int(model.brushSize), Int(model.brushHardness),
                   "strokes:", model.edit.layers.compactMap(\.mask).map(\.items.count))
             if let out = value("--snapshot") { snapshot(model, to: URL(fileURLWithPath: out)) }
+            if a.contains("--quit-check") { PSHarness.quitCheck(); return }
             if a.contains("--quit") { model.exportSheet = false; model.flushSaves(); exit(0) }
         }
         return true

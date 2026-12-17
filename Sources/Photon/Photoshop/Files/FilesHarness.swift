@@ -69,3 +69,36 @@ extension PSHarness {
         return RGB(Double((v >> 16) & 255) / 255, Double((v >> 8) & 255) / 255, Double(v & 255) / 255)
     }
 }
+
+/// `--quit-check`: quits the way ⌘Q does (`NSApp.terminate`), prints the dialog that comes up,
+/// presses Cancel and reports that Photon is still running, then quits again and presses
+/// Don't Save, so the run ends the way a real quit does.
+extension PSHarness {
+    @MainActor static func quitCheck() {
+        func views(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(views) }
+        func press(_ title: String) {
+            guard let w = NSApp.modalWindow, let root = w.contentView?.superview else {
+                print("quit-check: no dialog came up"); return
+            }
+            let all = views(root)
+            let texts = all.compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty }
+            let buttons = all.compactMap { $0 as? NSButton }.filter { !$0.title.isEmpty }
+            print("quit-check: dialog:", texts, "buttons:", buttons.map(\.title))
+            buttons.first { $0.title == title }?.performClick(nil)
+        }
+        print("quit-check: before quit,", DocumentSession.shared.documents.map { "\($0.title) dirty: \($0.isDirty)" })
+        // the dialog's modal loop doesn't drain the main queue the harness runs on: a run-loop timer
+        // in the common modes still fires inside it
+        func later(_ body: @escaping @MainActor () -> Void) {
+            RunLoop.main.add(Timer(timeInterval: 1.5, repeats: false) { _ in MainActor.assumeIsolated(body) }, forMode: .common)
+        }
+        later { press("Cancel") }
+        NSApp.terminate(nil)
+        print("quit-check: after Cancel, still running with", DocumentSession.shared.documents.count, "document(s),",
+              DocumentSession.shared.documents.filter(\.isDirty).count, "unsaved")
+        later { press("Don't Save") }
+        print("quit-check: quitting again")
+        NSApp.terminate(nil)
+        print("quit-check: FAIL, still running after Don't Save")
+    }
+}
