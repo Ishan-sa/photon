@@ -319,7 +319,7 @@ public enum SmartFilterParams {
                 f.enabled = try bool(v)
                 continue
             case "blend", "mode":
-                guard let m = BlendMode.allCases.first(where: { $0.rawValue.lowercased() == v.lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: " ", with: "") })
+                guard let m = BlendMode.parse(v)
                 else { throw BadValue("“\(v)”: blend is one of \(BlendMode.allCases.map(\.rawValue).joined(separator: ", "))") }
                 f.blend = m
                 continue

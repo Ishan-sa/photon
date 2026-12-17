@@ -339,7 +339,7 @@ public enum Operations {
 
     static func blend(_ a: Arguments) throws -> BlendMode? {
         guard let s = try a.optString("blend") else { return nil }
-        guard let b = BlendMode(rawValue: s) else {
+        guard let b = BlendMode.parse(s) else {
             throw AgentError.badArgument("Unknown blend “\(s)”. Use \(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")).")
         }
         return b
