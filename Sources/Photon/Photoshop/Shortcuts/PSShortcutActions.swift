@@ -82,8 +82,12 @@ import SwiftUI
         let never: () -> Bool = { false }
         func d(_ body: @escaping (DocumentModel) -> Void) -> (PSKeyCombo?) -> Void { { _ in if let x = doc { body(x) } } }
 
+        // with the Brush or Pencil the blend keys set the brush's Mode (BrushModes.swift), else the layers'
+        let brushing: () -> Bool = { BrushMode.tools.contains(session.tool) }
         if id.hasPrefix("layer.blend."), let mode = PhotonCore.BlendMode(rawValue: String(id.dropFirst(12))) {
-            return Action(enabled: { doc?.blendableSelection.isEmpty == false }, run: d { $0.setBlendFromKeys(mode) })
+            return Action(enabled: { brushing() || doc?.blendableSelection.isEmpty == false }) { _ in
+                if brushing() { PaintSettings.shared.brushMode = .blend(mode) } else { doc?.setBlendFromKeys(mode) }
+            }
         }
         switch id {
         // File
@@ -159,9 +163,13 @@ import SwiftUI
         case "layer.addPrevious": return Action(enabled: hasDoc, run: d { $0.stepLayerSelection(up: false, add: true) })
         case "layer.selectTop": return Action(enabled: hasDoc, run: d { $0.selectEndLayer(top: true) })
         case "layer.selectBottom": return Action(enabled: hasDoc, run: d { $0.selectEndLayer(top: false) })
-        case "layer.blendNext": return Action(enabled: { doc?.blendableSelection.isEmpty == false }, run: d { $0.cycleBlend(by: 1) })
-        case "layer.blendPrevious": return Action(enabled: { doc?.blendableSelection.isEmpty == false }, run: d { $0.cycleBlend(by: -1) })
-        case "layer.blendExtra": return Action(enabled: never) { _ in }
+        case "layer.blendNext", "layer.blendPrevious":
+            let step = id == "layer.blendNext" ? 1 : -1
+            return Action(enabled: { brushing() || doc?.blendableSelection.isEmpty == false }) { _ in
+                if brushing() { PaintSettings.shared.brushMode = PaintSettings.shared.brushMode.step(step) } else { doc?.cycleBlend(by: step) }
+            }
+        case "layer.blendExtra":
+            return Action(enabled: brushing) { c in PaintSettings.shared.brushMode = c == PSKeyCombo("shift+opt+r") ? .clear : .behind }
         // Masks
         case "mask.target": return Action(enabled: { doc?.activeLayer?.mask != nil }, run: d { $0.targetLayerMask() })
         case "mask.targetComposite": return Action(enabled: hasLayer, run: d { $0.targetComposite() })

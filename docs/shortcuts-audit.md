@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 161 checks).
 
-Rows: 153 — works 95, fixed 10, new feature 40, not applicable 8
+Rows: 153 — works 95, fixed 10, new feature 41, not applicable 7
 
 ## Tools
 
@@ -124,10 +124,10 @@ Rows: 153 — works 95, fixed 10, new feature 40, not applicable 8
 | ⌥. / ⌥, | Select Top Layer / Select Bottom Layer | new feature |  |
 | 1–0 (non-painting tool) | Layer Opacity 10%…100% | works | Two quick digits set an exact value. |
 | ⇧1–0 | Layer Fill 10%…100% | works |  |
-| ⇧+ / ⇧− | Next Blend Mode / Previous Blend Mode | new feature | On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too. |
-| ⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y | 16 blend modes | new feature | On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too. |
-| ⇧⌥I, A, W, V, J, Z, L | 7 blend modes | new feature | On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too. |
-| ⇧⌥Q / ⇧⌥R | Behind / Clear (painting tools) | not applicable | Photoshop's brush-only modes; Photon's brushes have no blend mode, so these keys do nothing. |
+| ⇧+ / ⇧− | Next Blend Mode / Previous Blend Mode | new feature | On the selected layers; with the Brush or Pencil, the brush's Mode in the options bar instead, as in Photoshop. |
+| ⇧⌥N, M, S, O, F, H, D, B, K, G, E, X, U, T, C, Y | 16 blend modes | new feature | On the selected layers; with the Brush or Pencil, the brush's Mode in the options bar instead, as in Photoshop. |
+| ⇧⌥I, A, W, V, J, Z, L | 7 blend modes | new feature | On the selected layers; with the Brush or Pencil, the brush's Mode in the options bar instead, as in Photoshop. |
+| ⇧⌥Q / ⇧⌥R | Brush Mode: Behind / Clear | new feature | Brush and Pencil only (Photoshop's brush-only modes): Behind paints under the layer's pixels, Clear erases. |
 | / | Lock Transparent Pixels | new feature | Toggles the lock on the selected layers. |
 
 ## Masks (Layers panel gestures)

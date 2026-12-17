@@ -300,13 +300,12 @@ public enum PSShortcutTable {
         e("layer.blend.\(b.mode)", "Layer", "Blend Mode: \(blendTitle(b.mode))", ["shift+opt+\(b.letter)"],
           row: blendRow(b.letter), .new, blendNote)
     } + [
-        e("layer.blendExtra", "Layer", "Behind / Clear (painting tools)", ["shift+opt+q", "shift+opt+r"],
-          row: "⇧⌥Q / ⇧⌥R", .notApplicable,
-          "Photoshop's brush-only modes; Photon's brushes have no blend mode, so these keys do nothing."),
+        e("layer.blendExtra", "Layer", "Brush Mode: Behind / Clear", ["shift+opt+q", "shift+opt+r"],
+          row: "⇧⌥Q / ⇧⌥R", .new, "Brush and Pencil only (Photoshop's brush-only modes): Behind paints under the layer's pixels, Clear erases."),
         e("layer.lockTransparency", "Layer", "Lock Transparent Pixels", ["/"], row: "/", .new, "Toggles the lock on the selected layers."),
     ]
 
-    static let blendNote = "On the selected layers. Photon's brushes have no blend mode, so with a painting tool these change the layer too."
+    static let blendNote = "On the selected layers; with the Brush or Pencil, the brush's Mode in the options bar instead, as in Photoshop."
 
     static func blendTitle(_ mode: String) -> String { BlendMode(rawValue: mode)?.label ?? mode }
 
