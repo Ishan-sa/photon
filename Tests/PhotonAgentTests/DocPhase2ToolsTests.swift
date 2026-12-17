@@ -110,6 +110,13 @@ import Testing
             #expect(abs(q.bounds.minX) < 1e-9 && abs(q.bounds.width - 0.5) < 1e-9)
         }
 
+        // doc set mask.linked converts too
+        _ = try await cli(["doc", "set", url.path, "Layer 1", "mask.linked=false"])
+        if case .path(let q)? = try layer(url, "Layer 1").mask?.mask.items.first?.shape {
+            #expect(abs(q.bounds.minX - 0.25) < 1e-9)
+        }
+        _ = try await cli(["doc", "set", url.path, "Layer 1", "mask.linked=true"])
+
         // several shapes, subtracting, and a saved path
         _ = try await cli(["doc", "path", url.path, "add", "Hole", "ellipse:140,140,20,20"])
         r = try await cli(["doc", "mask", url.path, "Layer 1", "selection:ellipse:100,75,200,150", "-selection:path:Hole", "feather=2"])

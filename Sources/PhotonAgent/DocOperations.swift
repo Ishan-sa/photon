@@ -122,9 +122,7 @@ public enum DocOperations {
 
     /// Canvas px bounds of a layer: its transformed content, or the canvas for full-canvas kinds.
     static func bounds(_ l: DocLayer, _ doc: PhotonDocument) -> CGRect? {
-        if case .text(let t) = l.content, t.boxWidth == nil { return nil }   // point text: measured by the renderer
-        if let t = l.content.transform { return t.bounds(content: l.contentSize(canvas: doc.canvas)) }
-        return CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)
+        DocumentRenderer.bounds(of: l, in: doc) ?? CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)
     }
 
     /// One layer as JSON (children nested for groups). `full` adds develop settings and paths.
@@ -494,7 +492,17 @@ public enum DocOperations {
             for p in leaves where Operations.value(tree, at: p) != Operations.value(check, at: p) {
                 throw AgentError.badArgument("“\(p.joined(separator: "."))” can't be \(Operations.value(tree, at: p)?.serialized() ?? "null") (Photon read it as \(Operations.value(check, at: p)?.serialized() ?? "nothing")).")
             }
-            l = back
+            // linking or unlinking a mask keeps it where it is on the canvas, as doc mask link does
+            var linked = back
+            if let was = l.mask?.linked, let now = back.mask?.linked, was != now {
+                linked.mask?.linked = was
+                do { try DocumentMaskOps.setMaskLinked(now, layer: &linked, in: d.doc, package: d.package) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            }
+            if let was = l.vectorMask?.linked, let now = back.vectorMask?.linked, was != now {
+                linked.vectorMask?.linked = was
+                do { try DocumentMaskOps.setVectorMaskLinked(now, layer: &linked, in: d.doc) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            }
+            l = linked
         }
         if let tj = transform {
             let t: LayerTransform
