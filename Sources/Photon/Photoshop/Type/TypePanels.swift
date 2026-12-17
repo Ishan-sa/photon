@@ -111,51 +111,82 @@ struct ParagraphPanel: View {
 
     var body: some View {
         PanelSection(title: "Paragraph") {
-            let p = editor.currentParagraph(doc: session.active)
+            let doc = session.active
+            let p = editor.currentParagraph(doc: doc)
+            // the paragraphs it acts on; values that differ between them show blank (Photoshop)
+            let ps = editor.currentParagraphStyles(doc: doc)
             VStack(alignment: .leading, spacing: 7) {
-                alignmentRow(p)
+                alignmentRow(ps)
                 HStack(spacing: 10) {
-                    number("arrow.right.to.line", p.indentLeft, "Indent left margin", "Indent Left") { $0.indentLeft = $1 }
-                    number("arrow.left.to.line", p.indentRight, "Indent right margin", "Indent Right") { $0.indentRight = $1 }
+                    number("arrow.right.to.line", same(ps) { $0.indentLeft }, "Indent left margin", "Indent Left") { $0.indentLeft = $1 }
+                    number("arrow.left.to.line", same(ps) { $0.indentRight }, "Indent right margin", "Indent Right") { $0.indentRight = $1 }
                 }
-                number("increase.indent", p.indentFirst, "Indent first line", "Indent First Line") { $0.indentFirst = $1 }
+                number("increase.indent", same(ps) { $0.indentFirst }, "Indent first line", "Indent First Line") { $0.indentFirst = $1 }
                 HStack(spacing: 10) {
-                    number("arrow.up.to.line", p.spaceBefore, "Add space before paragraph", "Space Before") { $0.spaceBefore = $1 }
-                    number("arrow.down.to.line", p.spaceAfter, "Add space after paragraph", "Space After") { $0.spaceAfter = $1 }
+                    number("arrow.up.to.line", same(ps) { $0.spaceBefore }, "Add space before paragraph", "Space Before") { $0.spaceBefore = $1 }
+                    number("arrow.down.to.line", same(ps) { $0.spaceAfter }, "Add space after paragraph", "Space After") { $0.spaceAfter = $1 }
                 }
-                Toggle("Hyphenate", isOn: Binding(get: { p.hyphenate }, set: { v in editor.applyParagraph("Hyphenate") { $0.hyphenate = v } }))
-                    .toggleStyle(.checkbox).controlSize(.small)
-                    .help("Break long words at line ends in paragraph text")
-                if !p.isParagraph, editor.editing != nil || !editor.textLayers(session.active).isEmpty {
-                    Text("Point text: justify, indents wrap only in paragraph boxes.").font(.system(size: 10)).foregroundStyle(.tertiary)
+                hyphenate(ps)
+                HStack(spacing: 0) {
+                    if !p.isParagraph, editor.editing != nil || !editor.textLayers(doc).isEmpty {
+                        Text("Point text: justify wraps only in paragraph boxes.").font(.system(size: 10)).foregroundStyle(.tertiary)
+                    }
+                    Spacer(minLength: 4)
+                    Text(target(doc)).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
                 }
             }
             .font(.system(size: 11))
         }
     }
 
-    private func alignmentRow(_ p: TextContent) -> some View {
-        HStack(spacing: 2) {
+    private func target(_ doc: DocumentModel?) -> String {
+        if editor.editing != nil {
+            let n = editor.currentParagraphTargets
+            return n == 1 ? "This paragraph" : "\(n) paragraphs"
+        }
+        if !editor.textLayers(doc).isEmpty { return "All paragraphs" }
+        return "New text"
+    }
+
+    private func same<T: Equatable>(_ ps: [ParagraphStyle], _ key: (ParagraphStyle) -> T) -> T? {
+        guard let f = ps.first else { return nil }
+        let v = key(f)
+        return ps.allSatisfy { key($0) == v } ? v : nil
+    }
+
+    private func alignmentRow(_ ps: [ParagraphStyle]) -> some View {
+        let current = same(ps) { $0.alignment }
+        return HStack(spacing: 2) {
             ForEach(PhotonCore.TextAlignment.allCases, id: \.self) { (a: PhotonCore.TextAlignment) in
-                alignButton(a, on: p.alignment == a)
+                alignButton(a, on: current == a)
                 if a == .right { Spacer().frame(width: 6) }
             }
         }
     }
 
     private func alignButton(_ a: PhotonCore.TextAlignment, on: Bool) -> some View {
-        TypeToggleButton(symbol: a.symbol, on: on, help: a.label) {
-            editor.applyParagraph("Paragraph Alignment") { $0.alignment = a }
+        TypeToggleButton(symbol: a.symbol, on: on, help: a.label + (a.shortcut.map { " (\($0))" } ?? "")) {
+            editor.applyParagraphStyle("Paragraph Alignment") { $0.alignment = a }
         }
         .overlay(alignment: .bottomTrailing) {
             if a == .justifyAll { Text("A").font(.system(size: 6, weight: .bold)).offset(x: -2, y: -1) }
         }
     }
 
-    private func number(_ symbol: String, _ v: Double, _ help: String, _ history: String, _ set: @escaping (inout TextContent, Double) -> Void) -> some View {
+    /// The Hyphenate checkbox; a dash when the paragraphs differ.
+    private func hyphenate(_ ps: [ParagraphStyle]) -> some View {
+        let v = same(ps) { $0.hyphenate }
+        let apply = Binding<Bool>(get: { v ?? false }, set: { x in editor.applyParagraphStyle("Hyphenate") { $0.hyphenate = x } })
+        let sources: [Binding<Bool>] = v == nil ? [apply, .constant(true)] : [apply]
+        return Toggle("Hyphenate", sources: sources, isOn: \.self)
+            .toggleStyle(.checkbox).controlSize(.small)
+            .help("Break long words at line ends in paragraph text")
+    }
+
+    private func number(_ symbol: String, _ v: Double?, _ help: String, _ history: String, _ set: @escaping (inout ParagraphStyle, Double) -> Void) -> some View {
         TypeNumberField(symbol: symbol, value: v, unit: "pt", range: -1296...1296, width: 50, help: help,
-                        commit: { x in if let x { editor.applyParagraph(history) { set(&$0, x) } } },
-                        scrub: { x in editor.applyParagraph(history, live: true) { set(&$0, x) } },
+                        commit: { x in if let x { editor.applyParagraphStyle(history) { set(&$0, x) } } },
+                        scrub: { x in editor.applyParagraphStyle(history, live: true) { set(&$0, x) } },
                         scrubEnded: { editor.endLive(history) })
     }
 }

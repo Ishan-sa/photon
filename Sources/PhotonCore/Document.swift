@@ -615,18 +615,15 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     /// Paragraph text box size in content px; nil = point text.
     public var boxWidth: Double?
     public var boxHeight: Double?
-    public var alignment: TextAlignment = .left
     /// Centre of the text's bounds on the canvas, with scale/rotation.
     public var transform: LayerTransform
-    // Paragraph panel and Type menu (phase 3); all optional in the file. Indents and spacing in points.
+    // Type menu (phase 3); optional in the file.
     public var orientation: TextOrientation = .horizontal
     public var antiAlias: TextAntiAlias = .sharp
-    public var indentLeft: Double = 0
-    public var indentRight: Double = 0
-    public var indentFirst: Double = 0
-    public var spaceBefore: Double = 0
-    public var spaceAfter: Double = 0
-    public var hyphenate = false
+    /// Paragraph panel settings, one per paragraph (text up to a return), in order. Lenient: a
+    /// missing entry repeats the last one (see TextParagraphs.swift, which also has the layer-wide
+    /// `alignment`, `indentLeft`… that read the first paragraph and set them all).
+    public var paragraphs: [ParagraphStyle] = [ParagraphStyle()]
     /// Type ▸ Warp Text (phase 4): a live warp; the text stays editable. nil = none.
     public var warp: LayerWarp?
     public init(runs: [TextRun], transform: LayerTransform) { self.runs = runs; self.transform = transform }
@@ -636,7 +633,7 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case runs, boxWidth, boxHeight, alignment, transform
         case orientation, antiAlias, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter, hyphenate
-        case warp
+        case paragraphs, warp
     }
 
     public init(from decoder: Decoder) throws {
@@ -646,10 +643,33 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
         func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? d }
         boxWidth = (try? c.decodeIfPresent(Double.self, forKey: .boxWidth)) ?? nil
         boxHeight = (try? c.decodeIfPresent(Double.self, forKey: .boxHeight)) ?? nil
-        alignment = v(.alignment, alignment); orientation = v(.orientation, orientation); antiAlias = v(.antiAlias, antiAlias)
-        indentLeft = v(.indentLeft, indentLeft); indentRight = v(.indentRight, indentRight); indentFirst = v(.indentFirst, indentFirst)
-        spaceBefore = v(.spaceBefore, spaceBefore); spaceAfter = v(.spaceAfter, spaceAfter); hyphenate = v(.hyphenate, hyphenate)
+        orientation = v(.orientation, orientation); antiAlias = v(.antiAlias, antiAlias)
+        if let ps = (try? c.decodeIfPresent(LossyArray<ParagraphStyle>.self, forKey: .paragraphs))?.values, !ps.isEmpty {
+            paragraphs = ps
+        } else {
+            // before per-paragraph settings: the layer-wide values apply to every paragraph
+            var p = ParagraphStyle()
+            p.alignment = v(.alignment, p.alignment)
+            p.indentLeft = v(.indentLeft, p.indentLeft); p.indentRight = v(.indentRight, p.indentRight); p.indentFirst = v(.indentFirst, p.indentFirst)
+            p.spaceBefore = v(.spaceBefore, p.spaceBefore); p.spaceAfter = v(.spaceAfter, p.spaceAfter); p.hyphenate = v(.hyphenate, p.hyphenate)
+            paragraphs = [p]
+        }
         warp = (try? c.decodeIfPresent(LayerWarp.self, forKey: .warp)) ?? nil
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(runs, forKey: .runs)
+        try c.encodeIfPresent(boxWidth, forKey: .boxWidth); try c.encodeIfPresent(boxHeight, forKey: .boxHeight)
+        try c.encode(transform, forKey: .transform)
+        try c.encode(orientation, forKey: .orientation); try c.encode(antiAlias, forKey: .antiAlias)
+        try c.encode(paragraphStyles, forKey: .paragraphs)
+        // the first paragraph's settings layer-wide too, for builds before per-paragraph settings
+        let p = paragraphStyle(0)
+        try c.encode(p.alignment, forKey: .alignment)
+        try c.encode(p.indentLeft, forKey: .indentLeft); try c.encode(p.indentRight, forKey: .indentRight); try c.encode(p.indentFirst, forKey: .indentFirst)
+        try c.encode(p.spaceBefore, forKey: .spaceBefore); try c.encode(p.spaceAfter, forKey: .spaceAfter); try c.encode(p.hyphenate, forKey: .hyphenate)
+        try c.encodeIfPresent(warp, forKey: .warp)
     }
 }
 
