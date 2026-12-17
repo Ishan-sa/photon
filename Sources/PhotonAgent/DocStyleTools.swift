@@ -1,0 +1,103 @@
+import Foundation
+import PhotonCore
+
+/// `photon-cli doc style <doc> <layer> add <kind> [k=v…] | set <kind|n> k=v… | remove <kind|n> | clear | list`
+/// and the `photon_doc_style` MCP tool: Photoshop's layer styles (fx) on a document layer.
+enum DocStyleTools {
+    private static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
+        var o = extra
+        o["type"] = type
+        o["description"] = .string(description)
+        return .object(o)
+    }
+
+    static let kinds = LayerStyleKind.allCases.map(\.cliName).joined(separator: ", ")
+
+    static let all: [Tool] = [
+        Tool(name: "photon_doc_style", command: "doc style",
+             summary: """
+             A layer's layer styles (Photoshop's fx), composited in Photoshop's order (drop shadow and outer glow under the layer; overlays, inner glow and inner shadow over it; then stroke and bevel), from the layer's pixels and masks; Fill fades the content but not the styles, Opacity fades both. action add <kind> [key=value…]: a new style with Photoshop's defaults (kinds: \(kinds)). set <kind or n> key=value…: change one (n = its number in list, from 1). remove <kind or n>. clear: every style and Blend If. list (default): the styles and their settings. Keys: \(LayerStyleParams.keysHelp). Colours #rrggbb, opacities 0–1 or 75%, sizes px at 100%, angles degrees (120 = light from the top left). angle on a shadow or bevel turns off its Use Global Light; global_angle / global_altitude set the document's Global Light. Add, set and remove also take enabled=off to hide a style without deleting it.
+             """,
+             properties: [
+                "doc": DocTools.doc, "layer": DocTools.layer,
+                "action": prop("string", "list (default), add, set, remove or clear.", ["enum": ["list", "add", "set", "remove", "clear"]]),
+                "kind": prop("string", "add: the style (\(kinds)); set/remove: a kind or its number in list."),
+                "set": prop(["array", "object", "string"], "key=value strings, or an object {key: value}.", ["items": ["type": "string"]]),
+                "global_angle": prop("number", "The document's Global Light angle, degrees."),
+                "global_altitude": prop("number", "The document's Global Light altitude, degrees."),
+             ], required: ["doc", "layer"], positionals: ["doc", "layer", "action", "kind", "set"], aliases: [:], run: run),
+    ]
+
+    static func pairs(_ a: Arguments) throws -> [(String, String)] {
+        guard let v = a.raw["set"], !v.isNull else { return [] }
+        if case .object(let o) = v {
+            return o.sorted { $0.key < $1.key }.map { k, j in
+                (k.lowercased(), j.string ?? j.number.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? j.bool.map { $0 ? "on" : "off" } ?? "")
+            }
+        }
+        do { return try LayerStyleParams.pairs(try a.strings("set")) } catch { throw AgentError.badArgument("\(error)") }
+    }
+
+    /// A style by kind (its first one) or by number in list (from 1).
+    static func index(_ ref: String, in styles: [LayerStyle]) throws -> Int {
+        if let n = Int(ref.trimmingCharacters(in: CharacterSet(charactersIn: "#"))) {
+            guard styles.indices.contains(n - 1) else { throw AgentError.badArgument("The layer has \(styles.count) styles; there's no #\(n).") }
+            return n - 1
+        }
+        guard let k = LayerStyleKind.named(ref) else { throw AgentError.badArgument("“\(ref)”: a style is one of \(kinds), or its number.") }
+        guard let i = styles.firstIndex(where: { $0.kind == k }) else { throw AgentError.badArgument("The layer has no \(k.label).") }
+        return i
+    }
+
+    static func describe(_ l: DocLayer) -> JSON {
+        .array(l.styles.enumerated().map { i, st in
+            var o: [String: JSON] = ["n": .number(Double(i + 1)), "kind": .string(st.kind.cliName), "label": .string(st.kind.label)]
+            for (k, v) in LayerStyleParams.describe(st) { o[k] = .string(v) }
+            return .object(o)
+        })
+    }
+
+    static func run(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        let l = try DocOperations.resolve(d.doc, try a.string("layer"))
+        let action = (try a.optString("action") ?? "list").lowercased()
+        var styles = l.styles
+        var blendIf = l.blendIf
+        var changed = false
+        switch action {
+        case "list":
+            break
+        case "add":
+            if case .adjustment = l.content { throw AgentError.badArgument("Adjustment layers take no layer styles (as in Photoshop).") }
+            guard let name = try a.optString("kind"), let k = LayerStyleKind.named(name) else {
+                throw AgentError.badArgument("add needs a kind: \(kinds).")
+            }
+            do { styles.append(try LayerStyleParams.make(k, try pairs(a))) } catch let e as LayerStyleParams.BadValue { throw AgentError.badArgument(e.description) }
+            changed = true
+        case "set":
+            let i = try index(try a.string("kind"), in: styles)
+            let p = try pairs(a)
+            guard !p.isEmpty else { throw AgentError.badArgument("set needs key=value pairs.") }
+            do { styles[i] = try LayerStyleParams.apply(p, to: styles[i]) } catch let e as LayerStyleParams.BadValue { throw AgentError.badArgument(e.description) }
+            changed = true
+        case "remove", "delete":
+            styles.remove(at: try index(try a.string("kind"), in: styles))
+            changed = true
+        case "clear":
+            styles = []; blendIf = nil
+            changed = true
+        default:
+            throw AgentError.badArgument("“\(action)”: say list, add, set, remove or clear.")
+        }
+        if let ang = try a.optDouble("global_angle") { d.doc.globalLightAngle = ang; changed = true }
+        if let alt = try a.optDouble("global_altitude") { d.doc.globalLightAltitude = min(max(alt, 0), 90); changed = true }
+        if changed {
+            d.doc.update(l.id) { $0.styles = styles; $0.blendIf = blendIf }
+            try DocOperations.save(d)
+        }
+        let now = d.doc.layer(l.id) ?? l
+        return try DocOperations.result(d, ["styles": describe(now),
+                                            "globalLight": ["angle": .number(d.doc.globalLightAngle), "altitude": .number(d.doc.globalLightAltitude)]],
+                                        layer: l.id)
+    }
+}
