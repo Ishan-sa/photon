@@ -29,12 +29,14 @@ private struct PathsPanelBody: View {
         var r: [PathTarget] = []
         if let w = doc.document.workPath, !w.isEmpty { r.append(.work) }
         r += doc.document.paths.map { .saved($0.id) }
+        if let l = doc.activeLayer, case .shape = l.content { r.append(.shape(l.id)) }
         if let l = doc.activeLayer, l.vectorMask != nil { r.append(.vectorMask(l.id)) }
         return r
     }
 
     private func isActive(_ t: PathTarget) -> Bool {
         let st = doc.pathState
+        if case .shape = t { return doc.pathTarget == t }
         if st.deselected, !st.vectorMaskTargeted { return false }
         return doc.pathTarget == t
     }
@@ -80,7 +82,7 @@ private struct PathsPanelBody: View {
             switch t {
             case .saved(let id): draft = doc.pathName(t); renaming = id
             case .work: doc.saveWorkPath(name: doc.nextPathName); if case .saved(let id) = doc.pathTarget { draft = doc.pathName(.saved(id)); renaming = id }
-            case .vectorMask: break
+            case .vectorMask, .shape: break
             }
         }
         .simultaneousGesture(TapGesture().modifiers(.command).onEnded { doc.selectPath(t); doc.selectionFromPath(op: .replace) })
@@ -111,6 +113,7 @@ private struct PathsPanelBody: View {
         case .work: "The Work Path: double-click to save it. ⌘-click loads it as a selection."
         case .saved: "Double-click to rename. ⌘-click loads it as a selection."
         case .vectorMask: "The layer's vector mask: the Pen tools edit it while it's selected."
+        case .shape: "The shape layer's path: Path Selection, Direct Selection and the Pen edit it."
         }
     }
 
@@ -148,6 +151,7 @@ private extension PathTarget {
         case .work: "work"
         case .saved(let id): "saved-\(id)"
         case .vectorMask(let id): "vm-\(id)"
+        case .shape(let id): "shape-\(id)"
         }
     }
 }

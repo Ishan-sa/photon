@@ -639,15 +639,19 @@ final class DocumentRenderPass {
             norm.path = sh.path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))   // content box at (0,0)
             let pad = LayerRaster.shapePad(sh)
             let rect = CGRect(x: -pad, y: -pad, width: size.width + 2 * pad, height: size.height + 2 * pad)
+            // vectors: sharp when the placement scales them up (shapes agent)
+            let rb = DocumentRenderer.vectorBucket(need, area: rect.width * rect.height)
             var hh = Hasher()
             hh.combine("shape"); hh.combine(norm.path); hh.combine(sh.fill); hh.combine(sh.stroke); hh.combine(rb)
             let img = drawn(hh.finalize(), cost: Int(rect.width * rect.height * rb * rb * 8)) {
                 let out = LayerRaster.shape(norm, rect: rect, r: rb)
                 let ext = CGRect(x: 0, y: 0, width: out.w, height: out.h)
-                var fill = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)
+                let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)
+                var fill = clear
                 if let fm = out.fill, let f = sh.fill {
                     let box = CGRect(x: pad * rb, y: pad * rb, width: size.width * rb, height: size.height * rb)
-                    fill = DocKernels.scale(fillImage(f.kind, box: box).cropped(to: ext), by: LayerRaster.encoded(fm))
+                    // over clear: the raster must cover all of `ext`, or `placed` would stretch it
+                    fill = DocKernels.scale(fillImage(f.kind, box: box).cropped(to: ext), by: LayerRaster.encoded(fm)).composited(over: clear)
                 }
                 let all = out.stroke.map { $0.composited(over: fill) } ?? fill
                 return DocumentRenderCache.materialize(all, context: DocumentRenderer.context).0

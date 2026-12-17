@@ -14,6 +14,16 @@ enum PathTarget: Equatable {
     case saved(UUID)
     /// The active layer's vector mask (Photoshop edits it in place when it's targeted).
     case vectorMask(UUID)
+    /// A shape layer's path (shapes agent): the target while the shape layer is active.
+    case shape(UUID)
+
+    /// Paths that live on a layer: drags edit the document live so the layer re-renders.
+    var isLayerPath: Bool {
+        switch self {
+        case .vectorMask, .shape: true
+        default: false
+        }
+    }
 }
 
 /// Per-document state of the path tools (not part of the document file).
@@ -108,6 +118,7 @@ extension DocumentModel {
 
     var pathTarget: PathTarget {
         if pathState.vectorMaskTargeted, let l = activeLayer, l.vectorMask != nil { return .vectorMask(l.id) }
+        if let l = activeLayer, case .shape = l.content, shapeState.pathDeselected != l.id { return .shape(l.id) }
         if let id = activePathID, document.paths.contains(where: { $0.id == id }) { return .saved(id) }
         return .work
     }
@@ -128,6 +139,7 @@ extension DocumentModel {
         case .work: "Work Path"
         case .saved(let id): document.paths.first { $0.id == id }?.name ?? "Path"
         case .vectorMask(let id): "\(document.layer(id)?.name ?? "Layer") Vector Mask"
+        case .shape(let id): "\(document.layer(id)?.name ?? "Shape") Shape Path"
         }
     }
 
@@ -136,6 +148,7 @@ extension DocumentModel {
         case .work: d.workPath
         case .saved(let id): d.paths.first { $0.id == id }?.path
         case .vectorMask(let id): d.layer(id).flatMap { PathEditing.canvasPath(ofVectorMaskOf: $0, in: d) }
+        case .shape(let id): if case .shape(let s)? = d.layer(id)?.content { ShapeGeometry.canvasPath(s) } else { nil }
         }
     }
 
@@ -156,6 +169,8 @@ extension DocumentModel {
                 for i in vm.path.subpaths.indices { vm.path.subpaths[i].operation = i == 0 ? .combine : vm.path.subpaths[i].operation }
             }
             d.update(id) { $0.vectorMask = vm }
+        case .shape(let id):
+            ShapeGeometry.update(id, in: &d) { ShapeGeometry.setCanvasPath(p, on: &$0) }
         }
     }
 
@@ -164,6 +179,7 @@ extension DocumentModel {
         let t = pathTarget
         var p = targetPath
         body(&p)
+        guard shapeEditAllowed(p, t) else { return }          // shapes agent: live shape → path asks first
         change(label: label) { d in Self.setPath(p, t, in: &d) }
         pathState.deselected = false
         pathState.validate(targetPath)
@@ -174,20 +190,21 @@ extension DocumentModel {
 
     func beginPathDrag(label: String) {
         pathState.preview = targetPath
-        if case .vectorMask = pathTarget { beginGesture(label: label) }
+        beginShapePathDrag()
+        if pathTarget.isLayerPath { beginGesture(label: label) }
     }
 
     func updatePathDrag(_ p: VectorPath) {
         pathState.preview = p
-        if case .vectorMask = pathTarget { let t = pathTarget; live { d in Self.setPath(p, t, in: &d) } }
+        if pathTarget.isLayerPath { let t = pathTarget; live { d in Self.setPath(p, t, in: &d) } }
     }
 
     func endPathDrag(label: String) {
         guard let p = pathState.preview else { return }
         pathState.preview = nil
-        if case .vectorMask = pathTarget {
+        if pathTarget.isLayerPath {
             let t = pathTarget
-            live { d in Self.setPath(p, t, in: &d) }
+            if finishShapePathDrag(p) { live { d in Self.setPath(p, t, in: &d) } }
             endGesture(label: label)
         } else {
             let t = pathTarget
@@ -199,7 +216,7 @@ extension DocumentModel {
 
     func cancelPathDrag() {
         pathState.preview = nil
-        if case .vectorMask = pathTarget { endGesture(label: "Edit Path") }
+        if pathTarget.isLayerPath { endGesture(label: "Edit Path") }
     }
 }
 

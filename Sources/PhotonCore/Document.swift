@@ -588,6 +588,9 @@ public struct ShapeStroke: Codable, Equatable, Hashable, Sendable {
     public var alignment: StrokeAlignment = .inside
     /// Dash and gap lengths in multiples of the width; empty = solid.
     public var dash: [Double] = []
+    /// Line caps and corner joins (nil = Photoshop's defaults, butt and miter). See ShapeGeometry.swift.
+    public var cap: StrokeCap?
+    public var join: StrokeJoin?
     public init() {}
 }
 
@@ -608,6 +611,8 @@ public struct ShapeContent: Codable, Equatable, Hashable, Sendable {
     public var fill: FillContent?
     public var stroke: ShapeStroke?
     public var transform: LayerTransform
+    /// Line shapes: arrowheads (part of the live line; see ShapeGeometry.swift).
+    public var arrows: LineArrows?
     public init(path: VectorPath, live: LiveShape? = nil, fill: FillContent? = FillContent(.solid(.black)),
                 stroke: ShapeStroke? = nil, transform: LayerTransform) {
         self.path = path; self.live = live; self.fill = fill; self.stroke = stroke; self.transform = transform
