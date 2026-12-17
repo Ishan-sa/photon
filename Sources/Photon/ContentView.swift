@@ -210,6 +210,7 @@ struct ContentView: View {
     }
 
     private func handleKey(_ e: NSEvent, down: Bool) -> Bool {
+        if CameraRawWindow.owns(e.window) { return false }                     // it handles its own keys
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }      // typing in a field
         if model.exportSheet || NSApp.keyWindow?.attachedSheet != nil { return false }
         let mods = e.modifierFlags.intersection([.command, .option, .control])
