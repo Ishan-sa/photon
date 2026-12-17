@@ -126,6 +126,52 @@ struct DocumentTransformQuadTests {
         for (a, b) in zip(got, trapezoid.map { CGPoint(x: $0.x * 2, y: $0.y * 2) }) { #expect(close(a, b, 1e-6)) }
     }
 
+    // MARK: Free Transform gestures
+
+    @Test func perspectiveMirrorsTheCornerAcrossTheSide() throws {
+        let sq = QuadGesture.square
+        // top-left dragged right: top-right comes in by as much (a symmetric taper)
+        let q = try #require(QuadGesture.perspective(sq, corner: 0, by: CGPoint(x: 0.2, y: 0.01), aspect: 1))
+        #expect(close(q[0], CGPoint(x: -0.3, y: -0.5)) && close(q[1], CGPoint(x: 0.3, y: -0.5)))
+        #expect(q[2] == sq[2] && q[3] == sq[3])
+        // bottom-right dragged down: top-right goes up
+        let v = try #require(QuadGesture.perspective(sq, corner: 2, by: CGPoint(x: 0, y: 0.1), aspect: 1))
+        #expect(close(v[2], CGPoint(x: 0.5, y: 0.6)) && close(v[1], CGPoint(x: 0.5, y: -0.6)))
+        // past the middle it would fold
+        #expect(QuadGesture.perspective(sq, corner: 0, by: CGPoint(x: 0.6, y: 0), aspect: 1) == nil)
+    }
+
+    @Test func skewSlidesASideAlongItself() throws {
+        let q = try #require(QuadGesture.skew(QuadGesture.square, side: .top, by: CGPoint(x: 0.25, y: 0.4)))
+        #expect(close(q[0], CGPoint(x: -0.25, y: -0.5)) && close(q[1], CGPoint(x: 0.75, y: -0.5)))
+        #expect(q[2] == QuadGesture.square[2])
+        let r = try #require(QuadGesture.skew(QuadGesture.square, side: .left, by: CGPoint(x: 0.3, y: -0.1)))
+        #expect(close(r[3], CGPoint(x: -0.5, y: 0.4)) && close(r[0], CGPoint(x: -0.5, y: -0.6)))
+        // skew angles read back what the fields set
+        let k = QuadGesture.skewed(horizontal: 20, vertical: -10, aspect: 1.5)
+        let a = QuadGesture.skewAngles(k, aspect: 1.5)
+        #expect(abs(a.horizontal - 20) < 1e-9)
+        #expect(abs(QuadGesture.skewAngles(QuadGesture.skewed(horizontal: 0, vertical: -10, aspect: 1.5), aspect: 1.5).vertical + 10) < 1e-9)
+    }
+
+    @Test func distortMovesOneCornerAndRefusesFolds() throws {
+        let q = try #require(QuadGesture.distort(QuadGesture.square, corners: [2], by: CGPoint(x: 0.3, y: 0.2)))
+        #expect(close(q[2], CGPoint(x: 0.8, y: 0.7)))
+        #expect(QuadGesture.distort(QuadGesture.square, corners: [2], by: CGPoint(x: -0.9, y: -0.9)) == nil)
+        // handles sit at the quad's corners and side midpoints
+        #expect(close(QuadGesture.position(of: .right, in: q), CGPoint(x: 0.65, y: 0.1)))
+        #expect(QuadGesture.handle(at: CGPoint(x: 0.79, y: 0.7), in: q, radius: 0.05) == .bottomRight)
+    }
+
+    @Test func scalingAboutTheReferencePointKeepsItStill() {
+        let box = TransformBox(center: CGPoint(x: 100, y: 100), width: 200, height: 100, rotation: 30)
+        let ref = CGPoint(x: -0.5, y: -0.5)                    // the top-left corner
+        let pinned = box.point(ref)
+        let b = box.resized(.bottomRight, to: box.point(CGPoint(x: 1.5, y: 1.5)), proportional: false, about: ref)
+        #expect(close(b.point(ref), pinned, 1e-9))
+        #expect(abs(b.width - 400) < 1e-9 && abs(b.height - 200) < 1e-9)
+    }
+
     // MARK: Rendering
 
     func renderSetup() throws -> (DocumentPackage, DocumentRenderer) {
