@@ -451,7 +451,8 @@ final class DocumentRenderPass {
     }
 
     func output(_ l: DocLayer, below acc: CIImage) -> Output? {
-        guard let c = content(l) else { return nil }
+        guard var c = content(l) else { return nil }
+        c = smartFiltered(l, c, below: acc)   // smart filters (SmartFilterRender.swift)
         let masked = DocKernels.scale(c.placed, by: masks(l, below: acc, content: c))
         let fx = l.hasActiveStyles ? styleStack(l, masked, footprint: c.space == nil ? canvas : c.placed.extent, below: acc) : StyleStack()
         return Output(masked: masked, styles: fx)
