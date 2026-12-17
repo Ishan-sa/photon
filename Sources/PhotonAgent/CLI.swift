@@ -8,6 +8,7 @@ import Foundation
 public enum CLI {
     /// Parses `<command> args…` into a tool and its arguments.
     public static func parse(_ argv: [String]) throws -> (Tool, JSON) {
+        let argv = normalized(argv)
         guard let cmd = argv.first, let tool = Tools.command(cmd) else {
             throw AgentError.badArgument("Unknown command “\(argv.first ?? "")”.")
         }
@@ -84,15 +85,34 @@ public enum CLI {
     }
 
     public static var help: String {
-        Tools.all.map { "\(usage($0))\n      \($0.summary)" }.joined(separator: "\n")
+        Tools.all.filter { !$0.command.hasPrefix("doc ") }.map { "\(usage($0))\n      \($0.summary)" }.joined(separator: "\n")
+            + "\n" + "photon-cli doc <command> …\n      Photoshop-mode documents (.photon packages): `photon-cli doc --help` lists the commands."
+    }
+
+    /// The `photon-cli doc …` commands.
+    public static var docHelp: String {
+        "Photoshop-mode documents (.photon packages). Layers are named by id, exact name or #n (top = #1).\n\n"
+            + (Tools.all + Tools.commandOnly).filter { $0.command.hasPrefix("doc ") }
+                .map { "\(usage($0))\n      \($0.summary)" }.joined(separator: "\n")
+    }
+
+    /// `doc new …` → the two-word command `doc new`.
+    public static func normalized(_ argv: [String]) -> [String] {
+        guard argv.first == "doc", argv.count > 1, !argv[1].hasPrefix("-") else { return argv }
+        return ["doc \(argv[1])"] + argv.dropFirst(2)
     }
 
     /// Runs one command. Returns the process exit code; JSON goes to stdout, errors to stderr.
     public static func run(_ argv: [String], print out: (String) -> Void = { print($0) },
                            error err: (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) async -> Int32 {
         var argv = argv
+        if argv.first == "doc", argv.count < 2 || ["-h", "--help", "help"].contains(argv[1]) {
+            out(docHelp)
+            return 0
+        }
+        argv = normalized(argv)
         let human = argv.first == "export" && !argv.contains("--json")
-        argv.removeAll { $0 == "--json" }
+        if argv.first == "export" { argv.removeAll { $0 == "--json" } }
         if argv.count == 2, ["-h", "--help"].contains(argv[1]), let t = Tools.command(argv[0]) {
             out(usage(t) + "\n\n" + t.summary)
             return 0
@@ -101,8 +121,8 @@ public enum CLI {
             let (tool, args) = try parse(argv)
             var a = args
             // the command line saves previews to a file (there's no image channel)
-            if tool.name == "render_preview", a["out"] == nil, case .object(var o) = a {
-                let name = URL(fileURLWithPath: a["photo"]?.string ?? "photo").deletingPathExtension().lastPathComponent
+            if ["render_preview", "photon_doc_render"].contains(tool.name), a["out"] == nil, case .object(var o) = a {
+                let name = URL(fileURLWithPath: (a["photo"] ?? a["doc"])?.string ?? "photo").deletingPathExtension().lastPathComponent
                 let ext = a["format"]?.string == "png" ? "png" : "jpg"
                 o["out"] = .string(FileManager.default.temporaryDirectory.appendingPathComponent("photon-preview-\(name).\(ext)").path)
                 a = .object(o)
