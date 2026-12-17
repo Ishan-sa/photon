@@ -76,7 +76,7 @@ struct PSCommands: Commands {
                 ForEach([TransformMode.scale, .rotate, .skew, .distort, .perspective], id: \.self) { m in
                     Button(m.title) { doc?.beginFreeTransform(mode: m) }
                 }
-                Button("Warp") {}.disabled(true)
+                Button("Warp") { doc?.beginWarp() }.disabled(doc?.canWarp != true)
                 Divider()
                 Button("Rotate 180°") { doc?.rotateSelected180() }
                 Button("Rotate 90° Clockwise") { doc?.rotateSelected90(clockwise: true) }
@@ -194,7 +194,12 @@ struct PSMenus: Commands {
             Button("Flatten Image") { doc?.flatten() }
             }
         }
-        CommandMenu("Type") { TypeMenuItems(session: session) }   // type agent
+        CommandMenu("Type") {
+            TypeMenuItems(session: session)   // type agent
+            Divider()
+            Button("Warp Text…") { if let d = session.active { WarpTextPanel.present(d) } }   // warp agent
+                .disabled(!WarpTextPanel.canOpen(session.active))
+        }
         CommandMenu("Select") {
             Button("All") {
                 if editingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } else { doc?.selectAll() }

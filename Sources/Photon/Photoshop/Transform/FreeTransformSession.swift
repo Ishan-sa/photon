@@ -2,7 +2,8 @@ import AppKit
 import PhotonCore
 
 // Owner: transform agent. Free Transform's state: an affine box (move, scale, rotate) carrying a
-// quad in the box's own space (Skew, Distort, Perspective), and a movable reference point.
+// quad in the box's own space (Skew, Distort, Perspective), a movable reference point, and in
+// Warp mode the layer's warp.
 
 /// Edit ▸ Transform's modes: what a plain drag on a handle does (Free Transform uses modifiers).
 enum TransformMode: String, CaseIterable {
@@ -44,6 +45,8 @@ struct FreeTransformSession {
     /// for ⌥-scaling, and what X / Y show.
     var reference: CGPoint = .zero
     var mode: TransformMode = .free
+    /// Warp (one layer only): the warp being edited, set when Warp mode starts (see WarpTool.swift).
+    var warp: LayerWarp?
     /// The document before, for Esc.
     var before: PhotonDocument
     var drag: Drag?
@@ -56,6 +59,10 @@ struct FreeTransformSession {
         case skew(TransformBox.Handle, from: CGPoint, local: [CGPoint])
         case perspective(corner: Int, from: CGPoint, local: [CGPoint])
         case reference(from: CGPoint, start: CGPoint)
+        // Warp: a control point (a corner carries its handles), the surface at (u, v), a preset's bend handle
+        case warpPoint(Int, from: CGPoint, start: WarpPatch)
+        case warpSurface(u: Double, v: Double, from: CGPoint, start: WarpPatch)
+        case warpBend(from: CGPoint, start: LayerWarp)
     }
 
     init(layerIDs: [UUID], startTransforms: [UUID: LayerTransform], startBox: TransformBox, box: TransformBox, before: PhotonDocument) {
