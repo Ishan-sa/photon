@@ -125,7 +125,7 @@ enum DocTools {
                 "direction": prop("string", "rotate: cw, ccw, 180, flip-h or flip-v."),
              ], required: ["doc", "action"], positionals: ["doc", "action"], aliases: [:], run: DocOperations.canvas),
         Tool(name: "photon_doc_paint", command: "doc paint",
-             summary: "Paints on a pixel layer (doc add-layer --paint), like the Brush and Paint Bucket. stroke x1,y1,x2,y2,… (canvas px) with color, size (brush diameter, px, default 20), hardness (0–100, default 100), opacity; erase takes paint away instead. fill <area> fills with color: all, selection:<path> or a path (\(PathSpec.help), canvas px), or mask specs as fractions of the layer (\(MaskSpec.help)); prefix - to leave an area out.",
+             summary: "Paints on a pixel layer (doc add-layer --paint), like the Brush and Paint Bucket. stroke x1,y1,x2,y2,… (canvas px) with color, size (brush diameter, px, default 20), hardness (0–100, default 100), opacity and mode (the brush's blend mode against the layer's pixels, or behind); erase takes paint away instead. fill <area> fills with color: all, selection:<path> or a path (\(PathSpec.help), canvas px), or mask specs as fractions of the layer (\(MaskSpec.help)); prefix - to leave an area out.",
              properties: [
                 "doc": doc, "layer": layer,
                 "action": prop("string", "stroke or fill.", ["enum": ["stroke", "fill"]]),
@@ -133,6 +133,7 @@ enum DocTools {
                 "color": prop("string", "#rrggbb (default black)."), "size": prop("number", "Brush diameter, px."),
                 "hardness": prop("number", "0–100 (or 0–1)."), "opacity": prop("number", "0–1 (or %)."),
                 "erase": prop("boolean", "stroke: erase instead of painting."),
+                "mode": prop("string", "stroke: the brush's blend mode against the layer's own pixels (any of doc blend-modes, e.g. multiply, linearDodge, dissolve; or behind: only where the layer is transparent). Default normal."),
                 "units": prop("string", "fill paths: px (default) or fraction of the canvas.", ["enum": ["px", "fraction"]]),
              ], required: ["doc", "layer", "action"], positionals: ["doc", "layer", "action", "data"], aliases: [:], run: DocOperations.paint),
         Tool(name: "photon_doc_transform", command: "doc transform",

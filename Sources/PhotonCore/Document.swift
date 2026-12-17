@@ -354,11 +354,18 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     public var pressures: [Double]?
     /// The selection the stroke was painted through, in the layer's content space; nil = none.
     public var clip: Mask?
+    /// The brush's blend mode against what the layer already holds (Photoshop's options-bar Mode);
+    /// nil = Normal.
+    public var mode: BlendMode?
+    /// The brush's Behind mode: paints only where the layer is transparent (under its pixels).
+    public var behind: Bool?
 
     public init(stroke: BrushStroke, color: RGB, erase: Bool = false, aliased: Bool = false, spacing: Double? = nil,
-                pressures: [Double]? = nil, clip: Mask? = nil) {
+                pressures: [Double]? = nil, clip: Mask? = nil, mode: BlendMode? = nil, behind: Bool = false) {
         self.stroke = stroke; self.color = color; self.erase = erase; self.aliased = aliased
         self.spacing = spacing; self.pressures = pressures; self.clip = clip
+        self.mode = mode == .normal ? nil : mode
+        self.behind = behind ? true : nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -370,6 +377,8 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
         spacing = try? c.decodeIfPresent(Double.self, forKey: .spacing)
         pressures = try? c.decodeIfPresent([Double].self, forKey: .pressures)
         clip = try? c.decodeIfPresent(Mask.self, forKey: .clip)
+        mode = try? c.decodeIfPresent(BlendMode.self, forKey: .mode)
+        behind = try? c.decodeIfPresent(Bool.self, forKey: .behind)
     }
 }
 

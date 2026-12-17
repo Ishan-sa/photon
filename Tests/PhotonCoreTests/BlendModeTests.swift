@@ -203,6 +203,73 @@ struct BlendModeTests {
         }
     }
 
+    // MARK: Brush modes
+
+    /// A 16×16 pixel layer filled with `b` (or only its left half), then one hard dab over all of it.
+    func brushed(_ b: (Int, Int, Int), _ s: (Int, Int, Int), mode: BlendMode, behind: Bool = false, opacity: Double = 1,
+                 halfFilled: Bool = false) -> CIImage {
+        var pc = PaintContent(width: 16, height: 16, transform: LayerTransform(x: 8, y: 8))
+        let area = halfFilled ? Mask(base: 0, items: [MaskItem(.add, .path(.rectangle(CGRect(x: 0, y: 0, width: 0.5, height: 1))))]) : Mask(base: 1)
+        func rgb(_ c: (Int, Int, Int)) -> RGB { RGB(Double(c.0) / 255, Double(c.1) / 255, Double(c.2) / 255) }
+        pc.items = [.fill(PaintFill(color: rgb(b), area: area)),
+                    .stroke(PaintStroke(stroke: BrushStroke(points: [CurvePoint(0.5, 0.5)], size: 4, hardness: 1, opacity: opacity),
+                                        color: rgb(s), aliased: true, mode: mode, behind: behind))]
+        return renderer.render(doc(16, 16, [DocLayer(.paint(pc), name: "Paint")]), scale: 1)
+    }
+
+    @Test func brushStrokesPaintInTheirMode() {
+        for (mode, a, _) in Self.expected {
+            let p = px(brushed(Self.A.b, Self.A.s, mode: mode), 8, 8)
+            #expect(abs(p.0 - a.0) <= 1 && abs(p.1 - a.1) <= 1 && abs(p.2 - a.2) <= 1 && p.3 == 255, "brush \(mode): got \(p), want \(a)")
+        }
+        // the non-separable four go through Core Graphics: Luminosity keeps the backdrop's hue
+        let lum = px(brushed((200, 100, 50), (128, 128, 128), mode: .luminosity), 8, 8)
+        #expect(lum.0 > lum.1 && lum.1 > lum.2, "\(lum)")
+        // Multiply at 50% stroke opacity: 200·128/255 = 100.4, halfway back to 200 = 150
+        let mul = px(brushed(Self.A.b, Self.A.s, mode: .multiply, opacity: 0.5), 8, 8)
+        #expect(abs(mul.0 - 150) <= 2, "\(mul)")
+    }
+
+    @Test func brushStrokeEncodesItsModeOnlyWhenSet() throws {
+        let plain = PaintStroke(stroke: BrushStroke(points: [CurvePoint(0, 0)], size: 0.1), color: .black)
+        let json = String(decoding: try JSONEncoder().encode(plain), as: UTF8.self)
+        #expect(!json.contains("mode") && !json.contains("behind"))
+        let m = PaintStroke(stroke: plain.stroke, color: .black, mode: .vividLight, behind: false)
+        let back = try JSONDecoder().decode(PaintStroke.self, from: JSONEncoder().encode(m))
+        #expect(back.mode == .vividLight && back.behind == nil)
+        #expect(PaintStroke(stroke: plain.stroke, color: .black, mode: .normal).mode == nil)
+    }
+
+    @Test func behindPaintsOnlyWhereTheLayerIsEmpty() {
+        let img = brushed((200, 100, 50), (10, 20, 240), mode: .normal, behind: true, halfFilled: true)
+        #expect(near3(px(img, 3, 8), (200, 100, 50)), "\(px(img, 3, 8))")     // left half: the fill stays on top
+        #expect(near3(px(img, 12, 8), (10, 20, 240)), "\(px(img, 12, 8))")    // right half was empty: the stroke shows
+    }
+
+    @Test func dissolveBrushPaintsWholePixels() {
+        let p = TestImages.pixels(brushed((0, 0, 255), (255, 0, 0), mode: .dissolve, opacity: 0.5)).p
+        var red = 0, blue = 0
+        for i in stride(from: 0, to: p.count, by: 4) {
+            if p[i] > 0.99 && p[i + 2] < 0.01 { red += 1 } else if p[i + 2] > 0.99 && p[i] < 0.01 { blue += 1 }
+        }
+        #expect(red + blue == 256 && red > 80 && red < 176, "red \(red) blue \(blue)")
+    }
+
+    func near3(_ a: (Int, Int, Int, Int), _ b: (Int, Int, Int)) -> Bool { abs(a.0 - b.0) <= 1 && abs(a.1 - b.1) <= 1 && abs(a.2 - b.2) <= 1 }
+
+    @Test func cpuFormulasMatchTheKernel() {
+        // BlendMath (brushes) against the compositor for every separable mode and both pairs
+        for (mode, a, b) in Self.expected {
+            func cpu(_ x: (Int, Int, Int), _ y: (Int, Int, Int)) -> (Int, Int, Int) {
+                let r = BlendMath.rgb((Double(x.0) / 255, Double(x.1) / 255, Double(x.2) / 255), (Double(y.0) / 255, Double(y.1) / 255, Double(y.2) / 255), mode)
+                return (Int((r.0 * 255).rounded()), Int((r.1 * 255).rounded()), Int((r.2 * 255).rounded()))
+            }
+            let ca = cpu(Self.A.b, Self.A.s), cb = cpu(Self.B.b, Self.B.s)
+            #expect(abs(ca.0 - a.0) <= 1 && abs(ca.1 - a.1) <= 1 && abs(ca.2 - a.2) <= 1, "\(mode) A \(ca)")
+            #expect(abs(cb.0 - b.0) <= 1 && abs(cb.1 - b.1) <= 1 && abs(cb.2 - b.2) <= 1, "\(mode) B \(cb)")
+        }
+    }
+
     // MARK: Names
 
     @Test func parsesNamesLabelsAndAdd() {
