@@ -4,38 +4,469 @@ import SwiftUI
 
 // Owner: painting agent. Brush/Pencil/Eraser/Gradient on paint layers (and on masks via the
 // existing MaskPaintToolHandler), Paint Bucket, the Color Picker, brush settings, opacity keys.
+//
+// Where a stroke lands follows Photoshop (`PaintTarget.resolve`):
+// - Quick Mask on: the selection (QuickMaskPainter, through the mask painter).
+// - A targeted layer mask, or an adjustment/fill layer: its mask (MaskPaintToolHandler).
+// - A paint layer: its pixels, as one `PaintItem` per stroke/drag/click (one History step each).
+// - The Background (a photo or a colour fill here, never pixels): a new pixel layer "Layer N" is
+//   made above it, silently, and painted; it becomes the active layer. The Eraser paints the
+//   background colour there, which is what erasing Photoshop's Background looks like.
+// - A smart object, text or shape layer: Photoshop's "can't paint this" alert, offering to paint a
+//   new layer above it instead (nothing is rasterized). The Eraser on a smart object keeps adding
+//   non-destructive erase strokes.
+// - A group, a hidden layer or locked pixels: Photoshop's refusal.
+// Painting respects the selection: strokes and gradients carry it as their clip, bucket fills are
+// limited to it.
 
 /// Decides what Brush, Pencil, Eraser and Gradient act on (paint pixels, a mask, Quick Mask) and paints.
 final class PaintToolHandler: CanvasToolHandler {
     static let shared = PaintToolHandler()
-    // stub: everything goes to the mask painter as before
-    func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) { MaskPaintToolHandler.shared.down(e, doc: doc, session: session) }
-    func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) { MaskPaintToolHandler.shared.drag(e, doc: doc, session: session) }
-    func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) { MaskPaintToolHandler.shared.up(e, doc: doc, session: session) }
-    func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) { MaskPaintToolHandler.shared.hover(e, doc: doc, session: session) }
-    func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool { MaskPaintToolHandler.shared.key(event, doc: doc, session: session) }
-    func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
-        MaskPaintToolHandler.shared.overlay(doc: doc, session: session, mapping: mapping)
+
+    /// Non-interactive runs (the harness): the answer to the "paint a new layer?" alert.
+    static var answerOverride: Bool?
+
+    private enum Mode {
+        case idle
+        /// Forwarding the gesture to another handler (mask painter, Quick Mask).
+        case delegate(CanvasToolHandler)
+        /// ⌥ held: a temporary Eyedropper.
+        case sample
+        /// A brush/pencil stroke shown in the preview overlay.
+        case stroke
+        /// An erase stroke on a paint layer, updated live in the document.
+        case erase
+        case gradient
     }
-    var cursor: NSCursor { MaskPaintToolHandler.shared.cursor }
+
+    private var mode = Mode.idle
+    private var layerID: UUID?
+    private var points: [CGPoint] = []
+    private var pressures: [Double] = []
+    /// Where the brush is (it trails the pointer by the smoothing distance).
+    private var brush: CGPoint = .zero
+    private var color = RGB.black
+    private var erasing = false
+    private var clip: Mask?
+    private var label = ""
+    private var startView: CGPoint = .zero
+    /// Clips already made for a selection on a layer (re-freezing a pixel selection per stroke is slow).
+    private var clipCache: (key: String, clip: Mask?)?
+
+    // MARK: Events
+
+    func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        mode = .idle
+        let tool = session.tool
+        if e.modifiers.contains(.option), [.brush, .pencil].contains(tool), !doc.maskToolState.pickingColorRange {
+            mode = .sample
+            Self.sample(e.point, doc: doc, session: session)
+            return
+        }
+        let target = PaintTarget.resolve(tool, doc: doc)
+        switch target {
+        case .quickMask, .mask, .imageErase:
+            mode = .delegate(MaskPaintToolHandler.shared)
+            MaskPaintToolHandler.shared.down(e, doc: doc, session: session)
+            return
+        case .refuse(let why):
+            session.alert = why
+            return
+        case .ask(let id):
+            guard Self.askNewLayer(over: id, tool: tool, doc: doc) else { return }
+            if Self.answerOverride == nil {               // the alert took the click: paint from the next one
+                Self.makeLayer(above: id, doc: doc, label: "New Layer")
+                return
+            }
+            begin(e, layer: nil, above: id, doc: doc, session: session)
+        case .newLayer(let above):
+            begin(e, layer: nil, above: above, doc: doc, session: session)
+        case .pixels(let id):
+            begin(e, layer: id, above: nil, doc: doc, session: session)
+        }
+    }
+
+    func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        doc.maskToolState.hover = e.point
+        switch mode {
+        case .idle: return
+        case .delegate(let h): h.drag(e, doc: doc, session: session)
+        case .sample: Self.sample(e.point, doc: doc, session: session)
+        case .gradient: dragGradient(e, doc: doc)
+        case .stroke, .erase: dragStroke(e, doc: doc, session: session)
+        }
+    }
+
+    func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        defer { mode = .idle; layerID = nil; points = []; pressures = []; clip = nil }
+        switch mode {
+        case .idle, .sample: return
+        case .delegate(let h): h.up(e, doc: doc, session: session)
+        case .gradient: commitGradient(e, doc: doc, session: session)
+        case .stroke, .erase: commitStroke(e, doc: doc, session: session)
+        }
+    }
+
+    func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) {
+        doc.maskToolState.hover = e?.point
+    }
+
+    func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
+        BrushKeys.handle(event, doc: doc, session: session)
+    }
+
+    func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
+        AnyView(ZStack {
+            PaintPreviewOverlay(doc: doc, mapping: mapping)
+            MaskToolOverlay(doc: doc, session: session, mapping: mapping)
+        })
+    }
+
+    var cursor: NSCursor { .crosshair }
+
+    // MARK: Targets
+
+    /// Photoshop's alert for a layer that isn't pixels; true = paint a new layer above it.
+    static func askNewLayer(over id: UUID, tool: PSTool, doc: DocumentModel) -> Bool {
+        if let a = answerOverride { return a }
+        guard let l = doc.document.layer(id) else { return false }
+        let alert = NSAlert()
+        switch l.content {
+        case .image:
+            alert.messageText = "Could not use the \(tool.shortName) because the smart object is not directly editable."
+            alert.informativeText = "“\(l.name)” is a smart object, so it isn't painted on. Paint on a new layer above it instead?"
+        default:
+            alert.messageText = "This \(l.kindLabel.lowercased()) can't be painted on."
+            alert.informativeText = "“\(l.name)” stays editable as it is. Paint on a new layer above it instead?"
+        }
+        alert.addButton(withTitle: "Create New Layer")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// A new pixel layer above `above` (or at the top), made the active layer, as one History step.
+    @discardableResult
+    static func makeLayer(above: UUID?, doc: DocumentModel, label: String) -> UUID? {
+        var id: UUID?
+        doc.change(label: label) { d in
+            id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d)
+        }
+        if let id { doc.selectedLayerIDs = [id]; doc.targetsMask = false }
+        return id
+    }
+
+    /// The selection as a clip for paint layer `id` (cached per selection and placement).
+    private func clipFor(_ id: UUID, doc: DocumentModel) -> Mask? {
+        guard let sel = doc.selection, let l = doc.document.layer(id) else { return nil }
+        let key = "\(doc.id)|\(doc.selectionRevision)|\(id)|\(String(describing: l.content.transform))"
+        if let c = clipCache, c.key == key { return c.clip }
+        let clip = try? PaintOps.clip(sel, for: l, in: doc.document, package: doc.package)
+        clipCache = (key, clip)
+        return clip
+    }
+
+    // MARK: Strokes and gradients
+
+    /// Starts painting on paint layer `layer`, or on a new one above `above` (one History step with the paint).
+    private func begin(_ e: CanvasEvent, layer: UUID?, above: UUID?, doc: DocumentModel, session: DocumentSession) {
+        let tool = session.tool
+        label = tool.label
+        doc.beginGesture(label: label)
+        var id = layer
+        let onBackground = layer == nil && (above.flatMap { doc.document.layer($0) }?.isBackground ?? false)
+        if id == nil {
+            doc.live { d in id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d) }
+            if let id { doc.selectedLayerIDs = [id]; doc.targetsMask = false }
+        }
+        guard let id else { doc.endGesture(); return }
+        layerID = id
+        startView = e.viewPoint
+        if tool == .gradient {
+            mode = .gradient
+            doc.maskToolState.gradientStart = e.point
+            doc.maskToolState.gradientEnd = e.point
+            doc.maskToolState.gradientRadial = PaintSettings.shared.gradientStyle == .radial
+            return
+        }
+        // the Eraser on what was the Background paints the background colour
+        erasing = tool == .eraser && !onBackground
+        color = tool == .eraser ? session.background : session.foreground
+        clip = clipFor(id, doc: doc)
+        let s = PaintSettings.shared
+        if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
+        pressures = points.map { _ in s.pressureSize ? e.pressure : 1 }
+        brush = e.point
+        if erasing {
+            mode = .erase
+            let item = stroke(doc: doc, session: session)
+            doc.live { d in if let it = item { PaintOps.append(.stroke(it), to: id, in: &d) } }
+        } else {
+            mode = .stroke
+            let pencil = tool == .pencil
+            PaintPreview.shared.begin(doc: doc, color: color, diameter: session.brushSize, hardness: pencil ? 1 : session.brushHardness / 100,
+                                      flow: pencil ? 1 : session.brushFlow / 100, opacity: session.brushOpacity / 100,
+                                      spacing: s.spacing / 100, aliased: pencil, selection: doc.selection)
+            for (p, pr) in zip(points, pressures) { PaintPreview.shared.add(p, pressure: pr) }
+        }
+    }
+
+    /// The stroke so far as a paint item for the current layer.
+    private func stroke(doc: DocumentModel, session: DocumentSession) -> PaintStroke? {
+        guard let id = layerID, let l = doc.document.layer(id) else { return nil }
+        let pencil = session.tool == .pencil
+        let usePressure = PaintSettings.shared.pressureSize && pressures.contains { $0 < 0.999 }
+        return PaintOps.stroke(points, pressures: usePressure ? pressures : nil, layer: l, in: doc.document, color: color,
+                               diameter: session.brushSize, hardness: session.brushHardness / 100, opacity: session.brushOpacity / 100,
+                               flow: pencil ? 1 : session.brushFlow / 100, spacing: PaintSettings.shared.spacing / 100,
+                               aliased: pencil, erase: erasing, clip: clip)
+    }
+
+    private func dragStroke(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        // smoothing: the brush follows the pointer on a string (Photoshop's pulled-string mode)
+        let string = PaintSettings.shared.smoothing / 100 * 60 / max(doc.viewScale, 1e-3)
+        let dx = e.point.x - brush.x, dy = e.point.y - brush.y, d = hypot(dx, dy)
+        guard d > string else { return }
+        let k = (d - string) / d
+        brush = CGPoint(x: brush.x + dx * k, y: brush.y + dy * k)
+        guard let last = points.last, hypot(brush.x - last.x, brush.y - last.y) >= max(1, session.brushSize * 0.03) else { return }
+        add(brush, pressure: PaintSettings.shared.pressureSize ? e.pressure : 1, doc: doc, session: session)
+    }
+
+    private func add(_ p: CGPoint, pressure: Double, doc: DocumentModel, session: DocumentSession) {
+        points.append(p)
+        pressures.append(pressure)
+        if case .erase = mode, let id = layerID, let s = stroke(doc: doc, session: session) {
+            doc.live { d in
+                d.update(id) { l in
+                    guard case .paint(var pc) = l.content, let i = pc.items.indices.last, case .stroke = pc.items[i] else { return }
+                    pc.items[i] = .stroke(s)
+                    l.content = .paint(pc)
+                }
+            }
+        } else {
+            PaintPreview.shared.add(p, pressure: pressure)
+        }
+    }
+
+    private func commitStroke(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        // catch up: the stroke ends where the pointer is
+        if let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= 0.5, points.count > 1 || hypot(e.point.x - last.x, e.point.y - last.y) > 1 {
+            add(e.point, pressure: pressures.last ?? 1, doc: doc, session: session)
+        }
+        if case .stroke = mode, let id = layerID, let s = stroke(doc: doc, session: session) {
+            doc.live { d in PaintOps.append(.stroke(s), to: id, in: &d) }
+        }
+        doc.endGesture(label: label)
+        doc.maskToolState.lastPoint = points.last
+        PaintPreview.shared.finish(revision: doc.revision)
+    }
+
+    private func dragGradient(_ e: CanvasEvent, doc: DocumentModel) {
+        guard let start = doc.maskToolState.gradientStart else { return }
+        var end = e.point
+        if e.modifiers.contains(.shift) {                      // ⇧: 45° steps
+            let dx = end.x - start.x, dy = end.y - start.y
+            let a = (atan2(dy, dx) / (.pi / 4)).rounded() * (.pi / 4), r = hypot(dx, dy)
+            end = CGPoint(x: start.x + cos(a) * r, y: start.y + sin(a) * r)
+        }
+        doc.maskToolState.gradientEnd = end
+    }
+
+    private func commitGradient(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        let st = doc.maskToolState
+        defer { doc.maskToolState.gradientStart = nil; doc.maskToolState.gradientEnd = nil }
+        guard let a = st.gradientStart, let b = st.gradientEnd, let id = layerID, let l = doc.document.layer(id),
+              hypot(e.viewPoint.x - startView.x, e.viewPoint.y - startView.y) > 3 || hypot(b.x - a.x, b.y - a.y) > 2 else {
+            doc.endGesture(label: label)
+            return
+        }
+        let s = PaintSettings.shared
+        let g = PaintOps.foregroundToBackground(session.foreground, session.background, style: s.gradientStyle, reverse: s.gradientReverse)
+        let item = PaintOps.gradient(g, from: a, to: b, layer: l, in: doc.document, opacity: s.gradientOpacity / 100, area: clipFor(id, doc: doc))
+        doc.live { d in PaintOps.append(.gradient(item), to: id, in: &d) }
+        doc.endGesture(label: "Gradient Tool")
+    }
+
+    // MARK: Eyedropper
+
+    /// ⌥ with Brush, Pencil or Paint Bucket: the composite's colour becomes the foreground.
+    static func sample(_ p: CGPoint, doc: DocumentModel, session: DocumentSession) {
+        if let c = DocCanvasNSView.sample(doc, at: p) { session.foreground = c }
+    }
 }
+
+// MARK: - Paint Bucket
 
 final class PaintBucketToolHandler: CanvasToolHandler {
     static let shared = PaintBucketToolHandler()
-    func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {}
-    func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {}
-    func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {}
+    private var sampling = false
+
+    func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        sampling = e.modifiers.contains(.option)
+        if sampling { PaintToolHandler.sample(e.point, doc: doc, session: session); return }
+        Task { await doc.paintBucket(at: e.point, session: session) }
+    }
+
+    func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        if sampling { PaintToolHandler.sample(e.point, doc: doc, session: session) }
+    }
+
+    func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) { sampling = false }
+
+    func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
+        guard let busy = doc.maskToolState.busy else { return nil }
+        return AnyView(BusyBadge(text: busy + "…"))
+    }
+
+    var cursor: NSCursor { DocCanvasNSView.symbolCursor("drop.fill") }
 }
 
-/// Photoshop's Color Picker (click a swatch).
-struct PSColorPickerSheet: View {
-    @Bindable var session: DocumentSession
-    let foreground: Bool
-    @Environment(\.dismiss) private var dismiss
-    var body: some View { Text("Color Picker").padding().frame(width: 520) }   // stub
+extension DocumentModel {
+    /// Paint Bucket at a canvas point: the foreground colour into the similar-coloured area
+    /// (within the selection), on the active paint layer, a new one, or the targeted mask.
+    func paintBucket(at p: CGPoint, session: DocumentSession) async {
+        guard maskToolState.busy == nil else { return }
+        let s = PaintSettings.shared
+        var target = PaintTarget.resolve(.paintBucket, doc: self)
+        var layer = activeLayerID
+        switch target {
+        case .refuse(let why): session.alert = why; return
+        case .imageErase: return
+        case .quickMask: NSSound.beep(); return
+        case .ask(let id):
+            guard PaintToolHandler.askNewLayer(over: id, tool: .paintBucket, doc: self) else { return }
+            target = .newLayer(above: id)
+            layer = id
+        default: break
+        }
+        let doc = document, renderer = renderer, pkg = package, sel = selection
+        var opts = s.bucketOptions
+        if case .mask = target { opts.sampleAll = true }       // an adjustment's own pixels are nothing to sample
+        let sampled: UUID? = { if case .pixels(let id) = target { return id }; return layer }()
+        maskToolState.busy = "Paint Bucket"
+        let result: Result<Mask?, Error> = await Task.detached(priority: .userInitiated) {
+            Result { try PaintBucket.area(at: p, layer: sampled, selection: sel, options: opts, doc: doc, renderer: renderer, package: pkg) }
+        }.value
+        maskToolState.busy = nil
+        let area: Mask
+        switch result {
+        case .failure(let err): session.alert = err.localizedDescription; return
+        case .success(nil): return
+        case .success(let m?): area = m
+        }
+        let color = session.foreground, opacity = s.bucketOpacity / 100, pkgRef = package
+        var filled: UUID?
+        change(label: "Paint Bucket") { d in
+            switch target {
+            case .mask:
+                if let id = layer { try? DocumentSelection.fillMask(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef); filled = id }
+            case .pixels(let id):
+                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef)
+            default:
+                // the Background, a smart object…: a new pixel layer above it
+                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer, in: &d, package: pkgRef)
+            }
+        }
+        if case .mask = target { targetsMask = true } else if let filled { selectedLayerIDs = [filled]; targetsMask = false }
+    }
 }
+
+// MARK: - Harness
 
 extension PSHarness {
-    /// --ps-paint x1,y1,x2,y2[,#hex] · --ps-bucket x,y[,#hex] · --ps-paint-gradient x1,y1,x2,y2
-    static func painting(_ a: [String], session: DocumentSession) async {}   // stub
+    /// --ps-paint x1,y1,x2,y2[,#hex][,tool] (canvas px, through the paint handler; repeatable)
+    /// --ps-paint-tool brush|pencil|eraser|gradient (for --ps-paint)  --ps-paint-size n  --ps-paint-hardness n
+    /// --ps-paint-opacity n  --ps-paint-flow n  --ps-paint-smoothing n
+    /// --ps-paint-gradient x1,y1,x2,y2[,linear|radial|angle|reflected|diamond][,reverse]
+    /// --ps-bucket x,y[,#hex]  --ps-bucket-all  --ps-bucket-tolerance n
+    /// --ps-paint-answer new|cancel (the "can't paint this layer" alert)
+    /// --ps-paint-live x1,y1,x2,y2 (a stroke left mid-drag, for the preview overlay)
+    /// --ps-paint-keys <digits> (number keys; a leading ^ = with ⇧)  --ps-color-picker fg|bg (opens the sheet)
+    static func painting(_ a: [String], session: DocumentSession) async {
+        PaintOptions.install()
+        guard a.contains(where: { $0.hasPrefix("--ps-paint") || $0.hasPrefix("--ps-bucket") || $0 == "--ps-color-picker" }) else { return }
+        guard let doc = session.active else { print("ps-paint: no document"); return }
+        let ps = PaintSettings.shared
+        if let v = value(a, "--ps-paint-answer") { PaintToolHandler.answerOverride = v == "new" }
+        if let v = value(a, "--ps-paint-size").flatMap(Double.init) { session.brushSize = v }
+        if let v = value(a, "--ps-paint-hardness").flatMap(Double.init) { session.brushHardness = v }
+        if let v = value(a, "--ps-paint-opacity").flatMap(Double.init) { session.brushOpacity = v }
+        if let v = value(a, "--ps-paint-flow").flatMap(Double.init) { session.brushFlow = v }
+        if let v = value(a, "--ps-paint-smoothing").flatMap(Double.init) { ps.smoothing = v }
+        if let v = value(a, "--ps-bucket-tolerance").flatMap(Double.init) { ps.bucketTolerance = v }
+        if a.contains("--ps-bucket-all") { ps.bucketSampleAll = true }
+        let tool = value(a, "--ps-paint-tool").flatMap(PSTool.init(rawValue:)) ?? .brush
+        func hexColor(_ parts: [Substring]) -> RGB? {
+            guard let h = parts.first(where: { $0.hasPrefix("#") }) else { return nil }
+            return PSColorMath.rgb(hex: String(h))
+        }
+        func drag(_ t: PSTool, _ v: String, release: Bool = true) {
+            let parts = v.split(separator: ",")
+            let n = parts.compactMap { Double($0) }.map { CGFloat($0) }
+            guard n.count >= 4 else { return }
+            if let c = hexColor(parts) { session.foreground = c }
+            let saved = session.tool
+            session.tool = parts.compactMap { PSTool(rawValue: String($0)) }.first ?? t
+            let h = PaintToolHandler.shared
+            let steps = 40
+            for i in 0...steps {
+                let u = CGFloat(i) / CGFloat(steps)
+                let p = CGPoint(x: n[0] + (n[2] - n[0]) * u, y: n[1] + (n[3] - n[1]) * u)
+                let e = CanvasEvent(point: p, viewPoint: CGPoint(x: p.x * 4, y: p.y * 4), modifiers: [])
+                i == 0 ? h.down(e, doc: doc, session: session) : h.drag(e, doc: doc, session: session)
+                if i == steps, release { h.up(e, doc: doc, session: session) }
+            }
+            if release { session.tool = saved }
+        }
+        for v in values(a, "--ps-paint") { drag(tool, v) }
+        for v in values(a, "--ps-paint-gradient") {
+            let parts = v.split(separator: ",").map(String.init)
+            if let s = parts.compactMap(GradientStyle.init(rawValue:)).first { ps.gradientStyle = s }
+            ps.gradientReverse = parts.contains("reverse")
+            drag(.gradient, v)
+        }
+        for v in values(a, "--ps-bucket") {
+            let parts = v.split(separator: ",")
+            let n = parts.compactMap { Double($0) }
+            guard n.count >= 2 else { continue }
+            if let c = hexColor(parts) { session.foreground = c }
+            await doc.paintBucket(at: CGPoint(x: n[0], y: n[1]), session: session)
+        }
+        if let v = value(a, "--ps-paint-keys") {
+            let shift = v.hasPrefix("^")
+            for ch in v where ch.isNumber { PaintKeys.digit(Int(String(ch))!, shift: shift, doc: doc, session: session) }
+            print("ps-paint-keys:", v, "tool:", session.tool.rawValue, "opacity:", session.brushOpacity, "flow:", session.brushFlow,
+                  "layer opacity:", doc.activeLayer.map { ($0.opacity * 100).rounded() } ?? -1, "fill:", doc.activeLayer.map { ($0.fill * 100).rounded() } ?? -1)
+        }
+        if let v = value(a, "--ps-paint-live") { drag(tool, v, release: false) }
+        for l in doc.document.allLayers {
+            guard case .paint(let p) = l.content, !p.items.isEmpty else { continue }
+            let kinds = p.items.map { i -> String in
+                switch i {
+                case .stroke(let s): (s.erase ? "erase" : s.aliased ? "pencil" : "stroke") + (s.clip == nil ? "" : "(clipped)")
+                case .fill: "fill"
+                case .gradient(let g): "gradient(\(g.gradient.style.rawValue))" + (g.area == nil ? "" : "(clipped)")
+                }
+            }
+            print("ps-paint:", l.name, kinds)
+        }
+        print("ps-paint-history:", doc.historyLabels.suffix(5), "active:", doc.activeLayer?.name ?? "-", "alert:", session.alert ?? "-")
+        if let v = value(a, "--ps-color-picker") { session.sheet = .colorPicker(foreground: v != "bg") }
+        if let out = value(a, "--ps-color-picker-png") { colorPickerPNG(session: session, to: URL(fileURLWithPath: out)) }
+    }
+
+    /// --ps-color-picker-png <out.png>: the Color Picker drawn in a dark window (sheet captures lose its text).
+    static func colorPickerPNG(session: DocumentSession, to url: URL) {
+        let host = NSHostingView(rootView: PSColorPickerSheet(session: session, foreground: true)
+            .background(Color(white: 0.16)).environment(\.colorScheme, .dark))
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        w.contentView = host
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        print("ps-color-picker-png:", url.path, host.bounds.size)
+    }
 }

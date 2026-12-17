@@ -294,8 +294,10 @@ Put `-` in front of a spec to subtract it.
 | --- | --- | --- |
 | `photon_doc_new` | `doc new <out.photon> --width W --height H [--background white\|black\|transparent\|#hex] [--ppi n]`, or `doc new --from <photo>` | A blank document (or a preset), or one made from a photo with its edits |
 | `photon_doc_info` | `doc info <doc> [layer]` | The canvas and layer tree as JSON; with a layer, all of it (develop settings included) |
-| `photon_doc_add_layer` | `doc add-layer <doc> --image <file> \| --adjustment <kind> [--json params] \| --fill <#hex> \| --paint \| --group [--name n] [--above <layer>] [--in-group <group>] [--clipped]` | Add a layer, named and masked as the app makes them ("Curves 1", "Color Fill 1" with a white mask, "Layer 1", "Group 1"). Text and shape layers come in phase 3 |
-| `photon_doc_set` | `doc set <doc> <layer> key=value…` | `name`, `visible`, `opacity`, `fill`, `blend`, `clipped`, `transform.x/y/scaleX/scaleY/rotation`, locks, mask switches, `params.<field>` (adjustments) and `develop.<setting>` (image layers, same keys as `set-settings`) |
+| `photon_doc_add_layer` | `doc add-layer <doc> --image <file> \| --adjustment <kind> [--json params] \| --fill <#hex> \| --paint \| --group \| --text "…" [--font name --size pt --color #hex --at x,y \| --box x,y,w,h --align left\|center\|right] \| --shape rect\|ellipse\|polygon\|line:x,y,w,h [--fill #hex\|none --stroke #hex,width,align --radius r --sides n --weight px] [--name n] [--above <layer>] [--in-group <group>] [--clipped]` | Add a layer, named and masked as the app makes them ("Curves 1", "Color Fill 1" with a white mask, "Layer 1", "Group 1"). Text sizes are points at the document's ppi; `--at` is the text's top-left corner. Shapes are live shapes in canvas px; a line runs from x,y to x+w,y+h |
+| `photon_doc_set` | `doc set <doc> <layer> key=value…` | `name`, `visible`, `opacity`, `fill`, `blend`, `clipped`, `transform.x/y/scaleX/scaleY/rotation`, locks, mask switches, `text.content/size/font/color/tracking/leading/align` (text layers), `shape.fill/stroke/radius` (shape layers), `params.<field>` (adjustments) and `develop.<setting>` (image layers, same keys as `set-settings`) |
+| `photon_doc_paint` | `doc paint <doc> <layer> stroke x1,y1,x2,y2,… [--color #hex --size px --hardness 0-100 --opacity --erase]`, `doc paint <doc> <layer> fill <area> [--color #hex]` | Brush strokes and fills on a pixel layer, canvas px. The area is `all`, `selection:<path>` or a path, or mask specs as fractions of the layer |
+| `photon_doc_transform` | `doc transform <doc> <layer> distort x1,y1,…,x4,y4 \| skew h[,v] \| perspective top\|bottom\|left\|right,px \| none` | Free Transform's Distort (the corners, top-left first, canvas px), Skew (degrees) and Perspective (that side narrows by px at each end). `doc info` lists a distorted layer's corners |
 | `photon_doc_mask` | `doc mask <doc> <layer> <words…>` | A layer mask. New: `reveal`, `hide`, `selection:<path>` (reveal inside a canvas-px shape; `-selection:` subtracts) or the mask specs below, as fractions of the layer's own content. Then, or on the mask it has: `enable`, `disable`, `link`, `unlink`, `invert`, `density=0.5`, `feather=4` (px), `apply` (bake it into a pixel layer) or `delete` |
 | `photon_doc_vector_mask` | `doc vector-mask <doc> <layer> <path> \| reveal \| hide \| none [--linked false] [--feather px]` | A vector mask from a path in canvas px (see paths below) |
 | `photon_doc_clip` | `doc clip <doc> <layer> [on\|off]` | Clipping mask (⌥⌘G): `on` clips to the layer below, `off` releases it and the clipped layers above it; toggles without a state |
@@ -315,6 +317,9 @@ photon-cli doc path poster.photon add Frame rect:90,90,900,1170,24
 photon-cli doc vector-mask poster.photon "#2" path:Frame
 photon-cli doc add-layer poster.photon --fill "#ff6a00" --above "#2" --name Tint --clipped
 photon-cli doc mask poster.photon Tint selection:ellipse:200,300,680,680 feather=30
+photon-cli doc add-layer poster.photon --text "SUMMER" --font HelveticaNeue-Bold --size 24 --color "#ffffff" --at 90,1180
+photon-cli doc add-layer poster.photon --shape rect:90,1150,900,4 --fill "#ffffff"
+photon-cli doc transform poster.photon "#3" perspective top,60
 photon-cli doc render poster.photon --out poster-preview.jpg
 ```
 

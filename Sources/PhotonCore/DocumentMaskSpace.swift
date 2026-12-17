@@ -95,8 +95,8 @@ public enum DocumentMaskOps {
         guard var vm = l.vectorMask else { throw MaskError.noMask("“\(l.name)” has no vector mask.") }
         guard vm.linked != linked else { return }
         if let t = l.content.transform {
-            let a = t.affine(content: DocumentRenderer.contentSize(of: l, in: doc))
-            vm.path = vm.path.applying(linked ? a.inverted() : a)
+            let h = t.homography(content: DocumentRenderer.contentSize(of: l, in: doc))   // projective when distorted
+            vm.path = vm.path.applying(linked ? h.inverse() : h)
         }
         vm.linked = linked
         l.vectorMask = vm
@@ -141,7 +141,7 @@ public enum DocumentMaskOps {
         var vector = l.vectorMask
         if var vm = vector, vm.linked, let t = l.content.transform {
             // the new content is the canvas itself (centred, 100%): content px = canvas px
-            vm.path = vm.path.applying(t.affine(content: DocumentRenderer.contentSize(of: l, in: doc)))
+            vm.path = vm.path.applying(t.homography(content: DocumentRenderer.contentSize(of: l, in: doc)))
             vector = vm
         }
         doc.update(id) { x in

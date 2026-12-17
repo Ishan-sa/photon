@@ -2,33 +2,9 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
-// Owner: transform agent. Move tool, Free Transform (⌘T), nudges, align/distribute.
-
-/// Free Transform in progress (the box, handles, the layers being transformed and their start transforms).
-struct TransformToolState {
-    var session: FreeTransformSession?
-    var isActive: Bool { session != nil }
-}
-
-struct FreeTransformSession {
-    /// The placed layers that follow the box (groups expanded, locked ones left out).
-    var layerIDs: [UUID]
-    var startTransforms: [UUID: LayerTransform]
-    /// The box when Free Transform began; the layers get `box.map(from: startBox)`.
-    var startBox: TransformBox
-    var box: TransformBox
-    /// The document before, for Esc.
-    var before: PhotonDocument
-    var drag: Drag?
-
-    enum Drag {
-        case move(from: CGPoint, box: TransformBox)
-        case scale(TransformBox.Handle, box: TransformBox)
-        case rotate(from: CGPoint, box: TransformBox)
-    }
-
-    var map: CGAffineTransform { box.map(from: startBox) }
-}
+// Owner: transform agent. Move tool, Free Transform (⌘T) with Skew / Distort / Perspective,
+// Edit ▸ Transform's modes and Transform Again (⇧⌘T), nudges, align/distribute.
+// The session model is in Transform/FreeTransformSession.swift.
 
 /// The Move tool's own settings (the options bar shows them).
 @MainActor enum MoveToolSettings {
@@ -55,8 +31,8 @@ final class MoveToolHandler: CanvasToolHandler {
         NudgeBurst.finish(doc)
         forwarding = false
         // A handle of the transform controls: switch to Free Transform for this drag.
-        if MoveToolSettings.showTransformControls, let box = controlsBox(doc),
-           box.handle(at: e.point, radius: handleRadius(doc)) != nil {
+        if MoveToolSettings.showTransformControls, let q = controlsQuad(doc),
+           QuadGesture.handle(at: e.point, in: q, radius: handleRadius(doc)) != nil {
             doc.beginFreeTransform()
             if doc.transformState.isActive {
                 forwarding = true
@@ -114,13 +90,22 @@ final class MoveToolHandler: CanvasToolHandler {
     }
 
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
-        guard MoveToolSettings.showTransformControls, let box = controlsBox(doc) else { return nil }
-        return AnyView(box.overlay(mapping, reference: false))
+        guard MoveToolSettings.showTransformControls, let q = controlsQuad(doc) else { return nil }
+        return AnyView(quadOverlay(q, mapping))
     }
 
     /// The box the transform controls show: one layer's own (turned) box, or the union of several.
     func controlsBox(_ doc: DocumentModel) -> TransformBox? {
         doc.transformBoxForSelection()
+    }
+
+    /// The controls' outline: a distorted layer's own quad, else the box's corners.
+    func controlsQuad(_ doc: DocumentModel) -> [CGPoint]? {
+        let ids = doc.document.movableLayers(for: doc.selectedLayerIDs)
+        if ids.count == 1, let l = doc.document.layer(ids[0]), l.content.transform?.isDistorted == true {
+            return doc.document.corners(of: l)
+        }
+        return controlsBox(doc)?.corners
     }
 }
 
@@ -141,13 +126,32 @@ final class TransformToolHandler: CanvasToolHandler {
 
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard var s = doc.transformState.session else { return }
-        if e.clickCount >= 2, s.box.contains(e.point) { doc.commitTransform(); return }   // double-click inside commits
-        if let h = s.box.handle(at: e.point, radius: handleRadius(doc)) {
-            s.drag = .scale(h, box: s.box)
-        } else if s.box.contains(e.point) {
+        if e.clickCount >= 2, s.contains(e.point) { doc.commitTransform(); return }   // double-click inside commits
+        let cmd = e.modifiers.contains(.command), shift = e.modifiers.contains(.shift), opt = e.modifiers.contains(.option)
+        let r = handleRadius(doc)
+        let ref = s.referencePoint
+        if hypot(Double(e.point.x - ref.x), Double(e.point.y - ref.y)) <= r * 0.8, s.handle(at: e.point, radius: r) == nil {
+            s.drag = .reference(from: e.point, start: s.reference)       // the reference point moves
+        } else if let h = s.handle(at: e.point, radius: r) {
+            let corner = QuadGesture.corners(of: h)
+            switch (h.isCorner, s.mode) {
+            case (true, .perspective), (true, _) where cmd && opt && shift:
+                s.drag = .perspective(corner: corner[0], from: e.point, local: s.local)
+            case (true, .distort), (true, .skew), (true, _) where cmd:
+                s.drag = .distort(h, from: e.point, local: s.local)
+            case (false, .skew), (false, _) where cmd && shift:
+                s.drag = .skew(h, from: e.point, local: s.local)
+            case (false, .distort), (false, .perspective), (false, _) where cmd:
+                s.drag = .distort(h, from: e.point, local: s.local)
+            case (_, .rotate):
+                s.drag = .rotate(from: e.point, box: s.box, pivot: ref)
+            default:
+                s.drag = .scale(h, from: e.point, box: s.box)
+            }
+        } else if s.contains(e.point) {
             s.drag = .move(from: e.point, box: s.box)
-        } else {
-            s.drag = .rotate(from: e.point, box: s.box)
+        } else if s.mode == .free || s.mode == .rotate {
+            s.drag = .rotate(from: e.point, box: s.box, pivot: ref)
         }
         doc.transformState.session = s
     }
@@ -160,11 +164,27 @@ final class TransformToolHandler: CanvasToolHandler {
             var d = CGPoint(x: e.point.x - from.x, y: e.point.y - from.y)
             if shift { d = constrainTo45(d) }
             s.box = box.moved(by: d)
-        case .scale(let h, let box):
-            // Photoshop 2019+: proportional by default, ⇧ frees it; ⌥ from the centre.
-            s.box = box.resized(h, to: e.point, proportional: !shift, fromCenter: option)
-        case .rotate(let from, let box):
-            s.box = box.rotated(from: from, to: e.point, snap: shift)
+        case .scale(let h, let from, let box):
+            // Photoshop 2019+: proportional by default, ⇧ frees it; ⌥ about the reference point.
+            // The pointer moves the handle by as much as it moved (the quad's handle may sit off the box).
+            let at = box.position(of: h)
+            let p = CGPoint(x: at.x + e.point.x - from.x, y: at.y + e.point.y - from.y)
+            s.box = box.resized(h, to: p, proportional: !shift,
+                                about: option ? s.reference : nil)
+        case .rotate(let from, let box, let pivot):
+            s.box = box.rotated(from: from, to: e.point, pivot: pivot, snap: shift)
+        case .distort(let h, let from, let local):
+            let d = s.localDelta(from: from, to: e.point)
+            if let q = QuadGesture.distort(local, corners: QuadGesture.corners(of: h), by: d) { s.local = q }
+        case .skew(let h, let from, let local):
+            let d = s.localDelta(from: from, to: e.point)
+            if let q = QuadGesture.skew(local, side: h, by: d) { s.local = q }
+        case .perspective(let i, let from, let local):
+            let d = s.localDelta(from: from, to: e.point)
+            if let q = QuadGesture.perspective(local, corner: i, by: d, aspect: s.aspect) { s.local = q }
+        case .reference(let from, let start):
+            let d = s.localDelta(from: from, to: e.point)
+            s.reference = CGPoint(x: start.x + d.x, y: start.y + d.y)
         }
         doc.transformState.session = s
         doc.applyTransformBox()
@@ -189,14 +209,29 @@ final class TransformToolHandler: CanvasToolHandler {
         guard let s = doc.transformState.session else { return nil }
         let outlines = s.layerIDs.count > 1 ? s.layerIDs.compactMap { id in doc.document.layer(id).flatMap { doc.document.corners(of: $0) } } : []
         var label: String?
-        if case .rotate = s.drag { label = String(format: "%.1f°", s.box.rotation) }
-        if case .scale = s.drag {
+        switch s.drag {
+        case .rotate: label = String(format: "%.1f°", s.box.rotation)
+        case .scale:
             label = String(format: "W: %.1f%%  H: %.1f%%", s.box.width / s.startBox.width * 100, s.box.height / s.startBox.height * 100)
+        case .skew:
+            let a = QuadGesture.skewAngles(s.local, aspect: s.aspect)
+            label = String(format: "H: %.1f°  V: %.1f°", a.horizontal, a.vertical)
+        default: break
         }
-        return AnyView(s.box.overlay(mapping, outlines: outlines, label: label))
+        return AnyView(quadOverlay(s.quad, mapping, reference: s.referencePoint, outlines: outlines, label: label))
     }
 
     var cursor: NSCursor { .arrow }
+}
+
+/// The transform controls for a quad (corners top-left, top-right, bottom-right, bottom-left):
+/// the outline, 8 handles at the corners and side midpoints, and the reference point.
+@MainActor func quadOverlay(_ q: [CGPoint], _ mapping: CanvasMapping, reference: CGPoint? = nil,
+                            outlines: [[CGPoint]] = [], label: String? = nil) -> BoxOverlayView {
+    BoxOverlayView(corners: q.map(mapping.toView),
+                   handles: TransformBox.Handle.allCases.map { mapping.toView(QuadGesture.position(of: $0, in: q)) },
+                   reference: reference.map(mapping.toView),
+                   outlines: outlines.map { $0.map(mapping.toView) }, label: label)
 }
 
 /// Arrow-key nudges within ~0.6 s of each other make one History step.
@@ -221,22 +256,53 @@ final class TransformToolHandler: CanvasToolHandler {
 }
 
 extension DocumentModel {
-    /// ⌘T on the selected layers.
-    func beginFreeTransform() {
-        guard !transformState.isActive else { return }
+    /// ⌘T on the selected layers; Edit ▸ Transform ▸ Scale, Rotate, Skew, Distort, Perspective
+    /// start it in that mode (or switch the running one).
+    func beginFreeTransform(mode: TransformMode = .free) {
+        if var s = transformState.session {
+            s.mode = mode
+            transformState.session = s
+            return
+        }
         NudgeBurst.finish(self)
         let ids = document.movableLayers(for: selectedLayerIDs)
         guard !ids.isEmpty, let box = transformBox(for: ids) else { NSSound.beep(); return }
         let starts = Dictionary(uniqueKeysWithValues: ids.compactMap { id in document.layer(id)?.content.transform.map { (id, $0) } })
-        transformState.session = FreeTransformSession(layerIDs: ids, startTransforms: starts, startBox: box, box: box, before: document)
-        beginGesture(label: "Free Transform")
+        var s = FreeTransformSession(layerIDs: ids, startTransforms: starts, startBox: box, box: box, before: document)
+        s.mode = mode
+        for id in ids { if let l = document.layer(id) { s.contentSizes[id] = DocumentRenderer.contentSize(of: l, in: document) } }
+        // one distorted layer: the box is its undistorted frame, the quad its corners
+        if ids.count == 1, let l = document.layer(ids[0]), l.content.transform?.isDistorted == true, let q = document.corners(of: l) {
+            s.startLocal = q.map(box.local)
+            s.local = s.startLocal
+        }
+        transformState.session = s
+        beginGesture(label: mode == .free ? "Free Transform" : mode.title)
     }
 
     func commitTransform() {
-        guard transformState.isActive else { return }
+        guard let s = transformState.session else { return }
         transformState.session = nil
-        endGesture(label: "Free Transform")
+        TransformAgain.record(s)
+        endGesture(label: historyLabel(s))
     }
+
+    /// The History step: the mode's name (Photoshop's "Skew", "Perspective"…) or Free Transform.
+    private func historyLabel(_ s: FreeTransformSession) -> String {
+        s.mode == .free ? "Free Transform" : s.mode.title
+    }
+
+    /// Edit ▸ Transform ▸ Again (⇧⌘T): the last transform once more on the selected layers,
+    /// about their centre.
+    func transformAgain() {
+        if transformState.isActive { commitTransform() }
+        let ids = document.movableLayers(for: selectedLayerIDs)
+        guard !ids.isEmpty, let box = transformBox(for: ids), let H = TransformAgain.map(centre: box.center) else { NSSound.beep(); return }
+        NudgeBurst.finish(self)
+        change(label: "Transform Again") { $0.transformLayers(ids, by: H) }
+    }
+
+    var canTransformAgain: Bool { TransformAgain.last != nil }
 
     func cancelTransform() {
         guard let s = transformState.session else { return }
@@ -245,19 +311,26 @@ extension DocumentModel {
         endGesture()
     }
 
-    /// Re-places the transformed layers from the box (during Free Transform).
+    /// Re-places the transformed layers from the box and its quad (during Free Transform).
     func applyTransformBox() {
-        guard let s = transformState.session else { return }
-        let m = s.map
+        guard let s = transformState.session, let H = s.homography else { return }
+        let sizes = s.contentSizes, m = s.map
         live { d in
-            for (id, t) in s.startTransforms { d.update(id) { $0.content.transform = t.applying(m) } }
+            for (id, t) in s.startTransforms {
+                guard let l = d.layer(id) else { continue }
+                let size = sizes[id] ?? DocumentRenderer.contentSize(of: l, in: d)
+                // centre, scale and angle follow the box; the corners land exactly where the quad says
+                let target = t.corners(content: size).compactMap { H.map($0) }
+                let u = target.count == 4 ? t.applying(m).settingCorners(target, content: size) : nil
+                d.update(id) { $0.content.transform = u ?? t.applying(H, content: size) }
+            }
         }
     }
 
     /// One layer: its own turned box; several: the box around them all.
     func transformBox(for ids: [UUID]) -> TransformBox? {
         if ids.count == 1, let l = document.layer(ids[0]), let t = l.content.transform {
-            return TransformBox(layer: t, content: l.contentSize(canvas: document.canvas))
+            return TransformBox(layer: t, content: DocumentRenderer.contentSize(of: l, in: document))
         }
         return document.bounds(of: ids).map { TransformBox(rect: $0) }
     }
@@ -424,19 +497,41 @@ extension AlignEdge {
     }
 }
 
-/// Free Transform options: X/Y (reference point), W/H %, angle, then cancel / commit.
+/// Free Transform options: the reference point locator, X/Y (reference point), W/H %, angle,
+/// H/V skew, the warp switch, then cancel / commit.
 struct TransformOptionsView: View {
     @Bindable var doc: DocumentModel
 
     var body: some View {
         if let s = doc.transformState.session {
+            let skew = QuadGesture.skewAngles(s.local, aspect: s.aspect)
             HStack(spacing: 10) {
-                field("X:", s.box.center.x, unit: "px") { v in edit { $0.center.x = v } }
-                field("Y:", s.box.center.y, unit: "px") { v in edit { $0.center.y = v } }
+                ReferenceLocator(reference: s.reference) { r in edit { $0.reference = r } }
+                field("X:", s.referencePoint.x, unit: "px") { v in edit { $0.box = $0.box.moved(by: CGPoint(x: v - $0.referencePoint.x, y: 0)) } }
+                field("Y:", s.referencePoint.y, unit: "px") { v in edit { $0.box = $0.box.moved(by: CGPoint(x: 0, y: v - $0.referencePoint.y)) } }
                 Divider().frame(height: 16)
-                field("W:", s.box.width / s.startBox.width * 100, unit: "%") { v in edit { $0.width = s.startBox.width * v / 100 } }
-                field("H:", s.box.height / s.startBox.height * 100, unit: "%") { v in edit { $0.height = s.startBox.height * v / 100 } }
-                field("∠", s.box.rotation, unit: "°") { v in edit { $0.rotation = v } }
+                field("W:", s.box.width / s.startBox.width * 100, unit: "%") { v in edit { scale(&$0, w: s.startBox.width * v / 100, h: nil) } }
+                field("H:", s.box.height / s.startBox.height * 100, unit: "%") { v in edit { scale(&$0, w: nil, h: s.startBox.height * v / 100) } }
+                Divider().frame(height: 16)
+                field("∠", s.box.rotation, unit: "°") { v in
+                    edit { st in
+                        let p = st.referencePoint
+                        let delta = (v - st.box.rotation) * .pi / 180
+                        let from = CGPoint(x: p.x + 100, y: p.y)
+                        st.box = st.box.rotated(from: from, to: CGPoint(x: p.x + 100 * cos(delta), y: p.y + 100 * sin(delta)), pivot: p, snap: false)
+                    }
+                }
+                field("H:", skew.horizontal, unit: "°", help: "Horizontal skew") { v in
+                    edit { $0.local = QuadGesture.skewed(horizontal: v, vertical: QuadGesture.skewAngles($0.local, aspect: $0.aspect).vertical, aspect: $0.aspect) }
+                }
+                field("V:", skew.vertical, unit: "°", help: "Vertical skew") { v in
+                    edit { $0.local = QuadGesture.skewed(horizontal: QuadGesture.skewAngles($0.local, aspect: $0.aspect).horizontal, vertical: v, aspect: $0.aspect) }
+                }
+                Divider().frame(height: 16)
+                Toggle(isOn: .constant(false)) { Image(systemName: "square.grid.3x3") }
+                    .toggleStyle(.button)
+                    .disabled(true)
+                    .help("Warp (not available yet)")
                 Spacer().frame(width: 8)
                 Button { doc.cancelTransform() } label: { Image(systemName: "nosign") }.help("Cancel transform (Esc)")
                 Button { doc.commitTransform() } label: { Image(systemName: "checkmark") }.help("Commit transform (Return)")
@@ -445,14 +540,27 @@ struct TransformOptionsView: View {
         }
     }
 
-    private func edit(_ f: (inout TransformBox) -> Void) {
+    /// W / H fields scale about the reference point.
+    private func scale(_ s: inout FreeTransformSession, w: Double?, h: Double?) {
+        let fx = w.map { $0 / s.box.width } ?? 1, fy = h.map { $0 / s.box.height } ?? 1
+        guard fx.isFinite, fy.isFinite, fx != 0, fy != 0 else { return }
+        let a = s.reference
+        var b = s.box
+        b.width *= fx; b.height *= fy
+        b.center = s.box.point(CGPoint(x: a.x * (1 - fx), y: a.y * (1 - fy)))
+        s.box = b
+    }
+
+    private func edit(_ f: (inout FreeTransformSession) -> Void) {
         guard var s = doc.transformState.session else { return }
-        f(&s.box)
+        let was = s
+        f(&s)
+        guard Quad.isConvex(s.local) else { doc.transformState.session = was; return }
         doc.transformState.session = s
         doc.applyTransformBox()
     }
 
-    private func field(_ label: String, _ value: Double, unit: String, set: @escaping (Double) -> Void) -> some View {
+    private func field(_ label: String, _ value: Double, unit: String, help: String? = nil, set: @escaping (Double) -> Void) -> some View {
         HStack(spacing: 3) {
             Text(label).foregroundStyle(.secondary)
             TextField("", value: Binding(get: { (value * 10).rounded() / 10 }, set: set), format: .number.precision(.fractionLength(0...1)))
@@ -460,6 +568,34 @@ struct TransformOptionsView: View {
                 .frame(width: 58)
             Text(unit).foregroundStyle(.secondary)
         }
+        .help(help ?? "")
+    }
+}
+
+/// Photoshop's reference point locator: 9 squares for the box's corners, sides and centre.
+struct ReferenceLocator: View {
+    var reference: CGPoint
+    var set: (CGPoint) -> Void
+
+    var body: some View {
+        Grid(horizontalSpacing: 1, verticalSpacing: 1) {
+            ForEach([-0.5, 0.0, 0.5], id: \.self) { y in
+                GridRow {
+                    ForEach([-0.5, 0.0, 0.5], id: \.self) { x in
+                        let on = abs(Double(reference.x) - x) < 1e-6 && abs(Double(reference.y) - y) < 1e-6
+                        Rectangle()
+                            .fill(on ? Color.accentColor : Color.secondary.opacity(0.35))
+                            .frame(width: 5, height: 5)
+                            .padding(1)
+                            .contentShape(Rectangle())
+                            .onTapGesture { set(CGPoint(x: x, y: y)) }
+                    }
+                }
+            }
+        }
+        .padding(2)
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.secondary.opacity(0.4), lineWidth: 0.5))
+        .help("Reference point")
     }
 }
 
@@ -471,6 +607,9 @@ extension PSHarness {
     /// --ps-image-size WxH · --ps-rotate-canvas 90|180|270|flipH|flipV · --ps-crop x,y,w,h[,angle]
     /// --ps-reveal-all · --ps-trim · --ps-align left|horizontalCenter|… · --ps-transform-png out.png
     /// --ps-tx-tool <tool> · --ps-crop-box x,y,w,h[,angle] · --ps-tx-drag x1,y1,x2,y2[,shift,option,command] · --ps-tx-key return|esc|[shift-]left…
+    /// Phase 3: --ps-transform-mode scale|rotate|skew|distort|perspective · --ps-reference x,y (box-local, −0.5…0.5)
+    /// --ps-distort x1,y1,…,x4,y4 (corners, canvas px) or corner,dx,dy · --ps-perspective corner,dx,dy · --ps-skew side,dx,dy or h,v (degrees)
+    /// (each runs in Free Transform and commits unless --ps-tx-keep) · --ps-transform-again
     static func transform(_ a: [String], session: DocumentSession) async {
         if a.contains("--ps-test-doc") { makeTestDocument(session) }
         guard let doc = session.active else { return }
@@ -510,6 +649,15 @@ extension PSHarness {
         if a.contains("--ps-trim") { doc.trim() }
         for v in values(a, "--ps-align") { if let e = AlignEdge(rawValue: v) { doc.align(e) } }
         if a.contains("--ps-free-transform") { doc.beginFreeTransform() }
+        if let v = value(a, "--ps-transform-mode"), let m = TransformMode(rawValue: v) { doc.beginFreeTransform(mode: m) }
+        if let v = value(a, "--ps-reference") {
+            let n = v.split(separator: ",").compactMap { Double($0) }
+            if n.count == 2, doc.transformState.isActive { doc.transformState.session?.reference = CGPoint(x: n[0], y: n[1]) }
+        }
+        let keep = a.contains("--ps-tx-keep")
+        for v in values(a, "--ps-distort") { quadGesture("distort", v, doc: doc, keep: keep) }
+        for v in values(a, "--ps-perspective") { quadGesture("perspective", v, doc: doc, keep: keep) }
+        for v in values(a, "--ps-skew") { quadGesture("skew", v, doc: doc, keep: keep) }
         if let v = value(a, "--ps-tx-tool"), let t = PSTool(rawValue: v) { session.tool = t }
         if let v = value(a, "--ps-crop-box") {
             let n = v.split(separator: ",").compactMap { Double($0) }
@@ -521,6 +669,7 @@ extension PSHarness {
         // Simulated pointer drags through the current tool, canvas px: x1,y1,x2,y2[,shift|option|command…]
         for v in values(a, "--ps-tx-drag") { simulateDrag(v, doc: doc, session: session) }
         for v in values(a, "--ps-tx-key") { simulateKey(v, doc: doc, session: session) }
+        for _ in a.filter({ $0 == "--ps-transform-again" }) { doc.transformAgain() }
         if let v = value(a, "--ps-sheet-png") { TransformDebugRender.writeSheet(v, doc: doc) }
         if let out = value(a, "--ps-transform-png") { TransformDebugRender.write(doc: doc, session: session, to: URL(fileURLWithPath: out)) }
         print("ps-transform:", "\(doc.document.canvas.width)x\(doc.document.canvas.height)",
@@ -528,9 +677,45 @@ extension PSHarness {
                   doc.document.bounds(of: l).map { b in
                       "\(l.name)@\(Int(b.minX.rounded())),\(Int(b.minY.rounded())) \(Int(b.width.rounded()))x\(Int(b.height.rounded()))"
                         + (l.content.transform.map { String(format: " %.0f°", $0.rotation) } ?? "")
+                        + (l.content.transform?.isDistorted == true
+                           ? " quad " + (doc.document.corners(of: l) ?? []).map { "\(Int($0.x.rounded())),\(Int($0.y.rounded()))" }.joined(separator: " ") : "")
                   }
               },
               "history:", doc.historyLabels)
+    }
+
+    /// Free Transform's Distort / Perspective / Skew from the harness, through the session as the
+    /// canvas gestures go. Handles by name (topLeft, top, …), deltas in canvas px.
+    private static func quadGesture(_ kind: String, _ v: String, doc: DocumentModel, keep: Bool) {
+        let parts = v.split(separator: ",").map(String.init)
+        if !doc.transformState.isActive { doc.beginFreeTransform() }
+        guard var s = doc.transformState.session else { return }
+        let handles: [String: TransformBox.Handle] = ["topLeft": .topLeft, "top": .top, "topRight": .topRight, "right": .right,
+                                                      "bottomRight": .bottomRight, "bottom": .bottom, "bottomLeft": .bottomLeft, "left": .left]
+        var q: [CGPoint]?
+        if let h = parts.first.flatMap({ handles[$0] }) {
+            let n = parts.dropFirst().compactMap { Double($0) }
+            guard n.count == 2 else { return }
+            let from = QuadGesture.position(of: h, in: s.quad)
+            let d = s.localDelta(from: from, to: CGPoint(x: from.x + n[0], y: from.y + n[1]))
+            switch kind {
+            case "perspective": q = h.isCorner ? QuadGesture.perspective(s.local, corner: QuadGesture.corners(of: h)[0], by: d, aspect: s.aspect) : nil
+            case "skew": q = QuadGesture.skew(s.local, side: h, by: d)
+            default: q = QuadGesture.distort(s.local, corners: QuadGesture.corners(of: h), by: d)
+            }
+        } else {
+            let n = parts.compactMap { Double($0) }
+            if kind == "distort", n.count == 8 {
+                q = stride(from: 0, to: 8, by: 2).map { s.box.local(CGPoint(x: n[$0], y: n[$0 + 1])) }
+            } else if kind == "skew", n.count == 2 {
+                q = QuadGesture.skewed(horizontal: n[0], vertical: n[1], aspect: s.aspect)
+            }
+        }
+        guard let q, Quad.isConvex(q) else { print("ps-transform: \(kind) \(v) refused (it would fold)"); return }
+        s.local = q
+        doc.transformState.session = s
+        doc.applyTransformBox()
+        if !keep { doc.commitTransform() }
     }
 
     private static func simulateDrag(_ v: String, doc: DocumentModel, session: DocumentSession) {

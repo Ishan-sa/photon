@@ -210,7 +210,7 @@ extension DocumentModel {
             let area = PathEditing.fillArea(path, layer: l, in: d)
             d.update(id) { x in
                 guard case .paint(var p) = x.content else { return }
-                p.fills.append(PaintFill(color: color, area: area, opacity: opacity))
+                p.items.append(.fill(PaintFill(color: color, area: area, opacity: opacity)))
                 x.content = .paint(p)
             }
         }
@@ -230,7 +230,7 @@ extension DocumentModel {
             d.update(id) { x in
                 guard case .paint(var p) = x.content else { return }
                 for pts in lines {
-                    p.strokes.append(PaintStroke(stroke: sp.stroke(pts, diameter: size, hardness: hardness, flow: flow, opacity: opacity), color: color))
+                    p.items.append(.stroke(PaintStroke(stroke: sp.stroke(pts, diameter: size, hardness: hardness, flow: flow, opacity: opacity), color: color)))
                 }
                 x.content = .paint(p)
             }

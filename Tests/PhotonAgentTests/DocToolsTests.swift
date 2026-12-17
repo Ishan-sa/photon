@@ -104,7 +104,7 @@ enum DocProbe {
         await #expect(throws: AgentError.self) { try await cli(["doc", "add-layer", url.path]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "add-layer", url.path, "--fill", "#fff", "--group"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "add-layer", url.path, "--adjustment", "sparkle"]) }
-        await #expect(throws: AgentError.self) { try await cli(["doc", "add-layer", url.path, "--text", "Hello"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "add-layer", url.path, "--text", "Hello", "--shape", "rect:0,0,5,5"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "add-layer", url.path, "--fill", "#fff", "--in-group", "Tone"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "add-layer", url.path, "--adjustment", "curves", "--json", #"{"nope":1}"#]) }
         #expect(try read(url).allLayers.count == 5)                    // refusals saved nothing

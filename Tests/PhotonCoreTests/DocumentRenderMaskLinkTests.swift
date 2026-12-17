@@ -22,7 +22,7 @@ struct DocumentRenderMaskLinkTests {
     /// A 40×20 black pixel layer centred at (20, 20): covers x 0…40, y 10…30.
     func blackPaint(at t: LayerTransform = LayerTransform(x: 20, y: 20)) -> DocLayer {
         var p = PaintContent(width: 40, height: 20, transform: t)
-        p.fills = [PaintFill(color: .black, area: Mask())]
+        p.items = [.fill(PaintFill(color: .black, area: Mask()))]
         return DocLayer(.paint(p), name: "Black")
     }
 
