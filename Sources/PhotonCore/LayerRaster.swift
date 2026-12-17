@@ -49,43 +49,19 @@ enum LayerRaster {
 
     // MARK: Paint layers
 
-    /// A paint layer at `w`×`h` px: the embedded bitmap, then fills, then strokes (erase strokes
-    /// take paint away), all in content space normalised to the layer.
-    /// Fills and strokes are two lists, so the order is fixed (fills first) rather than the order
-    /// they were made in: a fill made after a stroke still lands under it. Phase 3 (paint tools)
-    /// should merge them into one ordered list.
+    /// A paint layer at `w`×`h` px: the embedded bitmap, then its items in the order they were made
+    /// (`PaintRaster`), all in content space normalised to the layer. `fillMask` renders a mask
+    /// (fill areas, stroke clips, gradient areas) as grey at `w`×`h`.
     static func paint(_ p: PaintContent, w: Int, h: Int, bitmap: CGImage?, fillMask: (Mask) -> CGImage?) -> CIImage {
         guard let ctx = rgbaContext(w, h) else { return CIImage.empty() }
         let full = CGRect(x: 0, y: 0, width: w, height: h)
         if let bitmap { ctx.interpolationQuality = .high; ctx.draw(bitmap, in: full) }
-        for f in p.fills where f.opacity > 0 {
-            guard let m = fillMask(f.area) else { continue }
-            ctx.saveGState()
-            ctx.clip(to: full, mask: m)
-            ctx.setFillColor(color(f.color, alpha: min(max(f.opacity, 0), 1)))
-            ctx.fill(full)
-            ctx.restoreGState()
-        }
-        let W = CGFloat(w), H = CGFloat(h)
-        for s in p.strokes where !s.stroke.points.isEmpty {
-            let r = max(CGFloat(s.stroke.size) * W / 2, 0.5) + 2
-            let xs = s.stroke.points.map { CGFloat($0.x) * W }, ys = s.stroke.points.map { (1 - CGFloat($0.y)) * H }
-            let box = CGRect(x: xs.min()! - r, y: ys.min()! - r, width: xs.max()! - xs.min()! + 2 * r,
-                             height: ys.max()! - ys.min()! + 2 * r).integral.intersection(full)
-            guard !box.isEmpty, let g = grayContext(Int(box.width), Int(box.height)) else { continue }
-            g.translateBy(x: -box.minX, y: -box.minY)
-            MaskRenderer.drawStroke(s.stroke, in: g, W: W, H: H)
-            guard let dab = g.makeImage() else { continue }
-            ctx.saveGState()
-            ctx.clip(to: box, mask: dab)
-            if s.erase {
-                ctx.setBlendMode(.destinationOut)
-                ctx.setFillColor(gray: 0, alpha: 1)
-            } else {
-                ctx.setFillColor(color(s.color))
-            }
-            ctx.fill(box)
-            ctx.restoreGState()
+        var masks: [Mask: CGImage] = [:]
+        PaintRaster.draw(p.items, in: ctx, w: w, h: h) { m in
+            if let hit = masks[m] { return hit }
+            let img = fillMask(m)
+            masks[m] = img
+            return img
         }
         guard let cg = ctx.makeImage() else { return CIImage.empty() }
         return encoded(cg)

@@ -1,0 +1,239 @@
+import CoreGraphics
+import Foundation
+
+/// Draws a paint layer: the embedded bitmap, then each `PaintItem` in order. Strokes paint (or
+/// erase) the foreground colour through their dabs, fills a colour through their area, gradients
+/// Photoshop's five styles between two points. Clips (the selection a stroke or gradient was made
+/// through) and areas are grey masks the caller renders at the layer's size.
+public enum PaintRaster {
+    /// Spacing between dabs, canvas px: `spacing` × the diameter, or the soft-brush default.
+    public static func dabSpacing(radius r: CGFloat, hardness: Double, spacing: Double?) -> CGFloat {
+        if let spacing { return max(2 * r * CGFloat(min(max(spacing, 0.01), 10)), 0.5) }
+        return max(r * (hardness > 0.9 ? 0.15 : 0.25), 0.5)
+    }
+
+    /// Lays dabs along a polyline at an even spacing, carrying the leftover between segments, so a
+    /// stroke can be stamped all at once or a few points at a time (the live preview).
+    public struct Dabber: Sendable {
+        public let spacing: CGFloat
+        private var last: CGPoint?
+        private var lastPressure: CGFloat = 1
+        private var carry: CGFloat = 0
+
+        public init(spacing: CGFloat) { self.spacing = max(spacing, 0.25) }
+
+        /// Adds a point; returns the dabs to stamp (position, pressure).
+        public mutating func add(_ q: CGPoint, pressure: CGFloat = 1) -> [(CGPoint, CGFloat)] {
+            guard let a = last else {
+                last = q; lastPressure = pressure
+                return [(q, pressure)]
+            }
+            let dx = q.x - a.x, dy = q.y - a.y, len = (dx * dx + dy * dy).squareRoot()
+            guard len > 0 else { return [] }
+            var out: [(CGPoint, CGFloat)] = []
+            var t = spacing - carry
+            while t <= len {
+                let u = t / len
+                out.append((CGPoint(x: a.x + dx * u, y: a.y + dy * u), lastPressure + (pressure - lastPressure) * u))
+                t += spacing
+            }
+            carry = len - (t - spacing)
+            last = q; lastPressure = pressure
+            return out
+        }
+    }
+
+    /// The dab image for a soft brush: flow at the centre and out to `hardness`, fading to nothing.
+    static func dabGradient(_ hardness: Double, flow: Double) -> CGGradient {
+        let hard = CGFloat(min(max(hardness, 0), 1)), f = CGFloat(min(max(flow, 0.01), 1))
+        let gray = CGColorSpaceCreateDeviceGray()
+        return CGGradient(colorsSpace: gray,
+                          colors: [CGColor(gray: 1, alpha: f), CGColor(gray: 1, alpha: f), CGColor(gray: 1, alpha: 0)] as CFArray,
+                          locations: [0, min(hard, 0.99), 1])!
+    }
+
+    /// Stamps one dab (white) into a coverage context.
+    public static func stamp(_ c: CGPoint, radius r: CGFloat, aliased: Bool, gradient: CGGradient?, flow: Double, in ctx: CGContext) {
+        if aliased {
+            ctx.setFillColor(gray: 1, alpha: CGFloat(min(max(flow, 0.01), 1)))
+            ctx.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+        } else if let gradient {
+            ctx.drawRadialGradient(gradient, startCenter: c, startRadius: 0, endCenter: c, endRadius: r, options: [])
+        }
+    }
+
+    /// A stroke's dabs (white = paint) into `ctx`, whose space is the layer at `W`×`H` px, y up.
+    static func drawCoverage(_ s: PaintStroke, in ctx: CGContext, W: CGFloat, H: CGFloat) {
+        let b = s.stroke
+        guard !b.points.isEmpty else { return }
+        let r = max(CGFloat(b.size) * W / 2, 0.5)
+        let spacing = dabSpacing(radius: r, hardness: s.aliased ? 1 : b.hardness, spacing: s.spacing)
+        let g = s.aliased ? nil : dabGradient(b.hardness, flow: b.flow)
+        ctx.saveGState()
+        ctx.setShouldAntialias(!s.aliased)
+        ctx.setAlpha(CGFloat(min(max(b.opacity, 0), 1)))
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        var dabber = Dabber(spacing: spacing)
+        for (i, p) in b.points.enumerated() {
+            let q = CGPoint(x: CGFloat(p.x) * W, y: (1 - CGFloat(p.y)) * H)
+            let pr = s.pressures.flatMap { i < $0.count ? CGFloat(min(max($0[i], 0.05), 1)) : nil } ?? 1
+            for (c, k) in dabber.add(q, pressure: pr) {
+                stamp(c, radius: max(r * k, 0.5), aliased: s.aliased, gradient: g, flow: b.flow, in: ctx)
+            }
+        }
+        ctx.endTransparencyLayer()
+        ctx.restoreGState()
+    }
+
+    /// The stroke's bounding box in layer px (y up), padded for the brush.
+    static func box(_ s: PaintStroke, W: CGFloat, H: CGFloat) -> CGRect {
+        let r = max(CGFloat(s.stroke.size) * W / 2, 0.5) + 2
+        let xs = s.stroke.points.map { CGFloat($0.x) * W }, ys = s.stroke.points.map { (1 - CGFloat($0.y)) * H }
+        guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return .null }
+        return CGRect(x: x0 - r, y: y0 - r, width: x1 - x0 + 2 * r, height: y1 - y0 + 2 * r).integral
+    }
+
+    /// Draws the items into `ctx` (RGBA, `w`×`h`, y up), on top of what's there.
+    public static func draw(_ items: [PaintItem], in ctx: CGContext, w: Int, h: Int, mask: (Mask) -> CGImage?) {
+        let full = CGRect(x: 0, y: 0, width: w, height: h)
+        let W = CGFloat(w), H = CGFloat(h)
+        for item in items {
+            switch item {
+            case .fill(let f):
+                guard f.opacity > 0, let m = mask(f.area) else { continue }
+                ctx.saveGState()
+                ctx.clip(to: full, mask: m)
+                ctx.setFillColor(LayerRaster.color(f.color, alpha: min(max(f.opacity, 0), 1)))
+                ctx.fill(full)
+                ctx.restoreGState()
+
+            case .stroke(let s):
+                let box = Self.box(s, W: W, H: H).intersection(full)
+                guard !box.isEmpty, let g = LayerRaster.grayContext(Int(box.width), Int(box.height)) else { continue }
+                g.translateBy(x: -box.minX, y: -box.minY)
+                drawCoverage(s, in: g, W: W, H: H)
+                guard let dab = g.makeImage() else { continue }
+                ctx.saveGState()
+                if let clip = s.clip {
+                    guard let cm = mask(clip) else { ctx.restoreGState(); continue }
+                    ctx.clip(to: full, mask: cm)
+                }
+                ctx.clip(to: box, mask: dab)
+                if s.erase {
+                    ctx.setBlendMode(.destinationOut)
+                    ctx.setFillColor(gray: 0, alpha: 1)
+                } else {
+                    ctx.setFillColor(LayerRaster.color(s.color))
+                }
+                ctx.fill(box)
+                ctx.restoreGState()
+
+            case .gradient(let gr):
+                guard gr.opacity > 0 else { continue }
+                ctx.saveGState()
+                if let area = gr.area {
+                    guard let m = mask(area) else { ctx.restoreGState(); continue }
+                    ctx.clip(to: full, mask: m)
+                }
+                ctx.setAlpha(CGFloat(min(max(gr.opacity, 0), 1)))
+                drawGradient(gr, in: ctx, W: W, H: H)
+                ctx.restoreGState()
+            }
+        }
+    }
+
+    // MARK: Gradients
+
+    /// Stops sorted, reversed if asked, each with its colour and opacity.
+    static func stops(_ g: GradientFill) -> [(t: CGFloat, c: RGB, a: CGFloat)] {
+        var s = g.stops.enumerated().map { (i, st) in
+            (t: CGFloat(min(max(st.location, 0), 1)), c: st.color, a: CGFloat(i < g.opacities.count ? min(max(g.opacities[i], 0), 1) : 1))
+        }
+        if g.reverse { s = s.map { (t: 1 - $0.t, c: $0.c, a: $0.a) } }
+        s.sort { $0.t < $1.t }
+        if s.isEmpty { s = [(0, .black, 1), (1, .white, 1)] }
+        return s
+    }
+
+    static func cgGradient(_ s: [(t: CGFloat, c: RGB, a: CGFloat)]) -> CGGradient {
+        let comps = s.flatMap { [CGFloat($0.c.r), CGFloat($0.c.g), CGFloat($0.c.b), $0.a] }
+        return CGGradient(colorSpace: LayerRaster.srgb, colorComponents: comps, locations: s.map(\.t), count: s.count)!
+    }
+
+    /// Colour and opacity at `t` (0…1) along sorted stops.
+    static func sample(_ s: [(t: CGFloat, c: RGB, a: CGFloat)], _ t: CGFloat) -> (RGB, CGFloat) {
+        guard let f = s.first, let l = s.last else { return (.black, 1) }
+        if t <= f.t { return (f.c, f.a) }
+        if t >= l.t { return (l.c, l.a) }
+        for i in 0..<(s.count - 1) where t <= s[i + 1].t {
+            let a = s[i], b = s[i + 1], u = Double((t - a.t) / max(b.t - a.t, 1e-9))
+            return (RGB(a.c.r + (b.c.r - a.c.r) * u, a.c.g + (b.c.g - a.c.g) * u, a.c.b + (b.c.b - a.c.b) * u),
+                    a.a + (b.a - a.a) * CGFloat(u))
+        }
+        return (l.c, l.a)
+    }
+
+    /// The gradient over the whole layer (`W`×`H` px, y up).
+    static func drawGradient(_ gr: PaintGradient, in ctx: CGContext, W: CGFloat, H: CGFloat) {
+        let a = CGPoint(x: CGFloat(gr.x1) * W, y: (1 - CGFloat(gr.y1)) * H)
+        var b = CGPoint(x: CGFloat(gr.x2) * W, y: (1 - CGFloat(gr.y2)) * H)
+        if hypot(b.x - a.x, b.y - a.y) < 0.5 { b = CGPoint(x: a.x + 0.5, y: a.y) }
+        let s = stops(gr.gradient)
+        let len = hypot(b.x - a.x, b.y - a.y)
+        switch gr.gradient.style {
+        case .linear:
+            ctx.drawLinearGradient(cgGradient(s), start: a, end: b, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        case .radial:
+            ctx.drawRadialGradient(cgGradient(s), startCenter: a, startRadius: 0, endCenter: a, endRadius: len,
+                                   options: [.drawsAfterEndLocation])
+        case .reflected:
+            // the first stop at the start point, mirrored out to the end point on both sides
+            let m = s.map { (t: 0.5 + $0.t / 2, c: $0.c, a: $0.a) }
+            let mirrored = s.reversed().map { (t: 0.5 - $0.t / 2, c: $0.c, a: $0.a) } + m
+            let from = CGPoint(x: 2 * a.x - b.x, y: 2 * a.y - b.y)
+            ctx.drawLinearGradient(cgGradient(mirrored), start: from, end: b, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        case .angle:
+            // sweeps once round the start point, from the drag's direction
+            // sweeps once round the start point, counter-clockwise on screen from the drag's direction
+            let a0 = atan2(b.y - a.y, b.x - a.x), R = hypot(W, H) * 2
+            let n = 720
+            ctx.saveGState()
+            ctx.setShouldAntialias(false)
+            for k in 0..<n {
+                let t0 = CGFloat(k) / CGFloat(n), t1 = CGFloat(k + 1) / CGFloat(n)
+                let (c, al) = sample(s, (t0 + t1) / 2)
+                // canvas y is up here, so a screen counter-clockwise sweep is a positive angle
+                let p = CGMutablePath()
+                p.move(to: a)
+                p.addLine(to: CGPoint(x: a.x + cos(a0 + t0 * 2 * .pi) * R, y: a.y + sin(a0 + t0 * 2 * .pi) * R))
+                p.addLine(to: CGPoint(x: a.x + cos(a0 + t1 * 2 * .pi + 0.002) * R, y: a.y + sin(a0 + t1 * 2 * .pi + 0.002) * R))
+                p.closeSubpath()
+                ctx.setFillColor(LayerRaster.color(c, alpha: Double(al)))
+                ctx.addPath(p)
+                ctx.fillPath()
+            }
+            ctx.restoreGState()
+        case .diamond:
+            // concentric squares with a corner at the end point, outside in
+            let u = CGPoint(x: (b.x - a.x) / len, y: (b.y - a.y) / len), v = CGPoint(x: -u.y, y: u.x)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            let last = sample(s, 1)
+            ctx.setFillColor(LayerRaster.color(last.0, alpha: Double(last.1)))
+            ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+            ctx.setBlendMode(.copy)
+            let n = max(16, min(256, Int(len / 2)))
+            for k in stride(from: n, through: 1, by: -1) {
+                let t = CGFloat(k) / CGFloat(n), r = len * t
+                let (c, al) = sample(s, t)
+                let p = CGMutablePath()
+                p.addLines(between: [CGPoint(x: a.x + u.x * r, y: a.y + u.y * r), CGPoint(x: a.x + v.x * r, y: a.y + v.y * r),
+                                     CGPoint(x: a.x - u.x * r, y: a.y - u.y * r), CGPoint(x: a.x - v.x * r, y: a.y - v.y * r)])
+                p.closeSubpath()
+                ctx.setFillColor(LayerRaster.color(c, alpha: Double(al)))
+                ctx.addPath(p)
+                ctx.fillPath()
+            }
+            ctx.endTransparencyLayer()
+        }
+    }
+}

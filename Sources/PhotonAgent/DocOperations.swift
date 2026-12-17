@@ -157,7 +157,7 @@ public enum DocOperations {
                           "edited": .bool(!i.settings.isDefault), "erased": .number(Double(i.erase.count))]
             if full { o["develop"] = try JSON(encoding: i.settings) }
         case .paint(let p):
-            o["paint"] = ["strokes": .number(Double(p.strokes.count)), "fills": .number(Double(p.fills.count)),
+            o["paint"] = ["items": .number(Double(p.items.count)), "strokes": .number(Double(p.strokes.count)), "fills": .number(Double(p.fills.count)),
                           "bitmap": .bool(p.bitmapAssetID != nil)]
         case .adjustment(let a):
             o["adjustment"] = .string(a.kind.rawValue)

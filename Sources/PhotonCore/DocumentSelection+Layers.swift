@@ -140,7 +140,7 @@ extension DocumentSelection {
         let fill = PaintFill(color: color, area: try mask(area, in: space, canvas: d.size, package: package), opacity: min(max(opacity, 0), 1))
         func add(_ c: LayerContent) -> LayerContent {
             guard case .paint(var p) = c else { return c }
-            p.fills.append(fill)
+            p.items.append(.fill(fill))
             return .paint(p)
         }
         if isNew {

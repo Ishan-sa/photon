@@ -570,7 +570,7 @@ final class DocumentRenderPass {
             let size = CGSize(width: max(p.width, 1), height: max(p.height, 1))
             let w = max(1, Int((size.width * rb).rounded(.up))), h = max(1, Int((size.height * rb).rounded(.up)))
             var hh = Hasher()
-            hh.combine("paint"); hh.combine(p.strokes); hh.combine(p.fills); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h)
+            hh.combine("paint"); hh.combine(p.items); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h)
             let img = drawn(hh.finalize(), cost: w * h * 4) {
                 LayerRaster.paint(p, w: w, h: h, bitmap: r.bitmap(p.bitmapAssetID)) { [r] m in
                     let ext = CGRect(x: 0, y: 0, width: w, height: h)
