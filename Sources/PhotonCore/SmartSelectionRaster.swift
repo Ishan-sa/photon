@@ -149,13 +149,16 @@ public struct RGBABitmap: Sendable {
         self.width = width; self.height = height; self.pixels = pixels
     }
 
+    /// Colour-managed (unlike the mask context): pictures come out gamma-encoded in the asked space.
+    nonisolated(unsafe) static let context = CIContext(options: [.cacheIntermediates: false])
+
     /// Renders `img` over its (integral) extent in `colorSpace` (sRGB by default).
     public init(ciImage img: CIImage, colorSpace: CGColorSpace? = nil) {
         let ext = img.extent.integral
         let w = max(1, Int(ext.width)), h = max(1, Int(ext.height))
         var rgba = [UInt8](repeating: 0, count: w * h * 4)
         let cs = colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        MaskRaster.ctx.render(img, toBitmap: &rgba, rowBytes: w * 4, bounds: CGRect(x: ext.minX, y: ext.minY, width: CGFloat(w), height: CGFloat(h)),
+        Self.context.render(img, toBitmap: &rgba, rowBytes: w * 4, bounds: CGRect(x: ext.minX, y: ext.minY, width: CGFloat(w), height: CGFloat(h)),
                               format: .RGBA8, colorSpace: cs)
         rgba.withUnsafeMutableBufferPointer { p in
             for i in stride(from: 0, to: p.count, by: 4) {

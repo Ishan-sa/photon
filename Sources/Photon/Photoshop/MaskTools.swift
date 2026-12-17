@@ -330,6 +330,11 @@ final class ObjectSelectToolHandler: CanvasToolHandler {
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         defer { start = nil; doc.maskToolState.objectBox = nil }
         guard let box = doc.maskToolState.objectBox, box.width >= 4, box.height >= 4 else { return }
+        // smart-selection agent: with no mask targeted, Object Selection makes a selection
+        if !doc.targetsMask {
+            doc.selectObjectAsSelection(box, op: SmartSelectionState.op(e.modifiers, mode: SmartSelectionState.shared.objectMode))
+            return
+        }
         doc.selectObject(box, subtract: e.modifiers.contains(.option))
     }
 

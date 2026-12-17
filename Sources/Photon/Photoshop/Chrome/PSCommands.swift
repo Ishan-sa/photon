@@ -162,11 +162,21 @@ struct PSMenus: Commands {
             Divider()
             Button("All Layers") { doc?.selectAllLayers() }.keyboardShortcut("a", modifiers: [.command, .option]).disabled(doc == nil)
             Divider()
-            Button("Color Range…") {}.disabled(true)
-            Button("Subject") { doc?.aiMask(.subject, subtract: false) }.disabled(doc == nil)
-            Button("Sky") { doc?.aiMask(.sky, subtract: false) }.disabled(doc == nil)
+            // smart-selection agent: Color Range, Subject, Sky, Modify (and the W tools' options bars)
+            let _ = SmartSelectionOptions.install()
+            Button("Color Range…") { session.sheet = .colorRange }.disabled(doc == nil)
+            Button("Subject") { doc?.selectSubject() }.disabled(doc == nil)
+            Button("Sky") { doc?.selectSky() }.disabled(doc == nil)
             Divider()
-            Menu("Modify") { Text("Selections come in phase 2") }.disabled(true)
+            Menu("Modify") {
+                Button("Border…") { session.sheet = .modifySelection("border") }
+                Button("Smooth…") { session.sheet = .modifySelection("smooth") }
+                Button("Expand…") { session.sheet = .modifySelection("expand") }
+                Button("Contract…") { session.sheet = .modifySelection("contract") }
+                Button("Feather…") { session.sheet = .modifySelection("feather") }
+                    .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(NSF6FunctionKey)!)), modifiers: .shift)
+            }
+            .disabled(doc?.selection == nil)
             Button("Save Selection…") {}.disabled(true)
             Button("Load Selection…") {}.disabled(true)
             }
