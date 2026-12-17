@@ -316,9 +316,33 @@ public struct ImageContent: Codable, Equatable, Sendable {
 public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     public var stroke: BrushStroke
     public var color: RGB
-    /// Erases what earlier strokes painted instead of painting.
+    /// Erases what was painted before it in the layer (the bitmap included) instead of painting.
     public var erase = false
-    public init(stroke: BrushStroke, color: RGB, erase: Bool = false) { self.stroke = stroke; self.color = color; self.erase = erase }
+    /// The Pencil: hard, aliased dabs.
+    public var aliased = false
+    /// Dab spacing as a fraction of the diameter (Photoshop's Spacing); nil = the soft-brush default.
+    public var spacing: Double?
+    /// Pen pressure per point (same count as `stroke.points`), scaling the dab size; nil = none.
+    public var pressures: [Double]?
+    /// The selection the stroke was painted through, in the layer's content space; nil = none.
+    public var clip: Mask?
+
+    public init(stroke: BrushStroke, color: RGB, erase: Bool = false, aliased: Bool = false, spacing: Double? = nil,
+                pressures: [Double]? = nil, clip: Mask? = nil) {
+        self.stroke = stroke; self.color = color; self.erase = erase; self.aliased = aliased
+        self.spacing = spacing; self.pressures = pressures; self.clip = clip
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        stroke = try c.decode(BrushStroke.self, forKey: .stroke)
+        color = (try? c.decodeIfPresent(RGB.self, forKey: .color)) ?? .black
+        erase = (try? c.decodeIfPresent(Bool.self, forKey: .erase)) ?? false
+        aliased = (try? c.decodeIfPresent(Bool.self, forKey: .aliased)) ?? false
+        spacing = try? c.decodeIfPresent(Double.self, forKey: .spacing)
+        pressures = try? c.decodeIfPresent([Double].self, forKey: .pressures)
+        clip = try? c.decodeIfPresent(Mask.self, forKey: .clip)
+    }
 }
 
 /// A Paint Bucket / Fill (⇧F5) fill: a colour through a mask (a selection), in content space.
@@ -329,11 +353,57 @@ public struct PaintFill: Codable, Equatable, Hashable, Sendable {
     public init(color: RGB, area: Mask, opacity: Double = 1) { self.color = color; self.area = area; self.opacity = opacity }
 }
 
+/// A Gradient tool drag on a paint layer: Photoshop's gradient from `start` to `end`
+/// (content-normalised, top-left origin), through an optional area (the selection).
+public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
+    /// Stops, per-stop opacities, style and reverse (its angle and scale aren't used: the drag sets both).
+    public var gradient: GradientFill
+    public var x1: Double, y1: Double, x2: Double, y2: Double
+    public var opacity: Double = 1
+    /// Content space; nil = the whole layer.
+    public var area: Mask?
+
+    public init(gradient: GradientFill, from a: CGPoint, to b: CGPoint, opacity: Double = 1, area: Mask? = nil) {
+        self.gradient = gradient
+        x1 = Double(a.x); y1 = Double(a.y); x2 = Double(b.x); y2 = Double(b.y)
+        self.opacity = opacity; self.area = area
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        gradient = (try? c.decodeIfPresent(GradientFill.self, forKey: .gradient)) ?? GradientFill()
+        x1 = (try? c.decodeIfPresent(Double.self, forKey: .x1)) ?? 0
+        y1 = (try? c.decodeIfPresent(Double.self, forKey: .y1)) ?? 0
+        x2 = (try? c.decodeIfPresent(Double.self, forKey: .x2)) ?? 1
+        y2 = (try? c.decodeIfPresent(Double.self, forKey: .y2)) ?? 0
+        opacity = (try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1
+        area = try? c.decodeIfPresent(Mask.self, forKey: .area)
+    }
+}
+
+/// One thing painted on a paint layer. They render in order, so a fill made after a stroke covers
+/// it, and an erase stroke takes away everything before it (the embedded bitmap included).
+public enum PaintItem: Codable, Equatable, Hashable, Sendable {
+    case stroke(PaintStroke)
+    case fill(PaintFill)
+    case gradient(PaintGradient)
+
+    /// Every mask the item refers to (fill areas, stroke clips, gradient areas).
+    public var masks: [Mask] {
+        switch self {
+        case .stroke(let s): s.clip.map { [$0] } ?? []
+        case .fill(let f): [f.area]
+        case .gradient(let g): g.area.map { [$0] } ?? []
+        }
+    }
+}
+
 public struct PaintContent: Codable, Equatable, Sendable {
-    /// Strokes and fills in painting order; strokes normalised to the content (canvas-sized by default).
-    public var strokes: [PaintStroke] = []
-    public var fills: [PaintFill] = []
-    /// Embedded pixels under the strokes (merge/stamp results, pasted bitmaps), if any.
+    /// Strokes, fills and gradients in painting order, normalised to the content (canvas-sized by
+    /// default). Older files kept `strokes` and `fills` in two lists; they load as fills then strokes
+    /// (the order they used to render in).
+    public var items: [PaintItem] = []
+    /// Embedded pixels under the items (merge/stamp results, pasted bitmaps), if any.
     public var bitmapAssetID: String?
     /// Content size, px (the canvas size when created).
     public var width: Int
@@ -343,6 +413,39 @@ public struct PaintContent: Codable, Equatable, Sendable {
         self.width = width; self.height = height; self.transform = transform; self.bitmapAssetID = bitmapAssetID
     }
     public var contentSize: CGSize { CGSize(width: width, height: height) }
+
+    /// The strokes among `items`, in order (read-only: add to `items`).
+    public var strokes: [PaintStroke] { items.compactMap { if case .stroke(let s) = $0 { return s }; return nil } }
+    /// The fills among `items`, in order (read-only: add to `items`).
+    public var fills: [PaintFill] { items.compactMap { if case .fill(let f) = $0 { return f }; return nil } }
+    /// Every mask the items refer to (for the package's garbage collection).
+    public var masks: [Mask] { items.flatMap(\.masks) }
+
+    enum CodingKeys: String, CodingKey { case items, strokes, fills, bitmapAssetID, width, height, transform }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        width = max(1, (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 1)
+        height = max(1, (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 1)
+        transform = try c.decode(LayerTransform.self, forKey: .transform)
+        bitmapAssetID = try? c.decodeIfPresent(String.self, forKey: .bitmapAssetID)
+        if c.contains(.items) {
+            items = (try? c.decodeIfPresent(LossyArray<PaintItem>.self, forKey: .items))?.values ?? []
+        } else {
+            let fills = (try? c.decodeIfPresent(LossyArray<PaintFill>.self, forKey: .fills))?.values ?? []
+            let strokes = (try? c.decodeIfPresent(LossyArray<PaintStroke>.self, forKey: .strokes))?.values ?? []
+            items = fills.map(PaintItem.fill) + strokes.map(PaintItem.stroke)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(items, forKey: .items)
+        try c.encodeIfPresent(bitmapAssetID, forKey: .bitmapAssetID)
+        try c.encode(width, forKey: .width)
+        try c.encode(height, forKey: .height)
+        try c.encode(transform, forKey: .transform)
+    }
 }
 
 public enum GradientStyle: String, Codable, CaseIterable, Sendable { case linear, radial, angle, reflected, diamond }

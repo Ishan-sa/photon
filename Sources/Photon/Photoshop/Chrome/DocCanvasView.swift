@@ -434,6 +434,7 @@ final class DocCanvasNSView: NSView {
             lastImage = cg
             placeImage(rect: r)
             CATransaction.commit()
+            NotificationCenter.default.post(name: .psCanvasShowedRevision, object: nil, userInfo: ["doc": key.docID, "revision": key.revision])
         }
         if let p = pending { pending = nil; p.job() } else { requestRender() }
     }

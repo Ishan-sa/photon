@@ -12,7 +12,7 @@ struct MaskToolOverlay: View {
         ZStack {
             Canvas { ctx, _ in
                 let st = doc.maskToolState
-                if [.brush, .eraser].contains(session.tool), let h = st.hover {
+                if [.brush, .pencil, .eraser].contains(session.tool), let h = st.hover {
                     BrushOutline.draw(in: &ctx, at: mapping.toView(h), diameter: session.brushSize * mapping.scale,
                                       hardness: session.brushHardness)
                 }
