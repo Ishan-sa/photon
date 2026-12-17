@@ -7,10 +7,11 @@ private let P = PanelID.self
 struct WorkspaceLayoutTests {
     private var develop: WorkspaceLayout { WorkspaceLayout.builtIn(.lightroom, "Develop")! }
 
-    /// Every known panel appears exactly once across docks, floats and closed.
+    /// Every panel of the layout's mode appears exactly once across docks, floats and closed.
     private func isComplete(_ l: WorkspaceLayout) -> Bool {
         let all = l.left.panels + l.right.panels + l.floating.map(\.id) + l.closed
-        return all.count == PanelID.all.count && Set(all) == Set(PanelID.all)
+        let known = PanelID.panels(for: l.mode)
+        return all.count == known.count && Set(all) == Set(known)
     }
 
     @Test func builtInsAreCompleteAndDistinct() {
@@ -37,6 +38,38 @@ struct WorkspaceLayoutTests {
         let minimal = WorkspaceLayout.builtIn(.lightroom, "Minimal")!
         #expect(minimal.right.panels.contains(P.basic) && minimal.right.panels.contains(P.histogram))
         #expect(!minimal.filmstripVisible)
+    }
+
+    @Test func photoshopModeHasNoLightroomPanels() {
+        #expect(Set(PanelID.photoshop) == [P.histogram, P.properties, P.layers, P.adjustments, P.history])
+        for b in WorkspaceLayout.builtIns where b.mode == .photoshop {
+            let ids = b.layout.left.panels + b.layout.right.panels + b.layout.floating.map(\.id) + b.layout.closed
+            #expect(ids.allSatisfy { PanelID.photoshop.contains($0) }, "\(b.name)")
+            #expect(!b.layout.filmstripVisible && b.layout.toolBarVisible)
+        }
+        // Photography adds the histogram
+        #expect(WorkspaceLayout.builtIn(.photoshop, "Photography")!.right.panels.first == P.histogram)
+        // Lightroom keeps every panel
+        #expect(PanelID.panels(for: .lightroom) == PanelID.all)
+    }
+
+    @Test func savedPhotoshopWorkspacesDropLightroomPanels() throws {
+        // a Photoshop layout saved before the modes had their own panels
+        var old = WorkspaceLayout(mode: .photoshop, left: DockLayout(panels: [P.presets, P.toneCurve, P.hsl]),
+                                  right: DockLayout(panels: [P.histogram, P.basic, P.layers, P.history]))
+        old.collapsed = [P.calibration, P.layers]
+        var s = WorkspaceStore(mode: .photoshop)
+        s.states[WorkspaceStore.key(.photoshop, "Essentials")] = old
+        s.custom = [CustomWorkspace(mode: .photoshop, name: "Mine", layout: old)]
+        let back = try WorkspaceStore.decoded(s.encoded())
+        for l in [back.layout(.photoshop, "Essentials"), back.custom[0].layout, back.layout(.photoshop, "Mine")] {
+            #expect(l.left.panels.isEmpty)
+            #expect(l.right.panels == [P.histogram, P.layers, P.history])
+            #expect(l.collapsed == [P.layers])
+            #expect(isComplete(l))
+        }
+        // Lightroom layouts keep theirs
+        #expect(back.layout(.lightroom, "Develop").right.panels.contains(P.basic))
     }
 
     @Test func reorderWithinADock() {

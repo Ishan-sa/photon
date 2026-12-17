@@ -53,6 +53,16 @@ public enum PanelID {
 
     /// The panels about colour (the Color workspace leads with these).
     public static let color = [toneCurve, hsl, pointColor, colorGrading, calibration]
+
+    /// Photoshop mode's panels. There Properties, Layers, Adjustments and History are the
+    /// document's own; Camera Raw sliders only live in Filter ▸ Camera Raw Filter.
+    public static let photoshop = [histogram, properties, layers, adjustments, history]
+
+    /// Panels that exist only in Lightroom mode (the Develop sliders, presets, snapshots…).
+    public static let lightroomOnly = all.filter { !photoshop.contains($0) }
+
+    /// The panels a mode lists in its docks, Window menu and workspaces.
+    public static func panels(for mode: WorkspaceMode) -> [String] { mode == .photoshop ? photoshop : all }
 }
 
 /// A window frame in screen points (bottom-left origin, like AppKit).
@@ -281,7 +291,10 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
     }
 
     /// Every known panel exactly once; unknown ids dropped, new ones closed; widths in range.
-    public func normalized(known: [String] = PanelID.all) -> WorkspaceLayout {
+    /// `known` defaults to the layout's mode's panels, so a Photoshop workspace saved before the
+    /// modes had their own panels loses its Lightroom-only ones.
+    public func normalized(known: [String]? = nil) -> WorkspaceLayout {
+        let known = known ?? PanelID.panels(for: mode)
         var l = self
         var seen = Set<String>()
         func keep(_ id: String) -> Bool { known.contains(id) && seen.insert(id).inserted }
@@ -360,13 +373,12 @@ public extension WorkspaceLayout {
                 toolBar: false, filmstrip: true)),
             BuiltInWorkspace(mode: .lightroom, name: "Minimal", layout: make(
                 .lightroom, right: [P.histogram, P.layerProperties, P.basic], rightWidth: 280, toolBar: false, filmstrip: false)),
-            // Photoshop: layers and tools
+            // Photoshop: documents, layers and tools; no Camera Raw sliders anywhere
             BuiltInWorkspace(mode: .photoshop, name: "Essentials", layout: make(
                 .photoshop, right: [P.properties, P.layers, P.adjustments, P.history], toolBar: true, filmstrip: false)),
             BuiltInWorkspace(mode: .photoshop, name: "Photography", layout: make(
-                .photoshop, left: [P.presets] + P.color,
-                right: [P.histogram, P.properties, P.layers, P.adjustments, P.history],
-                collapsed: [P.calibration], toolBar: true, filmstrip: false)),
+                .photoshop, right: [P.histogram, P.properties, P.layers, P.adjustments, P.history],
+                collapsed: [P.adjustments], toolBar: true, filmstrip: false)),
             BuiltInWorkspace(mode: .photoshop, name: "Retouch", layout: make(
                 .photoshop, right: [P.layers, P.properties, P.history], rightWidth: 270,
                 collapsed: [P.history], toolBar: true, filmstrip: false)),
@@ -438,7 +450,9 @@ public struct WorkspaceStore: Codable, Equatable, Sendable {
     }
 
     public func layout(_ mode: WorkspaceMode, _ name: String) -> WorkspaceLayout {
-        (states[Self.key(mode, name)] ?? defaults(mode, name)).normalized()
+        var l = states[Self.key(mode, name)] ?? defaults(mode, name)
+        l.mode = mode
+        return l.normalized()
     }
 
     /// The layout on screen. Setting it saves into the active workspace.
@@ -500,6 +514,25 @@ public struct WorkspaceStore: Codable, Equatable, Sendable {
     }
 
     public static func decoded(_ data: Data) throws -> WorkspaceStore {
-        try JSONDecoder().decode(WorkspaceStore.self, from: data)
+        try JSONDecoder().decode(WorkspaceStore.self, from: data).migrated()
+    }
+
+    /// Saved workspaces keep only their mode's panels (Photoshop workspaces from before the modes
+    /// had their own panels lose Basic, Tone Curve, Presets…).
+    public func migrated() -> WorkspaceStore {
+        var s = self
+        s.custom = custom.map { c in
+            var c = c
+            c.layout.mode = c.mode
+            c.layout = c.layout.normalized()
+            return c
+        }
+        for (key, l) in states {
+            guard let m = key.split(separator: ":", maxSplits: 1).first.flatMap({ WorkspaceMode(rawValue: String($0)) }) else { continue }
+            var l = l
+            l.mode = m
+            s.states[key] = l.normalized()
+        }
+        return s
     }
 }
