@@ -1,0 +1,121 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// File ▸ Export ▸ Export As… (⌥⇧⌘W): the flattened document as JPEG, PNG, TIFF or HEIC.
+struct DocExportSheet: View {
+    @Bindable var doc: DocumentModel
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("ps.exportOptions") private var optionsData = Data()
+    @State private var options = ExportOptions()
+    @State private var running = false
+    @State private var problem: String?
+    @State private var done: (url: URL, size: CGSize)?
+
+    private var outputSize: CGSize { options.targetSize(for: doc.document.size) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Export As").font(.title2.bold())
+            if let done { summary(done) } else { form }
+        }
+        .padding(22)
+        .frame(width: 480)
+        .onAppear {
+            if let o = try? JSONDecoder().decode(ExportOptions.self, from: optionsData) { options = o }
+            options.watermark = nil
+            options.suffix = ""
+        }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Form {
+                Section {
+                    Picker("Format", selection: $options.format) {
+                        ForEach(ExportOptions.Format.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    if options.format.isLossy {
+                        LabeledContent("Quality") {
+                            HStack {
+                                Slider(value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0) }), in: 40...100, step: 1)
+                                Text("\(options.quality)").monospacedDigit().frame(width: 30)
+                            }
+                        }
+                        Toggle("Limit file size", isOn: Binding(get: { options.maxKB != nil }, set: { options.maxKB = $0 ? 2000 : nil }))
+                        if let kb = options.maxKB {
+                            LabeledContent("Max size") {
+                                HStack {
+                                    TextField("", value: Binding(get: { kb }, set: { options.maxKB = max(50, $0) }), format: .number).frame(width: 70)
+                                    Text("KB").foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(options.format == .png || options.format == .tiff ? "Transparent areas stay transparent." : "")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Picker("Colour", selection: $options.colorProfile) {
+                        ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                }
+                Section {
+                    Picker("Size", selection: $options.resize) {
+                        ForEach(ExportOptions.Resize.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    if options.resize != .original {
+                        LabeledContent("Pixels") {
+                            TextField("", value: $options.resizeValue, format: .number.grouping(.never)).frame(width: 80)
+                        }
+                    }
+                    LabeledContent("Image size") {
+                        Text("\(Int(outputSize.width)) × \(Int(outputSize.height)) px").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .frame(height: options.format.isLossy ? 330 : 280)
+            if let problem { Text(problem).foregroundStyle(.red).font(.caption) }
+            HStack {
+                if running { ProgressView().controlSize(.small); Text("Exporting…").font(.caption) }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(running)
+                Button("Export…") { export() }.keyboardShortcut(.defaultAction).disabled(running)
+            }
+        }
+    }
+
+    private func summary(_ d: (url: URL, size: CGSize)) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Exported “\(d.url.lastPathComponent)” (\(Int(d.size.width)) × \(Int(d.size.height)) px).", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+            HStack {
+                Spacer()
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.url]) }
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
+    private func export() {
+        optionsData = (try? JSONEncoder().encode(options)) ?? Data()
+        let p = NSSavePanel()
+        p.allowedContentTypes = [options.format.utType]
+        p.nameFieldStringValue = doc.title + "." + options.format.fileExtension
+        p.directoryURL = DocumentSession.shared.defaultDirectory(for: doc)
+        p.canCreateDirectories = true
+        guard p.runModal() == .OK, let url = p.url else { return }
+        let document = doc.document, renderer = doc.renderer, options = options
+        running = true
+        problem = nil
+        Task {
+            switch await DocExporter.export(document, renderer: renderer, options: options, to: url) {
+            case .success(let size): done = (url, size)
+            case .failure(let e): problem = e.localizedDescription
+            }
+            running = false
+        }
+    }
+}

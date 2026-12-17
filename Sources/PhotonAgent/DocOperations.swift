@@ -1,0 +1,908 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+import PhotonCore
+
+/// Photoshop-mode documents (`.photon` packages) for agents: the operations behind
+/// `photon-cli doc …` and the `photon_doc_*` MCP tools.
+///
+/// Every write saves `document.json` (and a fresh `preview.jpg`), so a document open in the app
+/// reloads with the change. Layers are named by id, exact name, or `#n` in Layers-panel order
+/// (`#1` is the top row; a group's rows follow it).
+public enum DocOperations {
+    /// Long edge of the preview.jpg written after each change.
+    static let previewEdge: CGFloat = 640
+
+    // MARK: Opening and saving
+
+    /// A document named by an agent: its package and what's in it.
+    struct Doc {
+        let package: DocumentPackage
+        var doc: PhotonDocument
+        var url: URL { package.directory }
+    }
+
+    static func open(_ a: Arguments, _ key: String = "doc") throws -> Doc {
+        let url = Operations.path(try a.string(key))
+        guard FileManager.default.fileExists(atPath: url.path) else { throw AgentError.notFound("No document at \(url.path).") }
+        guard DocumentPackage.isDocument(url) else {
+            throw AgentError.badArgument("\(url.lastPathComponent) isn't a Photon document (a .photon package). Make one with doc new.")
+        }
+        let p = DocumentPackage(directory: url)
+        do { return Doc(package: p, doc: try p.read()) } catch { throw AgentError.badArgument(error.localizedDescription) }
+    }
+
+    /// Writes document.json and refreshes preview.jpg.
+    static func save(_ d: Doc) throws {
+        try d.package.write(d.doc, preview: preview(d.package, d.doc, maxEdge: previewEdge, flatten: true))
+    }
+
+    /// The composite as a CGImage, long edge at most `maxEdge` (nil = full size). `flatten` puts it on white.
+    static func preview(_ p: DocumentPackage, _ doc: PhotonDocument, maxEdge: CGFloat?, flatten: Bool) -> CGImage? {
+        let long = CGFloat(max(doc.canvas.width, doc.canvas.height))
+        let scale = maxEdge.map { min(1, $0 / long) } ?? 1
+        let r = DocumentRenderer(package: p)
+        var img = r.render(doc, scale: scale)
+        let extent = CGRect(x: 0, y: 0, width: (CGFloat(doc.canvas.width) * scale).rounded(), height: (CGFloat(doc.canvas.height) * scale).rounded())
+        img = img.cropped(to: extent)
+        if flatten { img = img.composited(over: CIImage(color: .white).cropped(to: extent)) }
+        return r.cgImage(img, colorSpace: doc.canvas.colorSpace)
+    }
+
+    // MARK: Addressing layers
+
+    struct Row { let layer: DocLayer; let index: Int; let depth: Int; let parent: UUID? }
+
+    /// Layers-panel order: top row first, a group followed by its children (top first).
+    static func rows(_ doc: PhotonDocument) -> [Row] {
+        var out: [Row] = []
+        func walk(_ ls: [DocLayer], _ depth: Int, _ parent: UUID?) {
+            for l in ls.reversed() {
+                out.append(Row(layer: l, index: out.count + 1, depth: depth, parent: parent))
+                if l.isGroup { walk(l.children, depth + 1, l.id) }
+            }
+        }
+        walk(doc.layers, 0, nil)
+        return out
+    }
+
+    /// A layer by id, exact name (then a unique case-insensitive name), or `#n` (top = #1).
+    static func resolve(_ doc: PhotonDocument, _ ref: String) throws -> DocLayer {
+        let r = ref.trimmingCharacters(in: .whitespaces)
+        let all = rows(doc)
+        if r.hasPrefix("#"), let n = Int(r.dropFirst()) {
+            guard (1...max(1, all.count)).contains(n), all.indices.contains(n - 1) else {
+                throw AgentError.notFound("No layer #\(n): the document has \(all.count) (#1 is the top row).")
+            }
+            return all[n - 1].layer
+        }
+        if let l = all.first(where: { $0.layer.id.uuidString.caseInsensitiveCompare(r) == .orderedSame }) { return l.layer }
+        var named = all.filter { $0.layer.name == r }
+        if named.isEmpty { named = all.filter { $0.layer.name.caseInsensitiveCompare(r) == .orderedSame } }
+        if named.count == 1 { return named[0].layer }
+        if named.isEmpty {
+            throw AgentError.notFound("No layer “\(r)”. Name it by id, exact name or #n (top = #1); doc info lists them.")
+        }
+        throw AgentError.badArgument("Several layers are called “\(r)” (\(named.map { "#\($0.index)" }.joined(separator: ", "))); use #n or the id.")
+    }
+
+    static func isDescendant(_ id: UUID, of ancestor: UUID, in doc: PhotonDocument) -> Bool {
+        var cur = doc.location(of: id)?.parent
+        while let p = cur { if p == ancestor { return true }; cur = doc.location(of: p)?.parent }
+        return false
+    }
+
+    // MARK: Describing
+
+    static func hex(_ c: RGB) -> String {
+        func b(_ v: Double) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", b(c.r), b(c.g), b(c.b))
+    }
+
+    /// `#rrggbb`, `#rgb`, `rrggbb`, white or black.
+    static func color(_ s: String) throws -> RGB {
+        let t = s.trimmingCharacters(in: .whitespaces).lowercased()
+        if t == "white" { return .white }
+        if t == "black" { return .black }
+        var h = t.hasPrefix("#") ? String(t.dropFirst()) : t
+        if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { throw AgentError.badArgument("“\(s)” isn't a colour: write #rrggbb.") }
+        return RGB(Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
+    }
+
+    static func r2(_ v: Double) -> JSON { .number((v * 100).rounded() / 100) }
+    static func rect(_ r: CGRect) -> JSON { [r2(r.minX), r2(r.minY), r2(r.width), r2(r.height)] }
+
+    static func kindName(_ c: LayerContent) -> String {
+        switch c {
+        case .image: "image"
+        case .paint: "paint"
+        case .adjustment: "adjustment"
+        case .fill: "fill"
+        case .text: "text"
+        case .shape: "shape"
+        case .group: "group"
+        }
+    }
+
+    /// Canvas px bounds of a layer: its transformed content, or the canvas for full-canvas kinds.
+    static func bounds(_ l: DocLayer, _ doc: PhotonDocument) -> CGRect? {
+        if case .text(let t) = l.content, t.boxWidth == nil { return nil }   // point text: measured by the renderer
+        if let t = l.content.transform { return t.bounds(content: l.contentSize(canvas: doc.canvas)) }
+        return CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)
+    }
+
+    /// One layer as JSON (children nested for groups). `full` adds develop settings and paths.
+    static func describe(_ l: DocLayer, _ doc: PhotonDocument, index: [UUID: Int], full: Bool = false) throws -> JSON {
+        var o: [String: JSON] = [
+            "index": .number(Double(index[l.id] ?? 0)), "id": .string(l.id.uuidString), "name": .string(l.name),
+            "kind": .string(kindName(l.content)), "kindLabel": .string(l.kindLabel),
+            "visible": .bool(l.visible), "opacity": r2(l.opacity), "fill": r2(l.fill), "blend": .string(l.blend.rawValue),
+            "clipped": .bool(l.clipped),
+        ]
+        if l.isBackground { o["background"] = true }
+        if l.locks.any { o["locks"] = try JSON(encoding: l.locks) }
+        if l.colorLabel != .none { o["colorLabel"] = .string(l.colorLabel.rawValue) }
+        if let m = l.mask {
+            o["mask"] = ["spec": .string(MaskSpec.describe(m.mask)), "enabled": .bool(m.enabled), "linked": .bool(m.linked),
+                         "feather": r2(m.feather), "density": r2(m.mask.density)]
+        }
+        if let v = l.vectorMask {
+            o["vectorMask"] = ["bounds": rect(v.path.bounds), "points": .number(Double(v.path.subpaths.map(\.nodes.count).reduce(0, +))),
+                               "enabled": .bool(v.enabled), "linked": .bool(v.linked), "invert": .bool(v.invert), "feather": r2(v.feather)]
+        }
+        if !l.styles.isEmpty { o["styles"] = .number(Double(l.styles.count)) }
+        if let t = l.content.transform {
+            o["transform"] = ["x": r2(t.x), "y": r2(t.y), "scaleX": .number((t.scaleX * 10000).rounded() / 10000),
+                              "scaleY": .number((t.scaleY * 10000).rounded() / 10000), "rotation": r2(t.rotation)]
+        }
+        if let b = bounds(l, doc) { o["bounds"] = rect(b) }
+        switch l.content {
+        case .image(let i):
+            o["image"] = ["asset": .string(i.assetID), "originalName": i.originalName.map { .string($0) } ?? .null,
+                          "pixelWidth": .number(Double(i.pixelWidth)), "pixelHeight": .number(Double(i.pixelHeight)),
+                          "edited": .bool(!i.settings.isDefault), "erased": .number(Double(i.erase.count))]
+            if full { o["develop"] = try JSON(encoding: i.settings) }
+        case .paint(let p):
+            o["paint"] = ["strokes": .number(Double(p.strokes.count)), "fills": .number(Double(p.fills.count)),
+                          "bitmap": .bool(p.bitmapAssetID != nil)]
+        case .adjustment(let a):
+            o["adjustment"] = .string(a.kind.rawValue)
+            o["params"] = try Operations.payload(of: a).payload
+        case .fill(let f):
+            switch f.kind {
+            case .solid(let c): o["color"] = .string(hex(c))
+            case .gradient(let g): o["gradient"] = try JSON(encoding: g)
+            }
+        case .text(let t):
+            o["text"] = .string(t.plainText)
+        case .shape(let s):
+            o["shapeBounds"] = rect(s.path.bounds)
+        case .group(let g):
+            o["passThrough"] = .bool(g.passThrough)
+            o["children"] = .array(try g.children.reversed().map { try describe($0, doc, index: index, full: full) })
+        }
+        if full, let v = l.vectorMask { o["vectorMaskPath"] = try JSON(encoding: v.path) }
+        if full, let m = l.mask { o["maskObject"] = try JSON(encoding: m.mask) }
+        return .object(o)
+    }
+
+    static func indexMap(_ doc: PhotonDocument) -> [UUID: Int] {
+        Dictionary(rows(doc).map { ($0.layer.id, $0.index) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// The stack as short lines, for results: "#1 Curves (adjustment)", children indented.
+    static func stack(_ doc: PhotonDocument) -> JSON {
+        .array(rows(doc).map { r in
+            let l = r.layer
+            var s = String(repeating: "  ", count: r.depth) + "#\(r.index) \(l.name) (\(kindName(l.content)))"
+            if !l.visible { s += " hidden" }
+            if l.clipped { s += " clipped" }
+            if l.mask != nil { s += " masked" }
+            return .string(s)
+        })
+    }
+
+    static func result(_ d: Doc, _ fields: [String: JSON], layer: UUID? = nil) throws -> ToolOutput {
+        var o = fields
+        o["doc"] = .string(d.url.path)
+        o["canvas"] = canvasJSON(d.doc.canvas)
+        o["stack"] = stack(d.doc)
+        if let id = layer, let l = d.doc.layer(id) { o["layer"] = try describe(l, d.doc, index: indexMap(d.doc)) }
+        return ToolOutput(.object(o))
+    }
+
+    static func canvasJSON(_ c: DocCanvas) -> JSON {
+        ["width": .number(Double(c.width)), "height": .number(Double(c.height)), "ppi": .number(c.ppi), "colorSpace": .string(c.colorSpace.rawValue)]
+    }
+
+    // MARK: doc new
+
+    static func new(_ a: Arguments) throws -> ToolOutput {
+        let from = try a.optString("from")
+        var out: URL
+        if let p = try a.optString("doc") { out = Operations.path(p) }
+        else if let from {
+            out = DocumentFactory.documentURL(besides: try PhotoRef.resolve(from).master)
+        } else { throw AgentError.badArgument("Name the new document (e.g. poster.photon), or give “from” a photo.") }
+        if out.pathExtension.lowercased() != DocumentPackage.pathExtension { out = out.appendingPathExtension(DocumentPackage.pathExtension) }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: out.path) {
+            guard try a.bool("replace") else { throw AgentError.badArgument("\(out.path) already exists; pass replace to start it over (the old one goes to the Trash).") }
+            try fm.trashItem(at: out, resultingItemURL: nil)
+        }
+        let package = DocumentPackage(directory: out)
+        var doc: PhotonDocument
+        var note: String?
+        if let from {
+            for k in ["width", "height", "background", "ppi", "preset"] where a.has(k) {
+                throw AgentError.badArgument("“\(k)” doesn't go with “from”: the document takes the photo's size.")
+            }
+            let ref = try PhotoRef.resolve(from)
+            do { doc = try DocumentFactory.fromPhoto(ref.master, settings: try ref.settings(), into: package) } catch {
+                try? fm.removeItem(at: out)
+                throw AgentError.badArgument("Couldn't make a document from \(ref.master.lastPathComponent): \(error.localizedDescription)")
+            }
+            note = ref.note
+        } else {
+            var w = try a.optInt("width"), h = try a.optInt("height")
+            var ppi = try a.optDouble("ppi")
+            if let name = try a.optString("preset") {
+                guard let p = DocumentPreset.all.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+                    throw AgentError.badArgument("No preset “\(name)”. Use \(DocumentPreset.all.map(\.name).joined(separator: ", ")).")
+                }
+                w = w ?? p.width; h = h ?? p.height; ppi = ppi ?? p.ppi
+            }
+            guard let w, let h else { throw AgentError.badArgument("Give width and height (px), a preset, or “from” a photo.") }
+            guard (1...30000).contains(w), (1...30000).contains(h) else { throw AgentError.badArgument("width and height are 1…30000 px.") }
+            if let ppi, !(1...10000).contains(ppi) { throw AgentError.badArgument("ppi is 1…10000.") }
+            let bg = try a.optString("background") ?? "white"
+            var background = DocumentBackground.white, c = RGB.white
+            switch bg.lowercased() {
+            case "white": background = .white
+            case "black": background = .black; c = .black
+            case "transparent", "none": background = .transparent
+            default: background = .color; c = try color(bg)
+            }
+            let space: DocColorSpace = try a.optString("color_space").map { s in
+                guard let v = DocColorSpace.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(s) == .orderedSame || ($0 == .displayP3 && s.lowercased() == "p3") }) else {
+                    throw AgentError.badArgument("“color_space” is sRGB or displayP3.")
+                }
+                return v
+            } ?? .sRGB
+            doc = DocumentFactory.blank(width: w, height: h, ppi: ppi ?? 300, background: background, color: c, colorSpace: space)
+        }
+        let d = Doc(package: package, doc: doc)
+        try save(d)
+        var o: [String: JSON] = ["created": true]
+        if let note { o["note"] = .string(note) }
+        return try result(d, o)
+    }
+
+    // MARK: doc info
+
+    static func info(_ a: Arguments) throws -> ToolOutput {
+        let d = try open(a)
+        let idx = indexMap(d.doc)
+        if let ref = try a.optString("layer") {
+            let l = try resolve(d.doc, ref)
+            return ToolOutput(["doc": .string(d.url.path), "layer": try describe(l, d.doc, index: idx, full: true)])
+        }
+        var o: [String: JSON] = [
+            "doc": .string(d.url.path), "canvas": canvasJSON(d.doc.canvas),
+            "layerCount": .number(Double(d.doc.allLayers.count)),
+            "layers": .array(try d.doc.layers.reversed().map { try describe($0, d.doc, index: idx) }),
+        ]
+        if let s = d.doc.source { o["source"] = .string(s) }
+        if !d.doc.guides.isEmpty { o["guides"] = try JSON(encoding: d.doc.guides) }
+        if !d.doc.savedSelections.isEmpty { o["savedSelections"] = .array(d.doc.savedSelections.map { .string($0.name) }) }
+        o["note"] = "Layers are top first; index is the #n to name a layer by (Layers-panel order, a group's children after it). Bounds and transforms are canvas px, top-left origin."
+        return ToolOutput(.object(o))
+    }
+
+    // MARK: doc add-layer
+
+    /// A name like Photoshop's "Group 1", "Color Fill 2".
+    static func numbered(_ doc: PhotonDocument, _ base: String) -> String {
+        let names = Set(doc.allLayers.map(\.name))
+        var n = 1
+        while names.contains("\(base) \(n)") { n += 1 }
+        return "\(base) \(n)"
+    }
+
+    static func blend(_ s: String) throws -> BlendMode {
+        guard let b = BlendMode(rawValue: s) ?? BlendMode.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(s) == .orderedSame }) else {
+            throw AgentError.badArgument("Unknown blend “\(s)”. Use \(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")) (passThrough for groups).")
+        }
+        return b
+    }
+
+    static func addLayer(_ a: Arguments) throws -> ToolOutput {
+        var d = try open(a)
+        let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape"].filter { a.has($0) && (a.raw[$0]?.bool != false) }
+        guard kinds.count == 1 else {
+            throw AgentError.badArgument(kinds.isEmpty ? "Say what to add: image <file>, adjustment <kind>, fill <#hex>, paint or group."
+                                                       : "Add one kind at a time (got \(kinds.joined(separator: ", "))).")
+        }
+        var layer: DocLayer
+        var notes: [String] = []
+        switch kinds[0] {
+        case "image":
+            let p = try a.string("image")
+            var file = Operations.path(p)
+            var settings: EditSettings?
+            if let ref = try? PhotoRef.resolve(p) {
+                file = ref.master
+                let e = try ref.settings()
+                if !e.isDefault { settings = e; notes.append("The image keeps its Photon edits (\(ref.id.lastPathComponent)'s sidecar); change them with doc set develop.<setting>.") }
+                if let n = ref.note { notes.append(n) }
+            } else if !FileManager.default.fileExists(atPath: file.path) {
+                throw AgentError.notFound("No file at \(file.path).")
+            }
+            do { layer = try DocumentFactory.imageLayer(for: file, canvas: d.doc.canvas, into: d.package, settings: settings) } catch {
+                throw AgentError.badArgument("Couldn't place \(file.lastPathComponent): \(error.localizedDescription)")
+            }
+        case "adjustment":
+            let k = try a.string("adjustment")
+            guard let kind = Adjustment.Kind(rawValue: k) ?? Adjustment.Kind.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(k) == .orderedSame }),
+                  kind != .retouch else {
+                throw AgentError.badArgument("Unknown adjustment “\(k)”. Use one of \(Adjustment.Kind.allCases.filter { $0 != .retouch }.map(\.rawValue).joined(separator: ", ")).")
+            }
+            layer = DocLayer(.adjustment(try Operations.adjustment(kind.defaultAdjustment, params: a.raw["params"])))
+            layer.name = d.doc.uniqueName(kind.label)
+        case "fill":
+            layer = DocLayer(.fill(FillContent(.solid(try color(try a.string("fill"))))))
+            layer.name = numbered(d.doc, "Color Fill")
+        case "group":
+            layer = DocLayer(.group(GroupContent()))
+            layer.name = numbered(d.doc, "Group")
+        case "paint":
+            let c = d.doc.canvas
+            layer = DocLayer(.paint(PaintContent(width: c.width, height: c.height, transform: .centred(in: c))))
+            layer.name = d.doc.nextLayerName()
+        default:
+            throw AgentError.badArgument("\(kinds[0].capitalized) layers come with phase 3 of Photoshop mode (the type and shape tools); they can't be added yet.")
+        }
+        if kinds[0] != "adjustment", a.has("params") { throw AgentError.badArgument("“params” goes with an adjustment layer.") }
+        if let n = try a.optString("name") { layer.name = n }
+        if let o = try a.optDouble("opacity") { try Operations.checkRange("opacity", o, 0...1); layer.opacity = o }
+        if let b = try a.optString("blend") {
+            if b == "passThrough" {
+                guard layer.isGroup else { throw AgentError.badArgument("Pass Through is for groups.") }
+            } else {
+                layer.blend = try blend(b)
+                if case .group(var g) = layer.content { g.passThrough = false; layer.content = .group(g) }
+            }
+        }
+        layer.clipped = try a.bool("clipped")
+
+        let above = try a.optString("above").map { try resolve(d.doc, $0) }
+        let group = try a.optString("in_group").map { try resolve(d.doc, $0) }
+        if let group, !group.isGroup { throw AgentError.badArgument("“\(group.name)” isn't a group.") }
+        if let above, let group, d.doc.location(of: above.id)?.parent != group.id {
+            throw AgentError.badArgument("“\(above.name)” isn't in “\(group.name)”; give one of above / in_group.")
+        }
+        d.doc.insert(layer, above: above?.id, inGroup: group?.id)
+        try save(d)
+        var o: [String: JSON] = ["added": .string(layer.id.uuidString)]
+        if !notes.isEmpty { o["notes"] = .array(notes.map { .string($0) }) }
+        return try result(d, o, layer: layer.id)
+    }
+
+    // MARK: doc set
+
+    /// Keys of DocLayer that `set` may reach by path (content has its own keys).
+    static let layerKeys = ["name", "visible", "opacity", "fill", "blend", "clipped", "locks", "colorLabel", "isBackground", "mask", "vectorMask"]
+    static let keyAliases = ["background": "isBackground", "label": "colorLabel", "hidden": "visible"]
+
+    static func percent(_ v: JSON) -> JSON {
+        if let s = v.string, s.hasSuffix("%"), let n = Double(s.dropLast()) { return .number(n / 100) }
+        return v
+    }
+
+    static func set(_ a: Arguments) throws -> ToolOutput {
+        var d = try open(a)
+        var l = try resolve(d.doc, try a.string("layer"))
+        let sets = try Operations.assignments(a)
+        guard !sets.isEmpty else { throw AgentError.badArgument("Give key=value pairs, e.g. opacity=0.5 blend=multiply transform.x=400 develop.exposure=0.3.") }
+        var develop: [(String, JSON)] = [], params: JSON = .object([:])
+        var transform: JSON?
+        var tree = try JSON(encoding: l)
+        var leaves: [[String]] = []
+        var notes: [String] = []
+        for (rawKey, rawValue) in sets {
+            var parts = rawKey.trimmingCharacters(in: .whitespaces).split(separator: ".").map(String.init)
+            guard let head = parts.first else { throw AgentError.badArgument("Empty key.") }
+            var v = rawValue
+            switch head {
+            case "develop":
+                guard case .image = l.content else { throw AgentError.badArgument("develop.* is for image layers; “\(l.name)” is a \(l.kindLabel).") }
+                guard parts.count > 1 else { throw AgentError.badArgument("Write develop.<setting>, e.g. develop.exposure=0.3 or develop.light.contrast=20.") }
+                develop.append((parts.dropFirst().joined(separator: "."), v))
+            case "params", "adjustment":
+                guard case .adjustment = l.content else { throw AgentError.badArgument("params.* is for adjustment layers; “\(l.name)” is a \(l.kindLabel).") }
+                if parts.count == 1 {
+                    guard let o = try Operations.objectArgument(v, "params") else { throw AgentError.badArgument("params needs a JSON object.") }
+                    params = params.merging(o)
+                } else {
+                    var patch = v
+                    for k in parts.dropFirst().reversed() { patch = .object([k: patch]) }
+                    params = params.merging(patch)
+                }
+            case "transform":
+                guard let t = l.content.transform else {
+                    throw AgentError.badArgument("“\(l.name)” has no transform (\(l.kindLabel)s cover the whole canvas).")
+                }
+                var tj = try transform ?? JSON(encoding: t)
+                let rest = Array(parts.dropFirst())
+                if rest.isEmpty {
+                    guard let o = v.object else { throw AgentError.badArgument("transform needs an object, or write transform.x=…") }
+                    try tj.checkKeys(of: .object(o)); tj = tj.merging(.object(o))
+                } else {
+                    guard rest.count == 1, ["x", "y", "scaleX", "scaleY", "rotation"].contains(rest[0]) else {
+                        throw AgentError.badArgument("Transform keys are transform.x, transform.y (centre, canvas px), transform.scaleX, transform.scaleY (1 = 100%, negative flips) and transform.rotation (degrees).")
+                    }
+                    guard let n = v.number ?? percent(v).number.map({ $0 }) else { throw AgentError.badArgument("\(rawKey) must be a number.") }
+                    tj = try tj.setting(rest, to: .number(n))
+                }
+                transform = tj
+            case "passThrough", "collapsed":
+                guard case .group(var g) = l.content else { throw AgentError.badArgument("\(head) is for groups.") }
+                guard let b = v.bool else { throw AgentError.badArgument("\(head) is true or false.") }
+                if head == "passThrough" { g.passThrough = b } else { g.collapsed = b }
+                l.content = .group(g)
+            case "color":
+                guard case .fill = l.content else { throw AgentError.badArgument("color is for fill layers.") }
+                guard let s = v.string else { throw AgentError.badArgument("color is #rrggbb.") }
+                l.content = .fill(FillContent(.solid(try color(s))))
+            default:
+                if let alias = keyAliases[head] {
+                    parts[0] = alias
+                    if head == "hidden", let b = v.bool { v = .bool(!b) }
+                }
+                let key = parts[0]
+                guard layerKeys.contains(key) else {
+                    throw AgentError.badArgument("Unknown key “\(rawKey)”. Use name, visible, opacity, fill, blend, clipped, transform.x/y/scaleX/scaleY/rotation, locks.position (…transparency, pixels, all), colorLabel, mask.enabled/linked/feather/density/invert, vectorMask.enabled/invert/feather/density, passThrough and collapsed (groups), color (fill layers), develop.<setting> (image layers) or params.<field> (adjustment layers).")
+                }
+                if key == "name" { v = .string(v.string ?? (v.number.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? rawValue.serialized())) }
+                if key == "opacity" || key == "fill" { v = percent(v); if let n = v.number { try Operations.checkRange(key, n, 0...1) } }
+                if key == "blend", let s = v.string {
+                    if s == "passThrough" {
+                        guard case .group(var g) = l.content else { throw AgentError.badArgument("Pass Through is for groups.") }
+                        g.passThrough = true; l.content = .group(g)
+                        continue
+                    }
+                    v = .string(try blend(s).rawValue)
+                    if case .group(var g) = l.content, g.passThrough {
+                        g.passThrough = false; l.content = .group(g)
+                        notes.append("“\(l.name)” is no longer Pass Through: its blend mode now applies to the group as a whole.")
+                    }
+                }
+                if key == "colorLabel", let s = v.string, LayerColorLabel(rawValue: s) == nil {
+                    throw AgentError.badArgument("colorLabel is one of \(LayerColorLabel.allCases.map(\.rawValue).joined(separator: ", ")).")
+                }
+                if key == "mask", parts.count > 1 {
+                    guard l.mask != nil else { throw AgentError.badArgument("“\(l.name)” has no layer mask; add one with doc mask.") }
+                    // Mask's own fields sit one level down
+                    if ["invert", "density"].contains(parts[1]) { parts.insert("mask", at: 1) }
+                    if parts.last == "density" || parts.last == "feather" { v = percent(v) }
+                    if parts.last == "density", let n = v.number { try Operations.checkRange("mask.density", n, 0...1) }
+                    if parts.last == "feather", let n = v.number { try Operations.checkRange("mask.feather", n, 0...1000) }
+                }
+                if key == "vectorMask", parts.count > 1 {
+                    guard l.vectorMask != nil else { throw AgentError.badArgument("“\(l.name)” has no vector mask; add one with doc vector-mask.") }
+                    if parts.last == "density", let n = v.number { try Operations.checkRange("vectorMask.density", n, 0...1) }
+                }
+                if key == "mask" || key == "vectorMask", parts.count == 1 {
+                    throw AgentError.badArgument("Change masks with doc mask / doc vector-mask, or a field such as mask.enabled=false.")
+                }
+                tree = try tree.setting(parts, to: v, shown: rawKey)
+                if v.object == nil && v.array == nil { leaves.append(parts) }
+            }
+        }
+        // plain layer fields, decoded and checked: the decoder falls back quietly on wrong types
+        if !leaves.isEmpty {
+            var o = tree.object ?? [:]
+            o["content"] = try JSON(encoding: l.content)
+            tree = .object(o)
+            let back: DocLayer
+            do { back = try tree.decode(DocLayer.self) } catch { throw AgentError.badArgument("The layer couldn't be read back: \(Operations.describe(error))") }
+            let check = try JSON(encoding: back)
+            for p in leaves where Operations.value(tree, at: p) != Operations.value(check, at: p) {
+                throw AgentError.badArgument("“\(p.joined(separator: "."))” can't be \(Operations.value(tree, at: p)?.serialized() ?? "null") (Photon read it as \(Operations.value(check, at: p)?.serialized() ?? "nothing")).")
+            }
+            l = back
+        }
+        if let tj = transform {
+            let t: LayerTransform
+            do { t = try tj.decode(LayerTransform.self) } catch { throw AgentError.badArgument("transform: \(Operations.describe(error))") }
+            guard [t.x, t.y, t.scaleX, t.scaleY, t.rotation].allSatisfy(\.isFinite), t.scaleX != 0, t.scaleY != 0 else {
+                throw AgentError.badArgument("transform values must be finite, and scales not 0.")
+            }
+            if !l.locks.canMove { notes.append("“\(l.name)” has its position locked in the app; the agent moved it anyway.") }
+            l.content.transform = t
+        }
+        if params != .object([:]), case .adjustment(let adj) = l.content {
+            l.content = .adjustment(try Operations.adjustment(adj, params: params))
+        }
+        if !develop.isEmpty, case .image(var i) = l.content {
+            i = try developImage(i, develop, package: d.package)
+            l.content = .image(i)
+        }
+        if l.isBackground && l.clipped { throw AgentError.badArgument("The Background layer can't be clipped.") }
+        d.doc.update(l.id) { $0 = l }
+        try save(d)
+        var o: [String: JSON] = [:]
+        if !notes.isEmpty { o["notes"] = .array(notes.map { .string($0) }) }
+        return try result(d, o, layer: l.id)
+    }
+
+    /// Changes an image layer's Camera Raw settings through the same setter as set_settings.
+    static func developImage(_ i: ImageContent, _ sets: [(String, JSON)], package: DocumentPackage) throws -> ImageContent {
+        var tree = try Operations.filled(try JSON(encoding: i.settings))
+        var leaves: [[String]] = []
+        for (k, v) in sets {
+            let p = try Operations.settingPath(k)
+            tree = try tree.setting(p, to: v, shown: "develop.\(k)")
+            if v.object == nil && v.array == nil { leaves.append(p) }
+        }
+        try Operations.checkRanges(tree)
+        try Operations.checkDevelopRanges(tree)
+        let e = try Operations.decodeSettings(tree, checking: leaves)
+        try Operations.validate(e)
+        var out = i
+        out.settings = e
+        // the developed size follows crop, 90° turns and the geometry transform
+        if e.crop != i.settings.crop || e.quarterTurns != i.settings.quarterTurns || e.transform != i.settings.transform {
+            let url = package.assetURL(i.assetID)
+            if let src = try? SourceImage(url: url, isRAW: PhotoScanner.rawExtensions.contains(url.pathExtension.lowercased())) {
+                let s = Pipeline.outputSize(src, e)
+                out.pixelWidth = max(1, Int(s.width)); out.pixelHeight = max(1, Int(s.height))
+            }
+        }
+        return out
+    }
+
+    // MARK: doc mask
+
+    static func mask(_ a: Arguments) throws -> ToolOutput {
+        var d = try open(a)
+        var l = try resolve(d.doc, try a.string("layer"))
+        var notes: [String] = []
+        var specs: [String] = []
+        var object: JSON?
+        if let v = a.raw["spec"], !v.isNull {
+            if v.object != nil { object = v } else { specs = try a.strings("spec") }
+        }
+        let words = specs.map { $0.lowercased() }
+        let editOnly = specs.isEmpty && object == nil
+        if words.count == 1, ["none", "remove", "delete", "clear"].contains(words[0]) {
+            guard l.mask != nil else { throw AgentError.badArgument("“\(l.name)” has no layer mask.") }
+            l.mask = nil
+        } else {
+            if l.isBackground { throw AgentError.badArgument("The Background layer can't have a mask; make it a normal layer first (doc set <doc> \"\(l.name)\" isBackground=false).") }
+            var lm: LayerMask
+            if editOnly {
+                guard let m = l.mask else { throw AgentError.badArgument("Give a mask spec: reveal, hide, \(MaskSpec.help).") }
+                lm = m
+            } else {
+                let m: Mask
+                if words.count == 1, ["reveal", "white", "all"].contains(words[0]) { m = Mask(base: 1) }
+                else if words.count == 1, ["hide", "black"].contains(words[0]) { m = Mask(base: 0) }
+                else { m = try MaskSpec.from(object ?? .array(specs.map { .string($0) }), invert: false) }
+                lm = LayerMask(m, linked: true)
+                if let old = l.mask { lm.feather = old.feather; lm.enabled = old.enabled; lm.linked = old.linked }
+                let ai = m.items.contains { item in
+                    switch item.shape { case .subject, .sky, .background, .people, .object: true; default: false }
+                }
+                if ai { notes.append("AI masks (subject, sky, background, people, object) are stored as recipes here; the app computes and freezes them into masks/ when it opens the document.") }
+            }
+            if a.has("linked") { lm.linked = try a.bool("linked") }
+            if a.has("enabled") { lm.enabled = try a.bool("enabled") }
+            if try a.bool("invert") { lm.mask.invert.toggle() }
+            if let f = try a.optDouble("feather") { try Operations.checkRange("feather", f, 0...1000); lm.feather = f }
+            if let v = try a.optDouble("density") { try Operations.checkRange("density", v, 0...1); lm.mask.density = v }
+            l.mask = lm
+            notes.append(lm.linked ? "Mask coordinates are fractions (0–1) of the layer's own content, before its transform (a linked mask moves with the layer)."
+                                   : "Mask coordinates are fractions (0–1) of the canvas (an unlinked mask stays put when the layer moves).")
+        }
+        d.doc.update(l.id) { $0 = l }
+        try save(d)
+        return try result(d, notes.isEmpty ? [:] : ["notes": .array(notes.map { .string($0) })], layer: l.id)
+    }
+
+    // MARK: doc vector-mask
+
+    /// `rect:x,y,w,h[,radius]`, `ellipse:x,y,w,h`, `polygon:x1,y1,x2,y2,…` in canvas px (or fractions).
+    static func vectorPath(_ spec: String, canvas: DocCanvas, fractions: Bool) throws -> VectorPath {
+        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+        let name = parts.first?.lowercased() ?? ""
+        let n: [Double] = try parts.count > 1 ? parts[1].split(separator: ",").map { p in
+            guard let v = Double(p.trimmingCharacters(in: .whitespaces)) else { throw AgentError.badArgument("Vector mask “\(spec)”: “\(p)” is not a number.") }
+            return v
+        } : []
+        let W = Double(canvas.width), H = Double(canvas.height)
+        func x(_ v: Double) -> Double { fractions ? v * W : v }
+        func y(_ v: Double) -> Double { fractions ? v * H : v }
+        switch name {
+        case "rect", "rectangle", "ellipse":
+            guard n.count == 4 || (name != "ellipse" && n.count == 5) else {
+                throw AgentError.badArgument("Vector mask “\(spec)” is \(name):x,y,w,h\(name == "ellipse" ? "" : "[,radius]").")
+            }
+            let r = CGRect(x: x(n[0]), y: y(n[1]), width: x(n[2]), height: y(n[3]))
+            guard r.width > 0, r.height > 0 else { throw AgentError.badArgument("Vector mask “\(spec)”: width and height must be above 0.") }
+            if name == "ellipse" { return .ellipse(in: r) }
+            let radius = n.count == 5 ? (fractions ? n[4] * min(W, H) : n[4]) : 0
+            return .rectangle(r, radii: Array(repeating: radius, count: 4))
+        case "polygon", "path":
+            guard n.count >= 6, n.count % 2 == 0 else { throw AgentError.badArgument("Vector mask “\(spec)” is polygon:x1,y1,x2,y2,x3,y3,… (3 points or more).") }
+            return .polygon(stride(from: 0, to: n.count, by: 2).map { CGPoint(x: x(n[$0]), y: y(n[$0 + 1])) })
+        default:
+            throw AgentError.badArgument("Unknown vector mask “\(spec)”. Use rect:x,y,w,h[,radius], ellipse:x,y,w,h, polygon:x1,y1,x2,y2,… or none.")
+        }
+    }
+
+    static func vectorMask(_ a: Arguments) throws -> ToolOutput {
+        var d = try open(a)
+        var l = try resolve(d.doc, try a.string("layer"))
+        let spec = try a.optString("spec")
+        if let spec, ["none", "remove", "delete", "clear"].contains(spec.lowercased()) {
+            guard l.vectorMask != nil else { throw AgentError.badArgument("“\(l.name)” has no vector mask.") }
+            l.vectorMask = nil
+        } else {
+            if l.isBackground { throw AgentError.badArgument("The Background layer can't have a vector mask; make it a normal layer first (isBackground=false).") }
+            var vm: VectorMask
+            if let spec {
+                let units = try a.optString("units") ?? "px"
+                guard ["px", "pixels", "fraction", "fractions"].contains(units) else { throw AgentError.badArgument("“units” is px (default) or fraction.") }
+                let canvasPath = try vectorPath(spec, canvas: d.doc.canvas, fractions: units.hasPrefix("fraction"))
+                // linked, like Photoshop: stored in the layer's own content space
+                var path = canvasPath
+                if let t = l.content.transform {
+                    path = canvasPath.applying(t.affine(content: l.contentSize(canvas: d.doc.canvas)).inverted())
+                }
+                vm = VectorMask(path: path)
+                if let old = l.vectorMask { vm.feather = old.feather; vm.density = old.density; vm.enabled = old.enabled }
+            } else {
+                guard let old = l.vectorMask else { throw AgentError.badArgument("Give a shape: rect:x,y,w,h, ellipse:x,y,w,h, polygon:… or none.") }
+                vm = old
+            }
+            if try a.bool("invert") { vm.invert.toggle() }
+            if a.has("enabled") { vm.enabled = try a.bool("enabled") }
+            if let f = try a.optDouble("feather") { try Operations.checkRange("feather", f, 0...1000); vm.feather = f }
+            if let v = try a.optDouble("density") { try Operations.checkRange("density", v, 0...1); vm.density = v }
+            l.vectorMask = vm
+        }
+        d.doc.update(l.id) { $0 = l }
+        try save(d)
+        return try result(d, [:], layer: l.id)
+    }
+
+    // MARK: doc arrange: move, group, ungroup, delete, duplicate
+
+    static func arrange(_ a: Arguments) throws -> ToolOutput {
+        let action = try a.string("action")
+        var refs = try a.strings("layers")
+        if let one = try a.optString("layer") { refs.insert(one, at: 0) }
+        guard !refs.isEmpty else { throw AgentError.badArgument("Name the layer(s) to \(action).") }
+        var d = try open(a)
+        let layers = try refs.map { try resolve(d.doc, $0) }
+        var o: [String: JSON] = [:]
+        var focus: UUID?
+        switch action {
+        case "move":
+            guard layers.count == 1 else { throw AgentError.badArgument("Move one layer at a time (or group them first).") }
+            try move(&d.doc, layers[0], a)
+            focus = layers[0].id
+        case "group":
+            let g = try group(&d.doc, layers, name: try a.optString("name"))
+            o["group"] = .string(g.uuidString)
+            focus = g
+        case "ungroup":
+            var freed: [JSON] = []
+            for g in layers {
+                guard case .group(let gc) = g.content, let loc = d.doc.location(of: g.id) else { throw AgentError.badArgument("“\(g.name)” isn't a group.") }
+                var sibs = d.doc.children(of: loc.parent)
+                sibs.replaceSubrange(loc.index...loc.index, with: gc.children)
+                d.doc.setChildren(of: loc.parent, sibs)
+                freed += gc.children.map { .string($0.id.uuidString) }
+            }
+            o["ungrouped"] = .array(freed)
+        case "delete":
+            var removed: [JSON] = []
+            for l in layers where d.doc.layer(l.id) != nil {
+                d.doc.remove(l.id)
+                removed.append(.string(l.name))
+            }
+            o["deleted"] = .array(removed)
+        case "duplicate":
+            var made: [JSON] = []
+            for l in layers {
+                var copy = fresh(l)
+                copy.name = try a.optString("name") ?? d.doc.uniqueName("\(l.name) copy")
+                copy.isBackground = false
+                d.doc.insert(copy, above: l.id)
+                made.append(.string(copy.id.uuidString))
+                focus = copy.id
+            }
+            o["duplicated"] = .array(made)
+        default:
+            throw AgentError.badArgument("“action” is move, group, ungroup, delete or duplicate.")
+        }
+        try save(d)
+        return try result(d, o, layer: focus)
+    }
+
+    /// A deep copy with new ids (children too).
+    static func fresh(_ l: DocLayer) -> DocLayer {
+        var c = l
+        c.id = UUID()
+        if case .group(var g) = c.content { g.children = g.children.map(fresh); c.content = .group(g) }
+        return c
+    }
+
+    static func move(_ doc: inout PhotonDocument, _ l: DocLayer, _ a: Arguments) throws {
+        if l.isBackground { throw AgentError.badArgument("The Background layer stays at the bottom; make it a normal layer first (isBackground=false).") }
+        let above = try a.optString("above").map { try resolve(doc, $0) }
+        let below = try a.optString("below").map { try resolve(doc, $0) }
+        let top = try a.bool("top"), bottom = try a.bool("bottom")
+        var into: DocLayer?? = nil      // .some(nil) = the top level
+        if let s = try a.optString("into") {
+            if ["root", "top-level", "toplevel", "/", "document"].contains(s.lowercased()) { into = .some(nil) }
+            else {
+                let g = try resolve(doc, s)
+                guard g.isGroup else { throw AgentError.badArgument("“\(g.name)” isn't a group.") }
+                into = .some(g)
+            }
+        }
+        let given = [above != nil, below != nil, top, bottom].filter { $0 }.count
+        guard given <= 1, given + (into != nil ? 1 : 0) >= 1, !(into != nil && (above != nil || below != nil)) else {
+            throw AgentError.badArgument("Say where: above <layer>, below <layer>, top, bottom, or into <group> (optionally with top/bottom).")
+        }
+        for t in [above, below, into ?? nil].compactMap({ $0 }) {
+            if t.id == l.id || isDescendant(t.id, of: l.id, in: doc) { throw AgentError.badArgument("A layer can't move relative to itself or into its own group.") }
+        }
+        guard let from = doc.location(of: l.id) else { return }
+        doc.remove(l.id)
+        if let above {
+            doc.insert(l, above: above.id)
+        } else if let below {
+            guard let loc = doc.location(of: below.id) else { return }
+            if loc.parent == nil, loc.index == 0, below.isBackground { throw AgentError.badArgument("Nothing goes below the Background layer.") }
+            var sibs = doc.children(of: loc.parent)
+            sibs.insert(l, at: loc.index)
+            doc.setChildren(of: loc.parent, sibs)
+        } else {
+            let parent: UUID? = into.map { $0?.id } ?? from.parent
+            var sibs = doc.children(of: parent)
+            if bottom {
+                let floor = parent == nil && sibs.first?.isBackground == true ? 1 : 0
+                sibs.insert(l, at: floor)
+            } else { sibs.append(l) }
+            doc.setChildren(of: parent, sibs)
+        }
+    }
+
+    /// Group Layers (⌘G): a new group where the topmost of them was, holding them in their order.
+    static func group(_ doc: inout PhotonDocument, _ layers: [DocLayer], name: String?) throws -> UUID {
+        if let b = layers.first(where: \.isBackground) { throw AgentError.badArgument("“\(b.name)” is the Background layer; it can't go into a group.") }
+        let ids = Set(layers.map(\.id))
+        // panel order, top first; a layer inside a group that's also being grouped goes along with it
+        let picked = rows(doc).filter { r in
+            ids.contains(r.layer.id) && !ids.contains { other in other != r.layer.id && isDescendant(r.layer.id, of: other, in: doc) }
+        }
+        guard let topmost = picked.first else { throw AgentError.badArgument("Nothing to group.") }
+        let g = DocLayer(.group(GroupContent()), name: name ?? numbered(doc, "Group"))
+        doc.insert(g, above: topmost.layer.id)
+        let children = picked.reversed().compactMap { doc.remove($0.layer.id) }      // bottom to top
+        doc.update(g.id) { if case .group(var gc) = $0.content { gc.children = children; $0.content = .group(gc) } }
+        return g.id
+    }
+
+    // MARK: doc canvas: canvas size, image size, rotate
+
+    static func canvas(_ a: Arguments) throws -> ToolOutput {
+        let action = try a.string("action")
+        var d = try open(a)
+        let before = d.doc.canvas
+        switch action.replacingOccurrences(of: "-", with: "_") {
+        case "canvas_size":
+            let w = try a.optInt("width") ?? before.width, h = try a.optInt("height") ?? before.height
+            guard (1...30000).contains(w), (1...30000).contains(h) else { throw AgentError.badArgument("width and height are 1…30000 px.") }
+            let name = try a.optString("anchor") ?? "center"
+            guard let anchor = CanvasAnchor(rawValue: name) ?? CanvasAnchor.allCases.first(where: { $0.rawValue.lowercased() == name.lowercased().replacingOccurrences(of: "-", with: "") }) else {
+                throw AgentError.badArgument("“anchor” is one of \(CanvasAnchor.allCases.map(\.rawValue).joined(separator: ", ")).")
+            }
+            d.doc = DocumentOps.resizeCanvas(d.doc, width: w, height: h, anchor: anchor)
+        case "image_size":
+            var w = try a.optInt("width"), h = try a.optInt("height")
+            if let p = try a.optDouble("percent") {
+                guard p > 0 else { throw AgentError.badArgument("“percent” must be above 0.") }
+                w = Int((Double(before.width) * p / 100).rounded()); h = Int((Double(before.height) * p / 100).rounded())
+            }
+            guard w != nil || h != nil else { throw AgentError.badArgument("Give width and/or height (px; one keeps the aspect ratio), or percent.") }
+            let ratio = Double(before.width) / Double(before.height)
+            let W = w ?? Int((Double(h!) * ratio).rounded()), H = h ?? Int((Double(w!) / ratio).rounded())
+            guard (1...30000).contains(W), (1...30000).contains(H) else { throw AgentError.badArgument("width and height are 1…30000 px.") }
+            d.doc = DocumentOps.resizeImage(d.doc, width: W, height: H)
+        case "rotate":
+            let dir = (try a.optString("direction") ?? "").lowercased()
+            switch dir {
+            case "cw", "right", "90": d.doc = DocumentOps.rotateCanvas(d.doc, quarterTurns: 1)
+            case "ccw", "left", "-90", "270": d.doc = DocumentOps.rotateCanvas(d.doc, quarterTurns: 3)
+            case "180": d.doc = DocumentOps.rotateCanvas(d.doc, quarterTurns: 2)
+            case "flip-h", "fliph", "horizontal", "flip_h": d.doc = DocumentOps.rotateCanvas(d.doc, quarterTurns: 0, flipHorizontal: true)
+            case "flip-v", "flipv", "vertical", "flip_v": d.doc = DocumentOps.rotateCanvas(d.doc, quarterTurns: 0, flipVertical: true)
+            default: throw AgentError.badArgument("“direction” is cw, ccw, 180, flip-h or flip-v.")
+            }
+        default:
+            throw AgentError.badArgument("“action” is canvas_size, image_size or rotate.")
+        }
+        try save(d)
+        return try result(d, ["before": canvasJSON(before)])
+    }
+
+    // MARK: doc render / export
+
+    static func format(_ a: Arguments, out: URL?, default def: ExportOptions.Format) throws -> ExportOptions.Format {
+        if let f = try a.optString("format") {
+            guard let v = ExportOptions.Format(rawValue: f.lowercased() == "jpg" ? "jpeg" : f.lowercased() == "tif" ? "tiff" : f.lowercased()) else {
+                throw AgentError.badArgument("“format” is jpeg, png, tiff or heic.")
+            }
+            return v
+        }
+        switch out?.pathExtension.lowercased() {
+        case "png": return .png
+        case "tif", "tiff": return .tiff
+        case "heic": return .heic
+        case "jpg", "jpeg": return .jpeg
+        default: return def
+        }
+    }
+
+    static let mimeTypes = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "tiff": "image/tiff"]
+
+    static func encode(_ d: Doc, size: Int?, format: ExportOptions.Format, quality: Int) throws -> (data: Data, width: Int, height: Int) {
+        if let size { guard (16...30000).contains(size) else { throw AgentError.badArgument("“size” is 16…30000 px (the long edge).") } }
+        guard (1...100).contains(quality) else { throw AgentError.badArgument("“quality” is 1…100.") }
+        // JPEG and HEIC have no transparency: they go on white, like Photoshop's flattened export
+        guard let cg = preview(d.package, d.doc, maxEdge: size.map { CGFloat($0) }, flatten: format.isLossy) else {
+            throw AgentError.badArgument("Couldn't render \(d.url.lastPathComponent).")
+        }
+        let meta: [CFString: Any] = [kCGImagePropertyDPIWidth: d.doc.canvas.ppi, kCGImagePropertyDPIHeight: d.doc.canvas.ppi]
+        return (ImageWriter.encode(cg, format: format, quality: quality, metadata: meta), cg.width, cg.height)
+    }
+
+    static func write(_ data: Data, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+    }
+
+    static func render(_ a: Arguments) throws -> ToolOutput {
+        let d = try open(a)
+        let out = try a.optString("out").map(Operations.path)
+        let fmt = try format(a, out: out, default: .jpeg)
+        let (data, w, h) = try encode(d, size: try a.optInt("size") ?? 1024, format: fmt, quality: try a.optInt("quality") ?? 85)
+        var o: [String: JSON] = ["doc": .string(d.url.path), "width": .number(Double(w)), "height": .number(Double(h)),
+                                 "bytes": .number(Double(data.count)), "canvas": canvasJSON(d.doc.canvas), "stack": stack(d.doc)]
+        if let out { try write(data, to: out); o["path"] = .string(out.path) }
+        return ToolOutput(.object(o), image: data, mimeType: mimeTypes[fmt.rawValue])
+    }
+
+    static func export(_ a: Arguments) throws -> ToolOutput {
+        let d = try open(a)
+        var out = try a.optString("out").map(Operations.path)
+        let fmt = try format(a, out: out, default: .jpeg)
+        if out == nil {
+            let dir = d.url.deletingLastPathComponent(), base = d.url.deletingPathExtension().lastPathComponent
+            var u = dir.appendingPathComponent("\(base).\(fmt.fileExtension)")
+            var n = 2
+            while FileManager.default.fileExists(atPath: u.path) { u = dir.appendingPathComponent("\(base)-\(n).\(fmt.fileExtension)"); n += 1 }
+            out = u
+        }
+        let (data, w, h) = try encode(d, size: try a.optInt("size"), format: fmt, quality: try a.optInt("quality") ?? 90)
+        try write(data, to: out!)
+        return ToolOutput(["doc": .string(d.url.path), "path": .string(out!.path), "format": .string(fmt.rawValue),
+                           "width": .number(Double(w)), "height": .number(Double(h)), "bytes": .number(Double(data.count))])
+    }
+}

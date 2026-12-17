@@ -17,6 +17,15 @@
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
+            <key>CFBundleTypeName</key><string>Photon Document</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Owner</string>
+            <key>LSTypeIsPackage</key><true/>
+            <key>CFBundleTypeIconFile</key><string>AppIcon</string>
+            <key>LSItemContentTypes</key>
+            <array><string>com.ishansachdeva.photon.document</string></array>
+        </dict>
+        <dict>
             <key>CFBundleTypeName</key><string>Photo</string>
             <key>CFBundleTypeRole</key><string>Editor</string>
             <key>LSHandlerRank</key><string>Alternate</string>
@@ -32,6 +41,24 @@
             <key>LSHandlerRank</key><string>None</string>
             <key>LSItemContentTypes</key>
             <array><string>public.folder</string></array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.ishansachdeva.photon.document</string>
+            <key>UTTypeDescription</key><string>Photon Document</string>
+            <key>UTTypeIconFile</key><string>AppIcon</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>com.apple.package</string>
+                <string>public.composite-content</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array><string>photon</string></array>
+            </dict>
         </dict>
     </array>
     <key>NSRemovableVolumesUsageDescription</key><string>Photon opens and saves photos on your external drive.</string>
