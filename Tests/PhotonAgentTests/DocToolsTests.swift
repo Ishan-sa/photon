@@ -79,14 +79,16 @@ enum DocProbe {
         let url = try await newDoc()
         var r = try await cli(["doc", "add-layer", url.path, "--adjustment", "brightnessContrast", "--json", #"{"brightness":20}"#])
         #expect(r["layer"]?["params"]?["brightness"] == 20)
-        #expect(r["layer"]?["name"] == "Brightness/Contrast")
+        // named and masked as the app makes them (Photoshop's "Curves 1", with a white mask)
+        #expect(r["layer"]?["name"] == "Brightness/Contrast 1")
+        #expect(r["layer"]?["mask"]?["spec"] == "all")
         r = try await cli(["doc", "add-layer", url.path, "--fill", "#FF8000", "--opacity", "0.5", "--blend", "multiply"])
         #expect(r["layer"]?["color"] == "#FF8000" && r["layer"]?["opacity"] == 0.5 && r["layer"]?["blend"] == "multiply")
         #expect(r["layer"]?["name"] == "Color Fill 1")
         _ = try await cli(["doc", "add-layer", url.path, "--group"])
         _ = try await cli(["doc", "add-layer", url.path, "--paint", "--in-group", "Group 1"])
-        _ = try await cli(["doc", "add-layer", url.path, "--adjustment", "curves", "--above", "Brightness/Contrast", "--name", "Tone"])
-        #expect(try names(url) == ["Group 1", "Layer 1", "Color Fill 1", "Tone", "Brightness/Contrast"])
+        _ = try await cli(["doc", "add-layer", url.path, "--adjustment", "curves", "--above", "Brightness/Contrast 1", "--name", "Tone"])
+        #expect(try names(url) == ["Group 1", "Layer 1", "Color Fill 1", "Tone", "Brightness/Contrast 1"])
 
         let doc = try read(url)
         let paint = try #require(doc.allLayers.first { $0.name == "Layer 1" })
@@ -131,9 +133,11 @@ enum DocProbe {
 
     @Test func setChangesLayerFieldsAndRefusesNonsense() async throws {
         let url = try await newDoc()
-        _ = try await cli(["doc", "add-layer", url.path, "--paint"])
         _ = try await cli(["doc", "add-layer", url.path, "--adjustment", "brightnessContrast"])
+        _ = try await cli(["doc", "add-layer", url.path, "--paint"])
         _ = try await cli(["doc", "add-layer", url.path, "--group"])
+        // the bottom layer has nothing to clip to
+        await #expect(throws: AgentError.self) { try await cli(["doc", "set", url.path, "Brightness/Contrast 1", "clipped=true"]) }
         var r = try await cli(["doc", "set", url.path, "Layer 1", "opacity=40%", "fill=0.8", "blend=screen", "hidden=true",
                                "clipped=true", "locks.position=true", "colorLabel=red", "transform.x=50", "transform.scaleX=-0.5", "transform.rotation=15"])
         let l = try #require(r["layer"])
@@ -143,7 +147,7 @@ enum DocProbe {
         let saved = try #require(try read(url).allLayers.first { $0.name == "Layer 1" })
         #expect(saved.content.transform?.scaleX == -0.5 && saved.locks.position && saved.colorLabel == .red)
 
-        r = try await cli(["doc", "set", url.path, "Brightness/Contrast", "params.brightness=35", "name=42"])
+        r = try await cli(["doc", "set", url.path, "Brightness/Contrast 1", "params.brightness=35", "name=42"])
         #expect(r["layer"]?["params"]?["brightness"] == 35 && r["layer"]?["name"] == "42")
 
         // groups: Pass Through and back
@@ -198,11 +202,11 @@ enum DocProbe {
     @Test func maskSpecsLandOnTheLayer() async throws {
         let url = try await newDoc()
         _ = try await cli(["doc", "add-layer", url.path, "--adjustment", "curves"])
-        var r = try await cli(["doc", "mask", url.path, "Curves", "reveal"])
+        var r = try await cli(["doc", "mask", url.path, "Curves 1", "reveal"])
         #expect(r["layer"]?["mask"]?["spec"] == "all")
-        r = try await cli(["doc", "mask", url.path, "Curves", "hide"])
+        r = try await cli(["doc", "mask", url.path, "Curves 1", "hide"])
         #expect(r["layer"]?["mask"]?["spec"] == "none")
-        r = try await cli(["doc", "mask", url.path, "Curves", "linear:0,0,0,0.5", "-subject", "--feather", "12", "--invert"])
+        r = try await cli(["doc", "mask", url.path, "Curves 1", "linear:0,0,0,0.5", "-subject", "--feather", "12", "--invert"])
         #expect(r["layer"]?["mask"]?["spec"] == "linear:0,0,0,0.5 -subject (inverted)")
         #expect(r["layer"]?["mask"]?["feather"] == 12)
         #expect(r["notes"]?.array?.contains { $0.string?.contains("freezes") == true } == true)
@@ -210,16 +214,16 @@ enum DocProbe {
         #expect(m.linked && m.enabled && m.feather == 12 && m.mask.items.count == 2)
 
         // no spec: just the switches
-        r = try await cli(["doc", "mask", url.path, "Curves", "--enabled", "false", "--linked", "false", "--density", "0.5"])
+        r = try await cli(["doc", "mask", url.path, "Curves 1", "--enabled", "false", "--linked", "false", "--density", "0.5"])
         #expect(r["layer"]?["mask"]?["enabled"] == false && r["layer"]?["mask"]?["linked"] == false && r["layer"]?["mask"]?["density"] == 0.5)
-        _ = try await cli(["doc", "set", url.path, "Curves", "mask.enabled=true", "mask.invert=false"])
+        _ = try await cli(["doc", "set", url.path, "Curves 1", "mask.enabled=true", "mask.invert=false"])
         #expect(try read(url).allLayers.first?.mask?.enabled == true)
         #expect(try read(url).allLayers.first?.mask?.mask.invert == false)
 
-        r = try await cli(["doc", "mask", url.path, "Curves", "none"])
+        r = try await cli(["doc", "mask", url.path, "Curves 1", "none"])
         #expect(r["layer"]?["mask"] == nil)
-        await #expect(throws: AgentError.self) { try await cli(["doc", "mask", url.path, "Curves", "wobble:1"]) }
-        await #expect(throws: AgentError.self) { try await cli(["doc", "mask", url.path, "Curves"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "mask", url.path, "Curves 1", "wobble:1"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "mask", url.path, "Curves 1"]) }
 
         // the Background takes no mask
         var doc = try read(url)
@@ -346,7 +350,7 @@ enum DocProbe {
 
         let mcp = Set(Tools.all.map(\.name))
         for name in ["photon_doc_new", "photon_doc_info", "photon_doc_add_layer", "photon_doc_set", "photon_doc_mask", "photon_doc_vector_mask",
-                     "photon_doc_arrange", "photon_doc_canvas", "photon_doc_render", "photon_doc_export"] {
+                     "photon_doc_clip", "photon_doc_path", "photon_doc_arrange", "photon_doc_canvas", "photon_doc_render", "photon_doc_export"] {
             #expect(mcp.contains(name), "\(name)")
         }
         #expect(Tools.commandOnly.allSatisfy { !mcp.contains($0.name) && Tools.command($0.command) != nil })

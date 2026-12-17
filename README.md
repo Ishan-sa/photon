@@ -294,11 +294,13 @@ Put `-` in front of a spec to subtract it.
 | --- | --- | --- |
 | `photon_doc_new` | `doc new <out.photon> --width W --height H [--background white\|black\|transparent\|#hex] [--ppi n]`, or `doc new --from <photo>` | A blank document (or a preset), or one made from a photo with its edits |
 | `photon_doc_info` | `doc info <doc> [layer]` | The canvas and layer tree as JSON; with a layer, all of it (develop settings included) |
-| `photon_doc_add_layer` | `doc add-layer <doc> --image <file> \| --adjustment <kind> [--json params] \| --fill <#hex> \| --paint \| --group [--name n] [--above <layer>] [--in-group <group>]` | Add a layer. Text and shape layers come in phase 3 |
+| `photon_doc_add_layer` | `doc add-layer <doc> --image <file> \| --adjustment <kind> [--json params] \| --fill <#hex> \| --paint \| --group [--name n] [--above <layer>] [--in-group <group>] [--clipped]` | Add a layer, named and masked as the app makes them ("Curves 1", "Color Fill 1" with a white mask, "Layer 1", "Group 1"). Text and shape layers come in phase 3 |
 | `photon_doc_set` | `doc set <doc> <layer> key=value…` | `name`, `visible`, `opacity`, `fill`, `blend`, `clipped`, `transform.x/y/scaleX/scaleY/rotation`, locks, mask switches, `params.<field>` (adjustments) and `develop.<setting>` (image layers, same keys as `set-settings`) |
-| `photon_doc_mask` | `doc mask <doc> <layer> <spec…> [--invert] [--feather px]` | A layer mask: `reveal`, `hide`, `none` or the mask specs below, as fractions of the layer's own content |
-| `photon_doc_vector_mask` | `doc vector-mask <doc> <layer> rect:x,y,w,h \| ellipse:x,y,w,h \| polygon:… \| none` | A vector mask, in canvas px |
-| `photon_doc_arrange` | `doc move-layer <doc> <layer> --above <l> \| --below <l> \| --top \| --bottom \| --into <group>`, `doc group`, `doc ungroup`, `doc delete-layer`, `doc duplicate-layer` | Reorder, group, ungroup, delete and duplicate |
+| `photon_doc_mask` | `doc mask <doc> <layer> <words…>` | A layer mask. New: `reveal`, `hide`, `selection:<path>` (reveal inside a canvas-px shape; `-selection:` subtracts) or the mask specs below, as fractions of the layer's own content. Then, or on the mask it has: `enable`, `disable`, `link`, `unlink`, `invert`, `density=0.5`, `feather=4` (px), `apply` (bake it into a pixel layer) or `delete` |
+| `photon_doc_vector_mask` | `doc vector-mask <doc> <layer> <path> \| reveal \| hide \| none [--linked false] [--feather px]` | A vector mask from a path in canvas px (see paths below) |
+| `photon_doc_clip` | `doc clip <doc> <layer> [on\|off]` | Clipping mask (⌥⌘G): `on` clips to the layer below, `off` releases it and the clipped layers above it; toggles without a state |
+| `photon_doc_path` | `doc path <doc> list`, `doc path <doc> add <name> <path> [--replace]`, `doc path <doc> delete <name>` | The Paths panel: saved paths in canvas px (`work` is the Work Path), listed with bounds and SVG path data |
+| `photon_doc_arrange` | `doc move-layer <doc> <layer> --above <l> \| --below <l> \| --top \| --bottom \| --into <group>`, `doc arrange <doc> forward\|backward\|front\|back <layer>`, `doc group`, `doc ungroup`, `doc delete-layer`, `doc duplicate-layer` | Reorder (⌘] ⌘[ ⇧⌘] ⇧⌘[ too), group, ungroup, delete and duplicate, with the Layers panel's rules |
 | `photon_doc_canvas` | `doc canvas-size <doc> --width --height [--anchor]`, `doc image-size <doc> --width \| --height \| --percent`, `doc rotate <doc> cw\|ccw\|180\|flip-h\|flip-v` | Canvas Size, Image Size and Image Rotation |
 | `photon_doc_render` | `doc render <doc> [--size 1024] [--out file]` | An image of the composite, to look at |
 | `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q]` | The flattened document at full size |
@@ -308,9 +310,21 @@ photon-cli doc new poster.photon --width 1080 --height 1350 --background "#10141
 photon-cli doc add-layer poster.photon --image photo.jpg
 photon-cli doc set poster.photon "#1" transform.scaleX=0.8 transform.scaleY=0.8 develop.exposure=0.3
 photon-cli doc add-layer poster.photon --adjustment curves --above "#1"
-photon-cli doc mask poster.photon Curves subject --invert
+photon-cli doc mask poster.photon "Curves 1" subject --invert
+photon-cli doc path poster.photon add Frame rect:90,90,900,1170,24
+photon-cli doc vector-mask poster.photon "#2" path:Frame
+photon-cli doc add-layer poster.photon --fill "#ff6a00" --above "#2" --name Tint --clipped
+photon-cli doc mask poster.photon Tint selection:ellipse:200,300,680,680 feather=30
 photon-cli doc render poster.photon --out poster-preview.jpg
 ```
+
+Paths (for `doc path add`, `doc vector-mask` and `selection:` masks) are in canvas px, or fractions of the canvas with `--units fraction`:
+
+- `rect:x,y,w,h[,radius]`, `ellipse:x,y,w,h`, `polygon:x1,y1,x2,y2,…`, or points like `10,10 90,10 50,80`
+- `svg:<d>` or bare SVG path data: `M L H V C S Q Z`, absolute and relative (`doc path list` gives paths back in this form)
+- `path:<name>`: a saved path (`path:work` for the Work Path)
+
+Masks stay where they are on the canvas when they are linked or unlinked: a linked mask lives in the layer's own space and moves with it, an unlinked one stays put. A layer clipped to an adjustment or fill layer shows only where that layer's mask reveals.
 
 AI masks (subject, sky, people…) are saved as recipes; the app works them out and freezes them when it opens the document.
 

@@ -51,6 +51,9 @@ enum LayerRaster {
 
     /// A paint layer at `w`×`h` px: the embedded bitmap, then fills, then strokes (erase strokes
     /// take paint away), all in content space normalised to the layer.
+    /// Fills and strokes are two lists, so the order is fixed (fills first) rather than the order
+    /// they were made in: a fill made after a stroke still lands under it. Phase 3 (paint tools)
+    /// should merge them into one ordered list.
     static func paint(_ p: PaintContent, w: Int, h: Int, bitmap: CGImage?, fillMask: (Mask) -> CGImage?) -> CIImage {
         guard let ctx = rgbaContext(w, h) else { return CIImage.empty() }
         let full = CGRect(x: 0, y: 0, width: w, height: h)
