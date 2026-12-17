@@ -29,7 +29,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case mosaic, colorHalftone
     // Filter ▸ Liquify (its own workspace; the mesh is in `SmartFilter.liquify`)
     case liquify
-    // Filter ▸ Lens Correction (Photoshop's Custom tab; no lens-profile database)
+    // Filter ▸ Lens Correction (Custom tab in `values`, Auto Correction's profile in `SmartFilter.lensProfile`)
     case lensCorrection
 
     public var label: String {
@@ -269,6 +269,9 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var opacity: Double = 1
     /// Liquify's mesh (nil for other kinds, and for a Liquify that moved nothing yet).
     public var liquify: LiquifyMesh?
+    /// Lens Correction's lens profile (Auto Correction tab): its identity and resolved
+    /// coefficients (nil for other kinds and for no profile). See LensProfileCorrection.swift.
+    public var lensProfile: LensProfileCorrection?
 
     public init(_ kind: SmartFilterKind, _ values: [String: Double] = [:]) {
         self.kind = kind
@@ -285,6 +288,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         blend = (try? c.decodeIfPresent(BlendMode.self, forKey: .blend)) ?? .normal
         opacity = min(max((try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1, 0), 1)
         liquify = kind == .liquify ? (try? c.decodeIfPresent(LiquifyMesh.self, forKey: .liquify)) ?? nil : nil
+        lensProfile = kind == .lensCorrection ? (try? c.decodeIfPresent(LensProfileCorrection.self, forKey: .lensProfile)) ?? nil : nil
     }
 
     /// A setting (the kind's default when absent), clamped to its range.
@@ -301,7 +305,9 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     /// "Radius: 4.0 Pixels" style summary for lists and the CLI.
     public var summary: String {
         if kind == .liquify { return liquify?.summary ?? "no distortion" }
-        return kind.params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
+        let s = kind.params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
+        if let p = lensProfile { return "Profile: \(p.displayName), " + s }
+        return s
     }
 }
 
