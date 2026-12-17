@@ -13,7 +13,26 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
     public var isRAW: Bool { PhotoScanner.rawExtensions.contains(master.pathExtension.lowercased()) }
     public var isVirtualCopy: Bool { copyIndex != nil }
     public var displayName: String { master.deletingPathExtension().lastPathComponent }
-    public var badge: String? { companion != nil ? "RAW+JPG" : (isRAW ? "RAW" : nil) }
+    /// The type of the file being edited, for the thumbnail's corner: "RAW" (also for a RAW+JPEG
+    /// pair, whose RAW is what's edited), nil for a JPEG or other photo on its own.
+    public var badge: String? { isRAW ? "RAW" : nil }
+    /// What kind of file the partner is: "JPEG", "HEIC", "TIFF" or "PNG" (nil without one).
+    public var partnerKind: String? {
+        companion.map {
+            switch $0.pathExtension.lowercased() {
+            case "jpg", "jpeg": "JPEG"
+            case "tif", "tiff": "TIFF"
+            default: $0.pathExtension.uppercased()
+            }
+        }
+    }
+    /// Which file is edited, for tooltips: "Editing DSC09305.ARW · DSC09305.JPG is its JPEG partner".
+    public var editingNote: String {
+        var s = "Editing \(master.lastPathComponent)"
+        if let c = companion, let k = partnerKind { s += " · \(c.lastPathComponent) is its \(k) partner" }
+        else if isRAW { s += " (RAW)" }
+        return s
+    }
     /// "Copy 1" for a virtual copy.
     public var copyLabel: String? { copyIndex.map { "Copy \($0)" } }
     public init(master: URL, companion: URL? = nil, copyIndex: Int? = nil) {

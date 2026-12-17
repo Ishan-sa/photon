@@ -60,7 +60,7 @@ struct GestureSlider: View {
             HStack {
                 Text(title).font(.callout)
                     .onTapGesture(count: 2) { gesture.begin(); value.wrappedValue = defaultValue; gesture.end() }
-                    .help("Double-click to reset")
+                    .help("Double-click the name or the slider to reset")
                 Spacer()
                 TextField("", value: Binding(get: { value.wrappedValue }, set: { v in
                     gesture.begin(); value.wrappedValue = min(max(v, range.lowerBound), range.upperBound); gesture.end()
@@ -78,6 +78,7 @@ struct GestureSlider: View {
             }),
                    in: range) { editing in editing ? gesture.begin() : gesture.end() }
                 .controlSize(.small)
+                .resetsOnDoubleClick { gesture.begin(); value.wrappedValue = defaultValue; gesture.end() }
         }
     }
 }

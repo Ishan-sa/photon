@@ -185,6 +185,7 @@ private struct LuminanceSlider: View {
             }), in: -100...100) { editing in editing ? model.beginChange() : model.endChange() }
             .controlSize(.mini)
             .tint(Color(white: 0.62))
+            .resetsOnDoubleClick { model.change { $0[keyPath: key] = 0 } }
             Image(systemName: "sun.max").font(.system(size: 8)).foregroundStyle(.secondary)
         }
         .help("Luminance \(Int(value))  ·  double-click to reset")

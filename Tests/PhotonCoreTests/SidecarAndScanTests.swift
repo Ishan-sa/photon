@@ -50,7 +50,12 @@ private func touch(_ dir: URL, _ names: [String]) {
     let items = try PhotoScanner.scan(d)
     #expect(items.map(\.master.lastPathComponent) == ["DSC1.ARW", "DSC2.JPG", "DSC10.jpg"])
     #expect(items[0].companion?.lastPathComponent == "DSC1.JPG")
-    #expect(items[0].badge == "RAW+JPG")
+    // the badge names the file being edited (the RAW); the JPEG is only its partner
+    #expect(items[0].badge == "RAW")
+    #expect(items[0].partnerKind == "JPEG")
+    #expect(items[0].editingNote == "Editing DSC1.ARW · DSC1.JPG is its JPEG partner")
+    #expect(items[1].badge == nil && items[1].partnerKind == nil)
+    #expect(items[1].editingNote == "Editing DSC2.JPG")
 }
 
 @Test func skipsAppleDouble() throws {

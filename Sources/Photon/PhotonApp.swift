@@ -143,7 +143,7 @@ struct StudioCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open…") { model.choose() }.keyboardShortcut("o")
             Button("Open Folder…") { model.chooseFolder() }.keyboardShortcut("o", modifiers: [.command, .shift])
-            Button("Import Folder…") { model.importPhotos() }.keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Import Photos…") { model.importPhotos() }.keyboardShortcut("i", modifiers: [.command, .shift])
             Divider()
             Button("Export…") { model.exportSheet = true }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.items.isEmpty)
             Button("Export with Previous") { model.exportWithPrevious() }.keyboardShortcut("e", modifiers: [.command, .option, .shift])
@@ -532,10 +532,19 @@ enum Debug {
                 send(ev(.leftMouseUp, n[2], n[3]))
                 try? await Task.sleep(for: .milliseconds(200))
             }
+            await ImportHarness.run(a, model: model)
             await LibraryHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             if a.contains("--ps-dump-menus") == false, a.contains("--dump-menus") { PSHarness.dumpMenus() }
             try? await Task.sleep(for: .milliseconds(1500))
+            if a.contains("--dblclick-sliders"), let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) {
+                let before = model.edit.light
+                let n = DoubleClickReset.harnessDoubleClickAll(in: w)
+                try? await Task.sleep(for: .milliseconds(800))
+                print("dblclick sliders:", n, "shadows", before.shadows, "→", model.edit.light.shadows,
+                      "exposure", before.exposure, "→", model.edit.light.exposure, "contrast", before.contrast, "→", model.edit.light.contrast,
+                      "undo steps:", model.currentID.flatMap { model.history[$0]?.undo.map(\.label) } ?? [])
+            }
             for _ in 0..<600 where model.removing { try? await Task.sleep(for: .milliseconds(100)) }
             if let a = model.alert { print("ALERT:", a) }
             print("layers:", model.edit.layers.map(\.name), "pending strokes:", model.removeStrokes.count,

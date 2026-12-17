@@ -198,10 +198,13 @@ extension LibraryModel {
         NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
-    /// ⇧⌘I: Lightroom's Import, here opening a folder (Photon reads photos where they are).
-    func importPhotos() {
-        if LRSystem.harness { print("import: folder chooser"); return }
-        chooseFolder()
+    /// ⇧⌘I: Lightroom's Import window, on the last source used (Lightroom/ImportSheet.swift):
+    /// pick the photos, then Add them where they are or Copy them to a folder.
+    func importPhotos(from source: ImportSession.Source? = nil) {
+        if importSession != nil { return }
+        let s = ImportSession()
+        if let source { s.setSource(source) } else if let recent = s.availableRecents.first { s.setSource(.folder(recent)) }
+        importSession = s
     }
 
     /// Delete: Lightroom's Remove Photo. Asks: move the files to the Trash, or only remove them

@@ -393,6 +393,7 @@ struct SmartFilterParamRow: View {
                 Text(param.label + ":").frame(width: 168, alignment: .leading)
                 Slider(value: Binding(get: { t(value) }, set: { value = param.clamp(v($0)) }), in: 0...1)
                     .controlSize(.small)
+                    .resetsOnDoubleClick { value = param.defaultValue }
                 TextField("", value: Binding(get: { value }, set: { value = param.clamp($0) }), format: .number.precision(.fractionLength(0...param.decimals)))
                     .textFieldStyle(.roundedBorder).frame(width: 62).multilineTextAlignment(.trailing)
                 Text(param.unit).foregroundStyle(.secondary).frame(width: 14, alignment: .leading)
@@ -418,6 +419,7 @@ struct SmartFilterParamRow: View {
                 }
                 Slider(value: Binding(get: { t(value) }, set: { value = param.clamp(v($0)) }), in: 0...1)
                     .controlSize(.small)
+                    .resetsOnDoubleClick { value = param.defaultValue }
             }
         }
     }

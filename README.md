@@ -20,6 +20,16 @@ The keyboard shortcuts match Lightroom Classic in Photos and Photoshop in Compos
 
 Open **Photon** from Applications, then open photos with ⌘O: one photo, several, or a whole folder (⇧⌘O). You can also drop photos or folders on the window, or use **Open With ▸ Photon** in Finder.
 
+To bring in photos from a memory card, a drive or any folder, use **File ▸ Import Photos…** (⇧⌘I), like Lightroom's Import:
+
+- **Source:** choose a folder (recent ones are listed; **Include Subfolders** reaches into a card's DCIM folders) or pick individual photos.
+- **Pick the photos:** every photo has a check mark. Click to leave one out, ⇧-click for a range, ⌘A or **Check All** / **Uncheck All**. Sort by capture time or file name.
+- **Add** uses the photos where they are. **Copy** copies them into a destination folder first, optionally into `yyyy/yyyy-mm-dd` subfolders by capture date, and skips suspected duplicates (same name and size already there). Copying only reads the source: nothing on the card is moved, changed or deleted, and no file in the destination is replaced.
+- **RAW + JPEG:** a RAW shot with a JPEG is one photo, marked **RAW**. The RAW is what you edit; only it is copied unless you tick **Also copy the JPEG next to each RAW**.
+- **Import** then shows just the imported photos ("Previous Import"), or adds them to the ones already open.
+
+Which file you're editing is always shown: a pair's thumbnail says **RAW** (hover for "Editing DSC09305.ARW · DSC09305.JPG is its JPEG partner"), and the panel header reads "RAW + JPEG partner".
+
 The window has four parts:
 
 - **Left:** the tool bar.
@@ -219,6 +229,7 @@ To run it from a build instead, use `swift build -c release --product photon-mcp
 | MCP tool | `photon-cli` command | What it does |
 | --- | --- | --- |
 | `list_photos` | `list <folder>` | Photos in a folder (RAW+JPEG pairs as one, virtual copies included), with which have edits |
+| `photon_import` | `import <folder or photos> [--to <dest>] [--only names] [--subfolders] [--by-date] [--with-jpeg] [--allow-duplicates] [--dry-run]` | Lightroom's Import. Without `--to`, lists what would be imported (RAW+JPEG pairs as one, the RAW edited). With it, copies them there: the RAW only unless `--with-jpeg`, into `yyyy/yyyy-mm-dd` with `--by-date`, skipping files already there; the source is only read |
 | `photo_info` | `info <photo>` | Sizes, camera details, a RAW's as-shot white balance, copies, snapshots, layers and the current settings |
 | `get_settings` / `set_settings` | `get-settings <photo>` / `set-settings <photo> [json] [--set key=value] [--curve rgb=x,y;…]` | Read or change Develop settings: Basic (with presence, white balance, profile, treatment), Tone Curve, HSL / Color, Point Color, Color Grading, Detail, Calibration, Lens Corrections, Effects, transform, crop, layers |
 | `list_layer_kinds` | `kinds` | Every adjustment layer kind with its default values |
@@ -260,6 +271,9 @@ photon-cli add-layer photo.jpg develop --params '{"exposure": 0.4}' --mask subje
 photon-cli add-layer photo.jpg develop --params '{"exposure": -0.5}' --mask linear:0,0,0,0.45
 photon-cli remove photo.jpg --rect 0.62,0.70,0.08,0.12
 photon-cli render photo.jpg --out preview.jpg
+photon-cli import /Volumes/Untitled/DCIM --subfolders                       # what's on the card
+photon-cli import /Volumes/Untitled/DCIM --subfolders --to ~/Pictures/Shoots --by-date
+photon-cli import /Volumes/Untitled/DCIM/100MSDCF --only DSC09305 --to ~/Pictures/Picks --with-jpeg
 ```
 
 Short keys for `--set`:
