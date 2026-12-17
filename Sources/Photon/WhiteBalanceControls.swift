@@ -127,6 +127,7 @@ private struct WBSliderRow: View {
                 set(&e.light, clamp((valueAt(p) / step).rounded() * step))
                 model.edit = e
             }), range: 0...1, colors: colors) { editing in editing ? model.beginChange() : model.endChange() }
+            .resetsOnDoubleClick { model.change { reset(&$0.light) } }
         }
     }
 }

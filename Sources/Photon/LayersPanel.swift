@@ -181,7 +181,7 @@ struct ParamSlider: View {
             HStack {
                 Text(title).font(.callout)
                     .onTapGesture(count: 2) { model.beginChange(); value.wrappedValue = defaultValue; model.endChange() }
-                    .help("Double-click to reset")
+                    .help("Double-click the name or the slider to reset")
                 Spacer()
                 TextField("", value: Binding(get: { value.wrappedValue }, set: { v in
                     model.beginChange(); value.wrappedValue = min(max(v, range.lowerBound), range.upperBound); model.endChange()
@@ -199,6 +199,7 @@ struct ParamSlider: View {
             }),
                    in: range) { editing in editing ? model.beginChange() : model.endChange() }
                 .controlSize(.small)
+                .resetsOnDoubleClick { model.beginChange(); value.wrappedValue = defaultValue; model.endChange() }
         }
     }
 }

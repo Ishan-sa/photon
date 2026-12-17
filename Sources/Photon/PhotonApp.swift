@@ -537,6 +537,14 @@ enum Debug {
             await PSHarness.run(a, library: model)
             if a.contains("--ps-dump-menus") == false, a.contains("--dump-menus") { PSHarness.dumpMenus() }
             try? await Task.sleep(for: .milliseconds(1500))
+            if a.contains("--dblclick-sliders"), let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) {
+                let before = model.edit.light
+                let n = DoubleClickReset.harnessDoubleClickAll(in: w)
+                try? await Task.sleep(for: .milliseconds(800))
+                print("dblclick sliders:", n, "shadows", before.shadows, "→", model.edit.light.shadows,
+                      "exposure", before.exposure, "→", model.edit.light.exposure, "contrast", before.contrast, "→", model.edit.light.contrast,
+                      "undo steps:", model.currentID.flatMap { model.history[$0]?.undo.map(\.label) } ?? [])
+            }
             for _ in 0..<600 where model.removing { try? await Task.sleep(for: .milliseconds(100)) }
             if let a = model.alert { print("ALERT:", a) }
             print("layers:", model.edit.layers.map(\.name), "pending strokes:", model.removeStrokes.count,
