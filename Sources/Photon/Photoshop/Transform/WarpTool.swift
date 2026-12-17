@@ -423,7 +423,8 @@ struct WarpTextView: View {
 extension PSHarness {
     /// --ps-warp style[,bend[,h[,v[,vertical]]]] | custom,x0,y0,…,x15,y15 (normalised) | none: Warp on the
     /// active layer, committed unless --ps-tx-keep (then the grid stays up for --snapshot).
-    /// --ps-warp-drag x1,y1,x2,y2 (canvas px) drags in Warp mode · --ps-warp-text style,bend[,h,v,vertical]
+    /// --ps-warp-drag x1,y1,x2,y2 (canvas px) drags in Warp mode · --ps-warp-key return|esc
+    /// --ps-warp-text style,bend[,h,v,vertical]
     /// --ps-warp-text-panel: opens Type ▸ Warp Text… and writes <snapshot>.warptext.png.
     static func warp(_ a: [String], session: DocumentSession) async {
         guard let doc = session.active else { return }
@@ -450,7 +451,16 @@ extension PSHarness {
             s = doc.transformState.session ?? s
             print("ps-warp-drag:", s.warp?.summary ?? "-")
         }
-        if doc.transformState.session?.mode == .warp, (value(a, "--ps-warp") != nil || !values(a, "--ps-warp-drag").isEmpty), !a.contains("--ps-tx-keep") {
+        // Return / Esc through Free Transform's keys, as on the canvas
+        for k in values(a, "--ps-warp-key") {
+            let codes: [String: UInt16] = ["return": 36, "enter": 76, "esc": 53]
+            if let code = codes[k], let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                             context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code) {
+                _ = TransformToolHandler.shared.key(e, doc: doc, session: session)
+            }
+        }
+        if doc.transformState.session?.mode == .warp, (value(a, "--ps-warp") != nil || !values(a, "--ps-warp-drag").isEmpty),
+           !a.contains("--ps-tx-keep"), values(a, "--ps-warp-key").isEmpty {
             doc.commitTransform()
         }
         if let v = value(a, "--ps-warp-text"), let id = doc.activeLayerID {
@@ -473,7 +483,8 @@ extension PSHarness {
                 print("ps-warp-text-panel:", url.path)
             }
         }
-        if let l = doc.activeLayer, value(a, "--ps-warp") != nil || value(a, "--ps-warp-text") != nil || !values(a, "--ps-warp-drag").isEmpty {
+        if let l = doc.activeLayer, value(a, "--ps-warp") != nil || value(a, "--ps-warp-text") != nil || !values(a, "--ps-warp-drag").isEmpty
+            || !values(a, "--ps-warp-key").isEmpty {
             print("ps-warp:", l.name, l.content.effectiveWarp?.summary ?? "none", "history:", doc.historyLabels)
         }
     }
