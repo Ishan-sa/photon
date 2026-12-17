@@ -19,6 +19,7 @@ struct HistorySection: View {
                             HistoryRow(label: step.label, isCurrent: step.isCurrent, isUndone: step.isUndone, height: rowHeight) {
                                 model.jumpToHistoryStep(step.index)
                             }
+                            .lrContextMenu { LRContextMenu.history(model, step: step.index, count: steps.count) }
                             .id(step.index)
                         }
                     }

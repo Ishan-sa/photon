@@ -49,6 +49,10 @@ struct MouseTracker: NSViewRepresentable {
     var onEnd: ((TrackedMouse) -> Void)?
     /// The right-click (and ⌃-click) menu, built when it opens.
     var menu: (@MainActor () -> [LRMenuItem])?
+    /// Where a press starts, in the tracker's own points (top-left origin).
+    var onPress: ((CGPoint) -> Void)?
+    /// The pointer moving over the tracker (its own points, top-left), nil when it leaves.
+    var onMove: ((CGPoint?) -> Void)?
 
     func makeNSView(context: Context) -> TrackerView { TrackerView() }
 
@@ -72,13 +76,24 @@ struct MouseTracker: NSViewRepresentable {
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             if let area { removeTrackingArea(area) }
-            let a = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
+            var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect]
+            if tracker?.onMove != nil { options.insert(.mouseMoved) }
+            let a = NSTrackingArea(rect: bounds, options: options, owner: self)
             addTrackingArea(a)
             area = a
         }
 
         override func mouseEntered(with event: NSEvent) { tracker?.onHover?(true) }
-        override func mouseExited(with event: NSEvent) { if !dragging { tracker?.onHover?(false) } }
+        override func mouseExited(with event: NSEvent) {
+            if !dragging { tracker?.onHover?(false); tracker?.onMove?(nil) }
+        }
+        override func mouseMoved(with event: NSEvent) { tracker?.onMove?(local(event)) }
+
+        /// The event's point in this view, top-left origin.
+        private func local(_ e: NSEvent) -> CGPoint {
+            let p = convert(e.locationInWindow, from: nil)
+            return CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y)
+        }
 
         override func menu(for event: NSEvent) -> NSMenu? {
             guard let items = tracker?.menu?() else { return super.menu(for: event) }
@@ -91,6 +106,7 @@ struct MouseTracker: NSViewRepresentable {
                 return
             }
             start = event.locationInWindow
+            tracker?.onPress?(local(event))
             if ProcessInfo.processInfo.environment["PHOTON_TRACE_MOUSE"] != nil { print("tracker down", frame, event.locationInWindow) }
             dragging = false
             if event.clickCount == 2 { tracker?.onDoubleClick?() }

@@ -17,7 +17,7 @@ struct PresetsSection: View {
         PanelSection(title: "Presets") {
             heading("Photon")
             VStack(spacing: 0) {
-                ForEach(Preset.builtIns) { row($0) }
+                ForEach(Preset.builtIns) { p in row(p).lrContextMenu { menu(p) } }
             }
             .padding(.horizontal, -6)
             Divider()
@@ -34,12 +34,7 @@ struct PresetsSection: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(library.presets) { p in
-                        row(p).contextMenu {
-                            Button("Update with Current Settings") { update(p) }
-                            Button("Rename…") { newName = p.name; renaming = p }
-                            Divider()
-                            Button("Delete…", role: .destructive) { deleting = p }
-                        }
+                        row(p).lrContextMenu { menu(p) }
                     }
                 }
                 .padding(.horizontal, -6)
@@ -70,9 +65,9 @@ struct PresetsSection: View {
         }
     }
 
-    private func update(_ p: Preset) {
-        let updated = Preset(name: p.name, from: model.edit, groups: p.groups, id: p.id)
-        if let err = library.perform({ try $0.update(updated) }) { model.alert = "Couldn't update the preset. \(err)" }
+    /// Lightroom's right-click on a preset (LRContextMenus.swift).
+    private func menu(_ p: Preset) -> [LRMenuItem] {
+        LRContextMenu.preset(model, p, rename: { newName = p.name; renaming = p }, delete: { deleting = p })
     }
 
     private func rename() {

@@ -117,4 +117,22 @@ import Testing
             #expect(f(0.25) < 0.25 && f(0.75) > 0.75 && abs(f(0.5) - 0.5) < 0.01)
         }
     }
+
+    // MARK: Histogram regions
+
+    @Test func histogramRegionsRunBlacksToWhitesAndMoveTheirSlider() {
+        #expect(HistogramRegion.at(0.02) == .blacks)
+        #expect(HistogramRegion.at(0.2) == .shadows)
+        #expect(HistogramRegion.at(0.5) == .exposure)
+        #expect(HistogramRegion.at(0.8) == .highlights)
+        #expect(HistogramRegion.at(0.97) == .whites && HistogramRegion.at(1.5) == .whites && HistogramRegion.at(-1) == .blacks)
+        // the full width is 4 EV of exposure, in 0.05 steps; 200 on the others, clamped
+        #expect(HistogramRegion.exposure.value(from: 0, dragged: 0.25) == 1)
+        #expect(HistogramRegion.exposure.value(from: 4.5, dragged: 1) == 5)
+        #expect(HistogramRegion.shadows.value(from: 10, dragged: -0.1) == -10)
+        #expect(HistogramRegion.whites.value(from: 90, dragged: 0.5) == 100)
+        var l = LightParams()
+        l[keyPath: HistogramRegion.highlights.keyPath] = -30
+        #expect(l.highlights == -30)
+    }
 }

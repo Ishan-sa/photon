@@ -10,6 +10,7 @@ import SwiftUI
 ///   --lr-click x,y[:2]            a real left click (or double-click) at a window point (repeatable)
 ///   --lr-mods opt|cmd|shift       modifiers held for --lr-click
 ///   --lr-queue                    --lr-click through the app's event queue (its monitors see it: double-click resets)
+///   --lr-drag x1,y1,x2,y2         a real left-button drag between window points (after the keys; repeatable)
 ///   --lr-option                   ⌥ goes down (and stays): Lightroom's "Reset Tone" labels
 enum LRMouseHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
@@ -53,6 +54,12 @@ enum LRMouseHarness {
             click(at: CGPoint(x: n[0], y: n[1]), count: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, mods: mods)
             try? await Task.sleep(for: .milliseconds(700))
             print("after click \(spec):", LibraryHarness.state(model))
+        }
+        for spec in values("--lr-drag") {
+            let n = spec.split(separator: ",").compactMap { Double($0) }
+            guard n.count == 4 else { continue }
+            await drag(from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3]), mods: mods)
+            print("after drag \(spec):", LibraryHarness.state(model))
         }
         if a.contains("--lr-print-curve") { print("rgb curve after:", model.edit.toneCurve.rgb.map { "\(Int($0.x)),\(Int($0.y))" }) }
         if a.contains("--lr-print-collapsed") {
@@ -126,6 +133,26 @@ enum LRMouseHarness {
                 }
             }
         }
+    }
+
+    /// A left-button drag between window points (top-left origin), in ten steps.
+    @MainActor static func drag(from a: CGPoint, to b: CGPoint, mods: NSEvent.ModifierFlags = []) async {
+        guard let w = window else { return }
+        w.makeKey()
+        let h = w.contentView?.bounds.height ?? 0
+        func send(_ type: NSEvent.EventType, _ p: CGPoint) {
+            guard let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: p.x, y: h - p.y), modifierFlags: mods,
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                             context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            if mods.isEmpty, !CommandLine.arguments.contains("--lr-queue") { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) }
+        }
+        send(.leftMouseDown, a)
+        for t in stride(from: 0.1, through: 1.0, by: 0.1) {
+            try? await Task.sleep(for: .milliseconds(20))
+            send(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t))
+        }
+        send(.leftMouseUp, b)
+        try? await Task.sleep(for: .milliseconds(400))
     }
 
     /// A right-click at a window point; prints the menu AppKit opens there, then closes it.

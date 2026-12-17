@@ -36,12 +36,7 @@ struct SnapshotsSection: View {
                             SnapshotRow(name: snap.name, date: snap.date, isCurrent: snap.settings == model.edit) {
                                 model.applySnapshot(snap.id)
                             }
-                            .contextMenu {
-                                Button("Rename") { model.renamingSnapshot = snap.id }
-                                Button("Update with Current Settings") { model.updateSnapshot(snap.id) }
-                                Divider()
-                                Button("Delete…", role: .destructive) { deleting = snap }
-                            }
+                            .lrContextMenu { LRContextMenu.snapshot(model, snap.id, delete: { deleting = snap }) }
                         }
                     }
                 }

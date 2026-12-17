@@ -9,6 +9,10 @@ struct HistogramPanel: View {
     @Bindable var model: LibraryModel
     @State private var histogram: Histogram?
     @State private var shownFor: ObjectIdentifier?
+    /// Under the pointer (Lightroom names the region and lights it up), and the drag in it.
+    @State private var hoverRegion: HistogramRegion?
+    @State private var drag: (region: HistogramRegion, start: Double)?
+    @AppStorage(HistogramOptions.showInfoKey) private var showInfo = true
 
     /// Everything the histogram depends on; a change restarts the (debounced) refresh.
     private struct Key: Equatable {
@@ -27,6 +31,9 @@ struct HistogramPanel: View {
         VStack(spacing: 5) {
             ZStack(alignment: .top) {
                 HistogramGraph(histogram: histogram)
+                    .overlay { regionOverlay }
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { regionWidth = $0 }
+                    .overlay { regionTracker }
                 HStack {
                     ClipButton(edge: .shadows, share: histogram?.crushedShadows ?? 0, model: model)
                     Spacer()
@@ -39,7 +46,7 @@ struct HistogramPanel: View {
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.06)))
 
             let info = Self.cameraInfo(model.source?.properties)
-            if !info.isEmpty {
+            if showInfo, !info.isEmpty {
                 HStack(spacing: 0) {
                     ForEach(Array(info.enumerated()), id: \.offset) { i, s in
                         if i > 0 { Spacer(minLength: 8) }
@@ -53,6 +60,52 @@ struct HistogramPanel: View {
             }
         }
         .task(id: key) { await refresh() }
+    }
+
+    @State private var regionWidth: CGFloat = 0
+
+    /// The hovered (or dragged) region lit up, its name and value at the bottom, as in Lightroom.
+    @ViewBuilder private var regionOverlay: some View {
+        if let r = drag?.region ?? hoverRegion, regionWidth > 0 {
+            let v = model.edit.light[keyPath: r.keyPath]
+            ZStack(alignment: .bottom) {
+                Rectangle().fill(Color.white.opacity(0.07))
+                    .frame(width: regionWidth * (r.span.upperBound - r.span.lowerBound))
+                    .position(x: regionWidth * (r.span.lowerBound + r.span.upperBound) / 2, y: 45)
+                Text("\(r.label)  \(r == .exposure ? String(format: "%+.2f", v) : String(format: "%+.0f", v))")
+                    .font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(.secondary)
+                    .padding(.bottom, 3)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Hover names a region, a drag left or right moves its Basic slider (one History step), and
+    /// a right-click has Show Info and Show Clipping. AppKit, so it takes the first click.
+    private var regionTracker: some View {
+        MouseTracker(cursor: hoverRegion == nil ? nil : .resizeLeftRight, threshold: 2,
+                     onDrag: { m in
+                         guard let d = drag, regionWidth > 0 else { return }
+                         var e = model.edit
+                         e.light[keyPath: d.region.keyPath] = d.region.value(from: d.start, dragged: m.translation.width / regionWidth)
+                         model.edit = e
+                     },
+                     onEnd: { _ in
+                         if drag != nil { model.endChange() }
+                         drag = nil
+                     },
+                     menu: { LRContextMenu.histogram(model) },
+                     onPress: { p in
+                         guard model.source != nil, model.selectedLayer == nil, regionWidth > 0 else { return }
+                         let r = HistogramRegion.at(p.x / regionWidth)
+                         drag = (r, model.edit.light[keyPath: r.keyPath])
+                         model.beginChange()
+                     },
+                     onMove: { p in
+                         guard drag == nil else { return }
+                         hoverRegion = p.flatMap { model.source != nil && model.selectedLayer == nil && regionWidth > 0
+                             ? HistogramRegion.at($0.x / regionWidth) : nil }
+                     })
     }
 
     /// Waits for edits to settle, builds the image on the main actor, then counts it off the main thread.
@@ -200,7 +253,11 @@ private struct ClipButton: View {
     private var lit: Color { edge == .shadows ? Color(red: 0.25, green: 0.5, blue: 1) : Color(red: 1, green: 0.25, blue: 0.22) }
 
     var body: some View {
-        Button { model.showClipping.toggle() } label: {
+        // Lightroom: hovering a triangle shows that clipping until the pointer leaves
+        Button {
+            // a click while the hover shows it keeps it on; otherwise it toggles
+            if hovered { hovered = false } else { model.showClipping.toggle() }
+        } label: {
             Triangle()
                 .fill(clipping ? lit : Color(white: 0.42))
                 .frame(width: 9, height: 7)
@@ -211,7 +268,13 @@ private struct ClipButton: View {
         }
         .buttonStyle(.plain)
         .help(helpText)
+        .onHover { inside in
+            if inside, !model.showClipping { hovered = true; model.showClipping = true }
+            else if !inside, hovered { hovered = false; model.showClipping = false }
+        }
     }
+
+    @State private var hovered = false
 
     private var helpText: String {
         let what = edge == .shadows ? "Shadow" : "Highlight"

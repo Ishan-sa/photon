@@ -57,6 +57,9 @@ struct PointColorSection: View {
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2))
                     .contentShape(Rectangle())
                     .onTapGesture { selectedID = s.id }
+                    .lrContextMenu {
+                        [.action("Delete Swatch") { selectedID = s.id; removeSelected() }]
+                    }
             }
             Spacer(minLength: 0)
         }

@@ -88,6 +88,10 @@ struct LayersPanel: View {
 private struct LayerRow: View {
     @Bindable var model: LibraryModel
     let layer: Layer
+    /// Renaming in place (double-click the name, or right-click ▸ Rename…, as in Lightroom's masks).
+    @State private var renaming = false
+    @State private var name = ""
+    @FocusState private var nameFocused: Bool
 
     private var selected: Bool { model.selectedLayerID == layer.id }
 
@@ -106,8 +110,20 @@ private struct LayerRow: View {
                     .onTapGesture(count: 2) { model.showMaskOverlay.toggle() }
                     .help("Mask (double-click for overlay)")
             }
-            Text(layer.name).lineLimit(1).truncationMode(.tail)
-                .foregroundStyle(layer.visible ? .primary : .secondary)
+            if renaming {
+                TextField("Name", text: $name)
+                    .textFieldStyle(.roundedBorder).controlSize(.small)
+                    .focused($nameFocused)
+                    .onAppear { name = layer.name; nameFocused = true }
+                    .onSubmit { finishRename() }
+                    .onExitCommand { renaming = false }
+                    .onChange(of: nameFocused) { _, f in if !f { finishRename() } }
+            } else {
+                Text(layer.name).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(layer.visible ? .primary : .secondary)
+                    .onTapGesture(count: 2) { model.selectedLayerID = layer.id; renaming = true }
+                    .help("Double-click to rename")
+            }
             Spacer(minLength: 0)
             if layer.blend != .normal || layer.opacity < 1 {
                 Text(layer.opacity < 1 ? "\(Int((layer.opacity * 100).rounded()))%" : layer.blend.label)
@@ -118,11 +134,16 @@ private struct LayerRow: View {
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(selected ? Color.accentColor.opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: 5))
         .contentShape(Rectangle())
-        .onTapGesture { model.selectedLayerID = layer.id }
-        .contextMenu {
-            Button("Duplicate") { model.selectedLayerID = layer.id; model.duplicateSelectedLayer() }
-            Button("Delete") { model.selectedLayerID = layer.id; model.deleteSelectedLayer() }
-        }
+        .simultaneousGesture(TapGesture().onEnded { model.selectedLayerID = layer.id })
+        .lrContextMenu { LRContextMenu.layer(model, layer, rename: { renaming = true }) }
+    }
+
+    private func finishRename() {
+        guard renaming else { return }
+        renaming = false
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty, n != layer.name else { return }
+        model.updateLayer(layer.id) { $0.name = n }
     }
 }
 
