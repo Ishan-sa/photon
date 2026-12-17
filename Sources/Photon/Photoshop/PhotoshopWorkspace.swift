@@ -238,7 +238,9 @@ extension PSHarness {
         grad.opacity = 0.5
         grad.blend = .multiply
         let adj = DocLayer(.adjustment(Adjustment.Kind.hueSaturation.defaultAdjustment), name: "Hue/Saturation 1")
-        let group = DocLayer(.group(GroupContent(children: [DocLayer(.fill(FillContent(.solid(.white))), name: "Color Fill 1")])), name: "Group 1")
+        var white = DocLayer(.fill(FillContent(.solid(.white))), name: "Color Fill 1")
+        white.opacity = 0.2
+        let group = DocLayer(.group(GroupContent(children: [white])), name: "Group 1")
         doc.layers = [bg, grad, group, adj]
         return DocumentModel(document: doc, package: package, fileURL: nil)
     }

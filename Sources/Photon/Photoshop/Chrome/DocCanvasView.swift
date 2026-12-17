@@ -405,10 +405,16 @@ final class DocCanvasNSView: NSView {
                                            rect: CGRect, space: DocColorSpace) -> (CGImage, CGRect)? {
         let h = CGFloat(document.canvas.height)
         let full = renderer.render(document, scale: scale)
-        let ci = CGRect(x: rect.minX * scale, y: (h - rect.maxY) * scale, width: rect.width * scale, height: rect.height * scale)
-            .integral.intersection(full.extent)
+        // whole pixels inside the box: a partly covered edge pixel would show as a light seam
+        let raw = CGRect(x: rect.minX * scale, y: (h - rect.maxY) * scale, width: rect.width * scale, height: rect.height * scale)
+            .intersection(full.extent)
+        let x0 = ceil(raw.minX - 0.01), y0 = ceil(raw.minY - 0.01), x1 = floor(raw.maxX + 0.01), y1 = floor(raw.maxY + 0.01)
+        let ci = CGRect(x: x0, y: y0, width: max(0, x1 - x0), height: max(0, y1 - y0))
         guard !ci.isEmpty, let cg = context.createCGImage(full.cropped(to: ci), from: ci, format: .RGBA8, colorSpace: space.cgSpace) else { return nil }
-        // back to canvas px, top-left origin, from the pixel-aligned box
+        // back to canvas px, top-left origin, from the pixel-aligned box (a whole-canvas render
+        // covers the whole canvas, so no sliver of checkerboard shows at a rounded edge)
+        let whole = rect == CGRect(x: 0, y: 0, width: CGFloat(document.canvas.width), height: h)
+        if whole { return (cg, rect) }
         let r = CGRect(x: ci.minX / scale, y: h - ci.maxY / scale, width: ci.width / scale, height: ci.height / scale)
         return (cg, r)
     }
