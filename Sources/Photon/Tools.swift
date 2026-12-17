@@ -1,7 +1,8 @@
 import PhotonCore
 import SwiftUI
 
-/// The left tool bar, with Photoshop's single-key shortcuts.
+/// The left tool bar. The keys are Lightroom Classic's (Lightroom/LRKeys.swift): R crop, ⇧T Guided
+/// Upright, Q Remove, K brush, M / ⇧M gradients, W white balance; the rest have no key there.
 enum Tool: String, CaseIterable, Identifiable {
     case hand, zoom, rotateView, crop, guides, remove, heal, clone, brush, eraser, gradient, radial, eyedropper
 
@@ -25,21 +26,17 @@ enum Tool: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Lightroom Classic's key for the tool ("" when it has none).
     var key: String {
         switch self {
-        case .hand: "H"
-        case .zoom: "Z"
-        case .rotateView: "R"
-        case .crop: "C"
+        case .hand, .zoom, .rotateView, .heal, .clone, .eraser: ""
+        case .crop: "R"
         case .guides: "⇧T"
         case .remove: "Q"
-        case .heal: "J"
-        case .clone: "S"
-        case .brush: "B"
-        case .eraser: "E"
-        case .gradient: "G"
-        case .radial: "M"
-        case .eyedropper: "I"
+        case .brush: "K"
+        case .gradient: "M"
+        case .radial: "⇧M"
+        case .eyedropper: "W"
         }
     }
 
@@ -72,7 +69,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .remove: "Paint over something to make it disappear. Uses the engine picked in the options bar."
         case .heal: "Paint over spots and blemishes. Blends in texture from nearby, or from where you ⌥-click."
         case .clone: "⌥-click a source, then paint to copy it exactly."
-        case .brush: "Paint where the selected layer shows. X swaps reveal/hide."
+        case .brush: "Paint where the selected layer shows. Hold ⌥ to erase."
         case .eraser: "Paint to hide the selected layer again."
         case .gradient: "Drag to fade the selected layer in a straight line."
         case .radial: "Drag out an ellipse to fade the layer around a spot. ⌥ for a free ellipse."
@@ -184,7 +181,7 @@ struct PaintSwatch: View {
         .frame(width: 26, height: 26)
         .contentShape(Rectangle())
         .onTapGesture { model.paintReveals.toggle() }
-        .help("Mask paint: \(model.paintReveals ? "white reveals the layer" : "black hides the layer"). X swaps, D resets.")
+        .help("Mask paint: \(model.paintReveals ? "white reveals the layer" : "black hides the layer"). Hold ⌥ while painting to erase.")
     }
 }
 

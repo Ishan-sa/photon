@@ -79,6 +79,52 @@ final class LibraryModel {
     /// Ratings, flags, colour labels and the Library Filter (Library/LibraryCatalog.swift).
     let catalog = LibraryCatalog()
 
+    // Lightroom's view keys (Lightroom/LRKeys.swift has the keys, Lightroom/LRActions.swift what they do).
+    /// Library (G, E, C, N; ⌥⌘1) or Develop (D; ⌥⌘2).
+    var module: LRModule = .develop
+    /// L: lights on, dim, off.
+    var lightsOut: LightsOut = .on
+    /// F: the photo alone on black, nothing else.
+    var fullPreview = false
+    /// ⇧F: Lightroom's screen modes.
+    var screenMode: ScreenMode = .normal
+    /// I / ⌘I: the Loupe info overlay, and the one ⌘I brings back.
+    var infoOverlay: InfoOverlay = .off
+    var lastInfoOverlay: InfoOverlay = .info1
+    /// ⌘/: the module's shortcuts over the photo.
+    var showShortcutsHelp = false
+    /// F5: the top panel (the window's toolbar with the mode picker).
+    var topPanelHidden = false
+    /// . / ,: the Basic slider = and − move (drawn with a focus ring).
+    var focusedSlider: WritableKeyPath<EditSettings, Double>?
+    /// ⌥-drag on Exposure, Whites, Blacks or sharpening Masking: the threshold view.
+    var clippingPreview: ClippingPreview?
+    /// O / ⇧O in the crop overlay.
+    var cropGuide: CropGuide = .thirds
+    var cropGuideOrientation = 0
+    /// H: the gradient handles and Remove strokes on the photo ("pins").
+    var showPins = true
+    /// ⇧O with a mask: the overlay's colour (index into `LRMaskOverlay.colors`).
+    var maskOverlayColor = 0
+    /// The photo that was current before this one (⌥⌘V pastes its settings).
+    var previousID: URL?
+    /// \ in Grid: the Library Filter bar over the grid.
+    var gridFilterBar = true
+    /// Grid cell size in points (the toolbar's Thumbnails slider).
+    var gridCellSize: Double = UserDefaults.standard.object(forKey: "lr.gridCellSize") as? Double ?? 180 {
+        didSet { UserDefaults.standard.set(gridCellSize, forKey: "lr.gridCellSize") }
+    }
+    /// Space went down and the photo was dragged before it came up (no zoom toggle then).
+    @ObservationIgnored var spaceDragged = false
+    /// ⌘K / ⇧⌘K, ⇧⌘C / ⇧⌘S, ⇧⌘N: the sheets they open.
+    var keywordSheet: KeywordSheetKind?
+    var settingsSheet: SettingsSheetKind?
+    var presetSheet = false
+    /// The groups ⇧⌘C copied (nil: everything ⌘C copies).
+    var clipboardGroups: Set<PresetGroup>?
+    /// Each photo's EXIF for the info overlay, read once.
+    @ObservationIgnored var infoCache: [URL: PhotoInfo] = [:]
+
     /// Preview source for the current photo (proxy-backed).
     private(set) var source: SourceImage?
     private(set) var loadingSource = false
@@ -256,6 +302,7 @@ final class LibraryModel {
     /// Makes `id` the photo being edited and resets every per-photo tool state.
     private func switchTo(_ id: URL?) {
         if gestureStart != nil { endChange() }
+        if let old = currentID, old != id { previousID = old }
         currentID = id
         if tool == .crop || tool == .guides { tool = .hand }
         selectedGuide = nil
@@ -308,7 +355,7 @@ final class LibraryModel {
                 guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { continue }
                 let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                              kCGImageSourceCreateThumbnailWithTransform: true,
-                                             kCGImageSourceThumbnailMaxPixelSize: 240]
+                                             kCGImageSourceThumbnailMaxPixelSize: 320]
                 guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { continue }
                 let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
                 await MainActor.run { for it in self.items where it.master == item.master { self.thumbnails[it.id] = img } }
@@ -429,12 +476,48 @@ final class LibraryModel {
         history[id]?.clear()
     }
 
-    func copySettings() { clipboard = edit }
+    func copySettings() { clipboard = edit; clipboardGroups = nil }
+
+    /// ⇧⌘C: copies only the chosen groups.
+    func copySettings(groups: Set<PresetGroup>) { clipboard = edit; clipboardGroups = groups }
+
+    /// ⌥⌘V: the previous photo's settings onto the selected photos (Lightroom's Paste from Previous).
+    func pasteFromPrevious() {
+        guard let prev = previousID, items.contains(where: { $0.id == prev }) else { NSSound.beep(); return }
+        apply(settings(for: prev), label: "Paste from Previous")
+    }
+
+    /// ⇧⌘S: syncs only the chosen groups from the current photo to the other selected ones.
+    func syncToSelected(groups: Set<PresetGroup>) {
+        let preset = Preset(name: "", from: edit, groups: groups)
+        let targets = selection.subtracting([currentID].compactMap { $0 })
+        for id in targets {
+            let before = settings(for: id)
+            let after = preset.apply(to: before)
+            guard before != after else { continue }
+            record(id, from: before, to: after, label: "Sync Settings")
+            settingsByURL[id] = after
+            scheduleSave(id)
+        }
+    }
     var canPaste: Bool { clipboard != nil }
 
     /// Pastes light + transform onto the selected photos (or the current one).
     func pasteSettings() {
         guard let clip = clipboard else { return }
+        if let groups = clipboardGroups {
+            let preset = Preset(name: "", from: clip, groups: groups)
+            let targets = selection.isEmpty ? Set([currentID].compactMap { $0 }) : selection
+            for id in targets {
+                let before = settings(for: id)
+                let after = preset.apply(to: before)
+                guard before != after else { continue }
+                record(id, from: before, to: after, label: "Paste Settings")
+                settingsByURL[id] = after
+                scheduleSave(id)
+            }
+            return
+        }
         apply(clip, label: "Paste Settings")
     }
 
@@ -603,14 +686,15 @@ final class LibraryModel {
         if showMaskOverlay, !showOriginal, let id = selectedLayerID,
            var m = Pipeline.layerMask(src, e, layerID: id, maxDimension: edge) {
             if cropping, !e.crop.isFull { m = Pipeline.applyCrop(m, e.crop) }
-            let red = CIImage(color: CIColor(red: 1, green: 0.1, blue: 0.1)).cropped(to: img.extent)
+            let red = CIImage(color: LRMaskOverlay.colors[maskOverlayColor % LRMaskOverlay.colors.count].ci).cropped(to: img.extent)
             let hidden = m.applyingFilter("CIColorInvert").applyingFilter("CIColorMatrix", parameters: [
                 "inputRVector": CIVector(x: 0.45, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0.45, y: 0, z: 0, w: 0),
                 "inputBVector": CIVector(x: 0.45, y: 0, z: 0, w: 0)])
             img = red.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: img, kCIInputMaskImageKey: hidden])
         }
         if let proof = softProof, !showOriginal { img = SoftProof.apply(img, proof) }
-        if showClipping, !showOriginal { img = ClippingOverlay.apply(img) }
+        if showClipping, !showOriginal, clippingPreview == nil { img = ClippingOverlay.apply(img) }
+        if let c = clippingPreview, !showOriginal { img = ClippingPreview.apply(img, c) }
         let full = cropping && !e.crop.isFull ? Pipeline.outputSize(src, e) : e.workingSize(src.size)
         return (img, full)
     }

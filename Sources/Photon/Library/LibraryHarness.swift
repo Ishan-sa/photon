@@ -11,6 +11,9 @@ import PhotonCore
 ///   --lr-focus-search            ⌘F (cursor in the file name field)
 ///   --lr-toast-snapshot out.png  a snapshot right after the keys, while the message is up
 ///   --lr-wait ms                 wait before reporting (to see changes photon-cli makes meanwhile)
+///   --lr-keys keys may be any letter, digit, = - , . / ' \\ ` [ ], space, tab, return, esc, delete,
+///                home, end, f5–f8 and arrows, with shift+ cmd+ opt+ ctrl+ caps+ (e.g. "g cmd+b opt+cmd+1")
+///   --lr-snap-after n:out.png    a snapshot after the n-th key (repeatable)
 enum LibraryHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
         func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
@@ -30,9 +33,18 @@ enum LibraryHarness {
         if let l = value("--lr-label").flatMap(ColorLabel.init(rawValue:)) { model.applyLibrary(.label(l)) }
 
         if let keys = value("--lr-keys") {
-            for k in keys.split(separator: " ").map(String.init) {
+            let snaps: [Int: String] = Dictionary(a.indices.filter { a[$0] == "--lr-snap-after" && $0 + 1 < a.count }.compactMap { i -> (Int, String)? in
+                let p = a[i + 1].split(separator: ":", maxSplits: 1).map(String.init)
+                return p.count == 2 ? Int(p[0]).map { ($0, p[1]) } : nil
+            }, uniquingKeysWith: { $1 })
+            for (i, k) in keys.split(separator: " ").map(String.init).enumerated() {
                 press(k)
-                try? await Task.sleep(for: .milliseconds(120))
+                try? await Task.sleep(for: .milliseconds(160))
+                if a.contains("--lr-trace") { print("after \(k):", state(model)) }
+                if let out = snaps[i + 1] {
+                    try? await Task.sleep(for: .milliseconds(900))
+                    Debug.snapshot(model, to: URL(fileURLWithPath: out))
+                }
             }
             if let out = value("--lr-toast-snapshot") {
                 try? await Task.sleep(for: .milliseconds(250))
@@ -55,10 +67,31 @@ enum LibraryHarness {
         let c = model.catalog
         print("library: filter \(c.filtersEnabled ? "on" : "off"): \(c.filter.summary); showing \(model.visibleItems.count) of \(model.items.count);",
               "current:", model.current?.id.lastPathComponent ?? "none", "selected:", model.selection.count, "toast:", c.toast?.text ?? "-")
+        print("lightroom:", state(model))
         for item in model.items {
             let m = model.metadata(item.id)
-            print("  \(model.visibleItems.contains(item) ? "•" : " ") \(item.id.lastPathComponent): \(m.rating)★ \(m.flag.rawValue) \(m.label.rawValue)")
+            var extra = ""
+            if m.quick { extra += " QC" }
+            if !m.keywords.isEmpty { extra += " keywords=\(m.keywords)" }
+            if let st = m.stack { extra += " stack=\(st.id.prefix(4))\(st.top ? "(top)" : "")\(st.collapsed ? " collapsed" : "")" }
+            print("  \(model.visibleItems.contains(item) ? "•" : " ") \(item.id.lastPathComponent): \(m.rating)★ \(m.flag.rawValue) \(m.label.rawValue)\(extra)")
         }
+    }
+
+    /// The view state the Lightroom keys change, on one line.
+    @MainActor static func state(_ m: LibraryModel) -> String {
+        let ws = WorkspaceController.shared
+        let e = m.edit
+        return "module=\(m.module.rawValue) view=\(m.viewLayout.rawValue) tool=\(m.tool.rawValue) mode=\(m.mode) current=\(m.current?.id.lastPathComponent ?? "-") "
+            + "sel=\(m.selection.count) shown=\(m.visibleItems.count) lights=\(m.lightsOut) full=\(m.fullPreview) info=\(m.infoOverlay) help=\(m.showShortcutsHelp) "
+            + "chrome=\(ws.chrome) left=\(ws.layout.left.visible) right=\(ws.layout.right.visible) film=\(ws.layout.filmstripVisible) optbar=\(ws.layout.optionsBarVisible) "
+            + "zoom=\(m.zoom.map { String(format: "%.2f", $0) } ?? "fit") before=\(m.showOriginal) clip=\(m.showClipping) qcview=\(m.catalog.showingQuickCollection) "
+            + "filters=\(m.catalog.filtersEnabled) gridbar=\(m.gridFilterBar) slider=\(m.focusedSlider.flatMap(BasicSliderKeys.title) ?? "-") "
+            + "exp=\(e.light.exposure) bw=\(e.light.isMonochrome) crop=\(String(format: "%.3f,%.3f,%.3f,%.3f", e.crop.x, e.crop.y, e.crop.w, e.crop.h)) ratio=\(e.crop.ratio.rawValue) "
+            + "guide=\(m.cropGuide.rawValue)/\(m.cropGuideOrientation) rotate=\(String(format: "%.2f", e.transform.rotate)) pins=\(m.showPins) "
+            + "layers=\(e.layers.count) overlay=\(m.showMaskOverlay)/\(m.maskOverlayColor) brush=\(Int(m.brushSize))/\(Int(m.brushHardness)) "
+            + "items=\(m.items.count) sheet=\(m.keywordSheet?.rawValue ?? m.settingsSheet?.rawValue ?? (m.presetSheet ? "preset" : m.exportSheet ? "export" : "-")) "
+            + "snapshots=\(m.currentID.map { m.snapshots(for: $0).count } ?? 0) toast=\(m.catalog.toast?.text ?? "-")"
     }
 
     /// "3", "shift+p", "cmd+up", "]", "`", "left": a key down and up through the event queue.
@@ -72,15 +105,19 @@ enum LibraryHarness {
             case "cmd": mods.insert(.command)
             case "opt": mods.insert(.option)
             case "caps": mods.insert(.capsLock)
+            case "ctrl": mods.insert(.control)
             default: break
             }
         }
-        let codes: [String: (UInt16, String)] = [
-            "0": (29, "0"), "1": (18, "1"), "2": (19, "2"), "3": (20, "3"), "4": (21, "4"), "5": (23, "5"),
-            "6": (22, "6"), "7": (26, "7"), "8": (28, "8"), "9": (25, "9"), "]": (30, "]"), "[": (33, "["),
-            "p": (35, "p"), "x": (7, "x"), "u": (32, "u"), "`": (50, "`"), "t": (17, "t"), "l": (37, "l"), "f": (3, "f"),
+        var codes: [String: (UInt16, String)] = [
+            "]": (30, "]"), "[": (33, "["), "`": (50, "`"), "=": (24, "="), "-": (27, "-"), ",": (43, ","), ".": (47, "."),
+            "/": (44, "/"), "'": (39, "'"), "\\": (42, "\\"), "space": (49, " "), "tab": (48, "\t"), "return": (36, "\r"),
+            "esc": (53, "\u{1B}"), "delete": (51, "\u{7F}"), "home": (115, "\u{F729}"), "end": (119, "\u{F72B}"),
+            "f5": (96, "\u{F708}"), "f6": (97, "\u{F709}"), "f7": (98, "\u{F70A}"), "f8": (100, "\u{F70B}"),
             "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "up": (126, "\u{F700}"), "down": (125, "\u{F701}"),
         ]
+        for (i, c) in LRKeyCode.digits.enumerated() { codes["\(i)"] = (c, "\(i)") }
+        for (code, name) in LRKeyCode.names where name.count == 1 && name.first!.isLetter { codes[name.lowercased()] = (code, name.lowercased()) }
         guard let (code, ch) = codes[key],
               let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) else { return }
         for type in [NSEvent.EventType.keyDown, .keyUp] {

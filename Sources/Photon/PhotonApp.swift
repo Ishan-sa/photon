@@ -136,11 +136,18 @@ struct StudioCommands: Commands {
         }
     }
 
+    // Lightroom mode's menus, with Lightroom Classic's keys (docs/shortcuts.md). The keys are handled
+    // by LRKeys before the menus see them; ⌘ keys are also set here so the menus show them, single
+    // keys are only shown in the titles so typing in a field never fires them.
     @CommandsBuilder private var lightroom: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open…") { model.choose() }.keyboardShortcut("o")
             Button("Open Folder…") { model.chooseFolder() }.keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Import Folder…") { model.importPhotos() }.keyboardShortcut("i", modifiers: [.command, .shift])
+            Divider()
             Button("Export…") { model.exportSheet = true }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.items.isEmpty)
+            Button("Export with Previous") { model.exportWithPrevious() }.keyboardShortcut("e", modifiers: [.command, .option, .shift])
+                .disabled(model.items.isEmpty)
             Button("Export Picks…") { model.exportPicks() }.disabled(model.items.isEmpty)
         }
         CommandGroup(replacing: .undoRedo) {
@@ -156,60 +163,144 @@ struct StudioCommands: Commands {
             Button("Copy Settings") {
                 if editingText { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) } else { model.copySettings() }
             }.keyboardShortcut("c")
+            Button("Copy Settings…") { model.settingsSheet = .copy }.keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(model.current == nil)
             Button("Paste Settings") {
                 if editingText { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) } else { model.pasteSettings() }
             }.keyboardShortcut("v")
+            Button("Paste Settings from Previous") { model.pasteFromPrevious() }.keyboardShortcut("v", modifiers: [.command, .option])
+                .disabled(model.previousID == nil)
+            Divider()
             Button("Select All Photos") {
                 if editingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
                 else { model.selection = Set(model.visibleItems.map(\.id)) }
             }.keyboardShortcut("a")
+            Button("Select None") { model.selection = [] }.keyboardShortcut("d")
             Divider()
             LibrarySelectMenus(model: model)
         }
+        CommandGroup(after: .toolbar) {
+            Section {
+                Button(check(model.module == .library) + "Library Module") { model.goToLibrary() }.keyboardShortcut("1", modifiers: [.command, .option])
+                Button(check(model.module == .develop) + "Develop Module") { model.goToDevelop() }.keyboardShortcut("2", modifiers: [.command, .option])
+            }
+            Section {
+                Button(check(model.viewLayout == .grid) + "Grid  (G)") { model.goToGrid() }
+                Button(check(model.module == .library && model.viewLayout == .single) + "Loupe  (E)") { model.goToLoupe() }
+                Button(check(model.viewLayout == .compare) + "Compare  (C)") { model.goToCompare() }
+                Button(check(model.viewLayout == .survey) + "Survey  (N)") { model.goToSurvey() }
+                Button(check(model.viewLayout == .reference) + "Reference View") { model.goToDevelop(); model.viewLayout = .reference }
+                    .disabled(model.source == nil)
+                Button("Develop  (D)") { model.goToDevelop() }
+            }
+            Section {
+                Menu("Before / After") {
+                    Button("Left / Right  (Y)") { model.beforeAfter(split: false, leftRight: true) }
+                    Button("Top / Bottom  (⌥Y)") { model.beforeAfter(split: false, leftRight: false) }
+                    Button("Split Screen  (⇧Y)") { model.beforeAfter(split: true, leftRight: true) }
+                    Divider()
+                    Button("Before Only  (\\)") { model.toggleBefore() }
+                }
+                .disabled(model.source == nil)
+                Button(check(model.showClipping) + "Clipping Indicators  (J)") { model.showClipping.toggle() }.disabled(model.source == nil)
+                Menu("Info Overlay") {
+                    Button(check(model.infoOverlay == .info1) + "Info 1") { model.infoOverlay = .info1; model.lastInfoOverlay = .info1 }
+                    Button(check(model.infoOverlay == .info2) + "Info 2") { model.infoOverlay = .info2; model.lastInfoOverlay = .info2 }
+                    Divider()
+                    Button("Cycle  (I)") { model.cycleInfoOverlay() }
+                    Button(model.infoOverlay == .off ? "Show Info Overlay" : "Hide Info Overlay") { model.toggleInfoOverlay() }
+                        .keyboardShortcut("i")
+                }
+                Button(model.showGrid ? "Hide Loupe Grid" : "Show Loupe Grid") { model.showGrid.toggle() }
+                    .keyboardShortcut("o", modifiers: [.command, .option])
+                Button(model.softProof == nil ? "Soft Proofing" : "✓ Soft Proofing") {
+                    model.softProof = model.softProof == nil ? SoftProofSettings() : nil
+                }
+                .keyboardShortcut("p", modifiers: [.command, .option]).disabled(model.source == nil)
+            }
+            Section {
+                Menu("Lights Out") {
+                    Button(check(model.lightsOut == .on) + "Lights On") { model.lightsOut = .on }
+                    Button(check(model.lightsOut == .dim) + "Lights Dim") { model.lightsOut = .dim }
+                    Button(check(model.lightsOut == .off) + "Lights Off") { model.lightsOut = .off }
+                    Divider()
+                    Button("Next Light Mode  (L)") { model.lightsOut = model.lightsOut.cycled }
+                }
+                Button(check(model.fullPreview) + "Full Screen Preview  (F)") { model.fullPreview.toggle() }
+                Button("Next Screen Mode  (⇧F)") { model.cycleScreenMode() }
+                Button(model.topPanelHidden ? "Show Top Panel  (F5)" : "Hide Top Panel  (F5)") { model.toggleTopPanel() }
+                Button("Toolbar  (T)") { WorkspaceController.shared.update(animated: false) { $0.optionsBarVisible.toggle() } }
+                Button("Lightroom Shortcuts") { model.showShortcutsHelp.toggle() }.keyboardShortcut("/")
+            }
+            Section {
+                Button("Zoom In") { model.lrZoom(1) }.keyboardShortcut("=", modifiers: .command).disabled(model.source == nil)
+                Button("Zoom Out") { model.lrZoom(-1) }.keyboardShortcut("-", modifiers: .command).disabled(model.source == nil)
+                Button("Toggle Zoom  (Z, Space)") { model.lrToggleZoom() }.disabled(model.source == nil)
+                Button("Fit on Screen") { model.fitOnScreen() }.keyboardShortcut("0", modifiers: .command).disabled(model.source == nil)
+                Button("100%") { model.actualPixels() }.keyboardShortcut("1", modifiers: .command).disabled(model.source == nil)
+                Button("Reset View Rotation") { model.resetViewRotation() }
+                    .keyboardShortcut(.escape, modifiers: .shift).disabled(model.viewRotation == 0)
+            }
+        }
         CommandMenu("Photo") {
             Button("Edit in Photoshop Mode") { DocumentSession.shared.editInPhotoshop(from: model) }   // switches mode with it open
-            .keyboardShortcut("e").disabled(model.source == nil)
+                .keyboardShortcut("e").disabled(model.source == nil)
+            Button("Edit in Other Application…") { model.editInOtherApplication() }.keyboardShortcut("e", modifiers: [.command, .option])
+                .disabled(model.current == nil)
+            Button("Show in Finder") { model.showInFinder() }.keyboardShortcut("r").disabled(model.current == nil)
             Divider()
             LibraryPhotoMenus(model: model)
             Divider()
-            Button("Previous Photo") { model.step(-1) }
-            Button("Next Photo") { model.step(1) }
+            Button("Add to Quick Collection  (B)") { model.applyLibrary(.toggleQuickCollection) }.disabled(model.current == nil)
+            Button(model.catalog.showingQuickCollection ? "Show All Photographs" : "Show Quick Collection") { model.toggleShowQuickCollection() }
+                .keyboardShortcut("b")
+            Button("Add Keywords…") { model.keywordSheet = .add }.keyboardShortcut("k").disabled(model.current == nil)
+            Button("Edit Keywords…") { model.keywordSheet = .edit }.keyboardShortcut("k", modifiers: [.command, .shift]).disabled(model.current == nil)
+            Menu("Stacking") {
+                Button("Group into Stack") { model.groupIntoStack() }.keyboardShortcut("g").disabled(model.selection.count < 2)
+                Button("Unstack") { model.unstack() }.keyboardShortcut("g", modifiers: [.command, .shift])
+                Button("Collapse / Expand Stack  (S)") { model.toggleStackCollapsed() }
+            }
+            Button("Remove Photo…  (Delete)") { model.confirmRemovePhotos() }.disabled(model.current == nil)
             Divider()
-            Button("Sync Settings to Selected") { model.syncToSelected() }.keyboardShortcut("s", modifiers: [.command, .option])
-            Button("Create Virtual Copy") { model.createVirtualCopy() }.keyboardShortcut("v", modifiers: [.command, .option]).disabled(model.source == nil)
-            Button("New Snapshot") { model.newSnapshot() }.keyboardShortcut("n", modifiers: [.command, .option]).disabled(model.source == nil)
+            Button("Previous Photo  (←)") { model.step(-1) }
+            Button("Next Photo  (→)") { model.step(1) }
+            Divider()
+            Button("Sync Settings…") { model.settingsSheet = .sync }.keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(model.selection.count < 2)
+            Button("Sync Settings") { model.syncToSelected() }.keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(model.selection.count < 2)
+            Button("Create Virtual Copy") { model.createVirtualCopy() }.keyboardShortcut("'", modifiers: .command).disabled(model.source == nil)
+            Button("New Snapshot") { model.newSnapshot() }.keyboardShortcut("n").disabled(model.source == nil)
+            Button("New Preset…") { model.presetSheet = true }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(model.source == nil)
+            Divider()
+            Button("Auto Tone") { model.autoTone() }.keyboardShortcut("u").disabled(model.source == nil)
             Button("Auto White Balance") { model.autoWhiteBalance() }.keyboardShortcut("u", modifiers: [.command, .shift])
-            Button("Straighten with Guides") { model.straighten() }.keyboardShortcut("s", modifiers: [.command, .shift])
+            Button(model.edit.light.isMonochrome ? "Convert to Color  (V)" : "Convert to Black & White  (V)") { model.toggleBlackAndWhite() }
+                .disabled(model.source == nil)
+            Button("White Balance Selector  (W)") { model.whiteBalanceSelector() }.disabled(model.source == nil)
             Button("Rotate Left") { model.rotate(clockwise: false) }.keyboardShortcut("[", modifiers: .command)
                 .disabled(model.current == nil)
             Button("Rotate Right") { model.rotate(clockwise: true) }.keyboardShortcut("]", modifiers: .command)
                 .disabled(model.current == nil)
             Button("Reset All Edits") { model.resetAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
             Divider()
-            Button("Upright Guides  (⇧T)") { model.mode = model.mode == .guides ? .normal : .guides }
-            Button("Crop  (C)") { model.mode = model.mode == .crop ? .normal : .crop }
-            Button("Show Grid") { model.showGrid.toggle() }.keyboardShortcut("'", modifiers: .command)
-            Button(model.showClipping ? "Hide Clipping" : "Show Clipping") { model.showClipping.toggle() }
-                .keyboardShortcut("j", modifiers: .option).disabled(model.source == nil)
-            Divider()
-            ForEach(ViewLayout.allCases) { l in
-                Button((model.viewLayout == l ? "✓ " : "") + l.label + (l == .beforeAfter ? "  (Y)" : l == .survey ? "  (N)" : "")) {
-                    model.viewLayout = l
-                }
-                .disabled(model.source == nil)
+            Button("Guided Upright  (⇧T)") { model.goToDevelop(); model.mode = model.mode == .guides ? .normal : .guides }
+            Button("Straighten with Guides") { model.straighten() }.disabled(model.edit.guides.isEmpty)
+            Button("Crop Overlay  (R)") { model.toggleCropOverlay() }
+            Button("Auto Straighten  (⇧A in Crop)") { model.autoStraighten() }.disabled(model.source == nil)
+            Button("Remove Tool  (Q)") { model.toggleTool(.remove) }
+            Menu("Masking") {
+                Button("Masks Panel  (⇧W)") { model.toggleMaskingPanel() }
+                Button("Brush  (K)") { model.toggleTool(.brush) }
+                Button("Linear Gradient  (M)") { model.toggleTool(.gradient) }
+                Button("Radial Gradient  (⇧M)") { model.toggleTool(.radial) }
+                Button("Range Mask  (⇧J)") { model.addRangeMask() }.disabled(model.selectedLayer == nil)
+                Divider()
+                Button("Mask Overlay  (O)") { model.toggleMaskOverlay() }.disabled(model.selectedLayer?.mask == nil)
+                Button("Overlay Colour  (⇧O)") { model.cycleMaskOverlayColor() }
+                Button(model.showPins ? "Hide Pins  (H)" : "Show Pins  (H)") { model.showPins.toggle() }
             }
-            Button(model.softProof == nil ? "Soft Proofing" : "✓ Soft Proofing") {
-                model.softProof = model.softProof == nil ? SoftProofSettings() : nil
-            }
-            .keyboardShortcut("p", modifiers: [.command, .option]).disabled(model.source == nil)
-            Divider()
-            Button("Zoom In") { model.zoomStep(1) }.keyboardShortcut("=", modifiers: .command).disabled(model.source == nil)
-            Button("Zoom Out") { model.zoomStep(-1) }.keyboardShortcut("-", modifiers: .command).disabled(model.source == nil)
-            Button("Fit on Screen") { model.fitOnScreen() }.keyboardShortcut("0", modifiers: .command).disabled(model.source == nil)
-            Button("100%") { model.actualPixels() }.keyboardShortcut("1", modifiers: .command).disabled(model.source == nil)
-            Button("Reset View Rotation") { model.resetViewRotation() }
-                .keyboardShortcut(.escape, modifiers: .shift).disabled(model.viewRotation == 0)
         }
         CommandMenu("Library") { LibraryFilterMenu(model: model) }
         CommandMenu("Layer") {
@@ -231,12 +322,14 @@ struct StudioCommands: Commands {
             Button("Select Subject") { if let l = model.selectedLayer { model.selectSubject(nil, layer: l.id) } }
                 .disabled(model.selectedLayer == nil)
             Button("Invert Mask") { if let l = model.selectedLayer { model.setMask(l.id) { $0.invert.toggle() } } }
-                .keyboardShortcut("i", modifiers: .command).disabled(model.selectedLayer == nil)
+                .disabled(model.selectedLayer == nil)          // ⌘I is Lightroom's info overlay
             Button("Delete Mask") { if let l = model.selectedLayer { model.removeMask(l.id) } }
                 .disabled(model.selectedLayer?.mask == nil)
             Button("Show Mask Overlay  (O)") { model.showMaskOverlay.toggle() }.disabled(model.selectedLayer?.mask == nil)
         }
     }
+
+    private func check(_ on: Bool) -> String { on ? "✓ " : "" }
 }
 
 /// Launch arguments used for automated checks:

@@ -166,13 +166,32 @@ struct SliderRow: View {
 
     private var value: Double { model.edit[keyPath: key] }
 
+    /// . / , picked this slider: = and − move it (Lightroom draws a ring round it).
+    private var focused: Bool { model.focusedSlider == key }
+
+    /// ⌥-drag shows Lightroom's threshold view for these.
+    private var clipKind: ClippingPreview? {
+        switch key {
+        case \EditSettings.light.exposure, \EditSettings.light.whites: .highlights
+        case \EditSettings.light.blacks: .shadows
+        case \EditSettings.detail.sharpenAmount, \EditSettings.detail.sharpenRadius, \EditSettings.detail.sharpenDetail,
+             \EditSettings.detail.sharpenMasking: .mask
+        default: nil
+        }
+    }
+
+    /// ⇧-double-click: Lightroom's auto value (Whites and Blacks).
+    private var autoKey: Bool { key == \EditSettings.light.whites || key == \EditSettings.light.blacks }
+
     var body: some View {
         VStack(spacing: 1) {
             HStack(spacing: 6) {
                 if let dot { Circle().fill(dot).frame(width: 9, height: 9) }
                 Text(title).font(.callout)
-                    .onTapGesture(count: 2) { model.change { $0[keyPath: key] = defaultValue } }
-                    .help("Double-click to reset")
+                    .onTapGesture(count: 2) {
+                        if autoKey, NSEvent.modifierFlags.contains(.shift) { model.autoValue(key) } else { model.change { $0[keyPath: key] = defaultValue } }
+                    }
+                    .help(autoKey ? "Double-click to reset, ⇧-double-click for the auto value" : "Double-click to reset")
                 Spacer()
                 TextField("", value: Binding(get: { value + 0 }, set: { v in
                     model.change { $0[keyPath: key] = min(max(v, range.lowerBound), range.upperBound) }
@@ -188,10 +207,25 @@ struct SliderRow: View {
                     editing ? model.beginChange() : model.endChange()
                 }
             } else {
-                Slider(value: binding, in: range) { editing in editing ? model.beginChange() : model.endChange() }
-                    .controlSize(.small)
+                Slider(value: binding, in: range) { editing in
+                    if editing {
+                        model.beginChange()
+                        if let clipKind, NSEvent.modifierFlags.contains(.option) { model.clippingPreview = clipKind }
+                    } else {
+                        model.endChange()
+                        if model.clippingPreview != nil { model.clippingPreview = nil }
+                    }
+                }
+                .controlSize(.small)
             }
         }
+        .padding(.horizontal, focused ? 4 : 0)
+        .padding(.vertical, focused ? 2 : 0)
+        .overlay {
+            if focused { RoundedRectangle(cornerRadius: 5).stroke(Color.accentColor.opacity(0.9), lineWidth: 1.5).allowsHitTesting(false) }
+        }
+        .padding(.horizontal, focused ? -4 : 0)
+        .padding(.vertical, focused ? -2 : 0)
     }
 
     private var binding: Binding<Double> {

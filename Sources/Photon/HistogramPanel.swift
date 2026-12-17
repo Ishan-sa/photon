@@ -216,7 +216,7 @@ private struct ClipButton: View {
     private var helpText: String {
         let what = edge == .shadows ? "Shadow" : "Highlight"
         let pct = share >= 0.001 ? String(format: " (%.1f%% clipped)", share * 100) : clipping ? " (under 0.1% clipped)" : ""
-        return "\(what) clipping\(pct). Click to \(model.showClipping ? "hide" : "show") the clipping warning (⌥J)."
+        return "\(what) clipping\(pct). Click to \(model.showClipping ? "hide" : "show") the clipping warning (J)."
     }
 }
 

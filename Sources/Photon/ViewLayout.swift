@@ -1,13 +1,15 @@
+import CoreImage
 import Foundation
 
-/// How the centre of the window shows photos (Lightroom's Loupe, Before/After, Reference,
+/// How the centre of the window shows photos (Lightroom's Grid, Loupe, Before/After, Reference,
 /// Compare and Survey views).
 enum ViewLayout: String, CaseIterable, Identifiable {
-    case single, beforeAfter, reference, compare, survey
+    case single, beforeAfter, reference, compare, survey, grid
     var id: String { rawValue }
 
     var label: String {
         switch self {
+        case .grid: "Grid"
         case .single: "Loupe"
         case .beforeAfter: "Before / After"
         case .reference: "Reference View"
@@ -29,4 +31,35 @@ enum CanvasPick {
         case .point(let p, _), .rect(let p, _): p
         }
     }
+}
+
+/// Lightroom's modules as Photon has them: Library (Grid, Loupe, Compare, Survey, with library
+/// panels at the sides) and Develop (the editing panels).
+enum LRModule: String, CaseIterable {
+    case library, develop
+
+    var label: String { self == .library ? "Library" : "Develop" }
+}
+
+/// ⌘K adds keywords to the selected photos; ⇧⌘K edits the current photo's.
+enum KeywordSheetKind: String, Identifiable {
+    case add, edit
+    var id: String { rawValue }
+}
+
+/// ⇧⌘C: which settings Copy takes; ⇧⌘S: which settings Sync sends.
+enum SettingsSheetKind: String, Identifiable {
+    case copy, sync
+    var id: String { rawValue }
+}
+
+/// ⇧O with a mask: Lightroom's overlay colours, in its order.
+enum LRMaskOverlay {
+    struct Tint { let name: String; let ci: CIColor }
+    static let colors: [Tint] = [
+        Tint(name: "Red", ci: CIColor(red: 1, green: 0.1, blue: 0.1)),
+        Tint(name: "Green", ci: CIColor(red: 0.1, green: 0.9, blue: 0.2)),
+        Tint(name: "White", ci: CIColor(red: 1, green: 1, blue: 1)),
+        Tint(name: "Black", ci: CIColor(red: 0, green: 0, blue: 0)),
+    ]
 }

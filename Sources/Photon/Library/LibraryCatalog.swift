@@ -17,6 +17,8 @@ final class LibraryCatalog {
     private(set) var toast: Toast?
     /// Bumped by ⌘F to put the cursor in the filter's file name field.
     var focusSearch = 0
+    /// ⌘B: the filmstrip and grid show only the Quick Collection.
+    var showingQuickCollection = false
     /// Set by Export Picks so the Export sheet starts on the selected photos even when there's one.
     @ObservationIgnored var exportSelected = false
 
@@ -34,10 +36,27 @@ final class LibraryCatalog {
     /// True when the filter is on and has something to filter by.
     var isFiltering: Bool { filtersEnabled && filter.hasCriteria }
 
+    /// What the filmstrip and grid show: the Quick Collection (⌘B) or every photo, through the
+    /// filter, with collapsed stacks down to their top photo.
     func visible(_ items: [PhotoItem]) -> [PhotoItem] {
-        guard isFiltering else { return items }
-        return items.filter { filter.matches($0, metadata($0.id)) }
+        var shown = items
+        if showingQuickCollection { shown = shown.filter { metadata($0.id).quick } }
+        if isFiltering { shown = shown.filter { filter.matches($0, metadata($0.id)) } }
+        let stacked = items.map { (id: $0.id, stack: metadata($0.id).stack) }
+        if stacked.contains(where: { $0.stack != nil }) {
+            let hidden = StackLayout.hidden(stacked)
+            if !hidden.isEmpty { shown = shown.filter { !hidden.contains($0.id) } }
+        }
+        return shown
     }
+
+    /// "2 of 3" for a photo in a stack.
+    func stackPositions(_ items: [PhotoItem]) -> [URL: (index: Int, count: Int)] {
+        StackLayout.positions(items.map { (id: $0.id, stack: metadata($0.id).stack) })
+    }
+
+    /// Photos in the Quick Collection.
+    func quickCount(_ items: [PhotoItem]) -> Int { items.filter { metadata($0.id).quick }.count }
 
     /// A Photoshop-mode document in the filmstrip: no rating, flag or label of its own.
     func showsDocument(named name: String) -> Bool {
@@ -115,6 +134,14 @@ final class LibraryCatalog {
             if let f = store(m, for: item) { failure = failure ?? f }
         }
         return (after.first ?? LibraryMetadata(), failure)
+    }
+
+    /// Sets each photo's metadata as given (stacks give each member its own); returns a failure message.
+    @discardableResult
+    func set(_ list: [(PhotoItem, LibraryMetadata)]) -> String? {
+        var failure: String?
+        for (item, m) in list { if let f = store(m, for: item) { failure = failure ?? f } }
+        return failure
     }
 
     /// Saves one photo's metadata. A RAW whose `.xmp` sidecar exists gets the rating and label
