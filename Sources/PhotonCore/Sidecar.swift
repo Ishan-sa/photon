@@ -3,8 +3,11 @@ import Foundation
 public enum SidecarError: Error, LocalizedError {
     case cannotWrite(URL)
     case unreadable(URL, backup: URL)
+    /// A sidecar that exists but can't be read, so its library metadata couldn't be added safely.
+    case damaged(URL)
     public var errorDescription: String? {
         switch self {
+        case .damaged(let u): "The saved edits for \(u.lastPathComponent) couldn't be read, so its rating, flag and label weren't saved."
         case .cannotWrite(let u): "Can't save edits in “\(u.deletingLastPathComponent().lastPathComponent)” (the folder is read-only or the drive was unplugged)."
         case .unreadable(let u, let b): "The saved edits for \(u.lastPathComponent) couldn't be read. The file was kept as “\(b.lastPathComponent)” and the photo starts unedited."
         }
@@ -12,7 +15,8 @@ public enum SidecarError: Error, LocalizedError {
 }
 
 /// Edits live next to each photo as `<filename>.photon.json` (like Lightroom's .xmp), with the
-/// photo's snapshots in a `snapshots` array beside the settings. A virtual copy's edits live in
+/// photo's snapshots in a `snapshots` array beside the settings and its rating, flag and colour
+/// label in a `metadata` object (never part of the settings). A virtual copy's edits live in
 /// `<filename>.copy-N.photon.json`. Sidecars from before the rename (`.infocus.json`) are still
 /// read, and replaced on the next save.
 public enum Sidecar {
@@ -52,7 +56,36 @@ public enum Sidecar {
     }
 
     /// Writes the settings and the photo's snapshots (the whole list, replacing what was there).
+    /// The library metadata already in the file is kept.
     public static func save(_ s: EditSettings, snapshots: [Snapshot], for photo: URL) throws {
+        try write(s, snapshots: snapshots, metadata: metadata(for: photo), for: photo)
+    }
+
+    /// The photo's rating, flag and label as Photon saved them; nil when it has never set any (or
+    /// there's no sidecar, or it can't be read).
+    public static func metadata(for photo: URL) -> LibraryMetadata? {
+        var u = url(for: photo)
+        if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
+        guard let data = try? Data(contentsOf: u), let doc = try? JSONDecoder().decode(Document.self, from: data) else { return nil }
+        return doc.metadata
+    }
+
+    /// Saves the photo's library metadata, keeping its settings and snapshots. nil takes the
+    /// `metadata` object out (and the sidecar with it when nothing else is left). A sidecar that
+    /// exists but can't be read is never overwritten.
+    public static func saveMetadata(_ m: LibraryMetadata?, for photo: URL) throws {
+        var u = url(for: photo)
+        if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
+        var doc = Document(settings: EditSettings(), snapshots: [])
+        if let data = try? Data(contentsOf: u) {
+            guard let d = try? JSONDecoder().decode(Document.self, from: data) else { throw SidecarError.damaged(photo) }
+            doc = d
+        }
+        guard doc.metadata != m else { return }
+        try write(doc.settings, snapshots: doc.snapshots, metadata: m, for: photo)
+    }
+
+    static func write(_ s: EditSettings, snapshots: [Snapshot], metadata: LibraryMetadata?, for photo: URL) throws {
         let u = url(for: photo)
         let fm = FileManager.default
         let legacy = legacyURL(for: photo)
@@ -61,7 +94,7 @@ public enum Sidecar {
             FileHygiene.dropAppleDouble(for: legacy)
         }
         // A virtual copy exists only as its sidecar, so it's kept even with no edits.
-        if s.isDefault && snapshots.isEmpty && VirtualCopy.parse(photo) == nil {
+        if s.isDefault && snapshots.isEmpty && metadata == nil && VirtualCopy.parse(photo) == nil {
             if fm.fileExists(atPath: u.path) {
                 try? fm.removeItem(at: u)
                 FileHygiene.dropAppleDouble(for: u)
@@ -70,7 +103,7 @@ public enum Sidecar {
         }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do { try FileHygiene.write(try enc.encode(Document(settings: s, snapshots: snapshots)), to: u) } catch { throw SidecarError.cannotWrite(u) }
+        do { try FileHygiene.write(try enc.encode(Document(settings: s, snapshots: snapshots, metadata: metadata)), to: u) } catch { throw SidecarError.cannotWrite(u) }
     }
 
     /// The photo's snapshots, oldest first ([] when there are none or the sidecar can't be read).
@@ -102,25 +135,31 @@ public enum Sidecar {
     }
 
     /// The sidecar file: the settings' own keys at the top level (as before snapshots existed, so
-    /// every reader of `EditSettings` still reads it), plus a `snapshots` array when there are any.
+    /// every reader of `EditSettings` still reads it), plus a `snapshots` array when there are any
+    /// and a `metadata` object (rating, flag, label) once Photon has set any.
     struct Document: Codable {
         var settings: EditSettings
         var snapshots: [Snapshot]
-        private enum Keys: String, CodingKey { case snapshots }
+        var metadata: LibraryMetadata?
+        private enum Keys: String, CodingKey { case snapshots, metadata }
 
-        init(settings: EditSettings, snapshots: [Snapshot]) { self.settings = settings; self.snapshots = snapshots }
+        init(settings: EditSettings, snapshots: [Snapshot], metadata: LibraryMetadata? = nil) {
+            self.settings = settings; self.snapshots = snapshots; self.metadata = metadata
+        }
 
         init(from decoder: Decoder) throws {
             settings = try EditSettings(from: decoder)
             let c = try decoder.container(keyedBy: Keys.self)
             snapshots = (try? c.decodeIfPresent(LossyArray<Snapshot>.self, forKey: .snapshots))?.values ?? []
+            metadata = (try? c.decodeIfPresent(LibraryMetadata.self, forKey: .metadata)) ?? nil
         }
 
         func encode(to encoder: Encoder) throws {
             try settings.encode(to: encoder)
-            guard !snapshots.isEmpty else { return }
+            guard !snapshots.isEmpty || metadata != nil else { return }
             var c = encoder.container(keyedBy: Keys.self)
-            try c.encode(snapshots, forKey: .snapshots)
+            if !snapshots.isEmpty { try c.encode(snapshots, forKey: .snapshots) }
+            try c.encodeIfPresent(metadata, forKey: .metadata)
         }
     }
 }

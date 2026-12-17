@@ -1,0 +1,245 @@
+import Foundation
+
+/// Lightroom's pick flag. Ordered reject < none < pick, the steps ⌘↑ / ⌘↓ move through.
+public enum PhotoFlag: String, Codable, CaseIterable, Sendable, Comparable {
+    case reject, none, pick
+
+    public var label: String {
+        switch self {
+        case .pick: "Pick"
+        case .none: "Unflagged"
+        case .reject: "Rejected"
+        }
+    }
+
+    private var rank: Int { self == .reject ? 0 : self == .none ? 1 : 2 }
+    public static func < (a: PhotoFlag, b: PhotoFlag) -> Bool { a.rank < b.rank }
+
+    /// ⌘↑: rejected → unflagged → pick.
+    public var raised: PhotoFlag { self == .reject ? .none : .pick }
+    /// ⌘↓: pick → unflagged → rejected.
+    public var lowered: PhotoFlag { self == .pick ? .none : .reject }
+}
+
+/// Lightroom's colour labels (6–9 set red, yellow, green, blue; purple has no key).
+public enum ColorLabel: String, Codable, CaseIterable, Sendable {
+    case none, red, yellow, green, blue, purple
+
+    public var label: String { self == .none ? "No Label" : rawValue.capitalized }
+    /// The text Lightroom writes to `xmp:Label`.
+    public var xmpValue: String? { self == .none ? nil : rawValue.capitalized }
+
+    public init(xmp: String?) {
+        let s = (xmp ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        self = ColorLabel(rawValue: s).flatMap { $0 == .none ? nil : $0 } ?? .none
+    }
+}
+
+/// A photo's (or virtual copy's) library metadata: star rating, pick flag and colour label. Kept in
+/// the sidecar's own `metadata` object, never in the edit settings, so presets, Copy/Paste Settings,
+/// Sync and snapshots never carry it.
+public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
+    public var rating: Int { didSet { rating = Self.clamp(rating) } }
+    public var flag: PhotoFlag
+    public var label: ColorLabel
+
+    public init(rating: Int = 0, flag: PhotoFlag = .none, label: ColorLabel = .none) {
+        self.rating = Self.clamp(rating); self.flag = flag; self.label = label
+    }
+
+    public static func clamp(_ r: Int) -> Int { min(max(r, 0), 5) }
+
+    /// No rating, no flag, no label.
+    public var isEmpty: Bool { rating == 0 && flag == .none && label == .none }
+
+    private enum CodingKeys: String, CodingKey { case rating, flag, label }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rating = Self.clamp((try? c.decodeIfPresent(Int.self, forKey: .rating)) ?? (try? c.decodeIfPresent(Double.self, forKey: .rating)).map { Int($0) } ?? 0)
+        flag = (try? c.decodeIfPresent(PhotoFlag.self, forKey: .flag)) ?? .none
+        label = (try? c.decodeIfPresent(ColorLabel.self, forKey: .label)) ?? .none
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(rating, forKey: .rating)
+        try c.encode(flag, forKey: .flag)
+        try c.encode(label, forKey: .label)
+    }
+}
+
+// MARK: - Edits
+
+/// One library change, as a key, a menu item or photon-cli makes it. Applied to each target photo.
+public enum LibraryEdit: Equatable, Sendable {
+    case rating(Int)
+    case raiseRating, lowerRating
+    case flag(PhotoFlag)
+    case raiseFlag, lowerFlag
+    case togglePick
+    case label(ColorLabel)
+    /// 6–9: set the label, or clear it when every target already has it (Lightroom toggles).
+    case toggleLabel(ColorLabel)
+
+    /// The metadata after this change. `all` is every target's metadata, for the toggles.
+    public func apply(to m: LibraryMetadata, all: [LibraryMetadata] = []) -> LibraryMetadata {
+        var m = m
+        switch self {
+        case .rating(let r): m.rating = r
+        case .raiseRating: m.rating += 1
+        case .lowerRating: m.rating -= 1
+        case .flag(let f): m.flag = f
+        case .raiseFlag: m.flag = m.flag.raised
+        case .lowerFlag: m.flag = m.flag.lowered
+        case .togglePick: m.flag = m.flag == .pick ? .none : .pick
+        case .label(let l): m.label = l
+        case .toggleLabel(let l): m.label = (all.isEmpty ? [m] : all).allSatisfy { $0.label == l } ? .none : l
+        }
+        return m
+    }
+
+    /// Lightroom's on-canvas message after the change ("Rating set to 3 stars", "Flag as Pick").
+    public func message(result: LibraryMetadata, count: Int) -> String {
+        let text: String
+        switch self {
+        case .rating, .raiseRating, .lowerRating:
+            text = result.rating == 0 ? "Rating removed" : "Rating set to \(result.rating) star\(result.rating == 1 ? "" : "s")"
+        case .flag, .raiseFlag, .lowerFlag, .togglePick:
+            text = switch result.flag {
+            case .pick: "Flag as Pick"
+            case .reject: "Flag as Rejected"
+            case .none: "Flag removed"
+            }
+        case .label, .toggleLabel:
+            text = result.label == .none ? "Color label removed" : "Color label set to \(result.label.label)"
+        }
+        return count > 1 ? "\(text) (\(count) photos)" : text
+    }
+}
+
+// MARK: - Filter
+
+/// What kind of file a filmstrip entry is, for the filter's Kind menu.
+public enum PhotoKind: String, Codable, CaseIterable, Sendable {
+    case raw, jpeg, virtualCopy, document
+
+    public var label: String {
+        switch self {
+        case .raw: "RAW"
+        case .jpeg: "JPEG / other"
+        case .virtualCopy: "Virtual Copy"
+        case .document: "Document"
+        }
+    }
+
+    /// A photo's kinds: RAW or JPEG/other by its file, plus virtual copy for copies.
+    public static func of(_ item: PhotoItem) -> Set<PhotoKind> {
+        var k: Set<PhotoKind> = [item.isRAW ? .raw : .jpeg]
+        if item.isVirtualCopy { k.insert(.virtualCopy) }
+        return k
+    }
+}
+
+public enum RatingOperator: String, Codable, CaseIterable, Sendable {
+    case atLeast, atMost, exactly
+
+    public var symbol: String { self == .atLeast ? "≥" : self == .atMost ? "≤" : "=" }
+
+    public func test(_ rating: Int, _ against: Int) -> Bool {
+        switch self {
+        case .atLeast: rating >= against
+        case .atMost: rating <= against
+        case .exactly: rating == against
+        }
+    }
+}
+
+/// The Library Filter: flags, rating, colour labels, kind and a file name text. Each criterion left
+/// empty matches everything; set ones must all match. Within one criterion any choice matches
+/// (picks or unflagged; red or blue).
+public struct LibraryFilter: Codable, Equatable, Hashable, Sendable {
+    public var flags: Set<PhotoFlag> = []
+    public var ratingOperator: RatingOperator = .atLeast
+    /// nil = any rating.
+    public var rating: Int?
+    public var labels: Set<ColorLabel> = []
+    public var kinds: Set<PhotoKind> = []
+    public var text: String = ""
+
+    public init(flags: Set<PhotoFlag> = [], rating: Int? = nil, ratingOperator: RatingOperator = .atLeast,
+                labels: Set<ColorLabel> = [], kinds: Set<PhotoKind> = [], text: String = "") {
+        self.flags = flags; self.rating = rating; self.ratingOperator = ratingOperator
+        self.labels = labels; self.kinds = kinds; self.text = text
+    }
+
+    /// True when any criterion is set.
+    public var hasCriteria: Bool {
+        !flags.isEmpty || rating != nil || !labels.isEmpty || !kinds.isEmpty || !trimmedText.isEmpty
+    }
+
+    var trimmedText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    public func matches(_ m: LibraryMetadata, kinds k: Set<PhotoKind>, names: [String]) -> Bool {
+        if !flags.isEmpty, !flags.contains(m.flag) { return false }
+        if let r = rating, !ratingOperator.test(m.rating, r) { return false }
+        if !labels.isEmpty, !labels.contains(m.label) { return false }
+        if !kinds.isEmpty, kinds.isDisjoint(with: k) { return false }
+        let t = trimmedText
+        if !t.isEmpty, !names.contains(where: { $0.range(of: t, options: [.caseInsensitive, .diacriticInsensitive]) != nil }) { return false }
+        return true
+    }
+
+    /// A photo (or virtual copy) of the library.
+    public func matches(_ item: PhotoItem, _ m: LibraryMetadata) -> Bool {
+        var names = [item.id.lastPathComponent]
+        if let c = item.companion { names.append(c.lastPathComponent) }
+        if let l = item.copyLabel { names.append(l) }
+        return matches(m, kinds: PhotoKind.of(item), names: names)
+    }
+
+    /// `>=3`, `≥3`, `<=2`, `=5`, `==0`, `3` (bare = at least, Lightroom's default).
+    public static func parseRating(_ s: String) -> (RatingOperator, Int)? {
+        var t = s.trimmingCharacters(in: .whitespaces)
+        var op = RatingOperator.atLeast
+        for (p, o) in [(">=", RatingOperator.atLeast), ("≥", .atLeast), ("<=", .atMost), ("≤", .atMost), ("==", .exactly), ("=", .exactly)]
+        where t.hasPrefix(p) {
+            op = o; t = String(t.dropFirst(p.count)).trimmingCharacters(in: .whitespaces); break
+        }
+        guard let n = Int(t), (0...5).contains(n) else { return nil }
+        return (op, n)
+    }
+
+    /// "≥ 3 stars, Pick, Red" for the CLI and the menu.
+    public var summary: String {
+        var parts: [String] = []
+        if !flags.isEmpty { parts.append(PhotoFlag.allCases.filter(flags.contains).map(\.label).joined(separator: " or ")) }
+        if let r = rating { parts.append("\(ratingOperator.symbol) \(r) star\(r == 1 ? "" : "s")") }
+        if !labels.isEmpty { parts.append(ColorLabel.allCases.filter(labels.contains).map(\.label).joined(separator: " or ")) }
+        if !kinds.isEmpty { parts.append(PhotoKind.allCases.filter(kinds.contains).map(\.label).joined(separator: " or ")) }
+        if !trimmedText.isEmpty { parts.append("“\(trimmedText)”") }
+        return parts.isEmpty ? "None" : parts.joined(separator: ", ")
+    }
+
+    private enum CodingKeys: String, CodingKey { case flags, ratingOperator, rating, labels, kinds, text }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        flags = Set((try? c.decodeIfPresent(LossyArray<PhotoFlag>.self, forKey: .flags))?.values ?? [])
+        ratingOperator = (try? c.decodeIfPresent(RatingOperator.self, forKey: .ratingOperator)) ?? .atLeast
+        rating = (try? c.decodeIfPresent(Int.self, forKey: .rating)).flatMap { $0 }.map(LibraryMetadata.clamp)
+        labels = Set((try? c.decodeIfPresent(LossyArray<ColorLabel>.self, forKey: .labels))?.values ?? [])
+        kinds = Set((try? c.decodeIfPresent(LossyArray<PhotoKind>.self, forKey: .kinds))?.values ?? [])
+        text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(PhotoFlag.allCases.filter(flags.contains), forKey: .flags)
+        try c.encode(ratingOperator, forKey: .ratingOperator)
+        try c.encodeIfPresent(rating, forKey: .rating)
+        try c.encode(ColorLabel.allCases.filter(labels.contains), forKey: .labels)
+        try c.encode(PhotoKind.allCases.filter(kinds.contains), forKey: .kinds)
+        try c.encode(text, forKey: .text)
+    }
+}
