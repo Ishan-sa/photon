@@ -82,12 +82,20 @@ public enum PhotoScanner {
     /// Which raster file pairs with a RAW, best first.
     static let companionPreference = ["jpg", "jpeg", "heic", "tif", "tiff", "png"]
 
+    /// True if `url` is, or is inside, a `.photon` document package (or a Remove-fill folder):
+    /// the files in there are a document's embedded copies, never photos of their own.
+    public static func isInsidePackage(_ url: URL) -> Bool {
+        url.standardizedFileURL.pathComponents.contains { ($0 as NSString).pathExtension.lowercased() == DocumentPackage.pathExtension }
+    }
+
     /// The photos in `folder`. With `virtualCopies`, each photo's virtual copies follow it.
+    /// `.photon` packages are skipped, and nothing inside one is ever listed.
     public static func scan(_ folder: URL, virtualCopies: Bool = false) throws -> [PhotoItem] {
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        if isInsidePackage(folder) { return [] }
         var raws: [String: URL] = [:]
         var rasters: [String: [URL]] = [:]
-        for name in names where !name.hasPrefix(".") {
+        for name in names where !name.hasPrefix(".") && (name as NSString).pathExtension.lowercased() != DocumentPackage.pathExtension {
             let ext = (name as NSString).pathExtension.lowercased()
             let key = (name as NSString).deletingPathExtension.lowercased()
             let url = folder.appendingPathComponent(name)
@@ -123,5 +131,25 @@ public enum PhotoScanner {
             if $0.master.path != $1.master.path { return $0.master.path < $1.master.path }
             return ($0.copyIndex ?? 0) < ($1.copyIndex ?? 0)
         }
+    }
+}
+
+extension PhotoScanner {
+    /// The Photoshop-mode documents (`.photon` packages with a document.json) in `folder`, by name.
+    public static func documents(in folder: URL) -> [URL] {
+        let fm = FileManager.default
+        let names = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter {
+            !$0.hasPrefix(".") && ($0 as NSString).pathExtension.lowercased() == DocumentPackage.pathExtension
+        }
+        return names.map { folder.appendingPathComponent($0, isDirectory: true) }
+            .filter { DocumentPackage.isDocument($0) && fm.fileExists(atPath: $0.appendingPathComponent("document.json").path) }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    /// The photo a document was made from, read cheaply from its document.json (nil if none).
+    public static func documentSource(_ package: URL) -> String? {
+        struct Head: Decodable { var source: String? }
+        guard let data = try? Data(contentsOf: package.appendingPathComponent("document.json")) else { return nil }
+        return (try? JSONDecoder().decode(Head.self, from: data))?.source
     }
 }
