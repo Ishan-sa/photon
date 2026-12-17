@@ -150,6 +150,7 @@ public enum DocOperations {
                               "scaleY": .number((t.scaleY * 10000).rounded() / 10000), "rotation": r2(t.rotation)]
         }
         if let b = bounds(l, doc) { o["bounds"] = rect(b) }
+        describePhase3(l, doc, into: &o)
         switch l.content {
         case .image(let i):
             o["image"] = ["asset": .string(i.assetID), "originalName": i.originalName.map { .string($0) } ?? .null,
@@ -157,7 +158,7 @@ public enum DocOperations {
                           "edited": .bool(!i.settings.isDefault), "erased": .number(Double(i.erase.count))]
             if full { o["develop"] = try JSON(encoding: i.settings) }
         case .paint(let p):
-            o["paint"] = ["strokes": .number(Double(p.strokes.count)), "fills": .number(Double(p.fills.count)),
+            o["paint"] = ["items": .number(Double(p.items.count)), "strokes": .number(Double(p.strokes.count)), "fills": .number(Double(p.fills.count)),
                           "bitmap": .bool(p.bitmapAssetID != nil)]
         case .adjustment(let a):
             o["adjustment"] = .string(a.kind.rawValue)
@@ -304,9 +305,11 @@ public enum DocOperations {
 
     static func addLayer(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
-        let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape"].filter { a.has($0) && (a.raw[$0]?.bool != false) }
+        // with --shape, --fill is the shape's own fill
+        let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape"]
+            .filter { a.has($0) && (a.raw[$0]?.bool != false) && !($0 == "fill" && a.has("shape")) }
         guard kinds.count == 1 else {
-            throw AgentError.badArgument(kinds.isEmpty ? "Say what to add: image <file>, adjustment <kind>, fill <#hex>, paint or group."
+            throw AgentError.badArgument(kinds.isEmpty ? "Say what to add: image <file>, adjustment <kind>, fill <#hex>, paint, group, text \"…\" or shape rect|ellipse|polygon|line:x,y,w,h."
                                                        : "Add one kind at a time (got \(kinds.joined(separator: ", "))).")
         }
         var layer: DocLayer
@@ -342,8 +345,16 @@ public enum DocOperations {
             layer = DocumentLayerOps.makeGroup(in: d.doc)
         case "paint":
             layer = DocumentLayerOps.makePixelLayer(in: d.doc)
+        case "text":
+            layer = try textLayer(a, in: d.doc)
         default:
-            throw AgentError.badArgument("\(kinds[0].capitalized) layers come with phase 3 of Photoshop mode (the type and shape tools); they can't be added yet.")
+            layer = try shapeLayer(a, in: d.doc)
+        }
+        // options that belong to one kind
+        let own: [String: [String]] = ["text": ["font", "size", "color", "at", "box", "align"],
+                                       "shape": ["stroke", "radius", "sides", "weight"]]
+        for (kind, keys) in own where kinds[0] != kind {
+            if let k = keys.first(where: { a.has($0) }) { throw AgentError.badArgument("“\(k)” goes with a \(kind) layer.") }
         }
         if kinds[0] != "adjustment", a.has("params") { throw AgentError.badArgument("“params” goes with an adjustment layer.") }
         if let n = try a.optString("name") { layer.name = n }
@@ -427,6 +438,12 @@ public enum DocOperations {
                     tj = try tj.setting(rest, to: .number(n))
                 }
                 transform = tj
+            case "text":
+                guard parts.count == 2 else { throw AgentError.badArgument("Write text.content=…, text.size=…, text.font=…, text.color=#rrggbb, text.tracking, text.leading or text.align.") }
+                try setText(&l, key: parts[1], value: v, rawKey: rawKey, in: d.doc)
+            case "shape":
+                guard parts.count == 2 else { throw AgentError.badArgument("Write shape.fill=#rrggbb|none, shape.stroke=#rrggbb,width[,align]|none or shape.radius=px.") }
+                try setShape(&l, key: parts[1], value: v, rawKey: rawKey)
             case "passThrough", "collapsed":
                 guard case .group(var g) = l.content else { throw AgentError.badArgument("\(head) is for groups.") }
                 guard let b = v.bool else { throw AgentError.badArgument("\(head) is true or false.") }
@@ -443,7 +460,7 @@ public enum DocOperations {
                 }
                 let key = parts[0]
                 guard layerKeys.contains(key) else {
-                    throw AgentError.badArgument("Unknown key “\(rawKey)”. Use name, visible, opacity, fill, blend, clipped, transform.x/y/scaleX/scaleY/rotation, locks.position (…transparency, pixels, all), colorLabel, mask.enabled/linked/feather/density/invert, vectorMask.enabled/invert/feather/density, passThrough and collapsed (groups), color (fill layers), develop.<setting> (image layers) or params.<field> (adjustment layers).")
+                    throw AgentError.badArgument("Unknown key “\(rawKey)”. Use name, visible, opacity, fill, blend, clipped, transform.x/y/scaleX/scaleY/rotation, locks.position (…transparency, pixels, all), colorLabel, mask.enabled/linked/feather/density/invert, vectorMask.enabled/invert/feather/density, passThrough and collapsed (groups), color (fill layers), text.content/size/font/color/tracking/leading/align (text layers), shape.fill/stroke/radius (shape layers), develop.<setting> (image layers) or params.<field> (adjustment layers).")
                 }
                 if key == "name" { v = .string(v.string ?? (v.number.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? rawValue.serialized())) }
                 if key == "opacity" || key == "fill" { v = percent(v); if let n = v.number { try Operations.checkRange(key, n, 0...1) } }
@@ -712,7 +729,7 @@ public enum DocOperations {
                 // linked, like Photoshop: stored in the layer's own content space
                 var path = canvasPath
                 if let t = l.content.transform {
-                    path = canvasPath.applying(t.affine(content: DocumentRenderer.contentSize(of: l, in: d.doc)).inverted())
+                    path = canvasPath.applying(t.homography(content: DocumentRenderer.contentSize(of: l, in: d.doc)).inverse())
                 }
                 vm = VectorMask(path: path)
                 if let old = l.vectorMask { vm.feather = old.feather; vm.density = old.density; vm.enabled = old.enabled }

@@ -139,7 +139,7 @@ import Testing
         let pkg = DocumentPackage(directory: url)
         var doc = try pkg.read()
         let id = try #require(doc.layers.first?.id)
-        doc.update(id) { l in if case .paint(var p) = l.content { p.fills = [PaintFill(color: .black, area: Mask())]; l.content = .paint(p) } }
+        doc.update(id) { l in if case .paint(var p) = l.content { p.items = [.fill(PaintFill(color: .black, area: Mask()))]; l.content = .paint(p) } }
         try pkg.write(doc)
         _ = try await cli(["doc", "mask", url.path, "Layer 1", "selection:rect:0,0,20,20"])
         let r = try await cli(["doc", "mask", url.path, "Layer 1", "apply"])

@@ -300,8 +300,8 @@ struct DocumentRenderTests {
         let canvas = DocCanvas(width: 40, height: 40)
         var p = PaintContent(width: 40, height: 40, transform: .centred(in: canvas))
         let line = BrushStroke(points: [CurvePoint(0.1, 0.5), CurvePoint(0.9, 0.5)], size: 0.2, hardness: 1)
-        p.strokes = [PaintStroke(stroke: line, color: RGB(1, 0, 0)),
-                     PaintStroke(stroke: BrushStroke(points: [CurvePoint(0.5, 0.5)], size: 0.3, hardness: 1), color: .black, erase: true)]
+        p.items = [.stroke(PaintStroke(stroke: line, color: RGB(1, 0, 0))),
+                   .stroke(PaintStroke(stroke: BrushStroke(points: [CurvePoint(0.5, 0.5)], size: 0.3, hardness: 1), color: .black, erase: true))]
         let out = renderer.render(doc(40, 40, [DocLayer(.paint(p))]), scale: 1)
         #expect(near(px(out, 10, 20), (255, 0, 0, 255)), "\(px(out, 10, 20))")
         #expect(px(out, 20, 20).3 == 0, "erased in the middle")

@@ -49,43 +49,19 @@ enum LayerRaster {
 
     // MARK: Paint layers
 
-    /// A paint layer at `w`×`h` px: the embedded bitmap, then fills, then strokes (erase strokes
-    /// take paint away), all in content space normalised to the layer.
-    /// Fills and strokes are two lists, so the order is fixed (fills first) rather than the order
-    /// they were made in: a fill made after a stroke still lands under it. Phase 3 (paint tools)
-    /// should merge them into one ordered list.
+    /// A paint layer at `w`×`h` px: the embedded bitmap, then its items in the order they were made
+    /// (`PaintRaster`), all in content space normalised to the layer. `fillMask` renders a mask
+    /// (fill areas, stroke clips, gradient areas) as grey at `w`×`h`.
     static func paint(_ p: PaintContent, w: Int, h: Int, bitmap: CGImage?, fillMask: (Mask) -> CGImage?) -> CIImage {
         guard let ctx = rgbaContext(w, h) else { return CIImage.empty() }
         let full = CGRect(x: 0, y: 0, width: w, height: h)
         if let bitmap { ctx.interpolationQuality = .high; ctx.draw(bitmap, in: full) }
-        for f in p.fills where f.opacity > 0 {
-            guard let m = fillMask(f.area) else { continue }
-            ctx.saveGState()
-            ctx.clip(to: full, mask: m)
-            ctx.setFillColor(color(f.color, alpha: min(max(f.opacity, 0), 1)))
-            ctx.fill(full)
-            ctx.restoreGState()
-        }
-        let W = CGFloat(w), H = CGFloat(h)
-        for s in p.strokes where !s.stroke.points.isEmpty {
-            let r = max(CGFloat(s.stroke.size) * W / 2, 0.5) + 2
-            let xs = s.stroke.points.map { CGFloat($0.x) * W }, ys = s.stroke.points.map { (1 - CGFloat($0.y)) * H }
-            let box = CGRect(x: xs.min()! - r, y: ys.min()! - r, width: xs.max()! - xs.min()! + 2 * r,
-                             height: ys.max()! - ys.min()! + 2 * r).integral.intersection(full)
-            guard !box.isEmpty, let g = grayContext(Int(box.width), Int(box.height)) else { continue }
-            g.translateBy(x: -box.minX, y: -box.minY)
-            MaskRenderer.drawStroke(s.stroke, in: g, W: W, H: H)
-            guard let dab = g.makeImage() else { continue }
-            ctx.saveGState()
-            ctx.clip(to: box, mask: dab)
-            if s.erase {
-                ctx.setBlendMode(.destinationOut)
-                ctx.setFillColor(gray: 0, alpha: 1)
-            } else {
-                ctx.setFillColor(color(s.color))
-            }
-            ctx.fill(box)
-            ctx.restoreGState()
+        var masks: [Mask: CGImage] = [:]
+        PaintRaster.draw(p.items, in: ctx, w: w, h: h) { m in
+            if let hit = masks[m] { return hit }
+            let img = fillMask(m)
+            masks[m] = img
+            return img
         }
         guard let cg = ctx.makeImage() else { return CIImage.empty() }
         return encoded(cg)
@@ -93,61 +69,19 @@ enum LayerRaster {
 
     // MARK: Text
 
-    /// Core Text string for a text layer at the document's ppi (px = pt × ppi / 72).
-    static func attributed(_ t: TextContent, ppi: Double) -> NSAttributedString {
-        let k = CGFloat(ppi / 72)
-        let s = NSMutableAttributedString()
-        var align: CTTextAlignment
-        switch t.alignment {
-        case .left: align = .left
-        case .center: align = .center
-        case .right: align = .right
-        case .justify: align = .justified
-        }
-        for run in t.runs where !run.text.isEmpty {
-            let px = max(CGFloat(run.size) * k, 0.5)
-            let font = CTFontCreateWithName(run.font as CFString, px, nil)
-            var attrs: [NSAttributedString.Key: Any] = [
-                NSAttributedString.Key(kCTFontAttributeName as String): font,
-                NSAttributedString.Key(kCTForegroundColorAttributeName as String): color(run.color),
-                NSAttributedString.Key(kCTKernAttributeName as String): CGFloat(run.tracking / 1000) * px,
-            ]
-            if run.underline { attrs[NSAttributedString.Key(kCTUnderlineStyleAttributeName as String)] = CTUnderlineStyle.single.rawValue }
-            if run.baselineShift != 0 { attrs[NSAttributedString.Key(kCTBaselineOffsetAttributeName as String)] = CGFloat(run.baselineShift) * k }
-            var settings: [CTParagraphStyleSetting] = []
-            withUnsafeBytes(of: &align) { p in
-                settings.append(CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: p.baseAddress!))
-            }
-            var lead = CGFloat(run.leading ?? 0) * k
-            if run.leading != nil {
-                withUnsafeBytes(of: &lead) { p in
-                    settings.append(CTParagraphStyleSetting(spec: .minimumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: p.baseAddress!))
-                    settings.append(CTParagraphStyleSetting(spec: .maximumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: p.baseAddress!))
-                }
-            }
-            attrs[NSAttributedString.Key(kCTParagraphStyleAttributeName as String)] = CTParagraphStyleCreate(settings, settings.count)
-            s.append(NSAttributedString(string: run.allCaps ? run.text.uppercased() : run.text, attributes: attrs))
-        }
-        return s
-    }
+    /// The text's own size in px: the box for paragraph text, the measured lines for point text
+    /// (Photoshop's rules, see `TypeLayout`).
+    static func textSize(_ t: TextContent, ppi: Double) -> CGSize { TypeLayout.cached(t, ppi: ppi).size }
 
-    /// The text's own size in px: the box for paragraph text, the measured lines for point text.
-    static func textSize(_ t: TextContent, ppi: Double) -> CGSize {
-        if let w = t.boxWidth, let h = t.boxHeight { return CGSize(width: max(1, w), height: max(1, h)) }
-        let fs = CTFramesetterCreateWithAttributedString(attributed(t, ppi: ppi))
-        let s = CTFramesetterSuggestFrameSizeWithConstraints(fs, CFRange(location: 0, length: 0), nil,
-                                                             CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude), nil)
-        return CGSize(width: max(1, ceil(s.width) + 1), height: max(1, ceil(s.height)))
-    }
-
-    /// The text drawn at `r` raster px per content px, covering (0, 0, size).
-    static func text(_ t: TextContent, ppi: Double, size: CGSize, r: CGFloat) -> CIImage {
-        let w = Int((size.width * r).rounded(.up)), h = Int((size.height * r).rounded(.up))
+    /// The text drawn at `r` raster px per content px over `rect` (content px, top-left origin):
+    /// the box plus room for glyphs that overhang it. Drawn as vectors at that scale, so it stays
+    /// sharp however far the layer is scaled up.
+    static func text(_ t: TextContent, ppi: Double, rect: CGRect, r: CGFloat) -> CIImage {
+        let w = Int((rect.width * r).rounded(.up)), h = Int((rect.height * r).rounded(.up))
         guard let ctx = rgbaContext(w, h) else { return CIImage.empty() }
         ctx.scaleBy(x: r, y: r)
-        let fs = CTFramesetterCreateWithAttributedString(attributed(t, ppi: ppi))
-        let path = CGPath(rect: CGRect(origin: .zero, size: size), transform: nil)
-        CTFrameDraw(CTFramesetterCreateFrame(fs, CFRange(location: 0, length: 0), path, nil), ctx)
+        ctx.translateBy(x: -rect.minX, y: 0)
+        TypeLayout.cached(t, ppi: ppi).draw(in: ctx, flipHeight: rect.maxY)
         guard let cg = ctx.makeImage() else { return CIImage.empty() }
         return encoded(cg)
     }

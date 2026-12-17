@@ -18,13 +18,15 @@ extension LayerTransform {
 
     /// The placement after the canvas is mapped by `m` (canvas px → canvas px).
     /// Exact for moves, rotations, flips and uniform scales; a non-uniform scale of a rotated
-    /// layer would need skew (phase 3), so the nearest rotate+scale is kept.
+    /// layer would need skew, so the nearest rotate+scale is kept (`applying(_:content:)` is exact).
     public func applying(_ m: CGAffineTransform) -> LayerTransform {
         let c = CGPoint(x: x, y: y).applying(m)
         var lin = m; lin.tx = 0; lin.ty = 0
         let l = linear.concatenating(lin)
         let d = LayerTransform.decompose(l, preferFlipX: scaleX < 0 || (scaleX >= 0 && scaleY >= 0))
-        return LayerTransform(x: Double(c.x), y: Double(c.y), scaleX: d.scaleX, scaleY: d.scaleY, rotation: d.rotation)
+        // a distortion lives in the content's own px, so it rides along unchanged
+        return LayerTransform(x: Double(c.x), y: Double(c.y), scaleX: d.scaleX, scaleY: d.scaleY, rotation: d.rotation,
+                              distortion: distortion)
     }
 
     /// Splits a 2×2 map into rotation (degrees, −180…180) and scales. With a reflection, one
@@ -216,7 +218,7 @@ extension PhotonDocument {
     /// Where a layer sits on the canvas (axis-aligned), from its transform; a group is the union
     /// of its children. nil for full-canvas kinds (adjustment, fill) and empty groups.
     public func bounds(of layer: DocLayer) -> CGRect? {
-        if let t = layer.content.transform { return t.bounds(content: layer.contentSize(canvas: canvas)) }
+        if let t = layer.content.transform { return t.bounds(content: DocumentRenderer.contentSize(of: layer, in: self)) }
         if layer.isGroup {
             return layer.children.compactMap { bounds(of: $0) }.reduce(nil) { acc, b in acc.map { $0.union(b) } ?? b }
         }
@@ -225,7 +227,7 @@ extension PhotonDocument {
 
     /// The four corners of a placed layer on the canvas.
     public func corners(of layer: DocLayer) -> [CGPoint]? {
-        layer.content.transform.map { $0.corners(content: layer.contentSize(canvas: canvas)) }
+        layer.content.transform.map { $0.corners(content: DocumentRenderer.contentSize(of: layer, in: self)) }
     }
 
     /// Union of the given layers' bounds.
@@ -254,9 +256,12 @@ extension PhotonDocument {
             for l in ls.reversed() where l.visible {
                 if l.isGroup { if let h = hit(l.children) { return h }; continue }
                 if let t = l.content.transform {
-                    let size = l.contentSize(canvas: canvas)
-                    let q = p.applying(t.affine(content: size).inverted())
-                    if q.x >= 0, q.y >= 0, q.x <= size.width, q.y <= size.height { return l.id }
+                    let size = DocumentRenderer.contentSize(of: l, in: self)
+                    if t.isDistorted {
+                        if Quad.contains(t.corners(content: size), p) { return l.id }
+                    } else if let q = t.toContent(p, content: size), q.x >= 0, q.y >= 0, q.x <= size.width, q.y <= size.height {
+                        return l.id
+                    }
                 } else if case .fill = l.content, canvasRect.contains(p) {
                     return l.id
                 }
@@ -271,9 +276,24 @@ extension PhotonDocument {
         for (id, t) in transforms { update(id) { $0.content.transform = t } }
     }
 
-    /// Maps the given placed layers by `m` (canvas px → canvas px).
+    /// Maps the given placed layers by `m` (canvas px → canvas px). Distorted layers are mapped
+    /// exactly (their corners follow the map).
     public mutating func transformLayers(_ ids: [UUID], by m: CGAffineTransform) {
-        for id in ids { update(id) { l in if let t = l.content.transform { l.content.transform = t.applying(m) } } }
+        for id in ids {
+            guard let l = layer(id), let t = l.content.transform else { continue }
+            let u = t.isDistorted ? t.applying(m, content: DocumentRenderer.contentSize(of: l, in: self)) : t.applying(m)
+            update(id) { $0.content.transform = u }
+        }
+    }
+
+    /// Maps the given placed layers by a projective map of the canvas (Free Transform with
+    /// Skew / Distort / Perspective, Transform Again).
+    public mutating func transformLayers(_ ids: [UUID], by H: Matrix3) {
+        for id in ids {
+            guard let l = layer(id), let t = l.content.transform else { continue }
+            let u = t.applying(H, content: DocumentRenderer.contentSize(of: l, in: self))
+            update(id) { $0.content.transform = u }
+        }
     }
 }
 

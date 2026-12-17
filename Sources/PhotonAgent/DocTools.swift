@@ -15,10 +15,10 @@ enum DocTools {
     static let layers = prop(["array", "string"], "Layers by id, exact name or #n (top = #1).", ["items": ["type": "string"]])
 
     static let addLayerSummary = """
-    Adds a layer to a document, on top (or above a layer, or at the top of a group). One of: image (a photo or image file, embedded as a smart object fitted inside the canvas, with its Photon edits), adjustment (a kind from list_layer_kinds, with params), fill (a solid colour #rrggbb), paint (an empty pixel layer) or group. Text and shape layers come with phase 3.
+    Adds a layer to a document, on top (or above a layer, or at the top of a group). One of: image (a photo or image file, embedded as a smart object fitted inside the canvas, with its Photon edits), adjustment (a kind from list_layer_kinds, with params), fill (a solid colour #rrggbb), paint (an empty pixel layer), group, text (point text with font, size in pt, color and at = its top-left corner, centred by default; or paragraph text in box x,y,w,h with align) or shape (rect|ellipse|polygon|line:x,y,w,h in canvas px, a live shape: fill #rrggbb or none (default black), stroke #rrggbb,width[,inside|center|outside], radius for rounded rectangles, sides for polygons, weight for lines; a line runs from x,y to x+w,y+h).
     """
     static let setSummary = """
-    Changes a document layer with key=value pairs: name, visible (or hidden), opacity and fill (0–1 or 50%), blend (\(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")); passThrough for groups), clipped (clipping mask to the layer below), transform.x / transform.y (centre, canvas px), transform.scaleX / scaleY (1 = 100%, negative flips), transform.rotation (degrees clockwise), locks.position / transparency / pixels / all, colorLabel, isBackground, mask.enabled / linked / feather (px) / density / invert, vectorMask.enabled / invert / feather / density, passThrough and collapsed (groups), color (fill layers, #rrggbb), params.<field> (adjustment layers, as in list_layer_kinds) and develop.<setting> for image layers: the photo's own Camera Raw settings with the same keys as set_settings (develop.exposure, develop.light.contrast, develop.saturation.blue, develop.crop.w…).
+    Changes a document layer with key=value pairs: text.content / text.size (pt) / text.font / text.color / text.tracking / text.leading / text.align (text layers), shape.fill / shape.stroke / shape.radius (shape layers), name, visible (or hidden), opacity and fill (0–1 or 50%), blend (\(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")); passThrough for groups), clipped (clipping mask to the layer below), transform.x / transform.y (centre, canvas px), transform.scaleX / scaleY (1 = 100%, negative flips), transform.rotation (degrees clockwise), locks.position / transparency / pixels / all, colorLabel, isBackground, mask.enabled / linked / feather (px) / density / invert, vectorMask.enabled / invert / feather / density, passThrough and collapsed (groups), color (fill layers, #rrggbb), params.<field> (adjustment layers, as in list_layer_kinds) and develop.<setting> for image layers: the photo's own Camera Raw settings with the same keys as set_settings (develop.exposure, develop.light.contrast, develop.saturation.blue, develop.crop.w…).
     """
     static let maskSummary = """
     A layer's mask. A new mask: reveal (white), hide (black), selection:<shape> (reveal inside a canvas-px shape, like Add Mask with a selection: \(PathSpec.help); prefix - to subtract), or specs combined in order: \(MaskSpec.help). Spec coordinates are fractions (0–1) of the layer's own content before its transform (linked, the default: the mask moves with the layer), or of the canvas when unlinked. AI masks (subject, sky, people…) are stored as recipes; the app freezes them when it opens the document. Then, or on the existing mask: enable / disable (Photoshop's shift-click), link / unlink (the mask stays where it is on the canvas and from then on moves with the layer, or stays put), invert, density=0.5, feather=4 (px), apply (bakes it into a pixel layer, as Apply Layer Mask) or delete.
@@ -47,10 +47,21 @@ enum DocTools {
                 "image": prop("string", "A photo or image file to place (embedded)."),
                 "adjustment": prop("string", "Adjustment kind, e.g. curves, hueSaturation, develop, blackWhite (list_layer_kinds has them all)."),
                 "params": prop(["object", "string"], "With adjustment: its values, merged over the defaults (see list_layer_kinds)."),
-                "fill": prop("string", "A solid colour fill layer: #rrggbb."),
+                "fill": prop("string", "A solid colour fill layer: #rrggbb (with shape: the shape's fill, or none)."),
                 "paint": prop("boolean", "An empty pixel layer (Photoshop's New Layer)."),
                 "group": prop("boolean", "An empty group."),
-                "text": prop("string", "Text layers: phase 3."), "shape": prop("string", "Shape layers: phase 3."),
+                "text": prop("string", "A text layer with these characters."),
+                "font": prop("string", "Text: PostScript or full font name (default HelveticaNeue)."),
+                "size": prop("number", "Text: size in points (px = pt × ppi / 72; default 36)."),
+                "color": prop("string", "Text: colour #rrggbb (default black)."),
+                "at": prop("string", "Point text: x,y of its top-left corner, canvas px (default: centred)."),
+                "box": prop("string", "Paragraph text: x,y,w,h, canvas px."),
+                "align": prop("string", "Text: left, center, right or justify."),
+                "shape": prop("string", "A shape layer: rect|ellipse|polygon|line:x,y,w,h (canvas px). With shape, fill is the shape's fill (#rrggbb or none)."),
+                "stroke": prop("string", "Shape: #rrggbb,width[,inside|center|outside] or none."),
+                "radius": prop("number", "Shape: corner radius (rect, polygon), px."),
+                "sides": prop("integer", "Shape: polygon sides (default 5)."),
+                "weight": prop("number", "Shape: line thickness, px (default 2)."),
                 "name": prop("string", "Layer name (default: Photoshop's, e.g. Curves, Color Fill 1, Group 1, Layer 1)."),
                 "above": layer, "in_group": prop("string", "Put it at the top of this group (id, name or #n)."),
                 "opacity": prop("number", "0–1."), "blend": prop("string", "Blend mode."), "clipped": prop("boolean", "Clip it to the layer below."),
@@ -111,6 +122,24 @@ enum DocTools {
                 "anchor": prop("string", "canvas_size: \(CanvasAnchor.allCases.map(\.rawValue).joined(separator: ", ")).", ["enum": .array(CanvasAnchor.allCases.map { .string($0.rawValue) })]),
                 "direction": prop("string", "rotate: cw, ccw, 180, flip-h or flip-v."),
              ], required: ["doc", "action"], positionals: ["doc", "action"], aliases: [:], run: DocOperations.canvas),
+        Tool(name: "photon_doc_paint", command: "doc paint",
+             summary: "Paints on a pixel layer (doc add-layer --paint), like the Brush and Paint Bucket. stroke x1,y1,x2,y2,… (canvas px) with color, size (brush diameter, px, default 20), hardness (0–100, default 100), opacity; erase takes paint away instead. fill <area> fills with color: all, selection:<path> or a path (\(PathSpec.help), canvas px), or mask specs as fractions of the layer (\(MaskSpec.help)); prefix - to leave an area out.",
+             properties: [
+                "doc": doc, "layer": layer,
+                "action": prop("string", "stroke or fill.", ["enum": ["stroke", "fill"]]),
+                "data": prop(["array", "string"], "stroke: x,y pairs; fill: the area words.", ["items": ["type": "string"]]),
+                "color": prop("string", "#rrggbb (default black)."), "size": prop("number", "Brush diameter, px."),
+                "hardness": prop("number", "0–100 (or 0–1)."), "opacity": prop("number", "0–1 (or %)."),
+                "erase": prop("boolean", "stroke: erase instead of painting."),
+                "units": prop("string", "fill paths: px (default) or fraction of the canvas.", ["enum": ["px", "fraction"]]),
+             ], required: ["doc", "layer", "action"], positionals: ["doc", "layer", "action", "data"], aliases: [:], run: DocOperations.paint),
+        Tool(name: "photon_doc_transform", command: "doc transform",
+             summary: "Free Transform's Skew, Distort and Perspective on an image, pixel, text or shape layer (move, scale and rotate are doc set transform.*). distort x1,y1,x2,y2,x3,y3,x4,y4: the layer's corners (top-left, top-right, bottom-right, bottom-left) in canvas px. skew h[,v]: degrees (positive h slides the top edge right, positive v the right edge down). perspective side,px: that side (top, bottom, left, right) narrows by px at each end, the opposite side stays; or 8 corner numbers. none: back to a plain rectangle. Corners must make a convex shape. doc info lists a distorted layer's corners.",
+             properties: [
+                "doc": doc, "layer": layer,
+                "action": prop("string", "distort, skew, perspective or none.", ["enum": ["distort", "skew", "perspective", "none"]]),
+                "values": prop(["array", "string"], "The numbers (commas or separate words).", ["items": ["type": "string"]]),
+             ], required: ["doc", "layer", "action"], positionals: ["doc", "layer", "action", "values"], aliases: [:], run: DocOperations.transform),
         Tool(name: "photon_doc_render", command: "doc render",
              summary: "Renders the composited document so you can see it (transparency shows as such in PNG, white in JPEG). Look at it after changes.",
              properties: [

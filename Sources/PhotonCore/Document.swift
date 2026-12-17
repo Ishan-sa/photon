@@ -224,7 +224,8 @@ public enum LayerContent: Codable, Equatable, Sendable {
     }
 }
 
-/// Where a layer's content sits on the canvas: its centre (canvas px), scale, rotation and flips.
+/// Where a layer's content sits on the canvas: its centre (canvas px), scale, rotation and flips,
+/// plus (phase 3) an optional distortion for Skew, Distort and Perspective.
 /// The content's own size comes from the content (an image's pixel size, a shape's bounds…).
 public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
     /// Centre of the content on the canvas, px.
@@ -235,15 +236,44 @@ public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
     public var scaleY: Double = 1
     /// Degrees, clockwise on screen.
     public var rotation: Double = 0
-    public init(x: Double, y: Double, scaleX: Double = 1, scaleY: Double = 1, rotation: Double = 0) {
+    /// Free Transform's Skew / Distort / Perspective: how far each corner of the content (top-left,
+    /// top-right, bottom-right, bottom-left) moves, as 8 numbers dx0, dy0 … dx3, dy3 in content px
+    /// before scale and rotation. The content maps onto the canvas by the projective map that takes
+    /// its rectangle to the moved corners. nil (or absent in the file) = no distortion.
+    public var distortion: [Double]?
+
+    public init(x: Double, y: Double, scaleX: Double = 1, scaleY: Double = 1, rotation: Double = 0, distortion: [Double]? = nil) {
         self.x = x; self.y = y; self.scaleX = scaleX; self.scaleY = scaleY; self.rotation = rotation
+        self.distortion = LayerTransform.validDistortion(distortion)
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        x = try c.decode(Double.self, forKey: .x)
+        y = try c.decode(Double.self, forKey: .y)
+        scaleX = (try? c.decodeIfPresent(Double.self, forKey: .scaleX)) ?? 1
+        scaleY = (try? c.decodeIfPresent(Double.self, forKey: .scaleY)) ?? 1
+        rotation = (try? c.decodeIfPresent(Double.self, forKey: .rotation)) ?? 0
+        distortion = LayerTransform.validDistortion((try? c.decodeIfPresent([Double].self, forKey: .distortion)) ?? nil)
+    }
+
+    /// 8 finite numbers, not all ~0; anything else is no distortion.
+    public static func validDistortion(_ d: [Double]?) -> [Double]? {
+        guard let d, d.count == 8, d.allSatisfy(\.isFinite), d.contains(where: { abs($0) > 1e-6 }) else { return nil }
+        return d
+    }
+
     /// Centred on the canvas at 100%.
     public static func centred(in canvas: DocCanvas) -> LayerTransform {
         LayerTransform(x: Double(canvas.width) / 2, y: Double(canvas.height) / 2)
     }
 
-    /// Content px (top-left origin, size `content`) → canvas px (top-left origin).
+    /// True when Skew / Distort / Perspective has moved the corners.
+    public var isDistorted: Bool { distortion != nil }
+
+    /// The placement without its distortion (centre, scale, rotation, flips): content px (top-left
+    /// origin, size `content`) → canvas px (top-left origin). Exact for undistorted layers; for
+    /// distorted ones use `homography(content:)` or `toCanvas(_:content:)`.
     public func affine(content: CGSize) -> CGAffineTransform {
         CGAffineTransform(translationX: x, y: y)
             .rotated(by: rotation * .pi / 180)
@@ -251,16 +281,22 @@ public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
             .translatedBy(x: -content.width / 2, y: -content.height / 2)
     }
 
-    /// The content's four corners on the canvas (top-left, top-right, bottom-right, bottom-left).
+    /// The content's four corners on the canvas (top-left, top-right, bottom-right, bottom-left),
+    /// distortion included.
     public func corners(content: CGSize) -> [CGPoint] {
         let a = affine(content: content)
+        let d = distortion ?? Array(repeating: 0, count: 8)
         return [CGPoint(x: 0, y: 0), CGPoint(x: content.width, y: 0),
-                CGPoint(x: content.width, y: content.height), CGPoint(x: 0, y: content.height)].map { $0.applying(a) }
+                CGPoint(x: content.width, y: content.height), CGPoint(x: 0, y: content.height)]
+            .enumerated().map { i, p in CGPoint(x: p.x + d[i * 2], y: p.y + d[i * 2 + 1]).applying(a) }
     }
 
     /// Axis-aligned bounds on the canvas.
     public func bounds(content: CGSize) -> CGRect {
-        CGRect(origin: .zero, size: content).applying(affine(content: content))
+        guard isDistorted else { return CGRect(origin: .zero, size: content).applying(affine(content: content)) }
+        let c = corners(content: content)
+        let xs = c.map(\.x), ys = c.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
     }
 }
 
@@ -289,9 +325,33 @@ public struct ImageContent: Codable, Equatable, Sendable {
 public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     public var stroke: BrushStroke
     public var color: RGB
-    /// Erases what earlier strokes painted instead of painting.
+    /// Erases what was painted before it in the layer (the bitmap included) instead of painting.
     public var erase = false
-    public init(stroke: BrushStroke, color: RGB, erase: Bool = false) { self.stroke = stroke; self.color = color; self.erase = erase }
+    /// The Pencil: hard, aliased dabs.
+    public var aliased = false
+    /// Dab spacing as a fraction of the diameter (Photoshop's Spacing); nil = the soft-brush default.
+    public var spacing: Double?
+    /// Pen pressure per point (same count as `stroke.points`), scaling the dab size; nil = none.
+    public var pressures: [Double]?
+    /// The selection the stroke was painted through, in the layer's content space; nil = none.
+    public var clip: Mask?
+
+    public init(stroke: BrushStroke, color: RGB, erase: Bool = false, aliased: Bool = false, spacing: Double? = nil,
+                pressures: [Double]? = nil, clip: Mask? = nil) {
+        self.stroke = stroke; self.color = color; self.erase = erase; self.aliased = aliased
+        self.spacing = spacing; self.pressures = pressures; self.clip = clip
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        stroke = try c.decode(BrushStroke.self, forKey: .stroke)
+        color = (try? c.decodeIfPresent(RGB.self, forKey: .color)) ?? .black
+        erase = (try? c.decodeIfPresent(Bool.self, forKey: .erase)) ?? false
+        aliased = (try? c.decodeIfPresent(Bool.self, forKey: .aliased)) ?? false
+        spacing = try? c.decodeIfPresent(Double.self, forKey: .spacing)
+        pressures = try? c.decodeIfPresent([Double].self, forKey: .pressures)
+        clip = try? c.decodeIfPresent(Mask.self, forKey: .clip)
+    }
 }
 
 /// A Paint Bucket / Fill (⇧F5) fill: a colour through a mask (a selection), in content space.
@@ -302,11 +362,57 @@ public struct PaintFill: Codable, Equatable, Hashable, Sendable {
     public init(color: RGB, area: Mask, opacity: Double = 1) { self.color = color; self.area = area; self.opacity = opacity }
 }
 
+/// A Gradient tool drag on a paint layer: Photoshop's gradient from `start` to `end`
+/// (content-normalised, top-left origin), through an optional area (the selection).
+public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
+    /// Stops, per-stop opacities, style and reverse (its angle and scale aren't used: the drag sets both).
+    public var gradient: GradientFill
+    public var x1: Double, y1: Double, x2: Double, y2: Double
+    public var opacity: Double = 1
+    /// Content space; nil = the whole layer.
+    public var area: Mask?
+
+    public init(gradient: GradientFill, from a: CGPoint, to b: CGPoint, opacity: Double = 1, area: Mask? = nil) {
+        self.gradient = gradient
+        x1 = Double(a.x); y1 = Double(a.y); x2 = Double(b.x); y2 = Double(b.y)
+        self.opacity = opacity; self.area = area
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        gradient = (try? c.decodeIfPresent(GradientFill.self, forKey: .gradient)) ?? GradientFill()
+        x1 = (try? c.decodeIfPresent(Double.self, forKey: .x1)) ?? 0
+        y1 = (try? c.decodeIfPresent(Double.self, forKey: .y1)) ?? 0
+        x2 = (try? c.decodeIfPresent(Double.self, forKey: .x2)) ?? 1
+        y2 = (try? c.decodeIfPresent(Double.self, forKey: .y2)) ?? 0
+        opacity = (try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1
+        area = try? c.decodeIfPresent(Mask.self, forKey: .area)
+    }
+}
+
+/// One thing painted on a paint layer. They render in order, so a fill made after a stroke covers
+/// it, and an erase stroke takes away everything before it (the embedded bitmap included).
+public enum PaintItem: Codable, Equatable, Hashable, Sendable {
+    case stroke(PaintStroke)
+    case fill(PaintFill)
+    case gradient(PaintGradient)
+
+    /// Every mask the item refers to (fill areas, stroke clips, gradient areas).
+    public var masks: [Mask] {
+        switch self {
+        case .stroke(let s): s.clip.map { [$0] } ?? []
+        case .fill(let f): [f.area]
+        case .gradient(let g): g.area.map { [$0] } ?? []
+        }
+    }
+}
+
 public struct PaintContent: Codable, Equatable, Sendable {
-    /// Strokes and fills in painting order; strokes normalised to the content (canvas-sized by default).
-    public var strokes: [PaintStroke] = []
-    public var fills: [PaintFill] = []
-    /// Embedded pixels under the strokes (merge/stamp results, pasted bitmaps), if any.
+    /// Strokes, fills and gradients in painting order, normalised to the content (canvas-sized by
+    /// default). Older files kept `strokes` and `fills` in two lists; they load as fills then strokes
+    /// (the order they used to render in).
+    public var items: [PaintItem] = []
+    /// Embedded pixels under the items (merge/stamp results, pasted bitmaps), if any.
     public var bitmapAssetID: String?
     /// Content size, px (the canvas size when created).
     public var width: Int
@@ -316,6 +422,39 @@ public struct PaintContent: Codable, Equatable, Sendable {
         self.width = width; self.height = height; self.transform = transform; self.bitmapAssetID = bitmapAssetID
     }
     public var contentSize: CGSize { CGSize(width: width, height: height) }
+
+    /// The strokes among `items`, in order (read-only: add to `items`).
+    public var strokes: [PaintStroke] { items.compactMap { if case .stroke(let s) = $0 { return s }; return nil } }
+    /// The fills among `items`, in order (read-only: add to `items`).
+    public var fills: [PaintFill] { items.compactMap { if case .fill(let f) = $0 { return f }; return nil } }
+    /// Every mask the items refer to (for the package's garbage collection).
+    public var masks: [Mask] { items.flatMap(\.masks) }
+
+    enum CodingKeys: String, CodingKey { case items, strokes, fills, bitmapAssetID, width, height, transform }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        width = max(1, (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 1)
+        height = max(1, (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 1)
+        transform = try c.decode(LayerTransform.self, forKey: .transform)
+        bitmapAssetID = try? c.decodeIfPresent(String.self, forKey: .bitmapAssetID)
+        if c.contains(.items) {
+            items = (try? c.decodeIfPresent(LossyArray<PaintItem>.self, forKey: .items))?.values ?? []
+        } else {
+            let fills = (try? c.decodeIfPresent(LossyArray<PaintFill>.self, forKey: .fills))?.values ?? []
+            let strokes = (try? c.decodeIfPresent(LossyArray<PaintStroke>.self, forKey: .strokes))?.values ?? []
+            items = fills.map(PaintItem.fill) + strokes.map(PaintItem.stroke)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(items, forKey: .items)
+        try c.encodeIfPresent(bitmapAssetID, forKey: .bitmapAssetID)
+        try c.encode(width, forKey: .width)
+        try c.encode(height, forKey: .height)
+        try c.encode(transform, forKey: .transform)
+    }
 }
 
 public enum GradientStyle: String, Codable, CaseIterable, Sendable { case linear, radial, angle, reflected, diamond }
@@ -343,7 +482,17 @@ public struct FillContent: Codable, Equatable, Hashable, Sendable {
     public init(_ kind: Kind) { self.kind = kind }
 }
 
-public enum TextAlignment: String, Codable, CaseIterable, Sendable { case left, center, right, justify }
+/// Paragraph alignment, Photoshop's seven: `justify` justifies every line but the last of each
+/// paragraph, which sits left (`justifyCenter` / `justifyRight`: centred / right; `justifyAll`: justified too).
+public enum TextAlignment: String, Codable, CaseIterable, Sendable { case left, center, right, justify, justifyCenter, justifyRight, justifyAll }
+
+/// Photoshop's kerning choices: the font's pair kerning, optical (approximated by the font's), or none.
+public enum TextKerning: String, Codable, CaseIterable, Sendable { case metrics, optical, none }
+
+public enum TextOrientation: String, Codable, CaseIterable, Sendable { case horizontal, vertical }
+
+/// Type ▸ Anti-Alias. `none` draws aliased glyphs; the others are smoothed.
+public enum TextAntiAlias: String, Codable, CaseIterable, Sendable { case none, sharp, crisp, strong, smooth }
 
 public struct TextRun: Codable, Equatable, Hashable, Sendable {
     public var text: String
@@ -359,7 +508,37 @@ public struct TextRun: Codable, Equatable, Hashable, Sendable {
     public var baselineShift: Double = 0
     public var allCaps = false
     public var underline = false
+    // Character panel (phase 3); all optional in the file.
+    public var kerning: TextKerning = .metrics
+    /// Percent.
+    public var horizontalScale: Double = 100
+    public var verticalScale: Double = 100
+    public var fauxBold = false
+    public var fauxItalic = false
+    public var smallCaps = false
+    public var strikethrough = false
     public init(_ text: String) { self.text = text }
+
+    enum CodingKeys: String, CodingKey {
+        case text, font, size, color, tracking, leading, baselineShift, allCaps, underline
+        case kerning, horizontalScale, verticalScale, fauxBold, fauxItalic, smallCaps, strikethrough
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? ""
+        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? d }
+        font = v(.font, font); size = v(.size, size); color = v(.color, color); tracking = v(.tracking, tracking)
+        leading = (try? c.decodeIfPresent(Double.self, forKey: .leading)) ?? nil
+        baselineShift = v(.baselineShift, baselineShift); allCaps = v(.allCaps, allCaps); underline = v(.underline, underline)
+        kerning = v(.kerning, kerning); horizontalScale = v(.horizontalScale, horizontalScale); verticalScale = v(.verticalScale, verticalScale)
+        fauxBold = v(.fauxBold, fauxBold); fauxItalic = v(.fauxItalic, fauxItalic); smallCaps = v(.smallCaps, smallCaps)
+        strikethrough = v(.strikethrough, strikethrough)
+    }
+
+    /// The run's character attributes without its text (runs with equal styles merge).
+    public var style: TextRun { var r = self; r.text = ""; return r }
+    public func sameStyle(_ o: TextRun) -> Bool { style == o.style }
 }
 
 public struct TextContent: Codable, Equatable, Hashable, Sendable {
@@ -370,8 +549,35 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     public var alignment: TextAlignment = .left
     /// Centre of the text's bounds on the canvas, with scale/rotation.
     public var transform: LayerTransform
+    // Paragraph panel and Type menu (phase 3); all optional in the file. Indents and spacing in points.
+    public var orientation: TextOrientation = .horizontal
+    public var antiAlias: TextAntiAlias = .sharp
+    public var indentLeft: Double = 0
+    public var indentRight: Double = 0
+    public var indentFirst: Double = 0
+    public var spaceBefore: Double = 0
+    public var spaceAfter: Double = 0
+    public var hyphenate = false
     public init(runs: [TextRun], transform: LayerTransform) { self.runs = runs; self.transform = transform }
     public var plainText: String { runs.map(\.text).joined() }
+    public var isParagraph: Bool { boxWidth != nil && boxHeight != nil }
+
+    enum CodingKeys: String, CodingKey {
+        case runs, boxWidth, boxHeight, alignment, transform
+        case orientation, antiAlias, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter, hyphenate
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        runs = (try? c.decodeIfPresent([TextRun].self, forKey: .runs)) ?? []
+        transform = try c.decode(LayerTransform.self, forKey: .transform)
+        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? d }
+        boxWidth = (try? c.decodeIfPresent(Double.self, forKey: .boxWidth)) ?? nil
+        boxHeight = (try? c.decodeIfPresent(Double.self, forKey: .boxHeight)) ?? nil
+        alignment = v(.alignment, alignment); orientation = v(.orientation, orientation); antiAlias = v(.antiAlias, antiAlias)
+        indentLeft = v(.indentLeft, indentLeft); indentRight = v(.indentRight, indentRight); indentFirst = v(.indentFirst, indentFirst)
+        spaceBefore = v(.spaceBefore, spaceBefore); spaceAfter = v(.spaceAfter, spaceAfter); hyphenate = v(.hyphenate, hyphenate)
+    }
 }
 
 public enum StrokeAlignment: String, Codable, CaseIterable, Sendable { case inside, center, outside }
