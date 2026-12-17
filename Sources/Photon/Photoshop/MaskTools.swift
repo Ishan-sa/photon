@@ -197,7 +197,7 @@ final class MaskPaintToolHandler: CanvasToolHandler {
             doc.live { d in
                 d.update(id) { l in
                     guard case .paint(var p) = l.content else { return }
-                    p.strokes.append(PaintStroke(stroke: Self.stroke(points, sp, session, strength: 1), color: colour, erase: erase))
+                    p.items.append(.stroke(PaintStroke(stroke: Self.stroke(points, sp, session, strength: 1), color: colour, erase: erase)))
                     l.content = .paint(p)
                 }
             }
@@ -224,8 +224,9 @@ final class MaskPaintToolHandler: CanvasToolHandler {
                 }
             case .paint(let id, _):
                 d.update(id) { l in
-                    guard case .paint(var p) = l.content, !p.strokes.isEmpty else { return }
-                    p.strokes[p.strokes.count - 1].stroke.points = Self.stroke(pts, sp, session, strength: 1).points
+                    guard case .paint(var p) = l.content, let i = p.items.indices.last, case .stroke(var s) = p.items[i] else { return }
+                    s.stroke.points = Self.stroke(pts, sp, session, strength: 1).points
+                    p.items[i] = .stroke(s)
                     l.content = .paint(p)
                 }
             }

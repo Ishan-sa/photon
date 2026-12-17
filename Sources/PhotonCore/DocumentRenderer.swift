@@ -519,6 +519,23 @@ final class DocumentRenderPass {
         var contentToCanvas: CGAffineTransform
         /// An image layer's own developed pixels (linear, raster space), for masks that read the image.
         var own: CIImage?
+        /// Skew / Distort / Perspective: raster px → canvas px at scale (both y up), projective.
+        /// `toCanvas` is then only its affine part.
+        var projective: Matrix3?
+        /// …and content px → canvas px (top-left origin), at 100%.
+        var contentProjective: Matrix3?
+
+        /// An image in raster space (a linked mask) placed on the canvas `extent`.
+        func toCanvas(_ img: CIImage, extent: CGRect) -> CIImage {
+            guard let P = projective else { return img.transformed(by: toCanvas).cropped(to: extent) }
+            return DocWarp.apply(img, P, extent: extent, sourceRect: box)
+        }
+
+        /// The canvas (`img`, at scale) seen in raster space, over `box`.
+        func fromCanvas(_ img: CIImage) -> CIImage {
+            guard let P = projective else { return img.transformed(by: toCanvas.inverted()).cropped(to: box) }
+            return DocWarp.apply(img, P.inverse(), extent: box)
+        }
     }
 
     struct Raster {
@@ -542,7 +559,7 @@ final class DocumentRenderPass {
             return Content(placed: composite(l.children, onto: clear), space: nil)
         case .image, .paint, .text, .shape:
             guard let t = l.content.transform,
-                  let ras = raster(l, need: s * CGFloat(max(abs(t.scaleX), abs(t.scaleY)))) else { return nil }
+                  let ras = raster(l, need: s * Self.placementScale(t, content: DocumentRenderer.contentSize(of: l, in: doc))) else { return nil }
             return placed(ras)
         }
     }
@@ -558,8 +575,26 @@ final class DocumentRenderPass {
         let toCI = CGAffineTransform(a: s, b: 0, c: 0, d: -s, tx: 0, ty: s * CGFloat(doc.canvas.height))
         let M = toContent.concatenating(A).concatenating(toCI)
         let box = CGRect(x: -R.minX * rx, y: (R.maxY - ras.size.height) * ry, width: ras.size.width * rx, height: ras.size.height * ry)
+        if ras.transform.isDistorted {
+            // Skew / Distort / Perspective: the content's rectangle onto its quad, projectively
+            let Hc = ras.transform.homography(content: ras.size)
+            let P = Matrix3(toCI) * Hc * Matrix3(toContent)
+            let img = DocWarp.apply(ras.image, P, extent: canvas)
+            return Content(placed: img, space: Space(box: box, toCanvas: M, contentToCanvas: A, own: ras.own,
+                                                      projective: P, contentProjective: Hc))
+        }
         let img = ras.image.transformed(by: M).cropped(to: canvas)
         return Content(placed: img, space: Space(box: box, toCanvas: M, contentToCanvas: A, own: ras.own))
+    }
+
+    /// Canvas px per content px the placement needs at most (perspective magnifies one side).
+    static func placementScale(_ t: LayerTransform, content: CGSize) -> CGFloat {
+        let base = CGFloat(max(abs(t.scaleX), abs(t.scaleY)))
+        guard t.isDistorted, content.width > 0, content.height > 0 else { return base }
+        let q = t.corners(content: content)
+        func len(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
+        return max(len(q[0], q[1]) / content.width, len(q[3], q[2]) / content.width,
+                   len(q[0], q[3]) / content.height, len(q[1], q[2]) / content.height, base)
     }
 
     /// A transformable layer's content at about `need` raster px per content px (bucketed).
@@ -579,7 +614,7 @@ final class DocumentRenderPass {
             let size = CGSize(width: max(p.width, 1), height: max(p.height, 1))
             let w = max(1, Int((size.width * rb).rounded(.up))), h = max(1, Int((size.height * rb).rounded(.up)))
             var hh = Hasher()
-            hh.combine("paint"); hh.combine(p.strokes); hh.combine(p.fills); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h)
+            hh.combine("paint"); hh.combine(p.items); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h)
             let img = drawn(hh.finalize(), cost: w * h * 4) {
                 LayerRaster.paint(p, w: w, h: h, bitmap: r.bitmap(p.bitmapAssetID)) { [r] m in
                     let ext = CGRect(x: 0, y: 0, width: w, height: h)
@@ -675,9 +710,11 @@ final class DocumentRenderPass {
         if readsAI { var h = Hasher(); h.combine(l.id); cache.hashContent(l, into: &h); key = "doc-\(h.finalize())" }
         var m: CIImage
         if lm.linked, let sp = c?.space {
-            let base = (sp.own ?? DocKernels.decode(acc).transformed(by: sp.toCanvas.inverted())).cropped(to: sp.box)
-            m = MaskRenderer.render(lm.mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) }, key: key, rasters: r.maskLoader)
-                .clampedToExtent().transformed(by: sp.toCanvas).cropped(to: canvas)
+            let base = (sp.own ?? sp.fromCanvas(DocKernels.decode(acc))).cropped(to: sp.box)
+            m = sp.toCanvas(MaskRenderer.render(lm.mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) }, key: key, rasters: r.maskLoader)
+                .clampedToExtent(), extent: canvas)
+            // a distorted layer's mask covers only its quad (the layer has no pixels elsewhere)
+            if sp.projective != nil { m = m.composited(over: CIImage(color: .black)).cropped(to: canvas) }
         } else {
             // the whole canvas (a placed layer's own extent is only its footprint): the mask's space
             let base = DocKernels.decode(c?.space?.own != nil ? c!.placed : acc).composited(over: clear).cropped(to: canvas)
@@ -696,21 +733,26 @@ final class DocumentRenderPass {
     func vectorMask(_ l: DocLayer, content c: Content?, force: Bool) -> CIImage? {
         guard let vm = l.vectorMask, vm.enabled || force else { return nil }
         let t = vm.linked ? (c?.space?.contentToCanvas ?? .identity) : .identity
-        let toPx = t.concatenating(CGAffineTransform(scaleX: s, y: s))        // path → canvas px at scale (top-left)
+        // path → canvas px at scale (top-left); a distorted layer's linked path goes through its homography
+        let path: VectorPath
+        if vm.linked, let Hc = c?.space?.contentProjective {
+            path = vm.path.applying(Matrix3(CGAffineTransform(scaleX: s, y: s)) * Hc)
+        } else {
+            path = vm.path.applying(t.concatenating(CGAffineTransform(scaleX: s, y: s)))
+        }
         let H = canvas.height
-        let box = vm.path.isEmpty ? .null
-            : vm.path.applying(toPx).bounds.insetBy(dx: -1, dy: -1).intersection(CGRect(origin: .zero, size: canvas.size)).integral
+        let box = path.isEmpty ? .null
+            : path.bounds.insetBy(dx: -1, dy: -1).intersection(CGRect(origin: .zero, size: canvas.size)).integral
         var m: CIImage
         if box.isNull || box.isEmpty {
             m = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
         } else {
             let w = Int(box.width), h = Int(box.height)
             var hh = Hasher()
-            hh.combine("vmask"); hh.combine(vm.path); hh.combine(box.minX); hh.combine(box.minY); hh.combine(w); hh.combine(h)
-            for v in [toPx.a, toPx.b, toPx.c, toPx.d, toPx.tx, toPx.ty] { hh.combine(v) }
+            hh.combine("vmask"); hh.combine(path); hh.combine(box.minX); hh.combine(box.minY); hh.combine(w); hh.combine(h)
             let tile = drawn(hh.finalize(), cost: w * h) {
-                let local = toPx.concatenating(CGAffineTransform(translationX: -box.minX, y: -box.minY))
-                guard let cg = LayerRaster.pathMask(vm.path, w: w, h: h, transform: local) else {
+                let local = CGAffineTransform(translationX: -box.minX, y: -box.minY)
+                guard let cg = LayerRaster.pathMask(path, w: w, h: h, transform: local) else {
                     return CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
                 }
                 return LayerRaster.encoded(cg)

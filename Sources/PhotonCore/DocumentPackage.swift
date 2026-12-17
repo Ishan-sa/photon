@@ -225,7 +225,7 @@ extension PhotonDocument {
                 })
             case .paint(let p):
                 if let b = p.bitmapAssetID { s.insert(b) }
-                for f in p.fills { mask(f.area) }
+                for m in p.masks { mask(m) }
             case .adjustment(let a):
                 if case .retouch(let r) = a { s.formUnion(r.fills.map(\.file)) }
             default: break

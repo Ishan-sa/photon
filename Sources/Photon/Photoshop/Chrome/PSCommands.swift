@@ -70,6 +70,14 @@ struct PSCommands: Commands {
             Divider()
             Button("Free Transform") { doc?.beginFreeTransform() }.keyboardShortcut("t").disabled(doc == nil)
             Menu("Transform") {
+                Button("Again") { doc?.transformAgain() }
+                    .keyboardShortcut("t", modifiers: [.command, .shift]).disabled(doc?.canTransformAgain != true)
+                Divider()
+                ForEach([TransformMode.scale, .rotate, .skew, .distort, .perspective], id: \.self) { m in
+                    Button(m.title) { doc?.beginFreeTransform(mode: m) }
+                }
+                Button("Warp") {}.disabled(true)
+                Divider()
                 Button("Rotate 180°") { doc?.rotateSelected180() }
                 Button("Rotate 90° Clockwise") { doc?.rotateSelected90(clockwise: true) }
                 Button("Rotate 90° Counter Clockwise") { doc?.rotateSelected90(clockwise: false) }
@@ -276,6 +284,7 @@ struct PSMenus: Commands {
         }
         // the active tool first (Return commits, Esc cancels…)
         if let h = CanvasTools.handler(for: session.tool, doc: doc), h.key(e, doc: doc, session: session) { return true }
+        if PaintKeys.handle(e, doc: doc, session: session) { return true }          // 1…0: tool or layer opacity (⇧: flow / Fill)
         switch e.keyCode {
         case 123, 124, 125, 126:                                                   // arrows nudge with Move / Free Transform
             let step: Double = shift ? 10 : 1
