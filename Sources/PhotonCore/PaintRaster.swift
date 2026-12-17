@@ -95,8 +95,10 @@ public enum PaintRaster {
 
     /// Draws the items into `ctx` (RGBA, `w`×`h`, y up), on top of what's there.
     /// `pattern` supplies pattern fills' tiles; `patternScale` is context px per content px.
+    /// `source` supplies History Brush strokes' rasters (`PaintStroke.sourceAssetID`).
     public static func draw(_ items: [PaintItem], in ctx: CGContext, w: Int, h: Int,
                             pattern: (PatternFill) -> CGImage? = { PatternTiles.tile($0) }, patternScale: CGFloat = 1,
+                            source: (String) -> CGImage? = { _ in nil },
                             mask: (Mask) -> CGImage?) {
         let full = CGRect(x: 0, y: 0, width: w, height: h)
         let W = CGFloat(w), H = CGFloat(h)
@@ -123,7 +125,7 @@ public enum PaintRaster {
                 g.translateBy(x: -box.minX, y: -box.minY)
                 drawCoverage(s, in: g, W: W, H: H)
                 guard let dab = g.makeImage() else { continue }
-                if !s.erase, s.behind != true, let m = s.mode, softwareModes.contains(m) {
+                if !s.erase, s.behind != true, s.sourceAssetID == nil, let m = s.mode, softwareModes.contains(m) {
                     blendStroke(s, mode: m, dab: dab, box: box, in: ctx, full: full, mask: mask)
                     continue
                 }
@@ -133,6 +135,20 @@ public enum PaintRaster {
                     ctx.clip(to: full, mask: cm)
                 }
                 ctx.clip(to: box, mask: dab)
+                if let src = s.sourceAssetID {
+                    // History Brush: lerp towards the source state's pixels by the dab's coverage
+                    // (premultiplied: D·(1−m), then + S·m), so transparency comes back too
+                    if let img = source(src) {               // a missing raster paints nothing
+                        ctx.setBlendMode(.destinationOut)
+                        ctx.setFillColor(gray: 0, alpha: 1)
+                        ctx.fill(box)
+                        ctx.setBlendMode(.plusLighter)
+                        ctx.interpolationQuality = .high
+                        ctx.draw(img, in: full)
+                    }
+                    ctx.restoreGState()
+                    continue
+                }
                 if s.erase {
                     ctx.setBlendMode(.destinationOut)
                     ctx.setFillColor(gray: 0, alpha: 1)

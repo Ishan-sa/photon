@@ -60,41 +60,4 @@ struct DocAdjustmentsPanel: View {
     }
 }
 
-/// Photoshop's History panel: the opening state, then every step; click one to go back to it.
-struct DocHistoryPanel: View {
-    @Bindable var session: DocumentSession
-    var body: some View {
-        PanelSection(title: "History") {
-            if let doc = session.active {
-                let labels = doc.historyLabels
-                let current = doc.historyPosition
-                VStack(spacing: 0) {
-                    ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
-                        HStack(spacing: 8) {
-                            Image(systemName: i == 0 ? "doc" : "square.stack.3d.up")
-                                .font(.system(size: 10)).foregroundStyle(.secondary).frame(width: 14)
-                            Text(i == 0 ? doc.title : label).font(.system(size: 12)).lineLimit(1)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 8).frame(height: 22)
-                        .foregroundStyle(i > current ? Color(white: 0.45) : Color(white: 0.9))
-                        .background(i == current ? DocLayerRow.selection : Color.clear)
-                        .contentShape(Rectangle())
-                        .onTapGesture { doc.goToHistory(i) }
-                    }
-                }
-                .background(Color(white: 0.15))
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                HStack {
-                    Button { doc.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!doc.canUndo).help("Undo (⌘Z)")
-                    Button { doc.redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!doc.canRedo).help("Redo (⇧⌘Z)")
-                    Spacer()
-                    Text("\(labels.count - 1) of \(DocumentModel.historyLimit) steps").font(.caption2).foregroundStyle(.tertiary)
-                }
-                .buttonStyle(.borderless)
-            } else {
-                Text("No document open.").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
+// The History panel (DocHistoryPanel) lives in History/HistoryPanel.swift.

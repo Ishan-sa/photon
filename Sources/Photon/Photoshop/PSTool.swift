@@ -11,11 +11,15 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     case objectSelection, quickSelection, magicWand
     case crop
     case eyedropper
+    /// Up to 10 fixed colour samplers read out in the Info panel (Photoshop/Info/).
+    case colorSampler
     case spotHealing, healing, remove
     /// Photoshop's Patch, Content-Aware Move and Red Eye (content-aware agent, ContentAware/).
     case patch, contentAwareMove, redEye
     case brush, pencil
     case cloneStamp
+    /// Paints a History state or snapshot back (Photoshop/History/HistoryBrushTool.swift).
+    case historyBrush
     case eraser
     case gradient, paintBucket
     /// Photoshop's O group, non-destructive here (Shortcuts/PSDodgeBurnTools.swift).
@@ -36,10 +40,11 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         [.lasso, .polygonLasso],
         [.objectSelection, .quickSelection, .magicWand],
         [.crop],
-        [.eyedropper],
+        [.eyedropper, .colorSampler],
         [.spotHealing, .healing, .patch, .contentAwareMove, .redEye, .remove],
         [.brush, .pencil],
         [.cloneStamp],
+        [.historyBrush],
         [.eraser],
         [.gradient, .paintBucket],
         [.dodge, .burn, .sponge],
@@ -66,6 +71,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .magicWand: "Magic Wand Tool"
         case .crop: "Crop Tool"
         case .eyedropper: "Eyedropper Tool"
+        case .colorSampler: "Color Sampler Tool"
+        case .historyBrush: "History Brush Tool"
         case .spotHealing: "Spot Healing Brush Tool"
         case .healing: "Healing Brush Tool"
         case .remove: "Remove Tool"
@@ -108,7 +115,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .lasso, .polygonLasso: "l"
         case .objectSelection, .quickSelection, .magicWand: "w"
         case .crop: "c"
-        case .eyedropper: "i"
+        case .eyedropper, .colorSampler: "i"
+        case .historyBrush: "y"
         case .spotHealing, .healing, .remove, .patch, .contentAwareMove, .redEye: "j"
         case .brush, .pencil: "b"
         case .cloneStamp: "s"
@@ -139,6 +147,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .magicWand: "wand.and.stars"
         case .crop: "crop"
         case .eyedropper: "eyedropper"
+        case .colorSampler: "eyedropper.halffull"
+        case .historyBrush: "paintbrush.pointed.fill"
         case .spotHealing: "bandage"
         case .healing: "bandage.fill"
         case .remove: "eraser.line.dashed"
@@ -180,7 +190,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .gradient, .hand, .rotateView, .zoom, .objectSelection: 1
         case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .quickSelection, .magicWand,
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
-        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .type, .verticalType, .rectangle, .ellipse, .polygon, .line: 3
+        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .type, .verticalType, .rectangle, .ellipse, .polygon, .line: 3
         case .artboard: 4
         }
     }

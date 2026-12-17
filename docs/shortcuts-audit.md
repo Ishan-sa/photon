@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 153 — works 94, fixed 10, new feature 44, not applicable 5
+Rows: 153 — works 94, fixed 10, new feature 47, not applicable 2
 
 ## Tools
 
@@ -24,11 +24,11 @@ Rows: 153 — works 94, fixed 10, new feature 44, not applicable 5
 | L | Lasso / Polygonal Lasso | works | Photon has no Magnetic Lasso; ⇧L cycles the two it has. |
 | W | Object Selection / Quick Selection / Magic Wand | works |  |
 | C | Crop Tool | works | Perspective Crop and Slice don't exist in Photon. |
-| I | Eyedropper Tool | works | Color Sampler, Ruler and Note don't exist in Photon. |
+| I | Eyedropper / Color Sampler | works | ⇧I cycles to the Color Sampler (up to 10 samplers, read out in the Info panel). Ruler and Note don't exist in Photon. |
 | J | Spot Healing / Healing / Patch / Content-Aware Move / Red Eye / Remove | new feature | Patch, Content-Aware Move and Red Eye are new (Patch and Red Eye land on the Retouch layer, Content-Aware Move on a new layer); ⇧J cycles all six. |
 | B | Brush / Pencil | works | Color Replacement and Mixer Brush don't exist. |
 | S | Clone Stamp Tool | works | Pattern Stamp doesn't exist. |
-| Y | History Brush | not applicable | No History Brush: Photon's history keeps whole document states, not pixels to paint back. Y does nothing. |
+| Y | History Brush | new feature | Paints the History panel's source state or snapshot back, non-destructively: strokes on a pixel layer draw its earlier pixels; on other layers a History Brush layer paints the old composite. Art History Brush doesn't exist. |
 | E | Eraser Tool | works | Background and Magic Eraser don't exist. |
 | G | Gradient / Paint Bucket | works |  |
 | O | Dodge / Burn / Sponge | new feature | Built non-destructively: Dodge and Burn paint white/black onto a 50% grey Overlay layer; Sponge paints the mask of a Hue/Saturation layer. ⇧O cycles. |
@@ -193,8 +193,8 @@ Rows: 153 — works 94, fixed 10, new feature 44, not applicable 5
 | F5 | Brush Settings | new feature | A Brush Settings panel: presets, size, hardness, spacing, smoothing, opacity, flow. |
 | F6 | Color | new feature | Photon has no Color panel; F6 opens the foreground Color Picker. |
 | F7 | Layers | fixed | Was Lightroom's Left Panel. |
-| F8 | Info | not applicable | Photon has no Info panel; F8 does nothing (it no longer toggles Lightroom's Right Panel). |
-| ⌥F9 | Actions | not applicable | Photon has no Actions. |
+| F8 | Info | new feature | The Info panel: RGB/HSB/Lab under the pointer, X/Y in the ruler units, the selection's or transform's W/H, colour samplers, the document size and the tool's hint. |
+| ⌥F9 | Actions | new feature | The Actions panel: record document commands, play them on the active document, or File ▸ Automate ▸ Batch on a folder (also photon-cli doc action). |
 | ⌃Tab / ⌃⇧Tab | Next Document / Previous Document | works |  |
 
 ## Painting and brushes

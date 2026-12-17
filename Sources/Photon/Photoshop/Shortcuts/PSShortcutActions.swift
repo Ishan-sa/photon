@@ -206,7 +206,8 @@ import SwiftUI
         case "panels.brushSettings": return Action { _ in PSBrushSettingsPanel.toggle() }
         case "panels.color": return Action { _ in session.sheet = .colorPicker(foreground: true) }
         case "panels.layers": return Action { _ in ws.toggle(PanelID.layers) }
-        case "panels.info", "panels.actions": return Action(enabled: never) { _ in }
+        case "panels.info": return Action { _ in ws.toggle(PanelID.info) }                // info agent
+        case "panels.actions": return Action { _ in ws.toggle(PanelID.actions) }          // actions agent
         case "tool.screenMode": return Action { c in PSScreenMode.cycle(forward: c?.shift != true) }
         // Painting
         case "paint.previousPreset": return Action { _ in PSBrushPresets.step(-1) }

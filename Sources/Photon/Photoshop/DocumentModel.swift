@@ -78,6 +78,8 @@ final class DocumentModel: Identifiable {
     @ObservationIgnored private var gestureStart: PhotonDocument?
     @ObservationIgnored private var gestureLabel: String?
     @ObservationIgnored private var gestureSelection: Mask?
+    /// The active layer when the gesture began (for the Actions recorder).
+    @ObservationIgnored private var gestureActive: UUID?
 
     init(document: PhotonDocument, package: DocumentPackage, fileURL: URL?) {
         self.document = document
@@ -86,6 +88,7 @@ final class DocumentModel: Identifiable {
         self.renderer = DocumentRenderer(package: package)
         self.openingState = document
         self.activeLayerID = document.layers.last?.id
+        self.snapshots = [Snapshot(name: "", document: document, selection: nil, isOpening: true)]
     }
 
     /// The name shown until the first save (New Document's name, "Untitled-1"…).
@@ -104,16 +107,19 @@ final class DocumentModel: Identifiable {
     func change(label: String, _ body: (inout PhotonDocument) -> Void) {
         // Photoshop applies an open Free Transform before any other edit, so each stays its own step
         if transformState.isActive { commitTransform() }
+        let act = activeLayerID
         var d = document
         body(&d)
         guard d != document else { return }
+        let before = document
         if gestureStart == nil { push(label: label, before: document, selection: selection) } else if gestureLabel == nil { gestureLabel = label }
         document = d
+        if gestureStart == nil { Self.stepObserver?(self, label, before, d, act) }
     }
 
     /// Changes during a drag or slider; `endGesture` records them as one step.
     func beginGesture(label: String? = nil) {
-        if gestureStart == nil { gestureStart = document; gestureLabel = label; gestureSelection = selection }
+        if gestureStart == nil { gestureStart = document; gestureLabel = label; gestureSelection = selection; gestureActive = activeLayerID }
     }
 
     /// Live edit inside a gesture (no history entry of its own).
@@ -129,7 +135,10 @@ final class DocumentModel: Identifiable {
         gestureStart = nil
         let l = label ?? gestureLabel ?? "Edit"
         gestureLabel = nil
-        if start != document { push(label: l, before: start, selection: gestureSelection) }
+        if start != document {
+            push(label: l, before: start, selection: gestureSelection)
+            Self.stepObserver?(self, l, start, document, gestureActive)
+        }
     }
 
     /// A selection change as its own History step (the document is unchanged). `before` is the
@@ -201,9 +210,85 @@ final class DocumentModel: Identifiable {
         isDirty = false
         undoStack.removeAll(); redoStack.removeAll()
         openingState = doc
+        snapshots = [Snapshot(name: "", document: doc, selection: nil, isOpening: true)] + snapshots.filter { !$0.isOpening }
         dropMissingSelection()
     }
 
     /// Marks unsaved changes (e.g. recovered state).
     func markDirty() { isDirty = true }
+
+    // MARK: Snapshots and the History Brush source (history agent: Photoshop/History/)
+
+    /// A named document state kept for the session (History ▸ New Snapshot). The first is the
+    /// opening snapshot, made when the document opened.
+    struct Snapshot: Identifiable, Equatable {
+        let id = UUID()
+        var name: String
+        let document: PhotonDocument
+        let selection: Mask?
+        var isOpening = false
+    }
+    private(set) var snapshots: [Snapshot] = []
+
+    /// What the History Brush paints from: a snapshot, or a History state's document (kept by
+    /// value, so later steps can't move it). nil = the opening snapshot, as in Photoshop.
+    struct BrushSource: Equatable {
+        var label: String
+        var document: PhotonDocument
+        var snapshotID: UUID?
+    }
+    var historyBrushSource: BrushSource?
+
+    /// Called after every recorded History step: (document, label, before, after, active layer
+    /// before). The Actions panel records from it.
+    @ObservationIgnored static var stepObserver: ((DocumentModel, String, PhotonDocument, PhotonDocument, UUID?) -> Void)?
+
+    /// The document at History row `row` (0 = the oldest state kept), as `goToHistory` would show it.
+    func historyDocument(at row: Int) -> PhotonDocument? {
+        if row < undoStack.count { return row >= 0 ? undoStack[row].document : nil }
+        if row == undoStack.count { return document }
+        let k = row - undoStack.count
+        return k <= redoStack.count ? redoStack[redoStack.count - k].document : nil
+    }
+
+    /// History ▸ New Snapshot: the current state (or `state`), named; returns it.
+    @discardableResult
+    func takeSnapshot(name: String? = nil, of state: PhotonDocument? = nil) -> Snapshot {
+        let n = name?.trimmingCharacters(in: .whitespaces).isEmpty == false ? name! : nextSnapshotName()
+        let s = Snapshot(name: n, document: state ?? document, selection: state == nil ? selection : nil)
+        snapshots.append(s)
+        return s
+    }
+
+    func nextSnapshotName() -> String {
+        var i = 1
+        while snapshots.contains(where: { $0.name == "Snapshot \(i)" }) { i += 1 }
+        return "Snapshot \(i)"
+    }
+
+    func renameSnapshot(_ id: UUID, to name: String) {
+        guard let i = snapshots.firstIndex(where: { $0.id == id }), !name.isEmpty else { return }
+        snapshots[i].name = name
+    }
+
+    func deleteSnapshot(_ id: UUID) {
+        snapshots.removeAll { $0.id == id }
+        if historyBrushSource?.snapshotID == id { historyBrushSource = nil }
+    }
+
+    /// Clicking a snapshot: the document goes back to it, as one History step (so it can be undone).
+    func revert(toSnapshot id: UUID) {
+        guard let s = snapshots.first(where: { $0.id == id }) else { return }
+        let sel = selection
+        change(label: s.isOpening ? "Open" : s.name) { $0 = s.document }
+        if s.selection != sel { selection = s.selection }
+        dropMissingSelection()
+    }
+
+    /// The History panel's trash on a state: it and every state after it go (row 0 stays).
+    func deleteHistory(from row: Int) {
+        guard row > 0 else { return }
+        goToHistory(row - 1)
+        redoStack.removeAll()
+    }
 }
