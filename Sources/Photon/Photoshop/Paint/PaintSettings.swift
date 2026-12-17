@@ -267,9 +267,7 @@ struct BucketOptionsBar: View {
     @Bindable var settings: PaintSettings
 
     var body: some View {
-        Text("Source:").foregroundStyle(.secondary)
-        PSColorChip(session: session)
-        Text("Foreground")
+        BucketSourcePicker(session: session)                       // patterns agent: Foreground or Pattern
         BarDivider()
         PSValueField(title: "Opacity", value: $settings.bucketOpacity, range: 1...100, unit: "%")
         PSValueField(title: "Tolerance", value: $settings.bucketTolerance, range: 0...255, unit: "")

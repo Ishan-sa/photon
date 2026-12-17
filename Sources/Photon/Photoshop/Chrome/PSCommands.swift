@@ -35,6 +35,7 @@ struct PSCommands: Commands {
         }
         CommandGroup(replacing: .importExport) {
             Button("Place Embedded…") { if let d = doc { session.placeEmbedded(into: d) } }.disabled(doc == nil)
+            Button("Place Linked…") { if let d = doc { session.placeLinked(into: d) } }.disabled(doc == nil)    // linked agent
             Menu("Export") {
                 Button("Quick Export as PNG") { if let d = doc { session.quickExportPNG(d) } }
                 Button("Export As…") { session.sheet = .exportAs }.keyboardShortcut("w", modifiers: [.command, .option, .shift])
@@ -67,6 +68,8 @@ struct PSCommands: Commands {
                 .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(UInt32(NSF5FunctionKey))!)), modifiers: .shift)
                 .disabled(doc?.activeLayer == nil)
             Button("Stroke…") { SelectionUI.shared.sheet = .stroke }.disabled(doc?.selection == nil)
+            Divider()
+            Button("Define Pattern…") { DefinePatternDialog.run(doc) }.disabled(doc == nil)         // patterns agent
             Divider()
             Button("Free Transform") { doc?.beginFreeTransform() }.keyboardShortcut("t").disabled(doc == nil)
             Menu("Transform") {
@@ -132,6 +135,7 @@ struct PSMenus: Commands {
             Menu("New Fill Layer") {
                 Button("Solid Color…") { doc?.newFillLayer(.solid(session.foreground)) }
                 Button("Gradient…") { doc?.newFillLayer(.gradient(GradientFill())) }
+                Button("Pattern…") { if let d = doc { PatternFillDialog.newLayer(in: d) } }   // patterns agent
             }
             Menu("New Adjustment Layer") {
                 ForEach(Array(Adjustment.Kind.groups.enumerated()), id: \.offset) { i, group in
@@ -170,6 +174,11 @@ struct PSMenus: Commands {
                 Button("Rasterize") { doc?.rasterizeVectorMask() }.disabled(doc?.activeLayer?.vectorMask == nil)
             }
             .disabled(doc?.activeLayer == nil)
+            Menu("Smart Objects") {                                                // linked agent
+                let _ = LinkedWatch.install
+                SmartObjectMenuItems(doc: doc)
+            }
+            .disabled(doc == nil)
             Menu("Rasterize") {                                                    // shapes agent
                 let _ = ShapeToolOptionsBar.install()
                 Button("Shape") { doc?.rasterizeShape() }.disabled(doc?.canRasterizeShape != true)

@@ -295,7 +295,7 @@ struct NewFillOrAdjustmentMenu: View {
                 g.stops = [GradientStop(0, session.foreground), GradientStop(1, session.background)]
                 doc.newFillLayer(.gradient(g))
             }
-            Button("Pattern…") {}.disabled(true)
+            Button("Pattern…") { PatternFillDialog.newLayer(in: doc) }                       // patterns agent
             ForEach(Array(DocAdjustmentKinds.groups.enumerated()), id: \.offset) { _, group in
                 Divider()
                 ForEach(group, id: \.self) { k in
@@ -456,6 +456,7 @@ struct DocLayerRow: View {
             // empty space: double-click opens the Layer Style dialog (Photoshop)
             Color.clear.frame(minWidth: 2, maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                 .onTapGesture(count: 2) { doc.openLayerStyle(layer: layer.id, blending: layer.styles.isEmpty) }
+            LinkedBadge(doc: doc, layer: layer)                                            // linked agent
             if !layer.styles.isEmpty { LayerFXBadge(doc: doc, layer: layer) }
             if layer.isBackground || layer.locks.all {
                 Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(Color(white: 0.7))
@@ -726,6 +727,7 @@ struct LayerContextMenu: View {
         Button(DocumentLayerOps.clippingReleases(ids, in: doc.document) ? "Release Clipping Mask" : "Create Clipping Mask",
                action: on { doc.toggleClipping() })
             .disabled(!DocumentLayerOps.canToggleClipping(ids, in: doc.document))
+        SmartObjectContextItems(doc: doc, layerID: layerID)                                // linked agent
         Divider()
         let plan = doc.selectedLayerIDs.contains(layerID) ? doc.mergePlan : DocumentLayerOps.mergePlan([layerID], in: doc.document)
         Button(plan?.label ?? "Merge Down", action: on { doc.mergeDown() }).disabled(plan == nil)

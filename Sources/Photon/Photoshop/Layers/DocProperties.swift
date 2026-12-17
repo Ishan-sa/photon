@@ -237,6 +237,8 @@ struct FillEditor: View {
                              set: { v in var n = g; n.scale = v; set(.gradient(n), label: label) }, end: { doc.endGesture() })
             }
             Toggle("Reverse", isOn: bind.reverse).controlSize(.small)
+        case .pattern(let p):                                                                    // patterns agent
+            PatternFillEditor(doc: doc, layer: layer, pattern: p)
         }
     }
 }

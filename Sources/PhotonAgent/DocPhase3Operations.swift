@@ -393,6 +393,7 @@ extension DocOperations {
             switch s.fill?.kind {
             case .solid(let c)?: x["fill"] = .string(hex(c))
             case .gradient?: x["fill"] = "gradient"
+            case .pattern(let p)?: x["fill"] = .string("pattern:" + p.name)
             case nil: x["fill"] = "none"
             }
             if let k = s.stroke { x["stroke"] = ["color": .string(hex(k.color)), "width": r2(k.width), "align": .string(k.alignment.rawValue)] }
