@@ -202,14 +202,22 @@ extension DocumentModel {
         st.busy = label
         defer { st.busy = nil }
         let d = document, r = renderer, pkg = package
-        let result: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+        let result: Result<(String, Bool), Error> = await Task.detached(priority: .userInitiated) {
             Result {
                 let s = SmartSelectionEngine.size(d.canvas, maxEdge: DocumentMasks.frozenMaxEdge)
                 let base = r.render(d, scale: s.k).cropped(to: CGRect(x: 0, y: 0, width: s.w, height: s.h))
-                return try DocumentMasks.freeze(shape, base: base, key: UUID().uuidString, into: pkg)
+                let id = try DocumentMasks.freeze(shape, base: base, key: UUID().uuidString, into: pkg)
+                let found = pkg.maskImage(id).map { !SelectionBitmap(ciImage: $0).isEmpty } ?? false
+                return (id, found)
             }
         }.value
-        applyFrozenSelection(result, op: op, label: label)
+        switch result {
+        case .failure(let e): DocumentSession.shared.alert = e.localizedDescription
+        case .success(let (id, found)):
+            // Photoshop leaves the selection alone when there's nothing to select
+            guard found else { DocumentSession.shared.alert = "\(label): nothing was found to select."; return }
+            setSelection(SmartSelectionEngine.mask(id), op: op, label: label)
+        }
     }
 
     /// Select ▸ Color Range… on the composite.
