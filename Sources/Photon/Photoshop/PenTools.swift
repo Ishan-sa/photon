@@ -159,15 +159,17 @@ final class PenToolHandler: CanvasToolHandler {
             default: break
             }
         }
-        // a new component (a new Work Path once the old one was deselected)
+        // a new component (a new Work Path once the old one was deselected; in Shape mode a new
+        // shape layer, shapes agent)
+        let created = ShapePen.beginComponent(doc, shift: e.modifiers.contains(.shift))
         let fresh = st.deselected && doc.pathTarget == .work
-        var p = fresh ? VectorPath() : path
+        var p = fresh ? VectorPath() : doc.targetPath
         let op: PathOperation = p.subpaths.isEmpty ? .combine : PathOptions.shared.operation
         p.subpaths.append(VectorPath.Subpath(nodes: [PathNode(e.point)], closed: false, operation: op))
         base = p
         let r = PathAnchorRef(p.subpaths.count - 1, 0)
         let isNew = doc.pathTarget == .work && (fresh || (doc.document.workPath?.isEmpty ?? true))
-        begin(doc, isNew ? "New Work Path" : "Add Anchor Point", p)
+        begin(doc, created ? "New Shape Layer" : isNew ? "New Work Path" : "Add Anchor Point", p)
         st.drawing = r.subpath
         st.selectedAnchors = [r]
         st.selectedSubpaths = []
@@ -285,6 +287,7 @@ final class PenToolHandler: CanvasToolHandler {
         let closed = pts.count > 3 && hypot(pts[0].x - pts.last!.x, pts[0].y - pts.last!.y) <= 6 * perView
         let nodes = CurveFitting.nodes(pts, error: CGFloat(PathOptions.shared.curveFit) * perView, closed: closed)
         guard nodes.count > 1 else { return }
+        let created = ShapePen.beginComponent(doc, shift: false)     // shapes agent: Shape mode
         let fresh = st.deselected && doc.pathTarget == .work
         var index = 0
         doc.editTargetPath(label: "Freeform Pen") { p in
@@ -292,6 +295,7 @@ final class PenToolHandler: CanvasToolHandler {
             p.subpaths.append(VectorPath.Subpath(nodes: nodes, closed: closed, operation: p.subpaths.isEmpty ? .combine : PathOptions.shared.operation))
             index = p.subpaths.count - 1
         }
+        if created { doc.endGesture(label: "New Shape Layer") }
         st.selectedSubpaths = []
         st.selectedAnchors = []
         st.drawing = closed ? nil : index

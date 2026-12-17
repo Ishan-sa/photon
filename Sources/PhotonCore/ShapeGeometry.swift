@@ -216,6 +216,29 @@ public enum ShapeGeometry {
         place(&s, contentPoint: centreInContent(live, arrows: s.arrows), at: canvas)
     }
 
+    /// Sets the shape's own width and/or height (content px, before the layer's scale), keeping
+    /// its centre: a live rectangle or ellipse takes them exactly, a polygon scales evenly, a
+    /// line takes width as its length and height as its weight, and a plain path is stretched.
+    public static func resize(_ s: inout ShapeContent, width: Double? = nil, height: Double? = nil) {
+        let size = contentSize(s)
+        let w = max(width ?? Double(size.width), 0.5), h = max(height ?? Double(size.height), 0.5)
+        switch s.live {
+        case .rectangle(_, _, let r)?: setLive(.rectangle(width: w, height: h, radii: r), on: &s)
+        case .ellipse?: setLive(.ellipse(width: w, height: h), on: &s)
+        case .polygon(let r, let n, let st, let c)?:
+            let k = width != nil ? w / Double(size.width) : h / Double(size.height)
+            setLive(.polygon(radius: r * k, sides: n, starRatio: st, cornerRadius: c), on: &s)
+        case .line(let l, let wt)?:
+            setLive(.line(length: width.map { _ in w } ?? l, weight: height.map { _ in h } ?? wt), on: &s)
+        case nil:
+            let b = s.path.bounds
+            let centre = CGPoint(x: b.midX, y: b.midY).applying(toCanvas(s))
+            let sx = b.width > 1e-9 ? CGFloat(w) / b.width : 1, sy = b.height > 1e-9 ? CGFloat(h) / b.height : 1
+            s.path = s.path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY).concatenating(CGAffineTransform(scaleX: sx, y: sy)))
+            place(&s, contentPoint: CGPoint(x: s.path.bounds.midX, y: s.path.bounds.midY), at: centre)
+        }
+    }
+
     static func same(_ a: VectorPath, _ b: VectorPath, tolerance: CGFloat = 1e-3) -> Bool {
         guard a.subpaths.count == b.subpaths.count else { return false }
         for (x, y) in zip(a.subpaths, b.subpaths) {

@@ -55,8 +55,10 @@ struct DocLayerProperties: View {
                 Button("Edit in Camera Raw…") { CameraRawWindow.open(layer: layer.id, in: doc) }
                     .controlSize(.small)
                     .help("Filter ▸ Camera Raw Filter (⇧⌘A): this layer's own develop settings")
-            case .paint, .text, .shape:
+            case .paint, .text:
                 if layer.isBackground { backgroundSection } else { TransformFields(doc: doc, layer: layer) }
+            case .shape:
+                LiveShapeProperties(doc: doc, layer: layer)   // shapes agent: Photoshop/Shapes/ShapeProperties.swift
             case .fill(let f):
                 if layer.isBackground { backgroundSection } else { FillEditor(doc: doc, layer: layer, fill: f) }
             case .group(let g):

@@ -16,19 +16,24 @@ struct PathOptionsBar: View {
     var body: some View {
         HStack(spacing: 10) {
             if isPen {
-                Picker("", selection: .constant(0)) {
+                Picker("", selection: Binding(get: { ShapeOptions.shared.penShape ? 1 : 0 }, set: { ShapeOptions.shared.penShape = $0 == 1 })) {
                     Text("Path").tag(0)
                     Text("Shape").tag(1)
                 }
                 .pickerStyle(.menu).labelsHidden().controlSize(.small).fixedSize()
-                .help("Pick tool mode. Shape layers come in phase 3.")
+                .help("Pick tool mode: Shape makes a shape layer (⇧ adds to the active one), Path draws into the Work Path")
                 divider
+                if ShapeOptions.shared.penShape {                   // shapes agent
+                    ShapeFillStrokeControls(doc: doc)
+                    divider
+                }
                 Text("Make:").foregroundStyle(.secondary)
                 PSBarButton(title: "Selection…", disabled: doc?.hasCurrentPath != true) { doc?.selectionFromPath(op: .replace) }
                     .help("Load the path as a selection")
                 PSBarButton(title: "Mask", disabled: doc?.hasCurrentPath != true || doc?.activeLayer == nil) { doc?.vectorMaskFromCurrentPath() }
                     .help("Make the path the active layer's vector mask")
-                PSBarButton(title: "Shape", disabled: true) {}.help("Shape layers come in phase 3")
+                PSBarButton(title: "Shape", disabled: doc?.hasCurrentPath != true) { doc?.shapeLayerFromCurrentPath() }
+                    .help("Make a shape layer from the path, with the shape tools' fill and stroke")
                 divider
             }
             Menu {

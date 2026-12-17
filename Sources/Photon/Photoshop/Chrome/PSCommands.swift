@@ -161,6 +161,10 @@ struct PSMenus: Commands {
                 Button("Rasterize") { doc?.rasterizeVectorMask() }.disabled(doc?.activeLayer?.vectorMask == nil)
             }
             .disabled(doc?.activeLayer == nil)
+            Menu("Rasterize") {                                                    // shapes agent
+                let _ = ShapeToolOptionsBar.install()
+                Button("Shape") { doc?.rasterizeShape() }.disabled(doc?.canRasterizeShape != true)
+            }
             Button(doc?.clippingReleases == true ? "Release Clipping Mask" : "Create Clipping Mask") { doc?.toggleClipping() }
                 .keyboardShortcut("g", modifiers: [.command, .option]).disabled(doc?.canToggleClipping != true)
             Divider()
