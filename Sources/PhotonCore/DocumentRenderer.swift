@@ -693,7 +693,8 @@ final class DocumentRenderPass {
             var hh = Hasher()
             hh.combine("paint"); hh.combine(p.items); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h)
             let img = drawn(hh.finalize(), cost: w * h * 4) {
-                LayerRaster.paint(p, w: w, h: h, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory) { [r] m in
+                LayerRaster.paint(p, w: w, h: h, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory,
+                                  source: { [r] in r.bitmap($0) }) { [r] m in
                     let ext = CGRect(x: 0, y: 0, width: w, height: h)
                     let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)
                     return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: r.maskLoader),

@@ -53,13 +53,19 @@ enum LayerRaster {
     /// (`PaintRaster`), all in content space normalised to the layer. `fillMask` renders a mask
     /// (fill areas, stroke clips, gradient areas) as grey at `w`×`h`.
     /// Pattern fills read their tiles from `assets` (the document's embedded copies) or the library.
-    static func paint(_ p: PaintContent, w: Int, h: Int, bitmap: CGImage?, assets: URL? = nil, fillMask: (Mask) -> CGImage?) -> CIImage {
+    /// History Brush strokes read their source rasters with `source` (default: from `assets`).
+    static func paint(_ p: PaintContent, w: Int, h: Int, bitmap: CGImage?, assets: URL? = nil,
+                      source: ((String) -> CGImage?)? = nil, fillMask: (Mask) -> CGImage?) -> CIImage {
         guard let ctx = rgbaContext(w, h) else { return CIImage.empty() }
         let full = CGRect(x: 0, y: 0, width: w, height: h)
         if let bitmap { ctx.interpolationQuality = .high; ctx.draw(bitmap, in: full) }
         var masks: [Mask: CGImage] = [:]
+        let load = source ?? { id in
+            guard let assets, let src = CGImageSourceCreateWithURL(assets.appendingPathComponent(id) as CFURL, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(src, 0, nil)
+        }
         PaintRaster.draw(p.items, in: ctx, w: w, h: h, pattern: { PatternTiles.tile($0, assets: assets) },
-                         patternScale: CGFloat(w) / CGFloat(max(p.width, 1))) { m in
+                         patternScale: CGFloat(w) / CGFloat(max(p.width, 1)), source: load) { m in
             if let hit = masks[m] { return hit }
             let img = fillMask(m)
             masks[m] = img

@@ -1,0 +1,93 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+
+/// Photoshop's History Brush, non-destructively: a stroke on a paint layer carries the id of an
+/// embedded raster of that layer as it was at the source History state (or snapshot), frozen into
+/// the package when painting starts, and its dabs paint those pixels back (`PaintStroke.sourceAssetID`).
+/// On any other kind of layer it paints the source state's composite into a new pixel layer at the
+/// top of the stack, so the painted areas look as they did then and nothing is rasterized.
+public enum DocHistoryBrush {
+    /// Where the strokes go.
+    public enum Target: Equatable, Sendable {
+        /// The active paint layer, from its own earlier pixels.
+        case layer(UUID)
+        /// A new pixel layer at the top, from the source state's composite.
+        case newLayer
+    }
+
+    public enum Refusal: Error, LocalizedError, Equatable {
+        case noCorrespondingLayer
+        case canvasChanged
+        case unreadable
+        public var errorDescription: String? {
+            switch self {
+            case .noCorrespondingLayer: "Could not use the history brush because the history state does not contain a corresponding layer."
+            case .canvasChanged: "Could not use the history brush because the history state has a different canvas size."
+            case .unreadable: "Could not use the history brush because the history state couldn't be rendered."
+            }
+        }
+    }
+
+    /// What painting layer `active` from `source` does: its own pixels when it is a paint layer that
+    /// already existed in the source state as a paint layer, else a new layer from the composite.
+    public static func target(active: UUID?, current: PhotonDocument, source: PhotonDocument) throws -> Target {
+        if let id = active, let l = current.layer(id), case .paint = l.content {
+            guard let then = source.layer(id) else { throw Refusal.noCorrespondingLayer }
+            if case .paint = then.content { return .layer(id) }
+            throw Refusal.noCorrespondingLayer
+        }
+        guard source.canvas.width == current.canvas.width, source.canvas.height == current.canvas.height else { throw Refusal.canvasChanged }
+        return .newLayer
+    }
+
+    /// Paint layer `id` as it was in `source`, drawn at `width`×`height` (the layer's content size
+    /// now): the embedded bitmap and every item, nothing else (no mask, styles or opacity).
+    public static func layerRaster(_ id: UUID, in source: PhotonDocument, width: Int, height: Int, renderer: DocumentRenderer) -> CGImage? {
+        guard let l = source.layer(id), case .paint(let p) = l.content else { return nil }
+        let w = max(1, width), h = max(1, height)
+        guard let ctx = LayerRaster.rgbaContext(w, h) else { return nil }
+        let full = CGRect(x: 0, y: 0, width: w, height: h)
+        if let b = renderer.bitmap(p.bitmapAssetID) { ctx.interpolationQuality = .high; ctx.draw(b, in: full) }
+        PaintRaster.draw(p.items, in: ctx, w: w, h: h, pattern: { PatternTiles.tile($0, assets: renderer.package.assetsDirectory) },
+                         patternScale: CGFloat(w) / CGFloat(max(p.width, 1)), source: { renderer.bitmap($0) }) { m in
+            let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: full)
+            return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: renderer.maskLoader),
+                                      context: DocumentRenderer.context)
+        }
+        return ctx.makeImage()
+    }
+
+    /// The raster a History Brush stroke on `target` samples, frozen into the package; its asset id.
+    public static func freezeSource(for target: Target, current: PhotonDocument, source: PhotonDocument,
+                                    renderer: DocumentRenderer) throws -> String {
+        switch target {
+        case .layer(let id):
+            guard let l = current.layer(id), case .paint(let p) = l.content else { throw Refusal.noCorrespondingLayer }
+            guard let img = layerRaster(id, in: source, width: p.width, height: p.height, renderer: renderer) else { throw Refusal.unreadable }
+            return try renderer.package.addAsset(image: img)
+        case .newLayer:
+            return try DocumentLayerOps.renderAsset(source, ids: nil, renderer: renderer)
+        }
+    }
+
+    /// The new pixel layer the composite is painted into ("History Brush"), canvas-sized, at the top.
+    @discardableResult
+    public static func insertLayer(in doc: inout PhotonDocument) -> UUID {
+        var l = DocumentLayerOps.makePixelLayer(in: doc)
+        l.name = doc.uniqueName("History Brush")
+        doc.layers.append(l)
+        return l.id
+    }
+
+    /// A History Brush stroke through canvas-px `points` on paint layer `layer`, painting `source`.
+    public static func stroke(_ points: [CGPoint], pressures: [Double]? = nil, layer: DocLayer, in d: PhotonDocument,
+                              source: String, diameter: Double, hardness: Double, opacity: Double, flow: Double,
+                              spacing: Double?, clip: Mask?) -> PaintStroke {
+        var s = PaintOps.stroke(points, pressures: pressures, layer: layer, in: d, color: .black, diameter: diameter,
+                                hardness: hardness, opacity: opacity, flow: flow, spacing: spacing, aliased: false,
+                                erase: false, clip: clip)
+        s.sourceAssetID = source
+        return s
+    }
+}

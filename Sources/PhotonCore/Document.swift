@@ -354,11 +354,15 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     public var pressures: [Double]?
     /// The selection the stroke was painted through, in the layer's content space; nil = none.
     public var clip: Mask?
+    /// The History Brush: an embedded raster (asset id) of this layer as it was at an earlier
+    /// History state, at the layer's content size. The dabs paint those pixels back (transparency
+    /// included) instead of `color`. nil = an ordinary stroke. See DocHistoryBrush.swift.
+    public var sourceAssetID: String?
 
     public init(stroke: BrushStroke, color: RGB, erase: Bool = false, aliased: Bool = false, spacing: Double? = nil,
-                pressures: [Double]? = nil, clip: Mask? = nil) {
+                pressures: [Double]? = nil, clip: Mask? = nil, sourceAssetID: String? = nil) {
         self.stroke = stroke; self.color = color; self.erase = erase; self.aliased = aliased
-        self.spacing = spacing; self.pressures = pressures; self.clip = clip
+        self.spacing = spacing; self.pressures = pressures; self.clip = clip; self.sourceAssetID = sourceAssetID
     }
 
     public init(from decoder: Decoder) throws {
@@ -370,6 +374,7 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
         spacing = try? c.decodeIfPresent(Double.self, forKey: .spacing)
         pressures = try? c.decodeIfPresent([Double].self, forKey: .pressures)
         clip = try? c.decodeIfPresent(Mask.self, forKey: .clip)
+        sourceAssetID = try? c.decodeIfPresent(String.self, forKey: .sourceAssetID)
     }
 }
 

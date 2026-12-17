@@ -230,6 +230,7 @@ extension PhotonDocument {
             case .paint(let p):
                 if let b = p.bitmapAssetID { s.insert(b) }
                 for m in p.masks { mask(m) }
+                for st in p.strokes { if let src = st.sourceAssetID { s.insert(src) } }     // History Brush rasters
             case .adjustment(let a):
                 if case .retouch(let r) = a { s.formUnion(r.fills.map(\.file)) }
             default: break
