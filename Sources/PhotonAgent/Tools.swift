@@ -234,6 +234,7 @@ public enum Tools {
     ] + DocTools.all + DocStyleTools.all
         + DocFilterTools.all   // smart filters
         + RatingTools.all      // ratings, flags, colour labels
+        + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
         + DocPatternTools.all   // patterns and smart objects
         + DocRefineTools.all    // select and mask: doc refine-mask
         + DocWarpTools.all      // warp
