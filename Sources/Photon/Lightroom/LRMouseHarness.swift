@@ -11,6 +11,7 @@ import SwiftUI
 ///   --lr-mods opt|cmd|shift       modifiers held for --lr-click
 ///   --lr-queue                    --lr-click through the app's event queue (its monitors see it: double-click resets)
 ///   --lr-drag x1,y1,x2,y2         a real left-button drag between window points (after the keys; repeatable)
+///   --lr-hover x,y [--lr-hover-keys "up shift+up"]   the pointer over a slider, then keys (↑ / ↓ move it)
 ///   --lr-option                   ⌥ goes down (and stays): Lightroom's "Reset Tone" labels
 enum LRMouseHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
@@ -73,6 +74,18 @@ enum LRMouseHarness {
             try? await Task.sleep(for: .milliseconds(500))
             let m = model.metadata(cur.id)
             print("grid badge \(spec): \(m.rating)★ \(m.flag.rawValue) turns=\(model.settings(for: cur.id).quarterTurns) module=\(model.module.rawValue) sheet=\(model.keywordSheet?.rawValue ?? "-")")
+        }
+        // --lr-hover x,y --lr-hover-keys "up shift+up" : the pointer over a slider, then the arrow keys
+        if let hv = value("--lr-hover"), let w = window {
+            let n = hv.split(separator: ",").compactMap { Double($0) }
+            if n.count == 2 { HoveredSlider.harnessPoint = CGPoint(x: n[0], y: n[1]) }
+            print("hovering a slider:", HoveredSlider.marker(in: w) != nil)
+            for k in (value("--lr-hover-keys") ?? "").split(separator: " ") {
+                LibraryHarness.press(String(k))
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            HoveredSlider.harnessPoint = nil
+            print("after hover keys:", LibraryHarness.state(model))
         }
         for spec in values("--lr-drag") {
             let n = spec.split(separator: ",").compactMap { Double($0) }

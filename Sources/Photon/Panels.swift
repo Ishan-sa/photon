@@ -193,14 +193,12 @@ struct SliderRow: View {
                     .onTapGesture(count: 2) { resetValue() }
                     .help(autoKey ? "Double-click the name or the slider to reset, ⇧-double-click for the auto value" : "Double-click the name or the slider to reset")
                 Spacer()
-                TextField("", value: Binding(get: { value + 0 }, set: { v in
-                    model.change { $0[keyPath: key] = min(max(v, range.lowerBound), range.upperBound) }
-                }), format: .number.precision(.fractionLength(decimals)))
-                .multilineTextAlignment(.trailing)
-                .textFieldStyle(.plain)
-                .font(.callout.monospacedDigit())
-                .frame(width: 52)
-                .foregroundStyle(value == defaultValue ? .secondary : .primary)
+                ScrubbyValue(value: value + 0, range: range, step: step, format: .number.precision(.fractionLength(decimals)),
+                             dimmed: value == defaultValue,
+                             begin: { model.beginChange() },
+                             live: { v in var e = model.edit; e[keyPath: key] = v; model.edit = e },
+                             end: { model.endChange() },
+                             commit: { v in model.change { $0[keyPath: key] = v } })
             }
             if let track {
                 GradientSlider(value: binding, range: range, colors: track) { editing in
@@ -228,6 +226,11 @@ struct SliderRow: View {
         }
         .padding(.horizontal, focused ? -4 : 0)
         .padding(.vertical, focused ? -2 : 0)
+        // Lightroom: ↑ / ↓ move the slider under the pointer (⇧ for a bigger step)
+        .nudgesWithArrows { up, large in
+            let v = SliderNudge.value(model.edit[keyPath: key], range: range, step: step, up: up, large: large)
+            if v != model.edit[keyPath: key] { model.change(label: title) { $0[keyPath: key] = v } }
+        }
     }
 
     /// Double-click (name or slider): back to the default; ⇧ on Whites/Blacks: the auto value.

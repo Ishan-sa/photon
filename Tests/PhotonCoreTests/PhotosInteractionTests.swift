@@ -135,4 +135,23 @@ import Testing
         l[keyPath: HistogramRegion.highlights.keyPath] = -30
         #expect(l.highlights == -30)
     }
+
+    // MARK: Sliders: ↑ / ↓ under the pointer, scrubbing the number
+
+    @Test func arrowStepsFollowLightroom() {
+        #expect(SliderNudge.value(0, range: -100...100, step: 1, up: true, large: false) == 5)
+        #expect(SliderNudge.value(0, range: -100...100, step: 1, up: false, large: true) == -20)
+        #expect(SliderNudge.value(98, range: -100...100, step: 1, up: true, large: true) == 100)
+        #expect(SliderNudge.value(0, range: -5...5, step: 0.05, up: true, large: false) == 0.1)
+        #expect(abs(SliderNudge.value(0, range: -5...5, step: 0.05, up: true, large: true) - 0.35) < 1e-9)   // ⅓ EV on the 0.05 grid
+        #expect(SliderNudge.value(1, range: 0.5...3, step: 0.1, up: true, large: false) == 1.1)
+        #expect(SliderNudge.value(25, range: 0...100, step: 1, up: false, large: false) == 20)
+    }
+
+    @Test func scrubbingCoversTheRangeInAbout200Points() {
+        #expect(SliderNudge.scrubbed(0, dx: 40, range: -5...5, step: 0.05) == 2)
+        #expect(SliderNudge.scrubbed(0, dx: 30, range: -100...100, step: 1) == 30)
+        #expect(SliderNudge.scrubbed(0, dx: -500, range: -100...100, step: 1) == -100)
+        #expect(SliderNudge.scrubbed(1, dx: 3, range: 0.5...3, step: 0.1) == 1.3)
+    }
 }

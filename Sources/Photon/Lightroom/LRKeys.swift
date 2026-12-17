@@ -33,6 +33,9 @@ import PhotonCore
         }
         guard down else { return false }
 
+        // ↑ / ↓ with the pointer over a Develop slider move that slider (Lightroom)
+        if HoveredSlider.handle(e) { return true }
+
         // what the tool or view in use does with Return, Esc and Delete comes first
         if mods.isEmpty, let handled = toolKey(e, model: model) { return handled }
 

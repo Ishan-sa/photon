@@ -204,14 +204,10 @@ struct ParamSlider: View {
                     .onTapGesture(count: 2) { model.beginChange(); value.wrappedValue = defaultValue; model.endChange() }
                     .help("Double-click the name or the slider to reset")
                 Spacer()
-                TextField("", value: Binding(get: { value.wrappedValue }, set: { v in
-                    model.beginChange(); value.wrappedValue = min(max(v, range.lowerBound), range.upperBound); model.endChange()
-                }), format: .number.precision(.fractionLength(decimals)))
-                .multilineTextAlignment(.trailing)
-                .textFieldStyle(.plain)
-                .font(.callout.monospacedDigit())
-                .frame(width: 52)
-                .foregroundStyle(value.wrappedValue == defaultValue ? .secondary : .primary)
+                ScrubbyValue(value: value.wrappedValue, range: range, step: step, format: .number.precision(.fractionLength(decimals)),
+                             dimmed: value.wrappedValue == defaultValue,
+                             begin: { model.beginChange() }, live: { value.wrappedValue = $0 }, end: { model.endChange() },
+                             commit: { v in model.beginChange(); value.wrappedValue = v; model.endChange() })
                 if !suffix.isEmpty { Text(suffix).font(.caption).foregroundStyle(.secondary) }
             }
             Slider(value: Binding(get: { value.wrappedValue }, set: { v in
@@ -221,6 +217,10 @@ struct ParamSlider: View {
                    in: range) { editing in editing ? model.beginChange() : model.endChange() }
                 .controlSize(.small)
                 .resetsOnDoubleClick { model.beginChange(); value.wrappedValue = defaultValue; model.endChange() }
+        }
+        .nudgesWithArrows { up, large in
+            let v = SliderNudge.value(value.wrappedValue, range: range, step: step, up: up, large: large)
+            if v != value.wrappedValue { model.beginChange(); value.wrappedValue = v; model.endChange() }
         }
     }
 }
