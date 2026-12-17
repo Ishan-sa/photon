@@ -253,4 +253,54 @@ struct LayerStyleExtrasTests {
         #expect(LayerStyleKind.named("pattern-overlay") == .patternOverlay && LayerStyleKind.named("satin") == .satin)
         #expect(LayerStyleParams.describe(p).contains { $0 == ("pattern", "dots") })
     }
+
+    // MARK: Style presets and Create Layers
+
+    @Test func stylePresetsApplyAndSave() throws {
+        var l = try square()
+        l.styles = [.stroke(StyleStroke())]
+        let neon = try #require(StylePreset.builtIn.first { $0.name == "Neon Glow" })
+        neon.apply(to: &l)
+        #expect(l.styles.map(\.kind) == [.colorOverlay, .innerGlow, .outerGlow], "replaces")
+        StylePreset.builtIn[3].apply(to: &l, add: true)
+        #expect(l.styles.count == 4, "⇧ adds")
+        let glass = try #require(StylePreset.builtIn.first { $0.name == "Glass Button" })
+        glass.apply(to: &l)
+        #expect(l.fill == 0.6)
+        let lib = StylePresetLibrary(file: TestImages.dir().appendingPathComponent("styles-\(UUID().uuidString).json"))
+        var mine = l
+        mine.blend = .multiply
+        let p = try lib.add(StylePreset(name: "Mine", from: mine))
+        #expect(lib.saved.map(\.name) == ["Mine"] && lib.find("mine")?.id == p.id && lib.find("neon glow") != nil)
+        #expect(lib.saved[0].blend == .multiply && lib.saved[0].styles == mine.styles)
+        try lib.rename(p.id, to: "Ours"); #expect(lib.saved[0].name == "Ours")
+        try lib.remove(p.id); #expect(lib.saved.isEmpty)
+        // every built-in renders
+        for b in StylePreset.builtIn where !b.styles.isEmpty {
+            var sq = try square((128, 128, 128), size: 20)
+            b.apply(to: &sq)
+            _ = TestImages.pixels(render(sq))
+        }
+    }
+
+    @Test func createLayersSplitsTheEffectsAndLooksTheSame() throws {
+        var sq = try square((0, 0, 255), size: 16)
+        sq.name = "Box"
+        var d = StyleShadow(); d.distance = 4; d.size = 3; d.opacity = 0.6
+        var ov = StyleColorOverlay(color: RGB(1, 0, 0)); ov.opacity = 0.5
+        var b = StyleBevel(); b.size = 3
+        sq.styles = [.dropShadow(d), .colorOverlay(ov), .stroke(StyleStroke()), .bevel(b)]
+        var doc = PhotonDocument(canvas: DocCanvas(width: 40, height: 40), layers: [white(), sq])
+        let before = TestImages.pixels(renderer.render(doc, scale: 1)).p
+        let made = try LayerStyleLayers.createLayers(sq.id, in: &doc, renderer: renderer)
+        #expect(made.count == 5)
+        #expect(doc.layers.map(\.name) == ["", "Box's Drop Shadow", "Box", "Box's Color Overlay", "Box's Stroke",
+                                            "Box's Inner Bevel Highlights", "Box's Inner Bevel Shadows"].enumerated().map { i, n in i == 0 ? doc.layers[0].name : n })
+        #expect(doc.layers[2].styles.isEmpty)
+        #expect(doc.layers[3].clipped && !doc.layers[4].clipped && !doc.layers[1].clipped)
+        #expect(doc.layers[1].blend == .multiply && abs(doc.layers[1].opacity - 0.6) < 1e-9 && abs(doc.layers[3].opacity - 0.5) < 1e-9)
+        let after = TestImages.pixels(renderer.render(doc, scale: 1)).p
+        let diff = zip(before, after).map { abs($0 - $1) }
+        #expect(diff.max()! < 0.03, "max \(diff.max()!)")
+    }
 }
