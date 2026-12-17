@@ -42,29 +42,7 @@ struct LibraryGrid: View {
                                     let f = NSEvent.modifierFlags
                                     model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
                                 })
-                                .contextMenu {
-                                    LibraryPhotoMenus(model: model) { if !model.selection.contains(item.id) { model.select(item.id) } }
-                                    Divider()
-                                    Button("Open in Loupe  (E)") { model.select(item.id); model.goToLoupe() }
-                                    Button("Open in Develop  (D)") { model.select(item.id); model.goToDevelop() }
-                                    Divider()
-                                    Button("Add to Quick Collection  (B)") {
-                                        if !model.selection.contains(item.id) { model.select(item.id) }
-                                        model.applyLibrary(.toggleQuickCollection)
-                                    }
-                                    Button("Group into Stack  (⌘G)") { model.groupIntoStack() }
-                                        .disabled(model.selection.count < 2)
-                                    if stacks[item.id] != nil {
-                                        Button("Collapse/Expand Stack  (S)") { model.select(item.id); model.toggleStackCollapsed() }
-                                        Button("Unstack  (⇧⌘G)") { model.select(item.id); model.unstack() }
-                                    }
-                                    Divider()
-                                    Button("Show in Finder  (⌘R)") { model.select(item.id); model.showInFinder() }
-                                    Button("Remove Photo…  (Delete)") {
-                                        if !model.selection.contains(item.id) { model.select(item.id) }
-                                        model.confirmRemovePhotos()
-                                    }
-                                }
+                                .lrContextMenu { LRContextMenu.photo(model, item, place: .grid) }
                         }
                     }
                     .padding(10)

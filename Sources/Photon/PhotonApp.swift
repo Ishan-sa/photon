@@ -533,6 +533,7 @@ enum Debug {
                 try? await Task.sleep(for: .milliseconds(200))
             }
             await LibraryHarness.run(a, model: model)
+            await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             if a.contains("--ps-dump-menus") == false, a.contains("--dump-menus") { PSHarness.dumpMenus() }
             try? await Task.sleep(for: .milliseconds(1500))

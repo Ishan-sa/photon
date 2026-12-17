@@ -18,6 +18,13 @@ struct PreviewArea: View {
     @State private var pickingSource = false
     /// ⌘-drag in the crop overlay: the line being drawn to straighten along (view points).
     @State private var straightenLine: (start: CGPoint, end: CGPoint)?
+    /// The hand pressed on the photo at Fit: Lightroom zooms in at once; a drag pans and lets go
+    /// back to Fit, a click keeps the zoom.
+    @State private var heldZoom = false
+    /// The press is a right-click (or ⌃-click): the context menu's, not the tool's.
+    @State private var rightClick = false
+    /// Right-click outside the photo: Lightroom's Background Options.
+    @AppStorage(LoupeBackground.key) private var loupeBackground = LoupeBackground.darkGray.rawValue
 
     private var backing: CGFloat { NSApp.keyWindow?.backingScaleFactor ?? NSApp.mainWindow?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
@@ -27,7 +34,8 @@ struct PreviewArea: View {
             let full = preview?.fullSize ?? .zero
             let vt = model.viewTransform(full: full, view: geo.size, backing: backing)
             ZStack {
-                MetalPreview(image: preview?.image, fullSize: full, transform: vt, owner: model)
+                MetalPreview(image: preview?.image, fullSize: full, transform: vt, owner: model,
+                             background: (LoupeBackground(rawValue: loupeBackground) ?? .darkGray).rgb)
                 overlay(vt: vt, full: full, resizeAnchor: model.brushResize?.anchor, size: model.brushSize, hardness: model.brushHardness)
                 if model.lightsOut != .on || model.fullPreview {
                     // L (and F): the window round the photo goes dark, then black
@@ -103,13 +111,13 @@ struct PreviewArea: View {
             .onChange(of: CanvasGeometry(full: full, view: geo.size, backing: backing), initial: true) { _, g in model.canvas = g }
             .simultaneousGesture(TapGesture(count: 2).onEnded {
                 switch model.tool {
-                case .hand: model.toggleFit()
                 case .rotateView: model.resetViewRotation()
-                default: break
+                case .crop: model.mode = .normal          // Lightroom: a double-click in the crop commits it
+                default: break                            // the hand zooms on a single click (Lightroom)
                 }
             })
         }
-        .background(Color(red: 0.09, green: 0.09, blue: 0.1))
+        .background((LoupeBackground(rawValue: loupeBackground) ?? .darkGray).color)
     }
 
     private var viewStatus: String {
@@ -258,6 +266,11 @@ struct PreviewArea: View {
         DragGesture(minimumDistance: 0)
             .onChanged { v in
                 guard model.source != nil else { return }
+                // a right-click or ⌃-click opens the context menu: it never zooms, pans or paints
+                if rightClick || (panStart == nil && zoomStart == nil && !painting && LRMouse.isContextClick(NSApp.currentEvent)) {
+                    rightClick = true
+                    return
+                }
                 if case .rect? = model.pendingPick {
                     pickBox = (v.startLocation, v.location)
                     return
@@ -265,6 +278,12 @@ struct PreviewArea: View {
                 if model.pendingPick != nil { return }
                 if panStart != nil || model.tool == .hand || (model.spaceHand && !painting) {
                     if model.spaceHand { model.spaceDragged = true }
+                    if panStart == nil, model.tool == .hand, !model.spaceHand, model.zoom == nil {
+                        // Lightroom: pressing on the photo at Fit zooms to 1:1 there at once
+                        model.setZoom(1, anchor: v.startLocation)
+                        heldZoom = true
+                        panStart = model.pan
+                    }
                     if panStart == nil { panStart = CGSize(width: vt.center.x - view.width / 2, height: vt.center.y - view.height / 2) }
                     model.setPan(CGSize(width: panStart!.width + v.translation.width, height: panStart!.height + v.translation.height))
                     return
@@ -300,6 +319,8 @@ struct PreviewArea: View {
                 }
             }
             .onEnded { v in
+                if ProcessInfo.processInfo.environment["PHOTON_TRACE_MOUSE"] != nil { print("loupe gesture end", v.translation, "right", rightClick, "panStart", panStart as Any, "held", heldZoom) }
+                if rightClick { rightClick = false; return }
                 if let pick = model.pendingPick {
                     // a panel asked for a click or a box: answer it and do nothing else
                     pickBox = nil
@@ -317,10 +338,19 @@ struct PreviewArea: View {
                 }
                 let panned = panStart != nil
                 let scrubbed = zoomStart != nil
-                panStart = nil; zoomStart = nil; rotateStart = nil
+                let held = heldZoom
+                panStart = nil; zoomStart = nil; rotateStart = nil; heldZoom = false
                 painting = false
                 let click = hypot(v.translation.width, v.translation.height) < 3
-                if panned { model.endChange(); return }
+                if panned {
+                    // the hand: a click at Fit stays zoomed in, a click when zoomed goes back to Fit;
+                    // a press-and-drag from Fit was a look round, so it lets go back to Fit
+                    if model.tool == .hand, !model.spaceHand {
+                        if held ? !click : click { model.fitOnScreen() }
+                    }
+                    model.endChange()
+                    return
+                }
                 if let l = straightenLine {
                     straightenLine = nil
                     model.straighten(alongViewLine: l.start, l.end)
@@ -329,7 +359,10 @@ struct PreviewArea: View {
                 case .guides: guideEnded(v, vt: vt)
                 case .zoom where click && !scrubbed:
                     model.zoomStep(NSEvent.modifierFlags.contains(.option) ? -1 : 1, anchor: v.location)
-                case .eyedropper where click: model.eyedropper(at: maskPoint(v.location, vt: vt))
+                case .eyedropper where click:
+                    model.eyedropper(at: maskPoint(v.location, vt: vt))
+                    // the white balance selector puts itself away after a click (Lightroom's Auto Dismiss)
+                    if model.selectedLayer == nil { model.tool = .hand }
                 case .remove:
                     if model.removeOnRelease && !model.removeStrokes.isEmpty { model.applyRemove() }
                 case .heal, .clone:

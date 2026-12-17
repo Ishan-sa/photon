@@ -71,6 +71,9 @@ public struct EditHistory: Equatable, Sendable {
     /// Forgets every step; the current state becomes the new start.
     public mutating func clear() { undo = []; redo = [] }
 
+    /// Lightroom's Clear History Above This Step: forgets the steps after the current one.
+    public mutating func dropRedo() { redo = [] }
+
     /// Every step, oldest first, given the photo's current settings.
     public func steps(current: EditSettings) -> [Step] {
         var out: [Step] = []

@@ -476,6 +476,13 @@ final class LibraryModel {
         history[id]?.clear()
     }
 
+    /// History ▸ Clear History Above This Step: goes to `index` and forgets the newer steps.
+    func clearHistory(above index: Int) {
+        jumpToHistoryStep(index)
+        guard let id = currentID else { return }
+        history[id]?.dropRedo()
+    }
+
     func copySettings() { clipboard = edit; clipboardGroups = nil }
 
     /// ⇧⌘C: copies only the chosen groups.
@@ -535,6 +542,21 @@ final class LibraryModel {
 
     /// Copies the current photo's light + transform to every other selected photo.
     func syncToSelected() { apply(edit, label: "Sync Settings") }
+
+    /// A change to every selected photo (or the current one), one undo step each: a preset or a
+    /// reset from a photo's context menu, as Lightroom's Develop Settings ▸ does to the selection.
+    func changeTargets(label: String, _ body: (EditSettings) -> EditSettings) {
+        if isChanging { endChange() }
+        let targets = selection.isEmpty ? Set([currentID].compactMap { $0 }) : selection
+        for id in targets {
+            let before = settings(for: id)
+            let after = body(before)
+            guard before != after else { continue }
+            record(id, from: before, to: after, label: label)
+            settingsByURL[id] = after
+            scheduleSave(id)
+        }
+    }
 
     private func scheduleSave(_ id: URL) {
         guard isolatedPhoto == nil else { return }               // a single-photo session keeps its edits in memory

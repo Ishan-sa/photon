@@ -68,28 +68,14 @@ struct Filmstrip: View {
               stack: stackPositions[item.id])
             .id(item.id)
             .draggable(item.id)          // drop on the Reference View pane
-            .onTapGesture {
+            // Lightroom: a double-click in the Library opens the photo in Loupe
+            .onTapGesture(count: 2) { if model.module == .library { model.select(item.id); model.goToLoupe() } }
+            .simultaneousGesture(TapGesture().onEnded {
                 let f = NSEvent.modifierFlags
                 docs.selected = nil
                 model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
-            }
-            .contextMenu {
-                LibraryPhotoMenus(model: model) { if !model.selection.contains(item.id) { model.select(item.id) } }
-                Divider()
-                Button("Edit in Compose") {
-                    if model.currentID != item.id { model.select(item.id) }
-                    DocumentSession.shared.editInPhotoshop(from: model)
-                }
-                Divider()
-                Button("Create Virtual Copy") {
-                    if model.currentID != item.id { model.select(item.id) }
-                    model.createVirtualCopy()
-                }
-                if item.isVirtualCopy {
-                    Divider()
-                    Button("Remove Virtual Copy…", role: .destructive) { model.confirmRemoveVirtualCopy(item.id) }
-                }
-            }
+            })
+            .lrContextMenu { LRContextMenu.photo(model, item, place: .filmstrip) }
     }
 
     private func document(_ d: FolderDocuments.Entry) -> some View {

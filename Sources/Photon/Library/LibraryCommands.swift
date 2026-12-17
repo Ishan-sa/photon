@@ -11,35 +11,8 @@ struct LibraryPhotoMenus: View {
     /// Runs first (the filmstrip's context menu selects the photo it was opened on).
     var prepare: () -> Void = {}
 
-    private func apply(_ e: LibraryEdit) { prepare(); model.applyLibrary(e) }
-
     var body: some View {
-        Menu("Set Rating") {
-            Button("None  (0)") { apply(.rating(0)) }
-            ForEach(1...5, id: \.self) { n in
-                Button("\(String(repeating: "★", count: n))  (\(n))") { apply(.rating(n)) }
-            }
-            Divider()
-            Button("Increase Rating  (])") { apply(.raiseRating) }
-            Button("Decrease Rating  ([)") { apply(.lowerRating) }
-        }
-        Menu("Set Flag") {
-            Button("Flagged  (P)") { apply(.flag(.pick)) }
-            Button("Unflagged  (U)") { apply(.flag(.none)) }
-            Button("Rejected  (X)") { apply(.flag(.reject)) }
-            Divider()
-            Button("Toggle Flagged Status  (`)") { apply(.togglePick) }
-            Button("Increase Flag Status  (⌘↑)") { apply(.raiseFlag) }
-            Button("Decrease Flag Status  (⌘↓)") { apply(.lowerFlag) }
-        }
-        Menu("Set Color Label") {
-            ForEach([(ColorLabel.red, "6"), (.yellow, "7"), (.green, "8"), (.blue, "9")], id: \.0) { l, key in
-                Button("\(l.label)  (\(key))") { apply(.toggleLabel(l)) }
-            }
-            Button(ColorLabel.purple.label) { apply(.toggleLabel(.purple)) }
-            Divider()
-            Button("None") { apply(.label(.none)) }
-        }
+        LRMenuContent(items: LRContextMenu.ratingFlagLabel(model, prepare: prepare))
     }
 }
 

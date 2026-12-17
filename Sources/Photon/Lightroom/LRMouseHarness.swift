@@ -1,0 +1,132 @@
+import AppKit
+import PhotonCore
+
+/// Harness flags for Photos mode's mouse behaviour (docs/photos-mode-interaction-audit.md):
+///   --lr-context-menu grid|filmstrip|loupe|background|preset:<name>|snapshot|history|layer|histogram|curve|panel:<id>
+///                                 prints that right-click menu (repeatable)
+///   --lr-context-run "grid>Set Rating>★★★"   runs a menu item by its path (repeatable; `>` separates)
+///   --lr-right-click x,y          a real right-click (window points, top-left origin): prints the menu that opens
+///   --lr-click x,y[:2]            a real left click (or double-click) at a window point (repeatable)
+///   --lr-mods opt|cmd|shift       modifiers held for --lr-click
+enum LRMouseHarness {
+    @MainActor static func run(_ a: [String], model: LibraryModel) async {
+        func values(_ flag: String) -> [String] { a.indices.filter { a[$0] == flag && $0 + 1 < a.count }.map { a[$0 + 1] } }
+        func value(_ flag: String) -> String? { values(flag).first }
+        guard a.contains(where: { $0.hasPrefix("--lr-") }) else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+
+        for target in values("--lr-context-menu") {
+            print("context menu \(target):")
+            for line in LRMenuDump.lines(menu(target, model: model)) { print("  " + line) }
+        }
+        for spec in values("--lr-context-run") {
+            let parts = spec.split(separator: ">").map { String($0).trimmingCharacters(in: .whitespaces) }
+            guard let target = parts.first else { continue }
+            let ok = LRMenuDump.run(menu(target, model: model), path: Array(parts.dropFirst()))
+            print("context run \(spec):", ok ? "ok" : "NOT FOUND")
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        let mods: NSEvent.ModifierFlags = switch value("--lr-mods") {
+        case "opt": .option
+        case "cmd": .command
+        case "shift": .shift
+        default: []
+        }
+        for spec in values("--lr-click") {
+            let parts = spec.split(separator: ":")
+            let n = parts[0].split(separator: ",").compactMap { Double($0) }
+            guard n.count == 2 else { continue }
+            click(at: CGPoint(x: n[0], y: n[1]), count: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, mods: mods)
+            try? await Task.sleep(for: .milliseconds(700))
+            print("after click \(spec):", LibraryHarness.state(model))
+        }
+        if let p = value("--lr-right-click") {
+            let n = p.split(separator: ",").compactMap { Double($0) }
+            if n.count == 2 { await rightClick(at: CGPoint(x: n[0], y: n[1])) }
+        }
+    }
+
+    /// The menu for a harness target name.
+    @MainActor static func menu(_ target: String, model m: LibraryModel) -> [LRMenuItem] {
+        let parts = target.split(separator: ":", maxSplits: 1).map(String.init)
+        switch parts[0] {
+        case "grid", "filmstrip", "loupe":
+            guard let cur = m.current else { return [] }
+            return LRContextMenu.photo(m, cur, place: LRMenuPlace(rawValue: parts[0]) ?? .grid)
+        case "background": return LRContextMenu.background()
+        case "preset":
+            let name = parts.count > 1 ? parts[1] : ""
+            guard let p = (Preset.builtIns + PresetLibrary.shared.presets).first(where: { $0.name == name })
+                ?? PresetLibrary.shared.presets.first ?? Preset.builtIns.first else { return [] }
+            return LRContextMenu.preset(m, p, rename: { print("preset rename asks for a name") }, delete: { print("preset delete asks") })
+        case "snapshot":
+            guard let id = m.currentID, let s = m.snapshots(for: id).first else { return [] }
+            return LRContextMenu.snapshot(m, s.id, delete: { print("snapshot delete asks") })
+        case "history":
+            let h = m.currentID.flatMap { m.history[$0] } ?? EditHistory()
+            let index = parts.count > 1 ? Int(parts[1]) ?? 0 : max(0, h.position - 1)
+            return LRContextMenu.history(m, step: index, count: h.count)
+        case "layer":
+            guard let l = m.selectedLayer ?? m.edit.layers.last else { return [] }
+            return LRContextMenu.layer(m, l, rename: { print("layer rename asks for a name") })
+        case "histogram": return LRContextMenu.histogram(m)
+        default: return []
+        }
+    }
+
+    /// Posts a left click (count 2: a double-click) through the app's event queue.
+    @MainActor static func click(at p: CGPoint, count: Int, mods: NSEvent.ModifierFlags = []) {
+        guard let w = window else { return }
+        w.makeKey()
+        let h = w.contentView?.bounds.height ?? 0
+        for c in 1...max(1, count) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: p.x, y: h - p.y), modifierFlags: mods,
+                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: c, pressure: 1) {
+                    // straight to the window, like --drag: SwiftUI's gestures skip queued clicks on a window that isn't key
+                    if mods.isEmpty { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) }
+                }
+            }
+        }
+    }
+
+    /// A right-click at a window point; prints the menu AppKit opens there, then closes it.
+    @MainActor static func rightClick(at p: CGPoint) async {
+        guard let w = window else { return }
+        let h = w.contentView?.bounds.height ?? 0
+        var opened = false
+        let token = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+            guard let menu = n.object as? NSMenu, !opened else { return }
+            opened = true
+            MainActor.assumeIsolated {
+                print("right-click menu at \(Int(p.x)),\(Int(p.y)):")
+                for line in lines(menu) { print("  " + line) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { menu.cancelTracking() }
+        }
+        for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+            if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: p.x, y: h - p.y), modifierFlags: [],
+                                          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                          context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                NSApp.postEvent(e, atStart: false)
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(1500))
+        NotificationCenter.default.removeObserver(token)
+        if !opened { print("right-click at \(Int(p.x)),\(Int(p.y)): no menu") }
+    }
+
+    @MainActor static func lines(_ menu: NSMenu, depth: Int = 0) -> [String] {
+        let pad = String(repeating: "  ", count: depth)
+        return menu.items.flatMap { item -> [String] in
+            if item.isSeparatorItem { return [pad + "---"] }
+            let check = item.state == .on ? "[x] " : ""
+            let off = item.isEnabled ? "" : " (disabled)"
+            if let sub = item.submenu { return [pad + item.title + " ▸" + off] + lines(sub, depth: depth + 1) }
+            return [pad + check + item.title + off]
+        }
+    }
+
+    @MainActor static var window: NSWindow? { NSApp.windows.first { $0.isVisible && !($0 is NSPanel) } }
+}

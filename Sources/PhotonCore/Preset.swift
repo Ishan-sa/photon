@@ -331,6 +331,9 @@ public struct PresetStore: Sendable {
         return p
     }
 
+    /// The file a user preset is saved in (Show in Finder, Export…), if it exists.
+    public func url(of id: UUID) -> URL? { entries().first { $0.preset.id == id }?.url }
+
     public func delete(_ id: UUID) throws {
         for e in entries() where e.preset.id == id { try FileManager.default.removeItem(at: e.url) }
     }

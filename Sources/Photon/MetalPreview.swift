@@ -1,3 +1,4 @@
+import AppKit
 import CoreImage
 import MetalKit
 import SwiftUI
@@ -14,11 +15,13 @@ struct MetalPreview: NSViewRepresentable {
     var fullSize: CGSize
     var transform: ViewTransform
     var owner: LibraryModel
+    /// The Loupe's background (Lightroom's Background Options), in sRGB 0…1.
+    var background: (r: Double, g: Double, b: Double) = (0.09, 0.09, 0.1)
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> MTKView {
-        let v = MTKView(frame: .zero, device: context.coordinator.device)
+        let v = PreviewMTKView(frame: .zero, device: context.coordinator.device)
         MetalPreview.current = (v, context.coordinator)
         MetalPreview.owners.setObject(owner, forKey: v)
         v.delegate = context.coordinator
@@ -35,6 +38,7 @@ struct MetalPreview: NSViewRepresentable {
         context.coordinator.image = image
         context.coordinator.fullSize = fullSize
         context.coordinator.transform = transform
+        context.coordinator.background = CIImage(color: CIColor(red: background.r, green: background.g, blue: background.b))
         v.needsDisplay = true
         // A view that got its first update before it was in a window can stop answering
         // needsDisplay (a photo opened from Finder stayed blank), so also draw directly,
@@ -57,7 +61,7 @@ struct MetalPreview: NSViewRepresentable {
         var fullSize: CGSize = .zero
         var transform = ViewTransform(center: .zero, scale: 1, rotation: 0, size: .zero)
         var drawQueued = false
-        let background = CIImage(color: CIColor(red: 0.09, green: 0.09, blue: 0.1))
+        var background = CIImage(color: CIColor(red: 0.09, green: 0.09, blue: 0.1))
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { view.needsDisplay = true }
 
@@ -92,5 +96,24 @@ struct MetalPreview: NSViewRepresentable {
             cb.present(drawable)
             cb.commit()
         }
+    }
+}
+
+/// The Loupe's Metal view. Automated runs post clicks to a window that is never key (they must not
+/// take focus), so there it takes the first click; for a person the first click only focuses.
+final class PreviewMTKView: MTKView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { LRSystem.harness }
+
+    /// Right-click (or ⌃-click): Lightroom's photo menu on the photo, Background Options round it.
+    /// Built here, where the click's position is known.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let model = MetalPreview.owners.object(forKey: self), WorkspaceController.shared.mode != .photoshop,
+              let coordinator = delegate as? MetalPreview.Coordinator else { return nil }
+        let p = convert(event.locationInWindow, from: nil)
+        let point = CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y)
+        let vt = coordinator.transform
+        let onPhoto = vt.unrotated.rect.contains(vt.unrotate(point))
+        guard onPhoto, let cur = model.current else { return LRMenuNS.menu(LRContextMenu.background()) }
+        return LRMenuNS.menu(LRContextMenu.photo(model, cur, place: .loupe))
     }
 }
