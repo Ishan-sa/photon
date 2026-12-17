@@ -19,27 +19,22 @@ enum PSDEffects {
         .object(PSDDescriptor("RGBC", [("Rd  ", .double(c.r * 255)), ("Grn ", .double(c.g * 255)), ("Bl  ", .double(c.b * 255))]))
     }
 
+    /// Photoshop's 'BlnM' enum values for every blend mode.
     static let blendKeys: [BlendMode: String] = [
-        .normal: "Nrml", .multiply: "Mltp", .screen: "Scrn", .overlay: "Ovrl", .softLight: "SftL", .hardLight: "HrdL",
-        .colorDodge: "CDdg", .colorBurn: "CBrn", .darken: "Drkn", .lighten: "Lghn", .difference: "Dfrn", .exclusion: "Xclu",
-        .hue: "H   ", .saturation: "Strt", .color: "Clr ", .luminosity: "Lmns",
+        .normal: "Nrml", .dissolve: "Dslv", .darken: "Drkn", .multiply: "Mltp", .colorBurn: "CBrn", .linearBurn: "linearBurn",
+        .darkerColor: "darkerColor", .lighten: "Lghn", .screen: "Scrn", .colorDodge: "CDdg", .linearDodge: "linearDodge",
+        .lighterColor: "lighterColor", .overlay: "Ovrl", .softLight: "SftL", .hardLight: "HrdL", .vividLight: "vividLight",
+        .linearLight: "linearLight", .pinLight: "pinLight", .hardMix: "hardMix", .difference: "Dfrn", .exclusion: "Xclu",
+        .subtract: "blendSubtraction", .divide: "blendDivide", .hue: "H   ", .saturation: "Strt", .color: "Clr ", .luminosity: "Lmns",
     ]
 
     static func blend(_ m: BlendMode) -> PSDValue { .enumerated(type: "BlnM", value: blendKeys[m] ?? "Nrml") }
 
-    /// A Photoshop blend mode value as Photon's (exact = false when approximated).
+    /// A Photoshop blend mode value as Photon's (exact = false when unknown).
     static func blend(_ v: PSDValue?) -> (BlendMode, Bool) {
         guard case .enumerated(_, let k)? = v else { return (.normal, true) }
         if let m = blendKeys.first(where: { $0.value == k })?.key { return (m, true) }
-        switch k {
-        case "linearBurn": return (.colorBurn, false)
-        case "linearDodge", "blendDivide": return (.colorDodge, false)
-        case "vividLight", "linearLight", "pinLight", "hardMix": return (.hardLight, false)
-        case "darkerColor": return (.darken, false)
-        case "lighterColor": return (.lighten, false)
-        case "blendSubtraction": return (.difference, false)
-        default: return (.normal, k == "Dslv" ? false : true)
-        }
+        return (.normal, false)
     }
 
     static func contour(_ c: StyleContour) -> PSDValue {

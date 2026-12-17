@@ -172,3 +172,12 @@ struct PSDEffectsTests {
         #expect(back.layers[1].styles.map(\.kind) == [.stroke])
     }
 }
+
+extension PSDEffectsTests {
+    @Test func everyBlendModeHasAnEffectKey() {
+        for m in BlendMode.allCases {
+            let v = PSDEffects.blend(m)
+            #expect(PSDEffects.blend(v) == (m, true), "\(m)")
+        }
+    }
+}
