@@ -116,6 +116,10 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     public var styles: [LayerStyle] = []
     /// Blending Options ▸ Blend If; nil = everything blends.
     public var blendIf: BlendIf?
+    /// Smart Filters, applied in order (see SmartFilterModel.swift); empty = none.
+    public var filters: [SmartFilter] = []
+    /// The Smart Filters' mask (where the filters show); nil = everywhere.
+    public var filterMask: LayerMask?
     public var content: LayerContent
 
     public init(_ content: LayerContent, name: String? = nil) {
@@ -140,6 +144,8 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
         vectorMask = try? c.decodeIfPresent(VectorMask.self, forKey: .vectorMask)
         styles = (try? c.decodeIfPresent(LossyArray<LayerStyle>.self, forKey: .styles))?.values ?? []
         blendIf = try? c.decodeIfPresent(BlendIf.self, forKey: .blendIf)
+        filters = (try? c.decodeIfPresent(LossyArray<SmartFilter>.self, forKey: .filters))?.values ?? []
+        filterMask = try? c.decodeIfPresent(LayerMask.self, forKey: .filterMask)
     }
 
     public var isGroup: Bool { if case .group = content { return true }; return false }

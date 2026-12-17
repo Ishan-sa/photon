@@ -87,6 +87,7 @@ struct LayersPanelBody: View {
                             Color.clear.preference(key: RowFramesKey.self, value: [row.id: g.frame(in: .named(Self.space))])
                         })
                     LayerEffectsRows(doc: doc, layer: row.layer, depth: row.depth)   // styles agent: Photoshop's effect rows
+                    SmartFilterRows(doc: doc, layer: row.layer, depth: row.depth)    // smart filters agent
                 }
                 if rows.isEmpty {
                     Text(filters.isEmpty ? "No layers" : "No layers of this kind")

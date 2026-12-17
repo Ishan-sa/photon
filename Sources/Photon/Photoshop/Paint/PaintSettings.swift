@@ -63,6 +63,7 @@ enum PaintTarget: Equatable {
         let name = tool.shortName
         guard let l = doc.activeLayer else { return doc.document.layers.isEmpty ? .newLayer(above: nil) : .refuse("Select a layer first.") }
         if l.locks.all { return .refuse("Could not use the \(name) because the layer “\(l.name)” is locked.") }
+        if doc.targetsFilterMask { return .mask }                  // smart filters: the targeted filter mask
         if doc.targetsMask, l.mask != nil { return .mask }
         if !l.visible, !l.isBackground { return .refuse("Could not use the \(name) because the target layer is hidden.") }
         if l.isBackground {
@@ -85,7 +86,7 @@ enum PaintTarget: Equatable {
         let n = doc.activeLayer.map { "“\($0.name)”" } ?? ""
         switch resolve(tool, doc: doc) {
         case .quickMask: return "Quick Mask: painting the selection"
-        case .mask: return "Painting \(n)'s mask"
+        case .mask: return doc.targetsFilterMask ? "Painting \(n)'s filter mask" : "Painting \(n)'s mask"
         case .pixels: return "Painting \(n)"
         case .imageErase: return "Erasing \(n) (non-destructive)"
         case .newLayer: return tool == .eraser ? "The Background: paints the background colour on a new layer" : "Paints a new layer above \(n)"

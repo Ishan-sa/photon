@@ -66,9 +66,9 @@ Values out of range are refused before anything is saved.
 public enum Tools {
     public static let all: [Tool] = [
         Tool(name: "list_photos", command: "list",
-             summary: "Photos in a folder as Photon shows them (RAW+JPEG pairs as one), with whether each has edits.",
-             properties: ["folder": prop("string", "Folder path.")], required: ["folder"], positionals: ["folder"], aliases: [:],
-             run: Operations.list),
+             summary: "Photos in a folder as Photon shows them (RAW+JPEG pairs as one), with whether each has edits and its rating, flag and colour label. The rating, flag, label, kind and text options filter it like Lightroom's Library Filter.",
+             properties: ["folder": prop("string", "Folder path.")].merging(RatingTools.listFilters) { a, _ in a },
+             required: ["folder"], positionals: ["folder"], aliases: [:], run: RatingTools.list),
         Tool(name: "photo_info", command: "info",
              summary: "Size (file, after 90° turns, and export size after crop), camera details, whether a RAW lens profile is available, layers and the full current settings of one photo.",
              properties: ["photo": photo], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.info),
@@ -231,7 +231,10 @@ public enum Tools {
                 "watermark": prop("string", "PNG to place in the corner."), "strip_location": prop("boolean", "Remove GPS data."),
                 "suffix": prop("string", "Added to file names."), "out": prop("string", "Destination folder."),
              ], required: [], positionals: ["paths"], aliases: [:], run: Operations.export),
-    ] + DocTools.all + DocStyleTools.all + DocPatternTools.all
+    ] + DocTools.all + DocStyleTools.all
+        + DocFilterTools.all   // smart filters
+        + RatingTools.all      // ratings, flags, colour labels
+        + DocPatternTools.all   // patterns and smart objects
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly

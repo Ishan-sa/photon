@@ -238,9 +238,13 @@ struct PSMenus: Commands {
             }
         }
         CommandMenu("Filter") {
+            SmartFilterMenuTop(doc: doc)                                   // smart filters agent: Last Filter (⌃⌘F)
+            Divider()
             Button("Camera Raw Filter…") { CameraRawWindow.openForActiveLayer(in: session.active) }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(!CameraRawWindow.canOpen(session.active))
+            Divider()
+            SmartFilterMenuItems(doc: doc)                                 // Blur, Distort, Noise, Pixelate, Sharpen, Stylize, Other
         }
         // View: into the system View menu (a second "View" can't replace it, so it sits before Image)
         CommandGroup(before: .toolbar) {
@@ -268,6 +272,7 @@ struct PSMenus: Commands {
 @MainActor enum PSKeys {
     static func handle(_ e: NSEvent, down: Bool) -> Bool {
         if CameraRawWindow.owns(e.window) { return false }                        // it handles its own keys
+        if SmartFilterDialog.owns(e.window) { return false }                      // a filter dialog: its own fields and buttons
         let session = DocumentSession.shared
         let ws = WorkspaceController.shared
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }          // typing in a field
