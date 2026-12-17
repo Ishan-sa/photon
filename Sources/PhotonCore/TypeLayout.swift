@@ -9,7 +9,10 @@ import Foundation
 /// Photoshop's rules, not Core Text's paragraph styles: leading is baseline-to-baseline (auto =
 /// 120% of the largest size on the line), the first baseline sits one ascent below the top,
 /// point text never wraps, paragraph text wraps inside its box (indents, space before/after,
-/// optional hyphenation) and lines that don't fit the box are hidden, as in Photoshop.
+/// optional hyphenation) and lines that don't fit the box are hidden, as in Photoshop. Every
+/// paragraph has its own alignment, indents, spacing and hyphenation (`TextContent.paragraphs`);
+/// point text lines up its paragraphs on one anchor (left ones start there, centred ones centre
+/// on it, right ones end there).
 public final class TypeLayout: @unchecked Sendable {
     /// A Core Text line drawn at a baseline origin. Horizontal type has one per line; vertical
     /// type one per character (stacked upright).
@@ -36,6 +39,8 @@ public final class TypeLayout: @unchecked Sendable {
         /// False for paragraph text that overflows the box (hidden, like Photoshop).
         public var visible: Bool
         public var pieces: [Int]
+        /// The paragraph it belongs to (index into `TextContent.paragraphStyles`).
+        public var paragraph: Int = 0
     }
 
     public let content: TextContent
@@ -51,6 +56,10 @@ public final class TypeLayout: @unchecked Sendable {
     public private(set) var pad: CGFloat = 2
     /// Characters that don't fit a paragraph box (Photoshop's overflow).
     public private(set) var overflows = false
+    /// The paragraphs' settings, one per paragraph.
+    public let styles: [ParagraphStyle]
+    /// Point text's anchor along the line direction (x for horizontal type, y for vertical).
+    private var anchorAlong: CGFloat = 0
 
     public var length: Int { (content.plainText as NSString).length }
     /// The box plus room for overhanging glyphs: what the renderer rasterises.
@@ -64,6 +73,7 @@ public final class TypeLayout: @unchecked Sendable {
         self.ppi = ppi
         vertical = t.orientation == .vertical
         string = Self.attributed(t, ppi: ppi)
+        styles = t.paragraphStyles
         if vertical { layoutVertical() } else { layoutHorizontal() }
     }
 
@@ -208,14 +218,17 @@ public final class TypeLayout: @unchecked Sendable {
         var descent: CGFloat = 0
     }
 
+    private func style(_ paragraph: Int) -> ParagraphStyle { styles.isEmpty ? ParagraphStyle() : styles[min(max(paragraph, 0), styles.count - 1)] }
+
     private func layoutHorizontal() {
         let t = content
         let box = t.isParagraph ? CGSize(width: max(1, t.boxWidth!), height: max(1, t.boxHeight!)) : nil
-        let iL = CGFloat(t.indentLeft) * k, iR = CGFloat(t.indentRight) * k, iF = CGFloat(t.indentFirst) * k
         let ts = CTTypesetterCreateWithAttributedString(string as CFAttributedString)
         let ns = string.string as NSString
         var raw: [RawLine] = []
         for (pi, p) in paragraphs().enumerated() {
+            let st = style(pi)
+            let iL = CGFloat(st.indentLeft) * k, iR = CGFloat(st.indentRight) * k, iF = CGFloat(st.indentFirst) * k
             let end = p.location + p.length
             if p.length == 0 {
                 raw.append(RawLine(ct: nil, range: p, shift: 0, paragraphEnd: true, firstOfParagraph: true, paragraph: pi))
@@ -227,7 +240,7 @@ public final class TypeLayout: @unchecked Sendable {
                 if let box {
                     let avail = Double(max(1, box.width - iL - iR - (first ? iF : 0)))
                     count = max(1, min(CTTypesetterSuggestLineBreak(ts, start, avail), end - start))
-                    if t.hyphenate, start + count < end, let h = hyphenated(ts, ns, start: start, count: count, end: end, width: avail) {
+                    if st.hyphenate, start + count < end, let h = hyphenated(ts, ns, start: start, count: count, end: end, width: avail) {
                         count = h.count; ct = h.line; shift = start
                     }
                 }
@@ -248,12 +261,7 @@ public final class TypeLayout: @unchecked Sendable {
                 (raw[i].ascent, raw[i].descent) = emptyMetrics(at: raw[i].range.location)
             }
         }
-        // box size
-        let W: CGFloat
-        if let box { W = box.width } else {
-            W = max(1, raw.map { iL + ($0.firstOfParagraph ? iF : 0) + $0.width + iR }.max() ?? 1)
-        }
-        // vertical positions
+        // vertical positions: leading between lines, space after + space before between paragraphs
         var y: CGFloat = 0, prevPara = -1
         var placed: [(RawLine, CGFloat)] = []
         for (i, r) in raw.enumerated() {
@@ -261,7 +269,7 @@ public final class TypeLayout: @unchecked Sendable {
                 y = r.ascent
             } else {
                 y += leading(r.range)
-                if r.paragraph != prevPara { y += CGFloat(t.spaceBefore + t.spaceAfter) * k }
+                if r.paragraph != prevPara { y += CGFloat(style(prevPara).spaceAfter + style(r.paragraph).spaceBefore) * k }
             }
             prevPara = r.paragraph
             placed.append((r, y))
@@ -272,32 +280,59 @@ public final class TypeLayout: @unchecked Sendable {
         string.enumerateAttribute(Self.shiftKey, in: NSRange(location: 0, length: string.length)) { v, _, _ in maxShift = max(maxShift, abs((v as? CGFloat) ?? 0)) }
         string.enumerateAttribute(Self.emKey, in: NSRange(location: 0, length: string.length)) { v, _, _ in maxEm = max(maxEm, (v as? CGFloat) ?? 0) }
         if maxEm == 0 { maxEm = CGFloat(Self.baseRun(t).size) * k }
-        for (r, baseline) in placed {
-            let indent = iL + (r.firstOfParagraph ? iF : 0)
-            let avail = max(1, W - indent - iR)
-            var ct = r.ct, f: CGFloat = 0, justify = false
-            switch t.alignment {
-            case .left: f = 0
-            case .center: f = 0.5
-            case .right: f = 1
-            case .justify, .justifyCenter, .justifyRight, .justifyAll:
-                if box != nil, !r.paragraphEnd || t.alignment == .justifyAll { justify = true }
-                else { f = t.alignment == .justifyCenter ? 0.5 : t.alignment == .justifyRight ? 1 : 0 }
+        struct Placed { var ct: CTLine?; var x: CGFloat; var w: CGFloat; var visible: Bool }
+        var out: [Placed] = []
+        var W: CGFloat
+        if let box {
+            W = box.width
+            for (r, baseline) in placed {
+                let st = style(r.paragraph)
+                let iL = CGFloat(st.indentLeft) * k, iR = CGFloat(st.indentRight) * k, iF = CGFloat(st.indentFirst) * k
+                let indent = iL + (r.firstOfParagraph ? iF : 0)
+                let avail = max(1, W - indent - iR)
+                var ct = r.ct, justify = false
+                let f = CGFloat(st.alignment.lineFraction)
+                switch st.alignment {
+                case .justify, .justifyCenter, .justifyRight: justify = !r.paragraphEnd
+                case .justifyAll: justify = true
+                default: break
+                }
+                if justify, let c = ct, r.width - r.trailing > avail * 0.5, let j = CTLineCreateJustifiedLine(c, 1, Double(avail)) { ct = j } else { justify = false }
+                let visW = justify ? avail : r.width - r.trailing
+                let x = indent + (justify ? 0 : (avail - visW) * f)
+                out.append(Placed(ct: ct, x: x, w: justify ? avail : r.width, visible: baseline + r.descent <= H + 0.5))
             }
-            if justify, let c = ct, r.width - r.trailing > avail * 0.5, let j = CTLineCreateJustifiedLine(c, 1, Double(avail + r.trailing)) { ct = j }
-            let visW = justify ? avail : r.width - r.trailing
-            let x = indent + (justify ? 0 : (avail - visW) * f)
-            let visible = box == nil || baseline + r.descent <= H + 0.5
-            if !visible { overflows = true }
+        } else {
+            // point text: each line's slot (indents + line) sits on the anchor by its paragraph's
+            // alignment; the box is the slots' union and the anchor lands where it falls
+            var lo = CGFloat.greatestFiniteMagnitude, hi = -CGFloat.greatestFiniteMagnitude
+            for (r, _) in placed {
+                let st = style(r.paragraph)
+                let iL = CGFloat(st.indentLeft) * k, iR = CGFloat(st.indentRight) * k, iF = CGFloat(st.indentFirst) * k
+                let indent = iL + (r.firstOfParagraph ? iF : 0)
+                let slot = indent + r.width + iR
+                let f = CGFloat(st.pointAlignment.lineFraction)
+                let s0 = -slot * f
+                let visW = r.width - r.trailing
+                out.append(Placed(ct: r.ct, x: s0 + indent + (slot - indent - iR - visW) * f, w: r.width, visible: true))
+                lo = min(lo, s0); hi = max(hi, s0 + slot)
+            }
+            if out.isEmpty { lo = 0; hi = 1 }
+            if hi - lo < 1 { lo -= (1 - (hi - lo)) * CGFloat(style(0).pointAlignment.lineFraction); hi = lo + 1 }
+            W = hi - lo
+            for i in out.indices { out[i].x -= lo }
+            anchorAlong = -lo
+        }
+        for ((r, baseline), p) in zip(placed, out) {
+            if !p.visible { overflows = true }
             var pieceIDs: [Int] = []
-            if let ct, visible {
-                pieces.append(Piece(ct: ct, origin: CGPoint(x: x, y: baseline), range: r.range, shift: r.shift))
+            if let ct = p.ct, p.visible {
+                pieces.append(Piece(ct: ct, origin: CGPoint(x: p.x, y: baseline), range: r.range, shift: r.shift))
                 pieceIDs.append(pieces.count - 1)
             }
-            let w = justify ? avail : r.width
-            lines.append(Line(range: r.range, rect: CGRect(x: x, y: baseline - r.ascent, width: w, height: r.ascent + r.descent),
+            lines.append(Line(range: r.range, rect: CGRect(x: p.x, y: baseline - r.ascent, width: p.w, height: r.ascent + r.descent),
                               baseline: baseline, ascent: r.ascent, descent: r.descent, paragraphEnd: r.paragraphEnd,
-                              visible: visible, pieces: pieceIDs))
+                              visible: p.visible, pieces: pieceIDs, paragraph: r.paragraph))
         }
         size = CGSize(width: W, height: H)
         pad = ceil(maxEm * 0.4 + maxShift + 2)
@@ -328,10 +363,15 @@ public final class TypeLayout: @unchecked Sendable {
         let box = t.isParagraph ? CGSize(width: max(1, t.boxWidth!), height: max(1, t.boxHeight!)) : nil
         let ns = string.string as NSString
         struct Cell { var range: NSRange; var ct: CTLine?; var w: CGFloat; var h: CGFloat; var asc: CGFloat; var em: CGFloat }
-        struct Column { var cells: [Cell]; var range: NSRange; var paragraphEnd: Bool; var lead: CGFloat; var em: CGFloat }
+        struct Column { var cells: [Cell]; var range: NSRange; var paragraphEnd: Bool; var lead: CGFloat; var em: CGFloat; var paragraph: Int; var first: Bool }
         var columns: [Column] = []
-        for p in paragraphs() {
-            var cur = Column(cells: [], range: NSRange(location: p.location, length: 0), paragraphEnd: false, lead: leading(p), em: 0)
+        // indents run along the column: left = top, right = bottom
+        func indents(_ pi: Int, first: Bool) -> (CGFloat, CGFloat) {
+            let st = style(pi)
+            return (CGFloat(st.indentLeft + (first ? st.indentFirst : 0)) * k, CGFloat(st.indentRight) * k)
+        }
+        for (pi, p) in paragraphs().enumerated() {
+            var cur = Column(cells: [], range: NSRange(location: p.location, length: 0), paragraphEnd: false, lead: leading(p), em: 0, paragraph: pi, first: true)
             var y: CGFloat = 0
             var i = p.location
             let end = p.location + p.length
@@ -346,9 +386,10 @@ public final class TypeLayout: @unchecked Sendable {
                 var track: CGFloat = 0
                 if let tr = string.attribute(NSAttributedString.Key(kCTTrackingAttributeName as String), at: i, effectiveRange: nil) as? CGFloat { track = tr }
                 let h = max(1, vs + track)
-                if let box, y + h > box.height, !cur.cells.isEmpty {
+                let (top, bottom) = indents(pi, first: cur.first)
+                if let box, y + h > max(1, box.height - top - bottom), !cur.cells.isEmpty {
                     columns.append(cur)
-                    cur = Column(cells: [], range: NSRange(location: i, length: 0), paragraphEnd: false, lead: leading(r), em: 0)
+                    cur = Column(cells: [], range: NSRange(location: i, length: 0), paragraphEnd: false, lead: leading(r), em: 0, paragraph: pi, first: false)
                     y = 0
                 }
                 cur.cells.append(Cell(range: r, ct: ct, w: CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil)), h: h,
@@ -362,19 +403,51 @@ public final class TypeLayout: @unchecked Sendable {
             if cur.em == 0 { cur.em = CGFloat(Self.baseRun(t).size) * k }
             columns.append(cur)
         }
-        let advances = columns.map { max($0.lead, 1) }
+        // column advances: leading, plus space after + space before between paragraphs
+        let advances = columns.indices.map { ci -> CGFloat in
+            var a = max(columns[ci].lead, 1)
+            if ci > 0, columns[ci].paragraph != columns[ci - 1].paragraph {
+                a += CGFloat(style(columns[ci - 1].paragraph).spaceAfter + style(columns[ci].paragraph).spaceBefore) * k
+            }
+            return a
+        }
         let totalW = columns.isEmpty ? 1 : columns.dropFirst().indices.reduce(columns[0].em) { $0 + advances[$1] }
         let W = box?.width ?? max(1, totalW)
         let colHeights = columns.map { $0.cells.reduce(0) { $0 + $1.h } }
-        let H = box?.height ?? max(1, colHeights.max() ?? 1)
+        // where each column starts: in a box by its paragraph's alignment between the indents;
+        // point text lines its columns up on one anchor, like horizontal point text
+        var tops: [CGFloat] = []
+        let H: CGFloat
+        if let box {
+            H = box.height
+            for (ci, c) in columns.enumerated() {
+                let (top, bottom) = indents(c.paragraph, first: c.first)
+                let f = CGFloat(style(c.paragraph).alignment.lineFraction)
+                tops.append(top + (max(1, H - top - bottom) - colHeights[ci]) * f)
+            }
+        } else {
+            var lo = CGFloat.greatestFiniteMagnitude, hi = -CGFloat.greatestFiniteMagnitude
+            for (ci, c) in columns.enumerated() {
+                let (top, bottom) = indents(c.paragraph, first: c.first)
+                let slot = top + colHeights[ci] + bottom
+                let f = CGFloat(style(c.paragraph).pointAlignment.lineFraction)
+                let s0 = -slot * f
+                tops.append(s0 + top)
+                lo = min(lo, s0); hi = max(hi, s0 + slot)
+            }
+            if tops.isEmpty { lo = 0; hi = 1 }
+            if hi - lo < 1 { lo -= (1 - (hi - lo)) * CGFloat(style(0).pointAlignment.lineFraction); hi = lo + 1 }
+            H = hi - lo
+            for i in tops.indices { tops[i] -= lo }
+            anchorAlong = -lo
+        }
         var x = W - (columns.first?.em ?? 0) / 2
         var maxEm: CGFloat = 0
         for (ci, c) in columns.enumerated() {
             if ci > 0 { x -= advances[ci] }
             let visible = box == nil || x - c.em / 2 >= -0.5
             if !visible { overflows = true }
-            let f: CGFloat = t.alignment == .center ? 0.5 : t.alignment == .right ? 1 : 0
-            var y = (H - colHeights[ci]) * f
+            var y = tops[ci]
             var ids: [Int] = []
             for cell in c.cells {
                 if visible, let ct = cell.ct {
@@ -384,8 +457,9 @@ public final class TypeLayout: @unchecked Sendable {
                 y += cell.h
             }
             maxEm = max(maxEm, c.em)
-            lines.append(Line(range: c.range, rect: CGRect(x: x - c.em / 2, y: (H - colHeights[ci]) * f, width: c.em, height: max(colHeights[ci], c.em)),
-                              baseline: x, ascent: c.em / 2, descent: c.em / 2, paragraphEnd: c.paragraphEnd, visible: visible, pieces: ids))
+            lines.append(Line(range: c.range, rect: CGRect(x: x - c.em / 2, y: tops[ci], width: c.em, height: max(colHeights[ci], c.em)),
+                              baseline: x, ascent: c.em / 2, descent: c.em / 2, paragraphEnd: c.paragraphEnd, visible: visible, pieces: ids,
+                              paragraph: c.paragraph))
         }
         size = CGSize(width: W, height: H)
         pad = ceil(maxEm * 0.4 + 2)
@@ -395,18 +469,16 @@ public final class TypeLayout: @unchecked Sendable {
 
     /// The point that stays put while point text is typed or restyled, content px: the first
     /// baseline at the alignment edge (Photoshop's text anchor). Vertical: top of the first column.
+    /// Point text: where its paragraphs line up (they may align differently); paragraph text:
+    /// the first paragraph's alignment edge.
     public var anchor: CGPoint {
+        let f = CGFloat(style(0).alignment.lineFraction)
         if vertical {
             let x = lines.first.map { $0.rect.midX } ?? size.width
-            let f: CGFloat = content.alignment == .center ? 0.5 : content.alignment == .right ? 1 : 0
-            return CGPoint(x: x, y: size.height * f)
+            return CGPoint(x: x, y: content.isParagraph ? size.height * f : anchorAlong)
         }
         let y = lines.first?.baseline ?? 0
-        switch content.alignment {
-        case .center, .justifyCenter: return CGPoint(x: size.width / 2, y: y)
-        case .right, .justifyRight: return CGPoint(x: size.width, y: y)
-        default: return CGPoint(x: 0, y: y)
-        }
+        return CGPoint(x: content.isParagraph ? size.width * f : anchorAlong, y: y)
     }
 
     // MARK: Caret, selection, hit testing

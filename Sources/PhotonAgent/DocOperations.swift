@@ -449,8 +449,10 @@ public enum DocOperations {
                 }
                 transform = tj
             case "text":
-                guard parts.count == 2 else { throw AgentError.badArgument("Write text.content=…, text.size=…, text.font=…, text.color=#rrggbb, text.tracking, text.leading or text.align.") }
-                try setText(&l, key: parts[1], value: v, rawKey: rawKey, in: d.doc)
+                guard parts.count == 2 || (parts.count == 4 && parts[1].hasPrefix("paragraph")) else {
+                    throw AgentError.badArgument("Write text.content=…, text.size=…, text.font=…, text.color=#rrggbb, text.tracking, text.leading, text.align (every paragraph) or text.paragraph.<n>.align (one paragraph).")
+                }
+                try setText(&l, key: parts.dropFirst().joined(separator: "."), value: v, rawKey: rawKey, in: d.doc)
             case "shape":
                 guard parts.count == 2 else { throw AgentError.badArgument("Write shape.fill=#rrggbb|none, shape.stroke=#rrggbb,width[,align]|none or shape.radius=px.") }
                 try setShape(&l, key: parts[1], value: v, rawKey: rawKey)
@@ -479,7 +481,7 @@ public enum DocOperations {
                 }
                 let key = parts[0]
                 guard layerKeys.contains(key) else {
-                    throw AgentError.badArgument("Unknown key “\(rawKey)”. Use name, visible, opacity, fill, blend, clipped, the blending options (\(AdvancedBlending.keys.joined(separator: ", "))), transform.x/y/scaleX/scaleY/rotation, locks.position (…transparency, pixels, all), colorLabel, mask.enabled/linked/feather/density/invert, vectorMask.enabled/invert/feather/density, passThrough and collapsed (groups), color (fill layers), text.content/size/font/color/tracking/leading/align (text layers), shape.fill/stroke/radius (shape layers), develop.<setting> (image layers) or params.<field> (adjustment layers).")
+                    throw AgentError.badArgument("Unknown key “\(rawKey)”. Use name, visible, opacity, fill, blend, clipped, the blending options (\(AdvancedBlending.keys.joined(separator: ", "))), transform.x/y/scaleX/scaleY/rotation, locks.position (…transparency, pixels, all), colorLabel, mask.enabled/linked/feather/density/invert, vectorMask.enabled/invert/feather/density, passThrough and collapsed (groups), color (fill layers), text.content/size/font/color/tracking/leading, text.align/indentLeft/indentRight/indentFirst/spaceBefore/spaceAfter/hyphenate (every paragraph) or text.paragraph.<n>.<key> (one paragraph) (text layers), shape.fill/stroke/radius (shape layers), develop.<setting> (image layers) or params.<field> (adjustment layers).")
                 }
                 if key == "name" { v = .string(v.string ?? (v.number.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? rawValue.serialized())) }
                 if key == "opacity" || key == "fill" { v = percent(v); if let n = v.number { try Operations.checkRange(key, n, 0...1) } }

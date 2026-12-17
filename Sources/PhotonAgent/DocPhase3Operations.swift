@@ -32,14 +32,55 @@ extension DocOperations {
         return ps
     }
 
+    static let alignmentHelp = "left, center, right, justify (last line left), justifyCenter, justifyRight or justifyAll"
+
+    /// Photoshop's paragraph alignments by name.
     static func alignment(_ s: String) throws -> TextAlignment {
-        switch s.lowercased() {
+        switch s.lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "_", with: "") {
         case "left": return .left
         case "center", "centre": return .center
         case "right": return .right
-        case "justify", "justified": return .justify
-        default: throw AgentError.badArgument("align is left, center, right or justify.")
+        case "justify", "justified", "justifyleft", "justifylast": return .justify
+        case "justifycenter", "justifycentre": return .justifyCenter
+        case "justifyright": return .justifyRight
+        case "justifyall": return .justifyAll
+        default: throw AgentError.badArgument("align is \(alignmentHelp).")
         }
+    }
+
+    static let paragraphKeysHelp = "align, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter (pt) and hyphenate"
+
+    /// One Paragraph panel setting by key; false if `key` isn't one.
+    static func setParagraph(_ p: inout ParagraphStyle, key: String, value v: JSON, rawKey: String) throws -> Bool {
+        func num() throws -> Double {
+            guard let n = v.number ?? v.string.flatMap(Double.init), n.isFinite, abs(n) <= 1296 else {
+                throw AgentError.badArgument("\(rawKey) must be a number of points (−1296…1296).")
+            }
+            return n
+        }
+        switch key {
+        case "align", "alignment":
+            guard let s = v.string else { throw AgentError.badArgument("\(rawKey) is \(alignmentHelp).") }
+            p.alignment = try alignment(s)
+        case "indentLeft": p.indentLeft = try num()
+        case "indentRight": p.indentRight = try num()
+        case "indentFirst": p.indentFirst = try num()
+        case "spaceBefore": p.spaceBefore = try num()
+        case "spaceAfter": p.spaceAfter = try num()
+        case "hyphenate":
+            guard let b = v.bool ?? v.string.flatMap({ ["true": true, "false": false, "1": true, "0": false][$0.lowercased()] }) else {
+                throw AgentError.badArgument("\(rawKey) is true or false.")
+            }
+            p.hyphenate = b
+        default: return false
+        }
+        return true
+    }
+
+    /// doc info's view of a paragraph's settings.
+    static func describe(_ p: ParagraphStyle, text: String) -> JSON {
+        ["text": .string(text), "align": .string(p.alignment.rawValue), "indentLeft": r2(p.indentLeft), "indentRight": r2(p.indentRight),
+         "indentFirst": r2(p.indentFirst), "spaceBefore": r2(p.spaceBefore), "spaceAfter": r2(p.spaceAfter), "hyphenate": .bool(p.hyphenate)]
     }
 
     /// "#rrggbb,width[,inside|center|outside]" or none.
@@ -82,7 +123,13 @@ extension DocOperations {
         }
         if let c = try a.optString("color") { run.color = try color(c) }
         var t = TextContent(runs: [run], transform: .centred(in: doc.canvas))
-        if let al = try a.optString("align") { t.alignment = try alignment(al) }
+        if let al = try a.optString("align") {
+            // one alignment for all, or one per paragraph (the last repeats)
+            let each = try al.split(separator: ",").map { try alignment($0.trimmingCharacters(in: .whitespaces)) }
+            guard !each.isEmpty else { throw AgentError.badArgument("align is \(alignmentHelp), or one per paragraph: left,center,right.") }
+            t = t.paragraphsStyled { _ in }
+            for i in t.paragraphs.indices { t.paragraphs[i].alignment = each[min(i, each.count - 1)] }
+        }
         if let box = try a.optString("box") {
             let n = try numberList(box, "box", count: 4)
             guard n[2] > 0, n[3] > 0 else { throw AgentError.badArgument("box width and height must be above 0.") }
@@ -108,6 +155,7 @@ extension DocOperations {
         guard case .text(var t) = l.content else { throw AgentError.badArgument("text.* is for text layers; “\(l.name)” is a \(l.kindLabel).") }
         let oldName = l.content.defaultName
         let before = DocumentRenderer.contentSize(of: l, in: doc)
+        let oldContent = t
         func str() -> String { v.string ?? (v.number.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? v.serialized()) }
         func num() throws -> Double {
             guard let n = v.number ?? v.string.flatMap(Double.init), n.isFinite else { throw AgentError.badArgument("\(rawKey) must be a number.") }
@@ -139,20 +187,42 @@ extension DocOperations {
                 let n = try num()
                 eachRun { $0.leading = n }
             }
-        case "align", "alignment":
-            t.alignment = try alignment(str())
+        case "align", "alignment", "indentLeft", "indentRight", "indentFirst", "spaceBefore", "spaceAfter", "hyphenate":
+            // every paragraph (checked once, then applied to each)
+            var p = t.paragraphStyle(0)
+            _ = try setParagraph(&p, key: key, value: v, rawKey: rawKey)
+            t = t.paragraphsStyled { _ = try? setParagraph(&$0, key: key, value: v, rawKey: rawKey) }
+        case let k where k.hasPrefix("paragraph.") || k.hasPrefix("paragraphs."):
+            // text.paragraph.<n>.<key>: one paragraph, 1 = the first
+            let p = k.split(separator: ".").map(String.init)
+            let count = t.paragraphCount
+            guard p.count == 3, let n = Int(p[1]) else {
+                throw AgentError.badArgument("Write text.paragraph.<n>.<key>=…, n from 1 (the first paragraph) to \(count); keys: \(paragraphKeysHelp).")
+            }
+            guard (1...count).contains(n) else {
+                throw AgentError.badArgument("\(rawKey): the text has \(count) paragraph\(count == 1 ? "" : "s") (a return starts a new one).")
+            }
+            var st = t.paragraphStyle(n - 1)
+            guard try setParagraph(&st, key: p[2], value: v, rawKey: rawKey) else {
+                throw AgentError.badArgument("Unknown paragraph key “\(p[2])”: \(paragraphKeysHelp).")
+            }
+            t = t.paragraphsStyled((n - 1)...(n - 1)) { $0 = st }
         case "warp":   // Warp Text (DocWarpTools)
             do { t.warp = try DocWarpTools.parse(str()) } catch let e as DocWarpTools.BadWarp { throw AgentError.badArgument(e.description) }
         default:
-            throw AgentError.badArgument("Text keys are text.content, text.size (pt), text.font, text.color, text.tracking, text.leading (pt or auto), text.align and text.warp (arc,50 · none).")
+            throw AgentError.badArgument("Text keys are text.content, text.size (pt), text.font, text.color, text.tracking, text.leading (pt or auto), text.warp (arc,50 · none), the paragraph settings for every paragraph (text.\(paragraphKeysHelp.replacingOccurrences(of: ", ", with: ", text.").replacingOccurrences(of: " and ", with: " and text."))) and text.paragraph.<n>.<key> for one paragraph (n from 1).")
         }
         l.content = .text(t)
         if l.name == oldName { l.name = l.content.defaultName }   // Photoshop names text layers after their text
-        // point text: keep the aligned edge in place as the text grows or shrinks
+        // point text: keep its anchor (where its paragraphs line up: the left edge of left text…)
+        // and its top in place as it grows or shrinks
         if t.boxWidth == nil {
             let after = DocumentRenderer.contentSize(of: l, in: doc)
-            let k: Double = t.alignment == .right ? -1 : t.alignment == .center ? 0 : 1
-            let dx = Double(after.width - before.width) / 2 * k, dy = Double(after.height - before.height) / 2
+            func fromCentre(_ c: TextContent, _ w: CGFloat) -> Double {
+                let lay = TypeLayout.cached(c, ppi: doc.canvas.ppi)
+                return Double((lay.anchor.x / max(lay.size.width, 1) - 0.5) * w)
+            }
+            let dx = fromCentre(oldContent, before.width) - fromCentre(t, after.width), dy = Double(after.height - before.height) / 2
             let d = CGPoint(x: dx, y: dy).applying(t.transform.linear)
             t.transform.x += Double(d.x); t.transform.y += Double(d.y)
             l.content = .text(t)
@@ -457,8 +527,12 @@ extension DocOperations {
         switch l.content {
         case .text(let t):
             let run = t.runs.first ?? TextRun("")
+            let ps = t.paragraphStyles
+            let aligns = Set(ps.map(\.alignment))
             var x: [String: JSON] = ["content": .string(t.plainText), "font": .string(run.font), "size": r2(run.size),
-                                     "color": .string(hex(run.color)), "align": .string(t.alignment.rawValue)]
+                                     "color": .string(hex(run.color)), "align": .string(aligns.count == 1 ? t.alignment.rawValue : "mixed")]
+            let ns = t.plainText as NSString
+            x["paragraphs"] = .array(zip(t.paragraphRanges, ps).map { describe($1, text: ns.substring(with: $0)) })
             if let w = t.boxWidth, let h = t.boxHeight { x["box"] = [r2(w), r2(h)] }
             if t.runs.count > 1 { x["runs"] = .number(Double(t.runs.count)) }
             o["textStyle"] = .object(x)

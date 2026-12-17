@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 157 — works 98, fixed 10, new feature 48, not applicable 1
+Rows: 166 — works 104, fixed 13, new feature 48, not applicable 1
 
 ## Tools
 
@@ -236,3 +236,17 @@ Rows: 157 — works 98, fixed 10, new feature 48, not applicable 1
 | ⌥-drag | Duplicate and Move | works |  |
 | ⌘-click | Auto-Select Toggle | works |  |
 | ⇧-drag | Constrain | works |  |
+
+## Type (while editing)
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| ⇧⌘L / ⇧⌘C / ⇧⌘R | Align Left / Align Center / Align Right | fixed | Aligned the whole layer before per-paragraph settings. Acts on the paragraphs the caret or selection touches (each paragraph has its own Paragraph panel settings); with the layer selected, the Paragraph panel sets every paragraph. |
+| ⇧⌘J | Justify Last Left | fixed | Acts on the paragraphs the caret or selection touches (each paragraph has its own Paragraph panel settings); with the layer selected, the Paragraph panel sets every paragraph. |
+| ⇧⌘F | Justify All | fixed | Acts on the paragraphs the caret or selection touches (each paragraph has its own Paragraph panel settings); with the layer selected, the Paragraph panel sets every paragraph. |
+| ⇧⌘> / ⇧⌘< | Font Size +2 pt / Font Size −2 pt | works |  |
+| ⇧⌘K / ⇧⌘H | All Caps / Small Caps | works |  |
+| ⇧⌘U / ⇧⌘/ | Underline / Strikethrough | works |  |
+| ⇧⌘B / ⇧⌘I | Faux Bold / Faux Italic | works |  |
+| ⌥← / ⌥→ | Tracking −20 / +20 | works |  |
+| ⌥↑ / ⌥↓ | Leading −2 / +2 pt | works |  |

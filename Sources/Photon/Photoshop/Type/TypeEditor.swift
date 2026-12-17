@@ -7,7 +7,10 @@ import PhotonCore
 // NSTextView takes the keyboard: typing, IME, word moves, deletion, cut/copy/paste, ⌘A and the
 // text's own undo. Each character carries its `TextRun` style as an attribute, so styling a
 // selection splits and merges runs. Caret and selection are drawn from `TypeLayout` (the
-// renderer's own layout), and ↑/↓/line ends move by it too.
+// renderer's own layout), and ↑/↓/line ends move by it too. Each character also carries its
+// paragraph's `ParagraphStyle` (a paragraph's settings are its first character's), so typing,
+// deleting, pasting and the text's undo keep the per-paragraph settings with their text:
+// splitting a paragraph copies its settings, joining keeps the first's (Photoshop).
 //
 // One editing session is one History step ("Type Tool" for new text, "Edit Type Layer"):
 // ⌘Return, Enter on the keypad, the options bar's ✓ or choosing another tool commit; Esc cancels.
@@ -20,8 +23,17 @@ final class TypeStyleBox: NSObject {
     override var hash: Int { run.hashValue }
 }
 
+/// The `ParagraphStyle` of the paragraph a character is in.
+final class TypeParagraphBox: NSObject {
+    let style: ParagraphStyle
+    init(_ s: ParagraphStyle) { style = s }
+    override func isEqual(_ o: Any?) -> Bool { (o as? TypeParagraphBox)?.style == style }
+    override var hash: Int { style.hashValue }
+}
+
 extension NSAttributedString.Key {
     static let photonTypeStyle = NSAttributedString.Key("PhotonTypeStyle")
+    static let photonParagraphStyle = NSAttributedString.Key("PhotonParagraphStyle")
 }
 
 @MainActor @Observable
@@ -88,7 +100,7 @@ final class TypeEditor: NSObject {
             t.transform = LayerTransform(x: Double(box.midX), y: Double(box.midY))
         } else {
             t.boxWidth = nil; t.boxHeight = nil
-            if [.justify, .justifyCenter, .justifyRight, .justifyAll].contains(t.alignment) { t.alignment = .left }
+            t = t.paragraphsStyled { $0.alignment = $0.pointAlignment }
             let lay = TypeLayout(t, ppi: doc.document.canvas.ppi)
             t.transform = TextContent.placing(LayerTransform(x: 0, y: 0), contentPoint: lay.anchor, size: lay.size, at: point)
         }
@@ -145,7 +157,8 @@ final class TypeEditor: NSObject {
         lastLayout = TypeLayout.cached(t, ppi: doc.document.canvas.ppi)
         applying = true
         tv.textStorage?.setAttributedString(Self.storage(for: t))
-        tv.typingAttributes = [.photonTypeStyle: TypeStyleBox(t.style(at: select.location))]
+        tv.typingAttributes = [.photonTypeStyle: TypeStyleBox(t.style(at: select.location)),
+                               .photonParagraphStyle: TypeParagraphBox(t.paragraphStyle(t.paragraphIndex(at: select.location)))]
         tv.undoManager?.removeAllActions()
         applying = false
         tv.setSelectedRange(select)
@@ -274,7 +287,38 @@ final class TypeEditor: NSObject {
         for r in t.runs where !r.text.isEmpty {
             s.append(NSAttributedString(string: r.text, attributes: [.photonTypeStyle: TypeStyleBox(r)]))
         }
+        let ranges = TextContent.paragraphRanges(s.string)
+        for (i, r) in ranges.enumerated() {
+            let full = NSRange(location: r.location, length: r.length + (i < ranges.count - 1 ? 1 : 0))
+            if full.length > 0 { s.addAttribute(.photonParagraphStyle, value: TypeParagraphBox(t.paragraphStyle(i)), range: full) }
+        }
         return s
+    }
+
+    /// A paragraph's range in the text view's storage, its return included.
+    private static func fullRange(_ ranges: [NSRange], _ i: Int) -> NSRange {
+        NSRange(location: ranges[i].location, length: ranges[i].length + (i < ranges.count - 1 ? 1 : 0))
+    }
+
+    /// Paragraph `i`'s settings as the storage has them: its first character's. An empty last
+    /// paragraph has no characters: it keeps the layer's settings for it while the paragraph
+    /// count is unchanged, else takes the paragraph before's (a return typed at the end).
+    private func storageParagraphStyle(_ i: Int, in storage: NSAttributedString, model t: TextContent) -> ParagraphStyle {
+        let ranges = TextContent.paragraphRanges(storage.string)
+        let i = min(max(i, 0), ranges.count - 1)
+        let full = Self.fullRange(ranges, i)
+        if full.length > 0, let b = storage.attribute(.photonParagraphStyle, at: full.location, effectiveRange: nil) as? TypeParagraphBox { return b.style }
+        if full.length == 0, t.paragraphCount != ranges.count, full.location > 0,
+           let b = storage.attribute(.photonParagraphStyle, at: full.location - 1, effectiveRange: nil) as? TypeParagraphBox { return b.style }
+        return t.paragraphStyle(i)
+    }
+
+    /// The typing style with `run` (nil: keep the current) and the caret paragraph's settings.
+    private func setTyping(run: TextRun? = nil) {
+        guard let tv = textView, let storage = tv.textStorage, let t = content else { return }
+        let r = run ?? (tv.typingAttributes[.photonTypeStyle] as? TypeStyleBox)?.run ?? t.style(at: tv.selectedRange().location)
+        let pi = TextContent.paragraphIndex(storage.string, at: tv.selectedRange().location)
+        tv.typingAttributes = [.photonTypeStyle: TypeStyleBox(r), .photonParagraphStyle: TypeParagraphBox(storageParagraphStyle(pi, in: storage, model: t))]
     }
 
     /// The text view's characters and styles → the layer's runs (point text keeps its anchor).
@@ -291,6 +335,7 @@ final class TypeEditor: NSObject {
         if runs.isEmpty { var r = typing; r.text = ""; runs = [r] }
         var u = t
         u.runs = TextContent.merged(runs)
+        u.paragraphs = (0..<TextContent.paragraphRanges(storage.string).count).map { storageParagraphStyle($0, in: storage, model: t) }
         guard u != t else { return }
         let ppi = doc.document.canvas.ppi
         let newLay = TypeLayout.cached(u, ppi: ppi)
@@ -492,11 +537,51 @@ final class TypeEditor: NSObject {
         return [defaultRun]
     }
 
-    /// The paragraph settings shown: the edited or active text layer's, or the defaults.
+    /// The layer-wide type settings shown (anti-alias, orientation, point/paragraph): the edited
+    /// or active text layer's, or the defaults.
     func currentParagraph(doc: DocumentModel?) -> TextContent {
         _ = revision
         if let t = content { return t }
         return textLayers(doc).first?.1 ?? defaultParagraph
+    }
+
+    /// The paragraphs the Paragraph panel acts on, as storage indices: those the caret or
+    /// selection touches while editing.
+    private func touchedParagraphs() -> ClosedRange<Int>? {
+        guard editing != nil, let tv = textView, let storage = tv.textStorage else { return nil }
+        let s = storage.string, r = tv.selectedRange()
+        let a = TextContent.paragraphIndex(s, at: r.location)
+        let b = r.length > 0 ? TextContent.paragraphIndex(s, at: r.location + r.length - 1) : a
+        return a...max(a, b)
+    }
+
+    /// How many paragraphs the Paragraph panel acts on while editing.
+    var currentParagraphTargets: Int {
+        _ = revision; _ = selection
+        return touchedParagraphs()?.count ?? 0
+    }
+
+    /// The distinct paragraph settings shown by the Paragraph panel (more than one = mixed, shown
+    /// blank): the touched paragraphs while editing, every paragraph of the selected text layers
+    /// otherwise, or the tool's settings for new text.
+    func currentParagraphStyles(doc: DocumentModel?) -> [ParagraphStyle] {
+        _ = revision
+        if let tv = textView, let storage = tv.textStorage, let t = content, let idx = touchedParagraphs() {
+            var out: [ParagraphStyle] = []
+            for i in idx {
+                let st = storageParagraphStyle(i, in: storage, model: t)
+                if !out.contains(st) { out.append(st) }
+            }
+            _ = selection
+            return out
+        }
+        let ts = textLayers(doc)
+        if !ts.isEmpty {
+            var out: [ParagraphStyle] = []
+            for (_, t) in ts { for st in t.distinctParagraphStyles() where !out.contains(st) { out.append(st) } }
+            return out
+        }
+        return [defaultParagraph.paragraphStyle(0)]
     }
 
     /// The selected text layers of a document.
@@ -518,7 +603,7 @@ final class TypeEditor: NSObject {
             if r.length == 0 {
                 var st = (tv.typingAttributes[.photonTypeStyle] as? TypeStyleBox)?.run ?? content?.style(at: r.location) ?? defaultRun
                 change(&st)
-                tv.typingAttributes = [.photonTypeStyle: TypeStyleBox(st)]
+                setTyping(run: st)
                 change(&defaultRun)
                 revision &+= 1
                 return
@@ -534,7 +619,7 @@ final class TypeEditor: NSObject {
             for (sub, st) in parts { storage.addAttribute(.photonTypeStyle, value: TypeStyleBox(st), range: sub) }
             storage.endEditing()
             tv.didChangeText()
-            if let last = parts.last { tv.typingAttributes = [.photonTypeStyle: TypeStyleBox(last.1)] }
+            if let last = parts.last { setTyping(run: last.1) }
             revision &+= 1
             return
         }
@@ -556,7 +641,59 @@ final class TypeEditor: NSObject {
         if live { doc.live(body) } else { doc.change(label: label, body) }
     }
 
-    /// Applies a paragraph or layer-wide change (alignment, indents, anti-alias, orientation…).
+    /// Applies a Paragraph panel change (alignment, indents, spacing, hyphenation), Photoshop's
+    /// way: while editing to the paragraphs the caret or selection touches (an undoable step of
+    /// the text), else to every paragraph of the selected text layers; and to the tool's settings
+    /// for new text.
+    func applyParagraphStyle(_ label: String, live: Bool = false, _ change: (inout ParagraphStyle) -> Void) {
+        defaultParagraph = defaultParagraph.paragraphsStyled(0...0, change)
+        defer { revision &+= 1 }
+        if editing != nil, let tv = textView, let storage = tv.textStorage, let idx = touchedParagraphs() {
+            syncFromStorage()
+            guard let t = content else { return }
+            let ranges = TextContent.paragraphRanges(storage.string)
+            var parts: [(NSRange, ParagraphStyle)] = []
+            var emptyLast = false
+            for i in idx {
+                var st = storageParagraphStyle(i, in: storage, model: t)
+                change(&st)
+                let full = Self.fullRange(ranges, i)
+                if full.length > 0 { parts.append((full, st)) } else { emptyLast = true }
+            }
+            if let first = parts.first, let last = parts.last {
+                let all = NSRange(location: first.0.location, length: last.0.location + last.0.length - first.0.location)
+                // its own step of the text's undo, not merged into the typing around it
+                tv.breakUndoCoalescing()
+                if tv.shouldChangeText(in: all, replacementString: nil) {
+                    storage.beginEditing()
+                    for (r, st) in parts { storage.addAttribute(.photonParagraphStyle, value: TypeParagraphBox(st), range: r) }
+                    storage.endEditing()
+                    tv.didChangeText()
+                    tv.undoManager?.setActionName(label)
+                }
+                tv.breakUndoCoalescing()
+            }
+            // an empty last paragraph has no characters to carry it: the layer keeps it
+            if emptyLast { let li = ranges.count - 1; editContent { $0 = $0.paragraphsStyled(li...li, change) } }
+            setTyping()
+            return
+        }
+        guard let doc = DocumentSession.shared.active else { return }
+        let ts = textLayers(doc)
+        guard !ts.isEmpty else { return }
+        let ppi = doc.document.canvas.ppi
+        let body: (inout PhotonDocument) -> Void = { d in
+            for (id, _) in ts {
+                guard let l = d.layer(id), case .text(let t) = l.content else { continue }
+                var u = t.paragraphsStyled(nil, change)
+                if !u.isParagraph { u.transform = TextContent.reanchored(t.transform, old: TypeLayout.cached(t, ppi: ppi), new: TypeLayout.cached(u, ppi: ppi)) }
+                d.update(id) { $0.content = .text(u) }
+            }
+        }
+        if live { doc.live(body) } else { doc.change(label: label, body) }
+    }
+
+    /// Applies a layer-wide type change (anti-alias, orientation…).
     func applyParagraph(_ label: String, live: Bool = false, _ change: (inout TextContent) -> Void) {
         change(&defaultParagraph)
         defer { revision &+= 1 }
@@ -594,15 +731,15 @@ final class TypeEditor: NSObject {
         switch ch {
         case ".", ">": applyCharacter("Character") { $0.size = min(1296, $0.size + 2) }
         case ",", "<": applyCharacter("Character") { $0.size = max(1, $0.size - 2) }
-        case "l": applyParagraph("Paragraph") { $0.alignment = .left }
-        case "c": applyParagraph("Paragraph") { $0.alignment = .center }
-        case "r": applyParagraph("Paragraph") { $0.alignment = .right }
-        case "j": applyParagraph("Paragraph") { $0.alignment = .justify }
-        case "f": applyParagraph("Paragraph") { $0.alignment = .justifyAll }
+        case "l": applyParagraphStyle("Paragraph Alignment") { $0.alignment = .left }
+        case "c": applyParagraphStyle("Paragraph Alignment") { $0.alignment = .center }
+        case "r": applyParagraphStyle("Paragraph Alignment") { $0.alignment = .right }
+        case "j": applyParagraphStyle("Paragraph Alignment") { $0.alignment = .justify }
+        case "f": applyParagraphStyle("Paragraph Alignment") { $0.alignment = .justifyAll }
         case "k": let v = !first.allCaps; applyCharacter("Character") { $0.allCaps = v }
         case "h": let v = !first.smallCaps; applyCharacter("Character") { $0.smallCaps = v }
         case "u": let v = !first.underline; applyCharacter("Character") { $0.underline = v }
-        case "/": let v = !first.strikethrough; applyCharacter("Character") { $0.strikethrough = v }
+        case "/", "?": let v = !first.strikethrough; applyCharacter("Character") { $0.strikethrough = v }
         case "b": let v = !first.fauxBold; applyCharacter("Character") { $0.fauxBold = v }
         case "i": let v = !first.fauxItalic; applyCharacter("Character") { $0.fauxItalic = v }
         default: return false
@@ -641,6 +778,17 @@ extension TypeEditor: NSTextViewDelegate, NSTextStorageDelegate {
                 }
             }
         }
+    }
+
+    /// Inserted text joins the paragraph it goes into (at a paragraph's start, that paragraph,
+    /// not the one before whose return precedes it).
+    nonisolated func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString s: String?) -> Bool {
+        MainActor.assumeIsolated {
+            guard s != nil, editing != nil, let storage = textView.textStorage, let t = content else { return }
+            let pi = TextContent.paragraphIndex(storage.string, at: range.location)
+            textView.typingAttributes[.photonParagraphStyle] = TypeParagraphBox(storageParagraphStyle(pi, in: storage, model: t))
+        }
+        return true
     }
 
     nonisolated func textViewDidChangeSelection(_ n: Notification) {

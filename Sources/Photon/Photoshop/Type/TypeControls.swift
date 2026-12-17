@@ -318,5 +318,15 @@ extension PhotonCore.TextAlignment {
         case .justifyRight: "Justify last right"
         case .justifyAll: "Justify all"
         }
+    }    /// Photoshop's key while editing type (docs/shortcuts.md, Type while editing).
+    var shortcut: String? {
+        switch self {
+        case .left: "⇧⌘L"
+        case .center: "⇧⌘C"
+        case .right: "⇧⌘R"
+        case .justify: "⇧⌘J"
+        case .justifyAll: "⇧⌘F"
+        default: nil
+        }
     }
 }

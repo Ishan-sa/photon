@@ -54,6 +54,61 @@ import Testing
         await #expect(throws: AgentError.self) { try await cli(["doc", "set", url.path, "Para", "shape.fill=#fff"]) }
     }
 
+    @Test func paragraphSettingsPerParagraph() async throws {
+        let url = try await newDoc("paragraphs", 600, 400)
+        // one alignment per paragraph on add-layer; a return starts a paragraph
+        let r = try await cli(["doc", "add-layer", url.path, "--text", "Title\nBody text\nSigned", "--box", "20,20,400,300",
+                               "--align", "center,justify", "--name", "Card"])
+        #expect(r["layer"]?["textStyle"]?["align"] == "mixed")
+        guard case .text(let t) = try layer(url, "Card").content else { Issue.record("not text"); return }
+        #expect(t.paragraphStyles.map(\.alignment) == [.center, .justify, .justify])
+
+        // text.paragraph.<n>.<key> changes one paragraph; text.<key> all of them
+        _ = try await cli(["doc", "set", url.path, "Card", "text.paragraph.3.align=right", "text.paragraph.2.indentLeft=12",
+                           "text.paragraph.2.spaceBefore=6", "text.paragraph.1.hyphenate=true", "text.spaceAfter=4"])
+        guard case .text(let u) = try layer(url, "Card").content else { Issue.record("not text"); return }
+        let ps = u.paragraphStyles
+        #expect(ps.map(\.alignment) == [.center, .justify, .right])
+        #expect(ps[1].indentLeft == 12 && ps[1].spaceBefore == 6 && ps[0].indentLeft == 0 && ps[0].hyphenate && !ps[1].hyphenate)
+        #expect(ps.allSatisfy { $0.spaceAfter == 4 })
+
+        // doc info lists each paragraph's settings
+        let info = try await cli(["doc", "info", url.path, "Card"])
+        let paras = try #require(info["layer"]?["textStyle"]?["paragraphs"]?.array)
+        #expect(paras.count == 3)
+        #expect(paras[0]["text"] == "Title" && paras[0]["align"] == "center" && paras[0]["hyphenate"] == true)
+        #expect(paras[1]["indentLeft"] == 12 && paras[1]["spaceBefore"] == 6 && paras[2]["align"] == "right")
+
+        // text.align sets every paragraph again
+        _ = try await cli(["doc", "set", url.path, "Card", "text.align=justifyAll"])
+        guard case .text(let v) = try layer(url, "Card").content else { Issue.record("not text"); return }
+        #expect(v.paragraphStyles.allSatisfy { $0.alignment == .justifyAll } && v.paragraphStyles[1].indentLeft == 12)
+
+        // new text gets the paragraph count; out-of-range paragraphs and bad keys are refused
+        _ = try await cli(["doc", "set", url.path, "Card", "text.content=One\nTwo"])
+        guard case .text(let w) = try layer(url, "Card").content else { Issue.record("not text"); return }
+        #expect(w.paragraphStyles.count == 2)
+        await #expect(throws: AgentError.self) { try await cli(["doc", "set", url.path, "Card", "text.paragraph.3.align=left"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "set", url.path, "Card", "text.paragraph.0.align=left"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "set", url.path, "Card", "text.paragraph.1.bogus=1"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "set", url.path, "Card", "text.align=sideways"]) }
+
+        // point text: the anchor stays put when a paragraph's alignment changes
+        _ = try await cli(["doc", "add-layer", url.path, "--text", "Left\nLonger line", "--at", "100,200", "--name", "Point"])
+        let d0 = try read(url)
+        let p0 = try #require(d0.allLayers.first { $0.name == "Point" })
+        let b0 = try #require(d0.bounds(of: p0))
+        _ = try await cli(["doc", "set", url.path, "Point", "text.paragraph.1.align=right"])
+        let d1 = try read(url)
+        let p1 = try #require(d1.allLayers.first { $0.name == "Point" })
+        guard case .text(let pt) = p1.content else { Issue.record("not text"); return }
+        #expect(pt.paragraphStyles.map(\.alignment) == [.right, .left])
+        let b1 = try #require(d1.bounds(of: p1))
+        // the left paragraph still starts at x = 100 (the anchor); the right one ends there
+        #expect(abs(b0.minX - 100) < 1e-6 && abs(b1.maxX - b0.maxX) < 0.5 && b1.minX < 90, "\(b0) → \(b1)")
+        #expect(abs(b1.minY - b0.minY) < 1e-6)
+    }
+
     @Test func shapeLayersRoundTrip() async throws {
         let url = try await newDoc("shapes")
         _ = try await cli(["doc", "add-layer", url.path, "--shape", "rect:10,20,100,50", "--fill", "#0000ff", "--stroke", "#ffffff,4,outside", "--radius", "8"])

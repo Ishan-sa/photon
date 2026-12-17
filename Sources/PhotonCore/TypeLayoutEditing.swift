@@ -74,9 +74,12 @@ extension TextContent {
         return out.isEmpty ? [style(at: range.location)] : out
     }
 
-    /// Replaces `range` with `text` in `style` (default: the style at the range start).
+    /// Replaces `range` with `text` in `style` (default: the style at the range start). The
+    /// paragraph settings follow: a return splits a paragraph (both halves keep its settings),
+    /// deleting one joins two (the first's settings stay).
     public func replacing(_ range: NSRange, with text: String, style: TextRun? = nil) -> TextContent {
         var t = self
+        t.paragraphs = paragraphsReplacing(range, with: text)
         let st = style ?? self.style(at: range.location)
         let (b, _, a) = split(range)
         var ins = st; ins.text = text
@@ -126,9 +129,7 @@ extension TextContent {
             }
         }
         t.boxWidth = nil; t.boxHeight = nil
-        if [.justify, .justifyAll].contains(t.alignment) { t.alignment = .left }
-        if t.alignment == .justifyCenter { t.alignment = .center }
-        if t.alignment == .justifyRight { t.alignment = .right }
+        t = t.paragraphsStyled { $0.alignment = $0.pointAlignment }
         let newLay = TypeLayout(t, ppi: ppi)
         // keep the first line where it was
         t.transform = Self.reanchored(transform, old: lay, new: newLay)
