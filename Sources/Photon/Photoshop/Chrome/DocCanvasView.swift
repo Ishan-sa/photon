@@ -131,6 +131,7 @@ struct DocCanvasView: View {
                     revision: doc.revision, zoom: doc.zoom, pan: doc.pan, rotation: doc.viewRotation,
                     tool: session.tool, spaceHand: session.spaceHand, transforming: doc.transformState.isActive))
                 // \ shows the active layer's mask in red whatever the tool, like Photoshop's rubylith
+                if doc.maskToolState.viewMaskOnly { DocMaskViewOverlay(doc: doc, mapping: m) }   // ⌥-click a mask thumbnail: the mask alone
                 if doc.maskToolState.showOverlay { DocMaskRedOverlay(doc: doc, mapping: m).allowsHitTesting(false) }
                 // marching ants / Quick Mask, whatever the tool
                 SelectionOverlay(doc: doc, mapping: m).allowsHitTesting(false)

@@ -124,14 +124,25 @@ struct PSMenus: Commands {
             Group {
             Divider()
             Menu("Layer Mask") {
-                Button("Reveal All") { doc?.addMask(revealAll: true) }
-                Button("Hide All") { doc?.addMask(revealAll: false) }
+                let m = doc?.activeLayer?.mask
+                Button("Reveal All") { doc?.addMask(revealAll: true) }.disabled(m != nil)
+                Button("Hide All") { doc?.addMask(revealAll: false) }.disabled(m != nil)
+                Button("Reveal Selection") { doc?.maskFromSelection(hide: false) }.disabled(m != nil || doc?.selection == nil)
+                Button("Hide Selection") { doc?.maskFromSelection(hide: true) }.disabled(m != nil || doc?.selection == nil)
                 Divider()
-                Button("Delete") { doc?.deleteMask() }.disabled(doc?.activeLayer?.mask == nil)
-                Button("Invert") { doc?.invertMask() }.disabled(doc?.activeLayer?.mask == nil)
+                Button("Delete") { doc?.deleteMask() }.disabled(m == nil)
+                Button("Apply") { doc?.applyMask() }.disabled(doc?.canApplyMask != true)
+                Divider()
+                Button(m?.enabled == false ? "Enable" : "Disable") { if let d = doc, let id = d.activeLayerID { d.toggleMaskEnabled(id) } }.disabled(m == nil)
+                Button(m?.linked == false ? "Link" : "Unlink") { if let d = doc, let id = d.activeLayerID { d.toggleMaskLinked(id) } }.disabled(m == nil)
+                Button("Invert") { doc?.invertMask() }.disabled(m == nil)
+                Divider()
+                Button("Target Layer Mask") { doc?.targetLayerMask() }.keyboardShortcut("\\").disabled(m == nil)
+                Button("Target Layer") { doc?.targetComposite() }.keyboardShortcut("2").disabled(doc?.activeLayer == nil)
             }
             Menu("Vector Mask") { Text("Vector masks come in phase 2") }.disabled(true)
-            Button("Create Clipping Mask") {}.keyboardShortcut("g", modifiers: [.command, .option]).disabled(true)
+            Button(doc?.clippingReleases == true ? "Release Clipping Mask" : "Create Clipping Mask") { doc?.toggleClipping() }
+                .keyboardShortcut("g", modifiers: [.command, .option]).disabled(doc?.canToggleClipping != true)
             Divider()
             Button("Group Layers") { doc?.groupSelected() }.keyboardShortcut("g")
             Button("Ungroup Layers") { doc?.ungroupSelected() }.keyboardShortcut("g", modifiers: [.command, .shift])

@@ -38,6 +38,7 @@ struct LayersPanelBody: View {
     @State private var dragY: CGFloat?
     @State private var drop: LayerDropTarget?
     @State private var frames: [UUID: CGRect] = [:]
+    @State private var maskDrag: MaskDrag?
     @State private var filters: Set<LayerKindFilter> = []
     @State private var showFilters = false
     @FocusState private var focused: Bool
@@ -69,12 +70,18 @@ struct LayersPanelBody: View {
         VStack(alignment: .leading, spacing: 6) {
             topBar
             VStack(spacing: 0) {
-                ForEach(rows) { row in
+                let maskTarget = maskDrag.flatMap { maskDropRow(at: $0, rows: rows) }
+                ForEach(Array(rows.enumerated()), id: \.element.id) { k, row in
                     DocLayerRow(doc: doc, row: row, rows: rows.map(\.id), editingID: $editingID,
                              isDragged: dragging.contains(row.id) && dragY != nil,
                              dropInto: drop == .into(row.id),
+                             clipBelow: k + 1 < rows.count && Self.isClipLine(row, rows[k + 1]),
+                             clipAbove: k > 0 && Self.isClipLine(rows[k - 1], row) ? rows[k - 1].id : nil,
+                             maskDropHere: maskTarget == row.id,
                              onDrag: { y in dragChanged(row, y: y, rows: rows) },
                              onDrop: { dragEnded() },
+                             onMaskDrag: { vector, y in maskDrag = MaskDrag(source: row.id, vector: vector, y: y) },
+                             onMaskDrop: { copy in maskDropped(copy: copy, rows: rows) },
                              focusPanel: { focused = true })
                         .background(GeometryReader { g in
                             Color.clear.preference(key: RowFramesKey.self, value: [row.id: g.frame(in: .named(Self.space))])
@@ -159,11 +166,11 @@ struct LayersPanelBody: View {
             Image(systemName: "link").foregroundStyle(.tertiary).help("Link layers (later)")
             Image(systemName: "fx").foregroundStyle(.tertiary).help("Layer styles come in phase 3")
             Button {
-                let hide = LayerClick.modifiers.contains(.option)
-                doc.addMask(revealAll: !hide)
+                doc.addMaskButton(hide: LayerClick.modifiers.contains(.option))
             } label: { Image(systemName: "circle.square") }
-            .disabled(active == nil || active?.isBackground == true || active?.mask != nil)
-            .help("Add layer mask (⌥-click: hide all)")
+            .disabled(active == nil || (active?.mask != nil && active?.vectorMask != nil))
+            .help(active?.mask == nil ? "Add layer mask (⌥-click: hide all; from the selection when there is one)"
+                                      : "Add vector mask (⌥-click: hide all)")
             NewFillOrAdjustmentMenu(doc: doc, session: session)
             Button { doc.newGroup() } label: { Image(systemName: "folder.badge.plus") }
                 .help("Create a new group")
@@ -178,6 +185,25 @@ struct LayersPanelBody: View {
     }
 
     // MARK: Drag and drop
+
+    /// The line between `upper` and `lower` (consecutive rows) is between two siblings, so ⌥-click
+    /// there can clip `upper` to `lower`.
+    static func isClipLine(_ upper: LayerRowItem, _ lower: LayerRowItem) -> Bool {
+        lower.parent == upper.parent && lower.index == upper.index - 1
+    }
+
+    /// The row a dragged mask thumbnail is over (not its own row).
+    private func maskDropRow(at d: MaskDrag, rows: [LayerRowItem]) -> UUID? {
+        guard let row = rows.first(where: { frames[$0.id].map { d.y >= $0.minY && d.y < $0.maxY } ?? false }),
+              row.id != d.source, !row.layer.isBackground else { return nil }
+        return row.id
+    }
+
+    private func maskDropped(copy: Bool, rows: [LayerRowItem]) {
+        defer { maskDrag = nil }
+        guard let d = maskDrag, let target = maskDropRow(at: d, rows: rows) else { return }
+        doc.transferMask(from: d.source, to: target, copy: copy, vector: d.vector)
+    }
 
     private func dragChanged(_ row: LayerRowItem, y: CGFloat, rows: [LayerRowItem]) {
         if dragging.isEmpty {
@@ -296,6 +322,13 @@ enum DocAdjustmentKinds {
 
 // MARK: - A row
 
+/// A mask thumbnail being dragged to another row (move; ⌥ when dropped: copy).
+struct MaskDrag: Equatable {
+    var source: UUID
+    var vector: Bool
+    var y: CGFloat
+}
+
 struct DocLayerRow: View {
     @Bindable var doc: DocumentModel
     let row: LayerRowItem
@@ -303,8 +336,16 @@ struct DocLayerRow: View {
     @Binding var editingID: UUID?
     let isDragged: Bool
     let dropInto: Bool
+    /// The line under this row is between two siblings (⌥-click clips this layer to the one below).
+    var clipBelow = false
+    /// The line over this row: the layer above's id when ⌥-click there would clip it to this one.
+    var clipAbove: UUID?
+    /// A dragged mask would land on this row.
+    var maskDropHere = false
     let onDrag: (CGFloat) -> Void
     let onDrop: () -> Void
+    var onMaskDrag: (Bool, CGFloat) -> Void = { _, _ in }
+    var onMaskDrop: (Bool) -> Void = { _ in }
     let focusPanel: () -> Void
 
     @State private var draft = ""
@@ -315,6 +356,8 @@ struct DocLayerRow: View {
     private var isActive: Bool { doc.activeLayerID == layer.id }
     static let height: CGFloat = 38
     static let selection = Color(red: 0.19, green: 0.36, blue: 0.62)
+    /// Height of the ⌥-click zone on each side of the line between two rows.
+    static let clipZone: CGFloat = 4
 
     var body: some View {
         HStack(spacing: 0) {
@@ -325,7 +368,9 @@ struct DocLayerRow: View {
         .frame(height: Self.height)
         .background(selected ? Self.selection : Color.clear)
         .overlay(alignment: .bottom) { Rectangle().fill(Color(white: 0.1)).frame(height: 1) }
-        .overlay { if dropInto { RoundedRectangle(cornerRadius: 2).stroke(Color.accentColor, lineWidth: 2).padding(1) } }
+        .overlay { if dropInto || maskDropHere { RoundedRectangle(cornerRadius: 2).stroke(Color.accentColor, lineWidth: 2).padding(1) } }
+        .overlay(alignment: .bottom) { if clipBelow { clipLine(above: layer.id) } }
+        .overlay(alignment: .top) { if let up = clipAbove { clipLine(above: up) } }
         .opacity(isDragged ? 0.5 : 1)
         .contextMenu { LayerContextMenu(doc: doc, layerID: layer.id, rename: { startRename() }) }
         .task(id: ThumbKey(id: layer.id, revision: doc.revision)) {
@@ -352,6 +397,31 @@ struct DocLayerRow: View {
         .help("Show / hide (⌥-click: show only this layer)")
     }
 
+    /// The thin strip on the line between two layers: ⌥-click clips `upper` to the layer below it
+    /// (or releases it); with ⌥ held the pointer turns into Photoshop's clipping cursor.
+    private func clipLine(above upper: UUID) -> some View {
+        Color.clear
+            .frame(height: Self.clipZone)
+            .padding(.leading, 29)
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active:
+                    if NSEvent.modifierFlags.contains(.option) { LayerClick.clipCursor.set() } else { NSCursor.arrow.set() }
+                case .ended: NSCursor.arrow.set()
+                }
+            }
+            .onTapGesture {
+                if LayerClick.modifiers.contains(.option) {
+                    LayerClick.consume()
+                    doc.toggleClipLine(above: upper)
+                } else {
+                    click()
+                }
+            }
+            .help("⌥-click: clip the layer above to the one below (again: release)")
+    }
+
     private var content: some View {
         HStack(spacing: 4) {
             Color.clear.frame(width: CGFloat(row.depth) * 16)
@@ -374,12 +444,12 @@ struct DocLayerRow: View {
             }
             thumbnail
             if let m = layer.mask {
-                Group {
-                    if m.linked { Image(systemName: "link").font(.system(size: 8)).foregroundStyle(Color(white: 0.6)) }
-                }
-                .frame(width: 9)
-                .help(m.linked ? "The mask moves with the layer" : "The mask stays put when the layer moves")
+                chain(m.linked, vector: false)
                 maskThumbnail(m)
+            }
+            if let v = layer.vectorMask {
+                chain(v.linked, vector: true)
+                vectorThumbnail(v)
             }
             name.padding(.leading, 4)
             Spacer(minLength: 2)
@@ -408,9 +478,13 @@ struct DocLayerRow: View {
         return false
     }
 
+    /// Plain / ⌘ / ⇧ click on the row; skipped when a thumbnail already acted on the click.
     private func click() {
         let mods = LayerClick.modifiers
-        doc.clickLayer(layer.id, toggle: mods.contains(.command), range: mods.contains(.shift), rows: rows)
+        let id = layer.id, rows = rows
+        LayerClick.afterThumbnails { [doc] in
+            doc.clickLayer(id, toggle: mods.contains(.command), range: mods.contains(.shift), rows: rows)
+        }
         focusPanel()
     }
 
@@ -418,7 +492,7 @@ struct DocLayerRow: View {
 
     private var thumbnail: some View {
         let t = LayerThumbnails.of(doc)
-        let targeted = isActive && !doc.targetsMask && layer.mask != nil
+        let targeted = isActive && !doc.targetsMask && !doc.targetsVectorMask && (layer.mask != nil || layer.vectorMask != nil)
         return Group {
             if LayerThumbnails.hasPixels(layer), let img = t.content[layer.id] {
                 ZStack {
@@ -432,21 +506,38 @@ struct DocLayerRow: View {
             }
         }
         .overlay { if targeted { RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.5).padding(-2) } }
+        .contentShape(Rectangle())
         .onTapGesture(count: 2) {
             if case .image = layer.content { CameraRawWindow.open(layer: layer.id, in: doc) }
         }
-        .simultaneousGesture(TapGesture().onEnded { target(mask: false) })
+        .simultaneousGesture(TapGesture().onEnded { thumbTap(.content) })
         .help(layer.isGroup ? layer.name : thumbHelp)
     }
 
     private var thumbHelp: String {
-        if case .image = layer.content { return "Layer thumbnail (double-click: Camera Raw Filter)" }
-        return "Layer thumbnail"
+        if case .image = layer.content { return "Layer thumbnail (double-click: Camera Raw Filter, ⌘-click: load as selection)" }
+        return "Layer thumbnail (⌘-click: load as selection)"
+    }
+
+    /// The chain between thumbnails: the mask moves with the layer when linked. Click to toggle.
+    private func chain(_ linked: Bool, vector: Bool) -> some View {
+        Image(systemName: "link")
+            .font(.system(size: 8))
+            .foregroundStyle(Color(white: 0.7))
+            .opacity(linked ? 1 : 0.0001)
+            .frame(width: 10, height: 30)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                LayerClick.consume()
+                doc.toggleMaskLinked(layer.id, vector: vector)
+            }
+            .help(linked ? "Linked: the mask moves with the layer (click to unlink)" : "Unlinked: the mask stays put when the layer moves (click to link)")
     }
 
     private func maskThumbnail(_ m: LayerMask) -> some View {
         let t = LayerThumbnails.of(doc)
         let targeted = isActive && doc.targetsMask
+        let dragged = isDraggingMask == .some(false)
         return Group {
             if let img = t.masks[layer.id] {
                 Image(decorative: img, scale: 1).resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
@@ -463,19 +554,86 @@ struct DocLayerRow: View {
                 .frame(width: 30, height: 30)
             }
         }
-        .overlay { if !m.enabled { Image(systemName: "xmark").font(.system(size: 18, weight: .bold)).foregroundStyle(.red) } }
+        .overlay { if !m.enabled { DisabledMaskX() } }
         .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(white: 0.4), lineWidth: 0.5))
         .overlay { if targeted { RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.5).padding(-2) } }
-        .simultaneousGesture(TapGesture().onEnded { target(mask: true) })
-        .help("Layer mask (click to paint on the mask)")
+        .opacity(dragged ? 0.4 : 1)
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { thumbTap(.mask) })
+        .gesture(maskDragGesture(vector: false))
+        .help("Layer mask: click to paint on it · ⇧-click disable · ⌥-click view alone · ⌘-click load as selection · drag to another layer (⌥: copy)")
     }
 
-    /// Clicking a thumbnail targets the layer's pixels or its mask (a white frame shows which).
-    private func target(mask: Bool) {
-        let mods = LayerClick.modifiers
-        guard !mods.contains(.command), !mods.contains(.shift) else { return }
-        if doc.selectedLayerIDs != [layer.id] { doc.select([layer.id]) }
-        doc.targetsMask = mask && layer.mask != nil
+    private func vectorThumbnail(_ v: VectorMask) -> some View {
+        let t = LayerThumbnails.of(doc)
+        let targeted = isActive && doc.targetsVectorMask
+        let dragged = isDraggingMask == .some(true)
+        return Group {
+            if let img = t.vectors[layer.id] {
+                Image(decorative: img, scale: 1).resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
+                    .frame(width: 30, height: 30)
+                    .background(Color(white: 0.55))
+            } else {
+                RoundedRectangle(cornerRadius: 2).fill(Color(white: 0.55)).frame(width: 30, height: 30)
+            }
+        }
+        .overlay { if !v.enabled { DisabledMaskX() } }
+        .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(white: 0.4), lineWidth: 0.5))
+        .overlay { if targeted { RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.5).padding(-2) } }
+        .opacity(dragged ? 0.4 : 1)
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { thumbTap(.vector) })
+        .gesture(maskDragGesture(vector: true))
+        .help("Vector mask: ⇧-click disable · ⌘-click load as selection · drag to another layer (⌥: copy)")
+    }
+
+    @State private var isDraggingMask: Bool?
+
+    private func maskDragGesture(vector: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(LayersPanelBody.space))
+            .onChanged { g in isDraggingMask = vector; onMaskDrag(vector, g.location.y) }
+            .onEnded { _ in
+                isDraggingMask = nil
+                onMaskDrop(LayerClick.modifiers.contains(.option))
+            }
+    }
+
+    /// Photoshop's thumbnail clicks: plain targets; ⌘ (⇧ add, ⌥ subtract, ⇧⌥ intersect) loads a
+    /// selection; on masks ⇧ disables, ⌥ shows the mask alone and ⇧⌥ its red overlay.
+    private func thumbTap(_ part: LayerThumbPart) {
+        let m = LayerClick.modifiers
+        let id = layer.id
+        if m.contains(.command) {
+            LayerClick.consume()
+            doc.loadAsSelection(id, part: part, op: DocumentModel.selectionOp(m))
+            return
+        }
+        switch part {
+        case .content:
+            guard !m.contains(.shift), !m.contains(.option) else { return }     // the row's range click
+            doc.target(.content, of: id)
+        case .mask:
+            if m.contains(.shift) && m.contains(.option) {
+                LayerClick.consume()
+                doc.target(.mask, of: id)
+                doc.toggleMaskOverlay()
+            } else if m.contains(.shift) {
+                LayerClick.consume()
+                doc.toggleMaskEnabled(id)
+            } else if m.contains(.option) {
+                LayerClick.consume()
+                doc.toggleViewMaskOnly(id)
+            } else {
+                doc.target(.mask, of: id)
+            }
+        case .vector:
+            if m.contains(.shift) {
+                LayerClick.consume()
+                doc.toggleMaskEnabled(id, vector: true)
+            } else if !m.contains(.option) {
+                doc.target(.vector, of: id)
+            }
+        }
     }
 
     // MARK: Name
@@ -515,6 +673,19 @@ struct DocLayerRow: View {
     }
 }
 
+/// Photoshop's red X over a disabled mask's thumbnail.
+struct DisabledMaskX: View {
+    var body: some View {
+        Canvas { ctx, size in
+            var p = Path()
+            p.move(to: CGPoint(x: 2, y: 2)); p.addLine(to: CGPoint(x: size.width - 2, y: size.height - 2))
+            p.move(to: CGPoint(x: size.width - 2, y: 2)); p.addLine(to: CGPoint(x: 2, y: size.height - 2))
+            ctx.stroke(p, with: .color(Color(red: 0.9, green: 0.1, blue: 0.1)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 // MARK: - Context menu
 
 struct LayerContextMenu: View {
@@ -537,14 +708,23 @@ struct LayerContextMenu: View {
         if l?.isGroup == true { Button("Ungroup Layers", action: on { doc.ungroupSelected() }) }
         if l?.isBackground == true { Button("Layer from Background…", action: on { doc.convertBackground() }) }
         Divider()
-        if l?.mask == nil {
-            Button("Add Layer Mask", action: on { doc.addMask(revealAll: true) }).disabled(l?.isBackground == true)
-        } else {
+        if let m = l?.mask {
+            Button(m.enabled ? "Disable Layer Mask" : "Enable Layer Mask", action: on { doc.toggleMaskEnabled(layerID) })
+            Button(m.linked ? "Unlink Layer Mask" : "Link Layer Mask", action: on { doc.toggleMaskLinked(layerID) })
+            Button("Apply Layer Mask", action: on { doc.applyMask() }).disabled(l.map(DocumentMasks.canApply) != true)
             Button("Invert Layer Mask", action: on { doc.invertMask() })
             Button("Delete Layer Mask", action: on { doc.deleteMask() })
+        } else {
+            Button("Add Layer Mask", action: on { doc.addMask(revealAll: true) })
         }
-        Button(l?.clipped == true ? "Release Clipping Mask" : "Create Clipping Mask", action: on { doc.toggleClipping() })
-            .disabled(l?.isBackground == true || doc.document.location(of: layerID)?.index == 0)
+        if let v = l?.vectorMask {
+            Button(v.enabled ? "Disable Vector Mask" : "Enable Vector Mask", action: on { doc.toggleMaskEnabled(layerID, vector: true) })
+            Button("Delete Vector Mask", action: on { doc.deleteVectorMask() })
+        }
+        let ids = doc.selectedLayerIDs.contains(layerID) ? doc.selectedLayerIDs : [layerID]
+        Button(DocumentLayerOps.clippingReleases(ids, in: doc.document) ? "Release Clipping Mask" : "Create Clipping Mask",
+               action: on { doc.toggleClipping() })
+            .disabled(!DocumentLayerOps.canToggleClipping(ids, in: doc.document))
         Divider()
         let plan = doc.selectedLayerIDs.contains(layerID) ? doc.mergePlan : DocumentLayerOps.mergePlan([layerID], in: doc.document)
         Button(plan?.label ?? "Merge Down", action: on { doc.mergeDown() }).disabled(plan == nil)

@@ -12,7 +12,8 @@ import SwiftUI
         let scale = min((size.width - 60) / canvas.width, (size.height - 60) / canvas.height)
         let mapping = CanvasMapping(scale: scale, center: CGPoint(x: size.width / 2, y: size.height / 2), rotation: 0, canvasSize: canvas)
         let k = min(1, scale)
-        let composite = doc.renderer.cgImage(doc.renderer.render(doc.document, scale: k), colorSpace: doc.document.canvas.colorSpace)
+        let maskView = doc.maskToolState.viewMaskOnly ? doc.activeLayerID.flatMap { DocMaskEngine.greyMask($0, doc: doc.document, renderer: doc.renderer, scale: k) } : nil
+        let composite = maskView ?? doc.renderer.cgImage(doc.renderer.render(doc.document, scale: k), colorSpace: doc.document.canvas.colorSpace)
         let red = doc.maskToolState.showOverlay
             ? doc.activeLayerID.flatMap { DocMaskEngine.redOverlay($0, doc: doc.document, renderer: doc.renderer, scale: k) } : nil
         let handler = CanvasTools.handler(for: session.tool, doc: doc)
