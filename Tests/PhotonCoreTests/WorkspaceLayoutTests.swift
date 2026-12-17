@@ -32,7 +32,7 @@ struct WorkspaceLayoutTests {
         #expect(classic.left.panels.isEmpty && !classic.left.visible)
         // Photoshop: tool bar, Properties + Layers + Adjustments + History, no filmstrip
         let ps = WorkspaceLayout.builtIn(.photoshop, "Essentials")!
-        #expect(ps.right.panels == [P.properties, P.layers, P.adjustments, P.paths, P.character, P.paragraph, P.patterns, P.history])
+        #expect(ps.right.panels == [P.properties, P.layers, P.adjustments, P.paths, P.character, P.paragraph, P.patterns, P.styles, P.history])
         #expect(ps.toolBarVisible && !ps.filmstripVisible)
         // Minimal: histogram and Basic, no filmstrip
         let minimal = WorkspaceLayout.builtIn(.lightroom, "Minimal")!
@@ -41,7 +41,7 @@ struct WorkspaceLayoutTests {
     }
 
     @Test func photoshopModeHasNoLightroomPanels() {
-        #expect(Set(PanelID.photoshop) == [P.histogram, P.properties, P.layers, P.adjustments, P.paths, P.character, P.paragraph, P.patterns, P.history, P.info, P.actions])
+        #expect(Set(PanelID.photoshop) == [P.histogram, P.properties, P.layers, P.adjustments, P.paths, P.character, P.paragraph, P.patterns, P.styles, P.history, P.info, P.actions])
         for b in WorkspaceLayout.builtIns where b.mode == .photoshop {
             let ids = b.layout.left.panels + b.layout.right.panels + b.layout.floating.map(\.id) + b.layout.closed
             #expect(ids.allSatisfy { PanelID.photoshop.contains($0) }, "\(b.name)")

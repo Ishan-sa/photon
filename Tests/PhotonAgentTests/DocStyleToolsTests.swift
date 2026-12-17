@@ -47,7 +47,8 @@ import Testing
                                                          "set": ["size": 6, "technique": "chisel-hard"]])
         #expect(r["styles"]?.array?.last?["technique"] == "chiselHard")
 
-        await #expect(throws: AgentError.self) { try await cli(["doc", "style", url.path, "Box", "add", "satin"]) }
+        r = try await cli(["doc", "style", url.path, "Box", "add", "satin"])
+        #expect(r["styles"]?.array?.last?["kind"] == "satin")
         await #expect(throws: AgentError.self) { try await cli(["doc", "style", url.path, "Box", "add", "stroke", "wobble=3"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "style", url.path, "Box", "remove", "inner-glow"]) }
 
