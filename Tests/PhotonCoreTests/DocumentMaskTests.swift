@@ -149,20 +149,36 @@ struct DocumentMaskTests {
         #expect(sample(img2, CGPoint(x: 597, y: 200), canvasHeight: 400) < 0.05)
     }
 
-    @Test func removeFillsComeFromThePackage() throws {
+    @Test func frozenMasksAndRemoveFillsRenderThroughTheCompositor() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fill-\(UUID().uuidString).photon")
         defer { try? FileManager.default.removeItem(at: dir) }
         let pkg = DocumentPackage(directory: dir)
+        let canvas = DocCanvas(width: 100, height: 100)
+        // a frozen mask: the left half revealed
+        let half = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 32, height: 64))
+            .composited(over: CIImage(color: .black)).cropped(to: CGRect(x: 0, y: 0, width: 64, height: 64))
+        let id = try pkg.freezeMask(half)
+        var inv = DocLayer(.adjustment(.invert))
+        inv.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .raster(id: id))]))
+        // a Remove fill in the top right
         let red = TestImages.cgImage(10, 10) { _, _ in (255, 0, 0) }
         let file = try pkg.addAsset(image: red)
-        let r = Retouch(strokes: [], fills: [FillPatch(file: file, x: 0.5, y: 0, w: 0.5, h: 0.5, engine: "test")])
-        let base = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(x: 0, y: 0, width: 100, height: 100))
-        let out = r.apply(to: base, package: pkg)
+        let retouch = DocLayer(.adjustment(.retouch(Retouch(strokes: [], fills: [FillPatch(file: file, x: 0.5, y: 0, w: 0.5, h: 0.5, engine: "test")]))))
+        let doc = PhotonDocument(canvas: canvas, layers: [DocLayer(.fill(FillContent(.solid(RGB(0, 0, 0))))), inv, retouch])
+        let r = DocumentRenderer(package: pkg)
+        let m = try #require(r.maskImage(inv.id, in: doc, scale: 1))
+        #expect(sample(m, CGPoint(x: 20, y: 50), canvasHeight: 100) > 0.95)
+        #expect(sample(m, CGPoint(x: 80, y: 50), canvasHeight: 100) < 0.05)
+        let out = r.render(doc, scale: 1)
         var px = [UInt8](repeating: 0, count: 4)
         let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
-        TestImages.ctx.render(out, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 75, y: 75, width: 1, height: 1), format: .RGBA8, colorSpace: srgb)
-        #expect(px[0] > 200 && px[2] < 50)          // top right: the fill
-        TestImages.ctx.render(out, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 25, y: 25, width: 1, height: 1), format: .RGBA8, colorSpace: srgb)
-        #expect(px[2] > 200 && px[0] < 50)          // bottom left: untouched
+        func at(_ x: CGFloat, _ y: CGFloat) -> [UInt8] {
+            DocumentRenderer.context.render(out, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: x, y: 100 - y - 1, width: 1, height: 1),
+                                            format: .RGBA8, colorSpace: srgb)
+            return px
+        }
+        #expect(at(20, 80)[0] > 240)                          // inverted black, where the mask reveals
+        #expect(at(80, 80)[0] < 15)                           // left black where it hides
+        #expect(at(75, 25)[0] > 200 && at(75, 25)[1] < 50)    // the fill
     }
 }

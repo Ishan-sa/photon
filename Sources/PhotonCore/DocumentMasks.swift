@@ -24,8 +24,16 @@ public struct DocumentMaskSpace: Equatable, Sendable {
     /// The space `layer`'s mask lives in; `linked` overrides the mask's own switch (erase
     /// strokes always use the content).
     public init(layer: DocLayer, canvas: DocCanvas, linked: Bool? = nil) {
+        self.init(layer: layer, canvas: canvas, content: layer.contentSize(canvas: canvas), linked: linked)
+    }
+
+    /// As above, measuring the content like the compositor does (point text, shapes).
+    public init(layer: DocLayer, in doc: PhotonDocument, linked: Bool? = nil) {
+        self.init(layer: layer, canvas: doc.canvas, content: DocumentRenderer.contentSize(of: layer, in: doc), linked: linked)
+    }
+
+    init(layer: DocLayer, canvas: DocCanvas, content: CGSize, linked: Bool?) {
         let link = linked ?? layer.mask?.linked ?? true
-        let content = layer.contentSize(canvas: canvas)
         if link, let t = layer.content.transform, content.width > 1, content.height > 1 {
             self.init(size: content, toCanvas: t.affine(content: content), isCanvas: false)
         } else {
