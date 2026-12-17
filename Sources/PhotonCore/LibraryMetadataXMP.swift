@@ -43,12 +43,25 @@ public enum LibraryMetadataXMP {
     static func values(_ meta: CGImageMetadata) -> LibraryMetadata? {
         let rating = CGImageMetadataCopyStringValueWithPath(meta, nil, "xmp:Rating" as CFString) as String?
         let label = CGImageMetadataCopyStringValueWithPath(meta, nil, "xmp:Label" as CFString) as String?
-        guard rating != nil || label != nil else { return nil }
-        var m = LibraryMetadata(label: ColorLabel(xmp: label))
+        let keywords = subjects(meta)
+        guard rating != nil || label != nil || !keywords.isEmpty else { return nil }
+        var m = LibraryMetadata(label: ColorLabel(xmp: label), keywords: keywords)
         if let r = rating.flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }) {
             if r < 0 { m.flag = .reject } else { m.rating = Int(r.rounded()) }
         }
         return m
+    }
+
+    /// The keywords Lightroom and Bridge write (`dc:subject`, a bag of strings).
+    static func subjects(_ meta: CGImageMetadata) -> [String] {
+        guard let tag = CGImageMetadataCopyTagWithPath(meta, nil, "dc:subject" as CFString),
+              let value = CGImageMetadataTagCopyValue(tag) else { return [] }
+        if let list = value as? [CGImageMetadataTag] {
+            return list.compactMap { CGImageMetadataTagCopyValue($0) as? String }
+        }
+        if let list = value as? [String] { return list }
+        if let one = value as? String { return [one] }
+        return []
     }
 
     /// Writes the rating and label into the RAW's existing `.xmp` sidecar. Does nothing (false)

@@ -35,37 +35,119 @@ public enum ColorLabel: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// A photo's (or virtual copy's) library metadata: star rating, pick flag and colour label. Kept in
-/// the sidecar's own `metadata` object, never in the edit settings, so presets, Copy/Paste Settings,
-/// Sync and snapshots never carry it.
+/// A photo's (or virtual copy's) library metadata: star rating, pick flag, colour label, keywords,
+/// Quick Collection membership and stack. Kept in the sidecar's own `metadata` object, never in the
+/// edit settings, so presets, Copy/Paste Settings, Sync and snapshots never carry it.
 public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
     public var rating: Int { didSet { rating = Self.clamp(rating) } }
     public var flag: PhotoFlag
     public var label: ColorLabel
+    /// Keywords, in the order they were added (no duplicates, case-insensitively).
+    public var keywords: [String] { didSet { keywords = Self.cleanKeywords(keywords) } }
+    /// In the folder's Quick Collection (B).
+    public var quick: Bool
+    /// The stack this photo belongs to (⌘G).
+    public var stack: PhotoStack?
 
-    public init(rating: Int = 0, flag: PhotoFlag = .none, label: ColorLabel = .none) {
+    public init(rating: Int = 0, flag: PhotoFlag = .none, label: ColorLabel = .none,
+                keywords: [String] = [], quick: Bool = false, stack: PhotoStack? = nil) {
         self.rating = Self.clamp(rating); self.flag = flag; self.label = label
+        self.keywords = Self.cleanKeywords(keywords); self.quick = quick; self.stack = stack
     }
 
     public static func clamp(_ r: Int) -> Int { min(max(r, 0), 5) }
 
-    /// No rating, no flag, no label.
-    public var isEmpty: Bool { rating == 0 && flag == .none && label == .none }
+    /// Trimmed, empty ones dropped, the first spelling of each kept (case-insensitively).
+    public static func cleanKeywords(_ list: [String]) -> [String] {
+        var seen = Set<String>(), out: [String] = []
+        for k in list {
+            let t = k.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty, seen.insert(t.lowercased()).inserted else { continue }
+            out.append(t)
+        }
+        return out
+    }
 
-    private enum CodingKeys: String, CodingKey { case rating, flag, label }
+    /// "sunset, beach; Dubai" → ["sunset", "beach", "Dubai"] (Lightroom takes commas; semicolons too).
+    public static func parseKeywords(_ text: String) -> [String] {
+        cleanKeywords(text.components(separatedBy: CharacterSet(charactersIn: ",;\n")))
+    }
+
+    /// No rating, flag, label, keywords, Quick Collection or stack.
+    public var isEmpty: Bool { rating == 0 && flag == .none && label == .none && keywords.isEmpty && !quick && stack == nil }
+
+    private enum CodingKeys: String, CodingKey { case rating, flag, label, keywords, quick, stack }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         rating = Self.clamp((try? c.decodeIfPresent(Int.self, forKey: .rating)) ?? (try? c.decodeIfPresent(Double.self, forKey: .rating)).map { Int($0) } ?? 0)
         flag = (try? c.decodeIfPresent(PhotoFlag.self, forKey: .flag)) ?? .none
         label = (try? c.decodeIfPresent(ColorLabel.self, forKey: .label)) ?? .none
+        keywords = Self.cleanKeywords((try? c.decodeIfPresent([String].self, forKey: .keywords)) ?? [])
+        quick = (try? c.decodeIfPresent(Bool.self, forKey: .quick)) ?? false
+        stack = (try? c.decodeIfPresent(PhotoStack.self, forKey: .stack)) ?? nil
     }
 
+    /// The newer fields are only written when set, so older sidecars stay as they were.
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(rating, forKey: .rating)
         try c.encode(flag, forKey: .flag)
         try c.encode(label, forKey: .label)
+        if !keywords.isEmpty { try c.encode(keywords, forKey: .keywords) }
+        if quick { try c.encode(quick, forKey: .quick) }
+        try c.encodeIfPresent(stack, forKey: .stack)
+    }
+}
+
+/// Lightroom's stacks: photos grouped under a top photo, shown as one when collapsed (S).
+public struct PhotoStack: Codable, Equatable, Hashable, Sendable {
+    public var id: String
+    /// The photo shown when the stack is collapsed.
+    public var top: Bool
+    public var collapsed: Bool
+
+    public init(id: String = UUID().uuidString, top: Bool = false, collapsed: Bool = true) {
+        self.id = id; self.top = top; self.collapsed = collapsed
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, top, collapsed }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        top = (try? c.decodeIfPresent(Bool.self, forKey: .top)) ?? false
+        collapsed = (try? c.decodeIfPresent(Bool.self, forKey: .collapsed)) ?? false
+    }
+}
+
+/// Stacks over a list of photos in filmstrip order.
+public enum StackLayout {
+    /// The photos a collapsed stack hides: every member but its top (the first member when none is
+    /// marked top). Expanded stacks hide nothing.
+    public static func hidden<ID: Hashable>(_ items: [(id: ID, stack: PhotoStack?)]) -> Set<ID> {
+        var byStack: [String: [(ID, PhotoStack)]] = [:]
+        for (id, s) in items { if let s { byStack[s.id, default: []].append((id, s)) } }
+        var out = Set<ID>()
+        for (_, members) in byStack where members.count > 1 {
+            guard members.contains(where: { $0.1.collapsed }) else { continue }
+            let top = members.first(where: { $0.1.top })?.0 ?? members[0].0
+            for (id, _) in members where id != top { out.insert(id) }
+        }
+        return out
+    }
+
+    /// Each photo's place in its stack: (1-based position with the top first, count). Photos alone
+    /// in a "stack" (the others removed) count as unstacked.
+    public static func positions<ID: Hashable>(_ items: [(id: ID, stack: PhotoStack?)]) -> [ID: (index: Int, count: Int)] {
+        var byStack: [String: [(ID, PhotoStack)]] = [:]
+        for (id, s) in items { if let s { byStack[s.id, default: []].append((id, s)) } }
+        var out: [ID: (Int, Int)] = [:]
+        for (_, members) in byStack where members.count > 1 {
+            let ordered = members.filter { $0.1.top } + members.filter { !$0.1.top }
+            for (i, m) in ordered.enumerated() { out[m.0] = (i + 1, ordered.count) }
+        }
+        return out
     }
 }
 
@@ -81,6 +163,12 @@ public enum LibraryEdit: Equatable, Sendable {
     case label(ColorLabel)
     /// 6–9: set the label, or clear it when every target already has it (Lightroom toggles).
     case toggleLabel(ColorLabel)
+    /// B: add to the Quick Collection, or take out when every target is already in it.
+    case toggleQuickCollection
+    /// ⌘K: add keywords (kept once each).
+    case addKeywords([String])
+    /// ⇧⌘K: replace the keywords.
+    case setKeywords([String])
 
     /// The metadata after this change. `all` is every target's metadata, for the toggles.
     public func apply(to m: LibraryMetadata, all: [LibraryMetadata] = []) -> LibraryMetadata {
@@ -95,6 +183,9 @@ public enum LibraryEdit: Equatable, Sendable {
         case .togglePick: m.flag = m.flag == .pick ? .none : .pick
         case .label(let l): m.label = l
         case .toggleLabel(let l): m.label = (all.isEmpty ? [m] : all).allSatisfy { $0.label == l } ? .none : l
+        case .toggleQuickCollection: m.quick = !(all.isEmpty ? [m] : all).allSatisfy(\.quick)
+        case .addKeywords(let k): m.keywords += k
+        case .setKeywords(let k): m.keywords = k
         }
         return m
     }
@@ -160,6 +251,12 @@ public enum LibraryEdit: Equatable, Sendable {
             }
         case .label, .toggleLabel:
             text = result.label == .none ? "Color label removed" : "Color label set to \(result.label.label)"
+        case .toggleQuickCollection:
+            text = result.quick ? "Added to Quick Collection" : "Removed from Quick Collection"
+        case .addKeywords(let k):
+            text = k.isEmpty ? "No keywords added" : "Keyword\(k.count == 1 ? "" : "s") added: \(k.joined(separator: ", "))"
+        case .setKeywords:
+            text = result.keywords.isEmpty ? "Keywords removed" : "Keywords set: \(result.keywords.joined(separator: ", "))"
         }
         return count > 1 ? "\(text) (\(count) photos)" : text
     }
@@ -242,6 +339,7 @@ public struct LibraryFilter: Codable, Equatable, Hashable, Sendable {
         var names = [item.id.lastPathComponent]
         if let c = item.companion { names.append(c.lastPathComponent) }
         if let l = item.copyLabel { names.append(l) }
+        names += m.keywords                       // the text also finds keywords (Lightroom's searchable fields)
         return matches(m, kinds: PhotoKind.of(item), names: names)
     }
 
