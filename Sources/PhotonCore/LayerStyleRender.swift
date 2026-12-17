@@ -159,7 +159,7 @@ extension DocumentRenderPass {
         if !readsBelow {
             var h = Hasher()
             cache.hashContent(l, into: &h)
-            h.combine(l.mask); h.combine(l.vectorMask); h.combine(s); h.combine(doc.canvas); h.combine(l.fill)
+            h.combine(l.mask); h.combine(l.vectorMask); h.combine(s); h.combine(doc.canvas); h.combine(l.fill >= 1)   // outside stroke and knockout differ below 100%
             alphaKey = h.finalize()
         }
 
