@@ -549,7 +549,9 @@ final class LibraryModel {
     func refreshVirtualCopies() {
         guard folder != nil else { return }
         let masters = Set(items.filter { !$0.isVirtualCopy }.map { $0.master.standardizedFileURL.path })
-        let parents = Set(items.map { $0.master.deletingLastPathComponent().standardizedFileURL })
+        // scan the folders as the items spell them: standardizing turns /private/tmp into /tmp, and
+        // copies scanned under the other spelling would look new and appear twice
+        let parents = Set(items.map { $0.master.deletingLastPathComponent() })
         var onDisk: [PhotoItem] = []
         for p in parents { onDisk += ((try? PhotoScanner.scan(p, virtualCopies: true)) ?? []) }
         onDisk = onDisk.filter { masters.contains($0.master.standardizedFileURL.path) }
