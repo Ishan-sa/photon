@@ -10,6 +10,7 @@ import PhotonCore
 ///   --lr-filter-kind raw[,virtualCopy]  --lr-filter-text IMG  --lr-filters-off  --lr-clear-filter
 ///   --lr-focus-search            ⌘F (cursor in the file name field)
 ///   --lr-toast-snapshot out.png  a snapshot right after the keys, while the message is up
+///   --lr-wait ms                 wait before reporting (to see changes photon-cli makes meanwhile)
 enum LibraryHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
         func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
@@ -50,7 +51,7 @@ enum LibraryHarness {
         if a.contains("--lr-filters-off") { model.toggleFilters() }
         if a.contains("--lr-focus-search") { model.catalog.focusSearch += 1 }
 
-        try? await Task.sleep(for: .milliseconds(300))
+        try? await Task.sleep(for: .milliseconds(300 + (value("--lr-wait").flatMap(Int.init) ?? 0)))
         let c = model.catalog
         print("library: filter \(c.filtersEnabled ? "on" : "off"): \(c.filter.summary); showing \(model.visibleItems.count) of \(model.items.count);",
               "current:", model.current?.id.lastPathComponent ?? "none", "selected:", model.selection.count, "toast:", c.toast?.text ?? "-")

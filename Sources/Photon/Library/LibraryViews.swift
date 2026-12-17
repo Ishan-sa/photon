@@ -52,27 +52,31 @@ struct LibraryToastView: View {
 struct LibraryBadges: ViewModifier {
     let metadata: LibraryMetadata
     let compact: Bool
+    /// The stars move right, out of the way of a virtual copy's corner badge.
+    var starsTrailing = false
 
     func body(content: Content) -> some View {
         content
             .opacity(metadata.flag == .reject ? 0.35 : 1)
             .overlay(alignment: .topLeading) {
                 if metadata.flag != .none {
-                    Image(systemName: metadata.flag.symbol)
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(metadata.flag == .pick ? Color.white : Color(white: 0.85))
+                    // pick: a white flag; rejected: Lightroom's black badge with a cross
+                    Image(systemName: metadata.flag == .pick ? "flag.fill" : "xmark")
+                        .font(.system(size: 8, weight: .heavy))
+                        .foregroundStyle(metadata.flag == .pick ? Color.white : Color(red: 1, green: 0.45, blue: 0.4))
+                        .frame(width: 9, height: 9)
                         .padding(3)
-                        .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 3))
+                        .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 3))
                         .padding(3)
                         .help(metadata.flag.label)
                 }
             }
-            .overlay(alignment: .bottom) {
+            .overlay(alignment: starsTrailing ? .bottomTrailing : .bottom) {
                 if metadata.rating > 0 {
                     StarsView(rating: metadata.rating, size: compact ? 6 : 7)
                         .padding(.horizontal, 4).padding(.vertical, 2)
                         .background(Color.black.opacity(0.55), in: Capsule())
-                        .padding(.bottom, 3)
+                        .padding(.bottom, 3).padding(.trailing, starsTrailing ? 3 : 0)
                 }
             }
             .overlay(alignment: .bottom) {

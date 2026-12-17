@@ -160,7 +160,7 @@ private struct Thumb: View {
                     }
                 }
                 .frame(width: size.width, height: size.height)
-                .modifier(LibraryBadges(metadata: metadata, compact: !showsName))
+                .modifier(LibraryBadges(metadata: metadata, compact: !showsName, starsTrailing: item.isVirtualCopy))
                 if let badge = item.badge {
                     Text(badge).font(.system(size: 8, weight: .bold)).padding(.horizontal, 4).padding(.vertical, 1)
                         .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 3)).foregroundStyle(.white)

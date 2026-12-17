@@ -35,13 +35,18 @@ extension LibraryModel {
     }
 
     /// After the filter or a photo's metadata changed: hidden photos leave the selection, and if
-    /// the current one is hidden the next shown photo (or the one before) takes its place.
+    /// the current one is hidden the next shown photo (or the one before) takes its place. With no
+    /// current photo (the filter showed none), the first shown one becomes current.
     func keepCurrentVisible(order: [URL]? = nil) {
         let shown = visibleItems.map(\.id)
         let set = Set(shown)
         let kept = selection.filter(set.contains)
         if kept != selection { selection = kept }
-        guard let cur = currentID, !set.contains(cur) else { return }
+        guard let cur = currentID else {
+            if let first = shown.first { select(first) }          // the filter showed nothing before
+            return
+        }
+        guard !set.contains(cur) else { return }
         let all = order ?? items.map(\.id)
         let next: URL? = all.firstIndex(of: cur).flatMap { i in
             all[(i + 1)...].first(where: set.contains) ?? all[..<i].reversed().first(where: set.contains)
