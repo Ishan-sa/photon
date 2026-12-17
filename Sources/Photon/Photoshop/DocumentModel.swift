@@ -75,8 +75,11 @@ final class DocumentModel: Identifiable {
         self.activeLayerID = document.layers.last?.id
     }
 
+    /// The name shown until the first save (New Document's name, "Untitled-1"…).
+    var untitledName = "Untitled"
+
     var title: String {
-        fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
+        fileURL?.deletingPathExtension().lastPathComponent ?? untitledName
     }
 
     var activeLayer: DocLayer? { activeLayerID.flatMap { document.layer($0) } }

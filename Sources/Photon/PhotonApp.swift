@@ -24,6 +24,7 @@ struct PhotonApp: App {
                     } else if !Debug.run(model) {
                         model.reopenLast()
                     }
+                    DispatchQueue.main.async { DocumentSession.shared.offerRecovery() }
                 }
         }
         .defaultSize(width: 1440, height: 900)
@@ -42,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var pendingURLs: [URL] = []
 
     @MainActor func application(_ application: NSApplication, open urls: [URL]) {
+        let urls = DocumentSession.shared.takeOpened(urls)          // .photon documents (and photos in Photoshop mode)
+        guard !urls.isEmpty else { return }
         if let model = AppDelegate.model { model.open(urls: urls) } else { AppDelegate.pendingURLs += urls }
     }
 
@@ -104,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         WorkspaceController.shared.saveNow()
+        guard DocumentSession.shared.closeAllForQuit() else { return .terminateCancel }
         guard let model = AppDelegate.model else { return .terminateNow }
         model.flushSaves()
         guard model.hasUnsavedEdits else { return .terminateNow }
