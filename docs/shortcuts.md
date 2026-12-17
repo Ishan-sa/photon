@@ -333,3 +333,16 @@ Keys in Lightroom mode never fire in Photoshop mode, and vice versa.
 | ⌥-drag | Duplicate and move |
 | ⌘-click | Auto-select toggle |
 | ⇧-drag | Constrain |
+
+### Type (while editing)
+| Keys | Action |
+|---|---|
+| ⇧⌘L / ⇧⌘C / ⇧⌘R | Align left / center / right (the paragraphs the caret or selection touches) |
+| ⇧⌘J | Justify last left |
+| ⇧⌘F | Justify all |
+| ⇧⌘> / ⇧⌘< | Font size +2 / −2 pt |
+| ⇧⌘K / ⇧⌘H | All caps / small caps |
+| ⇧⌘U / ⇧⌘/ | Underline / strikethrough |
+| ⇧⌘B / ⇧⌘I | Faux bold / faux italic |
+| ⌥← / ⌥→ | Tracking −20 / +20 (selected characters) |
+| ⌥↑ / ⌥↓ | Leading −2 / +2 pt |

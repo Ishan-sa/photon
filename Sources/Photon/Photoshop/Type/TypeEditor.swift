@@ -735,7 +735,7 @@ final class TypeEditor: NSObject {
         case "k": let v = !first.allCaps; applyCharacter("Character") { $0.allCaps = v }
         case "h": let v = !first.smallCaps; applyCharacter("Character") { $0.smallCaps = v }
         case "u": let v = !first.underline; applyCharacter("Character") { $0.underline = v }
-        case "/": let v = !first.strikethrough; applyCharacter("Character") { $0.strikethrough = v }
+        case "/", "?": let v = !first.strikethrough; applyCharacter("Character") { $0.strikethrough = v }
         case "b": let v = !first.fauxBold; applyCharacter("Character") { $0.fauxBold = v }
         case "i": let v = !first.fauxItalic; applyCharacter("Character") { $0.fauxItalic = v }
         default: return false
