@@ -340,11 +340,19 @@ struct GradientBar: View {
 // MARK: - Curves
 
 /// Photoshop-style curve: click adds a point, drag moves it, dragging off the box removes it.
+/// In Photos mode, Lightroom's too: a double-click deletes a point, ⌥-drag moves it finely, and the
+/// right-click menu has Delete Control Point, Flatten Curve and the Point Curve presets.
 struct CurveEditor: View {
     let gesture: EditGesture
     let points: Binding<[CurvePoint]>
     var tint: Color = .white
     @State private var dragging: Int?
+    /// The pointer at the last drag event (⌥ moves the point by a quarter of each step).
+    @State private var lastLocation: CGPoint?
+    /// A double-click deleted a point: the rest of that press does nothing.
+    @State private var consumed = false
+
+    private var lightroom: Bool { WorkspaceController.shared.mode == .lightroom }
 
     init(gesture: EditGesture, points: Binding<[CurvePoint]>, tint: Color = .white) {
         self.gesture = gesture; self.points = points; self.tint = tint
@@ -387,9 +395,34 @@ struct CurveEditor: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in drag(v, side: side) }
-                .onEnded { _ in dragging = nil; gesture.end() })
+                .onEnded { _ in
+                    dragging = nil; lastLocation = nil
+                    if consumed { consumed = false } else { gesture.end() }
+                })
+            .overlay { if lightroom { ContextMenuCatcher { p in menu(at: p, side: side) } } }
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+
+    /// Lightroom's right-click on the curve.
+    func menu(at p: CGPoint, side: Double) -> [LRMenuItem] {
+        let pts = points.wrappedValue.sorted { $0.x < $1.x }
+        var items: [LRMenuItem] = []
+        if let i = CurveEditing.pointIndex(near: p, in: pts, side: side), CurveEditing.canRemove(i, from: pts) {
+            items += [.action("Delete Control Point") { set(CurveEditing.removing(i, from: pts)) }, .divider]
+        }
+        items.append(.action("Flatten Curve", enabled: !ToneCurve.isIdentity(pts)) { set(CurveEditing.linear) })
+        items.append(.divider)
+        let current = CurveEditing.presetName(pts)
+        items += CurveEditing.presets.map { preset in .action(preset.name, checked: current == preset.name) { set(preset.points) } }
+        return items
+    }
+
+    /// A one-step change to the points (a menu command).
+    private func set(_ pts: [CurvePoint]) {
+        gesture.begin()
+        points.wrappedValue = pts
+        gesture.end()
     }
 
     private func view(_ p: CurvePoint, _ s: CGFloat) -> CGPoint {
@@ -397,7 +430,15 @@ struct CurveEditor: View {
     }
 
     private func drag(_ v: DragGesture.Value, side s: CGFloat) {
+        if consumed { return }
         var pts = points.wrappedValue.sorted { $0.x < $1.x }
+        if dragging == nil, lightroom, NSApp.currentEvent?.clickCount == 2,
+           let i = CurveEditing.pointIndex(near: v.startLocation, in: pts, side: s), CurveEditing.canRemove(i, from: pts) {
+            // Lightroom: a double-click on a point deletes it
+            consumed = true
+            set(CurveEditing.removing(i, from: pts))
+            return
+        }
         if dragging == nil {
             gesture.begin()
             if let i = pts.indices.min(by: { hypot(view(pts[$0], s).x - v.startLocation.x, view(pts[$0], s).y - v.startLocation.y)
@@ -421,8 +462,17 @@ struct CurveEditor: View {
             return
         }
         let lo = i > 0 ? pts[i - 1].x + 1 : 0, hi = i < pts.count - 1 ? pts[i + 1].x - 1 : 255
-        pts[i].x = min(max(Double(v.location.x / s) * 255, lo), hi)
-        pts[i].y = min(max((1 - Double(v.location.y / s)) * 255, 0), 255)
+        let fine = (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.option)
+        if fine, let last = lastLocation {
+            // ⌥-drag: a quarter of the pointer's movement, for fine adjustments
+            let p = CurveEditing.fineMove(pts[i], by: CGSize(width: v.location.x - last.x, height: v.location.y - last.y), side: s)
+            pts[i].x = min(max(p.x, lo), hi)
+            pts[i].y = min(max(p.y, 0), 255)
+        } else if !fine {
+            pts[i].x = min(max(Double(v.location.x / s) * 255, lo), hi)
+            pts[i].y = min(max((1 - Double(v.location.y / s)) * 255, 0), 255)
+        }
+        lastLocation = v.location
         points.wrappedValue = pts
     }
 }

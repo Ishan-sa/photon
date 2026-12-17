@@ -1,5 +1,6 @@
 import AppKit
 import PhotonCore
+import SwiftUI
 
 /// Harness flags for Photos mode's mouse behaviour (docs/photos-mode-interaction-audit.md):
 ///   --lr-context-menu grid|filmstrip|loupe|background|preset:<name>|snapshot|history|layer|histogram|curve|panel:<id>
@@ -16,6 +17,12 @@ enum LRMouseHarness {
         func value(_ flag: String) -> String? { values(flag).first }
         guard a.contains(where: { $0.hasPrefix("--lr-") }) else { return }
         try? await Task.sleep(for: .milliseconds(300))
+        // --lr-default key=int : an app setting (a panel's tab) before anything else
+        for kv in values("--lr-default") {
+            let p = kv.split(separator: "=").map(String.init)
+            if p.count == 2, let n = Int(p[1]) { UserDefaults.standard.set(n, forKey: p[0]) }
+        }
+        if a.contains("--lr-print-curve") { print("rgb curve:", model.edit.toneCurve.rgb.map { "\(Int($0.x)),\(Int($0.y))" }) }
 
         for target in values("--lr-context-menu") {
             print("context menu \(target):")
@@ -47,6 +54,7 @@ enum LRMouseHarness {
             try? await Task.sleep(for: .milliseconds(700))
             print("after click \(spec):", LibraryHarness.state(model))
         }
+        if a.contains("--lr-print-curve") { print("rgb curve after:", model.edit.toneCurve.rgb.map { "\(Int($0.x)),\(Int($0.y))" }) }
         if a.contains("--lr-print-collapsed") {
             let l = WorkspaceController.shared.layout
             print("collapsed right:", l.right.panels.filter { l.collapsed.contains($0) }, "solo:", PanelHeaderMenu.isSolo(.right))
@@ -90,6 +98,11 @@ enum LRMouseHarness {
             guard let l = m.selectedLayer ?? m.edit.layers.last else { return [] }
             return LRContextMenu.layer(m, l, rename: { print("layer rename asks for a name") })
         case "histogram": return LRContextMenu.histogram(m)
+        case "curve":
+            // curve[:x,y] on the RGB point curve, as if it were 200 points wide
+            let n = parts.count > 1 ? parts[1].split(separator: ",").compactMap { Double($0) } : []
+            let pts = Binding(get: { m.edit.toneCurve.rgb }, set: { v in var e = m.edit; e.toneCurve.rgb = v; m.edit = e })
+            return CurveEditor(model: m, points: pts).menu(at: n.count == 2 ? CGPoint(x: n[0], y: n[1]) : .zero, side: 200)
         case "panel":
             let id = parts.count > 1 ? parts[1] : PanelID.basic
             guard case .docked(let side, _) = WorkspaceController.shared.layout.placement(of: id) else { return [] }

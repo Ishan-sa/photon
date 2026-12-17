@@ -424,3 +424,34 @@ enum LRMenuNS {
         @objc func fire() { MainActor.assumeIsolated { run() } }
     }
 }
+
+/// An invisible AppKit view over a SwiftUI view that answers right-clicks and ⌃-clicks only, with
+/// a menu built for where the click landed (a curve point, a histogram region). Every other click
+/// goes through to the view underneath.
+struct ContextMenuCatcher: NSViewRepresentable {
+    /// The menu for a click at this point (top-left origin, in the view's points); nil: none here.
+    let items: @MainActor (CGPoint) -> [LRMenuItem]?
+
+    func makeNSView(context: Context) -> CatcherView { CatcherView() }
+    func updateNSView(_ v: CatcherView, context: Context) { v.items = items }
+
+    final class CatcherView: NSView {
+        var items: (@MainActor (CGPoint) -> [LRMenuItem]?)?
+        override var isFlipped: Bool { true }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard LRMouse.isContextClick(NSApp.currentEvent) else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let p = convert(event.locationInWindow, from: nil)
+            guard let list = items?(CGPoint(x: p.x, y: p.y)), !list.isEmpty else { return nil }
+            return LRMenuNS.menu(list)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            if let m = menu(for: event) { NSMenu.popUpContextMenu(m, with: event, for: self) }
+        }
+    }
+}

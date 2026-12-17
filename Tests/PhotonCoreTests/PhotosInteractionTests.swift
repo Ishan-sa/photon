@@ -88,4 +88,33 @@ import Testing
         l.soloExpand("nowhere")                      // not docked: nothing changes
         #expect(l.collapsed == ["basic", "effects"])
     }
+
+    // MARK: Tone curve points
+
+    @Test func pointsAreFoundNearThePointerAndEndsNeverGo() {
+        let pts = [CurvePoint(0, 0), CurvePoint(64, 50), CurvePoint(192, 210), CurvePoint(255, 255)]
+        // a 255-point square: view x = curve x, view y = 255 - curve y
+        #expect(CurveEditing.pointIndex(near: CGPoint(x: 66, y: 203), in: pts, side: 255) == 1)
+        #expect(CurveEditing.pointIndex(near: CGPoint(x: 120, y: 120), in: pts, side: 255) == nil)
+        #expect(CurveEditing.removing(1, from: pts) == [CurvePoint(0, 0), CurvePoint(192, 210), CurvePoint(255, 255)])
+        #expect(CurveEditing.removing(0, from: pts) == pts)
+        #expect(CurveEditing.removing(3, from: pts) == pts)
+        #expect(!CurveEditing.canRemove(1, from: [CurvePoint(0, 0), CurvePoint(255, 255)]))
+    }
+
+    @Test func optionDragMovesAQuarterOfThePointer() {
+        let p = CurveEditing.fineMove(CurvePoint(100, 100), by: CGSize(width: 40, height: -20), side: 255)
+        #expect(abs(p.x - 110) < 1e-9 && abs(p.y - 105) < 1e-9)
+    }
+
+    @Test func pointCurvePresetsAreRecognised() {
+        #expect(CurveEditing.presetName(ToneCurveParams.identity) == "Linear")
+        #expect(CurveEditing.presetName(CurveEditing.strongContrast.reversed()) == "Strong Contrast")
+        #expect(CurveEditing.presetName([CurvePoint(0, 0), CurvePoint(100, 120), CurvePoint(255, 255)]) == nil)
+        // the contrast curves are S-shaped round the middle grey
+        for c in [CurveEditing.mediumContrast, CurveEditing.strongContrast] {
+            let f = LUT.curve(c)
+            #expect(f(0.25) < 0.25 && f(0.75) > 0.75 && abs(f(0.5) - 0.5) < 0.01)
+        }
+    }
 }
