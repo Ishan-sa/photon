@@ -265,7 +265,7 @@ extension DocOperations {
             if opacity > 1 { opacity /= 100 }
             try Operations.checkRange("hardness", hard, 0...1); try Operations.checkRange("opacity", opacity, 0...1)
             let s = space.stroke(pts, diameter: size, hardness: hard, opacity: opacity)
-            p.strokes.append(PaintStroke(stroke: s, color: c, erase: try a.bool("erase")))
+            p.items.append(.stroke(PaintStroke(stroke: s, color: c, erase: try a.bool("erase"))))
             o["strokes"] = .number(Double(p.strokes.count))
         case "fill", "bucket":
             guard !words.isEmpty else { throw AgentError.badArgument("fill takes an area: all, selection:<path> (canvas px) or mask specs (\(MaskSpec.help)).") }
@@ -292,7 +292,7 @@ extension DocOperations {
             var opacity = try a.optDouble("opacity") ?? 1
             if opacity > 1 { opacity /= 100 }
             try Operations.checkRange("opacity", opacity, 0...1)
-            p.fills.append(PaintFill(color: c, area: area, opacity: opacity))
+            p.items.append(.fill(PaintFill(color: c, area: area, opacity: opacity)))
             o["fills"] = .number(Double(p.fills.count))
         default:
             throw AgentError.badArgument("paint does stroke x1,y1,x2,y2,… or fill <area>.")

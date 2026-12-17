@@ -729,7 +729,7 @@ public enum DocOperations {
                 // linked, like Photoshop: stored in the layer's own content space
                 var path = canvasPath
                 if let t = l.content.transform {
-                    path = canvasPath.applying(t.affine(content: DocumentRenderer.contentSize(of: l, in: d.doc)).inverted())
+                    path = canvasPath.applying(t.homography(content: DocumentRenderer.contentSize(of: l, in: d.doc)).inverse())
                 }
                 vm = VectorMask(path: path)
                 if let old = l.vectorMask { vm.feather = old.feather; vm.density = old.density; vm.enabled = old.enabled }
