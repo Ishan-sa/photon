@@ -115,7 +115,8 @@ public final class DocumentPackage: @unchecked Sendable {
 
     // MARK: Assets
 
-    public func assetURL(_ id: String) -> URL { assetsDirectory.appendingPathComponent(id) }
+    /// An absolute path (a linked smart object's file, see LinkedAssets.swift) is returned as it is.
+    public func assetURL(_ id: String) -> URL { id.hasPrefix("/") ? URL(fileURLWithPath: id) : assetsDirectory.appendingPathComponent(id) }
     public func maskURL(_ id: String) -> URL { masksDirectory.appendingPathComponent(id) }
 
     /// Copies a file in; returns its asset id ("<uuid>.<ext>").
@@ -232,6 +233,7 @@ extension PhotonDocument {
             }
         }
         for sel in savedSelections { mask(sel.mask) }
+        s.formUnion(patternAssets)
         return s
     }
 }

@@ -94,7 +94,10 @@ public enum PaintRaster {
     }
 
     /// Draws the items into `ctx` (RGBA, `w`×`h`, y up), on top of what's there.
-    public static func draw(_ items: [PaintItem], in ctx: CGContext, w: Int, h: Int, mask: (Mask) -> CGImage?) {
+    /// `pattern` supplies pattern fills' tiles; `patternScale` is context px per content px.
+    public static func draw(_ items: [PaintItem], in ctx: CGContext, w: Int, h: Int,
+                            pattern: (PatternFill) -> CGImage? = { PatternTiles.tile($0) }, patternScale: CGFloat = 1,
+                            mask: (Mask) -> CGImage?) {
         let full = CGRect(x: 0, y: 0, width: w, height: h)
         let W = CGFloat(w), H = CGFloat(h)
         for item in items {
@@ -103,8 +106,15 @@ public enum PaintRaster {
                 guard f.opacity > 0, let m = mask(f.area) else { continue }
                 ctx.saveGState()
                 ctx.clip(to: full, mask: m)
-                ctx.setFillColor(LayerRaster.color(f.color, alpha: min(max(f.opacity, 0), 1)))
-                ctx.fill(full)
+                if let pt = f.pattern {                                   // patterns agent: Fill ▸ Pattern
+                    if let tile = pattern(pt) {
+                        ctx.setAlpha(CGFloat(min(max(f.opacity, 0), 1)))
+                        PatternTiles.draw(pt, tile: tile, in: ctx, rect: full, k: patternScale)
+                    }
+                } else {
+                    ctx.setFillColor(LayerRaster.color(f.color, alpha: min(max(f.opacity, 0), 1)))
+                    ctx.fill(full)
+                }
                 ctx.restoreGState()
 
             case .stroke(let s):

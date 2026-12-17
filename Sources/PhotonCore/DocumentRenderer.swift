@@ -24,7 +24,15 @@ public final class DocumentRenderer: @unchecked Sendable {
     public let package: DocumentPackage
     let cache = DocumentRenderCache()
 
-    public init(package: DocumentPackage) { self.package = package }
+    /// How deep this renderer sits inside nested smart objects (a document in a document…).
+    let depth: Int
+    /// Nested `.photon` smart objects: their renderer and document, by package path.
+    private var nested: [String: (modified: Date?, doc: PhotonDocument, renderer: DocumentRenderer)] = [:]
+    private let nestedLock = NSLock()
+    static let maxNesting = 4
+
+    public init(package: DocumentPackage) { self.package = package; depth = 0 }
+    init(package: DocumentPackage, depth: Int) { self.package = package; self.depth = depth }
 
     /// The whole canvas, composited.
     public func render(_ doc: PhotonDocument, scale: CGFloat) -> CIImage {
@@ -166,10 +174,10 @@ public final class DocumentRenderer: @unchecked Sendable {
 
     // MARK: Loading (cached)
 
-    func source(_ assetID: String) -> DocumentRenderCache.Source? {
+    func source(_ assetID: String, url known: URL? = nil) -> DocumentRenderCache.Source? {
         let key = assetID as NSString
         if let hit = cache.sources.object(forKey: key) { return hit }
-        let url = package.assetURL(assetID)
+        let url = known ?? package.assetURL(assetID)
         let raw = PhotoScanner.rawExtensions.contains(url.pathExtension.lowercased())
         guard let src = try? SourceImage(url: url, isRAW: raw) else { return nil }
         let s = DocumentRenderCache.Source(src)
@@ -202,10 +210,14 @@ public final class DocumentRenderer: @unchecked Sendable {
 
     /// An image layer's developed photo (linear, origin 0,0) at `bucket` raster px per content px.
     func developed(_ layerID: UUID, _ i: ImageContent, bucket rb: CGFloat) -> CIImage? {
+        // linked and nested smart objects (LinkedAssets.swift): keyed by the file's date too
+        let url = LinkedAssets.url(i, package: package)
+        if LinkedAssets.isDocument(url) { return nestedDocument(url, i, bucket: rb) }
+        let srcKey = i.linkedPath.map { "\($0)@\(i.linkedModified?.timeIntervalSinceReferenceDate ?? 0)" } ?? i.assetID
         let sh = cache.settingsHash(layerID, i.settings)
-        let key = "\(i.assetID)|\(sh)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)" as NSString
+        let key = "\(srcKey)|\(sh)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)" as NSString
         if let hit = cache.developed.object(forKey: key) { return hit.image }
-        guard let src = source(i.assetID) else { return nil }
+        guard let src = source(srcKey, url: url) else { return nil }
         src.lock.lock()
         let e = i.settings
         let full = Pipeline.outputSize(src.image, e)
@@ -216,6 +228,33 @@ public final class DocumentRenderer: @unchecked Sendable {
         // rendered while the source is locked: its recipe depends on the decoder's current state
         let (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
         src.lock.unlock()
+        guard out.extent.width >= 1, out.extent.height >= 1 else { return nil }
+        cache.developed.setObject(.init(out), forKey: key, cost: max(cost, 1))
+        return out
+    }
+
+    /// A nested (or linked) `.photon` smart object: that document's composite (linear, origin 0,0)
+    /// at `bucket` raster px per content px, rendered by its own renderer and cached by the
+    /// document's modification date.
+    func nestedDocument(_ url: URL, _ i: ImageContent, bucket rb: CGFloat) -> CIImage? {
+        guard depth < Self.maxNesting else { return nil }
+        let modified = LinkedAssets.modified(url)
+        let key = "doc|\(url.path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)" as NSString
+        if let hit = cache.developed.object(forKey: key) { return hit.image }
+        nestedLock.lock()
+        var entry = nested[url.path]
+        if entry == nil || !LinkedAssets.same(entry?.modified, modified) {
+            guard let d = try? DocumentPackage(directory: url).read() else { nestedLock.unlock(); return nil }
+            entry = (modified, d, entry?.renderer ?? DocumentRenderer(package: DocumentPackage(directory: url), depth: depth + 1))
+            entry?.renderer.invalidate()
+            nested[url.path] = entry
+        }
+        nestedLock.unlock()
+        guard let (_, d, child) = entry else { return nil }
+        let k = rb * CGFloat(max(i.pixelWidth, 1)) / CGFloat(max(d.canvas.width, 1))
+        let img = child.render(d, scale: k)
+        cache.count(develop: true)
+        let (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
         guard out.extent.width >= 1, out.extent.height >= 1 else { return nil }
         cache.developed.setObject(.init(out), forKey: key, cost: max(cost, 1))
         return out
@@ -547,7 +586,7 @@ final class DocumentRenderPass {
         case .adjustment:
             return nil
         case .fill(let f):
-            return Content(placed: fillImage(f.kind, box: canvas), space: nil)
+            return Content(placed: fillImage(f.kind, box: canvas, k: s), space: nil)
         case .group:
             return Content(placed: composite(l.children, onto: clear), space: nil)
         case .image, .paint, .text, .shape:
@@ -609,7 +648,7 @@ final class DocumentRenderPass {
             var hh = Hasher()
             hh.combine("paint"); hh.combine(p.items); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h)
             let img = drawn(hh.finalize(), cost: w * h * 4) {
-                LayerRaster.paint(p, w: w, h: h, bitmap: r.bitmap(p.bitmapAssetID)) { [r] m in
+                LayerRaster.paint(p, w: w, h: h, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory) { [r] m in
                     let ext = CGRect(x: 0, y: 0, width: w, height: h)
                     let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)
                     return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: r.maskLoader),
@@ -651,7 +690,7 @@ final class DocumentRenderPass {
                 if let fm = out.fill, let f = sh.fill {
                     let box = CGRect(x: pad * rb, y: pad * rb, width: size.width * rb, height: size.height * rb)
                     // over clear: the raster must cover all of `ext`, or `placed` would stretch it
-                    fill = DocKernels.scale(fillImage(f.kind, box: box).cropped(to: ext), by: LayerRaster.encoded(fm)).composited(over: clear)
+                    fill = DocKernels.scale(fillImage(f.kind, box: box, k: rb).cropped(to: ext), by: LayerRaster.encoded(fm)).composited(over: clear)
                 }
                 let all = out.stroke.map { $0.composited(over: fill) } ?? fill
                 return DocumentRenderCache.materialize(all, context: DocumentRenderer.context).0
@@ -672,11 +711,18 @@ final class DocumentRenderPass {
         return img
     }
 
-    /// A fill layer's colour or gradient (gradients span `box`), encoded, over `box`.
-    func fillImage(_ kind: FillContent.Kind, box: CGRect) -> CIImage {
+    /// A fill layer's colour, gradient or pattern (gradients span `box`; patterns tile from its
+    /// top-left at `k` image px per canvas/content px), encoded, over `box`.
+    func fillImage(_ kind: FillContent.Kind, box: CGRect, k: CGFloat = 1) -> CIImage {
         switch kind {
         case .solid(let c): DocKernels.constant(c.r, c.g, c.b, extent: box)
         case .gradient(let g): LayerRaster.gradient(g, box: box, extent: box)
+        case .pattern(let p):
+            if let tile = PatternTiles.tile(p, assets: r.package.assetsDirectory) {
+                PatternTiles.image(p, tile: tile, box: box, k: k)
+            } else {
+                DocKernels.constant(0, 0, 0, 0, extent: box)
+            }
         }
     }
 
