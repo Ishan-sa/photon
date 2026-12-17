@@ -531,8 +531,17 @@ extension PSHarness {
         await press("cmd+delete")
         check("⌘⌫", "fill with background", { if case .paint(let p) = active?.content { return p.items.count }; return 0 }() == 2)
         await press("shift+opt+delete")
+        func lastFillKeepsAlpha() -> Bool {
+            if case .paint(let p) = active?.content, case .fill(let f)? = p.items.last { return f.preserveAlpha == true }
+            return false
+        }
         check("⇧⌥⌫", "fill preserving transparency", { if case .paint(let p) = active?.content { return p.items.count }; return 0 }() == 3
-              && doc.undoLabel == "Fill")
+              && doc.undoLabel == "Fill" && lastFillKeepsAlpha())
+        // with Lock Transparent Pixels (/), a plain fill keeps the layer's alpha too (painting agent)
+        await press("/")
+        await press("opt+delete")
+        check("/ ⌥⌫", "fill on a transparency-locked layer keeps its alpha", active?.locks.transparency == true && lastFillKeepsAlpha())
+        await press("cmd+z cmd+z")
         await press("cmd+z cmd+z cmd+z cmd+z")
         await press("cmd+d")
         check("⌘D", "deselect", doc.selection == nil)

@@ -52,9 +52,14 @@ public enum PaintRaster {
                           locations: [0, min(hard, 0.99), 1])!
     }
 
-    /// Stamps one dab (white) into a coverage context.
-    public static func stamp(_ c: CGPoint, radius r: CGFloat, aliased: Bool, gradient: CGGradient?, flow: Double, in ctx: CGContext) {
-        if aliased {
+    /// Stamps one dab (white) into a coverage context. `square`: the Eraser's Block, a hard square
+    /// `2r` on a side.
+    public static func stamp(_ c: CGPoint, radius r: CGFloat, aliased: Bool, gradient: CGGradient?, flow: Double,
+                             square: Bool = false, in ctx: CGContext) {
+        if square {
+            ctx.setFillColor(gray: 1, alpha: CGFloat(min(max(flow, 0.01), 1)))
+            ctx.fill(CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+        } else if aliased {
             ctx.setFillColor(gray: 1, alpha: CGFloat(min(max(flow, 0.01), 1)))
             ctx.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
         } else if let gradient {
@@ -63,26 +68,61 @@ public enum PaintRaster {
     }
 
     /// A stroke's dabs (white = paint) into `ctx`, whose space is the layer at `W`×`H` px, y up.
+    /// Dabs build up at the flow to the stroke's opacity; with pen pressure on opacity, each dab's
+    /// cap is the opacity × its pressure (the coverage is the build-up × the largest cap under it).
     static func drawCoverage(_ s: PaintStroke, in ctx: CGContext, W: CGFloat, H: CGFloat) {
         let b = s.stroke
         guard !b.points.isEmpty else { return }
         let r = max(CGFloat(b.size) * W / 2, 0.5)
-        let spacing = dabSpacing(radius: r, hardness: s.aliased ? 1 : b.hardness, spacing: s.spacing)
-        let g = s.aliased ? nil : dabGradient(b.hardness, flow: b.flow)
+        let square = s.square == true, aliased = s.aliased || square
+        let spacing = dabSpacing(radius: r, hardness: aliased ? 1 : b.hardness, spacing: square ? min(s.spacing ?? 0.25, 1) : s.spacing)
+        let pressure = s.pressureControls
+        let opacity = CGFloat(min(max(b.opacity, 0), 1))
+        var gradients: [Int: CGGradient] = [:]
+        func gradient(_ flow: Double) -> CGGradient? {
+            guard !aliased else { return nil }
+            let k = Int((min(max(flow, 0.01), 1) * 128).rounded())
+            if let g = gradients[k] { return g }
+            let g = dabGradient(b.hardness, flow: Double(k) / 128)
+            gradients[k] = g
+            return g
+        }
+        // the opacity caps (grey, lightened dab by dab), when pressure varies them
+        var cap: CGContext?
+        if pressure.contains(.opacity), let c = LayerRaster.grayContext(ctx.width, ctx.height) {
+            c.concatenate(ctx.ctm)
+            c.setShouldAntialias(!aliased)
+            c.setBlendMode(.lighten)
+            cap = c
+        }
         ctx.saveGState()
-        ctx.setShouldAntialias(!s.aliased)
-        ctx.setAlpha(CGFloat(min(max(b.opacity, 0), 1)))
+        ctx.setShouldAntialias(!aliased)
+        if cap == nil { ctx.setAlpha(opacity) }
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
         var dabber = Dabber(spacing: spacing)
         for (i, p) in b.points.enumerated() {
             let q = CGPoint(x: CGFloat(p.x) * W, y: (1 - CGFloat(p.y)) * H)
             let pr = s.pressures.flatMap { i < $0.count ? CGFloat(min(max($0[i], 0.05), 1)) : nil } ?? 1
             for (c, k) in dabber.add(q, pressure: pr) {
-                stamp(c, radius: max(r * k, 0.5), aliased: s.aliased, gradient: g, flow: b.flow, in: ctx)
+                let rad = pressure.contains(.size) ? max(r * k, 0.5) : r
+                let flow = pressure.contains(.flow) ? b.flow * Double(k) : b.flow
+                stamp(c, radius: rad, aliased: aliased, gradient: gradient(flow), flow: flow, square: square, in: ctx)
+                if let cap {
+                    cap.setFillColor(gray: opacity * k, alpha: 1)
+                    let box = CGRect(x: c.x - rad, y: c.y - rad, width: 2 * rad, height: 2 * rad)
+                    if square { cap.fill(box) } else { cap.fillEllipse(in: box) }
+                }
             }
         }
         ctx.endTransparencyLayer()
         ctx.restoreGState()
+        if let cap, let img = cap.makeImage() {
+            ctx.saveGState()
+            ctx.concatenate(ctx.ctm.inverted())
+            ctx.setBlendMode(.multiply)
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height))
+            ctx.restoreGState()
+        }
     }
 
     /// The stroke's bounding box in layer px (y up), padded for the brush.
@@ -108,6 +148,8 @@ public enum PaintRaster {
                 guard f.opacity > 0, let m = mask(f.area) else { continue }
                 ctx.saveGState()
                 ctx.clip(to: full, mask: m)
+                let atop = f.preserveAlpha == true
+                if atop { beginAtop(ctx) }
                 if let pt = f.pattern {                                   // patterns agent: Fill ▸ Pattern
                     if let tile = pattern(pt) {
                         ctx.setAlpha(CGFloat(min(max(f.opacity, 0), 1)))
@@ -117,6 +159,7 @@ public enum PaintRaster {
                     ctx.setFillColor(LayerRaster.color(f.color, alpha: min(max(f.opacity, 0), 1)))
                     ctx.fill(full)
                 }
+                if atop { ctx.endTransparencyLayer() }
                 ctx.restoreGState()
 
             case .stroke(let s):
@@ -125,8 +168,21 @@ public enum PaintRaster {
                 g.translateBy(x: -box.minX, y: -box.minY)
                 drawCoverage(s, in: g, W: W, H: H)
                 guard let dab = g.makeImage() else { continue }
+                let atop = s.preserveAlpha == true
+                // locked transparency: nothing to do for Behind (only paints transparent pixels) or erasing
+                if atop, s.erase || s.behind == true { continue }
                 if !s.erase, s.behind != true, s.sourceAssetID == nil, let m = s.mode, softwareModes.contains(m) {
-                    blendStroke(s, mode: m, dab: dab, box: box, in: ctx, full: full, mask: mask)
+                    if atop {
+                        preservingAlpha(ctx, in: box) { blendStroke(s, mode: m, dab: dab, box: box, in: ctx, full: full, mask: mask) }
+                    } else {
+                        blendStroke(s, mode: m, dab: dab, box: box, in: ctx, full: full, mask: mask)
+                    }
+                    continue
+                }
+                if atop, s.sourceAssetID == nil, let m = s.mode, cgMode(m) != nil {
+                    preservingAlpha(ctx, in: box) {
+                        draw([.stroke(unlocked(s))], in: ctx, w: w, h: h, pattern: pattern, patternScale: patternScale, source: source, mask: mask)
+                    }
                     continue
                 }
                 ctx.saveGState()
@@ -137,14 +193,20 @@ public enum PaintRaster {
                 ctx.clip(to: box, mask: dab)
                 if let src = s.sourceAssetID {
                     // History Brush: lerp towards the source state's pixels by the dab's coverage
-                    // (premultiplied: D·(1−m), then + S·m), so transparency comes back too
+                    // (premultiplied: D·(1−m), then + S·m), so transparency comes back too; with
+                    // the layer's transparency locked, only the colours come back (source-atop)
                     if let img = source(src) {               // a missing raster paints nothing
-                        ctx.setBlendMode(.destinationOut)
-                        ctx.setFillColor(gray: 0, alpha: 1)
-                        ctx.fill(box)
-                        ctx.setBlendMode(.plusLighter)
                         ctx.interpolationQuality = .high
-                        ctx.draw(img, in: full)
+                        if atop {
+                            ctx.setBlendMode(.sourceAtop)
+                            ctx.draw(img, in: full)
+                        } else {
+                            ctx.setBlendMode(.destinationOut)
+                            ctx.setFillColor(gray: 0, alpha: 1)
+                            ctx.fill(box)
+                            ctx.setBlendMode(.plusLighter)
+                            ctx.draw(img, in: full)
+                        }
                     }
                     ctx.restoreGState()
                     continue
@@ -154,7 +216,8 @@ public enum PaintRaster {
                     ctx.setFillColor(gray: 0, alpha: 1)
                 } else {
                     ctx.setFillColor(LayerRaster.color(s.color))
-                    if s.behind == true { ctx.setBlendMode(.destinationOver) } else if let m = s.mode, let cg = Self.cgMode(m) { ctx.setBlendMode(cg) }
+                    if atop { ctx.setBlendMode(.sourceAtop) }
+                    else if s.behind == true { ctx.setBlendMode(.destinationOver) } else if let m = s.mode, let cg = Self.cgMode(m) { ctx.setBlendMode(cg) }
                 }
                 ctx.fill(box)
                 ctx.restoreGState()
@@ -167,8 +230,62 @@ public enum PaintRaster {
                     ctx.clip(to: full, mask: m)
                 }
                 ctx.setAlpha(CGFloat(min(max(gr.opacity, 0), 1)))
+                let atop = gr.preserveAlpha == true
+                if atop { beginAtop(ctx) }
                 drawGradient(gr, in: ctx, W: W, H: H)
+                if atop { ctx.endTransparencyLayer() }
                 ctx.restoreGState()
+            }
+        }
+    }
+
+    // MARK: Lock Transparent Pixels
+
+    /// Starts a transparency layer that lands source-atop (colours change, the alpha under it
+    /// stays): what follows paints only where the layer has pixels. End it with
+    /// `endTransparencyLayer()` before the next `restoreGState()`.
+    static func beginAtop(_ ctx: CGContext) {
+        ctx.setBlendMode(.sourceAtop)
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        ctx.setBlendMode(.normal)
+    }
+
+    /// The stroke without its lock (drawn inside `preservingAlpha`).
+    static func unlocked(_ s: PaintStroke) -> PaintStroke {
+        var u = s
+        u.preserveAlpha = nil
+        return u
+    }
+
+    /// Runs `body` (drawing in any mode) on the pixels in `rect` as if the layer were opaque there,
+    /// then puts the layer's alpha back: Photoshop's Lock Transparent Pixels for blend-mode
+    /// strokes, which mix with what's there (8-bit premultiplied RGBA contexts; others draw as is).
+    static func preservingAlpha(_ ctx: CGContext, in rect: CGRect, _ body: () -> Void) {
+        let r = rect.integral.intersection(CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height))
+        guard !r.isEmpty, ctx.bitsPerComponent == 8, ctx.bitsPerPixel == 32,
+              let base = ctx.data?.assumingMemoryBound(to: UInt8.self) else { body(); return }
+        let x0 = Int(r.minX), x1 = Int(r.maxX), y0 = ctx.height - Int(r.maxY), y1 = ctx.height - Int(r.minY)
+        let row = ctx.bytesPerRow, n = x1 - x0
+        var alpha = [UInt8](repeating: 0, count: n * (y1 - y0))
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                let p = base + y * row + x * 4, a = Int(p[3])
+                alpha[(y - y0) * n + x - x0] = UInt8(a)
+                if a == 0 { p[0] = 0; p[1] = 0; p[2] = 0 }
+                else if a < 255 { for c in 0..<3 { p[c] = UInt8(min(255, (Int(p[c]) * 255 + a / 2) / a)) } }
+                p[3] = 255
+            }
+        }
+        body()
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                let p = base + y * row + x * 4, a = Int(alpha[(y - y0) * n + x - x0]), na = Int(p[3])
+                for c in 0..<3 {
+                    var v = Int(p[c])
+                    if na == 0 { v = 0 } else if na < 255 { v = min(255, (v * 255 + na / 2) / na) }
+                    p[c] = UInt8((v * a + 127) / 255)
+                }
+                p[3] = UInt8(a)
             }
         }
     }

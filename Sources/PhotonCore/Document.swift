@@ -354,8 +354,21 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     public var aliased = false
     /// Dab spacing as a fraction of the diameter (Photoshop's Spacing); nil = the soft-brush default.
     public var spacing: Double?
-    /// Pen pressure per point (same count as `stroke.points`), scaling the dab size; nil = none.
+    /// Pen pressure per point (same count as `stroke.points`); nil = none. It scales the dab size
+    /// unless `pressureSize` is false, and the opacity / flow when those are on.
     public var pressures: [Double]?
+    /// Pressure controls the size (nil = yes, as strokes always did).
+    public var pressureSize: Bool?
+    /// Pressure controls the opacity (Photoshop's options-bar button next to Opacity): each dab's
+    /// opacity cap is the stroke's opacity × its pressure.
+    public var pressureOpacity: Bool?
+    /// Pressure controls the flow (Brush Settings ▸ Transfer ▸ Flow Jitter: Pen Pressure).
+    public var pressureFlow: Bool?
+    /// The Eraser's Block mode: square, hard-edged dabs (`stroke.size` is the side).
+    public var square: Bool?
+    /// Lock Transparent Pixels: the stroke changes colours only, keeping the layer's alpha as it
+    /// was (Photoshop's Preserve Transparency). nil = off.
+    public var preserveAlpha: Bool?
     /// The selection the stroke was painted through, in the layer's content space; nil = none.
     public var clip: Mask?
     /// The brush's blend mode against what the layer already holds (Photoshop's options-bar Mode);
@@ -370,12 +383,33 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
 
     public init(stroke: BrushStroke, color: RGB, erase: Bool = false, aliased: Bool = false, spacing: Double? = nil,
                 pressures: [Double]? = nil, clip: Mask? = nil, mode: BlendMode? = nil, behind: Bool = false,
-                sourceAssetID: String? = nil) {
+                sourceAssetID: String? = nil, preserveAlpha: Bool = false, square: Bool = false,
+                pressure: PenPressure = .size) {
         self.stroke = stroke; self.color = color; self.erase = erase; self.aliased = aliased
         self.spacing = spacing; self.pressures = pressures; self.clip = clip
         self.mode = mode == .normal ? nil : mode
         self.behind = behind ? true : nil
         self.sourceAssetID = sourceAssetID
+        self.preserveAlpha = preserveAlpha ? true : nil
+        self.square = square ? true : nil
+        self.pressureControls = pressure
+    }
+
+    /// What the pen's pressure controls on this stroke (nothing without `pressures`).
+    public var pressureControls: PenPressure {
+        get {
+            guard pressures != nil else { return [] }
+            var p: PenPressure = []
+            if pressureSize != false { p.insert(.size) }
+            if pressureOpacity == true { p.insert(.opacity) }
+            if pressureFlow == true { p.insert(.flow) }
+            return p
+        }
+        set {
+            pressureSize = newValue.contains(.size) ? nil : false
+            pressureOpacity = newValue.contains(.opacity) ? true : nil
+            pressureFlow = newValue.contains(.flow) ? true : nil
+        }
     }
 
     public init(from decoder: Decoder) throws {
@@ -390,6 +424,40 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
         mode = try? c.decodeIfPresent(BlendMode.self, forKey: .mode)
         behind = try? c.decodeIfPresent(Bool.self, forKey: .behind)
         sourceAssetID = try? c.decodeIfPresent(String.self, forKey: .sourceAssetID)
+        pressureSize = try? c.decodeIfPresent(Bool.self, forKey: .pressureSize)
+        pressureOpacity = try? c.decodeIfPresent(Bool.self, forKey: .pressureOpacity)
+        pressureFlow = try? c.decodeIfPresent(Bool.self, forKey: .pressureFlow)
+        square = try? c.decodeIfPresent(Bool.self, forKey: .square)
+        preserveAlpha = try? c.decodeIfPresent(Bool.self, forKey: .preserveAlpha)
+    }
+}
+
+/// What pen pressure controls on a stroke (Photoshop's options-bar pressure buttons for size and
+/// opacity; flow from Brush Settings ▸ Transfer). A mouse is always full pressure.
+public struct PenPressure: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let size = PenPressure(rawValue: 1)
+    public static let opacity = PenPressure(rawValue: 2)
+    public static let flow = PenPressure(rawValue: 4)
+
+    /// "size,opacity,flow" (any of them; none, off or empty = nothing).
+    public init?(parsing s: String) {
+        var p: PenPressure = []
+        for w in s.lowercased().split(whereSeparator: { $0 == "," || $0 == " " || $0 == "+" }) {
+            switch w {
+            case "size", "diameter": p.insert(.size)
+            case "opacity": p.insert(.opacity)
+            case "flow": p.insert(.flow)
+            case "none", "off": break
+            default: return nil
+            }
+        }
+        self = p
+    }
+
+    public var names: [String] {
+        [(PenPressure.size, "size"), (.opacity, "opacity"), (.flow, "flow")].filter { contains($0.0) }.map(\.1)
     }
 }
 
@@ -400,8 +468,12 @@ public struct PaintFill: Codable, Equatable, Hashable, Sendable {
     public var opacity: Double = 1
     /// Fill with a pattern instead of the colour (Edit ▸ Fill ▸ Pattern, the Paint Bucket's Pattern source).
     public var pattern: PatternFill?
-    public init(color: RGB, area: Mask, opacity: Double = 1, pattern: PatternFill? = nil) {
+    /// Preserve Transparency (Edit ▸ Fill's checkbox, or the layer's Lock Transparent Pixels):
+    /// colours change only where the layer has pixels, its alpha stays. nil = off.
+    public var preserveAlpha: Bool?
+    public init(color: RGB, area: Mask, opacity: Double = 1, pattern: PatternFill? = nil, preserveAlpha: Bool = false) {
         self.color = color; self.area = area; self.opacity = opacity; self.pattern = pattern
+        self.preserveAlpha = preserveAlpha ? true : nil
     }
 }
 
@@ -414,11 +486,15 @@ public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
     public var opacity: Double = 1
     /// Content space; nil = the whole layer.
     public var area: Mask?
+    /// Lock Transparent Pixels: only where the layer has pixels, keeping its alpha. nil = off.
+    public var preserveAlpha: Bool?
 
-    public init(gradient: GradientFill, from a: CGPoint, to b: CGPoint, opacity: Double = 1, area: Mask? = nil) {
+    public init(gradient: GradientFill, from a: CGPoint, to b: CGPoint, opacity: Double = 1, area: Mask? = nil,
+                preserveAlpha: Bool = false) {
         self.gradient = gradient
         x1 = Double(a.x); y1 = Double(a.y); x2 = Double(b.x); y2 = Double(b.y)
         self.opacity = opacity; self.area = area
+        self.preserveAlpha = preserveAlpha ? true : nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -430,6 +506,7 @@ public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
         y2 = (try? c.decodeIfPresent(Double.self, forKey: .y2)) ?? 0
         opacity = (try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1
         area = try? c.decodeIfPresent(Mask.self, forKey: .area)
+        preserveAlpha = try? c.decodeIfPresent(Bool.self, forKey: .preserveAlpha)
     }
 }
 
