@@ -12,15 +12,19 @@ extension PSHarness {
     ///   --ps-fill-pattern <name>           Edit ▸ Fill with that pattern (selection or whole layer)
     ///   --ps-bucket-pattern <name>@x,y     the Paint Bucket with Source: Pattern, clicked at x,y (canvas px)
     ///   --ps-place-linked <file>           File ▸ Place Linked (no Free Transform)
-    ///   --ps-smart-object                  Convert to Smart Object (the selected layers)
+    ///   --ps-smart-object [a,b…]           Convert to Smart Object (the named layers, else the selected ones)
     ///   --ps-linked-touch <file>           bumps the file's (or document's) date, then runs the linked check
     ///   --ps-linked-missing <file>         moves the file away (to <file>.moved), then runs the check
+    ///   --ps-linked-replace <src>:<dest>   copies src over dest (a linked file changing on disk), then runs the check
     ///   --ps-edit-contents                 Edit Contents on the active smart object
+    ///   --ps-save-in-place                 ⌘S on the active document (a nested one saves into its parent's package)
+    ///   --ps-activate-tab <n>              makes tab n (from 0) active, then runs the linked check
     ///   --ps-patterns-panel                shows and expands the Patterns panel
     static func patterns(_ a: [String], session: DocumentSession) async {
         guard a.contains(where: { $0.hasPrefix("--ps-pattern") || $0.hasPrefix("--ps-define-pattern") || $0.hasPrefix("--ps-fill-pattern")
             || $0.hasPrefix("--ps-bucket-pattern") || $0.hasPrefix("--ps-place-linked") || $0 == "--ps-smart-object"
-            || $0.hasPrefix("--ps-linked") || $0 == "--ps-edit-contents" || $0 == "--ps-patterns-panel" }) else { return }
+            || $0.hasPrefix("--ps-linked") || $0 == "--ps-edit-contents" || $0 == "--ps-patterns-panel" || $0 == "--ps-save-in-place"
+            || $0 == "--ps-activate-tab" }) else { return }
         _ = LinkedWatch.install
         if let f = value(a, "--ps-patterns-library") {
             PatternLibrary.shared = PatternLibrary(folder: URL(fileURLWithPath: f))
@@ -64,6 +68,10 @@ extension PSHarness {
             case "--ps-place-linked":
                 if let path = v { session.placeLinked([URL(fileURLWithPath: path)], into: d, transform: false) }
             case "--ps-smart-object":
+                if let names = v, !names.hasPrefix("--") {
+                    let ids = names.split(separator: ",").compactMap { n in d.document.allLayers.first { $0.name == String(n) }?.id }
+                    if !ids.isEmpty { d.select(ids) }
+                }
                 d.convertToSmartObject()
             case "--ps-linked-touch":
                 guard let path = v else { continue }
@@ -77,12 +85,29 @@ extension PSHarness {
                 try? FileManager.default.moveItem(atPath: path, toPath: path + ".moved")
                 LinkedWatch.shared.check()
                 print("ps-linked: after move", states(d))
+            case "--ps-linked-replace":
+                let parts = (v ?? "").split(separator: ":").map(String.init)
+                guard parts.count == 2 else { continue }
+                let fm = FileManager.default
+                try? fm.removeItem(atPath: parts[1])
+                try? fm.copyItem(atPath: parts[0], toPath: parts[1])
+                try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(2)], ofItemAtPath: parts[1])
+                LinkedWatch.shared.check()
+                print("ps-linked: after replace", states(d), "history:", d.historyLabels)
             case "--ps-edit-contents":
                 d.editContents()
+            case "--ps-save-in-place":
+                print("ps-linked: saved", d.title, session.save(d))
+            case "--ps-activate-tab":
+                if let n = v.flatMap(Int.init), session.documents.indices.contains(n) { session.activate(session.documents[n]) }
+                LinkedWatch.shared.check()
+                if let a = session.active { print("ps-linked: active", a.title, states(a), "history:", a.historyLabels) }
             case "--ps-patterns-panel":
                 WorkspaceController.shared.update(animated: false) { l in
                     if !l.isShowing(PanelID.patterns) { l.show(PanelID.patterns) }
                     if l.collapsed.contains(PanelID.patterns) { l.toggleCollapsed(PanelID.patterns) }
+                    // room for it on screen (the harness never saves the workspace)
+                    for id in [PanelID.adjustments, PanelID.history] where !l.collapsed.contains(id) { l.toggleCollapsed(id) }
                 }
             default: break
             }

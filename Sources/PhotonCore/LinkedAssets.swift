@@ -212,7 +212,7 @@ public enum LinkedAssets {
         inner.globalLightAltitude = doc.globalLightAltitude
 
         // the nested package, holding copies of the files its layers use
-        let assetID = "\(UUID().uuidString).\(DocumentPackage.pathExtension)"
+        let assetID = nestedAssetID(anchorLayer.name)
         let nested = DocumentPackage(directory: package.assetURL(assetID))
         try FileManager.default.createDirectory(at: nested.directory, withIntermediateDirectories: true)
         try nested.ensureFolders()
@@ -239,6 +239,15 @@ public enum LinkedAssets {
         doc.setChildren(of: loc.parent, sibs)
         DocumentLayerOps.normalizeClipping(in: &doc)
         return so.id
+    }
+
+    /// A nested document's file name: the layer's name (its tab title in Edit Contents) and a short unique suffix.
+    static func nestedAssetID(_ name: String) -> String {
+        let bad = CharacterSet(charactersIn: "/:\\").union(.controlCharacters)
+        var base = String(name.unicodeScalars.filter { !bad.contains($0) }).trimmingCharacters(in: .whitespacesAndNewlines)
+        if base.hasPrefix(".") { base = String(base.drop { $0 == "." }) }
+        if base.isEmpty { base = "Smart Object" }
+        return "\(base.prefix(40))-\(UUID().uuidString.prefix(8)).\(DocumentPackage.pathExtension)"
     }
 
     /// A flattened preview for a nested package (Quick Look, the filmstrip).

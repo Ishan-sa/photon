@@ -68,7 +68,10 @@ public final class DocumentPackage: @unchecked Sendable {
         return DocumentPackage(directory: url)
     }
 
-    public var isUntitled: Bool { directory.path.hasPrefix(Self.untitledDirectory.path) }
+    /// A working package straight inside Untitled (not a smart object's document nested in one).
+    public var isUntitled: Bool {
+        directory.standardizedFileURL.deletingLastPathComponent().path == Self.untitledDirectory.standardizedFileURL.path
+    }
 
     func ensureFolders() throws {
         let fm = FileManager.default

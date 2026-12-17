@@ -162,7 +162,9 @@ extension DocumentModel {
             if let w = current { host.endSheet(w) }
             current = nil
         }
-        w.contentViewController = NSHostingController(rootView: make(close).padding(20).fixedSize())
+        w.appearance = host.effectiveAppearance
+        w.contentViewController = NSHostingController(rootView: make(close).padding(20).fixedSize()
+            .background(Color(nsColor: .windowBackgroundColor)))
         current = w
         host.beginSheet(w)
         return true
