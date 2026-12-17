@@ -311,6 +311,7 @@ final class LibraryModel {
 
     func settings(for id: URL) -> EditSettings {
         if let s = settingsByURL[id] { return s }
+        if isolatedPhoto != nil { return EditSettings() }       // a single-photo session never reads sidecars
         var s = EditSettings()
         var loaded = false
         do { s = try Sidecar.load(for: id) ?? EditSettings(); loaded = true } catch { alert = error.localizedDescription }
@@ -444,6 +445,7 @@ final class LibraryModel {
     func syncToSelected() { apply(edit, label: "Sync Settings") }
 
     private func scheduleSave(_ id: URL) {
+        guard isolatedPhoto == nil else { return }               // a single-photo session keeps its edits in memory
         dirty.insert(id)
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -476,6 +478,7 @@ final class LibraryModel {
     /// The snapshots saved with a photo or virtual copy, oldest first.
     func snapshots(for id: URL) -> [Snapshot] {
         if let s = snapshotsByID[id] { return s }
+        if isolatedPhoto != nil { return [] }
         let s = Sidecar.snapshots(for: id)
         snapshotsByID[id] = s
         return s
@@ -484,6 +487,7 @@ final class LibraryModel {
     /// Replaces a photo's snapshots and saves them (with its settings) right away.
     func storeSnapshots(_ list: [Snapshot], for id: URL) {
         snapshotsByID[id] = list
+        guard isolatedPhoto == nil else { return }
         do {
             let s = settings(for: id)
             try Sidecar.save(s, snapshots: list, for: id)
@@ -669,6 +673,27 @@ final class LibraryModel {
     }
 
     func resetAll() { change { $0 = EditSettings() } }
+
+    // MARK: Single-photo session (Photoshop mode's Camera Raw Filter)
+
+    /// Set for a model that edits one file's settings in memory only (the Camera Raw Filter
+    /// window): it never reads or writes sidecars, never scans a folder and never watches one.
+    /// Nil for the library.
+    @ObservationIgnored private(set) var isolatedPhoto: URL?
+
+    /// A single-photo session on `url`, starting from `settings`. Its edits stay in `edit`
+    /// (with their own undo history) until the owner takes them.
+    convenience init(editing url: URL, settings: EditSettings) {
+        self.init()
+        isolatedPhoto = url
+        let item = PhotoItem(master: url)
+        folder = url.deletingLastPathComponent()
+        openedPhotos = [url]
+        items = [item]
+        settingsByURL[item.id] = settings
+        selection = [item.id]
+        switchTo(item.id)
+    }
 }
 
 private extension Array {
