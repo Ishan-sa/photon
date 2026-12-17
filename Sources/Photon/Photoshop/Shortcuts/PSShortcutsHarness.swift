@@ -242,7 +242,8 @@ extension PSHarness {
         }
         session.tool = .brush
         await press("y")
-        check("y", "History Brush n/a: tool unchanged", session.tool == .brush)
+        check("y", "History Brush", session.tool == .historyBrush)
+        session.tool = .brush
         session.foreground = RGB(1, 0, 0); session.background = RGB(0, 0, 1)
         await press("x")
         check("x", "swap colours", session.foreground == RGB(0, 0, 1) && session.background == RGB(1, 0, 0))
