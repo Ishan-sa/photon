@@ -242,8 +242,10 @@ public enum SmartFilterEngine {
     static func countRun() { lock.lock(); _runs += 1; lock.unlock() }
 
     /// One filter, then its blending options (mode and opacity against what it received).
-    static func apply(_ f: SmartFilter, to img: CIImage, _ ctx: SmartFilterContext) -> CIImage {
+    static func apply(_ f: SmartFilter, to input: CIImage, _ ctx: SmartFilterContext) -> CIImage {
         let ext = ctx.extent
+        // the whole canvas, transparent where the layer has no pixels
+        let img = input.extent == ext ? input : input.composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext))
         let out = run(f, img, ctx).cropped(to: ext)
         guard f.opacity > 0 else { return img }
         if f.blend == .normal {
@@ -256,7 +258,7 @@ public enum SmartFilterEngine {
 
     static func run(_ f: SmartFilter, _ img: CIImage, _ ctx: SmartFilterContext) -> CIImage {
         let s = ctx.scale, ext = ctx.extent
-        let clamped = img.clampedToExtent()
+        let clamped = edge(img, ext)
         func px(_ key: String) -> CGFloat { CGFloat(f.value(key)) * s }
         switch f.kind {
         case .gaussianBlur:
@@ -323,8 +325,8 @@ public enum SmartFilterEngine {
             let sharp = SmartFilterKernels.color("sfUnsharp", ext, [base, blur, f.value("amount") / 100, 0.0]) ?? base
             // Smart Sharpen's halo control: overshoot stays within a quarter of the local range
             let reach = max(1, r.rounded(.up))
-            let lo = base.clampedToExtent().applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: reach]).cropped(to: ext)
-            let hi = base.clampedToExtent().applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: reach]).cropped(to: ext)
+            let lo = edge(base, ext).applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: reach]).cropped(to: ext)
+            let hi = edge(base, ext).applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: reach]).cropped(to: ext)
             return SmartFilterKernels.color("sfLimit", ext, [sharp, lo, hi, 0.25]) ?? sharp
 
         case .addNoise:
@@ -422,7 +424,7 @@ public enum SmartFilterEngine {
         case .colorHalftone:
             let b = ctx.bounds
             let flat = img.composited(over: CIImage(color: .white).cropped(to: ext))
-            let h = flat.clampedToExtent().applyingFilter("CICMYKHalftone", parameters: [
+            let h = edge(flat, ext).applyingFilter("CICMYKHalftone", parameters: [
                 kCIInputCenterKey: CIVector(x: b.minX, y: b.maxY), kCIInputWidthKey: max(px("radius") * 2, 2),
                 kCIInputAngleKey: f.value("angle") * .pi / 180, kCIInputSharpnessKey: 0.7,
                 "inputGCR": 1, "inputUCR": 0.5]).cropped(to: ext)
@@ -432,9 +434,18 @@ public enum SmartFilterEngine {
 
     // MARK: Helpers
 
+    /// `img` (canvas extent, transparent outside the layer) extended past the canvas by repeating
+    /// the pixels one in from its border: a layer that reaches the canvas edge stays opaque there
+    /// (the outermost row can be partly covered after resampling), one inside it stays surrounded
+    /// by transparency.
+    static func edge(_ img: CIImage, _ ext: CGRect) -> CIImage {
+        let r = ext.width > 4 && ext.height > 4 ? ext.insetBy(dx: 1, dy: 1) : ext
+        return img.cropped(to: r).clampedToExtent()
+    }
+
     static func gaussian(_ img: CIImage, sigma: CGFloat) -> CIImage {
         guard sigma >= 0.05 else { return img }
-        return img.clampedToExtent().applyingGaussianBlur(sigma: Double(sigma)).cropped(to: img.extent)
+        return edge(img, img.extent).applyingGaussianBlur(sigma: Double(sigma)).cropped(to: img.extent)
     }
 
     static func median(_ clamped: CIImage, r: CGFloat, ext: CGRect) -> CIImage? {

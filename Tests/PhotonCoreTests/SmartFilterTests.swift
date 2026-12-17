@@ -61,6 +61,27 @@ struct SmartFilterTests {
         #expect(px(full, 70, 100).0 < 6, "\(px(full, 70, 100))")
     }
 
+    @Test func blurFadesALayerIntoTransparencyButNotAtTheCanvasEdge() throws {
+        // a small layer inside the canvas: soft edges, nothing smeared across the canvas
+        let id = try package.addAsset(image: TestImages.cgImage(20, 20) { _, _ in (0, 0, 0) })
+        var sq = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 20, pixelHeight: 20, transform: LayerTransform(x: 50, y: 50))))
+        sq.filters = [SmartFilter(.gaussianBlur, ["radius": 3])]
+        let out = renderer.render(doc([sq], 100, 100), scale: 1)
+        #expect(px(out, 50, 50).3 == 255)
+        #expect(px(out, 40, 50).3 > 60 && px(out, 40, 50).3 < 200, "soft edge: \(px(out, 40, 50))")
+        #expect(px(out, 50, 10).3 == 0 && px(out, 10, 50).3 == 0, "transparent away from it")
+        // a layer filling the canvas stays opaque to the canvas edge, at odd preview scales too
+        var full = try split((0, 0, 0), (255, 255, 255))
+        full.filters = [SmartFilter(.gaussianBlur, ["radius": 24])]
+        for scale in [1.0, 0.35, 0.5] as [CGFloat] {
+            let img = renderer.render(doc([full]), scale: scale)
+            let w = Int(img.extent.width), h = Int(img.extent.height)
+            for (x, y) in [(0, h / 2), (w - 1, h / 2), (w / 2, 0), (w / 2, h - 1)] {
+                #expect(px(img, x, y).3 >= 250, "opaque at the canvas edge (\(x), \(y)) at \(scale): \(px(img, x, y))")
+            }
+        }
+    }
+
     @Test func unsharpMaskRaisesEdgeContrast() throws {
         var l = try split((100, 100, 100), (150, 150, 150))
         l.filters = [SmartFilter(.unsharpMask, ["amount": 150, "radius": 2, "threshold": 0])]
