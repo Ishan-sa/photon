@@ -143,7 +143,7 @@ struct StudioCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open…") { model.choose() }.keyboardShortcut("o")
             Button("Open Folder…") { model.chooseFolder() }.keyboardShortcut("o", modifiers: [.command, .shift])
-            Button("Import Folder…") { model.importPhotos() }.keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Import Photos…") { model.importPhotos() }.keyboardShortcut("i", modifiers: [.command, .shift])
             Divider()
             Button("Export…") { model.exportSheet = true }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.items.isEmpty)
             Button("Export with Previous") { model.exportWithPrevious() }.keyboardShortcut("e", modifiers: [.command, .option, .shift])
@@ -532,6 +532,7 @@ enum Debug {
                 send(ev(.leftMouseUp, n[2], n[3]))
                 try? await Task.sleep(for: .milliseconds(200))
             }
+            await ImportHarness.run(a, model: model)
             await LibraryHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             if a.contains("--ps-dump-menus") == false, a.contains("--dump-menus") { PSHarness.dumpMenus() }

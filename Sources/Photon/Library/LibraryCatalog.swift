@@ -73,6 +73,12 @@ final class LibraryCatalog {
         readXMP(items.filter { !$0.isVirtualCopy && own[$0.id] == nil })
     }
 
+    /// Adds photos to the ones loaded (Import's "Add to the photos already open"); the filter stays.
+    func add(_ items: [PhotoItem]) {
+        readSidecars(items)
+        readXMP(items.filter { !$0.isVirtualCopy && own[$0.id] == nil }, fresh: false)
+    }
+
     private func readSidecars(_ items: [PhotoItem]) {
         var names: [URL: Set<String>] = [:]
         for item in items {
@@ -85,9 +91,10 @@ final class LibraryCatalog {
         }
     }
 
-    private func readXMP(_ items: [PhotoItem]) {
+    /// `fresh`: a new set of photos, so XMP still being read for the old set is dropped.
+    private func readXMP(_ items: [PhotoItem], fresh: Bool = true) {
         guard !items.isEmpty else { return }
-        xmpToken += 1
+        if fresh { xmpToken += 1 }
         let token = xmpToken
         let list = items.map { ($0.id, $0.master, $0.companion) }
         Task.detached(priority: .utility) {

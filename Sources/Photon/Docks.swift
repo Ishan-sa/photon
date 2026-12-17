@@ -68,10 +68,12 @@ struct PhotoHeader: View {
                     Text(item.master.lastPathComponent + (item.copyLabel.map { "  ·  " + $0 } ?? ""))
                         .font(.headline).lineLimit(1).truncationMode(.middle)
                     if let s = model.source {
-                        Text("\(Int(model.edit.workingSize(s.size).width)) × \(Int(model.edit.workingSize(s.size).height))\(item.isRAW ? "  ·  RAW" : "")")
+                        // which file is edited: the RAW of a pair, with its JPEG only a partner
+                        Text("\(Int(model.edit.workingSize(s.size).width)) × \(Int(model.edit.workingSize(s.size).height))\(item.isRAW ? "  ·  RAW" : "")\(item.partnerKind.map { " + \($0) partner" } ?? "")")
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
+                .help(item.editingNote)
                 Spacer(minLength: 6)
                 Button("Reset All") { model.resetAll() }.controlSize(.small).disabled(model.edit.isDefault)
             }

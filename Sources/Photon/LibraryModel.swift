@@ -155,109 +155,188 @@ final class LibraryModel {
 
     // MARK: Folder
 
-    /// Set when only some photos of the folder were opened (Open Photo, drag and drop, Open With).
+    /// Set when only some photos were opened (Open, drag and drop, Open With, Import), possibly
+    /// from several folders: the photos' files. Nil when a whole folder is open.
     var openedPhotos: [URL]?
+    /// What the set of photos is called when it isn't a folder: "Previous Import" after an import.
+    var sessionName: String?
+    /// The Import sheet (⇧⌘I) while it's open.
+    var importSession: ImportSession?
 
-    /// What the window title shows.
+    /// Photos (not counting virtual copies) that are open.
+    var photoCount: Int { items.filter { !$0.isVirtualCopy }.count }
+
+    /// The folders the open photos are in (one for a folder; photos opened one by one or imported
+    /// can come from several).
+    var folders: [URL] {
+        var seen = Set<URL>()
+        return items.map { $0.master.deletingLastPathComponent().standardizedFileURL }.filter { seen.insert($0).inserted }
+    }
+
+    /// What the window title shows: the folder, the photo, "Previous Import · 12 photos", "12 photos".
     var title: String {
-        if let p = openedPhotos { return p.count == 1 ? p[0].lastPathComponent : "\(items.count) photos" }
+        let one = photoCount == 1 ? items.first { !$0.isVirtualCopy }?.master.lastPathComponent : nil
+        if let n = sessionName { return "\(n) · " + (one ?? "\(photoCount) photos") }
+        if openedPhotos != nil { return one ?? "\(photoCount) photos" }
         return folder?.lastPathComponent ?? "Photon"
     }
 
     static let openableExtensions = PhotoScanner.rasterExtensions.union(PhotoScanner.rawExtensions)
 
-    /// Opens whatever was chosen or dropped: a folder shows all its photos; photos show just
-    /// those (a RAW's matching JPEG comes along as its partner).
-    func open(urls: [URL]) {
+    /// Opens whatever was chosen or dropped: folders show all their photos, photos just those (a
+    /// RAW's matching JPEG comes along as its partner); both at once show both. `name` titles the
+    /// set (an import's "Previous Import"); `merge` adds the photos to the ones already open.
+    func open(urls: [URL], name: String? = nil, merge: Bool = false) {
         let fm = FileManager.default
-        func isDir(_ u: URL) -> Bool { var d: ObjCBool = false; return fm.fileExists(atPath: u.path, isDirectory: &d) && d.boolValue }
+        func isDir(_ u: URL) -> Bool {
+            var d: ObjCBool = false
+            return fm.fileExists(atPath: u.path, isDirectory: &d) && d.boolValue && !PhotoScanner.isInsidePackage(u)
+        }
         let dirs = urls.filter(isDir)
         let files = urls.filter { !isDir($0) && Self.openableExtensions.contains($0.pathExtension.lowercased()) }
-        if files.isEmpty {
-            if let d = dirs.first { open(d) } else if !urls.isEmpty { alert = "Photon can't open that kind of file." }
+        if files.isEmpty && dirs.isEmpty {
+            if !urls.isEmpty { alert = "Photon can't open that kind of file." }
             return
         }
-        let wanted = Set(files.map { $0.standardizedFileURL.path })
+        if files.isEmpty, dirs.count == 1, name == nil, !(merge && folder != nil) { open(dirs[0]); return }
         var found: [PhotoItem] = []
+        var seen = Set<URL>()
+        func take(_ list: [PhotoItem]) { for i in list where seen.insert(i.id).inserted { found.append(i) } }
+        for d in dirs { take((try? PhotoScanner.scan(d, virtualCopies: true)) ?? []) }
+        // photos keep the order they were given in (an import's sort); each one's virtual copies follow it
+        let wanted = Dictionary(files.enumerated().map { ($1.standardizedFileURL.path, $0) }, uniquingKeysWith: { a, _ in a })
         var parents: [URL] = []
         for f in files where !parents.contains(f.deletingLastPathComponent().standardizedFileURL) {
             parents.append(f.deletingLastPathComponent().standardizedFileURL)
         }
+        var picked: [(Int, PhotoItem)] = []
         for parent in parents {
-            let all = (try? PhotoScanner.scan(parent, virtualCopies: true)) ?? []
-            found += all.filter { item in
-                wanted.contains(item.master.standardizedFileURL.path) || (item.companion.map { wanted.contains($0.standardizedFileURL.path) } ?? false)
+            for item in (try? PhotoScanner.scan(parent, virtualCopies: true)) ?? [] {
+                let rank = [item.master, item.companion].compactMap { $0.flatMap { wanted[$0.standardizedFileURL.path] } }.min()
+                if let rank { picked.append((rank, item)) }
             }
         }
-        guard !found.isEmpty else { alert = "Photon couldn't read \(files.count == 1 ? "that photo" : "those photos")."; return }
-        load(folder: parents[0], items: found)
-        openedPhotos = files
-        UserDefaults.standard.set(files.map(\.path), forKey: "lastPhotos")
-        UserDefaults.standard.removeObject(forKey: "lastFolder")
+        take(picked.enumerated().sorted { ($0.element.0, $0.offset) < ($1.element.0, $1.offset) }.map(\.element.1))
+        guard !found.isEmpty else {
+            alert = "Photon couldn't read \(files.count + dirs.count == 1 ? (files.isEmpty ? "any photos in that folder" : "that photo") : "those photos")."
+            return
+        }
+        if merge, folder != nil {
+            add(found)
+        } else {
+            load(folder: dirs.first ?? parents[0], items: found)
+            openedPhotos = found.filter { !$0.isVirtualCopy }.map(\.master)
+            sessionName = name
+        }
+        remember()
     }
 
     func open(_ url: URL) {
         flushSaves()
         do {
             load(folder: url, items: try PhotoScanner.scan(url, virtualCopies: true))
-            UserDefaults.standard.set(url.path, forKey: "lastFolder")
-            UserDefaults.standard.removeObject(forKey: "lastPhotos")
+            remember()
         } catch {
             alert = "Can't open “\(url.lastPathComponent)”: \(error.localizedDescription)"
         }
     }
 
+    /// Saves what's open for Reopen (and the next launch): the folder, or the photos with the title.
+    private func remember() {
+        let d = UserDefaults.standard
+        if let p = openedPhotos {
+            d.set(p.map(\.path), forKey: "lastPhotos")
+            d.set(title, forKey: "lastTitle")
+            d.set(sessionName, forKey: "lastSessionName")
+            d.removeObject(forKey: "lastFolder")
+        } else if let f = folder {
+            d.set(f.path, forKey: "lastFolder")
+            for k in ["lastPhotos", "lastTitle", "lastSessionName"] { d.removeObject(forKey: k) }
+        }
+    }
+
     private func load(folder url: URL, items found: [PhotoItem]) {
         flushSaves()
-        do {
-            openedPhotos = nil
-            folder = url
-            items = found
-            settingsByURL = [:]
-            history = [:]
-            snapshotsByID = [:]
-            renamingSnapshot = nil
-            sidecars.forgetAll()
-            if watcher == nil {
-                watcher = FolderWatcher { [weak self] in
-                    self?.reloadChangedSidecars()
-                    self?.refreshVirtualCopies()
-                    self?.reloadLibraryMetadata()
-                }
-            }
-            watcher?.watch(Set(found.map { $0.master.deletingLastPathComponent().standardizedFileURL }))
-            thumbnails = [:]
-            selection = []
-            currentID = nil
-            source = nil
-            gestureStart = nil
-            saveFailureShown = false
-            loadLibraryMetadata()
-            select(visibleItems.first?.id, extend: false)
-            loadThumbnails()
+        openedPhotos = nil
+        sessionName = nil
+        folder = url
+        items = found
+        settingsByURL = [:]
+        history = [:]
+        snapshotsByID = [:]
+        renamingSnapshot = nil
+        sidecars.forgetAll()
+        watchFolders()
+        thumbnails = [:]
+        selection = []
+        currentID = nil
+        source = nil
+        gestureStart = nil
+        saveFailureShown = false
+        loadLibraryMetadata()
+        select(visibleItems.first?.id, extend: false)
+        loadThumbnails(found)
+    }
+
+    /// Import's "Add to the photos already open": appends photos to the ones shown. Every open
+    /// photo keeps its edits, undo history and sidecar tracking; the new ones' folders are watched
+    /// too, and the first new photo becomes current.
+    func add(_ new: [PhotoItem]) {
+        guard folder != nil else {
+            if let first = new.first { load(folder: first.master.deletingLastPathComponent(), items: new); openedPhotos = new.filter { !$0.isVirtualCopy }.map(\.master) }
+            return
         }
+        flushSaves()
+        let have = Set(items.map(\.id))
+        let fresh = new.filter { !have.contains($0.id) }
+        if !fresh.isEmpty {
+            items += fresh
+            openedPhotos = items.filter { !$0.isVirtualCopy }.map(\.master)
+            sessionName = nil
+            watchFolders()
+            catalog.add(fresh)
+            loadThumbnails(fresh)
+        }
+        if let first = new.first?.id {
+            selection = [first]
+            if currentID != first { switchTo(first) }
+        }
+    }
+
+    /// Watches every folder the open photos are in (edits and copies saved by other programs).
+    private func watchFolders() {
+        if watcher == nil {
+            watcher = FolderWatcher { [weak self] in
+                self?.reloadChangedSidecars()
+                self?.refreshVirtualCopies()
+                self?.reloadLibraryMetadata()
+            }
+        }
+        watcher?.watch(Set(folders))
     }
 
     /// Reopens whatever was open last time (photos or a folder), if it's still there.
     func reopenLast() {
         let fm = FileManager.default
-        if let paths = UserDefaults.standard.stringArray(forKey: "lastPhotos") {
+        let d = UserDefaults.standard
+        if let paths = d.stringArray(forKey: "lastPhotos") {
             let urls = paths.map { URL(fileURLWithPath: $0) }.filter { fm.fileExists(atPath: $0.path) }
-            if !urls.isEmpty { open(urls: urls) }
-        } else if let last = UserDefaults.standard.string(forKey: "lastFolder"), fm.fileExists(atPath: last) {
+            if !urls.isEmpty { open(urls: urls, name: d.string(forKey: "lastSessionName")) }
+        } else if let last = d.string(forKey: "lastFolder"), fm.fileExists(atPath: last) {
             open(URL(fileURLWithPath: last))
         }
     }
 
     /// What "Reopen" offers on the start screen.
     var lastOpenedName: String? {
-        if let paths = UserDefaults.standard.stringArray(forKey: "lastPhotos"), let first = paths.first {
-            return paths.count == 1 ? URL(fileURLWithPath: first).lastPathComponent : "\(paths.count) photos"
+        let d = UserDefaults.standard
+        if let paths = d.stringArray(forKey: "lastPhotos"), let first = paths.first {
+            return d.string(forKey: "lastTitle") ?? (paths.count == 1 ? URL(fileURLWithPath: first).lastPathComponent : "\(paths.count) photos")
         }
-        return UserDefaults.standard.string(forKey: "lastFolder").map { URL(fileURLWithPath: $0).lastPathComponent }
+        return d.string(forKey: "lastFolder").map { URL(fileURLWithPath: $0).lastPathComponent }
     }
 
-    /// File ▸ Open: photos (one or many) or a folder, from one dialog.
+    /// File ▸ Open: photos (one or many) and/or folders, from one dialog.
     func choose() {
         let p = NSOpenPanel()
         p.canChooseDirectories = true
@@ -346,7 +425,7 @@ final class LibraryModel {
         }
     }
 
-    private func loadThumbnails() {
+    private func loadThumbnails(_ items: [PhotoItem]) {
         var seen = Set<URL>()
         let list = items.filter { seen.insert($0.master).inserted }     // virtual copies share their photo's
         Task.detached(priority: .utility) {
