@@ -21,6 +21,10 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     /// Paths panel: saved paths (canvas px) and the Work Path the Pen draws into.
     public var paths: [NamedPath] = []
     public var workPath: VectorPath?
+    /// Global Light (Layer ▸ Layer Style ▸ Global Light…): the angle and altitude, degrees, that
+    /// styles with "Use Global Light" share.
+    public var globalLightAngle: Double = 120
+    public var globalLightAltitude: Double = 30
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -36,6 +40,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         savedSelections = (try? c.decodeIfPresent(LossyArray<NamedSelection>.self, forKey: .savedSelections))?.values ?? []
         paths = (try? c.decodeIfPresent(LossyArray<NamedPath>.self, forKey: .paths))?.values ?? []
         workPath = try? c.decodeIfPresent(VectorPath.self, forKey: .workPath)
+        globalLightAngle = (try? c.decodeIfPresent(Double.self, forKey: .globalLightAngle)) ?? 120
+        globalLightAltitude = (try? c.decodeIfPresent(Double.self, forKey: .globalLightAltitude)) ?? 30
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }
@@ -108,6 +114,8 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     public var mask: LayerMask?
     public var vectorMask: VectorMask?
     public var styles: [LayerStyle] = []
+    /// Blending Options ▸ Blend If; nil = everything blends.
+    public var blendIf: BlendIf?
     public var content: LayerContent
 
     public init(_ content: LayerContent, name: String? = nil) {
@@ -131,6 +139,7 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
         mask = try? c.decodeIfPresent(LayerMask.self, forKey: .mask)
         vectorMask = try? c.decodeIfPresent(VectorMask.self, forKey: .vectorMask)
         styles = (try? c.decodeIfPresent(LossyArray<LayerStyle>.self, forKey: .styles))?.values ?? []
+        blendIf = try? c.decodeIfPresent(BlendIf.self, forKey: .blendIf)
     }
 
     public var isGroup: Bool { if case .group = content { return true }; return false }
@@ -453,47 +462,7 @@ public struct VectorMask: Codable, Equatable, Hashable, Sendable {
 
 // MARK: - Layer styles (Photoshop's fx)
 
-public struct StyleShadow: Codable, Equatable, Hashable, Sendable {
-    public var color = RGB(0, 0, 0)
-    public var blend: BlendMode = .multiply
-    public var opacity: Double = 0.75
-    /// Degrees, 120 = light from the top left (Photoshop's default global light).
-    public var angle: Double = 120
-    public var distance: Double = 5
-    public var spread: Double = 0
-    public var size: Double = 5
-    public init() {}
-}
-
-public struct StyleGlow: Codable, Equatable, Hashable, Sendable {
-    public var color = RGB(1, 1, 0.75)
-    public var blend: BlendMode = .screen
-    public var opacity: Double = 0.75
-    public var spread: Double = 0
-    public var size: Double = 5
-    public init() {}
-}
-
-public struct StyleBevel: Codable, Equatable, Hashable, Sendable {
-    public var depth: Double = 100
-    public var size: Double = 5
-    public var soften: Double = 0
-    public var angle: Double = 120
-    public var altitude: Double = 30
-    public var up = true
-    public init() {}
-}
-
-public enum LayerStyle: Codable, Equatable, Hashable, Sendable {
-    case dropShadow(StyleShadow)
-    case innerShadow(StyleShadow)
-    case outerGlow(StyleGlow)
-    case innerGlow(StyleGlow)
-    case stroke(ShapeStroke)
-    case colorOverlay(color: RGB, blend: BlendMode, opacity: Double)
-    case gradientOverlay(GradientFill, blend: BlendMode, opacity: Double)
-    case bevel(StyleBevel)
-}
+// `LayerStyle`, its style structs and `BlendIf` live in LayerStyleModel.swift.
 
 // MARK: - Tree helpers
 

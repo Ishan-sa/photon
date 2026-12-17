@@ -305,6 +305,7 @@ final class DocumentRenderPass {
         var hashes: [Int] = []
         var running = Hasher()
         running.combine(s); running.combine(doc.canvas)
+        running.combine(doc.globalLightAngle); running.combine(doc.globalLightAltitude)   // layer styles use it
         for l in layers {
             cache.hash(l, into: &running)
             hashes.append(running.finalize())
@@ -371,19 +372,19 @@ final class DocumentRenderPass {
         case .group(let g) where g.passThrough:
             // Children composite straight onto what is below; the group's mask and Opacity × Fill
             // then mix between before and after. Layer styles come from the group's own merged
-            // content (as Photoshop computes a group's fx) and go under it at Opacity only, so
-            // Fill 0 keeps them, as on any layer.
+            // content (as Photoshop computes a group's fx): the ones behind go under it, the
+            // others over it, all at Opacity only, so Fill 0 keeps them, as on any layer.
             let m = masks(l, below: acc, content: nil)
             var below = acc
-            if !l.styles.isEmpty, let c = content(l) {
-                for st in styles(l, DocKernels.scale(c.placed, by: m)) {
-                    below = DocKernels.blend(st.image, onto: below, mode: st.blend, opacity: st.opacity * l.opacity, extent: canvas)
-                }
+            var fx = StyleStack()
+            if l.hasActiveStyles, let c = content(l) {
+                fx = styleStack(l, DocKernels.scale(c.placed, by: m), footprint: canvas, below: acc)
+                below = applyStyles(fx.behind, onto: below, opacity: l.opacity)
             }
             let after = composite(g.children, onto: below)
             let k = l.opacity * l.fill
-            if m == nil, k >= 1 { return after }
-            return DocKernels.mix(below, after, mask: m, opacity: k, extent: canvas)
+            let mixed = m == nil && k >= 1 ? after : DocKernels.mix(below, after, mask: m, opacity: k, extent: canvas)
+            return applyStyles(fx.overContent, onto: mixed, opacity: l.opacity)
         default:
             guard let out = output(l, below: acc) else { return acc }
             return place(out, l, onto: acc)
@@ -410,13 +411,19 @@ final class DocumentRenderPass {
         }
         guard let out = output(base, below: acc) else { return acc }
         var set = DocKernels.clipBackdrop(out.masked, fill: base.fill)
+        // the base's overlays and inner effects belong to its pixels, under the clipped layers
+        set = applyStyles(out.styles.interior, onto: set)
         set = composite(clipped, onto: set, ignoreClipping: true)
         set = DocKernels.alphaMul(set, out.masked)
-        var a = acc
-        for st in out.styles {
-            a = DocKernels.blend(st.image, onto: a, mode: st.blend, opacity: st.opacity * base.opacity, extent: canvas)
+        let bi = blendIfMask(base, out.masked, below: acc)
+        guard !out.styles.isEmpty else {
+            return DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, extent: canvas)
         }
-        return DocKernels.blend(set, onto: a, mode: base.blend, opacity: base.opacity, extent: canvas)
+        guard base.opacity > 0 else { return acc }
+        var a = applyStyles(out.styles.behind, onto: acc)
+        a = DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, extent: canvas)
+        a = applyStyles(out.styles.top, onto: a)
+        return base.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: base.opacity, extent: canvas)
     }
 
     // MARK: One layer
@@ -424,8 +431,8 @@ final class DocumentRenderPass {
     struct Output {
         /// Content × masks, before Fill (encoded premultiplied, canvas extent).
         var masked: CIImage
-        /// Layer styles, composited before the content.
-        var styles: [StyleImage]
+        /// Layer styles, in their groups (see LayerStyleRender.swift).
+        var styles: StyleStack
     }
 
     struct StyleImage {
@@ -437,17 +444,26 @@ final class DocumentRenderPass {
     func output(_ l: DocLayer, below acc: CIImage) -> Output? {
         guard let c = content(l) else { return nil }
         let masked = DocKernels.scale(c.placed, by: masks(l, below: acc, content: c))
-        return Output(masked: masked, styles: styles(l, masked))
+        let fx = l.hasActiveStyles ? styleStack(l, masked, footprint: c.space == nil ? canvas : c.placed.extent, below: acc) : StyleStack()
+        return Output(masked: masked, styles: fx)
     }
 
+    /// Content at Fill in its blend mode (through Blend If); with styles, the styles behind, the
+    /// content and the styles over it make one stack that Opacity then fades (Photoshop's fx).
     func place(_ out: Output, _ l: DocLayer, onto acc: CIImage) -> CIImage {
-        var a = acc
-        for st in out.styles {
-            a = DocKernels.blend(st.image, onto: a, mode: st.blend, opacity: st.opacity * l.opacity, extent: canvas)
+        guard l.opacity > 0 else { return acc }
+        let bi = blendIfMask(l, out.masked, below: acc)
+        guard !out.styles.isEmpty else {
+            guard l.fill > 0 else { return acc }
+            let src = DocKernels.scale(out.masked, by: nil, l.fill)
+            return DocKernels.blend(src, onto: acc, mode: l.blend, opacity: l.opacity, mask: bi, extent: canvas)
         }
-        guard l.fill > 0, l.opacity > 0 else { return a }
-        let src = DocKernels.scale(out.masked, by: nil, l.fill)
-        return DocKernels.blend(src, onto: a, mode: l.blend, opacity: l.opacity, extent: canvas)
+        var a = applyStyles(out.styles.behind, onto: acc)
+        if l.fill > 0 {
+            a = DocKernels.blend(DocKernels.scale(out.masked, by: nil, l.fill), onto: a, mode: l.blend, opacity: 1, mask: bi, extent: canvas)
+        }
+        a = applyStyles(out.styles.overContent, onto: a)
+        return l.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: l.opacity, extent: canvas)
     }
 
     /// Adjustment layers act on the composite below (inside their group or clipping set).
@@ -467,30 +483,7 @@ final class DocumentRenderPass {
 
     // MARK: Layer styles
 
-    /// Styles are computed from the masked content before Fill, so Fill 0 keeps them.
-    /// Phase 1 renders Drop Shadow; the others are the phase 3 hook below.
-    func styles(_ l: DocLayer, _ masked: CIImage) -> [StyleImage] {
-        var out: [StyleImage] = []
-        for st in l.styles {
-            switch st {
-            case .dropShadow(let d) where d.opacity > 0:
-                let a = d.angle * .pi / 180
-                // light comes from `angle`, so the shadow falls the other way (y up)
-                let dx = -cos(a) * d.distance * Double(s), dy = -sin(a) * d.distance * Double(s)
-                var sh = DocKernels.tint(masked, d.color)
-                if d.spread > 0 || d.size > 0 {
-                    let sigma = max(d.size * (1 - min(d.spread, 100) / 100), 0) * Double(s) / 2
-                    if sigma > 0.01 { sh = sh.applyingGaussianBlur(sigma: sigma) }
-                }
-                sh = sh.transformed(by: CGAffineTransform(translationX: dx, y: dy)).cropped(to: canvas)
-                out.append(StyleImage(image: sh, blend: d.blend, opacity: d.opacity))
-            default:
-                // TODO(phase 3): inner shadow, outer/inner glow, stroke, colour/gradient overlay, bevel
-                continue
-            }
-        }
-        return out
-    }
+    // Rendered in LayerStyleRender.swift (`styleStack`, `applyStyles`, `blendIfMask`).
 
     // MARK: Content
 
