@@ -254,6 +254,7 @@ final class DocCanvasNSView: NSView {
         case zoom(start: CGFloat, from: CGPoint, scrubbed: Bool)
         case rotate(startView: CGFloat, startPointer: CGFloat)
         case resize(PSBrushResize)
+        case guide                       // shortcuts agent: PSViewOptions.guideDrag
         case tool
     }
     private var drag: Drag?
@@ -516,6 +517,13 @@ final class DocCanvasNSView: NSView {
         guard let doc, let session else { return }
         let p = point(e)
         let f = e.modifierFlags
+        // rulers and guides (View ▸ Rulers / Guides): drag out a new guide, move one with the Move tool
+        if !session.spaceHand, PSViewOptions.shared.tempZoom == nil, !doc.transformState.isActive,
+           let g = PSGuideDrag.begin(at: p, doc: doc, tool: session.tool, mapping: mapping) {
+            PSViewOptions.shared.guideDrag = g
+            drag = .guide
+            return
+        }
         if session.spaceHand || navTool == .hand {
             if e.clickCount == 2, navTool == .hand { doc.fitOnScreen(); return }
             drag = .pan(start: CGSize(width: mapping.center.x - bounds.width / 2, height: mapping.center.y - bounds.height / 2), from: p)
@@ -561,6 +569,8 @@ final class DocCanvasNSView: NSView {
             let scale = max(0.0001, mapping.scale)
             session.brushSize = min(5000, max(1, r.startSize + 2 * (p.x - r.anchor.x) / scale))
             session.brushHardness = min(100, max(0, r.startHardness - (p.y - r.anchor.y) * 0.5))
+        case .guide:
+            PSViewOptions.shared.guideDrag?.move(to: p)
         case .tool:
             handler?.drag(canvasEvent(e), doc: doc, session: session)
         }
@@ -576,6 +586,9 @@ final class DocCanvasNSView: NSView {
             if !scrubbed { doc.zoomStep(e.modifierFlags.contains(.option) ? -1 : 1, anchor: from) }
         case .rotate: break
         case .resize: session.brushResizeRing = nil
+        case .guide:
+            PSViewOptions.shared.guideDrag?.end(at: point(e), doc: doc, mapping: mapping, viewSize: bounds.size)
+            PSViewOptions.shared.guideDrag = nil
         case .tool:
             handler?.up(canvasEvent(e), doc: doc, session: session)
         }

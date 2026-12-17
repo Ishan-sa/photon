@@ -19,6 +19,8 @@ import SwiftUI
     /// ⌘Space (in) / ⌥⌘Space (out) held: clicks zoom whatever the tool.
     var tempZoom: TempZoom?
     enum TempZoom { case zoomIn, zoomOut }
+    /// A guide being dragged (out of a ruler: index nil), in view points along its axis.
+    var guideDrag: PSGuideDrag?
 
     var showsGuides: Bool { extras && guides }
     var showsGrid: Bool { extras && grid }
@@ -66,27 +68,31 @@ import SwiftUI
 
 // MARK: - Canvas overlay: grid, guides, rulers
 
-/// Drawn over the canvas (DocCanvasView): the grid, the guides (draggable with the Move tool) and
-/// the rulers along the top and left (drag out of one to make a guide).
+/// Drawn over the canvas (DocCanvasView): the grid, the guides and the rulers along the top and
+/// left. Drawing only: the canvas view routes the pointer to `PSGuideDrag` (drag out of a ruler for
+/// a new guide; with the Move tool, drag a guide to move it, off the canvas to delete it).
 struct PSViewExtrasOverlay: View {
     @Bindable var doc: DocumentModel
     let mapping: CanvasMapping
     @Bindable var options = PSViewOptions.shared
     @Bindable var prefs = PSPreferences.shared
-    @State private var newGuide: (vertical: Bool, pos: CGFloat)?
-    @State private var movingGuide: (index: Int, pos: CGFloat)?
 
     static let rulerSize: CGFloat = 16
 
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .topLeading) {
-                if options.showsGrid { grid.allowsHitTesting(false) }
-                if options.showsGuides { guides(size: g.size) }
-                if let n = newGuide { guideLine(vertical: n.vertical, at: n.pos, size: g.size).allowsHitTesting(false) }
+                if options.showsGrid { grid }
+                if options.showsGuides {
+                    ForEach(Array(doc.document.guides.enumerated()), id: \.offset) { i, gd in
+                        if options.guideDrag?.index != i { guideLine(vertical: gd.vertical, at: PSGuideDrag.viewPos(gd, mapping), size: g.size) }
+                    }
+                }
+                if let d = options.guideDrag { guideLine(vertical: d.vertical, at: d.viewPos, size: g.size) }
                 if options.rulers { rulers(size: g.size) }
             }
         }
+        .allowsHitTesting(false)
     }
 
     // MARK: Grid
@@ -98,9 +104,9 @@ struct PSViewExtrasOverlay: View {
             let stepPx = prefs.gridSpacing / unit.perPixel(ppi: c.ppi, extent: Double(c.width))
             guard stepPx > 0 else { return }
             let sub = stepPx / Double(max(prefs.gridSubdivisions, 1))
-            // too dense on screen: skip subdivisions (and the grid when even the lines crowd)
             let scale = Double(mapping.scale)
             let color = prefs.gridColor.color
+            // lines closer than 4 points on screen are skipped
             func lines(every s: Double, opacity: Double) {
                 guard s * scale >= 4 else { return }
                 var p = Path()
@@ -120,35 +126,6 @@ struct PSViewExtrasOverlay: View {
         }
     }
 
-    // MARK: Guides
-
-    private func guides(size: CGSize) -> some View {
-        let canMove = !options.lockGuides && DocumentSession.shared.tool == .move
-        return ZStack(alignment: .topLeading) {
-            ForEach(Array(doc.document.guides.enumerated()), id: \.offset) { i, g in
-                let pos = movingGuide?.index == i ? movingGuide!.pos : viewPos(g)
-                guideLine(vertical: g.vertical, at: pos, size: size)
-                    .allowsHitTesting(false)
-                if canMove {
-                    // a thin strip over the guide picks it up (Move tool, guides not locked)
-                    Rectangle().fill(Color.white.opacity(0.001))
-                        .frame(width: g.vertical ? 7 : size.width, height: g.vertical ? size.height : 7)
-                        .position(x: g.vertical ? pos : size.width / 2, y: g.vertical ? size.height / 2 : pos)
-                        .onHover { $0 ? (g.vertical ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push() : NSCursor.pop() }
-                        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("psExtras"))
-                            .onChanged { v in movingGuide = (i, g.vertical ? v.location.x : v.location.y) }
-                            .onEnded { v in moveGuide(i, vertical: g.vertical, to: v.location, size: size) })
-                }
-            }
-        }
-        .coordinateSpace(name: "psExtras")
-    }
-
-    private func viewPos(_ g: DocGuide) -> CGFloat {
-        let p = mapping.toView(g.vertical ? CGPoint(x: g.position, y: 0) : CGPoint(x: 0, y: g.position))
-        return g.vertical ? p.x : p.y
-    }
-
     private func guideLine(vertical: Bool, at pos: CGFloat, size: CGSize) -> some View {
         Path { p in
             if vertical { p.move(to: CGPoint(x: pos, y: 0)); p.addLine(to: CGPoint(x: pos, y: size.height)) }
@@ -157,58 +134,16 @@ struct PSViewExtrasOverlay: View {
         .stroke(prefs.guideColor.color, lineWidth: 1)
     }
 
-    /// Canvas px along one axis for a view position.
-    private func canvasPos(_ v: CGFloat, vertical: Bool) -> Double {
-        let p = mapping.toCanvas(vertical ? CGPoint(x: v, y: mapping.center.y) : CGPoint(x: mapping.center.x, y: v))
-        return (Double(vertical ? p.x : p.y)).rounded()
-    }
-
-    private func moveGuide(_ i: Int, vertical: Bool, to loc: CGPoint, size: CGSize) {
-        movingGuide = nil
-        let outside = loc.x < Self.rulerSize * (options.rulers ? 1 : 0) || loc.y < Self.rulerSize * (options.rulers ? 1 : 0)
-            || loc.x > size.width || loc.y > size.height
-        if outside {
-            doc.change(label: "Delete Guide") { d in if i < d.guides.count { d.guides.remove(at: i) } }
-        } else {
-            let pos = canvasPos(vertical ? loc.x : loc.y, vertical: vertical)
-            doc.change(label: "Move Guide") { d in if i < d.guides.count { d.guides[i].position = pos } }
-        }
-    }
-
     // MARK: Rulers
 
     private func rulers(size: CGSize) -> some View {
         let s = Self.rulerSize
         return ZStack(alignment: .topLeading) {
-            ruler(horizontal: true, length: size.width)
-                .frame(width: size.width, height: s)
-                .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("psExtras"))
-                    .onChanged { v in if !options.lockGuides { newGuide = (false, v.location.y) } }
-                    .onEnded { v in addGuide(vertical: false, at: v.location) })
-            ruler(horizontal: false, length: size.height)
-                .frame(width: s, height: size.height)
-                .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("psExtras"))
-                    .onChanged { v in if !options.lockGuides { newGuide = (true, v.location.x) } }
-                    .onEnded { v in addGuide(vertical: true, at: v.location) })
+            ruler(horizontal: true, length: size.width).frame(width: size.width, height: s)
+            ruler(horizontal: false, length: size.height).frame(width: s, height: size.height)
             Rectangle().fill(PSLook.bar).frame(width: s, height: s)
                 .overlay(Text(prefs.rulerUnits.short).font(.system(size: 7)).foregroundStyle(.secondary))
         }
-        .coordinateSpace(name: "psExtras")
-    }
-
-    private func addGuide(vertical: Bool, at loc: CGPoint) {
-        newGuide = nil
-        guard !options.lockGuides else { return }
-        let v = vertical ? loc.x : loc.y
-        guard v > Self.rulerSize else { return }                         // dropped back on the ruler
-        var pos = canvasPos(v, vertical: vertical)
-        if PSSnap.active {
-            let c = PSSnap.candidates(doc)
-            pos = PSSnapMath.snap(pos, to: vertical ? c.xs : c.ys, threshold: PSSnap.threshold(doc))
-        }
-        doc.change(label: "New Guide") { $0.guides.append(DocGuide(vertical: vertical, position: pos)) }
-        options.guides = true
-        options.extras = true
     }
 
     /// Ticks and numbers in the preference units, along the canvas's own axis (view rotation aside).
@@ -268,5 +203,66 @@ struct PSViewExtrasOverlay: View {
     static func format(_ v: Double) -> String {
         let r = (v * 100).rounded() / 100
         return r == r.rounded() ? String(Int(r)) : String(format: "%g", r)
+    }
+}
+
+// MARK: - Guide dragging (routed from the canvas view)
+
+/// A guide on the move: out of a ruler (a new one) or an existing one with the Move tool.
+struct PSGuideDrag: Equatable {
+    var index: Int?
+    var vertical: Bool
+    var viewPos: CGFloat
+
+    static func viewPos(_ g: DocGuide, _ m: CanvasMapping) -> CGFloat {
+        let p = m.toView(g.vertical ? CGPoint(x: g.position, y: 0) : CGPoint(x: 0, y: g.position))
+        return g.vertical ? p.x : p.y
+    }
+
+    /// A mouse-down at view point `p` that picks up a guide, or nil.
+    @MainActor static func begin(at p: CGPoint, doc: DocumentModel, tool: PSTool, mapping m: CanvasMapping) -> PSGuideDrag? {
+        let o = PSViewOptions.shared
+        guard !o.lockGuides else { return nil }
+        let r = PSViewExtrasOverlay.rulerSize
+        if o.rulers {
+            if p.y < r, p.x >= r { return PSGuideDrag(index: nil, vertical: false, viewPos: p.y) }   // top ruler: a horizontal guide
+            if p.x < r, p.y >= r { return PSGuideDrag(index: nil, vertical: true, viewPos: p.x) }    // left ruler: a vertical one
+        }
+        guard tool == .move, o.showsGuides else { return nil }
+        for (i, g) in doc.document.guides.enumerated() where abs((g.vertical ? p.x : p.y) - viewPos(g, m)) <= 3 {
+            return PSGuideDrag(index: i, vertical: g.vertical, viewPos: g.vertical ? p.x : p.y)
+        }
+        return nil
+    }
+
+    /// The cursor over `p` when it would pick up a guide (Move tool).
+    @MainActor static func cursor(at p: CGPoint, doc: DocumentModel, tool: PSTool, mapping m: CanvasMapping) -> NSCursor? {
+        guard let d = begin(at: p, doc: doc, tool: tool, mapping: m) else { return nil }
+        return d.vertical ? .resizeLeftRight : .resizeUpDown
+    }
+
+    mutating func move(to p: CGPoint) { viewPos = vertical ? p.x : p.y }
+
+    /// Drops it: adds/moves the guide (snapped to the canvas edges and centre when Snap is on), or
+    /// deletes it when dropped back on the ruler or off the canvas view.
+    @MainActor func end(at p: CGPoint, doc: DocumentModel, mapping m: CanvasMapping, viewSize: CGSize) {
+        let r = PSViewExtrasOverlay.rulerSize * (PSViewOptions.shared.rulers ? 1 : 0)
+        let v = vertical ? p.x : p.y
+        let outside = v < r || v > (vertical ? viewSize.width : viewSize.height)
+        let cp = m.toCanvas(vertical ? CGPoint(x: v, y: m.center.y) : CGPoint(x: m.center.x, y: v))
+        var pos = Double(vertical ? cp.x : cp.y).rounded()
+        if PSSnap.active {
+            let c = PSSnap.candidates(doc)
+            pos = PSSnapMath.snap(pos, to: (vertical ? c.xs : c.ys).enumerated().filter { index == nil || $0.offset < 3 }.map(\.element),
+                                  threshold: PSSnap.threshold(doc))
+        }
+        if let i = index {
+            if outside { doc.change(label: "Delete Guide") { d in if i < d.guides.count { d.guides.remove(at: i) } } }
+            else { doc.change(label: "Move Guide") { d in if i < d.guides.count { d.guides[i].position = pos } } }
+        } else if !outside {
+            doc.change(label: "New Guide") { $0.guides.append(DocGuide(vertical: vertical, position: pos)) }
+            PSViewOptions.shared.guides = true
+            PSViewOptions.shared.extras = true
+        }
     }
 }

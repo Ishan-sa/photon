@@ -47,6 +47,26 @@ extension PSHarness {
             try? await Task.sleep(for: .milliseconds(600))
             if let out = value(a, "--ps-window-snapshot") { snapshotPanel(to: URL(fileURLWithPath: out)) }
         }
+        // --ps-drag x1,y1,x2,y2: a mouse drag in window points (top-left), e.g. out of a ruler
+        for spec in values(a, "--ps-drag") {
+            let n = spec.split(separator: ",").compactMap { Double($0) }
+            guard n.count == 4, let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) else { continue }
+            try? await Task.sleep(for: .milliseconds(400))
+            let h = w.contentView?.bounds.height ?? 0
+            func ev(_ t: NSEvent.EventType, _ x: Double, _ y: Double) -> NSEvent {
+                NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: h - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            w.makeKey()
+            w.sendEvent(ev(.leftMouseDown, n[0], n[1]))
+            for t in stride(from: 0.1, through: 1.0, by: 0.1) {
+                try? await Task.sleep(for: .milliseconds(16))
+                w.sendEvent(ev(.leftMouseDragged, n[0] + (n[2] - n[0]) * t, n[1] + (n[3] - n[1]) * t))
+            }
+            w.sendEvent(ev(.leftMouseUp, n[2], n[3]))
+            try? await Task.sleep(for: .milliseconds(300))
+            if let d = session.active { print("ps-drag:", spec, "guides:", d.document.guides.map { "\($0.vertical ? "v" : "h"):\(Int($0.position))" }) }
+        }
         if let spec = value(a, "--ps-press") {
             for k in spec.split(separator: ";").map(String.init) {
                 await press(k)
