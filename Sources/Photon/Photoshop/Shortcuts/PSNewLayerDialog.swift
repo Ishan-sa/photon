@@ -100,6 +100,7 @@ struct PSNewLayerView: View {
         let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 560), styleMask: [.titled, .closable, .resizable, .utilityWindow],
                         backing: .buffered, defer: false)
         w.title = "Keyboard Shortcuts"
+        w.appearance = NSAppearance(named: .darkAqua)
         w.isReleasedWhenClosed = false
         w.contentViewController = NSHostingController(rootView: PSShortcutsView())
         PSPreferencesWindow.place(w)

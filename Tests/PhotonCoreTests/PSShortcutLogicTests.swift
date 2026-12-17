@@ -85,3 +85,32 @@ struct PSShortcutLogicTests {
         #expect(h.red[10] == 1 && h.red[200] == 1 && h.red.reduce(0, +) == 2)      // the transparent pixel isn't counted
     }
 }
+
+/// Dodge & Burn's layer: 50% grey in Overlay leaves the picture as it is.
+struct PSDodgeBurnLayerTests {
+    @Test func greyOverlayIsNeutral() throws {
+        let package = DocumentPackage(directory: TestImages.dir().appendingPathComponent("DB.photon", isDirectory: true))
+        try package.ensureFolders()
+        let renderer = DocumentRenderer(package: package)
+        var d = PhotonDocument(canvas: DocCanvas(width: 16, height: 16))
+        d.layers = [DocLayer(.fill(FillContent(.solid(RGB(0.3, 0.6, 0.8)))), name: "bg")]
+        let before = TestImages.pixels(renderer.render(d, scale: 1)).p
+        var db = DocumentLayerOps.makePixelLayer(in: d)
+        db.blend = .overlay
+        if case .paint(var p) = db.content {
+            p.items.append(.fill(PaintFill(color: RGB(0.5, 0.5, 0.5), area: DocumentSelection.all)))
+            db.content = .paint(p)
+        }
+        d.layers.append(db)
+        let after = TestImages.pixels(renderer.render(d, scale: 1)).p
+        let diff = zip(before, after).map { abs($0 - $1) }.max() ?? 1
+        #expect(diff < 2.0 / 255, "overlay grey shifted the picture by \(diff * 255) levels")
+        // white on it lightens (Dodge)
+        if case .paint(var p) = d.layers[1].content {
+            p.items.append(.fill(PaintFill(color: .white, area: DocumentSelection.all, opacity: 0.5)))
+            d.layers[1].content = .paint(p)
+        }
+        let dodged = TestImages.pixels(renderer.render(d, scale: 1)).p
+        #expect(dodged[0] > before[0] && dodged[1] > before[1])
+    }
+}

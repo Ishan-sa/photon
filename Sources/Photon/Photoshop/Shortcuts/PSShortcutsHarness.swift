@@ -198,6 +198,7 @@ extension PSHarness {
         await screen()
         await layers(photo.id)
         await adjustments(photo.id)
+        await dodgeBurn(photo.id)
         await clipboard(photo.id)
         await view()
         await panels()
@@ -410,6 +411,53 @@ extension PSHarness {
         await press("opt+cmd+z")
         check("⌥⌘Z ⌥⌘Z", "toggle last state: redone", doc.document.allLayers.count == n + 1)
         await press("cmd+z")
+        doc.select([photo])
+    }
+
+    // MARK: Dodge / Burn / Sponge
+
+    func dodgeBurn(_ photo: UUID) async {
+        doc.select([photo])
+        await press("o")
+        check("O", "Dodge Tool", session.tool == .dodge)
+        await press("shift+o")
+        check("⇧O", "Burn Tool", session.tool == .burn)
+        await press("shift+o")
+        check("⇧O ⇧O", "Sponge Tool", session.tool == .sponge)
+        await press("shift+o")
+        check("⇧O ×3", "back to Dodge", session.tool == .dodge)
+        let h = DodgeBurnToolHandler.shared
+        func stroke(_ y: CGFloat, _ mods: NSEvent.ModifierFlags = []) {
+            let pts = (0...10).map { CGPoint(x: 300 + CGFloat($0) * 60, y: y) }
+            h.down(CanvasEvent(point: pts[0], viewPoint: .zero, modifiers: mods), doc: doc, session: session)
+            for p in pts.dropFirst() { h.drag(CanvasEvent(point: p, viewPoint: .zero, modifiers: mods), doc: doc, session: session) }
+            h.up(CanvasEvent(point: pts.last!, viewPoint: .zero, modifiers: mods), doc: doc, session: session)
+        }
+        let before = doc.compositeHistograms()
+        let fg = session.foreground
+        stroke(400)
+        let db = active
+        let strokes: [PaintItem] = { if case .paint(let p) = db?.content { return p.items }; return [] }()
+        check("O + drag", "Dodge paints white on a 50% grey Overlay layer",
+              db?.name == DodgeBurnToolHandler.dodgeBurnName && db?.blend == .overlay && strokes.count == 2 && session.foreground == fg)
+        let after = doc.compositeHistograms()
+        func mean(_ h: PSAutoLevels.Histograms?) -> Double {
+            guard let h else { return 0 }
+            let n = h.red.reduce(0, +)
+            return Double(h.red.enumerated().map { $0.offset * $0.element }.reduce(0, +)) / Double(max(n, 1))
+        }
+        check("O + drag", "the composite got lighter", mean(after) > mean(before), "\(mean(before)) → \(mean(after))")
+        session.tool = .burn
+        stroke(600)
+        check("⇧O + drag", "Burn reuses the layer", doc.activeLayerID == db?.id
+              && { if case .paint(let p) = active?.content { return p.items.count == 3 }; return false }())
+        session.tool = .sponge
+        stroke(500)
+        let sp = active
+        check("Sponge + drag", "paints a hidden Hue/Saturation layer's mask",
+              sp?.name == DodgeBurnToolHandler.spongeName && (sp?.mask?.mask.items.count ?? 0) == 1 && doc.targetsMask)
+        for _ in 0..<5 { doc.undo() }
+        session.tool = .move
         doc.select([photo])
     }
 

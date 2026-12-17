@@ -147,6 +147,7 @@ import SwiftUI
         p.hidesOnDeactivate = true
         p.becomesKeyOnlyIfNeeded = true
         p.isReleasedWhenClosed = false
+        p.appearance = NSAppearance(named: .darkAqua)
         p.contentViewController = NSHostingController(rootView: PSBrushSettingsView(session: .shared, settings: .shared))
         if let host = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) {
             p.setFrameTopLeftPoint(NSPoint(x: host.frame.maxX - 620, y: host.frame.maxY - 90))
@@ -192,6 +193,8 @@ struct PSBrushSettingsView: View {
         .font(.system(size: 11))
         .padding(12)
         .frame(width: 280)
+        .background(PSLook.bar)
+        .environment(\.colorScheme, .dark)
     }
 
     private func row(_ title: String, _ v: Binding<Double>, _ r: ClosedRange<Double>, _ unit: String) -> some View {

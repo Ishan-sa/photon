@@ -103,9 +103,10 @@ import SwiftUI
 
     static func show() {
         if let w = window { w.makeKeyAndOrderFront(nil); return }
-        let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 340), styleMask: [.titled, .closable, .utilityWindow],
+        let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 430), styleMask: [.titled, .closable, .utilityWindow],
                         backing: .buffered, defer: false)
         w.title = "Preferences"
+        w.appearance = NSAppearance(named: .darkAqua)
         w.isReleasedWhenClosed = false
         w.contentViewController = NSHostingController(rootView: PSPreferencesView(prefs: .shared))
         place(w)
@@ -156,6 +157,6 @@ struct PSPreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440, height: 340)
+        .frame(width: 440, height: 430)
     }
 }

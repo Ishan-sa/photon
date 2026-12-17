@@ -333,6 +333,7 @@ struct PSMenus: Commands {
         // Window: Photoshop's panel keys (the shared Window menu lists the panels themselves)
         CommandGroup(after: .windowArrangement) {
             Divider()
+            let _ = DodgeBurnToolHandler.installOptionsBar()
             PSMenuItem(id: "panels.brushSettings")
             PSMenuItem(id: "panels.color", title: "Color…")
             PSMenuItem(id: "panels.layers", title: "Layers")

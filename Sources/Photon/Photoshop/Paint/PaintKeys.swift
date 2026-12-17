@@ -7,7 +7,8 @@ import PhotonCore
 
 @MainActor enum PaintKeys {
     /// Tools whose own opacity the number keys set.
-    static let paintingTools: Set<PSTool> = [.brush, .pencil, .eraser, .gradient, .paintBucket, .cloneStamp, .healing]
+    static let paintingTools: Set<PSTool> = [.brush, .pencil, .eraser, .gradient, .paintBucket, .cloneStamp, .healing,
+                                             .dodge, .burn, .sponge]     // O tools: Exposure / Flow (shortcuts agent)
     /// How long a first digit waits for a second one.
     static let window: TimeInterval = 0.8
 

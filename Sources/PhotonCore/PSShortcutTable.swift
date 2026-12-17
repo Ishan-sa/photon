@@ -20,6 +20,7 @@ public enum PSKeyBase: Hashable, Sendable {
         case .char(let c):
             switch c {
             case "-": "−"
+            case "=": "+"          // Photoshop writes ⌘+ for the = key
             default: c.uppercased()
             }
         case .function(let n): "F\(n)"

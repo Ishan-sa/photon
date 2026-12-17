@@ -16,6 +16,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     case cloneStamp
     case eraser
     case gradient, paintBucket
+    /// Photoshop's O group, non-destructive here (Shortcuts/PSDodgeBurnTools.swift).
+    case dodge, burn, sponge
     case pen, freeformPen, addAnchor, deleteAnchor, convertPoint
     case type, verticalType
     case pathSelection, directSelection
@@ -38,6 +40,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         [.cloneStamp],
         [.eraser],
         [.gradient, .paintBucket],
+        [.dodge, .burn, .sponge],
         [.pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint],
         [.type, .verticalType],
         [.pathSelection, .directSelection],
@@ -70,6 +73,9 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .eraser: "Eraser Tool"
         case .gradient: "Gradient Tool"
         case .paintBucket: "Paint Bucket Tool"
+        case .dodge: "Dodge Tool"
+        case .burn: "Burn Tool"
+        case .sponge: "Sponge Tool"
         case .pen: "Pen Tool"
         case .freeformPen: "Freeform Pen Tool"
         case .addAnchor: "Add Anchor Point Tool"
@@ -103,6 +109,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .cloneStamp: "s"
         case .eraser: "e"
         case .gradient, .paintBucket: "g"
+        case .dodge, .burn, .sponge: "o"
         case .pen, .freeformPen: "p"
         case .addAnchor, .deleteAnchor, .convertPoint: nil
         case .type, .verticalType: "t"
@@ -136,6 +143,9 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .eraser: "eraser"
         case .gradient: "square.bottomhalf.filled"
         case .paintBucket: "drop"
+        case .dodge: "sun.max.circle"
+        case .burn: "flame"
+        case .sponge: "drop.halffull"
         case .pen: "pencil.tip"
         case .freeformPen: "scribble"
         case .addAnchor: "plus.circle"
@@ -162,7 +172,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .gradient, .hand, .rotateView, .zoom, .objectSelection: 1
         case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .quickSelection, .magicWand,
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
-        case .pencil, .paintBucket, .type, .verticalType, .rectangle, .ellipse, .polygon, .line: 3
+        case .pencil, .paintBucket, .dodge, .burn, .sponge, .type, .verticalType, .rectangle, .ellipse, .polygon, .line: 3
         case .artboard: 4
         }
     }
