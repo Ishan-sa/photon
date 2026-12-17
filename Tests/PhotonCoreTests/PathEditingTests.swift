@@ -250,6 +250,14 @@ struct PathEditingTests {
         let segs = PathEditing.segments(truth.subpaths[0])
         let worst = pts.map { p in segs.map { $0.nearest(to: p).distance }.min()! }.max()!
         #expect(worst < 3, "outline off by \(worst)")
+        // a rectangle keeps its corners and straight sides
+        let rect = Mask(base: 0, items: [MaskItem(.add, .path(.rectangle(CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5))))])
+        let rp = PathEditing.path(fromSelection: rect, canvas: CGSize(width: 400, height: 400))
+        #expect(rp.subpaths.count == 1)
+        #expect(rp.subpaths[0].nodes.count == 4, "\(rp.subpaths[0].nodes.count) nodes")
+        #expect(rp.subpaths[0].nodes.allSatisfy { !PathEditing.hasHandles($0) })
+        let rb = rp.bounds
+        #expect(abs(rb.minX - 100) < 1.5 && abs(rb.maxX - 300) < 1.5 && abs(rb.minY - 100) < 1.5 && abs(rb.maxY - 300) < 1.5)
     }
 }
 

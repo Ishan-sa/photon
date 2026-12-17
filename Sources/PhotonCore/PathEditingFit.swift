@@ -263,6 +263,46 @@ public enum CurveFitting {
         return c
     }
 
+    /// A closed outline as nodes: corners (turns sharper than `cornerAngle`) stay corners and the
+    /// runs between them are fitted with smooth curves.
+    public static func closedNodes(_ pts: [CGPoint], error: CGFloat, cornerAngle: CGFloat = .pi / 3) -> [PathNode] {
+        let n = pts.count
+        guard n > 2 else { return pts.map { PathNode($0) } }
+        func turn(_ i: Int) -> CGFloat {
+            let a = (pts[i] - pts[(i - 1 + n) % n]).normalised, b = (pts[(i + 1) % n] - pts[i]).normalised
+            return acos(min(1, max(-1, a.dot(b))))
+        }
+        let corners = (0..<n).filter { turn($0) > cornerAngle }
+        guard let c0 = corners.first else { return nodes(pts, error: error, closed: true) }
+        var out: [PathNode] = []
+        var lastIn: CGPoint?
+        for (k, c) in corners.enumerated() {
+            let next = k + 1 < corners.count ? corners[k + 1] : c0 + n
+            let piece = (c...next).map { pts[$0 % n] }
+            let segs = fit(piece, error: error)
+            guard let first = segs.first else { continue }
+            var corner = PathNode(first.p0, out: first.p1)
+            if let lastIn { corner.inHandle = lastIn }
+            out.append(corner)
+            for j in 1..<max(1, segs.count) where j < segs.count {
+                out.append(PathNode(segs[j].p0, in: segs[j - 1].p2, out: segs[j].p1, kind: .smooth))
+            }
+            lastIn = segs[segs.count - 1].p2
+        }
+        if let lastIn, !out.isEmpty { out[0].inHandle = lastIn }
+        // straight runs: no handles
+        for i in out.indices {
+            let j = (i + 1) % out.count
+            let b = Bezier(out[i].anchor, out[i].outHandle, out[j].inHandle, out[j].anchor)
+            let line = out[j].anchor - out[i].anchor
+            func off(_ p: CGPoint) -> CGFloat { let v = p - out[i].anchor; return line.length > 0 ? abs(line.x * v.y - line.y * v.x) / line.length : v.length }
+            if off(b.p1) < 0.05, off(b.p2) < 0.05, out[i].kind == .corner || out[i].outHandle == out[i].anchor {
+                out[i].outHandle = out[i].anchor; out[j].inHandle = out[j].anchor
+            }
+        }
+        return out
+    }
+
     /// Loops as path components that rebuild the area: outlines add, holes subtract, islands in
     /// holes add again (ordered by nesting depth, so drawing in order gives the same pixels).
     /// `fit` turns each loop into Béziers within that error; 0 keeps them as polygons.
@@ -276,7 +316,7 @@ public enum CurveFitting {
             var pts = simplify(loop + [loop[0]], tolerance: tol)
             if pts.count > 1, pts.first! == pts.last! { pts.removeLast() }
             guard pts.count > 2 else { continue }
-            let nodes = error > 0 ? nodes(pts, error: error, closed: true) : pts.map { PathNode($0) }
+            let nodes = error > 0 ? closedNodes(pts, error: error) : pts.map { PathNode($0) }
             guard nodes.count > 1 else { continue }
             subs.append((depth[i], VectorPath.Subpath(nodes: nodes, closed: true, operation: depth[i] % 2 == 0 ? .combine : .subtract)))
         }
