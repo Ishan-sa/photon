@@ -140,7 +140,17 @@ struct PSMenus: Commands {
                 Button("Delete") { doc?.deleteMask() }.disabled(doc?.activeLayer?.mask == nil)
                 Button("Invert") { doc?.invertMask() }.disabled(doc?.activeLayer?.mask == nil)
             }
-            Menu("Vector Mask") { Text("Vector masks come in phase 2") }.disabled(true)
+            Menu("Vector Mask") {
+                Button("Reveal All") { doc?.addVectorMask(revealAll: true) }
+                Button("Hide All") { doc?.addVectorMask(revealAll: false) }
+                Button("Current Path") { doc?.vectorMaskFromCurrentPath() }.disabled(doc?.hasCurrentPath != true)
+                Divider()
+                Button("Delete") { doc?.deleteVectorMask() }.disabled(doc?.activeLayer?.vectorMask == nil)
+                Button(doc?.activeLayer?.vectorMask?.enabled == false ? "Enable" : "Disable") { doc?.toggleVectorMaskEnabled() }
+                    .disabled(doc?.activeLayer?.vectorMask == nil)
+                Button("Rasterize") { doc?.rasterizeVectorMask() }.disabled(doc?.activeLayer?.vectorMask == nil)
+            }
+            .disabled(doc?.activeLayer == nil)
             Button("Create Clipping Mask") {}.keyboardShortcut("g", modifiers: [.command, .option]).disabled(true)
             Divider()
             Button("Group Layers") { doc?.groupSelected() }.keyboardShortcut("g")

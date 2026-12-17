@@ -25,6 +25,7 @@ enum PanelRegistry {
         case PanelID.crop: "Crop"
         case PanelID.snapshots: "Snapshots"
         case PanelID.history: "History"
+        case PanelID.paths: "Paths"
         default: id
         }
     }
@@ -67,6 +68,7 @@ struct PanelContent: View {
         case PanelID.layers: DocLayersPanel(session: session)
         case PanelID.adjustments: DocAdjustmentsPanel(session: session)
         case PanelID.history: DocHistoryPanel(session: session)
+        case PanelID.paths: DocPathsPanel(session: session)
         default: EmptyView()
         }
     }
