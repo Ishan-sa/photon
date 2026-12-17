@@ -382,6 +382,7 @@ extension PSHarness {
     /// --ps-paint-gradient x1,y1,x2,y2[,linear|radial|angle|reflected|diamond][,reverse]
     /// --ps-bucket x,y[,#hex]  --ps-bucket-all  --ps-bucket-tolerance n
     /// --ps-paint-answer new|cancel (the "can't paint this layer" alert)
+    /// (a --ps-paint part mode=<blend mode|behind|clear> sets the brush's Mode for that stroke and after)
     /// --ps-paint-live x1,y1,x2,y2 (a stroke left mid-drag, for the preview overlay)
     /// --ps-paint-keys <digits> (number keys; a leading ^ = with ⇧)  --ps-color-picker fg|bg (opens the sheet)
     static func painting(_ a: [String], session: DocumentSession) async {
@@ -407,6 +408,9 @@ extension PSHarness {
             let n = parts.compactMap { Double($0) }.map { CGFloat($0) }
             guard n.count >= 4 else { return }
             if let c = hexColor(parts) { session.foreground = c }
+            if let m = parts.first(where: { $0.hasPrefix("mode=") }).map({ String($0.dropFirst(5)) }) {   // brush Mode (BrushModes.swift)
+                ps.brushMode = m == "behind" ? .behind : m == "clear" ? .clear : PhotonCore.BlendMode.parse(m).map { .blend($0) } ?? .normal
+            }
             let saved = session.tool
             session.tool = parts.compactMap { PSTool(rawValue: String($0)) }.first ?? t
             let h = PaintToolHandler.shared

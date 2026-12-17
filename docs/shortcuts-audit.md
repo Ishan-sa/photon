@@ -11,7 +11,7 @@ The menus show the same keys, but they don't run them: SwiftUI menu shortcuts di
 events, so one key handler (PSKeys) runs every dispatched row before the menus see it. SwiftUI keeps
 one menu item per key, so after a mode switch a few items show no key (⌘, stays on Settings…,
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
-`--ps-shortcut-suite` (real key events through the app's event queue, 161 checks).
+`--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
 Rows: 153 — works 95, fixed 10, new feature 41, not applicable 7
 
