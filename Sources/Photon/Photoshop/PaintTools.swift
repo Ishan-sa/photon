@@ -124,7 +124,19 @@ final class PaintToolHandler: CanvasToolHandler {
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
         AnyView(ZStack {
             PaintPreviewOverlay(doc: doc, mapping: mapping)
-            MaskToolOverlay(doc: doc, session: session, mapping: mapping)
+            if session.tool == .eraser, PaintSettings.shared.eraserMode == .block {
+                // the Block eraser's cursor: its fixed-size square
+                Canvas { ctx, _ in
+                    guard let h = doc.maskToolState.hover else { return }
+                    let c = mapping.toView(h), k = PaintOps.EraserMode.blockScreenSize / 2
+                    let r = CGRect(x: c.x - k, y: c.y - k, width: 2 * k, height: 2 * k)
+                    ctx.stroke(Path(r), with: .color(.black.opacity(0.8)), lineWidth: 1)
+                    ctx.stroke(Path(r.insetBy(dx: 1, dy: 1)), with: .color(.white.opacity(0.8)), lineWidth: 1)
+                }
+                .allowsHitTesting(false)
+            } else {
+                MaskToolOverlay(doc: doc, session: session, mapping: mapping)
+            }
         })
     }
 
@@ -420,9 +432,18 @@ extension PSHarness {
     /// (a --ps-paint part mode=<blend mode|behind|clear> sets the brush's Mode for that stroke and after)
     /// --ps-paint-live x1,y1,x2,y2 (a stroke left mid-drag, for the preview overlay)
     /// --ps-paint-keys <digits> (number keys; a leading ^ = with ⇧)  --ps-color-picker fg|bg (opens the sheet)
+    /// Locks, eraser modes, pressure:
+    /// --ps-paint lock-transparency (in order among the strokes: presses / on the active layer)
+    /// (a --ps-paint part alt holds ⌥ through the drag: the Eraser's Erase to History)
+    /// --ps-eraser-mode brush|pencil|block  --ps-erase-history (the checkbox)
+    /// --ps-paint-pressure p0,p1 (pen pressure ramping along each stroke)
+    /// --ps-paint-pressure-controls size,opacity,flow (what pressure controls; none clears)
+    /// --ps-edit-fill #hex[,preserve][,opacity%] (Edit ▸ Fill)  --ps-fill-sheet (opens the Fill dialog)
+    /// --ps-fill-sheet-png <out.png> (the Fill dialog drawn on its own)
     static func painting(_ a: [String], session: DocumentSession) async {
         PaintOptions.install()
-        guard a.contains(where: { $0.hasPrefix("--ps-paint") || $0.hasPrefix("--ps-bucket") || $0 == "--ps-color-picker" }) else { return }
+        guard a.contains(where: { $0.hasPrefix("--ps-paint") || $0.hasPrefix("--ps-bucket") || $0 == "--ps-color-picker"
+            || $0.hasPrefix("--ps-erase") || $0.hasPrefix("--ps-edit-fill") || $0.hasPrefix("--ps-fill-sheet") }) else { return }
         guard let doc = session.active else { print("ps-paint: no document"); return }
         let ps = PaintSettings.shared
         if let v = value(a, "--ps-paint-answer") { PaintToolHandler.answerOverride = v == "new" }
@@ -433,13 +454,25 @@ extension PSHarness {
         if let v = value(a, "--ps-paint-smoothing").flatMap(Double.init) { ps.smoothing = v }
         if let v = value(a, "--ps-bucket-tolerance").flatMap(Double.init) { ps.bucketTolerance = v }
         if a.contains("--ps-bucket-all") { ps.bucketSampleAll = true }
+        if let v = value(a, "--ps-eraser-mode").flatMap(PaintOps.EraserMode.init(rawValue:)) { ps.eraserMode = v }
+        if a.contains("--ps-erase-history") { ps.eraseToHistory = true }
+        if let v = value(a, "--ps-paint-pressure-controls"), let p = PenPressure(parsing: v) {
+            ps.pressureSize = p.contains(.size); ps.pressureOpacity = p.contains(.opacity); ps.pressureFlow = p.contains(.flow)
+        }
+        let ramp = value(a, "--ps-paint-pressure").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 2 ? $0 : nil }
         let tool = value(a, "--ps-paint-tool").flatMap(PSTool.init(rawValue:)) ?? .brush
         func hexColor(_ parts: [Substring]) -> RGB? {
             guard let h = parts.first(where: { $0.hasPrefix("#") }) else { return nil }
             return PSColorMath.rgb(hex: String(h))
         }
         func drag(_ t: PSTool, _ v: String, release: Bool = true) {
+            if v == "lock-transparency" {                       // the / key, between strokes
+                doc.toggleLockTransparency()
+                print("ps-paint-lock:", doc.activeLayer?.name ?? "-", "transparency:", doc.activeLayer?.locks.transparency ?? false)
+                return
+            }
             let parts = v.split(separator: ",")
+            let mods: NSEvent.ModifierFlags = parts.contains("alt") ? [.option] : []
             let n = parts.compactMap { Double($0) }.map { CGFloat($0) }
             guard n.count >= 4 else { return }
             if let c = hexColor(parts) { session.foreground = c }
@@ -453,7 +486,8 @@ extension PSHarness {
             for i in 0...steps {
                 let u = CGFloat(i) / CGFloat(steps)
                 let p = CGPoint(x: n[0] + (n[2] - n[0]) * u, y: n[1] + (n[3] - n[1]) * u)
-                let e = CanvasEvent(point: p, viewPoint: CGPoint(x: p.x * 4, y: p.y * 4), modifiers: [])
+                let pr = ramp.map { $0[0] + ($0[1] - $0[0]) * Double(u) } ?? 1
+                let e = CanvasEvent(point: p, viewPoint: CGPoint(x: p.x * 4, y: p.y * 4), modifiers: mods, pressure: pr)
                 i == 0 ? h.down(e, doc: doc, session: session) : h.drag(e, doc: doc, session: session)
                 if i == steps, release { h.up(e, doc: doc, session: session) }
             }
@@ -473,6 +507,15 @@ extension PSHarness {
             if let c = hexColor(parts) { session.foreground = c }
             await doc.paintBucket(at: CGPoint(x: n[0], y: n[1]), session: session)
         }
+        if let v = value(a, "--ps-edit-fill") {
+            let parts = v.split(separator: ",")
+            if let c = hexColor(parts) {
+                let op = parts.compactMap { Double($0) }.first.map { $0 / 100 } ?? 1
+                doc.fillSelection(c, opacity: op, preserveTransparency: parts.contains("preserve"))
+            }
+        }
+        if a.contains("--ps-fill-sheet") { SelectionUI.shared.sheet = .fill }
+        if let out = value(a, "--ps-fill-sheet-png") { viewPNG(FillSheet(doc: doc), to: URL(fileURLWithPath: out), label: "ps-fill-sheet-png:") }
         if let v = value(a, "--ps-paint-keys") {
             let shift = v.hasPrefix("^")
             for ch in v where ch.isNumber { PaintKeys.digit(Int(String(ch))!, shift: shift, doc: doc, session: session) }
@@ -484,9 +527,12 @@ extension PSHarness {
             guard case .paint(let p) = l.content, !p.items.isEmpty else { continue }
             let kinds = p.items.map { i -> String in
                 switch i {
-                case .stroke(let s): (s.erase ? "erase" : s.aliased ? "pencil" : "stroke") + (s.clip == nil ? "" : "(clipped)")
-                case .fill: "fill"
-                case .gradient(let g): "gradient(\(g.gradient.style.rawValue))" + (g.area == nil ? "" : "(clipped)")
+                case .stroke(let s):
+                    (s.sourceAssetID != nil ? "history" : s.erase ? "erase" : s.square == true ? "block" : s.aliased ? "pencil" : "stroke")
+                        + (s.clip == nil ? "" : "(clipped)") + (s.preserveAlpha == true ? "(locked)" : "")
+                        + (s.pressures == nil ? "" : "(pressure:\(s.pressureControls.names.joined(separator: "+")))")
+                case .fill(let f): "fill" + (f.preserveAlpha == true ? "(locked)" : "")
+                case .gradient(let g): "gradient(\(g.gradient.style.rawValue))" + (g.area == nil ? "" : "(clipped)") + (g.preserveAlpha == true ? "(locked)" : "")
                 }
             }
             print("ps-paint:", l.name, kinds)
@@ -498,8 +544,12 @@ extension PSHarness {
 
     /// --ps-color-picker-png <out.png>: the Color Picker drawn in a dark window (sheet captures lose its text).
     static func colorPickerPNG(session: DocumentSession, to url: URL) {
-        let host = NSHostingView(rootView: PSColorPickerSheet(session: session, foreground: true)
-            .background(Color(white: 0.16)).environment(\.colorScheme, .dark))
+        viewPNG(PSColorPickerSheet(session: session, foreground: true), to: url, label: "ps-color-picker-png:")
+    }
+
+    /// A dialog's view drawn in a dark borderless window, written as a PNG.
+    static func viewPNG<V: View>(_ view: V, to url: URL, label: String) {
+        let host = NSHostingView(rootView: view.background(Color(white: 0.16)).environment(\.colorScheme, .dark))
         host.appearance = NSAppearance(named: .darkAqua)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
         let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -508,6 +558,6 @@ extension PSHarness {
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
-        print("ps-color-picker-png:", url.path, host.bounds.size)
+        print(label, url.path, host.bounds.size)
     }
 }

@@ -235,7 +235,7 @@ struct EraserModePicker: View {
     @Bindable var settings: PaintSettings
     var body: some View {
         HStack(spacing: 4) {
-            Text("Mode:").foregroundStyle(.secondary)
+            Text("Mode:").foregroundStyle(.secondary).fixedSize()
             Picker("", selection: $settings.eraserMode) {
                 ForEach(PaintOps.EraserMode.allCases, id: \.self) { Text($0.label).tag($0) }
             }

@@ -55,7 +55,7 @@ struct BrushModePicker: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("Mode:").foregroundStyle(.secondary)
+            Text("Mode:").foregroundStyle(.secondary).fixedSize()
             Picker("", selection: $settings.brushMode) {
                 ForEach(Array(BrushMode.menu.enumerated()), id: \.offset) { i, g in
                     if i > 0 { Divider() }
