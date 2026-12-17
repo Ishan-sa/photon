@@ -232,6 +232,7 @@ public enum Tools {
                 "suffix": prop("string", "Added to file names."), "out": prop("string", "Destination folder."),
              ], required: [], positionals: ["paths"], aliases: [:], run: Operations.export),
     ] + DocTools.all + DocStyleTools.all
+        + DocFilterTools.all   // smart filters
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly
