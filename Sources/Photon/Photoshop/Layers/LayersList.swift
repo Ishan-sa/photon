@@ -451,7 +451,7 @@ struct DocLayerRow: View {
             if let img = t.masks[layer.id] {
                 Image(decorative: img, scale: 1).resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
                     .frame(width: 30, height: 30)
-                    .background(Color.black)
+                    .background(Color(white: 0.2))
             } else {
                 // Until the renderer can draw it: white = reveal, black = hide.
                 ZStack {

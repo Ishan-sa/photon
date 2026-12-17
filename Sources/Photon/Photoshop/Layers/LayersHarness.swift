@@ -116,7 +116,9 @@ import SwiftUI
             }
             try? await Task.sleep(for: .milliseconds(400))
         }
-        try? await Task.sleep(for: .milliseconds(800))   // thumbnails render asynchronously
+        // Thumbnails render asynchronously (--ps-panels-wait ms for big photos).
+        let wait = a.firstIndex(of: "--ps-panels-wait").flatMap { $0 + 1 < a.count ? Int(a[$0 + 1]) : nil } ?? 800
+        try? await Task.sleep(for: .milliseconds(wait))
         guard let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
         v.cacheDisplay(in: v.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)

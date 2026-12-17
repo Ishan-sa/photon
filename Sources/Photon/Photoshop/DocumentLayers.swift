@@ -364,7 +364,8 @@ extension PSHarness {
             await LayersHarnessWindow.snapshot(session: session, to: URL(fileURLWithPath: out), args: a)
             if let d = session.active {
                 print("ps-after-clicks:", DocumentLayerOps.displayOrder(d.document).compactMap { id in d.document.layer(id).map { "\($0.name)\($0.visible ? "" : "(hidden)")" } },
-                      "selected:", d.selectedLayers.map(\.name), "targetsMask:", d.targetsMask, "history:", d.historyLabels)
+                      "selected:", d.selectedLayers.map(\.name), "targetsMask:", d.targetsMask, "history:", d.historyLabels,
+                      "thumbnails:", d.document.allLayers.filter { LayerThumbnails.of(d).content[$0.id] != nil }.map(\.name))
             }
         }
     }

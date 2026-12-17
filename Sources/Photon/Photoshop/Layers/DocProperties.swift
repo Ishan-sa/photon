@@ -120,7 +120,7 @@ struct TransformFields: View {
 
     var body: some View {
         if let t = layer.content.transform {
-            let size = layer.contentSize(canvas: doc.document.canvas)
+            let size = DocumentRenderer.contentSize(of: layer, in: doc.document)
             let b = t.bounds(content: size)
             let movable = layer.locks.canMove && !layer.isBackground
             VStack(alignment: .leading, spacing: 6) {
