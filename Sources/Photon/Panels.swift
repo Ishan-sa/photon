@@ -17,6 +17,7 @@ struct PanelSection<Content: View>: View {
     @Environment(\.panelHost) private var host
     @Environment(\.panelDepth) private var depth
     @Environment(\.panelWidth) private var width
+    @Environment(\.panelCardFill) private var cardFill
     @State private var hovering = false
 
     init(title: String, reset: (() -> Void)? = nil, accessory: AnyView? = nil, @ViewBuilder content: () -> Content) {
@@ -55,7 +56,7 @@ struct PanelSection<Content: View>: View {
         }
         .padding(hosted?.floating == true ? 10 : 12)
         .frame(width: width, alignment: .leading)
-        .background(hosted?.floating == true ? Color.clear : Color(white: 0.19), in: RoundedRectangle(cornerRadius: 8))
+        .background(hosted?.floating == true ? Color.clear : cardFill, in: RoundedRectangle(cornerRadius: 8))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .opacity(hosted.map { workspace.drag?.id == $0.id } == true ? 0.35 : 1)
         .background {

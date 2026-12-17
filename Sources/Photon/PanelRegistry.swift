@@ -29,9 +29,13 @@ enum PanelRegistry {
         }
     }
 
+    /// The panels a mode offers (docks, Window menu, workspaces).
+    @MainActor static var ids: [String] { PanelID.panels(for: WorkspaceController.shared.mode) }
+
     /// Develop panels edit the photo itself, so they step aside while a layer is selected (and
-    /// Layer Properties shows only then).
+    /// Layer Properties shows only then). In Photoshop mode only its own panels apply.
     @MainActor static func applies(_ id: String, _ model: LibraryModel) -> Bool {
+        if WorkspaceController.shared.mode == .photoshop { return PanelID.photoshop.contains(id) }
         if PanelID.develop.contains(id) { return model.selectedLayer == nil }
         if id == PanelID.layerProperties { return model.selectedLayer != nil }
         return true
@@ -51,6 +55,23 @@ struct PanelContent: View {
     @Bindable var model: LibraryModel
 
     var body: some View {
+        if WorkspaceController.shared.mode == .photoshop { photoshop } else { lightroom }
+    }
+
+    /// Photoshop mode: the document panels (never the Camera Raw sliders).
+    @ViewBuilder private var photoshop: some View {
+        let session = DocumentSession.shared
+        switch id {
+        case PanelID.histogram: PanelSection(title: "Histogram") { DocHistogramView(session: session) }
+        case PanelID.properties: DocPropertiesPanel(session: session)
+        case PanelID.layers: DocLayersPanel(session: session)
+        case PanelID.adjustments: DocAdjustmentsPanel(session: session)
+        case PanelID.history: DocHistoryPanel(session: session)
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder private var lightroom: some View {
         switch id {
         case PanelID.histogram:
             PanelSection(title: "Histogram") { HistogramPanel(model: model) }

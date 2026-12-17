@@ -46,14 +46,17 @@ struct WorkspaceCommands: Commands {
                 .keyboardShortcut("p", modifiers: [.control, .command])
             Menu("Workspace") { WorkspaceMenuItems() }
             Divider()
-            ForEach(PanelID.all, id: \.self) { id in
+            // each mode lists only its own panels: Photoshop mode never offers the Camera Raw sliders
+            ForEach(PanelID.panels(for: ws.mode), id: \.self) { id in
                 Toggle(PanelRegistry.title(id), isOn: Binding(get: { ws.layout.isShowing(id) }, set: { _ in ws.toggle(id) }))
             }
             Divider()
             Toggle("Tool Bar", isOn: Binding(get: { ws.layout.toolBarVisible }, set: { v in ws.update(animated: false) { $0.toolBarVisible = v } }))
             Toggle("Options Bar", isOn: Binding(get: { ws.layout.optionsBarVisible }, set: { v in ws.update(animated: false) { $0.optionsBarVisible = v } }))
-            Toggle("Filmstrip", isOn: Binding(get: { ws.layout.filmstripVisible }, set: { v in ws.update(animated: false) { $0.filmstripVisible = v } }))
-                .keyboardShortcut(functionKey(NSF6FunctionKey), modifiers: [])
+            if ws.mode == .lightroom {
+                Toggle("Filmstrip", isOn: Binding(get: { ws.layout.filmstripVisible }, set: { v in ws.update(animated: false) { $0.filmstripVisible = v } }))
+                    .keyboardShortcut(functionKey(NSF6FunctionKey), modifiers: [])
+            }
             Toggle("Left Panel", isOn: Binding(get: { ws.layout.left.visible }, set: { _ in ws.toggleDock(.left) }))
                 .keyboardShortcut(functionKey(NSF7FunctionKey), modifiers: [])
             Toggle("Right Panel", isOn: Binding(get: { ws.layout.right.visible }, set: { _ in ws.toggleDock(.right) }))

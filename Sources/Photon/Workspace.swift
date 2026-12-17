@@ -15,6 +15,8 @@ extension EnvironmentValues {
     @Entry var panelDepth = 0
     /// The width a panel card must fit in (nil outside the workspace).
     @Entry var panelWidth: CGFloat?
+    /// A docked panel card's fill (Photoshop mode's docks are darker).
+    @Entry var panelCardFill = Color(white: 0.19)
 }
 
 /// Each docked panel card's frame in the workspace coordinate space, for drag and drop.
@@ -144,6 +146,7 @@ final class WorkspaceController {
 
     /// Shows a panel (and its dock) or hides it.
     func toggle(_ id: String) {
+        guard PanelID.panels(for: mode).contains(id) else { return }
         if chrome != .normal { chrome = .normal }
         update { $0.toggle(id) }
     }

@@ -10,9 +10,34 @@ struct ContentView: View {
 
     private var ws: WorkspaceController { .shared }
 
+    private var photoshop: Bool { ws.mode == .photoshop }
+
     var body: some View {
+        main
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Mode", selection: Binding(get: { ws.mode }, set: { ws.switchMode($0) })) {
+                    ForEach(WorkspaceMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .help("Lightroom: your photos and their develop settings, with the filmstrip. Photoshop: documents built from layers.")
+            }
+            if photoshop { photoshopToolbar } else { lightroomToolbar }
+        }
+        .modifier(LibrarySheets(model: model))
+        .onAppear {
+            installKeyMonitors()
+            DocumentSession.shared.library = model
+            if FloatingPanels.shared.model == nil { FloatingPanels.shared.model = model }
+        }
+        .onDisappear { monitors.forEach(NSEvent.removeMonitor); monitors = [] }
+    }
+
+    private var main: some View {
         Group {
-            if model.folder == nil {
+            if photoshop {
+                PhotoshopWorkspace(library: model, session: .shared)
+            } else if model.folder == nil {
                 EmptyState(model: model)
             } else {
                 GeometryReader { g in workspace(size: g.size) }
@@ -20,60 +45,54 @@ struct ContentView: View {
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard !urls.isEmpty else { return false }
-            model.open(urls: urls)
+            if photoshop { urls.forEach(DocumentSession.shared.open) } else { model.open(urls: urls) }
             return true
         }
         .preferredColorScheme(.dark)
-        .navigationTitle(model.folder == nil ? "Photon" : model.title)
-        .navigationSubtitle(model.openedPhotos?.count == 1 ? (model.folder?.lastPathComponent ?? "") : (model.current?.master.lastPathComponent ?? ""))
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Mode", selection: Binding(get: { ws.mode }, set: { ws.switchMode($0) })) {
-                    ForEach(WorkspaceMode.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .help("Lightroom: the whole photo, with the filmstrip. Photoshop: layers and tools. Same photo, same edits.")
+        .navigationTitle(photoshop ? (DocumentSession.shared.active?.title ?? "Photon") : model.folder == nil ? "Photon" : model.title)
+        .navigationSubtitle(photoshop ? "" : model.openedPhotos?.count == 1 ? (model.folder?.lastPathComponent ?? "") : (model.current?.master.lastPathComponent ?? ""))
+    }
+
+    /// Photoshop mode's title bar: the mode switch, the workspace menu and the panel toggle.
+    @ToolbarContentBuilder private var photoshopToolbar: some ToolbarContent {
+        ToolbarItemGroup {
+            Button { DocumentSession.shared.presentOpenPanel() } label: { Label("Open", systemImage: "folder") }
+                .help("Open a document or a photo (⌘O)")
+            WorkspaceMenu()
+            Toggle(isOn: Binding(get: { ws.layout.right.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.right) })) {
+                Label("Panels", systemImage: "sidebar.right")
             }
-            ToolbarItemGroup {
-                Button { model.choose() } label: { Label("Open", systemImage: "folder") }
-                    .help("Open photos or a folder (⌘O)")
-                Button { model.toggleFit() } label: {
-                    Label("Zoom", systemImage: model.zoom != nil ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }
-                .help("Fit / 100% (F). Pinch, ⌥-scroll or ⌘+ / ⌘− to zoom")
-                .disabled(model.source == nil || model.mode != .normal)
-                Toggle(isOn: $model.showOriginal) { Label("Before", systemImage: "rectangle.split.2x1") }
-                    .help("Show the photo before your edits (or hold \\)")
-                    .disabled(model.source == nil)
-                Button { model.exportSheet = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                    .help("Export (⌘E)")
-                    .disabled(model.items.isEmpty)
+            .help("Show or hide the panels (F8). Tab hides them, ⇧Tab everything but the canvas.")
+        }
+    }
+
+    @ToolbarContentBuilder private var lightroomToolbar: some ToolbarContent {
+        ToolbarItemGroup {
+            Button { model.choose() } label: { Label("Open", systemImage: "folder") }
+                .help("Open photos or a folder (⌘O)")
+            Button { model.toggleFit() } label: {
+                Label("Zoom", systemImage: model.zoom != nil ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
             }
-            ToolbarItemGroup {
-                WorkspaceMenu()
-                Toggle(isOn: Binding(get: { ws.layout.left.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.left) })) {
-                    Label("Left Panel", systemImage: "sidebar.left")
-                }
-                .help("Show or hide the left panel (F7)")
-                Toggle(isOn: Binding(get: { ws.layout.right.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.right) })) {
-                    Label("Right Panel", systemImage: "sidebar.right")
-                }
-                .help("Show or hide the right panel (F8). Tab hides both, ⇧Tab everything.")
+            .help("Fit / 100% (F). Pinch, ⌥-scroll or ⌘+ / ⌘− to zoom")
+            .disabled(model.source == nil || model.mode != .normal)
+            Toggle(isOn: $model.showOriginal) { Label("Before", systemImage: "rectangle.split.2x1") }
+                .help("Show the photo before your edits (or hold \\)")
+                .disabled(model.source == nil)
+            Button { model.exportSheet = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                .help("Export (⇧⌘E)")
+                .disabled(model.items.isEmpty)
+        }
+        ToolbarItemGroup {
+            WorkspaceMenu()
+            Toggle(isOn: Binding(get: { ws.layout.left.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.left) })) {
+                Label("Left Panel", systemImage: "sidebar.left")
             }
+            .help("Show or hide the left panel (F7)")
+            Toggle(isOn: Binding(get: { ws.layout.right.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.right) })) {
+                Label("Right Panel", systemImage: "sidebar.right")
+            }
+            .help("Show or hide the right panel (F8). Tab hides both, ⇧Tab everything.")
         }
-        .sheet(item: Binding(get: { ws.sheet }, set: { ws.sheet = $0 })) { WorkspaceNameSheet(kind: $0) }
-        .sheet(isPresented: $model.exportSheet) { ExportSheet(model: model) }
-        .sheet(isPresented: Binding(get: { model.peopleSheetLayer != nil }, set: { if !$0 { model.peopleSheetLayer = nil } })) {
-            if let id = model.peopleSheetLayer { PeopleMaskSheet(model: model, layerID: id) }
-        }
-        .alert("Photon", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
-            Button("OK") { model.alert = nil }
-        } message: { Text(model.alert ?? "") }
-        .onAppear {
-            installKeyMonitors()
-            if FloatingPanels.shared.model == nil { FloatingPanels.shared.model = model }
-        }
-        .onDisappear { monitors.forEach(NSEvent.removeMonitor); monitors = [] }
     }
 
     /// Tool bar | left dock | the photo (options bar, canvas, filmstrip) | right dock. The docks
@@ -159,7 +178,7 @@ struct ContentView: View {
 
     /// Pinch to zoom, two-finger rotate to turn the view, scroll to pan, ⌥/⌘-scroll to zoom.
     private func handleTrackpad(_ e: NSEvent) -> Bool {
-        guard canvasReady, let p = canvasPoint(e) else { return false }
+        guard !photoshop, canvasReady, let p = canvasPoint(e) else { return false }
         switch e.type {
         case .magnify:
             model.zoom(by: 1 + e.magnification, anchor: p)
@@ -188,7 +207,7 @@ struct ContentView: View {
     private func handleBrushResize(_ e: NSEvent) -> Bool {
         switch e.type {
         case .leftMouseDown, .rightMouseDown:
-            guard canvasReady, !model.showOriginal, model.toolHasBrush, let p = canvasPoint(e) else { return false }
+            guard !photoshop, canvasReady, !model.showOriginal, model.toolHasBrush, let p = canvasPoint(e) else { return false }
             let f = e.modifierFlags
             let free = [Tool.brush, .eraser, .remove].contains(model.tool)
             let wants = e.type == .rightMouseDown
@@ -210,6 +229,8 @@ struct ContentView: View {
     }
 
     private func handleKey(_ e: NSEvent, down: Bool) -> Bool {
+        // each mode has its own keys: Lightroom's never fire in Photoshop mode and vice versa
+        if photoshop { return PSKeys.handle(e, down: down) }
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }      // typing in a field
         if model.exportSheet || NSApp.keyWindow?.attachedSheet != nil { return false }
         let mods = e.modifierFlags.intersection([.command, .option, .control])
@@ -276,6 +297,24 @@ struct ContentView: View {
         case "n": model.viewLayout = model.viewLayout == .survey ? .single : .survey; return true
         default: return false
         }
+    }
+}
+
+/// Lightroom mode's sheets and alert, and the workspace naming sheet.
+private struct LibrarySheets: ViewModifier {
+    @Bindable var model: LibraryModel
+
+    func body(content: Content) -> some View {
+        let ws = WorkspaceController.shared
+        content
+            .sheet(item: Binding(get: { ws.sheet }, set: { ws.sheet = $0 })) { WorkspaceNameSheet(kind: $0) }
+            .sheet(isPresented: $model.exportSheet) { ExportSheet(model: model) }
+            .sheet(isPresented: Binding(get: { model.peopleSheetLayer != nil }, set: { if !$0 { model.peopleSheetLayer = nil } })) {
+                if let id = model.peopleSheetLayer { PeopleMaskSheet(model: model, layerID: id) }
+            }
+            .alert("Photon", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
+                Button("OK") { model.alert = nil }
+            } message: { Text(model.alert ?? "") }
     }
 }
 

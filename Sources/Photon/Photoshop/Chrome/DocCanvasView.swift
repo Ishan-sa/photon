@@ -1,0 +1,642 @@
+import AppKit
+import CoreImage
+import Metal
+import PhotonCore
+import QuartzCore
+import SwiftUI
+
+// The Photoshop-mode canvas: the document composite over a checkerboard, on the pasteboard grey,
+// with Photoshop's zoom, pan and view rotation. Renders off the main thread at the view's scale
+// (only the visible part when zoomed in), and routes the pointer to the active tool.
+
+/// The screen's backing scale, for 100% = one canvas pixel per screen pixel.
+@MainActor enum PSView {
+    static var backing: CGFloat {
+        get { PSChromeState.shared.backing }
+        set { PSChromeState.shared.backing = newValue }
+    }
+    /// The canvas area's size (the same for every tab), for documents whose tab hasn't been laid out.
+    static var lastViewSize: CGSize {
+        get { PSChromeState.shared.canvasArea }
+        set { PSChromeState.shared.canvasArea = newValue }
+    }
+}
+
+// MARK: - View math (zoom, pan, rotation), stored per document
+
+extension DocumentModel {
+    /// Photoshop's zoom presets (1 = 100%).
+    static let zoomSteps: [CGFloat] = [1.0 / 16, 1.0 / 12, 1.0 / 8, 1.0 / 6, 1.0 / 4, 1.0 / 3, 1.0 / 2, 2.0 / 3,
+                                       1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 32]
+    static let maxZoom: CGFloat = 32
+
+    var canvasSize: CGSize { document.size }
+
+    /// View points per canvas pixel when fitted on screen.
+    func fitScale(in view: CGSize? = nil) -> CGFloat {
+        let v = view ?? (viewSize.width > 0 ? viewSize : PSView.lastViewSize)
+        return ViewTransform.fitScale(canvasSize, in: v, rotation: viewRotation)
+    }
+
+    /// The mapping for a view of `view` points (the canvas view builds this every layout).
+    func mapping(view: CGSize, backing: CGFloat? = nil) -> CanvasMapping {
+        let backing = backing ?? PSView.backing
+        let scale = zoom.map { $0 / backing } ?? fitScale(in: view)
+        let lim = ViewTransform.panLimit(canvasSize, in: view, scale: scale, rotation: viewRotation)
+        let p = CGSize(width: min(lim.width, max(-lim.width, pan.width)), height: min(lim.height, max(-lim.height, pan.height)))
+        return CanvasMapping(scale: scale, center: CGPoint(x: view.width / 2 + p.width, y: view.height / 2 + p.height),
+                             rotation: viewRotation, canvasSize: canvasSize)
+    }
+
+    var mapping: CanvasMapping { mapping(view: viewSize) }
+
+    /// Zoom as a fraction of 100%, fit included.
+    var effectiveZoom: CGFloat { zoom ?? fitScale() * PSView.backing }
+
+    /// Sets the zoom, keeping the canvas point under `anchor` (view points; default the centre) still.
+    func setZoom(_ z: CGFloat, anchor: CGPoint? = nil) {
+        guard canvasSize.width > 0, viewSize.width > 0 else { zoom = z; return }
+        let m = mapping
+        let a = anchor ?? CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
+        let p = m.toCanvas(a)
+        let fit = fitScale() * PSView.backing
+        let nz = min(Self.maxZoom, max(min(fit, 1) / 4, z))
+        let s = nz / PSView.backing
+        let q = ViewTransform.rotate(CGPoint(x: (p.x - canvasSize.width / 2) * s, y: (p.y - canvasSize.height / 2) * s), viewRotation)
+        zoom = nz
+        setPan(CGSize(width: a.x - viewSize.width / 2 - q.x, height: a.y - viewSize.height / 2 - q.y))
+    }
+
+    func zoom(by factor: CGFloat, anchor: CGPoint? = nil) { setZoom(effectiveZoom * factor, anchor: anchor) }
+
+    /// ⌘+ / ⌘−: the next Photoshop preset in or out.
+    func zoomStep(_ direction: Int, anchor: CGPoint? = nil) {
+        let z = effectiveZoom
+        let next = direction > 0
+            ? Self.zoomSteps.first { $0 > z * 1.01 } ?? Self.maxZoom
+            : Self.zoomSteps.last { $0 < z * 0.99 } ?? Self.zoomSteps[0]
+        setZoom(next, anchor: anchor)
+    }
+
+    /// ⌘0
+    func fitOnScreen() { zoom = nil; pan = .zero }
+    /// ⌘1
+    func actualPixels(anchor: CGPoint? = nil) { setZoom(1, anchor: anchor) }
+
+    /// Stores a pan, clamped so the canvas keeps covering the view where it can.
+    func setPan(_ p: CGSize) {
+        let scale = zoom.map { $0 / PSView.backing } ?? fitScale()
+        let lim = ViewTransform.panLimit(canvasSize, in: viewSize, scale: scale, rotation: viewRotation)
+        pan = CGSize(width: min(lim.width, max(-lim.width, p.width)), height: min(lim.height, max(-lim.height, p.height)))
+    }
+
+    func panBy(_ dx: CGFloat, _ dy: CGFloat) {
+        let m = mapping
+        setPan(CGSize(width: m.center.x - viewSize.width / 2 + dx, height: m.center.y - viewSize.height / 2 + dy))
+    }
+
+    /// Turns the view about the window centre (the document isn't rotated).
+    func setViewRotation(_ angle: CGFloat) {
+        var a = angle.truncatingRemainder(dividingBy: 2 * .pi)
+        if a > .pi { a -= 2 * .pi } else if a < -.pi { a += 2 * .pi }
+        let m = mapping
+        let off = ViewTransform.rotate(CGPoint(x: m.center.x - viewSize.width / 2, y: m.center.y - viewSize.height / 2), a - viewRotation)
+        viewRotation = a
+        setPan(CGSize(width: off.x, height: off.y))
+    }
+
+    func resetViewRotation() { setViewRotation(0) }
+
+    var viewRotationDegrees: Int { Int((viewRotation * 180 / .pi).rounded()) }
+
+    /// "33.3%" / "100%".
+    var zoomLabel: String {
+        let z = effectiveZoom * 100
+        return z >= 10 ? String(format: "%.0f%%", z) : String(format: "%.1f%%", z)
+    }
+}
+
+// MARK: - SwiftUI
+
+/// The canvas with the active tool's overlay above it.
+struct DocCanvasView: View {
+    @Bindable var doc: DocumentModel
+    @Bindable var session: DocumentSession
+
+    var body: some View {
+        GeometryReader { g in
+            let m = doc.mapping(view: g.size)
+            ZStack(alignment: .topLeading) {
+                DocCanvasRepresentable(doc: doc, session: session, state: CanvasViewState(
+                    revision: doc.revision, zoom: doc.zoom, pan: doc.pan, rotation: doc.viewRotation,
+                    tool: session.tool, spaceHand: session.spaceHand, transforming: doc.transformState.isActive))
+                if let h = CanvasTools.handler(for: session.tool, doc: doc), let overlay = h.overlay(doc: doc, session: session, mapping: m) {
+                    overlay.allowsHitTesting(false)
+                }
+                if let r = session.brushResizeRing, r.docID == doc.id {
+                    Circle().stroke(Color.white, lineWidth: 1.5)
+                        .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 0.5).padding(1.5))
+                        .frame(width: max(4, session.brushSize * m.scale), height: max(4, session.brushSize * m.scale))
+                        .position(r.anchor)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onAppear { if doc.viewSize != g.size { doc.viewSize = g.size } }
+            .onChange(of: g.size) { _, s in doc.viewSize = s }
+        }
+        .clipped()
+    }
+}
+
+/// What the canvas view redraws on (read in the parent's body, so changes reach the NSView).
+struct CanvasViewState: Equatable {
+    var revision: Int
+    var zoom: CGFloat?
+    var pan: CGSize
+    var rotation: CGFloat
+    var tool: PSTool
+    var spaceHand: Bool
+    var transforming: Bool
+}
+
+/// ⌃⌥-drag brush resize in progress (the ring is drawn where it started).
+struct PSBrushResize: Equatable {
+    var docID: UUID
+    var anchor: CGPoint
+    var startSize: Double
+    var startHardness: Double
+}
+
+extension DocumentSession {
+    /// The ⌃⌥-drag resize ring (chrome-only state; kept on the session by key so the view can draw it).
+    var brushResizeRing: PSBrushResize? {
+        get { PSChromeState.shared.brushResize }
+        set { PSChromeState.shared.brushResize = newValue }
+    }
+}
+
+/// Small bits of chrome state that aren't part of the shared session's public shape.
+@MainActor @Observable final class PSChromeState {
+    static let shared = PSChromeState()
+    var brushResize: PSBrushResize?
+    /// Screen backing scale of the canvas's window (observed, so zoom labels follow a move between screens).
+    var backing: CGFloat = NSScreen.main?.backingScaleFactor ?? 2
+    var canvasArea = CGSize(width: 1000, height: 700)
+    /// Tool bar flyout open on this group index.
+    var flyout: Int?
+}
+
+struct DocCanvasRepresentable: NSViewRepresentable {
+    let doc: DocumentModel
+    let session: DocumentSession
+    let state: CanvasViewState
+
+    func makeNSView(context: Context) -> DocCanvasNSView {
+        let v = DocCanvasNSView()
+        v.attach(doc: doc, session: session)
+        return v
+    }
+
+    func updateNSView(_ v: DocCanvasNSView, context: Context) {
+        v.attach(doc: doc, session: session)
+        v.refresh()
+    }
+}
+
+// MARK: - The AppKit view
+
+final class DocCanvasNSView: NSView {
+    /// Every live canvas view (debug snapshots, eyedropper).
+    static let live = NSHashTable<DocCanvasNSView>.weakObjects()
+
+    private(set) weak var doc: DocumentModel?
+    private weak var session: DocumentSession?
+
+    private let canvasLayer = CALayer()
+    private let imageLayer = CALayer()
+    private var checkerScale: CGFloat = 0
+    private(set) var mapping = CanvasMapping()
+
+    // Render state
+    private struct RenderKey: Equatable {
+        var docID: UUID
+        var revision: Int
+        var scale: CGFloat
+        var rect: CGRect           // canvas px, top-left origin
+    }
+    private var shown: RenderKey?
+    private var inFlight: RenderKey?
+    private var pending: (key: RenderKey, job: () -> Void)?
+    private(set) var lastImage: CGImage?
+    private static let queue = DispatchQueue(label: "photon.ps.canvas", qos: .userInteractive)
+    static let context: CIContext = {
+        if let d = MTLCreateSystemDefaultDevice() {
+            return CIContext(mtlDevice: d, options: [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAh])
+        }
+        return CIContext(options: [.cacheIntermediates: false])
+    }()
+
+    // Pointer state
+    private enum Drag {
+        case pan(start: CGSize, from: CGPoint)
+        case zoom(start: CGFloat, from: CGPoint, scrubbed: Bool)
+        case rotate(startView: CGFloat, startPointer: CGFloat)
+        case resize(PSBrushResize)
+        case tool
+    }
+    private var drag: Drag?
+    private var gestureRotation: CGFloat = 0
+    private var gestureRotating = false
+    private var tracking: NSTrackingArea?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        layer?.backgroundColor = PSLook.pasteboard.cgColor
+        canvasLayer.masksToBounds = true
+        canvasLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        imageLayer.contentsGravity = .resize
+        imageLayer.magnificationFilter = .nearest           // pixels stay sharp past 100%, as in Photoshop
+        imageLayer.minificationFilter = .trilinear
+        canvasLayer.addSublayer(imageLayer)
+        layer?.addSublayer(canvasLayer)
+        Self.live.add(self)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func attach(doc: DocumentModel, session: DocumentSession) {
+        if self.doc !== doc { shown = nil; lastImage = nil; imageLayer.contents = nil }
+        self.doc = doc
+        self.session = session
+    }
+
+    override func layout() {
+        super.layout()
+        refresh()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateBacking()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateBacking()
+    }
+
+    private func updateBacking() {
+        guard let b = window?.backingScaleFactor else { return }
+        if PSView.backing != b { PSView.backing = b }
+        layer?.contentsScale = b
+        canvasLayer.contentsScale = b
+        checkerScale = 0
+        refresh()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let t = tracking { removeTrackingArea(t) }
+        let t = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+                               owner: self, userInfo: nil)
+        addTrackingArea(t)
+        tracking = t
+    }
+
+    /// Lays the canvas out for the document's current view and asks for a fresh render if needed.
+    func refresh() {
+        guard let doc, bounds.width > 0 else { return }
+        if doc.viewSize != bounds.size { doc.viewSize = bounds.size }
+        if PSView.lastViewSize != bounds.size { PSView.lastViewSize = bounds.size }
+        let m = doc.mapping(view: bounds.size)
+        mapping = m
+        if doc.viewScale != m.scale { doc.viewScale = m.scale }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let size = CGSize(width: m.canvasSize.width * m.scale, height: m.canvasSize.height * m.scale)
+        canvasLayer.bounds = CGRect(origin: .zero, size: size)
+        canvasLayer.position = m.center
+        canvasLayer.setAffineTransform(CGAffineTransform(rotationAngle: m.rotation))
+        updateChecker()
+        if let s = shown { placeImage(rect: s.rect) }
+        CATransaction.commit()
+        requestRender()
+        window?.invalidateCursorRects(for: self)
+    }
+
+    private func updateChecker() {
+        let b = window?.backingScaleFactor ?? PSView.backing
+        guard checkerScale != b else { return }
+        checkerScale = b
+        let n = PSLook.checkSize
+        let img = NSImage(size: NSSize(width: n * 2, height: n * 2), flipped: false) { r in
+            PSLook.checkLight.setFill(); r.fill()
+            PSLook.checkDark.setFill()
+            NSRect(x: 0, y: 0, width: n, height: n).fill()
+            NSRect(x: n, y: n, width: n, height: n).fill()
+            return true
+        }
+        canvasLayer.backgroundColor = NSColor(patternImage: img).cgColor
+    }
+
+    private func placeImage(rect r: CGRect) {
+        let s = mapping.scale
+        imageLayer.frame = CGRect(x: r.minX * s, y: r.minY * s, width: r.width * s, height: r.height * s)
+    }
+
+    // MARK: Rendering
+
+    /// The canvas part on screen (canvas px, top-left origin).
+    private var visibleCanvasRect: CGRect {
+        let corners = [CGPoint.zero, CGPoint(x: bounds.width, y: 0), CGPoint(x: 0, y: bounds.height),
+                       CGPoint(x: bounds.width, y: bounds.height)].map(mapping.toCanvas)
+        let xs = corners.map(\.x), ys = corners.map(\.y)
+        let r = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+        return r.intersection(CGRect(origin: .zero, size: mapping.canvasSize))
+    }
+
+    /// The render scale for the current zoom: screen pixels per canvas pixel, never above 1 (no
+    /// full-resolution renders for a fitted view), in quarter-octave steps so a pinch doesn't
+    /// re-render on every frame.
+    private var wantedScale: CGFloat {
+        let b = window?.backingScaleFactor ?? PSView.backing
+        let s = mapping.scale * b
+        guard s < 1 else { return 1 }
+        return min(1, pow(2, (log2(max(s, 1e-4)) * 4).rounded(.up) / 4))
+    }
+
+    private func requestRender() {
+        guard let doc, mapping.canvasSize.width > 0 else { return }
+        let scale = wantedScale
+        let canvas = CGRect(origin: .zero, size: mapping.canvasSize)
+        let visible = visibleCanvasRect
+        guard !visible.isEmpty else { return }
+        // Whole canvas when it's small enough at this scale; otherwise what's visible plus a margin.
+        let px = canvas.width * scale * canvas.height * scale
+        let rect: CGRect
+        if px <= 16_000_000 {
+            rect = canvas
+        } else {
+            rect = visible.insetBy(dx: -visible.width * 0.35, dy: -visible.height * 0.35).intersection(canvas).integral
+        }
+        if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.rect.contains(visible) { return }
+        if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.rect.contains(visible) { return }
+        let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect)
+        let renderer = doc.renderer, document = doc.document, space = doc.document.canvas.colorSpace
+        let job: () -> Void = { [weak self] in
+            self?.inFlight = key
+            Self.queue.async {
+                let image = Self.render(renderer: renderer, document: document, scale: scale, rect: rect, space: space)
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self?.finished(key, image: image) }
+                }
+            }
+        }
+        if inFlight == nil { job() } else { pending = (key, job) }
+    }
+
+    nonisolated private static func render(renderer: DocumentRenderer, document: PhotonDocument, scale: CGFloat,
+                                           rect: CGRect, space: DocColorSpace) -> (CGImage, CGRect)? {
+        let h = CGFloat(document.canvas.height)
+        let full = renderer.render(document, scale: scale)
+        let ci = CGRect(x: rect.minX * scale, y: (h - rect.maxY) * scale, width: rect.width * scale, height: rect.height * scale)
+            .integral.intersection(full.extent)
+        guard !ci.isEmpty, let cg = context.createCGImage(full.cropped(to: ci), from: ci, format: .RGBA8, colorSpace: space.cgSpace) else { return nil }
+        // back to canvas px, top-left origin, from the pixel-aligned box
+        let r = CGRect(x: ci.minX / scale, y: h - ci.maxY / scale, width: ci.width / scale, height: ci.height / scale)
+        return (cg, r)
+    }
+
+    private func finished(_ key: RenderKey, image: (CGImage, CGRect)?) {
+        inFlight = nil
+        if let doc, key.docID == doc.id, let (cg, r) = image {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            imageLayer.contents = cg
+            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: r)
+            lastImage = cg
+            placeImage(rect: r)
+            CATransaction.commit()
+        }
+        if let p = pending { pending = nil; p.job() } else { requestRender() }
+    }
+
+    /// The view as drawn (pasteboard, checkerboard, composite), for harness snapshots: Core
+    /// Animation content doesn't show up in `cacheDisplay`.
+    func snapshotImage() -> CGImage? {
+        let b = window?.backingScaleFactor ?? 2
+        let w = Int(bounds.width * b), h = Int(bounds.height * b)
+        guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // top-left origin, points
+        ctx.translateBy(x: 0, y: CGFloat(h)); ctx.scaleBy(x: b, y: -b)
+        ctx.setFillColor(PSLook.pasteboard.cgColor); ctx.fill(bounds)
+        let m = mapping
+        let size = CGSize(width: m.canvasSize.width * m.scale, height: m.canvasSize.height * m.scale)
+        ctx.saveGState()
+        ctx.translateBy(x: m.center.x, y: m.center.y)
+        ctx.rotate(by: m.rotation)
+        ctx.translateBy(x: -size.width / 2, y: -size.height / 2)
+        let box = CGRect(origin: .zero, size: size)
+        ctx.clip(to: box)
+        ctx.setFillColor(PSLook.checkLight.cgColor); ctx.fill(box)
+        ctx.setFillColor(PSLook.checkDark.cgColor)
+        let n = PSLook.checkSize
+        var y: CGFloat = 0, row = 0
+        while y < size.height {
+            var x: CGFloat = row % 2 == 0 ? 0 : n
+            while x < size.width { ctx.fill(CGRect(x: x, y: y, width: n, height: n)); x += 2 * n }
+            y += n; row += 1
+        }
+        if let img = lastImage, let s = shown {
+            let r = CGRect(x: s.rect.minX * m.scale, y: s.rect.minY * m.scale, width: s.rect.width * m.scale, height: s.rect.height * m.scale)
+            ctx.saveGState()
+            ctx.translateBy(x: r.minX, y: r.maxY); ctx.scaleBy(x: 1, y: -1)
+            ctx.interpolationQuality = .high
+            ctx.draw(img, in: CGRect(origin: .zero, size: r.size))
+            ctx.restoreGState()
+        }
+        ctx.restoreGState()
+        return ctx.makeImage()
+    }
+
+    // MARK: Pointer
+
+    private func point(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
+
+    private func canvasEvent(_ e: NSEvent) -> CanvasEvent {
+        let p = point(e)
+        return CanvasEvent(point: mapping.toCanvas(p), viewPoint: p, modifiers: e.modifierFlags,
+                           clickCount: e.clickCount, pressure: e.type == .leftMouseDragged || e.type == .leftMouseDown ? Double(max(e.pressure, 0.01)) : 1)
+    }
+
+    private var handler: CanvasToolHandler? {
+        guard let doc, let session else { return nil }
+        return CanvasTools.handler(for: session.tool, doc: doc)
+    }
+
+    private var navTool: PSTool? {
+        guard let session, let doc, !doc.transformState.isActive else { return nil }
+        return [.hand, .zoom, .rotateView].contains(session.tool) ? session.tool : nil
+    }
+
+    private static let brushTools: Set<PSTool> = [.brush, .pencil, .eraser, .spotHealing, .healing, .remove, .cloneStamp]
+
+    override func mouseDown(with e: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard let doc, let session else { return }
+        let p = point(e)
+        let f = e.modifierFlags
+        if session.spaceHand || navTool == .hand {
+            if e.clickCount == 2, navTool == .hand { doc.fitOnScreen(); return }
+            drag = .pan(start: CGSize(width: mapping.center.x - bounds.width / 2, height: mapping.center.y - bounds.height / 2), from: p)
+            NSCursor.closedHand.set()
+            return
+        }
+        if Self.brushTools.contains(session.tool), f.contains([.control, .option]) {
+            let r = PSBrushResize(docID: doc.id, anchor: p, startSize: session.brushSize, startHardness: session.brushHardness)
+            session.brushResizeRing = r
+            drag = .resize(r)
+            return
+        }
+        switch navTool {
+        case .zoom:
+            drag = .zoom(start: doc.effectiveZoom, from: p, scrubbed: false)
+        case .rotateView:
+            if e.clickCount == 2 { doc.resetViewRotation(); return }
+            let c = CGPoint(x: bounds.width / 2, y: bounds.height / 2)
+            drag = .rotate(startView: doc.viewRotation, startPointer: atan2(p.y - c.y, p.x - c.x))
+        default:
+            guard let h = handler else { return }
+            drag = .tool
+            h.down(canvasEvent(e), doc: doc, session: session)
+        }
+    }
+
+    override func mouseDragged(with e: NSEvent) {
+        guard let doc, let session, let d = drag else { return }
+        let p = point(e)
+        switch d {
+        case .pan(let start, let from):
+            doc.setPan(CGSize(width: start.width + p.x - from.x, height: start.height + p.y - from.y))
+        case .zoom(let start, let from, let scrubbed):
+            guard scrubbed || abs(p.x - from.x) > 3 else { return }
+            drag = .zoom(start: start, from: from, scrubbed: true)
+            doc.setZoom(start * exp((p.x - from.x) / 150), anchor: from)
+        case .rotate(let startView, let startPointer):
+            let c = CGPoint(x: bounds.width / 2, y: bounds.height / 2)
+            var a = startView + atan2(p.y - c.y, p.x - c.x) - startPointer
+            if e.modifierFlags.contains(.shift) { a = (a / (.pi / 12)).rounded() * (.pi / 12) }   // 15° steps
+            doc.setViewRotation(a)
+        case .resize(let r):
+            let scale = max(0.0001, mapping.scale)
+            session.brushSize = min(5000, max(1, r.startSize + 2 * (p.x - r.anchor.x) / scale))
+            session.brushHardness = min(100, max(0, r.startHardness - (p.y - r.anchor.y) * 0.5))
+        case .tool:
+            handler?.drag(canvasEvent(e), doc: doc, session: session)
+        }
+    }
+
+    override func mouseUp(with e: NSEvent) {
+        guard let doc, let session, let d = drag else { return }
+        drag = nil
+        switch d {
+        case .pan:
+            cursorForCurrentState().set()
+        case .zoom(_, let from, let scrubbed):
+            if !scrubbed { doc.zoomStep(e.modifierFlags.contains(.option) ? -1 : 1, anchor: from) }
+        case .rotate: break
+        case .resize: session.brushResizeRing = nil
+        case .tool:
+            handler?.up(canvasEvent(e), doc: doc, session: session)
+        }
+    }
+
+    override func mouseMoved(with e: NSEvent) {
+        guard let doc, let session, navTool == nil, !session.spaceHand else { return }
+        handler?.hover(canvasEvent(e), doc: doc, session: session)
+    }
+
+    override func mouseExited(with e: NSEvent) {
+        guard let doc, let session else { return }
+        handler?.hover(nil, doc: doc, session: session)
+    }
+
+    override func scrollWheel(with e: NSEvent) {
+        guard let doc else { return }
+        let p = point(e)
+        let precise = e.hasPreciseScrollingDeltas
+        if !e.modifierFlags.intersection([.option, .command]).isEmpty {
+            let d = e.scrollingDeltaY == 0 ? e.scrollingDeltaX : e.scrollingDeltaY
+            doc.zoom(by: exp(d * (precise ? 0.01 : 0.1)), anchor: p)
+        } else {
+            let k: CGFloat = precise ? 1 : 12
+            doc.panBy(e.scrollingDeltaX * k, e.scrollingDeltaY * k)
+        }
+    }
+
+    override func magnify(with e: NSEvent) {
+        doc?.zoom(by: 1 + e.magnification, anchor: point(e))
+    }
+
+    override func rotate(with e: NSEvent) {
+        guard let doc else { return }
+        // ignore the small twists that come with a pinch until the turn is deliberate
+        if e.phase == .began { gestureRotation = 0; gestureRotating = false }
+        gestureRotation += CGFloat(e.rotation)
+        if !gestureRotating, abs(gestureRotation) > 6 { gestureRotating = true }
+        if gestureRotating { doc.setViewRotation(doc.viewRotation - CGFloat(e.rotation) * .pi / 180) }
+    }
+
+    // MARK: Cursor
+
+    override func cursorUpdate(with event: NSEvent) { cursorForCurrentState().set() }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: cursorForCurrentState())
+    }
+
+    func cursorForCurrentState() -> NSCursor {
+        guard let session else { return .arrow }
+        if session.spaceHand { return .openHand }
+        switch navTool {
+        case .hand: return .openHand
+        case .zoom: return Self.symbolCursor("plus.magnifyingglass")
+        case .rotateView: return Self.symbolCursor("rotate.right")
+        default: return handler?.cursor ?? .arrow
+        }
+    }
+
+    private static var cursors: [String: NSCursor] = [:]
+    static func symbolCursor(_ name: String) -> NSCursor {
+        if let c = cursors[name] { return c }
+        let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) else { return .crosshair }
+        let c = NSCursor(image: img, hotSpot: NSPoint(x: img.size.width * 0.4, y: img.size.height * 0.4))
+        cursors[name] = c
+        return c
+    }
+
+    // MARK: Sampling
+
+    /// The composite's colour at a canvas point (gamma-encoded, the document's colour space).
+    static func sample(_ doc: DocumentModel, at p: CGPoint) -> RGB? {
+        let c = doc.document.canvas
+        let x = floor(p.x), y = floor(p.y)
+        guard x >= 0, y >= 0, x < CGFloat(c.width), y < CGFloat(c.height) else { return nil }
+        let img = doc.renderer.render(doc.document, scale: 1)
+        let r = CGRect(x: x, y: CGFloat(c.height) - 1 - y, width: 1, height: 1)
+        var px = [UInt8](repeating: 0, count: 4)
+        context.render(img.cropped(to: r), toBitmap: &px, rowBytes: 4, bounds: r, format: .RGBA8, colorSpace: c.colorSpace.cgSpace)
+        let a = Double(px[3]) / 255
+        guard a > 0 else { return nil }                      // transparent: Photoshop keeps the colour
+        return RGB(min(1, Double(px[0]) / 255 / a), min(1, Double(px[1]) / 255 / a), min(1, Double(px[2]) / 255 / a))
+    }
+}

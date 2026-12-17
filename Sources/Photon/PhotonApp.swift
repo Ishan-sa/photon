@@ -19,11 +19,13 @@ struct PhotonApp: App {
                     NotificationCenter.default.addObserver(forName: .photonEnginesChanged, object: nil, queue: .main) { _ in
                         MainActor.assumeIsolated { model.refreshEngines() }
                     }
+                    DocumentSession.shared.library = model
                     if !AppDelegate.pendingURLs.isEmpty {
                         model.open(urls: AppDelegate.pendingURLs); AppDelegate.pendingURLs = []
                     } else if !Debug.run(model) {
                         model.reopenLast()
                     }
+                    if !CommandLine.arguments.contains("--harness") { DocumentSession.shared.offerRecovery() }
                 }
         }
         .defaultSize(width: 1440, height: 900)
@@ -103,6 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Photoshop documents ask to save first (Cancel keeps the app running)
+        guard DocumentSession.shared.closeAllForQuit() else { return .terminateCancel }
         WorkspaceController.shared.saveNow()
         guard let model = AppDelegate.model else { return .terminateNow }
         model.flushSaves()
@@ -121,11 +125,21 @@ struct StudioCommands: Commands {
 
     private var editingText: Bool { NSApp.keyWindow?.firstResponder is NSTextView }
 
+    /// Each mode has its own menu bar: Photoshop mode's comes from `PSCommands`.
     var body: some Commands {
+        if WorkspaceController.shared.mode == .photoshop {
+            PSCommands()
+            PSMenus()
+        } else {
+            lightroom
+        }
+    }
+
+    @CommandsBuilder private var lightroom: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open…") { model.choose() }.keyboardShortcut("o")
             Button("Open Folder…") { model.chooseFolder() }.keyboardShortcut("o", modifiers: [.command, .shift])
-            Button("Export…") { model.exportSheet = true }.keyboardShortcut("e").disabled(model.items.isEmpty)
+            Button("Export…") { model.exportSheet = true }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.items.isEmpty)
         }
         CommandGroup(replacing: .undoRedo) {
             Button("Undo") {
@@ -149,6 +163,12 @@ struct StudioCommands: Commands {
             }.keyboardShortcut("a")
         }
         CommandMenu("Photo") {
+            Button("Edit in Photoshop Mode") {
+                DocumentSession.shared.editInPhotoshop(from: model)
+                WorkspaceController.shared.switchMode(.photoshop)
+            }
+            .keyboardShortcut("e").disabled(model.source == nil)
+            Divider()
             Button("Previous Photo") { model.step(-1) }
             Button("Next Photo") { model.step(1) }
             Divider()
@@ -416,6 +436,7 @@ enum Debug {
                 try? await Task.sleep(for: .milliseconds(200))
             }
             await PSHarness.run(a, library: model)
+            if a.contains("--ps-dump-menus") == false, a.contains("--dump-menus") { PSHarness.dumpMenus() }
             try? await Task.sleep(for: .milliseconds(1500))
             for _ in 0..<600 where model.removing { try? await Task.sleep(for: .milliseconds(100)) }
             if let a = model.alert { print("ALERT:", a) }
@@ -459,6 +480,24 @@ enum Debug {
 
     /// Writes the window (controls) and the rendered preview as PNGs.
     @MainActor static func snapshot(_ model: LibraryModel, to url: URL) {
+        if WorkspaceController.shared.mode == .photoshop {
+            writeSheetAndPanels(to: url)
+            PSHarness.snapshot(to: url)
+            return
+        }
+        writeSheetAndPanels(to: url)
+        // --snapshot-window also writes the whole main window, title bar and toolbar included
+        if CommandLine.arguments.contains("--snapshot-window"),
+           let frameView = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) })?.contentView?.superview,
+           let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) {
+            frameView.cacheDisplay(in: frameView.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url.deletingPathExtension().appendingPathExtension("window.png"))
+        }
+        writeWindow(model, to: url)
+    }
+
+    /// The sheet over the window as `<name>.sheet.png`, and each floating panel as `<name>.panel-<id>.png`.
+    @MainActor static func writeSheetAndPanels(to url: URL) {
         if let sheet = NSApp.windows.compactMap(\.attachedSheet).first, let v = sheet.contentView,
            let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
             v.cacheDisplay(in: v.bounds, to: rep)
@@ -472,13 +511,10 @@ enum Debug {
                 try? rep.representation(using: .png, properties: [:])?.write(to: url.deletingLastPathComponent().appendingPathComponent(name))
             }
         }
-        // --snapshot-window also writes the whole main window, title bar and toolbar included
-        if CommandLine.arguments.contains("--snapshot-window"),
-           let frameView = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) })?.contentView?.superview,
-           let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) {
-            frameView.cacheDisplay(in: frameView.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: url.deletingPathExtension().appendingPathExtension("window.png"))
-        }
+    }
+
+    /// Lightroom mode: the window with the Metal preview drawn in, and the preview itself.
+    @MainActor static func writeWindow(_ model: LibraryModel, to url: URL) {
         if let view = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) && $0.contentView?.className.contains("Hosting") == true })?.contentView,
            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: rep)
