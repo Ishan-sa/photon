@@ -211,7 +211,7 @@ extension CanvasRemap {
 // MARK: - Bounds, hit-testing and moving layers
 
 extension PhotonDocument {
-    var canvasRect: CGRect { CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height) }
+    public var canvasRect: CGRect { CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height) }
 
     /// Where a layer sits on the canvas (axis-aligned), from its transform; a group is the union
     /// of its children. nil for full-canvas kinds (adjustment, fill) and empty groups.
