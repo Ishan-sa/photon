@@ -252,6 +252,9 @@ Keys in Lightroom mode never fire in Photoshop mode, and vice versa.
 | ⌘2 | Target the composite (RGB) |
 | ⌥-click line between layers | Clipping mask |
 | ⌥-click eye | Show only this layer |
+| Drag fx icon / Effects row to a layer | Move the layer's effects (replace the target's) |
+| ⌥-drag fx icon / Effects row to a layer | Copy the layer's effects |
+| Drag / ⌥-drag one effect row to a layer | Move / copy that effect |
 
 ### Select
 | Keys | Action |

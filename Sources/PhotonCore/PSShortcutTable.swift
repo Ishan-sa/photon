@@ -325,6 +325,9 @@ public enum PSShortcutTable {
         e("mask.targetComposite", "Masks (Layers panel gestures)", "Target Layer (RGB)", ["cmd+2"], row: "⌘2"),
         gesture("mask.clipLine", "Masks (Layers panel gestures)", "Create/Release Clipping Mask", "⌥-click line between layers"),
         gesture("mask.solo", "Masks (Layers panel gestures)", "Show Only This Layer", "⌥-click eye"),
+        gesture("fx.moveAll", "Masks (Layers panel gestures)", "Move Effects", "Drag fx icon / Effects row to a layer"),
+        gesture("fx.copyAll", "Masks (Layers panel gestures)", "Copy Effects", "⌥-drag fx icon / Effects row to a layer"),
+        gesture("fx.moveOne", "Masks (Layers panel gestures)", "Move / Copy One Effect", "Drag / ⌥-drag one effect row to a layer"),
     ]
 
     static func gesture(_ id: String, _ section: String, _ title: String, _ row: String, _ status: PSShortcutStatus = .works, _ note: String = "") -> PSShortcut {

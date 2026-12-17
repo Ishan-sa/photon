@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 154 — works 95, fixed 10, new feature 48, not applicable 1
+Rows: 157 — works 98, fixed 10, new feature 48, not applicable 1
 
 ## Tools
 
@@ -144,6 +144,9 @@ Rows: 154 — works 95, fixed 10, new feature 48, not applicable 1
 | ⌘2 | Target Layer (RGB) | works |  |
 | ⌥-click line between layers | Create/Release Clipping Mask | works |  |
 | ⌥-click eye | Show Only This Layer | works |  |
+| Drag fx icon / Effects row to a layer | Move Effects | works |  |
+| ⌥-drag fx icon / Effects row to a layer | Copy Effects | works |  |
+| Drag / ⌥-drag one effect row to a layer | Move / Copy One Effect | works |  |
 
 ## Select
 
