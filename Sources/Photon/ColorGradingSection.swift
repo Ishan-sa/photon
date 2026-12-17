@@ -47,8 +47,8 @@ struct ColorGradingSection: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
             SliderRow(model: model, title: "Hue", key: key.appending(path: \.hue), range: 0...360,
-                      dot: w.saturation > 0 ? ColorWheel.swatch(w) : nil)
-            HueStrip()
+                      dot: w.saturation > 0 ? ColorWheel.swatch(w) : nil,
+                      track: ColorWheel.hueRing(saturation: 0.75, brightness: 0.85, reversed: false))
             SliderRow(model: model, title: "Saturation", key: key.appending(path: \.saturation), range: 0...100)
             SliderRow(model: model, title: "Luminance", key: key.appending(path: \.luminance), range: -100...100)
         }
@@ -192,17 +192,6 @@ private struct LuminanceSlider: View {
     }
 }
 
-/// A thin hue spectrum under the Hue slider so 0…360 reads as colours.
-private struct HueStrip: View {
-    var body: some View {
-        LinearGradient(colors: ColorWheel.hueRing(saturation: 0.75, brightness: 0.85, reversed: false), startPoint: .leading, endPoint: .trailing)
-            .frame(height: 3)
-            .clipShape(Capsule())
-            .padding(.horizontal, 3)
-            .padding(.top, -6)
-            .opacity(0.85)
-    }
-}
 
 /// A hue/saturation disc: the angle is the hue (red at 3 o'clock, counter-clockwise like
 /// Lightroom), the distance from the centre is the saturation. Click to jump, drag the handle

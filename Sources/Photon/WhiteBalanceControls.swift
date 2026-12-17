@@ -119,19 +119,14 @@ private struct WBSliderRow: View {
                 .font(.callout.monospacedDigit())
                 .frame(width: 60)
             }
-            VStack(spacing: 0) {
-                Slider(value: Binding(get: { position(clamp(current)) }, set: { p in
-                    // the slider echoes its own position on layout; only a real move may write (and round)
-                    guard abs(p - position(clamp(current))) > 1e-6 else { return }
-                    var e = model.edit
-                    set(&e.light, clamp((valueAt(p) / step).rounded() * step))
-                    model.edit = e
-                }), in: 0...1) { editing in editing ? model.beginChange() : model.endChange() }
-                .controlSize(.small)
-                // the colour the slider moves the photo towards, like Lightroom's track
-                LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
-                    .frame(height: 2).clipShape(Capsule()).opacity(0.75).padding(.horizontal, 4)
-            }
+            // the track is the colour the slider moves the photo towards, like Lightroom's
+            GradientSlider(value: Binding(get: { position(clamp(current)) }, set: { p in
+                // the slider echoes its own position on layout; only a real move may write (and round)
+                guard abs(p - position(clamp(current))) > 1e-6 else { return }
+                var e = model.edit
+                set(&e.light, clamp((valueAt(p) / step).rounded() * step))
+                model.edit = e
+            }), range: 0...1, colors: colors) { editing in editing ? model.beginChange() : model.endChange() }
         }
     }
 }

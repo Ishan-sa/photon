@@ -160,6 +160,8 @@ struct SliderRow: View {
     var defaultValue: Double = 0
     /// A colour chip before the name (HSL bands).
     var dot: Color?
+    /// When set, the slider's track is this colour strip (Temp, Tint, Calibration, Hue).
+    var track: [Color]?
 
     private var value: Double { model.edit[keyPath: key] }
 
@@ -180,14 +182,24 @@ struct SliderRow: View {
                 .frame(width: 52)
                 .foregroundStyle(value == defaultValue ? .secondary : .primary)
             }
-            Slider(value: Binding(get: { value }, set: { v in
-                guard abs(v - value) > 1e-9 else { return }       // a layout echo, not a move
-                var e = model.edit
-                e[keyPath: key] = (v / step).rounded() * step
-                model.edit = e
-            }), in: range) { editing in editing ? model.beginChange() : model.endChange() }
-            .controlSize(.small)
+            if let track {
+                GradientSlider(value: binding, range: range, colors: track) { editing in
+                    editing ? model.beginChange() : model.endChange()
+                }
+            } else {
+                Slider(value: binding, in: range) { editing in editing ? model.beginChange() : model.endChange() }
+                    .controlSize(.small)
+            }
         }
+    }
+
+    private var binding: Binding<Double> {
+        Binding(get: { value }, set: { v in
+            guard abs(v - value) > 1e-9 else { return }       // a layout echo, not a move
+            var e = model.edit
+            e[keyPath: key] = (v / step).rounded() * step
+            model.edit = e
+        })
     }
 }
 

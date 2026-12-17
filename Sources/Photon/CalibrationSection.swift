@@ -2,15 +2,15 @@ import PhotonCore
 import SwiftUI
 
 /// Lightroom's Calibration panel: Shadows Tint, then the Red / Green / Blue primaries with
-/// Hue and Saturation. A thin strip under each slider shows which way it pushes.
+/// Hue and Saturation. Each slider's track is a colour strip showing which way it pushes.
 struct CalibrationSection: View {
     @Bindable var model: LibraryModel
 
     var body: some View {
         PanelSection(title: "Calibration", reset: { model.change { $0.calibration = CalibrationParams() } }) {
             group("Shadows")
-            SliderRow(model: model, title: "Tint", key: \.calibration.shadowsTint, range: -100...100)
-            strip([Color(red: 0.25, green: 0.7, blue: 0.3), Color(white: 0.45), Color(red: 0.8, green: 0.3, blue: 0.75)])
+            SliderRow(model: model, title: "Tint", key: \.calibration.shadowsTint, range: -100...100,
+                      track: [Color(red: 0.25, green: 0.7, blue: 0.3), Color(white: 0.45), Color(red: 0.8, green: 0.3, blue: 0.75)])
 
             primary("Red Primary", hue: \.calibration.redHue, saturation: \.calibration.redSaturation,
                     chip: ColorBand.red.swatch,
@@ -37,18 +37,8 @@ struct CalibrationSection: View {
                          chip: Color, hueStops: [Color]) -> some View {
         Divider()
         group(title, chip: chip)
-        SliderRow(model: model, title: "Hue", key: hue, range: -100...100)
-        strip(hueStops)
-        SliderRow(model: model, title: "Saturation", key: saturation, range: -100...100)
-        strip([Color(white: 0.45), chip])
+        SliderRow(model: model, title: "Hue", key: hue, range: -100...100, track: hueStops)
+        SliderRow(model: model, title: "Saturation", key: saturation, range: -100...100, track: [Color(white: 0.45), chip])
     }
 
-    private func strip(_ colors: [Color]) -> some View {
-        LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
-            .frame(height: 3)
-            .clipShape(Capsule())
-            .padding(.horizontal, 3)
-            .padding(.top, -6)
-            .opacity(0.8)
-    }
 }
