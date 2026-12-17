@@ -169,6 +169,7 @@ Keys in Lightroom mode never fire in Photoshop mode, and vice versa.
 | ⌥⌘W | Close All |
 | ⌘S | Save |
 | ⇧⌘S | Save As |
+| ⌥⌘S | Save a Copy (PSD) |
 | ⌥⇧⌘S | Save for Web (Legacy) |
 | ⌥⇧⌘W | Export As |
 | ⌘P | Print |
