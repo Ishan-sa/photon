@@ -94,12 +94,15 @@ public enum DocHistoryBrush {
     }
 
     /// A History Brush stroke through canvas-px `points` on paint layer `layer`, painting `source`.
+    /// The Eraser's Erase to History paints these too, with its Pencil (`aliased`) or Block
+    /// (`square`) tip. A layer with Lock Transparent Pixels gets colours back, not transparency.
     public static func stroke(_ points: [CGPoint], pressures: [Double]? = nil, layer: DocLayer, in d: PhotonDocument,
                               source: String, diameter: Double, hardness: Double, opacity: Double, flow: Double,
-                              spacing: Double?, clip: Mask?) -> PaintStroke {
+                              spacing: Double?, clip: Mask?, aliased: Bool = false, square: Bool = false,
+                              pressure: PenPressure = .size) -> PaintStroke {
         var s = PaintOps.stroke(points, pressures: pressures, layer: layer, in: d, color: .black, diameter: diameter,
-                                hardness: hardness, opacity: opacity, flow: flow, spacing: spacing, aliased: false,
-                                erase: false, clip: clip)
+                                hardness: hardness, opacity: opacity, flow: flow, spacing: spacing, aliased: aliased,
+                                erase: false, clip: clip, square: square, pressure: pressure)
         s.sourceAssetID = source
         return s
     }
