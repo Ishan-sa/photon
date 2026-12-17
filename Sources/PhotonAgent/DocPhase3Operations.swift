@@ -188,12 +188,10 @@ extension DocOperations {
                 eachRun { $0.leading = n }
             }
         case "align", "alignment", "indentLeft", "indentRight", "indentFirst", "spaceBefore", "spaceAfter", "hyphenate":
-            // every paragraph
+            // every paragraph (checked once, then applied to each)
             var p = t.paragraphStyle(0)
             _ = try setParagraph(&p, key: key, value: v, rawKey: rawKey)
-            var err: Error?
-            t = t.paragraphsStyled { do { _ = try setParagraph(&$0, key: key, value: v, rawKey: rawKey) } catch { err = error } }
-            if let err { throw err }
+            t = t.paragraphsStyled { _ = try? setParagraph(&$0, key: key, value: v, rawKey: rawKey) }
         case let k where k.hasPrefix("paragraph.") || k.hasPrefix("paragraphs."):
             // text.paragraph.<n>.<key>: one paragraph, 1 = the first
             let p = k.split(separator: ".").map(String.init)
