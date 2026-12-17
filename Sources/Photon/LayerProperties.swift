@@ -14,7 +14,8 @@ struct LayerProperties: View {
             }) {
                 TextField("Name", text: Binding(get: { layer.name }, set: { n in model.updateLayer(layer.id) { $0.name = n } }))
                     .textFieldStyle(.roundedBorder).controlSize(.small)
-                AdjustmentControls(model: model, layer: layer)
+                AdjustmentEditor(adjustment: Binding(get: { layer.adjustment }, set: { v in model.editLayer(layer.id) { $0.adjustment = v } }),
+                                 gesture: .library(model))
             }
             MaskSection(model: model, layer: layer)
         }
@@ -28,28 +29,83 @@ extension LibraryModel {
     }
 }
 
+// MARK: - Edit gestures
+
+/// The start and end of a continuous edit (a slider or curve drag, a typed value), so the whole
+/// edit becomes one undo step. Lightroom mode records on `LibraryModel`, Photoshop mode on the
+/// document's History; the editors below work with either.
+struct EditGesture {
+    var begin: @MainActor () -> Void
+    var end: @MainActor () -> Void
+
+    @MainActor static func library(_ model: LibraryModel) -> EditGesture {
+        EditGesture(begin: { model.beginChange() }, end: { model.endChange() })
+    }
+}
+
+/// `ParamSlider` for any `EditGesture`: a value row (double-click the title to reset, type a
+/// value) over a slider, one undo step per drag.
+struct GestureSlider: View {
+    let gesture: EditGesture
+    let title: String
+    let value: Binding<Double>
+    let range: ClosedRange<Double>
+    var step: Double = 1
+    var decimals = 0
+    var defaultValue: Double = 0
+    var suffix = ""
+
+    var body: some View {
+        VStack(spacing: 1) {
+            HStack {
+                Text(title).font(.callout)
+                    .onTapGesture(count: 2) { gesture.begin(); value.wrappedValue = defaultValue; gesture.end() }
+                    .help("Double-click to reset")
+                Spacer()
+                TextField("", value: Binding(get: { value.wrappedValue }, set: { v in
+                    gesture.begin(); value.wrappedValue = min(max(v, range.lowerBound), range.upperBound); gesture.end()
+                }), format: .number.precision(.fractionLength(decimals)))
+                .multilineTextAlignment(.trailing)
+                .textFieldStyle(.plain)
+                .font(.callout.monospacedDigit())
+                .frame(width: 52)
+                .foregroundStyle(value.wrappedValue == defaultValue ? .secondary : .primary)
+                if !suffix.isEmpty { Text(suffix).font(.caption).foregroundStyle(.secondary) }
+            }
+            Slider(value: Binding(get: { value.wrappedValue }, set: { v in
+                guard abs(v - value.wrappedValue) > 1e-9 else { return }   // a layout echo, not a move
+                value.wrappedValue = (v / step).rounded() * step
+            }),
+                   in: range) { editing in editing ? gesture.begin() : gesture.end() }
+                .controlSize(.small)
+        }
+    }
+}
+
 // MARK: - Per-adjustment controls
 
-private struct AdjustmentControls: View {
-    @Bindable var model: LibraryModel
-    let layer: Layer
+/// The controls for one adjustment, bound to it. Lightroom's Layer Properties and Photoshop
+/// mode's Properties both use it.
+struct AdjustmentEditor: View {
+    let adjustment: Binding<Adjustment>
+    let gesture: EditGesture
     @State private var channel = 0
     @State private var tone = 1
     @State private var range = -1
 
     /// Binding to the adjustment's parameters.
     private func bind<T>(_ value: T, _ wrap: @escaping (T) -> Adjustment) -> Binding<T> {
-        let id = layer.id
-        return Binding(get: { value }, set: { v in model.editLayer(id) { $0.adjustment = wrap(v) } })
+        let a = adjustment
+        return Binding(get: { value }, set: { v in a.wrappedValue = wrap(v) })
     }
 
     private func slider(_ title: String, _ v: Binding<Double>, _ range: ClosedRange<Double>, step: Double = 1,
                         decimals: Int = 0, def: Double = 0) -> some View {
-        ParamSlider(model: model, title: title, value: v, range: range, step: step, decimals: decimals, defaultValue: def)
+        GestureSlider(gesture: gesture, title: title, value: v, range: range, step: step, decimals: decimals, defaultValue: def)
     }
 
     var body: some View {
-        switch layer.adjustment {
+        switch adjustment.wrappedValue {
         case .brightnessContrast(let p):
             let b = bind(p) { .brightnessContrast($0) }
             slider("Brightness", b.brightness, -150...150)
@@ -69,7 +125,7 @@ private struct AdjustmentControls: View {
             let b = bind(p) { .curves($0) }
             channelPicker(["RGB", "Red", "Green", "Blue"])
             let ch: Binding<[CurvePoint]> = [b.rgb, b.red, b.green, b.blue][channel]
-            CurveEditor(model: model, points: ch, tint: [Color.white, .red, .green, .blue][channel])
+            CurveEditor(gesture: gesture, points: ch, tint: [Color.white, .red, .green, .blue][channel])
             Text("Click to add a point, drag to shape, drag a point off the box to remove it.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
@@ -115,7 +171,7 @@ private struct AdjustmentControls: View {
             HStack {
                 Toggle("Tint", isOn: b.tint).controlSize(.small)
                 Spacer()
-                RGBPicker(model: model, color: b.tintColor).disabled(!p.tint)
+                RGBWell(color: b.tintColor).disabled(!p.tint)
             }
 
         case .photoFilter(let p):
@@ -131,7 +187,7 @@ private struct AdjustmentControls: View {
                     Button("Sepia") { b.wrappedValue.color = RGB(0.67, 0.48, 0.02) }
                 }
                 .controlSize(.small).fixedSize()
-                RGBPicker(model: model, color: b.color)
+                RGBWell(color: b.color)
             }
             slider("Density", b.density, 0...100, def: 25)
             Toggle("Preserve Luminosity", isOn: b.preserveLuminosity).controlSize(.small)
@@ -177,15 +233,15 @@ private struct AdjustmentControls: View {
             let b = bind(p) { .gradientMap($0) }
             GradientBar(stops: p.stops)
             HStack {
-                Text("Shadows").font(.callout); RGBPicker(model: model, color: b.stops[0].color)
+                Text("Shadows").font(.callout); RGBWell(color: b.stops[0].color)
                 Spacer()
-                Text("Highlights").font(.callout); RGBPicker(model: model, color: b.stops[p.stops.count - 1].color)
+                Text("Highlights").font(.callout); RGBWell(color: b.stops[p.stops.count - 1].color)
             }
             Toggle("Reverse", isOn: b.reverse).controlSize(.small)
 
         case .develop(let p):
             let b = bind(p) { .develop($0) }
-            LightControls(model: model, light: b.light)
+            LightControls(gesture: gesture, light: b.light)
 
         case .retouch(let r):
             let heals = r.strokes.filter(\.heal).count
@@ -203,7 +259,7 @@ private struct AdjustmentControls: View {
             HStack {
                 Text("Fill colour").font(.callout)
                 Spacer()
-                RGBPicker(model: model, color: bind(c) { .solidColor($0) })
+                RGBWell(color: bind(c) { .solidColor($0) })
             }
             Text("Tip: lower the opacity or change the blend mode, then mask it.").font(.caption).foregroundStyle(.secondary)
         }
@@ -216,32 +272,47 @@ private struct AdjustmentControls: View {
 
 /// The Basic sliders, bound to any LightParams (Develop or a Light & Color layer).
 struct LightControls: View {
-    @Bindable var model: LibraryModel
+    let gesture: EditGesture
     let light: Binding<LightParams>
 
+    init(gesture: EditGesture, light: Binding<LightParams>) { self.gesture = gesture; self.light = light }
+    init(model: LibraryModel, light: Binding<LightParams>) { self.init(gesture: .library(model), light: light) }
+
+    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
+                        step: Double = 1, decimals: Int = 0) -> GestureSlider {
+        GestureSlider(gesture: gesture, title: title, value: value, range: range, step: step, decimals: decimals)
+    }
+
     var body: some View {
-        ParamSlider(model: model, title: "Temperature", value: light.temperature, range: -100...100)
-        ParamSlider(model: model, title: "Tint", value: light.tint, range: -100...100)
+        slider("Temperature", value: light.temperature, range: -100...100)
+        slider("Tint", value: light.tint, range: -100...100)
         Divider()
-        ParamSlider(model: model, title: "Exposure", value: light.exposure, range: -5...5, step: 0.05, decimals: 2)
-        ParamSlider(model: model, title: "Contrast", value: light.contrast, range: -100...100)
-        ParamSlider(model: model, title: "Highlights", value: light.highlights, range: -100...100)
-        ParamSlider(model: model, title: "Shadows", value: light.shadows, range: -100...100)
-        ParamSlider(model: model, title: "Whites", value: light.whites, range: -100...100)
-        ParamSlider(model: model, title: "Blacks", value: light.blacks, range: -100...100)
+        slider("Exposure", value: light.exposure, range: -5...5, step: 0.05, decimals: 2)
+        slider("Contrast", value: light.contrast, range: -100...100)
+        slider("Highlights", value: light.highlights, range: -100...100)
+        slider("Shadows", value: light.shadows, range: -100...100)
+        slider("Whites", value: light.whites, range: -100...100)
+        slider("Blacks", value: light.blacks, range: -100...100)
         Divider()
-        ParamSlider(model: model, title: "Texture", value: light.texture, range: -100...100)
-        ParamSlider(model: model, title: "Clarity", value: light.clarity, range: -100...100)
-        ParamSlider(model: model, title: "Dehaze", value: light.dehaze, range: -100...100)
+        slider("Texture", value: light.texture, range: -100...100)
+        slider("Clarity", value: light.clarity, range: -100...100)
+        slider("Dehaze", value: light.dehaze, range: -100...100)
         Divider()
-        ParamSlider(model: model, title: "Vibrance", value: light.vibrance, range: -100...100)
-        ParamSlider(model: model, title: "Saturation", value: light.saturation, range: -100...100)
+        slider("Vibrance", value: light.vibrance, range: -100...100)
+        slider("Saturation", value: light.saturation, range: -100...100)
     }
 }
 
 /// sRGB colour well (one undo step per pick).
 struct RGBPicker: View {
     @Bindable var model: LibraryModel
+    let color: Binding<RGB>
+
+    var body: some View { RGBWell(color: color) }
+}
+
+/// An sRGB colour well bound to an `RGB`.
+struct RGBWell: View {
     let color: Binding<RGB>
 
     var body: some View {
@@ -255,7 +326,7 @@ struct RGBPicker: View {
     }
 }
 
-private struct GradientBar: View {
+struct GradientBar: View {
     let stops: [GradientStop]
     var body: some View {
         LinearGradient(stops: stops.map { .init(color: Color(.sRGB, red: $0.color.r, green: $0.color.g, blue: $0.color.b), location: $0.location) },
@@ -269,10 +340,17 @@ private struct GradientBar: View {
 
 /// Photoshop-style curve: click adds a point, drag moves it, dragging off the box removes it.
 struct CurveEditor: View {
-    @Bindable var model: LibraryModel
+    let gesture: EditGesture
     let points: Binding<[CurvePoint]>
     var tint: Color = .white
     @State private var dragging: Int?
+
+    init(gesture: EditGesture, points: Binding<[CurvePoint]>, tint: Color = .white) {
+        self.gesture = gesture; self.points = points; self.tint = tint
+    }
+    init(model: LibraryModel, points: Binding<[CurvePoint]>, tint: Color = .white) {
+        self.init(gesture: .library(model), points: points, tint: tint)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -308,7 +386,7 @@ struct CurveEditor: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in drag(v, side: side) }
-                .onEnded { _ in dragging = nil; model.endChange() })
+                .onEnded { _ in dragging = nil; gesture.end() })
         }
         .aspectRatio(1, contentMode: .fit)
     }
@@ -320,7 +398,7 @@ struct CurveEditor: View {
     private func drag(_ v: DragGesture.Value, side s: CGFloat) {
         var pts = points.wrappedValue.sorted { $0.x < $1.x }
         if dragging == nil {
-            model.beginChange()
+            gesture.begin()
             if let i = pts.indices.min(by: { hypot(view(pts[$0], s).x - v.startLocation.x, view(pts[$0], s).y - v.startLocation.y)
                 < hypot(view(pts[$1], s).x - v.startLocation.x, view(pts[$1], s).y - v.startLocation.y) }),
                hypot(view(pts[i], s).x - v.startLocation.x, view(pts[i], s).y - v.startLocation.y) < 10 {

@@ -1,0 +1,245 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+/// Photoshop's numeric field with a scrubby label: drag the label sideways to change the value,
+/// type a value, or open the little slider with the arrow. A drag (or the slider) is one History step.
+struct ScrubbyField: View {
+    let label: String
+    let value: Double
+    var range: ClosedRange<Double> = 0...100
+    var suffix = "%"
+    var decimals = 0
+    var fieldWidth: CGFloat = 34
+    /// Points of drag per unit.
+    var pointsPerUnit: Double = 2
+    var showsSlider = true
+    var enabled = true
+    let begin: () -> Void
+    let set: (Double) -> Void
+    let end: () -> Void
+
+    @State private var dragStart: Double?
+    @State private var showSlider = false
+
+    private func clamp(_ v: Double) -> Double { min(max(v, range.lowerBound), range.upperBound) }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+                .onHover { inside in
+                    guard enabled else { return }
+                    if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                }
+                .gesture(DragGesture(minimumDistance: 1)
+                    .onChanged { g in
+                        guard enabled else { return }
+                        if dragStart == nil { dragStart = value; begin() }
+                        let step = pow(10, -Double(decimals))
+                        set(clamp(((dragStart! + g.translation.width / pointsPerUnit) / step).rounded() * step))
+                    }
+                    .onEnded { _ in
+                        guard dragStart != nil else { return }
+                        dragStart = nil; end()
+                    })
+                .help("Drag to change")
+            TextField("", value: Binding(get: { value }, set: { v in
+                begin(); set(clamp(v)); end()
+            }), format: .number.precision(.fractionLength(decimals)))
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(.trailing)
+            .font(.caption.monospacedDigit())
+            .frame(width: fieldWidth)
+            .padding(.horizontal, 3).padding(.vertical, 1)
+            .background(Color(white: 0.13), in: RoundedRectangle(cornerRadius: 3))
+            if !suffix.isEmpty { Text(suffix).font(.caption).foregroundStyle(.secondary) }
+            if showsSlider {
+                Button { showSlider.toggle() } label: {
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                }
+                .buttonStyle(.borderless)
+                .popover(isPresented: $showSlider, arrowEdge: .bottom) {
+                    Slider(value: Binding(get: { value }, set: { set(clamp($0.rounded())) }), in: range) { editing in
+                        editing ? begin() : end()
+                    }
+                    .controlSize(.small)
+                    .frame(width: 160)
+                    .padding(10)
+                }
+            }
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
+    }
+}
+
+/// Photoshop's blend-mode list, grouped as in its popup (Pass Through first for groups).
+enum BlendMenu {
+    static let groups: [[PhotonCore.BlendMode]] = [
+        [.normal],
+        [.darken, .multiply, .colorBurn],
+        [.lighten, .screen, .colorDodge],
+        [.overlay, .softLight, .hardLight],
+        [.difference, .exclusion],
+        [.hue, .saturation, .color, .luminosity],
+    ]
+}
+
+/// The blend popup at the top of the Layers panel; nil = Pass Through.
+struct BlendModePopup: View {
+    let mode: PhotonCore.BlendMode?
+    let allowsPassThrough: Bool
+    var enabled = true
+    let set: (PhotonCore.BlendMode?) -> Void
+
+    var body: some View {
+        Menu {
+            if allowsPassThrough {
+                Button("Pass Through") { set(nil) }
+                Divider()
+            }
+            ForEach(Array(BlendMenu.groups.enumerated()), id: \.offset) { i, g in
+                if i > 0 { Divider() }
+                ForEach(g, id: \.self) { m in
+                    Button { set(m) } label: {
+                        if m == mode { Label(m.label, systemImage: "checkmark") } else { Text(m.label) }
+                    }
+                }
+            }
+        } label: {
+            Text(mode?.label ?? "Pass Through").font(.caption)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .padding(.horizontal, 6).padding(.vertical, 2)
+        .background(Color(white: 0.13), in: RoundedRectangle(cornerRadius: 4))
+        .disabled(!enabled)
+        .help("Blend mode")
+    }
+}
+
+/// Lock: transparency, pixels, position, all.
+struct LockButtons: View {
+    let locks: LayerLocks?
+    let isBackground: Bool
+    let toggle: (DocumentModel.LockKind, Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Text("Lock:").font(.caption).foregroundStyle(.secondary)
+            button(.transparency, "checkerboard.rectangle", "Lock transparent pixels", locks?.transparency ?? false)
+            button(.pixels, "paintbrush.pointed.fill", "Lock image pixels", locks?.pixels ?? false)
+            button(.position, "arrow.up.and.down.and.arrow.left.and.right", "Lock position", locks?.position ?? false)
+            button(.all, "lock.fill", "Lock all", (locks?.all ?? false) || isBackground)
+        }
+    }
+
+    private func button(_ kind: DocumentModel.LockKind, _ symbol: String, _ help: String, _ on: Bool) -> some View {
+        Button { toggle(kind, !on) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 10))
+                .frame(width: 20, height: 18)
+                .foregroundStyle(on ? Color.white : Color.secondary)
+                .background(on ? Color(white: 0.32) : .clear, in: RoundedRectangle(cornerRadius: 3))
+        }
+        .buttonStyle(.plain)
+        .disabled(locks == nil || isBackground)
+        .help(help)
+    }
+}
+
+/// The Layers panel's "Kind" filter: show only some kinds of layer.
+enum LayerKindFilter: String, CaseIterable, Identifiable {
+    case pixel, adjustment, type, shape, smartObject
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .pixel: "photo"
+        case .adjustment: "circle.lefthalf.filled"
+        case .type: "textformat"
+        case .shape: "square.on.circle"
+        case .smartObject: "doc.richtext"
+        }
+    }
+    var help: String {
+        switch self {
+        case .pixel: "Pixel layers"
+        case .adjustment: "Adjustment and fill layers"
+        case .type: "Type layers"
+        case .shape: "Shape layers"
+        case .smartObject: "Smart objects"
+        }
+    }
+    func matches(_ l: DocLayer) -> Bool {
+        switch (self, l.content) {
+        case (.pixel, .paint): true
+        case (.adjustment, .adjustment), (.adjustment, .fill): true
+        case (.type, .text): true
+        case (.shape, .shape): true
+        case (.smartObject, .image): true
+        default: false
+        }
+    }
+}
+
+/// A small icon for a layer kind, for rows without a pixel thumbnail and as the fallback.
+struct LayerKindIcon: View {
+    let layer: DocLayer
+    var size: CGFloat = 30
+
+    var body: some View {
+        switch layer.content {
+        case .adjustment(let a):
+            Image(systemName: a.kind.symbol)
+                .font(.system(size: size * 0.45))
+                .frame(width: size, height: size)
+                .background(Color(white: 0.27), in: RoundedRectangle(cornerRadius: 2))
+        case .fill(let f):
+            fillSwatch(f).frame(width: size, height: size)
+                .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(white: 0.4), lineWidth: 0.5))
+        case .group(let g):
+            Image(systemName: g.collapsed ? "folder.fill" : "folder")
+                .font(.system(size: size * 0.5))
+                .foregroundStyle(Color(white: 0.75))
+                .frame(width: size * 0.8, height: size)
+        default:
+            ZStack {
+                Checkerboard(cell: size / 8)
+                Image(systemName: symbol).font(.system(size: size * 0.42)).foregroundStyle(Color(white: 0.35))
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 2))
+        }
+    }
+
+    private var symbol: String {
+        switch layer.content {
+        case .image: "photo"
+        case .paint: "paintbrush.pointed"
+        case .text: "textformat"
+        case .shape: "square.on.circle"
+        default: "square"
+        }
+    }
+
+    @ViewBuilder private func fillSwatch(_ f: FillContent) -> some View {
+        switch f.kind {
+        case .solid(let c): RoundedRectangle(cornerRadius: 2).fill(c.layerSwatch)
+        case .gradient(let g):
+            LinearGradient(stops: (g.reverse ? g.stops.reversed().map { GradientStop(1 - $0.location, $0.color) } : g.stops)
+                .map { .init(color: $0.color.layerSwatch, location: $0.location) },
+                           startPoint: .leading, endPoint: .trailing)
+                .clipShape(RoundedRectangle(cornerRadius: 2))
+        }
+    }
+}
+
+@MainActor enum LayerClick {
+    /// Modifier keys of the click being handled (the event's own, so posted events work too).
+    static var modifiers: NSEvent.ModifierFlags {
+        (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).intersection(.deviceIndependentFlagsMask)
+    }
+}
