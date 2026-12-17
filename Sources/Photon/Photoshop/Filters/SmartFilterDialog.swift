@@ -370,7 +370,7 @@ struct SmartFilterParamRow: View {
     }
 
     /// Curved for ranges that span three decades or more.
-    private var curved: Bool { param.min >= 0 && param.max / max(param.min, 0.1) >= 400 }
+    private var curved: Bool { param.isPixels && param.min >= 0 && param.max >= 400 }
     private func t(_ v: Double) -> Double {
         let x = (v - param.min) / (param.max - param.min)
         return curved ? pow(max(x, 0), 1.0 / 3) : x

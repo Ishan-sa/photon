@@ -73,7 +73,7 @@ extension PSHarness {
                 dlg.apply()
             }
             if let z = value(a, "--ps-filter-dialog-zoom").flatMap(Double.init) { dlg.state.zoom = z / 100 }
-            try? await Task.sleep(for: .milliseconds(1200))         // the preview square renders
+            for _ in 0..<40 where dlg.state.image == nil || dlg.state.busy { try? await Task.sleep(for: .milliseconds(150)) }   // the preview square renders
             print("ps-filter-dialog:", dlg.panel.title, "values:", dlg.state.filter.summary, "zoom:", Int(dlg.state.zoom * 100),
                   "preview:", dlg.state.image.map { "\($0.width)x\($0.height)" } ?? "none",
                   "screen:", dlg.panel.screen?.localizedName ?? "?")
