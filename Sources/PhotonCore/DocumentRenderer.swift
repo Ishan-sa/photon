@@ -326,6 +326,20 @@ final class DocumentRenderPass {
     var probedMask: CIImage?
     var probedVector: CIImage?
 
+    /// Shallow knockout stops: the backdrop each enclosing isolated group or clipping set started
+    /// from (innermost last). Pass Through groups add none (AdvancedBlending.swift).
+    var knockoutScopes: [CIImage] = []
+
+    /// Deep knockout's stop: the Background layer alone, or transparency when there is none.
+    private(set) lazy var deepStop: CIImage = {
+        guard let bg = doc.layers.first, bg.isBackground, bg.visible else { return clear }
+        return compositeLayerBody(bg, onto: clear)
+    }()
+
+    func knockoutStop(_ k: AdvancedBlending.Knockout) -> CIImage {
+        k == .shallow ? knockoutScopes.last ?? deepStop : deepStop
+    }
+
     init(_ r: DocumentRenderer, _ doc: PhotonDocument, scale: CGFloat, prefixCache: Bool) {
         self.r = r; self.doc = doc; self.s = max(scale, 1e-4); self.usePrefix = prefixCache
         canvas = CGRect(x: 0, y: 0, width: CGFloat(doc.canvas.width) * self.s, height: CGFloat(doc.canvas.height) * self.s)
@@ -406,7 +420,14 @@ final class DocumentRenderPass {
         l.children.contains { $0.id == id || contains($0, id) }
     }
 
+    /// One layer (not a clipping set) onto `acc`, then Advanced Blending ▸ Channels.
     func compositeLayer(_ l: DocLayer, onto acc: CIImage) -> CIImage {
+        let out = compositeLayerBody(l, onto: acc)
+        guard l.visible, let b = l.advancedBlending, !b.allChannels else { return out }
+        return DocKernels.channels(acc, out, b, extent: canvas)
+    }
+
+    func compositeLayerBody(_ l: DocLayer, onto acc: CIImage) -> CIImage {
         record(l, below: acc)
         guard isVisible(l) else { return acc }
         switch l.content {
@@ -435,7 +456,8 @@ final class DocumentRenderPass {
     }
 
     /// A base layer and the clipped layers directly above it: the clipped layers paint onto the
-    /// base, limited to its alpha, and the set blends in with the base's blend mode and opacity.
+    /// base, limited to its alpha, and the set blends in with the base's blend mode and opacity
+    /// (Blend Clipped Layers as Group, Photoshop's default; see `clipSetUngrouped` for off).
     func clipSet(_ base: DocLayer, _ clipped: [DocLayer], onto acc: CIImage) -> CIImage {
         record(base, below: acc)
         guard isVisible(base) else {
@@ -452,30 +474,71 @@ final class DocumentRenderPass {
             if m == nil, base.opacity >= 1 { return after }
             return DocKernels.mix(adjusted, after, mask: m, opacity: base.opacity, extent: canvas)
         }
+        let adv = base.blending
+        if !adv.blendClippedAsGroup { return clipSetUngrouped(base, clipped, onto: acc) }
         guard let out = output(base, below: acc) else { return acc }
-        var set = DocKernels.clipBackdrop(out.masked, fill: base.fill)
-        // the base's overlays and inner effects belong to its pixels, under the clipped layers
-        set = applyStyles(out.styles.interior, onto: set)
-        set = composite(clipped, onto: set, ignoreClipping: true)
-        set = DocKernels.alphaMul(set, out.masked)
-        let bi = blendIfMask(base, out.masked, below: acc)
-        guard !out.styles.isEmpty else {
-            return DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, seed: DocKernels.seed(for: base.id), extent: canvas)
+        // Knockout: the base (and so the set) punches through to its stop
+        var backdrop = acc
+        if let shape = out.knockoutShape {
+            backdrop = DocKernels.mix(acc, knockoutStop(adv.knockout), mask: shape, opacity: 1, extent: canvas)
         }
-        guard base.opacity > 0 else { return acc }
-        var a = applyStyles(out.styles.behind, onto: acc)
-        a = DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, seed: DocKernels.seed(for: base.id), extent: canvas)
-        a = applyStyles(out.styles.top, onto: a)
-        return base.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: base.opacity, extent: canvas)
+        var set: CIImage
+        if adv.blendInteriorAsGroup, !out.styles.interior.isEmpty {
+            // Blend Interior Effects as Group: the effects are part of the base's pixels, at Fill
+            set = DocKernels.clipBackdrop(mergeInterior(out), fill: base.fill)
+        } else {
+            set = DocKernels.clipBackdrop(out.masked, fill: base.fill)
+            // the base's overlays and inner effects belong to its pixels, under the clipped layers
+            set = applyStyles(out.styles.interior, onto: set)
+        }
+        knockoutScopes.append(set)          // a clipped layer's Shallow knockout stops at the base
+        set = composite(clipped, onto: set, ignoreClipping: true)
+        knockoutScopes.removeLast()
+        set = DocKernels.alphaMul(set, out.masked)
+        let bi = blendIfMask(base, out.masked, below: backdrop)
+        let result: CIImage
+        if out.styles.isEmpty, out.knockoutShape == nil {
+            result = DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, seed: DocKernels.seed(for: base.id), extent: canvas)
+        } else {
+            guard base.opacity > 0 else { return acc }
+            var a = applyStyles(out.styles.behind, onto: backdrop)
+            a = DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, seed: DocKernels.seed(for: base.id), extent: canvas)
+            a = applyStyles(out.styles.top, onto: a)
+            result = base.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: base.opacity, extent: canvas)
+        }
+        return DocKernels.channels(acc, result, adv, extent: canvas)
+    }
+
+    /// Blend Clipped Layers as Group off: the base composites on its own, then each clipped layer
+    /// blends in its own mode straight onto the composite, limited to the base's shape (its
+    /// pixels × masks) at the base's Opacity.
+    func clipSetUngrouped(_ base: DocLayer, _ clipped: [DocLayer], onto acc: CIImage) -> CIImage {
+        guard let out = output(base, below: acc) else {
+            if probe != nil { for c in clipped { record(c, below: acc) } }
+            return acc
+        }
+        var a = DocKernels.channels(acc, place(out, base, onto: acc), base.blending, extent: canvas)
+        let shape = DocKernels.alphaToGrey(out.masked)
+        knockoutScopes.append(a)
+        for c in clipped {
+            let next = compositeLayer(c, onto: a)
+            a = DocKernels.mix(a, next, mask: shape, opacity: base.opacity, extent: canvas)
+        }
+        knockoutScopes.removeLast()
+        return a
     }
 
     // MARK: One layer
 
     struct Output {
-        /// Content × masks, before Fill (encoded premultiplied, canvas extent).
+        /// Content × masks, before Fill (encoded premultiplied, canvas extent): what is drawn.
         var masked: CIImage
         /// Layer styles, in their groups (see LayerStyleRender.swift).
         var styles: StyleStack
+        /// What shapes the effects (alpha; Transparency Shapes Layer off: the masks alone).
+        var fxShape: CIImage
+        /// Knockout's shape (grey), nil without a knockout.
+        var knockoutShape: CIImage?
     }
 
     struct StyleImage {
@@ -487,27 +550,63 @@ final class DocumentRenderPass {
     func output(_ l: DocLayer, below acc: CIImage) -> Output? {
         guard var c = content(l) else { return nil }
         c = smartFiltered(l, c, below: acc)   // smart filters (SmartFilterRender.swift)
-        let masked = DocKernels.scale(c.placed, by: masks(l, below: acc, content: c))
-        let fx = l.hasActiveStyles ? styleStack(l, masked, footprint: c.space == nil ? canvas : c.placed.extent, below: acc) : StyleStack()
-        return Output(masked: masked, styles: fx)
+        let adv = l.blending
+        // a mask that "hides effects" no longer shapes them: it hides the layer and its effects
+        let lm = layerMask(l, below: acc, content: c, force: false)
+        let vm = vectorMask(l, content: c, force: false)
+        let shapeMask = Self.product(adv.layerMaskHidesEffects ? nil : lm, adv.vectorMaskHidesEffects ? nil : vm)
+        let hideMask = Self.product(adv.layerMaskHidesEffects ? lm : nil, adv.vectorMaskHidesEffects ? vm : nil)
+        let shaped = DocKernels.scale(c.placed, by: shapeMask)
+        let masked = DocKernels.scale(shaped, by: hideMask)
+        // Transparency Shapes Layer off: effects and knockout spread over the whole layer
+        let fxSource = adv.transparencyShapesLayer ? shaped : DocKernels.scale(DocKernels.white(canvas), by: shapeMask)
+        let footprint = adv.transparencyShapesLayer && c.space != nil ? c.placed.extent : canvas
+        var fx = l.hasActiveStyles ? styleStack(l, fxSource, footprint: footprint, below: acc) : StyleStack()
+        if let hideMask { fx = fx.masked(by: hideMask) }
+        let fxShape = DocKernels.scale(fxSource, by: hideMask)
+        let ko = adv.knockout == .none ? nil : DocKernels.alphaToGrey(fxShape)
+        return Output(masked: masked, styles: fx, fxShape: fxShape, knockoutShape: ko)
+    }
+
+    /// Two grey masks multiplied (nil = reveal all).
+    static func product(_ a: CIImage?, _ b: CIImage?) -> CIImage? {
+        switch (a, b) {
+        case (let a?, let b?): DocKernels.maskMul(a, b)
+        case (let a?, nil): a
+        case (nil, let b?): b
+        default: nil
+        }
+    }
+
+    /// Blend Interior Effects as Group: the interior effects painted onto the layer's own pixels,
+    /// in the layer's shape (encoded premultiplied), before Fill and the blend mode.
+    func mergeInterior(_ out: Output) -> CIImage {
+        let solid = DocKernels.clipBackdrop(out.masked, fill: 1)
+        return DocKernels.alphaMul(applyStyles(out.styles.interior, onto: solid), out.fxShape)
     }
 
     /// Content at Fill in its blend mode (through Blend If); with styles, the styles behind, the
     /// content and the styles over it make one stack that Opacity then fades (Photoshop's fx).
+    /// Knockout swaps the backdrop for its stop inside the layer's shape first; Blend Interior
+    /// Effects as Group merges the interior effects into the content before it blends.
     func place(_ out: Output, _ l: DocLayer, onto acc: CIImage) -> CIImage {
         guard l.opacity > 0 else { return acc }
-        let bi = blendIfMask(l, out.masked, below: acc)
-        guard !out.styles.isEmpty else {
-            guard l.fill > 0 else { return acc }
-            let src = DocKernels.scale(out.masked, by: nil, l.fill)
-            return DocKernels.blend(src, onto: acc, mode: l.blend, opacity: l.opacity, mask: bi, seed: DocKernels.seed(for: l.id), extent: canvas)
+        let adv = l.blending
+        var base = acc
+        if let shape = out.knockoutShape {
+            base = DocKernels.mix(acc, knockoutStop(adv.knockout), mask: shape, opacity: 1, extent: canvas)
         }
-        var a = applyStyles(out.styles.behind, onto: acc)
-        if l.fill > 0 {
-            a = DocKernels.blend(DocKernels.scale(out.masked, by: nil, l.fill), onto: a, mode: l.blend, opacity: 1, mask: bi,
-                                 seed: DocKernels.seed(for: l.id), extent: canvas)
+        // Blend If: This Layer tests the layer's own pixels, Underlying what it blends onto
+        let bi = blendIfMask(l, out.masked, below: base)
+        let seed = DocKernels.seed(for: l.id)
+        guard !out.styles.isEmpty || out.knockoutShape != nil else {
+            return DocKernels.blendLayer(out.masked, onto: acc, mode: l.blend, fill: l.fill, opacity: l.opacity, mask: bi, seed: seed, extent: canvas)
         }
-        a = applyStyles(out.styles.overContent, onto: a)
+        let merge = adv.blendInteriorAsGroup && !out.styles.interior.isEmpty
+        var a = applyStyles(out.styles.behind, onto: base)
+        a = DocKernels.blendLayer(merge ? mergeInterior(out) : out.masked, onto: a, mode: l.blend, fill: l.fill, opacity: 1, mask: bi,
+                                  seed: seed, extent: canvas)
+        a = applyStyles(merge ? out.styles.top : out.styles.overContent, onto: a)
         return l.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: l.opacity, extent: canvas)
     }
 
@@ -611,6 +710,9 @@ final class DocumentRenderPass {
         case .fill(let f):
             return Content(placed: fillImage(f.kind, box: canvas, k: s), space: nil)
         case .group:
+            // an isolated group: its layers' Shallow knockout stops at its bottom
+            knockoutScopes.append(clear)
+            defer { knockoutScopes.removeLast() }
             return Content(placed: composite(l.children, onto: clear), space: nil)
         case .image, .paint, .text, .shape:
             guard let t = l.content.placement,

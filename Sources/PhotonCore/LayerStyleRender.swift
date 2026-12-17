@@ -199,6 +199,14 @@ struct StyleStack {
     var top: [DocumentRenderPass.StyleImage] = []
     var isEmpty: Bool { behind.isEmpty && interior.isEmpty && top.isEmpty }
     var overContent: [DocumentRenderPass.StyleImage] { interior + top }
+
+    /// Every style image × a grey mask (Layer / Vector Mask Hides Effects).
+    func masked(by m: CIImage) -> StyleStack {
+        func f(_ l: [DocumentRenderPass.StyleImage]) -> [DocumentRenderPass.StyleImage] {
+            l.map { .init(image: DocKernels.scale($0.image, by: m), blend: $0.blend, opacity: $0.opacity) }
+        }
+        return StyleStack(behind: f(behind), interior: f(interior), top: f(top))
+    }
 }
 
 extension DocumentRenderPass {
@@ -241,6 +249,7 @@ extension DocumentRenderPass {
             var h = Hasher()
             cache.hashContent(l, into: &h)
             h.combine(l.mask); h.combine(l.vectorMask); h.combine(s); h.combine(doc.canvas); h.combine(l.fill >= 1)   // outside stroke and knockout differ below 100%
+            h.combine(l.advancedBlending)   // Transparency Shapes Layer, masks that hide effects
             alphaKey = h.finalize()
         }
 
@@ -281,28 +290,14 @@ extension DocumentRenderPass {
                 }
             }
         }
-        return blendIfStyles(stack, l, masked, below: acc)
+        return stack
     }
 
-    /// Blend If reaches the styles too: the effects over the content fade with the full weight
-    /// (This Layer and Underlying), the ones behind it with the Underlying Layer ranges only
-    /// (they have no pixels of the layer's own to test).
-    func blendIfStyles(_ stack: StyleStack, _ l: DocLayer, _ masked: CIImage, below acc: CIImage) -> StyleStack {
-        guard let b = l.blendIf, !b.isDefault, !stack.isEmpty else { return stack }
-        var out = stack
-        if let full = blendIfMask(l, masked, below: acc) {
-            out.interior = stack.interior.map { StyleImage(image: DocKernels.scale($0.image, by: full), blend: $0.blend, opacity: $0.opacity) }
-            out.top = stack.top.map { StyleImage(image: DocKernels.scale($0.image, by: full), blend: $0.blend, opacity: $0.opacity) }
-        }
-        var under = BlendIf()
-        for ch in BlendIfChannel.allCases { under[ch].underlying = b[ch].underlying }
-        var u = l
-        u.blendIf = under
-        if !under.isDefault, let m = blendIfMask(u, masked, below: acc) {
-            out.behind = stack.behind.map { StyleImage(image: DocKernels.scale($0.image, by: m), blend: $0.blend, opacity: $0.opacity) }
-        }
-        return out
-    }
+    // Blend If and the styles (Photoshop): Blend If belongs to the blend of the layer's own
+    // pixels, like its blend mode, so it never reaches the exterior effects (Drop Shadow, Outer
+    // Glow) or Stroke and Bevel; the interior effects follow it only when Blend Interior Effects
+    // as Group merges them into the pixels first (`DocumentRenderPass.place`). This Layer always
+    // tests the layer's own pixels, Underlying what the layer blends onto.
 
     private func isImageLayer(_ l: DocLayer) -> Bool { if case .image = l.content { return true }; return false }
 

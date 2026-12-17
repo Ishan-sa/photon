@@ -110,6 +110,49 @@ enum DocKernels {
         return float4(co, as + ab * (1.0 - as));
     }
 
+    // Fill inside the formula for Photoshop's special eight (AdvancedBlending.swift, FillBlend):
+    // the layer's colour is pulled towards the mode's neutral colour by Fill before the blend.
+    static float fill1(float b, float s, int m, float f) {
+        switch (m) {
+            case 7: return burn1(b, 1.0 - f * (1.0 - s));                       // Color Burn
+            case 18: return clamp(b - f * (1.0 - s), 0.0, 1.0);                 // Linear Burn
+            case 6: return dodge1(b, f * s);                                     // Color Dodge
+            case 20: return clamp(b + f * s, 0.0, 1.0);                          // Linear Dodge (Add)
+            case 21: return vivid1(b, 0.5 + f * (s - 0.5));                      // Vivid Light
+            case 22: return clamp(b + f * (2.0 * s - 1.0), 0.0, 1.0);            // Linear Light
+            case 10: return abs(b - f * s);                                      // Difference
+            case 24:                                                             // Hard Mix
+                if (f >= 0.9999) { return b + s >= 1.0 ? 1.0 : 0.0; }
+                return clamp((b - f * (1.0 - s)) / (1.0 - f), 0.0, 1.0);
+        }
+        return b;
+    }
+
+    // A layer in a special-eight mode at Fill `fill` (and Opacity × mask): over the backdrop the
+    // formula takes Fill; over transparency the layer shows at Fill × its alpha.
+    [[stitchable]] float4 docBlendFill(coreimage::sample_t dst, coreimage::sample_t src, coreimage::sample_t mask, float opacity, float mode, float fill) {
+        float k = clamp(mask.r * opacity, 0.0, 1.0);
+        float as = src.a * k;
+        if (as <= 0.0) { return dst; }
+        float ab = dst.a;
+        float f = clamp(fill, 0.0, 1.0);
+        float3 Cs = clamp(src.rgb / max(src.a, 1e-6), 0.0, 1.0);
+        float3 Cb = ab > 0.0 ? clamp(dst.rgb / ab, 0.0, 1.0) : float3(0.0);
+        int m = int(mode + 0.5);
+        float3 B = float3(fill1(Cb.r, Cs.r, m, f), fill1(Cb.g, Cs.g, m, f), fill1(Cb.b, Cs.b, m, f));
+        float af = as * f;
+        float3 co = af * (1.0 - ab) * Cs + ab * (1.0 - as) * Cb + as * ab * B;
+        return float4(co, af * (1.0 - ab) + ab);
+    }
+
+    // Advanced Blending ▸ Channels: an unchecked channel (ch = 0) keeps the colour below.
+    [[stitchable]] float4 docChannels(coreimage::sample_t before, coreimage::sample_t after, float3 ch) {
+        float a = after.a;
+        float3 Cb = before.a > 0.0 ? before.rgb / before.a : float3(0.0);
+        float3 Ca = a > 0.0 ? after.rgb / a : float3(0.0);
+        return float4(mix(Cb, Ca, ch) * a, a);
+    }
+
     // Dissolve's per-pixel threshold: a stable hash of the pixel and the layer's seed in [0, 1).
     static float dissolveNoise(float2 p, float seed) {
         uint x = uint(int(floor(p.x))) * 0x8da6b343u ^ uint(int(floor(p.y))) * 0xd8163841u ^ uint(seed) * 0xcb1ab31fu;
@@ -254,6 +297,23 @@ enum DocKernels {
             return color("docDissolve").apply(extent: extent, arguments: [dst, src, m, opacity, seed]) ?? dst
         }
         return color("docBlend").apply(extent: extent, arguments: [dst, src, m, opacity, Double(mode.index)]) ?? dst
+    }
+
+    /// A layer's content in its blend mode at Fill `fill` (Opacity `opacity` × `mask`): the
+    /// special eight take Fill inside their formula, every other mode fades the content by it.
+    static func blendLayer(_ src: CIImage, onto dst: CIImage, mode: BlendMode, fill: Double, opacity: Double, mask: CIImage? = nil,
+                           seed: Double = 0, extent: CGRect) -> CIImage {
+        guard fill > 0 else { return dst }
+        if mode.fillWorksInFormula, fill < 1 {
+            return color("docBlendFill").apply(extent: extent, arguments: [dst, src, mask ?? white(extent), opacity, Double(mode.index), fill]) ?? dst
+        }
+        return blend(scale(src, by: nil, fill), onto: dst, mode: mode, opacity: opacity, mask: mask, seed: seed, extent: extent)
+    }
+
+    /// Channels: `after` with the unchecked channels' colour taken from `before`.
+    static func channels(_ before: CIImage, _ after: CIImage, _ b: AdvancedBlending, extent: CGRect) -> CIImage {
+        guard !b.allChannels else { return after }
+        return color("docChannels").apply(extent: extent, arguments: [before, after, CIVector(x: b.red ? 1 : 0, y: b.green ? 1 : 0, z: b.blue ? 1 : 0)]) ?? after
     }
 
     static func adjustMix(_ below: CIImage, _ adjusted: CIImage, mask: CIImage?, opacity: Double, mode: BlendMode,

@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import PhotonCore
 
-/// Satin, Pattern Overlay, contours, stroke fill types, Stroke Emboss, Blend If on styles and the
+/// Satin, Pattern Overlay, contours, stroke fill types, Stroke Emboss, Blend If and styles and the
 /// Gradient Editor's midpoints. The subject is a square over white, as in LayerStyleRenderTests.
 struct LayerStyleExtrasTests {
     let package: DocumentPackage
@@ -199,21 +199,25 @@ struct LayerStyleExtrasTests {
 
     // MARK: Blend If
 
-    @Test func blendIfHidesTheStylesWithTheContent() throws {
+    /// Photoshop: Blend If belongs to the blend of the layer's own pixels. Interior effects follow
+    /// it only with Blend Interior Effects as Group; exterior ones never do.
+    @Test func blendIfReachesInteriorStylesOnlyWhenGrouped() throws {
         var sq = try square()
         sq.styles = [.colorOverlay(StyleColorOverlay(color: RGB(1, 0, 0)))]
         #expect(px(render(sq), 20, 20) == (255, 0, 0, 255))
         var b = BlendIf(); b.gray.this = BlendIfRange(20, 20, 255, 255)     // the black content drops out
         sq.blendIf = b
+        #expect(px(render(sq), 20, 20) == (255, 0, 0, 255), "the overlay paints after the blend: \(px(render(sq), 20, 20))")
+        sq.blending.blendInteriorAsGroup = true
         #expect(px(render(sq), 20, 20) == (255, 255, 255, 255), "the overlay goes with it: \(px(render(sq), 20, 20))")
-        // the underlying range on a white backdrop hides a drop shadow too
+        // the underlying range on a white backdrop leaves a drop shadow alone
         var d = StyleShadow(); d.distance = 6; d.size = 0; d.opacity = 1; d.blend = .normal
         sq.styles = [.dropShadow(d)]
         sq.blendIf = nil
         #expect(px(render(sq), 23, 28).0 < 20, "the shadow")
         var u = BlendIf(); u.gray.underlying = BlendIfRange(0, 0, 200, 200)
         sq.blendIf = u
-        #expect(px(render(sq), 23, 28).0 > 240, "hidden over white: \(px(render(sq), 23, 28))")
+        #expect(px(render(sq), 23, 28).0 < 20, "still there over white: \(px(render(sq), 23, 28))")
     }
 
     // MARK: Gradient Editor

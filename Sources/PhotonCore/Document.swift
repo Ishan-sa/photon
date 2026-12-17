@@ -116,6 +116,9 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     public var styles: [LayerStyle] = []
     /// Blending Options ▸ Blend If; nil = everything blends.
     public var blendIf: BlendIf?
+    /// Blending Options ▸ Advanced Blending (channels, knockout, the five checkboxes); nil =
+    /// Photoshop's defaults. Read and write through `blending` (AdvancedBlending.swift).
+    public var advancedBlending: AdvancedBlending?
     /// Smart Filters, applied in order (see SmartFilterModel.swift); empty = none.
     public var filters: [SmartFilter] = []
     /// The Smart Filters' mask (where the filters show); nil = everywhere.
@@ -144,6 +147,7 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
         vectorMask = try? c.decodeIfPresent(VectorMask.self, forKey: .vectorMask)
         styles = (try? c.decodeIfPresent(LossyArray<LayerStyle>.self, forKey: .styles))?.values ?? []
         blendIf = try? c.decodeIfPresent(BlendIf.self, forKey: .blendIf)
+        advancedBlending = (try? c.decodeIfPresent(AdvancedBlending.self, forKey: .advancedBlending)).flatMap { $0.isDefault ? nil : $0 }
         filters = (try? c.decodeIfPresent(LossyArray<SmartFilter>.self, forKey: .filters))?.values ?? []
         filterMask = try? c.decodeIfPresent(LayerMask.self, forKey: .filterMask)
     }
