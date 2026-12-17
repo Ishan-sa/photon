@@ -1,0 +1,362 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+
+/// File ▸ Open of a Photoshop document: its layers as a Photon document (the .psd is only read).
+///
+/// Pixel layers (text, smart objects and shapes with strokes included) become paint layers whose
+/// pixels are embedded PNGs at the layer's bounds; groups come from 'lsct' sections; blend mode,
+/// Opacity, Fill, visibility and clipping carry over; user masks become frozen raster masks,
+/// vector masks `VectorMask`s; the adjustment kinds Photon has become real adjustment layers and
+/// Solid Color fills fill layers (a solid shape without a stroke keeps its vector mask). Unknown
+/// blocks are skipped; 16- and 32-bit channels come in as 8-bit. Files Photon can't take apart
+/// (PSB, CMYK, Lab, no layers) open as their merged image on a Background.
+public enum PSDImport {
+    public struct Result: Sendable {
+        public var document: PhotonDocument
+        /// What didn't come across exactly (skipped layers, effects, approximated blend modes…).
+        public var warnings: [String]
+    }
+
+    public static func read(_ url: URL, into package: DocumentPackage) throws -> Result {
+        let data: Data
+        do { data = try Data(contentsOf: url, options: .mappedIfSafe) } catch {
+            throw DocumentError.unreadable(url, error.localizedDescription)
+        }
+        return try read(data: data, into: package, fallbackURL: url)
+    }
+
+    public static func read(data: Data, into package: DocumentPackage, fallbackURL: URL? = nil) throws -> Result {
+        let file: PSDFile
+        do {
+            file = try PSDFile.parse(data)
+        } catch PSDError.unsupported(let why) {
+            return try composite(of: data, url: fallbackURL, into: package, reason: why)
+        }
+        guard [1, 3].contains(file.colorMode), [1, 8, 16, 32].contains(file.depth) else {
+            return try composite(of: data, url: fallbackURL, into: package, reason: "only RGB and greyscale documents keep their layers")
+        }
+        var b = Builder(file, package)
+        try b.build()
+        if b.top.isEmpty {
+            if let layer = try b.compositeLayer() { b.top = [layer] }
+            else { return try composite(of: data, url: fallbackURL, into: package, reason: "it has no layers") }
+        }
+        return Result(document: PhotonDocument(canvas: b.canvas, layers: b.top), warnings: b.warnings)
+    }
+
+    /// A flattened open through ImageIO: the merged image as a locked Background pixel layer.
+    static func composite(of data: Data, url: URL?, into package: DocumentPackage, reason: String) throws -> Result {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil), let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            throw PSDError.unsupported(reason)
+        }
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let ppi = (props?[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72
+        let canvas = DocCanvas(width: cg.width, height: cg.height, ppi: ppi)
+        let id = try package.addAsset(image: cg)
+        var l = DocLayer(.paint(PaintContent(width: cg.width, height: cg.height, transform: .centred(in: canvas), bitmapAssetID: id)),
+                         name: DocumentFactory.backgroundName)
+        DocumentFactory.lockAsBackground(&l)
+        return Result(document: PhotonDocument(canvas: canvas, layers: [l]), warnings: ["Opened flattened: \(reason)."])
+    }
+
+    // MARK: -
+
+    struct Builder {
+        let file: PSDFile
+        let package: DocumentPackage
+        let canvas: DocCanvas
+        let space: CGColorSpace
+        var top: [DocLayer] = []
+        var warnings: [String] = []
+        private var skipped: [String] = []
+        private var withEffects: [String] = []
+        private var approxBlend: Set<String> = []
+        private var artboards = 0
+        private var customRanges: [String] = []
+
+        /// An artboard group's rectangle (canvas px), from its 'artb' descriptor.
+        static func artboardRect(_ rec: PSDLayerRecord) -> CGRect? {
+            guard let d = rec.block("artb") ?? rec.block("artd") ?? rec.block("abdd"),
+                  let desc = try? PSDDescriptor.read(block: d), let r = desc.object("artboardRect"),
+                  let t = r.number("Top "), let l = r.number("Left"), let b = r.number("Btom"), let g = r.number("Rght"),
+                  g > l, b > t else { return nil }
+            return CGRect(x: l, y: t, width: g - l, height: b - t)
+        }
+
+        init(_ file: PSDFile, _ package: DocumentPackage) {
+            self.file = file; self.package = package
+            var ppi = 72.0
+            if let r = file.resource(0x03ED), r.count >= 16 {
+                var c = PSDCursor(r)
+                if let fixed = try? c.u32(), let unit = try? c.u16(), fixed > 0 {
+                    ppi = Double(fixed) / 65536 * (unit == 2 ? 2.54 : 1)
+                }
+            }
+            let icc = file.resource(0x040F)
+            let p3 = icc.map(Self.isDisplayP3) ?? false
+            canvas = DocCanvas(width: file.width, height: file.height, ppi: ppi, colorSpace: p3 ? .displayP3 : .sRGB)
+            if file.colorMode == 3, let icc, let cs = CGColorSpace(iccData: icc as CFData), cs.model == .rgb {
+                space = cs
+            } else {
+                space = canvas.colorSpace.cgSpace
+            }
+        }
+
+        /// True when the ICC profile describes Display P3.
+        static func isDisplayP3(_ icc: Data) -> Bool {
+            let s = String(decoding: icc.prefix(2048), as: UTF8.self) + String(decoding: icc.prefix(2048).filter { $0 != 0 }, as: UTF8.self)
+            return s.contains("Display P3")
+        }
+
+        var canvasRect: PSDFile.Rect { PSDFile.Rect(top: 0, left: 0, bottom: file.height, right: file.width) }
+
+        mutating func build() throws {
+            var stack: [[DocLayer]] = [[]]
+            for (i, rec) in file.layers.enumerated() {
+                switch rec.sectionType {
+                case 3:
+                    stack.append([])
+                    continue
+                case 1, 2:
+                    let kids = stack.count > 1 ? stack.removeLast() : []
+                    var g = GroupContent(children: kids)
+                    let key = rec.sectionBlendKey ?? rec.blendKey
+                    g.passThrough = key == "pass"
+                    g.collapsed = rec.sectionType == 2
+                    var l = DocLayer(.group(g), name: rec.displayName)
+                    try common(rec, &l, content: nil)
+                    if key != "pass" { l.blend = blend(key, rec.displayName) }
+                    if l.vectorMask == nil, let r = Self.artboardRect(rec) {
+                        // an artboard: a group clipped to its area
+                        var vm = VectorMask(path: .rectangle(r))
+                        vm.linked = false
+                        l.vectorMask = vm
+                        artboards += 1
+                    }
+                    stack[stack.count - 1].append(l)
+                    continue
+                default:
+                    break
+                }
+                if let l = try layer(rec, bottom: i == 0) { stack[stack.count - 1].append(l) }
+            }
+            while stack.count > 1 { let kids = stack.removeLast(); stack[stack.count - 1].append(contentsOf: kids) }
+            top = stack[0]
+            if !skipped.isEmpty {
+                warnings.append("Skipped \(skipped.count == 1 ? "a layer" : "\(skipped.count) layers") Photon can't read: \(skipped.joined(separator: ", ")).")
+            }
+            if !withEffects.isEmpty {
+                warnings.append("Layer effects aren't imported (\(withEffects.joined(separator: ", "))).")
+            }
+            if !customRanges.isEmpty {
+                warnings.append("Hue/Saturation colour ranges Photoshop had widened or moved use Photon's standard ranges (\(customRanges.joined(separator: ", "))).")
+            }
+            if artboards > 0 {
+                warnings.append("Artboards became groups clipped to their area by a vector mask.")
+            }
+            if !approxBlend.isEmpty {
+                warnings.append("Blend modes Photon doesn't have were approximated: \(approxBlend.sorted().joined(separator: ", ")).")
+            }
+        }
+
+        mutating func blend(_ key: String, _ name: String) -> BlendMode {
+            guard let (m, exact) = PSDBlend.mode(key) else { approxBlend.insert(name); return .normal }
+            if !exact { approxBlend.insert(name) }
+            return m
+        }
+
+        /// One non-group record as a layer (nil = skipped).
+        mutating func layer(_ rec: PSDLayerRecord, bottom: Bool) throws -> DocLayer? {
+            let name = rec.displayName
+            if rec.block("lfx2") != nil || rec.block("lrFX") != nil || rec.block("lmfx") != nil { withEffects.append(name) }
+            if let a = PSDAdjustments.adjustment(rec) {
+                if PSDAdjustments.hasCustomHueRanges(rec) { customRanges.append(name) }
+                var l = DocLayer(.adjustment(a), name: name)
+                try common(rec, &l, content: nil)
+                return l
+            }
+            if let c = PSDAdjustments.solidColor(rec), !hasStroke(rec), var l = shapeLayer(rec, c, name: name) {
+                // a shape layer: Solid Color through a plain vector mask
+                if case .shape(let s) = l.content {
+                    let b = s.transform.bounds(content: DocumentRenderer.shapeContentSize(s)).integral
+                    try common(rec, &l, content: PSDFile.Rect(top: Int(b.minY), left: Int(b.minX), bottom: Int(b.maxY), right: Int(b.maxX)),
+                               vectorMask: false)
+                }
+                return l
+            }
+            if let c = PSDAdjustments.solidColor(rec), !hasStroke(rec) {
+                var l = DocLayer(.fill(FillContent(.solid(c))), name: name)
+                try common(rec, &l, content: nil)
+                return l
+            }
+            if rec.rect.isEmpty, rec.blocks.contains(where: { PSDAdjustments.unreadable.contains($0.key) }) {
+                skipped.append(name)
+                return nil
+            }
+            let isBackground = bottom && rec.channel(-1) == nil && !rec.rect.isEmpty
+            var l = try pixelLayer(rec, name: name)
+            try common(rec, &l, content: rec.rect.isEmpty ? nil : rec.rect, vectorMask: !hasStroke(rec))
+            if isBackground {
+                DocumentFactory.lockAsBackground(&l)
+                if l.name.isEmpty { l.name = DocumentFactory.backgroundName }
+            }
+            return l
+        }
+
+        /// A Solid Color layer whose vector mask is plain (on, not inverted, no feather or density)
+        /// as a Photon shape layer with that outline; nil otherwise.
+        func shapeLayer(_ rec: PSDLayerRecord, _ c: RGB, name: String) -> DocLayer? {
+            guard let d = rec.block("vmsk") ?? rec.block("vsms"), d.count > 8 else { return nil }
+            var cur = PSDCursor(d)
+            _ = try? cur.u32()
+            guard let flags = try? cur.u32(), flags & 5 == 0, rec.mask?.vectorFeather == nil, rec.mask?.vectorDensity == nil else { return nil }
+            let path = PSDVectorPath.read(d.subdata(in: (d.startIndex + 8)..<d.endIndex), width: file.width, height: file.height)
+            let b = path.bounds
+            guard !path.isEmpty, b.width >= 0.5, b.height >= 0.5 else { return nil }
+            let local = path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))
+            let shape = ShapeContent(path: local, fill: FillContent(.solid(c)), transform: LayerTransform(x: Double(b.midX), y: Double(b.midY)))
+            return DocLayer(.shape(shape), name: name)
+        }
+
+        /// A shape layer with a visible stroke: its pixels hold the stroke, so it comes in as pixels.
+        func hasStroke(_ rec: PSDLayerRecord) -> Bool {
+            guard let d = rec.block("vstk"), let desc = try? PSDDescriptor.read(block: d) else { return false }
+            return desc.bool("strokeEnabled") ?? false
+        }
+
+        /// The layer's own pixels as an embedded PNG on a paint layer at its bounds.
+        mutating func pixelLayer(_ rec: PSDLayerRecord, name: String) throws -> DocLayer {
+            let r = rec.rect
+            let cw = canvas.width, ch = canvas.height
+            guard !r.isEmpty, let cg = try image(rec) else {
+                return DocLayer(.paint(PaintContent(width: cw, height: ch, transform: .centred(in: canvas))), name: name)
+            }
+            let id = try package.addAsset(image: cg)
+            let t = LayerTransform(x: Double(r.left) + Double(r.width) / 2, y: Double(r.top) + Double(r.height) / 2)
+            return DocLayer(.paint(PaintContent(width: r.width, height: r.height, transform: t, bitmapAssetID: id)), name: name)
+        }
+
+        /// The record's colour and transparency channels as an RGBA image (straight alpha).
+        func image(_ rec: PSDLayerRecord) throws -> CGImage? {
+            let w = rec.rect.width, h = rec.rect.height
+            let grey = file.colorMode == 1
+            func plane(_ id: Int) throws -> [UInt8]? { try rec.channel(id).map { try file.decode($0, width: w, height: h) } }
+            guard let r = try plane(0) else { return nil }
+            let g = grey ? r : (try plane(1) ?? r), b = grey ? r : (try plane(2) ?? r)
+            let a = try plane(-1)
+            return Self.rgba(w, h, r, g, b, a, space: grey ? canvas.colorSpace.cgSpace : space)
+        }
+
+        static func rgba(_ w: Int, _ h: Int, _ r: [UInt8], _ g: [UInt8], _ b: [UInt8], _ a: [UInt8]?, space: CGColorSpace) -> CGImage? {
+            let n = w * h
+            guard r.count >= n, g.count >= n, b.count >= n else { return nil }
+            var px = [UInt8](repeating: 255, count: n * 4)
+            // while loops over raw pointers: fast in debug builds too
+            px.withUnsafeMutableBufferPointer { ob in
+                let o = ob.baseAddress!
+                func put(_ src: [UInt8], _ k: Int) {
+                    src.withUnsafeBufferPointer { sb in
+                        let s = sb.baseAddress!
+                        var i = 0
+                        while i < n { o[i &* 4 &+ k] = s[i]; i &+= 1 }
+                    }
+                }
+                put(r, 0); put(g, 1); put(b, 2)
+                if let a, a.count >= n { put(a, 3) }
+            }
+            guard let provider = CGDataProvider(data: Data(px) as CFData) else { return nil }
+            let info: CGImageAlphaInfo = a == nil ? .noneSkipLast : .last
+            return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space,
+                           bitmapInfo: CGBitmapInfo(rawValue: info.rawValue), provider: provider, decode: nil,
+                           shouldInterpolate: true, intent: .defaultIntent)
+        }
+
+        /// Name-independent fields every kind shares, and the masks. `content` is the canvas rect a
+        /// pixel layer's content covers (nil: the canvas, as for adjustments, fills and groups).
+        mutating func common(_ rec: PSDLayerRecord, _ l: inout DocLayer, content: PSDFile.Rect?, vectorMask: Bool = true) throws {
+            if !l.isGroup { l.blend = blend(rec.blendKey, rec.displayName) }
+            l.opacity = Double(rec.opacity) / 255
+            if let f = rec.block("iOpa"), let v = f.first { l.fill = Double(v) / 255 }
+            l.visible = !rec.hidden
+            l.clipped = rec.clipping != 0
+            let region = content ?? canvasRect
+            if let m = try layerMask(rec, region: region) { l.mask = m }
+            if vectorMask, let d = rec.block("vmsk") ?? rec.block("vsms"), d.count >= 8 {
+                var c = PSDCursor(d)
+                _ = try? c.u32()
+                let flags = (try? c.u32()) ?? 0
+                var path = PSDVectorPath.read(d.subdata(in: (d.startIndex + 8)..<d.endIndex), width: file.width, height: file.height)
+                let linked = flags & 2 == 0
+                if linked { path = path.applying(CGAffineTransform(translationX: CGFloat(-region.left), y: CGFloat(-region.top))) }
+                if !path.isEmpty {
+                    var vm = VectorMask(path: path)
+                    vm.invert = flags & 1 != 0
+                    vm.enabled = flags & 4 == 0
+                    vm.linked = linked
+                    if let d = rec.mask?.vectorDensity { vm.density = d }
+                    if let f = rec.mask?.vectorFeather { vm.feather = f }
+                    l.vectorMask = vm
+                }
+            }
+        }
+
+        /// The user mask as a frozen raster mask over `region` (the content box it is linked to).
+        func layerMask(_ rec: PSDLayerRecord, region: PSDFile.Rect) throws -> LayerMask? {
+            guard let md = rec.mask else { return nil }
+            let ch: PSDFile.Channel, rect: PSDFile.Rect, def: UInt8, flags: UInt8
+            if let real = rec.channel(-3), let rr = md.realRect {
+                ch = real; rect = rr; def = md.realDefaultColor ?? 0; flags = md.realFlags ?? 0
+            } else if let user = rec.channel(-2) {
+                ch = user; rect = md.rect; def = md.defaultColor; flags = md.flags
+            } else {
+                return nil
+            }
+            let plane = rect.isEmpty ? [] : try file.decode(ch, width: rect.width, height: rect.height)
+            let w = region.width, h = region.height
+            guard w > 0, h > 0 else { return nil }
+            var grey = [UInt8](repeating: def, count: w * h)
+            if !rect.isEmpty {
+                let x0 = max(rect.left, region.left), x1 = min(rect.right, region.right)
+                let y0 = max(rect.top, region.top), y1 = min(rect.bottom, region.bottom)
+                if x0 < x1, y0 < y1 {
+                    for y in y0..<y1 {
+                        let src = (y - rect.top) * rect.width + (x0 - rect.left)
+                        let dst = (y - region.top) * w + (x0 - region.left)
+                        grey.replaceSubrange(dst..<(dst + x1 - x0), with: plane[src..<(src + x1 - x0)])
+                    }
+                }
+            }
+            var lm: LayerMask
+            if grey.allSatisfy({ $0 == 255 }) {
+                lm = LayerMask(Mask())
+            } else if grey.allSatisfy({ $0 == 0 }) {
+                lm = LayerMask(Mask(base: 0))
+            } else {
+                guard let provider = CGDataProvider(data: Data(grey) as CFData),
+                      let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w,
+                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+                let id = try package.addMask(cg)
+                lm = LayerMask(Mask(base: 0, items: [MaskItem(.add, .raster(id: id))]))
+            }
+            lm.enabled = flags & 0x02 == 0
+            if let d = md.userDensity { lm.mask.density = d }
+            if let f = md.userFeather { lm.feather = f }
+            return lm
+        }
+
+        /// The merged image as a Background, for files whose layers say nothing.
+        func compositeLayer() throws -> DocLayer? {
+            guard let planes = try file.decodeComposite(), !planes.isEmpty else { return nil }
+            let grey = file.colorMode == 1
+            let r = planes[0], g = grey ? r : planes[min(1, planes.count - 1)], b = grey ? r : planes[min(2, planes.count - 1)]
+            guard let cg = Self.rgba(file.width, file.height, r, g, b, nil, space: grey ? canvas.colorSpace.cgSpace : space) else { return nil }
+            let id = try package.addAsset(image: cg)
+            var l = DocLayer(.paint(PaintContent(width: file.width, height: file.height, transform: .centred(in: canvas), bitmapAssetID: id)),
+                             name: DocumentFactory.backgroundName)
+            DocumentFactory.lockAsBackground(&l)
+            return l
+        }
+    }
+}

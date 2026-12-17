@@ -1,0 +1,581 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+
+/// File ▸ Save a Copy as PSD: a Photon document as a layered Photoshop file (Adobe's PSD format,
+/// 8-bit RGB, up to 30,000 px a side).
+///
+/// One layer record per Photon layer, bottom to top, with its name (Pascal and 'luni'), visibility,
+/// Opacity, Fill ('iOpa'), blend mode, clipping, layer mask (the rendered mask as channel -2, with
+/// its default colour and disabled flag), vector mask ('vmsk') and groups as 'lsct' sections.
+/// Pixel kinds (image, paint, text, shape, gradient fills and the Background) are their own content
+/// rendered on transparency, cropped to their bounds. Adjustments Photoshop has become real
+/// adjustment layers (PSDAdjustments); Light & Color and Retouch are baked into a pixel layer named
+/// "… (rasterized)". Layer styles are baked into their layer's pixels (with its masks). The merged
+/// image at the end is `DocumentRenderer.render(doc, scale: 1)`.
+public enum PSDExport {
+    public struct Report: Equatable, Sendable {
+        public var width = 0, height = 0
+        /// Layer records written (groups count once; their end markers don't).
+        public var layers = 0
+        /// Adjustment layers baked into pixels (no Photoshop counterpart).
+        public var rasterized: [String] = []
+        /// Layers whose styles were baked into their pixels (with their masks).
+        public var bakedStyles: [String] = []
+        /// Other things Photoshop won't get (Blend If, group styles…).
+        public var notes: [String] = []
+        public var bytes = 0
+    }
+
+    /// The document as PSD bytes.
+    public static func data(_ doc: PhotonDocument, renderer: DocumentRenderer) throws -> (Data, Report) {
+        let c = doc.canvas
+        guard c.width <= PSDFile.maxSide, c.height <= PSDFile.maxSide else { throw PSDError.tooLarge(c.width, c.height) }
+        let b = Builder(doc, renderer)
+        b.emit(doc.layers, topLevel: true)
+        var f = PSDFile(width: c.width, height: c.height)
+        f.layers = b.records
+        f.resources = resources(doc)
+        let comp = b.composite()
+        f.composite = comp.data
+        f.channels = comp.channels
+        f.mergedTransparency = comp.channels == 4
+        let data = f.write()
+        var r = b.report
+        r.width = c.width; r.height = c.height; r.bytes = data.count
+        return (data, r)
+    }
+
+    @discardableResult
+    public static func write(_ doc: PhotonDocument, renderer: DocumentRenderer, to url: URL) throws -> Report {
+        let (d, r) = try data(doc, renderer: renderer)
+        try d.write(to: url, options: .atomic)
+        return r
+    }
+
+    static func resources(_ doc: PhotonDocument) -> [(id: Int, data: Data)] {
+        var res = PSDBytes()
+        let fixed = UInt32(min(max(doc.canvas.ppi, 1), 30_000) * 65536)
+        res.u32(fixed); res.u16(1); res.u16(1); res.u32(fixed); res.u16(1); res.u16(1)
+        var version = PSDBytes()
+        version.u32(1); version.u8(1); version.unicode("Photon"); version.unicode("Photon"); version.u32(1)
+        var out: [(Int, Data)] = [(0x03ED, res.data), (0x0421, version.data)]
+        if let icc = doc.canvas.colorSpace.cgSpace.copyICCData() as Data? { out.append((0x040F, icc)) }
+        out.append((0x0422, exifResolution(doc.canvas.ppi)))
+        return out
+    }
+
+    /// EXIF data 1 (a TIFF header and one IFD): X/Y resolution in inches. ImageIO (Preview, Quick
+    /// Look) takes a PSD's resolution from here rather than from 0x03ED.
+    static func exifResolution(_ ppi: Double) -> Data {
+        var b = PSDBytes()
+        b.bytes(Array("MM".utf8)); b.u16(42); b.u32(8)
+        b.u16(3)
+        let data = UInt32(8 + 2 + 3 * 12 + 4)
+        b.u16(0x011A); b.u16(5); b.u32(1); b.u32(data)
+        b.u16(0x011B); b.u16(5); b.u32(1); b.u32(data + 8)
+        b.u16(0x0128); b.u16(3); b.u32(1); b.u16(2); b.u16(0)
+        b.u32(0)
+        let num = UInt32(min(max(ppi, 1), 30_000) * 10_000)
+        for _ in 0..<2 { b.u32(num); b.u32(10_000) }
+        return b.data
+    }
+
+    // MARK: -
+
+    final class Builder {
+        let doc: PhotonDocument
+        let renderer: DocumentRenderer
+        let space: CGColorSpace
+        let W: Int, H: Int
+        var records: [PSDLayerRecord] = []
+        var report = Report()
+        private var nextID = 2
+
+        /// Rows rendered at once when a layer or the composite is encoded in bands.
+        static let bandRows = 512
+        /// Regions up to this many pixels render in one go and are trimmed to their pixels.
+        static let trimLimit = 48_000_000
+
+        init(_ doc: PhotonDocument, _ renderer: DocumentRenderer) {
+            self.doc = doc; self.renderer = renderer
+            space = doc.canvas.colorSpace.cgSpace
+            W = doc.canvas.width; H = doc.canvas.height
+        }
+
+        var canvasRect: PSDFile.Rect { PSDFile.Rect(top: 0, left: 0, bottom: H, right: W) }
+
+        func emit(_ layers: [DocLayer], topLevel: Bool) {
+            for (i, l) in layers.enumerated() {
+                emitLayer(l, background: topLevel && i == 0 && l.isBackground)
+            }
+        }
+
+        // MARK: Records
+
+        func base(_ l: DocLayer, name: String? = nil) -> PSDLayerRecord {
+            var r = PSDLayerRecord()
+            r.name = name ?? l.name
+            r.opacity = Self.byte(l.opacity)
+            r.clipping = l.clipped ? 1 : 0
+            r.blendKey = PSDBlend.key(l.blend)
+            r.flags = 0x08 | (l.visible ? 0 : 0x02)
+            var luni = PSDBytes(); luni.unicode(r.name)
+            r.blocks.append(PSDFile.Block(key: "luni", data: luni.data))
+            var id = PSDBytes(); id.u32(UInt32(nextID)); nextID += 1
+            r.blocks.append(PSDFile.Block(key: "lyid", data: id.data))
+            return r
+        }
+
+        static func byte(_ v: Double) -> UInt8 { UInt8((min(max(v, 0), 1) * 255).rounded()) }
+
+        func fillBlock(_ v: Double) -> PSDFile.Block {
+            var b = PSDBytes(); b.u8(Self.byte(v)); b.zeros(3)
+            return PSDFile.Block(key: "iOpa", data: b.data)
+        }
+
+        func emptyChannels(alpha: Bool = true) -> [PSDFile.Channel] {
+            (alpha ? [-1, 0, 1, 2] : [0, 1, 2]).map { PSDFile.Channel(id: $0, data: Data([0, 0])) }
+        }
+
+        /// Adds the layer's mask (channel -2) and vector mask to a record.
+        func addMasks(_ l: DocLayer, to r: inout PSDLayerRecord) {
+            if l.mask != nil, let (md, ch) = maskChannel(l) {
+                r.mask = md
+                r.channels.append(ch)
+            }
+            if let vm = l.vectorMask, let blk = vectorMaskBlock(vm, l) { r.blocks.append(blk) }
+        }
+
+        func emitLayer(_ l: DocLayer, background: Bool) {
+            if l.blendIf != nil { report.notes.append("“\(l.name)”: Blend If isn't saved in the PSD.") }
+            switch l.content {
+            case .group(let g):
+                var div = PSDLayerRecord()
+                div.name = "</Layer group>"
+                div.flags = 0x18
+                div.channels = emptyChannels()
+                var luni = PSDBytes(); luni.unicode(div.name)
+                var sect = PSDBytes(); sect.u32(3)
+                div.blocks = [PSDFile.Block(key: "luni", data: luni.data), PSDFile.Block(key: "lsct", data: sect.data)]
+                records.append(div)
+                emit(g.children, topLevel: false)
+                var r = base(l)
+                r.flags = 0x18 | (l.visible ? 0 : 0x02)
+                // Pass Through lives in the section divider; the record says Normal, as Photoshop writes it
+                if g.passThrough { r.blendKey = "norm" }
+                r.channels = emptyChannels()
+                var s = PSDBytes(); s.u32(g.collapsed ? 2 : 1); s.key("8BIM"); s.key(g.passThrough ? "pass" : r.blendKey); s.u32(0)
+                r.blocks.append(PSDFile.Block(key: "lsct", data: s.data))
+                r.blocks.append(fillBlock(l.fill))
+                addMasks(l, to: &r)
+                if l.hasActiveStyles { report.notes.append("“\(l.name)”: a group's layer styles aren't saved in the PSD.") }
+                records.append(r)
+                report.layers += 1
+
+            case .adjustment(let a):
+                if case .solidColor(let c) = a {
+                    solidFill(l, c)
+                } else if let blocks = PSDAdjustments.blocks(a) {
+                    var r = base(l)
+                    r.flags = 0x18 | (l.visible ? 0 : 0x02)
+                    r.channels = emptyChannels()
+                    r.blocks.insert(contentsOf: blocks, at: 0)
+                    r.blocks.append(fillBlock(l.fill))
+                    addMasks(l, to: &r)
+                    records.append(r)
+                    report.layers += 1
+                } else {
+                    bakeAdjustment(l)
+                }
+
+            case .fill(let f):
+                if !background, !l.hasActiveStyles, case .solid(let c) = f.kind {
+                    solidFill(l, c)
+                } else {
+                    pixelLayer(l, background: background)
+                }
+
+            default:
+                pixelLayer(l, background: background)
+            }
+        }
+
+        /// A Solid Color fill layer ('SoCo') with its colour as full-canvas pixels.
+        func solidFill(_ l: DocLayer, _ c: RGB) {
+            var r = base(l)
+            r.flags = 0x18 | (l.visible ? 0 : 0x02)
+            r.rect = canvasRect
+            let v = Self.encode(c, space: space)
+            r.channels = [(-1, 255), (0, v.0), (1, v.1), (2, v.2)].map { PSDFile.Channel(id: $0.0, data: Self.constantPlane($0.1, w: W, h: H)) }
+            r.blocks.insert(PSDAdjustments.soco(c), at: 0)
+            r.blocks.append(fillBlock(l.fill))
+            addMasks(l, to: &r)
+            records.append(r)
+            report.layers += 1
+        }
+
+        /// The colour's 8-bit numbers in the document's space (Photon's RGB is the document's own numbers).
+        static func encode(_ c: RGB, space: CGColorSpace) -> (UInt8, UInt8, UInt8) {
+            (byte(c.r), byte(c.g), byte(c.b))
+        }
+
+        static func constantPlane(_ v: UInt8, w: Int, h: Int) -> Data {
+            let row = PackBits.encode([UInt8](repeating: v, count: w))
+            var b = PSDBytes()
+            b.u16(1)
+            for _ in 0..<h { b.u16(UInt16(row.count)) }
+            for _ in 0..<h { b.bytes(row) }
+            return b.data
+        }
+
+        // MARK: Pixel layers
+
+        /// A pixel layer of the layer's own content. With layer styles, the styles and masks are
+        /// baked in (Fill too); otherwise the masks are written as masks and Fill as 'iOpa'.
+        func pixelLayer(_ l: DocLayer, background: Bool) {
+            let bake = l.hasActiveStyles
+            var m = l
+            m.visible = true; m.opacity = 1; m.blend = .normal; m.clipped = false; m.blendIf = nil
+            if !bake { m.mask = nil; m.vectorMask = nil; m.fill = 1; m.styles = [] }
+            var d = doc
+            d.update(l.id) { $0 = m }
+            let img = renderer.render(d, layers: [l.id], scale: 1)
+            let region = bake || background ? canvasRect : self.region(of: l)
+            var r = base(l)
+            let px = encodePixels(img, region: region, trim: !background, alpha: !background)
+            r.rect = px.rect
+            r.channels = px.channels
+            if background {
+                r.flags |= 0x01
+            } else {
+                r.blocks.append(fillBlock(bake ? 1 : l.fill))
+                if bake {
+                    report.bakedStyles.append(l.name)
+                } else {
+                    addMasks(l, to: &r)
+                    if let shape = shapeBlocks(l) {
+                        r.blocks.insert(contentsOf: shape, at: 0)
+                        r.flags |= 0x10
+                    }
+                }
+            }
+            records.append(r)
+            report.layers += 1
+        }
+
+        /// A solid shape without a stroke as Photoshop's shape layer: a Solid Color fill ('SoCo')
+        /// whose vector mask ('vmsk') is the outline (the pixels stay for other readers).
+        func shapeBlocks(_ l: DocLayer) -> [PSDFile.Block]? {
+            guard case .shape(let s) = l.content, s.stroke == nil, case .solid(let c)? = s.fill?.kind,
+                  l.vectorMask == nil, l.filters.isEmpty, !s.transform.isDistorted, !s.transform.isWarped, !s.path.isEmpty else { return nil }
+            let b = s.path.bounds
+            let path = s.path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))
+                .applying(s.transform.affine(content: DocumentRenderer.shapeContentSize(s)))
+            var v = PSDBytes()
+            v.u32(3); v.u32(0)
+            v.data.append(PSDVectorPath.records(path, width: W, height: H))
+            return [PSDAdjustments.soco(c), PSDFile.Block(key: "vmsk", data: v.data)]
+        }
+
+        /// Light & Color and Retouch: the composite below them in their group (or clipping set),
+        /// adjusted, as a pixel layer that covers what it changes.
+        func bakeAdjustment(_ l: DocLayer) {
+            guard let loc = doc.location(of: l.id) else { return }
+            let sibs = doc.children(of: loc.parent)
+            var ids = Set(sibs[0...loc.index].map(\.id))
+            ids.insert(l.id)
+            var d = doc
+            d.update(l.id) { $0.visible = true }
+            let img = renderer.render(d, layers: ids, scale: 1)
+            var r = base(l, name: l.name + " (rasterized)")
+            r.opacity = 255; r.blendKey = "norm"; r.clipping = 0
+            let px = encodePixels(img, region: canvasRect, trim: true, alpha: true)
+            r.rect = px.rect
+            r.channels = px.channels
+            records.append(r)
+            report.layers += 1
+            report.rasterized.append(l.name)
+        }
+
+        /// Where a layer's pixels can be: its content's bounds (with room for strokes, glyph
+        /// overhangs and antialiasing) on the canvas.
+        func region(of l: DocLayer) -> PSDFile.Rect {
+            // smart filters (blurs…) and warped type reach past the content's box: render the canvas, then trim
+            if !l.filters.isEmpty { return canvasRect }
+            if case .text(let t) = l.content, t.warp != nil { return canvasRect }
+            guard let b = DocumentRenderer.bounds(of: l, in: doc) else { return canvasRect }
+            var pad: CGFloat = 2
+            let t = l.content.transform
+            let k = CGFloat(max(abs(t?.scaleX ?? 1), abs(t?.scaleY ?? 1)))
+            switch l.content {
+            case .shape(let s): pad += LayerRaster.shapePad(s) * k
+            case .text: pad += max(b.width, b.height) * 0.15 + 8
+            default: break
+            }
+            let r = b.insetBy(dx: -pad, dy: -pad).intersection(CGRect(x: 0, y: 0, width: W, height: H))
+            guard !r.isNull, !r.isEmpty else { return PSDFile.Rect() }
+            let i = r.integral
+            return PSDFile.Rect(top: Int(i.minY), left: Int(i.minX), bottom: Int(i.maxY), right: Int(i.maxX))
+        }
+
+        /// Renders `region` (canvas px, top-left) of `img` as 8-bit RGBA, premultiplied, rows top first.
+        func renderRows(_ img: CIImage, _ rect: PSDFile.Rect) -> [UInt8] {
+            let w = rect.width, h = rect.height
+            var buf = [UInt8](repeating: 0, count: w * h * 4)
+            let ci = CGRect(x: rect.left, y: H - rect.bottom, width: w, height: h)
+            DocumentRenderer.context.render(img, toBitmap: &buf, rowBytes: w * 4, bounds: ci, format: .RGBA8, colorSpace: space)
+            return buf
+        }
+
+        /// The layer's channels (-1, 0, 1, 2, or 0, 1, 2 without alpha) over `region`, trimmed to
+        /// its painted pixels when it is small enough to render at once.
+        func encodePixels(_ img: CIImage, region: PSDFile.Rect, trim: Bool, alpha: Bool) -> (rect: PSDFile.Rect, channels: [PSDFile.Channel]) {
+            guard !region.isEmpty else { return (PSDFile.Rect(), emptyChannels(alpha: alpha)) }
+            var builders = (0..<4).map { _ in PSDChannelBuilder(rows: region.height) }
+            var rect = region
+            if trim, region.width * region.height <= Self.trimLimit {
+                let buf = renderRows(img, region)
+                guard let box = buf.withUnsafeBufferPointer({ Self.alphaBox($0.baseAddress!, w: region.width, h: region.height) }) else {
+                    return (PSDFile.Rect(), emptyChannels(alpha: alpha))
+                }
+                rect = PSDFile.Rect(top: region.top + box.top, left: region.left + box.left,
+                                    bottom: region.top + box.bottom, right: region.left + box.right)
+                buf.withUnsafeBufferPointer { p in
+                    let start = p.baseAddress! + (box.top * region.width + box.left) * 4
+                    Self.split(start, rowBytes: region.width * 4, w: rect.width, rows: rect.height, matte: false, into: &builders)
+                }
+            } else {
+                var y = rect.top
+                while y < rect.bottom {
+                    let n = min(Self.bandRows, rect.bottom - y)
+                    let buf = renderRows(img, PSDFile.Rect(top: y, left: rect.left, bottom: y + n, right: rect.right))
+                    buf.withUnsafeBufferPointer { p in
+                        Self.split(p.baseAddress!, rowBytes: rect.width * 4, w: rect.width, rows: n, matte: false, into: &builders)
+                    }
+                    y += n
+                }
+            }
+            let ids = alpha ? [-1, 0, 1, 2] : [0, 1, 2]
+            let chans = ids.map { id in PSDFile.Channel(id: id, data: builders[id + 1].layerChannelData) }
+            return (rect, chans)
+        }
+
+        /// The box (in `w`×`h` RGBA pixels) holding every pixel whose alpha isn't 0; nil when none.
+        static func alphaBox(_ p: UnsafePointer<UInt8>, w: Int, h: Int) -> PSDFile.Rect? {
+            var minX = w, maxX = -1, minY = h, maxY = -1
+            var y = 0
+            while y < h {
+                let row = p + y &* w &* 4
+                var x = 0, first = -1, last = -1
+                while x < w { if row[x &* 4 &+ 3] != 0 { if first < 0 { first = x }; last = x }; x &+= 1 }
+                if first >= 0 {
+                    if first < minX { minX = first }; if last > maxX { maxX = last }
+                    if y < minY { minY = y }; maxY = y
+                }
+                y &+= 1
+            }
+            return maxX < 0 ? nil : PSDFile.Rect(top: minY, left: minX, bottom: maxY + 1, right: maxX + 1)
+        }
+
+        /// Premultiplied RGBA rows → alpha, red, green, blue channel rows (builders 0…3): colour
+        /// unpremultiplied, or matted on white (`matte`, the merged image's convention).
+        static func split(_ p: UnsafePointer<UInt8>, rowBytes: Int, w: Int, rows n: Int, matte: Bool, into b: inout [PSDChannelBuilder]) {
+            let planes = UnsafeMutablePointer<UInt8>.allocate(capacity: w * 4)
+            defer { planes.deallocate() }
+            var y = 0
+            while y < n {
+                let row = p + y &* rowBytes
+                var x = 0
+                while x < w {
+                    let px = row + x &* 4
+                    let a = px[3]
+                    planes[x] = a
+                    if matte {
+                        let m = 255 &- Int(a)
+                        planes[w &+ x] = UInt8(min(255, Int(px[0]) &+ m))
+                        planes[2 &* w &+ x] = UInt8(min(255, Int(px[1]) &+ m))
+                        planes[3 &* w &+ x] = UInt8(min(255, Int(px[2]) &+ m))
+                    } else if a == 255 {
+                        planes[w &+ x] = px[0]; planes[2 &* w &+ x] = px[1]; planes[3 &* w &+ x] = px[2]
+                    } else if a == 0 {
+                        planes[w &+ x] = 0; planes[2 &* w &+ x] = 0; planes[3 &* w &+ x] = 0
+                    } else {
+                        let ai = Int(a), half = ai / 2
+                        planes[w &+ x] = UInt8(min(255, (Int(px[0]) &* 255 &+ half) / ai))
+                        planes[2 &* w &+ x] = UInt8(min(255, (Int(px[1]) &* 255 &+ half) / ai))
+                        planes[3 &* w &+ x] = UInt8(min(255, (Int(px[2]) &* 255 &+ half) / ai))
+                    }
+                    x &+= 1
+                }
+                for c in 0..<4 { b[c].append(planes + c * w, w) }
+                y &+= 1
+            }
+        }
+
+        // MARK: Masks
+
+        /// The rendered layer mask as channel -2, cropped to where it differs from its default colour.
+        func maskChannel(_ l: DocLayer) -> (PSDFile.MaskData, PSDFile.Channel)? {
+            guard let lm = l.mask, let img = renderer.maskImage(l.id, in: doc, scale: 1) else { return nil }
+            var grey = [UInt8](repeating: 0, count: W * H)
+            var y = 0
+            while y < H {
+                let n = min(Self.bandRows, H - y)
+                var buf = [UInt8](repeating: 0, count: W * n * 4)
+                DocumentRenderer.context.render(img, toBitmap: &buf, rowBytes: W * 4, bounds: CGRect(x: 0, y: H - y - n, width: W, height: n),
+                                                format: .RGBA8, colorSpace: nil)
+                grey.withUnsafeMutableBufferPointer { g in
+                    buf.withUnsafeBufferPointer { s in
+                        let d = g.baseAddress! + y * W, src = s.baseAddress!
+                        var i = 0
+                        while i < W &* n { d[i] = src[i &* 4]; i &+= 1 }
+                    }
+                }
+                y += n
+            }
+            func bbox(_ def: UInt8) -> PSDFile.Rect? {
+                grey.withUnsafeBufferPointer { gp in
+                    let g = gp.baseAddress!
+                    var minX = W, maxX = -1, minY = H, maxY = -1
+                    var yy = 0
+                    while yy < H {
+                        let row = g + yy &* W
+                        var x = 0, first = -1, last = -1
+                        while x < W { if row[x] != def { if first < 0 { first = x }; last = x }; x &+= 1 }
+                        if first >= 0 {
+                            if first < minX { minX = first }; if last > maxX { maxX = last }
+                            if yy < minY { minY = yy }; maxY = yy
+                        }
+                        yy &+= 1
+                    }
+                    return maxX < 0 ? nil : PSDFile.Rect(top: minY, left: minX, bottom: maxY + 1, right: maxX + 1)
+                }
+            }
+            let white = bbox(255), black = bbox(0)
+            let def: UInt8
+            let rect: PSDFile.Rect
+            switch (white, black) {
+            case (nil, _): def = 255; rect = PSDFile.Rect()
+            case (_, nil): def = 0; rect = PSDFile.Rect()
+            case (let w?, let b?):
+                if w.width * w.height <= b.width * b.height { def = 255; rect = w } else { def = 0; rect = b }
+            }
+            var md = PSDFile.MaskData()
+            md.rect = rect
+            md.defaultColor = def
+            md.flags = lm.enabled ? 0 : 0x02
+            var bld = PSDChannelBuilder(rows: rect.height)
+            for yy in rect.top..<max(rect.top, rect.bottom) {
+                let o = yy * W
+                grey.withUnsafeBufferPointer { p in bld.append(UnsafeBufferPointer(rebasing: p[(o + rect.left)..<(o + rect.right)])) }
+            }
+            return (md, PSDFile.Channel(id: -2, data: bld.layerChannelData))
+        }
+
+        /// 'vmsk': the vector mask's path in canvas coordinates, normalised (Photoshop's path records).
+        func vectorMaskBlock(_ vm: VectorMask, _ l: DocLayer) -> PSDFile.Block? {
+            var path = vm.path
+            if vm.linked, let t = l.content.transform {
+                let size = DocumentRenderer.contentSize(of: l, in: doc)
+                path = t.isDistorted ? path.applying(t.homography(content: size)) : path.applying(t.affine(content: size))
+            }
+            var b = PSDBytes()
+            b.u32(3)
+            b.u32((vm.invert ? 1 : 0) | (vm.linked ? 0 : 2) | (vm.enabled ? 0 : 4))
+            b.data.append(PSDVectorPath.records(path, width: W, height: H))
+            if vm.feather > 0 || vm.density < 1 {
+                report.notes.append("“\(l.name)”: the vector mask's feather and density aren't saved in the PSD.")
+            }
+            return PSDFile.Block(key: "vmsk", data: b.data)
+        }
+
+        // MARK: Composite
+
+        /// The merged image (RLE): R, G, B and, when anything is transparent, its alpha. Colour is
+        /// matted on white where transparent, as Photoshop stores it.
+        func composite() -> (data: Data, channels: Int) {
+            let img = renderer.render(doc, scale: 1)
+            var b = (0..<4).map { _ in PSDChannelBuilder(rows: H) }
+            var y = 0
+            while y < H {
+                let n = min(Self.bandRows, H - y)
+                let buf = renderRows(img, PSDFile.Rect(top: y, left: 0, bottom: y + n, right: W))
+                buf.withUnsafeBufferPointer { p in Self.split(p.baseAddress!, rowBytes: W * 4, w: W, rows: n, matte: true, into: &b) }
+                y += n
+            }
+            // builders: alpha, red, green, blue; the merged image is red, green, blue (alpha)
+            let order = b[0].allEqual ? [1, 2, 3] : [1, 2, 3, 0]
+            var out = PSDBytes()
+            out.u16(1)
+            for c in order { for k in b[c].counts { out.u16(k) } }
+            for c in order { out.bytes(b[c].packed) }
+            return (out.data, order.count)
+        }
+    }
+}
+
+/// Photoshop's path records (vector masks): Bézier knots in coordinates normalised to the canvas.
+enum PSDVectorPath {
+    static func fixed(_ v: Double) -> Int { Int((v * 16_777_216).rounded()) }
+
+    static func records(_ path: VectorPath, width: Int, height: Int) -> Data {
+        var b = PSDBytes()
+        b.u16(6); b.zeros(24)                                // path fill rule
+        b.u16(8); b.u16(0); b.zeros(22)                      // initial fill rule: start empty
+        let W = Double(width), H = Double(height)
+        for (i, sp) in path.subpaths.enumerated() where !sp.nodes.isEmpty {
+            b.u16(sp.closed ? 0 : 3)
+            b.u16(UInt16(sp.nodes.count))
+            let op: Int = switch sp.operation { case .combine: 1; case .subtract: 2; case .intersect: 3; case .exclude: 0 }
+            b.i16(i == 0 && sp.operation != .combine ? 1 : op)
+            b.u16(1); b.u32(0); b.u32(0); b.zeros(10)
+            for n in sp.nodes {
+                let linked = n.kind == .smooth
+                b.u16(sp.closed ? (linked ? 1 : 2) : (linked ? 4 : 5))
+                for p in [n.inHandle, n.anchor, n.outHandle] {
+                    b.i32(fixed(Double(p.y) / H)); b.i32(fixed(Double(p.x) / W))
+                }
+            }
+        }
+        return b.data
+    }
+
+    /// Path records → a path in canvas px.
+    static func read(_ data: Data, width: Int, height: Int) -> VectorPath {
+        var c = PSDCursor(data)
+        var subs: [VectorPath.Subpath] = []
+        var current: VectorPath.Subpath?
+        var left = 0
+        let W = Double(width), H = Double(height)
+        func flush() { if let s = current, !s.nodes.isEmpty { subs.append(s) }; current = nil }
+        while c.remaining >= 26 {
+            guard let sel = try? c.u16() else { break }
+            let start = c.pos
+            switch sel {
+            case 0, 3:
+                flush()
+                let n = Int((try? c.u16()) ?? 0)
+                let op = (try? c.i16()) ?? 1
+                let operation: PathOperation = switch op { case 0: .exclude; case 2: .subtract; case 3: .intersect; default: .combine }
+                current = VectorPath.Subpath(nodes: [], closed: sel == 0, operation: operation)
+                left = n
+            case 1, 2, 4, 5:
+                var pts: [CGPoint] = []
+                for _ in 0..<3 {
+                    let y = Double((try? c.i32()) ?? 0) / 16_777_216, x = Double((try? c.i32()) ?? 0) / 16_777_216
+                    pts.append(CGPoint(x: x * W, y: y * H))
+                }
+                if current != nil, left > 0 {
+                    current!.nodes.append(PathNode(pts[1], in: pts[0], out: pts[2], kind: sel == 1 || sel == 4 ? .smooth : .corner))
+                    left -= 1
+                }
+            default:
+                break
+            }
+            c.pos = start + 24
+        }
+        flush()
+        return VectorPath(subpaths: subs)
+    }
+}

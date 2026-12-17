@@ -1,0 +1,123 @@
+import AppKit
+import PhotonCore
+import UniformTypeIdentifiers
+
+// Owner: PSD agent. Photoshop files in Photoshop mode: File ▸ Open (and drops) of a .psd make a
+// Photon document beside it; File ▸ Save a Copy as PSD… and Export As ▸ PSD write one.
+// The format itself lives in PhotonCore (PSDExport, PSDImport).
+
+extension DocumentSession {
+    static let psdType = UTType("com.adobe.photoshop-image") ?? .image
+
+    static func isPSD(_ url: URL) -> Bool { url.pathExtension.lowercased() == "psd" }
+
+    // MARK: Open
+
+    /// Opens a Photoshop file as a new document saved beside it (`<name>.photon`, or `-2`…); the
+    /// .psd is only read. If its folder can't be written to, the document stays untitled.
+    /// A document already made from it this session is brought forward instead.
+    func openPSD(_ url: URL) {
+        let url = url.standardizedFileURL
+        Task { await openPSDNow(url) }
+    }
+
+    /// `openPSD`, finishing once the document is open (the harness waits on it).
+    @discardableResult
+    func openPSDNow(_ url: URL) async -> DocumentModel? {
+        let target = DocumentFactory.documentURL(besides: url)
+        let attempt = await Task.detached(priority: .userInitiated) { () -> Result<(PSDImport.Result, DocumentPackage, Bool), Error> in
+            do {
+                let package = DocumentPackage(directory: target)
+                return .success((try PSDImport.read(url, into: package), package, true))
+            } catch {
+                try? FileManager.default.removeItem(at: target)     // our half-made package
+                if error is PSDError { return .failure(error) }
+                do {
+                    let package = try DocumentPackage.newUntitled()
+                    return .success((try PSDImport.read(url, into: package), package, false))
+                } catch {
+                    return .failure(error)
+                }
+            }
+        }.value
+        switch attempt {
+        case .failure(let e):
+            alert = "Couldn't open “\(url.lastPathComponent)”: \(e.localizedDescription)"
+            return nil
+        case .success(let (result, package, saved)):
+            let files = DocumentFileState.shared
+            var m = DocumentModel(document: result.document, package: package, fileURL: saved ? target : nil)
+            if saved {
+                do {
+                    try package.write(m.document, preview: previewImage(m))
+                } catch {
+                    alert = "Couldn't save “\(target.lastPathComponent)”: \(error.localizedDescription)"
+                    m = DocumentModel(document: result.document, package: package, fileURL: nil)
+                }
+            } else {
+                files.noteCreatedUntitled(package)
+            }
+            if m.fileURL == nil {
+                m.untitledName = url.deletingPathExtension().lastPathComponent
+                m.markDirty()
+            }
+            add(m)
+            files.didOpen(m, session: self)
+            showPhotoshopMode()
+            if m.fileURL != nil {
+                files.noteWritten(m)
+                files.noteRecent(target)
+                FolderDocuments.shared.refresh()
+            }
+            if !result.warnings.isEmpty {
+                let note = "Opened “\(url.lastPathComponent)” as “\(m.title)”. " + result.warnings.joined(separator: " ")
+                if DocumentFileState.isHarness { print("ps-psd:", note) } else { alert = note }
+            }
+            return m
+        }
+    }
+
+    // MARK: Save a Copy as PSD
+
+    /// File ▸ Save a Copy as PSD… (⌥⌘S): asks where, then writes the PSD; the document is unchanged.
+    func saveCopyAsPSD(_ doc: DocumentModel) {
+        let p = NSSavePanel()
+        p.allowedContentTypes = [Self.psdType]
+        p.canCreateDirectories = true
+        p.isExtensionHidden = false
+        p.nameFieldStringValue = doc.title + ".psd"
+        p.directoryURL = defaultDirectory(for: doc)
+        guard p.runModal() == .OK, let url = p.url else { return }
+        let document = doc.document, renderer = doc.renderer
+        Task {
+            switch await Self.writePSD(document, renderer: renderer, to: url) {
+            case .success(let r):
+                if !r.rasterized.isEmpty || !r.bakedStyles.isEmpty || !r.notes.isEmpty {
+                    alert = "Saved “\(url.lastPathComponent)”. " + Self.describe(r)
+                }
+            case .failure(let e):
+                alert = "Couldn't save “\(url.lastPathComponent)”: \(e.localizedDescription)"
+            }
+        }
+    }
+
+    /// Writes the PSD off the main thread.
+    static func writePSD(_ doc: PhotonDocument, renderer: DocumentRenderer, to url: URL) async -> Result<PSDExport.Report, Error> {
+        await Task.detached(priority: .userInitiated) {
+            do { return .success(try PSDExport.write(doc, renderer: renderer, to: url)) } catch { return .failure(error) }
+        }.value
+    }
+
+    /// What Photoshop gets differently, in a sentence or two.
+    static func describe(_ r: PSDExport.Report) -> String {
+        var parts: [String] = []
+        if !r.rasterized.isEmpty {
+            parts.append("Photoshop has no \(r.rasterized.count == 1 ? "layer like" : "layers like") \(r.rasterized.map { "“\($0)”" }.joined(separator: ", ")), so \(r.rasterized.count == 1 ? "it was" : "they were") saved as pixels.")
+        }
+        if !r.bakedStyles.isEmpty {
+            parts.append("Layer styles on \(r.bakedStyles.map { "“\($0)”" }.joined(separator: ", ")) are part of the pixels.")
+        }
+        parts.append(contentsOf: r.notes)
+        return parts.joined(separator: " ")
+    }
+}

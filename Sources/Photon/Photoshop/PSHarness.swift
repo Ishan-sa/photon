@@ -5,6 +5,7 @@ import PhotonCore
 /// its own `PSHarness` extension; `run` calls them in a fixed order after the library opened.
 ///
 ///   files:     --new-doc WxH[:white|black|transparent]  --doc <file.photon>  --edit-in-ps  --place <file>
+///   psd:       --open-psd <file.psd>  --ps-export-psd <out.psd>  --ps-export-as-psd
 ///   layers:    --ps-new-layer  --ps-adjustment <kind>  --ps-fill <hex>  --ps-group  --ps-select-layer <name>  --ps-layer-set k=v
 ///   transform: --ps-transform x,y,scale,rotation  --ps-free-transform  --ps-canvas-size WxH  --ps-image-size WxH
 ///   masks:     --ps-mask reveal|hide  --ps-ai subject|sky|background|people  --ps-mask-overlay
@@ -14,6 +15,7 @@ import PhotonCore
     static func run(_ a: [String], library: LibraryModel) async {
         let s = DocumentSession.shared
         await files(a, session: s, library: library)
+        await psdOpen(a, session: s)
         await layers(a, session: s)
         await transform(a, session: s)
         await masks(a, session: s)
@@ -28,6 +30,7 @@ import PhotonCore
         await patterns(a, session: s)
         await cameraRaw(a, session: s)
         await selectAndMask(a, session: s)
+        await psdExport(a, session: s)
         await chrome(a, session: s)
         if let d = s.active {
             print("ps-doc:", d.title, "\(d.document.canvas.width)x\(d.document.canvas.height)",

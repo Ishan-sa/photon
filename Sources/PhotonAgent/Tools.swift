@@ -238,6 +238,7 @@ public enum Tools {
         + DocPatternTools.all   // patterns and smart objects
         + DocRefineTools.all    // select and mask: doc refine-mask
         + DocWarpTools.all      // warp
+        + DocPSDTools.all       // PSD export and import
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly
