@@ -32,14 +32,55 @@ extension DocOperations {
         return ps
     }
 
+    static let alignmentHelp = "left, center, right, justify (last line left), justifyCenter, justifyRight or justifyAll"
+
+    /// Photoshop's paragraph alignments by name.
     static func alignment(_ s: String) throws -> TextAlignment {
-        switch s.lowercased() {
+        switch s.lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "_", with: "") {
         case "left": return .left
         case "center", "centre": return .center
         case "right": return .right
-        case "justify", "justified": return .justify
-        default: throw AgentError.badArgument("align is left, center, right or justify.")
+        case "justify", "justified", "justifyleft", "justifylast": return .justify
+        case "justifycenter", "justifycentre": return .justifyCenter
+        case "justifyright": return .justifyRight
+        case "justifyall": return .justifyAll
+        default: throw AgentError.badArgument("align is \(alignmentHelp).")
         }
+    }
+
+    static let paragraphKeysHelp = "align, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter (pt) and hyphenate"
+
+    /// One Paragraph panel setting by key; false if `key` isn't one.
+    static func setParagraph(_ p: inout ParagraphStyle, key: String, value v: JSON, rawKey: String) throws -> Bool {
+        func num() throws -> Double {
+            guard let n = v.number ?? v.string.flatMap(Double.init), n.isFinite, abs(n) <= 1296 else {
+                throw AgentError.badArgument("\(rawKey) must be a number of points (−1296…1296).")
+            }
+            return n
+        }
+        switch key {
+        case "align", "alignment":
+            guard let s = v.string else { throw AgentError.badArgument("\(rawKey) is \(alignmentHelp).") }
+            p.alignment = try alignment(s)
+        case "indentLeft": p.indentLeft = try num()
+        case "indentRight": p.indentRight = try num()
+        case "indentFirst": p.indentFirst = try num()
+        case "spaceBefore": p.spaceBefore = try num()
+        case "spaceAfter": p.spaceAfter = try num()
+        case "hyphenate":
+            guard let b = v.bool ?? v.string.flatMap({ ["true": true, "false": false, "1": true, "0": false][$0.lowercased()] }) else {
+                throw AgentError.badArgument("\(rawKey) is true or false.")
+            }
+            p.hyphenate = b
+        default: return false
+        }
+        return true
+    }
+
+    /// doc info's view of a paragraph's settings.
+    static func describe(_ p: ParagraphStyle, text: String) -> JSON {
+        ["text": .string(text), "align": .string(p.alignment.rawValue), "indentLeft": r2(p.indentLeft), "indentRight": r2(p.indentRight),
+         "indentFirst": r2(p.indentFirst), "spaceBefore": r2(p.spaceBefore), "spaceAfter": r2(p.spaceAfter), "hyphenate": .bool(p.hyphenate)]
     }
 
     /// "#rrggbb,width[,inside|center|outside]" or none.
@@ -82,7 +123,13 @@ extension DocOperations {
         }
         if let c = try a.optString("color") { run.color = try color(c) }
         var t = TextContent(runs: [run], transform: .centred(in: doc.canvas))
-        if let al = try a.optString("align") { t.alignment = try alignment(al) }
+        if let al = try a.optString("align") {
+            // one alignment for all, or one per paragraph (the last repeats)
+            let each = try al.split(separator: ",").map { try alignment($0.trimmingCharacters(in: .whitespaces)) }
+            guard !each.isEmpty else { throw AgentError.badArgument("align is \(alignmentHelp), or one per paragraph: left,center,right.") }
+            t = t.paragraphsStyled { _ in }
+            for i in t.paragraphs.indices { t.paragraphs[i].alignment = each[min(i, each.count - 1)] }
+        }
         if let box = try a.optString("box") {
             let n = try numberList(box, "box", count: 4)
             guard n[2] > 0, n[3] > 0 else { throw AgentError.badArgument("box width and height must be above 0.") }
@@ -108,6 +155,7 @@ extension DocOperations {
         guard case .text(var t) = l.content else { throw AgentError.badArgument("text.* is for text layers; “\(l.name)” is a \(l.kindLabel).") }
         let oldName = l.content.defaultName
         let before = DocumentRenderer.contentSize(of: l, in: doc)
+        let oldContent = t
         func str() -> String { v.string ?? (v.number.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? v.serialized()) }
         func num() throws -> Double {
             guard let n = v.number ?? v.string.flatMap(Double.init), n.isFinite else { throw AgentError.badArgument("\(rawKey) must be a number.") }
@@ -139,20 +187,42 @@ extension DocOperations {
                 let n = try num()
                 eachRun { $0.leading = n }
             }
-        case "align", "alignment":
-            t.alignment = try alignment(str())
+        case "align", "alignment", "indentLeft", "indentRight", "indentFirst", "spaceBefore", "spaceAfter", "hyphenate":
+            // every paragraph (checked once, then applied to each)
+            var p = t.paragraphStyle(0)
+            _ = try setParagraph(&p, key: key, value: v, rawKey: rawKey)
+            t = t.paragraphsStyled { _ = try? setParagraph(&$0, key: key, value: v, rawKey: rawKey) }
+        case let k where k.hasPrefix("paragraph.") || k.hasPrefix("paragraphs."):
+            // text.paragraph.<n>.<key>: one paragraph, 1 = the first
+            let p = k.split(separator: ".").map(String.init)
+            let count = t.paragraphCount
+            guard p.count == 3, let n = Int(p[1]) else {
+                throw AgentError.badArgument("Write text.paragraph.<n>.<key>=…, n from 1 (the first paragraph) to \(count); keys: \(paragraphKeysHelp).")
+            }
+            guard (1...count).contains(n) else {
+                throw AgentError.badArgument("\(rawKey): the text has \(count) paragraph\(count == 1 ? "" : "s") (a return starts a new one).")
+            }
+            var st = t.paragraphStyle(n - 1)
+            guard try setParagraph(&st, key: p[2], value: v, rawKey: rawKey) else {
+                throw AgentError.badArgument("Unknown paragraph key “\(p[2])”: \(paragraphKeysHelp).")
+            }
+            t = t.paragraphsStyled((n - 1)...(n - 1)) { $0 = st }
         case "warp":   // Warp Text (DocWarpTools)
             do { t.warp = try DocWarpTools.parse(str()) } catch let e as DocWarpTools.BadWarp { throw AgentError.badArgument(e.description) }
         default:
-            throw AgentError.badArgument("Text keys are text.content, text.size (pt), text.font, text.color, text.tracking, text.leading (pt or auto), text.align and text.warp (arc,50 · none).")
+            throw AgentError.badArgument("Text keys are text.content, text.size (pt), text.font, text.color, text.tracking, text.leading (pt or auto), text.warp (arc,50 · none), the paragraph settings for every paragraph (text.\(paragraphKeysHelp.replacingOccurrences(of: ", ", with: ", text.").replacingOccurrences(of: " and ", with: " and text."))) and text.paragraph.<n>.<key> for one paragraph (n from 1).")
         }
         l.content = .text(t)
         if l.name == oldName { l.name = l.content.defaultName }   // Photoshop names text layers after their text
-        // point text: keep the aligned edge in place as the text grows or shrinks
+        // point text: keep its anchor (where its paragraphs line up: the left edge of left text…)
+        // and its top in place as it grows or shrinks
         if t.boxWidth == nil {
             let after = DocumentRenderer.contentSize(of: l, in: doc)
-            let k: Double = t.alignment == .right ? -1 : t.alignment == .center ? 0 : 1
-            let dx = Double(after.width - before.width) / 2 * k, dy = Double(after.height - before.height) / 2
+            func fromCentre(_ c: TextContent, _ w: CGFloat) -> Double {
+                let lay = TypeLayout.cached(c, ppi: doc.canvas.ppi)
+                return Double((lay.anchor.x / max(lay.size.width, 1) - 0.5) * w)
+            }
+            let dx = fromCentre(oldContent, before.width) - fromCentre(t, after.width), dy = Double(after.height - before.height) / 2
             let d = CGPoint(x: dx, y: dy).applying(t.transform.linear)
             t.transform.x += Double(d.x); t.transform.y += Double(d.y)
             l.content = .text(t)
@@ -245,28 +315,44 @@ extension DocOperations {
     static func paint(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
         let l = try resolve(d.doc, try a.string("layer"))
-        guard case .paint(var p) = l.content else {
+        guard case .paint = l.content else {
             throw AgentError.badArgument("“\(l.name)” is a \(l.kindLabel); paint goes on a pixel layer (doc add-layer <doc> --paint).")
         }
-        if !l.locks.canPaint { throw AgentError.badArgument("“\(l.name)” has its pixels locked.") }
+        if let why = PaintOps.refusal(l, tool: "paint") { throw AgentError.badArgument(why) }
+        let locked = l.locks.transparency
         let action = try a.string("action").lowercased()
         let words = try a.strings("data")
         let c = try a.optString("color").map(color) ?? .black
+        let bg = try a.optString("background").map(color) ?? .white
         let space = DocumentMaskSpace(layer: l, in: d.doc, linked: true)
         var o: [String: JSON] = [:]
+        var notes: [String] = []
+        func unit(_ k: String, _ def: Double) throws -> Double {
+            var v = try a.optDouble(k) ?? def
+            if v > 1 { v /= 100 }
+            try Operations.checkRange(k, v, 0...1)
+            return v
+        }
+        let item: PaintItem
         switch action {
-        case "stroke", "brush", "line":
+        case "stroke", "brush", "line", "erase":
             let n = try numberList(words.joined(separator: ","), "stroke points")
             guard n.count >= 2, n.count % 2 == 0 else { throw AgentError.badArgument("stroke takes x,y pairs in canvas px: x1,y1,x2,y2,…") }
             let pts = stride(from: 0, to: n.count, by: 2).map { CGPoint(x: n[$0], y: n[$0 + 1]) }
-            let size = try a.optDouble("size") ?? 20
+            var eraserMode: PaintOps.EraserMode?
+            if let m = try a.optString("eraser_mode") {
+                guard let e = PaintOps.EraserMode(rawValue: m.lowercased()) else {
+                    throw AgentError.badArgument("eraser_mode is brush, pencil or block.")
+                }
+                eraserMode = e
+            }
+            let eraseFlag = try a.bool("erase"), pencilFlag = try a.bool("pencil")
+            let erase = action == "erase" || eraseFlag || eraserMode != nil
+            let block = erase && eraserMode == .block
+            let pencil = pencilFlag || (erase && eraserMode == .pencil)
+            let size = try a.optDouble("size") ?? (block ? PaintOps.EraserMode.blockScreenSize : 20)
             guard size > 0, size <= 5000 else { throw AgentError.badArgument("size is the brush diameter in px, above 0.") }
-            var hard = try a.optDouble("hardness") ?? 100
-            if hard > 1 { hard /= 100 }
-            var opacity = try a.optDouble("opacity") ?? 1
-            if opacity > 1 { opacity /= 100 }
-            try Operations.checkRange("hardness", hard, 0...1); try Operations.checkRange("opacity", opacity, 0...1)
-            let s = space.stroke(pts, diameter: size, hardness: hard, opacity: opacity)
+            let hard = try unit("hardness", 1), opacity = try unit("opacity", 1), flow = try unit("flow", 1)
             var mode = BlendMode.normal, behind = false
             if let m = try a.optString("mode") {
                 if m.lowercased() == "behind" { behind = true } else {
@@ -276,8 +362,49 @@ extension DocOperations {
                     mode = b
                 }
             }
-            p.items.append(.stroke(PaintStroke(stroke: s, color: c, erase: try a.bool("erase"), mode: mode, behind: behind)))
-            o["strokes"] = .number(Double(p.strokes.count))
+            if behind, locked {
+                throw AgentError.badArgument("Behind isn't available: “\(l.name)” has its transparent pixels locked (doc set \(l.name) locks.transparency=false).")
+            }
+            // pen pressure: one value per point, or two for a ramp from the first point to the last
+            var pressures: [Double]?
+            if let ps = try a.optString("pressure") {
+                var v = try numberList(ps, "pressure")
+                if v.count == 2, pts.count != 2 {
+                    let (p0, p1) = (v[0], v[1])
+                    v = pts.indices.map { i in p0 + (p1 - p0) * Double(i) / Double(max(pts.count - 1, 1)) }
+                }
+                guard v.count == pts.count, v.allSatisfy({ (0...1).contains($0) }) else {
+                    throw AgentError.badArgument("pressure is 0–1 per point (\(pts.count) values) or start,end for a ramp.")
+                }
+                pressures = v
+            }
+            var controls = PenPressure.size
+            if let pc = try a.optString("pressure_controls") {
+                guard let p = PenPressure(parsing: pc) else { throw AgentError.badArgument("pressure_controls is any of size, opacity, flow (comma-separated), or none.") }
+                controls = p
+            }
+            if block, pressures != nil { notes.append("The Block eraser has no pressure; pressure was ignored.") }
+            let s = PaintOps.stroke(pts, pressures: block ? nil : pressures, layer: l, in: d.doc, color: erase ? bg : c,
+                                    diameter: size, hardness: hard, opacity: opacity, flow: pencil ? 1 : flow,
+                                    spacing: try a.optDouble("spacing").map { $0 > 10 ? $0 / 100 : $0 }, aliased: pencil, erase: erase,
+                                    clip: nil, mode: mode, behind: behind, square: block, pressure: controls)
+            if erase, locked { notes.append("“\(l.name)” has its transparent pixels locked: the eraser painted the background colour \(hex(bg)) where the layer has pixels, as Photoshop does.") }
+            if erase { o["eraserMode"] = .string((eraserMode ?? .brush).rawValue) }
+            if let pr = s.pressures { o["pressure"] = ["points": .number(Double(pr.count)), "controls": .array(s.pressureControls.names.map { .string($0) })] }
+            item = .stroke(s)
+        case "gradient":
+            let n = try numberList(words.joined(separator: ","), "gradient")
+            guard n.count == 4 else { throw AgentError.badArgument("gradient takes x1,y1,x2,y2 (canvas px): from color to background.") }
+            var style = GradientStyle.linear
+            if let st = try a.optString("style") {
+                guard let v = GradientStyle(rawValue: st.lowercased()) else {
+                    throw AgentError.badArgument("style is \(GradientStyle.allCases.map(\.rawValue).joined(separator: ", ")).")
+                }
+                style = v
+            }
+            let g = PaintOps.foregroundToBackground(c, bg, style: style, reverse: try a.bool("reverse"))
+            item = .gradient(PaintOps.gradient(g, from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3]), layer: l, in: d.doc,
+                                               opacity: try unit("opacity", 1), area: nil))
         case "fill", "bucket":
             guard !words.isEmpty else { throw AgentError.badArgument("fill takes an area: all, selection:<path> (canvas px) or mask specs (\(MaskSpec.help)).") }
             let units = try a.optString("units") ?? "px"
@@ -300,15 +427,28 @@ extension DocOperations {
             }
             if !plain.isEmpty { items += try MaskSpec.parse(plain).items }
             let area = all ? Mask(base: 1, items: items.filter { $0.op == .subtract }) : Mask(base: items.contains { $0.op == .add } ? 0 : 1, items: items)
-            var opacity = try a.optDouble("opacity") ?? 1
-            if opacity > 1 { opacity /= 100 }
-            try Operations.checkRange("opacity", opacity, 0...1)
-            p.items.append(.fill(PaintFill(color: c, area: area, opacity: opacity)))
-            o["fills"] = .number(Double(p.fills.count))
+            let keep = try a.bool("preserve_transparency")
+            item = .fill(PaintFill(color: c, area: area, opacity: try unit("opacity", 1), preserveAlpha: locked || keep))
         default:
-            throw AgentError.badArgument("paint does stroke x1,y1,x2,y2,… or fill <area>.")
+            throw AgentError.badArgument("paint does stroke x1,y1,x2,y2,…, erase x1,y1,…, gradient x1,y1,x2,y2 or fill <area>.")
         }
-        d.doc.update(l.id) { $0.content = .paint(p) }
+        PaintOps.append(item, to: l.id, in: &d.doc)
+        guard case .paint(let p) = d.doc.layer(l.id)?.content else { throw AgentError.badArgument("“\(l.name)” is no longer a pixel layer.") }
+        o["strokes"] = .number(Double(p.strokes.count))
+        o["fills"] = .number(Double(p.fills.count))
+        let preserved: Bool = switch item {
+        case .stroke(let s): s.preserveAlpha == true
+        case .fill(let f): f.preserveAlpha == true
+        case .gradient(let g): g.preserveAlpha == true
+        }
+        o["preserveTransparency"] = .bool(preserved)
+        if locked {
+            o["transparencyLocked"] = true
+            if !notes.contains(where: { $0.contains("locked") }) {
+                notes.append("“\(l.name)” has its transparent pixels locked: only its existing pixels changed, their transparency kept.")
+            }
+        }
+        if !notes.isEmpty { o["notes"] = .array(notes.map { .string($0) }) }
         try save(d)
         return try result(d, o, layer: l.id)
     }
@@ -387,8 +527,12 @@ extension DocOperations {
         switch l.content {
         case .text(let t):
             let run = t.runs.first ?? TextRun("")
+            let ps = t.paragraphStyles
+            let aligns = Set(ps.map(\.alignment))
             var x: [String: JSON] = ["content": .string(t.plainText), "font": .string(run.font), "size": r2(run.size),
-                                     "color": .string(hex(run.color)), "align": .string(t.alignment.rawValue)]
+                                     "color": .string(hex(run.color)), "align": .string(aligns.count == 1 ? t.alignment.rawValue : "mixed")]
+            let ns = t.plainText as NSString
+            x["paragraphs"] = .array(zip(t.paragraphRanges, ps).map { describe($1, text: ns.substring(with: $0)) })
             if let w = t.boxWidth, let h = t.boxHeight { x["box"] = [r2(w), r2(h)] }
             if t.runs.count > 1 { x["runs"] = .number(Double(t.runs.count)) }
             o["textStyle"] = .object(x)

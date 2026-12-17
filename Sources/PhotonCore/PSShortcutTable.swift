@@ -125,7 +125,8 @@ public struct PSShortcut: Sendable, Identifiable {
 
 public enum PSShortcutTable {
     public static let sections = ["Tools", "File", "Edit", "Image", "Layer", "Masks (Layers panel gestures)", "Select", "Filter",
-                                  "View", "Panels and screen", "Painting and brushes", "Free Transform", "Move tool"]
+                                  "View", "Panels and screen", "Painting and brushes", "Free Transform", "Move tool",
+                                  "Type (while editing)"]
 
     /// The ⇧⌥ letter of each blend mode, Photoshop's order (Normal … Luminosity).
     public static let blendLetters: [(letter: String, mode: String)] = [
@@ -155,6 +156,7 @@ public enum PSShortcutTable {
     // MARK: The table
 
     public static let all: [PSShortcut] = tools + file + edit + image + layer + masks + select + filter + view + panels + painting + transform + move
+        + typeEditing
 
     private static func e(_ id: String, _ section: String, _ title: String, _ keys: [String], row: String,
                           dispatched: Bool = true, context: String? = nil, _ status: PSShortcutStatus = .works, _ note: String = "") -> PSShortcut {
@@ -394,6 +396,7 @@ public enum PSShortcutTable {
         gesture("paint.straightLine", "Painting and brushes", "Straight Line from the Last Point", "⇧-click"),
         gesture("paint.eyedropper", "Painting and brushes", "Temporary Eyedropper", "⌥ (brush)"),
         gesture("paint.cloneSource", "Painting and brushes", "Set the Source", "⌥-click (clone/heal)"),
+        gesture("paint.eraseToHistory", "Painting and brushes", "Erase to History", "⌥-drag (eraser)"),
         e("paint.previousPreset", "Painting and brushes", "Previous Brush Preset", [","], row: ", / .", .new,
           "Steps through the Brush Settings panel's presets (Photoshop's General Brushes)."),
         e("paint.nextPreset", "Painting and brushes", "Next Brush Preset", ["."], row: ", / .", .new),
@@ -417,6 +420,33 @@ public enum PSShortcutTable {
         gesture("move.autoSelect", "Move tool", "Auto-Select Toggle", "⌘-click"),
         gesture("move.constrain", "Move tool", "Constrain", "⇧-drag"),
     ]
+
+    /// While type is being edited the text takes these keys first (they mean something else
+    /// otherwise: ⇧⌘L is Auto Tone…); the Type tool handles them, so none is dispatched here.
+    static let typeEditing: [PSShortcut] = {
+        let sec = "Type (while editing)"
+        func t(_ id: String, _ title: String, _ keys: [String], _ row: String, _ status: PSShortcutStatus = .works, _ note: String = "") -> PSShortcut {
+            e("type.\(id)", sec, title, keys, row: row, dispatched: false, context: "editing type", status, note)
+        }
+        let perParagraph = "Acts on the paragraphs the caret or selection touches (each paragraph has its own Paragraph panel settings); with the layer selected, the Paragraph panel sets every paragraph."
+        return [
+            t("alignLeft", "Align Left", ["shift+cmd+l"], "⇧⌘L / ⇧⌘C / ⇧⌘R", .fixed, "Aligned the whole layer before per-paragraph settings. " + perParagraph),
+            t("alignCenter", "Align Center", ["shift+cmd+c"], "⇧⌘L / ⇧⌘C / ⇧⌘R", .fixed),
+            t("alignRight", "Align Right", ["shift+cmd+r"], "⇧⌘L / ⇧⌘C / ⇧⌘R", .fixed),
+            t("justifyLeft", "Justify Last Left", ["shift+cmd+j"], "⇧⌘J", .fixed, perParagraph),
+            t("justifyAll", "Justify All", ["shift+cmd+f"], "⇧⌘F", .fixed, perParagraph),
+            t("sizeUp", "Font Size +2 pt", ["shift+cmd+."], "⇧⌘> / ⇧⌘<"),
+            t("sizeDown", "Font Size −2 pt", ["shift+cmd+,"], "⇧⌘> / ⇧⌘<"),
+            t("allCaps", "All Caps", ["shift+cmd+k"], "⇧⌘K / ⇧⌘H"),
+            t("smallCaps", "Small Caps", ["shift+cmd+h"], "⇧⌘K / ⇧⌘H"),
+            t("underline", "Underline", ["shift+cmd+u"], "⇧⌘U / ⇧⌘/"),
+            t("strikethrough", "Strikethrough", ["shift+cmd+/"], "⇧⌘U / ⇧⌘/"),
+            t("fauxBold", "Faux Bold", ["shift+cmd+b"], "⇧⌘B / ⇧⌘I"),
+            t("fauxItalic", "Faux Italic", ["shift+cmd+i"], "⇧⌘B / ⇧⌘I"),
+            t("tracking", "Tracking −20 / +20", ["opt+left", "opt+right"], "⌥← / ⌥→"),
+            t("leading", "Leading −2 / +2 pt", ["opt+up", "opt+down"], "⌥↑ / ⌥↓"),
+        ]
+    }()
 
     // MARK: Audit
 

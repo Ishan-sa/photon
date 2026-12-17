@@ -213,6 +213,10 @@ extension PSHarness {
     /// --ps-type x,y,"text"[,size] · --ps-type-box x,y,w,h,"text" · --ps-type-set key=value (font, size, color, tracking, leading, alignment)
     ///   --ps-type-vertical (new text is vertical) · --ps-type-edit (stay in editing) · --ps-type-select a,b (selection while editing)
     ///   --ps-type-panels (show Character + Paragraph) · --ps-type-menu rasterize|workpath|shape|paragraph|point|vertical|horizontal
+    ///   --ps-type-caret a[,b] (caret / selection while editing) · --ps-type-para key=value (the Paragraph
+    ///   panel on the paragraphs the caret or selection touches: align, indent, right, first, before, after, hyphenate)
+    ///   --ps-type-shortcut l|c|r|j|f (⇧⌘ key events into the text, as typed) · --ps-type-undo 1 (⌘Z in the text)
+    ///   --ps-type-commit 1 (✓: ends editing; then --ps-type-para sets every paragraph of the selected layer)
     ///   `\n` in the text is a return.
     static func typeTool(_ a: [String], session: DocumentSession) async {
         TypeTools.install()
@@ -220,7 +224,8 @@ extension PSHarness {
         let points = values(a, "--ps-type"), boxes = values(a, "--ps-type-box")
         let sets = values(a, "--ps-type-set"), menus = values(a, "--ps-type-menu")
         let pointer = values(a, "--ps-type-click") + values(a, "--ps-type-drag")
-        guard !points.isEmpty || !boxes.isEmpty || !sets.isEmpty || !menus.isEmpty || !pointer.isEmpty || a.contains("--ps-type-edit"),
+        guard !points.isEmpty || !boxes.isEmpty || !sets.isEmpty || !menus.isEmpty || !pointer.isEmpty || a.contains("--ps-type-edit")
+                || !values(a, "--ps-type-para").isEmpty,
               let doc = session.active else { return }
         let ed = TypeEditor.shared
         session.tool = a.contains("--ps-type-vertical") ? .verticalType : .type
@@ -233,7 +238,8 @@ extension PSHarness {
         }
         // flags run in order, so each --ps-type-set styles the text made just before it
         let ordered: [(String, String)] = a.indices.compactMap { i in
-            guard i + 1 < a.count, ["--ps-type", "--ps-type-box", "--ps-type-set", "--ps-type-click", "--ps-type-drag", "--ps-type-keys"].contains(a[i]) else { return nil }
+            guard i + 1 < a.count, ["--ps-type", "--ps-type-box", "--ps-type-set", "--ps-type-click", "--ps-type-drag", "--ps-type-keys",
+                                       "--ps-type-caret", "--ps-type-para", "--ps-type-shortcut", "--ps-type-undo", "--ps-type-commit"].contains(a[i]) else { return nil }
             return (a[i], a[i + 1])
         }
         let lastMake = ordered.lastIndex { $0.0 == "--ps-type" || $0.0 == "--ps-type-box" }
@@ -245,8 +251,49 @@ extension PSHarness {
         }
         let stay = keepEditing || value(a, "--ps-type-select") != nil
         for (i, (flag, spec)) in ordered.enumerated() {
+            // the harness runs its steps from a task, not from events, so the text's undo wouldn't
+            // close a group between them: each editing step is its own group, as each key press or
+            // click is when typing
+            let um = ed.editing != nil && ["--ps-type-para", "--ps-type-shortcut", "--ps-type-keys", "--ps-type-set"].contains(flag) ? ed.textView?.undoManager : nil
+            let grouped = um.map { $0.groupingLevel == 0 } ?? false
+            if grouped, let um { um.groupsByEvent = false; um.beginUndoGrouping() }
+            defer { if grouped, let um { if um.groupingLevel > 0 { um.endUndoGrouping() }; um.groupsByEvent = true } }
+            if ProcessInfo.processInfo.environment["PHOTON_TRACE_UNDO"] != nil, let um = ed.textView?.undoManager {
+                print("ps-type: undo", flag, spec, "level", um.groupingLevel, "top", um.undoActionName)
+            }
             let p = spec.split(separator: ",", omittingEmptySubsequences: false)
             if flag == "--ps-type-keys" { await type(spec.replacingOccurrences(of: "\\n", with: "\n")); continue }
+            if flag == "--ps-type-caret" {
+                if ed.editing == nil, let l = doc.activeLayer, case .text = l.content { ed.startEditing(l.id, in: doc) }
+                let n = spec.split(separator: ",").compactMap { Int($0) }
+                if let s0 = n.first { ed.setSelection(NSRange(location: s0, length: n.count > 1 ? max(0, n[1] - s0) : 0)) }
+                try? await Task.sleep(for: .milliseconds(60))
+                continue
+            }
+            if flag == "--ps-type-para" {
+                let kv = spec.split(separator: "=", maxSplits: 1).map(String.init)
+                if kv.count == 2 { applyParagraphSetting(kv[0], kv[1]) }
+                try? await Task.sleep(for: .milliseconds(100))
+                continue
+            }
+            if flag == "--ps-type-shortcut" {
+                // a real ⇧⌘ key event, as the window would hand it to the text
+                if let tv = ed.textView, let w = tv.window,
+                   let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: w.windowNumber, context: nil, characters: spec.uppercased(), charactersIgnoringModifiers: spec.lowercased(),
+                                            isARepeat: false, keyCode: 0) {
+                    print("ps-type: shortcut ⇧⌘\(spec.uppercased()) handled", w.performKeyEquivalent(with: e))
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+                continue
+            }
+            if flag == "--ps-type-commit" { ed.commit(); try? await Task.sleep(for: .milliseconds(60)); continue }
+            if flag == "--ps-type-undo" {
+                print("ps-type: undo", ed.textView?.undoManager?.undoActionName ?? "-")
+                ed.textView?.undoManager?.undo()
+                try? await Task.sleep(for: .milliseconds(100))
+                continue
+            }
             if flag == "--ps-type-click" || flag == "--ps-type-drag" {
                 let n = spec.split(separator: ",").compactMap { Double($0) }
                 if flag == "--ps-type-click", n.count >= 2 {
@@ -305,6 +352,10 @@ extension PSHarness {
                 print("ps-type:", "“\(l.name)”", "runs:", t.runs.map { "\($0.text.debugDescription)@\($0.font) \($0.size)pt" },
                       "box:", t.isParagraph ? "\(Int(t.boxWidth!))x\(Int(t.boxHeight!))" : "point",
                       "size:", "\(Int(size.width))x\(Int(size.height))", "at:", Int(t.transform.x), Int(t.transform.y), "align:", t.alignment.rawValue)
+                for (i, p) in t.paragraphStyles.enumerated() {
+                    print("ps-type:   ¶\(i + 1)", p.alignment.rawValue, "indent", p.indentLeft, p.indentRight, p.indentFirst,
+                          "space", p.spaceBefore, p.spaceAfter, p.hyphenate ? "hyphenate" : "")
+                }
             }
         }
         print("ps-type: editing", ed.editing != nil, "selection", ed.selection, "history", doc.historyLabels.suffix(4),
@@ -332,13 +383,30 @@ extension PSHarness {
         case "hscale": if let d { ed.applyCharacter("Horizontal Scale") { $0.horizontalScale = d } }
         case "vscale": if let d { ed.applyCharacter("Vertical Scale") { $0.verticalScale = d } }
         case "kerning": if let kk = TextKerning(rawValue: v) { ed.applyCharacter("Kerning") { $0.kerning = kk } }
-        case "alignment": if let al = PhotonCore.TextAlignment(rawValue: v) { ed.applyParagraph("Paragraph Alignment") { $0.alignment = al } }
-        case "indent": if let d { ed.applyParagraph("Indent") { $0.indentLeft = d } }
-        case "first": if let d { ed.applyParagraph("Indent First Line") { $0.indentFirst = d } }
-        case "space": if let d { ed.applyParagraph("Space Before") { $0.spaceBefore = d } }
-        case "hyphenate": ed.applyParagraph("Hyphenate") { $0.hyphenate = v == "1" || v == "true" }
+        case "alignment": applyParagraphSetting("align", v)
+        case "indent": applyParagraphSetting("indent", v)
+        case "first": applyParagraphSetting("first", v)
+        case "space": applyParagraphSetting("before", v)
+        case "hyphenate": applyParagraphSetting("hyphenate", v)
         case "aa": if let aa = TextAntiAlias(rawValue: v) { ed.applyParagraph("Anti-Alias") { $0.antiAlias = aa } }
         default: print("ps-type: unknown setting", k)
+        }
+    }
+
+    /// One Paragraph panel change, on the paragraphs the caret or selection touches while
+    /// editing, else on every paragraph of the selected text layers.
+    @MainActor static func applyParagraphSetting(_ k: String, _ v: String) {
+        let ed = TypeEditor.shared
+        let d = Double(v)
+        switch k {
+        case "align", "alignment": if let al = PhotonCore.TextAlignment(rawValue: v) { ed.applyParagraphStyle("Paragraph Alignment") { $0.alignment = al } }
+        case "indent", "left": if let d { ed.applyParagraphStyle("Indent Left") { $0.indentLeft = d } }
+        case "right": if let d { ed.applyParagraphStyle("Indent Right") { $0.indentRight = d } }
+        case "first": if let d { ed.applyParagraphStyle("Indent First Line") { $0.indentFirst = d } }
+        case "before", "space": if let d { ed.applyParagraphStyle("Space Before") { $0.spaceBefore = d } }
+        case "after": if let d { ed.applyParagraphStyle("Space After") { $0.spaceAfter = d } }
+        case "hyphenate": ed.applyParagraphStyle("Hyphenate") { $0.hyphenate = v == "1" || v == "true" }
+        default: print("ps-type: unknown paragraph setting", k)
         }
     }
 

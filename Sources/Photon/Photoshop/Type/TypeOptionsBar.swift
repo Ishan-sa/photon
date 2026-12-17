@@ -13,6 +13,7 @@ struct TypeOptionsBar: View {
     var body: some View {
         let styles = editor.currentStyles(doc: doc)
         let para = editor.currentParagraph(doc: doc)
+        let aligns = editor.currentParagraphStyles(doc: doc).map(\.alignment)
         let font = uniform(styles) { $0.font }
         let family = font.map(TypeFonts.family)
         HStack(spacing: 10) {
@@ -53,8 +54,8 @@ struct TypeOptionsBar: View {
             divider
             HStack(spacing: 2) {
                 ForEach([PhotonCore.TextAlignment.left, .center, .right], id: \.self) { a in
-                    TypeToggleButton(symbol: a.symbol, on: para.alignment == a, help: a.label) {
-                        editor.applyParagraph("Paragraph Alignment") { $0.alignment = a }
+                    TypeToggleButton(symbol: a.symbol, on: aligns.allSatisfy { $0 == a }, help: a.label + (a.shortcut.map { " (\($0))" } ?? "")) {
+                        editor.applyParagraphStyle("Paragraph Alignment") { $0.alignment = a }
                     }
                 }
             }

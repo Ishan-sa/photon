@@ -44,8 +44,10 @@ struct PSShortcutTableTests {
         for x in PSShortcutTable.all {
             for c in Set(x.combos) {
                 if let other = seen[c] {
-                    // the same keys may only be shared by entries told apart by context (tool vs layer opacity…)
-                    #expect(other.context != nil && x.context != nil && other.context != x.context,
+                    // the same keys may only be shared by entries told apart by context (tool vs layer opacity…);
+                    // while type is edited the text takes its keys first, whatever they do otherwise
+                    let typing = [other.context, x.context].contains("editing type")
+                    #expect((typing || other.context != nil && x.context != nil) && other.context != x.context,
                             "\(c) is bound to both \(other.id) and \(x.id)")
                 }
                 seen[c] = x
