@@ -336,17 +336,8 @@ import UniformTypeIdentifiers
         if phase == .ended { drag = nil }
     }
 
-    /// The Straighten tool: a line drawn on the preview (y down) becomes level or plumb, whichever
-    /// is nearer. Angle is clockwise-positive, so a line falling to the right (turned clockwise)
-    /// takes off its own angle.
     static func straightened(_ angle: Double, dx: Double, dy: Double) -> Double {
-        var t = atan2(dy, dx) * 180 / .pi                // clockwise from level, on screen
-        t = t.truncatingRemainder(dividingBy: 180)
-        if t > 90 { t -= 180 } else if t <= -90 { t += 180 }
-        if t > 45 { t -= 90 } else if t < -45 { t += 90 }
-        var a = (angle - t).truncatingRemainder(dividingBy: 360)
-        if a < 0 { a += 360 }
-        return (a * 100).rounded() / 100
+        LensCorrection.straightened(angle, dx: dx, dy: dy)
     }
 }
 

@@ -70,6 +70,20 @@ public enum LensCorrection {
         }
     }
 
+    /// The Straighten tool: a line drawn on the preview (dx, dy with y down) becomes level or
+    /// plumb, whichever is nearer. Angle is clockwise-positive, so a line falling to the right
+    /// (turned clockwise) takes its own angle off. Returns the new Angle, 0…360.
+    public static func straightened(_ angle: Double, dx: Double, dy: Double) -> Double {
+        guard dx != 0 || dy != 0 else { return angle }
+        var t = atan2(dy, dx) * 180 / .pi                // clockwise from level, on screen
+        t = t.truncatingRemainder(dividingBy: 180)
+        if t > 90 { t -= 180 } else if t <= -90 { t += 180 }
+        if t > 45 { t -= 90 } else if t < -45 { t += 90 }
+        var a = (angle - t).truncatingRemainder(dividingBy: 360)
+        if a < 0 { a += 360 }
+        return ((a * 100).rounded() / 100).truncatingRemainder(dividingBy: 360)
+    }
+
     static func apply(_ f: SmartFilter, _ img: CIImage, _ ctx: SmartFilterContext) -> CIImage {
         let m = Model(f)
         let b = ctx.bounds
