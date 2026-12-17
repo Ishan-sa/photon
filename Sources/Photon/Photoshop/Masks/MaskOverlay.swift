@@ -10,7 +10,6 @@ struct MaskToolOverlay: View {
 
     var body: some View {
         ZStack {
-            if doc.maskToolState.showOverlay { DocMaskRedOverlay(doc: doc, mapping: mapping) }
             Canvas { ctx, _ in
                 let st = doc.maskToolState
                 if [.brush, .eraser].contains(session.tool), let h = st.hover {

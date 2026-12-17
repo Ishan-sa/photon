@@ -89,6 +89,8 @@ final class DocumentModel: Identifiable {
 
     /// One undoable step.
     func change(label: String, _ body: (inout PhotonDocument) -> Void) {
+        // Photoshop applies an open Free Transform before any other edit, so each stays its own step
+        if transformState.isActive { commitTransform() }
         var d = document
         body(&d)
         guard d != document else { return }

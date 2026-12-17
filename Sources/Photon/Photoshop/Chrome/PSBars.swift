@@ -133,6 +133,11 @@ struct PSOptionsBar: View {
             }
         case .spotHealing, .remove:
             brushControls(flow: false, hardness: t == .spotHealing)
+            if t == .remove, let doc {
+                TextField("Prompt (optional)", text: Binding(get: { doc.retouchState.removePrompt }, set: { doc.retouchState.removePrompt = $0 }))
+                    .textFieldStyle(.roundedBorder).controlSize(.small).frame(width: 200)
+                    .help("What to fill with, for engines that take a prompt")
+            }
             hint("Sample: All Layers")
         case .healing, .cloneStamp:
             brushControls(flow: false)
@@ -144,6 +149,13 @@ struct PSOptionsBar: View {
             }
             hint("Sample: All Layers")
         case .gradient, .paintBucket:
+            if let doc {
+                Picker("", selection: Binding(get: { doc.maskToolState.gradientStyle }, set: { doc.maskToolState.gradientStyle = $0 })) {
+                    ForEach(MaskGradientStyle.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+                .help("Gradient style (⌥ while dragging for radial)")
+            }
             hint("Drag on the canvas to fade the active layer's mask. ⇧ keeps it straight.")
         case .crop:
             hint("Drag the box or its handles to crop the canvas. Return commits, Esc cancels.")

@@ -225,7 +225,6 @@ struct RetouchOverlay: View {
 
     var body: some View {
         ZStack {
-            if doc.maskToolState.showOverlay { DocMaskRedOverlay(doc: doc, mapping: mapping) }
             Canvas { ctx, _ in
                 let st = doc.retouchState
                 let c = doc.document.canvas
