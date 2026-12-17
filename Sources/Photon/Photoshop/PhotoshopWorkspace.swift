@@ -129,6 +129,8 @@ extension PSHarness {
     ///   --ps-view-rotate <degrees>    turn the view
     ///   --ps-sample x,y               eyedropper at a canvas point (prints the colour)
     ///   --ps-dump-menus               print the menu bar's menus and items
+    ///   --ps-keys v,shift+m,],x,d     type keys through the app's key handling (prints tool, colours, brush)
+    ///   --ps-switch-mode <mode>       switch mode at the end (documents stay open)
     static func chrome(_ a: [String], session: DocumentSession) async {
         for spec in values(a, "--ps-test-doc") {
             let n = spec.split(separator: "x").compactMap { Int($0) }
@@ -155,9 +157,53 @@ extension PSHarness {
             }
             print("ps-view: zoom", d.zoomLabel, "scale", d.viewScale, "view", d.viewSize, "rotation", d.viewRotationDegrees)
         }
+        if let keys = value(a, "--ps-keys") {
+            for k in keys.split(separator: ",").map(String.init) { await type(k) }
+            try? await Task.sleep(for: .milliseconds(200))
+            print("ps-keys:", keys, "tool:", session.tool.rawValue, "fg:", session.foreground, "bg:", session.background,
+                  "brush:", Int(session.brushSize), Int(session.brushHardness), "chrome:", WorkspaceController.shared.chrome,
+                  "groupChoice:", session.groupChoice.mapValues(\.rawValue))
+        }
+        if let m = value(a, "--ps-switch-mode").flatMap(WorkspaceMode.init(rawValue:)) {
+            WorkspaceController.shared.switchMode(m)
+            try? await Task.sleep(for: .milliseconds(500))
+        }
         if a.contains("--ps-dump-menus") {
             try? await Task.sleep(for: .milliseconds(300))
             dumpMenus()
+        }
+    }
+
+    /// Posts a key press (e.g. "v", "shift+m", "]", "space") to the main window.
+    static func type(_ spec: String) async {
+        guard let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) else { return }
+        let parts = spec.split(separator: "+").map(String.init)
+        var mods: NSEvent.ModifierFlags = []
+        for p in parts.dropLast() {
+            switch p {
+            case "shift": mods.insert(.shift)
+            case "cmd": mods.insert(.command)
+            case "opt": mods.insert(.option)
+            case "ctrl": mods.insert(.control)
+            default: break
+            }
+        }
+        let key = parts.last ?? ""
+        let codes: [String: UInt16] = ["a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11,
+                                       "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32, "[": 33, "i": 34,
+                                       "p": 35, "l": 37, "j": 38, "]": 30, "\\": 42, "n": 45, "m": 46, "tab": 48, "space": 49,
+                                       "delete": 51, "esc": 53, "left": 123, "right": 124, "down": 125, "up": 126]
+        let named = ["tab": "\t", "space": " ", "delete": "\u{7f}", "esc": "\u{1b}", "left": "\u{F702}", "right": "\u{F703}",
+                     "down": "\u{F701}", "up": "\u{F700}"]
+        let ch = named[key] ?? key
+        let shifted = mods.contains(.shift) ? (["[": "{", "]": "}"][ch] ?? ch.uppercased()) : ch
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+                                        windowNumber: w.windowNumber, context: nil, characters: shifted,
+                                        charactersIgnoringModifiers: shifted, isARepeat: false, keyCode: codes[key] ?? 0) {
+                NSApp.postEvent(e, atStart: false)
+            }
+            try? await Task.sleep(for: .milliseconds(60))
         }
     }
 
