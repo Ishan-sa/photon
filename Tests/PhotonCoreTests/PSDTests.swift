@@ -296,4 +296,27 @@ struct PSDTests {
         #expect(g.children.map(\.name) == ["Child"])
         #expect(!g.children[0].visible)
     }
+
+    @Test func solidShapesTravelAsShapeLayers() throws {
+        let canvas = DocCanvas(width: 60, height: 40, ppi: 72)
+        var bg = DocLayer(.fill(FillContent(.solid(RGB(1, 1, 1)))), name: "Background")
+        DocumentFactory.lockAsBackground(&bg)
+        let ellipse = ShapeContent(path: .ellipse(in: CGRect(x: 0, y: 0, width: 30, height: 20)), fill: FillContent(.solid(RGB(0.2, 0.4, 0.8))),
+                                   transform: LayerTransform(x: 25, y: 18, rotation: 30))
+        var stroked = ShapeContent(path: .rectangle(CGRect(x: 0, y: 0, width: 16, height: 10)), transform: LayerTransform(x: 45, y: 30))
+        stroked.stroke = ShapeStroke()
+        let doc = PhotonDocument(canvas: canvas, layers: [bg, DocLayer(.shape(ellipse), name: "Ellipse"), DocLayer(.shape(stroked), name: "Boxed")])
+        let (data, _) = try PSDExport.data(doc, renderer: renderer)
+        let f = try PSDFile.parse(data)
+        #expect(f.layers[1].block("SoCo") != nil && f.layers[1].block("vmsk") != nil)
+        #expect(f.layers[2].block("SoCo") == nil)                 // a stroke: pixels only
+        let target = try importPackage()
+        let back = try PSDImport.read(data: data, into: target).document
+        guard case .shape(let s) = back.layers[1].content else { Issue.record("not a shape: \(back.layers[1].kindLabel)"); return }
+        #expect(s.fill == FillContent(.solid(RGB(0.2, 0.4, 0.8))))
+        guard case .paint = back.layers[2].content else { Issue.record("stroked shape isn't pixels"); return }
+        let a = Self.bytes(renderer.render(doc, scale: 1))
+        let b = Self.bytes(DocumentRenderer(package: target).render(back, scale: 1))
+        #expect(Self.meanDiff(a, b) < 0.5, "mean \(Self.meanDiff(a, b))")
+    }
 }

@@ -254,10 +254,28 @@ public enum PSDExport {
                     report.bakedStyles.append(l.name)
                 } else {
                     addMasks(l, to: &r)
+                    if let shape = shapeBlocks(l) {
+                        r.blocks.insert(contentsOf: shape, at: 0)
+                        r.flags |= 0x10
+                    }
                 }
             }
             records.append(r)
             report.layers += 1
+        }
+
+        /// A solid shape without a stroke as Photoshop's shape layer: a Solid Color fill ('SoCo')
+        /// whose vector mask ('vmsk') is the outline (the pixels stay for other readers).
+        func shapeBlocks(_ l: DocLayer) -> [PSDFile.Block]? {
+            guard case .shape(let s) = l.content, s.stroke == nil, case .solid(let c)? = s.fill?.kind,
+                  l.vectorMask == nil, !s.transform.isDistorted, !s.path.isEmpty else { return nil }
+            let b = s.path.bounds
+            let path = s.path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))
+                .applying(s.transform.affine(content: DocumentRenderer.shapeContentSize(s)))
+            var v = PSDBytes()
+            v.u32(3); v.u32(0)
+            v.data.append(PSDVectorPath.records(path, width: W, height: H))
+            return [PSDAdjustments.soco(c), PSDFile.Block(key: "vmsk", data: v.data)]
         }
 
         /// Light & Color and Retouch: the composite below them in their group (or clipping set),

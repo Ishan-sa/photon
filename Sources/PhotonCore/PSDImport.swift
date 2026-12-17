@@ -176,6 +176,15 @@ public enum PSDImport {
                 try common(rec, &l, content: nil)
                 return l
             }
+            if let c = PSDAdjustments.solidColor(rec), !hasStroke(rec), var l = shapeLayer(rec, c, name: name) {
+                // a shape layer: Solid Color through a plain vector mask
+                if case .shape(let s) = l.content {
+                    let b = s.transform.bounds(content: DocumentRenderer.shapeContentSize(s)).integral
+                    try common(rec, &l, content: PSDFile.Rect(top: Int(b.minY), left: Int(b.minX), bottom: Int(b.maxY), right: Int(b.maxX)),
+                               vectorMask: false)
+                }
+                return l
+            }
             if let c = PSDAdjustments.solidColor(rec), !hasStroke(rec) {
                 var l = DocLayer(.fill(FillContent(.solid(c))), name: name)
                 try common(rec, &l, content: nil)
@@ -193,6 +202,21 @@ public enum PSDImport {
                 if l.name.isEmpty { l.name = DocumentFactory.backgroundName }
             }
             return l
+        }
+
+        /// A Solid Color layer whose vector mask is plain (on, not inverted, no feather or density)
+        /// as a Photon shape layer with that outline; nil otherwise.
+        func shapeLayer(_ rec: PSDLayerRecord, _ c: RGB, name: String) -> DocLayer? {
+            guard let d = rec.block("vmsk") ?? rec.block("vsms"), d.count > 8 else { return nil }
+            var cur = PSDCursor(d)
+            _ = try? cur.u32()
+            guard let flags = try? cur.u32(), flags & 5 == 0, rec.mask?.vectorFeather == nil, rec.mask?.vectorDensity == nil else { return nil }
+            let path = PSDVectorPath.read(d.subdata(in: (d.startIndex + 8)..<d.endIndex), width: file.width, height: file.height)
+            let b = path.bounds
+            guard !path.isEmpty, b.width >= 0.5, b.height >= 0.5 else { return nil }
+            let local = path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))
+            let shape = ShapeContent(path: local, fill: FillContent(.solid(c)), transform: LayerTransform(x: Double(b.midX), y: Double(b.midY)))
+            return DocLayer(.shape(shape), name: name)
         }
 
         /// A shape layer with a visible stroke: its pixels hold the stroke, so it comes in as pixels.
