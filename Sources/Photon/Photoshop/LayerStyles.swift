@@ -472,7 +472,9 @@ extension PSHarness {
     /// --ps-blend-if ch:this|under:bl,bh,wl,wh   Blend If on the active layer (ch gray/red/green/blue)
     /// --ps-style-copy-to <name>    Copy Layer Style from the active layer, paste onto <name>
     /// --ps-hide-effects            Hide All Effects
-    /// --ps-style-sheet [kind|blending]  open the Layer Style dialog at the end (the snapshot shows it)
+    /// --ps-style-sheet [kind|blending]  open the Layer Style dialog at the end (the snapshot shows it);
+    ///   then --ps-style-edit k=v (on its style, repeatable), --ps-style-edit-light <angle>,
+    ///   --ps-style-ok | --ps-style-cancel
     /// Flags run in the order given.
     static func styles(_ a: [String], session: DocumentSession) async {
         guard let doc = session.active else { return }
@@ -524,6 +526,20 @@ extension PSHarness {
         if let arg = sheet {
             if arg == "blending" { doc.openLayerStyle(blending: true) } else { doc.openLayerStyle(arg.flatMap(LayerStyleKind.named)) }
             try? await Task.sleep(for: .milliseconds(800))
+            if let e = LayerStyleSheet.current {
+                // drive the open dialog: edit the shown style, then OK or Cancel
+                for kv in values(a, "--ps-style-edit") {
+                    if case .style(let i) = e.pane, let st = try? LayerStyleParams.apply(try LayerStyleParams.pairs([kv]), to: e.styles[i]) { e.setStyle(i, st) }
+                }
+                if let ang = value(a, "--ps-style-edit-light").flatMap(Double.init) { e.setLight(angle: ang) }
+                try? await Task.sleep(for: .milliseconds(300))
+                if a.contains("--ps-style-ok") || a.contains("--ps-style-cancel") {
+                    if a.contains("--ps-style-ok") { e.ok() } else { e.cancel() }
+                    session.sheet = nil
+                    try? await Task.sleep(for: .milliseconds(300))
+                    print("ps-styles: dialog", a.contains("--ps-style-ok") ? "OK" : "Cancel", "history:", doc.historyLabels)
+                }
+            }
         }
         for l in doc.document.allLayers where !l.styles.isEmpty || l.blendIf != nil {
             print("ps-styles:", l.name, l.styles.map { "\($0.kind.rawValue)\($0.enabled ? "" : "(off)")" }, l.blendIf == nil ? "" : "blendIf")

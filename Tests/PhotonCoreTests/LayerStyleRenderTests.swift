@@ -190,6 +190,19 @@ struct LayerStyleRenderTests {
         #expect(near(px(out, 20, 20), (0, 0, 0, 255)), "not over the content")
     }
 
+    @Test func wideGlowFallsToNothingAtItsSize() throws {
+        // a glow wider than the flood's first step, its region well inside the canvas
+        var sq = try square(size: 20, at: 100)                          // 90…110 on 200×200
+        var g = StyleGlow()
+        g.blend = .normal; g.opacity = 1; g.color = RGB(0, 0, 0); g.size = 40; g.technique = .precise
+        sq.styles = [.outerGlow(g)]
+        let out = renderer.render(doc([solid(1, 1, 1), sq], 200, 200), scale: 1)
+        // 20 px out: about half; 36 px out: almost nothing; 45 px out: nothing
+        #expect(abs(px(out, 100, 69).0 - 128) < 30, "\(px(out, 100, 69))")
+        #expect(px(out, 100, 53).0 > 225, "\(px(out, 100, 53))")
+        #expect(near(px(out, 100, 44), (255, 255, 255, 255)), "\(px(out, 100, 44))")
+    }
+
     @Test func innerGlowFromTheEdgeOrTheCentre() throws {
         var sq = try square(size: 20)                                   // 10…30
         var g = StyleGlow()

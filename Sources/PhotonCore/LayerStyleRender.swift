@@ -38,6 +38,39 @@ enum FXKernels {
         if (pillow > 0.5) { v = abs(2.0 * v - 1.0); }
         return float4(clamp(v * k + b, 0.0, 1.0));
     }
+    // Jump flooding (distance fields) for grows, shrinks and linear fall-offs.
+    [[stitchable]] float4 fxJFAInit(coreimage::sample_t s, float inside) {
+        bool seed = inside > 0.5 ? s.a < 0.5 : s.a >= 0.5;
+        return seed ? float4(0.0, 0.0, 1.0, 1.0) : float4(0.0, 0.0, 0.0, 1.0);
+    }
+    [[stitchable]] float4 fxJFAStep(coreimage::sampler m, float step, coreimage::destination dest) {
+        float2 p = dest.coord();
+        float best = 1e12; float2 bo = float2(0.0); float found = 0.0;
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                float2 q = p + float2(float(i), float(j)) * step;
+                float4 v = m.sample(m.transform(q));
+                if (v.z > 0.5) {
+                    float2 o = q + v.xy - p;
+                    float d = dot(o, o);
+                    if (d < best) { best = d; bo = o; found = 1.0; }
+                }
+            }
+        }
+        return float4(bo, found, 1.0);
+    }
+    // From a distance field f over content m: mode 0 grow by r, 1 shrink by r, 2 outward linear
+    // fall-off over r (1 at the edge), 3 inward rise over r (0 at the edge).
+    [[stitchable]] float4 fxJFAShape(coreimage::sample_t f, coreimage::sample_t m, float r, float mode) {
+        float d = f.z > 0.5 ? length(f.xy) : 1e6;
+        int md = int(mode + 0.5);
+        float v;
+        if (md == 0) { v = max(clamp(r - d + 1.0, 0.0, 1.0), m.a); }
+        else if (md == 1) { v = min(clamp(d - r, 0.0, 1.0), m.a); }
+        else if (md == 2) { v = max(clamp(1.0 - (d - 0.5) / r, 0.0, 1.0), m.a); }
+        else { v = min(clamp((d - 0.5) / r, 0.0, 1.0), m.a); }
+        return float4(clamp(v, 0.0, 1.0));
+    }
     [[stitchable]] float4 fxRange(coreimage::sample_t m, float g) { return float4(pow(clamp(m.a, 0.0, 1.0), g)); }
     [[stitchable]] float4 fxNoise(coreimage::sample_t m, coreimage::sample_t n, float amount) {
         return float4(clamp(m.a * (1.0 - amount * n.r), 0.0, 1.0));
@@ -164,11 +197,11 @@ extension DocumentRenderPass {
         }
 
         let box = styleBox(l)
-        let alpha = FXKernels.apply("fxAlpha", fp, [masked.cropped(to: fp)])
         for st in active.sorted(by: { $0.kind.stackOrder < $1.kind.stackOrder }) {
             let roi = fp.insetBy(dx: -CGFloat(st.reach) * s - 2, dy: -CGFloat(st.reach) * s - 2).intersection(canvas).integral
             guard !roi.isEmpty else { continue }
-            let A = alpha.cropped(to: roi)
+            // over the whole region (not just the content's bounds), so grows have room to grow
+            let A = FXKernels.apply("fxAlpha", roi, [masked.cropped(to: fp)])
             var key: NSString?
             if let alphaKey {
                 var h = Hasher()
@@ -331,39 +364,39 @@ extension DocumentRenderPass {
     /// linearly to 0 at `length` away from it.
     private func ramp(_ m: CIImage, length: Double, outward: Bool, roi: CGRect) -> CIImage {
         guard length > 0.5 else { return m }
-        let n = Int(min(8, max(2, (length / 2).rounded())))
-        var sum: CIImage?
-        for i in 1...n {
-            let step = morph(m, length * Double(i) / Double(n), max: outward, roi: roi)
-            sum = sum.map { FXKernels.apply("fxAdd", roi, [$0, step]) } ?? step
-        }
-        var out = FXKernels.apply("fxRemap", roi, [sum!, 1.0 / Double(n), 0.0, 0.0])
-        let soft = length / Double(n) / 2
-        if soft > 0.3 { out = out.applyingGaussianBlur(sigma: soft).cropped(to: roi) }
-        return out
+        let field = distance(m, inside: !outward, reach: length + 2, roi: roi)
+        return FXKernels.apply("fxJFAShape", roi, [field, m, length, outward ? 2.0 : 3.0])
     }
 
-    /// Circular grow (max) or shrink (min) by `r` px, sub-pixel by mixing the two nearest whole
-    /// radii. Outside `roi` counts as empty (a layer that fills the canvas shrinks from its edges,
-    /// as in Photoshop).
+    /// Circular grow or shrink by `r` px, smooth and anti-aliased: from a distance field (jump
+    /// flooding), so it's exact at any radius. Outside `roi` counts as empty.
     func morph(_ m: CIImage, _ r: Double, max grow: Bool, roi: CGRect) -> CIImage {
         guard r > 0.01 else { return m }
-        func whole(_ n: Int) -> CIImage {
-            var out = m
-            var left = n
-            while left > 0 {
-                let step = min(left, 40)
-                out = out
-                    .applyingFilter(grow ? "CIMorphologyMaximum" : "CIMorphologyMinimum", parameters: [kCIInputRadiusKey: step])
-                    .cropped(to: roi)
-                left -= step
-            }
-            return out.cropped(to: roi)
+        let field = distance(m, inside: !grow, reach: r + 2, roi: roi)
+        return FXKernels.apply("fxJFAShape", roi, [field, m, r, grow ? 0.0 : 1.0])
+    }
+
+    /// Jump flooding: each pixel's offset to the nearest pixel at least half covered by `m`
+    /// (`inside`: the nearest one less than half covered), for distances up to `reach`.
+    /// (offset x, offset y, found, 1) in pixels.
+    func distance(_ m: CIImage, inside: Bool, reach: Double, roi: CGRect) -> CIImage {
+        // worked out over a padded box at the origin: samples past an image's edge read its edge
+        // pixels, so the flood needs room around the region
+        let pad = CGFloat(reach).rounded(.up) * 2
+        let o = CGAffineTransform(translationX: -roi.minX + pad, y: -roi.minY + pad)
+        let box = CGRect(origin: .zero, size: CGSize(width: roi.width + 2 * pad, height: roi.height + 2 * pad))
+        var f = FXKernels.apply("fxJFAInit", box, [m.transformed(by: o), inside ? 1.0 : 0.0])
+        var step = 1.0
+        while step * 2 < reach { step *= 2 }
+        let k = FXKernels.kernel("fxJFAStep")
+        var steps: [Double] = []
+        while step >= 1 { steps.append(step); step /= 2 }
+        steps.append(1)                                   // JFA+1: mends the odd wrong pick
+        for st in steps {
+            let src = f
+            f = k.apply(extent: box, roiCallback: { _, r in r.insetBy(dx: -CGFloat(st), dy: -CGFloat(st)) }, arguments: [src, st]) ?? f
         }
-        let lo = Int(r.rounded(.down)), t = r - Double(lo)
-        if t < 0.02 { return whole(lo) }
-        if t > 0.98 { return whole(lo + 1) }
-        return FXKernels.apply("fxLerp", roi, [whole(lo), whole(lo + 1), t])
+        return f.transformed(by: o.inverted()).cropped(to: roi)
     }
 
     private func noise(_ m: CIImage, _ amount: Double, _ roi: CGRect) -> CIImage {

@@ -176,16 +176,18 @@ struct FXGradientPicker: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            swatch.frame(width: 150, height: 18)
             Menu {
                 ForEach(Self.presets, id: \.name) { p in
                     Button(p.name) { gradient.stops = p.stops; gradient.opacities = p.opacities }
                 }
             } label: {
-                swatch.frame(width: 150, height: 18)
+                Image(systemName: "chevron.down")
             }
             .menuStyle(.borderlessButton)
-            .menuIndicator(.visible)
+            .menuIndicator(.hidden)
             .fixedSize()
+            .help("Gradient presets")
             FXColorWell(color: stop(0))
             FXColorWell(color: stop(gradient.stops.count - 1))
         }
