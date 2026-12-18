@@ -239,7 +239,7 @@ struct PSValueField: View {
                         text = format(v)
                         if v != value { value = v }
                     }
-                if !unit.isEmpty { Text(unit).foregroundStyle(.secondary) }
+                if !unit.isEmpty { Text(unit).foregroundStyle(.secondary).padding(.leading, unit == "%" ? -3 : 0) }
                 Button { open.toggle() } label: {
                     Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(.secondary)
                         .frame(width: 10, height: 18).contentShape(Rectangle())

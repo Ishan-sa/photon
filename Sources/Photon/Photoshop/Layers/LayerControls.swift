@@ -60,7 +60,6 @@ struct ScrubbyField: View {
                 .padding(.horizontal, 3).padding(.vertical, 1)
                 .background(Color(white: 0.13), in: RoundedRectangle(cornerRadius: 3))
                 .onSubmit { submit() }
-                .onExitCommand { text = format(value); focused = false }
                 .onChange(of: focused) { _, f in if !f { submit() } }
                 .psArrowSteps(focused: focused) { up, shift in arrow(up: up, shift: shift) }
             if !suffix.isEmpty { Text(suffix).font(.caption).foregroundStyle(.secondary) }

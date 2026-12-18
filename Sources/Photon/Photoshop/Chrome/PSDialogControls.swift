@@ -13,8 +13,8 @@ import SwiftUI
 /// Whether ⌥ is down, kept live while a dialog is on screen.
 @MainActor @Observable final class PSOptionKeyWatcher {
     private(set) var down = false
-    /// The harness holds ⌥ down without a keyboard (nil: the real key).
-    static var harnessDown: Bool?
+    /// The harness holds ⌥ down without a keyboard (PHOTON_HARNESS_OPTION=1; nil: the real key).
+    static var harnessDown: Bool? = ProcessInfo.processInfo.environment["PHOTON_HARNESS_OPTION"].map { $0 == "1" }
     @ObservationIgnored private var monitor: Any?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
