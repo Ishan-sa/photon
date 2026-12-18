@@ -132,13 +132,15 @@ fileprivate extension RGB {
     var pickerColor: Color { Color(.sRGB, red: r, green: g, blue: b) }
 }
 
+/// Cancel (⌥: Reset, which puts the sheet's values back as it opened) and OK.
 private struct SheetButtons: View {
+    let reset: () -> Void
     let ok: () -> Void
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         HStack {
             Spacer()
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            PSCancelButton(cancel: { dismiss() }, reset: reset)
             Button("OK") { ok(); dismiss() }.keyboardShortcut(.defaultAction)
         }
     }
@@ -158,6 +160,7 @@ struct FillSheet: View {
     @State private var color: Color = .black
     @State private var opacity: Double = 100
     @State private var preserve = false
+    @State private var openingColor: Color = .black
 
     /// Preserve Transparency: available on pixel layers; forced on when the layer's transparent
     /// pixels are locked (as Photoshop greys it, checked).
@@ -186,7 +189,9 @@ struct FillSheet: View {
                 .help(layerLocked ? "The layer's transparent pixels are locked" : "Fill only where the layer already has pixels, keeping its transparency")
             Text(doc.selection == nil ? "Fills the whole layer (nothing is selected)." : "Fills the selection.")
                 .font(.caption).foregroundStyle(.secondary)
-            SheetButtons {
+            SheetButtons(reset: {
+                contents = .foreground; color = openingColor; opacity = 100; preserve = false
+            }) {
                 let keep = preserve && canPreserve                 // the layer's own lock applies anyway
                 if contents == .pattern {
                     doc.fillSelection(pattern: PatternUI.shared.fillPattern, opacity: opacity / 100, preserveTransparency: keep); return
@@ -205,7 +210,7 @@ struct FillSheet: View {
         }
         .padding(20)
         .frame(width: 360)
-        .onAppear { color = s.foreground.pickerColor }
+        .onAppear { color = s.foreground.pickerColor; openingColor = color }
     }
 }
 
@@ -216,6 +221,7 @@ struct StrokeSheet: View {
     @State private var color: Color = .black
     @State private var location: StrokeAlignment = .center
     @State private var opacity: Double = 100
+    @State private var openingColor: Color = .black
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -239,14 +245,16 @@ struct StrokeSheet: View {
                 Text("\(Int(opacity))%").monospacedDigit().frame(width: 40, alignment: .trailing)
             }
             Text("Strokes onto the active pixel layer, or a new one.").font(.caption).foregroundStyle(.secondary)
-            SheetButtons {
+            SheetButtons(reset: {
+                width = 3; color = openingColor; location = .center; opacity = 100
+            }) {
                 doc.strokeSelection(width: max(1, width), color: RGB(picked: color), alignment: location, opacity: opacity / 100)
             }
             .disabled(doc.selection == nil)
         }
         .padding(20)
         .frame(width: 380)
-        .onAppear { color = DocumentSession.shared.foreground.pickerColor }
+        .onAppear { color = DocumentSession.shared.foreground.pickerColor; openingColor = color }
     }
 }
 
@@ -254,14 +262,15 @@ struct StrokeSheet: View {
 struct SaveSelectionSheet: View {
     let doc: DocumentModel
     @State private var name = ""
+    @State private var opening = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Save Selection").font(.headline)
             TextField("Name", text: $name).textFieldStyle(.roundedBorder).frame(width: 280)
-            SheetButtons { doc.saveSelection(name: name) }
+            SheetButtons(reset: { name = opening }) { doc.saveSelection(name: name) }
         }
         .padding(20)
-        .onAppear { name = "Alpha \(doc.document.savedSelections.count + 1)" }
+        .onAppear { name = "Alpha \(doc.document.savedSelections.count + 1)"; opening = name }
     }
 }
 
@@ -271,6 +280,7 @@ struct LoadSelectionSheet: View {
     @State private var chosen: UUID?
     @State private var op: SelectionOp = .replace
     @State private var invert = false
+    @State private var openingChannel: UUID?
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Load Selection").font(.headline)
@@ -287,13 +297,13 @@ struct LoadSelectionSheet: View {
             }
             .pickerStyle(.radioGroup)
             .disabled(doc.selection == nil)
-            SheetButtons {
+            SheetButtons(reset: { chosen = openingChannel; op = .replace; invert = false }) {
                 guard let id = chosen, let s = doc.document.savedSelections.first(where: { $0.id == id }) else { return }
                 doc.setSelection(invert ? DocumentSelection.inverse(s.mask) : s.mask, op: doc.selection == nil ? .replace : op, label: "Load Selection")
             }
             .disabled(chosen == nil)
         }
         .padding(20)
-        .onAppear { chosen = doc.document.savedSelections.last?.id }
+        .onAppear { chosen = doc.document.savedSelections.last?.id; openingChannel = chosen }
     }
 }
