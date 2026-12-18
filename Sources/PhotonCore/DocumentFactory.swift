@@ -63,12 +63,20 @@ public enum DocumentFactory {
         let w = max(1, Int(out.width.rounded())), h = max(1, Int(out.height.rounded()))
         let assetID = try package.addAsset(copying: photo)
         try copyFills(of: settings, photo: photo, into: package)
-        let canvas = DocCanvas(width: w, height: h, ppi: ppi(of: src) ?? 300)
+        let canvas = DocCanvas(width: w, height: h, ppi: ppi(of: src) ?? 300, colorSpace: colorSpace(for: src))
         var layer = DocLayer(.image(ImageContent(assetID: assetID, originalName: photo.lastPathComponent, settings: settings,
                                                  pixelWidth: w, pixelHeight: h, transform: .centred(in: canvas))),
                              name: backgroundName)
         lockAsBackground(&layer)
         return PhotonDocument(canvas: canvas, layers: [layer], source: VirtualCopy.master(of: photo).path)
+    }
+
+    /// The working space for a document made from a photo: Display P3 (the widest Photon has)
+    /// for a RAW or a wide-gamut file, so colours the camera caught aren't clipped to sRGB the
+    /// way an sRGB document would; sRGB for an ordinary sRGB file.
+    static func colorSpace(for src: SourceImage) -> DocColorSpace {
+        if src.asShotWhiteBalance != nil { return .displayP3 }            // RAW
+        return src.colorSpace.isWideGamutRGB ? .displayP3 : .sRGB
     }
 
     /// Place Embedded: an image layer for `file`, embedded into `package`, fitted inside the canvas

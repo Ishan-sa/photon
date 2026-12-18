@@ -55,6 +55,7 @@ struct DocumentFactoryTests {
         let p = package()
         let doc = try DocumentFactory.fromPhoto(src, settings: s, into: p)
         #expect(doc.canvas.width == 120 && doc.canvas.height == 80)
+        #expect(doc.canvas.colorSpace == .sRGB)            // an sRGB JPEG stays sRGB; RAWs get Display P3
         #expect(doc.source == src.path)
         #expect(doc.layers.count == 1)
         let l = doc.layers[0]

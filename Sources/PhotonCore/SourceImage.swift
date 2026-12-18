@@ -84,7 +84,9 @@ public final class SourceImage: @unchecked Sendable {
         let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         if let f = raw {
             f.scaleFactor = Float(scale)
-            f.isDraftModeEnabled = maxDimension != nil
+            // Draft mode demosaics at half size: only when the output is half size or smaller, or a
+            // zoomed-out view (e.g. Compose at 71%) comes out softer than the photo really is.
+            f.isDraftModeEnabled = maxDimension != nil && scale <= 0.5
             f.boostAmount = RAWDefaults.boostAmount
             if f.isLocalToneMapSupported { f.localToneMapAmount = RAWDefaults.localToneMapAmount }
             if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensProfile }
