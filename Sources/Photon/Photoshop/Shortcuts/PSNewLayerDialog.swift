@@ -86,6 +86,7 @@ import SwiftUI
 
 struct PSNewGroupView: View {
     @State var values: PSNewGroupDialog.Values
+    @State private var opening: PSNewGroupDialog.Values?
     let close: () -> Void
     let ok: (PSNewGroupDialog.Values) -> Void
 
@@ -123,11 +124,12 @@ struct PSNewGroupView: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { close() }
+                PSCancelButton(cancel: close, reset: { if let o = opening { values = o } })
                 Button("OK") { ok(values); close() }.keyboardShortcut(.defaultAction)
             }
         }
         .frame(width: 440)
+        .onAppear { if opening == nil { opening = values } }
     }
 }
 
