@@ -557,6 +557,11 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         }
         if session.spaceHand || navTool == .hand {
             if e.clickCount == 2, navTool == .hand { doc.fitOnScreen(); return }
+            // the Hand tool lends ⌘ / ⌥ to the Zoom tool (click in / out, drag to scrub)
+            if navTool == .hand, !session.spaceHand, f.contains(.command) != f.contains(.option) {
+                drag = .zoom(start: doc.effectiveZoom, from: p, scrubbed: false)
+                return
+            }
             // Photoshop's Bird's Eye View: hold H and press — the whole image, a frame for the
             // view; let go of the button and the view zooms back in where the frame was
             if !session.spaceHand, session.tool == .hand, session.spring.hold?.borrowed == .hand,
@@ -809,6 +814,14 @@ final class DocCanvasNSView: NSView, PSCursorClient {
                                                         : (doc.effectiveZoom >= DocumentModel.maxZoom - 1e-6 ? .limit : .zoomIn)))
         }
         let transforming = doc.transformState.isActive
+        if !transforming, session.tool == .hand, c.modifiers.contains(.command) != c.modifiers.contains(.option) {
+            var z = c                                                    // Hand + ⌘ / ⌥: Zoom in / out
+            z.modifiers.remove(.command)
+            return z.standard(.zoom) { i in
+                i.zoomAtMax = doc.effectiveZoom >= DocumentModel.maxZoom - 1e-6
+                i.zoomAtMin = doc.effectiveZoom <= DocumentModel.zoomSteps[0] + 1e-6
+            }
+        }
         if !transforming, [.hand, .zoom, .rotateView].contains(session.tool) {
             return c.standard(session.tool) { i in
                 i.zoomAtMax = doc.effectiveZoom >= DocumentModel.maxZoom - 1e-6

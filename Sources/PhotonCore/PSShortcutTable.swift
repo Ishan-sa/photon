@@ -217,6 +217,8 @@ public enum PSShortcutTable {
         e("tool.spaceReposition", "Tools", "Move a marquee or shape while drawing it", [], row: "Space while dragging", dispatched: false, .new),
         e("tool.shiftAxisPaint", "Tools", "Paint a horizontal or vertical line", [], row: "⇧-drag (painting tools)", dispatched: false, .new,
           "The axis the drag sets off along; ⇧-click still draws a straight line from the last point."),
+        e("tool.handZoom", "Tools", "Zoom from the Hand tool", [], row: "⌘-click / ⌥-click (Hand tool)", dispatched: false, .new,
+          "Zoom in / out; drag to scrub."),
         e("tool.commandMove", "Tools", "Temporary Move Tool", [], row: "Hold ⌘", dispatched: false, .new,
           "With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy)."),
     ]

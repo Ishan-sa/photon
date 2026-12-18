@@ -345,6 +345,11 @@ extension PSHarness {
         await PSHarness.press("h", phase: "up")
         check("H (released)", "back to the Brush", session.tool == .brush)
         doc.fitOnScreen()
+        // the Hand tool's ⌘ / ⌥: the Zoom tool's cursors
+        session.tool = .hand
+        let hz = DocCanvasNSView.cursor(doc: doc, session: session, context: CanvasCursorContext(modifiers: .command))
+        let ho = DocCanvasNSView.cursor(doc: doc, session: session, context: CanvasCursorContext(modifiers: .option))
+        check("⌘ / ⌥ (Hand)", "zoom in / out cursors", hz === PSCursors.cursor(.zoom(.zoomIn)) && ho === PSCursors.cursor(.zoom(.zoomOut)))
         // X with the Crop tool: the box turns portrait ↔ landscape (not the colours)
         session.tool = .crop
         doc.cropState.box = TransformBox(rect: CGRect(x: 0, y: 0, width: 300, height: 200))

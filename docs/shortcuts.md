@@ -172,6 +172,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | X (Crop tool) | Swap the crop box portrait / landscape |
 | Space while dragging | Move a marquee or shape while drawing it |
 | ⇧-drag (painting tools) | Paint a horizontal or vertical line |
+| ⌘-click / ⌥-click (Hand tool) | Zoom in / out |
 | Hold ⌘ | Temporary Move tool from the painting tools, gradient and paint bucket (⌘⌥ drags a copy) |
 
 ### File
