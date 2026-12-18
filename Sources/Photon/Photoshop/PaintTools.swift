@@ -221,6 +221,7 @@ final class PaintToolHandler: CanvasToolHandler {
         if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
         pressures = points.map { _ in pressureOn ? e.pressure : 1 }
         brush = e.point
+        strokeStart = e.point; axis = nil
         let locked = doc.document.layer(id)?.locks.transparency == true
         // the preview overlay can't show these exactly: paint the real stroke, live
         let live = erasing || locked || brushMode(doc: doc, session: session) != .normal || eraserMode(session) == .block
@@ -275,7 +276,25 @@ final class PaintToolHandler: CanvasToolHandler {
                                square: block, pressure: ps.pressure)
     }
 
+    /// Where the stroke began, and the axis ⇧ locked it to (Photoshop: ⇧-drag paints a
+    /// horizontal or vertical line, whichever way the drag set off).
+    private var strokeStart: CGPoint = .zero
+    private var axis: Axis?
+    private enum Axis { case horizontal, vertical }
+
     private func dragStroke(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        var e = e
+        if e.modifiers.contains(.shift) {
+            let dx = e.point.x - strokeStart.x, dy = e.point.y - strokeStart.y
+            if axis == nil, hypot(dx, dy) * max(doc.viewScale, 1e-3) >= 4 { axis = abs(dx) >= abs(dy) ? .horizontal : .vertical }
+            switch axis {
+            case .horizontal: e.point.y = strokeStart.y
+            case .vertical: e.point.x = strokeStart.x
+            case nil: return
+            }
+        } else {
+            axis = nil
+        }
         // smoothing: the brush follows the pointer on a string (Photoshop's pulled-string mode)
         let string = PaintSettings.shared.smoothing / 100 * 60 / max(doc.viewScale, 1e-3)
         let dx = e.point.x - brush.x, dy = e.point.y - brush.y, d = hypot(dx, dy)

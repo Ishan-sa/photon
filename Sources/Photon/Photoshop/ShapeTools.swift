@@ -23,6 +23,8 @@ final class ShapeToolHandler: CanvasToolHandler {
     private var tool: PSTool = .rectangle
     private var start: CGPoint = .zero
     private var downView: CGPoint = .zero
+    /// Space held mid-drag: the shape moves with the pointer instead of growing (Photoshop).
+    private var spaceFrom: CGPoint?
     private var pressed = false
     private var started = false
     private var layerID: UUID?
@@ -33,7 +35,7 @@ final class ShapeToolHandler: CanvasToolHandler {
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         let o = ShapeOptions.shared
         tool = session.tool
-        start = e.point; downView = e.viewPoint
+        start = e.point; downView = e.viewPoint; spaceFrom = nil
         pressed = true; started = false; layerID = nil; base = nil; before = nil
         switch o.mode {
         case .path: target = .path
@@ -55,6 +57,12 @@ final class ShapeToolHandler: CanvasToolHandler {
         if !started {
             guard hypot(e.viewPoint.x - downView.x, e.viewPoint.y - downView.y) >= 3 else { return }
             started = true
+        }
+        if session.spaceHand {
+            if let from = spaceFrom { start.x += e.point.x - from.x; start.y += e.point.y - from.y }
+            spaceFrom = e.point
+        } else {
+            spaceFrom = nil
         }
         let g = Self.geometry(tool, from: start, to: e.point, shift: e.modifiers.contains(.shift),
                               option: e.modifiers.contains(.option), options: .shared)

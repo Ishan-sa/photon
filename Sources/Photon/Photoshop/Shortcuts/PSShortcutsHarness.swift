@@ -345,6 +345,14 @@ extension PSHarness {
         await PSHarness.press("h", phase: "up")
         check("H (released)", "back to the Brush", session.tool == .brush)
         doc.fitOnScreen()
+        // X with the Crop tool: the box turns portrait ↔ landscape (not the colours)
+        session.tool = .crop
+        doc.cropState.box = TransformBox(rect: CGRect(x: 0, y: 0, width: 300, height: 200))
+        let fg = session.foreground
+        await press("x")
+        let b = doc.cropState.box
+        check("X (Crop)", "crop box turns portrait", b?.width == 200 && b?.height == 300 && session.foreground == fg)
+        doc.cancelCrop()
         session.tool = .move
     }
 

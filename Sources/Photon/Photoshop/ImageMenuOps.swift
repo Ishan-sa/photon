@@ -71,6 +71,12 @@ final class PSCropToolHandler: CanvasToolHandler {
         switch event.keyCode {
         case 36, 76: guard doc.cropState.isActive else { return false }; doc.commitCrop(); return true
         case 53: guard doc.cropState.isActive else { return false }; doc.cancelCrop(); return true
+        case 7 where event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty:
+            // X: Photoshop swaps the crop box between landscape and portrait, about its centre
+            guard var b = doc.cropState.box else { return false }
+            swap(&b.width, &b.height)
+            doc.cropState.box = b
+            return true
         default:
             guard var b = doc.cropState.box, let (dx, dy) = arrowDelta(event) else { return false }
             b = b.moved(by: CGPoint(x: dx, y: dy))
