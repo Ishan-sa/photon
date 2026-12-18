@@ -1,0 +1,61 @@
+import Foundation
+import Testing
+@testable import PhotonAgent
+@testable import PhotonCore
+
+/// The Layers-panel gestures that are document operations: ⌘-click New Layer (add-layer --below)
+/// and ⌥-drag a row (duplicate with a place).
+@Suite struct DocLayerPanelToolsTests {
+    init() { _ = Sandbox.ready }
+
+    func cli(_ argv: [String]) async throws -> JSON {
+        let (tool, args) = try CLI.parse(argv)
+        return try await tool.call(args).json
+    }
+
+    func newDoc() async throws -> URL {
+        let url = Sandbox.dir().appendingPathComponent("t.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "200", "--height", "100", "--background", "transparent"])
+        let pkg = DocumentPackage(directory: url)
+        var doc = try pkg.read()
+        doc.layers = []
+        try pkg.write(doc)
+        for c in ["#111111", "#222222", "#333333"] { _ = try await cli(["doc", "add-layer", url.path, "--fill", c]) }
+        return url
+    }
+
+    func read(_ url: URL) throws -> PhotonDocument { try DocumentPackage(directory: url).read() }
+    func names(_ url: URL) throws -> [String] { DocOperations.rows(try read(url)).map(\.layer.name) }
+
+    @Test func addLayerBelow() async throws {
+        let url = try await newDoc()
+        _ = try await cli(["doc", "add-layer", url.path, "--paint", "--below", "Color Fill 2"])
+        #expect(try names(url) == ["Color Fill 3", "Color Fill 2", "Layer 1", "Color Fill 1"])
+        // under a clipped layer it joins the clipping mask
+        _ = try await cli(["doc", "set", url.path, "Color Fill 3", "clipped=true"])
+        _ = try await cli(["doc", "add-layer", url.path, "--paint", "--name", "Inside", "--below", "Color Fill 3"])
+        let doc = try read(url)
+        #expect(doc.allLayers.first { $0.name == "Inside" }?.clipped == true)
+        await #expect(throws: AgentError.self) {
+            try await cli(["doc", "add-layer", url.path, "--paint", "--below", "#1", "--above", "#2"])
+        }
+    }
+
+    @Test func duplicateToAPlace() async throws {
+        let url = try await newDoc()
+        _ = try await cli(["doc", "duplicate-layer", url.path, "Color Fill 3", "--below", "Color Fill 1"])
+        #expect(try names(url) == ["Color Fill 3", "Color Fill 2", "Color Fill 1", "Color Fill 3 copy"])
+        _ = try await cli(["doc", "group", url.path, "Color Fill 2", "--name", "G"])
+        let r = try await Sandbox.call("photon_doc_arrange", ["doc": .string(url.path), "action": "duplicate", "layers": ["Color Fill 1"],
+                                                              "into": "G", "bottom": true])
+        #expect(r["duplicated"]?.array?.count == 1)
+        #expect(try names(url) == ["Color Fill 3", "G", "Color Fill 2", "Color Fill 1 copy", "Color Fill 1", "Color Fill 3 copy"])
+        // just above itself is a plain copy; into itself is refused
+        _ = try await cli(["doc", "duplicate-layer", url.path, "Color Fill 2", "--above", "Color Fill 2"])
+        #expect(try names(url).prefix(4) == ["Color Fill 3", "G", "Color Fill 2 copy", "Color Fill 2"])
+        await #expect(throws: AgentError.self) { try await cli(["doc", "duplicate-layer", url.path, "G", "--into", "G"]) }
+        // without a place: ⌘J, just above
+        _ = try await cli(["doc", "duplicate-layer", url.path, "Color Fill 3"])
+        #expect(try names(url).prefix(2) == ["Color Fill 3 copy 2", "Color Fill 3"])
+    }
+}

@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 176 — works 104, fixed 13, new feature 58, not applicable 1
+Rows: 187 — works 105, fixed 14, new feature 67, not applicable 1
 
 ## Tools
 
@@ -157,6 +157,17 @@ Rows: 176 — works 104, fixed 13, new feature 58, not applicable 1
 | Drag fx icon / Effects row to a layer | Move Effects | works |  |
 | ⌥-drag fx icon / Effects row to a layer | Copy Effects | works |  |
 | Drag / ⌥-drag one effect row to a layer | Move / Copy One Effect | works |  |
+| Drag down the eye column | Show/Hide Layers in One Stroke | new feature | Each row passed takes the state the first eye set; one History step for the stroke. |
+| ⌥-click New Layer | New Layer Dialog | new feature | ⌥⌘-click: the dialog, then the layer goes below the active one. |
+| ⌘-click New Layer | New Layer Below | new feature | Under a clipped layer it joins the clipping mask; never under the Background. |
+| ⌥-click New Group | New Group Dialog | new feature | Name, Color, Mode (Pass Through) and Opacity. |
+| ⌥-click Trash / drag layers to Trash | Delete Without Asking | new feature | A plain Trash click now asks “Delete the layer …?” (Don't show again), or Group and Contents / Group Only for a group. The Delete key never asks. |
+| ⌥-drag a layer | Duplicate Layer by Dragging | new feature | The ⌥ state at the drop decides; plain drag still reorders. |
+| ⌥-click group triangle | Expand/Collapse Nested Groups | new feature |  |
+| ⌘-click group triangle | Expand/Collapse All Groups | new feature |  |
+| ⌥-click fx triangle | Expand/Collapse All Effects | new feature |  |
+| Double-click thumbnail / empty area | Layer Style / Layer Settings | fixed | Adjustment layers and the Background used to beep: adjustment and fill layers now show their settings (Pattern: Pattern Fill), the Background becomes a layer. |
+| Double-click layer name | Rename Layer | works |  |
 
 ## Select
 

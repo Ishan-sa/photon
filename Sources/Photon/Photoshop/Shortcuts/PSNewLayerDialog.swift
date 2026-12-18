@@ -3,6 +3,8 @@ import PhotonCore
 import SwiftUI
 
 /// Layer ▸ New ▸ Layer… (⇧⌘N): Photoshop's New Layer dialog. ⌥⇧⌘N makes the layer without it.
+/// ⌥-click on the Layers panel's New Layer button opens it too; ⌥⌘-click puts the layer below
+/// the active one.
 @MainActor enum PSNewLayerDialog {
     /// The values the dialog makes a layer from (also used by the harness).
     struct Values: Equatable {
@@ -13,19 +15,20 @@ import SwiftUI
         var opacity: Double = 100
     }
 
-    static func present(_ doc: DocumentModel) {
+    static func present(_ doc: DocumentModel, below: Bool = false) {
         let v = Values(name: doc.document.nextLayerName())
         PSDialog.present { close in
             closeCurrent = { close(); closeCurrent = nil }
-            return PSNewLayerView(values: v, close: { closeCurrent?() }) { make($0, in: doc) }
+            return PSNewLayerView(values: v, close: { closeCurrent?() }) { make($0, in: doc, below: below) }
         }
     }
 
     /// Closes the open dialog (Cancel), if there is one.
     static var closeCurrent: (() -> Void)?
 
-    /// An empty pixel layer above the active one with these settings; one History step.
-    static func make(_ v: Values, in doc: DocumentModel) {
+    /// An empty pixel layer above the active one (`below`: under it) with these settings; one
+    /// History step.
+    static func make(_ v: Values, in doc: DocumentModel, below: Bool = false) {
         let active = doc.activeLayerID
         var newID: UUID?
         doc.change(label: "New Layer") { d in
@@ -36,9 +39,95 @@ import SwiftUI
             l.blend = v.mode
             l.opacity = min(max(v.opacity, 0), 100) / 100
             l.clipped = v.clipToPrevious
-            newID = DocumentLayerOps.insertNew(l, active: active, in: &d)
+            newID = below ? DocumentLayerOps.insertNewBelow(l, active: active, in: &d) : DocumentLayerOps.insertNew(l, active: active, in: &d)
         }
         if let newID { doc.select([newID]); doc.targetsMask = false }
+    }
+}
+
+/// ⌥-click on the Layers panel's New Group button: Photoshop's New Group dialog (Name, Color,
+/// Mode with Pass Through, Opacity).
+@MainActor enum PSNewGroupDialog {
+    struct Values: Equatable {
+        var name: String
+        var color: LayerColorLabel = .none
+        /// nil = Pass Through (a new group's default).
+        var mode: PhotonCore.BlendMode?
+        var opacity: Double = 100
+    }
+
+    static func present(_ doc: DocumentModel) {
+        let v = Values(name: DocumentLayerOps.numberedName("Group", in: doc.document))
+        PSDialog.present { close in
+            closeCurrent = { close(); closeCurrent = nil }
+            return PSNewGroupView(values: v, close: { closeCurrent?() }) { make($0, in: doc) }
+        }
+    }
+
+    static var closeCurrent: (() -> Void)?
+
+    /// An empty group above the active layer (inside an active group) with these settings.
+    static func make(_ v: Values, in doc: DocumentModel) {
+        let active = doc.activeLayerID
+        var newID: UUID?
+        doc.change(label: "New Group") { d in
+            var g = DocumentLayerOps.makeGroup(in: d)
+            let n = v.name.trimmingCharacters(in: .whitespaces)
+            if !n.isEmpty { g.name = n }
+            g.colorLabel = v.color
+            if case .group(var c) = g.content { c.passThrough = v.mode == nil; g.content = .group(c) }
+            if let m = v.mode { g.blend = m }
+            g.opacity = min(max(v.opacity, 0), 100) / 100
+            newID = DocumentLayerOps.insertNew(g, active: active, in: &d)
+        }
+        if let newID { doc.select([newID]); doc.targetsMask = false }
+    }
+}
+
+struct PSNewGroupView: View {
+    @State var values: PSNewGroupDialog.Values
+    let close: () -> Void
+    let ok: (PSNewGroupDialog.Values) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("New Group").font(.headline)
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
+                GridRow {
+                    Text("Name:").gridColumnAlignment(.trailing)
+                    TextField("Name", text: $values.name).textFieldStyle(.roundedBorder).frame(width: 240)
+                }
+                GridRow {
+                    Text("Color:")
+                    Picker("", selection: $values.color) {
+                        ForEach(LayerColorLabel.allCases, id: \.self) { Text($0 == .none ? "None" : $0.rawValue.capitalized).tag($0) }
+                    }
+                    .labelsHidden().frame(width: 140, alignment: .leading)
+                }
+                GridRow {
+                    Text("Mode:")
+                    HStack {
+                        Picker("", selection: $values.mode) {
+                            Text("Pass Through").tag(PhotonCore.BlendMode?.none)
+                            ForEach(Array(BlendMenu.groups.enumerated()), id: \.offset) { _, g in
+                                Divider()
+                                ForEach(g, id: \.self) { m in Text(m.label).tag(PhotonCore.BlendMode?.some(m)) }
+                            }
+                        }
+                        .labelsHidden().frame(width: 140, alignment: .leading)
+                        Text("Opacity:")
+                        TextField("", value: $values.opacity, format: .number).frame(width: 44)
+                        Text("%")
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { close() }
+                Button("OK") { ok(values); close() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .frame(width: 440)
     }
 }
 
@@ -66,7 +155,7 @@ struct PSNewLayerView: View {
                     Picker("", selection: $values.color) {
                         ForEach(LayerColorLabel.allCases, id: \.self) { Text($0 == .none ? "None" : $0.rawValue.capitalized).tag($0) }
                     }
-                    .labelsHidden().frame(width: 140)
+                    .labelsHidden().frame(width: 140, alignment: .leading)
                 }
                 GridRow {
                     Text("Mode:")
@@ -74,7 +163,7 @@ struct PSNewLayerView: View {
                         Picker("", selection: $values.mode) {
                             BlendModePickerItems()
                         }
-                        .labelsHidden().frame(width: 140)
+                        .labelsHidden().frame(width: 140, alignment: .leading)
                         Text("Opacity:")
                         TextField("", value: $values.opacity, format: .number).frame(width: 44)
                         Text("%")

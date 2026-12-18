@@ -377,12 +377,20 @@ public enum DocOperations {
             }
         }
         let above = try a.optString("above").map { try resolve(d.doc, $0) }
+        let below = try a.optString("below").map { try resolve(d.doc, $0) }
         let group = try a.optString("in_group").map { try resolve(d.doc, $0) }
         if let group, !group.isGroup { throw AgentError.badArgument("“\(group.name)” isn't a group.") }
         if let above, let group, d.doc.location(of: above.id)?.parent != group.id {
             throw AgentError.badArgument("“\(above.name)” isn't in “\(group.name)”; give one of above / in_group.")
         }
-        d.doc.insert(layer, above: above?.id, inGroup: group?.id)
+        if let below {
+            // Photoshop's ⌘-click on New Layer: just under it (under a group, outside it; joins a
+            // clipping mask it lands in; never under the Background, where it goes above)
+            guard above == nil, group == nil else { throw AgentError.badArgument("Give one of above / below / in_group.") }
+            DocumentLayerOps.insertNewBelow(layer, active: below.id, in: &d.doc)
+        } else {
+            d.doc.insert(layer, above: above?.id, inGroup: group?.id)
+        }
         if try a.bool("clipped") { try clip(&d.doc, layer.id, true) }
         try save(d)
         var o: [String: JSON] = ["added": .string(layer.id.uuidString)]
@@ -875,7 +883,15 @@ public enum DocOperations {
             o["deleted"] = .array(layers.filter { top.contains($0.id) && seen.insert($0.id).inserted }.map { .string($0.name) })
             DocumentLayerOps.delete(ids, in: &d.doc)
         case "duplicate":
-            let made = DocumentLayerOps.duplicate(ids, in: &d.doc)
+            // with above / below / top / bottom / into: the copies land there (Photoshop's ⌥-drag);
+            // without, just above each original (⌘J)
+            let made: [UUID]
+            if let (parent, index) = try placement(d.doc, layers[0], a, copying: true) {
+                made = DocumentLayerOps.duplicate(ids, into: parent, at: index, in: &d.doc)
+                guard !made.isEmpty else { throw AgentError.badArgument("A group can't be copied into itself.") }
+            } else {
+                made = DocumentLayerOps.duplicate(ids, in: &d.doc)
+            }
             if let n = try a.optString("name") { for id in made { d.doc.update(id) { $0.name = n } } }
             o["duplicated"] = .array(made.map { .string($0.uuidString) })
             focus = made.last
@@ -899,6 +915,16 @@ public enum DocOperations {
     /// Moves one layer above or below another, to the top or bottom of its group, or into a group.
     static func move(_ doc: inout PhotonDocument, _ l: DocLayer, _ a: Arguments) throws {
         if l.isBackground { throw AgentError.badArgument("The Background layer stays at the bottom; make it a normal layer first (isBackground=false).") }
+        guard let (parent, index) = try placement(doc, l, a, copying: false) else {
+            throw AgentError.badArgument("Say where: above <layer>, below <layer>, top, bottom, or into <group> (optionally with top/bottom).")
+        }
+        DocumentLayerOps.move([l.id], into: parent, at: index, in: &doc)
+    }
+
+    /// Where above <layer>, below <layer>, top, bottom or into <group> put layer `l`: a list and an
+    /// index in it (bottom to top, counted before any move); nil when none is given. `copying`: a
+    /// copy may go just above or below `l` itself (only into its own group is refused).
+    static func placement(_ doc: PhotonDocument, _ l: DocLayer, _ a: Arguments, copying: Bool) throws -> (parent: UUID?, index: Int)? {
         let above = try a.optString("above").map { try resolve(doc, $0) }
         let below = try a.optString("below").map { try resolve(doc, $0) }
         let top = try a.bool("top"), bottom = try a.bool("bottom")
@@ -912,13 +938,18 @@ public enum DocOperations {
             }
         }
         let given = [above != nil, below != nil, top, bottom].filter { $0 }.count
-        guard given <= 1, given + (into != nil ? 1 : 0) >= 1, !(into != nil && (above != nil || below != nil)) else {
+        if given == 0 && into == nil { return nil }
+        guard given <= 1, !(into != nil && (above != nil || below != nil)) else {
             throw AgentError.badArgument("Say where: above <layer>, below <layer>, top, bottom, or into <group> (optionally with top/bottom).")
         }
-        for t in [above, below, into ?? nil].compactMap({ $0 }) where DocumentLayerOps.isInside(t.id, l.id, in: doc) {
-            throw AgentError.badArgument("A layer can't move relative to itself or into its own group.")
+        if copying {
+            if let g = into ?? nil, DocumentLayerOps.isInside(g.id, l.id, in: doc) { throw AgentError.badArgument("A group can't be copied into itself.") }
+        } else {
+            for t in [above, below, into ?? nil].compactMap({ $0 }) where DocumentLayerOps.isInside(t.id, l.id, in: doc) {
+                throw AgentError.badArgument("A layer can't move relative to itself or into its own group.")
+            }
         }
-        guard let from = doc.location(of: l.id) else { return }
+        guard let from = doc.location(of: l.id) else { return nil }
         // where it goes: a list and an index in it, counted before the move
         let parent: UUID?, index: Int
         if let t = above ?? below, let loc = doc.location(of: t.id) {
@@ -929,7 +960,7 @@ public enum DocOperations {
             parent = into.map { $0?.id } ?? from.parent
             index = bottom ? 0 : doc.children(of: parent).count
         }
-        DocumentLayerOps.move([l.id], into: parent, at: index, in: &doc)
+        return (parent, index)
     }
 
     // MARK: doc clip

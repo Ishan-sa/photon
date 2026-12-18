@@ -271,6 +271,17 @@ Keys in Photos never fire in Compose, and vice versa.
 | Drag fx icon / Effects row to a layer | Move the layer's effects (replace the target's) |
 | ⌥-drag fx icon / Effects row to a layer | Copy the layer's effects |
 | Drag / ⌥-drag one effect row to a layer | Move / copy that effect |
+| Drag down the eye column | Show / hide every layer passed (one undo step) |
+| ⌥-click New Layer | New Layer dialog (⌥⌘: then below the active layer) |
+| ⌘-click New Layer | New layer below the active one |
+| ⌥-click New Group | New Group dialog |
+| ⌥-click Trash / drag layers to Trash | Delete without the question a plain Trash click asks |
+| ⌥-drag a layer | Duplicate it where it's dropped |
+| ⌥-click group triangle | Expand / collapse the group and the groups inside it |
+| ⌘-click group triangle | Expand / collapse every group |
+| ⌥-click fx triangle | Expand / collapse every layer's effects |
+| Double-click thumbnail / empty area | Layer Style (adjustment, fill: their settings; type thumbnail: edit text; Background: make it a layer) |
+| Double-click layer name | Rename |
 
 ### Select
 | Keys | Action |
