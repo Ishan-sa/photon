@@ -64,8 +64,7 @@ extension Operations {
         let e = try ref.settings()
         let base = Pipeline.develop(src, e, maxDimension: 2560)
         // the key the renderer gives this photo's AI masks, so the detection is shared with them
-        var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
-        let people = AIMasks.detectPeople(in: base, key: "\(h.finalize())")
+        let people = AIMasks.detectPeople(in: base, key: Pipeline.subjectKey(src, e))
         func r(_ v: CGFloat) -> JSON { .number((Double(v) * 1000).rounded() / 1000) }
         let list: [JSON] = people.map { p in
             ["index": .number(Double(p.index)), "box": [r(p.bounds.minX), r(p.bounds.minY), r(p.bounds.width), r(p.bounds.height)],

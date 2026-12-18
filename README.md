@@ -86,7 +86,27 @@ Hover over any tool to see its name, key and what it does.
 
 ### AI masks
 
-On any layer's mask, **Select ▾** offers *Subject*, *Sky*, *Background*, *People…* (pick people and parts: face, skin, hair, eyebrows, eyes, lips, teeth, clothes) and *Object…* (drag a box around it). On a layer that already has a mask, the same choices can add to it or subtract from it. Everything runs on your Mac with Apple's Vision framework.
+On any layer's mask, **Select ▾** offers *Subject*, *Sky*, *Background*, *People…* (pick people and parts: face, skin, hair, eyebrows, eyes, lips, teeth, clothes) and *Object…* (drag a box around it). On a layer that already has a mask, the same choices can add to it or subtract from it. Sky, People and Object run on your Mac with Apple's Vision framework; Subject and Background use the Select Subject engine below.
+
+### Select Subject: Cloud or Device
+
+Like Photoshop's *Select Subject and Remove Background* preference, **Photon ▸ Settings ▸ AI & Remove ▸ Select Subject** chooses where the subject is worked out: **Cloud (Detailed results)** or **Device (Quicker results)**. Compose's options bar has the same choice in the menu beside its Select Subject button, and so does Select and Mask.
+
+| Engine | Where | Needs | Notes |
+| --- | --- | --- | --- |
+| Apple Vision | Device | nothing | Built in, offline. What Select Subject always used |
+| BiRefNet (downloaded) | Device | a one-time download of about 95 MB | BiRefNet_lite as Core ML (`metaclass/birefnet-lite-coreml`, MIT): sharper edges than Vision, still private and offline. *Use a Model File…* takes any Core ML segmentation model with one image input and a one-channel mask output |
+| fal.ai BiRefNet v2 | Cloud | your fal key (the one Generative Fill uses) | `fal-ai/birefnet/v2`, asked for the mask only. The BiRefNet variant (General Use, Portrait, Matting…) is a setting |
+| Replicate | Cloud | your Replicate API token | `851-labs/background-remover` (InSPyReNet, MIT), pinned to a version |
+| Leonardo.Ai remove-bg | Cloud | your Leonardo.Ai API key | remove.bg's background removal, which moved to Leonardo.Ai in December 2026, asked for the alpha matte |
+| Your own server | Cloud | a URL (optional bearer token) | `POST {"image": "<base64 PNG>"}`, answers `{"mask": "<base64 PNG>"}` (white = subject) or the PNG itself |
+
+How it chooses and what it sends:
+- With nothing chosen, Select Subject uses the cloud when a cloud service is set up, otherwise the device (the BiRefNet model if it's installed, else Apple Vision).
+- Only the photo goes out, scaled down to the service's size (2048 px; 1024 for Replicate), to the service you picked, with your key. Keys stay in the macOS Keychain.
+- If the cloud fails (offline, a bad key, no credit) Photon falls back to the device and says why: in Compose's status bar, or as a message over the photo in Photos.
+- In Photos, the subject is worked out once when you make the mask (with a progress message) and kept for that photo and its framing, so slider drags and exports reuse it and never call the network. Choosing Apple Vision again goes back to Vision's subject.
+- In Compose, Select ▸ Subject, the options bar's Select Subject, Select and Mask's Select Subject, the Properties panel's Select ▸ Subject / Background and Recompute all use the chosen engine; the result is frozen into the document as before.
 
 ### Views, versions and proofing
 
@@ -126,7 +146,7 @@ On any layer's mask, **Select ▾** offers *Subject*, *Sky*, *Background*, *Peop
 Mask sources:
 - brush strokes
 - linear and radial gradients
-- **Select Subject** (Apple Vision)
+- **Select Subject** (Apple Vision, the BiRefNet model or a cloud service: see *Select Subject: Cloud or Device*)
 - luminance range
 - colour range
 
@@ -244,6 +264,8 @@ To run it from a build instead, use `swift build -c release --product photon-mcp
 | `straighten` | `straighten <photo> --guide x1,y1,x2,y2 …` | Upright with guides |
 | `rotate` | `rotate <photo> cw\|ccw` | Turn 90° |
 | `list_engines` / `remove_object` | `engines` / `remove <photo> --rect x,y,w,h [--engine id]` | Remove things with Content-Aware, LaMa or a cloud engine |
+| `list_subject_engines` | `subject-engines` | Select Subject's engines (vision, model, fal, replicate, leonardo, custom), which are ready, the Cloud / Device setting and what `auto` uses now |
+| `subject_mask` | `subject-mask <photo> [--engine auto\|cloud\|device\|vision\|model\|fal\|…] [--out mask.png]` | Runs Select Subject on the photo and keeps the result for it, so its subject and background masks and exports use it |
 | `render_preview` | `render <photo> [--view edited\|original\|guides] [--long-edge 1024] [--proof p3 --gamut-warning] [--out file]` | An image of the result, so the agent can look at it, optionally soft-proofed |
 | `export` | `export <photos or folder>` | Full-quality export, same options as above |
 | `list_copies` / `create_copy` / `remove_copy` | `copies <photo>` / `create-copy <photo> [--from original]` / `remove-copy <photo.copy-N>` | Virtual copies; every tool takes a copy's id (`photo.jpg.copy-1`) as the photo |
@@ -270,6 +292,7 @@ photon-cli apply-preset photo.jpg "Soft Matte"
 photon-cli set-settings photo.jpg --curve "rgb=0,0;64,50;192,210;255,255" --set grading.shadows.hue=210 --set grading.shadows.saturation=25
 photon-cli add-layer photo.jpg develop --params '{"exposure": 0.3}' --mask sky
 photon-cli add-layer photo.jpg develop --params '{"exposure": 0.4}' --mask subject
+photon-cli add-layer photo.jpg develop --params '{"exposure": 0.4}' --mask subject --subject-engine cloud
 photon-cli add-layer photo.jpg develop --params '{"exposure": -0.5}' --mask linear:0,0,0,0.45
 photon-cli remove photo.jpg --rect 0.62,0.70,0.08,0.12
 photon-cli render photo.jpg --out preview.jpg
@@ -299,7 +322,7 @@ Short keys for `--set`:
   - `vignetting` is the lens correction; `vignette` is this creative effect.
 
 Mask specs are written like this:
-- `subject`, `sky` or `background` (AI)
+- `subject`, `sky` or `background` (AI). `subject` and `background` use Select Subject's engine: `--subject-engine` (MCP: `subject_engine`) is `auto` (Photon's setting; a subject already worked out for the photo is reused), `cloud`, `device` or one engine id. A cloud engine that fails falls back to the device, and the result's `subjectNote` says why.
 - `people`: everyone. `people:0,2` picks people by their number from `people <photo>`. `people:face+hair` or `people:1:eyes+teeth` picks parts: `body`, `face`, `skin`, `hair`, `eyebrows`, `eyes`, `lips`, `teeth` or `clothes`.
 - `object:x,y,w,h`: the main object inside that box (AI)
 - `linear:x1,y1,x2,y2`
@@ -358,7 +381,7 @@ AI masks (subject, sky, people…) are saved as recipes; the app works them out 
 
 Presets are the same files the app's Presets panel uses (`~/Library/Application Support/Photon/Presets`, or the folder in `PHOTON_PRESETS_DIR`).
 
-Cloud Remove engines use the keys and settings from **Photon ▸ Settings**. The first time a tool reads a key, macOS asks whether it may use the Keychain item.
+Cloud Remove and Select Subject engines use the keys and settings from **Photon ▸ Settings**. The first time a tool reads a key, macOS asks whether it may use the Keychain item. `photon-cli install-subject-model [model.mlpackage]` installs the BiRefNet model (or your own) for on-device Select Subject.
 
 ## How it's built
 

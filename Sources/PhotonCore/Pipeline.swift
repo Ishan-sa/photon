@@ -6,8 +6,7 @@ public enum Pipeline {
     public static func render(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?, crop: Bool = true) -> CIImage {
         var img = develop(src, e, maxDimension: maxDimension)
         if !e.layers.isEmpty {
-            var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
-            img = applyLayers(img, e.layers, subjectKey: "\(h.finalize())", photoPath: src.url.path)
+            img = applyLayers(img, e.layers, subjectKey: subjectKey(src, e), photoPath: src.url.path)
         }
         // sharpening comes last, like Lightroom's output sharpening, so layers don't soften it
         img = Detail.sharpen(img, e.detail, scale: detailScale(img, src, e))
@@ -40,6 +39,15 @@ public enum Pipeline {
         var w = e.workingSize(src.size).width
         if cropped, !e.crop.isFull { w *= CGFloat(e.crop.w) }
         return w > 0 ? min(1, img.extent.width / w) : 1
+    }
+
+    /// What identifies a photo's subject (Select Subject, Select Background): the file and its
+    /// geometry. Stable across launches, so a subject from a cloud or model engine is found again.
+    public static func subjectKey(_ src: SourceImage, _ e: EditSettings) -> String { subjectKey(src.url, e) }
+
+    /// The same for the photo file at `url` (the master: the RAW of a pair).
+    public static func subjectKey(_ url: URL, _ e: EditSettings) -> String {
+        SubjectKey.photo(url: url, quarterTurns: e.quarterTurns, transform: e.transform)
     }
 
     /// Composites adjustment layers (bottom first) over the developed photo.
@@ -84,8 +92,7 @@ public enum Pipeline {
     public static func layerMask(_ src: SourceImage, _ e: EditSettings, layerID: UUID, maxDimension: CGFloat?) -> CIImage? {
         guard let layer = e.layers.first(where: { $0.id == layerID }), let mask = layer.mask else { return nil }
         let base = develop(src, e, maxDimension: maxDimension)
-        var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
-        let key = "\(h.finalize())"
+        let key = subjectKey(src, e)
         return MaskRenderer.render(mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) }, key: key)
     }
 

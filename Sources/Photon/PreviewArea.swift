@@ -58,6 +58,14 @@ struct PreviewArea: View {
                 if model.source == nil, model.current != nil {
                     ProgressView().controlSize(.large)
                 }
+                if let busy = model.subjectBusy {
+                    VStack(spacing: 10) {
+                        ProgressView().controlSize(.large)
+                        Text(busy + "…").font(.callout)
+                    }
+                    .padding(18).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
+                    .allowsHitTesting(false)
+                }
                 if model.removing {
                     VStack(spacing: 10) {
                         ProgressView().controlSize(.large)

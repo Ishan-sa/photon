@@ -36,6 +36,20 @@ final class DocumentSession {
     /// A sheet over the Photoshop window.
     var sheet: PSSheet?
     var alert: String?
+    /// A non-blocking message in the status bar ("fal.ai failed, used Apple Vision"); it goes
+    /// away by itself.
+    private(set) var notice: String?
+
+    func showNotice(_ text: String?) {
+        guard let text else { return }
+        notice = text
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            if self?.notice == text { self?.notice = nil }
+        }
+    }
+
+    func clearNotice() { notice = nil }
 
     var hasDocuments: Bool { !documents.isEmpty }
 

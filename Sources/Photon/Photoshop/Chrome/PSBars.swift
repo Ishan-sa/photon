@@ -249,6 +249,13 @@ struct PSStatusBar: View {
             Text(c.colorSpace.label + "/8")
             if doc.viewRotation != 0 { sep; Text("View rotated \(doc.viewRotationDegrees)°").foregroundStyle(.secondary) }
             Spacer()
+            if let n = DocumentSession.shared.notice {
+                Label(n, systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon)
+                    .foregroundStyle(.yellow).lineLimit(1).truncationMode(.middle)
+                    .help(n)
+                    .onTapGesture { DocumentSession.shared.clearNotice() }
+                sep
+            }
             if let l = doc.activeLayer {
                 Text("\(l.name) · \(l.kindLabel)").foregroundStyle(.secondary).lineLimit(1)
             }

@@ -354,7 +354,7 @@ public enum Operations {
         return result(ref, o)
     }
 
-    static func addLayer(_ a: Arguments) throws -> ToolOutput {
+    static func addLayer(_ a: Arguments) async throws -> ToolOutput {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         var e = try ref.settings()
         let kindName = try a.string("kind")
@@ -371,11 +371,20 @@ public enum Operations {
         let at = try a.optInt("index").map { min(max($0, 0), e.layers.count) } ?? e.layers.count
         e.layers.insert(layer, at: at)
         try validate(e)
+        let engine = try SubjectTools.choice(a, "subject_engine")
         try ref.save(e)
-        return ToolOutput(try layersResult(ref, e, at))
+        let subject = try await SubjectTools.prepare(ref, e, mask: layer.mask, engine: engine)
+        return ToolOutput(adding(subject, to: try layersResult(ref, e, at)))
     }
 
-    static func updateLayer(_ a: Arguments) throws -> ToolOutput {
+    /// Extra fields on a result object.
+    static func adding(_ fields: [String: JSON], to j: JSON) -> JSON {
+        guard !fields.isEmpty, case .object(var o) = j else { return j }
+        for (k, v) in fields { o[k] = v }
+        return .object(o)
+    }
+
+    static func updateLayer(_ a: Arguments) async throws -> ToolOutput {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         var e = try ref.settings()
         let i = try layerIndex(e, try a.string("layer"))
@@ -390,8 +399,12 @@ public enum Operations {
         else if try a.bool("invert_mask") { var m = l.mask ?? Mask(); m.invert.toggle(); l.mask = m }
         e.layers[i] = l
         try validate(e)
+        let engine = try SubjectTools.choice(a, "subject_engine")
         try ref.save(e)
-        return ToolOutput(try layersResult(ref, e, i))
+        // only a new mask (or a named engine) works out the subject
+        let subject = a.raw["mask"].map { !$0.isNull } == true || engine != nil
+            ? try await SubjectTools.prepare(ref, e, mask: l.mask, engine: engine) : [:]
+        return ToolOutput(adding(subject, to: try layersResult(ref, e, i)))
     }
 
     static func removeLayer(_ a: Arguments) throws -> ToolOutput {

@@ -15,6 +15,7 @@ public enum KeychainStore {
     private static let lock = NSLock()
 
     public static func get(_ account: String) -> String? {
+        if let keys = EngineScope.current?.keys { return keys[account] }
         let k = service + "/" + account
         lock.lock(); if let hit = memo[k] { lock.unlock(); return hit }; lock.unlock()
         let v = read(account)
@@ -31,6 +32,7 @@ public enum KeychainStore {
     }
 
     public static func set(_ value: String?, for account: String) {
+        if let keys = EngineScope.current?.keys { keys[account] = value?.isEmpty == false ? value : nil; return }
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                    kSecAttrAccount as String: account]
         SecItemDelete(base as CFDictionary)
@@ -53,7 +55,11 @@ public enum CloudProvider: String, CaseIterable, Codable, Sendable {
     public static let appDomain = "com.ishansachdeva.photon"
     /// Where the non-secret settings live. The command-line tools point this at the app's
     /// domain so they see the engines turned on in Settings.
-    nonisolated(unsafe) public static var store: UserDefaults = .standard
+    public static var store: UserDefaults {
+        get { EngineScope.current?.store ?? stored }
+        set { stored = newValue }
+    }
+    nonisolated(unsafe) private static var stored: UserDefaults = .standard
     /// Reads the app's settings from a helper tool (no-op inside the app itself).
     public static func useAppSettings() {
         if Bundle.main.bundleIdentifier != appDomain, let d = UserDefaults(suiteName: appDomain) { store = d }
@@ -119,7 +125,44 @@ public enum CloudEngines {
 
 /// Session used for cloud calls (swappable in tests).
 public enum CloudHTTP {
-    nonisolated(unsafe) public static var session: URLSession = .shared
+    public static var session: URLSession {
+        get { EngineScope.current?.session ?? stored }
+        set { stored = newValue }
+    }
+    nonisolated(unsafe) private static var stored: URLSession = .shared
+}
+
+/// Overrides for one task and everything it awaits (`EngineScope.$current.withValue`): the
+/// settings, keys (in memory, never the Keychain), network session and model / subject folders
+/// the AI engines use. Tests run in their own scope, so tests running in parallel never see each
+/// other's settings or fake servers.
+public struct EngineScope: @unchecked Sendable {
+    /// Keys by account, instead of the Keychain.
+    public final class Keys: @unchecked Sendable {
+        private var values: [String: String] = [:]
+        private let lock = NSLock()
+        public init(_ values: [String: String] = [:]) { self.values = values }
+        public subscript(account: String) -> String? {
+            get { lock.withLock { values[account] } }
+            set { lock.withLock { values[account] = newValue } }
+        }
+    }
+
+    public var keys: Keys?
+    public var store: UserDefaults?
+    public var session: URLSession?
+    public var subjectMasks: URL?
+    public var models: URL?
+    /// What Select Subject's `auto` means here (`SubjectSettings.sessionOverride` is ignored in a scope).
+    public var subjectOverride: SubjectEngineChoice?
+
+    public init(keys: Keys? = Keys(), store: UserDefaults? = nil, session: URLSession? = nil, subjectMasks: URL? = nil, models: URL? = nil,
+                subjectOverride: SubjectEngineChoice? = nil) {
+        self.keys = keys; self.store = store; self.session = session; self.subjectMasks = subjectMasks; self.models = models
+        self.subjectOverride = subjectOverride
+    }
+
+    @TaskLocal public static var current: EngineScope?
 }
 
 public struct CloudEngine: InpaintEngine {
@@ -218,26 +261,7 @@ public struct CloudEngine: InpaintEngine {
             "mask_url": "data:image/png;base64," + Self.png(mask).base64EncodedString(),
             "output_format": "png",
         ]
-        var req = URLRequest(url: URL(string: "https://queue.fal.run/\(model)")!)
-        req.httpMethod = "POST"
-        req.setValue("Key \(key)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let submitted = try await Self.json(req, service: "fal")
-        guard let requestID = submitted["request_id"] as? String else { throw InpaintError.badResult }
-        let statusURL = (submitted["status_url"] as? String).flatMap(URL.init) ?? URL(string: "https://queue.fal.run/\(model)/requests/\(requestID)/status")!
-        let resultURL = (submitted["response_url"] as? String).flatMap(URL.init) ?? URL(string: "https://queue.fal.run/\(model)/requests/\(requestID)")!
-        func get(_ u: URL) -> URLRequest { var r = URLRequest(url: u); r.setValue("Key \(key)", forHTTPHeaderField: "Authorization"); return r }
-        for _ in 0..<180 {
-            let s = try await Self.json(get(statusURL), service: "fal")
-            let status = (s["status"] as? String ?? "").uppercased()
-            if status == "COMPLETED" { break }
-            if ["FAILED", "ERROR", "CANCELLED"].contains(status) {
-                throw InpaintError.engine("fal couldn't finish the fill (\(status.lowercased())).")
-            }
-            try await Task.sleep(for: .seconds(1))
-        }
-        let result = try await Self.json(get(resultURL), service: "fal")
+        let result = try await Self.falQueue(model: model, body: body, key: key, service: "fal")
         guard let urlString = (result["images"] as? [[String: Any]])?.first?["url"] as? String, let url = URL(string: urlString) else {
             throw InpaintError.badResult
         }

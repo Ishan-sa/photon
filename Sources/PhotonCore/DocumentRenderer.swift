@@ -266,8 +266,7 @@ public final class DocumentRenderer: @unchecked Sendable {
         let hasFills = e.layers.contains { if case .retouch(let r) = $0.adjustment { return !r.fills.isEmpty }; return false }
         guard hasFills else { return Pipeline.render(src, e, maxDimension: maxDimension) }
         var img = Pipeline.develop(src, e, maxDimension: maxDimension)
-        var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
-        img = applyPhotoLayers(img, e.layers, subjectKey: "\(h.finalize())", fill: fill)
+        img = applyPhotoLayers(img, e.layers, subjectKey: Pipeline.subjectKey(src, e), fill: fill)
         img = Detail.sharpen(img, e.detail, scale: Pipeline.detailScale(img, src, e))
         if !e.crop.isFull { img = Pipeline.applyCrop(img, e.crop) }
         return Effects.apply(img, e.effects, scale: Pipeline.detailScale(img, src, e, cropped: true))

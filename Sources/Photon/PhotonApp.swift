@@ -53,6 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        // --subject-engine vision|model|fal|…|cloud|device: Select Subject's engine for this run only
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--subject-engine"), i + 1 < args.count { SubjectSettings.sessionOverride = SubjectEngineChoice(args[i + 1]) }
         // Automated runs (harness, or PHOTON_WINDOW_SCREEN set) must not steal focus from the person
         // working: they stay in the background on the screen named by PHOTON_WINDOW_SCREEN.
         let quiet = CommandLine.arguments.contains("--harness") || Self.targetScreen != nil
@@ -80,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             harnessWindow = w
             AppDelegate.model = model
             _ = Debug.run(model)
+            SettingsHarness.run(CommandLine.arguments)
         }
         if let log = ProcessInfo.processInfo.environment["IS_DEBUG_LOG"] ?? CommandLine.arguments.firstIndex(of: "--log").map({ CommandLine.arguments[$0 + 1] }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -351,6 +355,7 @@ struct StudioCommands: Commands {
 ///   --set path.to.field=v sets any settings field (lens.distortion=20, effects.grainAmount=40, lens.profile=1)
 ///   --clipping, --auto-tone
 ///   --open <folder> [--select <file>] [--set k=v ...] [--mode guides|crop] [--snapshot out.png] [--quit]
+///   --subject-engine vision|model|fal|replicate|leonardo|custom|cloud|device  Select Subject's engine for this run
 enum Debug {
     @MainActor static func run(_ model: LibraryModel) -> Bool {
         let a = CommandLine.arguments
@@ -561,8 +566,9 @@ enum Debug {
                       "exposure", before.exposure, "→", model.edit.light.exposure, "contrast", before.contrast, "→", model.edit.light.contrast,
                       "undo steps:", model.currentID.flatMap { model.history[$0]?.undo.map(\.label) } ?? [])
             }
-            for _ in 0..<600 where model.removing { try? await Task.sleep(for: .milliseconds(100)) }
+            for _ in 0..<600 where model.removing || model.subjectBusy != nil { try? await Task.sleep(for: .milliseconds(100)) }
             if let a = model.alert { print("ALERT:", a) }
+            if let t = model.catalog.toast { print("toast:", t.text) }
             print("layers:", model.edit.layers.map(\.name), "pending strokes:", model.removeStrokes.count,
                   "zoom:", model.zoom.map { Int($0 * 100) } ?? -1, "rot:", model.viewRotationDegrees, "brush:", Int(model.brushSize), Int(model.brushHardness),
                   "strokes:", model.edit.layers.compactMap(\.mask).map(\.items.count))

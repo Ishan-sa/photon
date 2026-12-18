@@ -491,17 +491,17 @@ extension DocumentModel {
         if probe.mask == nil { probe.mask = LayerMask() }
         let space = DocumentMaskSpace(layer: probe, in: document)
         let doc = document, renderer = renderer, package = package, p = probe
-        maskToolState.busy = label
-        let result: Result<String, Error> = await Task.detached(priority: .userInitiated) {
-            Result {
-                let base = DocMaskEngine.base(for: p, space: space, doc: doc, renderer: renderer, maxEdge: DocumentMasks.frozenMaxEdge)
-                return try DocumentMasks.freeze(shape, base: base, key: UUID().uuidString, into: package)
-            }
+        maskToolState.busy = DocumentMasks.usesSubject(shape) ? SubjectEngineUI.busyLabel(label) : label
+        let result: Result<(String, String?), Error> = await Task.detached(priority: .userInitiated) {
+            let base = DocMaskEngine.base(for: p, space: space, doc: doc, renderer: renderer, maxEdge: DocumentMasks.frozenMaxEdge)
+            do { return .success(try await DocumentMasks.freeze(shape, base: base, key: UUID().uuidString, into: package, subject: .auto)) }
+            catch { return .failure(error) }
         }.value
         maskToolState.busy = nil
         switch result {
         case .failure(let err): DocumentSession.shared.alert = err.localizedDescription
-        case .success(let id):
+        case .success(let (id, notice)):
+            DocumentSession.shared.showNotice(notice)
             change(label: label) { d in
                 Self.makeMaskable(&d, layer.id)
                 d.update(layer.id) { l in
@@ -532,19 +532,25 @@ extension DocumentModel {
         guard !jobs.isEmpty else { return }
         let space = DocumentMaskSpace(layer: layer, in: document)
         let doc = document, renderer = renderer, package = package
-        maskToolState.busy = "Recompute"
-        let result: Result<[String: String], Error> = await Task.detached(priority: .userInitiated) {
-            Result {
-                let base = DocMaskEngine.base(for: layer, space: space, doc: doc, renderer: renderer, maxEdge: DocumentMasks.frozenMaxEdge)
-                var map: [String: String] = [:]
-                for (old, shape) in jobs { map[old] = try DocumentMasks.freeze(shape, base: base, key: UUID().uuidString, into: package) }
-                return map
-            }
+        maskToolState.busy = jobs.contains { DocumentMasks.usesSubject($0.1) } ? SubjectEngineUI.busyLabel("Recompute") : "Recompute"
+        let result: Result<([String: String], String?), Error> = await Task.detached(priority: .userInitiated) {
+            let base = DocMaskEngine.base(for: layer, space: space, doc: doc, renderer: renderer, maxEdge: DocumentMasks.frozenMaxEdge)
+            var map: [String: String] = [:]
+            var notice: String?
+            do {
+                for (old, shape) in jobs {
+                    let (id, n) = try await DocumentMasks.freeze(shape, base: base, key: UUID().uuidString, into: package, subject: .auto)
+                    map[old] = id
+                    notice = notice ?? n
+                }
+            } catch { return .failure(error) }
+            return .success((map, notice))
         }.value
         maskToolState.busy = nil
         switch result {
         case .failure(let err): DocumentSession.shared.alert = err.localizedDescription
-        case .success(let map):
+        case .success(let (map, notice)):
+            DocumentSession.shared.showNotice(notice)
             change(label: "Recompute Mask") { d in
                 d.update(layer.id) { l in
                     guard var m = l.mask else { return }

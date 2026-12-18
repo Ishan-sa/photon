@@ -37,6 +37,19 @@ struct QuickSelectionModeButtons: View {
     }
 }
 
+/// Select Subject with Photoshop's Cloud / Device dropdown beside it.
+struct SelectSubjectButton: View {
+    let doc: DocumentModel?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            PSBarButton(title: "Select Subject", symbol: "person.crop.square",
+                        help: "Select the main subject (\(SubjectEngines.effectiveProcessing.label))") { doc?.selectSubject() }
+            SubjectProcessingMenu()
+        }
+    }
+}
+
 private struct OptionsDivider: View {
     var body: some View { Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1, height: 18) }
 }
@@ -57,7 +70,7 @@ struct MagicWandOptions: View {
                 .help("Only colours connected to where you click")
             Toggle("Sample All Layers", isOn: $st.sampleAllLayers).toggleStyle(.checkbox).controlSize(.small)
             OptionsDivider()
-            PSBarButton(title: "Select Subject", symbol: "person.crop.square") { doc?.selectSubject() }
+            SelectSubjectButton(doc: doc)
         }
     }
 }
@@ -74,7 +87,7 @@ struct QuickSelectionOptions: View {
             PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it")
             Toggle("Sample All Layers", isOn: $st.sampleAllLayers).toggleStyle(.checkbox).controlSize(.small)
             OptionsDivider()
-            PSBarButton(title: "Select Subject", symbol: "person.crop.square") { doc?.selectSubject() }
+            SelectSubjectButton(doc: doc)
             Text("Brush over the area; ⌥ subtracts.").foregroundStyle(.secondary).lineLimit(1)
         }
     }
@@ -89,7 +102,7 @@ struct ObjectSelectionOptions: View {
         HStack(spacing: 12) {
             SelectionModeButtons(mode: $st.objectMode)
             OptionsDivider()
-            PSBarButton(title: "Select Subject", symbol: "person.crop.square") { doc?.selectSubject() }
+            SelectSubjectButton(doc: doc)
             if let doc, doc.targetsMask, let l = doc.activeLayer {
                 Text("Drag a box around an object: it goes into “\(l.name)”'s mask.").foregroundStyle(.secondary).lineLimit(1)
             } else {

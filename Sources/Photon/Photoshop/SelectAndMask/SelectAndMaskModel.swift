@@ -638,15 +638,16 @@ final class SelectAndMaskModel {
 
     private func runAI(_ shape: MaskShape, label: String, op: SelectionOp) {
         guard busy == nil, let src = sourceCI else { return }
-        busy = label
+        busy = DocumentMasks.usesSubject(shape) ? SubjectEngineUI.busyLabel(label) : label
         let w = width, h = height
         Task {
-            let m = await Task.detached(priority: .userInitiated) { () -> SelectionMatte in
-                let grey = DocumentMasks.compute(shape, base: src, key: UUID().uuidString)
+            let (m, notice) = await Task.detached(priority: .userInitiated) { () -> (SelectionMatte, String?) in
+                let (grey, notice) = await DocumentMasks.compute(shape, base: src, key: UUID().uuidString, subject: .auto)
                 let mm = SelectionMatte(ciImage: grey.cropped(to: src.extent))
-                return mm.width == w && mm.height == h ? mm : mm.resized(width: w, height: h)
+                return (mm.width == w && mm.height == h ? mm : mm.resized(width: w, height: h), notice)
             }.value
             self.busy = nil
+            DocumentSession.shared.showNotice(notice)
             guard !m.isEmpty else { DocumentSession.shared.alert = "\(label): nothing was found to select."; return }
             var b = self.base
             b.combine(m, op)

@@ -93,10 +93,14 @@ extension LibraryModel {
         showMaskOverlay = false
     }
 
-    /// Select Subject: replaces the mask with the subject (or adds/subtracts it).
+    /// Select Subject: replaces the mask with the subject (or adds/subtracts it). The subject
+    /// comes from the engine chosen in Settings (Cloud or Device), worked out first when it isn't
+    /// Apple Vision.
     func selectSubject(_ op: MaskOp?, layer id: UUID) {
-        setMask(id) { m in
-            if let op { m.items.append(MaskItem(op, .subject)) } else { m = Mask(base: 0, items: [MaskItem(.add, .subject)]) }
+        withSubject("Select Subject") { [weak self] in
+            self?.setMask(id) { m in
+                if let op { m.items.append(MaskItem(op, .subject)) } else { m = Mask(base: 0, items: [MaskItem(.add, .subject)]) }
+            }
         }
     }
 

@@ -189,25 +189,26 @@ extension DocumentModel {
         Task { await aiSelection(.object(x: x0, y: y0, w: x1 - x0, h: y1 - y0), label: "Object Selection", op: op) }
     }
 
-    /// Runs an AI mask on the composite and makes it the selection.
-    func aiSelection(_ shape: MaskShape, label: String, op: SelectionOp = .replace) async {
+    /// Runs an AI mask on the composite and makes it the selection. Select Subject (and
+    /// anything reading the subject) runs on the engine chosen in Settings or the options bar's
+    /// Cloud / Device menu, or on `subject` when given.
+    func aiSelection(_ shape: MaskShape, label: String, op: SelectionOp = .replace, subject: SubjectEngineChoice = .auto) async {
         let st = SmartSelectionState.shared
         guard st.busy == nil else { return }
-        st.busy = label
+        st.busy = DocumentMasks.usesSubject(shape) ? SubjectEngineUI.busyLabel(label, choice: subject) : label
         defer { st.busy = nil }
         let d = document, r = renderer, pkg = package
-        let result: Result<(String, Bool), Error> = await Task.detached(priority: .userInitiated) {
-            Result {
-                let s = SmartSelectionEngine.size(d.canvas, maxEdge: DocumentMasks.frozenMaxEdge)
-                let base = r.render(d, scale: s.k).cropped(to: CGRect(x: 0, y: 0, width: s.w, height: s.h))
-                let grey = DocumentMasks.compute(shape, base: base, key: UUID().uuidString)
-                let m = SelectionMatte(ciImage: grey.cropped(to: base.extent))
-                return (try SmartSelectionEngine.freeze(m, into: pkg), !m.isEmpty)
-            }
+        let result: Result<(String, Bool, String?), Error> = await Task.detached(priority: .userInitiated) {
+            let s = SmartSelectionEngine.size(d.canvas, maxEdge: DocumentMasks.frozenMaxEdge)
+            let base = r.render(d, scale: s.k).cropped(to: CGRect(x: 0, y: 0, width: s.w, height: s.h))
+            let (grey, notice) = await DocumentMasks.compute(shape, base: base, key: UUID().uuidString, subject: subject)
+            let m = SelectionMatte(ciImage: grey.cropped(to: base.extent))
+            return Result { (try SmartSelectionEngine.freeze(m, into: pkg), !m.isEmpty, notice) }
         }.value
+        if case .success(let (_, _, notice)) = result { DocumentSession.shared.showNotice(notice) }
         switch result {
         case .failure(let e): DocumentSession.shared.alert = e.localizedDescription
-        case .success(let (id, found)):
+        case .success(let (id, found, _)):
             // Photoshop leaves the selection alone when there's nothing to select
             guard found else { DocumentSession.shared.alert = "\(label): nothing was found to select."; return }
             setSelection(SmartSelectionEngine.mask(id), op: op, label: label)

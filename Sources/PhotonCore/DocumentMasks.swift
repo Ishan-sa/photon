@@ -222,6 +222,32 @@ public enum DocumentMasks {
         return try package.freezeMask(m)
     }
 
+    /// Whether a shape reads Select Subject's subject (Select Subject, Select Background).
+    public static func usesSubject(_ shape: MaskShape) -> Bool {
+        switch shape { case .subject, .background: true; default: false }
+    }
+
+    /// `compute`, with the subject from the chosen Select Subject engine (cloud or model) for
+    /// shapes that read it. Returns the mask and a notice for the user (a fallback, a missing setup).
+    public static func compute(_ shape: MaskShape, base: CIImage, key: String, subject choice: SubjectEngineChoice) async -> (CIImage, String?) {
+        var notice: String?
+        if usesSubject(shape) { notice = await SubjectMasker.prepare(base: base, key: key, choice: choice).notice }
+        let m = compute(shape, base: base, key: key)
+        if usesSubject(shape) { SubjectMasker.forget(key) }      // one-off keys: don't keep them around
+        return (m, notice)
+    }
+
+    /// `freeze`, with the subject from the chosen Select Subject engine.
+    public static func freeze(_ shape: MaskShape, base: CIImage, key: String, into package: DocumentPackage,
+                              subject choice: SubjectEngineChoice) async throws -> (String, String?) {
+        let ext = base.extent
+        let k = min(1, frozenMaxEdge / max(ext.width, ext.height))
+        let small = base.transformed(by: CGAffineTransform(translationX: -ext.minX, y: -ext.minY).concatenating(CGAffineTransform(scaleX: k, y: k)))
+        let r = CGRect(x: 0, y: 0, width: (ext.width * k).rounded(), height: (ext.height * k).rounded())
+        let (m, notice) = await compute(shape, base: small.cropped(to: r), key: key, subject: choice)
+        return (try package.freezeMask(m.cropped(to: r)), notice)
+    }
+
     /// A layer's mask rendered on the canvas: grey (value in red), extent (0, 0, canvas × scale),
     /// Core Image's y-up. Linked masks on placed layers are rendered in the layer's own space and
     /// mapped through its transform; outside the layer's content the mask reveals.

@@ -3,13 +3,13 @@ import PhotonCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Photon ▸ Settings: where Remove / Generative Fill engines are set up.
+/// Photon ▸ Settings: where Select Subject and the Remove / Generative Fill engines are set up.
 struct SettingsView: View {
     var body: some View {
         TabView {
             EnginesSettings().tabItem { Label("AI & Remove", systemImage: "wand.and.rays") }
         }
-        .frame(width: 560, height: 620)
+        .frame(width: 580, height: 720)
     }
 }
 
@@ -22,6 +22,8 @@ private struct EnginesSettings: View {
 
     var body: some View {
         Form {
+            SubjectSettingsSection()
+
             Section {
                 LabeledContent("Content-Aware") {
                     Text("Built in. No AI, no download, works offline.").foregroundStyle(.secondary)
@@ -130,6 +132,147 @@ private struct ProviderRow: View {
             let stored = UserDefaults.standard.string(forKey: "cloud.\(provider.rawValue).model") ?? ""
             model = stored
             endpoint = provider.endpoint
+        }
+    }
+}
+
+/// Select Subject: Cloud (Detailed results) or Device (Quicker results), as in Photoshop's
+/// Preferences ▸ Image Processing, and which service or model runs under each.
+private struct SubjectSettingsSection: View {
+    @State private var processing = ""          // "" = automatic
+    @State private var device = ""
+    @State private var cloud = ""
+    @State private var falModel = SubjectSettings.defaultFalModel
+    @State private var replicateKey = ""
+    @State private var leonardoKey = ""
+    @State private var customURL = ""
+    @State private var customKey = ""
+    @State private var modelInstalled = SubjectModel.isInstalled
+    @State private var downloading = false
+    @State private var progress = 0.0
+    @State private var problem: String?
+    @State private var loaded = false
+    @State private var tick = 0
+
+    var body: some View {
+        Section {
+            Picker("Processing", selection: $processing) {
+                Text("Automatic (Cloud when a service is set up)").tag("")
+                ForEach(SubjectProcessing.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+            }
+            .onChange(of: processing) { _, v in SubjectSettings.processing = SubjectProcessing(rawValue: v); tick += 1 }
+
+            Picker("On this Mac", selection: $device) {
+                Text("Automatic (the model when installed)").tag("")
+                ForEach(SubjectDeviceEngine.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+            }
+            .onChange(of: device) { _, v in SubjectSettings.device = SubjectDeviceEngine(rawValue: v); tick += 1 }
+
+            modelRow
+
+            Picker("Cloud service", selection: $cloud) {
+                Text("Automatic (the first one set up)").tag("")
+                ForEach(SubjectCloudService.allCases, id: \.self) { s in
+                    Text(s.label + (s.isConfigured ? "" : " (not set up)")).tag(s.rawValue)
+                }
+            }
+            .id(tick)
+            .onChange(of: cloud) { _, v in SubjectSettings.cloud = SubjectCloudService(rawValue: v); tick += 1 }
+
+            LabeledContent("fal.ai") {
+                if SubjectCloudService.fal.isConfigured {
+                    Picker("", selection: $falModel) { ForEach(SubjectSettings.falModels, id: \.self) { Text($0).tag($0) } }
+                        .labelsHidden().fixedSize()
+                        .onChange(of: falModel) { _, v in SubjectSettings.falModel = v }
+                } else {
+                    Text("Uses your fal key: turn on fal.ai under “Cloud & your own server” and paste it there.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .id("fal\(tick)")
+            SecureField("Replicate", text: $replicateKey, prompt: Text("API token (r8_…)"))
+                .onChange(of: replicateKey) { _, v in if loaded { SubjectCloudService.replicate.key = v; tick += 1 } }
+            SecureField("Leonardo.Ai (remove.bg)", text: $leonardoKey, prompt: Text("API key"))
+                .onChange(of: leonardoKey) { _, v in if loaded { SubjectCloudService.leonardo.key = v; tick += 1 } }
+            TextField("Your server", text: $customURL, prompt: Text("https://… (POST {image} → {mask})"))
+                .onChange(of: customURL) { _, v in if loaded { SubjectSettings.customEndpoint = v; tick += 1 } }
+            if !customURL.isEmpty {
+                SecureField("Server token", text: $customKey, prompt: Text("Optional bearer token"))
+                    .onChange(of: customKey) { _, v in if loaded { SubjectCloudService.custom.key = v } }
+            }
+            LabeledContent("Select Subject now uses") {
+                let plan = SubjectEngines.plan()
+                Text(plan.primary.name + (plan.primary.processing == .cloud ? " (cloud)" : " (on this Mac)"))
+                    .foregroundStyle(.secondary)
+            }
+            .id("now\(tick)")
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+        } header: { Text("Select Subject and Remove Background") } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Cloud gives more detailed edges (hair, fur, fine shapes); Device is quicker and private. Only the photo is sent, scaled down to the service's size, to the service you pick, with your own key. If it fails (offline, a bad key, no credit) Photon uses this Mac instead and says why.")
+                Text("The downloadable model is BiRefNet_lite converted to Core ML (\(SubjectModel.defaultRepo), MIT licence, \(SubjectModel.downloadSize)). Any Core ML segmentation model with one image input and a one-channel mask output also works.")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear {
+            guard !loaded else { return }
+            processing = SubjectSettings.processing?.rawValue ?? ""
+            device = SubjectSettings.device?.rawValue ?? ""
+            cloud = SubjectSettings.cloud?.rawValue ?? ""
+            falModel = SubjectSettings.falModel
+            replicateKey = SubjectCloudService.replicate.key ?? ""
+            leonardoKey = SubjectCloudService.leonardo.key ?? ""
+            customURL = SubjectSettings.customEndpoint
+            customKey = SubjectCloudService.custom.key ?? ""
+            DispatchQueue.main.async { loaded = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .photonEnginesChanged)) { _ in tick += 1 }
+    }
+
+    @ViewBuilder private var modelRow: some View {
+        if modelInstalled {
+            LabeledContent("BiRefNet model") {
+                HStack {
+                    Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Spacer()
+                    Button("Remove Model") {
+                        try? SubjectModel.uninstall(); modelInstalled = SubjectModel.isInstalled; tick += 1
+                    }
+                }
+            }
+        } else if downloading {
+            ProgressView(value: progress) { Text("Downloading BiRefNet… \(Int(progress * 100))%").font(.caption) }
+        } else {
+            LabeledContent("BiRefNet model") {
+                VStack(alignment: .trailing, spacing: 6) {
+                    Button("Download (\(SubjectModel.downloadSize))") { download() }
+                    Button("Use a Model File…") { chooseModel() }.buttonStyle(.link)
+                }
+            }
+        }
+    }
+
+    private func download() {
+        downloading = true; progress = 0; problem = nil
+        Task {
+            do { try await SubjectModel.download { p in Task { @MainActor in progress = p } } }
+            catch { problem = error.localizedDescription }
+            downloading = false
+            modelInstalled = SubjectModel.isInstalled
+            tick += 1
+        }
+    }
+
+    private func chooseModel() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true            // .mlpackage is a folder
+        p.allowedContentTypes = [UTType(filenameExtension: "mlpackage") ?? .package, UTType(filenameExtension: "mlmodel") ?? .data]
+        p.message = "Choose a Core ML segmentation model (.mlpackage or .mlmodel): one image in, a one-channel mask out"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        Task {
+            do { try await SubjectModel.install(package: u); problem = nil } catch { problem = error.localizedDescription }
+            modelInstalled = SubjectModel.isInstalled
+            tick += 1
         }
     }
 }

@@ -178,28 +178,8 @@ public enum LaMaModel {
     /// Downloads a .mlpackage folder from Hugging Face file by file, then installs it.
     public static func download(repo: String = defaultRepo, package: String = defaultPackage,
                                 progress: @escaping @Sendable (Double) -> Void) async throws {
-        struct Entry: Decodable { let type: String; let path: String; let size: Int? }
-        let api = URL(string: "https://huggingface.co/api/models/\(repo)/tree/main/\(package)?recursive=true")!
-        let (listData, listResponse) = try await URLSession.shared.data(from: api)
-        guard (listResponse as? HTTPURLResponse)?.statusCode == 200 else {
-            throw InpaintError.engine("Hugging Face didn't list the model (status \((listResponse as? HTTPURLResponse)?.statusCode ?? 0)). Try again later.")
-        }
-        let files = try JSONDecoder().decode([Entry].self, from: listData).filter { $0.type == "file" }
-        guard !files.isEmpty else { throw InpaintError.engine("Couldn't find the model files on Hugging Face.") }
-        let total = Double(files.compactMap(\.size).reduce(0, +))
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("photon-model-\(UUID().uuidString)", isDirectory: true)
+        let tmp = try await HuggingFace.downloadFolder(repo: repo, path: package, progress: progress)
         defer { try? FileManager.default.removeItem(at: tmp) }      // also on failure
-        var done = 0.0
-        for f in files {
-            let url = URL(string: "https://huggingface.co/\(repo)/resolve/main/\(f.path)")!
-            let (file, response) = try await URLSession.shared.download(from: url)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw InpaintError.engine("Download failed for \(f.path).") }
-            let dest = tmp.appendingPathComponent(f.path)
-            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: file, to: dest)
-            done += Double(f.size ?? 0)
-            progress(total > 0 ? done / total : 0)
-        }
         try await install(package: tmp.appendingPathComponent(package))
     }
 }
