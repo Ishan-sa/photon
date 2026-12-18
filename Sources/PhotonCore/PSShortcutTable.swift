@@ -330,6 +330,17 @@ public enum PSShortcutTable {
         gesture("fx.moveAll", "Masks (Layers panel gestures)", "Move Effects", "Drag fx icon / Effects row to a layer"),
         gesture("fx.copyAll", "Masks (Layers panel gestures)", "Copy Effects", "⌥-drag fx icon / Effects row to a layer"),
         gesture("fx.moveOne", "Masks (Layers panel gestures)", "Move / Copy One Effect", "Drag / ⌥-drag one effect row to a layer"),
+        gesture("layers.eyeStroke", "Masks (Layers panel gestures)", "Show/Hide Layers in One Stroke", "Drag down the eye column", .new, "Each row passed takes the state the first eye set; one History step for the stroke."),
+        gesture("layers.newLayerDialog", "Masks (Layers panel gestures)", "New Layer Dialog", "⌥-click New Layer", .new, "⌥⌘-click: the dialog, then the layer goes below the active one."),
+        gesture("layers.newLayerBelow", "Masks (Layers panel gestures)", "New Layer Below", "⌘-click New Layer", .new, "Under a clipped layer it joins the clipping mask; never under the Background."),
+        gesture("layers.newGroupDialog", "Masks (Layers panel gestures)", "New Group Dialog", "⌥-click New Group", .new, "Name, Color, Mode (Pass Through) and Opacity."),
+        gesture("layers.deleteNoAsk", "Masks (Layers panel gestures)", "Delete Without Asking", "⌥-click Trash / drag layers to Trash", .new, "A plain Trash click now asks “Delete the layer …?” (Don't show again), or Group and Contents / Group Only for a group. The Delete key never asks."),
+        gesture("layers.duplicateDrag", "Masks (Layers panel gestures)", "Duplicate Layer by Dragging", "⌥-drag a layer", .new, "The ⌥ state at the drop decides; plain drag still reorders."),
+        gesture("layers.foldNested", "Masks (Layers panel gestures)", "Expand/Collapse Nested Groups", "⌥-click group triangle", .new, ""),
+        gesture("layers.foldAll", "Masks (Layers panel gestures)", "Expand/Collapse All Groups", "⌘-click group triangle", .new, ""),
+        gesture("layers.foldEffects", "Masks (Layers panel gestures)", "Expand/Collapse All Effects", "⌥-click fx triangle", .new, ""),
+        gesture("layers.doubleClickStyle", "Masks (Layers panel gestures)", "Layer Style / Layer Settings", "Double-click thumbnail / empty area", .fixed, "Adjustment layers and the Background used to beep: adjustment and fill layers now show their settings (Pattern: Pattern Fill), the Background becomes a layer."),
+        gesture("layers.rename", "Masks (Layers panel gestures)", "Rename Layer", "Double-click layer name"),
     ]
 
     static func gesture(_ id: String, _ section: String, _ title: String, _ row: String, _ status: PSShortcutStatus = .works, _ note: String = "") -> PSShortcut {
