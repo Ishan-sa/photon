@@ -163,6 +163,22 @@ final class ShapeToolHandler: CanvasToolHandler {
 
     var cursor: NSCursor { .crosshair }
 
+    /// The crosshair; with an active shape layer, the combine op a drag would do as a badge
+    /// (⇧ adds, or the options bar's operation).
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        let o = ShapeOptions.shared
+        guard o.mode == .shape, let a = doc.activeShape, a.shape.transform.scaleX != 0 else { return c.standard(session.tool) }
+        if c.modifiers.contains(.shift) { return PSCursors.cursor(.crosshair, badge: .plus) }
+        if case .op(let x) = o.combine {
+            switch x {
+            case .combine: return PSCursors.cursor(.crosshair, badge: .plus)
+            case .subtract: return PSCursors.cursor(.crosshair, badge: .minus)
+            case .intersect, .exclude: return PSCursors.cursor(.crosshair, badge: .cross)
+            }
+        }
+        return c.standard(session.tool)
+    }
+
     // MARK: Geometry
 
     static func baseName(_ tool: PSTool) -> String {

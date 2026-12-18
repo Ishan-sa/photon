@@ -144,6 +144,15 @@ final class MaskPaintToolHandler: CanvasToolHandler {
 
     var cursor: NSCursor { .crosshair }
 
+    /// Brush tip centre (Caps Lock: precise), ⌥ with Brush/Pencil the eyedropper; Color Range's
+    /// pick: the eyedropper with + (⌥ −).
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        if doc.maskToolState.pickingColorRange {
+            return PSCursors.cursor(c.precise ? .precise : .eyedropper, badge: c.modifiers.contains(.option) ? .minus : .plus)
+        }
+        return c.standard(session.tool)
+    }
+
     // MARK: Strokes
 
     private func beginStroke(_ e: CanvasEvent, layer: DocLayer, doc: DocumentModel, session: DocumentSession) {
@@ -400,7 +409,15 @@ final class ObjectSelectToolHandler: CanvasToolHandler {
         AnyView(MaskToolOverlay(doc: doc, session: session, mapping: mapping))
     }
 
-    var cursor: NSCursor { .crosshair }
+    var cursor: NSCursor { PSCursors.cursor(.objectSelection) }
+
+    /// Object Selection's pointer with the op's badge; on a mask only ⌥ (subtract) applies.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        if doc.targetsMask {
+            return PSCursors.cursor(c.precise ? .precise : .objectSelection, badge: c.modifiers.contains(.option) ? .minus : nil)
+        }
+        return c.standard(.objectSelection, mode: SmartSelectionState.shared.objectMode)
+    }
 }
 
 // MARK: - Mask commands

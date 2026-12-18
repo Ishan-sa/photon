@@ -305,26 +305,28 @@ final class PenToolHandler: CanvasToolHandler {
         let st = doc.pathState
         guard let e else { st.hover = nil; st.hoverHit = nil; return }
         st.hover = e.point
-        if e.modifiers.contains(.command) {
-            st.hoverHit = PathHits.hit(doc, e.viewPoint, handles: true)
-            NSCursor.arrow.set()
-            return
-        }
-        let hit = PathHits.hit(doc, e.viewPoint, handles: true)
-        st.hoverHit = hit
-        cursor(for: hit, e, doc: doc, session: session).set()
+        st.hoverHit = PathHits.hit(doc, e.viewPoint, handles: true)     // the canvas then asks for the cursor
     }
 
-    private func cursor(for hit: PathHit?, _ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+    /// The nib with its sign for what a click would do; ⌘ Direct Selection's white arrow; ⌥ over
+    /// an anchor or handle the convert caret; Caps Lock: precise.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        if c.modifiers.contains(.command) { return PenCursors.direct }
+        if c.precise { return PSCursors.cursor(.precise) }
+        guard c.point != nil else { return cursor }
+        return cursor(for: doc.pathState.hoverHit, modifiers: c.modifiers, doc: doc, session: session)
+    }
+
+    private func cursor(for hit: PathHit?, modifiers: NSEvent.ModifierFlags, doc: DocumentModel, session: DocumentSession) -> NSCursor {
         let st = doc.pathState
         switch session.tool {
         case .freeformPen: return PenCursors.freeform
-        case .addAnchor: if case .segment? = hit { return PenCursors.pen("+") }; return PenCursors.pen(nil)
-        case .deleteAnchor: if case .anchor? = hit { return PenCursors.pen("−") }; return PenCursors.pen(nil)
+        case .addAnchor: return PenCursors.pen("+")            // Photoshop: the tools' own icons, + / − always
+        case .deleteAnchor: return PenCursors.pen("−")
         case .convertPoint: return PenCursors.convert
         default: break
         }
-        if e.modifiers.contains(.option), hit?.isAnchorOrHandle == true { return PenCursors.convert }
+        if modifiers.contains(.option), hit?.isAnchorOrHandle == true { return PenCursors.convert }
         if let d = st.drawing, let hit {
             if hit == .anchor(PathAnchorRef(d, 0)) { return PenCursors.pen("o") }
             return PenCursors.pen(nil)
@@ -589,7 +591,13 @@ final class PathSelectionToolHandler: CanvasToolHandler {
         AnyView(PathOverlay(doc: doc, session: session, mapping: mapping))
     }
 
-    var cursor: NSCursor { DocumentSession.shared.tool == .directSelection ? PenCursors.direct : .arrow }
+    var cursor: NSCursor { DocumentSession.shared.tool == .directSelection ? PenCursors.direct : PSCursors.cursor(.blackArrow) }
+
+    /// Path Selection's black arrow / Direct Selection's white one; ⌥ adds the + (copy the path /
+    /// take the whole path).
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(session.tool == .directSelection ? .directSelection : .pathSelection)
+    }
 }
 
 private extension PathHit {
@@ -602,53 +610,20 @@ private extension PathHit {
 }
 
 /// Photoshop's pen cursors: the nib with a little sign (+ add, − delete, o close, * new path,
-/// / continue), the convert caret, the freeform nib and the hollow arrow.
+/// / continue), the convert caret, the freeform nib and the white arrow (PSCursors' art).
 @MainActor enum PenCursors {
-    private static var cache: [String: NSCursor] = [:]
-
-    static func pen(_ badge: String?) -> NSCursor { make("pen" + (badge ?? ""), symbol: "pencil.tip", badge: badge) }
-    static var freeform: NSCursor { make("freeform", symbol: "scribble", badge: nil) }
-    static var convert: NSCursor { make("convert", symbol: "chevron.up", badge: nil, hotspotCentre: true) }
-    static var direct: NSCursor { make("direct", symbol: "cursorarrow", badge: nil, hollow: true, hotspotTopLeft: true) }
-
-    private static func make(_ key: String, symbol: String, badge: String?, hotspotCentre: Bool = false,
-                             hollow: Bool = false, hotspotTopLeft: Bool = false) -> NSCursor {
-        if let c = cache[key] { return c }
-        let size = NSSize(width: 24, height: 24)
-        let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-        guard let sym = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) else { return .crosshair }
-        let img = NSImage(size: size, flipped: true) { _ in
-            let s = sym.size
-            let r = NSRect(x: hotspotTopLeft ? 2 : (size.width - s.width) / 2 - (badge == nil ? 0 : 3), y: 2, width: s.width, height: s.height)
-            // white halo then black, so it reads on dark and light photos
-            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] as [(CGFloat, CGFloat)] {
-                tinted(sym, .white).draw(in: r.offsetBy(dx: dx, dy: dy))
-            }
-            tinted(sym, hollow ? .white : .black).draw(in: r)
-            if hollow { tinted(sym, .black).draw(in: r.insetBy(dx: 1.5, dy: 1.5)) }
-            if let badge {
-                let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10, weight: .bold), .foregroundColor: NSColor.black,
-                                                            .strokeColor: NSColor.white, .strokeWidth: -4]
-                NSAttributedString(string: badge, attributes: attrs).draw(at: NSPoint(x: r.maxX - 1, y: r.maxY - 11))
-            }
-            return true
+    static func pen(_ badge: String?) -> NSCursor {
+        let b: PSCursorBadge? = switch badge {
+        case "+": .plus
+        case "−": .minus
+        case "o": .circle
+        case "*": .star
+        case "/": .slash
+        default: nil
         }
-        let s = sym.size
-        let hot: NSPoint = hotspotCentre ? NSPoint(x: size.width / 2, y: size.height / 2)
-            : hotspotTopLeft ? NSPoint(x: 3, y: 3)
-            : NSPoint(x: (size.width - s.width) / 2 - (badge == nil ? 0 : 3) + s.width / 2, y: 2 + s.height)   // the nib's tip
-        let c = NSCursor(image: img, hotSpot: hot)
-        cache[key] = c
-        return c
+        return PSCursors.cursor(.pen, badge: b)
     }
-
-    private static func tinted(_ img: NSImage, _ color: NSColor) -> NSImage {
-        let out = NSImage(size: img.size, flipped: false) { r in
-            img.draw(in: r)
-            color.set()
-            r.fill(using: .sourceAtop)
-            return true
-        }
-        return out
-    }
+    static var freeform: NSCursor { PSCursors.cursor(.freeformPen) }
+    static var convert: NSCursor { PSCursors.cursor(.convertPoint) }
+    static var direct: NSCursor { PSCursors.cursor(.whiteArrow) }
 }

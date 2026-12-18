@@ -137,7 +137,8 @@ struct DocCanvasView: View {
                 // marching ants / Quick Mask, whatever the tool (View ▸ Extras hides the edges)
                 if PSViewOptions.shared.showsSelectionEdges || doc.quickMask { SelectionOverlay(doc: doc, mapping: m).allowsHitTesting(false) }
                 if let h = CanvasTools.handler(for: session.tool, doc: doc), let overlay = h.overlay(doc: doc, session: session, mapping: m) {
-                    overlay.allowsHitTesting(false)
+                    // Caps Lock (precise cursor) hides the brush outlines: redrawn when it flips
+                    overlay.allowsHitTesting(false).id(PSCursorState.shared.capsLock)
                 }
                 PSViewExtrasOverlay(doc: doc, mapping: m)                 // shortcuts agent: grid, guides, rulers
                 if let r = session.brushResizeRing, r.docID == doc.id {
@@ -216,7 +217,7 @@ struct DocCanvasRepresentable: NSViewRepresentable {
 
 // MARK: - The AppKit view
 
-final class DocCanvasNSView: NSView {
+final class DocCanvasNSView: NSView, PSCursorClient {
     /// Every live canvas view (debug snapshots, eyedropper).
     static let live = NSHashTable<DocCanvasNSView>.weakObjects()
 
@@ -275,6 +276,7 @@ final class DocCanvasNSView: NSView {
         canvasLayer.addSublayer(imageLayer)
         layer?.addSublayer(canvasLayer)
         Self.live.add(self)
+        PSModifierMonitor.register(self)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -603,6 +605,7 @@ final class DocCanvasNSView: NSView {
     override func mouseUp(with e: NSEvent) {
         guard let doc, let session, let d = drag else { return }
         drag = nil
+        defer { updateCursor() }            // the keys may have changed during the drag
         switch d {
         case .pan:
             cursorForCurrentState().set()
@@ -620,6 +623,7 @@ final class DocCanvasNSView: NSView {
 
     override func mouseMoved(with e: NSEvent) {
         if let doc { InfoPointer.shared.move(doc, to: mapping.toCanvas(point(e))) }   // Info panel
+        defer { updateCursor() }            // hover-dependent cursors: inside the selection, handles, guides
         guard let doc, let session, navTool == nil, !session.spaceHand else { return }
         handler?.hover(canvasEvent(e), doc: doc, session: session)
     }
@@ -664,25 +668,103 @@ final class DocCanvasNSView: NSView {
         addCursorRect(bounds, cursor: cursorForCurrentState())
     }
 
-    func cursorForCurrentState() -> NSCursor {
-        guard let session else { return .arrow }
-        if session.spaceHand { return .openHand }
-        switch navTool {
-        case .hand: return .openHand
-        case .zoom: return Self.symbolCursor("plus.magnifyingglass")
-        case .rotateView: return Self.symbolCursor("rotate.right")
-        default: return handler?.cursor ?? .arrow
+    /// Harness (--ps-cursor-live): a pointer position (view points) and keys standing in for the
+    /// real ones, so the live cursor can be checked without moving the person's mouse.
+    static var harnessPointer: CGPoint?
+    static var harnessFlags: NSEvent.ModifierFlags?
+
+    /// The keys held now and what's under the pointer.
+    func cursorContext(_ flags: NSEvent.ModifierFlags? = nil) -> CanvasCursorContext {
+        var vp: CGPoint?
+        if let hp = Self.harnessPointer {
+            vp = hp
+        } else if let w = window {
+            let p = convert(w.mouseLocationOutsideOfEventStream, from: nil)
+            if bounds.contains(p) { vp = p }
         }
+        return CanvasCursorContext(modifiers: flags ?? Self.harnessFlags ?? NSEvent.modifierFlags, point: vp.map(mapping.toCanvas), viewPoint: vp, mapping: mapping)
     }
 
-    private static var cursors: [String: NSCursor] = [:]
-    static func symbolCursor(_ name: String) -> NSCursor {
-        if let c = cursors[name] { return c }
-        let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-        guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) else { return .crosshair }
-        let c = NSCursor(image: img, hotSpot: NSPoint(x: img.size.width * 0.4, y: img.size.height * 0.4))
-        cursors[name] = c
-        return c
+    func cursorForCurrentState(_ flags: NSEvent.ModifierFlags? = nil) -> NSCursor {
+        Self.cursor(doc: doc, session: session, context: cursorContext(flags))
+    }
+
+    /// Photoshop's cursor for the session's tool in a state: Space and ⌘Space first, then the
+    /// view tools, guides under the Move tool, and the tool's own (with its ⇧/⌥ badges).
+    static func cursor(doc: DocumentModel?, session: DocumentSession?, context c: CanvasCursorContext) -> NSCursor {
+        guard let session, let doc else { return .arrow }
+        if session.spaceHand { return .openHand }
+        if let t = PSViewOptions.shared.tempZoom {
+            return PSCursors.cursor(.zoom(t == .zoomOut ? (doc.effectiveZoom <= DocumentModel.zoomSteps[0] + 1e-6 ? .limit : .zoomOut)
+                                                        : (doc.effectiveZoom >= DocumentModel.maxZoom - 1e-6 ? .limit : .zoomIn)))
+        }
+        let transforming = doc.transformState.isActive
+        if !transforming, [.hand, .zoom, .rotateView].contains(session.tool) {
+            return c.standard(session.tool) { i in
+                i.zoomAtMax = doc.effectiveZoom >= DocumentModel.maxZoom - 1e-6
+                i.zoomAtMin = doc.effectiveZoom <= DocumentModel.zoomSteps[0] + 1e-6
+            }
+        }
+        // an existing guide under the Move tool: drag it
+        if !transforming, let v = c.viewPoint, let g = PSGuideDrag.begin(at: v, doc: doc, tool: session.tool, mapping: c.mapping), g.index != nil {
+            return g.vertical ? .resizeLeftRight : .resizeUpDown
+        }
+        return CanvasTools.handler(for: session.tool, doc: doc)?.cursor(c, doc: doc, session: session) ?? .arrow
+    }
+
+    /// The pointer is over this view (not a panel or popover on top of it) in the key window.
+    private var pointerOver: Bool {
+        if Self.harnessPointer != nil { return window != nil }
+        guard let w = window, w.isKeyWindow, w.isVisible else { return false }
+        let lw = w.mouseLocationOutsideOfEventStream
+        guard visibleRect.contains(convert(lw, from: nil)) else { return false }
+        guard let cv = w.contentView, let frame = cv.superview else { return true }
+        guard let hit = cv.hitTest(frame.convert(lw, from: nil)) else { return false }
+        return hit === self || hit.isDescendant(of: self)
+    }
+
+    private var cursorTracked = false
+
+    /// Re-picks the cursor now (keys, pointer, tool or options changed). The tool's own state is
+    /// observed, so a change of tool or of the options bar's mode refreshes it too. While a drag
+    /// is on the cursor stays as it began (Photoshop locks the op at mouse-down).
+    func updateCursor(_ flags: NSEvent.ModifierFlags? = nil) {
+        guard window != nil else { return }
+        let c: NSCursor
+        if cursorTracked {
+            c = cursorForCurrentState(flags)
+        } else {
+            cursorTracked = true
+            c = withObservationTracking { cursorForCurrentState(flags) } onChange: { [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.cursorTracked = false
+                    self.updateCursor()
+                }
+            }
+        }
+        if c !== lastCursor {                 // the cursor rect only needs redoing when the cursor changed
+            lastCursor = c
+            window?.invalidateCursorRects(for: self)
+        }
+        if drag == nil, pointerOver { c.set() }
+    }
+    private var lastCursor: NSCursor?
+
+    /// ⇧ ⌥ ⌘ ⌃ or Caps Lock went down or up.
+    func modifiersChanged(_ flags: NSEvent.ModifierFlags) {
+        if Self.harnessPointer != nil { Self.harnessFlags = flags }
+        guard drag == nil else { return }
+        // tools that track what's under the pointer (the Pen's hits) see the new keys
+        if let doc, let session, navTool == nil, !session.spaceHand, pointerOver, let vp = cursorContext(flags).viewPoint {
+            handler?.hover(CanvasEvent(point: mapping.toCanvas(vp), viewPoint: vp, modifiers: flags), doc: doc, session: session)
+        }
+        updateCursor(flags)
+    }
+
+    /// Every canvas re-picks its cursor (Space / ⌘Space released, a mode switched outside the canvas).
+    static func refreshCursors() {
+        for v in live.allObjects { v.updateCursor() }
     }
 
     // MARK: Sampling

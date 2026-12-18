@@ -54,7 +54,11 @@ final class DodgeBurnToolHandler: CanvasToolHandler {
         AnyView(MaskToolOverlay(doc: doc, session: session, mapping: mapping))
     }
 
-    var cursor: NSCursor { .crosshair }
+    var cursor: NSCursor { PSCursors.cursor(.brushCentre) }
+
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(session.tool)
+    }
 
     /// The layer a stroke of `tool` paints: the active one if it's already the right kind, else a
     /// new one made above the active layer (part of the stroke's History step). Selects it.

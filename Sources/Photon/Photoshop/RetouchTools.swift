@@ -130,7 +130,12 @@ final class RetouchToolHandler: CanvasToolHandler {
         AnyView(RetouchOverlay(doc: doc, session: session, mapping: mapping))
     }
 
-    var cursor: NSCursor { .crosshair }
+    var cursor: NSCursor { PSCursors.cursor(.brushCentre) }
+
+    /// Brush tip centre; ⌥ with Clone Stamp / Healing Brush: the source target; Caps Lock: precise.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(session.tool)
+    }
 }
 
 extension DocumentModel {

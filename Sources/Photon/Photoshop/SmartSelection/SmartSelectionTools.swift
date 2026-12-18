@@ -26,13 +26,12 @@ final class MagicWandToolHandler: CanvasToolHandler {
         AnyView(SmartSelectionOverlay(doc: doc, session: session, mapping: mapping))
     }
 
-    var cursor: NSCursor { Self.wand }
+    var cursor: NSCursor { PSCursors.cursor(.magicWand) }
 
-    private static let wand: NSCursor = {
-        let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-        guard let img = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: nil)?.withSymbolConfiguration(cfg) else { return .crosshair }
-        return NSCursor(image: img, hotSpot: NSPoint(x: img.size.width - 3, y: 3))       // the wand's tip, top right
-    }()
+    /// The wand (hot spot at its sparkle) with the op's badge; Caps Lock: precise.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(.magicWand, mode: SmartSelectionState.shared.wandMode)
+    }
 }
 
 /// Quick Selection (W): brush over an area and the selection grows out to its edges. The region
@@ -166,7 +165,12 @@ final class QuickSelectionToolHandler: CanvasToolHandler {
         AnyView(SmartSelectionOverlay(doc: doc, session: session, mapping: mapping))
     }
 
-    var cursor: NSCursor { .crosshair }
+    var cursor: NSCursor { PSCursors.cursor(.brushSign(.plus)) }
+
+    /// The + / − in the middle of the brush ring (the ring is the overlay); ⌥ shows −.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(.quickSelection, mode: SmartSelectionState.shared.quickMode)
+    }
 
     /// For the harness: one stroke through `points` (canvas px), finished like a mouse up.
     func stroke(_ points: [CGPoint], doc: DocumentModel, session: DocumentSession, modifiers: NSEvent.ModifierFlags = []) async {
@@ -213,14 +217,8 @@ struct SmartSelectionOverlay: View {
             }
             if session.tool == .quickSelection, let h = st.hover {
                 Canvas { ctx, _ in
+                    // the + / − in the ring is the cursor (it follows ⌥ live)
                     BrushOutline.draw(in: &ctx, at: mapping.toView(h), diameter: session.brushSize * mapping.scale, hardness: 100)
-                    // + / − inside the ring for the mode
-                    let p = mapping.toView(h)
-                    var sign = Path()
-                    sign.move(to: CGPoint(x: p.x - 4, y: p.y)); sign.addLine(to: CGPoint(x: p.x + 4, y: p.y))
-                    if st.quickMode != .subtract { sign.move(to: CGPoint(x: p.x, y: p.y - 4)); sign.addLine(to: CGPoint(x: p.x, y: p.y + 4)) }
-                    ctx.stroke(sign, with: .color(.black.opacity(0.6)), lineWidth: 3)
-                    ctx.stroke(sign, with: .color(.white), lineWidth: 1)
                 }
             }
             if let busy = st.busy { BusyBadge(text: busy + "…") }

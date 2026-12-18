@@ -49,8 +49,10 @@ struct MaskToolOverlay: View {
 }
 
 enum BrushOutline {
-    /// Photoshop's round brush cursor: the brush's size, with an inner ring for soft brushes.
+    /// Photoshop's round brush cursor ("Normal Brush Tip"): the brush's size, with an inner ring
+    /// for soft brushes. The system cursor marks the centre (PSCursors' brush centre).
     static func draw(in ctx: inout GraphicsContext, at c: CGPoint, diameter: CGFloat, hardness: Double) {
+        guard !PSCursorState.precise else { return }       // Caps Lock: Photoshop's precise cursor, no outline
         let r = max(diameter / 2, 1)
         let ring = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
         ctx.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 2.5)

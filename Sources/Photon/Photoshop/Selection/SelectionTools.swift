@@ -233,6 +233,14 @@ final class MarqueeToolHandler: CanvasToolHandler {
     }
 
     var cursor: NSCursor { .crosshair }
+
+    /// Thin crosshair with the op's badge (⇧ +, ⌥ −, ⇧⌥ ×); inside the selection in New mode,
+    /// the move-selection arrow.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(session.tool, mode: SelectionUI.shared.options.mode) { i in
+            i.insideSelection = c.point.map(doc.selectionContains) ?? false
+        }
+    }
 }
 
 // MARK: - Lasso
@@ -334,6 +342,18 @@ final class LassoToolHandler: CanvasToolHandler {
     }
 
     var cursor: NSCursor { .crosshair }
+
+    /// The lasso (or polygonal lasso) with the op's badge; Caps Lock: precise. A polygon being
+    /// clicked out keeps the op it started with.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        if active, doc.id == docID {
+            let polygon = doc.selectionTool.polygonal || c.modifiers.contains(.option)
+            return PSCursors.cursor(c.precise ? .precise : polygon ? .polygonLasso : .lasso, badge: PSCursorBadge(op))
+        }
+        return c.standard(session.tool, mode: SelectionUI.shared.options.mode) { i in
+            i.insideSelection = c.point.map(doc.selectionContains) ?? false
+        }
+    }
 
     private func viewDistance(_ a: CGPoint, _ e: CanvasEvent, _ doc: DocumentModel) -> CGFloat {
         hypot(a.x - e.point.x, a.y - e.point.y) * max(doc.viewScale, 1e-4)
