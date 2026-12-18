@@ -163,7 +163,9 @@ Keys in Photos never fire in Compose, and vice versa.
 | Q | Quick Mask |
 | F | Cycle screen modes |
 | Space | Temporary Hand |
-| ⌘Space / ⌥⌘Space | Temporary Zoom in / out |
+| ⌘Space / ⌥Space / ⌥⌘Space | Temporary Zoom in / out |
+| Hold a tool key | Spring-loaded tools: the tool while held, the one before back on release (a tap switches for good) |
+| Hold ⌘ | Temporary Move tool from the painting tools, gradient and paint bucket (⌘⌥ drags a copy) |
 
 ### File
 | Keys | Action |

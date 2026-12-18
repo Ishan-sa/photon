@@ -32,6 +32,9 @@ final class DocumentSession {
     var autoSelect = false
     /// Spacebar held: drags pan whatever the tool.
     var spaceHand = false
+    /// A tool key held down: the borrowed tool, and the one to go back to (Photoshop's
+    /// spring-loaded tools).
+    @ObservationIgnored var spring = SpringLoadedTool<PSTool>()
 
     /// A sheet over the Photoshop window.
     var sheet: PSSheet?
@@ -75,6 +78,47 @@ final class DocumentSession {
 
     func swapColors() { swap(&foreground, &background) }
     func resetColors() { foreground = RGB(0, 0, 0); background = RGB(1, 1, 1) }
+
+    // MARK: Spring-loaded tools
+
+    /// A tool key went down (no modifiers, not a repeat): switch, and remember the tool to come
+    /// back to should the key be held.
+    func springKeyDown(key: Character, keyCode: UInt16) {
+        let before = tool
+        selectTool(key: key, cycle: false)
+        spring.keyDown(keyCode: keyCode, from: before, to: tool, at: ProcessInfo.processInfo.systemUptime)
+        if spring.isHolding { Self.watchForLostKeyboard() }
+    }
+
+    /// A key came up; true if it was the held tool key (the tool returns if it was a hold).
+    func springKeyUp(keyCode: UInt16, dragging: Bool) -> Bool {
+        guard spring.hold?.keyCode == keyCode else { return false }
+        if let back = spring.keyUp(keyCode: keyCode, at: ProcessInfo.processInfo.systemUptime, current: tool, dragging: dragging) {
+            tool = back
+        }
+        return true
+    }
+
+    /// The pointer went down on the canvas: a held key's tool has been used.
+    func springNoteUse() { spring.noteUse() }
+
+    /// A canvas drag ended: the tool returns if its key came up during the drag.
+    func springDragEnded() {
+        if let back = spring.dragEnded(current: tool) { tool = back }
+    }
+
+    private static var watchingKeyboard = false
+    /// Another app coming forward takes the key-up with it: return the tool then.
+    private static func watchForLostKeyboard() {
+        guard !watchingKeyboard else { return }
+        watchingKeyboard = true
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let s = DocumentSession.shared
+                if let back = s.spring.abandon(current: s.tool) { s.tool = back }
+            }
+        }
+    }
 
     /// Selects a tool by its key; pressing the same key again (or with ⇧) cycles its group.
     func selectTool(key: Character, cycle: Bool) {

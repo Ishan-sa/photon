@@ -259,6 +259,10 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         case tool
     }
     private var drag: Drag?
+    /// ⌘ held with a painting tool at mouse-down: this drag is the Move tool's (Photoshop).
+    private var borrowedHandler: CanvasToolHandler?
+    /// A drag is on in some canvas (a held tool key released now returns after it).
+    static var isDragging: Bool { live.allObjects.contains { $0.drag != nil } }
     private var gestureRotation: CGFloat = 0
     private var gestureRotating = false
     private var tracking: NSTrackingArea?
@@ -522,6 +526,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         }
         window?.makeFirstResponder(self)
         guard let doc, let session else { return }
+        session.springNoteUse()                      // a held tool key's tool is in use: it returns on release
+        borrowedHandler = nil
         let p = point(e)
         let f = e.modifierFlags
         // rulers and guides (View ▸ Rulers / Guides): drag out a new guide, move one with the Move tool
@@ -551,10 +557,31 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             let c = CGPoint(x: bounds.width / 2, y: bounds.height / 2)
             drag = .rotate(startView: doc.viewRotation, startPointer: atan2(p.y - c.y, p.x - c.x))
         default:
+            if Self.commandBorrowsMove(doc: doc, session: session, flags: f) {
+                borrowedHandler = MoveToolHandler.shared         // ⌘: the Move tool for this drag
+                drag = .tool
+                MoveToolHandler.shared.down(toolEvent(e), doc: doc, session: session)
+                return
+            }
             guard let h = handler else { return }
             drag = .tool
             h.down(canvasEvent(e), doc: doc, session: session)
         }
+    }
+
+    /// Photoshop's ⌘ for the Move tool, from the painting and retouching tools.
+    static func commandBorrowsMove(doc: DocumentModel, session: DocumentSession, flags: NSEvent.ModifierFlags) -> Bool {
+        flags.contains(.command) && !flags.contains(.control) && !doc.transformState.isActive
+            && PSCursorLogic.commandBorrowsMove.contains(session.tool.rawValue)
+            && CanvasTools.handler(for: session.tool, doc: doc) !== MoveToolHandler.shared
+    }
+
+    /// The event for the drag's tool: a borrowed Move tool doesn't see the ⌘ that borrowed it
+    /// (⌘ would flip its Auto-Select).
+    private func toolEvent(_ e: NSEvent) -> CanvasEvent {
+        var c = canvasEvent(e)
+        if borrowedHandler != nil { c.modifiers.remove(.command) }
+        return c
     }
 
     /// Right-click (or ⌃-click): Photoshop's context menu for the tool and state. It never
@@ -598,14 +625,18 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         case .guide:
             PSViewOptions.shared.guideDrag?.move(to: p)
         case .tool:
-            handler?.drag(canvasEvent(e), doc: doc, session: session)
+            (borrowedHandler ?? handler)?.drag(toolEvent(e), doc: doc, session: session)
         }
     }
 
     override func mouseUp(with e: NSEvent) {
         guard let doc, let session, let d = drag else { return }
         drag = nil
-        defer { updateCursor() }            // the keys may have changed during the drag
+        defer {
+            borrowedHandler = nil
+            session.springDragEnded()       // a tool key let go mid-drag: its tool returns now
+            updateCursor()                  // the keys may have changed during the drag
+        }
         switch d {
         case .pan:
             cursorForCurrentState().set()
@@ -617,7 +648,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             PSViewOptions.shared.guideDrag?.end(at: point(e), doc: doc, mapping: mapping, viewSize: bounds.size)
             PSViewOptions.shared.guideDrag = nil
         case .tool:
-            handler?.up(canvasEvent(e), doc: doc, session: session)
+            (borrowedHandler ?? handler)?.up(toolEvent(e), doc: doc, session: session)
         }
     }
 
@@ -704,6 +735,12 @@ final class DocCanvasNSView: NSView, PSCursorClient {
                 i.zoomAtMax = doc.effectiveZoom >= DocumentModel.maxZoom - 1e-6
                 i.zoomAtMin = doc.effectiveZoom <= DocumentModel.zoomSteps[0] + 1e-6
             }
+        }
+        // ⌘ with a painting tool: the Move tool's cursor (⌘⌥: its duplicate arrow)
+        if commandBorrowsMove(doc: doc, session: session, flags: c.modifiers) {
+            var m = c
+            m.modifiers.remove(.command)
+            return m.standard(.move)
         }
         // an existing guide under the Move tool: drag it
         if !transforming, let v = c.viewPoint, let g = PSGuideDrag.begin(at: v, doc: doc, tool: session.tool, mapping: c.mapping), g.index != nil {

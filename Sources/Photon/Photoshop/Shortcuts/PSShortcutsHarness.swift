@@ -285,6 +285,49 @@ extension PSHarness {
         check("Space (held)", "temporary hand", session.spaceHand)
         await PSHarness.press("space", phase: "up")
         check("Space (up)", "hand off", !session.spaceHand)
+        await PSHarness.press("opt+space", phase: "down")
+        check("⌥Space (held)", "temporary zoom out", PSViewOptions.shared.tempZoom == .zoomOut)
+        await PSHarness.press("opt+space", phase: "up")
+        check("⌥Space (up)", "temporary zoom off", PSViewOptions.shared.tempZoom == nil)
+        await springLoaded(doc)
+    }
+
+    /// Photoshop's spring-loaded tools: hold a tool key, let go, the tool before it is back; a
+    /// tap still switches for good. ⌘ with a painting tool is the Move tool.
+    func springLoaded(_ doc: DocumentModel) async {
+        session.tool = .brush
+        await PSHarness.press("z", phase: "down")
+        check("Z (held)", "Zoom tool while held", session.tool == .zoom)
+        try? await Task.sleep(for: .milliseconds(450))
+        await PSHarness.press("z", phase: "up")
+        check("Z (released after a hold)", "back to the Brush", session.tool == .brush)
+        await PSHarness.press("r", phase: "down")
+        check("R (held)", "Rotate View while held", session.tool == .rotateView)
+        session.springNoteUse()                              // the view turned with the key down
+        await PSHarness.press("r", phase: "up")
+        check("R (used, released at once)", "back to the Brush", session.tool == .brush)
+        await PSHarness.press("l", phase: "down")
+        session.springNoteUse()
+        _ = session.springKeyUp(keyCode: 37, dragging: true)  // let go mid-drag: waits for the drag
+        check("L (released mid-drag)", "Lasso until the drag ends", session.tool == .lasso)
+        session.springDragEnded()
+        check("L (drag ended)", "back to the Brush", session.tool == .brush)
+        await PSHarness.press("z")                            // a tap
+        try? await Task.sleep(for: .milliseconds(400))
+        check("Z (tap)", "Zoom for good", session.tool == .zoom && !session.spring.isHolding)
+        session.tool = .brush
+        await PSHarness.press("shift+m")
+        check("⇧M", "cycles, no spring", session.tool.group.contains(.rectMarquee) && !session.spring.isHolding)
+        session.tool = .brush
+        let c = CanvasCursorContext(modifiers: .command)
+        let held = DocCanvasNSView.cursor(doc: doc, session: session, context: c)
+        check("⌘ (Brush)", "Move tool cursor", held === CanvasCursorContext(modifiers: []).standard(.move))
+        let dup = DocCanvasNSView.cursor(doc: doc, session: session, context: CanvasCursorContext(modifiers: [.command, .option]))
+        check("⌘⌥ (Brush)", "Move duplicate cursor", dup === CanvasCursorContext(modifiers: .option).standard(.move))
+        session.tool = .pen
+        let pen = DocCanvasNSView.cursor(doc: doc, session: session, context: c)
+        check("⌘ (Pen)", "keeps Direct Selection", pen !== CanvasCursorContext(modifiers: []).standard(.move))
+        session.tool = .move
     }
 
     // MARK: Screen and panels

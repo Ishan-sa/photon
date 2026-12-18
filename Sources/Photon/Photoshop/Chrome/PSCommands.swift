@@ -358,6 +358,9 @@ struct PSMenus: Commands {
 /// arrows, Delete, Return/Esc for the tool, number keys, ⌃Tab between documents.
 @MainActor enum PSKeys {
     static func handle(_ e: NSEvent, down: Bool) -> Bool {
+        // a held tool key coming up: back to the tool before it (spring-loaded tools), whatever
+        // window or dialog has the keyboard by now
+        if !down, DocumentSession.shared.springKeyUp(keyCode: e.keyCode, dragging: DocCanvasNSView.isDragging) { return true }
         if CameraRawWindow.owns(e.window) { return false }                        // it handles its own keys
         if SmartFilterDialog.owns(e.window) { return false }                      // a filter dialog: its own fields and buttons
         if let lq = LiquifyWorkspace.current { return lq.handleKey(e) }            // Liquify is modal: its keys while open
@@ -370,8 +373,8 @@ struct PSMenus: Commands {
         if NSApp.keyWindow?.attachedSheet != nil || session.sheet != nil { return false }
         let mods = e.modifierFlags.intersection([.command, .option, .control])
         let shift = e.modifierFlags.contains(.shift)
-        if e.keyCode == 49, mods == [.command] || mods == [.command, .option] || PSViewOptions.shared.tempZoom != nil {
-            // ⌘Space / ⌥⌘Space: hold to zoom in / out with a click, whatever the tool
+        if e.keyCode == 49, mods == [.command] || mods == [.option] || mods == [.command, .option] || PSViewOptions.shared.tempZoom != nil {
+            // ⌘Space / ⌥Space (or ⌥⌘Space): hold to zoom in / out with a click, whatever the tool
             let want: PSViewOptions.TempZoom? = down ? (mods.contains(.option) ? .zoomOut : .zoomIn) : nil
             if PSViewOptions.shared.tempZoom != want { PSViewOptions.shared.tempZoom = want }
             DocCanvasNSView.refreshCursors()
@@ -455,7 +458,13 @@ struct PSMenus: Commands {
         default: break
         }
         if let c = ch.first, ch.count == 1, PSTool.allCases.contains(where: { $0.key == c }) {
-            session.selectTool(key: c, cycle: shift)
+            if e.isARepeat { return true }                       // held: the tool stays, nothing cycles
+            if shift {
+                session.spring.cancel()
+                session.selectTool(key: c, cycle: true)
+            } else {
+                session.springKeyDown(key: c, keyCode: e.keyCode)    // held, it springs back on release
+            }
             return true
         }
         return false

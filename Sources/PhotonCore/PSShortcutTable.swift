@@ -199,9 +199,13 @@ public enum PSShortcutTable {
         e("tool.screenMode", "Tools", "Cycle Screen Modes", ["f", "shift+f"], row: "F", .fixed,
           "Standard → Full Screen with Menu Bar (the window fills the screen, panels stay) → Full Screen (panels and bars hidden too); ⇧F goes back."),
         e("tool.spaceHand", "Tools", "Temporary Hand", ["space"], row: "Space", dispatched: false),
-        e("tool.tempZoomIn", "Tools", "Temporary Zoom In", ["cmd+space"], row: "⌘Space / ⌥⌘Space", dispatched: false, .new,
+        e("tool.tempZoomIn", "Tools", "Temporary Zoom In", ["cmd+space"], row: "⌘Space / ⌥Space / ⌥⌘Space", dispatched: false, .new,
           "Hold and click (or drag) to zoom. macOS takes ⌘Space for Spotlight unless that shortcut is changed in System Settings."),
-        e("tool.tempZoomOut", "Tools", "Temporary Zoom Out", ["opt+cmd+space"], row: "⌘Space / ⌥⌘Space", dispatched: false, .new),
+        e("tool.tempZoomOut", "Tools", "Temporary Zoom Out", ["opt+space", "opt+cmd+space"], row: "⌘Space / ⌥Space / ⌥⌘Space", dispatched: false, .new),
+        e("tool.springLoaded", "Tools", "Spring-Loaded Tools", [], row: "Hold a tool key", dispatched: false, .new,
+          "Hold any tool's key (Z, R, H, B, M, L…) to use that tool, let go to get the tool you were on back. A quick tap switches for good."),
+        e("tool.commandMove", "Tools", "Temporary Move Tool", [], row: "Hold ⌘", dispatched: false, .new,
+          "With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy)."),
     ]
 
     static let file: [PSShortcut] = [
