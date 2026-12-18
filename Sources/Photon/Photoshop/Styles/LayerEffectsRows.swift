@@ -59,8 +59,8 @@ struct LayerFXBadge: View {
                 .foregroundStyle(Color(white: 0.7))
                 .frame(width: 10, height: 14)
                 .contentShape(Rectangle())
-                .onTapGesture { LayerFXDisclosure.shared.toggle(layer.id) }
-                .help(open ? "Hide the effects" : "Show the effects")
+                .onTapGesture { LayerFXDisclosure.shared.click(layer.id, in: doc) }   // layers agent: ⌥ = every layer's
+                .help((open ? "Hide the effects" : "Show the effects") + " (⌥-click: every layer's)")
         }
     }
 }

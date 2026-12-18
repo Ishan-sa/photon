@@ -41,6 +41,16 @@ struct LayersPanelBody: View {
     @State private var maskDrag: MaskDrag?
     @State private var filters: Set<LayerKindFilter> = []
     @State private var showFilters = false
+    /// ⌥ held during a row drag: the drop duplicates (Photoshop's ⌥-drag).
+    @State private var copyDrag = false
+    /// The dragged rows are over the Trash button: the drop deletes them, without asking.
+    @State private var overTrash = false
+    /// Where the rows' coordinate space sits in the window, and the Trash button (both global).
+    @State private var rowsOrigin: CGPoint = .zero
+    @State private var trashFrame: CGRect = .null
+    /// Dragging down the eye column (nil: not started, or the press was a ⌥-click).
+    @State private var eyeStroke: LayerEyeStroke?
+    @State private var eyePressed = false
     @FocusState private var focused: Bool
 
     static let space = "photon.layers.rows"
@@ -79,8 +89,10 @@ struct LayersPanelBody: View {
                              clipBelow: k + 1 < rows.count && Self.isClipLine(row, rows[k + 1]),
                              clipAbove: k > 0 && Self.isClipLine(rows[k - 1], row) ? rows[k - 1].id : nil,
                              maskDropHere: maskTarget == row.id || fxTarget == row.id,
-                             onDrag: { y in dragChanged(row, y: y, rows: rows) },
-                             onDrop: { dragEnded() },
+                             onDrag: { p in dragChanged(row, at: p, rows: rows) },
+                             onDrop: { dragEnded(rows: rows) },
+                             onEyeDrag: { y in eyeDragged(row, y: y, rows: rows) },
+                             onEyeEnd: { eyeEnded() },
                              onMaskDrag: { vector, y in maskDrag = MaskDrag(source: row.id, vector: vector, y: y) },
                              onMaskDrop: { copy in maskDropped(copy: copy, rows: rows) },
                              focusPanel: { focused = true })
@@ -96,6 +108,10 @@ struct LayersPanelBody: View {
                 }
             }
             .coordinateSpace(name: Self.space)
+            .background(GeometryReader { g in
+                Color.clear.onAppear { rowsOrigin = g.frame(in: .global).origin }
+                    .onChange(of: g.frame(in: .global).origin) { _, o in rowsOrigin = o }
+            })
             .onPreferenceChange(RowFramesKey.self) { frames = $0 }
             .onChange(of: LayerFXDrag.shared.serial) { fxDropped(rows: rows) }
             .overlay(alignment: .topLeading) { dropLine }
@@ -176,13 +192,28 @@ struct LayersPanelBody: View {
             .help(active?.mask == nil ? "Add layer mask (⌥-click: hide all; from the selection when there is one)"
                                       : "Add vector mask (⌥-click: hide all)")
             NewFillOrAdjustmentMenu(doc: doc, session: session)
-            Button { doc.newGroup() } label: { Image(systemName: "folder.badge.plus") }
-                .help("Create a new group")
-            Button { doc.newPixelLayer() } label: { Image(systemName: "plus.square") }
-                .help("Create a new layer (⇧⌘N)")
-            Button { doc.deleteSelected() } label: { Image(systemName: "trash") }
+            Button {
+                if LayerClick.modifiers.contains(.option) { PSNewGroupDialog.present(doc) } else { doc.newGroup() }
+            } label: { Image(systemName: "folder.badge.plus") }
+                .help("Create a new group (⌥-click: New Group dialog)")
+            Button {
+                // Photoshop: ⌥ opens the New Layer dialog, ⌘ puts the layer below the active one.
+                let m = LayerClick.modifiers
+                if m.contains(.option) { PSNewLayerDialog.present(doc, below: m.contains(.command)) }
+                else { doc.newPixelLayer(below: m.contains(.command)) }
+            } label: { Image(systemName: "plus.square") }
+                .help("Create a new layer (⇧⌘N) · ⌥-click: New Layer dialog · ⌘-click: below the active layer")
+            Button { doc.trashButton(option: LayerClick.modifiers.contains(.option)) } label: {
+                Image(systemName: "trash")
+                    .padding(2)
+                    .background(overTrash ? Color.accentColor.opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: 3))
+            }
                 .disabled(!doc.canDeleteSelected)
-                .help("Delete layer")
+                .background(GeometryReader { g in
+                    Color.clear.onAppear { trashFrame = g.frame(in: .global) }
+                        .onChange(of: g.frame(in: .global)) { _, f in trashFrame = f }
+                })
+                .help("Delete layer (asks first; ⌥-click: without asking) · drag layers here to delete them")
         }
         .buttonStyle(.borderless)
         .font(.system(size: 13))
@@ -222,29 +253,51 @@ struct LayersPanelBody: View {
         doc.transferStyles(from: d.source, to: target, index: d.index, copy: copy)
     }
 
-    private func dragChanged(_ row: LayerRowItem, y: CGFloat, rows: [LayerRowItem]) {
+    /// A row drag: plain moves the rows, ⌥ held at the drop duplicates them there, over the Trash
+    /// deletes them (no question, as in Photoshop). A Background only moves by copy or to the Trash.
+    private func dragChanged(_ row: LayerRowItem, at p: CGPoint, rows: [LayerRowItem]) {
         if dragging.isEmpty {
-            guard !row.layer.isBackground else { return }
             if !doc.selectedLayerIDs.contains(row.id) { doc.select([row.id]) }
             dragging = DocumentLayerOps.topmost(doc.selectedLayerIDs, in: doc.document)
         }
-        dragY = y
-        drop = target(at: y, rows: rows)
+        dragY = p.y
+        copyDrag = LayerClick.modifiers.contains(.option)
+        overTrash = trashFrame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: p.x + rowsOrigin.x, y: p.y + rowsOrigin.y))
+        drop = overTrash ? nil : target(at: p.y, rows: rows, copy: copyDrag)
+        (copyDrag && !overTrash ? NSCursor.dragCopy : NSCursor.arrow).set()
     }
 
-    private func dragEnded() {
-        defer { dragging = []; dragY = nil; drop = nil }
-        guard let drop else { return }
-        switch drop {
-        case .into(let g):
-            doc.moveLayers(dragging, into: g, at: doc.document.layer(g)?.children.count ?? 0)
-        case .between(let parent, let index, _, _):
-            doc.moveLayers(dragging, into: parent, at: index)
+    private func dragEnded(rows: [LayerRowItem]) {
+        let copy = LayerClick.modifiers.contains(.option)
+        let ids = dragging, y = dragY, trash = overTrash
+        dragging = []; dragY = nil; drop = nil; copyDrag = false; overTrash = false
+        NSCursor.arrow.set()
+        guard !ids.isEmpty else { return }
+        if trash {
+            guard DocumentLayerOps.canDelete(ids, in: doc.document) else { NSSound.beep(); return }
+            doc.select(ids)
+            doc.deleteSelected()
+            return
+        }
+        // the ⌥ state at the release decides, as in Photoshop
+        dragging = ids
+        let t = y.flatMap { target(at: $0, rows: rows, copy: copy) }
+        dragging = []
+        guard let t, let (parent, index) = place(t) else { return }
+        if copy { doc.duplicateLayers(ids, into: parent, at: index) } else { doc.moveLayers(ids, into: parent, at: index) }
+    }
+
+    /// The list and index (bottom to top) a drop target stands for.
+    private func place(_ t: LayerDropTarget) -> (UUID?, Int)? {
+        switch t {
+        case .into(let g): (g, doc.document.layer(g)?.children.count ?? 0)
+        case .between(let parent, let index, _, _): (parent, index)
         }
     }
 
     /// The drop under `y`: top/bottom half of a row = above/below it; the middle of a group row = into it.
-    private func target(at y: CGFloat, rows: [LayerRowItem]) -> LayerDropTarget? {
+    /// Only drops that would change something count (`copy`: that a copy can land there).
+    private func target(at y: CGFloat, rows: [LayerRowItem], copy: Bool = false) -> LayerDropTarget? {
         guard let first = rows.first, let f0 = frames[first.id] else { return nil }
         let candidate: LayerDropTarget
         if y < f0.minY {
@@ -268,15 +321,43 @@ struct LayersPanelBody: View {
         } else {
             return nil
         }
-        // Only offer drops that would move something.
+        // Only offer drops that would move (or copy) something.
         var trial = doc.document
-        switch candidate {
-        case .into(let g):
-            guard DocumentLayerOps.move(dragging, into: g, at: trial.layer(g)?.children.count ?? 0, in: &trial) else { return nil }
-        case .between(let p, let i, _, _):
+        guard let (p, i) = place(candidate) else { return nil }
+        if copy {
+            guard !DocumentLayerOps.duplicate(dragging, into: p, at: i, in: &trial).isEmpty else { return nil }
+        } else {
             guard DocumentLayerOps.move(dragging, into: p, at: i, in: &trial) else { return nil }
         }
         return candidate
+    }
+
+    // MARK: The eye column
+
+    /// Pressing an eye flips its layer (⌥: shows only that layer); dragging on across other rows'
+    /// eyes gives each the same state — one History step for the stroke (Photoshop).
+    private func eyeDragged(_ row: LayerRowItem, y: CGFloat, rows: [LayerRowItem]) {
+        let ids = rows.map(\.id)
+        if !eyePressed {
+            eyePressed = true
+            if LayerClick.modifiers.contains(.option) { doc.showOnly(row.id); return }
+            guard let i = ids.firstIndex(of: row.id),
+                  let s = LayerEyeStroke(rows: ids, at: i, wasVisible: row.layer.visible) else { return }
+            eyeStroke = s
+            doc.beginEyeStroke(s)
+            return
+        }
+        guard var s = eyeStroke,
+              let hit = rows.firstIndex(where: { frames[$0.id].map { y >= $0.minY && y < $0.maxY } ?? false }) else { return }
+        let new = s.move(to: hit, rows: ids)
+        eyeStroke = s
+        doc.continueEyeStroke(new, visible: s.visible)
+    }
+
+    private func eyeEnded() {
+        if let s = eyeStroke { doc.endEyeStroke(s) }
+        eyeStroke = nil
+        eyePressed = false
     }
 
     @ViewBuilder private var dropLine: some View {
@@ -288,6 +369,17 @@ struct LayersPanelBody: View {
                 .offset(y: y - 1)
                 .allowsHitTesting(false)
         }
+    }
+}
+
+extension LayerFXDisclosure {
+    /// The fx triangle on a layer row: folds or opens that layer's effect rows; ⌥-click does it to
+    /// every layer's in the document (Photoshop).
+    func click(_ id: UUID, in doc: DocumentModel) {
+        guard LayerClick.modifiers.contains(.option) else { toggle(id); return }
+        LayerClick.consume()
+        let ids = doc.document.allLayers.filter { !$0.styles.isEmpty }.map(\.id)
+        if isOpen(id) { collapsed.formUnion(ids) } else { collapsed.subtract(ids) }
     }
 }
 
@@ -359,8 +451,10 @@ struct DocLayerRow: View {
     var clipAbove: UUID?
     /// A dragged mask would land on this row.
     var maskDropHere = false
-    let onDrag: (CGFloat) -> Void
+    let onDrag: (CGPoint) -> Void
     let onDrop: () -> Void
+    var onEyeDrag: (CGFloat) -> Void = { _ in }
+    var onEyeEnd: () -> Void = {}
     var onMaskDrag: (Bool, CGFloat) -> Void = { _, _ in }
     var onMaskDrop: (Bool) -> Void = { _ in }
     let focusPanel: () -> Void
@@ -397,7 +491,8 @@ struct DocLayerRow: View {
 
     private struct ThumbKey: Equatable { var id: UUID; var revision: Int }
 
-    // The eye column (tinted with the colour label). ⌥-click shows only this layer.
+    // The eye column (tinted with the colour label). ⌥-click shows only this layer; dragging down
+    // the column shows or hides every row passed (the panel runs the stroke).
     private var eye: some View {
         ZStack {
             (layer.colorLabel.tint ?? .clear).opacity(0.55)
@@ -408,10 +503,10 @@ struct DocLayerRow: View {
         }
         .frame(width: 28)
         .contentShape(Rectangle())
-        .onTapGesture {
-            if LayerClick.modifiers.contains(.option) { doc.showOnly(layer.id) } else { doc.toggleVisibility(layer.id) }
-        }
-        .help("Show / hide (⌥-click: show only this layer)")
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(LayersPanelBody.space))
+            .onChanged { onEyeDrag($0.location.y) }
+            .onEnded { _ in onEyeEnd() })
+        .help("Show / hide (⌥-click: show only this layer · drag down the eyes: show/hide every layer passed)")
     }
 
     /// The thin strip on the line between two layers: ⌥-click clips `upper` to the layer below it
@@ -448,8 +543,14 @@ struct DocLayerRow: View {
                     .rotationEffect(.degrees(isCollapsed ? 0 : 90))
                     .frame(width: 14, height: Self.height)
                     .contentShape(Rectangle())
-                    .onTapGesture { doc.setCollapsed(layer.id, !isCollapsed) }
-                    .help(isCollapsed ? "Expand group" : "Collapse group")
+                    .onTapGesture {
+                        // Photoshop: ⌥ folds the groups inside it too; ⌘ every group in the document.
+                        let m = LayerClick.modifiers
+                        if m.contains(.command) || m.contains(.option) { LayerClick.consume() }
+                        if m.contains(.command) { doc.setAllCollapsed(!isCollapsed) }
+                        else { doc.setCollapsed(layer.id, !isCollapsed, nested: m.contains(.option)) }
+                    }
+                    .help((isCollapsed ? "Expand group" : "Collapse group") + " (⌥-click: with the groups inside it · ⌘-click: every group)")
             } else if layer.clipped {
                 Image(systemName: "arrow.turn.left.down")
                     .font(.system(size: 9, weight: .semibold))
@@ -471,7 +572,7 @@ struct DocLayerRow: View {
             name.padding(.leading, 4)
             // empty space: double-click opens the Layer Style dialog (Photoshop)
             Color.clear.frame(minWidth: 2, maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
-                .onTapGesture(count: 2) { doc.openLayerStyle(layer: layer.id, blending: layer.styles.isEmpty) }
+                .onTapGesture(count: 2) { emptyDoubleClick() }
             LinkedBadge(doc: doc, layer: layer)                                            // linked agent
             if !layer.styles.isEmpty { LayerFXBadge(doc: doc, layer: layer) }
             if layer.isBackground || layer.locks.all {
@@ -486,7 +587,7 @@ struct DocLayerRow: View {
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { click() })
         .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(LayersPanelBody.space))
-            .onChanged { onDrag($0.location.y) }
+            .onChanged { onDrag($0.location) }
             .onEnded { _ in onDrop() })
     }
 
@@ -524,18 +625,54 @@ struct DocLayerRow: View {
         }
         .overlay { if targeted { RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.5).padding(-2) } }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            if case .image = layer.content { CameraRawWindow.open(layer: layer.id, in: doc) }
-            if case .text = layer.content { TypeEditor.shared.editLayer(layer.id, in: doc, selectAll: true) }   // type agent
-        }
+        .onTapGesture(count: 2) { thumbDoubleClick() }
         .simultaneousGesture(TapGesture().onEnded { thumbTap(.content) })
         .contextMenu { if layer.isGroup { LayerContextMenu(doc: doc, layerID: layer.id, rename: { startRename() }) } else { LayerThumbnailMenu(doc: doc, layerID: layer.id) } }
         .help(layer.isGroup ? layer.name : thumbHelp)
     }
 
     private var thumbHelp: String {
-        if case .image = layer.content { return "Layer thumbnail (double-click: Camera Raw Filter, ⌘-click: load as selection)" }
-        return "Layer thumbnail (⌘-click: load as selection)"
+        let double: String = {
+            if layer.isBackground { return "Layer from Background" }
+            switch layer.content {
+            case .image: return "Camera Raw Filter"
+            case .text: return "edit the text"
+            case .adjustment: return "its settings in Properties"
+            case .fill(let f): if case .pattern = f.kind { return "Pattern Fill" } else { return "its settings in Properties" }
+            default: return "Layer Style"
+            }
+        }()
+        return "Layer thumbnail (double-click: \(double) · ⌘-click: load as selection)"
+    }
+
+    /// Double-click on the thumbnail, as in Photoshop: a pixel, shape or group layer opens Layer
+    /// Style; type edits the text; an adjustment or fill layer shows its settings (Pattern: the
+    /// Pattern Fill dialog); an embedded photo opens Camera Raw; the Background becomes a layer.
+    private func thumbDoubleClick() {
+        if layer.isBackground { doc.convertBackground(); return }
+        switch layer.content {
+        case .image: CameraRawWindow.open(layer: layer.id, in: doc)
+        case .text: TypeEditor.shared.editLayer(layer.id, in: doc, selectAll: true)   // type agent
+        case .adjustment: showSettings()
+        case .fill(let f):
+            if case .pattern = f.kind { PatternFillDialog.edit(layer.id, in: doc) } else { showSettings() }
+        default: doc.openLayerStyle(layer: layer.id, blending: layer.styles.isEmpty)
+        }
+    }
+
+    /// Double-click on the row's empty area: Layer Style (Blending Options when it has no
+    /// effects). An adjustment layer (no styles here) shows its settings; the Background becomes a layer.
+    private func emptyDoubleClick() {
+        if layer.isBackground { doc.convertBackground(); return }
+        if case .adjustment = layer.content { showSettings(); return }
+        doc.openLayerStyle(layer: layer.id, blending: layer.styles.isEmpty)
+    }
+
+    /// Selects the layer and brings up the Properties panel, where its settings are.
+    private func showSettings() {
+        if doc.selectedLayerIDs != [layer.id] { doc.select([layer.id]) }
+        let ws = WorkspaceController.shared
+        if !ws.layout.isShowing(PanelID.properties) { ws.toggle(PanelID.properties) }
     }
 
     /// The chain between thumbnails: the mask moves with the layer when linked. Click to toggle.

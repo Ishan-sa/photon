@@ -66,15 +66,18 @@ extension DocumentModel {
 
     // MARK: New layers
 
-    private func addNew(_ label: String, targetMask: Bool, _ make: (PhotonDocument) -> DocLayer) {
+    private func addNew(_ label: String, targetMask: Bool, below: Bool = false, _ make: (PhotonDocument) -> DocLayer) {
         var newID: UUID?
-        change(label: label) { d in newID = Ops.insertNew(make(d), active: activeLayerID, in: &d) }
+        change(label: label) { d in
+            newID = below ? Ops.insertNewBelow(make(d), active: activeLayerID, in: &d) : Ops.insertNew(make(d), active: activeLayerID, in: &d)
+        }
         if let newID { selectedLayerIDs = [newID]; targetsMask = targetMask }
     }
 
-    /// ⇧⌘N: an empty pixel (paint) layer above the active one.
-    func newPixelLayer() {
-        addNew("New Layer", targetMask: false) { Ops.makePixelLayer(in: $0) }
+    /// ⇧⌘N: an empty pixel (paint) layer above the active one; `below` (⌘-click on the Layers
+    /// panel's New Layer button): under it instead.
+    func newPixelLayer(below: Bool = false) {
+        addNew("New Layer", targetMask: false, below: below) { Ops.makePixelLayer(in: $0) }
     }
 
     /// An adjustment layer (with a white mask) above the active layer, or inside its group.
@@ -102,6 +105,16 @@ extension DocumentModel {
         if !copies.isEmpty { select(copies) }
     }
 
+    /// ⌥-drag of Layers-panel rows: copies of `ids` dropped into `parent` at `index` (bottom to
+    /// top), the copies selected.
+    func duplicateLayers(_ ids: [UUID], into parent: UUID?, at index: Int) {
+        var copies: [UUID] = []
+        change(label: ids.count > 1 ? "Duplicate Layers" : "Duplicate Layer") { d in
+            copies = Ops.duplicate(ids, into: parent, at: index, in: &d)
+        }
+        if !copies.isEmpty { select(copies); targetsMask = false }
+    }
+
     var canDeleteSelected: Bool { Ops.canDelete(selectedLayerIDs, in: document) }
 
     func deleteSelected() {
@@ -111,6 +124,52 @@ extension DocumentModel {
             next = Ops.delete(selectedLayerIDs, in: &d)
         }
         select(next.map { [$0] } ?? document.layers.last.map { [$0.id] } ?? [])
+    }
+
+    /// The Layers panel's Trash button. Photoshop asks first ("Delete the layer “X”?", with Don't
+    /// show again; a group: Group and Contents / Group Only); ⌥-click deletes without asking.
+    /// Dragging layers onto the Trash and the Delete key call `deleteSelected` and never ask.
+    func trashButton(option: Bool) {
+        guard canDeleteSelected else { NSSound.beep(); return }
+        let suppressed = UserDefaults.standard.bool(forKey: LayerDeletePrompt.suppressKey)
+        guard let prompt = LayerDeletePrompt.forTrash(selectedLayerIDs, in: document, option: option, suppressed: suppressed) else {
+            deleteSelected(); return
+        }
+        // The harness can't answer a modal alert: it takes the first answer (delete) and says so.
+        if CommandLine.arguments.contains("--harness") {
+            print("ps-trash-asked:", prompt.message)
+            deleteSelected(); return
+        }
+        let a = NSAlert()
+        a.messageText = prompt.message
+        a.alertStyle = .warning
+        switch prompt {
+        case .group:
+            a.addButton(withTitle: "Group and Contents")
+            a.addButton(withTitle: "Group Only")
+            a.addButton(withTitle: "Cancel")
+        case .layer, .layers:
+            a.addButton(withTitle: "Yes")
+            a.addButton(withTitle: "No")
+            a.showsSuppressionButton = true
+            a.suppressionButton?.title = "Don't show again"
+        }
+        let answer = a.runModal()
+        if prompt.canSuppress, answer == .alertFirstButtonReturn, a.suppressionButton?.state == .on {
+            UserDefaults.standard.set(true, forKey: LayerDeletePrompt.suppressKey)
+        }
+        switch answer {
+        case .alertFirstButtonReturn: deleteSelected()
+        case .alertSecondButtonReturn: if case .group = prompt { deleteGroupOnly() }
+        default: break
+        }
+    }
+
+    /// "Group Only": the selected group goes, its layers stay where it was.
+    func deleteGroupOnly() {
+        var freed: [UUID] = []
+        change(label: "Delete Layer") { d in freed = Ops.ungroup(selectedLayerIDs, in: &d) }
+        if !freed.isEmpty { select(freed) }
     }
 
     /// ⌘G / ⇧⌘G
@@ -213,6 +272,23 @@ extension DocumentModel {
         }
     }
 
+    /// Dragging down the eye column: the first eye pressed flips its layer and every row passed
+    /// takes that state; the whole stroke is one History step.
+    func beginEyeStroke(_ stroke: LayerEyeStroke) {
+        LayerPanelMemory.solo[self.id] = nil
+        beginGesture(label: stroke.visible ? "Show Layer" : "Hide Layer")
+        live { _ = Ops.setVisible(stroke.passed, stroke.visible, in: &$0) }
+    }
+
+    func continueEyeStroke(_ ids: [UUID], visible: Bool) {
+        guard !ids.isEmpty else { return }
+        live { _ = Ops.setVisible(ids, visible, in: &$0) }
+    }
+
+    func endEyeStroke(_ stroke: LayerEyeStroke) {
+        endGesture(label: stroke.passed.count > 1 ? (stroke.visible ? "Show Layers" : "Hide Layers") : nil)
+    }
+
     /// Layer ▸ New ▸ Layer from Background (the lock on Background).
     func convertBackground() {
         var id: UUID?
@@ -276,9 +352,17 @@ extension DocumentModel {
     }
 
     /// Folding a group isn't a History step (Photoshop doesn't record it), but it is saved.
-    func setCollapsed(_ id: UUID, _ collapsed: Bool) {
+    /// `nested` (⌥-click on the triangle): the groups inside it too.
+    func setCollapsed(_ id: UUID, _ collapsed: Bool, nested: Bool = false) {
         var d = document
-        d.update(id) { l in if case .group(var g) = l.content { g.collapsed = collapsed; l.content = .group(g) } }
+        Ops.setCollapsed(id, collapsed, nested: nested, in: &d)
+        if d != document { document = d }
+    }
+
+    /// ⌘-click on a group's triangle: every group in the document.
+    func setAllCollapsed(_ collapsed: Bool) {
+        var d = document
+        Ops.setAllCollapsed(collapsed, in: &d)
         if d != document { document = d }
     }
 
@@ -298,6 +382,8 @@ extension PSHarness {
     ///   --ps-duplicate  --ps-delete  --ps-ungroup  --ps-arrange forward|backward|front|back
     ///   --ps-merge down|visible|stamp|flatten  --ps-convert-bg  --ps-solo <name>  --ps-clip
     ///   --ps-collapse <name>  --ps-target-mask  --ps-undo  --ps-rename <name>
+    ///   --ps-new-layer-below  --ps-new-group-dialog <name>[:mode[:opacity]]  (⌘-click / ⌥-click results)
+    ///   --ps-new-group-dialog-png <out.png>
     ///   --ps-panels-snapshot <out.png>  the Layers/Properties/Adjustments/History panels in a window, after
     ///   --ps-panels-click x,y[:cmd|shift|opt|double] / --ps-panels-drag x1,y1,x2,y2 (window points)
     static func layers(_ a: [String], session: DocumentSession) async {
@@ -314,6 +400,18 @@ extension PSHarness {
             let v = next()
             switch flag {
             case "--ps-new-layer": d.newPixelLayer()
+            case "--ps-new-layer-below": d.newPixelLayer(below: true)
+            case "--ps-new-group-dialog":
+                let f = (v ?? "").split(separator: ":").map(String.init)
+                var g = PSNewGroupDialog.Values(name: f.first ?? "")
+                if f.count > 1 { g.mode = PhotonCore.BlendMode(rawValue: f[1]) }
+                if f.count > 2, let o = Double(f[2]) { g.opacity = o }
+                PSNewGroupDialog.make(g, in: d)
+            case "--ps-new-group-dialog-png":
+                if let v {
+                    PSHarness.viewPNG(PSNewGroupView(values: .init(name: DocumentLayerOps.numberedName("Group", in: d.document)), close: {}, ok: { _ in })
+                        .padding(20), to: URL(fileURLWithPath: v), label: "ps-new-group-dialog-png:")
+                }
             case "--ps-adjustment":
                 if let k = v.flatMap(Adjustment.Kind.init(rawValue:)) { d.newAdjustmentLayer(k) } else { print("ps-adjustment: unknown kind", v ?? "") }
             case "--ps-fill":
@@ -376,7 +474,9 @@ extension PSHarness {
             if let d = session.active {
                 print("ps-after-clicks:", DocumentLayerOps.displayOrder(d.document).compactMap { id in d.document.layer(id).map { "\($0.name)\($0.visible ? "" : "(hidden)")" } },
                       "selected:", d.selectedLayers.map(\.name), "targetsMask:", d.targetsMask, "history:", d.historyLabels,
-                      "thumbnails:", d.document.allLayers.filter { LayerThumbnails.of(d).content[$0.id] != nil }.map(\.name))
+                      "thumbnails:", d.document.allLayers.filter { LayerThumbnails.of(d).content[$0.id] != nil }.map(\.name),
+                      "collapsed:", d.document.allLayers.filter { if case .group(let g) = $0.content { g.collapsed } else { false } }.map(\.name),
+                      "dialog:", PSDialog.isOpen)
             }
         }
     }
