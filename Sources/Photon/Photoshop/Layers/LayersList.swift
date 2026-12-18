@@ -671,8 +671,7 @@ struct DocLayerRow: View {
     /// Selects the layer and brings up the Properties panel, where its settings are.
     private func showSettings() {
         if doc.selectedLayerIDs != [layer.id] { doc.select([layer.id]) }
-        let ws = WorkspaceController.shared
-        if !ws.layout.isShowing(PanelID.properties) { ws.toggle(PanelID.properties) }
+        TypeMenuActions.showPanel(PanelID.properties)          // open, and unfolded if it was folded
     }
 
     /// The chain between thumbnails: the mask moves with the layer when linked. Click to toggle.

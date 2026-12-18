@@ -83,10 +83,12 @@ extension DocumentModel {
     /// An adjustment layer (with a white mask) above the active layer, or inside its group.
     func newAdjustmentLayer(_ kind: Adjustment.Kind) {
         addNew("New \(kind.label) Layer", targetMask: true) { Ops.makeAdjustmentLayer(kind, in: $0) }
+        TypeMenuActions.showPanel(PanelID.properties)          // Photoshop: its settings come up in Properties
     }
 
     func newFillLayer(_ kind: FillContent.Kind) {
         addNew(kind.isGradient ? "New Gradient Fill Layer" : "New Color Fill Layer", targetMask: true) { Ops.makeFillLayer(kind, in: $0) }
+        TypeMenuActions.showPanel(PanelID.properties)
     }
 
     /// The Layers panel's folder button: an empty group above the active layer.
@@ -412,8 +414,12 @@ extension PSHarness {
                     PSHarness.viewPNG(PSNewGroupView(values: .init(name: DocumentLayerOps.numberedName("Group", in: d.document)), close: {}, ok: { _ in })
                         .padding(20), to: URL(fileURLWithPath: v), label: "ps-new-group-dialog-png:")
                 }
+            case "--ps-fold-panel":                    // fold a dock panel (e.g. properties) first
+                if let v { WorkspaceController.shared.update(animated: false) { l in if !l.collapsed.contains(v) { l.toggleCollapsed(v) } } }
             case "--ps-adjustment":
                 if let k = v.flatMap(Adjustment.Kind.init(rawValue:)) { d.newAdjustmentLayer(k) } else { print("ps-adjustment: unknown kind", v ?? "") }
+                let l = WorkspaceController.shared.layout
+                print("ps-adjustment: properties showing", l.isShowing(PanelID.properties), "folded", l.collapsed.contains(PanelID.properties))
             case "--ps-fill":
                 if let c = v.flatMap(LayersDemo.rgb(hex:)) { d.newFillLayer(.solid(c)) } else { print("ps-fill: bad colour", v ?? "") }
             case "--ps-gradient-fill": d.newFillLayer(.gradient(GradientFill()))

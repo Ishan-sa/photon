@@ -124,8 +124,7 @@ extension DocumentModel {
         guard let newID else { return }
         select([newID])
         targetsMask = true
-        let ws = WorkspaceController.shared
-        if !ws.layout.isShowing(PanelID.properties) { ws.toggle(PanelID.properties) }
+        TypeMenuActions.showPanel(PanelID.properties)
     }
 
     /// ⇧⌘L / ⌥⇧⌘L / ⇧⌘B: a clipped Levels layer with values measured on the composite.
