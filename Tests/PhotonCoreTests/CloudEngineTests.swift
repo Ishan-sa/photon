@@ -35,6 +35,10 @@ private func stubSession() -> URLSession {
     return URLSession(configuration: c)
 }
 
+/// Suites that share the fake server, the test Keychain service and the settings: one at a time.
+@Suite(.serialized) enum CloudStubSuites {}
+
+extension CloudStubSuites {
 @Suite(.serialized) struct CloudEngineTests {
     init() {
         KeychainStore.service = "com.ishansachdeva.photon.tests"    // never the real keys
@@ -104,4 +108,5 @@ private func stubSession() -> URLSession {
         ctx.draw(m, in: CGRect(x: 0, y: 0, width: 4, height: 1))
         #expect(px[3] == 0 && px[15] == 255)
     }
+}
 }

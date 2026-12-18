@@ -105,7 +105,11 @@ public enum SubjectSettings {
     static var store: UserDefaults { CloudProvider.store }
 
     /// For this run only (the app's harness flag, tests): what `auto` means instead of the settings.
-    nonisolated(unsafe) public static var sessionOverride: SubjectEngineChoice?
+    public static var sessionOverride: SubjectEngineChoice? {
+        get { EngineScope.current.map(\.subjectOverride) ?? storedOverride }
+        set { storedOverride = newValue }
+    }
+    nonisolated(unsafe) private static var storedOverride: SubjectEngineChoice?
 
     /// Cloud or Device; nil = automatic (Cloud when a cloud service is set up, else Device).
     public static var processing: SubjectProcessing? {
@@ -477,7 +481,11 @@ public enum SubjectKey {
 /// launches, and the command-line tools) use them instead of Apple Vision.
 public enum SubjectMaskStore {
     /// Where they live (tests point this at a temporary folder).
-    nonisolated(unsafe) public static var folder: URL = FileManager.default.homeDirectoryForCurrentUser
+    public static var folder: URL {
+        get { EngineScope.current?.subjectMasks ?? stored }
+        set { stored = newValue }
+    }
+    nonisolated(unsafe) private static var stored: URL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Photon/SubjectMasks", isDirectory: true)
 
     static func files(_ key: String) -> [URL] {

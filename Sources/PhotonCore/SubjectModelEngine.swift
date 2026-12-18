@@ -172,22 +172,30 @@ public enum SubjectModel {
     nonisolated(unsafe) public static var computeUnits: MLComputeUnits = .cpuOnly
 
     /// Tests point this at a temporary folder.
-    nonisolated(unsafe) public static var folder: URL = LaMaModel.folder
+    public static var folder: URL {
+        get { EngineScope.current?.models ?? stored }
+        set { stored = newValue }
+    }
+    nonisolated(unsafe) private static var stored: URL = LaMaModel.folder
     public static var compiled: URL { folder.appendingPathComponent("SubjectSegmentation.mlmodelc", isDirectory: true) }
     public static var isInstalled: Bool { FileManager.default.fileExists(atPath: compiled.path) }
 
     nonisolated(unsafe) private static var cached: SubjectModelRunner?
     nonisolated(unsafe) private static var failed = false
+    nonisolated(unsafe) private static var cachedURL: URL?
     private static let lock = NSLock()
 
     /// The loaded model (loading takes a moment: call it off the main thread). A model that fails
     /// to load isn't retried until it's reinstalled.
     public static func engine() -> SubjectModelRunner? {
+        guard isInstalled else { return nil }
+        let url = compiled
         lock.lock(); defer { lock.unlock() }
-        if let cached { return cached }
-        guard isInstalled, !failed else { return nil }
-        guard let e = try? SubjectModelRunner(compiledModel: compiled) else { failed = true; return nil }
-        cached = e
+        if let cached, cachedURL == url { return cached }
+        guard !failed || cachedURL != url else { return nil }
+        cachedURL = url
+        guard let e = try? SubjectModelRunner(compiledModel: url) else { failed = true; cached = nil; return nil }
+        cached = e; failed = false
         return e
     }
 
@@ -207,7 +215,7 @@ public enum SubjectModel {
         reset()
     }
 
-    static func reset() { lock.withLock { cached = nil; failed = false } }
+    static func reset() { lock.withLock { cached = nil; failed = false; cachedURL = nil } }
 
     /// Downloads the default model from Hugging Face, then installs it.
     public static func download(progress: @escaping @Sendable (Double) -> Void) async throws {
