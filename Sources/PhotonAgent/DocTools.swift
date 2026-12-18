@@ -15,7 +15,7 @@ enum DocTools {
     static let layers = prop(["array", "string"], "Layers by id, exact name or #n (top = #1).", ["items": ["type": "string"]])
 
     static let addLayerSummary = """
-    Adds a layer to a document, on top (or above a layer, or at the top of a group). One of: image (a photo or image file, embedded as a smart object fitted inside the canvas, with its Photon edits), adjustment (a kind from list_layer_kinds, with params), fill (a solid colour #rrggbb), pattern (a Pattern fill layer: a pattern name from doc patterns or an image file, with scale % and angle), paint (an empty pixel layer), group, text (point text with font, size in pt, color and at = its top-left corner, centred by default; or paragraph text in box x,y,w,h with align) or shape (rect|ellipse|polygon|line:x,y,w,h in canvas px, a live shape: fill #rrggbb or none (default black), stroke #rrggbb,width[,inside|center|outside], radius for rounded rectangles, sides for polygons, weight for lines; a line runs from x,y to x+w,y+h).
+    Adds a layer to a document, on top (or above a layer, below a layer as Photoshop's ⌘-click on New Layer does, or at the top of a group). One of: image (a photo or image file, embedded as a smart object fitted inside the canvas, with its Photon edits), adjustment (a kind from list_layer_kinds, with params), fill (a solid colour #rrggbb), pattern (a Pattern fill layer: a pattern name from doc patterns or an image file, with scale % and angle), paint (an empty pixel layer), group, text (point text with font, size in pt, color and at = its top-left corner, centred by default; or paragraph text in box x,y,w,h with align) or shape (rect|ellipse|polygon|line:x,y,w,h in canvas px, a live shape: fill #rrggbb or none (default black), stroke #rrggbb,width[,inside|center|outside], radius for rounded rectangles, sides for polygons, weight for lines; a line runs from x,y to x+w,y+h).
     """
     static let setSummary = """
     Changes a document layer with key=value pairs: text.content / text.size (pt) / text.font / text.color / text.tracking / text.leading, the Paragraph panel settings text.align (left, center, right, justify, justifyCenter, justifyRight, justifyAll) / text.indentLeft / text.indentRight / text.indentFirst / text.spaceBefore / text.spaceAfter (pt) / text.hyphenate for every paragraph, or text.paragraph.<n>.<key> for one paragraph (n from 1; each return starts a paragraph, as in Photoshop; doc info lists them) (text layers), shape.fill / shape.stroke / shape.radius (shape layers), name, visible (or hidden), opacity and fill (0–1 or 50%; in Color Burn, Linear Burn, Color Dodge, Linear Dodge, Vivid Light, Linear Light, Hard Mix and Difference Fill works inside the blend formula, as in Photoshop), Blending Options ▸ Advanced Blending: channels (letters of rgb, e.g. channels=rg leaves blue out), knockout (none, shallow, deep), blend-interior, blend-clipped, transparency-shapes, mask-hides-effects and vector-mask-hides-effects (on/off; also as blending.<option>), blend (\(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")); passThrough for groups), clipped (clipping mask to the layer below), transform.x / transform.y (centre, canvas px), transform.scaleX / scaleY (1 = 100%, negative flips), transform.rotation (degrees clockwise), locks.position / transparency / pixels / all, colorLabel, isBackground, mask.enabled / linked / feather (px) / density / invert, vectorMask.enabled / invert / feather / density, passThrough and collapsed (groups), color (fill layers, #rrggbb), params.<field> (adjustment layers, as in list_layer_kinds) and develop.<setting> for image layers: the photo's own Camera Raw settings with the same keys as set_settings (develop.exposure, develop.light.contrast, develop.saturation.blue, develop.crop.w…).
@@ -65,7 +65,8 @@ enum DocTools {
                 "sides": prop("integer", "Shape: polygon sides (default 5)."),
                 "weight": prop("number", "Shape: line thickness, px (default 2)."),
                 "name": prop("string", "Layer name (default: Photoshop's, e.g. Curves, Color Fill 1, Group 1, Layer 1)."),
-                "above": layer, "in_group": prop("string", "Put it at the top of this group (id, name or #n)."),
+                "above": layer, "below": prop("string", "Put it just below this layer (Photoshop's ⌘-click on New Layer; below a group = outside it; never below the Background)."),
+                "in_group": prop("string", "Put it at the top of this group (id, name or #n)."),
                 "opacity": prop("number", "0–1."), "blend": prop("string", "Blend mode."), "clipped": prop("boolean", "Clip it to the layer below."),
              ], required: ["doc"], positionals: ["doc"], aliases: ["json": "params"], run: DocOperations.addLayer),
         Tool(name: "photon_doc_set", command: "doc set",
@@ -108,12 +109,12 @@ enum DocTools {
                 "replace": prop("boolean", "add: overwrite a path with that name."),
              ], required: ["doc"], positionals: ["doc", "action", "name", "data"], aliases: [:], run: DocOperations.path),
         Tool(name: "photon_doc_arrange", command: "doc arrange",
-             summary: "Arranges layers, with the Layers panel's rules. action move: one layer above or below another, to the top or bottom of its group, or into a group (into root = the top level). forward / backward / front / back: ⌘] ⌘[ ⇧⌘] ⇧⌘[ within each layer's group. group: puts the layers in a new group where the topmost was (⌘G). ungroup: frees a group's layers (⇧⌘G). delete (a document keeps one layer at least). duplicate: a copy just above (⌘J).",
+             summary: "Arranges layers, with the Layers panel's rules. action move: one layer above or below another, to the top or bottom of its group, or into a group (into root = the top level). forward / backward / front / back: ⌘] ⌘[ ⇧⌘] ⇧⌘[ within each layer's group. group: puts the layers in a new group where the topmost was (⌘G). ungroup: frees a group's layers (⇧⌘G). delete (a document keeps one layer at least). duplicate: a copy just above (⌘J), or with above / below / top / bottom / into the copies land there (Photoshop's ⌥-drag in the Layers panel).",
              properties: [
                 "doc": doc, "action": prop("string", "move, forward, backward, front, back, group, ungroup, delete or duplicate.", ["enum": ["move", "forward", "backward", "front", "back", "group", "ungroup", "delete", "duplicate"]]),
-                "layers": layers, "above": prop("string", "move: put it just above this layer."), "below": prop("string", "move: just below this layer."),
-                "top": prop("boolean", "move: to the top of its group (or of `into`)."), "bottom": prop("boolean", "move: to the bottom."),
-                "into": prop("string", "move: into this group (or root for the top level)."),
+                "layers": layers, "above": prop("string", "move / duplicate: just above this layer."), "below": prop("string", "move / duplicate: just below this layer."),
+                "top": prop("boolean", "move / duplicate: to the top of its group (or of `into`)."), "bottom": prop("boolean", "move / duplicate: to the bottom."),
+                "into": prop("string", "move / duplicate: into this group (or root for the top level)."),
                 "name": prop("string", "group / duplicate: the new layer's name."),
              ], required: ["doc", "action", "layers"], positionals: ["doc", "action", "layers"], aliases: ["layer": "layers"], run: DocOperations.arrange),
         Tool(name: "photon_doc_canvas", command: "doc canvas",
@@ -191,8 +192,10 @@ enum DocTools {
              properties: ["doc": doc, "layers": layers],
              required: ["doc", "layers"], positionals: ["doc", "layers"], aliases: [:], run: { try DocOperations.arrange(action("delete", $0)) }),
         Tool(name: "doc_duplicate_layer", command: "doc duplicate-layer",
-             summary: "Duplicates a layer just above itself (⌘J).",
-             properties: ["doc": doc, "layer": layer, "name": prop("string", "The copy's name (default “<name> copy”).")],
+             summary: "Duplicates a layer just above itself (⌘J), or with --above <layer>, --below <layer>, --top, --bottom or --into <group> (root = top level) puts the copy there (Photoshop's ⌥-drag).",
+             properties: ["doc": doc, "layer": layer, "name": prop("string", "The copy's name (default “<name> copy”)."),
+                          "above": layer, "below": layer, "top": prop("boolean", "To the top."), "bottom": prop("boolean", "To the bottom."),
+                          "into": prop("string", "A group, or root.")],
              required: ["doc", "layer"], positionals: ["doc", "layer"], aliases: [:], run: { try DocOperations.arrange(action("duplicate", $0)) }),
         Tool(name: "doc_canvas_size", command: "doc canvas-size",
              summary: "Canvas Size: new --width/--height in px; layers stay put relative to --anchor (default center).",
