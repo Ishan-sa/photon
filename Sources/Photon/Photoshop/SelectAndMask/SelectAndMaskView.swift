@@ -90,7 +90,12 @@ private struct SMOptionsBar: View {
             PSBarButton(title: "Select Subject", symbol: "person.crop.circle", help: "Selects the most prominent subject", disabled: model.busy != nil) {
                 model.selectSubject()
             }
+            SubjectProcessingMenu().padding(.leading, -6)
             Spacer()
+            if let n = DocumentSession.shared.notice {
+                Label(n, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(.yellow)
+                    .lineLimit(1).truncationMode(.middle).help(n)
+            }
             Text(model.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 10)

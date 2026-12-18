@@ -11,7 +11,9 @@ extension LibraryModel {
     }
 
     func selectSky(_ op: MaskOp?, layer id: UUID) { select(.sky, op, layer: id) }
-    func selectBackground(_ op: MaskOp?, layer id: UUID) { select(.background, op, layer: id) }
+    func selectBackground(_ op: MaskOp?, layer id: UUID) {
+        withSubject("Select Background") { [weak self] in self?.select(.background, op, layer: id) }
+    }
     func selectPeople(_ p: PeopleSelection, _ op: MaskOp?, layer id: UUID) { select(.people(p), op, layer: id) }
 
     /// Asks for a box on the canvas, then selects the object inside it.

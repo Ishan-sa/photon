@@ -36,6 +36,8 @@ final class LibraryModel {
     /// Remove tool: the painted selection waiting to be filled, and the engine settings.
     var removeStrokes: [BrushStroke] = []
     var removing = false
+    /// Set while Select Subject's cloud or model engine works on the photo ("Select Subject (Cloud: fal.ai…)").
+    var subjectBusy: String?
     var removeOnRelease = true
     var removePrompt = ""
     /// Engines ready to use; refreshed off the main thread when Settings change.

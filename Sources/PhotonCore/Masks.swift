@@ -166,7 +166,9 @@ public enum MaskRenderer {
     }
 }
 
-/// Apple Vision's foreground mask ("Select Subject"), cached per photo state.
+/// Select Subject's mask, cached per photo state. Apple Vision's foreground mask unless a
+/// Select Subject engine (`SubjectEngines`) put another one in for the key: `prime` in memory,
+/// or `SubjectMaskStore` on disk for photos.
 public enum SubjectMasker {
     private final class Box: NSObject, @unchecked Sendable { let image: CIImage?; init(_ i: CIImage?) { image = i } }
     nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 16; return c }()
@@ -179,6 +181,9 @@ public enum SubjectMasker {
         let m: CIImage?
         if let hit = cache.object(forKey: k) {
             m = hit.image
+        } else if let stored = SubjectMaskStore.load(key) {
+            m = stored.mask
+            cache.setObject(Box(m), forKey: k)
         } else {
             m = compute(base)
             cache.setObject(Box(m), forKey: k)
@@ -189,12 +194,30 @@ public enum SubjectMasker {
             .cropped(to: ext)
     }
 
+    /// Makes `mask` (grey, extent at the origin, any size) the subject for `key`.
+    public static func prime(_ key: String, _ mask: CIImage) {
+        let e = mask.extent
+        cache.setObject(Box(mask.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))), forKey: key as NSString)
+    }
+
+    /// Drops the cached subject for `key` (the next render works it out again).
+    public static func forget(_ key: String) { cache.removeObject(forKey: key as NSString) }
+
+    /// For tests: what's cached for `key` (nil if nothing, or nothing found).
+    static func cached(_ key: String) -> CIImage? { cache.object(forKey: key as NSString)?.image }
+
     static func compute(_ base: CIImage) -> CIImage? {
         let ext = base.extent
         let s = min(1, 1536 / max(ext.width, ext.height))
         let small = base.transformed(by: CGAffineTransform(scaleX: s, y: s))
         let r = small.extent.integral
         guard let cg = ctx.createCGImage(small, from: r, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) else { return nil }
+        return vision(cg)
+    }
+
+    /// Apple Vision's foreground mask for an image: grey (value in r, g, b), extent at the origin,
+    /// at the image's size. Nil when there's no subject.
+    static func vision(_ cg: CGImage) -> CIImage? {
         let req = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
         do {

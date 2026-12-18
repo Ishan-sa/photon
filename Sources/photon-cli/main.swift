@@ -93,6 +93,15 @@ case "install-lama":
         try await LaMaModel.download { p in FileHandle.standardError.write(String(format: "\r%3.0f%%", p * 100).data(using: .utf8)!) }
     }
     print("\nInstalled:", LaMaModel.compiled.path, "input", LaMaModel.engine().map { "\($0.workingSize) px" } ?? "(failed to load)")
+case "install-subject-model":
+    // install-subject-model          download BiRefNet_lite (Core ML, MIT) from Hugging Face
+    // install-subject-model <file>   install a .mlpackage / .mlmodel segmentation model you already have
+    if args.count > 1 {
+        try await SubjectModel.install(package: URL(fileURLWithPath: args[1]))
+    } else {
+        try await SubjectModel.download { p in FileHandle.standardError.write(String(format: "\r%3.0f%%", p * 100).data(using: .utf8)!) }
+    }
+    print("\nInstalled:", SubjectModel.compiled.path, SubjectModel.engine() == nil ? "(failed to load)" : "")
 case let cmd? where Tools.command(cmd) != nil || cmd == "doc":
     // agent commands: JSON out (export prints a summary unless --json)
     CloudProvider.useAppSettings()
@@ -107,6 +116,8 @@ default:
 
     photon-cli install-lama [model.mlpackage]
           Installs the LaMa model for on-device Remove (downloads about 220 MB without a file).
+    photon-cli install-subject-model [model.mlpackage]
+          Installs the BiRefNet model for on-device Select Subject (downloads \(SubjectModel.downloadSize) without a file).
     photon-cli tune-raw <a.ARW> <a.JPG> [...]
     photon-cli raw-direction <file.ARW>
     """)

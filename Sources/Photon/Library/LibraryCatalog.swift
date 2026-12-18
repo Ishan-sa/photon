@@ -176,11 +176,12 @@ final class LibraryCatalog {
         return failure
     }
 
-    func showToast(_ text: String) {
+    /// `seconds`: how long it stays (longer for warnings people need to read).
+    func showToast(_ text: String, seconds: Double = 1.3) {
         let t = Toast(text: text)
         toast = t
         Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1300))
+            try? await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
             if self?.toast == t { self?.toast = nil }
         }
     }

@@ -15,6 +15,9 @@ struct PhotonApp: App {
                 .frame(minWidth: 1000, minHeight: 640)
                 .onAppear {
                     AppDelegate.model = model
+                    // --subject-engine vision|model|fal|…|cloud|device: Select Subject's engine for this run only
+                    let a = CommandLine.arguments
+                    if let i = a.firstIndex(of: "--subject-engine"), i + 1 < a.count { SubjectSettings.sessionOverride = SubjectEngineChoice(a[i + 1]) }
                     model.refreshEngines()
                     NotificationCenter.default.addObserver(forName: .photonEnginesChanged, object: nil, queue: .main) { _ in
                         MainActor.assumeIsolated { model.refreshEngines() }
@@ -351,6 +354,7 @@ struct StudioCommands: Commands {
 ///   --set path.to.field=v sets any settings field (lens.distortion=20, effects.grainAmount=40, lens.profile=1)
 ///   --clipping, --auto-tone
 ///   --open <folder> [--select <file>] [--set k=v ...] [--mode guides|crop] [--snapshot out.png] [--quit]
+///   --subject-engine vision|model|fal|replicate|leonardo|custom|cloud|device  Select Subject's engine for this run
 enum Debug {
     @MainActor static func run(_ model: LibraryModel) -> Bool {
         let a = CommandLine.arguments

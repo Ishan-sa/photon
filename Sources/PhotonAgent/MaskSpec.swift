@@ -3,7 +3,7 @@ import PhotonCore
 
 /// Short text forms for layer masks, so an agent can write `subject` or `linear:0,0,0,0.6`.
 ///
-///     subject                      Apple Vision's subject
+///     subject                      Select Subject (Apple Vision, the BiRefNet model or a cloud service: subject_engine)
 ///     linear:x1,y1,x2,y2           on at (x1,y1), fading to off at (x2,y2)
 ///     radial:cx,cy,rx,ry[,feather] ellipse (radii as fractions of width / height), feather 0…1
 ///     luminance:lo,hi[,feather]    brightness between lo and hi (0…1)

@@ -218,26 +218,7 @@ public struct CloudEngine: InpaintEngine {
             "mask_url": "data:image/png;base64," + Self.png(mask).base64EncodedString(),
             "output_format": "png",
         ]
-        var req = URLRequest(url: URL(string: "https://queue.fal.run/\(model)")!)
-        req.httpMethod = "POST"
-        req.setValue("Key \(key)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let submitted = try await Self.json(req, service: "fal")
-        guard let requestID = submitted["request_id"] as? String else { throw InpaintError.badResult }
-        let statusURL = (submitted["status_url"] as? String).flatMap(URL.init) ?? URL(string: "https://queue.fal.run/\(model)/requests/\(requestID)/status")!
-        let resultURL = (submitted["response_url"] as? String).flatMap(URL.init) ?? URL(string: "https://queue.fal.run/\(model)/requests/\(requestID)")!
-        func get(_ u: URL) -> URLRequest { var r = URLRequest(url: u); r.setValue("Key \(key)", forHTTPHeaderField: "Authorization"); return r }
-        for _ in 0..<180 {
-            let s = try await Self.json(get(statusURL), service: "fal")
-            let status = (s["status"] as? String ?? "").uppercased()
-            if status == "COMPLETED" { break }
-            if ["FAILED", "ERROR", "CANCELLED"].contains(status) {
-                throw InpaintError.engine("fal couldn't finish the fill (\(status.lowercased())).")
-            }
-            try await Task.sleep(for: .seconds(1))
-        }
-        let result = try await Self.json(get(resultURL), service: "fal")
+        let result = try await Self.falQueue(model: model, body: body, key: key, service: "fal")
         guard let urlString = (result["images"] as? [[String: Any]])?.first?["url"] as? String, let url = URL(string: urlString) else {
             throw InpaintError.badResult
         }

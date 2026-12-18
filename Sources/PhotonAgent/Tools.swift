@@ -91,12 +91,13 @@ public enum Tools {
              summary: "Adjustment layer kinds with their default params, blend modes and the mask syntax.",
              properties: [:], required: [], positionals: [], aliases: [:], run: Operations.kinds),
         Tool(name: "add_layer", command: "add-layer",
-             summary: "Adds an adjustment layer on top (or at `index`), optionally masked: e.g. kind develop with params {\"exposure\": 0.7} and mask [\"subject\"] brightens only the subject; mask [\"linear:0,0,0,0.5\"] grades the sky.",
+             summary: "Adds an adjustment layer on top (or at `index`), optionally masked: e.g. kind develop with params {\"exposure\": 0.7} and mask [\"subject\"] brightens only the subject; mask [\"linear:0,0,0,0.5\"] grades the sky. Subject and background masks use Select Subject's engine (`subject_engine`, default Photon's setting; see list_subject_engines).",
              properties: [
                 "photo": photo, "kind": prop("string", "Layer kind, e.g. develop, brightnessContrast, curves, hueSaturation, blackWhite, gradientMap (list_layer_kinds has all)."),
                 "params": paramsProp, "mask": maskProp, "invert_mask": prop("boolean", "Invert the mask."),
                 "name": prop("string", "Layer name."), "opacity": prop("number", "0–1."), "blend": prop("string", "Blend mode, e.g. normal, multiply, screen, overlay, softLight, luminosity."),
                 "index": prop("integer", "Where to insert (0 = bottom). Default: top."),
+                "subject_engine": SubjectTools.engineProp,
              ], required: ["photo", "kind"], positionals: ["photo", "kind"], aliases: [:], run: Operations.addLayer),
         Tool(name: "update_layer", command: "update-layer",
              summary: "Changes a layer: params (merged), mask (replaced), opacity, blend, visibility or name.",
@@ -105,6 +106,7 @@ public enum Tools {
                 "invert_mask": prop("boolean", "Invert the mask (with `mask`: the new one)."), "clear_mask": prop("boolean", "Remove the mask."),
                 "name": prop("string", "New name."), "opacity": prop("number", "0–1."), "blend": prop("string", "Blend mode."),
                 "visible": prop("boolean", "Show or hide the layer."),
+                "subject_engine": SubjectTools.engineProp,
              ], required: ["photo", "layer"], positionals: ["photo", "layer"], aliases: [:], run: Operations.updateLayer),
         Tool(name: "remove_layer", command: "remove-layer",
              summary: "Deletes a layer.",
@@ -246,6 +248,7 @@ public enum Tools {
         + DocBlendTools.all     // blend modes
         + ResetGroupTools.all   // Develop group resets (Reset Tone…)
         + TargetedAdjustTools.all   // the Targeted Adjustment Tool
+        + SubjectTools.all      // Select Subject engines (cloud / device)
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly

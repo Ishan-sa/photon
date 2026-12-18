@@ -160,8 +160,7 @@ struct PeopleMaskSheet: View {
         let result: (people: [DetectedPerson], thumbs: [CGImage?])? = await Task.detached(priority: .userInitiated) {
             guard let src = try? SourceImage(url: item.master, isRAW: item.isRAW) else { return nil }
             let base = Pipeline.develop(src, e, maxDimension: LibraryModel.proxyEdge)
-            var h = Hasher(); h.combine(src.url); h.combine(e.quarterTurns); h.combine(e.transform)
-            let people = AIMasks.detectPeople(in: base, key: "\(h.finalize())")
+            let people = AIMasks.detectPeople(in: base, key: Pipeline.subjectKey(src, e))
             let ctx = CIContext(options: [.cacheIntermediates: false])
             let ext = base.extent
             let thumbs: [CGImage?] = people.map { p in
