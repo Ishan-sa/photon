@@ -46,6 +46,8 @@ struct PSNewLayerView: View {
     @State var values: PSNewLayerDialog.Values
     let close: () -> Void
     let ok: (PSNewLayerDialog.Values) -> Void
+    /// The values the dialog opened with (⌥ Reset).
+    @State private var opening: PSNewLayerDialog.Values?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -81,11 +83,12 @@ struct PSNewLayerView: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: close, reset: { if let o = opening { values = o } })
                 Button("OK") { ok(values); close() }.keyboardShortcut(.defaultAction)
             }
         }
         .frame(width: 440)
+        .onAppear { if opening == nil { opening = values } }
     }
 }
 
@@ -189,6 +192,7 @@ struct PSNewGuideView: View {
     let ok: (Bool, Double) -> Void
     @State private var vertical = true
     @State private var position: Double = 0
+    @State private var opening: (vertical: Bool, position: Double)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -205,10 +209,11 @@ struct PSNewGuideView: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: close, reset: { if let o = opening { vertical = o.vertical; position = o.position } })
                 Button("OK") { ok(vertical, position); close() }.keyboardShortcut(.defaultAction)
             }
         }
         .frame(width: 280)
+        .onAppear { if opening == nil { opening = (vertical, position) } }
     }
 }

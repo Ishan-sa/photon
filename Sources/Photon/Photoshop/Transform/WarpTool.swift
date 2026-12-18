@@ -356,6 +356,8 @@ struct WarpOptionsView: View {
 struct WarpTextView: View {
     @Bindable var model: WarpTextModel
     let done: (Bool) -> Void
+    /// Style and settings as the dialog opened (⌥ Reset).
+    @State private var opening: (warp: LayerWarp, none: Bool)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -397,12 +399,16 @@ struct WarpTextView: View {
             .disabled(model.none || model.warp.style == .custom)
             HStack {
                 Spacer()
-                Button("Cancel") { done(false) }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: { done(false) }, reset: {
+                    guard let o = opening else { return }
+                    model.warp = o.warp; model.none = o.none
+                })
                 Button("OK") { done(true) }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(16)
         .frame(width: 400)
+        .onAppear { if opening == nil { opening = (model.warp, model.none) } }
     }
 
     private func slider(_ label: String, _ key: WritableKeyPath<LayerWarp, Double>) -> some View {

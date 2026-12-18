@@ -260,6 +260,15 @@ final class LayerStyleEditor {
         return x
     }
 
+    /// ⌥ Reset: the styles, blending options and global light as the dialog opened (it stays open).
+    func reset() {
+        guard !finished else { return }
+        work = original
+        lightAngle = originalLight.angle; lightAltitude = originalLight.altitude
+        if case .style(let i) = pane, !work.styles.indices.contains(i) { pane = .blending }
+        push()
+    }
+
     func ok() {
         // styles only looked at in this session (added, then unchecked) don't stay
         let keep = work.styles.indices.filter { work.styles[$0].enabled || originalKinds.contains($0) }
@@ -455,7 +464,7 @@ struct LayerStyleDialog: View {
     private var side: some View {
         VStack(spacing: 10) {
             Button("OK") { done(true) }.keyboardShortcut(.defaultAction).frame(maxWidth: .infinity)
-            Button("Cancel") { done(false) }.keyboardShortcut(.cancelAction).frame(maxWidth: .infinity)
+            PSCancelButton(cancel: { done(false) }, reset: { editor.reset() }).frame(maxWidth: .infinity)
             Button("New Style…") { naming = true }.frame(maxWidth: .infinity)
                 .popover(isPresented: $naming) {
                     NewStylePrompt { name, effects, blending in

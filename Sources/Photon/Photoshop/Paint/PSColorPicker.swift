@@ -61,6 +61,8 @@ struct PSColorPickerSheet: View {
     @State private var s: Double = 0
     @State private var b: Double = 0
     @State private var original = RGB.black
+    /// Hue, saturation and brightness as the picker opened (⌥ Reset; the hue of a grey too).
+    @State private var opening = (h: 0.0, s: 0.0, b: 0.0)
     @State private var hexText = ""
     @State private var loaded = false
 
@@ -79,7 +81,7 @@ struct PSColorPickerSheet: View {
                         Spacer(minLength: 0)
                         VStack(spacing: 8) {
                             Button("OK") { commit() }.keyboardShortcut(.defaultAction).frame(width: 128)
-                            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).frame(width: 128)
+                            PSCancelButton(cancel: { dismiss() }, reset: reset).frame(width: 128)
                             Button("Add to Swatches") { settings.remember(current) }.frame(width: 128)
                         }
                         .controlSize(.regular)
@@ -219,6 +221,12 @@ struct PSColorPickerSheet: View {
         loaded = true
         original = foreground ? session.foreground : session.background
         set(original)
+        opening = (h, s, b)
+    }
+
+    private func reset() {
+        h = opening.h; s = opening.s; b = opening.b
+        syncHex()
     }
 
     private func set(_ c: RGB) {

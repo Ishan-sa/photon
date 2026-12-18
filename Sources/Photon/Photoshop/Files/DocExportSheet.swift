@@ -17,6 +17,8 @@ struct DocExportSheet: View {
     @State private var psd = DocExportSheet.startWithPSD
     /// The harness opens the sheet with PSD chosen (not remembered, so it never sticks for the user).
     @MainActor static var startWithPSD = false
+    /// The settings as the dialog opened (⌥ Reset).
+    @State private var opening: (options: ExportOptions, psd: Bool)?
 
     private var outputSize: CGSize { psd ? doc.document.size : options.targetSize(for: doc.document.size) }
 
@@ -31,6 +33,7 @@ struct DocExportSheet: View {
             if let o = try? JSONDecoder().decode(ExportOptions.self, from: optionsData) { options = o }
             options.watermark = nil
             options.suffix = ""
+            if opening == nil { opening = (options, psd) }
         }
     }
 
@@ -103,7 +106,8 @@ struct DocExportSheet: View {
             HStack {
                 if running { ProgressView().controlSize(.small); Text("Exporting…").font(.caption) }
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(running)
+                PSCancelButton(cancel: { dismiss() }, reset: { if let o = opening { options = o.options; psd = o.psd; problem = nil } })
+                    .disabled(running)
                 Button("Export…") { export() }.keyboardShortcut(.defaultAction).disabled(running)
             }
         }

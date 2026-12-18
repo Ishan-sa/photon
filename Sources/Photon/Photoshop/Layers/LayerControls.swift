@@ -2,8 +2,10 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
-/// Photoshop's numeric field with a scrubby label: drag the label sideways to change the value,
-/// type a value, or open the little slider with the arrow. A drag (or the slider) is one History step.
+/// Photoshop's numeric field with a scrubby label: drag the label sideways to change the value
+/// (⌥-drag for finer steps, ⇧-drag for steps of ten), type a value, press ↑ / ↓ in the field
+/// (⇧ for ten), or open the little slider with the arrow. A drag, a typed value, an arrow press or
+/// the slider is one History step.
 struct ScrubbyField: View {
     let label: String
     let value: Double
@@ -20,9 +22,17 @@ struct ScrubbyField: View {
     let end: () -> Void
 
     @State private var dragStart: Double?
+    /// Where the current stretch of the drag began (it restarts when ⌥ or ⇧ changes, so the value
+    /// doesn't jump) and which of the two were down.
+    @State private var dragOrigin: CGFloat = 0
+    @State private var dragKeys = (fine: false, coarse: false)
     @State private var showSlider = false
+    @State private var text = ""
+    @FocusState private var focused: Bool
 
-    private func clamp(_ v: Double) -> Double { min(max(v, range.lowerBound), range.upperBound) }
+    private var step: Double { FieldStepping.naturalStep(decimals: decimals) }
+    private func clamp(_ v: Double) -> Double { FieldStepping.clamp(v, range) }
+    private func format(_ v: Double) -> String { FieldStepping.format(v, decimals: decimals) }
 
     var body: some View {
         HStack(spacing: 3) {
@@ -35,26 +45,23 @@ struct ScrubbyField: View {
                     if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
                 }
                 .gesture(DragGesture(minimumDistance: 1)
-                    .onChanged { g in
-                        guard enabled else { return }
-                        if dragStart == nil { dragStart = value; begin() }
-                        let step = pow(10, -Double(decimals))
-                        set(clamp(((dragStart! + g.translation.width / pointsPerUnit) / step).rounded() * step))
-                    }
+                    .onChanged { g in scrub(g.translation.width) }
                     .onEnded { _ in
                         guard dragStart != nil else { return }
                         dragStart = nil; end()
                     })
-                .help("Drag to change")
-            TextField("", value: Binding(get: { value }, set: { v in
-                begin(); set(clamp(v)); end()
-            }), format: .number.precision(.fractionLength(decimals)))
-            .textFieldStyle(.plain)
-            .multilineTextAlignment(.trailing)
-            .font(.caption.monospacedDigit())
-            .frame(width: fieldWidth)
-            .padding(.horizontal, 3).padding(.vertical, 1)
-            .background(Color(white: 0.13), in: RoundedRectangle(cornerRadius: 3))
+                .help("Drag to change (⌥ finer, ⇧ by 10)")
+            TextField("", text: $text)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.trailing)
+                .font(.caption.monospacedDigit())
+                .focused($focused)
+                .frame(width: fieldWidth)
+                .padding(.horizontal, 3).padding(.vertical, 1)
+                .background(Color(white: 0.13), in: RoundedRectangle(cornerRadius: 3))
+                .onSubmit { submit() }
+                .onChange(of: focused) { _, f in if !f { submit() } }
+                .psArrowSteps(focused: focused) { up, shift in arrow(up: up, shift: shift) }
             if !suffix.isEmpty { Text(suffix).font(.caption).foregroundStyle(.secondary) }
             if showsSlider {
                 Button { showSlider.toggle() } label: {
@@ -73,6 +80,42 @@ struct ScrubbyField: View {
         }
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.45)
+        .onAppear { text = format(value) }
+        .onChange(of: value) { _, v in if !focused || dragStart != nil { text = format(v) } }
+    }
+
+    /// A drag on the label: ⌥ ten times finer, ⇧ in tens (Photoshop's scrubby sliders).
+    private func scrub(_ dx: CGFloat) {
+        guard enabled else { return }
+        let f = NSEvent.modifierFlags
+        let keys = (fine: f.contains(.option) && !f.contains(.shift), coarse: f.contains(.shift))
+        if dragStart == nil {
+            dragStart = value; dragOrigin = 0; dragKeys = keys
+            begin()
+        } else if keys != dragKeys {
+            dragStart = value; dragOrigin = dx; dragKeys = keys
+        }
+        set(FieldStepping.scrub(start: dragStart!, points: Double(dx - dragOrigin), pointsPerUnit: pointsPerUnit, step: step,
+                                fine: keys.fine, coarse: keys.coarse, in: range))
+    }
+
+    /// ↑ / ↓ in the field: from what it shows (typed or not), one History step per press.
+    private func arrow(up: Bool, shift: Bool) {
+        guard enabled else { return }
+        let base = text == format(value) ? value : FieldStepping.parse(text) ?? value
+        let v = FieldStepping.arrow(base, up: up, step: step, shift: shift, in: range)
+        text = format(v)
+        guard v != value else { return }
+        begin(); set(v); end()
+    }
+
+    /// Enter or leaving the field: the typed value, if it was changed.
+    private func submit() {
+        guard text != format(value) else { return }
+        guard let typed = FieldStepping.parse(text) else { text = format(value); return }
+        let v = clamp(FieldStepping.snap(typed, to: step))
+        text = format(v)
+        if v != value { begin(); set(v); end() }
     }
 }
 

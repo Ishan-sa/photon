@@ -126,6 +126,8 @@ import UniformTypeIdentifiers
         }
         if isNew, !userPicked, state?.filter.lensProfile == nil, let best = matches.first {
             choose(best.profile, automatic: true)
+            // the profile found for the photo is part of how the dialog opens (⌥ Reset keeps it)
+            if let state, state.filter.lensProfile != nil { state.opening.lensProfile = state.filter.lensProfile }
         }
     }
 
@@ -144,6 +146,14 @@ import UniformTypeIdentifiers
         } catch {
             message = "\(error)"
         }
+    }
+
+    /// ⌥ Reset: the profile switches as the dialog opened (the filter itself is put back by the dialog).
+    func reset(to filter: SmartFilter) {
+        let p = filter.lensProfile
+        geometric = p?.geometric ?? true; chromatic = p?.chromatic ?? true
+        vignette = p?.vignette ?? true; autoScale = p?.autoScale ?? true
+        message = nil
     }
 
     func pick(path: String?) {
@@ -349,6 +359,7 @@ struct LensCorrectionDialogLayout: View {
     let update: () -> Void
     let ok: () -> Void
     let cancel: () -> Void
+    let reset: () -> Void
 
     static let side: CGFloat = 420
     /// The dialog's content height (both tabs fit; the LG's 1080 px leave room).
@@ -364,7 +375,7 @@ struct LensCorrectionDialogLayout: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     Spacer()
-                    Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).frame(width: 80)
+                    PSCancelButton(cancel: cancel, reset: reset).frame(width: 80)
                     Button("OK", action: ok).keyboardShortcut(.defaultAction).frame(width: 80)
                 }
                 Picker("", selection: $ui.tab) {

@@ -18,6 +18,8 @@ final class SmartFilterPanel: NSPanel {
     enum Kind { case settings, blending }
     let kind: Kind
     var filter: SmartFilter
+    /// The values the dialog opened with (⌥ Reset puts them back).
+    var opening: SmartFilter
     /// The canvas shows the filter while this is on.
     var preview = true
     /// Lens Correction's grid over the preview square (on by default, as in Photoshop).
@@ -31,7 +33,7 @@ final class SmartFilterPanel: NSPanel {
     var lens: LensCorrectionUIState?
 
     init(kind: Kind, filter: SmartFilter, center: CGPoint) {
-        self.kind = kind; self.filter = filter; self.center = center
+        self.kind = kind; self.filter = filter; self.opening = filter; self.center = center
     }
 }
 
@@ -129,7 +131,8 @@ final class SmartFilterPanel: NSPanel {
         let view = SmartFilterDialogView(state: state, doc: doc, layerID: layerID, index: index,
                                          update: { [weak self] in self?.apply() },
                                          ok: { [weak self] in self?.commit() },
-                                         cancel: { [weak self] in self?.cancel() })
+                                         cancel: { [weak self] in self?.cancel() },
+                                         reset: { [weak self] in self?.reset() })
         let host = NSHostingView(rootView: view)
         p.contentView = host
         p.setContentSize(host.fittingSize)
@@ -199,6 +202,13 @@ final class SmartFilterPanel: NSPanel {
         close()
     }
 
+    /// ⌥ Reset: the settings as the dialog opened, on the canvas too; the dialog stays open.
+    func reset() {
+        state.filter = state.opening
+        state.lens?.reset(to: state.opening)
+        apply()
+    }
+
     func cancel() {
         let id = layerID, b = before
         doc.live { d in d.update(id) { $0 = b } }
@@ -239,6 +249,7 @@ struct SmartFilterDialogView: View {
     let update: () -> Void
     let ok: () -> Void
     let cancel: () -> Void
+    let reset: () -> Void
 
     static let square: CGFloat = 220
 
@@ -250,14 +261,14 @@ struct SmartFilterDialogView: View {
     var body: some View {
         Group {
             if wide, let lens = state.lens {
-                LensCorrectionDialogLayout(state: state, ui: lens, update: update, ok: ok, cancel: cancel)
+                LensCorrectionDialogLayout(state: state, ui: lens, update: update, ok: ok, cancel: cancel, reset: reset)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 16) {
                         previewSquare
                         VStack(spacing: 8) {
                             Button("OK", action: ok).keyboardShortcut(.defaultAction).frame(width: 90)
-                            Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).frame(width: 90)
+                            PSCancelButton(cancel: cancel, reset: reset).frame(width: 90)
                             Toggle("Preview", isOn: $state.preview).toggleStyle(.checkbox).padding(.top, 4)
                                 .onChange(of: state.preview) { _, _ in update() }
                         }

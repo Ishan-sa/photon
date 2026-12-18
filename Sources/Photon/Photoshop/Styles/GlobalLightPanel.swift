@@ -32,6 +32,8 @@ import SwiftUI
 struct GlobalLightView: View {
     @Bindable var doc: DocumentModel
     let done: (Bool) -> Void
+    /// Angle and altitude as the dialog opened (⌥ Reset).
+    @State private var opening: (angle: Double, altitude: Double)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -42,11 +44,15 @@ struct GlobalLightView: View {
                      range: 0...90, unit: "°")
             HStack {
                 Spacer()
-                Button("Cancel") { done(false) }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: { done(false) }, reset: {
+                    guard let o = opening else { return }
+                    doc.live { $0.globalLightAngle = o.angle; $0.globalLightAltitude = o.altitude }
+                })
                 Button("OK") { done(true) }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(16)
         .frame(width: 330)
+        .onAppear { if opening == nil { opening = (doc.document.globalLightAngle, doc.document.globalLightAltitude) } }
     }
 }

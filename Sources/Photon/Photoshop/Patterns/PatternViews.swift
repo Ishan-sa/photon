@@ -144,10 +144,13 @@ struct PatternFillDialog: View {
     let selectionBefore: [UUID]
     let close: () -> Void
     @State private var pattern: PatternFill
+    /// The pattern and settings the dialog opened with (⌥ Reset).
+    private let opening: PatternFill
 
     init(doc: DocumentModel, layerID: UUID, pattern: PatternFill, before: PhotonDocument, selectionBefore: [UUID], close: @escaping () -> Void) {
         self.doc = doc; self.layerID = layerID; self.before = before; self.selectionBefore = selectionBefore; self.close = close
         _pattern = State(initialValue: pattern)
+        opening = pattern
     }
 
     var body: some View {
@@ -164,14 +167,13 @@ struct PatternFillDialog: View {
             PatternSettingsControls(pattern: $pattern)
             HStack {
                 Spacer()
-                Button("Cancel") {
+                PSCancelButton(cancel: {
                     let b = before
                     doc.live { $0 = b }
                     doc.endGesture()
                     doc.selectedLayerIDs = selectionBefore
                     close()
-                }
-                .keyboardShortcut(.cancelAction)
+                }, reset: { pattern = opening })
                 Button("OK") {
                     doc.endGesture()
                     PatternUI.shared.current = pattern
@@ -213,10 +215,12 @@ struct DefinePatternDialog: View {
     let image: CGImage
     let close: () -> Void
     @State private var name: String
+    private let opening: String
 
     init(image: CGImage, close: @escaping () -> Void) {
         self.image = image; self.close = close
-        _name = State(initialValue: "Pattern \(PatternLibrary.shared.entries.count + 1)")
+        opening = "Pattern \(PatternLibrary.shared.entries.count + 1)"
+        _name = State(initialValue: opening)
     }
 
     var body: some View {
@@ -232,7 +236,7 @@ struct DefinePatternDialog: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: close, reset: { name = opening })
                 Button("OK") { _ = PatternUI.shared.define(name: name, image: image); close() }.keyboardShortcut(.defaultAction)
             }
         }

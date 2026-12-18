@@ -16,6 +16,13 @@ struct NewDocumentSheet: View {
     @State private var color = Color(red: 0.9, green: 0.9, blue: 0.9)
     @State private var colorSpace: DocColorSpace = .sRGB
     @State private var suggestedName = ""
+    /// Everything as the dialog opened (⌥ Reset).
+    @State private var opening: Opening?
+
+    private struct Opening {
+        var name: String, preset: String, width: Int, height: Int, ppi: Double
+        var background: DocumentBackground, color: Color, colorSpace: DocColorSpace
+    }
 
     static let custom = "Custom"
     static let photoSize = "Photo size"
@@ -75,7 +82,7 @@ struct NewDocumentSheet: View {
             HStack {
                 Text("\(width) × \(height) px").foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: { dismiss() }, reset: reset)
                 Button("Create") { create() }.keyboardShortcut(.defaultAction).disabled(width < 1 || height < 1)
             }
         }
@@ -84,7 +91,18 @@ struct NewDocumentSheet: View {
         .onAppear {
             suggestedName = DocumentFileState.shared.peekUntitledName()
             applyPreset(presetNames.contains(presetName) ? presetName : (photoSize != nil ? Self.photoSize : DocumentPreset.all[1].name))
+            if opening == nil {
+                opening = Opening(name: name, preset: presetName, width: width, height: height, ppi: ppi,
+                                  background: background, color: color, colorSpace: colorSpace)
+            }
         }
+    }
+
+    private func reset() {
+        guard let o = opening else { return }
+        name = o.name; width = o.width; height = o.height; ppi = o.ppi
+        background = o.background; color = o.color; colorSpace = o.colorSpace
+        presetName = o.preset
     }
 
     private func pixels(_ v: Binding<Int>) -> some View {

@@ -138,7 +138,9 @@ struct NewStylePrompt: View {
             Toggle("Include Layer Blending Options", isOn: $blending).toggleStyle(.checkbox)
             HStack {
                 Spacer()
-                Button("Cancel") { done(nil, effects, blending) }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: { done(nil, effects, blending) }, reset: {
+                    name = "Style \(StylePresetLibrary.shared.saved.count + 1)"; effects = true; blending = true
+                })
                 Button("OK") { done(name, effects, blending) }.keyboardShortcut(.defaultAction).disabled(!effects && !blending)
             }
         }

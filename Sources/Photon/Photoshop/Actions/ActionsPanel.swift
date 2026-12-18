@@ -211,6 +211,8 @@ struct ActionsBatchDialog: View {
     @State private var quality = 90.0
     @State private var longEdge = ""
     @State private var saveDocuments = false
+    /// The action the dialog opened on (⌥ Reset puts it and the defaults back).
+    @State private var openingAction: UUID??
 
     static func present(action: UUID?) {
         PSDialog.present { close in ActionsBatchDialog(model: .shared, close: close, actionID: action ?? ActionsModel.shared.selectedActionID) }
@@ -265,7 +267,10 @@ struct ActionsBatchDialog: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: close, reset: {
+                    if let a = openingAction { actionID = a }
+                    source = nil; destination = nil; format = .jpeg; quality = 90; longEdge = ""; saveDocuments = false
+                })
                 Button("OK") {
                     guard let a = actionID, let src = source else { return }
                     let o = DocActionBatch.Options(folder: destination, format: format, quality: Int(quality),
@@ -277,6 +282,7 @@ struct ActionsBatchDialog: View {
                 .disabled(actionID == nil || source == nil || (destination == nil && !saveDocuments))
             }
         }
+        .onAppear { if openingAction == nil { openingAction = .some(actionID) } }
     }
 
     static func pickFolder(prompt: String) -> URL? {

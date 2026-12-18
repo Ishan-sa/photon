@@ -16,6 +16,12 @@ struct ColorRangeSheet: View {
     @State private var source: RGBABitmap?
     @State private var lab: LabImage?
     @State private var imageCG: CGImage?
+    /// The settings as the dialog opened (⌥ Reset).
+    @State private var opening: Opening?
+
+    private struct Opening {
+        var mode: ColorRangeSelect.Mode, fuzziness: Double, invert: Bool, samples: [RGB], subtract: [RGB]
+    }
 
     private static let previewEdge: CGFloat = 340
 
@@ -51,7 +57,7 @@ struct ColorRangeSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     Button("OK") { apply() }.keyboardShortcut(.defaultAction).frame(width: 90)
-                    Button("Cancel") { doc.maskToolState.colorRangeForMask = false; dismiss() }.keyboardShortcut(.cancelAction).frame(width: 90)
+                    PSCancelButton(cancel: { doc.maskToolState.colorRangeForMask = false; dismiss() }, reset: reset).frame(width: 90)
                     Divider().frame(width: 90)
                     HStack(spacing: 4) {
                         samplerButton(.pick, "eyedropper", "Pick a colour (replaces the samples)")
@@ -118,6 +124,10 @@ struct ColorRangeSheet: View {
 
     private func load() async {
         if st.colorSamples.isEmpty { st.colorSamples = [DocumentSession.shared.foreground] }
+        if opening == nil {
+            opening = Opening(mode: st.colorRangeMode, fuzziness: st.fuzziness, invert: st.colorRangeInvert,
+                              samples: st.colorSamples, subtract: st.colorSubtract)
+        }
         let src = await doc.selectionSource(sampleAll: true, maxEdge: Self.previewEdge)
         source = src
         lab = LabImage(src)
@@ -130,6 +140,13 @@ struct ColorRangeSheet: View {
         let s = ColorRangeSelect.select(lab, mode: st.colorRangeMode, add: st.colorSamples.map(LabImage.lab),
                                         subtract: st.colorSubtract.map(LabImage.lab), fuzziness: st.fuzziness, invert: st.colorRangeInvert)
         return s.cgImage()
+    }
+
+    private func reset() {
+        guard let o = opening else { return }
+        st.colorRangeMode = o.mode; st.fuzziness = o.fuzziness; st.colorRangeInvert = o.invert
+        st.colorSamples = o.samples; st.colorSubtract = o.subtract
+        sampler = .pick
     }
 
     private func sample(at p: CGPoint) {
@@ -170,6 +187,7 @@ struct ModifySelectionSheet: View {
     let kind: String
     @Environment(\.dismiss) private var dismiss
     @State private var amount: Double = 5
+    @State private var opening: Double = 5
 
     private var title: String {
         switch kind {
@@ -214,13 +232,13 @@ struct ModifySelectionSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: { dismiss() }, reset: { amount = opening })
                 Button("OK") { apply() }.keyboardShortcut(.defaultAction).disabled(doc.selection == nil)
             }
         }
         .padding(18)
         .frame(width: 320)
-        .onAppear { amount = SmartSelectionState.shared.modifyAmounts[kind] ?? 5 }
+        .onAppear { amount = SmartSelectionState.shared.modifyAmounts[kind] ?? 5; opening = amount }
     }
 
     private func apply() {

@@ -239,7 +239,7 @@ struct ImageSizeSheet: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: { dismiss() }, reset: reset)
                 Button("OK") { apply(); dismiss() }.keyboardShortcut(.defaultAction)
                     .disabled(pxWidth < 1 || pxHeight < 1 || pxWidth > 60000 || pxHeight > 60000)
             }
@@ -263,6 +263,13 @@ struct ImageSizeSheet: View {
 
     /// Width / height of the fields in the current unit.
     private func ratio(of unit: Unit) -> Double { unit == .percent ? 1 : W / H }
+
+    /// ⌥ Reset: the values the dialog opened with.
+    private func reset() {
+        resample = true; constrain = true; unit = .pixels
+        ppi = doc.document.canvas.ppi
+        load()
+    }
 
     private func load() {
         switch unit {
@@ -351,7 +358,11 @@ struct CanvasSizeSheet: View {
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                PSCancelButton(cancel: { dismiss() }, reset: {
+                    anchor = .center
+                    // turning Relative off adds the current size back (its onChange): start from 0 then
+                    if relative { width = 0; height = 0; relative = false } else { width = Double(W); height = Double(H) }
+                })
                 Button("OK") { doc.resizeCanvas(width: newW, height: newH, anchor: anchor); dismiss() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(newW < 1 || newH < 1 || newW > 60000 || newH > 60000)
