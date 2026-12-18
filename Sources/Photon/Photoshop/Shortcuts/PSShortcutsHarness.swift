@@ -327,6 +327,24 @@ extension PSHarness {
         session.tool = .pen
         let pen = DocCanvasNSView.cursor(doc: doc, session: session, context: c)
         check("⌘ (Pen)", "keeps Direct Selection", pen !== CanvasCursorContext(modifiers: []).standard(.move))
+        // Bird's Eye View: H held, press, frame moved, release — same zoom, new spot
+        session.tool = .brush
+        doc.setZoom(2)
+        try? await Task.sleep(for: .milliseconds(300))
+        let before = doc.mapping.toCanvas(CGPoint(x: doc.viewSize.width / 2, y: doc.viewSize.height / 2))
+        await PSHarness.press("h", phase: "down")
+        session.springNoteUse()                              // the press a real mouse-down makes
+        let v = DocCanvasNSView.live.allObjects.first { $0.window != nil }
+        let size = v?.bounds.size ?? .zero
+        let ok = v?.harnessBirdsEye(from: CGPoint(x: size.width / 2, y: size.height / 2),
+                                    to: CGPoint(x: size.width * 0.2, y: size.height * 0.25)) ?? false
+        let after = doc.mapping.toCanvas(CGPoint(x: doc.viewSize.width / 2, y: doc.viewSize.height / 2))
+        check("H + press (Bird's Eye)", "back at 200% somewhere else",
+              ok && abs(doc.effectiveZoom - 2) < 0.01 && hypot(after.x - before.x, after.y - before.y) > 20,
+              "zoom \(doc.effectiveZoom) centre \(before) → \(after)")
+        await PSHarness.press("h", phase: "up")
+        check("H (released)", "back to the Brush", session.tool == .brush)
+        doc.fitOnScreen()
         session.tool = .move
     }
 

@@ -165,6 +165,10 @@ Keys in Photos never fire in Compose, and vice versa.
 | Space | Temporary Hand |
 | ⌘Space / ⌥Space / ⌥⌘Space | Temporary Zoom in / out |
 | Hold a tool key | Spring-loaded tools: the tool while held, the one before back on release (a tap switches for good) |
+| Hold H + press | Bird's Eye View: the whole image, release to zoom back in where the frame is |
+| Double-click Hand / Zoom tool | Fit on Screen / 100% |
+| ⌥-scroll / ⌥⇧-scroll | Zoom (⌥⇧ finer) |
+| ⌘-scroll | Scroll left or right |
 | Hold ⌘ | Temporary Move tool from the painting tools, gradient and paint bucket (⌘⌥ drags a copy) |
 
 ### File

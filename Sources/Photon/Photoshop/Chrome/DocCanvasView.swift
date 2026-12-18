@@ -257,7 +257,24 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         case resize(PSBrushResize)
         case guide                       // shortcuts agent: PSViewOptions.guideDrag
         case tool
+        /// Bird's Eye View: H held, the whole image while the button is down, back to `zoom` at
+        /// the spot the frame was left on.
+        case birdsEye(zoom: CGFloat)
     }
+    /// Bird's Eye View's frame: the part of the image the view showed before.
+    private let birdsEyeFrame: CAShapeLayer = {
+        let l = CAShapeLayer()
+        l.fillColor = nil
+        l.strokeColor = NSColor.white.cgColor
+        l.lineWidth = 1
+        l.shadowColor = NSColor.black.cgColor
+        l.shadowOpacity = 0.9
+        l.shadowRadius = 1
+        l.shadowOffset = .zero
+        l.isHidden = true
+        l.zPosition = 10
+        return l
+    }()
     private var drag: Drag?
     /// ⌘ held with a painting tool at mouse-down: this drag is the Move tool's (Photoshop).
     private var borrowedHandler: CanvasToolHandler?
@@ -279,6 +296,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         imageLayer.minificationFilter = .trilinear
         canvasLayer.addSublayer(imageLayer)
         layer?.addSublayer(canvasLayer)
+        layer?.addSublayer(birdsEyeFrame)
         Self.live.add(self)
         PSModifierMonitor.register(self)
     }
@@ -539,6 +557,13 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         }
         if session.spaceHand || navTool == .hand {
             if e.clickCount == 2, navTool == .hand { doc.fitOnScreen(); return }
+            // Photoshop's Bird's Eye View: hold H and press — the whole image, a frame for the
+            // view; let go of the button and the view zooms back in where the frame was
+            if !session.spaceHand, session.tool == .hand, session.spring.hold?.borrowed == .hand,
+               let z = beginBirdsEye(at: p, doc: doc) {
+                drag = .birdsEye(zoom: z)
+                return
+            }
             drag = .pan(start: CGSize(width: mapping.center.x - bounds.width / 2, height: mapping.center.y - bounds.height / 2), from: p)
             NSCursor.closedHand.set()
             return
@@ -567,6 +592,49 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             drag = .tool
             h.down(canvasEvent(e), doc: doc, session: session)
         }
+    }
+
+    // MARK: Bird's Eye View
+
+    /// Zooms out to the whole image and shows the old view's frame at `p`; nil (a plain hand
+    /// drag) when the whole image already shows. Returns the zoom to go back to.
+    private func beginBirdsEye(at p: CGPoint, doc: DocumentModel) -> CGFloat? {
+        let old = mapping.scale, fit = doc.fitScale(in: bounds.size)
+        guard old > fit * 1.05 else { return nil }
+        let z = doc.effectiveZoom
+        doc.fitOnScreen()
+        birdsEyeSize = CGSize(width: bounds.width * fit / old, height: bounds.height * fit / old)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        birdsEyeFrame.isHidden = false
+        CATransaction.commit()
+        moveBirdsEyeFrame(to: p)
+        return z
+    }
+    private var birdsEyeSize: CGSize = .zero
+
+    private func moveBirdsEyeFrame(to p: CGPoint) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        birdsEyeFrame.frame = bounds
+        birdsEyeFrame.path = CGPath(rect: CGRect(x: p.x - birdsEyeSize.width / 2, y: p.y - birdsEyeSize.height / 2,
+                                                 width: birdsEyeSize.width, height: birdsEyeSize.height), transform: nil)
+        CATransaction.commit()
+    }
+
+    /// Back to the old zoom, centred on the image point under the frame.
+    private func endBirdsEye(at p: CGPoint, zoom z: CGFloat, doc: DocumentModel) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        birdsEyeFrame.isHidden = true
+        CATransaction.commit()
+        doc.setZoom(z, anchor: p)                                    // the point under the pointer stays put…
+        doc.panBy(bounds.width / 2 - p.x, bounds.height / 2 - p.y)   // …then comes to the middle
+    }
+
+    /// Bird's Eye View without a mouse (the harness): press at `p` (view points), release at `q`.
+    func harnessBirdsEye(from p: CGPoint, to q: CGPoint) -> Bool {
+        guard let doc, let z = beginBirdsEye(at: p, doc: doc) else { return false }
+        moveBirdsEyeFrame(to: q)
+        endBirdsEye(at: q, zoom: z, doc: doc)
+        return true
     }
 
     /// Photoshop's ⌘ for the Move tool, from the painting and retouching tools.
@@ -626,6 +694,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             PSViewOptions.shared.guideDrag?.move(to: p)
         case .tool:
             (borrowedHandler ?? handler)?.drag(toolEvent(e), doc: doc, session: session)
+        case .birdsEye:
+            moveBirdsEyeFrame(to: p)
         }
     }
 
@@ -649,6 +719,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             PSViewOptions.shared.guideDrag = nil
         case .tool:
             (borrowedHandler ?? handler)?.up(toolEvent(e), doc: doc, session: session)
+        case .birdsEye(let z):
+            endBirdsEye(at: point(e), zoom: z, doc: doc)
         }
     }
 
@@ -669,9 +741,16 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         guard let doc else { return }
         let p = point(e)
         let precise = e.hasPreciseScrollingDeltas
-        if !e.modifierFlags.intersection([.option, .command]).isEmpty {
+        let f = e.modifierFlags
+        if f.contains(.option) {
+            // Photoshop: ⌥-scroll zooms (⌥⇧: in finer steps)
             let d = e.scrollingDeltaY == 0 ? e.scrollingDeltaX : e.scrollingDeltaY
-            doc.zoom(by: exp(d * (precise ? 0.01 : 0.1)), anchor: p)
+            doc.zoom(by: exp(d * (precise ? 0.01 : 0.1) * (f.contains(.shift) ? 0.25 : 1)), anchor: p)
+        } else if f.contains(.command) || (f.contains(.shift) && !precise) {
+            // ⌘-scroll (or ⇧ with a wheel) scrolls sideways
+            let k: CGFloat = precise ? 1 : 12
+            let d = e.scrollingDeltaX == 0 ? e.scrollingDeltaY : e.scrollingDeltaX
+            doc.panBy(d * k, 0)
         } else {
             let k: CGFloat = precise ? 1 : 12
             doc.panBy(e.scrollingDeltaX * k, e.scrollingDeltaY * k)

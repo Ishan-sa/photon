@@ -117,6 +117,11 @@ struct PSToolBar: View {
 
     private func pick(_ t: PSTool) {
         guard t.isAvailable else { return }
+        // Photoshop: double-click the Hand for Fit on Screen, the Zoom tool for 100%
+        if NSApp.currentEvent?.clickCount == 2, let doc = session.active {
+            if t == .hand { doc.fitOnScreen() } else if t == .zoom { doc.actualPixels() }
+        }
+        session.spring.cancel()
         session.tool = t
         if let gi = PSTool.groups.firstIndex(of: t.group) { session.groupChoice[gi] = t }
     }

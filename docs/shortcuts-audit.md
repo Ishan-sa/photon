@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 168 — works 104, fixed 13, new feature 50, not applicable 1
+Rows: 172 — works 104, fixed 13, new feature 54, not applicable 1
 
 ## Tools
 
@@ -46,6 +46,10 @@ Rows: 168 — works 104, fixed 13, new feature 50, not applicable 1
 | Space | Temporary Hand | works |  |
 | ⌘Space / ⌥Space / ⌥⌘Space | Temporary Zoom In / Temporary Zoom Out | new feature | Hold and click (or drag) to zoom. macOS takes ⌘Space for Spotlight unless that shortcut is changed in System Settings. |
 | Hold a tool key | Spring-Loaded Tools | new feature | Hold any tool's key (Z, R, H, B, M, L…) to use that tool, let go to get the tool you were on back. A quick tap switches for good. |
+| Hold H + press | Bird's Eye View | new feature | Zoomed in: hold H and press the mouse — the whole image with a frame for the view; let go and it zooms back in where the frame is. |
+| Double-click Hand / Zoom tool | Fit on Screen / 100% | new feature | In the tool bar: the Hand fits the image on screen, the Zoom tool goes to 100%. |
+| ⌥-scroll / ⌥⇧-scroll | Zoom with the scroll wheel | new feature | ⌥⇧ zooms in finer steps. |
+| ⌘-scroll | Scroll left or right | new feature | ⇧ with a mouse wheel too. |
 | Hold ⌘ | Temporary Move Tool | new feature | With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy). |
 
 ## File
