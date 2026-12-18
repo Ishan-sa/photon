@@ -142,18 +142,42 @@ struct PSNumberField: View {
     let range: ClosedRange<Double>
     let unit: String
     var help = ""
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    /// Up to one decimal, as typed; ↑ / ↓ step by 1 (⇧ 10).
+    private func format(_ v: Double) -> String { FieldStepping.format(v, decimals: 1, trim: true) }
 
     var body: some View {
         HStack(spacing: 3) {
             if !title.isEmpty { Text(title + ":").foregroundStyle(.secondary) }
-            TextField("", value: Binding(get: { value }, set: { value = min(max($0, range.lowerBound), range.upperBound) }),
-                      format: .number.precision(.fractionLength(0...1)))
+            TextField("", text: $text)
                 .textFieldStyle(.plain).multilineTextAlignment(.trailing).monospacedDigit()
+                .focused($focused)
                 .frame(width: 38).padding(.horizontal, 4).frame(height: 20)
                 .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 3))
+                .onSubmit { submit() }
+                .onExitCommand { text = format(value); focused = false }
+                .onChange(of: focused) { _, f in if !f { submit() } }
+                .psArrowSteps(focused: focused) { up, shift in
+                    let base = text == format(value) ? value : FieldStepping.parse(text) ?? value
+                    let v = FieldStepping.arrow(base, up: up, shift: shift, in: range)
+                    text = format(v)
+                    if v != value { value = v }
+                }
             if !unit.isEmpty { Text(unit).foregroundStyle(.secondary) }
         }
         .help(help)
+        .onAppear { text = format(value) }
+        .onChange(of: value) { _, v in if !focused { text = format(v) } }
+    }
+
+    private func submit() {
+        guard text != format(value) else { return }
+        guard let typed = FieldStepping.parse(text) else { text = format(value); return }
+        let v = FieldStepping.clamp(FieldStepping.snap(typed, to: 0.1), range)
+        text = format(v)
+        if v != value { value = v }
     }
 }
 

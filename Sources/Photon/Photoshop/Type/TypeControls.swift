@@ -241,6 +241,7 @@ struct TypeNumberField: View {
                 .background(Color.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 3))
                 .onSubmit { submit() }
                 .onChange(of: focused) { _, f in if !f { submit() } }
+                .psArrowSteps(focused: focused) { up, shift in arrow(up: up, shift: shift) }
         }
         .help(help)
         .onAppear { text = value.map(format) ?? "" }
@@ -250,6 +251,15 @@ struct TypeNumberField: View {
     private func format(_ v: Double) -> String {
         let n = abs(v - v.rounded()) < 0.005 ? String(Int(v.rounded())) : String(format: "%.1f", v)
         return unit.isEmpty ? n : unit == "%" ? n + "%" : n + " " + unit
+    }
+
+    /// ↑ / ↓ in the field: one step (⇧ ten) from what it shows; each press is committed.
+    private func arrow(up: Bool, shift: Bool) {
+        let shown = value.map(format) ?? ""
+        let base = text == shown ? value ?? 0 : FieldStepping.parse(text) ?? value ?? 0
+        let v = FieldStepping.arrow(base, up: up, step: step, shift: shift, in: range)
+        text = format(v)
+        if v != value { commit(v) }
     }
 
     private func submit() {

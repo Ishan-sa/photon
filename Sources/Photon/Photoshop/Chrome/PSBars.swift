@@ -202,7 +202,8 @@ struct PSOptionsBar: View {
     }
 }
 
-/// A Photoshop-style value: label, number and a pop-up slider.
+/// A Photoshop-style value: label, a number you can type into (↑ / ↓ step it, ⇧ by 10) and a
+/// pop-up slider.
 struct PSValueField: View {
     let title: String
     @Binding var value: Double
@@ -210,25 +211,59 @@ struct PSValueField: View {
     let unit: String
     var help = ""
     @State private var open = false
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    /// Small ranges (Curve Fit's 0.5…10) take a decimal; the rest are whole numbers.
+    private var decimals: Int { range.upperBound <= 10 ? 1 : 0 }
+    private func format(_ v: Double) -> String { FieldStepping.format(v, decimals: decimals, trim: true) }
+    private var textWidth: CGFloat {
+        let digits = String(Int(max(abs(range.upperBound), abs(range.lowerBound)))).count + (decimals > 0 ? 2 : 0)
+        return CGFloat(max(digits, 2)) * 7 + 4
+    }
 
     var body: some View {
         HStack(spacing: 4) {
             Text(title + ":").foregroundStyle(.secondary)
-            Button { open.toggle() } label: {
-                HStack(spacing: 3) {
-                    Text("\(Int(value.rounded()))\(unit == "%" ? "%" : " " + unit)").monospacedDigit()
+            HStack(spacing: 3) {
+                TextField("", text: $text)
+                    .textFieldStyle(.plain).multilineTextAlignment(.trailing).monospacedDigit()
+                    .focused($focused)
+                    .frame(width: textWidth)
+                    .onSubmit { submit(); focused = false }
+                    .onExitCommand { text = format(value); focused = false }
+                    .onChange(of: focused) { _, f in if !f { submit() } }
+                    .psArrowSteps(focused: focused) { up, shift in
+                        let base = text == format(value) ? value : FieldStepping.parse(text) ?? value
+                        let v = FieldStepping.arrow(base, up: up, shift: shift, in: range)
+                        text = format(v)
+                        if v != value { value = v }
+                    }
+                if !unit.isEmpty { Text(unit).foregroundStyle(.secondary) }
+                Button { open.toggle() } label: {
                     Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(.secondary)
+                        .frame(width: 10, height: 18).contentShape(Rectangle())
                 }
-                .padding(.horizontal, 6).frame(height: 20)
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 3))
-                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 6).frame(height: 20)
+            .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.white.opacity(0.08), lineWidth: 1))
             .popover(isPresented: $open, arrowEdge: .bottom) {
                 Slider(value: $value, in: range).frame(width: 180).padding(10)
             }
         }
         .help(help)
+        .onAppear { text = format(value) }
+        .onChange(of: value) { _, v in if !focused { text = format(v) } }
+    }
+
+    private func submit() {
+        guard text != format(value) else { return }
+        guard let typed = FieldStepping.parse(text) else { text = format(value); return }
+        let v = FieldStepping.clamp(FieldStepping.snap(typed, to: FieldStepping.naturalStep(decimals: decimals)), range)
+        text = format(v)
+        if v != value { value = v }
     }
 }
 
