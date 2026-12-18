@@ -140,7 +140,13 @@ final class PaintToolHandler: CanvasToolHandler {
         })
     }
 
-    var cursor: NSCursor { .crosshair }
+    var cursor: NSCursor { PSCursors.cursor(.brushCentre) }
+
+    /// The brush tip's centre (the ring is the overlay); Caps Lock: precise; ⌥ with Brush or
+    /// Pencil: the eyedropper; Gradient: the crosshair.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(session.tool)
+    }
 
     // MARK: Targets
 
@@ -366,7 +372,12 @@ final class PaintBucketToolHandler: CanvasToolHandler {
         return AnyView(BusyBadge(text: busy + "…"))
     }
 
-    var cursor: NSCursor { DocCanvasNSView.symbolCursor("drop.fill") }
+    var cursor: NSCursor { PSCursors.cursor(.paintBucket) }
+
+    /// The bucket (hot spot at the drip); ⌥ samples: the eyedropper; Caps Lock: precise.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(.paintBucket)
+    }
 }
 
 extension DocumentModel {

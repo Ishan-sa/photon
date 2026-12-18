@@ -101,13 +101,12 @@ final class EyedropperToolHandler: CanvasToolHandler {
         if e.modifiers.contains(.option) { session.background = c } else { session.foreground = c }
     }
 
-    var cursor: NSCursor { Self.eyedropper }
+    var cursor: NSCursor { PSCursors.cursor(.eyedropper) }
 
-    private static let eyedropper: NSCursor = {
-        let cfg = NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
-        guard let img = NSImage(systemSymbolName: "eyedropper", accessibilityDescription: nil)?.withSymbolConfiguration(cfg) else { return .crosshair }
-        return NSCursor(image: img, hotSpot: NSPoint(x: 1, y: img.size.height - 1))      // the tip, bottom left
-    }()
+    /// The eyedropper, hot spot at its tip (bottom left); Caps Lock: precise.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(.eyedropper)
+    }
 }
 
 /// The sheet for `session.sheet` (each view comes from the feature that owns it).

@@ -51,6 +51,36 @@ struct CanvasEvent {
     /// Drawn above the canvas, in view coordinates (handles, outlines, previews).
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView?
     var cursor: NSCursor { get }
+    /// The cursor for the keys held now and what's under the pointer (Photoshop's cursors and
+    /// their ⇧/⌥ badges). The canvas re-asks whenever the keys, the pointer or the tool change.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor
+}
+
+/// What a cursor depends on besides the tool.
+struct CanvasCursorContext {
+    /// The modifier keys held now (Caps Lock included).
+    var modifiers: NSEvent.ModifierFlags
+    /// Under the pointer: canvas px and view points (nil when the pointer isn't over the canvas).
+    var point: CGPoint?
+    var viewPoint: CGPoint?
+    var mapping = CanvasMapping()
+
+    var keys: PSCursorKeys { PSCursors.keys(modifiers) }
+    /// Caps Lock: Photoshop's precise cursor.
+    var precise: Bool { modifiers.contains(.capsLock) }
+
+    /// Photoshop's cursor for `tool` in this state (PhotonCore's table), `mode` being the options
+    /// bar's selection mode; `tweak` fills in what's under the pointer.
+    @MainActor func standard(_ tool: PSTool, mode: SelectionOp = .replace,
+                             _ tweak: (inout PSCursorLogic.Input) -> Void = { _ in }) -> NSCursor {
+        PSCursors.cursor(spec(tool, mode: mode, tweak))
+    }
+
+    func spec(_ tool: PSTool, mode: SelectionOp = .replace, _ tweak: (inout PSCursorLogic.Input) -> Void = { _ in }) -> PSCursorSpec {
+        var i = PSCursorLogic.Input(tool: tool.rawValue, keys: keys, mode: mode)
+        tweak(&i)
+        return PSCursorLogic.spec(i)
+    }
 }
 
 extension CanvasToolHandler {
@@ -58,6 +88,7 @@ extension CanvasToolHandler {
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool { false }
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? { nil }
     var cursor: NSCursor { .arrow }
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor { cursor }
 }
 
 @MainActor enum CanvasTools {

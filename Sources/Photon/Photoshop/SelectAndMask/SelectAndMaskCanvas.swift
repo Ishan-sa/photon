@@ -17,14 +17,14 @@ struct SMCanvas: NSViewRepresentable {
     func updateNSView(_ v: SMCanvasNSView, context: Context) {
         // read what the drawing depends on, so SwiftUI redraws when it changes
         _ = (model.preview, model.ants, model.liveStroke, model.liveBox, model.hover, model.zoom, model.pan,
-             model.view, model.brushSize, model.tool, model.spaceHand, model.loaded)
+             model.view, model.brushSize, model.tool, model.spaceHand, model.loaded, model.subtract)
         v.model = model
         v.needsDisplay = true
         v.window?.invalidateCursorRects(for: v)
     }
 }
 
-final class SMCanvasNSView: NSView {
+final class SMCanvasNSView: NSView, PSCursorClient {
     weak var model: SelectAndMaskModel?
     /// The views alive (the harness snapshots them).
     nonisolated(unsafe) static var live = NSHashTable<SMCanvasNSView>.weakObjects()
@@ -36,6 +36,7 @@ final class SMCanvasNSView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         Self.live.add(self)
+        PSModifierMonitor.register(self)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -123,16 +124,13 @@ final class SMCanvasNSView: NSView {
             ctx.setLineDash(phase: 0, lengths: [])
         }
         // brush outline
-        if m.tool.hasBrush, !m.spaceHand, let h = m.hover {
+        if m.tool.hasBrush, !m.spaceHand, !PSCursorState.precise, let h = m.hover {      // Caps Lock: precise, no ring
             let p = m.toView(h), d = max(2, m.brushSize * s)
             let r = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
             ctx.setLineWidth(1)
             ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.6).cgColor); ctx.strokeEllipse(in: r.insetBy(dx: -0.5, dy: -0.5))
             ctx.setStrokeColor(NSColor.white.cgColor); ctx.strokeEllipse(in: r)
-            // + / − for the mode
-            ctx.move(to: CGPoint(x: p.x - 4, y: p.y)); ctx.addLine(to: CGPoint(x: p.x + 4, y: p.y))
-            if !m.subtract { ctx.move(to: CGPoint(x: p.x, y: p.y - 4)); ctx.addLine(to: CGPoint(x: p.x, y: p.y + 4)) }
-            ctx.strokePath()
+            // the + / − in the ring is the cursor (it follows ⌥ live)
         }
     }
 
@@ -146,17 +144,36 @@ final class SMCanvasNSView: NSView {
     // MARK: Cursor
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: cursor)
+        addCursorRect(bounds, cursor: cursor())
     }
 
-    private var cursor: NSCursor {
+    override func cursorUpdate(with event: NSEvent) { cursor().set() }
+
+    /// Photoshop's: the brushes show + or − in their ring (⌥ flips the options bar's choice),
+    /// the Lasso and Object Selection their pointer with the badge, Zoom + / − (⌥), Caps Lock
+    /// the precise crosshair.
+    func cursor(_ flags: NSEvent.ModifierFlags = NSEvent.modifierFlags) -> NSCursor {
         guard let m = model else { return .arrow }
         if m.spaceHand || m.tool == .hand { return .openHand }
+        let opt = flags.contains(.option)
+        let sub = opt != m.subtract
+        let caps = flags.contains(.capsLock)
         switch m.tool {
-        case .zoom: return .crosshair
-        case .quickSelection, .brush, .refineEdge: return .crosshair
-        default: return .crosshair
+        case .zoom: return PSCursors.cursor(.zoom(opt ? .zoomOut : .zoomIn))
+        case .quickSelection, .brush, .refineEdge:
+            return caps ? PSCursors.cursor(.precise, badge: sub ? .minus : .plus) : PSCursors.cursor(.brushSign(sub ? .minus : .plus))
+        case .lasso: return PSCursors.cursor(caps ? .precise : .lasso, badge: sub ? .minus : .plus)
+        case .objectSelection: return PSCursors.cursor(caps ? .precise : .objectSelection, badge: sub ? .minus : .plus)
+        case .hand: return .openHand
         }
+    }
+
+    func modifiersChanged(_ flags: NSEvent.ModifierFlags) {
+        guard let w = window else { return }
+        w.invalidateCursorRects(for: self)
+        needsDisplay = true                                   // Caps Lock hides the ring
+        guard case .none = drag, w.isKeyWindow, visibleRect.contains(convert(w.mouseLocationOutsideOfEventStream, from: nil)) else { return }
+        cursor(flags).set()
     }
 
     // MARK: Pointer
@@ -214,7 +231,7 @@ final class SMCanvasNSView: NSView {
         guard let m = model else { return }
         switch drag {
         case .none: break
-        case .pan: NSCursor.openHand.set()
+        case .pan: break
         case .quick: m.quickEnded(subtract: subtractDrag)
         case .brush: m.brushEnded()
         case .lasso: m.lassoEnded(subtract: subtractDrag)
@@ -223,6 +240,7 @@ final class SMCanvasNSView: NSView {
             m.liveBox = nil
         }
         drag = .none
+        cursor().set()                                        // the keys may have changed during the drag
     }
 
     override func scrollWheel(with e: NSEvent) {

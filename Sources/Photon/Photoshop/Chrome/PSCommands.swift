@@ -374,7 +374,7 @@ struct PSMenus: Commands {
             // ⌘Space / ⌥⌘Space: hold to zoom in / out with a click, whatever the tool
             let want: PSViewOptions.TempZoom? = down ? (mods.contains(.option) ? .zoomOut : .zoomIn) : nil
             if PSViewOptions.shared.tempZoom != want { PSViewOptions.shared.tempZoom = want }
-            (want == nil ? NSCursor.arrow : DocCanvasNSView.symbolCursor(want == .zoomOut ? "minus.magnifyingglass" : "plus.magnifyingglass")).set()
+            DocCanvasNSView.refreshCursors()
             return true
         }
         if e.keyCode == 48, mods == [.control] {                                  // ⌃Tab / ⌃⇧Tab
@@ -391,7 +391,7 @@ struct PSMenus: Commands {
         if e.keyCode == 49 {                                                       // space: hold for the hand
             if session.spaceHand != down {
                 session.spaceHand = down
-                (down ? NSCursor.openHand : NSCursor.arrow).set()
+                DocCanvasNSView.refreshCursors()               // the hand over the canvas, then the tool's own again
             }
             return true
         }

@@ -100,6 +100,18 @@ final class MoveToolHandler: CanvasToolHandler {
         return AnyView(quadOverlay(q, mapping))
     }
 
+    var cursor: NSCursor { PSCursors.cursor(.move) }
+
+    /// The arrow with the move cross; ⌥ the double arrow (a drag copies); over a transform
+    /// control's handle the resize arrow (dragging it starts Free Transform).
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        if MoveToolSettings.showTransformControls, let p = c.point, let q = controlsQuad(doc),
+           let h = QuadGesture.handle(at: p, in: q, radius: handleRadius(doc)) {
+            return PSCursors.cursor(.scale(angle: handleViewAngle(q, h, c.mapping) % 180))
+        }
+        return c.standard(.move)
+    }
+
     /// The box the transform controls show: one layer's own (turned) box, or the union of several.
     func controlsBox(_ doc: DocumentModel) -> TransformBox? {
         doc.transformBoxForSelection()
@@ -241,6 +253,49 @@ final class TransformToolHandler: CanvasToolHandler {
     }
 
     var cursor: NSCursor { .arrow }
+
+    /// Photoshop's Free Transform cursors: the resize arrow on a handle (turned with the box),
+    /// the curved arrow outside it (rotate), the black arrowhead inside (move), the white
+    /// arrowhead for ⌘ distort / perspective, and the skew arrow for ⇧⌘ on a side.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        guard let s = doc.transformState.session, let p = c.point else { return PSCursors.cursor(.blackArrow) }
+        if s.mode == .warp { return PSCursors.cursor(.blackArrow) }
+        let f = c.modifiers
+        let cmd = f.contains(.command), shift = f.contains(.shift), opt = f.contains(.option)
+        let r = handleRadius(doc)
+        let ref = s.referencePoint
+        let q = s.quad
+        if hypot(Double(p.x - ref.x), Double(p.y - ref.y)) <= r * 0.8, s.handle(at: p, radius: r) == nil {
+            return PSCursors.cursor(.target)                              // the reference point moves
+        }
+        if let h = s.handle(at: p, radius: r) {
+            let angle = handleViewAngle(q, h, c.mapping)
+            // the same choice as `down`
+            switch (h.isCorner, s.mode) {
+            case (true, .perspective), (true, _) where cmd && opt && shift: return PSCursors.cursor(.whiteArrow)
+            case (true, .distort), (true, .skew), (true, _) where cmd: return PSCursors.cursor(.whiteArrow)
+            case (false, .skew), (false, _) where cmd && shift:
+                let k = QuadGesture.corners(of: h)
+                let a = c.mapping.toView(q[k[0]]), b = c.mapping.toView(q[k[1]])
+                return PSCursors.cursor(.skew(angle: PSCursorLogic.handleAngle(from: a, to: b) % 180))
+            case (false, .distort), (false, .perspective), (false, _) where cmd: return PSCursors.cursor(.whiteArrow)
+            case (_, .rotate): return PSCursors.cursor(.rotate(angle: angle))
+            default: return PSCursors.cursor(.scale(angle: angle % 180))
+            }
+        }
+        if s.contains(p) { return PSCursors.cursor(.blackArrow) }
+        if s.mode == .free || s.mode == .rotate {
+            let mid = c.mapping.toView(CGPoint(x: q.map(\.x).reduce(0, +) / 4, y: q.map(\.y).reduce(0, +) / 4))
+            return PSCursors.cursor(.rotate(angle: PSCursorLogic.handleAngle(from: mid, to: c.viewPoint ?? mid)))
+        }
+        return PSCursors.cursor(.blackArrow)
+    }
+}
+
+/// The on-screen direction (degrees, multiple of 15) from a quad's centre to one of its handles.
+@MainActor func handleViewAngle(_ q: [CGPoint], _ h: TransformBox.Handle, _ m: CanvasMapping) -> Int {
+    let mid = CGPoint(x: q.map(\.x).reduce(0, +) / 4, y: q.map(\.y).reduce(0, +) / 4)
+    return PSCursorLogic.handleAngle(from: m.toView(mid), to: m.toView(QuadGesture.position(of: h, in: q)))
 }
 
 /// The transform controls for a quad (corners top-left, top-right, bottom-right, bottom-left):

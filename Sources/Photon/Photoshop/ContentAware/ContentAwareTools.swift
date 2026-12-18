@@ -93,6 +93,14 @@ final class ContentAwareToolHandler: CanvasToolHandler {
     }
 
     var cursor: NSCursor { .crosshair }
+
+    /// Patch / Content-Aware Move: their icon with the op's badge (they draw a selection first);
+    /// Red Eye: the eye. Caps Lock: precise.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(session.tool) { i in
+            i.insideSelection = doc.selection != nil && (c.point.map(doc.selectionContains) ?? false)
+        }
+    }
 }
 
 /// Running the tools (also used by the harness).

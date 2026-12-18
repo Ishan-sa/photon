@@ -11,6 +11,7 @@ import PhotonCore
 ///   masks:     --ps-mask reveal|hide  --ps-ai subject|sky|background|people  --ps-mask-overlay
 ///   cameraRaw: --ps-camera-raw (opens the window for the active image layer)
 ///   chrome:    --ps-tool <rawValue>  (plus the existing --mode/--workspace flags)
+///   cursors:   --ps-cursor-sheet <out.png>  --ps-cursor-live  (Chrome/PSCursorsHarness.swift)
 ///   menus:     --ps-context-menu <tool>[:transform|:selection][@x,y]  --ps-context-pick <title>  --ps-context-click
 ///   history/info/actions: --ps-history-*, --ps-action-*, --ps-act-*, --ps-panels, --ps-sampler, --ps-info (History/HistoryHarness.swift)
 @MainActor enum PSHarness {
@@ -40,6 +41,7 @@ import PhotonCore
         await chrome(a, session: s)
         await shortcuts(a, session: s)
         await contextMenus(a, session: s)              // canvas right-click menus (Chrome/CanvasContextMenuHarness.swift)
+        await cursors(a, session: s)                   // canvas cursors (Chrome/PSCursorsHarness.swift)
         if let d = s.active {
             print("ps-doc:", d.title, "\(d.document.canvas.width)x\(d.document.canvas.height)",
                   "layers:", d.document.allLayers.map { "\($0.name)[\($0.kindLabel)]" },

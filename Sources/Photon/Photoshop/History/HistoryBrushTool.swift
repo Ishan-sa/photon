@@ -100,7 +100,11 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
         .allowsHitTesting(false))
     }
 
-    var cursor: NSCursor { .crosshair }
+    var cursor: NSCursor { PSCursors.cursor(.brushCentre) }
+
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        c.standard(.historyBrush)
+    }
 
     // MARK: Painting
 

@@ -99,6 +99,17 @@ final class TypeToolHandler: CanvasToolHandler {
         DocumentSession.shared.tool == .verticalType ? .iBeamCursorForVerticalLayout : .iBeam
     }
 
+    /// Photoshop's I-beam: with the dotted box where a click starts a new text layer, without it
+    /// over existing text; a paragraph box's handle shows the resize arrow.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        if let v = c.viewPoint, let h = handle(at: v, doc: doc), let pts = Self.handlePoints(doc: doc, mapping: c.mapping) {
+            let mid = CGPoint(x: pts.map(\.x).reduce(0, +) / 8, y: pts.map(\.y).reduce(0, +) / 8)
+            return PSCursors.cursor(.scale(angle: PSCursorLogic.handleAngle(from: mid, to: pts[h]) % 180))
+        }
+        let over = c.point.map { editor.textLayer(at: $0, in: doc) != nil } ?? false
+        return c.standard(session.tool) { $0.overText = over }
+    }
+
     // MARK: Paragraph box handles
 
     /// Handles 0…7 clockwise from the top-left, in view points.

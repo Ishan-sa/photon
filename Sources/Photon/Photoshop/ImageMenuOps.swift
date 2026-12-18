@@ -90,7 +90,21 @@ final class PSCropToolHandler: CanvasToolHandler {
         return AnyView(box.overlay(mapping, reference: false, dim: doc.cropState.isActive, thirds: doc.cropState.isActive, label: label))
     }
 
-    var cursor: NSCursor { .crosshair }
+    var cursor: NSCursor { PSCursors.cursor(.crop) }
+
+    /// The crop icon (Caps Lock: precise) where a drag draws a box; on the box's handles the
+    /// resize arrow, inside the black arrowhead (move), outside the curved arrow (rotate).
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        guard let p = c.point else { return c.standard(.crop) }
+        let box = doc.cropState.box ?? TransformBox(rect: doc.document.canvasRect)
+        let r = 8 / Double(max(doc.viewScale, 0.0001))
+        if let h = box.handle(at: p, radius: r) {
+            return PSCursors.cursor(.scale(angle: handleViewAngle(box.corners, h, c.mapping) % 180))
+        }
+        guard doc.cropState.box != nil else { return c.standard(.crop) }
+        if box.contains(p) { return PSCursors.cursor(.blackArrow) }
+        return PSCursors.cursor(.rotate(angle: PSCursorLogic.handleAngle(from: c.mapping.toView(box.center), to: c.viewPoint ?? .zero)))
+    }
 }
 
 extension DocumentModel {

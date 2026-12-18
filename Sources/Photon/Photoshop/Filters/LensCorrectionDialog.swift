@@ -566,7 +566,7 @@ struct LensPreviewSquare: View {
         case .hand: return .openHand
         case .straighten, .removeDistortion: return .crosshair
         case .moveGrid: return .closedHand
-        case .zoom: return DocCanvasNSView.symbolCursor(NSEvent.modifierFlags.contains(.option) ? "minus.magnifyingglass" : "plus.magnifyingglass")
+        case .zoom: return PSCursors.cursor(.zoom(NSEvent.modifierFlags.contains(.option) ? .zoomOut : .zoomIn))
         }
     }
 }

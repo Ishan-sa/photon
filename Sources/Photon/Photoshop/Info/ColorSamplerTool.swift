@@ -48,7 +48,16 @@ final class ColorSamplerToolHandler: CanvasToolHandler {
         AnyView(ColorSamplerOverlay(doc: doc, samplers: .shared, mapping: mapping))
     }
 
-    var cursor: NSCursor { DocCanvasNSView.symbolCursor("eyedropper.halffull") }
+    var cursor: NSCursor { PSCursors.cursor(.colorSampler) }
+
+    /// The sampler eyedropper; over a placed sampler the arrow (drag moves it) or, with ⌥, the
+    /// scissors (click deletes it), as in Photoshop. Caps Lock: precise.
+    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
+        if let p = c.point, let v = c.viewPoint, hit(CanvasEvent(point: p, viewPoint: v, modifiers: c.modifiers), doc: doc) != nil {
+            return PSCursors.cursor(c.modifiers.contains(.option) ? .scissors : .blackArrow)
+        }
+        return c.standard(.colorSampler)
+    }
 }
 
 /// The samplers' targets with their numbers. Shown while the Color Sampler tool is active (as in
