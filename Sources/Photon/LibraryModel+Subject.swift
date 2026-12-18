@@ -31,14 +31,14 @@ extension LibraryModel {
         let id = item.id
         subjectBusy = SubjectEngineUI.busyLabel(label, choice: choice)
         Task.detached(priority: .userInitiated) {
-            var notice: String?
+            let notice: String?
             if let src = try? SourceImage(url: item.master, isRAW: item.isRAW) {
                 let base = Pipeline.develop(src, e, maxDimension: 2048)
                 notice = await SubjectMasker.prepare(base: base, key: key, choice: choice, persist: true).notice
             } else {
                 notice = "\(label): couldn't read the photo, so Apple Vision will pick the subject."
             }
-            await MainActor.run {
+            await MainActor.run { [notice] in
                 self.subjectBusy = nil
                 if let notice { self.catalog.showToast(notice, seconds: 8) }
                 guard self.currentID == id else { return }

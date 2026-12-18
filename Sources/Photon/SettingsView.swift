@@ -190,14 +190,14 @@ private struct SubjectSettingsSection: View {
                 }
             }
             .id("fal\(tick)")
-            SecureField("Replicate API token (r8_…)", text: $replicateKey)
+            SecureField("Replicate", text: $replicateKey, prompt: Text("API token (r8_…)"))
                 .onChange(of: replicateKey) { _, v in if loaded { SubjectCloudService.replicate.key = v; tick += 1 } }
-            SecureField("Leonardo.Ai API key (remove.bg)", text: $leonardoKey)
+            SecureField("Leonardo.Ai (remove.bg)", text: $leonardoKey, prompt: Text("API key"))
                 .onChange(of: leonardoKey) { _, v in if loaded { SubjectCloudService.leonardo.key = v; tick += 1 } }
-            TextField("Your server (POST {image} → {mask}, base64 PNG)", text: $customURL)
+            TextField("Your server", text: $customURL, prompt: Text("https://… (POST {image} → {mask})"))
                 .onChange(of: customURL) { _, v in if loaded { SubjectSettings.customEndpoint = v; tick += 1 } }
             if !customURL.isEmpty {
-                SecureField("Optional bearer token for your server", text: $customKey)
+                SecureField("Server token", text: $customKey, prompt: Text("Optional bearer token"))
                     .onChange(of: customKey) { _, v in if loaded { SubjectCloudService.custom.key = v } }
             }
             LabeledContent("Select Subject now uses") {
@@ -208,9 +208,10 @@ private struct SubjectSettingsSection: View {
             .id("now\(tick)")
             if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
         } header: { Text("Select Subject and Remove Background") } footer: {
-            Text("""
-            Cloud gives more detailed edges (hair, fur, fine shapes); Device is quicker and private. Only the photo is sent, scaled down to the service's size, to the service you pick, with your own key; if it fails (offline, a bad key, no credit) Photon uses this Mac instead and says why.             The downloadable model is BiRefNet_lite converted to Core ML (\(SubjectModel.defaultRepo), MIT licence, \(SubjectModel.downloadSize)). Any Core ML segmentation model with one image input and a one-channel mask output also works.
-            """)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Cloud gives more detailed edges (hair, fur, fine shapes); Device is quicker and private. Only the photo is sent, scaled down to the service's size, to the service you pick, with your own key. If it fails (offline, a bad key, no credit) Photon uses this Mac instead and says why.")
+                Text("The downloadable model is BiRefNet_lite converted to Core ML (\(SubjectModel.defaultRepo), MIT licence, \(SubjectModel.downloadSize)). Any Core ML segmentation model with one image input and a one-channel mask output also works.")
+            }
             .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear {

@@ -285,16 +285,12 @@ public enum SubjectEngines {
                 note = "\(what), so Select Subject ran on this Mac (\(first.name)). Set one up in Settings ▸ AI & Remove."
             }
         }
+        // behind a cloud engine: the device engine; behind everything: Apple Vision
         var list = [first]
-        if first.processing == .cloud {
-            let (d, _) = deviceEngine(SubjectSettings.device)
-            list.append(d)
-        }
-        if first.id == "model" || list.last?.id == "model" { list.append(VisionSubjectEngine()) }
-        if list.last?.id != "vision" { list.append(VisionSubjectEngine()) }
+        if first.processing == .cloud { list.append(deviceEngine(SubjectSettings.device).0) }
+        list.append(VisionSubjectEngine())
         var seen = Set<String>()
-        list = list.filter { seen.insert($0.id).inserted }
-        return SubjectPlan(engines: list, note: note)
+        return SubjectPlan(engines: list.filter { seen.insert($0.id).inserted }, note: note)
     }
 
     /// Runs the plan on `image`: the first engine that works wins. Never throws: Apple Vision
@@ -314,7 +310,10 @@ public enum SubjectEngines {
             } catch is CancellationError {
                 break
             } catch {
-                failures.append("\(e.name) failed (\(error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines))).")
+                var why = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                while why.hasSuffix(".") { why.removeLast() }
+                if case SubjectError.notConfigured = error { failures.append("\(e.name) isn't set up (\(why)).") }
+                else { failures.append("\(e.name) failed (\(why)).") }
             }
         }
         // only reachable if Vision itself threw or the task was cancelled
