@@ -58,8 +58,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let i = args.firstIndex(of: "--subject-engine"), i + 1 < args.count { SubjectSettings.sessionOverride = SubjectEngineChoice(args[i + 1]) }
         // Automated runs (harness, or PHOTON_WINDOW_SCREEN set) must not steal focus from the person
         // working: they stay in the background on the screen named by PHOTON_WINDOW_SCREEN.
-        let quiet = CommandLine.arguments.contains("--harness") || Self.targetScreen != nil
+        let quiet = CommandLine.arguments.contains("--harness") || Self.wantedScreen != nil
         if !quiet { NSApp.activate(ignoringOtherApps: true) }
+        if Self.screenMissing {
+            // The named screen isn't connected (a laptop on its own): the run happens with every
+            // window invisible and click-through, so nothing shows up on the person's screen.
+            // Views still lay out and draw, so snapshots and checks work the same.
+            Self.hideWindows()
+            NotificationCenter.default.addObserver(forName: NSApplication.didUpdateNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { Self.hideWindows() }
+            }
+        }
         if Self.targetScreen != nil {
             // SwiftUI opens its window a moment later; move every window once it exists
             for delay in [0.3, 1.0, 2.5] {
@@ -87,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let log = ProcessInfo.processInfo.environment["IS_DEBUG_LOG"] ?? CommandLine.arguments.firstIndex(of: "--log").map({ CommandLine.arguments[$0 + 1] }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                let info = NSApp.windows.map { "\($0.className) visible=\($0.isVisible) frame=\($0.frame) title=\($0.title)" }.joined(separator: "\n")
+                let info = NSApp.windows.map { "\($0.className) visible=\($0.isVisible) alpha=\($0.alphaValue) clickThrough=\($0.ignoresMouseEvents) frame=\($0.frame) title=\($0.title)" }.joined(separator: "\n")
                 try? "screens=\(NSScreen.screens.count) active=\(NSApp.isActive)\n\(info)\n".write(toFile: log, atomically: true, encoding: .utf8)
             }
         }
@@ -97,8 +106,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// `PHOTON_WINDOW_SCREEN=LG` puts the app's windows on the display whose name contains "LG".
     @MainActor static var targetScreen: NSScreen? {
-        guard let want = ProcessInfo.processInfo.environment["PHOTON_WINDOW_SCREEN"], !want.isEmpty else { return nil }
+        guard let want = wantedScreen else { return nil }
         return NSScreen.screens.first { $0.localizedName.localizedCaseInsensitiveContains(want) }
+    }
+
+    static var wantedScreen: String? {
+        guard let want = ProcessInfo.processInfo.environment["PHOTON_WINDOW_SCREEN"], !want.isEmpty else { return nil }
+        return want
+    }
+
+    /// A screen was named for this run and it isn't connected.
+    @MainActor static var screenMissing: Bool { wantedScreen != nil && targetScreen == nil }
+
+    @MainActor private static func hideWindows() {
+        for w in NSApp.windows where w.alphaValue != 0 || !w.ignoresMouseEvents {
+            w.alphaValue = 0
+            w.ignoresMouseEvents = true
+            w.hasShadow = false
+        }
     }
 
     @MainActor static func moveWindowsToTargetScreen() {
