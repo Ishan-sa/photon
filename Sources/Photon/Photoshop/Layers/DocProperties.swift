@@ -66,13 +66,15 @@ struct DocLayerProperties: View {
                 LiveShapeProperties(doc: doc, layer: layer)   // shapes agent: Photoshop/Shapes/ShapeProperties.swift
             case .fill(let f):
                 if layer.isBackground { backgroundSection } else { FillEditor(doc: doc, layer: layer, fill: f) }
+            case .group(let g) where g.artboard != nil:
+                ArtboardProperties(doc: doc, layer: layer)                 // artboards (Artboards/)
             case .group(let g):
                 Toggle("Pass Through", isOn: Binding(get: { g.passThrough }, set: { doc.setBlend($0 ? nil : .normal) }))
                     .controlSize(.small)
                     .help("Pass Through: the group's layers blend with everything below. Off: they blend with each other first, then the group blends as one layer.")
                 Text("\(layer.children.count) layer\(layer.children.count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
             }
-            if !layer.isBackground { DocMaskSection(doc: doc, layer: layer) }
+            if !layer.isBackground, !layer.isArtboard { DocMaskSection(doc: doc, layer: layer) }   // artboards take no masks
         }
     }
 

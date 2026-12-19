@@ -868,6 +868,7 @@ struct LayerContextMenu: View {
         Button(many ? "Delete Layers" : "Delete Layer", action: on { doc.deleteSelected() })
         Button("Group from Layers", action: on { doc.groupSelected() }).disabled(l?.isBackground == true)
         if l?.isGroup == true { Button("Ungroup Layers", action: on { doc.ungroupSelected() }) }
+        ArtboardLayerMenuItems(doc: doc, layerID: layerID)                                // artboards (Artboards/)
         if l?.isBackground == true { Button("Layer from Background…", action: on { doc.convertBackground() }) }
         Divider()
         Button("Quick Export as PNG", action: on { DocumentSession.shared.quickExportPNG(doc) })

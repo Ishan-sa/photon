@@ -24,6 +24,8 @@ final class MoveToolHandler: CanvasToolHandler {
 
     private var startPoint = CGPoint.zero
     private var startTransforms: [UUID: LayerTransform] = [:]
+    /// Selected artboards' rectangles at mouse-down: they move with their layers (Artboards/).
+    private var startArtboards: [UUID: CGRect] = [:]
     /// The moved layers' box at mouse-down, for View ▸ Snap (shortcuts agent).
     private var snapBox: CGRect?
     /// The drag went to a transform handle: Free Transform handles it.
@@ -49,11 +51,12 @@ final class MoveToolHandler: CanvasToolHandler {
         if SelectedPixels.shared.begin(e.point, duplicate: e.modifiers.contains(.option), doc: doc) {
             movingPixels = true
             startTransforms = [:]
+            startArtboards = [:]
             return
         }
         // Auto-Select (⌘ flips it for this drag): pick the layer under the pointer.
         if session.autoSelect != e.modifiers.contains(.command) {
-            guard let hit = doc.document.hitTest(e.point) else { startTransforms = [:]; return }
+            guard let hit = doc.document.hitTest(e.point) else { startTransforms = [:]; startArtboards = [:]; return }
             if e.modifiers.contains(.shift) {
                 if !doc.selectedLayerIDs.contains(hit) { doc.selectedLayerIDs.append(hit) }
             } else if !doc.selectedLayerIDs.contains(hit) {
@@ -66,7 +69,10 @@ final class MoveToolHandler: CanvasToolHandler {
         startTransforms = Dictionary(uniqueKeysWithValues: ids.compactMap { id in
             doc.document.layer(id)?.content.transform.map { (id, $0) }
         })
-        if !startTransforms.isEmpty { doc.beginGesture(label: "Move") }
+        startArtboards = Dictionary(uniqueKeysWithValues: doc.document.movableArtboards(for: doc.selectedLayerIDs).compactMap { id in
+            doc.document.layer(id)?.artboardRect.map { (id, $0) }
+        })
+        if !startTransforms.isEmpty || !startArtboards.isEmpty { doc.beginGesture(label: "Move") }
         snapBox = doc.transformBoxForSelection().map { b in
             let xs = b.corners.map(\.x), ys = b.corners.map(\.y)
             return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
@@ -76,15 +82,17 @@ final class MoveToolHandler: CanvasToolHandler {
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         if forwarding { TransformToolHandler.shared.drag(e, doc: doc, session: session); return }
         if movingPixels { SelectedPixels.shared.drag(to: e.point, shift: e.modifiers.contains(.shift), doc: doc); return }
-        guard !startTransforms.isEmpty else { return }
+        guard !startTransforms.isEmpty || !startArtboards.isEmpty else { return }
         var d = CGPoint(x: e.point.x - startPoint.x, y: e.point.y - startPoint.y)
         if e.modifiers.contains(.shift) { d = constrainTo45(d) } else { d = PSSnap.delta(d, box: snapBox, doc: doc) }
-        let starts = startTransforms
+        let starts = startTransforms, boards = startArtboards
+        if !boards.isEmpty { d = CGPoint(x: d.x.rounded(), y: d.y.rounded()) }        // artboards stay on whole pixels
         doc.live { doc in
             for (id, t) in starts {
                 var u = t; u.x += Double(d.x); u.y += Double(d.y)
                 doc.update(id) { $0.content.transform = u }
             }
+            for (id, r) in boards { doc.update(id) { $0.artboard?.rect = r.offsetBy(dx: d.x, dy: d.y) } }
         }
     }
 
@@ -95,8 +103,10 @@ final class MoveToolHandler: CanvasToolHandler {
             return
         }
         if movingPixels { movingPixels = false; SelectedPixels.shared.end(doc: doc); return }
-        guard !startTransforms.isEmpty else { return }
+        guard !startTransforms.isEmpty || !startArtboards.isEmpty else { return }
+        if !startArtboards.isEmpty { doc.growCanvasForArtboards() }      // the canvas grows around moved artboards
         startTransforms = [:]
+        startArtboards = [:]
         doc.endGesture(label: "Move")
     }
 
@@ -450,9 +460,11 @@ extension DocumentModel {
             return
         }
         let ids = document.movableLayers(for: selectedLayerIDs)
-        guard !ids.isEmpty else { return }
+        let boards = document.movableArtboards(for: selectedLayerIDs)
+        guard !ids.isEmpty || !boards.isEmpty else { return }
         NudgeBurst.nudge(self)
-        live { $0.transformLayers(ids, by: CGAffineTransform(translationX: dx, y: dy)) }
+        live { $0.transformLayers(ids, by: CGAffineTransform(translationX: dx, y: dy)); $0.translateArtboards(boards, dx: dx, dy: dy) }
+        if !boards.isEmpty { growCanvasForArtboards() }
     }
 
     /// The selected layers (or groups) with bounds, for align/distribute.

@@ -229,6 +229,7 @@ import SwiftUI
 
     /// Right-click / ⌃-click on the canvas: the menu (or the brush picker) for the tool and state.
     static func show(in view: NSView, event: NSEvent, doc: DocumentModel, session: DocumentSession, point: CGPoint, viewPoint: CGPoint) {
+        if ArtboardSliceMenus.show(in: view, event: event, doc: doc, session: session, point: point) { return }   // slice tools (Artboards/)
         switch menu(doc: doc, session: session, point: point, viewPoint: viewPoint) {
         case .none:
             return

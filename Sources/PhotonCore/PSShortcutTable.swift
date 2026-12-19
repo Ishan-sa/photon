@@ -169,13 +169,15 @@ public enum PSShortcutTable {
     }
 
     static let tools: [PSShortcut] = [
-        tool("move", "v", "Move Tool", row: "V", .works, "Artboard ships with the artboards feature; until then V is Move."),
+        tool("move", "v", "Move / Artboard", row: "V", .new,
+             "The Artboard tool is new: drag to make an artboard, drag its edges to resize it, the + beside it adds another (⌥ copies it); ⇧V cycles Move and Artboard."),
         tool("marquee", "m", "Rectangular / Elliptical Marquee", row: "M", .works,
              "⇧M cycles the two; Single Row / Single Column Marquee share the group without a key, as in Photoshop."),
         tool("lasso", "l", "Lasso / Polygonal Lasso / Magnetic Lasso", row: "L", .new,
              "The Magnetic Lasso is new: it snaps to the composite's edges (Width, Contrast, Frequency, tablet pressure). ⇧L cycles all three."),
         tool("select", "w", "Object Selection / Quick Selection / Magic Wand", row: "W"),
-        tool("crop", "c", "Crop Tool", row: "C", .works, "Perspective Crop and Slice don't exist in Photon."),
+        tool("crop", "c", "Crop / Slice / Slice Select", row: "C", .new,
+             "Slice and Slice Select are new (Save for Web exports the slices); ⇧C cycles the three. Perspective Crop doesn't exist in Photon."),
         tool("eyedropper", "i", "Eyedropper / Color Sampler", row: "I", .works,
              "⇧I cycles to the Color Sampler (up to 10 samplers, read out in the Info panel). Ruler and Note don't exist in Photon."),
         tool("healing", "j", "Spot Healing / Healing / Patch / Content-Aware Move / Red Eye / Remove", row: "J", .new,
@@ -248,7 +250,8 @@ public enum PSShortcutTable {
         e("file.save", "File", "Save", ["cmd+s"], row: "⌘S"),
         e("file.saveAs", "File", "Save As…", ["shift+cmd+s"], row: "⇧⌘S"),
         e("file.saveCopyPSD", "File", "Save a Copy as PSD…", ["opt+cmd+s"], row: "⌥⌘S"),
-        e("file.saveForWeb", "File", "Save for Web (Legacy)…", ["opt+shift+cmd+s"], row: "⌥⇧⌘S", .fixed, "Opens Export As, which replaced it."),
+        e("file.saveForWeb", "File", "Save for Web (Legacy)…", ["opt+shift+cmd+s"], row: "⌥⇧⌘S", .new,
+          "Exports the slices as separate JPEG or PNG images (All User Slices, All Slices or the selected ones), into an “images” folder."),
         e("file.exportAs", "File", "Export As…", ["opt+shift+cmd+w"], row: "⌥⇧⌘W"),
         e("file.print", "File", "Print…", ["cmd+p"], row: "⌘P", .new, "Prints the flattened composite through the macOS print panel."),
         e("file.quit", "File", "Quit", ["cmd+q"], row: "⌘Q", dispatched: false, .works, "The app menu's Quit."),

@@ -175,4 +175,11 @@ extension DocumentModel {
     }
 
     static var isOpen: Bool { current != nil }
+
+    /// Closes the open dialog as Cancel would (the harness).
+    static func closeCurrent() {
+        guard let w = current else { return }
+        w.sheetParent?.endSheet(w)
+        current = nil
+    }
 }

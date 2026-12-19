@@ -19,6 +19,8 @@ struct DocExportSheet: View {
     @MainActor static var startWithPSD = false
     /// The settings as the dialog opened (⌥ Reset).
     @State private var opening: (options: ExportOptions, psd: Bool)?
+    /// Artboards: each one as its own file (Photoshop's Export As lists them; Artboards/).
+    @State private var eachArtboard = true
 
     private var outputSize: CGSize { psd ? doc.document.size : options.targetSize(for: doc.document.size) }
 
@@ -102,6 +104,10 @@ struct DocExportSheet: View {
             }
             .formStyle(.grouped)
             .frame(height: psd ? 200 : options.format.isLossy ? 330 : 280)
+            if doc.document.hasArtboards {                                          // artboards (Artboards/)
+                Toggle("Export each artboard as its own file (\(doc.document.artboards.count))", isOn: $eachArtboard)
+                    .help("Named after the artboards, into a folder you choose")
+            }
             if let problem { Text(problem).foregroundStyle(.red).font(.caption) }
             HStack {
                 if running { ProgressView().controlSize(.small); Text("Exporting…").font(.caption) }
@@ -128,6 +134,7 @@ struct DocExportSheet: View {
 
     private func export() {
         optionsData = (try? JSONEncoder().encode(options)) ?? Data()
+        if doc.document.hasArtboards, eachArtboard { exportArtboards(); return }
         if psd { exportPSD(); return }
         let p = NSSavePanel()
         p.allowedContentTypes = [options.format.utType]
@@ -141,6 +148,23 @@ struct DocExportSheet: View {
         Task {
             switch await DocExporter.export(document, renderer: renderer, options: options, to: url) {
             case .success(let size): done = (url, size)
+            case .failure(let e): problem = e.localizedDescription
+            }
+            running = false
+        }
+    }
+
+    /// Artboards: each as its own file in a chosen folder (Artboards/ArtboardExportDialog.swift).
+    private func exportArtboards() {
+        guard let folder = ArtboardExportAs.chooseFolder(doc) else { return }
+        let options = options, psd = psd
+        running = true
+        problem = nil
+        Task {
+            switch await ArtboardExportAs.run(doc, options: options, psd: psd, folder: folder) {
+            case .success(let files):
+                if let first = files.first { done = (first, doc.document.artboards.first?.artboardRect?.size ?? .zero) }
+                problem = "\(files.count) artboard\(files.count == 1 ? "" : "s") exported to \(folder.lastPathComponent)."
             case .failure(let e): problem = e.localizedDescription
             }
             running = false

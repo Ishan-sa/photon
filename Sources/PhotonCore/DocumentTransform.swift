@@ -185,6 +185,7 @@ extension CanvasRemap {
         switch layer.content {
         case .group(var g):
             g.children = g.children.map { apply(to: $0) }
+            if var a = g.artboard { a.rect = a.rect.applying(map); g.artboard = a }     // artboards (Artboards.swift)
             l.content = .group(g)
         case .adjustment(.retouch(let r)):
             l.content = .adjustment(.retouch(apply(to: r)))
@@ -206,6 +207,7 @@ extension CanvasRemap {
         d.layers = doc.layers.map { apply(to: $0) }
         d.guides = doc.guides.compactMap { apply(to: $0) }
         d.savedSelections = doc.savedSelections.map { var s = $0; s.mask = apply(to: s.mask); return s }
+        d.slices = doc.slices.map { var s = $0; s.rect = s.rect.applying(map); return s }   // slices (Slices.swift)
         return d
     }
 }
@@ -254,6 +256,12 @@ extension PhotonDocument {
     public func hitTest(_ p: CGPoint) -> UUID? {
         func hit(_ ls: [DocLayer]) -> UUID? {
             for l in ls.reversed() where l.visible {
+                if let r = l.artboardRect {
+                    // an artboard: its layers only inside it; its empty area picks the artboard
+                    guard r.contains(p) else { continue }
+                    if let h = hit(l.children) { return h }
+                    return l.id
+                }
                 if l.isGroup { if let h = hit(l.children) { return h }; continue }
                 if let t = l.content.placement {
                     let size = DocumentRenderer.contentSize(of: l, in: self)
@@ -277,6 +285,10 @@ extension PhotonDocument {
         var out: [UUID] = []
         func hit(_ ls: [DocLayer]) {
             for l in ls.reversed() where l.visible {
+                if let r = l.artboardRect {                     // an artboard: inside it only, then itself
+                    if r.contains(p) { hit(l.children); out.append(l.id) }
+                    continue
+                }
                 if l.isGroup { hit(l.children); continue }
                 if let t = l.content.placement {
                     let size = DocumentRenderer.contentSize(of: l, in: self)

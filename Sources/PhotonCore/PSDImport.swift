@@ -142,11 +142,9 @@ public enum PSDImport {
                     try common(rec, &l, content: nil)
                     effects(rec, &l)
                     if key != "pass" { l.blend = blend(key, rec.displayName) }
-                    if l.vectorMask == nil, let r = Self.artboardRect(rec) {
-                        // an artboard: a group clipped to its area
-                        var vm = VectorMask(path: .rectangle(r))
-                        vm.linked = false
-                        l.vectorMask = vm
+                    if let a = PSDArtboard.read(rec) {
+                        // an artboard (PSDArtboards.swift): rectangle and background come across
+                        l.artboard = a
                         artboards += 1
                     }
                     stack[stack.count - 1].append(linked(l, i))
@@ -158,6 +156,18 @@ public enum PSDImport {
             }
             while stack.count > 1 { let kids = stack.removeLast(); stack[stack.count - 1].append(contentsOf: kids) }
             top = stack[0]
+            // artboards are top-level in Photon, as in Photoshop: a nested one stays an ordinary group
+            var nested = 0
+            func unnest(_ ls: [DocLayer], top: Bool) -> [DocLayer] {
+                ls.map { l in
+                    var l = l
+                    if !top, l.isArtboard { l.artboard = nil; nested += 1 }
+                    if case .group(var g) = l.content { g.children = unnest(g.children, top: false); l.content = .group(g) }
+                    return l
+                }
+            }
+            top = unnest(top, top: true)
+            if nested > 0 { artboards = -nested }
             if !skipped.isEmpty {
                 warnings.append("Skipped \(skipped.count == 1 ? "a layer" : "\(skipped.count) layers") Photon can't read: \(skipped.joined(separator: ", ")).")
             }
@@ -170,8 +180,8 @@ public enum PSDImport {
             if !customRanges.isEmpty {
                 warnings.append("Hue/Saturation colour ranges Photoshop had widened or moved use Photon's standard ranges (\(customRanges.joined(separator: ", "))).")
             }
-            if artboards > 0 {
-                warnings.append("Artboards became groups clipped to their area by a vector mask.")
+            if artboards < 0 {
+                warnings.append("Artboards inside groups became ordinary groups (Photon's artboards are top-level).")
             }
             if !approxBlend.isEmpty {
                 warnings.append("Unknown blend modes became Normal: \(approxBlend.sorted().joined(separator: ", ")).")

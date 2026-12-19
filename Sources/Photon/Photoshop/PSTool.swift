@@ -14,6 +14,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     case magneticLasso
     case objectSelection, quickSelection, magicWand
     case crop
+    /// Photoshop's Slice and Slice Select (C group; Artboards/SliceTools.swift).
+    case slice, sliceSelect
     case eyedropper
     /// Up to 10 fixed colour samplers read out in the Info panel (Photoshop/Info/).
     case colorSampler
@@ -45,11 +47,11 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
 
     /// The tool-bar column, top to bottom; each inner array is one flyout group.
     static let groups: [[PSTool]] = [
-        [.move],
+        [.move, .artboard],
         [.rectMarquee, .ellipseMarquee, .singleRowMarquee, .singleColumnMarquee],
         [.lasso, .polygonLasso, .magneticLasso],
         [.objectSelection, .quickSelection, .magicWand],
-        [.crop],
+        [.crop, .slice, .sliceSelect],
         [.eyedropper, .colorSampler],
         [.spotHealing, .healing, .patch, .contentAwareMove, .redEye, .remove],
         [.brush, .pencil, .mixerBrush],
@@ -84,6 +86,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .quickSelection: "Quick Selection Tool"
         case .magicWand: "Magic Wand Tool"
         case .crop: "Crop Tool"
+        case .slice: "Slice Tool"
+        case .sliceSelect: "Slice Select Tool"
         case .eyedropper: "Eyedropper Tool"
         case .colorSampler: "Color Sampler Tool"
         case .historyBrush: "History Brush Tool"
@@ -135,7 +139,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .singleRowMarquee, .singleColumnMarquee: nil
         case .lasso, .polygonLasso, .magneticLasso: "l"
         case .objectSelection, .quickSelection, .magicWand: "w"
-        case .crop: "c"
+        case .crop, .slice, .sliceSelect: "c"
         case .eyedropper, .colorSampler: "i"
         case .historyBrush: "y"
         case .spotHealing, .healing, .remove, .patch, .contentAwareMove, .redEye: "j"
@@ -171,6 +175,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .quickSelection: "paintbrush.pointed"
         case .magicWand: "wand.and.stars"
         case .crop: "crop"
+        case .slice: "square.split.diagonal"
+        case .sliceSelect: "square.split.diagonal.fill"
         case .eyedropper: "eyedropper"
         case .colorSampler: "eyedropper.halffull"
         case .historyBrush: "paintbrush.pointed.fill"
@@ -221,9 +227,9 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .gradient, .hand, .rotateView, .zoom, .objectSelection: 1
         case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .quickSelection, .magicWand,
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
+        case .artboard, .slice, .sliceSelect: 3
         case .singleRowMarquee, .singleColumnMarquee, .magneticLasso, .mixerBrush, .blur, .sharpen, .smudge: 3
         case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .type, .verticalType, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
-        case .artboard: 4
         }
     }
 

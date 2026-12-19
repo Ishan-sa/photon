@@ -54,6 +54,7 @@ struct PSCommands: Commands {
                 Button("Quick Export as PNG") { if let d = doc { session.quickExportPNG(d) } }
                 PSMenuItem(id: "file.exportAs")
                 PSMenuItem(id: "file.saveForWeb")
+                ArtboardExportMenuItems(doc: doc)                                    // artboards (Artboards/)
             }
             .disabled(doc == nil)
             Menu("Automate") {                                                          // actions agent
@@ -176,6 +177,7 @@ struct PSMenus: Commands {
                 Button("Layer from Background…") { doc?.convertBackground() }
                     .disabled(doc?.document.layers.first?.isBackground != true)
                 Button("Group from Layers…") { doc?.groupSelected() }
+                ArtboardNewMenuItems(doc: doc)                                      // artboards (Artboards/)
                 Divider()
                 PSMenuItem(id: "layer.viaCopy")
                 PSMenuItem(id: "layer.viaCut")
@@ -335,6 +337,7 @@ struct PSMenus: Commands {
             Menu("Show") {
                 PSMenuItem(id: "view.guides", title: (v.guides ? "✓ " : "") + "Guides")
                 PSMenuItem(id: "view.grid", title: (v.grid ? "✓ " : "") + "Grid")
+                ArtboardSliceShowMenuItems()                                         // artboards & slices (Artboards/)
                 Button(doc?.maskToolState.showOverlay == true ? "Hide Mask Overlay  (\\)" : "Show Mask Overlay  (\\)") {
                     doc?.maskToolState.showOverlay.toggle()
                 }
@@ -346,6 +349,7 @@ struct PSMenus: Commands {
             Button("Clear Guides") { doc?.change(label: "Clear Guides") { $0.guides.removeAll() } }
                 .disabled(doc?.document.guides.isEmpty != false)
             Button("New Guide…") { if let d = doc { PSNewGuideDialog.present(d) } }.disabled(doc == nil)
+            SliceViewMenuItems(doc: doc)                                             // slices (Artboards/)
             }
             Divider()
         }

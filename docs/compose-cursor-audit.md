@@ -56,7 +56,7 @@ Status: **new** (Photon showed the system crosshair/arrow or an SF Symbol before
 | Tool | Photoshop's cursor and states | Photon now | Status |
 |---|---|---|---|
 | Move | Black arrow with the move cross; ⌥ black + white arrow (drag copies); over a transform control's handle the resize arrow; over a guide the guide-move arrows | Same; handle arrows turn with the box; guides only when one is under the pointer (ruler bands keep the tool cursor) | new |
-| Artboard | Arrow | System arrow (the tool isn't shipped) | gap: tool not built |
+| Artboard | Arrow with a small artboard; over a selected artboard's edge or corner handle: resize arrows; over a + : arrow | Same (our own drawing of the artboard mark) | new |
 | Rectangular / Elliptical Marquee | Thin crosshair; + / − / × badge for ⇧ / ⌥ / ⇧⌥ or the options bar mode; inside the selection in New mode with no keys: white arrow with a dotted box (drag moves the outline) | Same | fixed |
 | Single Row / Column Marquee | Crosshair + badges | — | gap: Photon has no such tools |
 | Lasso | Lasso rope, hot spot at the rope's end; badges; inside selection: move-selection arrow; Caps Lock precise | Same; while a polygon is clicked out it shows the polygonal lasso with the op it started with | new |
@@ -66,7 +66,9 @@ Status: **new** (Photon showed the system crosshair/arrow or an SF Symbol before
 | Quick Selection | Brush ring with + in the centre (−: ⌥ or Subtract mode); Caps Lock precise | Ring (overlay) + centre sign as the cursor, so it follows ⌥ live (the overlay used to draw only the options-bar sign) | fixed |
 | Magic Wand | Wand with sparkle, hot spot at the sparkle; badges | Same (was an SF Symbol with the hot spot on the wrong end of the wand art) | fixed |
 | Crop | Crop icon (hot spot at the inner corner); handles: resize arrows; inside an active box: arrow (drag moves); outside: curved rotate arrow; Caps Lock precise | Same | new |
-| Slice / Perspective Crop | — | — | gap: not in Photon |
+| Slice | Knife (hot spot at the blade tip); Caps Lock precise; ⌘: Slice Select's cursor | Same | new |
+| Slice Select | Arrow with a small knife; over the selected slice's handles: resize arrows | Same | new |
+| Perspective Crop | — | — | gap: not in Photon |
 | Eyedropper | Eyedropper, tip hot spot (bottom left); Caps Lock precise | Same | fixed (art, Caps Lock) |
 | Color Sampler | Eyedropper with a target; over a sampler: arrow to move it, ⌥ scissors to delete it | Same | new |
 | Spot Healing / Healing Brush / Remove | Brush tip; Healing ⌥: target cursor for the source | Brush ring + centre cross; Healing and Clone ⌥: target | new |
@@ -116,4 +118,4 @@ Status: **new** (Photon showed the system crosshair/arrow or an SF Symbol before
   (cursor included). Photon has no temporary Move tool, so the cursor doesn't change either.
 - **Move ⌘** (Auto-Select toggle): Photoshop shows no cursor change; neither does Photon.
 - **Liquify** keeps its own crosshair (it's a separate workspace; Photoshop shows a brush ring).
-- **Artboard**, Magnetic Lasso, Single Row/Column, Blur/Sharpen/Smudge, Mixer Brush, Slice: no tools.
+- Perspective Crop: no tool.

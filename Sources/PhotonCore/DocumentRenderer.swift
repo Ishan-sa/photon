@@ -429,6 +429,7 @@ final class DocumentRenderPass {
     func compositeLayerBody(_ l: DocLayer, onto acc: CIImage) -> CIImage {
         record(l, below: acc)
         guard isVisible(l) else { return acc }
+        if case .group(let g) = l.content, let a = g.artboard { return compositeArtboard(l, g, a, onto: acc) }   // ArtboardRender.swift
         switch l.content {
         case .adjustment(let a):
             return adjust(l, a, onto: acc)
