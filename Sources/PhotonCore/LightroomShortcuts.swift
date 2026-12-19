@@ -243,6 +243,8 @@ public enum LRShortcuts {
             LRRow("⌥-drag slider", "Clipping preview (Exposure, Whites, Blacks, sharpening, masking)", .develop, []),
             LRRow("Double-click slider name", "Reset slider", .develop, []),
             LRRow("⇧-double-click slider", "Auto value (Whites/Blacks)", .develop, []),
+            LRRow("Tab / ⇧Tab (typing a value)", "Type into the next / previous slider's value", .develop, []),
+            LRRow("↑ / ↓ (typing a value)", "Step the value (⇧ for ten steps)", .develop, []),
             LRRow(". / ,", "Next / previous Basic slider", .develop, [b(LRKey(K.period), .nextSlider), b(LRKey(K.comma), .previousSlider)]),
             LRRow("= / − (⇧ for larger)", "Increase / decrease the selected slider", .develop,
                   [b(LRKey(K.equal), .sliderUp), b(LRKey(K.minus), .sliderDown),

@@ -71,19 +71,25 @@ struct ScrubbyValue: View {
     let end: () -> Void
     /// A typed value.
     let commit: (Double) -> Void
+    /// The slider's name, for the harness.
+    var name = ""
 
     @State private var editing = false
+    @State private var fieldID = UUID()
+    @State private var keys: Any?
+    private var chain: ValueFieldChain { .shared }
     @State private var text = ""
     @State private var start: Double?
     @State private var began = false
     @FocusState private var focused: Bool
 
     var body: some View {
-        Group {
+        ZStack {
             if editing {
                 TextField("", text: $text)
                     .focused($focused)
-                    .onAppear { text = value.formatted(format); focused = true }
+                    .onAppear { text = value.formatted(format); focused = true; chain.editing = fieldID; watchKeys() }
+                    .onDisappear { if let k = keys { NSEvent.removeMonitor(k); keys = nil } }
                     .onSubmit { finish(commit: true) }
                     .onExitCommand { finish(commit: false) }                // Esc: the old value stays
                     .onChange(of: focused) { _, f in if !f { finish(commit: true) } }
@@ -93,7 +99,7 @@ struct ScrubbyValue: View {
                     .foregroundStyle(dimmed ? .secondary : .primary)
                     .overlay {
                         MouseTracker(cursor: .resizeLeftRight, threshold: 2,
-                                     onClick: { editing = true },
+                                     onClick: { editing = true; chain.editing = fieldID },
                                      onDrag: { m in
                                          guard let s = start else { return }
                                          if !began { began = true; begin() }
@@ -112,16 +118,91 @@ struct ScrubbyValue: View {
         .textFieldStyle(.plain)
         .font(.callout.monospacedDigit())
         .frame(width: width)
+        .background {
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { chain.place(fieldID, name, g.frame(in: .global)) }
+                    .onChange(of: g.frame(in: .global)) { _, r in chain.place(fieldID, name, r) }
+            }
+        }
+        .onDisappear { chain.remove(fieldID) }
+        .onChange(of: chain.editing) { _, id in if id == fieldID, !editing { editing = true } }
+    }
+
+    /// Lightroom: Tab / ⇧Tab type into the next / previous slider's value (committing this one);
+    /// ↑ / ↓ step the value being typed (⇧ for ten steps).
+    private func watchKeys() {
+        guard keys == nil else { return }
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            guard editing, chain.editing == fieldID else { return e }
+            let shift = e.modifierFlags.contains(.shift)
+            switch e.keyCode {
+            case LRKeyCode.tab:
+                let next = chain.next(after: fieldID, back: shift)
+                finish(commit: true)
+                chain.editing = next
+                return nil
+            case LRKeyCode.up, LRKeyCode.down:
+                let cur = parsed() ?? value
+                let v = FieldStepping.arrow(cur, up: e.keyCode == LRKeyCode.up, step: step, shift: shift, in: range)
+                text = v.formatted(format)
+                if v != value { commit(v) }
+                return nil
+            default: return e
+            }
+        }
+    }
+
+    private func parsed() -> Double? {
+        let cleaned = text.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "+", with: "")
+            .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "%°K")))
+        return Double(cleaned)
     }
 
     private func finish(commit ok: Bool) {
         guard editing else { return }
         editing = false
+        if chain.editing == fieldID { chain.editing = nil }
+        if let k = keys { NSEvent.removeMonitor(k); keys = nil }
         guard ok else { return }
-        let cleaned = text.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "+", with: "")
-            .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "%°K")))
-        if let v = Double(cleaned), v != value { commit(min(max(v, range.lowerBound), range.upperBound)) }
+        if let v = parsed(), v != value { commit(min(max(v, range.lowerBound), range.upperBound)) }
     }
+}
+
+/// The Develop panels' value fields in screen order, so Tab / ⇧Tab can go from one to the next
+/// (Lightroom), and which one is being typed into.
+@MainActor @Observable
+final class ValueFieldChain {
+    static let shared = ValueFieldChain()
+    /// The field being typed into.
+    var editing: UUID?
+    @ObservationIgnored private var fields: [UUID: (name: String, frame: CGRect)] = [:]
+
+    func place(_ id: UUID, _ name: String, _ frame: CGRect) { fields[id] = (name, frame) }
+    func remove(_ id: UUID) { fields[id] = nil; if editing == id { editing = nil } }
+
+    /// Fields top to bottom, then left to right.
+    private var ordered: [UUID] {
+        fields.filter { $0.value.frame.width > 0 }
+            .sorted { a, b in
+                let ya = (a.value.frame.midY / 4).rounded(), yb = (b.value.frame.midY / 4).rounded()
+                return ya != yb ? ya < yb : a.value.frame.minX < b.value.frame.minX
+            }.map(\.key)
+    }
+
+    /// The field after (or with `back`, before) `id`, wrapping round.
+    func next(after id: UUID, back: Bool) -> UUID? {
+        let list = ordered
+        guard let i = list.firstIndex(of: id), list.count > 1 else { return nil }
+        return list[(i + (back ? -1 : 1) + list.count) % list.count]
+    }
+
+    /// The fields' names in Tab order, for the harness.
+    var orderNames: [String] { ordered.compactMap { fields[$0].map { "\($0.name)@\(Int($0.frame.minY))" } } }
+    /// The name of the field being typed into, for the harness.
+    var editingName: String? { editing.flatMap { fields[$0]?.name } }
+    /// Starts typing into the first field called `name` (the harness).
+    func edit(named name: String) { editing = ordered.first { fields[$0]?.name == name } }
 }
 
 /// Lightroom's target icon beside a panel's group: turns the Targeted Adjustment Tool on for it.
