@@ -124,6 +124,7 @@ import SwiftUI
         case "selection.makeWorkPath": doc.workPathFromSelection()
         case "selection.colorRange": session.sheet = .colorRange
         case "selection.contentAwareFill": ContentAwareFillWorkspace.open(doc)
+        case "select.transformSelection": doc.beginTransformSelection()       // pixels & colour agent
         // type
         case "type.fauxBold":
             let v = !(ed.currentStyles(doc: doc).first?.fauxBold ?? false)

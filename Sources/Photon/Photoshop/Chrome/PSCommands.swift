@@ -287,6 +287,9 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "select.feather")
             }
             .disabled(doc?.selection == nil)
+            Divider()
+            Button("Transform Selection") { doc?.beginTransformSelection() }.disabled(doc?.selection == nil)   // pixels & colour agent
+            Divider()
             Button(doc?.quickMask == true ? "Exit Quick Mask  (Q)" : "Edit in Quick Mask Mode  (Q)") { doc?.toggleQuickMask() }
                 .disabled(doc == nil)
             Button("Save Selection…") { SelectionUI.shared.sheet = .save }.disabled(doc?.selection == nil)

@@ -255,6 +255,53 @@ extension PSHarness {
               SelectedPixels.lastAlert ?? "-")
         check("smart object: it didn't move", d.document.layer(so.id)?.content.transform?.x == 100)
     }
-    func transformSelection() async {}
+    func transformSelection() async {
+        guard let d = makeDocument(), let px = paintLayer(d) else { check("transform selection: document", false); return }
+        session.tool = .rectMarquee
+        let rect = CGRect(x: 20, y: 30, width: 40, height: 40)
+        d.setSelection(DocumentSelection.rect(rect, canvas: d.document.size), label: "Rectangular Marquee")
+        let start = d.historyPosition
+        d.beginTransformSelection()
+        check("Transform Selection: a Free Transform box on the outline", d.transformState.session?.layerIDs.isEmpty == true
+              && d.transformState.session?.startBox.width == 40)
+        if var s = d.transformState.session {
+            s.box = s.box.resized(.bottomRight, to: CGPoint(x: 100, y: 90), proportional: false, about: nil)
+            d.transformState.session = s
+            d.applyTransformBox()
+        }
+        check("Transform Selection: the outline follows the box", selBounds(d) == CGRect(x: 20, y: 30, width: 80, height: 60),
+              "\(String(describing: selBounds(d)))")
+        // right-click while it's up: the transform menu, and its modes switch the box's mode
+        let menu = CanvasContextMenu.menu(doc: d, session: session, point: CGPoint(x: 50, y: 50), viewPoint: .zero)
+        let titles: [String] = { if case .items(let xs) = menu { return xs.map(\.title) }; return [] }()
+        check("Transform Selection: right-click shows the transform menu", titles.contains("Scale") && titles.contains("Flip Horizontal"), "\(titles)")
+        CanvasContextMenu.perform("transform.skew", doc: d, session: session, point: CGPoint(x: 50, y: 50), viewPoint: .zero)
+        check("Transform Selection: the menu's modes apply", d.transformState.session?.mode == .skew)
+        check("Return commits", key(d, 36) && !d.transformState.isActive)
+        check("Transform Selection: one History step", d.historyPosition == start + 1 && d.undoLabel == "Transform Selection", "\(d.historyLabels)")
+        check("Transform Selection: no pixels moved", layerPixel(d, px.id, 90, 100).3 == 0 && near(layerPixel(d, px.id, 30, 45), (255, 0, 0, 255)))
+        check("Transform Selection: the outline stays scaled", selBounds(d) == CGRect(x: 20, y: 30, width: 80, height: 60))
+        d.undo()
+        check("undo: the outline as it was", selBounds(d) == rect.integral, "\(String(describing: selBounds(d)))")
+
+        // Esc puts it back, no step
+        d.beginTransformSelection()
+        d.nudge(dx: 30, dy: 0)
+        check("Transform Selection: arrows move the box", selBounds(d)?.minX == 50, "\(String(describing: selBounds(d)))")
+        check("Esc cancels", key(d, 53) && !d.transformState.isActive && selBounds(d) == rect.integral && d.historyPosition == start)
+
+        // a frozen (raster) selection goes through the same map when it commits
+        let grey = DocumentSelection.image(DocumentSelection.rect(rect, canvas: d.document.size), width: 200, height: 100, rasters: nil)
+        if let frozen = try? DocumentSelection.frozenSelection(grey, into: d.package) {
+            d.setSelection(frozen, label: "Load Selection")
+            d.beginTransformSelection()
+            d.nudge(dx: 100, dy: 0)
+            d.commitTransform()
+            let b = selBounds(d)
+            check("Transform Selection: a raster outline moves on commit", b.map { abs($0.minX - 120) <= 1 && abs($0.width - 40) <= 1 } ?? false,
+                  "\(String(describing: b))")
+        }
+        check("Transform Selection is in the Select menu's model", d.canTransformSelection)
+    }
     func fade() async {}
 }

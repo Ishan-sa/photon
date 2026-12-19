@@ -380,6 +380,7 @@ extension DocumentModel {
         TransformAgain.record(s)
         SelectedPixels.shared.commitTransform(self, session: s)      // selected pixels drop into their layer
         endGesture(label: historyLabel(s))
+        SelectionTransform.commit(self, session: s)                  // Select ▸ Transform Selection
     }
 
     /// The History step: the mode's name (Photoshop's "Skew", "Perspective"…) or Free Transform.
@@ -403,6 +404,7 @@ extension DocumentModel {
         guard let s = transformState.session else { return }
         transformState.session = nil
         SelectedPixels.shared.cancelTransform(self)
+        SelectionTransform.cancel(self)
         live { $0 = s.before }
         endGesture()
     }
@@ -423,6 +425,7 @@ extension DocumentModel {
                 if let w = s.warp, s.layerIDs.count == 1 { d.update(id) { $0.content.setWarp(w) } }
             }
         }
+        SelectionTransform.follow(self)       // Transform Selection: the outline follows the box
     }
 
     /// One layer: its own turned box; several: the box around them all.
