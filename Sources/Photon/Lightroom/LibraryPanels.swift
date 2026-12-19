@@ -14,6 +14,7 @@ struct LibraryDock: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 10) {
                 if side == .left {
+                    NavigatorPanel(model: model)
                     CatalogPanel(model: model)
                     FolderPanel(model: model)
                 } else {

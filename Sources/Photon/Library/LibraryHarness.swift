@@ -14,6 +14,7 @@ import PhotonCore
 ///   --lr-keys keys may be any letter, digit, = - , . / ' \\ ` [ ], space, tab, return, esc, delete,
 ///                home, end, f5–f8 and arrows, with shift+ cmd+ opt+ ctrl+ caps+ (e.g. "g cmd+b opt+cmd+1")
 ///   --lr-snap-after n:out.png    a snapshot after the n-th key (repeatable)
+///   --lr-nav fit|fill|1:1|3:1    a Navigator zoom preset   --lr-nav-click u,v  a click in the Navigator (0…1)
 ///   --lr-hover-preset <name>     the pointer over a preset in the Presets panel (Lightroom's hover preview)
 ///   --lr-edit-field <slider>     start typing into a Develop slider's value field (e.g. Exposure)
 ///   --lr-history-to-before n    History ▸ Copy History Step Settings to Before on step n (0 = the first)
@@ -44,6 +45,15 @@ enum LibraryHarness {
 
         // --lr-history-to-before n : History ▸ right-click step n (0 = the import) ▸ Copy History Step Settings to Before
         if let n = value("--lr-history-to-before").flatMap(Int.init) { model.copyHistoryStepToBefore(n) }
+        // --lr-nav fit|fill|1:1|<n:d> : a Navigator zoom preset;  --lr-nav-click u,v : a click in the Navigator (0…1 of the photo)
+        if let z = value("--lr-nav").flatMap(NavigatorZoom.init) {
+            for _ in 0..<30 where model.canvas.full.width == 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            model.applyNavigatorZoom(z)
+        }
+        if let c = value("--lr-nav-click") {
+            let n = c.split(separator: ",").compactMap { Double($0) }
+            if n.count == 2 { model.navigatorCenter(on: CGPoint(x: n[0], y: n[1])) }
+        }
         // --lr-hover-preset <name> : the pointer over that preset (its look previews until --lr-hover-preset -)
         if let n = value("--lr-hover-preset") {
             model.hoverPreset((Preset.builtIns + PresetLibrary.shared.presets).first { $0.name == n })
@@ -116,6 +126,8 @@ enum LibraryHarness {
             + "layers=\(e.layers.count) overlay=\(m.showMaskOverlay)/\(m.maskOverlayColor) brush=\(Int(m.brushSize))/\(Int(m.brushHardness)) "
             + "items=\(m.items.count) sheet=\(m.keywordSheet?.rawValue ?? m.settingsSheet?.rawValue ?? (m.presetSheet ? "preset" : m.exportSheet ? "export" : "-")) "
             + "snapshots=\(m.currentID.map { m.snapshots(for: $0).count } ?? 0) toast=\(m.catalog.toast?.text ?? "-") "
+            + "canvas=\(Int(m.canvas.view.width))x\(Int(m.canvas.view.height))/\(Int(m.canvas.full.width))x\(Int(m.canvas.full.height)) pan=\(Int(m.pan.width)),\(Int(m.pan.height)) "
+            + "nav=\(m.navigatorZoom?.description ?? "-") navFrame=\(String(format: "%.2f,%.2f,%.2f,%.2f", m.navigatorVisible.minX, m.navigatorVisible.minY, m.navigatorVisible.width, m.navigatorVisible.height)) "
             + "hover=\(m.hoverPreview.flatMap { h in (Preset.builtIns + PresetLibrary.shared.presets).first { $0.id == h.preset }?.name } ?? "-") shownExp=\(m.shownSettings.light.exposure) shownContrast=\(m.shownSettings.light.contrast) "
             + "field=\(ValueFieldChain.shared.editingName ?? "-") contrast=\(e.light.contrast) "
             + "beforeExp=\(m.customBefore(m.currentID).map { String($0.light.exposure) } ?? "default")"
