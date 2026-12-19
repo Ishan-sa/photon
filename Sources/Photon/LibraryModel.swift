@@ -106,6 +106,12 @@ final class LibraryModel {
     var cropGuideOrientation = 0
     /// H: the gradient handles and Remove strokes on the photo ("pins").
     var showPins = true
+    /// Show Pins: Auto (pointer over the photo), Always, Selected or Never.
+    var pinVisibility = PinVisibility(rawValue: UserDefaults.standard.string(forKey: "lr.pinVisibility") ?? "") ?? .auto {
+        didSet { UserDefaults.standard.set(pinVisibility.rawValue, forKey: "lr.pinVisibility") }
+    }
+    /// The pointer is over the Loupe photo (Auto pins show then).
+    var pointerOverPhoto = false
     /// Lightroom's Targeted Adjustment Tool, when on: a drag on the photo moves these sliders.
     var targeted: TargetedAdjustment?
     /// ⇧O with a mask: the overlay's colour (index into `LRMaskOverlay.colors`).

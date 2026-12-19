@@ -345,6 +345,11 @@ struct StudioCommands: Commands {
                 Button("Mask Overlay  (O)") { model.toggleMaskOverlay() }.disabled(model.selectedLayer?.mask == nil)
                 Button("Overlay Colour  (⇧O)") { model.cycleMaskOverlayColor() }
                 Button(model.showPins ? "Hide Pins  (H)" : "Show Pins  (H)") { model.showPins.toggle() }
+                Menu("Show Pins") {
+                    ForEach(PinVisibility.allCases, id: \.self) { v in
+                        Button((model.pinVisibility == v ? "✓ " : "") + v.label) { model.pinVisibility = v }
+                    }
+                }
             }
         }
         CommandMenu("Library") { LibraryFilterMenu(model: model) }

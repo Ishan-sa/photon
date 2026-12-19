@@ -298,6 +298,25 @@ enum LRContextMenu {
         ]
     }
 
+    /// Right-click a mask pin (Lightroom): the mask's own commands, and Show Pins.
+    static func maskPin(_ m: LibraryModel, _ layer: Layer) -> [LRMenuItem] {
+        let id = layer.id
+        return [
+            .action("Duplicate") { m.selectedLayerID = id; m.duplicateSelectedLayer() },
+            .action("Duplicate and Invert") {
+                m.selectedLayerID = id
+                m.duplicateSelectedLayer()
+                if let copy = m.selectedLayer { m.setMask(copy.id) { $0.invert.toggle() } }
+            },
+            .action("Invert") { m.selectedLayerID = id; m.setMask(id) { $0.invert.toggle() } },
+            .action(layer.visible ? "Hide" : "Show") { m.updateLayer(id) { $0.visible.toggle() } },
+            .divider,
+            .menu("Show Pins", PinVisibility.allCases.map { v in .action(v.label, checked: m.pinVisibility == v) { m.pinVisibility = v } }),
+            .divider,
+            .action("Delete", destructive: true) { m.selectedLayerID = id; m.deleteSelectedLayer() },
+        ]
+    }
+
     /// The Histogram: info under it and the clipping warning.
     static func histogram(_ m: LibraryModel) -> [LRMenuItem] {
         let info = UserDefaults.standard.object(forKey: HistogramOptions.showInfoKey) as? Bool ?? true

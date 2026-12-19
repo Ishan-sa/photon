@@ -276,6 +276,7 @@ public enum LRShortcuts {
             LRRow("⇧T", "Guided Upright", .develop, [b(.shift(K.t), .guidedUpright)]),
             LRRow("Q", "Remove / spot healing", .develop, [b(LRKey(K.q), .removeTool)]),
             LRRow("H", "Hide/show spot pins", .develop, [b(LRKey(K.h), .togglePins)]),
+            LRRow("Pin click / drag (masking)", "Select that mask / move it (right-click: Duplicate, Invert, Delete…)", .develop, []),
             LRRow("⇧W", "Masking panel", .develop, [b(.shift(K.w), .maskingPanel)]),
             LRRow("K", "Brush mask", .develop, [b(LRKey(K.k), .brushMask)]),
             LRRow("M", "Linear gradient mask", .develop, [b(LRKey(K.m), .linearMask)]),

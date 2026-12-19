@@ -111,6 +111,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⇧T | Guided Upright |
 | Q | Remove / spot healing |
 | H | Hide/show spot pins |
+| Pin click / drag (masking) | Select that mask / move it (right-click: Duplicate, Invert, Delete…) |
 | ⇧W | Masking panel |
 | K | Brush mask |
 | M | Linear gradient mask |

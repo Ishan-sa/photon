@@ -114,6 +114,9 @@ final class PreviewMTKView: MTKView {
         let vt = coordinator.transform
         let onPhoto = vt.unrotated.rect.contains(vt.unrotate(point))
         guard onPhoto, let cur = model.current else { return LRMenuNS.menu(LRContextMenu.background()) }
+        if let id = model.pin(at: point, vt: vt), let layer = model.edit.layers.first(where: { $0.id == id }) {
+            return LRMenuNS.menu(LRContextMenu.maskPin(model, layer))
+        }
         return LRMenuNS.menu(LRContextMenu.photo(model, cur, place: .loupe))
     }
 }
