@@ -118,4 +118,4 @@ Status: **new** (Photon showed the system crosshair/arrow or an SF Symbol before
   (cursor included). Photon has no temporary Move tool, so the cursor doesn't change either.
 - **Move ⌘** (Auto-Select toggle): Photoshop shows no cursor change; neither does Photon.
 - **Liquify** keeps its own crosshair (it's a separate workspace; Photoshop shows a brush ring).
-- Magnetic Lasso, Single Row/Column, Blur/Sharpen/Smudge, Mixer Brush, Perspective Crop: no tools.
+- Perspective Crop: no tool.
