@@ -17,11 +17,11 @@ enum DocWarpTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_warp", command: "doc warp",
              summary: """
-             Warps a layer as Photoshop's Free Transform ▸ Warp: a Bézier patch over the layer's content box, applied before its placement, so moving, scaling or distorting the layer carries it along and a linked mask warps with it. On a text layer it is Warp Text: the text stays editable. style: a preset (\(styles)) with bend, h (horizontal distortion) and v (vertical distortion), each −100…100 % (bend defaults to 50), and vertical for the vertical orientation; custom with 16 control points (32 numbers x y …, fractions 0–1 of the content box, top-left origin, row by row from the top: corner, handle, handle, corner; then the inner rows) — custom alone is the flat grid; none removes the warp. No style: shows the current warp.
+             Warps a layer as Photoshop's Free Transform ▸ Warp: a Bézier patch over the layer's content box, applied before its placement, so moving, scaling or distorting the layer carries it along and a linked mask warps with it. On a text layer it is Warp Text: the text stays editable. style: a preset (\(styles)) with bend, h (horizontal distortion) and v (vertical distortion), each −100…100 % (bend defaults to 50), and vertical for the vertical orientation; custom with 16 control points (32 numbers x y …, fractions 0–1 of the content box, top-left origin, row by row from the top: corner, handle, handle, corner; then the inner rows) — custom alone is the flat grid; none removes the warp. Split Warp: grid 3x3 (default, 3x3, 4x4, 5x5 or any NxM) splits the warp into equal patches keeping its shape; split u=0.4 v=0.6 adds a vertical and/or horizontal split line (fractions of the content box; both is Split Crosswise); remove-split u=0.4 (or v=…) removes the nearest split line. No style: shows the current warp.
              """,
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
-                "style": prop("string", "none, custom or a preset: \(styles)."),
+                "style": prop("string", "none, custom, a preset (\(styles)), or for Split Warp grid, split or remove-split."),
                 "set": prop(["array", "object", "string"], "Preset: bend=50 h=0 v=0 vertical. Custom: 32 numbers (or 16 x,y pairs).", ["items": ["type": "string"]]),
              ], required: ["doc", "layer"], positionals: ["doc", "layer", "style", "set"], aliases: [:], run: run),
     ]
@@ -96,7 +96,10 @@ enum DocWarpTools {
         guard let w, !w.isIdentity else { return "none" }
         var o: [String: JSON] = ["style": .string(w.style.cliName), "summary": .string(w.summary)]
         if w.style == .custom {
-            o["points"] = .array(WarpPatch(numbers: w.points ?? [])?.p.map { [.number(r4(Double($0.x))), .number(r4(Double($0.y)))] } ?? [])
+            o["points"] = .array(w.customMesh?.p.map { [.number(r4(Double($0.x))), .number(r4(Double($0.y)))] } ?? [])
+            if w.isSplit {
+                o["columns"] = .array((w.columns ?? []).map { .number(r4($0)) }); o["rows"] = .array((w.rows ?? []).map { .number(r4($0)) })
+            }
         } else {
             o["bend"] = .number(w.bend); o["horizontalDistortion"] = .number(w.horizontalDistortion)
             o["verticalDistortion"] = .number(w.verticalDistortion); o["orientation"] = .string(w.vertical ? "vertical" : "horizontal")
@@ -105,6 +108,40 @@ enum DocWarpTools {
     }
 
     static func r4(_ v: Double) -> Double { (v * 10000).rounded() / 10000 }
+
+    /// Split Warp: `grid NxM` (or default), `split u=0.4 v=0.6` (a vertical / horizontal line at
+    /// those fractions of the content box; both: crosswise), `remove-split u=0.4` (the line nearest).
+    static func splitWarp(_ action: String, _ words: [String], current: LayerWarp?, size: CGSize) throws -> LayerWarp {
+        var m = (current ?? LayerWarp(style: .custom)).mesh(content: size)
+        let tokens = words.flatMap { $0.split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init) }
+        func value(_ k: String) throws -> Double? {
+            guard let t = tokens.first(where: { $0.lowercased().hasPrefix(k + "=") }) else { return nil }
+            guard let v = Double(t.dropFirst(k.count + 1)), v > 0, v < 1 else { throw AgentError.badArgument("\(k) is a fraction of the content box, between 0 and 1.") }
+            return v
+        }
+        switch action {
+        case "grid":
+            let spec = tokens.first?.lowercased() ?? "default"
+            m = m.removingSplits()
+            if spec != "default" {
+                let n = spec.split(separator: "x").compactMap { Int($0) }
+                guard n.count == 2, (1...50).contains(n[0]), (1...50).contains(n[1]) else { throw AgentError.badArgument("grid is default or NxM (3x3, 4x4, 5x5, up to 50x50).") }
+                for k in 1..<n[0] { m = m.splitting(u: Double(k) / Double(n[0])) }
+                for k in 1..<n[1] { m = m.splitting(v: Double(k) / Double(n[1])) }
+            }
+        case "split":
+            let u = try value("u"), v = try value("v")
+            guard u != nil || v != nil else { throw AgentError.badArgument("split takes u=… (a vertical line) and/or v=… (a horizontal line), fractions of the content box.") }
+            if let u { m = m.splitting(u: u) }
+            if let v { m = m.splitting(v: v) }
+        default:
+            let u = try value("u"), v = try value("v")
+            if let u, let k = m.us.indices.dropFirst().dropLast().min(by: { abs(m.us[$0] - u) < abs(m.us[$1] - u) }) { m = m.removingColumnSplit(k) }
+            else if let v, let k = m.vs.indices.dropFirst().dropLast().min(by: { abs(m.vs[$0] - v) < abs(m.vs[$1] - v) }) { m = m.removingRowSplit(k) }
+            else { throw AgentError.badArgument("remove-split takes u=… or v=… near a split line, and the warp needs one there.") }
+        }
+        return LayerWarp(custom: m)
+    }
 
     static func words(_ a: Arguments) throws -> [String] {
         guard let v = a.raw["set"], !v.isNull else { return [] }
@@ -127,7 +164,13 @@ enum DocWarpTools {
         var notes: [String] = []
         if let style = try a.optString("style") {
             let w: LayerWarp?
-            do { w = try parse(style, try words(a)) } catch let e as BadWarp { throw AgentError.badArgument(e.description) }
+            let lower = style.lowercased()
+            if lower == "grid" || lower == "split" || lower == "remove-split" {
+                // Split Warp (track 3): on the layer's current warp, its shape kept
+                w = try splitWarp(lower, try words(a), current: l.content.effectiveWarp, size: size)
+            } else {
+                do { w = try parse(style, try words(a)) } catch let e as BadWarp { throw AgentError.badArgument(e.description) }
+            }
             if !l.locks.canMove { notes.append("“\(l.name)” has its position locked; the warp was applied anyway.") }
             d.doc.update(l.id) { $0.content.setWarp(w) }
             try DocOperations.save(d)

@@ -90,3 +90,45 @@ extension DocTrack3ToolsTests {
         await #expect(throws: AgentError.self) { try await cli(["doc", "define-shape", url.path, "work-path"]) }
     }
 }
+
+extension DocTrack3ToolsTests {
+    @Test func puppetWarpAndSplitWarp() async throws {
+        let dir = Sandbox.dir()
+        let photo = Sandbox.photo(dir, w: 120, h: 80)
+        let url = dir.appendingPathComponent("puppet.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "300", "--height", "200", "--replace"])
+        _ = try await cli(["doc", "add-layer", url.path, "--image", photo.path, "--name", "Photo"])
+        let b = try #require(DocumentRenderer.bounds(of: try layer(url, "Photo"), in: try read(url)))
+        let l = (Double(b.minX) + 10, Double(b.midY)), r = (Double(b.maxX) - 10, Double(b.midY))
+        // short form: the left pin holds, the right one moves up
+        var out = try await cli(["doc", "puppet-warp", url.path, "Photo", "\(l.0),\(l.1); \(r.0),\(r.1)>\(r.0),\(r.1 - 20)", "--mode", "rigid"])
+        #expect(out["puppetWarp"]?["pins"]?.array?.count == 2 && out["puppetWarp"]?["mode"] == "rigid")
+        var f = try #require(try layer(url, "Photo").filters.first)
+        #expect(f.kind == .puppetWarp && f.puppet?.pins.count == 2 && !(f.puppet?.isIdentity ?? true))
+        // JSON pins through MCP, editing that filter
+        out = try await Sandbox.call("photon_doc_puppet_warp", ["doc": .string(url.path), "layer": "Photo", "filter": 1, "density": "more",
+                                                               "pins": [["at": [.number(l.0), .number(l.1)], "angle": 20]]])
+        f = try #require(try layer(url, "Photo").filters.first)
+        #expect(try layer(url, "Photo").filters.count == 1 && f.puppet?.pins.first?.angle == 20 && f.puppet?.density == .more)
+        out = try await cli(["doc", "puppet-warp", url.path, "Photo"])
+        #expect(out["puppetWarps"]?.array?.count == 1)
+        await #expect(throws: AgentError.self) { try await cli(["doc", "puppet-warp", url.path, "Photo", "5,5"]) }   // off the content
+        await #expect(throws: AgentError.self) { try await cli(["doc", "puppet-warp", url.path, "Photo", "10,10", "--mode", "wobbly"]) }
+
+        // Split Warp through doc warp
+        _ = try await cli(["doc", "add-layer", url.path, "--image", photo.path, "--name", "Two"])
+        // a flat grid is no warp at all; on a bent warp the grid keeps its shape
+        out = try await cli(["doc", "warp", url.path, "Two", "grid", "3x3"])
+        #expect(out["warp"] == "none")
+        _ = try await cli(["doc", "warp", url.path, "Two", "arc", "bend=30"])
+        out = try await cli(["doc", "warp", url.path, "Two", "grid", "3x3"])
+        #expect(out["warp"]?["columns"]?.array?.count == 2 && out["warp"]?["rows"]?.array?.count == 2)
+        out = try await cli(["doc", "warp", url.path, "Two", "split", "u=0.5"])
+        #expect(out["warp"]?["columns"]?.array?.count == 3)
+        out = try await cli(["doc", "warp", url.path, "Two", "remove-split", "u=0.5"])
+        #expect(out["warp"]?["columns"]?.array?.count == 2)
+        let w = try #require(try layer(url, "Two").content.transform?.warp)
+        #expect(w.isSplit)
+        await #expect(throws: AgentError.self) { try await cli(["doc", "warp", url.path, "Two", "split", "u=2"]) }
+    }
+}
