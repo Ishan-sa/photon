@@ -118,7 +118,7 @@ final class DocumentRenderCache: @unchecked Sendable {
         case .text(let t): h.combine(4); h.combine(t)
         case .shape(let s): h.combine(5); h.combine(s)
         case .group(let g):
-            h.combine(6); h.combine(g.passThrough); h.combine(g.children.count)
+            h.combine(6); h.combine(g.passThrough); h.combine(g.artboard); h.combine(g.children.count)
             for c in g.children { hash(c, into: &h) }
         }
     }

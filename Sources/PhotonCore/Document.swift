@@ -25,6 +25,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     /// styles with "Use Global Light" share.
     public var globalLightAngle: Double = 120
     public var globalLightAltitude: Double = 30
+    /// User slices (the Slice tool; Artboards.swift's neighbour Slices.swift). Auto slices aren't stored.
+    public var slices: [DocSlice] = []
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -42,6 +44,7 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         workPath = try? c.decodeIfPresent(VectorPath.self, forKey: .workPath)
         globalLightAngle = (try? c.decodeIfPresent(Double.self, forKey: .globalLightAngle)) ?? 120
         globalLightAltitude = (try? c.decodeIfPresent(Double.self, forKey: .globalLightAltitude)) ?? 30
+        slices = (try? c.decodeIfPresent(LossyArray<DocSlice>.self, forKey: .slices))?.values ?? []
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }
@@ -234,7 +237,7 @@ public enum LayerContent: Codable, Equatable, Sendable {
         case .fill: "Fill Layer"
         case .text: "Text Layer"
         case .shape: "Shape Layer"
-        case .group: "Group"
+        case .group(let g): g.artboard != nil ? "Artboard" : "Group"
         }
     }
 
@@ -841,12 +844,15 @@ public struct GroupContent: Codable, Equatable, Sendable {
     public var passThrough = true
     /// Folded in the Layers panel.
     public var collapsed = false
+    /// Set on an artboard (a top-level group with its own rectangle; Artboards.swift).
+    public var artboard: Artboard?
     public init(children: [DocLayer] = []) { self.children = children }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         children = (try? c.decodeIfPresent(LossyArray<DocLayer>.self, forKey: .children))?.values ?? []
         passThrough = (try? c.decodeIfPresent(Bool.self, forKey: .passThrough)) ?? true
         collapsed = (try? c.decodeIfPresent(Bool.self, forKey: .collapsed)) ?? false
+        artboard = try? c.decodeIfPresent(Artboard.self, forKey: .artboard)
     }
 }
 

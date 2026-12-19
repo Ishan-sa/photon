@@ -175,6 +175,7 @@ public enum PSDExport {
                 r.channels = emptyChannels()
                 var s = PSDBytes(); s.u32(g.collapsed ? 2 : 1); s.key("8BIM"); s.key(g.passThrough ? "pass" : r.blendKey); s.u32(0)
                 r.blocks.append(PSDFile.Block(key: "lsct", data: s.data))
+                if let a = g.artboard { r.blocks.append(PSDArtboard.block(a)) }        // artboards (PSDArtboards.swift)
                 r.blocks.append(fillBlock(l.fill))
                 addMasks(l, to: &r)
                 if !l.styles.isEmpty, PSDEffects.representable(l.styles) {
