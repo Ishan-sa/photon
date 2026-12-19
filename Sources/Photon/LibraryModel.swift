@@ -291,8 +291,17 @@ final class LibraryModel {
             return
         }
         flushSaves()
-        let have = Set(items.map(\.id))
-        let fresh = new.filter { !have.contains($0.id) }
+        // a JPEG imported for a RAW that's already open becomes its partner ("ARW + JPG")
+        func key(_ u: URL) -> String { u.resolvingSymlinksInPath().path }
+        let partners = Dictionary(new.compactMap { n in n.companion.map { (key(n.master), $0) } }, uniquingKeysWith: { a, _ in a })
+        for (i, it) in items.enumerated() {
+            if let c = partners[key(it.master)], it.companion.map(key) != key(c) {
+                items[i] = PhotoItem(master: it.master, companion: c, copyIndex: it.copyIndex)
+                infoCache[it.id] = nil
+            }
+        }
+        let have = Set(items.map { key($0.id) })
+        let fresh = new.filter { !have.contains(key($0.id)) }
         if !fresh.isEmpty {
             items += fresh
             openedPhotos = items.filter { !$0.isVirtualCopy }.map(\.master)
@@ -301,7 +310,7 @@ final class LibraryModel {
             catalog.add(fresh)
             loadThumbnails(fresh)
         }
-        if let first = new.first?.id {
+        if let firstNew = new.first?.id, let first = items.first(where: { key($0.id) == key(firstNew) })?.id {
             selection = [first]
             if currentID != first { switchTo(first) }
         }
@@ -453,7 +462,7 @@ final class LibraryModel {
         if isolatedPhoto != nil { return EditSettings() }       // a single-photo session never reads sidecars
         var s = EditSettings()
         var loaded = false
-        do { s = try Sidecar.load(for: id) ?? EditSettings(); loaded = true } catch { alert = error.localizedDescription }
+        do { s = try Sidecar.loadOrXMP(for: id) ?? EditSettings(); loaded = true } catch { alert = error.localizedDescription }
         settingsByURL[id] = s
         if loaded { sidecars.record(s, for: id) }
         // First look at this photo this session, so no undo history can need unused fill images.

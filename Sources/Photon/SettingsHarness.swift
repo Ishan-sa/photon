@@ -6,6 +6,7 @@ import SwiftUI
 ///   --settings-png <file>   draws the Settings window to a PNG, on throwaway settings and keys
 ///   --settings-custom       first sets Select Subject's own-server engine up (a localhost URL; no keys)
 ///   --settings-scroll <y>   scrolls the form down by y points before drawing
+///   --settings-tab general  draws the General tab (default: AI & Remove)
 @MainActor enum SettingsHarness {
     static var window: NSWindow?
 
@@ -19,7 +20,7 @@ import SwiftUI
         KeychainStore.service = "com.ishansachdeva.photon.settings-harness"
         SubjectModel.folder = FileManager.default.temporaryDirectory.appendingPathComponent("photon-settings-harness-models")
         if a.contains("--settings-custom") { SubjectSettings.customEndpoint = "http://localhost:9999/subject" }
-        let host = NSHostingView(rootView: SettingsView())
+        let host = NSHostingView(rootView: SettingsView(tab: value("--settings-tab") == "general" ? .general : .engines))
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 720), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = "Settings"
         w.contentView = host

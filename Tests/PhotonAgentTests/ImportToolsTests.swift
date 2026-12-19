@@ -71,4 +71,20 @@ import Testing
         _ = try await Sandbox.call("set_settings", ["photo": .string(first), "set": .array(["exposure=0.5"])])
         #expect(try Sidecar.load(for: URL(fileURLWithPath: first))?.light.exposure == 0.5)
     }
+
+    @Test func copiesSidecarsAndCanTreatJPEGsAsSeparatePhotos() async throws {
+        let c = card(), box = Box()
+        let xmp = #"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+1.25"/></rdf:RDF></x:xmpmeta>"#
+        FileManager.default.createFile(atPath: c.appendingPathComponent("DSC1.xmp").path, contents: Data(xmp.utf8))
+        #expect(await cli(["import", c.path, "--separate-jpegs", "true"], box) == 0, "\(box.err)")
+        #expect(try JSON.parse(box.out.last!)["count"]?.number == 3)
+        let dest = Sandbox.dir().appendingPathComponent("Shoots")
+        #expect(await cli(["import", c.path, "--to", dest.path, "--only", "DSC1"], box) == 0, "\(box.err)")
+        let r = try JSON.parse(box.out.last!)
+        #expect(r["sidecars"]?.array?.compactMap(\.string) == [dest.appendingPathComponent("DSC1.xmp").path])
+        #expect(files(dest) == ["DSC1.ARW", "DSC1.xmp"])
+        // the copy opens with the develop settings Lightroom left in its .xmp
+        #expect(await cli(["info", dest.appendingPathComponent("DSC1.ARW").path], box) == 0, "\(box.err)")
+        #expect(box.out.last?.contains("1.25") == true, "\(box.out.last ?? "")")
+    }
 }

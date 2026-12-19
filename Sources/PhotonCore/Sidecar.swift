@@ -76,7 +76,9 @@ public enum Sidecar {
     public static func saveMetadata(_ m: LibraryMetadata?, for photo: URL) throws {
         var u = url(for: photo)
         if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
-        var doc = Document(settings: EditSettings(), snapshots: [])
+        // a first rating keeps the develop settings Lightroom left in the photo's XMP
+        let seed = FileManager.default.fileExists(atPath: u.path) || VirtualCopy.parse(photo) != nil ? nil : XMPDevelop.settings(for: photo)
+        var doc = Document(settings: seed ?? EditSettings(), snapshots: [])
         if let data = try? Data(contentsOf: u) {
             guard let d = try? JSONDecoder().decode(Document.self, from: data) else { throw SidecarError.damaged(photo) }
             doc = d

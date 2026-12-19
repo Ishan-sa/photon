@@ -215,7 +215,7 @@ final class ImportSession {
                 }
                 self.finish(model, urls: urls, merge: merge, note: notes.isEmpty ? nil : notes.joined(separator: "\n"))
                 if LRSystem.harness || CommandLine.arguments.contains("--import-sheet") {
-                    print("import: copied \(r.imported.map(\.lastPathComponent)) partners \(r.partners.map(\.lastPathComponent)) duplicates \(r.duplicates.map(\.lastPathComponent)) failed \(r.failures.count)")
+                    print("import: copied \(r.imported.map(\.lastPathComponent)) partners \(r.partners.map(\.lastPathComponent)) sidecars \(r.sidecars.map(\.lastPathComponent)) duplicates \(r.duplicates.map(\.lastPathComponent)) failed \(r.failures.count)")
                 }
                 done()
             }
@@ -290,6 +290,7 @@ final class ImportSession {
 ///   --import-sheet <folder or photo,photo>   open Import on that source and print what it lists
 ///   --import-subfolders  --import-copy <dest>  --import-by-date  --import-with-jpeg
 ///   --import-allow-duplicates  --import-merge  --import-sort name
+///   --import-separate-jpegs   turns on Settings ▸ General's "Treat JPEG files next to raw files as separate photos"
 ///   --import-only a.ARW,b    check only these   --import-uncheck a.ARW,b   uncheck these
 ///   --import-keys "cmd+d cmd+a"  key presses sent to the sheet (as --lr-keys)
 ///   --import-clicks "a.JPG shift:c.JPG"   clicks on photos' cells (shift: a ⇧-click range)
@@ -306,6 +307,9 @@ enum ImportHarness {
         s.destination = value("--import-copy").map { URL(fileURLWithPath: $0, isDirectory: true) } ?? s.destination
         s.byDate = a.contains("--import-by-date")
         s.withPartner = a.contains("--import-with-jpeg")
+        let wasSeparate = LibraryPreferences.separateJPEGs
+        if a.contains("--import-separate-jpegs") { LibraryPreferences.separateJPEGs = true }
+        defer { LibraryPreferences.separateJPEGs = wasSeparate }
         s.skipDuplicates = !a.contains("--import-allow-duplicates")
         s.addToOpen = a.contains("--import-merge")
         if value("--import-sort") == "name" { s.sort = .name } else { s.sort = .captureTime }
@@ -337,7 +341,7 @@ enum ImportHarness {
         print("import sheet: from \(s.source?.title ?? "-") (\(s.includeSubfolders ? "with" : "no") subfolders) \(s.copy ? "copy to \(s.destination?.path ?? "-")\(s.byDate ? " by date" : "")\(s.withPartner ? " +jpeg" : "")" : "add");",
               "\(s.checked.count) of \(s.candidates.count) selected; import \(s.importCount); duplicates \(s.duplicates.count)\(s.problem.map { "; problem: \($0)" } ?? "")")
         for c in s.candidates {
-            print("  [\(s.checked.contains(c.id) ? "x" : " ")] \(c.name)\(c.item.badge.map { " <\($0)>" } ?? "")\(c.companion.map { " + \($0.lastPathComponent)" } ?? "")",
+            print("  [\(s.checked.contains(c.id) ? "x" : " ")] \(c.name)\(c.item.badge.map { " <\($0)>" } ?? "")\(c.companion.map { " + \($0.lastPathComponent)" } ?? "")\(c.sidecars.isEmpty ? "" : " sidecars " + c.sidecars.map(\.lastPathComponent).joined(separator: ","))",
                   c.captureDate != nil ? "captured" : "file date", PhotoImporter.dateFolder(c.date), s.duplicates[c.id] != nil ? "DUPLICATE" : "", "| \(c.item.editingNote)")
         }
         try? await Task.sleep(for: .milliseconds(1500))          // thumbnails

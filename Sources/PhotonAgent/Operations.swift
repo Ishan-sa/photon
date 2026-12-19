@@ -715,7 +715,7 @@ public enum Operations {
         o.stripLocation = try a.bool("strip_location")
         let dest = try a.optString("out").map(path) ?? ExportNaming.defaultFolder(for: folder)
 
-        let jobs = items.map { ExportJob(item: $0, settings: (try? Sidecar.load(for: $0.id)) ?? EditSettings()) }
+        let jobs = items.map { ExportJob(item: $0, settings: (try? Sidecar.loadOrXMP(for: $0.id)) ?? EditSettings()) }
         let progress = exportProgress ?? { _, _ in }
         let results = try await Exporter(options: o).run(jobs, to: dest, progress: progress)
         let list = results.map { r -> JSON in
