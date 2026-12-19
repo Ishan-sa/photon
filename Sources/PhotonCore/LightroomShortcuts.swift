@@ -229,6 +229,7 @@ public enum LRShortcuts {
             LRRow("⌘[ / ⌘]", "Rotate left / right", .library, [b(.cmd(K.leftBracket), .rotateLeft), b(.cmd(K.rightBracket), .rotateRight)]),
             LRRow("⇧⌘I", "Import", .library, [b(LRKey(K.i, command: true, shift: true), .importPhotos)]),
             LRRow("Delete", "Remove photo", .library, [b(LRKey(K.delete), .removePhoto), b(LRKey(K.forwardDelete), .removePhoto)]),
+            LRRow("Drag photos (Grid / filmstrip)", "Custom order: the sort becomes User Order", .library, []),
 
             // Develop
             LRRow("\\", "Before / after", .develop, [b(LRKey(K.backslash), .beforeAfter)]),

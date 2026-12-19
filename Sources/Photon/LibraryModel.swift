@@ -135,6 +135,11 @@ final class LibraryModel {
     /// The settings a preset under the pointer would give (Lightroom's preset hover preview); the
     /// photo and the Navigator show them until the pointer leaves.
     var hoverPreview: (preset: UUID, settings: EditSettings)?
+    /// View ▸ Sort for the open folder or photos, and their User Order (photo ids).
+    var librarySort = LibrarySort()
+    var userOrder: [URL] = []
+    @ObservationIgnored let orderStore = LibraryOrderStore()
+    @ObservationIgnored var captureDates: [URL: Date?] = [:]
 
     /// Preview source for the current photo (proxy-backed).
     private(set) var source: SourceImage?
@@ -254,6 +259,7 @@ final class LibraryModel {
 
     /// Saves what's open for Reopen (and the next launch): the folder, or the photos with the title.
     private func remember() {
+        loadSort()
         let d = UserDefaults.standard
         if let p = openedPhotos {
             d.set(p.map(\.path), forKey: "lastPhotos")
@@ -384,8 +390,9 @@ final class LibraryModel {
 
     func select(_ id: URL?, extend: Bool = false, range: Bool = false) {
         guard let id else { switchTo(nil); return }
-        if range, let anchor = currentID, let a = items.firstIndex(where: { $0.id == anchor }), let b = items.firstIndex(where: { $0.id == id }) {
-            selection.formUnion(items[min(a, b)...max(a, b)].map(\.id))
+        let shown = range ? visibleItems : []
+        if range, let anchor = currentID, let a = shown.firstIndex(where: { $0.id == anchor }), let b = shown.firstIndex(where: { $0.id == id }) {
+            selection.formUnion(shown[min(a, b)...max(a, b)].map(\.id))
         } else if extend {
             if selection.contains(id), selection.count > 1 {
                 selection.remove(id)

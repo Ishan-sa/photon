@@ -14,6 +14,7 @@ import PhotonCore
 ///   --lr-keys keys may be any letter, digit, = - , . / ' \\ ` [ ], space, tab, return, esc, delete,
 ///                home, end, f5–f8 and arrows, with shift+ cmd+ opt+ ctrl+ caps+ (e.g. "g cmd+b opt+cmd+1")
 ///   --lr-snap-after n:out.png    a snapshot after the n-th key (repeatable)
+///   --lr-sort <criterion>[:desc]  View ▸ Sort (captureTime, userOrder, rating, fileName…)   --lr-move a.jpg>b.jpg  drag a photo before another
 ///   --lr-nav fit|fill|1:1|3:1    a Navigator zoom preset   --lr-nav-click u,v  a click in the Navigator (0…1)
 ///   --lr-hover-preset <name>     the pointer over a preset in the Presets panel (Lightroom's hover preview)
 ///   --lr-edit-field <slider>     start typing into a Develop slider's value field (e.g. Exposure)
@@ -45,6 +46,16 @@ enum LibraryHarness {
 
         // --lr-history-to-before n : History ▸ right-click step n (0 = the import) ▸ Copy History Step Settings to Before
         if let n = value("--lr-history-to-before").flatMap(Int.init) { model.copyHistoryStepToBefore(n) }
+        // --lr-sort <criterion>[:desc] : View ▸ Sort;  --lr-move a.jpg>b.jpg : drag a.jpg before b.jpg (">" alone: to the end)
+        if let v = value("--lr-sort") {
+            let p = v.split(separator: ":").map(String.init)
+            model.setSort(LibrarySortCriterion(rawValue: p[0]), ascending: p.count > 1 ? p[1] != "desc" : nil)
+        }
+        for i in a.indices where a[i] == "--lr-move" && i + 1 < a.count {
+            let p = a[i + 1].split(separator: ">", omittingEmptySubsequences: false).map(String.init)
+            func id(_ n: String) -> URL? { model.items.first { $0.id.lastPathComponent == n }?.id }
+            if p.count == 2, let from = id(p[0]) { model.moveInUserOrder(from, before: id(p[1])) }
+        }
         // --lr-nav fit|fill|1:1|<n:d> : a Navigator zoom preset;  --lr-nav-click u,v : a click in the Navigator (0…1 of the photo)
         if let z = value("--lr-nav").flatMap(NavigatorZoom.init) {
             for _ in 0..<30 where model.canvas.full.width == 0 { try? await Task.sleep(for: .milliseconds(100)) }
@@ -102,6 +113,7 @@ enum LibraryHarness {
         print("library: filter \(c.filtersEnabled ? "on" : "off"): \(c.filter.summary); showing \(model.visibleItems.count) of \(model.items.count);",
               "current:", model.current?.id.lastPathComponent ?? "none", "selected:", model.selection.count, "toast:", c.toast?.text ?? "-")
         print("lightroom:", state(model))
+        print("order: \(model.librarySort.criterion.rawValue) \(model.librarySort.ascending ? "asc" : "desc"):", model.visibleItems.map(\.id.lastPathComponent).joined(separator: " "))
         for item in model.items {
             let m = model.metadata(item.id)
             var extra = ""

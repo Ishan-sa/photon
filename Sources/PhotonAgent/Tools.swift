@@ -252,6 +252,7 @@ public enum Tools {
         + SubjectTools.all      // Select Subject engines (cloud / device)
         + BeforeTools.all       // the Before state (Copy After's Settings to Before, swap)
         + PresetGroupTools.all  // preset groups (folders): new, rename, delete, move, show / hide
+        + SortTools.all         // View ▸ Sort and User Order (custom order)
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly

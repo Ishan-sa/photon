@@ -221,6 +221,7 @@ struct StudioCommands: Commands {
                 Button(check(model.viewLayout == .reference) + "Reference View") { model.goToDevelop(); model.viewLayout = .reference }
                     .disabled(model.source == nil)
                 Button("Develop  (D)") { model.goToDevelop() }
+                Menu("Sort") { SortMenuItems(model: model) }.disabled(model.items.isEmpty)
             }
             Section {
                 Menu("Before / After") {

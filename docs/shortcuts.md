@@ -71,6 +71,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌘[ / ⌘] | Rotate left / right |
 | ⇧⌘I | Import |
 | Delete | Remove photo |
+| Drag photos (Grid / filmstrip) | Custom order: the sort becomes User Order |
 
 ### Develop
 | Keys | Action |
