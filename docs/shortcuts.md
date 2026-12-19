@@ -79,6 +79,8 @@ Keys in Photos never fire in Compose, and vice versa.
 | Y | Before/after left-right |
 | ⌥Y | Before/after top-bottom |
 | ⇧Y | Before/after split screen |
+| ⌥⇧⌘← / ⌥⇧⌘→ | Copy After's settings to Before / Before's to After |
+| ⌥⇧⌘↑ | Swap Before and After settings |
 | J | Clipping indicators |
 | ⌥-drag slider | Clipping preview (Exposure, Whites, Blacks, sharpening, masking) |
 | Double-click slider name | Reset slider |

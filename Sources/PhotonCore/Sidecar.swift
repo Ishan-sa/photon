@@ -58,7 +58,7 @@ public enum Sidecar {
     /// Writes the settings and the photo's snapshots (the whole list, replacing what was there).
     /// The library metadata already in the file is kept.
     public static func save(_ s: EditSettings, snapshots: [Snapshot], for photo: URL) throws {
-        try write(s, snapshots: snapshots, metadata: metadata(for: photo), for: photo)
+        try write(s, snapshots: snapshots, metadata: metadata(for: photo), before: before(for: photo), for: photo)
     }
 
     /// The photo's rating, flag and label as Photon saved them; nil when it has never set any (or
@@ -84,10 +84,33 @@ public enum Sidecar {
             doc = d
         }
         guard doc.metadata != m else { return }
-        try write(doc.settings, snapshots: doc.snapshots, metadata: m, for: photo)
+        try write(doc.settings, snapshots: doc.snapshots, metadata: m, before: doc.before, for: photo)
     }
 
-    static func write(_ s: EditSettings, snapshots: [Snapshot], metadata: LibraryMetadata?, for photo: URL) throws {
+    /// The photo's Before state when it's been set (Copy After's Settings to Before, Copy History
+    /// Step Settings to Before, Swap); nil for Lightroom's default, the unedited photo.
+    public static func before(for photo: URL) -> EditSettings? {
+        var u = url(for: photo)
+        if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
+        guard let data = try? Data(contentsOf: u), let doc = try? JSONDecoder().decode(Document.self, from: data) else { return nil }
+        return doc.before
+    }
+
+    /// Sets (nil: clears) the photo's Before state, keeping its settings, snapshots and metadata.
+    /// A sidecar that exists but can't be read is never overwritten.
+    public static func saveBefore(_ b: EditSettings?, for photo: URL) throws {
+        var u = url(for: photo)
+        if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
+        var doc = Document(settings: ((try? loadOrXMP(for: photo)) ?? nil) ?? EditSettings(), snapshots: [])
+        if let data = try? Data(contentsOf: u) {
+            guard let d = try? JSONDecoder().decode(Document.self, from: data) else { throw SidecarError.damaged(photo) }
+            doc = d
+        }
+        guard doc.before != b else { return }
+        try write(doc.settings, snapshots: doc.snapshots, metadata: doc.metadata, before: b, for: photo)
+    }
+
+    static func write(_ s: EditSettings, snapshots: [Snapshot], metadata: LibraryMetadata?, before: EditSettings? = nil, for photo: URL) throws {
         let u = url(for: photo)
         let fm = FileManager.default
         let legacy = legacyURL(for: photo)
@@ -96,7 +119,7 @@ public enum Sidecar {
             FileHygiene.dropAppleDouble(for: legacy)
         }
         // A virtual copy exists only as its sidecar, so it's kept even with no edits.
-        if s.isDefault && snapshots.isEmpty && metadata == nil && VirtualCopy.parse(photo) == nil {
+        if s.isDefault && snapshots.isEmpty && metadata == nil && before == nil && VirtualCopy.parse(photo) == nil {
             if fm.fileExists(atPath: u.path) {
                 try? fm.removeItem(at: u)
                 FileHygiene.dropAppleDouble(for: u)
@@ -105,7 +128,7 @@ public enum Sidecar {
         }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do { try FileHygiene.write(try enc.encode(Document(settings: s, snapshots: snapshots, metadata: metadata)), to: u) } catch { throw SidecarError.cannotWrite(u) }
+        do { try FileHygiene.write(try enc.encode(Document(settings: s, snapshots: snapshots, metadata: metadata, before: before)), to: u) } catch { throw SidecarError.cannotWrite(u) }
     }
 
     /// The photo's snapshots, oldest first ([] when there are none or the sidecar can't be read).
@@ -143,10 +166,12 @@ public enum Sidecar {
         var settings: EditSettings
         var snapshots: [Snapshot]
         var metadata: LibraryMetadata?
-        private enum Keys: String, CodingKey { case snapshots, metadata }
+        /// The Before state, once set.
+        var before: EditSettings?
+        private enum Keys: String, CodingKey { case snapshots, metadata, before }
 
-        init(settings: EditSettings, snapshots: [Snapshot], metadata: LibraryMetadata? = nil) {
-            self.settings = settings; self.snapshots = snapshots; self.metadata = metadata
+        init(settings: EditSettings, snapshots: [Snapshot], metadata: LibraryMetadata? = nil, before: EditSettings? = nil) {
+            self.settings = settings; self.snapshots = snapshots; self.metadata = metadata; self.before = before
         }
 
         init(from decoder: Decoder) throws {
@@ -154,14 +179,16 @@ public enum Sidecar {
             let c = try decoder.container(keyedBy: Keys.self)
             snapshots = (try? c.decodeIfPresent(LossyArray<Snapshot>.self, forKey: .snapshots))?.values ?? []
             metadata = (try? c.decodeIfPresent(LibraryMetadata.self, forKey: .metadata)) ?? nil
+            before = (try? c.decodeIfPresent(EditSettings.self, forKey: .before)) ?? nil
         }
 
         func encode(to encoder: Encoder) throws {
             try settings.encode(to: encoder)
-            guard !snapshots.isEmpty || metadata != nil else { return }
+            guard !snapshots.isEmpty || metadata != nil || before != nil else { return }
             var c = encoder.container(keyedBy: Keys.self)
             if !snapshots.isEmpty { try c.encode(snapshots, forKey: .snapshots) }
             try c.encodeIfPresent(metadata, forKey: .metadata)
+            try c.encodeIfPresent(before, forKey: .before)
         }
     }
 }

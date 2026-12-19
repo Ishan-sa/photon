@@ -14,6 +14,7 @@ import PhotonCore
 ///   --lr-keys keys may be any letter, digit, = - , . / ' \\ ` [ ], space, tab, return, esc, delete,
 ///                home, end, f5–f8 and arrows, with shift+ cmd+ opt+ ctrl+ caps+ (e.g. "g cmd+b opt+cmd+1")
 ///   --lr-snap-after n:out.png    a snapshot after the n-th key (repeatable)
+///   --lr-history-to-before n    History ▸ Copy History Step Settings to Before on step n (0 = the first)
 ///   --lr-open a,b,…              open these photos and/or folders together (as File ▸ Open or a drop), then Reopen
 enum LibraryHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
@@ -39,6 +40,8 @@ enum LibraryHarness {
         if let f = value("--lr-flag").flatMap(PhotoFlag.init(rawValue:)) { model.applyLibrary(.flag(f)) }
         if let l = value("--lr-label").flatMap(ColorLabel.init(rawValue:)) { model.applyLibrary(.label(l)) }
 
+        // --lr-history-to-before n : History ▸ right-click step n (0 = the import) ▸ Copy History Step Settings to Before
+        if let n = value("--lr-history-to-before").flatMap(Int.init) { model.copyHistoryStepToBefore(n) }
         if let keys = value("--lr-keys") {
             let snaps: [Int: String] = Dictionary(a.indices.filter { a[$0] == "--lr-snap-after" && $0 + 1 < a.count }.compactMap { i -> (Int, String)? in
                 let p = a[i + 1].split(separator: ":", maxSplits: 1).map(String.init)
@@ -98,7 +101,8 @@ enum LibraryHarness {
             + "guide=\(m.cropGuide.rawValue)/\(m.cropGuideOrientation) rotate=\(String(format: "%.2f", e.transform.rotate)) pins=\(m.showPins) "
             + "layers=\(e.layers.count) overlay=\(m.showMaskOverlay)/\(m.maskOverlayColor) brush=\(Int(m.brushSize))/\(Int(m.brushHardness)) "
             + "items=\(m.items.count) sheet=\(m.keywordSheet?.rawValue ?? m.settingsSheet?.rawValue ?? (m.presetSheet ? "preset" : m.exportSheet ? "export" : "-")) "
-            + "snapshots=\(m.currentID.map { m.snapshots(for: $0).count } ?? 0) toast=\(m.catalog.toast?.text ?? "-")"
+            + "snapshots=\(m.currentID.map { m.snapshots(for: $0).count } ?? 0) toast=\(m.catalog.toast?.text ?? "-") "
+            + "beforeExp=\(m.customBefore(m.currentID).map { String($0.light.exposure) } ?? "default")"
     }
 
     /// "3", "shift+p", "cmd+up", "]", "`", "left": a key down and up through the event queue.

@@ -92,6 +92,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
     // develop
     case beforeAfter, beforeAfterLeftRight, beforeAfterTopBottom, beforeAfterSplit, clipping
+    case copyAfterToBefore, copyBeforeToAfter, swapBeforeAfter
     case nextSlider, previousSlider, sliderUp, sliderDown, sliderUpLarge, sliderDownLarge
     case blackAndWhite, whiteBalanceSelector, autoTone, autoWhiteBalance, resetAll
     case cropOverlay, cropLockAspect, cropSwapOrientation, cropAutoStraighten, cropCycleGuide, cropCycleGuideOrientation
@@ -234,6 +235,10 @@ public enum LRShortcuts {
             LRRow("Y", "Before/after left-right", .develop, [b(LRKey(K.y), .beforeAfterLeftRight)]),
             LRRow("⌥Y", "Before/after top-bottom", .develop, [b(.opt(K.y), .beforeAfterTopBottom)]),
             LRRow("⇧Y", "Before/after split screen", .develop, [b(.shift(K.y), .beforeAfterSplit)]),
+            LRRow("⌥⇧⌘← / ⌥⇧⌘→", "Copy After's settings to Before / Before's to After", .develop,
+                  [b(LRKey(K.left, command: true, option: true, shift: true), .copyAfterToBefore),
+                   b(LRKey(K.right, command: true, option: true, shift: true), .copyBeforeToAfter)]),
+            LRRow("⌥⇧⌘↑", "Swap Before and After settings", .develop, [b(LRKey(K.up, command: true, option: true, shift: true), .swapBeforeAfter)]),
             LRRow("J", "Clipping indicators", .develop, [b(LRKey(K.j), .clipping)]),
             LRRow("⌥-drag slider", "Clipping preview (Exposure, Whites, Blacks, sharpening, masking)", .develop, []),
             LRRow("Double-click slider name", "Reset slider", .develop, []),

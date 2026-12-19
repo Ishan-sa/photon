@@ -128,6 +128,10 @@ final class LibraryModel {
     var clipboardGroups: Set<PresetGroup>?
     /// Each photo's EXIF for the info overlay, read once.
     @ObservationIgnored var infoCache: [URL: PhotoInfo] = [:]
+    /// Each photo's Before state as read from its sidecar (nil inside: Lightroom's default, unedited).
+    @ObservationIgnored var beforeByID: [URL: EditSettings?] = [:]
+    /// Bumped when a Before state changes, so views showing Before redraw.
+    var beforeVersion = 0
 
     /// Preview source for the current photo (proxy-backed).
     private(set) var source: SourceImage?
@@ -268,6 +272,7 @@ final class LibraryModel {
         settingsByURL = [:]
         history = [:]
         snapshotsByID = [:]
+        beforeByID = [:]
         renamingSnapshot = nil
         sidecars.forgetAll()
         watchFolders()
@@ -793,7 +798,7 @@ final class LibraryModel {
     /// The image the preview shows, in proxy pixels, plus the full-size output it stands for.
     func previewImage() -> (image: CIImage, fullSize: CGSize)? {
         guard let src = source else { return nil }
-        let e = showOriginal ? EditSettings() : edit
+        let e = showOriginal ? (currentID.flatMap(customBefore).map { beforeSettings(edit, custom: $0) } ?? EditSettings()) : edit
         let cropping = mode == .normal || showOriginal
         let edge: CGFloat? = (zoom ?? 0) * max(src.size.width, src.size.height) > Self.proxyEdge ? nil : Self.proxyEdge
         var img = Pipeline.render(src, e, maxDimension: edge, crop: cropping)

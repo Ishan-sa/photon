@@ -170,6 +170,10 @@ enum LRContextMenu {
             .action("Paste Settings from Previous  (⌥⌘V)", enabled: m.previousID != nil) { p(); m.pasteFromPrevious() },
             .action("Sync Settings…  (⇧⌘S)", enabled: count > 1) { p(); m.settingsSheet = .sync },
             .divider,
+            .action("Copy After's Settings to Before  (⌥⇧⌘←)") { p(); m.copyAfterToBefore() },
+            .action("Copy Before's Settings to After  (⌥⇧⌘→)") { p(); m.copyBeforeToAfter() },
+            .action("Swap Before and After Settings  (⌥⇧⌘↑)") { p(); m.swapBeforeAndAfter() },
+            .divider,
             .action("Reset  (⇧⌘R)") { p(); m.changeTargets(label: "Reset") { _ in EditSettings() } },
         ]
         return items
@@ -246,6 +250,8 @@ enum LRContextMenu {
     /// A History step (`index` 0 = the photo as opened).
     static func history(_ m: LibraryModel, step index: Int, count: Int) -> [LRMenuItem] {
         [
+            .action("Copy History Step Settings to Before") { m.copyHistoryStepToBefore(index) },
+            .divider,
             .action("Clear History Above This Step", enabled: index < count - 1) { m.clearHistory(above: index) },
             .action("Clear All") { m.clearHistory() },
         ]
