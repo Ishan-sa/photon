@@ -9,6 +9,29 @@ import PhotonCore
 
 extension PSHarness {
     static func pixels(_ a: [String], session: DocumentSession) async {
+        // --ps-pixels-dialog convert|assign|fade:out.png  opens the dialog on a test document and snapshots it
+        if let v = value(a, "--ps-pixels-dialog") {
+            let parts = v.split(separator: ":", maxSplits: 1).map(String.init)
+            let suite = PixelsSuite(session: session)
+            if let d = suite.makeDocument() {
+                switch parts[0] {
+                case "convert": ProfileDialogs.presentConvert(d)
+                case "assign": ProfileDialogs.presentAssign(d)
+                default:
+                    d.fillSelection(RGB(0, 0, 0))
+                    FadeCommand.present(d)
+                }
+                try? await Task.sleep(for: .milliseconds(700))
+                if parts.count > 1, let w = NSApp.windows.first(where: { $0.isSheet && $0.isVisible }) ?? NSApp.windows.first(where: { $0.isSheet }),
+                   let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
+                }
+                print("ps-pixels-dialog:", parts[0], "open:", PSDialog.isOpen)
+                ProfileDialogs.closeCurrent?()
+                FadeCommand.cancelCurrent?()
+            }
+        }
         guard a.contains("--ps-pixels-suite") else { return }
         let suite = PixelsSuite(session: session)
         await suite.run()
