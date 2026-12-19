@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 187 — works 105, fixed 14, new feature 67, not applicable 1
+Rows: 188 — works 105, fixed 14, new feature 68, not applicable 1
 
 ## Tools
 
@@ -54,7 +54,7 @@ Rows: 187 — works 105, fixed 14, new feature 67, not applicable 1
 | Space while dragging | Move a marquee or shape while drawing it | new feature |  |
 | ⇧-drag (painting tools) | Paint a horizontal or vertical line | new feature | The axis the drag sets off along; ⇧-click still draws a straight line from the last point. |
 | ⌘-click / ⌥-click (Hand tool) | Zoom from the Hand tool | new feature | Zoom in / out; drag to scrub. |
-| Hold ⌘ | Temporary Move Tool | new feature | With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy). |
+| Hold ⌘ | Temporary Move Tool | new feature | With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy). With the selection tools: ⌘-drag inside the selection moves the selected pixels (⌘⌥ copies them). |
 
 ## File
 
@@ -79,6 +79,7 @@ Rows: 187 — works 105, fixed 14, new feature 67, not applicable 1
 |---|---|---|---|
 | ⌘Z | Undo | works |  |
 | ⇧⌘Z | Redo | works |  |
+| ⇧⌘F | Fade… | new feature | Right after a filter, a paint stroke, a fill or an Image ▸ Adjustments command: Opacity and Mode for it over what was there before. Photon keeps the fade on the stroke or fill, the filter's Blending Options or the adjustment layer, so it stays editable. |
 | ⌥⌘Z | Toggle Last State | fixed | Was a second Undo; now undoes the last step, and pressed again redoes it. |
 | ⌘X / ⌘C / ⌘V | Cut / Copy / Paste | new feature | Copies the selected pixels of the active layer, then hides them through the layer's mask (non-destructive). The active layer inside the selection's bounds (the whole canvas without one), as a PNG on the pasteboard. A new layer, centred on the view (images and photo files). |
 | ⇧⌘C | Copy Merged | new feature | Like Copy, from the visible composite. |

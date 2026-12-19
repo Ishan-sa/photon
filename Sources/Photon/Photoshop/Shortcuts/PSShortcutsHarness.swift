@@ -518,6 +518,20 @@ extension PSHarness {
         check("⌥⌘Z ⌥⌘Z", "toggle last state: redone", doc.document.allLayers.count == n + 1)
         await press("cmd+z")
         doc.select([photo])
+        // pixels & colour agent: ⇧⌘F fades the last Image ▸ Adjustments command, and only that kind of step
+        await press("cmd+l")
+        await press("shift+cmd+f")
+        check("⇧⌘F", "Fade opens after Image ▸ Adjustments ▸ Levels", PSDialog.isOpen && FadeCommand.cancelCurrent != nil)
+        FadeCommand.cancelCurrent?()
+        check("⇧⌘F Cancel", "Fade cancelled: no step", doc.undoLabel == "New Levels Layer", doc.undoLabel ?? "-")
+        await press("cmd+z")
+        doc.select([photo])
+        await press("opt+shift+cmd+n")
+        await press("shift+cmd+f")
+        check("⇧⌘F", "Fade is greyed after New Layer", !PSDialog.isOpen)
+        FadeCommand.cancelCurrent?()
+        await press("cmd+z")
+        doc.select([photo])
     }
 
     // MARK: Dodge / Burn / Sponge

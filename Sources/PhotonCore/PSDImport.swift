@@ -100,8 +100,8 @@ public enum PSDImport {
                 }
             }
             let icc = file.resource(0x040F)
-            let p3 = icc.map(Self.isDisplayP3) ?? false
-            canvas = DocCanvas(width: file.width, height: file.height, ppi: ppi, colorSpace: p3 ? .displayP3 : .sRGB)
+            let profile = icc.flatMap(DocColorSpace.matching(icc:)) ?? .sRGB
+            canvas = DocCanvas(width: file.width, height: file.height, ppi: ppi, colorSpace: profile)
             if file.colorMode == 3, let icc, let cs = CGColorSpace(iccData: icc as CFData), cs.model == .rgb {
                 space = cs
             } else {

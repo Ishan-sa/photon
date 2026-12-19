@@ -1,0 +1,274 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+
+// Moving selected pixels, as Photoshop's Move tool does with a selection (and Free Transform with
+// a selection): the selected pixels of a layer are lifted into a floating piece, leaving a hole
+// (transparency, or the background colour on the Background), and dropped back into the layer
+// where they end up. The app keeps the piece floating across drags until something else changes
+// the document, so moving it again doesn't cut twice.
+//
+// While it floats the piece is an ordinary pixel layer just above its target (so the canvas,
+// Free Transform and the History all work as usual); `drop` merges it into the target.
+//
+// Pixels are composited in the document's colours, at full size; the target becomes a pixel
+// layer whose bitmap covers the canvas and anything moved past its edges (nothing is clipped).
+// Linked masks and vector masks are re-expressed so they stay where they are on the canvas.
+
+public enum DocumentPixelMove {
+    /// What a move of selected pixels does to `layer`.
+    public enum Target: Equatable, Sendable {
+        /// Its own pixels move (a pixel layer).
+        case pixels
+        /// Photon's Background is a photo or a colour fill, never pixels: the moved pixels and the
+        /// hole (in the background colour) go on a new pixel layer just above it.
+        case newLayerAbove
+        /// Photoshop refuses (a smart object, type or shape layer; locked pixels): the alert's text.
+        case refused(String)
+        /// Nothing to move pixels of (adjustment, fill and group layers): the Move tool moves the layer.
+        case wholeLayer
+    }
+
+    public static func target(_ l: DocLayer) -> Target {
+        switch l.content {
+        case .paint:
+            if !l.isBackground && (l.locks.all || !l.locks.canPaint || !l.locks.canMove) {
+                return .refused("Could not use the move tool because the layer “\(l.name)” is locked.")
+            }
+            return .pixels
+        case .image:
+            if l.isBackground { return .newLayerAbove }
+            return .refused("Could not complete your request because the smart object is not directly editable.")
+        case .fill:
+            return l.isBackground ? .newLayerAbove : .wholeLayer
+        case .text:
+            return .refused("Could not complete your request because the type layer “\(l.name)” must be rasterized first.")
+        case .shape:
+            return .refused("Could not complete your request because the shape layer “\(l.name)” must be rasterized first.")
+        case .adjustment, .group:
+            return .wholeLayer
+        }
+    }
+
+    /// What stays behind where the pixels were lifted from.
+    public enum Rest: Equatable, Sendable {
+        /// The layer minus the selected pixels (transparent there).
+        case cut
+        /// The layer with the selected area filled with this colour (the Background).
+        case cutTo(RGB)
+        /// The layer as it was (⌥ duplicates the pixels).
+        case keep
+        /// Only the hole, in this colour (a new layer above Photon's Background).
+        case holeOnly(RGB)
+        /// Nothing (a duplicate on a new layer above Photon's Background).
+        case empty
+    }
+
+    /// A lifted piece: the rest of the layer and the selected pixels, as embedded bitmaps.
+    public struct Lift: Equatable, Sendable {
+        /// The rest, covering `restFrame` (canvas px).
+        public var restAsset: String
+        public var restFrame: CGRect
+        /// The selected pixels, covering `pieceRect` (canvas px) where they were lifted from.
+        public var pieceAsset: String
+        public var pieceRect: CGRect
+        public init(restAsset: String, restFrame: CGRect, pieceAsset: String, pieceRect: CGRect) {
+            self.restAsset = restAsset; self.restFrame = restFrame; self.pieceAsset = pieceAsset; self.pieceRect = pieceRect
+        }
+    }
+
+    public enum MoveError: Error, LocalizedError, Equatable {
+        case empty
+        case failed(String)
+        public var errorDescription: String? {
+            switch self {
+            case .empty: "Could not complete your request because the selected area is empty."
+            case .failed(let s): s
+            }
+        }
+    }
+
+    // MARK: Lifting
+
+    /// Lifts the selected pixels of `source` (canvas-normalised `selection`).
+    public static func lift(_ source: UUID, selection: Mask, rest: Rest, in doc: PhotonDocument,
+                            renderer: DocumentRenderer, package: DocumentPackage) throws -> Lift {
+        guard let l = doc.layer(source) else { throw MoveError.failed("No such layer.") }
+        let canvas = doc.canvasRect
+        let sel = DocumentSelection.bounds(selection, canvas: doc.size, rasters: DocumentSelection.rasters(package))
+        guard let selBounds = sel?.integral.intersection(canvas), !selBounds.isEmpty else { throw MoveError.empty }
+        // the frame the rest covers: the canvas and whatever the layer has past it
+        var frame = canvas
+        if case .paint = l.content, let b = DocumentRenderer.bounds(of: l, in: doc) { frame = frame.union(b.integral) }
+        let pixels = layerPixels([l], frame: frame, in: doc, renderer: renderer)
+        let mask = selectionImage(selection, frame: frame, in: doc, package: package)
+        let ext = CGRect(origin: .zero, size: frame.size)
+        func colour(_ c: RGB) -> CIImage {
+            let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+            return CIImage(color: CIColor(red: CGFloat(c.r), green: CGFloat(c.g), blue: CGFloat(c.b), alpha: 1, colorSpace: cs)!).cropped(to: ext)
+        }
+        let clear = CIImage(color: .clear).cropped(to: ext)
+        let restImage: CIImage
+        switch rest {
+        case .cut: restImage = DocKernels.erase(pixels, mask)
+        case .cutTo(let c): restImage = DocKernels.mix(pixels, colour(c), mask: mask, opacity: 1, extent: ext)
+        case .keep: restImage = pixels
+        case .holeOnly(let c): restImage = DocKernels.scale(colour(c), by: mask)
+        case .empty: restImage = clear
+        }
+        let piece = DocKernels.scale(pixels, by: mask)
+        // the piece's own rect, in frame CI coordinates (y-up)
+        let pr = CGRect(x: selBounds.minX - frame.minX, y: frame.maxY - selBounds.maxY, width: selBounds.width, height: selBounds.height)
+        let pieceImage = piece.cropped(to: pr).transformed(by: CGAffineTransform(translationX: -pr.minX, y: -pr.minY))
+        guard let restCG = renderer.cgImage(restImage.cropped(to: ext), colorSpace: doc.canvas.colorSpace),
+              let pieceCG = renderer.cgImage(pieceImage.cropped(to: CGRect(origin: .zero, size: pr.size)), colorSpace: doc.canvas.colorSpace)
+        else { throw MoveError.failed("Couldn't render the layer's pixels.") }
+        return Lift(restAsset: try package.addAsset(image: restCG), restFrame: frame,
+                    pieceAsset: try package.addAsset(image: pieceCG), pieceRect: selBounds)
+    }
+
+    /// The rest as a pixel layer's content.
+    public static func restContent(_ lift: Lift) -> LayerContent {
+        .paint(PaintContent(width: Int(lift.restFrame.width), height: Int(lift.restFrame.height),
+                            transform: LayerTransform(x: Double(lift.restFrame.midX), y: Double(lift.restFrame.midY)),
+                            bitmapAssetID: lift.restAsset))
+    }
+
+    /// The floating piece as a pixel layer `offset` canvas px from where it was lifted, looking
+    /// like `target` (its opacity, fill, blend and clipping).
+    public static func floatLayer(_ lift: Lift, like target: DocLayer, offset: CGPoint, id: UUID? = nil) -> DocLayer {
+        var f = DocLayer(.paint(PaintContent(width: Int(lift.pieceRect.width), height: Int(lift.pieceRect.height),
+                                             transform: LayerTransform(x: Double(lift.pieceRect.midX + offset.x),
+                                                                       y: Double(lift.pieceRect.midY + offset.y)),
+                                             bitmapAssetID: lift.pieceAsset)), name: "Floating Selection")
+        if let id { f.id = id }
+        f.opacity = target.opacity; f.fill = target.fill; f.blend = target.blend; f.clipped = target.clipped
+        return f
+    }
+
+    /// A target with the rest in place and the piece floating above it (`offset` from where it was
+    /// lifted). Returns the float layer's id.
+    @discardableResult
+    public static func place(_ lift: Lift, target: UUID, offset: CGPoint, floatID: UUID? = nil, in doc: inout PhotonDocument,
+                             package: DocumentPackage) -> UUID? {
+        guard let t = doc.layer(target) else { return nil }
+        let content = restContent(lift)
+        var replaced = t
+        replaced.content = content
+        if let r = try? replacingContent(t, with: content, in: doc, package: package) { replaced = r }
+        doc.update(target) { $0 = replaced }
+        let f = floatLayer(lift, like: replaced, offset: offset, id: floatID)
+        doc.insert(f, above: target)
+        return f.id
+    }
+
+    // MARK: Dropping
+
+    /// Merges the floating layer into `target` (Normal, at full strength: the float shares the
+    /// target's opacity and blend), removes it, and returns the target's new bitmap's frame.
+    @discardableResult
+    public static func drop(_ floatID: UUID, onto target: UUID, in doc: inout PhotonDocument,
+                            renderer: DocumentRenderer, package: DocumentPackage) throws -> CGRect {
+        guard let t = doc.layer(target), let f = doc.layer(floatID) else { throw MoveError.failed("No such layer.") }
+        var frame = doc.canvasRect
+        for l in [t, f] { if let b = DocumentRenderer.bounds(of: l, in: doc) { frame = frame.union(b.integral) } }
+        frame = frame.integral
+        let img = layerPixels([t, f], frame: frame, in: doc, renderer: renderer)
+        guard let cg = renderer.cgImage(img.cropped(to: CGRect(origin: .zero, size: frame.size)), colorSpace: doc.canvas.colorSpace) else {
+            throw MoveError.failed("Couldn't render the moved pixels.")
+        }
+        let asset = try package.addAsset(image: cg)
+        let content = LayerContent.paint(PaintContent(width: Int(frame.width), height: Int(frame.height),
+                                                      transform: LayerTransform(x: Double(frame.midX), y: Double(frame.midY)),
+                                                      bitmapAssetID: asset))
+        let replaced = try replacingContent(t, with: content, in: doc, package: package)
+        doc.update(target) { $0 = replaced }
+        doc.remove(floatID)
+        return frame
+    }
+
+    /// `l` with new content; its linked masks re-expressed so they stay put on the canvas.
+    static func replacingContent(_ l: DocLayer, with content: LayerContent, in doc: PhotonDocument,
+                                 package: DocumentPackage?) throws -> DocLayer {
+        var n = l
+        n.content = content
+        if let m = l.mask, m.linked {
+            n.mask = try DocumentMaskOps.convert(m, from: DocumentMaskSpace(layer: l, in: doc), to: DocumentMaskSpace(layer: n, in: doc),
+                                                 package: package)
+        }
+        if var vm = l.vectorMask, vm.linked, let old = l.content.transform, let new = content.transform {
+            let H = Matrix3(new.affine(content: DocumentRenderer.contentSize(of: n, in: doc))).inverse()
+                * old.homography(content: DocumentRenderer.contentSize(of: l, in: doc))
+            vm.path = vm.path.applying(H)
+            n.vectorMask = vm
+        }
+        return n
+    }
+
+    // MARK: Rendering helpers
+
+    /// `layers` (their own pixels: full opacity, Normal, no styles, masks or filters; a clipped
+    /// one unclipped) composited over transparency on `frame` (canvas px), linear, y-up, origin 0.
+    static func layerPixels(_ layers: [DocLayer], frame: CGRect, in doc: PhotonDocument, renderer: DocumentRenderer) -> CIImage {
+        let w = max(1, Int(frame.width.rounded())), h = max(1, Int(frame.height.rounded()))
+        let ls: [DocLayer] = layers.map { l in
+            var x = l
+            x.visible = true; x.opacity = 1; x.fill = 1; x.blend = .normal; x.styles = []; x.mask = nil; x.vectorMask = nil
+            x.clipped = false; x.blendIf = nil; x.advancedBlending = nil; x.filters = []; x.filterMask = nil
+            if var t = x.content.transform { t.x -= Double(frame.minX); t.y -= Double(frame.minY); x.content.transform = t }
+            return x
+        }
+        var d = PhotonDocument(canvas: DocCanvas(width: w, height: h, ppi: doc.canvas.ppi, colorSpace: doc.canvas.colorSpace), layers: ls)
+        d.globalLightAngle = doc.globalLightAngle; d.globalLightAltitude = doc.globalLightAltitude
+        return renderer.render(d, layers: Set(ls.map(\.id)), scale: 1).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
+    }
+
+    /// The selection as grey on `frame` (canvas px; nothing is selected off the canvas), y-up, origin 0.
+    static func selectionImage(_ sel: Mask, frame: CGRect, in doc: PhotonDocument, package: DocumentPackage) -> CIImage {
+        let W = doc.canvas.width, H = doc.canvas.height
+        let onCanvas = DocumentSelection.image(sel, width: W, height: H, rasters: DocumentSelection.rasters(package))
+        let ext = CGRect(origin: .zero, size: frame.size)
+        // canvas CI (y-up, height H) → frame CI (y-up, height frame.height)
+        let t = CGAffineTransform(translationX: -frame.minX, y: frame.height - CGFloat(H) + frame.minY)
+        return onCanvas.transformed(by: t).composited(over: CIImage(color: .black)).cropped(to: ext)
+    }
+
+    // MARK: The selection outline
+
+    /// A selection mapped by a canvas-px homography (Free Transform's map): paths exactly, anything
+    /// else re-rendered through the map into a frozen raster.
+    public static func transformedSelection(_ sel: Mask, by Hc: Matrix3, canvas: CGSize, package: DocumentPackage) throws -> Mask {
+        if DocumentSelection.isPathOnly(sel) {
+            let n = Matrix3.scale(1 / Double(max(canvas.width, 1)), 1 / Double(max(canvas.height, 1)))
+                * Hc * Matrix3.scale(Double(canvas.width), Double(canvas.height))
+            var o = sel
+            o.items = sel.items.map { item in
+                if case .path(let v) = item.shape { return MaskItem(item.op, .path(v.applying(n))) }
+                return item
+            }
+            return o
+        }
+        let r = DocumentSelection.rasterSize(canvas: canvas)
+        let kx = Double(r.width) / Double(canvas.width), ky = Double(r.height) / Double(canvas.height)
+        let grey = DocumentSelection.image(sel, width: r.width, height: r.height, rasters: DocumentSelection.rasters(package))
+        // raster px (top-left) → canvas px → mapped → raster px; corners of the raster, then CI's y-up
+        func map(_ x: Double, _ y: Double) -> CGPoint {
+            let p = Hc.map(CGPoint(x: x / kx, y: y / ky)) ?? CGPoint(x: x / kx, y: y / ky)
+            return CGPoint(x: Double(p.x) * kx, y: Double(r.height) - Double(p.y) * ky)
+        }
+        let W = Double(r.width), Hh = Double(r.height)
+        let out = grey.applyingFilter("CIPerspectiveTransform", parameters: [
+            "inputTopLeft": CIVector(cgPoint: map(0, 0)), "inputTopRight": CIVector(cgPoint: map(W, 0)),
+            "inputBottomRight": CIVector(cgPoint: map(W, Hh)), "inputBottomLeft": CIVector(cgPoint: map(0, Hh)),
+        ])
+        let ext = CGRect(x: 0, y: 0, width: r.width, height: r.height)
+        return try DocumentSelection.frozenSelection(out.composited(over: CIImage(color: .black)).cropped(to: ext), into: package)
+    }
+
+    /// A selection moved by whole canvas px (frozen rasters are re-rendered shifted).
+    public static func translatedSelection(_ sel: Mask, dx: Double, dy: Double, canvas: CGSize, package: DocumentPackage) throws -> Mask {
+        if dx == 0 && dy == 0 { return sel }
+        if let m = DocumentSelection.translated(sel, dx: dx, dy: dy, canvas: canvas) { return m }
+        return try transformedSelection(sel, by: .translate(dx, dy), canvas: canvas, package: package)
+    }
+}

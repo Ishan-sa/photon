@@ -266,8 +266,8 @@ public enum DocOperations {
             default: background = .color; c = try color(bg)
             }
             let space: DocColorSpace = try a.optString("color_space").map { s in
-                guard let v = DocColorSpace.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(s) == .orderedSame || ($0 == .displayP3 && s.lowercased() == "p3") }) else {
-                    throw AgentError.badArgument("“color_space” is sRGB or displayP3.")
+                guard let v = DocColorSpace.parse(s) else {
+                    throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB.")
                 }
                 return v
             } ?? .sRGB
