@@ -183,7 +183,7 @@ struct LayersPanelBody: View {
     private var bottomBar: some View {
         HStack(spacing: 12) {
             Spacer(minLength: 0)
-            Image(systemName: "link").foregroundStyle(.tertiary).help("Link layers (later)")
+            LinkLayersButton(doc: doc)                                                     // track 3: Link Layers
             LayerStyleFXMenu(doc: doc)
             Button {
                 doc.addMaskButton(hide: LayerClick.modifiers.contains(.option))
@@ -573,6 +573,7 @@ struct DocLayerRow: View {
             // empty space: double-click opens the Layer Style dialog (Photoshop)
             Color.clear.frame(minWidth: 2, maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                 .onTapGesture(count: 2) { emptyDoubleClick() }
+            LayerLinkIcon(doc: doc, layer: layer)                                          // track 3: linked layers
             LinkedBadge(doc: doc, layer: layer)                                            // linked agent
             if !layer.styles.isEmpty { LayerFXBadge(doc: doc, layer: layer) }
             if layer.isBackground || layer.locks.all {
@@ -885,6 +886,11 @@ struct LayerContextMenu: View {
         Button(DocumentLayerOps.clippingReleases(ids, in: doc.document) ? "Release Clipping Mask" : "Create Clipping Mask",
                action: on { doc.toggleClipping() })
             .disabled(!DocumentLayerOps.canToggleClipping(ids, in: doc.document))
+        Divider()
+        Button(doc.document.areLinked(ids) || (ids.count == 1 && l?.link != nil) ? "Unlink Layers" : "Link Layers",   // track 3
+               action: on { doc.toggleLinkLayers() })
+            .disabled(ids.count < 2 && l?.link == nil)
+        Button("Select Linked Layers", action: on { doc.selectLinkedLayers() }).disabled(l?.link == nil)
         Divider()
         Button("Copy Layer Style", action: on { doc.copyLayerStyle() })
             .disabled(l.map { $0.styles.isEmpty && $0.blendIf == nil && $0.advancedBlending == nil } ?? true)

@@ -517,7 +517,7 @@ extension DocOperations {
             }
             guard let b = d.doc.bounds(of: [l.id]) else { throw AgentError.badArgument("“\(l.name)” has no bounds to turn about.") }
             let m = CGAffineTransform(translationX: -b.midX, y: -b.midY).concatenating(linear).concatenating(CGAffineTransform(translationX: b.midX, y: b.midY))
-            d.doc.transformLayers([l.id], by: m)
+            d.doc.transformLayers(d.doc.withLinked([l.id]), by: m)   // linked layers turn with it (LayerLinks.swift)
         default:
             throw AgentError.badArgument("transform does distort x1,y1,…,x4,y4 (top-left, top-right, bottom-right, bottom-left, canvas px), skew h[,v] (degrees), perspective side,px, rotate-180, rotate-cw, rotate-ccw, flip-h, flip-v or none.")
         }

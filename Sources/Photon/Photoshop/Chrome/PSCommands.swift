@@ -243,6 +243,9 @@ struct PSMenus: Commands {
             Group {
             PSMenuItem(id: "layer.lock")
             Divider()
+            Button(doc?.linkCommandTitle ?? "Link Layers") { doc?.toggleLinkLayers() }.disabled(doc?.canLinkLayers != true)   // track 3
+            Button("Select Linked Layers") { doc?.selectLinkedLayers() }.disabled(doc?.canSelectLinkedLayers != true)
+            Divider()
             PSMenuItem(id: "layer.merge", title: doc?.mergePlan?.label ?? "Merge Down")
             PSMenuItem(id: "layer.mergeVisible")
             PSMenuItem(id: "layer.stampVisible")
