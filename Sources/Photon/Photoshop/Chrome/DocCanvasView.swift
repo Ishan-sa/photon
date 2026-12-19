@@ -642,11 +642,14 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         return true
     }
 
-    /// Photoshop's ⌘ for the Move tool, from the painting and retouching tools.
+    /// Photoshop's ⌘ for the Move tool, from the painting and retouching tools and the selection
+    /// tools (there it moves the selected pixels; not while a lasso or polygon is being drawn).
     static func commandBorrowsMove(doc: DocumentModel, session: DocumentSession, flags: NSEvent.ModifierFlags) -> Bool {
         flags.contains(.command) && !flags.contains(.control) && !doc.transformState.isActive
             && PSCursorLogic.commandBorrowsMove.contains(session.tool.rawValue)
             && CanvasTools.handler(for: session.tool, doc: doc) !== MoveToolHandler.shared
+            && !(session.tool.isSelectionTool && !doc.selectionTool.lasso.isEmpty)
+            && MagneticLassoUI.shared.traces[doc.id] == nil                 // nor while a Magnetic Lasso outline is traced
     }
 
     /// The event for the drag's tool: a borrowed Move tool doesn't see the ⌘ that borrowed it

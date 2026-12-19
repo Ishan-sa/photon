@@ -143,6 +143,9 @@ public enum PaintRaster {
         let full = CGRect(x: 0, y: 0, width: w, height: h)
         let W = CGFloat(w), H = CGFloat(h)
         for item in items {
+            // Edit ▸ Fade: the item blends over what was there before it (DocumentFade.swift)
+            let beforeFade = item.fade != nil ? ctx.makeImage() : nil
+            defer { if let f = item.fade, let beforeFade { DocumentFade.fade(ctx, before: beforeFade, f) } }
             switch item {
             case .fill(let f):
                 guard f.opacity > 0, let m = mask(f.area) else { continue }

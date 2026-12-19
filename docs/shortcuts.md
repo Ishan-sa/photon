@@ -173,7 +173,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | Space while dragging | Move a marquee or shape while drawing it |
 | ⇧-drag (painting tools) | Paint a horizontal or vertical line |
 | ⌘-click / ⌥-click (Hand tool) | Zoom in / out |
-| Hold ⌘ | Temporary Move tool from the painting tools, gradient and paint bucket (⌘⌥ drags a copy) |
+| Hold ⌘ | Temporary Move tool from the painting tools, gradient and paint bucket (⌘⌥ drags a copy); from the selection tools it moves the selected pixels |
 | No key (M group) | Single Row / Single Column Marquee (click: a 1-pixel line across the canvas) |
 | [ / ] (Magnetic Lasso) | Width −1 / +1 (Caps Lock shows it) |
 | Delete / Return / Esc (Magnetic Lasso) | Remove the last fastening point / close the outline / cancel |
@@ -203,6 +203,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌘Z | Undo |
 | ⇧⌘Z | Redo |
 | ⌥⌘Z | Toggle last state |
+| ⇧⌘F | Fade |
 | ⌘X / ⌘C / ⌘V | Cut / copy / paste |
 | ⇧⌘C | Copy merged |
 | ⇧⌘V | Paste in place |

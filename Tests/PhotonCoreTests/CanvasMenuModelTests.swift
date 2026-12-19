@@ -48,8 +48,8 @@ struct CanvasMenuModelTests {
         s.canTransform = true
         let m = CanvasMenuModel.menu(s)
         #expect(titles(m) == ["Deselect", "Select Inverse", "Feather…", "Select and Mask…", "Save Selection…", "Make Work Path", "—",
-                              "Layer via Copy", "Layer via Cut", "New Layer…", "—", "Free Transform", "—", "Fill…", "Stroke…", "—",
-                              "Last Filter", "—", "Content-Aware Fill…"])
+                              "Layer via Copy", "Layer via Cut", "New Layer…", "—", "Free Transform", "Transform Selection", "—", "Fill…", "Stroke…", "—",
+                              "Last Filter", "Fade…", "—", "Content-Aware Fill…"])
         let keys = Dictionary(uniqueKeysWithValues: m.items.filter { $0.shortcut != nil }.map { ($0.title, $0.shortcut!.symbol) })
         #expect(keys["Deselect"] == "⌘D" && keys["Select Inverse"] == "⇧⌘I" && keys["Feather…"] == "⇧F6")
         #expect(keys["Select and Mask…"] == "⌥⌘R" && keys["Layer via Copy"] == "⌘J" && keys["Layer via Cut"] == "⇧⌘J")
@@ -60,7 +60,8 @@ struct CanvasMenuModelTests {
         var none = CanvasMenuState(tool: .selection)
         none.hasLayer = true
         let n = CanvasMenuModel.menu(none)
-        #expect(titles(n) == ["Select All", "Reselect", "—", "Color Range…", "Load Selection…", "—", "New Layer…", "—", "Fill…", "—", "Last Filter"])
+        #expect(titles(n) == ["Select All", "Reselect", "—", "Color Range…", "Load Selection…", "—", "New Layer…", "—", "Fill…", "—", "Last Filter", "Fade…"])
+        #expect(item(n, "edit.fade")?.enabled == false && item(m, "select.transformSelection")?.enabled == true)
         #expect(item(n, "select.reselect")?.enabled == false && item(n, "select.all")?.shortcut?.symbol == "⌘A")
     }
 

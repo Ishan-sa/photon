@@ -1,0 +1,83 @@
+import Foundation
+import PhotonCore
+
+/// `photon-cli doc convert-profile <doc> <profile> [--intent …] [--no-bpc] [--flatten]`,
+/// `photon-cli doc assign-profile <doc> <profile>` and their MCP tools: Photoshop's Edit ▸ Convert
+/// to Profile and Edit ▸ Assign Profile on a Compose document. Profiles: sRGB, displayP3,
+/// adobeRGB, proPhotoRGB. No profile: shows the document's.
+enum DocProfileTools {
+    private static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
+        var o = extra
+        o["type"] = type
+        o["description"] = .string(description)
+        return .object(o)
+    }
+
+    static let names = DocColorSpace.allCases.map(\.rawValue)
+    static let profile = prop("string", "sRGB, displayP3, adobeRGB or proPhotoRGB (Photoshop's names work too: “Adobe RGB (1998)”, “ProPhoto RGB”…).")
+
+    static let all: [Tool] = [
+        Tool(name: "photon_doc_convert_profile", command: "doc convert-profile",
+             summary: "Converts a document to another RGB profile, as Photoshop's Edit ▸ Convert to Profile: the document's numbers are rewritten in the new profile and its look stays (colours outside a smaller gamut clip; image layers keep their own colours, as smart objects do). intent: perceptual, saturation, relative (default) or absolute — for these matrix profiles perceptual and saturation give the relative result and absolute is treated as relative; black_point_compensation (default on) changes nothing between them. flatten: Flatten Image to Preserve Appearance first. No profile: shows the document's.",
+             properties: [
+                "doc": DocTools.doc, "profile": profile,
+                "intent": prop("string", "perceptual, saturation, relative (default) or absolute."),
+                "black_point_compensation": prop("boolean", "Use Black Point Compensation (default true)."),
+                "flatten": prop("boolean", "Flatten Image to Preserve Appearance."),
+             ], required: ["doc"], positionals: ["doc", "profile"], aliases: ["bpc": "black_point_compensation"], run: convert),
+        Tool(name: "photon_doc_assign_profile", command: "doc assign-profile",
+             summary: "Assigns a document another RGB profile, as Photoshop's Edit ▸ Assign Profile: its numbers stay and are read in the new profile, so its look changes (pixel layers are re-tagged; text, shape, fill, paint and layer style colours and image layers are re-read). No profile: shows the document's.",
+             properties: ["doc": DocTools.doc, "profile": profile],
+             required: ["doc"], positionals: ["doc", "profile"], aliases: [:], run: assign),
+    ]
+
+    static func parse(_ s: String) throws -> DocColorSpace {
+        guard let p = DocColorSpace.parse(s) else {
+            throw AgentError.badArgument("“\(s)” isn't a profile Photon has: \(names.joined(separator: ", ")).")
+        }
+        return p
+    }
+
+    static func describe(_ p: DocColorSpace) -> JSON {
+        ["profile": .string(p.rawValue), "name": .string(p.profileName)]
+    }
+
+    static func convert(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        let before = d.doc.canvas.colorSpace
+        var o: [String: JSON] = ["before": describe(before)]
+        if let s = try a.optString("profile") {
+            let p = try parse(s)
+            let intent = try a.optString("intent").map { s -> RenderingIntent in
+                guard let i = RenderingIntent.parse(s) else { throw AgentError.badArgument("“\(s)”: intent is perceptual, saturation, relative or absolute.") }
+                return i
+            } ?? .relativeColorimetric
+            let bpc = a.has("black_point_compensation") ? try a.bool("black_point_compensation") : true
+            let flatten = try a.bool("flatten")
+            do {
+                try DocumentColorProfile.convert(&d.doc, to: p, intent: intent, blackPointCompensation: bpc, flatten: flatten,
+                                                 renderer: DocumentRenderer(package: d.package))
+            } catch { throw AgentError.badArgument(error.localizedDescription) }
+            try DocOperations.save(d)
+            o["intent"] = .string(intent.rawValue)
+            o["blackPointCompensation"] = .bool(bpc)
+            o["flattened"] = .bool(flatten)
+        }
+        o["after"] = describe(d.doc.canvas.colorSpace)
+        return try DocOperations.result(d, o)
+    }
+
+    static func assign(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        var o: [String: JSON] = ["before": describe(d.doc.canvas.colorSpace)]
+        if let s = try a.optString("profile") {
+            let p = try parse(s)
+            do { try DocumentColorProfile.assign(&d.doc, to: p, package: d.package) } catch {
+                throw AgentError.badArgument(error.localizedDescription)
+            }
+            try DocOperations.save(d)
+        }
+        o["after"] = describe(d.doc.canvas.colorSpace)
+        return try DocOperations.result(d, o)
+    }
+}

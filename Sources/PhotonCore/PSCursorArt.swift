@@ -118,9 +118,9 @@ public enum PSCursorLogic {
                                                   "remove", "cloneStamp", "dodge", "burn", "sponge",
                                                   "blur", "sharpen", "smudge", "mixerBrush"]
     /// Tools that lend ⌘ to the Move tool, as in Photoshop: hold ⌘ and the cursor and a drag are
-    /// the Move tool's (⌘⌥ duplicates). The selection tools also do it in Photoshop but move the
-    /// selected pixels there, and Photon's Move tool moves layers, so they keep ⌘ to themselves.
-    public static let commandBorrowsMove: Set<String> = brushTools.union(["gradient", "paintBucket"])
+    /// the Move tool's (⌘⌥ duplicates). With the selection tools that moves the selected pixels
+    /// (a drag inside the selection), as the Move tool does with a selection.
+    public static let commandBorrowsMove: Set<String> = brushTools.union(["gradient", "paintBucket"]).union(selectionTools)
     /// Tools whose cursor Photoshop leaves alone with Caps Lock.
     public static let capsLockExempt: Set<String> = ["rectMarquee", "ellipseMarquee", "singleRowMarquee", "singleColumnMarquee", "move", "artboard", "type", "verticalType",
                                                       "pathSelection", "directSelection", "hand", "zoom", "rotateView",
