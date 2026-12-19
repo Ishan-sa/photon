@@ -64,7 +64,7 @@ public enum PuppetRender {
     }
 
     /// The map for a puppet (cached with the solve).
-    public static func map(_ w: PuppetWarp, longSide: Int = 768) -> Map {
+    public static func map(_ w: PuppetWarp, longSide: Int = 1536) -> Map {
         PuppetMapCache.shared.map(w, longSide: longSide)
     }
 

@@ -49,8 +49,17 @@ import SwiftUI
     }
 }
 
+/// The open Puppet Warps by document, observed (the options bar and canvas follow them).
+@MainActor @Observable final class PuppetWarpRegistry {
+    static let shared = PuppetWarpRegistry()
+    var sessions: [UUID: PuppetWarpSession] = [:]
+}
+
 @MainActor enum PuppetWarpWorkspace {
-    private static var sessions: [UUID: PuppetWarpSession] = [:]
+    private static var sessions: [UUID: PuppetWarpSession] {
+        get { PuppetWarpRegistry.shared.sessions }
+        set { PuppetWarpRegistry.shared.sessions = newValue }
+    }
 
     static func session(_ doc: DocumentModel) -> PuppetWarpSession? { sessions[doc.id] }
     static func isActive(_ doc: DocumentModel) -> Bool { sessions[doc.id] != nil }

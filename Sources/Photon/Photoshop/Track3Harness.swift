@@ -56,6 +56,7 @@ extension PSHarness {
             } else { print("t3-rasterize: unknown kind", k) }
         }
         await track3Shapes(a, session: session)
+        await track3Warps(a, session: session)
     }
 }
 
@@ -104,6 +105,132 @@ extension PSHarness {
                 print("t3-shape-drag:", session.tool.rawValue, l.name, "live:", s.live.map(ShapeGeometry.label) ?? "none",
                       "bounds:", Int(b.minX), Int(b.minY), Int(b.width), Int(b.height))
             }
+        }
+    }
+}
+
+// MARK: - Split Warp and Puppet Warp
+
+extension PSHarness {
+    /// In the order given (canvas px):
+    ///   --t3-split crosswise|vertical|horizontal:x,y   split the warp there (enters Warp)
+    ///   --t3-warp-grid NxM | default · --t3-remove-split x,y · --t3-warp-alt-click x,y
+    ///   --t3-warp-drag x1,y1,x2,y2   a drag in Warp mode (a point, or the surface)
+    ///   (the warp commits at the end unless --ps-tx-keep)
+    ///   --t3-puppet   Edit ▸ Puppet Warp on the active layer
+    ///   --t3-puppet-mode rigid|normal|distort · --t3-puppet-density fewer|normal|more · --t3-puppet-expansion px
+    ///   --t3-pin x,y   click: add a pin · --t3-pin-drag x1,y1,x2,y2   drag (a pin, or a new one)
+    ///   --t3-pin-alt-click x,y (deletes a pin) · --t3-pin-rotate x,y,deg (⌥-drag near the pin at x,y)
+    ///   --t3-pin-depth up|down · --t3-pin-fixed deg|auto · --t3-pin-remove-all
+    ///   --t3-puppet-key return|esc|delete|h   (commits at the end unless --t3-puppet-keep)
+    static func track3Warps(_ a: [String], session: DocumentSession) async {
+        guard let doc = session.active, a.contains(where: { $0.hasPrefix("--t3-split") || $0.hasPrefix("--t3-warp") || $0.hasPrefix("--t3-remove-split") || $0.hasPrefix("--t3-puppet") || $0.hasPrefix("--t3-pin") }) else { return }
+        for _ in 0..<40 where doc.viewSize.width == 0 { try? await Task.sleep(for: .milliseconds(100)) }
+        if doc.viewScale <= 0 { doc.viewScale = 0.5 }
+        func nums(_ v: String) -> [Double] { v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) } }
+        func ev(_ x: Double, _ y: Double, _ m: NSEvent.ModifierFlags = []) -> CanvasEvent {
+            CanvasEvent(point: CGPoint(x: x, y: y), viewPoint: doc.mapping.toView(CGPoint(x: x, y: y)), modifiers: m)
+        }
+        func key(_ code: UInt16, _ h: CanvasToolHandler) {
+            if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                        characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code) {
+                _ = h.key(e, doc: doc, session: session)
+            }
+        }
+        func dragWith(_ h: CanvasToolHandler, _ n: [Double], _ m: NSEvent.ModifierFlags = []) {
+            h.down(ev(n[0], n[1], m), doc: doc, session: session)
+            for i in 1...8 {
+                let t = Double(i) / 8
+                h.drag(ev(n[0] + (n[2] - n[0]) * t, n[1] + (n[3] - n[1]) * t, m), doc: doc, session: session)
+            }
+            h.up(ev(n[2], n[3], m), doc: doc, session: session)
+        }
+        var warped = false
+        for (i, arg) in a.enumerated() where i + 1 < a.count {
+            let v = a[i + 1]
+            switch arg {
+            case "--t3-split":
+                let p = v.split(separator: ":").map(String.init)
+                guard p.count == 2, let k = WarpSplitKind(rawValue: p[0]) else { continue }
+                let n = nums(p[1]); guard n.count == 2 else { continue }
+                doc.splitWarp(k, at: CGPoint(x: n[0], y: n[1])); warped = true
+            case "--t3-warp-grid":
+                if v == "default" { doc.setWarpGrid(columns: 1, rows: 1) } else {
+                    let n = v.lowercased().split(separator: "x").compactMap { Int($0) }
+                    if n.count == 2 { doc.setWarpGrid(columns: n[0], rows: n[1]) }
+                }
+                warped = true
+            case "--t3-remove-split":
+                let n = nums(v); if n.count == 2 { doc.removeWarpSplit(at: CGPoint(x: n[0], y: n[1])) }
+            case "--t3-warp-alt-click":
+                let n = nums(v); guard n.count == 2 else { continue }
+                if doc.transformState.session?.mode != .warp { doc.beginWarp() }
+                TransformToolHandler.shared.down(ev(n[0], n[1], .option), doc: doc, session: session)
+                TransformToolHandler.shared.up(ev(n[0], n[1], .option), doc: doc, session: session)
+                doc.applyTransformBox(); warped = true
+            case "--t3-warp-drag":
+                let n = nums(v); guard n.count == 4 else { continue }
+                if doc.transformState.session?.mode != .warp { doc.beginWarp() }
+                dragWith(TransformToolHandler.shared, n); warped = true
+            case "--t3-puppet":
+                break
+            default:
+                break
+            }
+        }
+        if warped, let w = doc.transformState.session?.warp {
+            print("t3-warp:", w.summary, "grid:", doc.warpGridLabel)
+        }
+        if warped, doc.transformState.session?.mode == .warp, !a.contains("--ps-tx-keep") {
+            doc.commitTransform()
+            print("t3-warp: committed", doc.activeLayer?.content.effectiveWarp?.summary ?? "none", "history:", doc.historyLabels.suffix(2))
+        }
+        // Puppet Warp
+        guard a.contains("--t3-puppet") else { return }
+        PuppetWarpWorkspace.begin(doc)
+        guard let s = PuppetWarpWorkspace.session(doc) else { print("t3-puppet: can't start on", doc.activeLayer?.name ?? "-"); return }
+        let h = PuppetToolHandler.shared
+        for (i, arg) in a.enumerated() where i + 1 < a.count {
+            let v = a[i + 1]
+            switch arg {
+            case "--t3-puppet-mode": if let m = PuppetMode(rawValue: v) { PuppetWarpWorkspace.change(doc) { $0.warp.mode = m } }
+            case "--t3-puppet-density": if let d = PuppetDensity(rawValue: v) { PuppetWarpWorkspace.change(doc) { $0.warp.density = d } }
+            case "--t3-puppet-expansion": if let x = Double(v) { PuppetWarpWorkspace.change(doc) { $0.warp.expansion = x } }
+            case "--t3-pin":
+                let n = nums(v); guard n.count == 2 else { continue }
+                h.down(ev(n[0], n[1]), doc: doc, session: session); h.up(ev(n[0], n[1]), doc: doc, session: session)
+            case "--t3-pin-drag":
+                let n = nums(v); if n.count == 4 { dragWith(h, n) }
+            case "--t3-pin-alt-click":
+                let n = nums(v); guard n.count == 2 else { continue }
+                h.down(ev(n[0], n[1], .option), doc: doc, session: session); h.up(ev(n[0], n[1], .option), doc: doc, session: session)
+            case "--t3-pin-rotate":
+                let n = nums(v); guard n.count == 3 else { continue }
+                // ⌥-drag on a circle around the pin, 2.5 handle radii out, through `deg`
+                let r = handleRadius(doc) * 2.5
+                let a0 = 0.0, a1 = n[2] * .pi / 180
+                let pts = (0...8).map { k -> CGPoint in
+                    let t = a0 + (a1 - a0) * Double(k) / 8
+                    return CGPoint(x: n[0] + r * cos(t), y: n[1] + r * sin(t))
+                }
+                h.down(ev(pts[0].x, pts[0].y, .option), doc: doc, session: session)
+                for p in pts.dropFirst() { h.drag(ev(p.x, p.y, .option), doc: doc, session: session) }
+                h.up(ev(pts.last!.x, pts.last!.y, .option), doc: doc, session: session)
+            case "--t3-pin-depth": PuppetWarpWorkspace.pinDepth(doc, forward: v == "up")
+            case "--t3-pin-fixed": PuppetWarpWorkspace.setRotate(doc, fixed: v == "auto" ? nil : Double(v))
+            case "--t3-puppet-key":
+                let codes: [String: UInt16] = ["return": 36, "esc": 53, "delete": 51, "h": 4]
+                if let c = codes[v] { key(c, h) }
+            default: break
+            }
+        }
+        if a.contains("--t3-pin-remove-all") { PuppetWarpWorkspace.removeAllPins(doc) }
+        print("t3-puppet:", s.warp.summary, "pins:", s.warp.pins.map { p in
+            "\(Int(p.rest.x)),\(Int(p.rest.y))→\(Int(p.at.x)),\(Int(p.at.y))" + (p.depth != 0 ? " d\(p.depth)" : "") + (p.angle.map { " \(Int($0))°" } ?? "")
+        }, "selected:", s.selected.count, "mesh:", s.warp.mesh.triangles.count, "triangles")
+        if PuppetWarpWorkspace.isActive(doc), !a.contains("--t3-puppet-keep") { PuppetWarpWorkspace.commit(doc) }
+        if let l = doc.activeLayer {
+            print("t3-puppet: layer", l.name, l.kindLabel, "filters:", l.filters.map { $0.kind.label + " " + $0.summary }, "history:", doc.historyLabels.suffix(2))
         }
     }
 }
