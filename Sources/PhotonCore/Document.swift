@@ -64,10 +64,38 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// A document's RGB profile (Photoshop's document profile). Colours inside the compositor are
+/// absolute (Core Image's working space), so the profile is what the document's numbers are
+/// written in: export, PSD, the Info panel, the status bar. See DocumentColorProfile.swift for
+/// Edit ▸ Convert to Profile / Assign Profile.
 public enum DocColorSpace: String, Codable, CaseIterable, Sendable {
-    case sRGB, displayP3
-    public var label: String { self == .sRGB ? "sRGB" : "Display P3" }
-    public var cgSpace: CGColorSpace { CGColorSpace(name: self == .sRGB ? CGColorSpace.sRGB : CGColorSpace.displayP3)! }
+    case sRGB, displayP3, adobeRGB, proPhotoRGB
+    /// Short name (status bar "Display P3/8", New Document).
+    public var label: String {
+        switch self {
+        case .sRGB: "sRGB"
+        case .displayP3: "Display P3"
+        case .adobeRGB: "Adobe RGB (1998)"
+        case .proPhotoRGB: "ProPhoto RGB"
+        }
+    }
+    /// The profile's name as Photoshop's profile menus show it.
+    public var profileName: String {
+        switch self {
+        case .sRGB: "sRGB IEC61966-2.1"
+        case .displayP3: "Display P3"
+        case .adobeRGB: "Adobe RGB (1998)"
+        case .proPhotoRGB: "ProPhoto RGB"
+        }
+    }
+    public var cgSpace: CGColorSpace {
+        switch self {
+        case .sRGB: CGColorSpace(name: CGColorSpace.sRGB)!
+        case .displayP3: CGColorSpace(name: CGColorSpace.displayP3)!
+        case .adobeRGB: CGColorSpace(name: CGColorSpace.adobeRGB1998)!
+        case .proPhotoRGB: CGColorSpace(name: CGColorSpace.rommrgb)!     // ProPhoto RGB is ROMM RGB
+        }
+    }
 }
 
 public struct DocGuide: Codable, Equatable, Hashable, Sendable {
@@ -336,6 +364,9 @@ public struct ImageContent: Codable, Equatable, Sendable {
     /// The linked file's (or a nested document's) modification date when the layer last read it;
     /// a newer file on disk updates the layer.
     public var linkedModified: Date?
+    /// Edit ▸ Assign Profile on the document: the photo's numbers re-read in another profile, in
+    /// order (oldest first). nil = none. See DocumentColorProfile.swift.
+    public var reinterpret: [ColorReinterpretation]?
 
     public init(assetID: String, originalName: String? = nil, settings: EditSettings = EditSettings(),
                 pixelWidth: Int, pixelHeight: Int, transform: LayerTransform) {

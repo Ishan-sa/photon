@@ -42,6 +42,7 @@ import PhotonCore
         await shortcuts(a, session: s)
         await contextMenus(a, session: s)              // canvas right-click menus (Chrome/CanvasContextMenuHarness.swift)
         await cursors(a, session: s)                   // canvas cursors (Chrome/PSCursorsHarness.swift)
+        await pixels(a, session: s)                    // profiles, moving selected pixels, Transform Selection, Fade (Color/PixelsHarness.swift)
         if let d = s.active {
             print("ps-doc:", d.title, "\(d.document.canvas.width)x\(d.document.canvas.height)",
                   "layers:", d.document.allLayers.map { "\($0.name)[\($0.kindLabel)]" },

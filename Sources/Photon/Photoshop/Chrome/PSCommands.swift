@@ -118,6 +118,10 @@ struct PSCommands: Commands {
             }
             .disabled(doc == nil)
             Divider()
+            // pixels & colour agent: Edit ▸ Assign Profile… / Convert to Profile…
+            Button("Assign Profile…") { if let d = doc { ProfileDialogs.presentAssign(d) } }.disabled(doc == nil)
+            Button("Convert to Profile…") { if let d = doc { ProfileDialogs.presentConvert(d) } }.disabled(doc == nil)
+            Divider()
             PSMenuItem(id: "edit.keyboardShortcuts")
         }
     }

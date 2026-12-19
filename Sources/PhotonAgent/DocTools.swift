@@ -33,7 +33,7 @@ enum DocTools {
                 "width": prop("integer", "Canvas width, px."), "height": prop("integer", "Canvas height, px."),
                 "background": prop("string", "white (default), black, transparent or #rrggbb."),
                 "ppi": prop("number", "Resolution (default 300)."), "preset": prop("string", "A document preset by name."),
-                "color_space": prop("string", "sRGB (default) or displayP3.", ["enum": ["sRGB", "displayP3"]]),
+                "color_space": prop("string", "sRGB (default), displayP3, adobeRGB or proPhotoRGB.", ["enum": ["sRGB", "displayP3", "adobeRGB", "proPhotoRGB"]]),
                 "from": prop("string", "A photo to open as a document (its edits apply; the photo becomes the Background)."),
                 "replace": prop("boolean", "Start over if the document exists (the old one goes to the Trash)."),
              ], required: [], positionals: ["doc"], aliases: [:], run: DocOperations.new),

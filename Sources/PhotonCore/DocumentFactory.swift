@@ -71,11 +71,13 @@ public enum DocumentFactory {
         return PhotonDocument(canvas: canvas, layers: [layer], source: VirtualCopy.master(of: photo).path)
     }
 
-    /// The working space for a document made from a photo: Display P3 (the widest Photon has)
-    /// for a RAW or a wide-gamut file, so colours the camera caught aren't clipped to sRGB the
-    /// way an sRGB document would; sRGB for an ordinary sRGB file.
+    /// The working space for a document made from a photo: Display P3 for a RAW, so colours the
+    /// camera caught aren't clipped to sRGB the way an sRGB document would; the file's own profile
+    /// when it is one Photon has (sRGB, Display P3, Adobe RGB, ProPhoto RGB); Display P3 for any
+    /// other wide-gamut file; else sRGB.
     static func colorSpace(for src: SourceImage) -> DocColorSpace {
         if src.asShotWhiteBalance != nil { return .displayP3 }            // RAW
+        if let p = DocColorSpace.matching(src.colorSpace) { return p }    // its own profile when Photon has it
         return src.colorSpace.isWideGamutRGB ? .displayP3 : .sRGB
     }
 
