@@ -71,6 +71,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌘[ / ⌘] | Rotate left / right |
 | ⇧⌘I | Import |
 | Delete | Remove photo |
+| Photo drag (Grid / filmstrip) | Custom order: the sort becomes User Order |
 
 ### Develop
 | Keys | Action |
@@ -79,10 +80,14 @@ Keys in Photos never fire in Compose, and vice versa.
 | Y | Before/after left-right |
 | ⌥Y | Before/after top-bottom |
 | ⇧Y | Before/after split screen |
+| ⌥⇧⌘← / ⌥⇧⌘→ | Copy After's settings to Before / Before's to After |
+| ⌥⇧⌘↑ | Swap Before and After settings |
 | J | Clipping indicators |
 | ⌥-drag slider | Clipping preview (Exposure, Whites, Blacks, sharpening, masking) |
 | Double-click slider name | Reset slider |
 | ⇧-double-click slider | Auto value (Whites/Blacks) |
+| Tab / ⇧Tab (after clicking a value) | Type into the next / previous slider's value |
+| ↑ / ↓ (after clicking a value) | Step the value (⇧ for ten steps) |
 | . / , | Next / previous Basic slider |
 | = / − (⇧ for larger) | Increase / decrease the selected slider |
 | V | Convert to black and white |
@@ -106,6 +111,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⇧T | Guided Upright |
 | Q | Remove / spot healing |
 | H | Hide/show spot pins |
+| Pin click / drag (masking) | Select that mask / move it (right-click: Duplicate, Invert, Delete…) |
 | ⇧W | Masking panel |
 | K | Brush mask |
 | M | Linear gradient mask |
@@ -355,14 +361,20 @@ Keys in Photos never fire in Compose, and vice versa.
 ### Free Transform
 | Keys | Action |
 |---|---|
-| Return / Enter | Commit |
-| Esc | Cancel |
+| Return / Enter | Commit (Free Transform, Puppet Warp) |
+| Esc | Cancel (Free Transform, Puppet Warp) |
 | ⇧-drag handle | Free (non-proportional) scale |
 | ⌥-drag | From the centre |
 | ⌘-drag corner | Distort |
 | ⇧⌘-drag side | Skew |
 | ⌥⇧⌘-drag corner | Perspective |
 | ⇧-rotate | 15° steps |
+| ⌥-click (Warp) | Split Warp at the point (crosswise, or across a split line) |
+| ⌥-click pin | Puppet Warp: delete the pin |
+| ⌥-drag near a pin | Puppet Warp: rotate the pin (Rotate becomes Fixed) |
+| ⇧-click pin | Puppet Warp: select several pins |
+| Delete (Puppet Warp) | Puppet Warp: delete the selected pins |
+| H (Puppet Warp) | Puppet Warp: hide / show the mesh |
 
 ### Move tool
 | Keys | Action |

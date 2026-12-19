@@ -131,6 +131,10 @@ struct LiveShapeProperties: View {
             }
         case .ellipse:
             Text("Ellipse: drag W and H above.").font(.caption).foregroundStyle(.secondary)
+        case .triangle(let w, let h, let corner):                                       // track 3: Photoshop 2021's Triangle
+            field("Corner Radius:", corner, range: 0...max(min(w, h) / 2, 0), width: 44) { x, v in
+                ShapeGeometry.setLive(.triangle(width: w, height: h, cornerRadius: v), on: &x)
+            }
         case .polygon(let radius, let sides, let star, let corner):
             HStack(spacing: 8) {
                 field("Sides:", Double(sides), range: 3...100, suffix: "", width: 34) { x, v in

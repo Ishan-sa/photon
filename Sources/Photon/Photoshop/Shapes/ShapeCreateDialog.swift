@@ -11,6 +11,7 @@ import PhotonCore
     /// Asks for the sizes; the shape's top-left (or centre, with From Center; a polygon's centre;
     /// a line's start) is the click. Nil when cancelled.
     static func run(_ tool: PSTool, at p: CGPoint) -> ShapeDraft? {
+        if tool == .triangle || tool == .customShape { return CustomShapeTool.createDialog(tool, at: p) }   // track 3
         let o = ShapeOptions.shared
         let name = ShapeToolHandler.baseName(tool)
         let fields: [(key: String, label: String, value: Double)] = switch tool {

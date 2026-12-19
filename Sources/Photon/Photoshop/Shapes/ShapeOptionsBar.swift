@@ -12,7 +12,7 @@ import SwiftUI
     static func install() {
         guard !done else { return }
         done = true
-        for t in [PSTool.rectangle, .ellipse, .polygon, .line] {
+        for t in [PSTool.rectangle, .ellipse, .polygon, .line, .triangle, .customShape] {
             PSOptionsBar.register(t) { s, d in AnyView(ShapeOptionsBarView(session: s, doc: d)) }
         }
     }
@@ -129,6 +129,8 @@ struct ShapeOptionsBarView: View {
             }
             .menuStyle(.borderlessButton).fixedSize()
             Text("⇧ snaps to 45°").foregroundStyle(.secondary).lineLimit(1)
+        case .triangle, .customShape:
+            CustomShapeToolOptions(tool: tool)                                       // track 3: Shapes/CustomShapeTool.swift
         default:
             Text("⇧ for a circle, ⌥ from the centre. Click for exact sizes.").foregroundStyle(.secondary).lineLimit(1)
         }

@@ -316,7 +316,7 @@ public enum DocOperations {
         let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape", "pattern"]
             .filter { a.has($0) && (a.raw[$0]?.bool != false) && !($0 == "fill" && a.has("shape")) }
         guard kinds.count == 1 else {
-            throw AgentError.badArgument(kinds.isEmpty ? "Say what to add: image <file>, adjustment <kind>, fill <#hex>, paint, group, text \"…\" or shape rect|ellipse|polygon|line:x,y,w,h."
+            throw AgentError.badArgument(kinds.isEmpty ? "Say what to add: image <file>, adjustment <kind>, fill <#hex>, paint, group, text \"…\" or shape rect|ellipse|triangle|polygon|line:x,y,w,h."
                                                        : "Add one kind at a time (got \(kinds.joined(separator: ", "))).")
         }
         var layer: DocLayer

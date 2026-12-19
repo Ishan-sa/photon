@@ -47,6 +47,8 @@ struct FreeTransformSession {
     var mode: TransformMode = .free
     /// Warp (one layer only): the warp being edited, set when Warp mode starts (see WarpTool.swift).
     var warp: LayerWarp?
+    /// Split Warp: the options bar's split button that's armed (the next click on the warp splits there).
+    var warpSplit: WarpSplitKind?
     /// The document before, for Esc.
     var before: PhotonDocument
     var drag: Drag?
@@ -60,8 +62,8 @@ struct FreeTransformSession {
         case perspective(corner: Int, from: CGPoint, local: [CGPoint])
         case reference(from: CGPoint, start: CGPoint)
         // Warp: a control point (a corner carries its handles), the surface at (u, v), a preset's bend handle
-        case warpPoint(Int, from: CGPoint, start: WarpPatch)
-        case warpSurface(u: Double, v: Double, from: CGPoint, start: WarpPatch)
+        case warpPoint(Int, from: CGPoint, start: WarpMesh)
+        case warpSurface(u: Double, v: Double, from: CGPoint, start: WarpMesh)
         case warpBend(from: CGPoint, start: LayerWarp)
     }
 

@@ -33,6 +33,10 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
         else if isRAW { s += " (RAW)" }
         return s
     }
+    /// The file name as Lightroom shows a RAW with its JPEG sidecar: "DSC09305.ARW + JPG".
+    public var fileNameWithPartner: String {
+        master.lastPathComponent + (companion.map { " + " + $0.pathExtension.uppercased() } ?? "")
+    }
     /// "Copy 1" for a virtual copy.
     public var copyLabel: String? { copyIndex.map { "Copy \($0)" } }
     public init(master: URL, companion: URL? = nil, copyIndex: Int? = nil) {
@@ -108,8 +112,11 @@ public enum PhotoScanner {
     }
 
     /// The photos in `folder`. With `virtualCopies`, each photo's virtual copies follow it.
-    /// `.photon` packages are skipped, and nothing inside one is ever listed.
-    public static func scan(_ folder: URL, virtualCopies: Bool = false) throws -> [PhotoItem] {
+    /// `.photon` packages are skipped, and nothing inside one is ever listed. A JPEG (or other
+    /// raster) with a RAW's name is that RAW's partner unless `separateJPEGs` (Lightroom's
+    /// "Treat JPEG files next to raw files as separate photos", off by default).
+    public static func scan(_ folder: URL, virtualCopies: Bool = false,
+                            separateJPEGs: Bool = LibraryPreferences.separateJPEGs) throws -> [PhotoItem] {
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
         if isInsidePackage(folder) { return [] }
         var raws: [String: URL] = [:]
@@ -131,7 +138,7 @@ public enum PhotoScanner {
             // pick one companion; every other raster with that name is its own photo
             let rank = { (u: URL) in companionPreference.firstIndex(of: u.pathExtension.lowercased()) ?? 99 }
             list.sort { rank($0) < rank($1) }
-            let companion = list.first.flatMap { rawExtensions.contains($0.pathExtension.lowercased()) ? nil : $0 }
+            let companion = separateJPEGs ? nil : list.first.flatMap { rawExtensions.contains($0.pathExtension.lowercased()) ? nil : $0 }
             if let companion { list.removeAll { $0 == companion } }
             items.append(PhotoItem(master: raw, companion: companion))
             for extra in list {

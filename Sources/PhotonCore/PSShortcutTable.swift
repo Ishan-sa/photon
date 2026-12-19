@@ -192,7 +192,8 @@ public enum PSShortcutTable {
         tool("pen", "p", "Pen / Freeform Pen", row: "P", .works, "Curvature Pen doesn't exist."),
         tool("type", "t", "Horizontal / Vertical Type", row: "T", .works, "Type Mask tools don't exist."),
         tool("pathSelect", "a", "Path Selection / Direct Selection", row: "A"),
-        tool("shape", "u", "Rectangle / Ellipse / Polygon / Line", row: "U", .works, "Triangle and Custom Shape don't exist."),
+        tool("shape", "u", "Rectangle / Ellipse / Triangle / Polygon / Line / Custom Shape", row: "U", .new,
+             "Triangle (Photoshop 2021's, a live shape with a corner radius) and Custom Shape (Photon's own built-in shapes plus those made with Edit ▸ Define Custom Shape…) are new; ⇧U cycles all six."),
         tool("hand", "h", "Hand Tool", row: "H"),
         tool("rotateView", "r", "Rotate View Tool", row: "R", .fixed, "R after H kept the Hand (they share a tool-bar group); now R always picks Rotate View."),
         tool("zoom", "z", "Zoom Tool", row: "Z"),
@@ -461,6 +462,18 @@ public enum PSShortcutTable {
         gesture("transform.skew", "Free Transform", "Skew", "⇧⌘-drag side"),
         gesture("transform.perspective", "Free Transform", "Perspective", "⌥⇧⌘-drag corner"),
         gesture("transform.rotate15", "Free Transform", "Rotate in 15° Steps", "⇧-rotate"),
+        // track 3: Split Warp and Puppet Warp
+        gesture("transform.splitWarp", "Free Transform", "Split Warp at a Point", "⌥-click (Warp)", .new,
+                "Splits the warp crosswise where clicked, or across a split line when the click is on one; the options bar's Split buttons arm a split for the next click, and the canvas menu's Split Warp items split where it was opened."),
+        e("puppet.commit", "Free Transform", "Commit Puppet Warp", ["return"], row: "Return / Enter", dispatched: false, context: "Puppet Warp", .new),
+        e("puppet.cancel", "Free Transform", "Cancel Puppet Warp", ["esc"], row: "Esc", dispatched: false, context: "Puppet Warp", .new),
+        gesture("puppet.deletePin", "Free Transform", "Puppet Warp: Delete Pin", "⌥-click pin", .new),
+        gesture("puppet.rotatePin", "Free Transform", "Puppet Warp: Rotate Pin", "⌥-drag near a pin", .new,
+                "Turns the mesh around the pin and sets its Rotate to Fixed (⇧ snaps to 15°); the ring shows the angle."),
+        gesture("puppet.selectPins", "Free Transform", "Puppet Warp: Select Several Pins", "⇧-click pin", .new),
+        e("puppet.deletePins", "Free Transform", "Puppet Warp: Delete Selected Pins", ["delete"], row: "Delete (Puppet Warp)", dispatched: false,
+          context: "Puppet Warp", .new),
+        e("puppet.hideMesh", "Free Transform", "Puppet Warp: Hide / Show Mesh", ["h"], row: "H (Puppet Warp)", dispatched: false, context: "Puppet Warp", .new),
     ]
 
     static let move: [PSShortcut] = [

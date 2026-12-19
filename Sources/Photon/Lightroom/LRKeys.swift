@@ -144,6 +144,9 @@ import PhotonCore
         case .removePhoto: m.confirmRemovePhotos()
         // develop
         case .beforeAfter: m.toggleBefore()
+        case .copyAfterToBefore: m.copyAfterToBefore()
+        case .copyBeforeToAfter: m.copyBeforeToAfter()
+        case .swapBeforeAfter: m.swapBeforeAndAfter()
         case .beforeAfterLeftRight: m.beforeAfter(split: false, leftRight: true)
         case .beforeAfterTopBottom: m.beforeAfter(split: false, leftRight: false)
         case .beforeAfterSplit: m.beforeAfter(split: true, leftRight: true)

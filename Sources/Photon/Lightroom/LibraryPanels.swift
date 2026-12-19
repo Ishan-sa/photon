@@ -14,6 +14,7 @@ struct LibraryDock: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 10) {
                 if side == .left {
+                    NavigatorPanel(model: model)
                     CatalogPanel(model: model)
                     FolderPanel(model: model)
                 } else {
@@ -123,7 +124,8 @@ private struct MetadataPanel: View {
         PanelSection(title: "Metadata") {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
                 line("File Name", info.fileName)
-                if let c = item.companion { line("Partner", "\(c.lastPathComponent) (\(item.partnerKind ?? "")), not edited") }
+                let extras = model.sidecarFiles(item)
+                if !extras.isEmpty { line("Sidecar Files", extras.joined(separator: ", ")) }
                 if let c = item.copyLabel { line("Copy Name", c) }
                 line("Folder", item.master.deletingLastPathComponent().lastPathComponent)
                 line("Rating", m.rating == 0 ? "–" : String(repeating: "★", count: m.rating))

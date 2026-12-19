@@ -151,6 +151,10 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     public var filters: [SmartFilter] = []
     /// The Smart Filters' mask (where the filters show); nil = everywhere.
     public var filterMask: LayerMask?
+    /// Layer ▸ Link Layers: layers with the same id move and transform together (LayerLinks.swift).
+    public var link: UUID?
+    /// ⇧-click on the link icon: the link is off for this layer until ⇧-clicked again.
+    public var linkDisabled = false
     public var content: LayerContent
 
     public init(_ content: LayerContent, name: String? = nil) {
@@ -178,6 +182,8 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
         advancedBlending = (try? c.decodeIfPresent(AdvancedBlending.self, forKey: .advancedBlending)).flatMap { $0.isDefault ? nil : $0 }
         filters = (try? c.decodeIfPresent(LossyArray<SmartFilter>.self, forKey: .filters))?.values ?? []
         filterMask = try? c.decodeIfPresent(LayerMask.self, forKey: .filterMask)
+        link = try? c.decodeIfPresent(UUID.self, forKey: .link)
+        linkDisabled = (try? c.decodeIfPresent(Bool.self, forKey: .linkDisabled)) ?? false
     }
 
     public var isGroup: Bool { if case .group = content { return true }; return false }
@@ -820,6 +826,8 @@ public enum LiveShape: Codable, Equatable, Hashable, Sendable {
     case ellipse(width: Double, height: Double)
     case polygon(radius: Double, sides: Int, starRatio: Double, cornerRadius: Double)
     case line(length: Double, weight: Double)
+    /// Photoshop 2021+'s Triangle: apex at the top centre, corners rounded by `cornerRadius`.
+    case triangle(width: Double, height: Double, cornerRadius: Double)
 }
 
 public struct ShapeContent: Codable, Equatable, Hashable, Sendable {

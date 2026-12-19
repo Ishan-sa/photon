@@ -114,6 +114,11 @@ public struct CanvasMenuState: Sendable {
     public var transforming = false
     public var canWarp = false
     public var canContentAwareScale = false
+    /// Free Transform is in Warp mode (Split Warp works on the warp); a split line is under the pointer.
+    public var warping = false
+    public var overWarpSplit = false
+    /// Edit ▸ Puppet Warp applies to the active layer.
+    public var canPuppetWarp = false
     /// Move tool, Show Transform Controls on, the pointer inside the selected layers' box.
     public var insideTransformControls = false
     /// Layers Free Transform can work on are selected.
@@ -174,9 +179,11 @@ public enum CanvasMenuModel {
 
     // MARK: Free Transform
 
-    /// Photoshop's Free Transform menu. Split Warp and Puppet Warp are left out (Photon has neither).
+    /// Photoshop's Free Transform menu (Perspective Warp is left out: Photon has none). The Split
+    /// Warp items split where the menu was opened; Remove Warp Split takes the split line there.
     static func transform(_ s: CanvasMenuState) -> [CanvasMenuItem] {
         let can = s.transforming || s.canTransform
+        let split = can && (s.warping || s.canWarp)
         return [
             item("transform.free", "Free Transform", enabled: can, key: "cmd+t"),
             item("transform.scale", "Scale", enabled: can),
@@ -185,8 +192,13 @@ public enum CanvasMenuModel {
             item("transform.distort", "Distort", enabled: can),
             item("transform.perspective", "Perspective", enabled: can),
             item("transform.warp", "Warp", enabled: can && s.canWarp),
+            item("transform.splitHorizontal", "Split Warp Horizontally", enabled: split),
+            item("transform.splitVertical", "Split Warp Vertically", enabled: split),
+            item("transform.splitCrosswise", "Split Warp Crosswise", enabled: split),
+            item("transform.removeWarpSplit", "Remove Warp Split", enabled: s.warping && s.overWarpSplit),
             sep,
             item("edit.contentAwareScale", "Content-Aware Scale", enabled: s.canContentAwareScale),
+            item("edit.puppetWarp", "Puppet Warp", enabled: s.canPuppetWarp),
             sep,
             item("transform.rotate180", "Rotate 180°", enabled: can),
             item("transform.rotateCW", "Rotate 90° Clockwise", enabled: can),

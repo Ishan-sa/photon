@@ -45,7 +45,7 @@ public struct PhotoRef: Sendable {
 
     static let supported = (PhotoScanner.rasterExtensions.sorted() + PhotoScanner.rawExtensions.sorted()).joined(separator: ", ")
 
-    public func settings() throws -> EditSettings { try Sidecar.load(for: id) ?? EditSettings() }
+    public func settings() throws -> EditSettings { try Sidecar.loadOrXMP(for: id) ?? EditSettings() }
     /// Saves the settings; the sidecar's snapshots are kept.
     public func save(_ e: EditSettings) throws { try Sidecar.save(e, for: id) }
     public func source() throws -> SourceImage { try SourceImage(url: master, isRAW: item.isRAW) }

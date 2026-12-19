@@ -72,12 +72,20 @@ enum DocPatchWarp {
                 // near a crease the local inverse blows up: keep the taps close to the pixel
                 if (length(dt) * sqrt(abs(det)) > 4.0 * length(ct) + 1e-3) dt = float2(0.0);
                 float2 t = uv + dt;
-                if (t.x < dom.x || t.y < dom.y || t.x > dom.z || t.y > dom.w) continue;
+                // half-open, so a tap on a split line between two patches counts once
+                if (t.x < dom.x || t.y < dom.y || t.x >= dom.z || t.y >= dom.w) continue;
                 float3 t3 = float3(t, 1.0);
                 acc += src.sample(src.transform(float2(dot(sa, t3), dot(sb, t3))));
             }
         }
         return acc * 0.25;
+    }
+
+    // A split warp's patches added up: where two patches' extended polynomials both claim a tap
+    // next to a bent split line, scale back to full coverage.
+    [[stitchable]] float4 docClampAlpha(coreimage::sampler s, coreimage::destination dest) {
+        float4 c = s.sample(s.coord());
+        return c.a > 1.0 ? c / c.a : c;
     }
 
     // The other way: output px → uv (a0, a1) → content px through the patch → source px through
@@ -158,6 +166,61 @@ enum DocPatchWarp {
                  CIVector(x: domain.minX, y: domain.minY, z: domain.maxX, w: domain.maxY), tol, orient]
         return kernel("docPatchWarp").apply(extent: out, roiCallback: { i, _ in i == 0 ? roi : seedRect }, arguments: args)?
             .cropped(to: out) ?? CIImage.empty()
+    }
+
+    /// A split warp (WarpMesh): each patch placed on its own over its part of the uv domain, the
+    /// results added (each output tap lands in exactly one patch's part, so the seams don't show).
+    /// `domain` is the global uv range drawn; the outer patches reach to its edges.
+    static func apply(_ img: CIImage, mesh M: WarpMesh, uvToSource: CGAffineTransform, contentToOutput P: Matrix3,
+                      domain: CGRect, extent: CGRect, sourceRect: CGRect? = nil) -> CIImage {
+        if let W = M.single { return apply(img, patch: W, uvToSource: uvToSource, contentToOutput: P, domain: domain, extent: extent, sourceRect: sourceRect) }
+        var out: CIImage?
+        for r in 0..<M.rows {
+            for c in 0..<M.columns {
+                let u0 = M.us[c], u1 = M.us[c + 1], v0 = M.vs[r], v1 = M.vs[r + 1]
+                // local uv → global uv
+                let toGlobal = CGAffineTransform(a: u1 - u0, b: 0, c: 0, d: v1 - v0, tx: u0, ty: v0)
+                let gx0 = c == 0 ? Double(domain.minX) : u0, gx1 = c == M.columns - 1 ? Double(domain.maxX) : u1
+                let gy0 = r == 0 ? Double(domain.minY) : v0, gy1 = r == M.rows - 1 ? Double(domain.maxY) : v1
+                let dom = CGRect(x: (gx0 - u0) / (u1 - u0), y: (gy0 - v0) / (v1 - v0),
+                                 width: (gx1 - gx0) / (u1 - u0), height: (gy1 - gy0) / (v1 - v0))
+                let part = apply(img, patch: M.patch(c, r), uvToSource: toGlobal.concatenating(uvToSource), contentToOutput: P,
+                                 domain: dom, extent: extent, sourceRect: sourceRect)
+                out = out.map { part.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: $0]) } ?? part
+            }
+        }
+        guard let sum = out else { return CIImage.empty() }
+        let e = sum.extent.intersection(extent)
+        guard !e.isNull, !e.isEmpty else { return CIImage.empty() }
+        return kernel("docClampAlpha").apply(extent: e, roiCallback: { _, r in r }, arguments: [sum])?.cropped(to: e) ?? sum.cropped(to: extent)
+    }
+
+    /// `pull` through a split warp: each patch over the part of `extent` its uv range covers.
+    static func pull(_ img: CIImage, mesh M: WarpMesh, destToUV: CGAffineTransform, contentToSource P: Matrix3, extent: CGRect) -> CIImage {
+        if let W = M.single { return pull(img, patch: W, destToUV: destToUV, contentToSource: P, extent: extent) }
+        let toDest = destToUV.inverted()
+        var out = CIImage.empty()
+        for r in 0..<M.rows {
+            for c in 0..<M.columns {
+                let u0 = M.us[c], u1 = M.us[c + 1], v0 = M.vs[r], v1 = M.vs[r + 1]
+                // the part of the destination this patch covers (outer patches to the extent's edges), on whole px
+                let q = [CGPoint(x: u0, y: v0), CGPoint(x: u1, y: v0), CGPoint(x: u1, y: v1), CGPoint(x: u0, y: v1)].map { $0.applying(toDest) }
+                var x0 = q.map(\.x).min()!.rounded(), x1 = q.map(\.x).max()!.rounded()
+                var y0 = q.map(\.y).min()!.rounded(), y1 = q.map(\.y).max()!.rounded()
+                // which dest edges are the box's outer ones (destToUV may flip an axis)
+                let flipX = toDest.a < 0, flipY = toDest.d < 0
+                if (c == 0 && !flipX) || (c == M.columns - 1 && flipX) { x0 = extent.minX }
+                if (c == M.columns - 1 && !flipX) || (c == 0 && flipX) { x1 = extent.maxX }
+                if (r == 0 && !flipY) || (r == M.rows - 1 && flipY) { y0 = extent.minY }
+                if (r == M.rows - 1 && !flipY) || (r == 0 && flipY) { y1 = extent.maxY }
+                let sub = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0).intersection(extent)
+                guard !sub.isNull, !sub.isEmpty else { continue }
+                let toLocal = CGAffineTransform(a: 1 / (u1 - u0), b: 0, c: 0, d: 1 / (v1 - v0), tx: -u0 / (u1 - u0), ty: -v0 / (v1 - v0))
+                let part = pull(img, patch: M.patch(c, r), destToUV: destToUV.concatenating(toLocal), contentToSource: P, extent: sub)
+                out = part.composited(over: out)
+            }
+        }
+        return out.cropped(to: extent)
     }
 
     /// The other way: an image of the output space (`img`, e.g. the canvas at scale) seen in the

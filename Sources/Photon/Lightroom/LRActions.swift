@@ -91,9 +91,17 @@ extension LibraryModel {
     func photoInfo(_ item: PhotoItem) -> PhotoInfo {
         if let i = infoCache[item.id] { return i }
         var i = PhotoInfo.read(item.master)
+        i.fileName = item.fileNameWithPartner
         if let c = item.copyLabel { i.fileName += " (\(c))" }
         infoCache[item.id] = i
         return i
+    }
+
+    /// Lightroom's Metadata ▸ Sidecar Files: the JPEG partner's and the sidecars' extensions ("JPG, xmp").
+    func sidecarFiles(_ item: PhotoItem) -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: item.master.deletingLastPathComponent().path)) ?? []
+        return [item.companion?.pathExtension.uppercased()].compactMap { $0 }
+            + PhotoImporter.sidecars(of: item.master, in: names).map(\.pathExtension)
     }
 
     // MARK: Zoom and navigation

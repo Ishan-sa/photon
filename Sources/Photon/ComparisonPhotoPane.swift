@@ -13,8 +13,8 @@ enum PaneLook: Equatable {
 
 /// Lightroom's Before state for a photo: default settings, but keeping the photo's turns,
 /// Transform and crop so Before and After line up pixel for pixel under one view transform.
-func beforeSettings(_ e: EditSettings) -> EditSettings {
-    var b = EditSettings()
+func beforeSettings(_ e: EditSettings, custom: EditSettings? = nil) -> EditSettings {
+    var b = custom ?? EditSettings()
     b.quarterTurns = e.quarterTurns
     b.transform = e.transform
     b.crop = e.crop
@@ -88,7 +88,7 @@ struct PhotoPane: View {
         guard let src else { return PaneRender(state: cache.isFailed(item) ? .failed : .loading) }
 
         let e = model.settings(for: id)
-        let shown = isCurrent && model.showOriginal ? beforeSettings(e) : e
+        let shown = isCurrent && model.showOriginal ? beforeSettings(e, custom: model.customBefore(id)) : e
         let backing = Self.backing
         let edge: CGFloat? = syncsView && (model.zoom ?? 0) * max(src.size.width, src.size.height) > LibraryModel.proxyEdge
             ? nil : LibraryModel.proxyEdge
@@ -111,10 +111,10 @@ struct PhotoPane: View {
         case .edited:
             frame.image = draw(shown)
         case .before:
-            frame.image = draw(beforeSettings(e))
+            frame.image = draw(beforeSettings(e, custom: model.customBefore(id)))
         case .split(let fraction, let leftRight):
             frame.image = draw(shown)
-            frame.split = PaneSplit(before: draw(beforeSettings(e)), fraction: fraction, leftRight: leftRight)
+            frame.split = PaneSplit(before: draw(beforeSettings(e, custom: model.customBefore(id))), fraction: fraction, leftRight: leftRight)
         }
         return PaneRender(frame: frame, geometry: CanvasGeometry(full: full, view: size, backing: backing), state: .ready)
     }

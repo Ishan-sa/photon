@@ -32,6 +32,7 @@ import PhotonCore
         await styles(a, session: s)
         await smartFilters(a, session: s)
         await liquify(a, session: s)
+        await track3(a, session: s)                    // track 3: puppet/split warp, custom shapes, links, rasterize (Track3Harness.swift)
         await patterns(a, session: s)
         await cameraRaw(a, session: s)
         await selectAndMask(a, session: s)

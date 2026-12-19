@@ -78,6 +78,7 @@ final class SmartFilterPanel: NSPanel {
         guard current == nil, let l = doc.document.layer(id), l.filters.indices.contains(i) else { NSSound.beep(); return }
         guard l.filters[i].kind.hasDialog else { return }
         if l.filters[i].kind == .liquify { LiquifyWorkspace.edit(layer: id, index: i, in: doc); return }   // its own workspace
+        if l.filters[i].kind == .puppetWarp { PuppetWarpWorkspace.edit(layer: id, index: i, in: doc); return }   // track 3: on the canvas
         if doc.selectedLayerIDs != [id] { doc.select([id]) }
         let d = SmartFilterDialog(doc: doc, layer: id, index: i, filter: l.filters[i], isNew: false, kind: .settings)
         current = d

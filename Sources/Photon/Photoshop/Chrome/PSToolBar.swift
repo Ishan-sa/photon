@@ -42,7 +42,7 @@ extension PSTool {
         case .addAnchor, .deleteAnchor, .convertPoint: "Edit a path's anchor points."
         case .type, .verticalType: "Click for point text, drag for a paragraph."
         case .pathSelection, .directSelection: "Select and move paths and anchors."
-        case .rectangle, .ellipse, .polygon, .line: "Drag to draw a shape layer."
+        case .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: "Drag to draw a shape layer."
         case .hand: "Drag to move around the canvas. Hold Space with any tool to do the same."
         case .rotateView: "Drag to turn the canvas on screen. ⇧ snaps to 15°, double-click resets. The document isn't rotated."
         case .zoom: "Click to zoom in, ⌥-click to zoom out, drag left or right to zoom smoothly."

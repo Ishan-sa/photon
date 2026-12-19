@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 194 — works 103, fixed 14, new feature 76, not applicable 1
+Rows: 200 — works 100, fixed 14, new feature 85, not applicable 1
 
 ## Tools
 
@@ -35,7 +35,7 @@ Rows: 194 — works 103, fixed 14, new feature 76, not applicable 1
 | P | Pen / Freeform Pen | works | Curvature Pen doesn't exist. |
 | T | Horizontal / Vertical Type | works | Type Mask tools don't exist. |
 | A | Path Selection / Direct Selection | works |  |
-| U | Rectangle / Ellipse / Polygon / Line | works | Triangle and Custom Shape don't exist. |
+| U | Rectangle / Ellipse / Triangle / Polygon / Line / Custom Shape | new feature | Triangle (Photoshop 2021's, a live shape with a corner radius) and Custom Shape (Photon's own built-in shapes plus those made with Edit ▸ Define Custom Shape…) are new; ⇧U cycles all six. |
 | H | Hand Tool | works |  |
 | R | Rotate View Tool | fixed | R after H kept the Hand (they share a tool-bar group); now R always picks Rotate View. |
 | Z | Zoom Tool | works |  |
@@ -247,14 +247,20 @@ Rows: 194 — works 103, fixed 14, new feature 76, not applicable 1
 
 | Keys | Action | Status | Notes |
 |---|---|---|---|
-| Return / Enter | Commit | works |  |
-| Esc | Cancel | works |  |
+| Return / Enter | Commit / Commit Puppet Warp | new feature |  |
+| Esc | Cancel / Cancel Puppet Warp | new feature |  |
 | ⇧-drag handle | Free (Non-Proportional) Scale | works |  |
 | ⌥-drag | From the Centre | works |  |
 | ⌘-drag corner | Distort | works |  |
 | ⇧⌘-drag side | Skew | works |  |
 | ⌥⇧⌘-drag corner | Perspective | works |  |
 | ⇧-rotate | Rotate in 15° Steps | works |  |
+| ⌥-click (Warp) | Split Warp at a Point | new feature | Splits the warp crosswise where clicked, or across a split line when the click is on one; the options bar's Split buttons arm a split for the next click, and the canvas menu's Split Warp items split where it was opened. |
+| ⌥-click pin | Puppet Warp: Delete Pin | new feature |  |
+| ⌥-drag near a pin | Puppet Warp: Rotate Pin | new feature | Turns the mesh around the pin and sets its Rotate to Fixed (⇧ snaps to 15°); the ring shows the angle. |
+| ⇧-click pin | Puppet Warp: Select Several Pins | new feature |  |
+| Delete (Puppet Warp) | Puppet Warp: Delete Selected Pins | new feature |  |
+| H (Puppet Warp) | Puppet Warp: Hide / Show Mesh | new feature |  |
 
 ## Move tool
 
