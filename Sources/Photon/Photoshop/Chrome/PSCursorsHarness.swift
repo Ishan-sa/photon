@@ -80,6 +80,16 @@ extension PSHarness {
             ("over sampler", c(PSCursorSpec(.blackArrow))), ("⌥ over sampler", c(PSCursorSpec(.scissors))),
             ("shape ⇧ combine", spec(.rectangle, .shift) { $0.shapeCombines = true }),
             ("S&M brush ⌥", c(PSCursorSpec(.brushSign(.minus))))]))
+        // the painting tools' pointer is the brush tip (Paint/BrushTipCursor.swift), and the Magnetic Lasso's Caps Lock Width
+        let tip = BrushTipCursors.cursor
+        rows.append(Row(label: "Brush tip (Normal / Full Size, crosshair)", cells: [
+            ("hard 30 pt", tip(PSBrushTipSpec(diameter: 30))), ("soft 60 → 50%", tip(PSBrushTipSpec(diameter: 30))),
+            ("crosshair", tip(PSBrushTipSpec(diameter: 40, crosshair: true))), ("8 pt", tip(PSBrushTipSpec(diameter: 8))),
+            ("Quick Sel +", tip(PSBrushTipSpec(diameter: 40, sign: .plus))), ("Quick Sel −", tip(PSBrushTipSpec(diameter: 40, sign: .minus)))]))
+        rows.append(Row(label: "New tools: keys", cells: [
+            ("Magnetic ⌥", spec(.magneticLasso, .option)), ("Magnetic ⇪ Width", BrushTipCursors.widthCircle(diameter: 20 * m.scale)),
+            ("Single Row ⇧", spec(.singleRowMarquee, .shift)), ("Single Col ⇧⌥", spec(.singleColumnMarquee, [.shift, .option])),
+            ("Mixer ⌥ load", spec(.mixerBrush, .option)), ("Blur ⇪", spec(.blur, .capsLock))]))
         let image = render(rows)
         guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]) else { return }
@@ -186,7 +196,8 @@ extension PSHarness {
         doc.deselect()
 
         let selectionTools: [(PSTool, PSCursorGlyph)] = [(.rectMarquee, .crosshair), (.ellipseMarquee, .crosshair), (.lasso, .lasso),
-                                                        (.polygonLasso, .polygonLasso), (.magicWand, .magicWand), (.objectSelection, .objectSelection)]
+                                                        (.polygonLasso, .polygonLasso), (.magicWand, .magicWand), (.objectSelection, .objectSelection),
+                                                        (.singleRowMarquee, .crosshair), (.singleColumnMarquee, .crosshair)]
         for (t, g) in selectionTools {
             session.tool = t
             try? await Task.sleep(for: .milliseconds(120))
@@ -201,8 +212,46 @@ extension PSHarness {
         }
         session.tool = .quickSelection
         try? await Task.sleep(for: .milliseconds(120))
-        await flags([], in: w);       check("quickSelection none", PSCursors.cursor(.brushSign(.plus)))
-        await flags(.option, in: w);  check("quickSelection ⌥", PSCursors.cursor(.brushSign(.minus)))
+        // its sign rides in the brush tip (Paint/BrushTipCursor.swift)
+        func asTip(_ c: NSCursor, _ f: NSEvent.ModifierFlags = []) -> NSCursor {
+            BrushTipCursors.replace(c, tool: session.tool, doc: doc, session: session, context: view.cursorContext(f))
+        }
+        await flags([], in: w);       check("quickSelection none", asTip(PSCursors.cursor(.brushSign(.plus))))
+        await flags(.option, in: w);  check("quickSelection ⌥", asTip(PSCursors.cursor(.brushSign(.minus)), .option))
+        await flags([], in: w)
+
+        // the Magnetic Lasso: its own glyph and badges, Caps Lock its Width as a circle
+        session.tool = .magneticLasso
+        try? await Task.sleep(for: .milliseconds(120))
+        await flags([], in: w);                 check("magneticLasso none", PSCursors.cursor(.magneticLasso))
+        await flags(.shift, in: w);             check("magneticLasso ⇧", PSCursors.cursor(.magneticLasso, badge: .plus))
+        await flags(.option, in: w);            check("magneticLasso ⌥", PSCursors.cursor(.magneticLasso, badge: .minus))
+        await flags(.capsLock, in: w)
+        check("magneticLasso Caps Lock: the Width", BrushTipCursors.widthCircle(diameter: MagneticLassoUI.shared.options.width * 2 * view.mapping.scale))
+        await flags([], in: w)
+        // the painting tools: the brush tip is the pointer, and follows [ ] and the zoom
+        session.brushHardness = 100
+        session.brushSize = (40 / view.mapping.scale).rounded()
+        func tipNow() -> NSCursor {
+            switch BrushTipCursors.choice(diameter: session.brushSize * view.mapping.scale, hardness: 100, capsLock: false) {
+            case .tip(let s): BrushTipCursors.cursor(s)
+            default: PSCursors.cursor(.precise)
+            }
+        }
+        for t in [PSTool.brush, .blur, .smudge, .mixerBrush, .dodge, .cloneStamp] {
+            session.tool = t
+            try? await Task.sleep(for: .milliseconds(120))
+            await flags([], in: w); check("\(t.rawValue) brush tip", tipNow())
+        }
+        session.tool = .brush
+        session.brushSize = (session.brushSize * 1.5).rounded()
+        try? await Task.sleep(for: .milliseconds(200))
+        check("brush tip after ] (observed, no key event)", tipNow())
+        await flags(.capsLock, in: w); check("brush Caps Lock: precise", PSCursors.cursor(.precise))
+        await flags([], in: w)
+        session.tool = .mixerBrush
+        try? await Task.sleep(for: .milliseconds(120))
+        await flags(.option, in: w); check("mixerBrush ⌥: load from the canvas", PSCursors.cursor(.target))
         await flags([], in: w)
 
         // the options bar's mode, no key events: the observation refresh
@@ -247,9 +296,9 @@ extension PSHarness {
         let others: [(PSTool, NSEvent.ModifierFlags, NSCursor)] = [
             (.move, [], PSCursors.cursor(.move)), (.move, .option, PSCursors.cursor(.moveDuplicate)),
             (.zoom, [], PSCursors.cursor(.zoom(.zoomIn))), (.zoom, .option, PSCursors.cursor(.zoom(.zoomOut))),
-            (.cloneStamp, [], PSCursors.cursor(.brushCentre)), (.cloneStamp, .option, PSCursors.cursor(.target)),
+            (.cloneStamp, .option, PSCursors.cursor(.target)),
             (.healing, .option, PSCursors.cursor(.target)), (.brush, .option, PSCursors.cursor(.eyedropper)),
-            (.brush, .capsLock, PSCursors.cursor(.precise)), (.paintBucket, .option, PSCursors.cursor(.eyedropper)),
+            (.brush, .capsLock, PSCursors.cursor(.precise)), (.blur, .capsLock, PSCursors.cursor(.precise)), (.paintBucket, .option, PSCursors.cursor(.eyedropper)),
             (.pen, [], PSCursors.cursor(.pen, badge: .star)), (.pen, .command, PSCursors.cursor(.whiteArrow)),
             (.pathSelection, .option, PSCursors.cursor(.blackArrow, badge: .plus)),
             (.directSelection, .option, PSCursors.cursor(.whiteArrow, badge: .plus)),
