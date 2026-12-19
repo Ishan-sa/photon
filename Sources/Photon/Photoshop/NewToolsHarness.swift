@@ -9,6 +9,7 @@ import PhotonCore
 //   --ps-magnetic-width n  --ps-magnetic-contrast n  --ps-magnetic-frequency n
 //   --ps-magnetic-delete   (before closing: Delete twice, then the trace carries on)
 //   --ps-magnetic-keys     ([ ] change the Width; Esc cancels a trace)
+//   --ps-liquify-cursors   (with Liquify open: each tool's pointer, PASS/FAIL lines)
 //   --ps-tip-cursors       (brush-tip cursors: sizes, zoom, preferences; PASS/FAIL lines)
 //   --ps-pixel tool,x1,y1,x2,y2[,alt][,…]   a Blur / Sharpen / Smudge / Mixer Brush stroke (tool: blur|sharpen|
 //        smudge|mixerBrush; alt holds ⌥ at mouse-down; repeatable, in order)
@@ -20,7 +21,8 @@ extension PSHarness {
     static func newTools(_ a: [String], session: DocumentSession) async {
         NewToolOptions.install()
         guard a.contains(where: { $0.hasPrefix("--ps-single-") || $0.hasPrefix("--ps-magnetic") || $0 == "--ps-tip-cursors"
-            || $0.hasPrefix("--ps-pixel") || $0.hasPrefix("--ps-mixer") }) else { return }
+            || $0.hasPrefix("--ps-pixel") || $0.hasPrefix("--ps-mixer") || $0 == "--ps-liquify-cursors" }) else { return }
+        if a.contains("--ps-liquify-cursors") { liquifyCursors() }
         guard let doc = session.active else { print("ps-new-tools: no document"); return }
         let ml = MagneticLassoUI.shared
         if let v = value(a, "--ps-magnetic-width").flatMap(Double.init) { ml.options.width = v }
@@ -32,6 +34,43 @@ extension PSHarness {
         if a.contains("--ps-magnetic-keys") { magneticKeys(doc: doc, session: session) }
         if a.contains("--ps-tip-cursors") { tipCursors(doc: doc, session: session) }
         await pixelBrushes(a, doc: doc, session: session)
+    }
+
+    // MARK: Liquify
+
+    private static func liquifyCursors() {
+        guard let m = LiquifyWorkspace.current?.model else { print("ps-liquify-cursors: open Liquify first (--ps-liquify)"); return }
+        var pass = 0, fail = 0
+        func check(_ name: String, _ ok: Bool, _ got: NSCursor) {
+            if ok { pass += 1 } else { fail += 1 }
+            print(ok ? "PASS" : "FAIL", "liquify cursor:", name, "→", PSCursors.describe(got))
+        }
+        let saved = (m.tool, m.brush, m.altDown, m.spaceHand)
+        defer { m.tool = saved.0; m.brush = saved.1; m.altDown = saved.2; m.spaceHand = saved.3 }
+        m.brush.size = (60 / m.scale).rounded()
+        m.brush.density = 50
+        let d = (m.brush.size * m.scale).rounded()
+        for t in LiquifyTool.allCases where t.isBrush {
+            m.tool = t
+            let c = LiquifyCursors.cursor(m)
+            check("\(t.rawValue) at \(Int(d)) pt", PSCursors.describe(c) == "tip \(Int(d)) +crosshair", c)
+        }
+        m.tool = .forwardWarp
+        check("Forward Warp: no outline on the canvas", !LiquifyCursors.outlineOnCanvas(m), LiquifyCursors.cursor(m))
+        m.brush.size = (900 / m.scale).rounded()
+        check("a huge brush: precise, outlined on the canvas", LiquifyCursors.cursor(m) === PSCursors.cursor(.precise) && LiquifyCursors.outlineOnCanvas(m),
+              LiquifyCursors.cursor(m))
+        m.tool = .hand
+        check("Hand", LiquifyCursors.cursor(m) === NSCursor.openHand, LiquifyCursors.cursor(m))
+        m.tool = .zoom
+        check("Zoom", LiquifyCursors.cursor(m) === PSCursors.cursor(.zoom(.zoomIn)), LiquifyCursors.cursor(m))
+        m.altDown = true
+        check("Zoom ⌥", LiquifyCursors.cursor(m) === PSCursors.cursor(.zoom(.zoomOut)), LiquifyCursors.cursor(m))
+        m.altDown = false
+        m.tool = .forwardWarp
+        m.spaceHand = true
+        check("Space: the hand", LiquifyCursors.cursor(m) === NSCursor.openHand, LiquifyCursors.cursor(m))
+        print("ps-liquify-cursors:", pass, "passed,", fail, "failed")
     }
 
     // MARK: Blur / Sharpen / Smudge / Mixer Brush

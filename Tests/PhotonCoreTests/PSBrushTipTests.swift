@@ -52,6 +52,16 @@ struct PSBrushTipTests {
         }
     }
 
+    @Test func liquifyBrushesShowTheirSizeCoreAndCentre() {
+        #expect(PSBrushTip.liquify(diameter: 100, density: 50) == .tip(PSBrushTipSpec(diameter: 100, crosshair: true, inner: 45)))
+        #expect(PSBrushTip.liquify(diameter: 100, density: 0) == .tip(PSBrushTipSpec(diameter: 100, crosshair: true)))
+        #expect(PSBrushTip.liquify(diameter: 3, density: 50) == .precise)
+        #expect(PSBrushTip.liquify(diameter: 500, density: 50) == .tooBig(diameter: 500))
+        let art = PSBrushTip.drawing(PSBrushTipSpec(diameter: 100, crosshair: true, inner: 45))
+        #expect(art.elements.count == 4)                                       // ring, crosshair, core
+        #expect(abs(art.elements[3].path.boundingBoxOfPath.width - 45) < 0.01)
+    }
+
     private func spec(_ tool: String, _ keys: PSCursorKeys = [], mode: SelectionOp = .replace,
                       _ tweak: (inout PSCursorLogic.Input) -> Void = { _ in }) -> PSCursorSpec {
         var i = PSCursorLogic.Input(tool: tool, keys: keys, mode: mode)

@@ -27,8 +27,10 @@ public struct PSBrushTipSpec: Hashable, Sendable {
     public var diameter: Double
     public var crosshair: Bool
     public var sign: PSCursorBadge?
-    public init(diameter: Double, crosshair: Bool = false, sign: PSCursorBadge? = nil) {
-        self.diameter = diameter; self.crosshair = crosshair; self.sign = sign
+    /// A second, inner ring (Liquify's brush core, where its Density keeps the full effect).
+    public var inner: Double?
+    public init(diameter: Double, crosshair: Bool = false, sign: PSCursorBadge? = nil, inner: Double? = nil) {
+        self.diameter = diameter; self.crosshair = crosshair; self.sign = sign; self.inner = inner
     }
 }
 
@@ -73,6 +75,17 @@ public enum PSBrushTip {
         return .tip(PSBrushTipSpec(diameter: q, crosshair: crosshair, sign: sign))
     }
 
+    /// Liquify's brush tools (Photoshop): the brush at its whole size with a crosshair at its
+    /// centre and an inner ring for the Density core; the precise crosshair when it's too small
+    /// to read, `tooBig` past a cursor image.
+    public static func liquify(diameter: Double, density: Double) -> Choice {
+        if diameter > maxDiameter { return .tooBig(diameter: diameter) }
+        if diameter < minDiameter { return .precise }
+        let q = diameter < 24 ? (diameter * 2).rounded() / 2 : diameter.rounded()
+        let core = (q * min(max(density / 100, 0), 1) * 0.9).rounded()
+        return .tip(PSBrushTipSpec(diameter: q, crosshair: true, inner: core >= 4 ? core : nil))
+    }
+
     /// The side of a tip's cursor image (points): the outline plus room for its halo.
     public static func imageSize(_ s: PSBrushTipSpec) -> CGFloat { CGFloat(ceil(s.diameter)) + 6 }
 
@@ -88,6 +101,7 @@ public enum PSBrushTip {
             e.append(PSCursorArt.line(PSCursorArt.seg(CGPoint(x: c.x - arm, y: c.y), CGPoint(x: c.x + arm, y: c.y))))
             e.append(PSCursorArt.line(PSCursorArt.seg(CGPoint(x: c.x, y: c.y - arm), CGPoint(x: c.x, y: c.y + arm))))
         }
+        if let i = s.inner, i >= 4, i < s.diameter - 2 { e.append(PSCursorArt.Element(path: PSCursorArt.circle(c, CGFloat(i) / 2), kind: .dashed(1))) }
         if let b = s.sign { e += PSCursorArt.badge(b, at: c, half: min(4, max(2, r - 2)), width: 1.25) }
         return PSCursorArt.Drawing(elements: e, hotSpot: c, badgeCenter: c)
     }
