@@ -85,8 +85,8 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌥-drag slider | Clipping preview (Exposure, Whites, Blacks, sharpening, masking) |
 | Double-click slider name | Reset slider |
 | ⇧-double-click slider | Auto value (Whites/Blacks) |
-| Tab / ⇧Tab (typing a value) | Type into the next / previous slider's value |
-| ↑ / ↓ (typing a value) | Step the value (⇧ for ten steps) |
+| Tab / ⇧Tab (after clicking a value) | Type into the next / previous slider's value |
+| ↑ / ↓ (after clicking a value) | Step the value (⇧ for ten steps) |
 | . / , | Next / previous Basic slider |
 | = / − (⇧ for larger) | Increase / decrease the selected slider |
 | V | Convert to black and white |
