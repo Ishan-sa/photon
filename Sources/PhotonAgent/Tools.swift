@@ -251,6 +251,7 @@ public enum Tools {
         + SubjectTools.all      // Select Subject engines (cloud / device)
         + DocProfileTools.all   // Convert to Profile / Assign Profile
         + DocPixelsTools.all    // moving selected pixels, Fade
+        + DocArtboardTools.all  // artboards and slices
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly
