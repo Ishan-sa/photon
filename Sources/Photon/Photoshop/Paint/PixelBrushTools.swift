@@ -255,36 +255,16 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         }
     }
 
-    /// A paint layer exactly over the canvas (its pixels are canvas pixels).
-    static func coversCanvas(_ l: DocLayer, _ d: PhotonDocument) -> Bool {
-        guard case .paint(let p) = l.content else { return false }
-        return p.width == d.canvas.width && p.height == d.canvas.height && p.transform == .centred(in: d.canvas)
-    }
+    static func coversCanvas(_ l: DocLayer, _ d: PhotonDocument) -> Bool { PixelBrush.coversCanvas(l, d) }
 
-    /// The picture a stroke reads, canvas-sized: the composite (Sample All Layers), the target's
-    /// own pixels, or the look of the layer the new layer goes above.
+    /// The picture a stroke reads, canvas-sized (PixelBrush.source): the composite with Sample All
+    /// Layers, the target's own pixels, or the look of the layer the new layer goes above.
     static func source(for w: Where, sampleAll: Bool, doc: DocumentModel) -> CGImage? {
-        let d = doc.document, r = doc.renderer
-        let rect = CGRect(x: 0, y: 0, width: d.canvas.width, height: d.canvas.height)
-        if !sampleAll, case .layer(let id) = w {
-            return DocHistoryBrush.layerRaster(id, in: d, width: d.canvas.width, height: d.canvas.height, renderer: r)
+        let layer: UUID? = switch w {
+        case .layer(let id): id
+        case .newLayer(let above): above
         }
-        var img: CIImage
-        if !sampleAll, case .newLayer(let above?) = w, let l = d.layer(above), !isFullCanvasEffect(l) {
-            img = r.render(d, layers: [above], scale: 1)
-        } else {
-            img = r.render(d, scale: 1)
-        }
-        img = img.cropped(to: rect)
-        return r.cgImage(img, colorSpace: d.canvas.colorSpace)
-    }
-
-    /// Adjustment and fill layers: their look is the whole picture's, so they read the composite.
-    private static func isFullCanvasEffect(_ l: DocLayer) -> Bool {
-        switch l.content {
-        case .adjustment, .fill, .group: true
-        default: false
-        }
+        return PixelBrush.source(doc.document, layer: layer, sampleAll: sampleAll, renderer: doc.renderer)
     }
 
     /// The selection as the stroke's clip, in canvas space.
@@ -356,7 +336,9 @@ final class PixelBrushToolHandler: CanvasToolHandler {
 
     /// Dab spacing (px at the scale `r` is in): the smearing tools step finely.
     private func spacing(_ r: CGFloat) -> CGFloat {
-        tool == .blur || tool == .sharpen ? PaintRaster.dabSpacing(radius: r, hardness: hardness / 100, spacing: nil) : max(0.5, r * 0.2)
+        var j = PixelBrush.Job(kind: tool == .blur || tool == .sharpen ? .blur : .smudge, points: [], radius: r)
+        j.hardness = hardness
+        return j.spacing(r)
     }
 
     private func addPreview(_ p: CGPoint) {
@@ -382,43 +364,34 @@ final class PixelBrushToolHandler: CanvasToolHandler {
 
     // MARK: Commit
 
+    /// The stroke's settings for PhotonCore.
+    private func job(session: DocumentSession) -> PixelBrush.Job {
+        let kind: PixelBrush.Kind = switch tool {
+        case .blur: .blur
+        case .sharpen: .sharpen
+        case .smudge: .smudge
+        default: .mixer
+        }
+        var j = PixelBrush.Job(kind: kind, points: points, radius: radius)
+        j.hardness = hardness
+        j.strength = settings.strength(tool)
+        j.protectDetail = settings.protectDetail
+        j.mode = tool == .mixerBrush ? .normal : settings.mode(tool)
+        j.finger = finger
+        j.mixer = settings.mixer
+        return j
+    }
+
     /// Works the stroke out at full size and keeps it as one paint-layer stroke (one History step).
     private func commit(doc: DocumentModel, session: DocumentSession) {
         guard let src = source, !points.isEmpty else { return }
-        let canvasRect = CGRect(x: 0, y: 0, width: src.width, height: src.height)
-        let focus = tool == .blur || tool == .sharpen
-        let margin = focus ? PixelBrush.focusMargin(strength: settings.strength(tool)) : 0
-        let inner = PixelBrush.box(points, radius: radius, within: canvasRect)
-        let outer = PixelBrush.box(points, radius: radius, margin: margin, within: canvasRect)
-        guard !inner.isEmpty, let outerImg = src.cropping(to: outer), let base = src.cropping(to: inner) else { return }
-        var result: CGImage?
-        switch tool {
-        case .blur, .sharpen:
-            guard let f = PixelBrush.focus(outerImg, tool == .blur ? .blur : .sharpen, strength: settings.strength(tool),
-                                           protectDetail: settings.protectDetail),
-                  let cropped = f.cropping(to: inner.offsetBy(dx: -outer.minX, dy: -outer.minY)) else { return }
-            result = PixelBrush.apply(settings.mode(tool), result: cropped, over: base)
-        case .smudge:
-            guard var patch = PixelPatch(cgImage: base) else { return }
-            let local = points.map { CGPoint(x: $0.x - inner.minX, y: $0.y - inner.minY) }
-            PixelBrush.smudge(&patch, dabs: PixelBrush.dabs(local, spacing: spacing(radius)), radius: radius, hardness: hardness,
-                              strength: settings.smudgeStrength / 100, finger: finger)
-            result = patch.cgImage().flatMap { PixelBrush.apply(settings.mode(.smudge), result: $0, over: base) }
-        default:
-            guard var patch = PixelPatch(cgImage: base) else { return }
-            let local = points.map { CGPoint(x: $0.x - inner.minX, y: $0.y - inner.minY) }
-            var load = mixerStart
-            PixelBrush.mix(&patch, dabs: PixelBrush.dabs(local, spacing: spacing(radius)), radius: radius, hardness: hardness,
-                           settings: settings.mixer, brush: &load, spacing: spacing(radius))
-            settings.load = load
-            result = patch.cgImage()
-        }
-        guard let result else { return }
+        let j = job(session: session)
+        var load = mixerStart
+        guard let (img, rect) = PixelBrush.work(j, source: src, brush: &load) else { return }
+        if tool == .mixerBrush { settings.load = load }
         let asset: String
-        do { asset = try doc.package.addAsset(image: result) } catch { session.alert = error.localizedDescription; return }
-        let W = Double(src.width), H = Double(src.height)
-        let rect = [Double(inner.minX) / W, Double(inner.minY) / H, Double(inner.width) / W, Double(inner.height) / H]
-        let pts = points, diameter = Double(radius * 2), hard = focus ? hardness / 100 : 1, sel = clip(doc: doc)
+        do { asset = try doc.package.addAsset(image: img) } catch { session.alert = error.localizedDescription; return }
+        let sel = clip(doc: doc), target = target
         var painted: UUID?
         doc.change(label: label) { d in
             var id: UUID
@@ -427,11 +400,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
             case .newLayer(let above): id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d)
             }
             guard let l = d.layer(id) else { return }
-            var s = PaintOps.stroke(pts, layer: l, in: d, color: .black, diameter: diameter, hardness: hard, opacity: 1, flow: 1,
-                                    spacing: nil, aliased: false, erase: false, clip: sel)
-            s.sourceAssetID = asset
-            s.sourceRect = rect
-            PaintOps.append(.stroke(s), to: id, in: &d)
+            PaintOps.append(.stroke(PixelBrush.stroke(j, asset: asset, rect: rect, layer: l, in: d, clip: sel)), to: id, in: &d)
             painted = id
         }
         if let painted { doc.selectedLayerIDs = [painted]; doc.targetsMask = false }

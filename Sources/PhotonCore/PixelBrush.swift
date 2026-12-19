@@ -327,3 +327,106 @@ public enum PixelBrush {
         brush.pickup = PixelPatch(width: side, height: side, px: pick)
     }
 }
+
+// MARK: - One stroke, start to finish (the app's tools and photon-cli's doc pixel-brush)
+
+extension PixelBrush {
+    public enum Kind: String, CaseIterable, Sendable {
+        case blur, sharpen, smudge, mixer
+        public var label: String {
+            switch self {
+            case .blur: "Blur Tool"
+            case .sharpen: "Sharpen Tool"
+            case .smudge: "Smudge Tool"
+            case .mixer: "Mixer Brush Tool"
+            }
+        }
+    }
+
+    /// A stroke's settings.
+    public struct Job: Sendable {
+        public var kind: Kind
+        /// Canvas px.
+        public var points: [CGPoint]
+        /// Brush radius, canvas px.
+        public var radius: CGFloat
+        /// 0…100.
+        public var hardness: Double = 50
+        /// Blur / Sharpen / Smudge Strength, 0…100.
+        public var strength: Double = 50
+        public var protectDetail = true
+        public var mode: BlendMode = .normal
+        /// Smudge's Finger Painting colour (nil: off).
+        public var finger: RGB?
+        public var mixer = Mixer()
+        public init(kind: Kind, points: [CGPoint], radius: CGFloat) { self.kind = kind; self.points = points; self.radius = radius }
+
+        public var isFocus: Bool { kind == .blur || kind == .sharpen }
+
+        /// Dab spacing at radius `r`: the smearing tools step finely.
+        public func spacing(_ r: CGFloat) -> CGFloat {
+            isFocus ? PaintRaster.dabSpacing(radius: r, hardness: hardness / 100, spacing: nil) : max(0.5, r * 0.2)
+        }
+    }
+
+    /// Works a stroke out on the canvas-sized `source`: the changed patch and where it goes
+    /// (canvas px, top-left). `brush` is the Mixer Brush's load (updated).
+    public static func work(_ job: Job, source src: CGImage, brush: inout MixerBrushLoad) -> (image: CGImage, rect: CGRect)? {
+        guard !job.points.isEmpty else { return nil }
+        let canvasRect = CGRect(x: 0, y: 0, width: src.width, height: src.height)
+        let margin = job.isFocus ? focusMargin(strength: job.strength) : 0
+        let inner = box(job.points, radius: job.radius, within: canvasRect)
+        let outer = box(job.points, radius: job.radius, margin: margin, within: canvasRect)
+        guard !inner.isEmpty, let outerImg = src.cropping(to: outer), let base = src.cropping(to: inner) else { return nil }
+        let local = job.points.map { CGPoint(x: $0.x - inner.minX, y: $0.y - inner.minY) }
+        let dabs = self.dabs(local, spacing: job.spacing(job.radius))
+        var result: CGImage?
+        switch job.kind {
+        case .blur, .sharpen:
+            guard let f = focus(outerImg, job.kind == .blur ? .blur : .sharpen, strength: job.strength, protectDetail: job.protectDetail),
+                  let cropped = f.cropping(to: inner.offsetBy(dx: -outer.minX, dy: -outer.minY)) else { return nil }
+            result = apply(job.mode, result: cropped, over: base)
+        case .smudge:
+            guard var patch = PixelPatch(cgImage: base) else { return nil }
+            smudge(&patch, dabs: dabs, radius: job.radius, hardness: job.hardness, strength: job.strength / 100, finger: job.finger)
+            result = patch.cgImage().flatMap { apply(job.mode, result: $0, over: base) }
+        case .mixer:
+            guard var patch = PixelPatch(cgImage: base) else { return nil }
+            mix(&patch, dabs: dabs, radius: job.radius, hardness: job.hardness, settings: job.mixer, brush: &brush, spacing: job.spacing(job.radius))
+            result = patch.cgImage()
+        }
+        return result.map { ($0, inner) }
+    }
+
+    /// The paint-layer stroke that paints a worked-out patch (asset `asset`, at canvas `rect`) back
+    /// into `layer` (a pixel layer covering the canvas), through `clip` (the selection).
+    public static func stroke(_ job: Job, asset: String, rect: CGRect, layer: DocLayer, in d: PhotonDocument, clip: Mask?) -> PaintStroke {
+        let W = Double(d.canvas.width), H = Double(d.canvas.height)
+        var s = PaintOps.stroke(job.points, layer: layer, in: d, color: .black, diameter: Double(job.radius * 2),
+                                hardness: job.isFocus ? job.hardness / 100 : 1, opacity: 1, flow: 1, spacing: nil, aliased: false,
+                                erase: false, clip: clip)
+        s.sourceAssetID = asset
+        s.sourceRect = [Double(rect.minX) / W, Double(rect.minY) / H, Double(rect.width) / W, Double(rect.height) / H]
+        return s
+    }
+
+    /// A pixel layer exactly over the canvas (its pixels are canvas pixels).
+    public static func coversCanvas(_ l: DocLayer, _ d: PhotonDocument) -> Bool {
+        guard case .paint(let p) = l.content else { return false }
+        return p.width == d.canvas.width && p.height == d.canvas.height && p.transform == .centred(in: d.canvas)
+    }
+
+    /// What a stroke reads, canvas-sized: the composite (`sampleAll`), a canvas-covering pixel
+    /// layer's own pixels, or another layer's look on the canvas.
+    public static func source(_ d: PhotonDocument, layer: UUID?, sampleAll: Bool, renderer r: DocumentRenderer) -> CGImage? {
+        let rect = CGRect(x: 0, y: 0, width: d.canvas.width, height: d.canvas.height)
+        if !sampleAll, let id = layer, let l = d.layer(id) {
+            if coversCanvas(l, d) { return DocHistoryBrush.layerRaster(id, in: d, width: d.canvas.width, height: d.canvas.height, renderer: r) }
+            switch l.content {
+            case .adjustment, .fill, .group: break                  // their look is the whole picture's
+            default: return r.cgImage(r.render(d, layers: [id], scale: 1).cropped(to: rect), colorSpace: d.canvas.colorSpace)
+            }
+        }
+        return r.cgImage(r.render(d, scale: 1).cropped(to: rect), colorSpace: d.canvas.colorSpace)
+    }
+}

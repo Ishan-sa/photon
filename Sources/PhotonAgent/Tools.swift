@@ -237,6 +237,7 @@ public enum Tools {
         + DocFilterTools.all   // smart filters
         + DocLensProfileTools.all   // lens correction profiles
         + DocLiquifyTools.all  // liquify
+        + DocPixelBrushTools.all   // Blur / Sharpen / Smudge / Mixer Brush
         + RatingTools.all      // ratings, flags, colour labels
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
         + ImportTools.all      // import: list a card's photos, copy them (RAW only by default)
