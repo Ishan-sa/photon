@@ -153,7 +153,10 @@ extension PSHarness {
     @MainActor final class Tally { var pass = 0, fail = 0 }
     let tally = Tally()
 
-    func check(_ name: String, _ want: NSCursor) {
+    func check(_ name: String, _ want: NSCursor) async {
+        // the cursor follows a posted event a moment later; under load that can take longer than
+        // the 120 ms `flags` waits, so give it up to 0.6 s before calling it wrong
+        for _ in 0..<10 where NSCursor.current !== want { try? await Task.sleep(for: .milliseconds(60)) }
         let got = NSCursor.current
         if got === want { tally.pass += 1; print("PASS cursor:", name, "→", PSCursors.describe(got)) } else {
             tally.fail += 1; print("FAIL cursor:", name, "want", PSCursors.describe(want), "got", PSCursors.describe(got))
@@ -201,12 +204,12 @@ extension PSHarness {
         for (t, g) in selectionTools {
             session.tool = t
             try? await Task.sleep(for: .milliseconds(120))
-            await flags([], in: w);                    check("\(t.rawValue) none", PSCursors.cursor(g))
-            await flags(.shift, in: w);                check("\(t.rawValue) ⇧", PSCursors.cursor(g, badge: .plus))
-            await flags(.option, in: w);               check("\(t.rawValue) ⌥", PSCursors.cursor(g, badge: .minus))
-            await flags([.shift, .option], in: w);     check("\(t.rawValue) ⇧⌥", PSCursors.cursor(g, badge: .cross))
+            await flags([], in: w);                    await check("\(t.rawValue) none", PSCursors.cursor(g))
+            await flags(.shift, in: w);                await check("\(t.rawValue) ⇧", PSCursors.cursor(g, badge: .plus))
+            await flags(.option, in: w);               await check("\(t.rawValue) ⌥", PSCursors.cursor(g, badge: .minus))
+            await flags([.shift, .option], in: w);     await check("\(t.rawValue) ⇧⌥", PSCursors.cursor(g, badge: .cross))
             if !PSCursorLogic.capsLockExempt.contains(t.rawValue) {
-                await flags(.capsLock, in: w);         check("\(t.rawValue) Caps Lock", PSCursors.cursor(.precise))
+                await flags(.capsLock, in: w);         await check("\(t.rawValue) Caps Lock", PSCursors.cursor(.precise))
             }
             await flags([], in: w)
         }
@@ -216,18 +219,18 @@ extension PSHarness {
         func asTip(_ c: NSCursor, _ f: NSEvent.ModifierFlags = []) -> NSCursor {
             BrushTipCursors.replace(c, tool: session.tool, doc: doc, session: session, context: view.cursorContext(f))
         }
-        await flags([], in: w);       check("quickSelection none", asTip(PSCursors.cursor(.brushSign(.plus))))
-        await flags(.option, in: w);  check("quickSelection ⌥", asTip(PSCursors.cursor(.brushSign(.minus)), .option))
+        await flags([], in: w);       await check("quickSelection none", asTip(PSCursors.cursor(.brushSign(.plus))))
+        await flags(.option, in: w);  await check("quickSelection ⌥", asTip(PSCursors.cursor(.brushSign(.minus)), .option))
         await flags([], in: w)
 
         // the Magnetic Lasso: its own glyph and badges, Caps Lock its Width as a circle
         session.tool = .magneticLasso
         try? await Task.sleep(for: .milliseconds(120))
-        await flags([], in: w);                 check("magneticLasso none", PSCursors.cursor(.magneticLasso))
-        await flags(.shift, in: w);             check("magneticLasso ⇧", PSCursors.cursor(.magneticLasso, badge: .plus))
-        await flags(.option, in: w);            check("magneticLasso ⌥", PSCursors.cursor(.magneticLasso, badge: .minus))
+        await flags([], in: w);                 await check("magneticLasso none", PSCursors.cursor(.magneticLasso))
+        await flags(.shift, in: w);             await check("magneticLasso ⇧", PSCursors.cursor(.magneticLasso, badge: .plus))
+        await flags(.option, in: w);            await check("magneticLasso ⌥", PSCursors.cursor(.magneticLasso, badge: .minus))
         await flags(.capsLock, in: w)
-        check("magneticLasso Caps Lock: the Width", BrushTipCursors.widthCircle(diameter: MagneticLassoUI.shared.options.width * 2 * view.mapping.scale))
+        await check("magneticLasso Caps Lock: the Width", BrushTipCursors.widthCircle(diameter: MagneticLassoUI.shared.options.width * 2 * view.mapping.scale))
         await flags([], in: w)
         // the painting tools: the brush tip is the pointer, and follows [ ] and the zoom
         session.brushHardness = 100
@@ -241,17 +244,17 @@ extension PSHarness {
         for t in [PSTool.brush, .blur, .smudge, .mixerBrush, .dodge, .cloneStamp] {
             session.tool = t
             try? await Task.sleep(for: .milliseconds(120))
-            await flags([], in: w); check("\(t.rawValue) brush tip", tipNow())
+            await flags([], in: w); await check("\(t.rawValue) brush tip", tipNow())
         }
         session.tool = .brush
         session.brushSize = (session.brushSize * 1.5).rounded()
         try? await Task.sleep(for: .milliseconds(200))
-        check("brush tip after ] (observed, no key event)", tipNow())
-        await flags(.capsLock, in: w); check("brush Caps Lock: precise", PSCursors.cursor(.precise))
+        await check("brush tip after ] (observed, no key event)", tipNow())
+        await flags(.capsLock, in: w); await check("brush Caps Lock: precise", PSCursors.cursor(.precise))
         await flags([], in: w)
         session.tool = .mixerBrush
         try? await Task.sleep(for: .milliseconds(120))
-        await flags(.option, in: w); check("mixerBrush ⌥: load from the canvas", PSCursors.cursor(.target))
+        await flags(.option, in: w); await check("mixerBrush ⌥: load from the canvas", PSCursors.cursor(.target))
         await flags([], in: w)
 
         // the options bar's mode, no key events: the observation refresh
@@ -259,18 +262,18 @@ extension PSHarness {
         try? await Task.sleep(for: .milliseconds(120))
         SelectionUI.shared.options.mode = .add
         try? await Task.sleep(for: .milliseconds(200))
-        check("marquee options bar Add", PSCursors.cursor(.crosshair, badge: .plus))
-        await flags(.option, in: w); check("marquee Add mode + ⌥", PSCursors.cursor(.crosshair, badge: .minus))
+        await check("marquee options bar Add", PSCursors.cursor(.crosshair, badge: .plus))
+        await flags(.option, in: w); await check("marquee Add mode + ⌥", PSCursors.cursor(.crosshair, badge: .minus))
         await flags([], in: w)
         SelectionUI.shared.options.mode = .replace
         try? await Task.sleep(for: .milliseconds(200))
-        check("marquee options bar New", PSCursors.cursor(.crosshair))
+        await check("marquee options bar New", PSCursors.cursor(.crosshair))
 
         // inside a selection in New mode: the move-selection arrow
         doc.selectAll()
         try? await Task.sleep(for: .milliseconds(200))
-        await flags([], in: w);       check("marquee inside selection", PSCursors.cursor(.moveSelection))
-        await flags(.shift, in: w);   check("marquee inside selection ⇧", PSCursors.cursor(.crosshair, badge: .plus))
+        await flags([], in: w);       await check("marquee inside selection", PSCursors.cursor(.moveSelection))
+        await flags(.shift, in: w);   await check("marquee inside selection ⇧", PSCursors.cursor(.crosshair, badge: .plus))
         await flags([], in: w)
         doc.deselect()
 
@@ -284,11 +287,11 @@ extension PSHarness {
         view.mouseDown(with: mouse(.leftMouseDown, 0, .shift))
         view.mouseDragged(with: mouse(.leftMouseDragged, 20, .shift))
         await flags([.shift, .option], in: w)
-        check("marquee mid-drag ⌥ keeps the add cursor", PSCursors.cursor(.crosshair, badge: .plus))
+        await check("marquee mid-drag ⌥ keeps the add cursor", PSCursors.cursor(.crosshair, badge: .plus))
         view.mouseDragged(with: mouse(.leftMouseDragged, 40, [.shift, .option]))
         view.mouseUp(with: mouse(.leftMouseUp, 40, [.shift, .option]))
         try? await Task.sleep(for: .milliseconds(150))
-        check("after the drag the keys count again", PSCursors.cursor(.crosshair, badge: .cross))
+        await check("after the drag the keys count again", PSCursors.cursor(.crosshair, badge: .cross))
         await flags([], in: w)
         doc.deselect()
 
@@ -308,16 +311,16 @@ extension PSHarness {
             session.tool = t
             try? await Task.sleep(for: .milliseconds(120))
             await flags(f, in: w)
-            check("\(t.rawValue) \(PSCursors.describe(f))", want)
+            await check("\(t.rawValue) \(PSCursors.describe(f))", want)
             await flags([], in: w)
         }
         // Space: the hand, then the tool again
         session.tool = .lasso
         try? await Task.sleep(for: .milliseconds(120))
         session.spaceHand = true; DocCanvasNSView.refreshCursors()
-        check("Space hand", .openHand)
+        await check("Space hand", .openHand)
         session.spaceHand = false; DocCanvasNSView.refreshCursors()
-        check("Space released: the tool's own", PSCursors.cursor(.lasso))
+        await check("Space released: the tool's own", PSCursors.cursor(.lasso))
 
         session.tool = saved.0
         SelectionUI.shared.options.mode = saved.1
