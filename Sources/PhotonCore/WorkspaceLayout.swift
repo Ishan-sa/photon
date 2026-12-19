@@ -42,6 +42,8 @@ public enum PanelID {
     public static let crop = "crop"
     public static let snapshots = "snapshots"
     public static let history = "history"
+    /// Lightroom's Navigator (Library and Develop, top of the left panel).
+    public static let navigator = "navigator"
     /// Photoshop mode only: the Work Path, saved paths and vector masks.
     public static let paths = "paths"
     /// Photoshop mode only: type (Window ▸ Character / Paragraph).
@@ -55,7 +57,7 @@ public enum PanelID {
     public static let styles = "styles"
 
     /// Every panel, in the canonical order used when one is reopened into a dock.
-    public static let all = [histogram, toolStrip, properties, layers, adjustments, layerProperties, presets,
+    public static let all = [navigator, histogram, toolStrip, properties, layers, adjustments, layerProperties, presets,
                              basic, toneCurve, hsl, pointColor, colorGrading, detail, lens, transform, effects,
                              calibration, crop, snapshots, history]
 
@@ -385,13 +387,13 @@ public extension WorkspaceLayout {
         return [
             // Lightroom: the whole photo, driven from the filmstrip
             BuiltInWorkspace(mode: .lightroom, name: "Develop", layout: make(
-                .lightroom, left: [P.presets, P.snapshots, P.history],
+                .lightroom, left: [P.navigator, P.presets, P.snapshots, P.history],
                 right: [P.histogram, P.toolStrip, P.layerProperties] + developStack, toolBar: false, filmstrip: true)),
             BuiltInWorkspace(mode: .lightroom, name: "Develop Classic", layout: make(
                 .lightroom, right: [P.histogram, P.toolStrip, P.layerProperties, P.presets] + developStack + [P.snapshots, P.history],
                 toolBar: false, filmstrip: true)),
             BuiltInWorkspace(mode: .lightroom, name: "Color", layout: make(
-                .lightroom, left: [P.presets, P.snapshots, P.history],
+                .lightroom, left: [P.navigator, P.presets, P.snapshots, P.history],
                 right: [P.histogram, P.toolStrip, P.layerProperties] + P.color
                     + [P.basic, P.detail, P.lens, P.transform, P.effects, P.crop],
                 collapsed: [P.basic, P.detail, P.lens, P.transform, P.effects, P.crop, P.presets, P.snapshots],

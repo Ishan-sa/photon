@@ -67,7 +67,12 @@ struct Filmstrip: View {
               metadata: model.metadata(item.id), size: thumbSize, showsName: showsNames,
               stack: stackPositions[item.id])
             .id(item.id)
-            .draggable(item.id)          // drop on the Reference View pane
+            .draggable(item.id)          // drop on the Reference View pane, or on another photo to reorder
+            .dropDestination(for: URL.self) { urls, _ in
+                guard let u = urls.first else { return false }
+                model.moveInUserOrder(u, before: item.id)
+                return true
+            }
             // Lightroom: a double-click in the Library opens the photo in Loupe
             .onTapGesture(count: 2) { if model.module == .library { model.select(item.id); model.goToLoupe() } }
             .simultaneousGesture(TapGesture().onEnded {

@@ -92,6 +92,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
     // develop
     case beforeAfter, beforeAfterLeftRight, beforeAfterTopBottom, beforeAfterSplit, clipping
+    case copyAfterToBefore, copyBeforeToAfter, swapBeforeAfter
     case nextSlider, previousSlider, sliderUp, sliderDown, sliderUpLarge, sliderDownLarge
     case blackAndWhite, whiteBalanceSelector, autoTone, autoWhiteBalance, resetAll
     case cropOverlay, cropLockAspect, cropSwapOrientation, cropAutoStraighten, cropCycleGuide, cropCycleGuideOrientation
@@ -228,16 +229,23 @@ public enum LRShortcuts {
             LRRow("⌘[ / ⌘]", "Rotate left / right", .library, [b(.cmd(K.leftBracket), .rotateLeft), b(.cmd(K.rightBracket), .rotateRight)]),
             LRRow("⇧⌘I", "Import", .library, [b(LRKey(K.i, command: true, shift: true), .importPhotos)]),
             LRRow("Delete", "Remove photo", .library, [b(LRKey(K.delete), .removePhoto), b(LRKey(K.forwardDelete), .removePhoto)]),
+            LRRow("Photo drag (Grid / filmstrip)", "Custom order: the sort becomes User Order", .library, []),
 
             // Develop
             LRRow("\\", "Before / after", .develop, [b(LRKey(K.backslash), .beforeAfter)]),
             LRRow("Y", "Before/after left-right", .develop, [b(LRKey(K.y), .beforeAfterLeftRight)]),
             LRRow("⌥Y", "Before/after top-bottom", .develop, [b(.opt(K.y), .beforeAfterTopBottom)]),
             LRRow("⇧Y", "Before/after split screen", .develop, [b(.shift(K.y), .beforeAfterSplit)]),
+            LRRow("⌥⇧⌘← / ⌥⇧⌘→", "Copy After's settings to Before / Before's to After", .develop,
+                  [b(LRKey(K.left, command: true, option: true, shift: true), .copyAfterToBefore),
+                   b(LRKey(K.right, command: true, option: true, shift: true), .copyBeforeToAfter)]),
+            LRRow("⌥⇧⌘↑", "Swap Before and After settings", .develop, [b(LRKey(K.up, command: true, option: true, shift: true), .swapBeforeAfter)]),
             LRRow("J", "Clipping indicators", .develop, [b(LRKey(K.j), .clipping)]),
             LRRow("⌥-drag slider", "Clipping preview (Exposure, Whites, Blacks, sharpening, masking)", .develop, []),
             LRRow("Double-click slider name", "Reset slider", .develop, []),
             LRRow("⇧-double-click slider", "Auto value (Whites/Blacks)", .develop, []),
+            LRRow("Tab / ⇧Tab (after clicking a value)", "Type into the next / previous slider's value", .develop, []),
+            LRRow("↑ / ↓ (after clicking a value)", "Step the value (⇧ for ten steps)", .develop, []),
             LRRow(". / ,", "Next / previous Basic slider", .develop, [b(LRKey(K.period), .nextSlider), b(LRKey(K.comma), .previousSlider)]),
             LRRow("= / − (⇧ for larger)", "Increase / decrease the selected slider", .develop,
                   [b(LRKey(K.equal), .sliderUp), b(LRKey(K.minus), .sliderDown),
@@ -268,6 +276,7 @@ public enum LRShortcuts {
             LRRow("⇧T", "Guided Upright", .develop, [b(.shift(K.t), .guidedUpright)]),
             LRRow("Q", "Remove / spot healing", .develop, [b(LRKey(K.q), .removeTool)]),
             LRRow("H", "Hide/show spot pins", .develop, [b(LRKey(K.h), .togglePins)]),
+            LRRow("Pin click / drag (masking)", "Select that mask / move it (right-click: Duplicate, Invert, Delete…)", .develop, []),
             LRRow("⇧W", "Masking panel", .develop, [b(.shift(K.w), .maskingPanel)]),
             LRRow("K", "Brush mask", .develop, [b(LRKey(K.k), .brushMask)]),
             LRRow("M", "Linear gradient mask", .develop, [b(LRKey(K.m), .linearMask)]),

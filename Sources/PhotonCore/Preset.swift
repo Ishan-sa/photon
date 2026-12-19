@@ -50,14 +50,17 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var groups: Set<PresetGroup>
+    /// The Presets panel group (folder) it's filed in; nil is Lightroom's "User Presets".
+    public var folder: String?
     /// The values of the included groups; everything else is left at its default.
     public private(set) var values: EditSettings
 
     /// A preset of `groups` taken from `settings`.
-    public init(name: String, from settings: EditSettings, groups: Set<PresetGroup>, id: UUID = UUID()) {
+    public init(name: String, from settings: EditSettings, groups: Set<PresetGroup>, id: UUID = UUID(), folder: String? = nil) {
         self.id = id
         self.name = name
         self.groups = groups
+        self.folder = PresetFolders.clean(folder)
         self.values = Self.capture(settings, groups)
     }
 
@@ -133,7 +136,7 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
     // MARK: Coding
 
     private enum CodingKeys: String, CodingKey {
-        case version, id, name, groups, light, hsl, detail, lens, effects, layers
+        case version, id, name, groups, folder, light, hsl, detail, lens, effects, layers
         case toneCurve, pointColor, colorGrading, calibration
     }
 
@@ -143,6 +146,7 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
         try c.encode(PresetGroup.allCases.filter(groups.contains), forKey: .groups)
+        try c.encodeIfPresent(folder, forKey: .folder)
         if !groups.isDisjoint(with: [.whiteBalance, .exposure, .light, .profile]) { try c.encode(values.light, forKey: .light) }
         if groups.contains(.toneCurve) { try c.encode(values.toneCurve, forKey: .toneCurve) }
         if groups.contains(.pointColor) { try c.encode(values.pointColor, forKey: .pointColor) }
@@ -160,6 +164,7 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Untitled"
+        folder = PresetFolders.clean((try? c.decodeIfPresent(String.self, forKey: .folder)) ?? nil)
         var s = EditSettings()
         s.light = (try? c.decodeIfPresent(LightParams.self, forKey: .light)) ?? LightParams()
         s.hsl = (try? c.decodeIfPresent(HSLParams.self, forKey: .hsl)) ?? HSLParams()
@@ -278,6 +283,40 @@ extension Preset {
     public var isBuiltIn: Bool { Self.builtIns.contains { $0.id == id } }
 }
 
+// MARK: - Groups
+
+/// The Presets panel's groups (Lightroom's preset folders): every group's name and the ones hidden
+/// with Manage Presets. A preset names its own group (`Preset.folder`); this keeps empty groups
+/// and the hidden list.
+public struct PresetFolders: Codable, Equatable, Sendable {
+    public var names: [String] = []
+    public var hidden: Set<String> = []
+    public init(names: [String] = [], hidden: Set<String> = []) { self.names = names; self.hidden = hidden }
+
+    /// Where presets with no group go.
+    public static let userPresets = "User Presets"
+    /// The group Photon's built-in presets are in.
+    public static let builtIn = "Photon Presets"
+
+    static func clean(_ s: String?) -> String? {
+        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return String(t.prefix(80))
+    }
+    static func sorted(_ set: Set<String>) -> [String] { set.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+
+    private enum CodingKeys: String, CodingKey { case names, hidden }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        names = (try? c.decodeIfPresent([String].self, forKey: .names)) ?? []
+        hidden = Set((try? c.decodeIfPresent([String].self, forKey: .hidden)) ?? [])
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(names, forKey: .names)
+        try c.encode(hidden.sorted(), forKey: .hidden)
+    }
+}
+
 // MARK: - Store
 
 /// The user's presets: one JSON file each in `folder`
@@ -294,9 +333,11 @@ public struct PresetStore: Sendable {
 
     public enum StoreError: LocalizedError {
         case notFound(String)
+        case badGroupName
         public var errorDescription: String? {
             switch self {
             case .notFound(let name): "The preset “\(name)” no longer exists."
+            case .badGroupName: "Give the group a name."
             }
         }
     }
@@ -329,6 +370,72 @@ public struct PresetStore: Sendable {
         p.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         try write(p, replacing: old.url)
         return p
+    }
+
+    // MARK: Groups (Lightroom's preset folders)
+
+    /// The groups file: empty groups and the ones Manage Presets hides. Hidden, so `list()` never reads it.
+    var groupsFile: URL { folder.appending(path: ".preset-groups.json", directoryHint: .notDirectory) }
+
+    public func folders() -> PresetFolders {
+        var f = (try? Data(contentsOf: groupsFile)).flatMap { try? JSONDecoder().decode(PresetFolders.self, from: $0) } ?? PresetFolders()
+        f.names = PresetFolders.sorted(Set(f.names).union(list().map { $0.folder ?? PresetFolders.userPresets }).union([PresetFolders.userPresets]))
+        return f
+    }
+
+    private func saveFolders(_ f: PresetFolders) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try enc.encode(f).write(to: groupsFile, options: .atomic)
+    }
+
+    /// New Group: an empty group (nothing happens if it's there already).
+    public func newFolder(_ name: String) throws {
+        guard let n = PresetFolders.clean(name) else { throw StoreError.badGroupName }
+        var f = folders()
+        guard !f.names.contains(where: { $0.caseInsensitiveCompare(n) == .orderedSame }) else { return }
+        f.names = PresetFolders.sorted(Set(f.names).union([n]))
+        try saveFolders(f)
+    }
+
+    /// Rename a group: its presets move with it, and it stays hidden or shown.
+    public func renameFolder(_ old: String, to new: String) throws {
+        guard let n = PresetFolders.clean(new), n != PresetFolders.userPresets || old == n else { throw StoreError.badGroupName }
+        for p in list() where (p.folder ?? PresetFolders.userPresets) == old {
+            var q = p; q.folder = n; _ = try update(q)
+        }
+        var f = folders()
+        f.names = PresetFolders.sorted(Set(f.names.filter { $0 != old }).union([n]))
+        if f.hidden.remove(old) != nil { f.hidden.insert(n) }
+        try saveFolders(f)
+    }
+
+    /// Delete a group and the presets in it (Lightroom's Delete Group).
+    public func deleteFolder(_ name: String) throws {
+        for p in list() where (p.folder ?? PresetFolders.userPresets) == name { try delete(p.id) }
+        var f = folders()
+        f.names.removeAll { $0 == name }
+        f.hidden.remove(name)
+        try saveFolders(f)
+    }
+
+    /// Moves a preset into a group (made if new).
+    @discardableResult
+    public func move(_ id: UUID, toFolder name: String) throws -> Preset {
+        guard let n = PresetFolders.clean(name) else { throw StoreError.badGroupName }
+        guard var p = list().first(where: { $0.id == id }) else { throw StoreError.notFound(name) }
+        p.folder = n == PresetFolders.userPresets ? nil : n
+        _ = try update(p)
+        try newFolder(n)
+        return p
+    }
+
+    /// Manage Presets: shows or hides a group in the Presets panel (built-in groups too).
+    public func setFolder(_ name: String, hidden: Bool) throws {
+        var f = folders()
+        if hidden { f.hidden.insert(name) } else { f.hidden.remove(name) }
+        try saveFolders(f)
     }
 
     /// The file a user preset is saved in (Show in Finder, Export…), if it exists.

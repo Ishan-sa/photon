@@ -14,6 +14,9 @@ public struct ImportCandidate: Identifiable, Hashable, Sendable {
     public let fileDate: Date
     /// The master's size in bytes.
     public let size: Int64
+    /// Files Lightroom treats as part of the photo and copies with it: its `.xmp` sidecar
+    /// (`IMG_1.xmp` or `IMG_1.CR3.xmp`), a camera's `.THM` thumbnail and `.WAV` voice memo.
+    public var sidecars: [URL] = []
 
     public var id: URL { master }
     public var name: String { master.lastPathComponent }
@@ -55,6 +58,8 @@ public struct ImportStep: Sendable, Equatable {
     public let partnerTarget: URL?
     /// For a suspected duplicate, the file already at the destination.
     public let existing: URL?
+    /// Where each of the candidate's `sidecars` goes, in the same order.
+    public var sidecarTargets: [URL] = []
 }
 
 /// What a copy will do before it does it.
@@ -71,6 +76,8 @@ public struct ImportResult: Sendable, Equatable {
     public var imported: [URL] = []
     /// JPEG partners copied next to their RAWs.
     public var partners: [URL] = []
+    /// Sidecars (`.xmp`, `.THM`, `.WAV`) copied next to their photos.
+    public var sidecars: [URL] = []
     /// Suspected duplicates skipped: the files already at the destination.
     public var duplicates: [URL] = []
     /// Photos that couldn't be copied, with why.
@@ -96,8 +103,10 @@ public enum PhotoImporter {
 
     /// The photos in `sources` (folders and/or photo files), RAW+JPEG pairs as one. A photo file
     /// chosen on its own brings its pair (choosing a pair's JPEG gives the pair, edited as the RAW).
-    /// Hidden files and `.photon` documents are skipped. Ordered by capture time.
-    public static func candidates(in sources: [URL], includeSubfolders: Bool = false) throws -> [ImportCandidate] {
+    /// Hidden files and `.photon` documents are skipped. Ordered by capture time. With
+    /// `separateJPEGs` a RAW's JPEG is a photo of its own (Lightroom's preference).
+    public static func candidates(in sources: [URL], includeSubfolders: Bool = false,
+                                  separateJPEGs: Bool = LibraryPreferences.separateJPEGs) throws -> [ImportCandidate] {
         let fm = FileManager.default
         var items: [PhotoItem] = []
         var seen = Set<String>()
@@ -111,17 +120,52 @@ public enum PhotoImporter {
                 throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: src.path])
             }
             if dir.boolValue {
-                for folder in try folders(in: src, recursive: includeSubfolders) { add((try? PhotoScanner.scan(folder)) ?? []) }
+                for folder in try folders(in: src, recursive: includeSubfolders) { add((try? PhotoScanner.scan(folder, separateJPEGs: separateJPEGs)) ?? []) }
             } else {
                 wanted[src.deletingLastPathComponent(), default: []].insert(src.lastPathComponent.lowercased())
             }
         }
         for (folder, names) in wanted.sorted(by: { $0.key.path < $1.key.path }) {
-            add(((try? PhotoScanner.scan(folder)) ?? []).filter { i in
+            add(((try? PhotoScanner.scan(folder, separateJPEGs: separateJPEGs)) ?? []).filter { i in
                 names.contains(i.master.lastPathComponent.lowercased()) || (i.companion.map { names.contains($0.lastPathComponent.lowercased()) } ?? false)
             })
         }
-        return sorted(items.map(candidate), by: .captureTime)
+        var listings: [URL: [String]] = [:]
+        return sorted(items.map { item in
+            var c = candidate(item)
+            let dir = item.master.deletingLastPathComponent()
+            if listings[dir] == nil { listings[dir] = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] }
+            c.sidecars = sidecars(of: item.master, in: listings[dir] ?? [])
+            return c
+        }, by: .captureTime)
+    }
+
+    /// Sidecar extensions copied with a photo (lowercased).
+    public static let sidecarExtensions = ["xmp", "thm", "wav"]
+
+    /// The sidecars of `photo` among `names` (its folder's listing): `<stem>.xmp|thm|wav` and
+    /// `<file>.xmp`, any case. A JPEG next to a RAW of its name leaves them to the RAW.
+    public static func sidecars(of photo: URL, in names: [String]) -> [URL] {
+        let dir = photo.deletingLastPathComponent()
+        let file = photo.lastPathComponent.lowercased()
+        let stem = photo.deletingPathExtension().lastPathComponent.lowercased()
+        let lower = Set(names.map { $0.lowercased() })
+        if !PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased()),
+           PhotoScanner.rawExtensions.contains(where: { lower.contains(stem + "." + $0) }) { return [] }
+        let wanted = Set(sidecarExtensions.map { stem + "." + $0 } + [file + ".xmp"])
+        return names.filter { !$0.hasPrefix(".") && wanted.contains($0.lowercased()) }.sorted().map { dir.appendingPathComponent($0) }
+    }
+
+    /// A sidecar's name for a copy of its photo named `name` (`IMG_1.xmp` → `IMG_1-2.xmp`,
+    /// `IMG_1.CR3.xmp` → `IMG_1-2.CR3.xmp`).
+    static func sidecarName(_ sidecar: URL, of master: URL, newStem: String) -> String {
+        let n = sidecar.lastPathComponent
+        let file = master.lastPathComponent
+        if n.lowercased().hasPrefix(file.lowercased() + ".") {
+            return newStem + "." + master.pathExtension + String(n.dropFirst(file.count))
+        }
+        let stem = master.deletingPathExtension().lastPathComponent
+        return newStem + String(n.dropFirst(stem.count))
     }
 
     /// `folder` and, when `recursive`, every folder under it (not hidden ones, not `.photon` documents).
@@ -231,6 +275,7 @@ public enum PhotoImporter {
             // a free stem for the photo and its partner together
             let stem = c.master.deletingPathExtension().lastPathComponent
             let exts = [c.master.pathExtension] + (partner.map { [$0.pathExtension] } ?? [])
+                + c.sidecars.map { String(sidecarName($0, of: c.master, newStem: "").dropFirst()) }
             var n = 1
             var name = stem
             func free(_ s: String) -> Bool {
@@ -241,9 +286,11 @@ public enum PhotoImporter {
             }
             while !free(name) { n += 1; name = "\(stem)-\(n)" }
             for e in exts { taken[folder, default: []].insert((name + "." + e).lowercased()) }
-            plan.copies.append(ImportStep(candidate: c, target: folder.appendingPathComponent(name + "." + c.master.pathExtension),
-                                          partnerTarget: partner.map { folder.appendingPathComponent(name + "." + $0.pathExtension) },
-                                          existing: nil))
+            var step = ImportStep(candidate: c, target: folder.appendingPathComponent(name + "." + c.master.pathExtension),
+                                  partnerTarget: partner.map { folder.appendingPathComponent(name + "." + $0.pathExtension) },
+                                  existing: nil)
+            step.sidecarTargets = c.sidecars.map { folder.appendingPathComponent(sidecarName($0, of: c.master, newStem: name)) }
+            plan.copies.append(step)
         }
         return plan
     }
@@ -265,6 +312,14 @@ public enum PhotoImporter {
                     do {
                         try copy(src, to: p, size: size(of: src))
                         r.partners.append(p)
+                    } catch {
+                        r.failures.append(.init(source: src, reason: error.localizedDescription))
+                    }
+                }
+                for (src, dst) in zip(step.candidate.sidecars, step.sidecarTargets) {
+                    do {
+                        try copy(src, to: dst, size: size(of: src))
+                        r.sidecars.append(dst)
                     } catch {
                         r.failures.append(.init(source: src, reason: error.localizedDescription))
                     }
