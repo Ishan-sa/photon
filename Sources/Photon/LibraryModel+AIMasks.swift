@@ -19,7 +19,15 @@ extension LibraryModel {
     /// Asks for a box on the canvas, then selects the object inside it.
     func beginSelectObject(_ op: MaskOp?, layer id: UUID) {
         pendingPick = .rect(prompt: "Drag a box around the object") { [weak self] r in
-            self?.select(.object(x: r.minX, y: r.minY, w: r.width, h: r.height), op, layer: id)
+            self?.selectObject(r, op, layer: id)
+        }
+    }
+
+    /// The object inside `box` (normalised): Select Subject's BiRefNet engine on the box when the
+    /// settings have one, else Apple Vision (LibraryModel+Subject's withObject).
+    func selectObject(_ box: CGRect, _ op: MaskOp?, layer id: UUID) {
+        withObject(box, label: "Object Selection") { [weak self] in
+            self?.select(.object(x: box.minX, y: box.minY, w: box.width, h: box.height), op, layer: id)
         }
     }
 }

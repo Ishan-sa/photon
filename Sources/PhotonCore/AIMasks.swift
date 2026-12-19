@@ -63,6 +63,18 @@ public enum AIMasks {
         return v
     }
 
+    /// The cache entry of an Object Selection box.
+    static func objectWhat(_ box: CGRect) -> String {
+        String(format: "object|%.4f,%.4f,%.4f,%.4f", box.minX, box.minY, box.width, box.height)
+    }
+
+    /// Puts `value` in the cache (an engine's result replacing Apple Vision's); nil drops the entry.
+    static func setCached(_ key: String, _ what: String, _ value: Any?) {
+        guard !key.isEmpty else { return }
+        let k = "\(key)|\(what)" as NSString
+        if let value { cache.setObject(Box(value), forKey: k) } else { cache.removeObject(forKey: k) }
+    }
+
     /// For tests: whether a result is cached.
     static func isCached(_ key: String, _ what: String) -> Bool { cache.object(forKey: "\(key)|\(what)" as NSString) != nil }
     static func clearCache() { cache.removeAllObjects() }
@@ -81,9 +93,11 @@ public enum AIMasks {
             guard let m: CIImage = cached(key, what, { peopleMask(base, key: key, selection: sel)?.ciImage() }) else { return black(ext) }
             return place(m, on: base)
         case .object(let x, let y, let w, let h):
-            let what = String(format: "object|%.4f,%.4f,%.4f,%.4f", x, y, w, h)
-            guard let piece: ObjectPiece = cached(key, what, { objectMask(base, box: CGRect(x: x, y: y, width: w, height: h)) })
-            else { return black(ext) }
+            let box = CGRect(x: x, y: y, width: w, height: h)
+            // a BiRefNet engine's result for this photo and box (ObjectSelection), else Apple Vision
+            guard let piece: ObjectPiece = cached(key, objectWhat(box), {
+                ObjectMaskStore.piece(key, box: box, aspect: ext.size) ?? objectMask(base, box: box)
+            }) else { return black(ext) }
             return place(piece, on: base)
         default:
             return black(ext)

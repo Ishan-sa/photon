@@ -8,14 +8,40 @@ import Foundation
 extension AIMasks {
     static let objectEdge: CGFloat = 1024
 
-    static func objectMask(_ base: CIImage, box: CGRect) -> ObjectPiece? {
-        let ext = base.extent
+    /// Where Select Object looks for a `box` (normalised, top-left origin) on a photo of `size`:
+    /// the box inside the photo, the crop around it (the box plus a margin of 15% of its long side,
+    /// at least 1% of the photo; normalised) and that margin in photo px. Depends only on the
+    /// photo's aspect, so it's the same at every render size.
+    static func objectCrop(_ box: CGRect, size: CGSize) -> (box: CGRect, crop: CGRect, marginPx: CGFloat)? {
         let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
         let b = box.standardized.intersection(unit)
-        guard !b.isNull, b.width * ext.width >= 4, b.height * ext.height >= 4 else { return nil }
-        // margin: 15% of the box's long side (in pixels), at least 1% of the photo
-        let mPx = max(max(b.width * ext.width, b.height * ext.height) * 0.15, max(ext.width, ext.height) * 0.01)
-        let crop = b.insetBy(dx: -mPx / ext.width, dy: -mPx / ext.height).intersection(unit)
+        guard !b.isNull, b.width > 0, b.height > 0, size.width > 0, size.height > 0 else { return nil }
+        let mPx = max(max(b.width * size.width, b.height * size.height) * 0.15, max(size.width, size.height) * 0.01)
+        return (b, b.insetBy(dx: -mPx / size.width, dy: -mPx / size.height).intersection(unit), mPx)
+    }
+
+    /// Keeps a crop's mask (`w`×`h`, top-left first) to the box, letting it run a little past a
+    /// loosely drawn edge: fades to nothing over `margin` px outside it. The box is in crop px.
+    static func keepToBox(_ v: inout [Float], w: Int, h: Int, box: (Int, Int, Int, Int), margin: Float) {
+        let (bx0, by0, bx1, by1) = box
+        for y in 0..<h {
+            for x in 0..<w {
+                let dx = Float(max(bx0 - x, 0, x - bx1 + 1)), dy = Float(max(by0 - y, 0, y - by1 + 1))
+                let d = (dx * dx + dy * dy).squareRoot()
+                if d > 0 { v[y * w + x] *= 1 - aiSmooth(0, margin, d) }
+            }
+        }
+    }
+
+    /// The box in the pixels of a crop's mask `w`×`h` (top-left origin).
+    static func boxInCrop(_ b: CGRect, crop: CGRect, w: Int, h: Int) -> (Int, Int, Int, Int) {
+        (Int(((b.minX - crop.minX) / crop.width * CGFloat(w)).rounded()), Int(((b.minY - crop.minY) / crop.height * CGFloat(h)).rounded()),
+         Int(((b.maxX - crop.minX) / crop.width * CGFloat(w)).rounded()), Int(((b.maxY - crop.minY) / crop.height * CGFloat(h)).rounded()))
+    }
+
+    static func objectMask(_ base: CIImage, box: CGRect) -> ObjectPiece? {
+        let ext = base.extent
+        guard let (b, crop, mPx) = objectCrop(box, size: ext.size), b.width * ext.width >= 4, b.height * ext.height >= 4 else { return nil }
         let cr = CGRect(x: ext.minX + crop.minX * ext.width, y: ext.minY + (1 - crop.maxY) * ext.height,
                         width: crop.width * ext.width, height: crop.height * ext.height)
         // analysis size: the crop's long edge at objectEdge (small boxes are enlarged, up to 4×)
@@ -24,8 +50,7 @@ extension AIMasks {
         guard let img = MaskRGB(base.cropped(to: cr), w: w, h: h) else { return nil }
 
         // the box in crop pixels (top-left origin)
-        let bx0 = Int(((b.minX - crop.minX) / crop.width * CGFloat(w)).rounded()), bx1 = Int(((b.maxX - crop.minX) / crop.width * CGFloat(w)).rounded())
-        let by0 = Int(((b.minY - crop.minY) / crop.height * CGFloat(h)).rounded()), by1 = Int(((b.maxY - crop.minY) / crop.height * CGFloat(h)).rounded())
+        let (bx0, by0, bx1, by1) = boxInCrop(b, crop: crop, w: w, h: h)
         let inBox = { (x: Int, y: Int) in x >= bx0 && x < bx1 && y >= by0 && y < by1 }
         let boxArea = Float(max(1, (bx1 - bx0) * (by1 - by0)))
 
@@ -47,14 +72,7 @@ extension AIMasks {
         guard var m = mask else { return nil }
 
         // keep it to the box, letting it run a little past a loosely drawn edge
-        let margin = Float(max(2, mPx * s * 0.9))
-        for y in 0..<h {
-            for x in 0..<w {
-                let dx = Float(max(bx0 - x, 0, x - bx1 + 1)), dy = Float(max(by0 - y, 0, y - by1 + 1))
-                let d = (dx * dx + dy * dy).squareRoot()
-                if d > 0 { m.v[y * w + x] *= 1 - aiSmooth(0, margin, d) }
-            }
-        }
+        keepToBox(&m.v, w: w, h: h, box: (bx0, by0, bx1, by1), margin: Float(max(2, mPx * s * 0.9)))
         return ObjectPiece(mask: m.ciImage(), rect: crop)
     }
 

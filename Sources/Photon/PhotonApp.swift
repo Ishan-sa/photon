@@ -496,7 +496,7 @@ enum Debug {
                     model.selectPeople(PeopleSelection(parts: ps), nil, layer: layer.id)
                 case "object":
                     let n = parts.count > 1 ? parts[1].split(separator: ",").compactMap { Double($0) } : []
-                    if n.count == 4 { model.setMask(layer.id) { $0 = Mask(base: 0, items: [MaskItem(.add, .object(x: n[0], y: n[1], w: n[2], h: n[3]))]) } }
+                    if n.count == 4 { model.selectObject(CGRect(x: n[0], y: n[1], width: n[2], height: n[3]), nil, layer: layer.id) }
                 default: break
                 }
             }

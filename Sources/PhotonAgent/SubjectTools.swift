@@ -101,9 +101,37 @@ enum SubjectTools {
     /// For add_layer / update_layer: when `mask` reads the subject, makes sure the photo's subject
     /// comes from the chosen engine. With no engine named, a subject already kept for the photo is
     /// reused (no new cloud call). Returns notes for the result.
+    /// Object Selection boxes in the mask run the engine too (BiRefNet on the box's crop; see
+    /// `ObjectSelection`).
     static func prepare(_ ref: PhotoRef, _ e: EditSettings, mask: Mask?, engine: SubjectEngineChoice?) async throws -> [String: JSON] {
+        var o = try await prepareObjects(ref, e, mask: mask, engine: engine)
+        for (k, v) in try await prepareSubject(ref, e, mask: mask, engine: engine, objects: !o.isEmpty) { o[k] = v }
+        return o
+    }
+
+    /// The Object Selection boxes in `mask`, with the chosen engine where one fits.
+    static func prepareObjects(_ ref: PhotoRef, _ e: EditSettings, mask: Mask?, engine: SubjectEngineChoice?) async throws -> [String: JSON] {
+        let boxes: [CGRect] = (mask?.items ?? []).compactMap {
+            if case .object(let x, let y, let w, let h) = $0.shape { return CGRect(x: x, y: y, width: w, height: h) }
+            return nil
+        }
+        guard !boxes.isEmpty else { return [:] }
+        let src = try ref.source()
+        let key = Pipeline.subjectKey(src, e)
+        let c = engine ?? .auto
+        let base = ObjectSelection.plan(c).engines.isEmpty ? CIImage.empty() : Pipeline.develop(src, e, maxDimension: 2048)
+        var o: [String: JSON] = [:]
+        for box in boxes {
+            let run = await ObjectSelection.prepare(base: base, box: box, key: key, choice: c)
+            if o["objectEngine"] == nil { o["objectEngine"] = .string(run.engine); o["objectEngineName"] = .string(run.engineName) }
+            if o["objectNote"] == nil, let n = run.notice { o["objectNote"] = .string(n) }
+        }
+        return o
+    }
+
+    static func prepareSubject(_ ref: PhotoRef, _ e: EditSettings, mask: Mask?, engine: SubjectEngineChoice?, objects: Bool) async throws -> [String: JSON] {
         guard let mask, mask.items.contains(where: { DocumentMasks.usesSubject($0.shape) }) else {
-            if engine != nil { return ["subjectNote": "The mask doesn't use the subject, so no Select Subject engine ran."] }
+            if engine != nil, !objects { return ["subjectNote": "The mask doesn't use the subject, so no Select Subject engine ran."] }
             return [:]
         }
         let src = try ref.source()
@@ -133,7 +161,10 @@ enum SubjectTools {
     static func prepareLayers(_ ref: PhotoRef, before: EditSettings, after e: EditSettings, engine: SubjectEngineChoice?) async throws -> [String: JSON] {
         let old = Set(before.layers.compactMap(\.mask))
         let added = e.layers.compactMap(\.mask).filter { !old.contains($0) }
-        let reads = { (m: Mask) in m.items.contains { DocumentMasks.usesSubject($0.shape) } }
+        let reads = { (m: Mask) in m.items.contains { item in
+            if case .object = item.shape { return true }
+            return DocumentMasks.usesSubject(item.shape)
+        } }
         let all = e.layers.compactMap(\.mask).filter(reads)
         guard engine != nil || added.contains(where: reads) else { return [:] }
         return try await prepare(ref, e, mask: all.isEmpty ? nil : Mask(base: 0, items: all.flatMap(\.items)), engine: engine)

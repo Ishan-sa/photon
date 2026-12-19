@@ -46,4 +46,41 @@ extension LibraryModel {
             }
         }
     }
+
+    /// Object Selection's box on the current photo with Select Subject's engine where one fits
+    /// (BiRefNet: the downloaded model or fal.ai, run on the box), then `apply`. Otherwise Apple
+    /// Vision selects it when the mask renders, as before. The result is kept per photo and box,
+    /// so slider drags and re-renders never run the engine again.
+    func withObject(_ box: CGRect, label: String, choice: SubjectEngineChoice = .auto, _ apply: @escaping @MainActor () -> Void) {
+        guard subjectBusy == nil else { return }
+        guard let item = current else { apply(); return }
+        let e = edit
+        let key = Pipeline.subjectKey(item.master, e)
+        let plan = ObjectSelection.plan(choice)
+        guard let first = plan.engines.first else {
+            ObjectSelection.useVision(key: key, box: box)
+            if let note = plan.note { catalog.showToast(note, seconds: 6) }
+            apply()
+            return
+        }
+        if ObjectSelection.reuse(key: key, box: box, engine: first.id) { apply(); return }
+        let id = item.id
+        subjectBusy = first.processing == .cloud ? "\(label) (Cloud: \(first.name))" : "\(label) (\(first.name))"
+        Task.detached(priority: .userInitiated) {
+            let notice: String?
+            if let src = try? SourceImage(url: item.master, isRAW: item.isRAW) {
+                let base = Pipeline.develop(src, e, maxDimension: 2048)
+                notice = await ObjectSelection.prepare(base: base, box: box, key: key, choice: choice).notice
+            } else {
+                ObjectSelection.useVision(key: key, box: box)
+                notice = "\(label): couldn't read the photo, so Apple Vision will select the object."
+            }
+            await MainActor.run { [notice] in
+                self.subjectBusy = nil
+                if let notice { self.catalog.showToast(notice, seconds: 8) }
+                guard self.currentID == id else { return }
+                apply()
+            }
+        }
+    }
 }
