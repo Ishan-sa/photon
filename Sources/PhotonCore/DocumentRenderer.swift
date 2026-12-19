@@ -659,7 +659,7 @@ final class DocumentRenderPass {
         /// An image in raster space (a linked mask) placed on the canvas `extent`.
         func toCanvas(_ img: CIImage, extent: CGRect) -> CIImage {
             if let w = warp {
-                return DocPatchWarp.apply(img, patch: w.patch, uvToSource: w.uvToRaster, contentToOutput: w.P,
+                return DocPatchWarp.apply(img, mesh: w.patch, uvToSource: w.uvToRaster, contentToOutput: w.P,
                                           domain: CGRect(x: 0, y: 0, width: 1, height: 1), extent: extent, sourceRect: box)
             }
             guard let P = projective else { return img.transformed(by: toCanvas).cropped(to: extent) }
@@ -669,7 +669,7 @@ final class DocumentRenderPass {
         /// The canvas (`img`, at scale) seen in raster space, over `box`.
         func fromCanvas(_ img: CIImage) -> CIImage {
             if let w = warp {
-                return DocPatchWarp.pull(img, patch: w.patch, destToUV: w.uvToRaster.inverted(), contentToSource: w.P, extent: box)
+                return DocPatchWarp.pull(img, mesh: w.patch, destToUV: w.uvToRaster.inverted(), contentToSource: w.P, extent: box)
             }
             guard let P = projective else { return img.transformed(by: toCanvas.inverted()).cropped(to: box) }
             return DocWarp.apply(img, P.inverse(), extent: box)
@@ -682,7 +682,7 @@ final class DocumentRenderPass {
     /// A warped layer's maps (see WarpRender.swift).
     struct SpaceWarp {
         /// The patch in content px.
-        var patch: WarpPatch
+        var patch: WarpMesh
         /// Warped content px → canvas CI px at scale.
         var P: Matrix3
         /// uv → raster px.
@@ -732,7 +732,7 @@ final class DocumentRenderPass {
         let toCI = CGAffineTransform(a: s, b: 0, c: 0, d: -s, tx: 0, ty: s * CGFloat(doc.canvas.height))
         let M = toContent.concatenating(A).concatenating(toCI)
         let box = CGRect(x: -R.minX * rx, y: (R.maxY - ras.size.height) * ry, width: ras.size.width * rx, height: ras.size.height * ry)
-        if let W = ras.transform.warpPatch(content: ras.size), ras.size.width > 0, ras.size.height > 0 {
+        if let W = ras.transform.warpMesh(content: ras.size), ras.size.width > 0, ras.size.height > 0 {
             // Warp: the content through its patch, then the placement (projective when distorted)
             let Hc = ras.transform.homography(content: ras.size)
             let P = Matrix3(toCI) * Hc
@@ -740,7 +740,7 @@ final class DocumentRenderPass {
             let uvToRaster = CGAffineTransform(scaleX: ras.size.width, y: ras.size.height).concatenating(toContent.inverted())
             let dom = CGRect(x: R.minX / ras.size.width, y: R.minY / ras.size.height,
                              width: R.width / ras.size.width, height: R.height / ras.size.height).insetBy(dx: -0.002, dy: -0.002)
-            let img = DocPatchWarp.apply(ras.image, patch: Wpx, uvToSource: uvToRaster, contentToOutput: P, domain: dom, extent: canvas)
+            let img = DocPatchWarp.apply(ras.image, mesh: Wpx, uvToSource: uvToRaster, contentToOutput: P, domain: dom, extent: canvas)
             return Content(placed: img, space: Space(box: box, toCanvas: M, contentToCanvas: A, own: ras.own, contentProjective: Hc,
                                                       warp: SpaceWarp(patch: Wpx, P: P, uvToRaster: uvToRaster, size: ras.size)))
         }
@@ -758,7 +758,7 @@ final class DocumentRenderPass {
 
     /// Canvas px per content px the placement needs at most (perspective magnifies one side).
     static func placementScale(_ t: LayerTransform, content: CGSize) -> CGFloat {
-        if let W = t.warpPatch(content: content) {
+        if let W = t.warpMesh(content: content) {
             // a warp stretches some of the content (the outer edge of an arc…)
             let st = W.maxStretch()
             var u = t; u.warp = nil

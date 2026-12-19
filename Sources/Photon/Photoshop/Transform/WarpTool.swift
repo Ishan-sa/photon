@@ -41,9 +41,6 @@ import SwiftUI
 }
 
 enum WarpGesture {
-    /// Hit order: corners, then handles, then inner points.
-    static let pickOrder = WarpPatch.cornerIndices + (0..<16).filter { WarpPatch.role($0) == .handle } + [5, 6, 9, 10]
-
     /// Where a preset's bend handle sits (normalised): the middle of the edge it bends.
     static func bendHandle(_ W: WarpPatch, vertical: Bool) -> CGPoint {
         vertical ? W.point(0, 0.5) : W.point(0.5, 0)
@@ -52,19 +49,24 @@ enum WarpGesture {
     @MainActor static func down(_ e: CanvasEvent, doc: DocumentModel, session s: inout FreeTransformSession, radius r: Double) {
         guard let f = WarpFrame(doc, s) else { return }
         let w = s.warp ?? LayerWarp(style: .custom)
-        let W = w.patch(content: f.size)
+        let M = w.mesh(content: f.size)
         func near(_ n: CGPoint) -> Bool { let c = f.canvas(n); return hypot(Double(c.x - e.point.x), Double(c.y - e.point.y)) <= r }
+        // Split Warp (track 3, SplitWarp.swift): an armed split button, or ⌥-click, splits where clicked
+        if let kind = s.warpSplit ?? (e.modifiers.contains(.option) ? SplitWarp.optionClickKind(M, at: e.point, frame: f, radius: r) : nil) {
+            if SplitWarp.split(kind, at: e.point, session: &s, frame: f) { s.warpSplit = nil }
+            return
+        }
         if w.style != .custom {
-            if near(bendHandle(W, vertical: w.vertical)) { s.drag = .warpBend(from: e.point, start: w); return }
-        } else if let k = pickOrder.first(where: { near(W.p[$0]) }) {
-            s.drag = .warpPoint(k, from: e.point, start: W)
+            if near(bendHandle(w.patch(content: f.size), vertical: w.vertical)) { s.drag = .warpBend(from: e.point, start: w); return }
+        } else if let k = M.pickOrder.first(where: { near(M.p[$0]) }) {
+            s.drag = .warpPoint(k, from: e.point, start: M)
             return
         }
         // the surface: bend it where it was grabbed (a preset becomes Custom)
-        if let n = f.normalised(e.point), let uv = W.inverse(n),
+        if let n = f.normalised(e.point), let uv = M.inverse(n),
            uv.x >= -0.02, uv.y >= -0.02, uv.x <= 1.02, uv.y <= 1.02 {
-            s.drag = .warpSurface(u: Double(min(max(uv.x, 0), 1)), v: Double(min(max(uv.y, 0), 1)), from: e.point, start: W)
-            if w.style != .custom { s.warp = LayerWarp(custom: W) }
+            s.drag = .warpSurface(u: Double(min(max(uv.x, 0), 1)), v: Double(min(max(uv.y, 0), 1)), from: e.point, start: M)
+            if w.style != .custom { s.warp = LayerWarp(custom: M) }
         }
     }
 
@@ -92,32 +94,41 @@ enum WarpGesture {
         return true
     }
 
-    /// The warp grid over the canvas.
+    /// The warp grid over the canvas: each patch's outline and thirds (a split warp shows its
+    /// split lines stronger), the anchors with their handles' arms, the points.
     @MainActor static func overlay(doc: DocumentModel, session s: FreeTransformSession, mapping: CanvasMapping) -> AnyView? {
         guard let f = WarpFrame(doc, s) else { return nil }
         let w = s.warp ?? LayerWarp(style: .custom)
-        let W = w.patch(content: f.size)
+        let M = w.mesh(content: f.size)
         func v(_ n: CGPoint) -> CGPoint { mapping.toView(f.canvas(n)) }
         let steps = 32
-        var lines: [[CGPoint]] = []
-        for k in 0...3 {
-            let t = Double(k) / 3
-            lines.append((0...steps).map { v(W.point(t, Double($0) / Double(steps))) })
-            lines.append((0...steps).map { v(W.point(Double($0) / Double(steps), t)) })
+        var lines: [[CGPoint]] = [], strong: [Bool] = []
+        func params(_ b: [Double]) -> [(Double, Bool)] {
+            var out: [(Double, Bool)] = []
+            for k in 0..<(b.count - 1) {
+                let a = b[k], d = b[k + 1] - b[k]
+                out += [(a, true), (a + d / 3, false), (a + 2 * d / 3, false)]
+            }
+            return out + [(1, true)]
         }
+        for (t, edge) in params(M.us) { lines.append((0...steps).map { v(M.point(t, Double($0) / Double(steps))) }); strong.append(edge) }
+        for (t, edge) in params(M.vs) { lines.append((0...steps).map { v(M.point(Double($0) / Double(steps), t)) }); strong.append(edge) }
         var label: String?
         var points: [WarpOverlayView.Point] = []
         var arms: [(CGPoint, CGPoint)] = []
         if w.style == .custom {
-            for c in WarpPatch.cornerIndices {
-                for h in WarpPatch.handles(ofCorner: c) { arms.append((v(W.p[c]), v(W.p[h]))) }
+            for k in M.p.indices where M.role(k) == .anchor {
+                for h in M.handles(ofAnchor: k) { arms.append((v(M.p[k]), v(M.p[h]))) }
             }
-            points = (0..<16).map { WarpOverlayView.Point(at: v(W.p[$0]), role: WarpPatch.role($0)) }
+            points = M.p.indices.map { k in
+                WarpOverlayView.Point(at: v(M.p[k]), role: M.role(k) == .anchor ? .corner : M.role(k) == .handle ? .handle : .inner)
+            }
         } else {
-            points = [WarpOverlayView.Point(at: v(bendHandle(W, vertical: w.vertical)), role: .corner)]
+            points = [WarpOverlayView.Point(at: v(bendHandle(w.patch(content: f.size), vertical: w.vertical)), role: .corner)]
             if case .warpBend = s.drag { label = String(format: "Bend: %.0f%%", w.bend) }
         }
-        return AnyView(WarpOverlayView(lines: lines, arms: arms, points: points, label: label))
+        return AnyView(WarpOverlayView(lines: lines, arms: arms, points: points, label: label, strong: strong,
+                                       splitHint: s.warpSplit.map { "Click to \($0.title.lowercased())" }))
     }
 }
 
@@ -129,13 +140,24 @@ struct WarpOverlayView: View {
     var arms: [(CGPoint, CGPoint)]
     var points: [Point]
     var label: String?
+    /// Per line: a patch edge (drawn in the tint) rather than a third (nil: the outline only).
+    var strong: [Bool]? = nil
+    /// The armed split button's hint, shown at the top.
+    var splitHint: String? = nil
     var tint = Color(red: 0.17, green: 0.55, blue: 0.95)
 
     var body: some View {
-        Canvas { ctx, _ in
+        Canvas { ctx, size in
+            if let splitHint {
+                let t = ctx.resolve(Text(splitHint).font(.system(size: 11, weight: .medium)).foregroundStyle(.white))
+                let m = t.measure(in: CGSize(width: 400, height: 30))
+                let bg = CGRect(x: size.width / 2 - m.width / 2 - 8, y: 8, width: m.width + 16, height: m.height + 6)
+                ctx.fill(Path(roundedRect: bg, cornerRadius: 4), with: .color(.black.opacity(0.7)))
+                ctx.draw(t, at: CGPoint(x: bg.midX, y: bg.midY))
+            }
             for (i, l) in lines.enumerated() where l.count > 1 {
                 var p = Path(); p.addLines(l)
-                let edge = i < 2 || i >= lines.count - 2
+                let edge = strong.map { i < $0.count && $0[i] } ?? (i < 2 || i >= lines.count - 2)
                 ctx.stroke(p, with: .color(.black.opacity(0.35)), lineWidth: edge ? 2 : 1.5)
                 ctx.stroke(p, with: .color(edge ? tint : .white.opacity(0.75)), lineWidth: edge ? 1 : 0.6)
             }
@@ -221,6 +243,8 @@ struct WarpOptionsView: View {
             let w = s.warp ?? LayerWarp(style: .custom)
             let preset = w.style != .custom
             HStack(spacing: 10) {
+                SplitWarpControls(doc: doc)                                                  // track 3: Split Warp
+                Divider().frame(height: 16)
                 Text("Warp:").foregroundStyle(.secondary)
                 Picker("", selection: Binding(get: { w.isIdentity && w.style == .custom ? "none" : w.style.rawValue }, set: { choose($0) })) {
                     Text("Custom").tag(WarpStyle.custom.rawValue)
@@ -268,7 +292,7 @@ struct WarpOptionsView: View {
         case "none":
             s.warp = LayerWarp(style: .custom)
         case WarpStyle.custom.rawValue:
-            s.warp = LayerWarp(custom: w.patch(content: f.size))   // the preset's shape becomes editable
+            s.warp = LayerWarp(custom: w.mesh(content: f.size))   // the preset's shape becomes editable (a split warp keeps its grid)
         default:
             guard let st = WarpStyle(rawValue: tag) else { return }
             s.warp = w.style == .custom ? LayerWarp(style: st) : LayerWarp(style: st, bend: w.bend, horizontalDistortion: w.horizontalDistortion,
@@ -367,7 +391,7 @@ struct WarpTextView: View {
                     if tag == "none" { model.none = true; return }
                     if let st = WarpStyle(rawValue: tag) {
                         var w = model.warp
-                        if w.style == .custom { w = LayerWarp(style: st) } else { w.style = st; w.points = nil }
+                        if w.style == .custom { w = LayerWarp(style: st) } else { w.style = st; w.points = nil; w.columns = nil; w.rows = nil }
                         model.warp = w
                         model.none = false
                     }
