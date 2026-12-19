@@ -244,6 +244,7 @@ public enum Tools {
         + DocRefineTools.all    // select and mask: doc refine-mask
         + DocWarpTools.all      // warp
         + DocLinkTools.all      // track 3: link layers
+        + DocRasterizeTools.all // track 3: Layer ▸ Rasterize
         + DocPSDTools.all       // PSD export and import
         + DocActionTools.all    // actions
         + DocBlendTools.all     // blend modes

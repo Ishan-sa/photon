@@ -874,8 +874,10 @@ struct LayerContextMenu: View {
         Button("Export As…", action: on { DocumentSession.shared.sheet = .exportAs })
         SmartObjectContextItems(doc: doc, layerID: layerID)                                // linked agent
         Divider()
-        Button("Rasterize Layer", action: on { if l?.isTextLayer == true { doc.rasterizeTypeLayer() } else { doc.rasterizeShape() } })
-            .disabled(l?.isTextLayer != true && l?.isShapeLayer != true)
+        Button("Rasterize Layer", action: on { if l?.isTextLayer == true { doc.rasterizeTypeLayer() } else if l?.isShapeLayer == true { doc.rasterizeShape() } else { doc.rasterize(.layer, layer: layerID) } })
+            .disabled(l.map { !LayerRasterize.applies(.layer, to: $0) } ?? true)
+        Button("Rasterize Layer Style", action: on { doc.rasterize(.layerStyle, layer: layerID) })   // track 3
+            .disabled(l.map { !LayerRasterize.applies(.layerStyle, to: $0) } ?? true)
         Divider()
         if let m = l?.mask {
             Button(m.enabled ? "Disable Layer Mask" : "Enable Layer Mask", action: on { doc.toggleMaskEnabled(layerID) })

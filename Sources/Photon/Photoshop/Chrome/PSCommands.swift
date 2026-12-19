@@ -226,7 +226,7 @@ struct PSMenus: Commands {
             .disabled(doc == nil)
             Menu("Rasterize") {                                                    // shapes agent
                 let _ = ShapeToolOptionsBar.install()
-                Button("Shape") { doc?.rasterizeShape() }.disabled(doc?.canRasterizeShape != true)
+                RasterizeMenuItems(doc: doc)                                       // track 3: Photoshop's whole submenu
             }
             PSMenuItem(id: "layer.clip", title: doc?.clippingReleases == true ? "Release Clipping Mask" : "Create Clipping Mask")
             Divider()

@@ -45,4 +45,23 @@ import Testing
         await #expect(throws: AgentError.self) { try await cli(["doc", "link-layers", url.path, "A"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "link-layers", url.path, "C", "--disable"]) }
     }
+
+    @Test func rasterize() async throws {
+        let url = Sandbox.dir().appendingPathComponent("raster.photon")
+        try await shapes(url)
+        _ = try await cli(["doc", "style", url.path, "A", "add", "stroke", "size=4", "color=#000000"])
+        var r = try await cli(["doc", "rasterize", url.path, "A", "--style"])
+        #expect(r["kind"] == "layer-style")
+        var a = try layer(url, "A")
+        #expect(a.styles.isEmpty)
+        if case .paint = a.content {} else { Issue.record("A isn't pixels") }
+        r = try await Sandbox.call("photon_doc_rasterize", ["doc": .string(url.path), "layer": "B"])
+        if case .paint = try layer(url, "B").content {} else { Issue.record("B isn't pixels") }
+        r = try await cli(["doc", "rasterize", url.path, "all-layers"])
+        #expect((r["rasterized"]?.array?.count ?? 0) >= 1)
+        await #expect(throws: AgentError.self) { try await cli(["doc", "rasterize", url.path, "A", "--style"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "rasterize", url.path, "A", "wobble"]) }
+        a = try layer(url, "A")
+        #expect(a.name == "A")
+    }
 }
