@@ -28,6 +28,8 @@ final class MoveToolHandler: CanvasToolHandler {
     private var snapBox: CGRect?
     /// The drag went to a transform handle: Free Transform handles it.
     private var forwarding = false
+    /// The drag moves selected pixels (Pixels/SelectedPixels.swift).
+    private var movingPixels = false
 
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         NudgeBurst.finish(doc)
@@ -41,6 +43,13 @@ final class MoveToolHandler: CanvasToolHandler {
                 TransformToolHandler.shared.down(e, doc: doc, session: session)
                 return
             }
+        }
+        // With a selection, a drag inside it moves the active layer's selected pixels (⌥ copies them)
+        movingPixels = false
+        if SelectedPixels.shared.begin(e.point, duplicate: e.modifiers.contains(.option), doc: doc) {
+            movingPixels = true
+            startTransforms = [:]
+            return
         }
         // Auto-Select (⌘ flips it for this drag): pick the layer under the pointer.
         if session.autoSelect != e.modifiers.contains(.command) {
@@ -66,6 +75,7 @@ final class MoveToolHandler: CanvasToolHandler {
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         if forwarding { TransformToolHandler.shared.drag(e, doc: doc, session: session); return }
+        if movingPixels { SelectedPixels.shared.drag(to: e.point, shift: e.modifiers.contains(.shift), doc: doc); return }
         guard !startTransforms.isEmpty else { return }
         var d = CGPoint(x: e.point.x - startPoint.x, y: e.point.y - startPoint.y)
         if e.modifiers.contains(.shift) { d = constrainTo45(d) } else { d = PSSnap.delta(d, box: snapBox, doc: doc) }
@@ -84,6 +94,7 @@ final class MoveToolHandler: CanvasToolHandler {
             forwarding = false
             return
         }
+        if movingPixels { movingPixels = false; SelectedPixels.shared.end(doc: doc); return }
         guard !startTransforms.isEmpty else { return }
         startTransforms = [:]
         doc.endGesture(label: "Move")
@@ -91,6 +102,8 @@ final class MoveToolHandler: CanvasToolHandler {
 
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
         guard let (dx, dy) = arrowDelta(event) else { return false }
+        // with a selection: the selected pixels (⌥ copies them first)
+        if SelectedPixels.shared.nudge(dx: dx, dy: dy, duplicate: event.modifierFlags.contains(.option), doc: doc) { return true }
         doc.nudge(dx: dx, dy: dy)
         return true
     }
@@ -340,6 +353,11 @@ extension DocumentModel {
             return
         }
         NudgeBurst.finish(self)
+        // with a selection on a pixel layer: only the selected pixels (Pixels/SelectedPixels.swift)
+        if SelectedPixels.shared.beginTransform(self, mode: mode) {
+            if mode == .warp { beginWarp() }
+            return
+        }
         let ids = document.movableLayers(for: selectedLayerIDs)
         guard !ids.isEmpty, let box = transformBox(for: ids) else { NSSound.beep(); return }
         let starts = Dictionary(uniqueKeysWithValues: ids.compactMap { id in document.layer(id)?.content.transform.map { (id, $0) } })
@@ -360,6 +378,7 @@ extension DocumentModel {
         guard let s = transformState.session else { return }
         transformState.session = nil
         TransformAgain.record(s)
+        SelectedPixels.shared.commitTransform(self, session: s)      // selected pixels drop into their layer
         endGesture(label: historyLabel(s))
     }
 
@@ -383,6 +402,7 @@ extension DocumentModel {
     func cancelTransform() {
         guard let s = transformState.session else { return }
         transformState.session = nil
+        SelectedPixels.shared.cancelTransform(self)
         live { $0 = s.before }
         endGesture()
     }

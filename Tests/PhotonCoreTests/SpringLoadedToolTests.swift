@@ -87,12 +87,16 @@ struct SpringLoadedToolTests {
         #expect(s.abandon(current: "zoom") == nil)
     }
 
-    @Test func commandLendsMoveToPaintingToolsOnly() {
+    @Test func commandLendsMoveToPaintingAndSelectionTools() {
         #expect(PSCursorLogic.commandBorrowsMove.contains("brush"))
         #expect(PSCursorLogic.commandBorrowsMove.contains("cloneStamp"))
         #expect(PSCursorLogic.commandBorrowsMove.contains("gradient"))
-        // the Pen's ⌘ is Direct Selection, the selection tools keep theirs, Move is Move
-        for t in ["pen", "rectMarquee", "lasso", "move", "hand", "zoom", "type", "pathSelection"] {
+        // the selection tools: ⌘-drag moves the selected pixels, as in Photoshop
+        for t in ["rectMarquee", "ellipseMarquee", "lasso", "polygonLasso", "magicWand", "quickSelection", "objectSelection"] {
+            #expect(PSCursorLogic.commandBorrowsMove.contains(t))
+        }
+        // the Pen's ⌘ is Direct Selection, Move is Move
+        for t in ["pen", "move", "hand", "zoom", "type", "pathSelection"] {
             #expect(!PSCursorLogic.commandBorrowsMove.contains(t))
         }
     }

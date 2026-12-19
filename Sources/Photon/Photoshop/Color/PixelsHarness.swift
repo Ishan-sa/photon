@@ -141,7 +141,120 @@ extension PSHarness {
 
     // MARK: 2–4 (filled in by the items that follow)
 
-    func movePixels() async {}
+    /// The selection's bounds, rounded.
+    func selBounds(_ d: DocumentModel) -> CGRect? { d.selectionBounds.map { $0.integral } }
+
+    func paintLayer(_ d: DocumentModel) -> DocLayer? { d.document.allLayers.first { $0.name == "Pixels" } }
+
+    func movePixels() async {
+        guard let d = makeDocument(), let px = paintLayer(d) else { check("move: document", false); return }
+        session.tool = .move
+        let move = MoveToolHandler.shared
+        d.setSelection(DocumentSelection.rect(CGRect(x: 20, y: 30, width: 40, height: 40), canvas: d.document.size), label: "Rectangular Marquee")
+        let steps = d.historyLabels.count
+
+        // a drag inside the selection cuts the pixels and moves them
+        drag(d, from: CGPoint(x: 40, y: 50), to: CGPoint(x: 140, y: 50), handler: move)
+        check("move: the layers stay as they were", d.document.layers.count == 2, "\(d.document.allLayers.map(\.name))")
+        check("move: a hole where the pixels were", layerPixel(d, px.id, 30, 45).3 == 0, "\(layerPixel(d, px.id, 30, 45))")
+        check("move: the pixels are 100 px right", near(layerPixel(d, px.id, 130, 45), (255, 0, 0, 255)), "\(layerPixel(d, px.id, 130, 45))")
+        check("move: the selection travels with them", selBounds(d) == CGRect(x: 120, y: 30, width: 40, height: 40), "\(String(describing: selBounds(d)))")
+        check("move: one History step “Move”", d.historyLabels.count == steps + 1 && d.undoLabel == "Move", "\(d.historyLabels)")
+        check("move: the same layer stays active", d.activeLayerID == px.id)
+
+        // dragging the floating piece again moves the same pixels
+        drag(d, from: CGPoint(x: 140, y: 50), to: CGPoint(x: 140, y: 60), handler: move)
+        check("move again: down 10 px", near(layerPixel(d, px.id, 130, 75), (255, 0, 0, 255)) && layerPixel(d, px.id, 130, 35).3 == 0,
+              "\(layerPixel(d, px.id, 130, 75)) \(layerPixel(d, px.id, 130, 35))")
+        check("move again: a second step", d.historyLabels.count == steps + 2)
+        d.undo()
+        check("undo: back after the first move", near(layerPixel(d, px.id, 130, 35), (255, 0, 0, 255))
+              && selBounds(d) == CGRect(x: 120, y: 30, width: 40, height: 40), "\(String(describing: selBounds(d)))")
+        d.undo()
+        check("undo: back where it started", near(layerPixel(d, px.id, 30, 45), (255, 0, 0, 255)) && layerPixel(d, px.id, 130, 45).3 == 0
+              && selBounds(d) == CGRect(x: 20, y: 30, width: 40, height: 40))
+
+        // ⌥-drag duplicates
+        drag(d, from: CGPoint(x: 40, y: 50), to: CGPoint(x: 100, y: 50), mods: .option, handler: move)
+        check("⌥-drag: the original stays", near(layerPixel(d, px.id, 30, 45), (255, 0, 0, 255)))
+        check("⌥-drag: the copy is 60 px right", near(layerPixel(d, px.id, 90, 45), (255, 0, 0, 255)))
+        d.undo()
+
+        // arrows nudge the selected pixels, ⇧ by 10; one History step per burst
+        let before = d.historyPosition
+        _ = key(d, 124); _ = key(d, 124); _ = key(d, 124, .shift)
+        NudgeBurst.finish(d)
+        check("nudge: 12 px right", near(layerPixel(d, px.id, 20 + 12 + 1, 45), (255, 0, 0, 255)) && layerPixel(d, px.id, 20 + 11, 45).3 == 0
+              && near(layerPixel(d, px.id, 59 + 12, 45), (255, 0, 0, 255)), "\(layerPixel(d, px.id, 33, 45)) \(layerPixel(d, px.id, 31, 45))")
+        check("nudge: the outline follows", selBounds(d) == CGRect(x: 32, y: 30, width: 40, height: 40), "\(String(describing: selBounds(d)))")
+        check("nudge: one History step", d.historyPosition == before + 1 && d.undoLabel == "Nudge", "\(d.historyLabels)")
+        d.undo()
+
+        // ⌘-drag with a selection tool borrows the Move tool, which moves the pixels
+        session.tool = .rectMarquee
+        check("⌘ with the Rectangular Marquee borrows Move",
+              DocCanvasNSView.commandBorrowsMove(doc: d, session: session, flags: [.command]))
+        for t in [PSTool.ellipseMarquee, .lasso, .polygonLasso, .magicWand, .quickSelection, .objectSelection] {
+            session.tool = t
+            check("⌘ with \(t.rawValue) borrows Move", DocCanvasNSView.commandBorrowsMove(doc: d, session: session, flags: [.command]))
+        }
+        session.tool = .rectMarquee
+        drag(d, from: CGPoint(x: 40, y: 50), to: CGPoint(x: 40, y: 20), handler: move)
+        check("⌘-drag from the marquee: pixels up 30 px", near(layerPixel(d, px.id, 30, 15), (255, 0, 0, 255)) && layerPixel(d, px.id, 30, 65).3 == 0)
+        d.undo()
+        session.tool = .move
+
+        // Free Transform with a selection: only the selected pixels
+        d.beginFreeTransform()
+        let floating = d.transformState.session?.layerIDs.first.flatMap { d.document.layer($0) }
+        check("⌘T with a selection: the selected pixels float", floating?.name == "Floating Selection" && d.document.layers.count == 3,
+              "\(d.document.allLayers.map(\.name))")
+        if var s = d.transformState.session {
+            s.box = s.box.resized(.bottomRight, to: CGPoint(x: 100, y: 110), proportional: false, about: nil)
+            d.transformState.session = s
+            d.applyTransformBox()
+        }
+        d.commitTransform()
+        check("⌘T: dropped back into the layer", d.document.layers.count == 2 && d.activeLayerID == px.id)
+        check("⌘T: the pixels are scaled", near(layerPixel(d, px.id, 95, 105 - 6), (255, 0, 0, 255)) || near(layerPixel(d, px.id, 95, 99), (255, 0, 0, 255)),
+              "\(layerPixel(d, px.id, 95, 99))")
+        check("⌘T: the rest of the layer stays (nothing outside the selection moved)", layerPixel(d, px.id, 150, 20).3 == 0)
+        check("⌘T: the selection follows", selBounds(d).map { abs($0.maxX - 100) <= 1 && abs($0.maxY - 100) <= 1 } ?? false,
+              "\(String(describing: selBounds(d)))")
+        check("⌘T: one History step", d.undoLabel == "Free Transform", d.undoLabel ?? "-")
+        d.undo()
+        d.beginFreeTransform()
+        d.cancelTransform()
+        check("⌘T then Esc: nothing changed", d.document.layers.count == 2 && near(layerPixel(d, px.id, 30, 45), (255, 0, 0, 255))
+              && d.activeLayerID == px.id)
+
+        // the Background (a colour fill here): a new layer holds the moved pixels and the hole
+        if let bg = d.document.layers.first {
+            d.activeLayerID = bg.id
+            session.background = RGB(0, 1, 0)
+            d.setSelection(DocumentSelection.rect(CGRect(x: 150, y: 10, width: 20, height: 20), canvas: d.document.size), label: "Rectangular Marquee")
+            drag(d, from: CGPoint(x: 160, y: 20), to: CGPoint(x: 160, y: 60), handler: move)
+            let made = d.activeLayer
+            check("Background: a new pixel layer above it", d.document.layers.count == 3 && made?.isBackground == false
+                  && d.document.layers[1].id == made?.id, "\(d.document.allLayers.map(\.name))")
+            check("Background: the hole is the background colour", near(pixel(d, 160, 15), (0, 255, 0, 255)), "\(pixel(d, 160, 15))")
+            check("Background: the moved pixels are white", near(pixel(d, 160, 55), (255, 255, 255, 255)))
+            check("Background: untouched", d.document.layers[0].content == bg.content)
+            session.background = RGB(1, 1, 1)
+        }
+
+        // a smart object refuses, as Photoshop
+        SelectedPixels.lastAlert = nil
+        let so = DocLayer(.image(ImageContent(assetID: "missing.jpg", pixelWidth: 50, pixelHeight: 50, transform: LayerTransform(x: 100, y: 50))),
+                          name: "Smart")
+        d.change(label: "Place") { $0.layers.append(so) }
+        d.activeLayerID = so.id
+        d.setSelection(DocumentSelection.rect(CGRect(x: 90, y: 40, width: 20, height: 20), canvas: d.document.size), label: "Rectangular Marquee")
+        drag(d, from: CGPoint(x: 100, y: 50), to: CGPoint(x: 120, y: 50), handler: move)
+        check("smart object: Photoshop's refusal", SelectedPixels.lastAlert?.contains("smart object is not directly editable") == true,
+              SelectedPixels.lastAlert ?? "-")
+        check("smart object: it didn't move", d.document.layer(so.id)?.content.transform?.x == 100)
+    }
     func transformSelection() async {}
     func fade() async {}
 }
