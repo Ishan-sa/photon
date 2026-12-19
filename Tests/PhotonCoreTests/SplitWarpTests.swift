@@ -29,6 +29,16 @@ struct SplitWarpTests {
         #expect(s.removingSplits().p.count == 16)
     }
 
+    @Test func regriddingKeepsABentShape() {
+        let g = WarpMesh.grid(columns: 3, rows: 3).bending(at: 0.5, 0.5, by: CGPoint(x: 0.05, y: 0.08))
+        let r = g.regridded(columns: 4, rows: 4)
+        #expect(r.columns == 4 && r.rows == 4 && !r.isIdentity(1e-6))
+        for (u, v) in [(0.5, 0.5), (0.4, 0.6), (0.25, 0.75), (0.1, 0.1)] {
+            #expect(close(r.point(u, v), g.point(u, v), 0.01), "\(u),\(v)")
+        }
+        #expect(WarpMesh.grid(columns: 2, rows: 2).regridded(columns: 5, rows: 5) == WarpMesh.grid(columns: 5, rows: 5))
+    }
+
     @Test func gridAndRoles() {
         let g = WarpMesh.grid(columns: 3, rows: 3)
         #expect(g.columns == 3 && g.rows == 3 && g.isIdentity(1e-12))

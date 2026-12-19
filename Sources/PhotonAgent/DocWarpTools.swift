@@ -122,12 +122,10 @@ enum DocWarpTools {
         switch action {
         case "grid":
             let spec = tokens.first?.lowercased() ?? "default"
-            m = m.removingSplits()
-            if spec != "default" {
+            if spec == "default" { m = m.regridded(columns: 1, rows: 1) } else {
                 let n = spec.split(separator: "x").compactMap { Int($0) }
                 guard n.count == 2, (1...50).contains(n[0]), (1...50).contains(n[1]) else { throw AgentError.badArgument("grid is default or NxM (3x3, 4x4, 5x5, up to 50x50).") }
-                for k in 1..<n[0] { m = m.splitting(u: Double(k) / Double(n[0])) }
-                for k in 1..<n[1] { m = m.splitting(v: Double(k) / Double(n[1])) }
+                m = m.regridded(columns: n[0], rows: n[1])
             }
         case "split":
             let u = try value("u"), v = try value("v")

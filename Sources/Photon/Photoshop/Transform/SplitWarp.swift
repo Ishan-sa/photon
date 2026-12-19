@@ -97,16 +97,13 @@ extension DocumentModel {
         applyTransformBox()
     }
 
-    /// The Grid menu: Default (one patch), or `n` × `m` equal patches. The shape stays: the
-    /// current warp is joined back to one patch and split evenly.
+    /// The Grid menu: Default (one patch), or `n` × `m` equal patches. The shape stays (refitted
+    /// on the new grid when it's bent).
     func setWarpGrid(columns n: Int, rows m: Int) {
         if transformState.session?.mode != .warp { beginWarp() }
         guard var s = transformState.session, s.mode == .warp, let f = WarpFrame(self, s) else { NSSound.beep(); return }
         let w = s.warp ?? LayerWarp(style: .custom)
-        var M = w.mesh(content: f.size).removingSplits()
-        for k in 1..<max(n, 1) { M = M.splitting(u: Double(k) / Double(n)) }
-        for k in 1..<max(m, 1) { M = M.splitting(v: Double(k) / Double(m)) }
-        s.warp = LayerWarp(custom: M)
+        s.warp = LayerWarp(custom: w.mesh(content: f.size).regridded(columns: max(n, 1), rows: max(m, 1)))
         s.warpSplit = nil
         transformState.session = s
         applyTransformBox()

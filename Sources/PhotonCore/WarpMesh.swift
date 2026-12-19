@@ -228,13 +228,37 @@ public struct WarpMesh: Equatable, Hashable, Sendable {
         return m
     }
 
+    /// The same surface on a new grid (Grid ▸ 3 x 3…): an unmoved split grid is split exactly; a
+    /// bent one is fitted patch by patch (corners exact, the rest least squares).
+    public func regridded(columns n: Int, rows m: Int) -> WarpMesh {
+        let target = WarpMesh.grid(columns: n, rows: m)
+        if isIdentity(1e-9) { return target }
+        if n == columns && m == rows && us == target.us && vs == target.vs { return self }
+        var out = target
+        for r in 0..<out.rows {
+            for c in 0..<out.columns {
+                let u0 = out.us[c], u1 = out.us[c + 1], v0 = out.vs[r], v1 = out.vs[r + 1]
+                let P = WarpPresets.fit { lu, lv in self.point(u0 + lu * (u1 - u0), v0 + lv * (v1 - v0)) }
+                for k in 0..<16 {
+                    let i = 3 * c + k % 4, j = 3 * r + k / 4
+                    // a point shared with a patch already done keeps the average
+                    let edge = (k % 4 == 0 && c > 0) || (k / 4 == 0 && r > 0)
+                    out[i, j] = edge ? CGPoint(x: (out[i, j].x + P.p[k].x) / 2, y: (out[i, j].y + P.p[k].y) / 2) : P.p[k]
+                }
+            }
+        }
+        // anchors exactly on the surface
+        for j in stride(from: 0, to: out.height, by: 3) { for i in stride(from: 0, to: out.width, by: 3) { out[i, j] = point(out.us[i / 3], out.vs[j / 3]) } }
+        return out
+    }
+
     /// The split line nearest the point `q` (normalised, warped), within `tolerance`: (vertical?, index).
     public func splitLine(near q: CGPoint, tolerance: Double) -> (vertical: Bool, index: Int)? {
         var best: (d: Double, vertical: Bool, index: Int)?
         for (vertical, b) in [(true, us), (false, vs)] {
             for k in 1..<(b.count - 1) {
-                for s in 0...40 {
-                    let t = Double(s) / 40
+                for s in 0...200 {
+                    let t = Double(s) / 200
                     let pt = vertical ? point(b[k], t) : point(t, b[k])
                     let d = Double(hypot(pt.x - q.x, pt.y - q.y))
                     if d <= tolerance, best == nil || d < best!.d { best = (d, vertical, k) }
