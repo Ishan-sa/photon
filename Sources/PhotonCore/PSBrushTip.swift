@@ -1,0 +1,94 @@
+import CoreGraphics
+import Foundation
+
+// Photoshop's painting cursor: the brush tip's outline is the pointer itself (Preferences ▸
+// Cursors ▸ Painting Cursors: Normal Brush Tip draws it where the brush is 50% strong, Full Size
+// Brush Tip at its whole size), with a crosshair in it when Show Crosshair in Brush Tip is on.
+// A tip too small to see, or too big for a cursor image, falls back to the precise crosshair
+// (the app then outlines a big tip over the canvas instead). Caps Lock gives the precise cursor.
+
+/// Preferences ▸ Cursors ▸ Painting Cursors.
+public enum PSPaintingCursors: String, CaseIterable, Identifiable, Sendable {
+    case standard, precise, normalBrushTip, fullSizeBrushTip
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .standard: "Standard"
+        case .precise: "Precise"
+        case .normalBrushTip: "Normal Brush Tip"
+        case .fullSizeBrushTip: "Full Size Brush Tip"
+        }
+    }
+}
+
+/// One brush-tip cursor: the outline's diameter on screen (points), a crosshair in it, a sign
+/// in the middle (Quick Selection's + / −).
+public struct PSBrushTipSpec: Hashable, Sendable {
+    public var diameter: Double
+    public var crosshair: Bool
+    public var sign: PSCursorBadge?
+    public init(diameter: Double, crosshair: Bool = false, sign: PSCursorBadge? = nil) {
+        self.diameter = diameter; self.crosshair = crosshair; self.sign = sign
+    }
+}
+
+public enum PSBrushTip {
+    /// What the pointer shows for a painting tool.
+    public enum Choice: Hashable, Sendable {
+        /// The tip outline as the cursor.
+        case tip(PSBrushTipSpec)
+        /// The precise crosshair (Caps Lock, the Precise preference, or a tip too small to read).
+        case precise
+        /// The tool's standard cursor (the Standard preference): the brush centre mark.
+        case standard
+        /// Too big for a cursor image: the precise crosshair, the outline drawn over the canvas.
+        case tooBig(diameter: Double)
+    }
+
+    /// Largest outline drawn as a cursor image (points across); cursors much bigger than this
+    /// aren't reliable on macOS.
+    public static let maxDiameter: Double = 240
+    /// Below this the outline is just a dot: the precise crosshair reads better.
+    public static let minDiameter: Double = 6
+
+    /// The outline's diameter for a brush `diameter` across at `hardness` (0…100): Normal Brush
+    /// Tip rings where a dab is half strength (the soft edge runs from hardness × radius out to
+    /// the radius), Full Size Brush Tip the whole diameter.
+    public static func outline(diameter: Double, hardness: Double, style: PSPaintingCursors) -> Double {
+        guard style == .normalBrushTip else { return diameter }
+        let h = min(max(hardness / 100, 0), 1)
+        return diameter * (1 + h) / 2
+    }
+
+    /// The cursor for a brush `diameter` points across on screen.
+    public static func choose(diameter: Double, hardness: Double, style: PSPaintingCursors, crosshair: Bool,
+                              capsLock: Bool, sign: PSCursorBadge? = nil) -> Choice {
+        if capsLock || style == .precise { return .precise }
+        if style == .standard { return .standard }
+        let d = outline(diameter: diameter, hardness: hardness, style: style)
+        if d > maxDiameter { return .tooBig(diameter: d) }
+        if d < minDiameter { return .precise }
+        // quantised, so zooming and [ ] reuse cursors (finer steps for small tips)
+        let q = d < 24 ? (d * 2).rounded() / 2 : d.rounded()
+        return .tip(PSBrushTipSpec(diameter: q, crosshair: crosshair, sign: sign))
+    }
+
+    /// The side of a tip's cursor image (points): the outline plus room for its halo.
+    public static func imageSize(_ s: PSBrushTipSpec) -> CGFloat { CGFloat(ceil(s.diameter)) + 6 }
+
+    /// The tip's art in an `imageSize` square, hot spot in the middle (PSCursorArt's elements:
+    /// a black line with a white halo, so it reads on any picture).
+    public static func drawing(_ s: PSBrushTipSpec) -> PSCursorArt.Drawing {
+        let side = imageSize(s)
+        let c = CGPoint(x: side / 2, y: side / 2)
+        let r = CGFloat(s.diameter) / 2
+        var e: [PSCursorArt.Element] = [PSCursorArt.line(PSCursorArt.circle(c, r), 1)]
+        if s.crosshair {
+            let arm = min(4, max(2, r - 2))
+            e.append(PSCursorArt.line(PSCursorArt.seg(CGPoint(x: c.x - arm, y: c.y), CGPoint(x: c.x + arm, y: c.y))))
+            e.append(PSCursorArt.line(PSCursorArt.seg(CGPoint(x: c.x, y: c.y - arm), CGPoint(x: c.x, y: c.y + arm))))
+        }
+        if let b = s.sign { e += PSCursorArt.badge(b, at: c, half: min(4, max(2, r - 2)), width: 1.25) }
+        return PSCursorArt.Drawing(elements: e, hotSpot: c, badgeCenter: c)
+    }
+}

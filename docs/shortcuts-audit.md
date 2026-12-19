@@ -13,15 +13,15 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 187 — works 105, fixed 14, new feature 67, not applicable 1
+Rows: 190 — works 104, fixed 14, new feature 71, not applicable 1
 
 ## Tools
 
 | Keys | Action | Status | Notes |
 |---|---|---|---|
 | V | Move Tool | works | Artboard ships with the artboards feature; until then V is Move. |
-| M | Rectangular / Elliptical Marquee | works |  |
-| L | Lasso / Polygonal Lasso | works | Photon has no Magnetic Lasso; ⇧L cycles the two it has. |
+| M | Rectangular / Elliptical Marquee | works | ⇧M cycles the two; Single Row / Single Column Marquee share the group without a key, as in Photoshop. |
+| L | Lasso / Polygonal Lasso / Magnetic Lasso | new feature | The Magnetic Lasso is new: it snaps to the composite's edges (Width, Contrast, Frequency, tablet pressure). ⇧L cycles all three. |
 | W | Object Selection / Quick Selection / Magic Wand | works |  |
 | C | Crop Tool | works | Perspective Crop and Slice don't exist in Photon. |
 | I | Eyedropper / Color Sampler | works | ⇧I cycles to the Color Sampler (up to 10 samplers, read out in the Info panel). Ruler and Note don't exist in Photon. |
@@ -55,6 +55,9 @@ Rows: 187 — works 105, fixed 14, new feature 67, not applicable 1
 | ⇧-drag (painting tools) | Paint a horizontal or vertical line | new feature | The axis the drag sets off along; ⇧-click still draws a straight line from the last point. |
 | ⌘-click / ⌥-click (Hand tool) | Zoom from the Hand tool | new feature | Zoom in / out; drag to scrub. |
 | Hold ⌘ | Temporary Move Tool | new feature | With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy). |
+| No key (M group) | Single Row / Single Column Marquee | new feature | Click: a 1-pixel row or column across the canvas; ⇧ adds, ⌥ subtracts, ⇧⌥ intersects. Feather doesn't apply. |
+| [ / ] (Magnetic Lasso) | Magnetic Lasso: Width −1 / +1 | new feature | Caps Lock shows the Width as the cursor. |
+| Delete / Return / Esc (Magnetic Lasso) | Magnetic Lasso: remove last point / close / cancel | new feature | Double-click or clicking the start also closes; ⌥-Return / ⌥-double-click closes with a straight segment. ⌥-drag draws freehand, ⌥-click straight segments. |
 
 ## File
 

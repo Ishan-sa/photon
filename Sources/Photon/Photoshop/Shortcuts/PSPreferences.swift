@@ -81,6 +81,10 @@ import SwiftUI
     /// Gridline every … (in the ruler units; pixels when the units are percent).
     var gridSpacing: Double = 100 { didSet { save("gridSpacing", gridSpacing) } }
     var gridSubdivisions = 4 { didSet { save("gridSubdivisions", gridSubdivisions) } }
+    /// Cursors ▸ Painting Cursors (Paint/BrushTipCursor.swift): the brush tip as the pointer.
+    var paintingCursors: PSPaintingCursors = .normalBrushTip { didSet { save("paintingCursors", paintingCursors.rawValue) } }
+    /// Cursors ▸ Show Crosshair in Brush Tip.
+    var crosshairInBrushTip = false { didSet { save("crosshairInBrushTip", crosshairInBrushTip) } }
 
     init() {
         guard persist else { return }
@@ -90,6 +94,8 @@ import SwiftUI
         if let s = defaults.string(forKey: "ps.pref.gridColor").flatMap(GuideColor.init(rawValue:)) { gridColor = s }
         if defaults.object(forKey: "ps.pref.gridSpacing") != nil { gridSpacing = max(1, defaults.double(forKey: "ps.pref.gridSpacing")) }
         if defaults.object(forKey: "ps.pref.gridSubdivisions") != nil { gridSubdivisions = min(32, max(1, defaults.integer(forKey: "ps.pref.gridSubdivisions"))) }
+        if let s = defaults.string(forKey: "ps.pref.paintingCursors").flatMap(PSPaintingCursors.init(rawValue:)) { paintingCursors = s }
+        crosshairInBrushTip = defaults.bool(forKey: "ps.pref.crosshairInBrushTip")
     }
 
     private func save(_ key: String, _ v: Any) {
@@ -103,7 +109,7 @@ import SwiftUI
 
     static func show() {
         if let w = window { w.makeKeyAndOrderFront(nil); return }
-        let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 430), styleMask: [.titled, .closable, .utilityWindow],
+        let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 520), styleMask: [.titled, .closable, .utilityWindow],
                         backing: .buffered, defer: false)
         w.title = "Preferences"
         w.appearance = NSAppearance(named: .darkAqua)
@@ -142,6 +148,13 @@ struct PSPreferencesView: View {
                     LabeledContent("History States", value: "\(prefs.historyStates)")
                 }
             }
+            Section("Cursors") {
+                Picker("Painting Cursors", selection: $prefs.paintingCursors) {
+                    ForEach(PSPaintingCursors.allCases) { Text($0.label).tag($0) }
+                }
+                Toggle("Show Crosshair in Brush Tip", isOn: $prefs.crosshairInBrushTip)
+                    .disabled(prefs.paintingCursors == .standard || prefs.paintingCursors == .precise)
+            }
             Section("Guides, Grid") {
                 Picker("Guides", selection: $prefs.guideColor) { ForEach(PSPreferences.GuideColor.allCases) { Text($0.label).tag($0) } }
                 Picker("Grid", selection: $prefs.gridColor) { ForEach(PSPreferences.GuideColor.allCases) { Text($0.label).tag($0) } }
@@ -157,6 +170,6 @@ struct PSPreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440, height: 430)
+        .frame(width: 440, height: 520)
     }
 }

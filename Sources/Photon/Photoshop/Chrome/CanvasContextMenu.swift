@@ -13,9 +13,10 @@ import SwiftUI
     static func family(_ tool: PSTool) -> CanvasMenuState.Tool {
         switch tool {
         case .move: .move
-        case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .objectSelection, .magicWand: .selection
+        case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .objectSelection, .magicWand,
+             .singleRowMarquee, .singleColumnMarquee, .magneticLasso: .selection
         case .quickSelection, .brush, .pencil, .eraser, .cloneStamp, .historyBrush, .spotHealing, .healing, .remove,
-             .dodge, .burn, .sponge: .painting
+             .dodge, .burn, .sponge, .blur, .sharpen, .smudge, .mixerBrush: .painting
         case .type, .verticalType: .type
         case .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint: .pen
         case .pathSelection, .directSelection: .pathSelection

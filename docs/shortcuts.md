@@ -174,6 +174,9 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⇧-drag (painting tools) | Paint a horizontal or vertical line |
 | ⌘-click / ⌥-click (Hand tool) | Zoom in / out |
 | Hold ⌘ | Temporary Move tool from the painting tools, gradient and paint bucket (⌘⌥ drags a copy) |
+| No key (M group) | Single Row / Single Column Marquee (click: a 1-pixel line across the canvas) |
+| [ / ] (Magnetic Lasso) | Width −1 / +1 (Caps Lock shows it) |
+| Delete / Return / Esc (Magnetic Lasso) | Remove the last fastening point / close the outline / cancel |
 
 ### File
 | Keys | Action |

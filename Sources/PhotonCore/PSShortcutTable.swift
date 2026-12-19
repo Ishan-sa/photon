@@ -170,8 +170,10 @@ public enum PSShortcutTable {
 
     static let tools: [PSShortcut] = [
         tool("move", "v", "Move Tool", row: "V", .works, "Artboard ships with the artboards feature; until then V is Move."),
-        tool("marquee", "m", "Rectangular / Elliptical Marquee", row: "M"),
-        tool("lasso", "l", "Lasso / Polygonal Lasso", row: "L", .works, "Photon has no Magnetic Lasso; ⇧L cycles the two it has."),
+        tool("marquee", "m", "Rectangular / Elliptical Marquee", row: "M", .works,
+             "⇧M cycles the two; Single Row / Single Column Marquee share the group without a key, as in Photoshop."),
+        tool("lasso", "l", "Lasso / Polygonal Lasso / Magnetic Lasso", row: "L", .new,
+             "The Magnetic Lasso is new: it snaps to the composite's edges (Width, Contrast, Frequency, tablet pressure). ⇧L cycles all three."),
         tool("select", "w", "Object Selection / Quick Selection / Magic Wand", row: "W"),
         tool("crop", "c", "Crop Tool", row: "C", .works, "Perspective Crop and Slice don't exist in Photon."),
         tool("eyedropper", "i", "Eyedropper / Color Sampler", row: "I", .works,
@@ -221,6 +223,13 @@ public enum PSShortcutTable {
           "Zoom in / out; drag to scrub."),
         e("tool.commandMove", "Tools", "Temporary Move Tool", [], row: "Hold ⌘", dispatched: false, .new,
           "With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy)."),
+        e("tool.singleLineMarquee", "Tools", "Single Row / Single Column Marquee", [], row: "No key (M group)", dispatched: false, .new,
+          "Click: a 1-pixel row or column across the canvas; ⇧ adds, ⌥ subtracts, ⇧⌥ intersects. Feather doesn't apply."),
+        e("tool.magneticWidth", "Tools", "Magnetic Lasso: Width −1 / +1", [], row: "[ / ] (Magnetic Lasso)", dispatched: false, .new,
+          "Caps Lock shows the Width as the cursor."),
+        e("tool.magneticPoints", "Tools", "Magnetic Lasso: remove last point / close / cancel", [], row: "Delete / Return / Esc (Magnetic Lasso)",
+          dispatched: false, .new,
+          "Double-click or clicking the start also closes; ⌥-Return / ⌥-double-click closes with a straight segment. ⌥-drag draws freehand, ⌥-click straight segments."),
     ]
 
     static let file: [PSShortcut] = [

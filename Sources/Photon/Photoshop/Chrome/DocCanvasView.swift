@@ -838,7 +838,9 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         if !transforming, let v = c.viewPoint, let g = PSGuideDrag.begin(at: v, doc: doc, tool: session.tool, mapping: c.mapping), g.index != nil {
             return g.vertical ? .resizeLeftRight : .resizeUpDown
         }
-        return CanvasTools.handler(for: session.tool, doc: doc)?.cursor(c, doc: doc, session: session) ?? .arrow
+        guard let own = CanvasTools.handler(for: session.tool, doc: doc)?.cursor(c, doc: doc, session: session) else { return .arrow }
+        // painting tools: the brush tip is the pointer (Paint/BrushTipCursor.swift)
+        return transforming ? own : BrushTipCursors.replace(own, tool: session.tool, doc: doc, session: session, context: c)
     }
 
     /// The pointer is over this view (not a panel or popover on top of it) in the key window.
