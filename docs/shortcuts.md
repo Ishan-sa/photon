@@ -348,14 +348,20 @@ Keys in Photos never fire in Compose, and vice versa.
 ### Free Transform
 | Keys | Action |
 |---|---|
-| Return / Enter | Commit |
-| Esc | Cancel |
+| Return / Enter | Commit (Free Transform, Puppet Warp) |
+| Esc | Cancel (Free Transform, Puppet Warp) |
 | ⇧-drag handle | Free (non-proportional) scale |
 | ⌥-drag | From the centre |
 | ⌘-drag corner | Distort |
 | ⇧⌘-drag side | Skew |
 | ⌥⇧⌘-drag corner | Perspective |
 | ⇧-rotate | 15° steps |
+| ⌥-click (Warp) | Split Warp at the point (crosswise, or across a split line) |
+| ⌥-click pin | Puppet Warp: delete the pin |
+| ⌥-drag near a pin | Puppet Warp: rotate the pin (Rotate becomes Fixed) |
+| ⇧-click pin | Puppet Warp: select several pins |
+| Delete (Puppet Warp) | Puppet Warp: delete the selected pins |
+| H (Puppet Warp) | Puppet Warp: hide / show the mesh |
 
 ### Move tool
 | Keys | Action |

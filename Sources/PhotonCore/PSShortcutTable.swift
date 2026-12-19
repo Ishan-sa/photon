@@ -445,6 +445,18 @@ public enum PSShortcutTable {
         gesture("transform.skew", "Free Transform", "Skew", "⇧⌘-drag side"),
         gesture("transform.perspective", "Free Transform", "Perspective", "⌥⇧⌘-drag corner"),
         gesture("transform.rotate15", "Free Transform", "Rotate in 15° Steps", "⇧-rotate"),
+        // track 3: Split Warp and Puppet Warp
+        gesture("transform.splitWarp", "Free Transform", "Split Warp at a Point", "⌥-click (Warp)", .new,
+                "Splits the warp crosswise where clicked, or across a split line when the click is on one; the options bar's Split buttons arm a split for the next click, and the canvas menu's Split Warp items split where it was opened."),
+        e("puppet.commit", "Free Transform", "Commit Puppet Warp", ["return"], row: "Return / Enter", dispatched: false, context: "Puppet Warp", .new),
+        e("puppet.cancel", "Free Transform", "Cancel Puppet Warp", ["esc"], row: "Esc", dispatched: false, context: "Puppet Warp", .new),
+        gesture("puppet.deletePin", "Free Transform", "Puppet Warp: Delete Pin", "⌥-click pin", .new),
+        gesture("puppet.rotatePin", "Free Transform", "Puppet Warp: Rotate Pin", "⌥-drag near a pin", .new,
+                "Turns the mesh around the pin and sets its Rotate to Fixed (⇧ snaps to 15°); the ring shows the angle."),
+        gesture("puppet.selectPins", "Free Transform", "Puppet Warp: Select Several Pins", "⇧-click pin", .new),
+        e("puppet.deletePins", "Free Transform", "Puppet Warp: Delete Selected Pins", ["delete"], row: "Delete (Puppet Warp)", dispatched: false,
+          context: "Puppet Warp", .new),
+        e("puppet.hideMesh", "Free Transform", "Puppet Warp: Hide / Show Mesh", ["h"], row: "H (Puppet Warp)", dispatched: false, context: "Puppet Warp", .new),
     ]
 
     static let move: [PSShortcut] = [
