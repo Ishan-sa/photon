@@ -13,17 +13,17 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 188 — works 105, fixed 14, new feature 68, not applicable 1
+Rows: 188 — works 103, fixed 13, new feature 71, not applicable 1
 
 ## Tools
 
 | Keys | Action | Status | Notes |
 |---|---|---|---|
-| V | Move Tool | works | Artboard ships with the artboards feature; until then V is Move. |
+| V | Move / Artboard | new feature | The Artboard tool is new: drag to make an artboard, drag its edges to resize it, the + beside it adds another (⌥ copies it); ⇧V cycles Move and Artboard. |
 | M | Rectangular / Elliptical Marquee | works |  |
 | L | Lasso / Polygonal Lasso | works | Photon has no Magnetic Lasso; ⇧L cycles the two it has. |
 | W | Object Selection / Quick Selection / Magic Wand | works |  |
-| C | Crop Tool | works | Perspective Crop and Slice don't exist in Photon. |
+| C | Crop / Slice / Slice Select | new feature | Slice and Slice Select are new (Save for Web exports the slices); ⇧C cycles the three. Perspective Crop doesn't exist in Photon. |
 | I | Eyedropper / Color Sampler | works | ⇧I cycles to the Color Sampler (up to 10 samplers, read out in the Info panel). Ruler and Note don't exist in Photon. |
 | J | Spot Healing / Healing / Patch / Content-Aware Move / Red Eye / Remove | new feature | Patch, Content-Aware Move and Red Eye are new (Patch and Red Eye land on the Retouch layer, Content-Aware Move on a new layer); ⇧J cycles all six. |
 | B | Brush / Pencil | works | Color Replacement and Mixer Brush don't exist. |
@@ -68,7 +68,7 @@ Rows: 188 — works 105, fixed 14, new feature 68, not applicable 1
 | ⌘S | Save | works |  |
 | ⇧⌘S | Save As… | works |  |
 | ⌥⌘S | Save a Copy as PSD… | works |  |
-| ⌥⇧⌘S | Save for Web (Legacy)… | fixed | Opens Export As, which replaced it. |
+| ⌥⇧⌘S | Save for Web (Legacy)… | new feature | Exports the slices as separate JPEG or PNG images (All User Slices, All Slices or the selected ones), into an “images” folder. |
 | ⌥⇧⌘W | Export As… | works |  |
 | ⌘P | Print… | new feature | Prints the flattened composite through the macOS print panel. |
 | ⌘Q | Quit | works | The app menu's Quit. |
