@@ -16,6 +16,13 @@ enum SubjectTools {
         "enum": .array((["auto", "cloud", "device"] + SubjectEngines.ids).map { .string($0) }),
     ])
 
+    /// The same choice for document masks (`doc mask … subject`).
+    static let docEngineProp: JSON = .object([
+        "type": "string",
+        "description": .string("Select Subject's engine for subject / background mask specs: \(SubjectEngineChoice.help). auto follows Photon's Settings (Cloud when a cloud service is set up, else the device). A cloud engine that fails falls back to the device, then Apple Vision, and subjectNote says why. A cloud or model result is frozen into the document with its recipe."),
+        "enum": .array((["auto", "cloud", "device"] + SubjectEngines.ids).map { .string($0) }),
+    ])
+
     static let all: [Tool] = [
         Tool(name: "list_subject_engines", command: "subject-engines",
              summary: "Select Subject engines and whether each is ready: vision (Apple Vision, built in), model (BiRefNet Core ML model, after `photon-cli install-subject-model`), and cloud services with the user's own key set up in Photon ▸ Settings ▸ AI & Remove (fal = fal.ai BiRefNet v2, replicate, leonardo = remove.bg's API at Leonardo.Ai, custom = your own server). Also says what Photon's setting (Cloud / Device) is and which engine auto would use now.",
@@ -118,5 +125,17 @@ enum SubjectTools {
         var o: [String: JSON] = ["subjectEngine": .string(SubjectMaskStore.engine(for: key) ?? "vision"), "subjectEngineName": .string(name)]
         if let notice { o["subjectNote"] = .string(notice) }
         return o
+    }
+
+    /// For set_settings / apply_preset: when the change brings a layer mask that reads the subject
+    /// (or names an engine), makes sure the photo's subject comes from the chosen engine, as
+    /// add_layer does. Returns notes for the result.
+    static func prepareLayers(_ ref: PhotoRef, before: EditSettings, after e: EditSettings, engine: SubjectEngineChoice?) async throws -> [String: JSON] {
+        let old = Set(before.layers.compactMap(\.mask))
+        let added = e.layers.compactMap(\.mask).filter { !old.contains($0) }
+        let reads = { (m: Mask) in m.items.contains { DocumentMasks.usesSubject($0.shape) } }
+        let all = e.layers.compactMap(\.mask).filter(reads)
+        guard engine != nil || added.contains(where: reads) else { return [:] }
+        return try await prepare(ref, e, mask: all.isEmpty ? nil : Mask(base: 0, items: all.flatMap(\.items)), engine: engine)
     }
 }

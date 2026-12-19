@@ -128,7 +128,7 @@ public enum Operations {
         return j
     }
 
-    static func setSettings(_ a: Arguments) throws -> ToolOutput {
+    static func setSettings(_ a: Arguments) async throws -> ToolOutput {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         let current = try ref.settings()
         let replace = try a.bool("replace")
@@ -156,10 +156,12 @@ public enum Operations {
         try checkDevelopRanges(tree)
         let e = try decodeSettings(tree, checking: leaves)
         try validate(e)
+        let engine = try SubjectTools.choice(a, "subject_engine")
         try ref.save(e)
         var out = ["settings": try JSON(encoding: e)]
         let w = warnings(e, isRAW: ref.item.isRAW)
         if !w.isEmpty { out["warnings"] = .array(w.map { .string($0) }) }
+        for (k, v) in try await SubjectTools.prepareLayers(ref, before: current, after: e, engine: engine) { out[k] = v }
         return ToolOutput(result(ref, out))
     }
 

@@ -137,7 +137,7 @@ public enum DocOperations {
         if l.locks.any { o["locks"] = try JSON(encoding: l.locks) }
         if l.colorLabel != .none { o["colorLabel"] = .string(l.colorLabel.rawValue) }
         if let m = l.mask {
-            o["mask"] = ["spec": .string(MaskSpec.describe(m.mask)), "enabled": .bool(m.enabled), "linked": .bool(m.linked),
+            o["mask"] = ["spec": .string(MaskSpec.describe(m.mask, recipes: m.recipes)), "enabled": .bool(m.enabled), "linked": .bool(m.linked),
                          "feather": r2(m.feather), "density": r2(m.mask.density)]
         }
         if let v = l.vectorMask {
@@ -611,8 +611,9 @@ public enum DocOperations {
     /// `doc mask <doc> <layer> …`: specs (reveal, hide, mask specs, selection:<shape>) make a new
     /// mask; actions (enable, disable, link, unlink, invert, density=…, feather=…) change it; apply
     /// bakes it into a pixel layer; delete removes it.
-    static func mask(_ a: Arguments) throws -> ToolOutput {
+    static func mask(_ a: Arguments) async throws -> ToolOutput {
         var d = try open(a)
+        let engine = try SubjectTools.choice(a, "subject_engine")
         var l = try resolve(d.doc, try a.string("layer"))
         var notes: [String] = []
         var specs: [String] = []
@@ -681,9 +682,9 @@ public enum DocOperations {
             var lm = LayerMask(m, linked: linked)
             if let old { lm.feather = old.feather; lm.enabled = old.enabled }
             let ai = m.items.contains { item in
-                switch item.shape { case .subject, .sky, .background, .people, .object: true; default: false }
+                switch item.shape { case .sky, .people, .object: true; default: false }
             }
-            if ai { notes.append("AI masks (subject, sky, background, people, object) are stored as recipes here; the app computes and freezes them into masks/ when it opens the document.") }
+            if ai { notes.append("Sky, people and object masks are stored as recipes here; Apple Vision works them out when the document renders.") }
             l.mask = lm
         } else if l.mask == nil {
             throw AgentError.badArgument("“\(l.name)” has no layer mask. Give one: reveal, hide, selection:<shape>, \(MaskSpec.help).")
@@ -717,6 +718,12 @@ public enum DocOperations {
                 l.mask?.linked = link
             }
         }
+        // Select Subject / Background: worked out now with the Select Subject engine and frozen
+        var subjectFields: [String: JSON] = [:]
+        if !shapes.isEmpty || object != nil || engine != nil {
+            subjectFields = try await freezeSubject(&l, in: d, engine: engine, rerun: shapes.isEmpty && object == nil)
+            if let n = subjectFields.removeValue(forKey: "note")?.string { notes.append(n) }
+        }
         if actions.contains("apply") {
             d.doc.update(l.id) { $0 = l }
             if let why = DocumentMaskOps.applyRefusal(l) { throw AgentError.badArgument(why) }
@@ -724,7 +731,7 @@ public enum DocOperations {
                 throw AgentError.badArgument(error.localizedDescription)
             }
             try save(d)
-            return try result(d, ["applied": true], layer: l.id)
+            return try result(d, subjectFields.merging(["applied": true]) { $1 }, layer: l.id)
         }
         if let lm = l.mask, !shapes.isEmpty || object != nil {
             notes.append(lm.linked ? "Mask spec coordinates are fractions (0–1) of the layer's own content, before its transform (a linked mask moves with the layer); selection:<shape> is in canvas px."
@@ -732,7 +739,42 @@ public enum DocOperations {
         }
         d.doc.update(l.id) { $0 = l }
         try save(d)
-        return try result(d, notes.isEmpty ? [:] : ["notes": .array(notes.map { .string($0) })], layer: l.id)
+        var fields = subjectFields
+        if !notes.isEmpty { fields["notes"] = .array(notes.map { .string($0) }) }
+        return try result(d, fields, layer: l.id)
+    }
+
+    /// `doc mask`'s Select Subject / Background items, worked out with the Select Subject engine
+    /// (`engine`, or Photon's setting) and frozen into the package with their recipes, as the
+    /// app's Select ▸ Subject on a mask does; with only Apple Vision to run they stay live recipes.
+    /// `rerun` (an engine named for an existing mask): frozen subject items run again too.
+    /// Returns subjectEngine / subjectEngineName / subjectNote (a fallback) and a note.
+    static func freezeSubject(_ l: inout DocLayer, in d: Doc, engine: SubjectEngineChoice?, rerun: Bool) async throws -> [String: JSON] {
+        guard var lm = l.mask else { return [:] }
+        if rerun {
+            // frozen subject / background items go back to their recipes, to be worked out again
+            for i in lm.mask.items.indices {
+                if case .raster(let id) = lm.mask.items[i].shape, let r = lm.recipes[id], DocumentMasks.usesSubject(r) {
+                    lm.mask.items[i].shape = r
+                    lm.recipes[id] = nil
+                }
+            }
+            l.mask = lm
+        }
+        guard lm.mask.items.contains(where: { DocumentMasks.usesSubject($0.shape) }) else {
+            return engine == nil ? [:] : ["note": "The mask doesn't use the subject, so no Select Subject engine ran."]
+        }
+        let out: (LayerMask, DocumentSubjectFreeze)?
+        do { out = try await DocumentMasks.freezeSubjectItems(of: l, in: d.doc, package: d.package, choice: engine ?? .auto) }
+        catch { throw AgentError.badArgument(error.localizedDescription) }
+        guard let (mask, run) = out else { return [:] }
+        l.mask = mask
+        var o: [String: JSON] = ["subjectEngine": .string(run.engine), "subjectEngineName": .string(run.engineName)]
+        if let n = run.notice { o["subjectNote"] = .string(n) }
+        o["note"] = .string(run.frozen > 0
+            ? "Select Subject ran with \(run.engineName) and its result is frozen into the document's masks/; the recipe is kept, so the app's Recompute runs it again."
+            : "Subject / background stay live recipes: Apple Vision works them out when the document renders (Photon's Select Subject setting runs on this Mac with Apple Vision).")
+        return o
     }
 
     // MARK: doc vector-mask

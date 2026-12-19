@@ -103,9 +103,13 @@ public enum MaskSpec {
     }
 
     /// A one-line description of a mask for listings.
-    public static func describe(_ m: Mask) -> String {
+    /// `recipes`: a document mask's frozen items and what made them (shown as `subject (frozen)`).
+    public static func describe(_ m: Mask, recipes: [String: MaskShape] = [:]) -> String {
         let parts = m.items.map { i -> String in
             let sign = i.op == .add ? "" : "-"
+            if case .raster(let id) = i.shape, let r = recipes[id] {
+                return describe(Mask(base: 0, items: [MaskItem(i.op, r)])) + " (frozen)"
+            }
             func f(_ v: Double) -> String { String(format: "%g", (v * 1000).rounded() / 1000) }
             switch i.shape {
             case .subject: return sign + "subject"

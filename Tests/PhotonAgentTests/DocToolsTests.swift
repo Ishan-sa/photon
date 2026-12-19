@@ -209,7 +209,7 @@ enum DocProbe {
         r = try await cli(["doc", "mask", url.path, "Curves 1", "linear:0,0,0,0.5", "-subject", "--feather", "12", "--invert"])
         #expect(r["layer"]?["mask"]?["spec"] == "linear:0,0,0,0.5 -subject (inverted)")
         #expect(r["layer"]?["mask"]?["feather"] == 12)
-        #expect(r["notes"]?.array?.contains { $0.string?.contains("freezes") == true } == true)
+        #expect(r["notes"]?.array?.contains { $0.string?.contains("Apple Vision") == true } == true)
         let m = try #require(try read(url).allLayers.first?.mask)
         #expect(m.linked && m.enabled && m.feather == 12 && m.mask.items.count == 2)
 

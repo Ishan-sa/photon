@@ -164,14 +164,19 @@ extension Operations {
                            "groups": .array(PresetGroup.allCases.map { .string($0.rawValue) })])
     }
 
-    static func applyPreset(_ a: Arguments) throws -> ToolOutput {
+    static func applyPreset(_ a: Arguments) async throws -> ToolOutput {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         let p = try findPreset(try a.string("preset"))
-        let e = p.apply(to: try ref.settings())
+        let before = try ref.settings()
+        let e = p.apply(to: before)
         try validate(e)
+        let engine = try SubjectTools.choice(a, "subject_engine")
         try ref.save(e)
-        return ToolOutput(result(ref, ["preset": .string(p.name), "groups": .array(PresetGroup.allCases.filter(p.groups.contains).map { .string($0.rawValue) }),
-                                       "settings": try JSON(encoding: e)]))
+        var o: [String: JSON] = ["preset": .string(p.name), "groups": .array(PresetGroup.allCases.filter(p.groups.contains).map { .string($0.rawValue) }),
+                                 "settings": try JSON(encoding: e)]
+        // a preset with layers masked to the subject: Select Subject's engine, as add_layer
+        for (k, v) in try await SubjectTools.prepareLayers(ref, before: before, after: e, engine: engine) { o[k] = v }
+        return ToolOutput(result(ref, o))
     }
 
     static func presetGroups(_ a: Arguments) throws -> Set<PresetGroup> {
