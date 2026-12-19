@@ -43,6 +43,9 @@ import SwiftUI
         s.canTransform = !movable.isEmpty
         s.canWarp = doc.canWarp
         s.canContentAwareScale = ContentAwareScaleMode.canBegin(doc)
+        s.warping = doc.transformState.session?.mode == .warp                              // track 3: Split / Puppet Warp
+        s.overWarpSplit = SplitWarp.line(at: point, doc: doc) != nil
+        s.canPuppetWarp = PuppetWarpWorkspace.canOpen(doc)
         if s.tool == .move, MoveToolSettings.showTransformControls, let q = MoveToolHandler.shared.controlsQuad(doc) {
             s.insideTransformControls = Quad.contains(q, point)
         }
@@ -112,6 +115,11 @@ import SwiftUI
             return true
         }
         switch id {
+        case "transform.splitHorizontal": doc.splitWarp(.horizontal, at: point)          // track 3
+        case "transform.splitVertical": doc.splitWarp(.vertical, at: point)
+        case "transform.splitCrosswise": doc.splitWarp(.crosswise, at: point)
+        case "transform.removeWarpSplit": doc.removeWarpSplit(at: point)
+        case "edit.puppetWarp": PuppetWarpWorkspace.begin(doc)
         case "transform.rotate180": doc.rotateSelected180()
         case "transform.rotateCW": doc.rotateSelected90(clockwise: true)
         case "transform.rotateCCW": doc.rotateSelected90(clockwise: false)

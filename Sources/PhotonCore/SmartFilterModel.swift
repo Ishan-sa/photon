@@ -29,6 +29,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case mosaic, colorHalftone
     // Filter ▸ Liquify (its own workspace; the mesh is in `SmartFilter.liquify`)
     case liquify
+    // Edit ▸ Puppet Warp on a smart object (track 3; the pins are in `SmartFilter.puppet`)
+    case puppetWarp
     // Filter ▸ Lens Correction (Custom tab in `values`, Auto Correction's profile in `SmartFilter.lensProfile`)
     case lensCorrection
 
@@ -60,6 +62,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .mosaic: "Mosaic"
         case .colorHalftone: "Color Halftone"
         case .liquify: "Liquify"
+        case .puppetWarp: "Puppet Warp"
         case .lensCorrection: "Lens Correction"
         }
     }
@@ -75,6 +78,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .pinch, .twirl, .spherize, .ripple, .wave: "Distort"
         case .mosaic, .colorHalftone: "Pixelate"
         case .liquify: "Liquify"
+        case .puppetWarp: "Puppet Warp"
         case .lensCorrection: "Lens Correction"
         }
     }
@@ -117,7 +121,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
 
     /// Whether choosing it opens a dialog (Find Edges applies at once, as in Photoshop; Liquify
     /// opens its workspace).
-    public var hasDialog: Bool { !params.isEmpty || self == .liquify }
+    public var hasDialog: Bool { !params.isEmpty || self == .liquify || self == .puppetWarp }
 
     /// The settings, in the dialog's order, with Photoshop's defaults.
     public var params: [SmartFilterParam] {
@@ -177,7 +181,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             return [P("angle", "Angle", -360, 360, 135, unit: "°"),
                     P("height", "Height", 1, 100, 3, unit: "Pixels", px: true),
                     P("amount", "Amount", 1, 500, 100, unit: "%")]
-        case .findEdges, .liquify:
+        case .findEdges, .liquify, .puppetWarp:
             return []
         case .lensCorrection:
             // Photoshop's Custom tab, in its order; Edge is the Auto Correction tab's
@@ -269,6 +273,8 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var opacity: Double = 1
     /// Liquify's mesh (nil for other kinds, and for a Liquify that moved nothing yet).
     public var liquify: LiquifyMesh?
+    /// Puppet Warp's mesh settings and pins (nil for other kinds). See PuppetWarp.swift.
+    public var puppet: PuppetWarp?
     /// Lens Correction's lens profile (Auto Correction tab): its identity and resolved
     /// coefficients (nil for other kinds and for no profile). See LensProfileCorrection.swift.
     public var lensProfile: LensProfileCorrection?
@@ -288,6 +294,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         blend = (try? c.decodeIfPresent(BlendMode.self, forKey: .blend)) ?? .normal
         opacity = min(max((try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1, 0), 1)
         liquify = kind == .liquify ? (try? c.decodeIfPresent(LiquifyMesh.self, forKey: .liquify)) ?? nil : nil
+        puppet = kind == .puppetWarp ? (try? c.decodeIfPresent(PuppetWarp.self, forKey: .puppet)) ?? nil : nil
         lensProfile = kind == .lensCorrection ? (try? c.decodeIfPresent(LensProfileCorrection.self, forKey: .lensProfile)) ?? nil : nil
     }
 
@@ -305,6 +312,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     /// "Radius: 4.0 Pixels" style summary for lists and the CLI.
     public var summary: String {
         if kind == .liquify { return liquify?.summary ?? "no distortion" }
+        if kind == .puppetWarp { return puppet?.summary ?? "no pins" }
         let s = kind.params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
         if let p = lensProfile { return "Profile: \(p.displayName), " + s }
         return s

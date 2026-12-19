@@ -96,6 +96,7 @@ extension CanvasToolHandler {
     /// over whatever the tool. Hand, Zoom and Rotate View are handled by the canvas view itself.
     static func handler(for tool: PSTool, doc: DocumentModel) -> CanvasToolHandler? {
         if doc.transformState.isActive { return TransformToolHandler.shared }
+        if PuppetWarpWorkspace.isActive(doc) { return PuppetToolHandler.shared }                // track 3: Edit ▸ Puppet Warp
         if ContentAwareScaleMode.isActive(doc) { return ContentAwareScaleHandler.shared }    // content-aware agent: ⌥⇧⌘C
         if doc.maskToolState.pickingColorRange { return MaskPaintToolHandler.shared }   // Color Range's pick
         switch tool {

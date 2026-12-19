@@ -13,11 +13,18 @@ struct CanvasMenuModelTests {
         s.transforming = true
         s.canWarp = true
         let m = CanvasMenuModel.menu(s)
-        #expect(titles(m) == ["Free Transform", "Scale", "Rotate", "Skew", "Distort", "Perspective", "Warp", "—",
-                              "Content-Aware Scale", "—",
+        #expect(titles(m) == ["Free Transform", "Scale", "Rotate", "Skew", "Distort", "Perspective", "Warp",
+                              "Split Warp Horizontally", "Split Warp Vertically", "Split Warp Crosswise", "Remove Warp Split", "—",
+                              "Content-Aware Scale", "Puppet Warp", "—",
                               "Rotate 180°", "Rotate 90° Clockwise", "Rotate 90° Counter Clockwise", "—",
                               "Flip Horizontal", "Flip Vertical"])
-        #expect(m.items.filter { !$0.isSeparator && $0.id != "edit.contentAwareScale" }.allSatisfy { $0.enabled })
+        #expect(m.items.filter { !$0.isSeparator && !["edit.contentAwareScale", "edit.puppetWarp", "transform.removeWarpSplit"].contains($0.id) }.allSatisfy { $0.enabled })
+        // Remove Warp Split needs Warp mode and a split line under the pointer; Puppet Warp a layer it works on
+        #expect(item(m, "transform.removeWarpSplit")?.enabled == false && item(m, "edit.puppetWarp")?.enabled == false)
+        s.warping = true; s.overWarpSplit = true; s.canPuppetWarp = true
+        #expect(item(CanvasMenuModel.menu(s), "transform.removeWarpSplit")?.enabled == true)
+        #expect(item(CanvasMenuModel.menu(s), "edit.puppetWarp")?.enabled == true)
+        s.warping = false; s.overWarpSplit = false
         #expect(item(m, "transform.free")?.shortcut?.symbol == "⌘T")
         #expect(item(m, "edit.contentAwareScale")?.shortcut?.symbol == "⌥⇧⌘C")
         // several layers: no Warp (Photoshop warps one layer)

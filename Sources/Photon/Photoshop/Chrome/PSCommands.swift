@@ -98,6 +98,7 @@ struct PSCommands: Commands {
             let _ = ContentAwareToolOptions.install()
             Button("Content-Aware Fill…") { ContentAwareFillWorkspace.open(doc) }.disabled(doc?.selection == nil || ContentAwareFillWorkspace.isOpen)
             PSMenuItem(id: "edit.contentAwareScale")
+            Button("Puppet Warp") { PuppetWarpWorkspace.begin(doc) }.disabled(!PuppetWarpWorkspace.canOpen(doc))   // track 3
             Button("Define Pattern…") { DefinePatternDialog.run(doc) }.disabled(doc == nil)         // patterns agent
             Button("Define Custom Shape…") { DefineCustomShapeDialog.run(doc) }.disabled(doc?.canDefineCustomShape != true)   // track 3
             Divider()
