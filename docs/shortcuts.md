@@ -177,6 +177,9 @@ Keys in Photos never fire in Compose, and vice versa.
 | No key (M group) | Single Row / Single Column Marquee (click: a 1-pixel line across the canvas) |
 | [ / ] (Magnetic Lasso) | Width −1 / +1 (Caps Lock shows it) |
 | Delete / Return / Esc (Magnetic Lasso) | Remove the last fastening point / close the outline / cancel |
+| No key (Blur group) | Blur / Sharpen / Smudge |
+| ⌥ (Blur / Sharpen / Smudge) | Blur ↔ Sharpen for the stroke; Smudge: Finger Painting |
+| ⌥-click (Mixer Brush) | Load paint from the canvas |
 
 ### File
 | Keys | Action |

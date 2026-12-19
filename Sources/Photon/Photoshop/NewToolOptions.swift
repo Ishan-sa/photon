@@ -14,6 +14,10 @@ import SwiftUI
             PSOptionsBar.register(t) { _, _ in AnyView(SingleLineMarqueeOptionsBar()) }
         }
         PSOptionsBar.register(.magneticLasso) { _, _ in AnyView(MagneticLassoOptionsBar()) }
+        for t in [PSTool.blur, .sharpen, .smudge] {
+            PSOptionsBar.register(t) { s, d in AnyView(FocusToolOptionsBar(session: s, doc: d)) }
+        }
+        PSOptionsBar.register(.mixerBrush) { s, d in AnyView(MixerBrushOptionsBar(session: s, doc: d)) }
     }
 }
 

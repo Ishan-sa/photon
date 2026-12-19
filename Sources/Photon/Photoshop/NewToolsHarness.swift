@@ -10,10 +10,17 @@ import PhotonCore
 //   --ps-magnetic-delete   (before closing: Delete twice, then the trace carries on)
 //   --ps-magnetic-keys     ([ ] change the Width; Esc cancels a trace)
 //   --ps-tip-cursors       (brush-tip cursors: sizes, zoom, preferences; PASS/FAIL lines)
+//   --ps-pixel tool,x1,y1,x2,y2[,alt][,…]   a Blur / Sharpen / Smudge / Mixer Brush stroke (tool: blur|sharpen|
+//        smudge|mixerBrush; alt holds ⌥ at mouse-down; repeatable, in order)
+//   --ps-pixel-probe x,y;x,y…   the composite's colour there, before the strokes and after
+//   --ps-pixel-size n  --ps-pixel-hardness n  --ps-pixel-strength n  --ps-pixel-mode <mode>  --ps-pixel-sample-all  --ps-pixel-finger  --ps-pixel-protect on|off
+//   --ps-mixer wet,load,mix,flow (%)  --ps-mixer-load x,y (⌥-click)  --ps-mixer-solid  --ps-mixer-clean
+//   --ps-mixer-keep (don't load / clean after each stroke)  --ps-pixel-live tool,x1,y1,x2,y2 (left mid-drag: the preview)
 extension PSHarness {
     static func newTools(_ a: [String], session: DocumentSession) async {
         NewToolOptions.install()
-        guard a.contains(where: { $0.hasPrefix("--ps-single-") || $0.hasPrefix("--ps-magnetic") || $0 == "--ps-tip-cursors" }) else { return }
+        guard a.contains(where: { $0.hasPrefix("--ps-single-") || $0.hasPrefix("--ps-magnetic") || $0 == "--ps-tip-cursors"
+            || $0.hasPrefix("--ps-pixel") || $0.hasPrefix("--ps-mixer") }) else { return }
         guard let doc = session.active else { print("ps-new-tools: no document"); return }
         let ml = MagneticLassoUI.shared
         if let v = value(a, "--ps-magnetic-width").flatMap(Double.init) { ml.options.width = v }
@@ -24,6 +31,83 @@ extension PSHarness {
         for v in values(a, "--ps-magnetic") { await magnetic(v, delete: a.contains("--ps-magnetic-delete"), doc: doc, session: session) }
         if a.contains("--ps-magnetic-keys") { magneticKeys(doc: doc, session: session) }
         if a.contains("--ps-tip-cursors") { tipCursors(doc: doc, session: session) }
+        await pixelBrushes(a, doc: doc, session: session)
+    }
+
+    // MARK: Blur / Sharpen / Smudge / Mixer Brush
+
+    private static func pixelBrushes(_ a: [String], doc: DocumentModel, session: DocumentSession) async {
+        guard a.contains(where: { $0.hasPrefix("--ps-pixel") || $0.hasPrefix("--ps-mixer") }) else { return }
+        let s = PixelBrushSettings.shared
+        if let v = value(a, "--ps-pixel-strength").flatMap(Double.init) { s.blurStrength = v; s.sharpenStrength = v; s.smudgeStrength = v }
+        if let m = value(a, "--ps-pixel-mode").flatMap(PhotonCore.BlendMode.parse) { for t in [PSTool.blur, .sharpen, .smudge] { s.modes[t] = m } }
+        if let v = value(a, "--ps-pixel-size").flatMap(Double.init) { session.brushSize = v }
+        if let v = value(a, "--ps-pixel-hardness").flatMap(Double.init) { session.brushHardness = v }
+        if a.contains("--ps-pixel-sample-all") { s.sampleAll = [.blur, .sharpen, .smudge, .mixerBrush] }
+        if a.contains("--ps-pixel-finger") { s.fingerPainting = true }
+        if let v = value(a, "--ps-pixel-protect") { s.protectDetail = v != "off" }
+        if let v = value(a, "--ps-mixer") {
+            let n = v.split(separator: ",").compactMap { Double($0) }
+            if n.count == 4 { s.mixer = PixelBrush.Mixer(wet: n[0] / 100, load: n[1] / 100, mix: n[2] / 100, flow: n[3] / 100) }
+        }
+        if a.contains("--ps-mixer-solid") { s.loadSolidColorsOnly = true }
+        if a.contains("--ps-mixer-keep") { s.loadAfterStroke = false; s.cleanAfterStroke = false }
+        if a.contains("--ps-mixer-clean") { s.clean() }
+        let probes: [CGPoint] = (value(a, "--ps-pixel-probe") ?? "").split(separator: ";").compactMap { p in
+            let n = p.split(separator: ",").compactMap { Double($0) }
+            return n.count == 2 ? CGPoint(x: n[0], y: n[1]) : nil
+        }
+        func probe(_ tag: String) {
+            guard !probes.isEmpty else { return }
+            print("ps-pixel-probe \(tag):", probes.map { p in
+                let c = DocCanvasNSView.sample(doc, at: p)
+                return "(\(Int(p.x)),\(Int(p.y)))=" + (c.map { String(format: "%.2f/%.2f/%.2f", $0.r, $0.g, $0.b) } ?? "clear")
+            }.joined(separator: " "))
+        }
+        probe("before")
+        let h = PixelBrushToolHandler.shared
+        if let v = value(a, "--ps-mixer-load"), let n = Optional(v.split(separator: ",").compactMap { Double($0) }), n.count == 2 {
+            let saved = session.tool
+            session.tool = .mixerBrush
+            let p = CGPoint(x: n[0], y: n[1])
+            h.down(toolEvent(p, doc, mods: [.option]), doc: doc, session: session)
+            h.up(toolEvent(p, doc, mods: [.option]), doc: doc, session: session)
+            session.tool = saved
+            let r = s.load.reservoir
+            print("ps-mixer-load:", r.map { "\($0.width)x\($0.height)" } ?? "empty", "from canvas:", s.loadedFromCanvas,
+                  "first px:", r.map { String(format: "%.2f/%.2f/%.2f/%.2f", $0.px[0], $0.px[1], $0.px[2], $0.px[3]) } ?? "-")
+        }
+        func stroke(_ v: String, release: Bool) {
+            let parts = v.split(separator: ",").map(String.init)
+            guard let t = parts.first.flatMap(PSTool.init(rawValue:)), t.isPixelBrush else { print("ps-pixel: bad tool in", v); return }
+            let n = parts.dropFirst().compactMap { Double($0) }.map { CGFloat($0) }
+            guard n.count >= 4 else { return }
+            let saved = session.tool
+            session.tool = t
+            let mods: NSEvent.ModifierFlags = parts.contains("alt") ? [.option] : []
+            let steps = 30
+            for i in 0...steps {
+                let u = CGFloat(i) / CGFloat(steps)
+                let p = CGPoint(x: n[0] + (n[2] - n[0]) * u, y: n[1] + (n[3] - n[1]) * u)
+                let e = toolEvent(p, doc, mods: i == 0 ? mods : [])
+                i == 0 ? h.down(e, doc: doc, session: session) : h.drag(e, doc: doc, session: session)
+                if i == steps, release { h.up(e, doc: doc, session: session) }
+            }
+            if release { session.tool = saved }
+            print("ps-pixel:", v, "history:", doc.historyLabels.suffix(2), "active:", doc.activeLayer?.name ?? "-", "alert:", session.alert ?? "-",
+                  "load:", String(format: "%.2f", s.load.amount), "pickup:", s.load.pickup != nil)
+        }
+        for v in values(a, "--ps-pixel") { stroke(v, release: true) }
+        probe("after")
+        for l in doc.document.allLayers {
+            guard case .paint(let p) = l.content, !p.items.isEmpty else { continue }
+            let patches = p.items.compactMap { i -> String? in
+                guard case .stroke(let st) = i, st.sourceAssetID != nil else { return nil }
+                return st.sourceRect.map { r in "patch(\(r.map { String(format: "%.3f", $0) }.joined(separator: ",")))" } ?? "history"
+            }
+            print("ps-pixel-layer:", l.name, patches)
+        }
+        if let v = value(a, "--ps-pixel-live") { stroke(v, release: false) }
     }
 
     private static func toolEvent(_ p: CGPoint, _ doc: DocumentModel, mods: NSEvent.ModifierFlags = [], clicks: Int = 1) -> CanvasEvent {

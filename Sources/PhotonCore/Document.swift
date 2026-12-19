@@ -380,6 +380,10 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     /// History state, at the layer's content size. The dabs paint those pixels back (transparency
     /// included) instead of `color`. nil = an ordinary stroke. See DocHistoryBrush.swift.
     public var sourceAssetID: String?
+    /// Where `sourceAssetID`'s raster sits in the layer, normalised (x, y, w, h; top-left origin):
+    /// Blur / Sharpen / Smudge / Mixer Brush strokes keep only the patch they changed
+    /// (PixelBrush.swift). nil = the whole layer (the History Brush).
+    public var sourceRect: [Double]?
 
     public init(stroke: BrushStroke, color: RGB, erase: Bool = false, aliased: Bool = false, spacing: Double? = nil,
                 pressures: [Double]? = nil, clip: Mask? = nil, mode: BlendMode? = nil, behind: Bool = false,
@@ -424,6 +428,7 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
         mode = try? c.decodeIfPresent(BlendMode.self, forKey: .mode)
         behind = try? c.decodeIfPresent(Bool.self, forKey: .behind)
         sourceAssetID = try? c.decodeIfPresent(String.self, forKey: .sourceAssetID)
+        sourceRect = try? c.decodeIfPresent([Double].self, forKey: .sourceRect)
         pressureSize = try? c.decodeIfPresent(Bool.self, forKey: .pressureSize)
         pressureOpacity = try? c.decodeIfPresent(Bool.self, forKey: .pressureOpacity)
         pressureFlow = try? c.decodeIfPresent(Bool.self, forKey: .pressureFlow)

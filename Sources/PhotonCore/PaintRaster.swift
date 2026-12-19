@@ -197,15 +197,17 @@ public enum PaintRaster {
                     // the layer's transparency locked, only the colours come back (source-atop)
                     if let img = source(src) {               // a missing raster paints nothing
                         ctx.interpolationQuality = .high
+                        // a patch (PixelBrush) covers only its rect; a History Brush raster the layer
+                        let at = s.sourceRect.flatMap { r in r.count == 4 ? CGRect(x: r[0] * W, y: (1 - r[1] - r[3]) * H, width: r[2] * W, height: r[3] * H) : nil } ?? full
                         if atop {
                             ctx.setBlendMode(.sourceAtop)
-                            ctx.draw(img, in: full)
+                            ctx.draw(img, in: at)
                         } else {
                             ctx.setBlendMode(.destinationOut)
                             ctx.setFillColor(gray: 0, alpha: 1)
                             ctx.fill(box)
                             ctx.setBlendMode(.plusLighter)
-                            ctx.draw(img, in: full)
+                            ctx.draw(img, in: at)
                         }
                     }
                     ctx.restoreGState()

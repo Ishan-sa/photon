@@ -180,7 +180,8 @@ public enum PSShortcutTable {
              "⇧I cycles to the Color Sampler (up to 10 samplers, read out in the Info panel). Ruler and Note don't exist in Photon."),
         tool("healing", "j", "Spot Healing / Healing / Patch / Content-Aware Move / Red Eye / Remove", row: "J", .new,
              "Patch, Content-Aware Move and Red Eye are new (Patch and Red Eye land on the Retouch layer, Content-Aware Move on a new layer); ⇧J cycles all six."),
-        tool("brush", "b", "Brush / Pencil", row: "B", .works, "Color Replacement and Mixer Brush don't exist."),
+        tool("brush", "b", "Brush / Pencil / Mixer Brush", row: "B", .new,
+             "The Mixer Brush is new (Wet, Load, Mix, Flow, load / clean after each stroke). Color Replacement doesn't exist."),
         tool("stamp", "s", "Clone Stamp Tool", row: "S", .works, "Pattern Stamp doesn't exist."),
         tool("history", "y", "History Brush", row: "Y", .new,
              "Paints the History panel's source state or snapshot back, non-destructively: strokes on a pixel layer draw its earlier pixels; on other layers a History Brush layer paints the old composite. Art History Brush doesn't exist."),
@@ -230,6 +231,11 @@ public enum PSShortcutTable {
         e("tool.magneticPoints", "Tools", "Magnetic Lasso: remove last point / close / cancel", [], row: "Delete / Return / Esc (Magnetic Lasso)",
           dispatched: false, .new,
           "Double-click or clicking the start also closes; ⌥-Return / ⌥-double-click closes with a straight segment. ⌥-drag draws freehand, ⌥-click straight segments."),
+        e("tool.focus", "Tools", "Blur / Sharpen / Smudge", [], row: "No key (Blur group)", dispatched: false, .new,
+          "Their own group under the Gradient, without a key as in Photoshop. Each stroke is kept as one stroke in a pixel layer (a new one above anything that isn't pixels)."),
+        e("tool.focusOption", "Tools", "Blur ↔ Sharpen / Smudge's Finger Painting", [], row: "⌥ (Blur / Sharpen / Smudge)", dispatched: false, .new),
+        e("tool.mixerLoad", "Tools", "Mixer Brush: load paint from the canvas", [], row: "⌥-click (Mixer Brush)", dispatched: false, .new,
+          "Load Solid Colors Only (the load swatch's menu) loads the average colour."),
     ]
 
     static let file: [PSShortcut] = [

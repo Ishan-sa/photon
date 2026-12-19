@@ -1,0 +1,329 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+
+// The tools that work on the pixels already there: Blur, Sharpen, Smudge (Photoshop's focus
+// group) and the Mixer Brush. Each stroke is worked out on a patch of the picture around it (the
+// layer's own pixels, or the composite with Sample All Layers) and kept as a History-Brush-style
+// stroke whose dabs paint that worked-out patch back (`PaintStroke.sourceAssetID` + `sourceRect`),
+// so it's one item in the paint layer, undoable, and nothing else in the document is touched.
+// The app's tool is Photoshop/Paint/PixelBrushTools.swift.
+
+/// Premultiplied RGBA floats, 0…1, rows top first.
+public struct PixelPatch: Equatable, Sendable {
+    public let width: Int
+    public let height: Int
+    public var px: [Float]
+
+    public init(width: Int, height: Int, px: [Float]) {
+        precondition(px.count == width * height * 4)
+        self.width = width; self.height = height; self.px = px
+    }
+
+    public init(width: Int, height: Int, color: RGB, alpha: Float = 1) {
+        self.width = width; self.height = height
+        px = [Float](repeating: 0, count: width * height * 4)
+        for i in 0..<(width * height) {
+            px[i * 4] = Float(color.r) * alpha; px[i * 4 + 1] = Float(color.g) * alpha; px[i * 4 + 2] = Float(color.b) * alpha
+            px[i * 4 + 3] = alpha
+        }
+    }
+
+    /// The image's pixels (sRGB, as stored), drawn at its size.
+    public init?(cgImage img: CGImage) {
+        let w = img.width, h = img.height
+        guard let ctx = LayerRaster.rgbaContext(w, h) else { return nil }
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let data = ctx.data else { return nil }
+        let row = ctx.bytesPerRow
+        let p = data.assumingMemoryBound(to: UInt8.self)
+        var out = [Float](repeating: 0, count: w * h * 4)
+        for y in 0..<h {
+            for x in 0..<w {
+                let s = p + y * row + x * 4, d = (y * w + x) * 4
+                out[d] = Float(s[0]) / 255; out[d + 1] = Float(s[1]) / 255; out[d + 2] = Float(s[2]) / 255; out[d + 3] = Float(s[3]) / 255
+            }
+        }
+        self.init(width: w, height: h, px: out)
+    }
+
+    public func cgImage() -> CGImage? { cgImage(CGRect(x: 0, y: 0, width: width, height: height)) }
+
+    /// The pixels in `r` (patch px, top-left origin) as an image.
+    public func cgImage(_ r: CGRect) -> CGImage? {
+        let rr = r.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
+        guard !rr.isEmpty, let ctx = LayerRaster.rgbaContext(Int(rr.width), Int(rr.height)), let data = ctx.data else { return nil }
+        let row = ctx.bytesPerRow, p = data.assumingMemoryBound(to: UInt8.self)
+        let x0 = Int(rr.minX), y0 = Int(rr.minY)
+        for y in 0..<Int(rr.height) {
+            for x in 0..<Int(rr.width) {
+                let s = ((y + y0) * width + x + x0) * 4, d = p + y * row + x * 4
+                let a = min(max(px[s + 3], 0), 1)
+                d[3] = UInt8((a * 255).rounded())
+                for c in 0..<3 { d[c] = UInt8((min(max(px[s + c], 0), a) * 255).rounded()) }
+            }
+        }
+        return ctx.makeImage()
+    }
+
+    @inline(__always) func index(_ x: Int, _ y: Int) -> Int { (y * width + x) * 4 }
+}
+
+public enum PixelBrush {
+    /// A dab's strength at `d` (distance / radius): full out to `hardness`, fading to nothing at
+    /// the edge, as Photon's soft brushes.
+    @inline(__always) public static func falloff(_ d: Float, hardness: Float) -> Float {
+        if d >= 1 { return 0 }
+        if d <= hardness { return 1 }
+        return (1 - d) / max(1 - hardness, 1e-4)
+    }
+
+    /// Dab centres along a polyline, `spacing` apart (the first point is a dab).
+    public static func dabs(_ points: [CGPoint], spacing: CGFloat) -> [CGPoint] {
+        var d = PaintRaster.Dabber(spacing: spacing)
+        return points.flatMap { d.add($0).map(\.0) }
+    }
+
+    /// The canvas rect a stroke can change: its points' bounds padded by the radius (and `margin`).
+    public static func box(_ points: [CGPoint], radius: CGFloat, margin: CGFloat = 0, within bounds: CGRect) -> CGRect {
+        guard let x0 = points.map(\.x).min(), let x1 = points.map(\.x).max(),
+              let y0 = points.map(\.y).min(), let y1 = points.map(\.y).max() else { return .null }
+        let r = radius + margin + 2
+        return CGRect(x: x0 - r, y: y0 - r, width: x1 - x0 + 2 * r, height: y1 - y0 + 2 * r).integral.intersection(bounds)
+    }
+
+    // MARK: Blur / Sharpen
+
+    public enum Focus: String, Sendable { case blur, sharpen }
+
+    /// Canvas px a Blur stroke softens by at `strength` (1…100): Photoshop's tool builds up gently.
+    public static func blurRadius(strength: Double) -> Double { 0.4 + 3.6 * min(max(strength, 0), 100) / 100 }
+
+    /// Room a focus filter needs around the box (its reach), canvas px.
+    public static func focusMargin(strength: Double) -> CGFloat { CGFloat(ceil(blurRadius(strength: strength) * 3)) + 4 }
+
+    /// `img` blurred or sharpened (same size). `scale` is image px per canvas px (previews are
+    /// smaller). Protect Detail sharpens gently, on the luminance, to keep pixelation down;
+    /// without it the sharpening is stronger and on every channel.
+    public static func focus(_ img: CGImage, _ kind: Focus, strength: Double, protectDetail: Bool, scale: Double = 1) -> CGImage? {
+        let extent = CGRect(x: 0, y: 0, width: img.width, height: img.height)
+        let src = CIImage(cgImage: img, options: [.colorSpace: NSNull()])
+        let s = min(max(strength, 0), 100) / 100
+        let out: CIImage
+        switch kind {
+        case .blur:
+            out = src.clampedToExtent().applyingGaussianBlur(sigma: blurRadius(strength: strength) * scale).cropped(to: extent)
+        case .sharpen:
+            if protectDetail {
+                out = src.applyingFilter("CISharpenLuminance", parameters: ["inputSharpness": 0.2 + 1.6 * s,
+                                                                         "inputRadius": max(0.5, 1.5 * scale)])
+            } else {
+                out = src.clampedToExtent().applyingFilter("CIUnsharpMask", parameters: ["inputRadius": max(0.5, 1.2 * scale),
+                                                                                        "inputIntensity": 0.4 + 2.6 * s]).cropped(to: extent)
+            }
+        }
+        return context.createCGImage(out.cropped(to: extent), from: extent, format: .RGBA8, colorSpace: nil)
+    }
+
+    nonisolated(unsafe) static let context = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+
+    // MARK: Modes
+
+    /// The brush Modes Blur, Sharpen and Smudge offer (Photoshop's list for them).
+    public static let modes: [BlendMode] = [.normal, .darken, .lighten, .hue, .saturation, .color, .luminosity]
+
+    /// `result` laid over `base` in `mode` (the tool's Mode baked into what the stroke paints back).
+    public static func apply(_ mode: BlendMode, result: CGImage, over base: CGImage) -> CGImage? {
+        guard mode != .normal else { return result }
+        let w = base.width, h = base.height
+        guard let ctx = LayerRaster.rgbaContext(w, h) else { return nil }
+        let r = CGRect(x: 0, y: 0, width: w, height: h)
+        ctx.draw(base, in: r)
+        let cg: CGBlendMode = switch mode {
+        case .darken: .darken
+        case .lighten: .lighten
+        case .hue: .hue
+        case .saturation: .saturation
+        case .color: .color
+        case .luminosity: .luminosity
+        default: .normal
+        }
+        ctx.setBlendMode(cg)
+        ctx.draw(result, in: r)
+        // keep the base's transparency: a mode changes colours, not coverage
+        ctx.setBlendMode(.destinationIn)
+        ctx.draw(base, in: r)
+        return ctx.makeImage()
+    }
+
+    // MARK: Smudge
+
+    /// Smudge: the brush picks up what's under it at the start (or the foreground colour with
+    /// Finger Painting) and drags it along; `strength` 0…1 is how far it carries (1: all the way).
+    /// `dabs` and `radius` in patch px.
+    public static func smudge(_ p: inout PixelPatch, dabs: [CGPoint], radius: CGFloat, hardness: Double, strength: Double,
+                              finger: RGB?) {
+        guard let first = dabs.first else { return }
+        let r = max(1, Int(ceil(radius))), side = 2 * r + 1
+        let h = Float(min(max(hardness / 100, 0), 1)), s = Float(min(max(strength, 0), 1))
+        // the brush's load, brush-local
+        var b = [Float](repeating: 0, count: side * side * 4)
+        let cx0 = Int(first.x.rounded()), cy0 = Int(first.y.rounded())
+        for j in 0..<side {
+            for i in 0..<side {
+                let d = (j * side + i) * 4
+                if let f = finger {
+                    b[d] = Float(f.r); b[d + 1] = Float(f.g); b[d + 2] = Float(f.b); b[d + 3] = 1
+                } else {
+                    let x = min(max(cx0 + i - r, 0), p.width - 1), y = min(max(cy0 + j - r, 0), p.height - 1)
+                    let q = p.index(x, y)
+                    for c in 0..<4 { b[d + c] = p.px[q + c] }
+                }
+            }
+        }
+        for c in dabs.dropFirst(finger == nil ? 1 : 0) {
+            let cx = Int(c.x.rounded()), cy = Int(c.y.rounded())
+            for j in 0..<side {
+                let y = cy + j - r
+                guard y >= 0, y < p.height else { continue }
+                for i in 0..<side {
+                    let x = cx + i - r
+                    guard x >= 0, x < p.width else { continue }
+                    let w = falloff((Float((i - r) * (i - r) + (j - r) * (j - r))).squareRoot() / Float(radius), hardness: h)
+                    guard w > 0 else { continue }
+                    let q = p.index(x, y), d = (j * side + i) * 4
+                    let dep = w * s, pick = w * (1 - s)
+                    for k in 0..<4 {
+                        let cv = p.px[q + k] + (b[d + k] - p.px[q + k]) * dep
+                        p.px[q + k] = cv
+                        b[d + k] += (cv - b[d + k]) * pick
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Mixer Brush
+
+    /// The Mixer Brush's settings, 0…1 (Photoshop's percentages).
+    public struct Mixer: Equatable, Sendable {
+        /// How much paint the brush picks up from the canvas (0: dry, it only lays down its own).
+        public var wet: Double = 0.5
+        /// How much paint the reservoir holds: low loads dry out sooner along a stroke.
+        public var load: Double = 0.5
+        /// Canvas paint to reservoir paint in what's laid down (0: all reservoir).
+        public var mix: Double = 0.5
+        /// How fast paint goes on.
+        public var flow: Double = 1
+        public init(wet: Double = 0.5, load: Double = 0.5, mix: Double = 0.5, flow: Double = 1) {
+            self.wet = wet; self.load = load; self.mix = mix; self.flow = flow
+        }
+    }
+
+    /// What's in the Mixer Brush: the reservoir (a colour, or a patch of the canvas ⌥-clicked into
+    /// it), how much of it is left, and the canvas paint it has picked up (nil: clean).
+    public struct MixerBrushLoad: Equatable, Sendable {
+        /// Brush-local paint, `side`×`side` (premultiplied), or nil: empty.
+        public var reservoir: PixelPatch?
+        /// 0…1 of the reservoir left.
+        public var amount: Double = 1
+        /// Canvas paint on the bristles (same size as the reservoir), or nil: clean.
+        public var pickup: PixelPatch?
+        public init(reservoir: PixelPatch? = nil, amount: Double = 1, pickup: PixelPatch? = nil) {
+            self.reservoir = reservoir; self.amount = amount; self.pickup = pickup
+        }
+
+        /// A brush loaded with one colour.
+        public static func color(_ c: RGB) -> MixerBrushLoad { MixerBrushLoad(reservoir: PixelPatch(width: 1, height: 1, color: c)) }
+        public var isClean: Bool { reservoir == nil && pickup == nil }
+    }
+
+    /// The patch under a brush of `radius` at `c` (⌥-click: load the brush from the canvas), or its
+    /// average colour (Load Solid Colors Only).
+    public static func sample(_ p: PixelPatch, at c: CGPoint, radius: CGFloat, solid: Bool) -> PixelPatch {
+        let r = max(1, Int(ceil(radius))), side = 2 * r + 1
+        var out = [Float](repeating: 0, count: side * side * 4)
+        var sum = [Float](repeating: 0, count: 4)
+        let cx = Int(c.x.rounded()), cy = Int(c.y.rounded())
+        for j in 0..<side {
+            for i in 0..<side {
+                let x = min(max(cx + i - r, 0), p.width - 1), y = min(max(cy + j - r, 0), p.height - 1)
+                let q = p.index(x, y), d = (j * side + i) * 4
+                for k in 0..<4 { out[d + k] = p.px[q + k]; sum[k] += p.px[q + k] }
+            }
+        }
+        if solid {
+            let n = Float(side * side), a = sum[3] / n
+            guard a > 0 else { return PixelPatch(width: 1, height: 1, px: [0, 0, 0, 0]) }
+            return PixelPatch(width: 1, height: 1, px: [sum[0] / n, sum[1] / n, sum[2] / n, a])
+        }
+        return PixelPatch(width: side, height: side, px: out)
+    }
+
+    /// A brush-local patch read at offset (i, j) of a `side`-wide brush (nearest, any size).
+    @inline(__always) static func read(_ p: PixelPatch, _ i: Int, _ j: Int, side: Int, _ k: Int) -> Float {
+        if p.width == 1 { return p.px[k] }
+        let x = min(p.width - 1, i * p.width / side), y = min(p.height - 1, j * p.height / side)
+        return p.px[(y * p.width + x) * 4 + k]
+    }
+
+    /// Paints a Mixer Brush stroke into `p`: each dab lays down the reservoir mixed with the paint
+    /// on the bristles (Mix), the bristles pick up the canvas (Wet), and the reservoir drains along
+    /// the stroke (Load). `spacing` patch px between dabs (it sets how fast the load drains).
+    public static func mix(_ p: inout PixelPatch, dabs: [CGPoint], radius: CGFloat, hardness: Double, settings m: Mixer,
+                           brush: inout MixerBrushLoad, spacing: CGFloat) {
+        guard let first = dabs.first else { return }
+        let r = max(1, Int(ceil(radius))), side = 2 * r + 1
+        let h = Float(min(max(hardness / 100, 0), 1))
+        let wet = Float(min(max(m.wet, 0), 1)), mixK = Float(min(max(m.mix, 0), 1)), flow = Float(min(max(m.flow, 0), 1))
+        // the bristles: what they carry, brush-local at this size
+        var pick = [Float](repeating: 0, count: side * side * 4)
+        if let old = brush.pickup {
+            for j in 0..<side { for i in 0..<side { for k in 0..<4 { pick[(j * side + i) * 4 + k] = read(old, i, j, side: side, k) } } }
+        } else {
+            let cx = Int(first.x.rounded()), cy = Int(first.y.rounded())
+            for j in 0..<side {
+                for i in 0..<side {
+                    let x = min(max(cx + i - r, 0), p.width - 1), y = min(max(cy + j - r, 0), p.height - 1)
+                    for k in 0..<4 { pick[(j * side + i) * 4 + k] = p.px[p.index(x, y) + k] }
+                }
+            }
+        }
+        // how far a full load goes, in brush diameters (Load 100%: it never runs out)
+        let reach = m.load >= 0.999 ? Double.infinity : Double(2 * radius) * (0.5 + 30 * m.load)
+        var amount = Float(brush.amount)
+        for c in dabs {
+            let cx = Int(c.x.rounded()), cy = Int(c.y.rounded())
+            let hasPaint = brush.reservoir != nil && amount > 0
+            for j in 0..<side {
+                let y = cy + j - r
+                guard y >= 0, y < p.height else { continue }
+                for i in 0..<side {
+                    let x = cx + i - r
+                    guard x >= 0, x < p.width else { continue }
+                    let w = falloff((Float((i - r) * (i - r) + (j - r) * (j - r))).squareRoot() / Float(radius), hardness: h)
+                    guard w > 0 else { continue }
+                    let q = p.index(x, y), d = (j * side + i) * 4
+                    // what the brush lays down: reservoir and bristle paint by Mix (a dry brush, Wet 0,
+                    // lays down only its reservoir; an empty one only what's on the bristles)
+                    var paint = SIMD4<Float>(repeating: 0)
+                    let canvasShare: Float = !hasPaint ? 1 : wet == 0 ? 0 : 1 - (1 - mixK) * amount
+                    for k in 0..<4 {
+                        let res = hasPaint ? read(brush.reservoir!, i, j, side: side, k) : 0
+                        paint[k] = res + (pick[d + k] - res) * canvasShare
+                    }
+                    // a dry brush with nothing left lays down nothing; a wet one spreads its paint thinner
+                    let dep = w * flow * (wet == 0 ? (hasPaint ? amount : 0) : 1 - 0.6 * wet)
+                    for k in 0..<4 {
+                        let old = p.px[q + k]
+                        p.px[q + k] = old + (paint[k] - old) * dep
+                        pick[d + k] += (old - pick[d + k]) * w * wet * 0.35   // the bristles take up the canvas as it was, keeping some
+                    }
+                }
+            }
+            if reach.isFinite, hasPaint { amount = max(0, amount - Float(Double(spacing) / reach)) }
+        }
+        brush.amount = Double(amount)
+        brush.pickup = PixelPatch(width: side, height: side, px: pick)
+    }
+}
