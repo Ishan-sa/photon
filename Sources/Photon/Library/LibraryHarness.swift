@@ -14,6 +14,7 @@ import PhotonCore
 ///   --lr-keys keys may be any letter, digit, = - , . / ' \\ ` [ ], space, tab, return, esc, delete,
 ///                home, end, f5–f8 and arrows, with shift+ cmd+ opt+ ctrl+ caps+ (e.g. "g cmd+b opt+cmd+1")
 ///   --lr-snap-after n:out.png    a snapshot after the n-th key (repeatable)
+///   --lr-hover-preset <name>     the pointer over a preset in the Presets panel (Lightroom's hover preview)
 ///   --lr-edit-field <slider>     start typing into a Develop slider's value field (e.g. Exposure)
 ///   --lr-history-to-before n    History ▸ Copy History Step Settings to Before on step n (0 = the first)
 ///   --lr-open a,b,…              open these photos and/or folders together (as File ▸ Open or a drop), then Reopen
@@ -43,6 +44,11 @@ enum LibraryHarness {
 
         // --lr-history-to-before n : History ▸ right-click step n (0 = the import) ▸ Copy History Step Settings to Before
         if let n = value("--lr-history-to-before").flatMap(Int.init) { model.copyHistoryStepToBefore(n) }
+        // --lr-hover-preset <name> : the pointer over that preset (its look previews until --lr-hover-preset -)
+        if let n = value("--lr-hover-preset") {
+            model.hoverPreset((Preset.builtIns + PresetLibrary.shared.presets).first { $0.name == n })
+            try? await Task.sleep(for: .milliseconds(300))
+        }
         // --lr-edit-field Exposure : click into that slider's value field (then Tab, ⇧Tab, ↑, ↓ in --lr-keys)
         if let f = value("--lr-edit-field") {
             for _ in 0..<30 where ValueFieldChain.shared.orderNames.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
@@ -110,6 +116,7 @@ enum LibraryHarness {
             + "layers=\(e.layers.count) overlay=\(m.showMaskOverlay)/\(m.maskOverlayColor) brush=\(Int(m.brushSize))/\(Int(m.brushHardness)) "
             + "items=\(m.items.count) sheet=\(m.keywordSheet?.rawValue ?? m.settingsSheet?.rawValue ?? (m.presetSheet ? "preset" : m.exportSheet ? "export" : "-")) "
             + "snapshots=\(m.currentID.map { m.snapshots(for: $0).count } ?? 0) toast=\(m.catalog.toast?.text ?? "-") "
+            + "hover=\(m.hoverPreview.flatMap { h in (Preset.builtIns + PresetLibrary.shared.presets).first { $0.id == h.preset }?.name } ?? "-") shownExp=\(m.shownSettings.light.exposure) shownContrast=\(m.shownSettings.light.contrast) "
             + "field=\(ValueFieldChain.shared.editingName ?? "-") contrast=\(e.light.contrast) "
             + "beforeExp=\(m.customBefore(m.currentID).map { String($0.light.exposure) } ?? "default")"
     }

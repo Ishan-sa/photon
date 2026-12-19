@@ -204,10 +204,15 @@ enum LRContextMenu {
         items += [
             .divider,
             .action("Update with Current Settings") {
-                let updated = Preset(name: preset.name, from: m.edit, groups: preset.groups, id: preset.id)
+                let updated = Preset(name: preset.name, from: m.edit, groups: preset.groups, id: preset.id, folder: preset.folder)
                 if let err = library.perform({ try $0.update(updated) }) { m.alert = "Couldn't update the preset. \(err)" }
             },
             .action("Rename…", rename),
+            .menu("Move to Group", library.userGroups.map { g in
+                .action(g, checked: (preset.folder ?? PresetFolders.userPresets) == g) {
+                    if let err = library.perform({ try $0.move(preset.id, toFolder: g) }) { m.alert = "Couldn't move the preset. \(err)" }
+                }
+            }),
             .action("Show in Finder") {
                 guard let url = library.store.url(of: preset.id) else { return }
                 if LRSystem.harness { print("show preset in finder:", url.lastPathComponent); return }
@@ -255,6 +260,24 @@ enum LRContextMenu {
             .action("Clear History Above This Step", enabled: index < count - 1) { m.clearHistory(above: index) },
             .action("Clear All") { m.clearHistory() },
         ]
+    }
+
+    /// A group header in the Presets panel: Lightroom's Rename / Delete Group, and Manage Presets.
+    static func presetGroup(_ m: LibraryModel, _ name: String, builtIn: Bool, rename: @escaping @MainActor () -> Void,
+                            delete: @escaping @MainActor () -> Void, manage: @escaping @MainActor () -> Void) -> [LRMenuItem] {
+        var items: [LRMenuItem] = []
+        if !builtIn {
+            items += [.action("Rename…", enabled: name != PresetFolders.userPresets, rename),
+                      .action("Delete Group…", destructive: true, delete),
+                      .divider]
+        }
+        items += [
+            .action("Hide Group") {
+                if let err = PresetLibrary.shared.perform({ try $0.setFolder(name, hidden: true) }) { m.alert = err }
+            },
+            .action("Manage Presets…", manage),
+        ]
+        return items
     }
 
     /// A mask (adjustment layer) row in the Layers panel.

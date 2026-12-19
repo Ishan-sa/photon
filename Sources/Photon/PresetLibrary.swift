@@ -10,6 +10,8 @@ final class PresetLibrary {
 
     let store: PresetStore
     private(set) var presets: [Preset] = []
+    /// The panel's groups and which ones Manage Presets hides.
+    private(set) var folders = PresetFolders()
 
     /// PHOTON_PRESETS_DIR points automated checks at a scratch folder instead of the real one.
     init(store: PresetStore = PresetStore(folder: ProcessInfo.processInfo.environment["PHOTON_PRESETS_DIR"]
@@ -18,7 +20,18 @@ final class PresetLibrary {
         reload()
     }
 
-    func reload() { presets = store.list() }
+    func reload() { presets = store.list(); folders = store.folders() }
+
+    /// The groups the Presets panel shows, in order: Photon's built-ins, then the user's (A–Z),
+    /// each with its presets; hidden ones left out unless `all`.
+    func sections(all: Bool = false) -> [(name: String, presets: [Preset], builtIn: Bool)] {
+        var out: [(String, [Preset], Bool)] = [(PresetFolders.builtIn, Preset.builtIns, true)]
+        for n in folders.names { out.append((n, presets.filter { ($0.folder ?? PresetFolders.userPresets) == n }, false)) }
+        return all ? out : out.filter { !folders.hidden.contains($0.0) }
+    }
+
+    /// Groups a preset can be filed in.
+    var userGroups: [String] { folders.names }
 
     /// A user preset with this name (ignoring case and surrounding spaces), if there is one.
     func existing(named name: String) -> Preset? {
@@ -41,6 +54,9 @@ struct NewPresetSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var groups = PresetGroup.defaultSelection
+    @State private var folder = PresetFolders.userPresets
+    @State private var newGroupName = ""
+    @State private var askingGroup = false
     @FocusState private var nameFocused: Bool
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -53,6 +69,21 @@ struct NewPresetSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($nameFocused)
                 .onSubmit(create)
+            // Lightroom's New Develop Preset: Group, with New Group… at the bottom
+            Picker("Group", selection: Binding(get: { folder }, set: { v in if v == "\u{0}new" { askingGroup = true } else { folder = v } })) {
+                ForEach(Array(Set(library.userGroups + [folder])).sorted { $0.localizedStandardCompare($1) == .orderedAscending }, id: \.self) { Text($0).tag($0) }
+                Divider()
+                Text("New Group…").tag("\u{0}new")
+            }
+            .alert("New Group", isPresented: $askingGroup) {
+                TextField("Group name", text: $newGroupName)
+                Button("Cancel", role: .cancel) { newGroupName = "" }
+                Button("Create") {
+                    let n = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !n.isEmpty { folder = n }
+                    newGroupName = ""
+                }
+            }
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Include").font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -100,8 +131,9 @@ struct NewPresetSheet: View {
 
     private func create() {
         guard !trimmed.isEmpty, !groups.isEmpty else { return }
-        let p = Preset(name: trimmed, from: model.edit, groups: groups, id: replacing?.id ?? UUID())
-        if let err = library.perform({ try $0.save(p) }) { model.alert = "Couldn't save the preset. \(err)" }
+        let p = Preset(name: trimmed, from: model.edit, groups: groups, id: replacing?.id ?? UUID(),
+                       folder: folder == PresetFolders.userPresets ? nil : folder)
+        if let err = library.perform({ try $0.save(p); try $0.newFolder(folder) }) { model.alert = "Couldn't save the preset. \(err)" }
         dismiss()
     }
 }

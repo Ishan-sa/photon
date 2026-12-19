@@ -132,6 +132,9 @@ final class LibraryModel {
     @ObservationIgnored var beforeByID: [URL: EditSettings?] = [:]
     /// Bumped when a Before state changes, so views showing Before redraw.
     var beforeVersion = 0
+    /// The settings a preset under the pointer would give (Lightroom's preset hover preview); the
+    /// photo and the Navigator show them until the pointer leaves.
+    var hoverPreview: (preset: UUID, settings: EditSettings)?
 
     /// Preview source for the current photo (proxy-backed).
     private(set) var source: SourceImage?
@@ -405,6 +408,7 @@ final class LibraryModel {
         selectedGuide = nil
         selectedLayerID = nil
         renamingSnapshot = nil
+        hoverPreview = nil
         showMaskOverlay = false
         cloneSource = nil
         cloneOffset = nil
@@ -798,7 +802,7 @@ final class LibraryModel {
     /// The image the preview shows, in proxy pixels, plus the full-size output it stands for.
     func previewImage() -> (image: CIImage, fullSize: CGSize)? {
         guard let src = source else { return nil }
-        let e = showOriginal ? (currentID.flatMap(customBefore).map { beforeSettings(edit, custom: $0) } ?? EditSettings()) : edit
+        let e = showOriginal ? (currentID.flatMap(customBefore).map { beforeSettings(edit, custom: $0) } ?? EditSettings()) : (hoverPreview?.settings ?? edit)
         let cropping = mode == .normal || showOriginal
         let edge: CGFloat? = (zoom ?? 0) * max(src.size.width, src.size.height) > Self.proxyEdge ? nil : Self.proxyEdge
         var img = Pipeline.render(src, e, maxDimension: edge, crop: cropping)

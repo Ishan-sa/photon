@@ -142,6 +142,7 @@ public enum Tools {
                 "photo": photo, "name": prop("string", "Preset name (not a built-in's)."),
                 "groups": prop(["array", "string"], "Groups to include: \(PresetGroup.allCases.map(\.rawValue).joined(separator: ", ")). Default: \(PresetGroup.allCases.filter(PresetGroup.defaultSelection.contains).map(\.rawValue).joined(separator: ", ")).", ["items": ["type": "string"]]),
                 "replace": prop("boolean", "Overwrite a user preset with the same name."),
+                "folder": prop("string", "The Presets panel group to file it in (Lightroom's preset folders; made if new). Default: User Presets, or the replaced preset's group."),
              ], required: ["photo", "name"], positionals: ["photo", "name"], aliases: ["group": "groups"], run: Operations.savePreset),
         Tool(name: "delete_preset", command: "delete-preset",
              summary: "Deletes a user preset (built-in presets can't be deleted).",
@@ -250,6 +251,7 @@ public enum Tools {
         + TargetedAdjustTools.all   // the Targeted Adjustment Tool
         + SubjectTools.all      // Select Subject engines (cloud / device)
         + BeforeTools.all       // the Before state (Copy After's Settings to Before, swap)
+        + PresetGroupTools.all  // preset groups (folders): new, rename, delete, move, show / hide
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly
