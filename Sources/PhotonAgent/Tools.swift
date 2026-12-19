@@ -245,6 +245,7 @@ public enum Tools {
         + DocWarpTools.all      // warp
         + DocLinkTools.all      // track 3: link layers
         + DocRasterizeTools.all // track 3: Layer ▸ Rasterize
+        + DocShapeTools.all     // track 3: custom shapes
         + DocPSDTools.all       // PSD export and import
         + DocActionTools.all    // actions
         + DocBlendTools.all     // blend modes

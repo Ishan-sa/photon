@@ -781,6 +781,8 @@ public enum LiveShape: Codable, Equatable, Hashable, Sendable {
     case ellipse(width: Double, height: Double)
     case polygon(radius: Double, sides: Int, starRatio: Double, cornerRadius: Double)
     case line(length: Double, weight: Double)
+    /// Photoshop 2021+'s Triangle: apex at the top centre, corners rounded by `cornerRadius`.
+    case triangle(width: Double, height: Double, cornerRadius: Double)
 }
 
 public struct ShapeContent: Codable, Equatable, Hashable, Sendable {

@@ -19,7 +19,7 @@ import SwiftUI
         case .type, .verticalType: .type
         case .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint: .pen
         case .pathSelection, .directSelection: .pathSelection
-        case .rectangle, .ellipse, .polygon, .line: .shape
+        case .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: .shape
         case .crop: .crop
         case .zoom: .zoom
         case .hand: .hand

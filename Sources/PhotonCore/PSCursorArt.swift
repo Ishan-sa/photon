@@ -120,7 +120,7 @@ public enum PSCursorLogic {
     /// Tools whose cursor Photoshop leaves alone with Caps Lock.
     public static let capsLockExempt: Set<String> = ["rectMarquee", "ellipseMarquee", "move", "artboard", "type", "verticalType",
                                                       "pathSelection", "directSelection", "hand", "zoom", "rotateView",
-                                                      "rectangle", "ellipse", "polygon", "line", "gradient"]
+                                                      "rectangle", "ellipse", "polygon", "line", "gradient", "triangle", "customShape"]
 
     public static func spec(_ i: Input) -> PSCursorSpec {
         let k = i.keys
@@ -179,7 +179,7 @@ public enum PSCursorLogic {
             return PSCursorSpec(.whiteArrow, badge: k.contains(.option) ? .plus : nil)    // ⌥-click takes the whole path
         case "type", "verticalType":
             return PSCursorSpec(.type(vertical: i.tool == "verticalType", newText: !i.overText))
-        case "rectangle", "ellipse", "polygon", "line":
+        case "rectangle", "ellipse", "polygon", "line", "triangle", "customShape":
             return PSCursorSpec(.crosshair, badge: k.contains(.shift) && i.shapeCombines ? .plus : nil)
         case "move", "artboard":
             return PSCursorSpec(k.contains(.option) ? .moveDuplicate : .move)

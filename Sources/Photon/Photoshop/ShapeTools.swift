@@ -194,6 +194,8 @@ final class ShapeToolHandler: CanvasToolHandler {
         case .ellipse: "Ellipse"
         case .polygon: "Polygon"
         case .line: "Line"
+        case .triangle: "Triangle"
+        case .customShape: "Shape"
         default: "Rectangle"
         }
     }
@@ -201,6 +203,8 @@ final class ShapeToolHandler: CanvasToolHandler {
     /// The shape a drag from `a` to `b` (canvas px) describes.
     static func geometry(_ tool: PSTool, from a: CGPoint, to b: CGPoint, shift: Bool, option: Bool, options o: ShapeOptions) -> ShapeDraft {
         switch tool {
+        case .triangle, .customShape:                                       // track 3: Shapes/CustomShapeTool.swift
+            return CustomShapeTool.geometry(tool, from: a, to: b, shift: shift, option: option)
         case .polygon:
             // from the centre: the drag sets the radius and turns the first corner towards the pointer
             let r = max(hypot(b.x - a.x, b.y - a.y), 1)
@@ -265,9 +269,12 @@ struct ShapeDraft {
     var rotation: Double
     var baseName: String
     var arrows: LineArrows?
+    /// The Custom Shape tool: the shape and the box it's drawn into (canvas px); `live` is unused then.
+    var custom: (shape: CustomShape, box: CGRect)?
 
     @MainActor func content(_ o: ShapeOptions) -> ShapeContent {
-        ShapeGeometry.make(live, centre: centre, rotation: rotation, fill: o.fill.fill, stroke: o.stroke, arrows: arrows)
+        if let custom { return CustomShapes.content(custom.shape, in: custom.box, fill: o.fill.fill, stroke: o.stroke) }
+        return ShapeGeometry.make(live, centre: centre, rotation: rotation, fill: o.fill.fill, stroke: o.stroke, arrows: arrows)
     }
 
     @MainActor func canvasPath(_ o: ShapeOptions) -> VectorPath { ShapeGeometry.canvasPath(content(o)) }
@@ -469,5 +476,5 @@ extension PSHarness {
 }
 
 extension PSTool {
-    var isShapeTool: Bool { [.rectangle, .ellipse, .polygon, .line].contains(self) }
+    var isShapeTool: Bool { [.rectangle, .ellipse, .polygon, .line, .triangle, .customShape].contains(self) }
 }

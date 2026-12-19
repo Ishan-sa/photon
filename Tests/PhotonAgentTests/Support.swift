@@ -16,6 +16,7 @@ enum Sandbox {
         SubjectModel.folder = tmp.appendingPathComponent("models")           // nor their installed model
         Operations.presetStore = PresetStore(folder: FileManager.default.temporaryDirectory
             .appendingPathComponent("photon-agent-presets-\(UUID().uuidString)", isDirectory: true))   // never the user's presets
+        CustomShapeLibrary.shared = CustomShapeLibrary(folder: tmp.appendingPathComponent("shapes"))   // never the user's custom shapes
     }()
 
     static func dir() -> URL {

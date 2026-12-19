@@ -99,6 +99,7 @@ struct PSCommands: Commands {
             Button("Content-Aware Fill…") { ContentAwareFillWorkspace.open(doc) }.disabled(doc?.selection == nil || ContentAwareFillWorkspace.isOpen)
             PSMenuItem(id: "edit.contentAwareScale")
             Button("Define Pattern…") { DefinePatternDialog.run(doc) }.disabled(doc == nil)         // patterns agent
+            Button("Define Custom Shape…") { DefineCustomShapeDialog.run(doc) }.disabled(doc?.canDefineCustomShape != true)   // track 3
             Divider()
             PSMenuItem(id: "edit.freeTransform")
             Menu("Transform") {

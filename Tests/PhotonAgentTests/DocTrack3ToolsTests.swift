@@ -65,3 +65,28 @@ import Testing
         #expect(a.name == "A")
     }
 }
+
+extension DocTrack3ToolsTests {
+    @Test func customShapesAndTriangle() async throws {
+        let url = Sandbox.dir().appendingPathComponent("shapes.photon")
+        try await shapes(url)
+        var r = try await cli(["doc", "shapes"])
+        #expect((r["shapes"]?.array?.count ?? 0) >= 20)
+        _ = try await cli(["doc", "custom-shape", url.path, "heart", "10,10,60,40", "--fill", "#ff0000"])
+        let heart = try layer(url, "Heart")
+        guard case .shape(let s) = heart.content else { Issue.record("not a shape"); return }
+        #expect(s.live == nil && abs(s.path.bounds.width - 60) < 0.5 && abs(s.path.bounds.height - 40) < 0.5)
+        // define from a layer, then draw it
+        r = try await cli(["doc", "define-shape", url.path, "B", "Blob"])
+        #expect(r["defined"]?["name"] == "Blob")
+        _ = try await Sandbox.call("photon_doc_custom_shape", ["doc": .string(url.path), "shape": "Blob", "box": "100,10,80,40",
+                                                              "keep_proportions": true, "name": "Mine"])
+        guard case .shape(let m) = try layer(url, "Mine").content else { Issue.record("Mine"); return }
+        #expect(abs(m.path.bounds.width - 40) < 0.5 && abs(m.path.bounds.height - 40) < 0.5)
+        _ = try await cli(["doc", "add-layer", url.path, "--shape", "triangle:20,60,60,40", "--radius", "4", "--name", "Tri"])
+        guard case .shape(let t) = try layer(url, "Tri").content else { Issue.record("Tri"); return }
+        #expect(t.live == .triangle(width: 60, height: 40, cornerRadius: 4))
+        await #expect(throws: AgentError.self) { try await cli(["doc", "custom-shape", url.path, "nope", "0,0,10,10"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "define-shape", url.path, "work-path"]) }
+    }
+}

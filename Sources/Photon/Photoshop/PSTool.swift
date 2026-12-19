@@ -28,6 +28,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     case type, verticalType
     case pathSelection, directSelection
     case rectangle, ellipse, polygon, line
+    /// Photoshop 2021+'s Triangle and the Custom Shape tool (track 3, Shapes/CustomShapeTool.swift).
+    case triangle, customShape
     case hand, rotateView
     case zoom
 
@@ -51,7 +53,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         [.pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint],
         [.type, .verticalType],
         [.pathSelection, .directSelection],
-        [.rectangle, .ellipse, .polygon, .line],
+        [.rectangle, .ellipse, .triangle, .polygon, .line, .customShape],
         [.hand, .rotateView],
         [.zoom],
     ]
@@ -101,6 +103,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .ellipse: "Ellipse Tool"
         case .polygon: "Polygon Tool"
         case .line: "Line Tool"
+        case .triangle: "Triangle Tool"
+        case .customShape: "Custom Shape Tool"
         case .hand: "Hand Tool"
         case .rotateView: "Rotate View Tool"
         case .zoom: "Zoom Tool"
@@ -127,7 +131,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .addAnchor, .deleteAnchor, .convertPoint: nil
         case .type, .verticalType: "t"
         case .pathSelection, .directSelection: "a"
-        case .rectangle, .ellipse, .polygon, .line: "u"
+        case .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: "u"
         case .hand: "h"
         case .rotateView: "r"
         case .zoom: "z"
@@ -177,6 +181,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .ellipse: "circle"
         case .polygon: "hexagon"
         case .line: "line.diagonal"
+        case .triangle: "triangle"
+        case .customShape: "seal"
         case .hand: "hand.raised"
         case .rotateView: "rotate.right"
         case .zoom: "magnifyingglass"
@@ -190,7 +196,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .gradient, .hand, .rotateView, .zoom, .objectSelection: 1
         case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .quickSelection, .magicWand,
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
-        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .type, .verticalType, .rectangle, .ellipse, .polygon, .line: 3
+        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .type, .verticalType, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
         case .artboard: 4
         }
     }

@@ -106,7 +106,7 @@ extension CanvasToolHandler {
         case .paintBucket: return PaintBucketToolHandler.shared
         case .dodge, .burn, .sponge: return DodgeBurnToolHandler.shared        // shortcuts agent
         case .type, .verticalType: return TypeToolHandler.shared
-        case .rectangle, .ellipse, .polygon, .line: return ShapeToolHandler.shared
+        case .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: return ShapeToolHandler.shared
         case .objectSelection: return ObjectSelectToolHandler.shared
         case .spotHealing, .healing, .remove, .cloneStamp: return RetouchToolHandler.shared
         case .patch, .contentAwareMove, .redEye: return ContentAwareToolHandler.shared      // content-aware agent
