@@ -25,7 +25,7 @@ public struct DocumentMaskSpace: Equatable, Sendable {
     public private(set) var projective: Matrix3?
     /// A warped layer (Free Transform ▸ Warp, Warp Text): the patch, normalised (uv → warped
     /// content, 0…1), applied before the placement (`projective` is then set too).
-    public private(set) var warp: WarpPatch?
+    public private(set) var warp: WarpMesh?
 
     /// The space `layer`'s mask lives in; `linked` overrides the mask's own switch (erase
     /// strokes always use the content).
@@ -43,7 +43,7 @@ public struct DocumentMaskSpace: Equatable, Sendable {
         if link, let t = layer.content.placement, content.width > 1, content.height > 1 {
             self.init(size: content, toCanvas: t.affine(content: content), isCanvas: false)
             if t.isDistorted { projective = t.homography(content: content) }
-            if let W = t.warpPatch(content: content) { warp = W; projective = t.homography(content: content) }
+            if let W = t.warpMesh(content: content) { warp = W; projective = t.homography(content: content) }
         } else {
             self.init(canvas: canvas)
         }
@@ -276,10 +276,10 @@ public enum DocumentMasks {
                 let Wpx = W.scaled(to: space.size)
                 // uv → mask CI px (y up)
                 let uvToMask = CGAffineTransform(a: space.size.width * k, b: 0, c: 0, d: -space.size.height * k, tx: 0, ty: space.size.height * k)
-                let src = base.map { DocPatchWarp.pull($0, patch: Wpx, destToUV: uvToMask.inverted(), contentToSource: P, extent: maskRect) }
+                let src = base.map { DocPatchWarp.pull($0, mesh: Wpx, destToUV: uvToMask.inverted(), contentToSource: P, extent: maskRect) }
                     ?? CIImage(color: .black).cropped(to: maskRect)
                 let m = MaskRenderer.render(lm.mask, base: src, subject: { SubjectMasker.mask(for: src, key: key) }, key: key, rasters: rasters)
-                out = DocPatchWarp.apply(m.clampedToExtent(), patch: Wpx, uvToSource: uvToMask, contentToOutput: P,
+                out = DocPatchWarp.apply(m.clampedToExtent(), mesh: Wpx, uvToSource: uvToMask, contentToOutput: P,
                                          domain: CGRect(x: 0, y: 0, width: 1, height: 1), extent: canvasRect, sourceRect: maskRect)
                     .composited(over: CIImage(color: .black)).cropped(to: canvasRect)
                 if lm.feather > 0 {

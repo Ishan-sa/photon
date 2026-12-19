@@ -170,6 +170,10 @@ enum LRContextMenu {
             .action("Paste Settings from Previous  (⌥⌘V)", enabled: m.previousID != nil) { p(); m.pasteFromPrevious() },
             .action("Sync Settings…  (⇧⌘S)", enabled: count > 1) { p(); m.settingsSheet = .sync },
             .divider,
+            .action("Copy After's Settings to Before  (⌥⇧⌘←)") { p(); m.copyAfterToBefore() },
+            .action("Copy Before's Settings to After  (⌥⇧⌘→)") { p(); m.copyBeforeToAfter() },
+            .action("Swap Before and After Settings  (⌥⇧⌘↑)") { p(); m.swapBeforeAndAfter() },
+            .divider,
             .action("Reset  (⇧⌘R)") { p(); m.changeTargets(label: "Reset") { _ in EditSettings() } },
         ]
         return items
@@ -200,10 +204,15 @@ enum LRContextMenu {
         items += [
             .divider,
             .action("Update with Current Settings") {
-                let updated = Preset(name: preset.name, from: m.edit, groups: preset.groups, id: preset.id)
+                let updated = Preset(name: preset.name, from: m.edit, groups: preset.groups, id: preset.id, folder: preset.folder)
                 if let err = library.perform({ try $0.update(updated) }) { m.alert = "Couldn't update the preset. \(err)" }
             },
             .action("Rename…", rename),
+            .menu("Move to Group", library.userGroups.map { g in
+                .action(g, checked: (preset.folder ?? PresetFolders.userPresets) == g) {
+                    if let err = library.perform({ try $0.move(preset.id, toFolder: g) }) { m.alert = "Couldn't move the preset. \(err)" }
+                }
+            }),
             .action("Show in Finder") {
                 guard let url = library.store.url(of: preset.id) else { return }
                 if LRSystem.harness { print("show preset in finder:", url.lastPathComponent); return }
@@ -246,9 +255,29 @@ enum LRContextMenu {
     /// A History step (`index` 0 = the photo as opened).
     static func history(_ m: LibraryModel, step index: Int, count: Int) -> [LRMenuItem] {
         [
+            .action("Copy History Step Settings to Before") { m.copyHistoryStepToBefore(index) },
+            .divider,
             .action("Clear History Above This Step", enabled: index < count - 1) { m.clearHistory(above: index) },
             .action("Clear All") { m.clearHistory() },
         ]
+    }
+
+    /// A group header in the Presets panel: Lightroom's Rename / Delete Group, and Manage Presets.
+    static func presetGroup(_ m: LibraryModel, _ name: String, builtIn: Bool, rename: @escaping @MainActor () -> Void,
+                            delete: @escaping @MainActor () -> Void, manage: @escaping @MainActor () -> Void) -> [LRMenuItem] {
+        var items: [LRMenuItem] = []
+        if !builtIn {
+            items += [.action("Rename…", enabled: name != PresetFolders.userPresets, rename),
+                      .action("Delete Group…", destructive: true, delete),
+                      .divider]
+        }
+        items += [
+            .action("Hide Group") {
+                if let err = PresetLibrary.shared.perform({ try $0.setFolder(name, hidden: true) }) { m.alert = err }
+            },
+            .action("Manage Presets…", manage),
+        ]
+        return items
     }
 
     /// A mask (adjustment layer) row in the Layers panel.
@@ -264,6 +293,25 @@ enum LRContextMenu {
             },
             .action("Invert Mask", enabled: layer.mask != nil) { m.setMask(id) { $0.invert.toggle() } },
             .action(layer.visible ? "Hide" : "Show") { m.updateLayer(id) { $0.visible.toggle() } },
+            .divider,
+            .action("Delete", destructive: true) { m.selectedLayerID = id; m.deleteSelectedLayer() },
+        ]
+    }
+
+    /// Right-click a mask pin (Lightroom): the mask's own commands, and Show Pins.
+    static func maskPin(_ m: LibraryModel, _ layer: Layer) -> [LRMenuItem] {
+        let id = layer.id
+        return [
+            .action("Duplicate") { m.selectedLayerID = id; m.duplicateSelectedLayer() },
+            .action("Duplicate and Invert") {
+                m.selectedLayerID = id
+                m.duplicateSelectedLayer()
+                if let copy = m.selectedLayer { m.setMask(copy.id) { $0.invert.toggle() } }
+            },
+            .action("Invert") { m.selectedLayerID = id; m.setMask(id) { $0.invert.toggle() } },
+            .action(layer.visible ? "Hide" : "Show") { m.updateLayer(id) { $0.visible.toggle() } },
+            .divider,
+            .menu("Show Pins", PinVisibility.allCases.map { v in .action(v.label, checked: m.pinVisibility == v) { m.pinVisibility = v } }),
             .divider,
             .action("Delete", destructive: true) { m.selectedLayerID = id; m.deleteSelectedLayer() },
         ]

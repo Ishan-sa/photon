@@ -23,6 +23,8 @@ struct PreviewArea: View {
     @State private var heldZoom = false
     /// The press is a right-click (or ⌃-click): the context menu's, not the tool's.
     @State private var rightClick = false
+    /// Dragging a mask pin: the mask and where the drag started (normalised).
+    @State private var pinDrag: (id: UUID, mask: Mask, start: CGPoint)?
     /// A Targeted Adjustment drag: what it moves (picked where it started) and the settings then.
     @State private var tatDrag: (target: TargetedAdjustment.Target, start: EditSettings)?
     /// Right-click outside the photo: Lightroom's Background Options.
@@ -129,6 +131,8 @@ struct PreviewArea: View {
             .contentShape(Rectangle())
             .onContinuousHover { phase in
                 if case .active(let p) = phase { hover = p } else { hover = nil }
+                let over = hover.map { vt.unrotated.rect.contains(vt.unrotate($0)) } ?? false
+                if model.pointerOverPhoto != over { model.pointerOverPhoto = over }
             }
             .gesture(dragGesture(vt: vt, full: full, view: geo.size))
             .onChange(of: CanvasGeometry(full: full, view: geo.size, backing: backing), initial: true) { _, g in model.canvas = g }
@@ -279,6 +283,16 @@ struct PreviewArea: View {
                 default: break
                 }
             }
+            // mask pins (Show Pins), the selected mask's filled
+            for pin in model.visiblePins() {
+                let c = maskToView(pin.at, vt: vt)
+                let ring = Path(ellipseIn: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12))
+                ctx.fill(ring, with: .color(pin.selected ? .black : .white))
+                ctx.stroke(ring, with: .color(pin.selected ? .white : .black.opacity(0.7)), lineWidth: 1.5)
+                if pin.selected {
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - 3, y: c.y - 3, width: 6, height: 6)), with: .color(.white))
+                }
+            }
         }
         .allowsHitTesting(false)
     }
@@ -299,6 +313,20 @@ struct PreviewArea: View {
                     return
                 }
                 if model.pendingPick != nil { return }
+                // a mask pin: click selects its mask, drag moves the mask (Lightroom)
+                if pinDrag == nil, panStart == nil, !painting, !model.spaceHand, let id = model.pin(at: v.startLocation, vt: vt),
+                   let mask = model.edit.layers.first(where: { $0.id == id })?.mask {
+                    model.selectedLayerID = id
+                    model.beginChange()
+                    pinDrag = (id, mask, maskPoint(v.startLocation, vt: vt))
+                }
+                if let d = pinDrag {
+                    let now = maskPoint(v.location, vt: vt)
+                    if hypot(v.translation.width, v.translation.height) >= 2 {
+                        model.moveMaskLive(d.id, from: d.mask, dx: now.x - d.start.x, dy: now.y - d.start.y)
+                    }
+                    return
+                }
                 // the Targeted Adjustment Tool: up or down moves the sliders for what's under the pointer
                 if let t = model.targeted, model.tool == .hand, !model.spaceHand, panStart == nil, !model.showOriginal {
                     if tatDrag == nil, let src = model.source {
@@ -355,6 +383,7 @@ struct PreviewArea: View {
             .onEnded { v in
                 if ProcessInfo.processInfo.environment["PHOTON_TRACE_MOUSE"] != nil { print("loupe gesture end", v.translation, "right", rightClick, "panStart", panStart as Any, "held", heldZoom) }
                 if rightClick { rightClick = false; return }
+                if pinDrag != nil { pinDrag = nil; model.endChange(); return }
                 if tatDrag != nil { tatDrag = nil; model.endChange(); return }
                 if let pick = model.pendingPick {
                     // a panel asked for a click or a box: answer it and do nothing else

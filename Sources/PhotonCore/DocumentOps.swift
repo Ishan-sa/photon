@@ -157,6 +157,7 @@ public enum DocumentOps {
         case .ellipse(let w, let h): return .ellipse(width: w * sx, height: h * sy)
         case .polygon(let r, let n, let star, let cr): return .polygon(radius: r * s, sides: n, starRatio: star, cornerRadius: cr * s)
         case .line(let len, let weight): return .line(length: len * sx, weight: weight * sy)
+        case .triangle(let w, let h, let c): return .triangle(width: w * sx, height: h * sy, cornerRadius: c * s)
         }
     }
 

@@ -1,0 +1,145 @@
+import Foundation
+import ImageIO
+
+/// Lightroom / Camera Raw develop settings (`crs:` properties) in a photo's XMP, mapped onto
+/// Photon's settings where Photon has the same control: the Basic panel, presence, HSL,
+/// sharpening and noise reduction, vignette and grain, black & white, white balance and an
+/// unrotated crop. Read from the `.xmp` sidecar next to the photo first, then XMP inside the
+/// file (DNG, JPEG, TIFF). Photon never writes `crs:` settings.
+///
+/// Used for a photo that has no Photon edits of its own yet: Lightroom's import reads the
+/// develop settings an earlier Lightroom (or Bridge / Camera Raw) left with the photo.
+public enum XMPDevelop {
+    static let namespace = "http://ns.adobe.com/camera-raw-settings/1.0/"
+
+    /// The settings in the photo's XMP, or nil when it has no develop settings Photon can use.
+    public static func settings(for photo: URL) -> EditSettings? {
+        let raw = PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased())
+        if let s = LibraryMetadataXMP.sidecar(for: photo), let d = try? Data(contentsOf: s),
+           let meta = CGImageMetadataCreateFromXMPData(d as CFData), let e = settings(meta, isRAW: raw) { return e }
+        if let src = CGImageSourceCreateWithURL(photo as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+           let meta = CGImageSourceCopyMetadataAtIndex(src, 0, nil), let e = settings(meta, isRAW: raw) { return e }
+        return nil
+    }
+
+    /// The settings in an XMP packet (nil when it has no `crs:` develop values).
+    public static func settings(xmp data: Data, isRAW: Bool) -> EditSettings? {
+        guard let meta = CGImageMetadataCreateFromXMPData(data as CFData) else { return nil }
+        return settings(meta, isRAW: isRAW)
+    }
+
+    /// The `crs:` values, by property name.
+    static func values(_ meta: CGImageMetadata) -> [String: String] {
+        var out: [String: String] = [:]
+        CGImageMetadataEnumerateTagsUsingBlock(meta, nil, nil) { _, tag in
+            guard (CGImageMetadataTagCopyNamespace(tag) as String?) == namespace,
+                  let name = CGImageMetadataTagCopyName(tag) as String? else { return true }
+            if let v = CGImageMetadataTagCopyValue(tag) as? String { out[name] = v }
+            return true
+        }
+        return out
+    }
+
+    static func settings(_ meta: CGImageMetadata, isRAW: Bool) -> EditSettings? {
+        let v = values(meta)
+        guard !v.isEmpty else { return nil }
+        return settings(v, isRAW: isRAW)
+    }
+
+    /// Maps Camera Raw property values onto Photon's settings. nil when none of them is one Photon maps.
+    static func settings(_ v: [String: String], isRAW: Bool) -> EditSettings? {
+        var e = EditSettings()
+        var used = false
+        func num(_ k: String) -> Double? {
+            guard let s = v[k]?.trimmingCharacters(in: .whitespaces) else { return nil }
+            return Double(s.hasPrefix("+") ? String(s.dropFirst()) : s)
+        }
+        func set(_ k: String, _ range: ClosedRange<Double>, _ apply: (Double) -> Void) {
+            guard let n = num(k), n.isFinite else { return }
+            apply(min(max(n, range.lowerBound), range.upperBound))
+            used = true
+        }
+        let pm: ClosedRange<Double> = -100...100
+        set("Exposure2012", -5...5) { e.light.exposure = $0 }
+        set("Contrast2012", pm) { e.light.contrast = $0 }
+        set("Highlights2012", pm) { e.light.highlights = $0 }
+        set("Shadows2012", pm) { e.light.shadows = $0 }
+        set("Whites2012", pm) { e.light.whites = $0 }
+        set("Blacks2012", pm) { e.light.blacks = $0 }
+        set("Texture", pm) { e.light.texture = $0 }
+        set("Clarity2012", pm) { e.light.clarity = $0 }
+        set("Dehaze", pm) { e.light.dehaze = $0 }
+        set("Vibrance", pm) { e.light.vibrance = $0 }
+        set("Saturation", pm) { e.light.saturation = $0 }
+
+        // white balance: a RAW's is absolute (Kelvin, tint); other photos' is relative (−100…100)
+        let wb = v["WhiteBalance"]?.lowercased()
+        if isRAW {
+            if let wb, wb != "as shot", let k = num("Temperature"), let t = num("Tint") {
+                e.light.whiteBalance = WhiteBalance(kelvin: k, tint: t)
+                used = true
+            }
+        } else if wb != "as shot" {
+            set("Temperature", pm) { e.light.temperature = $0 }
+            set("Tint", pm) { e.light.tint = $0 }
+        }
+        if v["ConvertToGrayscale"]?.lowercased() == "true" { e.light.treatment.monochrome = true; used = true }
+
+        // HSL: Lightroom's eight bands, in Photon's order
+        let bands = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"]
+        for (i, b) in bands.enumerated() {
+            set("HueAdjustment" + b, pm) { e.hsl.hue[i] = $0 }
+            set("SaturationAdjustment" + b, pm) { e.hsl.saturation[i] = $0 }
+            set("LuminanceAdjustment" + b, pm) { e.hsl.luminance[i] = $0 }
+        }
+
+        set("Sharpness", 0...150) { e.detail.sharpenAmount = $0 }
+        set("SharpenRadius", 0.5...3) { e.detail.sharpenRadius = $0 }
+        set("SharpenDetail", 0...100) { e.detail.sharpenDetail = $0 }
+        set("SharpenEdgeMasking", 0...100) { e.detail.sharpenMasking = $0 }
+        set("LuminanceSmoothing", 0...100) { e.detail.noiseLuminance = $0 }
+        set("ColorNoiseReduction", 0...100) { e.detail.noiseColor = $0 }
+
+        set("PostCropVignetteAmount", pm) { e.effects.vignetteAmount = $0 }
+        set("PostCropVignetteMidpoint", 0...100) { e.effects.vignetteMidpoint = $0 }
+        set("PostCropVignetteRoundness", pm) { e.effects.vignetteRoundness = $0 }
+        set("PostCropVignetteFeather", 0...100) { e.effects.vignetteFeather = $0 }
+        set("PostCropVignetteHighlightContrast", 0...100) { e.effects.vignetteHighlights = $0 }
+        set("GrainAmount", 0...100) { e.effects.grainAmount = $0 }
+        set("GrainSize", 0...100) { e.effects.grainSize = $0 }
+        set("GrainFrequency", 0...100) { e.effects.grainRoughness = $0 }
+
+        // an unrotated crop (Lightroom keeps a rotated crop's corners in the rotated frame)
+        if v["HasCrop"]?.lowercased() == "true", (num("CropAngle") ?? 0) == 0,
+           let l = num("CropLeft"), let t = num("CropTop"), let r = num("CropRight"), let b = num("CropBottom"),
+           r > l, b > t, l >= 0, t >= 0, r <= 1, b <= 1 {
+            e.crop.x = l; e.crop.y = t; e.crop.w = r - l; e.crop.h = b - t
+            e.crop.ratio = .free
+            used = true
+        }
+        return used ? e : nil
+    }
+}
+
+extension Sidecar {
+    /// The photo's Photon edits; for a photo Photon has no sidecar for, the develop settings
+    /// Lightroom left in its XMP (nil when there are none either).
+    public static func loadOrXMP(for photo: URL) throws -> EditSettings? {
+        if let s = try load(for: photo) { return s }
+        guard VirtualCopy.parse(photo) == nil else { return nil }
+        return XMPDevelop.settings(for: photo)
+    }
+}
+
+/// Lightroom's Preferences ▸ General ▸ Import Options that the library and import share (the app
+/// and photon-cli read the same setting).
+public enum LibraryPreferences {
+    static let separateJPEGsKey = "import.treatJPEGsAsSeparate"
+
+    /// "Treat JPEG files next to raw files as separate photos" (off by default, as in Lightroom):
+    /// off, a JPEG with a RAW's name is that RAW's sidecar (one photo, "ARW + JPG"); on, its own photo.
+    public static var separateJPEGs: Bool {
+        get { CloudProvider.store.bool(forKey: separateJPEGsKey) }
+        set { CloudProvider.store.set(newValue, forKey: separateJPEGsKey) }
+    }
+}

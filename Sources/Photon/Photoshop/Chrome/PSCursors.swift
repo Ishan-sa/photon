@@ -78,6 +78,7 @@ import PhotonCore
 
     /// A cursor's name for logs and the harness ("lasso +", "arrow", "openHand").
     static func describe(_ c: NSCursor) -> String {
+        if let tip = BrushTipCursors.describe(c) { return tip }
         if let spec = cache.first(where: { $0.value === c })?.key {
             return "\(spec.glyph)" + (spec.badge.map { " \($0.rawValue)" } ?? "")
         }

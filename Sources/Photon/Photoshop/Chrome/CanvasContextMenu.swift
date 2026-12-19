@@ -13,13 +13,14 @@ import SwiftUI
     static func family(_ tool: PSTool) -> CanvasMenuState.Tool {
         switch tool {
         case .move: .move
-        case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .objectSelection, .magicWand: .selection
+        case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .objectSelection, .magicWand,
+             .singleRowMarquee, .singleColumnMarquee, .magneticLasso: .selection
         case .quickSelection, .brush, .pencil, .eraser, .cloneStamp, .historyBrush, .spotHealing, .healing, .remove,
-             .dodge, .burn, .sponge: .painting
+             .dodge, .burn, .sponge, .blur, .sharpen, .smudge, .mixerBrush: .painting
         case .type, .verticalType: .type
         case .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint: .pen
         case .pathSelection, .directSelection: .pathSelection
-        case .rectangle, .ellipse, .polygon, .line: .shape
+        case .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: .shape
         case .crop: .crop
         case .zoom: .zoom
         case .hand: .hand
@@ -43,6 +44,9 @@ import SwiftUI
         s.canTransform = !movable.isEmpty
         s.canWarp = doc.canWarp
         s.canContentAwareScale = ContentAwareScaleMode.canBegin(doc)
+        s.warping = doc.transformState.session?.mode == .warp                              // track 3: Split / Puppet Warp
+        s.overWarpSplit = SplitWarp.line(at: point, doc: doc) != nil
+        s.canPuppetWarp = PuppetWarpWorkspace.canOpen(doc)
         if s.tool == .move, MoveToolSettings.showTransformControls, let q = MoveToolHandler.shared.controlsQuad(doc) {
             s.insideTransformControls = Quad.contains(q, point)
         }
@@ -113,6 +117,11 @@ import SwiftUI
             return true
         }
         switch id {
+        case "transform.splitHorizontal": doc.splitWarp(.horizontal, at: point)          // track 3
+        case "transform.splitVertical": doc.splitWarp(.vertical, at: point)
+        case "transform.splitCrosswise": doc.splitWarp(.crosswise, at: point)
+        case "transform.removeWarpSplit": doc.removeWarpSplit(at: point)
+        case "edit.puppetWarp": PuppetWarpWorkspace.begin(doc)
         case "transform.rotate180": doc.rotateSelected180()
         case "transform.rotateCW": doc.rotateSelected90(clockwise: true)
         case "transform.rotateCCW": doc.rotateSelected90(clockwise: false)

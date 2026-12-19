@@ -160,7 +160,10 @@ extension Operations {
         let e = try a.optString("photo").map { try PhotoRef.resolve($0).settings() }
         let user = try presetStore.list().map { try presetJSON($0, appliedTo: e) }
         let builtIn = try Preset.builtIns.map { try presetJSON($0, appliedTo: e) }
+        let f = presetStore.folders()
         return ToolOutput(["presets": .array(user + builtIn), "folder": .string(presetStore.folder.path),
+                           "presetGroups": .array(([PresetFolders.builtIn] + f.names).map { n in
+                               .object(["name": .string(n), "hidden": .bool(f.hidden.contains(n)), "builtIn": .bool(n == PresetFolders.builtIn)]) }),
                            "groups": .array(PresetGroup.allCases.map { .string($0.rawValue) })])
     }
 
@@ -197,8 +200,11 @@ extension Operations {
         if !existing.isEmpty, !(try a.bool("replace")) {
             throw AgentError.badArgument("A preset called “\(existing[0].name)” exists; pass replace to overwrite it.")
         }
-        let p = Preset(name: name, from: try ref.settings(), groups: groups, id: existing.first?.id ?? UUID())
+        let folder = try a.optString("folder").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+        let p = Preset(name: name, from: try ref.settings(), groups: groups, id: existing.first?.id ?? UUID(),
+                       folder: folder == PresetFolders.userPresets ? nil : (folder ?? existing.first?.folder))
         let url = try presetStore.save(p)
+        if let folder { try presetStore.newFolder(folder) }
         return ToolOutput(["preset": try presetJSON(p), "file": .string(url.path), "replaced": .bool(!existing.isEmpty)])
     }
 

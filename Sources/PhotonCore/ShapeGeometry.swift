@@ -39,6 +39,7 @@ public enum ShapeGeometry {
         case .ellipse: "Ellipse"
         case .polygon: "Polygon"
         case .line: "Line"
+        case .triangle: "Triangle"
         }
     }
 
@@ -56,6 +57,9 @@ public enum ShapeGeometry {
             return VectorPath(subpaths: [roundedPolygon(pts, radii: outer.map { $0 ? CGFloat(max(corner, 0)) : 0 })])
         case .line(let length, let weight):
             return linePath(length: length, weight: weight, arrows: arrows)
+        case .triangle(let w, let h, let corner):
+            let pts = [CGPoint(x: 0, y: -h / 2), CGPoint(x: w / 2, y: h / 2), CGPoint(x: -w / 2, y: h / 2)]
+            return VectorPath(subpaths: [roundedPolygon(pts, radii: [CGFloat(max(corner, 0)), CGFloat(max(corner, 0)), CGFloat(max(corner, 0))])])
         }
     }
 
@@ -255,6 +259,7 @@ public enum ShapeGeometry {
             setLive(.polygon(radius: r * k, sides: n, starRatio: st, cornerRadius: c), on: &s)
         case .line(let l, let wt)?:
             setLive(.line(length: width.map { _ in w } ?? l, weight: height.map { _ in h } ?? wt), on: &s)
+        case .triangle(let tw, let th, let c)?: setLive(.triangle(width: width != nil ? w : tw, height: height != nil ? h : th, cornerRadius: c), on: &s)
         case nil:
             let b = s.path.bounds
             let centre = CGPoint(x: b.midX, y: b.midY).applying(toCanvas(s))
@@ -319,6 +324,7 @@ extension LiveShape {
         case .rectangle(let w, let h, _), .ellipse(let w, let h): CGSize(width: w, height: h)
         case .polygon(let r, _, _, _): CGSize(width: 2 * r, height: 2 * r)
         case .line(let l, let w): CGSize(width: l, height: w)
+        case .triangle(let w, let h, _): CGSize(width: w, height: h)
         }
     }
 }

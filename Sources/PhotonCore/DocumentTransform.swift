@@ -246,7 +246,7 @@ extension PhotonDocument {
             if l.content.transform != nil, seen.insert(l.id).inserted { out.append(l.id) }
             for c in l.children { visit(c) }
         }
-        for id in ids { if let l = layer(id) { visit(l) } }
+        for id in withLinked(ids) { if let l = layer(id) { visit(l) } }   // linked layers come along (LayerLinks.swift)
         return out
     }
 

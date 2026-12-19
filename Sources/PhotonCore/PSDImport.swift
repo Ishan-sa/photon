@@ -119,6 +119,14 @@ public enum PSDImport {
 
         mutating func build() throws {
             var stack: [[DocLayer]] = [[]]
+            // linked layers (LayerLinks.swift): resources 1026 / 1072, one entry per record
+            let links = PSDLinks.read(groups: file.resource(PSDLinks.groupsResource), enabled: file.resource(PSDLinks.enabledResource),
+                                      records: file.layers.count)
+            func linked(_ l: DocLayer, _ i: Int) -> DocLayer {
+                var l = l
+                l.link = links[i].link; l.linkDisabled = links[i].link != nil && !links[i].enabled
+                return l
+            }
             for (i, rec) in file.layers.enumerated() {
                 switch rec.sectionType {
                 case 3:
@@ -139,12 +147,12 @@ public enum PSDImport {
                         l.artboard = a
                         artboards += 1
                     }
-                    stack[stack.count - 1].append(l)
+                    stack[stack.count - 1].append(linked(l, i))
                     continue
                 default:
                     break
                 }
-                if let l = try layer(rec, bottom: i == 0) { stack[stack.count - 1].append(l) }
+                if let l = try layer(rec, bottom: i == 0) { stack[stack.count - 1].append(linked(l, i)) }
             }
             while stack.count > 1 { let kids = stack.removeLast(); stack[stack.count - 1].append(contentsOf: kids) }
             top = stack[0]

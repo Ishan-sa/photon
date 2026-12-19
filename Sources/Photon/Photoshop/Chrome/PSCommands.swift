@@ -100,7 +100,9 @@ struct PSCommands: Commands {
             let _ = ContentAwareToolOptions.install()
             Button("Content-Aware Fill…") { ContentAwareFillWorkspace.open(doc) }.disabled(doc?.selection == nil || ContentAwareFillWorkspace.isOpen)
             PSMenuItem(id: "edit.contentAwareScale")
+            Button("Puppet Warp") { PuppetWarpWorkspace.begin(doc) }.disabled(!PuppetWarpWorkspace.canOpen(doc))   // track 3
             Button("Define Pattern…") { DefinePatternDialog.run(doc) }.disabled(doc == nil)         // patterns agent
+            Button("Define Custom Shape…") { DefineCustomShapeDialog.run(doc) }.disabled(doc?.canDefineCustomShape != true)   // track 3
             Divider()
             PSMenuItem(id: "edit.freeTransform")
             Menu("Transform") {
@@ -233,7 +235,7 @@ struct PSMenus: Commands {
             .disabled(doc == nil)
             Menu("Rasterize") {                                                    // shapes agent
                 let _ = ShapeToolOptionsBar.install()
-                Button("Shape") { doc?.rasterizeShape() }.disabled(doc?.canRasterizeShape != true)
+                RasterizeMenuItems(doc: doc)                                       // track 3: Photoshop's whole submenu
             }
             PSMenuItem(id: "layer.clip", title: doc?.clippingReleases == true ? "Release Clipping Mask" : "Create Clipping Mask")
             Divider()
@@ -249,6 +251,9 @@ struct PSMenus: Commands {
             }
             Group {
             PSMenuItem(id: "layer.lock")
+            Divider()
+            Button(doc?.linkCommandTitle ?? "Link Layers") { doc?.toggleLinkLayers() }.disabled(doc?.canLinkLayers != true)   // track 3
+            Button("Select Linked Layers") { doc?.selectLinkedLayers() }.disabled(doc?.canSelectLinkedLayers != true)
             Divider()
             PSMenuItem(id: "layer.merge", title: doc?.mergePlan?.label ?? "Merge Down")
             PSMenuItem(id: "layer.mergeVisible")

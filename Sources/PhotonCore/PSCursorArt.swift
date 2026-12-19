@@ -35,6 +35,8 @@ public enum PSCursorGlyph: Hashable, Sendable {
     /// Quick Selection / Select and Mask brushes: the sign in the middle of the ring.
     case brushSign(PSCursorBadge)
     case lasso, polygonLasso, magicWand, objectSelection
+    /// The Magnetic Lasso: the lasso with a horseshoe magnet.
+    case magneticLasso
     /// Pointer inside the selection with a selection tool: drag moves the outline.
     case moveSelection
     /// Move tool, and ⌥ (drag copies).
@@ -112,18 +114,20 @@ public enum PSCursorLogic {
     }
 
     public static let selectionTools: Set<String> = ["rectMarquee", "ellipseMarquee", "lasso", "polygonLasso",
-                                                      "magicWand", "quickSelection", "objectSelection"]
+                                                      "magicWand", "quickSelection", "objectSelection",
+                                                      "singleRowMarquee", "singleColumnMarquee", "magneticLasso"]
     /// Painting tools: brush-tip centre, Caps Lock precise.
     public static let brushTools: Set<String> = ["brush", "pencil", "eraser", "historyBrush", "spotHealing", "healing",
-                                                  "remove", "cloneStamp", "dodge", "burn", "sponge"]
+                                                  "remove", "cloneStamp", "dodge", "burn", "sponge",
+                                                  "blur", "sharpen", "smudge", "mixerBrush"]
     /// Tools that lend ⌘ to the Move tool, as in Photoshop: hold ⌘ and the cursor and a drag are
     /// the Move tool's (⌘⌥ duplicates). With the selection tools that moves the selected pixels
     /// (a drag inside the selection), as the Move tool does with a selection.
     public static let commandBorrowsMove: Set<String> = brushTools.union(["gradient", "paintBucket"]).union(selectionTools)
     /// Tools whose cursor Photoshop leaves alone with Caps Lock.
-    public static let capsLockExempt: Set<String> = ["rectMarquee", "ellipseMarquee", "move", "artboard", "type", "verticalType",
+    public static let capsLockExempt: Set<String> = ["rectMarquee", "ellipseMarquee", "singleRowMarquee", "singleColumnMarquee", "move", "artboard", "type", "verticalType",
                                                       "pathSelection", "directSelection", "hand", "zoom", "rotateView",
-                                                      "rectangle", "ellipse", "polygon", "line", "gradient", "sliceSelect"]
+                                                      "rectangle", "ellipse", "polygon", "line", "gradient", "triangle", "customShape", "sliceSelect"]
 
     public static func spec(_ i: Input) -> PSCursorSpec {
         let k = i.keys
@@ -133,11 +137,15 @@ public enum PSCursorLogic {
         /// Photoshop: inside the selection, with nothing held, in New mode, the selection tools move the outline.
         let movesOutline = i.insideSelection && k.isDisjoint(with: [.shift, .option, .command]) && i.mode == .replace
         switch i.tool {
-        case "rectMarquee", "ellipseMarquee":
+        case "rectMarquee", "ellipseMarquee", "singleRowMarquee", "singleColumnMarquee":
             return movesOutline ? PSCursorSpec(.moveSelection) : PSCursorSpec(.crosshair, badge: selBadge)
         case "lasso", "polygonLasso":
             if movesOutline { return PSCursorSpec(.moveSelection) }
             return PSCursorSpec(caps ? .precise : i.tool == "lasso" ? .lasso : .polygonLasso, badge: selBadge)
+        case "magneticLasso":
+            // Caps Lock: the app draws the Width circle instead (MagneticLassoToolHandler)
+            if movesOutline { return PSCursorSpec(.moveSelection) }
+            return PSCursorSpec(caps ? .precise : .magneticLasso, badge: selBadge)
         case "magicWand":
             return PSCursorSpec(caps ? .precise : .magicWand, badge: selBadge)
         case "objectSelection":
@@ -164,6 +172,9 @@ public enum PSCursorLogic {
         case "brush", "pencil":
             if k.contains(.option) { return PSCursorSpec(.eyedropper) }       // ⌥ samples the foreground
             return PSCursorSpec(caps ? .precise : .brushCentre)
+        case "mixerBrush":
+            if k.contains(.option) { return PSCursorSpec(.target) }           // ⌥-click loads paint from the canvas
+            return PSCursorSpec(caps ? .precise : .brushCentre)
         case _ where brushTools.contains(i.tool):
             return PSCursorSpec(caps ? .precise : .brushCentre)
         case "pen", "freeformPen", "addAnchor", "deleteAnchor", "convertPoint":
@@ -182,7 +193,7 @@ public enum PSCursorLogic {
             return PSCursorSpec(.whiteArrow, badge: k.contains(.option) ? .plus : nil)    // ⌥-click takes the whole path
         case "type", "verticalType":
             return PSCursorSpec(.type(vertical: i.tool == "verticalType", newText: !i.overText))
-        case "rectangle", "ellipse", "polygon", "line":
+        case "rectangle", "ellipse", "polygon", "line", "triangle", "customShape":
             return PSCursorSpec(.crosshair, badge: k.contains(.shift) && i.shapeCombines ? .plus : nil)
         case "move":
             return PSCursorSpec(k.contains(.option) ? .moveDuplicate : .move)
@@ -287,6 +298,22 @@ public enum PSCursorArt {
             rope.addCurve(to: CGPoint(x: 4.5, y: 27.5), control1: CGPoint(x: 6, y: 17), control2: CGPoint(x: 10, y: 24))
             return Drawing(elements: [line(loop, 1.5), line(rope, 1.5)], hotSpot: CGPoint(x: 4.5, y: 27.5),
                            badgeCenter: CGPoint(x: 15, y: 25))
+        case .magneticLasso:
+            let loop = CGMutablePath()
+            loop.addEllipse(in: CGRect(x: -8, y: -5, width: 16, height: 10),
+                            transform: CGAffineTransform(translationX: 13.5, y: 9).rotated(by: -0.3))
+            let rope = CGMutablePath()
+            rope.move(to: CGPoint(x: 8, y: 13))
+            rope.addCurve(to: CGPoint(x: 4.5, y: 27.5), control1: CGPoint(x: 3.5, y: 16), control2: CGPoint(x: 7, y: 23))
+            // a horseshoe magnet, poles down-left
+            let magnet = CGMutablePath()
+            magnet.addArc(center: CGPoint(x: 23, y: 21), radius: 5, startAngle: .pi * 0.75, endAngle: .pi * 1.75, clockwise: true)
+            let pole1 = CGPoint(x: 23 + cos(.pi * 0.75) * 5, y: 21 + sin(.pi * 0.75) * 5)
+            let pole2 = CGPoint(x: 23 + cos(.pi * 1.75) * 5, y: 21 + sin(.pi * 1.75) * 5)
+            return Drawing(elements: [line(loop, 1.5), line(rope, 1.5), line(magnet, 3),
+                                      line(seg(pole1, CGPoint(x: pole1.x - 2.5, y: pole1.y - 2.5)), 3),
+                                      line(seg(pole2, CGPoint(x: pole2.x - 2.5, y: pole2.y - 2.5)), 3)],
+                           hotSpot: CGPoint(x: 4.5, y: 27.5), badgeCenter: CGPoint(x: 15, y: 26))
         case .polygonLasso:
             let p = CGMutablePath()
             p.addLines(between: [CGPoint(x: 12, y: 14), CGPoint(x: 9.5, y: 6), CGPoint(x: 18, y: 2.5), CGPoint(x: 28.5, y: 6),

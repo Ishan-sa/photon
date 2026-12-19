@@ -235,7 +235,7 @@ extension DocOperations {
     static func shapeLayer(_ a: Arguments, in doc: PhotonDocument) throws -> DocLayer {
         let spec = try a.string("shape")
         let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
-        guard parts.count == 2 else { throw AgentError.badArgument("shape is rect|ellipse|polygon|line:x,y,w,h (canvas px).") }
+        guard parts.count == 2 else { throw AgentError.badArgument("shape is rect|ellipse|triangle|polygon|line:x,y,w,h (canvas px).") }
         let n = try numberList(parts[1], "shape", count: 4)
         let r = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
         let radius = try a.optDouble("radius") ?? 0
@@ -275,8 +275,12 @@ extension DocOperations {
             let c = CGPoint(x: n[0] + n[2] / 2, y: n[1] + n[3] / 2)
             canvasPath = .rectangle(CGRect(x: Double(c.x) - len / 2, y: Double(c.y) - weight / 2, width: len, height: weight))
             live = .line(length: len, weight: weight)
+        case "triangle":                                                    // track 3: Photoshop 2021's Triangle
+            guard r.width > 0, r.height > 0 else { throw AgentError.badArgument("A triangle needs a width and height above 0.") }
+            live = .triangle(width: n[2], height: n[3], cornerRadius: radius)
+            canvasPath = ShapeGeometry.rawPath(live).applying(CGAffineTransform(translationX: r.midX, y: r.midY))
         default:
-            throw AgentError.badArgument("Unknown shape “\(parts[0])”: use rect, ellipse, polygon or line.")
+            throw AgentError.badArgument("Unknown shape “\(parts[0])”: use rect, ellipse, triangle, polygon or line (doc custom-shape for custom shapes).")
         }
         if a.has("sides"), !parts[0].lowercased().hasPrefix("polygon") { throw AgentError.badArgument("sides goes with polygon.") }
         if fill == nil && stroke == nil { throw AgentError.badArgument("A shape with no fill and no stroke can't be seen; give --fill or --stroke.") }
@@ -287,7 +291,7 @@ extension DocOperations {
         let t = LayerTransform(x: Double(b.midX), y: Double(b.midY), rotation: rotation)
         var l = DocLayer(.shape(ShapeContent(path: path, live: live, fill: fill, stroke: stroke, transform: t)))
         l.name = doc.uniqueName(parts[0].lowercased() == "line" ? "Line" : parts[0].lowercased().hasPrefix("ell") || parts[0] == "circle" ? "Ellipse"
-                                : parts[0].lowercased() == "polygon" ? "Polygon" : "Rectangle")
+                                : parts[0].lowercased() == "polygon" ? "Polygon" : parts[0].lowercased() == "triangle" ? "Triangle" : "Rectangle")
         return l
     }
 
@@ -517,7 +521,7 @@ extension DocOperations {
             }
             guard let b = d.doc.bounds(of: [l.id]) else { throw AgentError.badArgument("“\(l.name)” has no bounds to turn about.") }
             let m = CGAffineTransform(translationX: -b.midX, y: -b.midY).concatenating(linear).concatenating(CGAffineTransform(translationX: b.midX, y: b.midY))
-            d.doc.transformLayers([l.id], by: m)
+            d.doc.transformLayers(d.doc.withLinked([l.id]), by: m)   // linked layers turn with it (LayerLinks.swift)
         default:
             throw AgentError.badArgument("transform does distort x1,y1,…,x4,y4 (top-left, top-right, bottom-right, bottom-left, canvas px), skew h[,v] (degrees), perspective side,px, rotate-180, rotate-cw, rotate-ccw, flip-h, flip-v or none.")
         }
@@ -555,6 +559,7 @@ extension DocOperations {
             case .ellipse(let w, let h)?: x["live"] = ["kind": "ellipse", "width": r2(w), "height": r2(h)]
             case .polygon(let r, let n, _, _)?: x["live"] = ["kind": "polygon", "radius": r2(r), "sides": .number(Double(n))]
             case .line(let len, let weight)?: x["live"] = ["kind": "line", "length": r2(len), "weight": r2(weight)]
+            case .triangle(let w, let h, let c)?: x["live"] = ["kind": "triangle", "width": r2(w), "height": r2(h), "radius": r2(c)]
             case nil: break
             }
             switch s.fill?.kind {

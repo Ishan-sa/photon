@@ -32,6 +32,7 @@ import PhotonCore
         await styles(a, session: s)
         await smartFilters(a, session: s)
         await liquify(a, session: s)
+        await track3(a, session: s)                    // track 3: puppet/split warp, custom shapes, links, rasterize (Track3Harness.swift)
         await patterns(a, session: s)
         await cameraRaw(a, session: s)
         await selectAndMask(a, session: s)
@@ -43,6 +44,7 @@ import PhotonCore
         await contextMenus(a, session: s)              // canvas right-click menus (Chrome/CanvasContextMenuHarness.swift)
         await cursors(a, session: s)                   // canvas cursors (Chrome/PSCursorsHarness.swift)
         await pixels(a, session: s)                    // profiles, moving selected pixels, Transform Selection, Fade (Color/PixelsHarness.swift)
+        await newTools(a, session: s)                  // Magnetic Lasso, Single Row/Column, brush tips… (NewToolsHarness.swift)
         await artboardsAndSlices(a, session: s)        // artboards, slices, Save for Web (Artboards/ArtboardsHarness.swift)
         if let d = s.active {
             print("ps-doc:", d.title, "\(d.document.canvas.width)x\(d.document.canvas.height)",

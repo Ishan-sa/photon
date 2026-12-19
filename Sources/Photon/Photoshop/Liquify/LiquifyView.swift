@@ -354,7 +354,8 @@ final class LiquifyCanvasNSView: NSView {
         }
         if m.showMesh { image(m.meshOverlay) }
         // brush outline
-        if m.tool.isBrush, !m.spaceHand, let h = m.hover {
+        // brush outline: the cursor is the brush (LiquifyCursors) unless it's too big for one
+        if m.tool.isBrush, !m.spaceHand, let h = m.hover, LiquifyCursors.outlineOnCanvas(m) {
             let p = m.toView(h), d = max(2, m.brush.size * s)
             let r = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
             ctx.setLineWidth(1)
@@ -379,8 +380,7 @@ final class LiquifyCanvasNSView: NSView {
 
     override func resetCursorRects() {
         guard let m = model else { addCursorRect(bounds, cursor: .arrow); return }
-        let c: NSCursor = m.spaceHand || m.tool == .hand ? .openHand : m.tool == .zoom ? .crosshair : .crosshair
-        addCursorRect(bounds, cursor: c)
+        addCursorRect(bounds, cursor: LiquifyCursors.cursor(m))
     }
 
     // MARK: Pointer

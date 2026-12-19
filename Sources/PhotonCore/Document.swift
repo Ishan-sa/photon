@@ -154,6 +154,10 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     public var filters: [SmartFilter] = []
     /// The Smart Filters' mask (where the filters show); nil = everywhere.
     public var filterMask: LayerMask?
+    /// Layer ▸ Link Layers: layers with the same id move and transform together (LayerLinks.swift).
+    public var link: UUID?
+    /// ⇧-click on the link icon: the link is off for this layer until ⇧-clicked again.
+    public var linkDisabled = false
     public var content: LayerContent
 
     public init(_ content: LayerContent, name: String? = nil) {
@@ -181,6 +185,8 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
         advancedBlending = (try? c.decodeIfPresent(AdvancedBlending.self, forKey: .advancedBlending)).flatMap { $0.isDefault ? nil : $0 }
         filters = (try? c.decodeIfPresent(LossyArray<SmartFilter>.self, forKey: .filters))?.values ?? []
         filterMask = try? c.decodeIfPresent(LayerMask.self, forKey: .filterMask)
+        link = try? c.decodeIfPresent(UUID.self, forKey: .link)
+        linkDisabled = (try? c.decodeIfPresent(Bool.self, forKey: .linkDisabled)) ?? false
     }
 
     public var isGroup: Bool { if case .group = content { return true }; return false }
@@ -414,6 +420,10 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     /// History state, at the layer's content size. The dabs paint those pixels back (transparency
     /// included) instead of `color`. nil = an ordinary stroke. See DocHistoryBrush.swift.
     public var sourceAssetID: String?
+    /// Where `sourceAssetID`'s raster sits in the layer, normalised (x, y, w, h; top-left origin):
+    /// Blur / Sharpen / Smudge / Mixer Brush strokes keep only the patch they changed
+    /// (PixelBrush.swift). nil = the whole layer (the History Brush).
+    public var sourceRect: [Double]?
     /// Edit ▸ Fade on this stroke: it blends over what was there before it at this opacity and
     /// mode. nil = none. See DocumentFade.swift.
     public var fade: PaintFade?
@@ -461,6 +471,7 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
         mode = try? c.decodeIfPresent(BlendMode.self, forKey: .mode)
         behind = try? c.decodeIfPresent(Bool.self, forKey: .behind)
         sourceAssetID = try? c.decodeIfPresent(String.self, forKey: .sourceAssetID)
+        sourceRect = try? c.decodeIfPresent([Double].self, forKey: .sourceRect)
         pressureSize = try? c.decodeIfPresent(Bool.self, forKey: .pressureSize)
         pressureOpacity = try? c.decodeIfPresent(Bool.self, forKey: .pressureOpacity)
         pressureFlow = try? c.decodeIfPresent(Bool.self, forKey: .pressureFlow)
@@ -818,6 +829,8 @@ public enum LiveShape: Codable, Equatable, Hashable, Sendable {
     case ellipse(width: Double, height: Double)
     case polygon(radius: Double, sides: Int, starRatio: Double, cornerRadius: Double)
     case line(length: Double, weight: Double)
+    /// Photoshop 2021+'s Triangle: apex at the top centre, corners rounded by `cornerRadius`.
+    case triangle(width: Double, height: Double, cornerRadius: Double)
 }
 
 public struct ShapeContent: Codable, Equatable, Hashable, Sendable {

@@ -38,7 +38,7 @@ public enum PSDExport {
         b.emit(doc.layers, topLevel: true)
         var f = PSDFile(width: c.width, height: c.height)
         f.layers = b.records
-        f.resources = resources(doc) + PSDEffects.globalLightResources(doc)
+        f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources()
         if let patt = PSDEffects.pattBlock(b.effectPatterns, assets: renderer.package.assetsDirectory) { f.globalBlocks.append(patt) }
         let comp = b.composite()
         f.composite = comp.data
@@ -97,6 +97,18 @@ public enum PSDExport {
         private var nextID = 2
         /// Patterns the layer effects use (written as the global 'Patt' block).
         var effectPatterns: [PatternFill] = []
+        /// Linked layers by their record's 'lyid'.
+        var links: [UInt32: (UUID?, Bool)] = [:]
+
+        /// Resources 1026 / 1072: each record's link (LayerLinks.swift).
+        func linkResources() -> [(id: Int, data: Data)] {
+            guard !links.isEmpty else { return [] }
+            return PSDLinks.resources(records.map { r in
+                guard let b = r.blocks.first(where: { $0.key == "lyid" }), b.data.count >= 4 else { return (nil, true) }
+                let n = b.data.prefix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+                return links[n].map { (link: $0.0, enabled: $0.1) } ?? (nil, true)
+            })
+        }
 
         /// Rows rendered at once when a layer or the composite is encoded in bands.
         static let bandRows = 512
@@ -128,6 +140,7 @@ public enum PSDExport {
             r.flags = 0x08 | (l.visible ? 0 : 0x02)
             var luni = PSDBytes(); luni.unicode(r.name)
             r.blocks.append(PSDFile.Block(key: "luni", data: luni.data))
+            if l.link != nil { links[UInt32(nextID)] = (l.link, !l.linkDisabled) }   // LayerLinks.swift
             var id = PSDBytes(); id.u32(UInt32(nextID)); nextID += 1
             r.blocks.append(PSDFile.Block(key: "lyid", data: id.data))
             // Blending Options: Blend If as the blending ranges, Advanced Blending as its blocks

@@ -65,17 +65,35 @@ public struct LayerWarp: Codable, Equatable, Hashable, Sendable {
     public var verticalDistortion: Double
     /// Photoshop's "Vertical" orientation: the preset bends across the other axis.
     public var vertical: Bool
-    /// Custom: the 16 control points as 32 numbers x, y normalised to the content box (top-left
-    /// origin), row by row from the top, left to right. nil for presets.
+    /// Custom: the control points as numbers x, y normalised to the content box (top-left
+    /// origin), row by row from the top, left to right: 16 points, or (3C + 1) × (3R + 1) for a
+    /// split warp (WarpMesh.swift). nil for presets.
     public var points: [Double]?
+    /// Split Warp: the vertical and horizontal split lines (interior u / v positions, increasing);
+    /// nil for an unsplit warp.
+    public var columns: [Double]?
+    public var rows: [Double]?
 
     public init(style: WarpStyle, bend: Double = 50, horizontalDistortion: Double = 0, verticalDistortion: Double = 0,
-                vertical: Bool = false, points: [Double]? = nil) {
+                vertical: Bool = false, points: [Double]? = nil, columns: [Double]? = nil, rows: [Double]? = nil) {
         self.style = style
         self.bend = LayerWarp.clamp(bend); self.horizontalDistortion = LayerWarp.clamp(horizontalDistortion)
         self.verticalDistortion = LayerWarp.clamp(verticalDistortion)
         self.vertical = vertical
-        self.points = style == .custom ? LayerWarp.validPoints(points) ?? WarpPatch.identity.numbers : nil
+        if style == .custom {
+            let cs = LayerWarp.validSplits(columns), rs = LayerWarp.validSplits(rows)
+            let n = (3 * (cs.count + 1) + 1) * (3 * (rs.count + 1) + 1) * 2
+            if let p = points, p.count == n, p.allSatisfy(\.isFinite) {
+                self.points = p; self.columns = cs.isEmpty ? nil : cs; self.rows = rs.isEmpty ? nil : rs
+            } else if cs.isEmpty && rs.isEmpty {
+                self.points = LayerWarp.validPoints(points) ?? WarpPatch.identity.numbers
+            } else {
+                let m = WarpMesh.identity(columns: cs, rows: rs)
+                self.points = m.p.flatMap { [Double($0.x), Double($0.y)] }; self.columns = cs; self.rows = rs
+            }
+        } else {
+            self.points = nil
+        }
     }
 
     /// A Custom warp from a patch.
@@ -83,7 +101,20 @@ public struct LayerWarp: Codable, Equatable, Hashable, Sendable {
         self.init(style: .custom, bend: 0, points: patch.numbers)
     }
 
-    enum CodingKeys: String, CodingKey { case style, bend, horizontalDistortion, verticalDistortion, vertical, points }
+    /// A Custom warp from a (possibly split) mesh.
+    public init(custom mesh: WarpMesh) {
+        self.init(style: .custom, bend: 0, points: mesh.p.flatMap { [Double($0.x), Double($0.y)] },
+                  columns: Array(mesh.us.dropFirst().dropLast()), rows: Array(mesh.vs.dropFirst().dropLast()))
+    }
+
+    /// Interior split positions, sorted, without near-duplicates.
+    static func validSplits(_ s: [Double]?) -> [Double] {
+        var out: [Double] = []
+        for x in (s ?? []).filter({ $0.isFinite && $0 > 1e-4 && $0 < 1 - 1e-4 }).sorted() where out.last.map({ x - $0 > 1e-4 }) ?? true { out.append(x) }
+        return out
+    }
+
+    enum CodingKeys: String, CodingKey { case style, bend, horizontalDistortion, verticalDistortion, vertical, points, columns, rows }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -91,7 +122,9 @@ public struct LayerWarp: Codable, Equatable, Hashable, Sendable {
         func n(_ k: CodingKeys, _ d: Double) -> Double { ((try? c.decodeIfPresent(Double.self, forKey: k)) ?? nil).flatMap { $0.isFinite ? $0 : nil } ?? d }
         self.init(style: style, bend: n(.bend, 50), horizontalDistortion: n(.horizontalDistortion, 0),
                   verticalDistortion: n(.verticalDistortion, 0), vertical: ((try? c.decodeIfPresent(Bool.self, forKey: .vertical)) ?? nil) ?? false,
-                  points: (try? c.decodeIfPresent([Double].self, forKey: .points)) ?? nil)
+                  points: (try? c.decodeIfPresent([Double].self, forKey: .points)) ?? nil,
+                  columns: (try? c.decodeIfPresent([Double].self, forKey: .columns)) ?? nil,
+                  rows: (try? c.decodeIfPresent([Double].self, forKey: .rows)) ?? nil)
     }
 
     static func clamp(_ v: Double) -> Double { v.isFinite ? min(max(v, -100), 100) : 0 }
@@ -103,20 +136,36 @@ public struct LayerWarp: Codable, Equatable, Hashable, Sendable {
 
     /// No visible change (a preset at bend 0 with no distortion, or the flat Custom grid).
     public var isIdentity: Bool {
-        if style == .custom { return WarpPatch(numbers: points ?? []).map { $0.isIdentity(1e-9) } ?? true }
+        if style == .custom { return customMesh?.isIdentity(1e-9) ?? true }
         return abs(bend) < 1e-9 && abs(horizontalDistortion) < 1e-9 && abs(verticalDistortion) < 1e-9
     }
 
     /// The patch for a content box of `content` px (presets depend on its aspect ratio).
     public func patch(content: CGSize) -> WarpPatch {
-        if style == .custom { return WarpPatch(numbers: points ?? []) ?? .identity }
+        if style == .custom { return customMesh.map { $0.patch(0, 0) } ?? .identity }
         let k = Double(max(content.height, 1e-6) / max(content.width, 1e-6))
         return WarpPresets.patch(self, aspect: k)
     }
 
+    /// The Custom warp's grid (nil for presets).
+    public var customMesh: WarpMesh? {
+        guard style == .custom, let n = points, n.count % 2 == 0 else { return nil }
+        let pts = stride(from: 0, to: n.count, by: 2).map { CGPoint(x: n[$0], y: n[$0 + 1]) }
+        return WarpMesh(us: [0] + (columns ?? []) + [1], vs: [0] + (rows ?? []) + [1], points: pts)
+    }
+
+    /// The warp as a grid of patches (one patch for presets and unsplit warps).
+    public func mesh(content: CGSize) -> WarpMesh {
+        if style == .custom { return customMesh ?? WarpMesh(.identity) }
+        return WarpMesh(patch(content: content))
+    }
+
+    /// True for a Split Warp.
+    public var isSplit: Bool { style == .custom && ((columns?.isEmpty == false) || (rows?.isEmpty == false)) }
+
     /// A short description (CLI, History).
     public var summary: String {
-        if style == .custom { return "custom" }
+        if style == .custom { return isSplit ? "custom split \((columns?.count ?? 0) + 1)×\((rows?.count ?? 0) + 1)" : "custom" }
         var s = "\(style.cliName) bend=\(fmt(bend))"
         if horizontalDistortion != 0 { s += " h=\(fmt(horizontalDistortion))" }
         if verticalDistortion != 0 { s += " v=\(fmt(verticalDistortion))" }
@@ -543,29 +592,29 @@ extension LayerTransform {
     /// True when a warp (other than the flat grid) bends the content.
     public var isWarped: Bool { warp.map { !$0.isIdentity } ?? false }
 
-    /// The warp's patch in normalised content coordinates (nil without a warp).
-    public func warpPatch(content: CGSize) -> WarpPatch? {
+    /// The warp's patches in normalised content coordinates (nil without a warp).
+    public func warpMesh(content: CGSize) -> WarpMesh? {
         guard let w = warp, !w.isIdentity else { return nil }
-        return w.patch(content: content)
+        return w.mesh(content: content)
     }
 
     /// A content px point after the warp (still content px, before the placement).
     public func warped(_ p: CGPoint, content: CGSize) -> CGPoint {
-        guard let W = warpPatch(content: content), content.width > 0, content.height > 0 else { return p }
+        guard let W = warpMesh(content: content), content.width > 0, content.height > 0 else { return p }
         let q = W.point(Double(p.x / content.width), Double(p.y / content.height))
         return CGPoint(x: q.x * content.width, y: q.y * content.height)
     }
 
     /// Back from warped content px to the content's own px (nil where Newton can't find it).
     public func unwarped(_ p: CGPoint, content: CGSize) -> CGPoint? {
-        guard let W = warpPatch(content: content), content.width > 0, content.height > 0 else { return p }
+        guard let W = warpMesh(content: content), content.width > 0, content.height > 0 else { return p }
         guard let uv = W.inverse(CGPoint(x: p.x / content.width, y: p.y / content.height)) else { return nil }
         return CGPoint(x: uv.x * content.width, y: uv.y * content.height)
     }
 
     /// The warped outline on the canvas (clockwise from the top-left corner).
     public func warpedOutline(content: CGSize, steps: Int = 24) -> [CGPoint] {
-        guard let W = warpPatch(content: content) else { return corners(content: content) }
+        guard let W = warpMesh(content: content) else { return corners(content: content) }
         return W.outline(steps: steps).map { toCanvas(CGPoint(x: $0.x * content.width, y: $0.y * content.height), content: content, warp: false) }
     }
 }

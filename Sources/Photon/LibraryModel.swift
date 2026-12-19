@@ -106,6 +106,12 @@ final class LibraryModel {
     var cropGuideOrientation = 0
     /// H: the gradient handles and Remove strokes on the photo ("pins").
     var showPins = true
+    /// Show Pins: Auto (pointer over the photo), Always, Selected or Never.
+    var pinVisibility = PinVisibility(rawValue: UserDefaults.standard.string(forKey: "lr.pinVisibility") ?? "") ?? .auto {
+        didSet { UserDefaults.standard.set(pinVisibility.rawValue, forKey: "lr.pinVisibility") }
+    }
+    /// The pointer is over the Loupe photo (Auto pins show then).
+    var pointerOverPhoto = false
     /// Lightroom's Targeted Adjustment Tool, when on: a drag on the photo moves these sliders.
     var targeted: TargetedAdjustment?
     /// ⇧O with a mask: the overlay's colour (index into `LRMaskOverlay.colors`).
@@ -128,6 +134,18 @@ final class LibraryModel {
     var clipboardGroups: Set<PresetGroup>?
     /// Each photo's EXIF for the info overlay, read once.
     @ObservationIgnored var infoCache: [URL: PhotoInfo] = [:]
+    /// Each photo's Before state as read from its sidecar (nil inside: Lightroom's default, unedited).
+    @ObservationIgnored var beforeByID: [URL: EditSettings?] = [:]
+    /// Bumped when a Before state changes, so views showing Before redraw.
+    var beforeVersion = 0
+    /// The settings a preset under the pointer would give (Lightroom's preset hover preview); the
+    /// photo and the Navigator show them until the pointer leaves.
+    var hoverPreview: (preset: UUID, settings: EditSettings)?
+    /// View ▸ Sort for the open folder or photos, and their User Order (photo ids).
+    var librarySort = LibrarySort()
+    var userOrder: [URL] = []
+    @ObservationIgnored let orderStore = LibraryOrderStore()
+    @ObservationIgnored var captureDates: [URL: Date?] = [:]
 
     /// Preview source for the current photo (proxy-backed).
     private(set) var source: SourceImage?
@@ -247,6 +265,7 @@ final class LibraryModel {
 
     /// Saves what's open for Reopen (and the next launch): the folder, or the photos with the title.
     private func remember() {
+        loadSort()
         let d = UserDefaults.standard
         if let p = openedPhotos {
             d.set(p.map(\.path), forKey: "lastPhotos")
@@ -268,6 +287,7 @@ final class LibraryModel {
         settingsByURL = [:]
         history = [:]
         snapshotsByID = [:]
+        beforeByID = [:]
         renamingSnapshot = nil
         sidecars.forgetAll()
         watchFolders()
@@ -291,8 +311,17 @@ final class LibraryModel {
             return
         }
         flushSaves()
-        let have = Set(items.map(\.id))
-        let fresh = new.filter { !have.contains($0.id) }
+        // a JPEG imported for a RAW that's already open becomes its partner ("ARW + JPG")
+        func key(_ u: URL) -> String { u.resolvingSymlinksInPath().path }
+        let partners = Dictionary(new.compactMap { n in n.companion.map { (key(n.master), $0) } }, uniquingKeysWith: { a, _ in a })
+        for (i, it) in items.enumerated() {
+            if let c = partners[key(it.master)], it.companion.map(key) != key(c) {
+                items[i] = PhotoItem(master: it.master, companion: c, copyIndex: it.copyIndex)
+                infoCache[it.id] = nil
+            }
+        }
+        let have = Set(items.map { key($0.id) })
+        let fresh = new.filter { !have.contains(key($0.id)) }
         if !fresh.isEmpty {
             items += fresh
             openedPhotos = items.filter { !$0.isVirtualCopy }.map(\.master)
@@ -301,7 +330,7 @@ final class LibraryModel {
             catalog.add(fresh)
             loadThumbnails(fresh)
         }
-        if let first = new.first?.id {
+        if let firstNew = new.first?.id, let first = items.first(where: { key($0.id) == key(firstNew) })?.id {
             selection = [first]
             if currentID != first { switchTo(first) }
         }
@@ -367,8 +396,9 @@ final class LibraryModel {
 
     func select(_ id: URL?, extend: Bool = false, range: Bool = false) {
         guard let id else { switchTo(nil); return }
-        if range, let anchor = currentID, let a = items.firstIndex(where: { $0.id == anchor }), let b = items.firstIndex(where: { $0.id == id }) {
-            selection.formUnion(items[min(a, b)...max(a, b)].map(\.id))
+        let shown = range ? visibleItems : []
+        if range, let anchor = currentID, let a = shown.firstIndex(where: { $0.id == anchor }), let b = shown.firstIndex(where: { $0.id == id }) {
+            selection.formUnion(shown[min(a, b)...max(a, b)].map(\.id))
         } else if extend {
             if selection.contains(id), selection.count > 1 {
                 selection.remove(id)
@@ -391,6 +421,7 @@ final class LibraryModel {
         selectedGuide = nil
         selectedLayerID = nil
         renamingSnapshot = nil
+        hoverPreview = nil
         showMaskOverlay = false
         cloneSource = nil
         cloneOffset = nil
@@ -453,7 +484,7 @@ final class LibraryModel {
         if isolatedPhoto != nil { return EditSettings() }       // a single-photo session never reads sidecars
         var s = EditSettings()
         var loaded = false
-        do { s = try Sidecar.load(for: id) ?? EditSettings(); loaded = true } catch { alert = error.localizedDescription }
+        do { s = try Sidecar.loadOrXMP(for: id) ?? EditSettings(); loaded = true } catch { alert = error.localizedDescription }
         settingsByURL[id] = s
         if loaded { sidecars.record(s, for: id) }
         // First look at this photo this session, so no undo history can need unused fill images.
@@ -784,7 +815,7 @@ final class LibraryModel {
     /// The image the preview shows, in proxy pixels, plus the full-size output it stands for.
     func previewImage() -> (image: CIImage, fullSize: CGSize)? {
         guard let src = source else { return nil }
-        let e = showOriginal ? EditSettings() : edit
+        let e = showOriginal ? (currentID.flatMap(customBefore).map { beforeSettings(edit, custom: $0) } ?? EditSettings()) : (hoverPreview?.settings ?? edit)
         let cropping = mode == .normal || showOriginal
         let edge: CGFloat? = (zoom ?? 0) * max(src.size.width, src.size.height) > Self.proxyEdge ? nil : Self.proxyEdge
         var img = Pipeline.render(src, e, maxDimension: edge, crop: cropping)

@@ -265,6 +265,14 @@ struct OptionsBar: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
+            if model.maskingActive {
+                // Lightroom's Show Pins popup (H hides them all)
+                Picker("Show Pins", selection: $model.pinVisibility) {
+                    ForEach(PinVisibility.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.menu).controlSize(.small).fixedSize()
+                .help("When mask pins show: Auto (pointer over the photo), Always, Selected (the selected mask's) or Never. H hides them.")
+            }
             Toggle("Mask Overlay (O)", isOn: $model.showMaskOverlay)
                 .toggleStyle(.checkbox).controlSize(.small)
                 .disabled(model.selectedLayer?.mask == nil)

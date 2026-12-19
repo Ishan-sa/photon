@@ -106,6 +106,8 @@ struct PSOptionsBar: View {
             divider
             if let doc, doc.transformState.isActive {
                 TransformOptionsView(doc: doc)
+            } else if let doc, PuppetWarpWorkspace.isActive(doc) {                // track 3: Edit ▸ Puppet Warp
+                PuppetWarpOptionsView(doc: doc)
             } else if let custom = Self.registered[t] {
                 custom(session, doc)
             } else {

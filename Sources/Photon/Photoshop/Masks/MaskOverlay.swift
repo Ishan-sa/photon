@@ -49,25 +49,21 @@ struct MaskToolOverlay: View {
 }
 
 enum BrushOutline {
-    /// Photoshop's round brush cursor ("Normal Brush Tip"): the brush's size, with an inner ring
-    /// for soft brushes. The system cursor marks the centre (PSCursors' brush centre).
+    /// Photoshop's brush tip, for a tip too big to be the pointer (the pointer is the tip
+    /// otherwise: Paint/BrushTipCursor.swift, and the precise crosshair marks the centre here).
+    /// Normal Brush Tip rings where the brush is half strength, Full Size Brush Tip at its size.
     static func draw(in ctx: inout GraphicsContext, at c: CGPoint, diameter: CGFloat, hardness: Double) {
         guard !PSCursorState.precise else { return }       // Caps Lock: Photoshop's precise cursor, no outline
-        let r = max(diameter / 2, 1)
+        // (SwiftUI's Canvas draws on the main thread)
+        let outline: CGFloat? = MainActor.assumeIsolated {
+            guard BrushTipCursors.outlineOverCanvas(diameter: diameter, hardness: hardness) else { return nil }
+            return PSBrushTip.outline(diameter: diameter, hardness: hardness, style: BrushTipCursors.style)
+        }
+        guard let d = outline else { return }
+        let r = max(d / 2, 1)
         let ring = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
-        ctx.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 2.5)
-        ctx.stroke(ring, with: .color(.white), lineWidth: 1)
-        if hardness < 95, r > 6 {
-            let inner = r * max(0.05, hardness / 100)
-            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - inner, y: c.y - inner, width: 2 * inner, height: 2 * inner)),
-                       with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-        }
-        if r < 4 {      // tiny brushes: a crosshair so the spot stays visible
-            var p = Path()
-            p.move(to: CGPoint(x: c.x - 6, y: c.y)); p.addLine(to: CGPoint(x: c.x + 6, y: c.y))
-            p.move(to: CGPoint(x: c.x, y: c.y - 6)); p.addLine(to: CGPoint(x: c.x, y: c.y + 6))
-            ctx.stroke(p, with: .color(.white), lineWidth: 1)
-        }
+        ctx.stroke(ring, with: .color(.white.opacity(0.85)), lineWidth: 3)
+        ctx.stroke(ring, with: .color(.black), lineWidth: 1)
     }
 }
 

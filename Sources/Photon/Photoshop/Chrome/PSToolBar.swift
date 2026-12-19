@@ -12,6 +12,8 @@ extension PSTool {
         case .sliceSelect: "Click a slice to select it, drag to move it or its handles to resize it. Double-click for Slice Options."
         case .rectMarquee, .ellipseMarquee: "Drag to select an area. ⇧ adds, ⌥ subtracts."
         case .lasso, .polygonLasso: "Draw around an area to select it."
+        case .singleRowMarquee, .singleColumnMarquee: "Click to select a 1-pixel row or column across the image. ⇧ adds, ⌥ subtracts."
+        case .magneticLasso: "Click, then trace along an edge: the outline snaps to it. Delete removes the last point, double-click or Return closes."
         case .objectSelection: "Drag a box around an object: it becomes the active layer's mask."
         case .quickSelection: "Paint over an area to select it."
         case .magicWand: "Click to select similar colours."
@@ -27,10 +29,14 @@ extension PSTool {
         case .redEye: "Click a red pupil to darken it."
         case .brush: "Paint with the foreground colour: on a pixel layer, or its mask when targeted. ⌥ picks a colour."
         case .pencil: "Hard-edged, aliased painting with the foreground colour."
+        case .mixerBrush: "Paints by mixing its colour with the canvas, like wet paint. ⌥-click loads paint from the image."
         case .cloneStamp: "⌥-click a source, then paint to copy it exactly."
         case .eraser: "Erase a pixel layer's paint. On a smart object it erases non-destructively."
         case .gradient: "Drag to draw a foreground-to-background gradient, or to fade the targeted mask."
         case .paintBucket: "Click to fill similar colours with the foreground colour."
+        case .blur: "Paint to soften edges and detail. ⌥: Sharpen."
+        case .sharpen: "Paint to bring out edges and detail. ⌥: Blur."
+        case .smudge: "Drag to push paint and pixels along the stroke. ⌥: Finger Painting."
         case .dodge: "Paint to lighten, on a 50% grey Overlay layer (non-destructive). ⌥: Burn."
         case .burn: "Paint to darken, on a 50% grey Overlay layer (non-destructive). ⌥: Dodge."
         case .sponge: "Paint to desaturate, through a Hue/Saturation layer's mask. ⌥: restore."
@@ -38,7 +44,7 @@ extension PSTool {
         case .addAnchor, .deleteAnchor, .convertPoint: "Edit a path's anchor points."
         case .type, .verticalType: "Click for point text, drag for a paragraph."
         case .pathSelection, .directSelection: "Select and move paths and anchors."
-        case .rectangle, .ellipse, .polygon, .line: "Drag to draw a shape layer."
+        case .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: "Drag to draw a shape layer."
         case .hand: "Drag to move around the canvas. Hold Space with any tool to do the same."
         case .rotateView: "Drag to turn the canvas on screen. ⇧ snaps to 15°, double-click resets. The document isn't rotated."
         case .zoom: "Click to zoom in, ⌥-click to zoom out, drag left or right to zoom smoothly."
@@ -59,6 +65,7 @@ struct PSToolBar: View {
 
     var body: some View {
         let _ = PaintOptions.install()          // painting tools' options bars
+        let _ = NewToolOptions.install()        // Magnetic Lasso, Single Row/Column, Blur/Sharpen/Smudge, Mixer Brush
         VStack(spacing: 2) {
             ForEach(Array(PSTool.groups.enumerated()), id: \.offset) { i, group in
                 if [1, 4, 6, 11, 15].contains(i) { Rectangle().fill(Color.white.opacity(0.08)).frame(width: 22, height: 1).padding(.vertical, 3) }

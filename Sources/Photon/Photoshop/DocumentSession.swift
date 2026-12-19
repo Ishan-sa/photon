@@ -124,7 +124,8 @@ final class DocumentSession {
     func selectTool(key: Character, cycle: Bool) {
         let candidates = PSTool.allCases.filter { $0.key == key && $0.isAvailable }
         guard let first = candidates.first else { return }
-        let group = first.group.filter(\.isAvailable)
+        // the group's tools that answer to this key (Photoshop: ⇧M cycles the two marquees, not Single Row / Column)
+        let group = first.group.filter { $0.isAvailable && $0.key == key }
         if group.contains(tool), cycle || tool.key == key, group.count > 1, let i = group.firstIndex(of: tool) {
             if cycle { tool = group[(i + 1) % group.count] }
         } else {
