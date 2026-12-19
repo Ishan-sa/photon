@@ -11,6 +11,8 @@ extension PSHarness {
     ///   --ps-select-subject  --ps-select-sky  --ps-object-select x,y,w,h
     ///   --ps-color-range #hex[,fuzziness][,invert][,mask]   (mask: into the active layer's mask, as from Properties)  or  highlights|midtones|shadows|skin[,fuzziness]
     ///   --ps-color-range-sheet  --ps-modify-sheet <kind>      open the sheets
+    ///   --ps-color-range-cancel     opens Color Range, changes its settings as the dialog would, closes it without OK
+    ///                               and prints whether the shared settings went back (Photoshop's Cancel)
     ///   --ps-smart-sheets-png <file> both sheets drawn side by side in a dark panel (to check their layout)
     ///   --ps-selection-png <file>    the selection as a grey PNG (≤ 2048 px)
     ///   --ps-selection-debug <file>  the composite with everything unselected tinted red
@@ -80,6 +82,20 @@ extension PSHarness {
             case "--ps-color-range-sheet":
                 session.sheet = .colorRange
                 try? await Task.sleep(for: .milliseconds(600))
+            case "--ps-color-range-cancel":
+                let st = SmartSelectionState.shared
+                session.sheet = .colorRange
+                try? await Task.sleep(for: .milliseconds(600))
+                guard let opening = st.colorRangeDialog.opening else { print("ps-smart: color range cancel → the dialog didn't open"); continue }
+                st.fuzziness = opening.fuzziness == 175 ? 20 : 175
+                st.colorRangeInvert.toggle()
+                st.colorRangeMode = opening.mode == .highlights ? .shadows : .highlights
+                st.colorSubtract.append(RGB(0.1, 0.2, 0.3))
+                let reset = st.colorRangeDialog.reset() == opening
+                session.sheet = nil
+                try? await Task.sleep(for: .milliseconds(400))
+                print("ps-smart: color range cancel → settings restored:", st.colorRange == opening, "dialog closed:", !st.colorRangeDialog.isOpen,
+                      "reset target is the opening:", reset, "fuzziness", st.fuzziness, "mode", st.colorRangeMode.rawValue, "invert", st.colorRangeInvert)
             case "--ps-modify-sheet":
                 session.sheet = .modifySelection(arg)
                 try? await Task.sleep(for: .milliseconds(300))

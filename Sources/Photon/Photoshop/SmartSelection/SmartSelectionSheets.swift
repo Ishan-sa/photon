@@ -16,12 +16,7 @@ struct ColorRangeSheet: View {
     @State private var source: RGBABitmap?
     @State private var lab: LabImage?
     @State private var imageCG: CGImage?
-    /// The settings as the dialog opened (⌥ Reset).
-    @State private var opening: Opening?
-
-    private struct Opening {
-        var mode: ColorRangeSelect.Mode, fuzziness: Double, invert: Bool, samples: [RGB], subtract: [RGB]
-    }
+    @State private var opened = false
 
     private static let previewEdge: CGFloat = 340
 
@@ -57,7 +52,7 @@ struct ColorRangeSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     Button("OK") { apply() }.keyboardShortcut(.defaultAction).frame(width: 90)
-                    PSCancelButton(cancel: { doc.maskToolState.colorRangeForMask = false; dismiss() }, reset: reset).frame(width: 90)
+                    PSCancelButton(cancel: cancel, reset: reset).frame(width: 90)
                     Divider().frame(width: 90)
                     HStack(spacing: 4) {
                         samplerButton(.pick, "eyedropper", "Pick a colour (replaces the samples)")
@@ -75,7 +70,10 @@ struct ColorRangeSheet: View {
         .padding(18)
         .frame(width: 520)
         .task { await load() }
-        .onDisappear { doc.maskToolState.colorRangeForMask = false }   // closed any other way
+        .onDisappear {                                                 // closed any other way: as Cancel
+            doc.maskToolState.colorRangeForMask = false
+            st.closeColorRangeDialog(keep: false)
+        }
     }
 
     private var preview: some View {
@@ -124,9 +122,9 @@ struct ColorRangeSheet: View {
 
     private func load() async {
         if st.colorSamples.isEmpty { st.colorSamples = [DocumentSession.shared.foreground] }
-        if opening == nil {
-            opening = Opening(mode: st.colorRangeMode, fuzziness: st.fuzziness, invert: st.colorRangeInvert,
-                              samples: st.colorSamples, subtract: st.colorSubtract)
+        if !opened {
+            opened = true
+            st.openColorRangeDialog()
         }
         let src = await doc.selectionSource(sampleAll: true, maxEdge: Self.previewEdge)
         source = src
@@ -142,11 +140,18 @@ struct ColorRangeSheet: View {
         return s.cgImage()
     }
 
+    /// ⌥ Reset: the settings as the dialog opened (it stays open).
     private func reset() {
-        guard let o = opening else { return }
-        st.colorRangeMode = o.mode; st.fuzziness = o.fuzziness; st.colorRangeInvert = o.invert
-        st.colorSamples = o.samples; st.colorSubtract = o.subtract
+        guard let o = st.colorRangeDialog.reset() else { return }
+        st.colorRange = o
         sampler = .pick
+    }
+
+    /// Cancel: the shared settings go back to how they were when the dialog opened (Photoshop).
+    private func cancel() {
+        doc.maskToolState.colorRangeForMask = false
+        st.closeColorRangeDialog(keep: false)
+        dismiss()
     }
 
     private func sample(at p: CGPoint) {
@@ -166,10 +171,12 @@ struct ColorRangeSheet: View {
         // opened from the mask's Properties: OK writes the mask (the flag is spent either way)
         let intoMask = doc.maskToolState.colorRangeForMask
         doc.maskToolState.colorRangeForMask = false
+        st.closeColorRangeDialog(keep: true)
+        let s = st.colorRange
         dismiss()
         Task {
-            await doc.colorRangeSelect(mode: st.colorRangeMode, add: st.colorSamples, subtract: st.colorSubtract,
-                                       fuzziness: st.fuzziness, invert: st.colorRangeInvert, intoMask: intoMask)
+            await doc.colorRangeSelect(mode: s.mode, add: s.samples, subtract: s.subtract,
+                                       fuzziness: s.fuzziness, invert: s.invert, intoMask: intoMask)
         }
     }
 

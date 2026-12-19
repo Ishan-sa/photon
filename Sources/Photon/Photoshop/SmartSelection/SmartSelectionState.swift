@@ -38,6 +38,27 @@ final class SmartSelectionState {
     var colorRangeInvert = false
     var colorSamples: [RGB] = []
     var colorSubtract: [RGB] = []
+    /// The dialog that's open (what Cancel puts back).
+    var colorRangeDialog = ColorRangeDialogSession()
+
+    /// The Color Range settings as one value.
+    var colorRange: ColorRangeSettings {
+        get { ColorRangeSettings(mode: colorRangeMode, fuzziness: fuzziness, invert: colorRangeInvert, samples: colorSamples, subtract: colorSubtract) }
+        set {
+            colorRangeMode = newValue.mode; fuzziness = newValue.fuzziness; colorRangeInvert = newValue.invert
+            colorSamples = newValue.samples; colorSubtract = newValue.subtract
+        }
+    }
+
+    /// Color Range's dialog opened: remember the settings for Cancel and ⌥ Reset.
+    func openColorRangeDialog() { colorRangeDialog.open(colorRange) }
+
+    /// OK (`keep`) or Cancel / closed: Cancel puts the settings back as they were when it opened.
+    func closeColorRangeDialog(keep: Bool) {
+        guard colorRangeDialog.isOpen else { return }
+        let s = colorRangeDialog.close(keep: keep, current: colorRange)
+        if s != colorRange { colorRange = s }
+    }
 
     /// ⇧ adds, ⌥ subtracts, ⇧⌥ intersects; otherwise the options bar's mode.
     static func op(_ mods: NSEvent.ModifierFlags, mode: SelectionOp) -> SelectionOp {
