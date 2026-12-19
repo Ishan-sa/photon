@@ -103,6 +103,7 @@ import SwiftUI
         // Edit
         case "edit.undo": return Action(enabled: { doc?.canUndo == true }, run: d { $0.undo() })
         case "edit.redo": return Action(enabled: { doc?.canRedo == true }, run: d { $0.redo() })
+        case "edit.fade": return Action(enabled: { doc.map { FadeCommand.target($0) != nil } ?? false }, run: d { FadeCommand.present($0) })   // pixels & colour agent
         case "edit.toggleLastState": return Action(enabled: { doc.map { PSToggleLastState.canToggle($0) } ?? false }, run: d { PSToggleLastState.toggle($0) })
         case "edit.cut": return Action(enabled: { hasSelection() && hasLayer() }, run: d { PSClipboard.cut($0) })
         case "edit.copy": return Action(enabled: hasLayer, run: d { PSClipboard.copy($0, merged: false) })

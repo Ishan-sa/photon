@@ -303,5 +303,68 @@ extension PSHarness {
         }
         check("Transform Selection is in the Select menu's model", d.canTransformSelection)
     }
-    func fade() async {}
+    func fade() async {
+        guard let d = makeDocument(), let px = paintLayer(d) else { check("fade: document", false); return }
+        check("Fade is greyed on a fresh document", FadeCommand.target(d) == nil && FadeCommand.menuTitle(d) == "Fade…")
+        // Edit ▸ Fill with black on the pixel layer, then Fade it to 50%
+        d.fillSelection(RGB(0, 0, 0))
+        check("Fade after a Fill", FadeCommand.target(d) == .paint(layer: px.id, item: 0), "\(String(describing: FadeCommand.target(d)))")
+        check("the menu names it", FadeCommand.menuTitle(d) == "Fade Fill…", FadeCommand.menuTitle(d))
+        check("⇧⌘F is enabled", PSShortcutActions.isEnabled("edit.fade"))
+        // the dialog, then Cancel: nothing changes
+        let pos = d.historyPosition
+        FadeCommand.present(d)
+        check("the Fade dialog opens", PSDialog.isOpen)
+        FadeCommand.cancelCurrent?()
+        check("Cancel: no step", d.historyPosition == pos && !PSDialog.isOpen)
+        check("Fade 50%", FadeCommand.fade(d, opacity: 50, mode: .normal))
+        check("50% black over white is 128", near(pixel(d, 150, 80), (128, 128, 128, 255)), "\(pixel(d, 150, 80))")
+        check("one History step “Fade Fill”", d.undoLabel == "Fade Fill" && d.historyPosition == pos + 1, d.undoLabel ?? "-")
+        check("Fade can't fade itself", FadeCommand.target(d) == nil)
+        d.undo()
+        check("undo: the fill at full strength", near(pixel(d, 150, 80), (0, 0, 0, 255)))
+        d.undo()
+
+        // a brush stroke, faded in Multiply
+        session.tool = .brush
+        session.foreground = RGB(0, 0, 1)
+        session.brushSize = 20
+        drag(d, from: CGPoint(x: 100, y: 50), to: CGPoint(x: 180, y: 50))
+        let painted = pixel(d, 140, 50)
+        check("a brush stroke paints", painted.2 > 200 && painted.0 < 60, "\(painted)")
+        check("Fade after a brush stroke", { if case .paint(px.id, _)? = FadeCommand.target(d) { return true }; return false }(),
+              "\(String(describing: FadeCommand.target(d))) \(d.historyLabels)")
+        check("the menu names the tool", FadeCommand.menuTitle(d).hasPrefix("Fade ") && FadeCommand.menuTitle(d) != "Fade…", FadeCommand.menuTitle(d))
+        _ = FadeCommand.fade(d, opacity: 25, mode: .normal)
+        let faded = pixel(d, 140, 50)
+        check("the stroke at 25%", abs(faded.0 - 191) <= 4 && faded.2 >= 250, "\(faded)")
+        session.tool = .move
+
+        // a filter: its own Blending Options
+        d.addSmartFilter(SmartFilter(.gaussianBlur, ["radius": 4]), to: px.id)
+        check("Fade after a filter", FadeCommand.target(d) == .filter(layer: px.id, index: 0) && FadeCommand.menuTitle(d) == "Fade Gaussian Blur…",
+              FadeCommand.menuTitle(d))
+        _ = FadeCommand.fade(d, opacity: 40, mode: .luminosity)
+        check("the filter's blending is the fade", d.document.layer(px.id)?.filters.first.map { $0.opacity == 0.4 && $0.blend == .luminosity } ?? false)
+
+        // an Image ▸ Adjustments command: the adjustment layer's Opacity and Mode
+        d.activeLayerID = px.id
+        d.addClippedAdjustment(Adjustment.Kind.levels.defaultAdjustment, kind: .levels)
+        check("Fade after Image ▸ Adjustments ▸ Levels", { if case .adjustment? = FadeCommand.target(d) { return true }; return false }()
+              && FadeCommand.menuTitle(d) == "Fade Levels…", FadeCommand.menuTitle(d))
+        _ = FadeCommand.fade(d, opacity: 60, mode: .multiply)
+        check("the adjustment layer's opacity and mode", d.activeLayer.map { $0.opacity == 0.6 && $0.blend == .multiply } ?? false)
+        // Layer ▸ New Adjustment Layer isn't an adjustment applied to pixels
+        d.newAdjustmentLayer(.curves)
+        check("Fade is greyed after Layer ▸ New Adjustment Layer", FadeCommand.target(d) == nil)
+        // nor is moving pixels
+        d.setSelection(DocumentSelection.rect(CGRect(x: 20, y: 30, width: 40, height: 40), canvas: d.document.size), label: "Rectangular Marquee")
+        check("Fade is greyed after a selection", FadeCommand.target(d) == nil)
+        // the canvas menu's Fade… follows the same rule
+        session.tool = .rectMarquee
+        let menu = CanvasContextMenu.menu(doc: d, session: session, point: CGPoint(x: 30, y: 40), viewPoint: .zero)
+        if case .items(let xs) = menu { check("the selection tools' menu has Fade… (greyed)", xs.first { $0.id == "edit.fade" }?.enabled == false) }
+        else { check("the selection tools' menu", false) }
+        session.tool = .move
+    }
 }

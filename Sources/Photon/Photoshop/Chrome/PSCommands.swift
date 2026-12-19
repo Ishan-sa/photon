@@ -74,6 +74,7 @@ struct PSCommands: Commands {
             }
             .psKey("edit.redo")
             PSMenuItem(id: "edit.toggleLastState")
+            PSMenuItem(id: "edit.fade", title: FadeCommand.menuTitle(doc))      // pixels & colour agent
         }
         CommandGroup(replacing: .pasteboard) {
             Button("Cut") { if editingText { NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) } else { PSShortcutActions.perform("edit.cut") } }

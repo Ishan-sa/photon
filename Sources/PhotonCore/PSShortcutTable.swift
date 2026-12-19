@@ -220,7 +220,7 @@ public enum PSShortcutTable {
         e("tool.handZoom", "Tools", "Zoom from the Hand tool", [], row: "⌘-click / ⌥-click (Hand tool)", dispatched: false, .new,
           "Zoom in / out; drag to scrub."),
         e("tool.commandMove", "Tools", "Temporary Move Tool", [], row: "Hold ⌘", dispatched: false, .new,
-          "With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy)."),
+          "With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy). With the selection tools: ⌘-drag inside the selection moves the selected pixels (⌘⌥ copies them)."),
     ]
 
     static let file: [PSShortcut] = [
@@ -241,6 +241,8 @@ public enum PSShortcutTable {
     static let edit: [PSShortcut] = [
         e("edit.undo", "Edit", "Undo", ["cmd+z"], row: "⌘Z"),
         e("edit.redo", "Edit", "Redo", ["shift+cmd+z"], row: "⇧⌘Z"),
+        e("edit.fade", "Edit", "Fade…", ["shift+cmd+f"], row: "⇧⌘F", .new,
+          "Right after a filter, a paint stroke, a fill or an Image ▸ Adjustments command: Opacity and Mode for it over what was there before. Photon keeps the fade on the stroke or fill, the filter's Blending Options or the adjustment layer, so it stays editable."),
         e("edit.toggleLastState", "Edit", "Toggle Last State", ["opt+cmd+z"], row: "⌥⌘Z", .fixed,
           "Was a second Undo; now undoes the last step, and pressed again redoes it."),
         e("edit.cut", "Edit", "Cut", ["cmd+x"], row: "⌘X / ⌘C / ⌘V", .new,

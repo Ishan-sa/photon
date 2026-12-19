@@ -411,6 +411,9 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     /// History state, at the layer's content size. The dabs paint those pixels back (transparency
     /// included) instead of `color`. nil = an ordinary stroke. See DocHistoryBrush.swift.
     public var sourceAssetID: String?
+    /// Edit ▸ Fade on this stroke: it blends over what was there before it at this opacity and
+    /// mode. nil = none. See DocumentFade.swift.
+    public var fade: PaintFade?
 
     public init(stroke: BrushStroke, color: RGB, erase: Bool = false, aliased: Bool = false, spacing: Double? = nil,
                 pressures: [Double]? = nil, clip: Mask? = nil, mode: BlendMode? = nil, behind: Bool = false,
@@ -460,6 +463,7 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
         pressureFlow = try? c.decodeIfPresent(Bool.self, forKey: .pressureFlow)
         square = try? c.decodeIfPresent(Bool.self, forKey: .square)
         preserveAlpha = try? c.decodeIfPresent(Bool.self, forKey: .preserveAlpha)
+        fade = try? c.decodeIfPresent(PaintFade.self, forKey: .fade)
     }
 }
 
@@ -502,6 +506,8 @@ public struct PaintFill: Codable, Equatable, Hashable, Sendable {
     /// Preserve Transparency (Edit ▸ Fill's checkbox, or the layer's Lock Transparent Pixels):
     /// colours change only where the layer has pixels, its alpha stays. nil = off.
     public var preserveAlpha: Bool?
+    /// Edit ▸ Fade on this fill (DocumentFade.swift); nil = none.
+    public var fade: PaintFade?
     public init(color: RGB, area: Mask, opacity: Double = 1, pattern: PatternFill? = nil, preserveAlpha: Bool = false) {
         self.color = color; self.area = area; self.opacity = opacity; self.pattern = pattern
         self.preserveAlpha = preserveAlpha ? true : nil
@@ -519,6 +525,8 @@ public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
     public var area: Mask?
     /// Lock Transparent Pixels: only where the layer has pixels, keeping its alpha. nil = off.
     public var preserveAlpha: Bool?
+    /// Edit ▸ Fade on this gradient (DocumentFade.swift); nil = none.
+    public var fade: PaintFade?
 
     public init(gradient: GradientFill, from a: CGPoint, to b: CGPoint, opacity: Double = 1, area: Mask? = nil,
                 preserveAlpha: Bool = false) {
@@ -538,6 +546,7 @@ public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
         opacity = (try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1
         area = try? c.decodeIfPresent(Mask.self, forKey: .area)
         preserveAlpha = try? c.decodeIfPresent(Bool.self, forKey: .preserveAlpha)
+        fade = try? c.decodeIfPresent(PaintFade.self, forKey: .fade)
     }
 }
 
