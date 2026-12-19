@@ -236,13 +236,13 @@ public enum ArtboardOps {
     /// The canvas grows to fit it (`grow`).
     @discardableResult
     public static func add(_ rect: CGRect, name: String? = nil, background: ArtboardBackgroundKind = .white, color: RGB = .white,
-                           preset: String? = nil, to doc: inout PhotonDocument) -> UUID {
+                           preset: String? = nil, to doc: inout PhotonDocument, grow growCanvas: Bool = true) -> UUID {
         var g = GroupContent()
         g.artboard = Artboard(rect: rect.integral, background: background, color: color, presetName: preset)
         g.passThrough = true
         let l = DocLayer(.group(g), name: name ?? nextName(in: doc))
         doc.layers.append(l)
-        grow(&doc)
+        if growCanvas { grow(&doc) }
         return l.id
     }
 
@@ -251,7 +251,7 @@ public enum ArtboardOps {
     /// stays out, as in Photoshop. Returns the artboard's id.
     @discardableResult
     public static func fromLayers(_ ids: [UUID], name: String? = nil, rect: CGRect? = nil, background: ArtboardBackgroundKind = .white,
-                                  color: RGB = .white, in doc: inout PhotonDocument) -> UUID? {
+                                  color: RGB = .white, in doc: inout PhotonDocument, grow growCanvas: Bool = true) -> UUID? {
         // artboards themselves can't nest: their own layers go in instead
         var top: [UUID] = []
         for id in DocumentLayerOps.topmost(ids, in: doc) {
@@ -273,7 +273,7 @@ public enum ArtboardOps {
         if !top.contains(anchor), doc.layers.contains(where: { $0.id == anchor }) { at += 1 }
         doc.layers.insert(ab, at: min(at, doc.layers.count))
         DocumentLayerOps.normalizeClipping(in: &doc)
-        grow(&doc)
+        if growCanvas { grow(&doc) }
         return ab.id
     }
 
@@ -281,7 +281,7 @@ public enum ArtboardOps {
     /// if it was nested), sized to its contents unless `rect` says otherwise.
     @discardableResult
     public static func fromGroup(_ id: UUID, name: String? = nil, rect: CGRect? = nil, background: ArtboardBackgroundKind = .white,
-                                 color: RGB = .white, in doc: inout PhotonDocument) -> UUID? {
+                                 color: RGB = .white, in doc: inout PhotonDocument, grow growCanvas: Bool = true) -> UUID? {
         guard let l = doc.layer(id), case .group(var g) = l.content, g.artboard == nil else { return nil }
         let r = rect ?? doc.bounds(of: l)?.integral ?? doc.canvasRect
         g.artboard = Artboard(rect: r, background: background, color: color)
@@ -298,7 +298,7 @@ public enum ArtboardOps {
             doc.update(id) { $0 = ab }
         }
         DocumentLayerOps.normalizeClipping(in: &doc)
-        grow(&doc)
+        if growCanvas { grow(&doc) }
         return id
     }
 
@@ -308,28 +308,28 @@ public enum ArtboardOps {
 
     /// Sets an artboard's rectangle (its layers stay where they are, as when Photoshop resizes
     /// one), then grows the canvas to fit.
-    public static func resize(_ id: UUID, to rect: CGRect, in doc: inout PhotonDocument) {
+    public static func resize(_ id: UUID, to rect: CGRect, in doc: inout PhotonDocument, grow growCanvas: Bool = true) {
         doc.update(id) { l in if var a = l.artboard { a.rect = rect.standardized; l.artboard = a } }
-        grow(&doc)
+        if growCanvas { grow(&doc) }
     }
 
     /// Moves an artboard and everything in it.
-    public static func move(_ id: UUID, dx: Double, dy: Double, in doc: inout PhotonDocument) {
+    public static func move(_ id: UUID, dx: Double, dy: Double, in doc: inout PhotonDocument, grow growCanvas: Bool = true) {
         guard dx != 0 || dy != 0 else { return }
         let placed = doc.movableLayers(for: [id])
         doc.transformLayers(placed, by: CGAffineTransform(translationX: dx, y: dy))
         doc.translateArtboards([id], dx: dx, dy: dy)
-        grow(&doc)
+        if growCanvas { grow(&doc) }
     }
 
     /// The "+" beside an artboard: a new empty artboard of the same size and background on
     /// `side`; with `duplicate` (⌥) a copy of the artboard with its layers. Returns its id.
     @discardableResult
-    public static func addAdjacent(to id: UUID, side: Side, duplicate: Bool = false, in doc: inout PhotonDocument) -> UUID? {
+    public static func addAdjacent(to id: UUID, side: Side, duplicate: Bool = false, in doc: inout PhotonDocument, grow growCanvas: Bool = true) -> UUID? {
         guard let src = doc.layer(id), let a = src.artboard else { return nil }
         let r = adjacent(a.rect, side: side)
         if !duplicate {
-            return add(r, background: a.background, color: a.color, preset: a.presetName, to: &doc)
+            return add(r, background: a.background, color: a.color, preset: a.presetName, to: &doc, grow: growCanvas)
         }
         var c = DocumentLayerOps.freshCopy(src)
         c.name = DocumentLayerOps.copyName(src.name, in: doc)
@@ -337,7 +337,7 @@ public enum ArtboardOps {
         doc.layers.append(c)
         let dx = Double(r.minX - a.rect.minX), dy = Double(r.minY - a.rect.minY)
         doc.transformLayers(doc.movableLayers(for: [c.id]).filter { $0 != c.id }, by: CGAffineTransform(translationX: dx, y: dy))
-        grow(&doc)
+        if growCanvas { grow(&doc) }
         return c.id
     }
 
@@ -362,7 +362,7 @@ public enum ArtboardOps {
     // MARK: Export
 
     /// What an artboard export holds.
-    public struct ExportOptions: Equatable, Sendable {
+    public struct ExportScope: Equatable, Sendable {
         /// Layers outside the artboard (other artboards, loose layers) that overlap it show too
         /// (Photoshop's "Include Overlapping Areas"); off = the artboard's own content only.
         public var includeOverlapping = false
@@ -375,7 +375,7 @@ public enum ArtboardOps {
 
     /// The document as one artboard's own image: the canvas is the artboard's rectangle and
     /// (unless overlapping areas are included) only the artboard's layers are in it.
-    public static func document(for id: UUID, in doc: PhotonDocument, options: ExportOptions = ExportOptions()) -> PhotonDocument? {
+    public static func document(for id: UUID, in doc: PhotonDocument, options: ExportScope = ExportScope()) -> PhotonDocument? {
         guard let ab = doc.layer(id), let a = ab.artboard else { return nil }
         var d = doc
         if !options.includeOverlapping { d.layers = [ab] }

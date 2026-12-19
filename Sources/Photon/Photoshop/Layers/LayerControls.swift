@@ -246,6 +246,11 @@ struct LayerKindIcon: View {
         case .fill(let f):
             fillSwatch(f).frame(width: size, height: size)
                 .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(white: 0.4), lineWidth: 0.5))
+        case .group(let g) where g.artboard != nil:
+            Image(systemName: "rectangle.on.rectangle.angled")          // an artboard (Artboards/)
+                .font(.system(size: size * 0.45))
+                .foregroundStyle(Color(white: 0.8))
+                .frame(width: size * 0.8, height: size)
         case .group(let g):
             Image(systemName: g.collapsed ? "folder.fill" : "folder")
                 .font(.system(size: size * 0.5))

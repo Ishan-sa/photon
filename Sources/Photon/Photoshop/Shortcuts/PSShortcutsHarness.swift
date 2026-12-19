@@ -720,8 +720,8 @@ extension PSHarness {
         session.sheet = nil
         try? await Task.sleep(for: .milliseconds(300))
         await press("opt+shift+cmd+s")
-        check("⌥⇧⌘S", "Save for Web → Export As", session.sheet == .exportAs)
-        session.sheet = nil
+        check("⌥⇧⌘S", "Save for Web (slices) dialog", PSDialog.isOpen)
+        PSDialog.closeCurrent()
         try? await Task.sleep(for: .milliseconds(300))
         await press("cmd+p")
         check("⌘P", "print prepared at canvas size", PSPrint.lastPrepared == CGSize(width: 1600, height: 1000))

@@ -7,7 +7,9 @@ extension PSTool {
     var blurb: String {
         switch self {
         case .move: "Drag to move the selected layers. Auto-Select picks the layer under the pointer. Arrows nudge, ⇧ by 10."
-        case .artboard: "Artboards come later."
+        case .artboard: "Drag to make an artboard. Drag its edges to resize it, the + beside it adds another (⌥ duplicates it)."
+        case .slice: "Drag to draw a slice: an area Save for Web exports as its own image."
+        case .sliceSelect: "Click a slice to select it, drag to move it or its handles to resize it. Double-click for Slice Options."
         case .rectMarquee, .ellipseMarquee: "Drag to select an area. ⇧ adds, ⌥ subtracts."
         case .lasso, .polygonLasso: "Draw around an area to select it."
         case .objectSelection: "Drag a box around an object: it becomes the active layer's mask."

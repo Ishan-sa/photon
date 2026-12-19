@@ -141,6 +141,7 @@ struct DocCanvasView: View {
                     overlay.allowsHitTesting(false).id(PSCursorState.shared.capsLock)
                 }
                 PSViewExtrasOverlay(doc: doc, mapping: m)                 // shortcuts agent: grid, guides, rulers
+                ArtboardSliceOverlay(doc: doc, session: session, mapping: m)   // artboard names, slices (Artboards/)
                 if let r = session.brushResizeRing, r.docID == doc.id {
                     Circle().stroke(Color.white, lineWidth: 1.5)
                         .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 0.5).padding(1.5))
@@ -226,6 +227,9 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     private let canvasLayer = CALayer()
     private let imageLayer = CALayer()
+    /// The checkerboard; with artboards it shows inside them only (the rest is pasteboard).
+    private let checkerLayer = CALayer()
+    private let checkerMask = CAShapeLayer()
     private var checkerScale: CGFloat = 0
     private(set) var mapping = CanvasMapping()
 
@@ -294,6 +298,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         imageLayer.contentsGravity = .resize
         imageLayer.magnificationFilter = .nearest           // pixels stay sharp past 100%, as in Photoshop
         imageLayer.minificationFilter = .trilinear
+        canvasLayer.addSublayer(checkerLayer)
         canvasLayer.addSublayer(imageLayer)
         layer?.addSublayer(canvasLayer)
         layer?.addSublayer(birdsEyeFrame)
@@ -361,6 +366,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         canvasLayer.position = m.center
         canvasLayer.setAffineTransform(CGAffineTransform(rotationAngle: m.rotation))
         updateChecker()
+        layoutChecker(doc, m)
         if let s = shown { placeImage(rect: s.rect) }
         CATransaction.commit()
         requestRender()
@@ -379,7 +385,23 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             NSRect(x: n, y: n, width: n, height: n).fill()
             return true
         }
-        canvasLayer.backgroundColor = NSColor(patternImage: img).cgColor
+        checkerLayer.backgroundColor = NSColor(patternImage: img).cgColor
+        canvasLayer.backgroundColor = PSLook.pasteboard.cgColor
+    }
+
+    /// Artboards: the checkerboard only inside them (Photoshop shows the pasteboard around them).
+    private func layoutChecker(_ doc: DocumentModel, _ m: CanvasMapping) {
+        checkerLayer.frame = canvasLayer.bounds
+        let rects = doc.document.artboards.filter(\.visible).compactMap(\.artboardRect)
+        if rects.isEmpty {
+            checkerLayer.mask = nil
+        } else {
+            let p = CGMutablePath()
+            for r in rects { p.addRect(CGRect(x: r.minX * m.scale, y: r.minY * m.scale, width: r.width * m.scale, height: r.height * m.scale)) }
+            checkerMask.frame = checkerLayer.bounds
+            checkerMask.path = p
+            checkerLayer.mask = checkerMask
+        }
     }
 
     private func placeImage(rect r: CGRect) {
@@ -492,6 +514,12 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         ctx.translateBy(x: -size.width / 2, y: -size.height / 2)
         let box = CGRect(origin: .zero, size: size)
         ctx.clip(to: box)
+        ctx.saveGState()
+        // artboards: the checkerboard only inside them
+        if let d = doc, d.document.hasArtboards {
+            ctx.clip(to: d.document.artboards.filter(\.visible).compactMap(\.artboardRect)
+                .map { CGRect(x: $0.minX * m.scale, y: $0.minY * m.scale, width: $0.width * m.scale, height: $0.height * m.scale) })
+        }
         ctx.setFillColor(PSLook.checkLight.cgColor); ctx.fill(box)
         ctx.setFillColor(PSLook.checkDark.cgColor)
         let n = PSLook.checkSize
@@ -501,6 +529,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             while x < size.width { ctx.fill(CGRect(x: x, y: y, width: n, height: n)); x += 2 * n }
             y += n; row += 1
         }
+        ctx.restoreGState()
         if let img = lastImage, let s = shown {
             let r = CGRect(x: s.rect.minX * m.scale, y: s.rect.minY * m.scale, width: s.rect.width * m.scale, height: s.rect.height * m.scale)
             ctx.saveGState()

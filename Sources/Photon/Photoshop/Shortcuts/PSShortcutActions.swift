@@ -98,7 +98,8 @@ import SwiftUI
         case "file.save": return Action(enabled: hasDoc, run: d { session.save($0) })
         case "file.saveAs": return Action(enabled: hasDoc, run: d { session.saveAs($0) })
         case "file.saveCopyPSD": return Action(enabled: hasDoc, run: d { session.saveCopyAsPSD($0) })
-        case "file.saveForWeb", "file.exportAs": return Action(enabled: hasDoc) { _ in session.sheet = .exportAs }
+        case "file.saveForWeb": return Action(enabled: hasDoc, run: d { SaveForWebDialog.present($0) })   // slices (Artboards/)
+        case "file.exportAs": return Action(enabled: hasDoc) { _ in session.sheet = .exportAs }
         case "file.print": return Action(enabled: hasDoc, run: d { PSPrint.run($0) })
         // Edit
         case "edit.undo": return Action(enabled: { doc?.canUndo == true }, run: d { $0.undo() })

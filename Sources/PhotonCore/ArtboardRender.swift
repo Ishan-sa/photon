@@ -16,7 +16,13 @@ extension DocumentRenderPass {
     func compositeArtboard(_ l: DocLayer, _ g: GroupContent, _ a: Artboard, onto acc: CIImage) -> CIImage {
         let box = artboardBox(a)
         guard !box.isNull, !box.isEmpty else { return acc }
-        let base: CIImage = a.fillColor.map { DocKernels.constant($0.r, $0.g, $0.b, extent: box) } ?? clear
+        // the background's numbers as they are (the compositor's encoded values; a linear colour
+        // space keeps Core Image from converting them). DocKernels.constant isn't bounded by its
+        // extent when cropped, so it can't be used for a part of the canvas.
+        let base: CIImage = a.fillColor.flatMap { c in
+            CIColor(red: c.r, green: c.g, blue: c.b, alpha: 1, colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
+                .map { CIImage(color: $0).cropped(to: box) }
+        } ?? clear
         knockoutScopes.append(base)
         defer { knockoutScopes.removeLast() }
         let inside = composite(g.children, onto: base).cropped(to: box)

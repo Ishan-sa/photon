@@ -213,3 +213,19 @@ struct ArtboardTests {
         #expect(ArtboardPreset.groups == ["iPhone", "iPad", "Web", "Social", "Print"])
     }
 }
+
+extension ArtboardTests {
+    @Test func looseLayersStillDrawBesideArtboards() throws {
+        var d = PhotonDocument(canvas: DocCanvas(width: 200, height: 100))
+        var bg = DocLayer(.fill(FillContent(.solid(.white))), name: "Background")
+        DocumentFactory.lockAsBackground(&bg)
+        let red = try paint("Red", 20, 20, at: CGPoint(x: 30, y: 30), (255, 0, 0))
+        d.layers = [bg, red]
+        _ = ArtboardOps.add(CGRect(x: 100, y: 0, width: 50, height: 50), background: .black, to: &d)
+        let img = renderer.render(d, scale: 1)
+        #expect(near(px(img, 30, 30), (255, 0, 0, 255)), "\(px(img, 30, 30))")
+        #expect(near(px(img, 120, 20), (0, 0, 0, 255)), "\(px(img, 120, 20))")
+        #expect(near(px(img, 180, 80), (255, 255, 255, 255)), "\(px(img, 180, 80))")
+    }
+}
+

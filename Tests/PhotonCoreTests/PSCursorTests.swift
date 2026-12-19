@@ -12,7 +12,7 @@ struct PSCursorTests {
                         "patch", "contentAwareMove", "redEye", "brush", "pencil", "cloneStamp", "historyBrush", "eraser", "gradient",
                         "paintBucket", "dodge", "burn", "sponge", "pen", "freeformPen", "addAnchor", "deleteAnchor", "convertPoint",
                         "type", "verticalType", "pathSelection", "directSelection", "rectangle", "ellipse", "polygon", "line",
-                        "hand", "rotateView", "zoom"]
+                        "hand", "rotateView", "zoom", "slice", "sliceSelect"]
 
     static let keyCombos: [PSCursorKeys] = [[], .shift, .option, [.shift, .option], .command, .capsLock, [.shift, .capsLock]]
 
@@ -20,7 +20,7 @@ struct PSCursorTests {
         var g: [PSCursorGlyph] = [.crosshair, .precise, .brushCentre, .lasso, .polygonLasso, .magicWand, .objectSelection,
                                   .moveSelection, .move, .moveDuplicate, .blackArrow, .whiteArrow, .eyedropper, .colorSampler,
                                   .scissors, .paintBucket, .target, .patch, .contentAwareMove, .redEye, .hand, .closedHand,
-                                  .rotateView, .pen, .freeformPen, .convertPoint, .crop]
+                                  .rotateView, .pen, .freeformPen, .convertPoint, .crop, .artboard, .slice, .sliceSelect]
         g += PSCursorBadge.allCases.map { .brushSign($0) }
         g += [false, true].flatMap { v in [false, true].map { PSCursorGlyph.type(vertical: v, newText: $0) } }
         g += [PSZoomSign.zoomIn, .zoomOut, .limit].map { .zoom($0) }
@@ -108,6 +108,11 @@ struct PSCursorTests {
     @Test func optionStatesOfTheOtherTools() {
         #expect(spec("move").glyph == .move)
         #expect(spec("move", .option).glyph == .moveDuplicate)
+        #expect(spec("artboard").glyph == .artboard)
+        #expect(spec("artboard", .option).glyph == .artboard)
+        #expect(spec("slice").glyph == .slice)
+        #expect(spec("slice", .capsLock).glyph == .precise)
+        #expect(spec("sliceSelect").glyph == .sliceSelect)
         #expect(spec("cloneStamp").glyph == .brushCentre)
         #expect(spec("cloneStamp", .option).glyph == .target)
         #expect(spec("healing", .option).glyph == .target)

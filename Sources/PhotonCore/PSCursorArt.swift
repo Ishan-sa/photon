@@ -58,6 +58,9 @@ public enum PSCursorGlyph: Hashable, Sendable {
     case skew(angle: Int)
     case pen, freeformPen, convertPoint
     case crop
+    /// The Artboard tool: the arrow with a small artboard; the Slice tool's knife; Slice
+    /// Select's arrow with the knife (Artboards & Slice, Photoshop/Artboards/).
+    case artboard, slice, sliceSelect
 }
 
 public struct PSCursorSpec: Hashable, Sendable {
@@ -120,7 +123,7 @@ public enum PSCursorLogic {
     /// Tools whose cursor Photoshop leaves alone with Caps Lock.
     public static let capsLockExempt: Set<String> = ["rectMarquee", "ellipseMarquee", "move", "artboard", "type", "verticalType",
                                                       "pathSelection", "directSelection", "hand", "zoom", "rotateView",
-                                                      "rectangle", "ellipse", "polygon", "line", "gradient"]
+                                                      "rectangle", "ellipse", "polygon", "line", "gradient", "sliceSelect"]
 
     public static func spec(_ i: Input) -> PSCursorSpec {
         let k = i.keys
@@ -181,8 +184,11 @@ public enum PSCursorLogic {
             return PSCursorSpec(.type(vertical: i.tool == "verticalType", newText: !i.overText))
         case "rectangle", "ellipse", "polygon", "line":
             return PSCursorSpec(.crosshair, badge: k.contains(.shift) && i.shapeCombines ? .plus : nil)
-        case "move", "artboard":
+        case "move":
             return PSCursorSpec(k.contains(.option) ? .moveDuplicate : .move)
+        case "artboard": return PSCursorSpec(.artboard)
+        case "slice": return PSCursorSpec(caps ? .precise : .slice)
+        case "sliceSelect": return PSCursorSpec(.sliceSelect)
         case "hand": return PSCursorSpec(.hand)
         case "rotateView": return PSCursorSpec(.rotateView)
         case "zoom":
@@ -464,7 +470,35 @@ public enum PSCursorArt {
             a.addLines(between: [CGPoint(x: 9, y: 2), CGPoint(x: 9, y: 23), CGPoint(x: 30, y: 23)])
             b.addLines(between: [CGPoint(x: 2, y: 9), CGPoint(x: 23, y: 9), CGPoint(x: 23, y: 30)])
             return Drawing(elements: [line(a, 1.6), line(b, 1.6)], hotSpot: CGPoint(x: 9, y: 9), badgeCenter: CGPoint(x: 16, y: 16))
+        case .artboard:
+            // the arrow, and a small artboard: a box with its corners poking out
+            let box = CGMutablePath()
+            box.addRect(CGRect(x: 16.5, y: 18.5, width: 10, height: 8))
+            let ticks = CGMutablePath()
+            for (p, q) in [(CGPoint(x: 14, y: 18.5), CGPoint(x: 16.5, y: 18.5)), (CGPoint(x: 16.5, y: 16), CGPoint(x: 16.5, y: 18.5)),
+                           (CGPoint(x: 26.5, y: 26.5), CGPoint(x: 29, y: 26.5)), (CGPoint(x: 26.5, y: 26.5), CGPoint(x: 26.5, y: 29))] {
+                ticks.move(to: p); ticks.addLine(to: q)
+            }
+            return Drawing(elements: arrow(tip: CGPoint(x: 3, y: 2), hollow: false) + [Element(path: box, kind: .hollow), line(ticks, 1)],
+                           hotSpot: CGPoint(x: 3, y: 2), badgeCenter: CGPoint(x: 23, y: 10))
+        case .slice:
+            return Drawing(elements: knife(tip: CGPoint(x: 4, y: 27), scale: 1), hotSpot: CGPoint(x: 4, y: 27), badgeCenter: CGPoint(x: 16, y: 27))
+        case .sliceSelect:
+            return Drawing(elements: arrow(tip: CGPoint(x: 3, y: 2), hollow: false) + knife(tip: CGPoint(x: 15, y: 29), scale: 0.62),
+                           hotSpot: CGPoint(x: 3, y: 2), badgeCenter: CGPoint(x: 24, y: 9))
         }
+    }
+
+    /// The Slice tool's knife: a blade from `tip` up to the right, then the handle.
+    static func knife(tip: CGPoint, scale k: CGFloat) -> [Element] {
+        let t = CGAffineTransform(translationX: tip.x, y: tip.y).scaledBy(x: k, y: k)
+        let blade = CGMutablePath()
+        blade.addLines(between: [CGPoint(x: 0, y: 0), CGPoint(x: 13, y: -15), CGPoint(x: 16, y: -12), CGPoint(x: 4, y: -1)], transform: t)
+        blade.closeSubpath()
+        let handle = CGMutablePath()
+        handle.addLines(between: [CGPoint(x: 13, y: -15), CGPoint(x: 21, y: -24), CGPoint(x: 25, y: -20), CGPoint(x: 16, y: -12)], transform: t)
+        handle.closeSubpath()
+        return [Element(path: blade, kind: .hollow), Element(path: handle, kind: .solid)]
     }
 
     // MARK: Badges
