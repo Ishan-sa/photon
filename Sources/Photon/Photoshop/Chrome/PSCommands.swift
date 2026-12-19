@@ -74,6 +74,7 @@ struct PSCommands: Commands {
             }
             .psKey("edit.redo")
             PSMenuItem(id: "edit.toggleLastState")
+            PSMenuItem(id: "edit.fade", title: FadeCommand.menuTitle(doc))      // pixels & colour agent
         }
         CommandGroup(replacing: .pasteboard) {
             Button("Cut") { if editingText { NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) } else { PSShortcutActions.perform("edit.cut") } }
@@ -119,6 +120,10 @@ struct PSCommands: Commands {
                 Button("Flip Vertical") { doc?.flipSelected(horizontal: false) }
             }
             .disabled(doc == nil)
+            Divider()
+            // pixels & colour agent: Edit ▸ Assign Profile… / Convert to Profile…
+            Button("Assign Profile…") { if let d = doc { ProfileDialogs.presentAssign(d) } }.disabled(doc == nil)
+            Button("Convert to Profile…") { if let d = doc { ProfileDialogs.presentConvert(d) } }.disabled(doc == nil)
             Divider()
             PSMenuItem(id: "edit.keyboardShortcuts")
         }
@@ -288,6 +293,9 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "select.feather")
             }
             .disabled(doc?.selection == nil)
+            Divider()
+            Button("Transform Selection") { doc?.beginTransformSelection() }.disabled(doc?.selection == nil)   // pixels & colour agent
+            Divider()
             Button(doc?.quickMask == true ? "Exit Quick Mask  (Q)" : "Edit in Quick Mask Mode  (Q)") { doc?.toggleQuickMask() }
                 .disabled(doc == nil)
             Button("Save Selection…") { SelectionUI.shared.sheet = .save }.disabled(doc?.selection == nil)

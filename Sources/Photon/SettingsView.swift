@@ -5,11 +5,33 @@ import UniformTypeIdentifiers
 
 /// Photon ▸ Settings: where Select Subject and the Remove / Generative Fill engines are set up.
 struct SettingsView: View {
+    enum Tab: String { case general, engines }
+    @State var tab: Tab = .general
+
     var body: some View {
-        TabView {
-            EnginesSettings().tabItem { Label("AI & Remove", systemImage: "wand.and.rays") }
+        TabView(selection: $tab) {
+            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag(Tab.general)
+            EnginesSettings().tabItem { Label("AI & Remove", systemImage: "wand.and.rays") }.tag(Tab.engines)
         }
         .frame(width: 580, height: 720)
+    }
+}
+
+/// Lightroom Classic's Preferences ▸ General: Import Options.
+private struct GeneralSettings: View {
+    @State private var separateJPEGs = LibraryPreferences.separateJPEGs
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Treat JPEG files next to raw files as separate photos", isOn: $separateJPEGs).toggleStyle(.checkbox)
+                    .onChange(of: separateJPEGs) { _, on in LibraryPreferences.separateJPEGs = on }
+            } header: { Text("Import Options") } footer: {
+                Text("Off: a JPEG with the same name as a raw file is that photo's sidecar, shown as one photo (“DSC09305.ARW + JPG”) and copied with it. On: the JPEG is a photo of its own. Applies to folders opened and photos imported from now on.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 

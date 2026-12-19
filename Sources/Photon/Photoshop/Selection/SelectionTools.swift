@@ -67,13 +67,16 @@ extension DocumentModel {
 }
 
 extension PSTool {
-    var isSelectionTool: Bool { [.rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .magicWand, .quickSelection, .objectSelection].contains(self) }
+    var isSelectionTool: Bool {
+        [.rectMarquee, .ellipseMarquee, .singleRowMarquee, .singleColumnMarquee, .lasso, .polygonLasso, .magneticLasso,
+         .magicWand, .quickSelection, .objectSelection].contains(self)
+    }
 }
 
 // MARK: - Shared gesture bits
 
 /// Moving the selection outline by dragging inside it (no modifiers, New mode).
-@MainActor private struct OutlineDrag {
+@MainActor struct OutlineDrag {
     var start: CGPoint
     static func begins(_ e: CanvasEvent, doc: DocumentModel) -> Bool {
         let mods = e.modifiers.intersection([.shift, .option, .command])
@@ -112,7 +115,7 @@ extension PSTool {
 }
 
 /// A click without a drag in New mode drops the selection, as in Photoshop.
-@MainActor private func clickDeselects(op: SelectionOp, doc: DocumentModel) {
+@MainActor func clickDeselects(op: SelectionOp, doc: DocumentModel) {
     if op == .replace { doc.deselect() }
 }
 

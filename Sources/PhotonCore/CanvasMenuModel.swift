@@ -136,6 +136,8 @@ public struct CanvasMenuState: Sendable {
     public var canLastFilter = false
     public var canSelectAndMask = true
     public var canContentAwareFill = false
+    /// Edit ▸ Fade… is available (right after a filter, stroke, fill or adjustment).
+    public var canFade = false
 
     /// The Type tool on a text layer (being edited, or the active layer).
     public var type: TypeState?
@@ -231,11 +233,13 @@ public enum CanvasMenuModel {
                 item("layer.newDialog", "New Layer…"),
                 sep,
                 item("edit.freeTransform", "Free Transform", enabled: s.canTransform),
+                item("select.transformSelection", "Transform Selection"),
                 sep,
                 item("edit.fill", "Fill…", enabled: s.hasLayer),
                 item("selection.stroke", "Stroke…", enabled: s.hasLayer),
                 sep,
                 item("filter.last", "Last Filter", enabled: s.canLastFilter),
+                item("edit.fade", "Fade…", enabled: s.canFade),
                 sep,
                 item("selection.contentAwareFill", "Content-Aware Fill…", enabled: s.canContentAwareFill),
             ]
@@ -252,6 +256,7 @@ public enum CanvasMenuModel {
             item("edit.fill", "Fill…", enabled: s.hasLayer),
             sep,
             item("filter.last", "Last Filter", enabled: s.canLastFilter),
+            item("edit.fade", "Fade…", enabled: s.canFade),
         ]
     }
 

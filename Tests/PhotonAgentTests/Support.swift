@@ -14,6 +14,7 @@ enum Sandbox {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("photon-agent-subject-\(UUID().uuidString)", isDirectory: true)
         SubjectMaskStore.folder = tmp.appendingPathComponent("masks")        // never the user's kept subjects
         SubjectModel.folder = tmp.appendingPathComponent("models")           // nor their installed model
+        setenv("PHOTON_LIBRARY_DIR", tmp.appendingPathComponent("library").path, 1)   // nor their sort and User Order
         Operations.presetStore = PresetStore(folder: FileManager.default.temporaryDirectory
             .appendingPathComponent("photon-agent-presets-\(UUID().uuidString)", isDirectory: true))   // never the user's presets
         CustomShapeLibrary.shared = CustomShapeLibrary(folder: tmp.appendingPathComponent("shapes"))   // never the user's custom shapes

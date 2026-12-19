@@ -71,6 +71,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌘[ / ⌘] | Rotate left / right |
 | ⇧⌘I | Import |
 | Delete | Remove photo |
+| Photo drag (Grid / filmstrip) | Custom order: the sort becomes User Order |
 
 ### Develop
 | Keys | Action |
@@ -79,10 +80,14 @@ Keys in Photos never fire in Compose, and vice versa.
 | Y | Before/after left-right |
 | ⌥Y | Before/after top-bottom |
 | ⇧Y | Before/after split screen |
+| ⌥⇧⌘← / ⌥⇧⌘→ | Copy After's settings to Before / Before's to After |
+| ⌥⇧⌘↑ | Swap Before and After settings |
 | J | Clipping indicators |
 | ⌥-drag slider | Clipping preview (Exposure, Whites, Blacks, sharpening, masking) |
 | Double-click slider name | Reset slider |
 | ⇧-double-click slider | Auto value (Whites/Blacks) |
+| Tab / ⇧Tab (after clicking a value) | Type into the next / previous slider's value |
+| ↑ / ↓ (after clicking a value) | Step the value (⇧ for ten steps) |
 | . / , | Next / previous Basic slider |
 | = / − (⇧ for larger) | Increase / decrease the selected slider |
 | V | Convert to black and white |
@@ -106,6 +111,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⇧T | Guided Upright |
 | Q | Remove / spot healing |
 | H | Hide/show spot pins |
+| Pin click / drag (masking) | Select that mask / move it (right-click: Duplicate, Invert, Delete…) |
 | ⇧W | Masking panel |
 | K | Brush mask |
 | M | Linear gradient mask |
@@ -173,7 +179,13 @@ Keys in Photos never fire in Compose, and vice versa.
 | Space while dragging | Move a marquee or shape while drawing it |
 | ⇧-drag (painting tools) | Paint a horizontal or vertical line |
 | ⌘-click / ⌥-click (Hand tool) | Zoom in / out |
-| Hold ⌘ | Temporary Move tool from the painting tools, gradient and paint bucket (⌘⌥ drags a copy) |
+| Hold ⌘ | Temporary Move tool from the painting tools, gradient and paint bucket (⌘⌥ drags a copy); from the selection tools it moves the selected pixels |
+| No key (M group) | Single Row / Single Column Marquee (click: a 1-pixel line across the canvas) |
+| [ / ] (Magnetic Lasso) | Width −1 / +1 (Caps Lock shows it) |
+| Delete / Return / Esc (Magnetic Lasso) | Remove the last fastening point / close the outline / cancel |
+| No key (Blur group) | Blur / Sharpen / Smudge |
+| ⌥ (Blur / Sharpen / Smudge) | Blur ↔ Sharpen for the stroke; Smudge: Finger Painting |
+| ⌥-click (Mixer Brush) | Load paint from the canvas |
 
 ### File
 | Keys | Action |
@@ -197,6 +209,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌘Z | Undo |
 | ⇧⌘Z | Redo |
 | ⌥⌘Z | Toggle last state |
+| ⇧⌘F | Fade |
 | ⌘X / ⌘C / ⌘V | Cut / copy / paste |
 | ⇧⌘C | Copy merged |
 | ⇧⌘V | Paste in place |

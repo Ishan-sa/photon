@@ -44,6 +44,13 @@ struct LibraryGrid: View {
                                     model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
                                 })
                                 .lrContextMenu { LRContextMenu.photo(model, item, place: .grid) }
+                                // drag to put photos in your own order (Lightroom's Custom Order)
+                                .draggable(item.id)
+                                .dropDestination(for: URL.self) { urls, _ in
+                                    guard let u = urls.first else { return false }
+                                    model.moveInUserOrder(u, before: item.id)
+                                    return true
+                                }
                         }
                     }
                     .padding(10)
@@ -231,6 +238,7 @@ private struct GridToolbar: View {
                 Label("Quick Collection", systemImage: "circle.fill").font(.caption).foregroundStyle(.secondary)
                     .help("⌘B goes back to every photo")
             }
+            SortMenu(model: model)
             Spacer()
             Text(status).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
             HStack(spacing: 6) {
@@ -253,5 +261,38 @@ private struct GridToolbar: View {
         Button(action: action) { Image(systemName: symbol) }
             .help(help)
             .background(on ? Color.accentColor.opacity(0.4) : .clear, in: RoundedRectangle(cornerRadius: 4))
+    }
+}
+
+/// The Grid toolbar's "Sort:" (Lightroom's View ▸ Sort), with the A–Z / Z–A direction.
+struct SortMenu: View {
+    @Bindable var model: LibraryModel
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Sort:").font(.caption).foregroundStyle(.secondary)
+            Menu(model.librarySort.criterion.label) { SortMenuItems(model: model) }
+                .menuStyle(.borderlessButton).controlSize(.small).fixedSize()
+            Button { model.setSort(ascending: !model.librarySort.ascending) } label: {
+                Text(model.librarySort.ascending ? "A–Z" : "Z–A").font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .help("Sort direction: ascending or descending")
+        }
+        .help("Sort the photos; drag them in the Grid or filmstrip for your own order (User Order)")
+    }
+}
+
+/// View ▸ Sort's items.
+struct SortMenuItems: View {
+    @Bindable var model: LibraryModel
+
+    var body: some View {
+        ForEach(LibrarySortCriterion.allCases, id: \.self) { c in
+            Button((model.librarySort.criterion == c ? "✓ " : "") + c.label) { model.setSort(c) }
+        }
+        Divider()
+        Button((model.librarySort.ascending ? "✓ " : "") + "Ascending") { model.setSort(ascending: true) }
+        Button((!model.librarySort.ascending ? "✓ " : "") + "Descending") { model.setSort(ascending: false) }
     }
 }

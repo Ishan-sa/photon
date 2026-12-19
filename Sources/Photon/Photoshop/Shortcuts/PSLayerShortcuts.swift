@@ -122,6 +122,7 @@ extension DocumentModel {
             newID = DocumentLayerOps.insertNew(l, active: active.id, in: &d)
         }
         guard let newID else { return }
+        FadeCommand.imageAdjustments[id] = newID          // Edit ▸ Fade can fade it, as Photoshop fades an adjustment
         select([newID])
         targetsMask = true
         TypeMenuActions.showPanel(PanelID.properties)

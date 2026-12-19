@@ -19,7 +19,7 @@ enum ImportTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_import", command: "import",
-             summary: "Lightroom's Import. Without `to`, lists the photos in the source (folders and/or photo files) as Photon would import them: RAW+JPEG pairs as one photo, the RAW being the one edited. With `to`, copies them there (never moving or changing the source, never replacing a file at the destination: a taken name gets -2, -3…). Only the RAW of a pair is copied unless with_jpeg. A file with the same name and size already at the destination is a suspected duplicate and is skipped unless allow_duplicates. Returns the copied photos' paths, ready for the other tools.",
+             summary: "Lightroom's Import. Without `to`, lists the photos in the source (folders and/or photo files) as Photon would import them: RAW+JPEG pairs as one photo, the RAW being the one edited. With `to`, copies them there (never moving or changing the source, never replacing a file at the destination: a taken name gets -2, -3…). Only the RAW of a pair is copied unless with_jpeg. Each photo's sidecars (.xmp, .THM, .WAV) are copied with it under its new name; develop settings, ratings, labels and keywords in an .xmp are read when the photo is opened. A JPEG with a RAW's name is that RAW's sidecar unless separate_jpegs (or the app's Settings ▸ General preference) makes it a photo of its own. A file with the same name and size already at the destination is a suspected duplicate and is skipped unless allow_duplicates. Returns the copied photos' paths, ready for the other tools.",
              properties: [
                 "source": prop(["array", "string"], "Folders and/or photo files to import from (an SD card's DCIM folder, say). Choosing a pair's JPEG imports the pair.", ["items": ["type": "string"]]),
                 "to": prop("string", "Destination folder to copy into (made if missing). Without it nothing is copied: the photos are listed."),
@@ -28,6 +28,7 @@ enum ImportTools {
                 "by_date": prop("boolean", "Copy into yyyy/yyyy-mm-dd folders by capture date (the file's date when there's no EXIF date)."),
                 "with_jpeg": prop("boolean", "Also copy each RAW's JPEG partner next to it (default: the RAW only)."),
                 "allow_duplicates": prop("boolean", "Copy suspected duplicates too, under a free name."),
+                "separate_jpegs": prop("boolean", "Treat JPEG files next to raw files as separate photos (default: the app's Settings ▸ General preference, off unless changed)."),
                 "dry_run": prop("boolean", "Show where each photo would go without copying anything."),
                 "sort": prop("string", "Order: captureTime (default) or name.", ["enum": ["captureTime", "name"]]),
              ],
@@ -40,7 +41,8 @@ enum ImportTools {
         let sortName = try a.optString("sort") ?? "captureTime"
         guard let sort = ImportSort(rawValue: sortName) else { throw AgentError.badArgument("The sort is captureTime or name, not “\(sortName)”.") }
         var list: [ImportCandidate]
-        do { list = try PhotoImporter.candidates(in: sources, includeSubfolders: try a.bool("subfolders")) }
+        let separate = a.has("separate_jpegs") ? try a.bool("separate_jpegs") : LibraryPreferences.separateJPEGs
+        do { list = try PhotoImporter.candidates(in: sources, includeSubfolders: try a.bool("subfolders"), separateJPEGs: separate) }
         catch { throw AgentError.notFound(error.localizedDescription) }
         let only = try a.strings("only").flatMap { $0.split(separator: ",").map(String.init) }
         if !only.isEmpty {
@@ -68,6 +70,7 @@ enum ImportTools {
                                "copies": .array(plan.copies.map { s in
                                    var o: [String: JSON] = ["photo": .string(s.candidate.master.path), "to": .string(s.target.path)]
                                    if let p = s.partnerTarget, let c = s.candidate.companion { o["partner"] = .string(c.path); o["partnerTo"] = .string(p.path) }
+                                   if !s.sidecarTargets.isEmpty { o["sidecarsTo"] = .array(s.sidecarTargets.map { .string($0.path) }) }
                                    return .object(o)
                                }),
                                "duplicates": .array(dupes)])
@@ -76,6 +79,7 @@ enum ImportTools {
         return ToolOutput(["destination": .string(dest.path), "count": .number(Double(r.imported.count)),
                            "imported": .array(r.imported.map { .string($0.path) }),
                            "partners": .array(r.partners.map { .string($0.path) }),
+                           "sidecars": .array(r.sidecars.map { .string($0.path) }),
                            "duplicates": .array(dupes),
                            "failed": .array(r.failures.map { .object(["photo": .string($0.source.path), "error": .string($0.reason)]) })])
     }
@@ -85,6 +89,7 @@ enum ImportTools {
                                  "bytes": .number(Double(c.size)), "date": .string(ISO8601DateFormatter().string(from: c.date)),
                                  "dateFrom": .string(c.captureDate != nil ? "exif" : "file")]
         if let p = c.companion { o["partner"] = .string(p.path) }
+        if !c.sidecars.isEmpty { o["sidecars"] = .array(c.sidecars.map { .string($0.path) }) }
         return .object(o)
     }
 }

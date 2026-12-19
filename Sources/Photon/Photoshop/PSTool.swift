@@ -7,7 +7,11 @@ import SwiftUI
 enum PSTool: String, CaseIterable, Identifiable, Codable {
     case move, artboard
     case rectMarquee, ellipseMarquee
+    /// 1-px selections across the canvas (no key, as in Photoshop): Selection/SingleLineMarquee.swift.
+    case singleRowMarquee, singleColumnMarquee
     case lasso, polygonLasso
+    /// Edge-snapping lasso (Selection/MagneticLasso.swift, PhotonCore MagneticLasso).
+    case magneticLasso
     case objectSelection, quickSelection, magicWand
     case crop
     case eyedropper
@@ -17,11 +21,15 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     /// Photoshop's Patch, Content-Aware Move and Red Eye (content-aware agent, ContentAware/).
     case patch, contentAwareMove, redEye
     case brush, pencil
+    /// Photoshop's Mixer Brush (B group): Paint/MixerBrushTool.swift.
+    case mixerBrush
     case cloneStamp
     /// Paints a History state or snapshot back (Photoshop/History/HistoryBrushTool.swift).
     case historyBrush
     case eraser
     case gradient, paintBucket
+    /// Photoshop's Blur / Sharpen / Smudge group (no key): Paint/FocusTools.swift.
+    case blur, sharpen, smudge
     /// Photoshop's O group, non-destructive here (Shortcuts/PSDodgeBurnTools.swift).
     case dodge, burn, sponge
     case pen, freeformPen, addAnchor, deleteAnchor, convertPoint
@@ -38,17 +46,18 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     /// The tool-bar column, top to bottom; each inner array is one flyout group.
     static let groups: [[PSTool]] = [
         [.move],
-        [.rectMarquee, .ellipseMarquee],
-        [.lasso, .polygonLasso],
+        [.rectMarquee, .ellipseMarquee, .singleRowMarquee, .singleColumnMarquee],
+        [.lasso, .polygonLasso, .magneticLasso],
         [.objectSelection, .quickSelection, .magicWand],
         [.crop],
         [.eyedropper, .colorSampler],
         [.spotHealing, .healing, .patch, .contentAwareMove, .redEye, .remove],
-        [.brush, .pencil],
+        [.brush, .pencil, .mixerBrush],
         [.cloneStamp],
         [.historyBrush],
         [.eraser],
         [.gradient, .paintBucket],
+        [.blur, .sharpen, .smudge],
         [.dodge, .burn, .sponge],
         [.pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint],
         [.type, .verticalType],
@@ -66,8 +75,11 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .artboard: "Artboard Tool"
         case .rectMarquee: "Rectangular Marquee Tool"
         case .ellipseMarquee: "Elliptical Marquee Tool"
+        case .singleRowMarquee: "Single Row Marquee Tool"
+        case .singleColumnMarquee: "Single Column Marquee Tool"
         case .lasso: "Lasso Tool"
         case .polygonLasso: "Polygonal Lasso Tool"
+        case .magneticLasso: "Magnetic Lasso Tool"
         case .objectSelection: "Object Selection Tool"
         case .quickSelection: "Quick Selection Tool"
         case .magicWand: "Magic Wand Tool"
@@ -83,10 +95,14 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .redEye: "Red Eye Tool"
         case .brush: "Brush Tool"
         case .pencil: "Pencil Tool"
+        case .mixerBrush: "Mixer Brush Tool"
         case .cloneStamp: "Clone Stamp Tool"
         case .eraser: "Eraser Tool"
         case .gradient: "Gradient Tool"
         case .paintBucket: "Paint Bucket Tool"
+        case .blur: "Blur Tool"
+        case .sharpen: "Sharpen Tool"
+        case .smudge: "Smudge Tool"
         case .dodge: "Dodge Tool"
         case .burn: "Burn Tool"
         case .sponge: "Sponge Tool"
@@ -116,16 +132,18 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .move, .artboard: "v"
         case .rectMarquee, .ellipseMarquee: "m"
-        case .lasso, .polygonLasso: "l"
+        case .singleRowMarquee, .singleColumnMarquee: nil
+        case .lasso, .polygonLasso, .magneticLasso: "l"
         case .objectSelection, .quickSelection, .magicWand: "w"
         case .crop: "c"
         case .eyedropper, .colorSampler: "i"
         case .historyBrush: "y"
         case .spotHealing, .healing, .remove, .patch, .contentAwareMove, .redEye: "j"
-        case .brush, .pencil: "b"
+        case .brush, .pencil, .mixerBrush: "b"
         case .cloneStamp: "s"
         case .eraser: "e"
         case .gradient, .paintBucket: "g"
+        case .blur, .sharpen, .smudge: nil
         case .dodge, .burn, .sponge: "o"
         case .pen, .freeformPen: "p"
         case .addAnchor, .deleteAnchor, .convertPoint: nil
@@ -144,8 +162,11 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .artboard: "rectangle.on.rectangle"
         case .rectMarquee: "rectangle.dashed"
         case .ellipseMarquee: "circle.dashed"
+        case .singleRowMarquee: "rectangle.split.1x2"
+        case .singleColumnMarquee: "rectangle.split.2x1"
         case .lasso: "lasso"
         case .polygonLasso: "skew"
+        case .magneticLasso: "lasso.and.sparkles"
         case .objectSelection: "square.dashed.inset.filled"
         case .quickSelection: "paintbrush.pointed"
         case .magicWand: "wand.and.stars"
@@ -161,10 +182,14 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .redEye: "eye"
         case .brush: "paintbrush"
         case .pencil: "pencil"
+        case .mixerBrush: "paintpalette"
         case .cloneStamp: "seal"
         case .eraser: "eraser"
         case .gradient: "square.bottomhalf.filled"
         case .paintBucket: "drop"
+        case .blur: "drop.fill"
+        case .sharpen: "triangle"
+        case .smudge: "hand.point.up.left"
         case .dodge: "sun.max.circle"
         case .burn: "flame"
         case .sponge: "drop.halffull"
@@ -196,6 +221,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .gradient, .hand, .rotateView, .zoom, .objectSelection: 1
         case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .quickSelection, .magicWand,
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
+        case .singleRowMarquee, .singleColumnMarquee, .magneticLasso, .mixerBrush, .blur, .sharpen, .smudge: 3
         case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .type, .verticalType, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
         case .artboard: 4
         }

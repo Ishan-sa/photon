@@ -13,20 +13,20 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 193 — works 102, fixed 14, new feature 76, not applicable 1
+Rows: 200 — works 100, fixed 14, new feature 85, not applicable 1
 
 ## Tools
 
 | Keys | Action | Status | Notes |
 |---|---|---|---|
 | V | Move Tool | works | Artboard ships with the artboards feature; until then V is Move. |
-| M | Rectangular / Elliptical Marquee | works |  |
-| L | Lasso / Polygonal Lasso | works | Photon has no Magnetic Lasso; ⇧L cycles the two it has. |
+| M | Rectangular / Elliptical Marquee | works | ⇧M cycles the two; Single Row / Single Column Marquee share the group without a key, as in Photoshop. |
+| L | Lasso / Polygonal Lasso / Magnetic Lasso | new feature | The Magnetic Lasso is new: it snaps to the composite's edges (Width, Contrast, Frequency, tablet pressure). ⇧L cycles all three. |
 | W | Object Selection / Quick Selection / Magic Wand | works |  |
 | C | Crop Tool | works | Perspective Crop and Slice don't exist in Photon. |
 | I | Eyedropper / Color Sampler | works | ⇧I cycles to the Color Sampler (up to 10 samplers, read out in the Info panel). Ruler and Note don't exist in Photon. |
 | J | Spot Healing / Healing / Patch / Content-Aware Move / Red Eye / Remove | new feature | Patch, Content-Aware Move and Red Eye are new (Patch and Red Eye land on the Retouch layer, Content-Aware Move on a new layer); ⇧J cycles all six. |
-| B | Brush / Pencil | works | Color Replacement and Mixer Brush don't exist. |
+| B | Brush / Pencil / Mixer Brush | new feature | The Mixer Brush is new (Wet, Load, Mix, Flow, load / clean after each stroke). Color Replacement doesn't exist. |
 | S | Clone Stamp Tool | works | Pattern Stamp doesn't exist. |
 | Y | History Brush | new feature | Paints the History panel's source state or snapshot back, non-destructively: strokes on a pixel layer draw its earlier pixels; on other layers a History Brush layer paints the old composite. Art History Brush doesn't exist. |
 | E | Eraser Tool | works | Background and Magic Eraser don't exist. |
@@ -54,7 +54,13 @@ Rows: 193 — works 102, fixed 14, new feature 76, not applicable 1
 | Space while dragging | Move a marquee or shape while drawing it | new feature |  |
 | ⇧-drag (painting tools) | Paint a horizontal or vertical line | new feature | The axis the drag sets off along; ⇧-click still draws a straight line from the last point. |
 | ⌘-click / ⌥-click (Hand tool) | Zoom from the Hand tool | new feature | Zoom in / out; drag to scrub. |
-| Hold ⌘ | Temporary Move Tool | new feature | With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy). |
+| Hold ⌘ | Temporary Move Tool | new feature | With the painting and retouching tools, the gradient and the paint bucket: hold ⌘ and drag to move the layer (⌘⌥ drags a copy). With the selection tools: ⌘-drag inside the selection moves the selected pixels (⌘⌥ copies them). |
+| No key (M group) | Single Row / Single Column Marquee | new feature | Click: a 1-pixel row or column across the canvas; ⇧ adds, ⌥ subtracts, ⇧⌥ intersects. Feather doesn't apply. |
+| [ / ] (Magnetic Lasso) | Magnetic Lasso: Width −1 / +1 | new feature | Caps Lock shows the Width as the cursor. |
+| Delete / Return / Esc (Magnetic Lasso) | Magnetic Lasso: remove last point / close / cancel | new feature | Double-click or clicking the start also closes; ⌥-Return / ⌥-double-click closes with a straight segment. ⌥-drag draws freehand, ⌥-click straight segments. |
+| No key (Blur group) | Blur / Sharpen / Smudge | new feature | Their own group under the Gradient, without a key as in Photoshop. Each stroke is kept as one stroke in a pixel layer (a new one above anything that isn't pixels). |
+| ⌥ (Blur / Sharpen / Smudge) | Blur ↔ Sharpen / Smudge's Finger Painting | new feature |  |
+| ⌥-click (Mixer Brush) | Mixer Brush: load paint from the canvas | new feature | Load Solid Colors Only (the load swatch's menu) loads the average colour. |
 
 ## File
 
@@ -79,6 +85,7 @@ Rows: 193 — works 102, fixed 14, new feature 76, not applicable 1
 |---|---|---|---|
 | ⌘Z | Undo | works |  |
 | ⇧⌘Z | Redo | works |  |
+| ⇧⌘F | Fade… | new feature | Right after a filter, a paint stroke, a fill or an Image ▸ Adjustments command: Opacity and Mode for it over what was there before. Photon keeps the fade on the stroke or fill, the filter's Blending Options or the adjustment layer, so it stays editable. |
 | ⌥⌘Z | Toggle Last State | fixed | Was a second Undo; now undoes the last step, and pressed again redoes it. |
 | ⌘X / ⌘C / ⌘V | Cut / Copy / Paste | new feature | Copies the selected pixels of the active layer, then hides them through the layer's mask (non-destructive). The active layer inside the selection's bounds (the whole canvas without one), as a PNG on the pasteboard. A new layer, centred on the view (images and photo files). |
 | ⇧⌘C | Copy Merged | new feature | Like Copy, from the visible composite. |

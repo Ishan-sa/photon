@@ -175,4 +175,104 @@ import UniformTypeIdentifiers
         // Add (no destination) plans nothing
         #expect(PhotoImporter.plan(list, options: ImportOptions()).copies.isEmpty)
     }
+
+    // MARK: Sidecars and the RAW+JPEG preference
+
+    private func xmp(_ folder: URL, _ name: String, _ attrs: String) {
+        let text = """
+        <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" \(attrs)/>
+        </rdf:RDF></x:xmpmeta>
+        """
+        FileManager.default.createFile(atPath: folder.appendingPathComponent(name).path, contents: Data(text.utf8))
+    }
+
+    @Test func sidecarsAreCopiedWithTheirPhotoUnderItsNewName() throws {
+        let c = dir("-card"), dest = dir("-dest")
+        raw(c, "DSC1.ARW"); jpeg(c, "DSC1.JPG")
+        xmp(c, "DSC1.xmp", "xmp:Rating=\"3\"")
+        FileManager.default.createFile(atPath: c.appendingPathComponent("DSC1.THM").path, contents: Data([1, 2]))
+        FileManager.default.createFile(atPath: c.appendingPathComponent("DSC1.WAV").path, contents: Data([3]))
+        jpeg(c, "IMG2.JPG"); xmp(c, "IMG2.JPG.xmp", "xmp:Rating=\"1\"")
+        let before = fingerprint(c)
+        let list = try PhotoImporter.candidates(in: [c], separateJPEGs: false)
+        let pair = try #require(list.first { $0.name == "DSC1.ARW" })
+        #expect(pair.sidecars.map(\.lastPathComponent) == ["DSC1.THM", "DSC1.WAV", "DSC1.xmp"])
+        #expect(list.first { $0.name == "IMG2.JPG" }?.sidecars.map(\.lastPathComponent) == ["IMG2.JPG.xmp"])
+        // a taken name moves the photo and its sidecars to a free one together
+        FileManager.default.createFile(atPath: dest.appendingPathComponent("DSC1.xmp").path, contents: Data([9]))
+        let r = PhotoImporter.copy(list, options: ImportOptions(destination: dest, withPartner: true))
+        #expect(r.failures.isEmpty)
+        #expect(names(dest) == ["DSC1-2.ARW", "DSC1-2.JPG", "DSC1-2.THM", "DSC1-2.WAV", "DSC1-2.xmp", "DSC1.xmp", "IMG2.JPG", "IMG2.JPG.xmp"])
+        #expect(Set(r.sidecars.map(\.lastPathComponent)) == ["DSC1-2.THM", "DSC1-2.WAV", "DSC1-2.xmp", "IMG2.JPG.xmp"])
+        #expect(fingerprint(c) == before)
+        // the copied .xmp still reads as the photo's
+        #expect(LibraryMetadataXMP.read(dest.appendingPathComponent("DSC1-2.ARW"))?.rating == 3)
+    }
+
+    @Test func treatingJPEGsAsSeparatePhotos() throws {
+        let c = dir("-card")
+        raw(c, "DSC1.ARW"); jpeg(c, "DSC1.JPG"); xmp(c, "DSC1.xmp", "xmp:Rating=\"2\"")
+        let paired = try PhotoImporter.candidates(in: [c], separateJPEGs: false)
+        #expect(paired.map(\.name) == ["DSC1.ARW"] && paired[0].companion?.lastPathComponent == "DSC1.JPG")
+        #expect(PhotoItem(master: paired[0].master, companion: paired[0].companion).fileNameWithPartner == "DSC1.ARW + JPG")
+        let separate = try PhotoImporter.candidates(in: [c], separateJPEGs: true)
+        #expect(Set(separate.map(\.name)) == ["DSC1.ARW", "DSC1.JPG"])
+        #expect(separate.allSatisfy { $0.companion == nil })
+        // the .xmp belongs to the RAW, not to the JPEG beside it
+        #expect(separate.first { $0.name == "DSC1.ARW" }?.sidecars.count == 1)
+        #expect(separate.first { $0.name == "DSC1.JPG" }?.sidecars.isEmpty == true)
+        #expect(try PhotoScanner.scan(c, separateJPEGs: true).count == 2)
+        #expect(try PhotoScanner.scan(c, separateJPEGs: false).count == 1)
+    }
+
+    /// A JPEG imported later for a RAW already in the library becomes its partner (no second photo)
+    /// unless JPEGs are treated as separate photos.
+    @Test func aLaterJPEGJoinsItsRAW() throws {
+        let card1 = dir("-raw"), card2 = dir("-jpeg"), lib = dir("-lib")
+        raw(card1, "DSC7.ARW"); jpeg(card2, "DSC7.JPG")
+        _ = PhotoImporter.copy(try PhotoImporter.candidates(in: [card1]), options: ImportOptions(destination: lib))
+        let later = try PhotoImporter.candidates(in: [card2], separateJPEGs: false)
+        let r = PhotoImporter.copy(later, options: ImportOptions(destination: lib))
+        #expect(r.imported.map(\.lastPathComponent) == ["DSC7.JPG"])
+        let items = try PhotoScanner.scan(lib, separateJPEGs: false)
+        #expect(items.count == 1 && items[0].isRAW && items[0].companion?.lastPathComponent == "DSC7.JPG")
+        #expect(try PhotoScanner.scan(lib, separateJPEGs: true).count == 2)
+    }
+
+    @Test func developSettingsAreReadFromXMP() throws {
+        let c = dir("-xmp")
+        raw(c, "DSC5.ARW")
+        xmp(c, "DSC5.xmp", """
+        crs:Exposure2012="+0.75" crs:Contrast2012="-12" crs:Highlights2012="-40" crs:Shadows2012="+35" \
+        crs:Vibrance="+20" crs:Clarity2012="+10" crs:WhiteBalance="Custom" crs:Temperature="5600" crs:Tint="+8" \
+        crs:ConvertToGrayscale="False" crs:HueAdjustmentOrange="-5" crs:SaturationAdjustmentBlue="-30" crs:Sharpness="40" \
+        crs:PostCropVignetteAmount="-15" crs:HasCrop="True" crs:CropLeft="0.1" crs:CropTop="0.2" crs:CropRight="0.9" crs:CropBottom="0.8" crs:CropAngle="0" \
+        xmp:Rating="4"
+        """)
+        let e = try #require(XMPDevelop.settings(for: c.appendingPathComponent("DSC5.ARW")))
+        #expect(e.light.exposure == 0.75 && e.light.contrast == -12 && e.light.highlights == -40 && e.light.shadows == 35)
+        #expect(e.light.vibrance == 20 && e.light.clarity == 10)
+        #expect(e.light.whiteBalance.kelvin == 5600 && e.light.whiteBalance.tint == 8)
+        #expect(e.hsl.hue[1] == -5 && e.hsl.saturation[5] == -30 && e.detail.sharpenAmount == 40 && e.effects.vignetteAmount == -15)
+        #expect(abs(e.crop.x - 0.1) < 1e-9 && abs(e.crop.w - 0.8) < 1e-9 && abs(e.crop.y - 0.2) < 1e-9 && abs(e.crop.h - 0.6) < 1e-9)
+        // Photon's own edits win; a photo with only a rating in its XMP has no develop settings
+        let photo = c.appendingPathComponent("DSC5.ARW")
+        #expect(try Sidecar.loadOrXMP(for: photo)?.light.exposure == 0.75)
+        // rating it in Photon keeps those settings
+        try Sidecar.saveMetadata(LibraryMetadata(rating: 2), for: photo)
+        #expect(try Sidecar.load(for: photo)?.light.exposure == 0.75)
+        var mine = EditSettings(); mine.light.exposure = -1
+        try Sidecar.save(mine, for: photo)
+        #expect(try Sidecar.loadOrXMP(for: photo)?.light.exposure == -1)
+        raw(c, "DSC6.ARW"); xmp(c, "DSC6.xmp", "xmp:Rating=\"2\"")
+        #expect(XMPDevelop.settings(for: c.appendingPathComponent("DSC6.ARW")) == nil)
+        // a JPEG's temperature and tint are relative
+        let j = try #require(XMPDevelop.settings(xmp: Data("""
+        <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:WhiteBalance="Custom" crs:Temperature="+12" crs:Tint="-4"/>
+        </rdf:RDF></x:xmpmeta>
+        """.utf8), isRAW: false))
+        #expect(j.light.temperature == 12 && j.light.tint == -4 && j.light.whiteBalance.kelvin == nil)
+    }
 }

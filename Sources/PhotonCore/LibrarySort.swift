@@ -1,0 +1,160 @@
+import CryptoKit
+import Foundation
+
+/// Lightroom's View ▸ Sort: the order the Grid and the filmstrip show photos in, with
+/// User Order (Lightroom's Custom Order) set by dragging photos in the Grid or filmstrip.
+public enum LibrarySortCriterion: String, CaseIterable, Codable, Sendable {
+    case captureTime, userOrder, rating, pick, labelText, labelColor, fileName, fileExtension, fileType
+
+    /// The name in Lightroom's View ▸ Sort menu.
+    public var label: String {
+        switch self {
+        case .captureTime: "Capture Time"
+        case .userOrder: "User Order"
+        case .rating: "Rating"
+        case .pick: "Pick"
+        case .labelText: "Label Text"
+        case .labelColor: "Label Color"
+        case .fileName: "File Name"
+        case .fileExtension: "File Extension"
+        case .fileType: "File Type"
+        }
+    }
+}
+
+/// A sort: what by, and which way.
+public struct LibrarySort: Codable, Equatable, Sendable {
+    public var criterion: LibrarySortCriterion
+    public var ascending: Bool
+    public init(_ criterion: LibrarySortCriterion = .fileName, ascending: Bool = true) {
+        self.criterion = criterion; self.ascending = ascending
+    }
+
+    /// What the sort needs to know about a photo.
+    public struct Entry: Sendable {
+        public var id: URL
+        public var master: URL
+        public var copyIndex: Int?
+        public var captureDate: Date?
+        public var metadata: LibraryMetadata
+        public init(id: URL, master: URL, copyIndex: Int? = nil, captureDate: Date? = nil, metadata: LibraryMetadata = LibraryMetadata()) {
+            self.id = id; self.master = master; self.copyIndex = copyIndex; self.captureDate = captureDate; self.metadata = metadata
+        }
+    }
+
+    /// The entries in this order. Ties fall back to the file name (a virtual copy after its photo);
+    /// User Order puts photos in `userOrder` (ids) first, in that order, then the rest by name.
+    public func sorted(_ list: [Entry], userOrder: [URL] = []) -> [Entry] {
+        let rank = Dictionary(userOrder.enumerated().map { ($1.standardizedFileURL.path, $0) }, uniquingKeysWith: { a, _ in a })
+        func byName(_ a: Entry, _ b: Entry) -> Bool {
+            let c = a.master.lastPathComponent.localizedStandardCompare(b.master.lastPathComponent)
+            if c != .orderedSame { return c == .orderedAscending }
+            if a.master.path != b.master.path { return a.master.path < b.master.path }
+            return (a.copyIndex ?? 0) < (b.copyIndex ?? 0)
+        }
+        /// -1, 0, 1 by this criterion alone.
+        func compare(_ a: Entry, _ b: Entry) -> Int {
+            func cmp<T: Comparable>(_ x: T, _ y: T) -> Int { x < y ? -1 : x > y ? 1 : 0 }
+            switch criterion {
+            case .captureTime:
+                switch (a.captureDate, b.captureDate) {
+                case let (x?, y?): return cmp(x, y)
+                case (nil, _?): return 1
+                case (_?, nil): return -1
+                default: return 0
+                }
+            case .userOrder:
+                let x = rank[a.id.standardizedFileURL.path], y = rank[b.id.standardizedFileURL.path]
+                switch (x, y) {
+                case let (x?, y?): return cmp(x, y)
+                case (nil, _?): return 1
+                case (_?, nil): return -1
+                default: return 0
+                }
+            case .rating: return cmp(a.metadata.rating, b.metadata.rating)
+            case .pick: return cmp(a.metadata.flag, b.metadata.flag)
+            case .labelText: return cmp(a.metadata.label.xmpValue ?? "", b.metadata.label.xmpValue ?? "")
+            case .labelColor:
+                let order = ColorLabel.allCases
+                return cmp(order.firstIndex(of: a.metadata.label) ?? 0, order.firstIndex(of: b.metadata.label) ?? 0)
+            case .fileName: return 0
+            case .fileExtension: return cmp(a.master.pathExtension.lowercased(), b.master.pathExtension.lowercased())
+            case .fileType:
+                func kind(_ u: URL) -> Int { PhotoScanner.rawExtensions.contains(u.pathExtension.lowercased()) ? 0 : 1 }
+                return cmp(kind(a.master), kind(b.master))
+            }
+        }
+        let up = list.sorted { a, b in
+            let c = compare(a, b)
+            return c != 0 ? c < 0 : byName(a, b)
+        }
+        return ascending ? up : up.reversed()
+    }
+
+    /// User Order after dragging `moving` (ids) to just before `target` (nil: the end), starting from
+    /// the order shown now (`shown`, ids). Photos keep their order among themselves.
+    public static func moving(_ moving: [URL], before target: URL?, in shown: [URL]) -> [URL] {
+        let set = Set(moving.map { $0.standardizedFileURL.path })
+        let moved = shown.filter { set.contains($0.standardizedFileURL.path) }
+        var rest = shown.filter { !set.contains($0.standardizedFileURL.path) }
+        let at = target.flatMap { t in rest.firstIndex { $0.standardizedFileURL.path == t.standardizedFileURL.path } } ?? rest.endIndex
+        rest.insert(contentsOf: moved, at: at)
+        return rest
+    }
+}
+
+/// Where User Order is kept: one list of photos per source (a folder, or a set of photos opened
+/// together), in Photon's library file (`~/Library/Application Support/Photon/Library/user-order.json`;
+/// PHOTON_LIBRARY_DIR moves it). Photo folders are never written to. The app and photon-cli share it.
+public struct LibraryOrderStore: Sendable {
+    public let folder: URL
+
+    public static var defaultFolder: URL {
+        if let d = ProcessInfo.processInfo.environment["PHOTON_LIBRARY_DIR"] { return URL(fileURLWithPath: d, isDirectory: true) }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appending(path: "Photon/Library", directoryHint: .isDirectory)
+    }
+
+    public init(folder: URL = LibraryOrderStore.defaultFolder) { self.folder = folder }
+
+    var file: URL { folder.appending(path: "user-order.json", directoryHint: .notDirectory) }
+
+    /// A folder's key.
+    public static func key(folder: URL) -> String { "folder:" + folder.standardizedFileURL.path }
+    /// A set of photos' key (the same photos give the same key, in any order).
+    public static func key(photos: [URL]) -> String {
+        let joined = photos.map { $0.standardizedFileURL.path }.sorted().joined(separator: "\n")
+        return "photos:" + SHA256.hash(data: Data(joined.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private struct Saved: Codable { var orders: [String: [String]] = [:]; var sorts: [String: LibrarySort] = [:] }
+
+    private func read() -> Saved {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+    }
+
+    private func write(_ s: Saved) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try enc.encode(s).write(to: file, options: .atomic)
+    }
+
+    /// The source's User Order (photo ids), [] when it has none.
+    public func order(_ key: String) -> [URL] { (read().orders[key] ?? []).map { URL(fileURLWithPath: $0) } }
+
+    public func setOrder(_ ids: [URL], for key: String) throws {
+        var s = read()
+        s.orders[key] = ids.isEmpty ? nil : ids.map { $0.standardizedFileURL.path }
+        try write(s)
+    }
+
+    /// The source's sort (Lightroom remembers it per folder / collection); nil when never set.
+    public func sort(_ key: String) -> LibrarySort? { read().sorts[key] }
+
+    public func setSort(_ sort: LibrarySort, for key: String) throws {
+        var s = read()
+        s.sorts[key] = sort
+        try write(s)
+    }
+}

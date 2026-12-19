@@ -23,7 +23,7 @@ struct WorkspaceLayoutTests {
         }
         // Lightroom: filmstrip, no tall tool bar, the tool strip under the histogram, Layers closed
         let lr = develop
-        #expect(lr.left.panels == [P.presets, P.snapshots, P.history])
+        #expect(lr.left.panels == [P.navigator, P.presets, P.snapshots, P.history])
         #expect(Array(lr.right.panels.prefix(2)) == [P.histogram, P.toolStrip])
         #expect(!lr.toolBarVisible && lr.filmstripVisible)
         #expect(lr.placement(of: P.layers) == .closed)
@@ -104,7 +104,7 @@ struct WorkspaceLayoutTests {
         #expect(!l.isShowing(P.snapshots))
         l.show(P.snapshots)
         // back in the left dock, between Presets and History (canonical order)
-        #expect(l.left.panels == [P.presets, P.snapshots, P.history])
+        #expect(l.left.panels == [P.navigator, P.presets, P.snapshots, P.history])
         // toggle closes, toggle again reopens
         l.toggle(P.toneCurve)
         #expect(!l.isOpen(P.toneCurve))

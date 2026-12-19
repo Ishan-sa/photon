@@ -5,7 +5,7 @@ import PhotonCore
 /// photos, and the filtered filmstrip that navigation moves through.
 extension LibraryModel {
     /// The photos the filmstrip shows: all of them, or those the Library Filter lets through.
-    var visibleItems: [PhotoItem] { catalog.visible(items) }
+    var visibleItems: [PhotoItem] { sorted(catalog.visible(items)) }
 
     func metadata(_ id: URL) -> LibraryMetadata { catalog.metadata(id) }
 

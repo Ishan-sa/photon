@@ -6,6 +6,7 @@ enum PanelRegistry {
     static func title(_ id: String) -> String {
         switch id {
         case PanelID.histogram: "Histogram"
+        case PanelID.navigator: "Navigator"
         case PanelID.toolStrip: "Tools"
         case PanelID.layers: "Layers"
         case PanelID.layerProperties: "Layer Properties"
@@ -87,6 +88,7 @@ struct PanelContent: View {
 
     @ViewBuilder private var lightroom: some View {
         switch id {
+        case PanelID.navigator: NavigatorPanel(model: model)
         case PanelID.histogram:
             PanelSection(title: "Histogram") { HistogramPanel(model: model) }
         case PanelID.toolStrip: ToolStripPanel(model: model)

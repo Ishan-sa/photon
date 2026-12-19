@@ -13,9 +13,10 @@ import SwiftUI
     static func family(_ tool: PSTool) -> CanvasMenuState.Tool {
         switch tool {
         case .move: .move
-        case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .objectSelection, .magicWand: .selection
+        case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .objectSelection, .magicWand,
+             .singleRowMarquee, .singleColumnMarquee, .magneticLasso: .selection
         case .quickSelection, .brush, .pencil, .eraser, .cloneStamp, .historyBrush, .spotHealing, .healing, .remove,
-             .dodge, .burn, .sponge: .painting
+             .dodge, .burn, .sponge, .blur, .sharpen, .smudge, .mixerBrush: .painting
         case .type, .verticalType: .type
         case .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint: .pen
         case .pathSelection, .directSelection: .pathSelection
@@ -61,6 +62,7 @@ import SwiftUI
         s.canLastFilter = PSShortcutActions.isEnabled("filter.last")
         s.canSelectAndMask = PSShortcutActions.isEnabled("select.selectAndMask")
         s.canContentAwareFill = doc.selection != nil && !ContentAwareFillWorkspace.isOpen
+        s.canFade = PSShortcutActions.isEnabled("edit.fade")
         if s.tool == .type, let t = text(doc) {
             let first = TypeEditor.shared.currentStyles(doc: doc).first ?? t.runs.first ?? TextRun("")
             s.type = .init(fauxBold: first.fauxBold, fauxItalic: first.fauxItalic, vertical: t.orientation == .vertical,
@@ -132,6 +134,7 @@ import SwiftUI
         case "selection.makeWorkPath": doc.workPathFromSelection()
         case "selection.colorRange": session.sheet = .colorRange
         case "selection.contentAwareFill": ContentAwareFillWorkspace.open(doc)
+        case "select.transformSelection": doc.beginTransformSelection()       // pixels & colour agent
         // type
         case "type.fauxBold":
             let v = !(ed.currentStyles(doc: doc).first?.fauxBold ?? false)

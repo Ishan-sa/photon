@@ -142,6 +142,7 @@ public enum Tools {
                 "photo": photo, "name": prop("string", "Preset name (not a built-in's)."),
                 "groups": prop(["array", "string"], "Groups to include: \(PresetGroup.allCases.map(\.rawValue).joined(separator: ", ")). Default: \(PresetGroup.allCases.filter(PresetGroup.defaultSelection.contains).map(\.rawValue).joined(separator: ", ")).", ["items": ["type": "string"]]),
                 "replace": prop("boolean", "Overwrite a user preset with the same name."),
+                "folder": prop("string", "The Presets panel group to file it in (Lightroom's preset folders; made if new). Default: User Presets, or the replaced preset's group."),
              ], required: ["photo", "name"], positionals: ["photo", "name"], aliases: ["group": "groups"], run: Operations.savePreset),
         Tool(name: "delete_preset", command: "delete-preset",
              summary: "Deletes a user preset (built-in presets can't be deleted).",
@@ -237,6 +238,7 @@ public enum Tools {
         + DocFilterTools.all   // smart filters
         + DocLensProfileTools.all   // lens correction profiles
         + DocLiquifyTools.all  // liquify
+        + DocPixelBrushTools.all   // Blur / Sharpen / Smudge / Mixer Brush
         + RatingTools.all      // ratings, flags, colour labels
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
         + ImportTools.all      // import: list a card's photos, copy them (RAW only by default)
@@ -253,6 +255,11 @@ public enum Tools {
         + ResetGroupTools.all   // Develop group resets (Reset Tone…)
         + TargetedAdjustTools.all   // the Targeted Adjustment Tool
         + SubjectTools.all      // Select Subject engines (cloud / device)
+        + BeforeTools.all       // the Before state (Copy After's Settings to Before, swap)
+        + PresetGroupTools.all  // preset groups (folders): new, rename, delete, move, show / hide
+        + SortTools.all         // View ▸ Sort and User Order (custom order)
+        + DocProfileTools.all   // Convert to Profile / Assign Profile
+        + DocPixelsTools.all    // moving selected pixels, Fade
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly

@@ -64,10 +64,38 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// A document's RGB profile (Photoshop's document profile). Colours inside the compositor are
+/// absolute (Core Image's working space), so the profile is what the document's numbers are
+/// written in: export, PSD, the Info panel, the status bar. See DocumentColorProfile.swift for
+/// Edit ▸ Convert to Profile / Assign Profile.
 public enum DocColorSpace: String, Codable, CaseIterable, Sendable {
-    case sRGB, displayP3
-    public var label: String { self == .sRGB ? "sRGB" : "Display P3" }
-    public var cgSpace: CGColorSpace { CGColorSpace(name: self == .sRGB ? CGColorSpace.sRGB : CGColorSpace.displayP3)! }
+    case sRGB, displayP3, adobeRGB, proPhotoRGB
+    /// Short name (status bar "Display P3/8", New Document).
+    public var label: String {
+        switch self {
+        case .sRGB: "sRGB"
+        case .displayP3: "Display P3"
+        case .adobeRGB: "Adobe RGB (1998)"
+        case .proPhotoRGB: "ProPhoto RGB"
+        }
+    }
+    /// The profile's name as Photoshop's profile menus show it.
+    public var profileName: String {
+        switch self {
+        case .sRGB: "sRGB IEC61966-2.1"
+        case .displayP3: "Display P3"
+        case .adobeRGB: "Adobe RGB (1998)"
+        case .proPhotoRGB: "ProPhoto RGB"
+        }
+    }
+    public var cgSpace: CGColorSpace {
+        switch self {
+        case .sRGB: CGColorSpace(name: CGColorSpace.sRGB)!
+        case .displayP3: CGColorSpace(name: CGColorSpace.displayP3)!
+        case .adobeRGB: CGColorSpace(name: CGColorSpace.adobeRGB1998)!
+        case .proPhotoRGB: CGColorSpace(name: CGColorSpace.rommrgb)!     // ProPhoto RGB is ROMM RGB
+        }
+    }
 }
 
 public struct DocGuide: Codable, Equatable, Hashable, Sendable {
@@ -342,6 +370,9 @@ public struct ImageContent: Codable, Equatable, Sendable {
     /// The linked file's (or a nested document's) modification date when the layer last read it;
     /// a newer file on disk updates the layer.
     public var linkedModified: Date?
+    /// Edit ▸ Assign Profile on the document: the photo's numbers re-read in another profile, in
+    /// order (oldest first). nil = none. See DocumentColorProfile.swift.
+    public var reinterpret: [ColorReinterpretation]?
 
     public init(assetID: String, originalName: String? = nil, settings: EditSettings = EditSettings(),
                 pixelWidth: Int, pixelHeight: Int, transform: LayerTransform) {
@@ -386,6 +417,13 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     /// History state, at the layer's content size. The dabs paint those pixels back (transparency
     /// included) instead of `color`. nil = an ordinary stroke. See DocHistoryBrush.swift.
     public var sourceAssetID: String?
+    /// Where `sourceAssetID`'s raster sits in the layer, normalised (x, y, w, h; top-left origin):
+    /// Blur / Sharpen / Smudge / Mixer Brush strokes keep only the patch they changed
+    /// (PixelBrush.swift). nil = the whole layer (the History Brush).
+    public var sourceRect: [Double]?
+    /// Edit ▸ Fade on this stroke: it blends over what was there before it at this opacity and
+    /// mode. nil = none. See DocumentFade.swift.
+    public var fade: PaintFade?
 
     public init(stroke: BrushStroke, color: RGB, erase: Bool = false, aliased: Bool = false, spacing: Double? = nil,
                 pressures: [Double]? = nil, clip: Mask? = nil, mode: BlendMode? = nil, behind: Bool = false,
@@ -430,11 +468,13 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
         mode = try? c.decodeIfPresent(BlendMode.self, forKey: .mode)
         behind = try? c.decodeIfPresent(Bool.self, forKey: .behind)
         sourceAssetID = try? c.decodeIfPresent(String.self, forKey: .sourceAssetID)
+        sourceRect = try? c.decodeIfPresent([Double].self, forKey: .sourceRect)
         pressureSize = try? c.decodeIfPresent(Bool.self, forKey: .pressureSize)
         pressureOpacity = try? c.decodeIfPresent(Bool.self, forKey: .pressureOpacity)
         pressureFlow = try? c.decodeIfPresent(Bool.self, forKey: .pressureFlow)
         square = try? c.decodeIfPresent(Bool.self, forKey: .square)
         preserveAlpha = try? c.decodeIfPresent(Bool.self, forKey: .preserveAlpha)
+        fade = try? c.decodeIfPresent(PaintFade.self, forKey: .fade)
     }
 }
 
@@ -477,6 +517,8 @@ public struct PaintFill: Codable, Equatable, Hashable, Sendable {
     /// Preserve Transparency (Edit ▸ Fill's checkbox, or the layer's Lock Transparent Pixels):
     /// colours change only where the layer has pixels, its alpha stays. nil = off.
     public var preserveAlpha: Bool?
+    /// Edit ▸ Fade on this fill (DocumentFade.swift); nil = none.
+    public var fade: PaintFade?
     public init(color: RGB, area: Mask, opacity: Double = 1, pattern: PatternFill? = nil, preserveAlpha: Bool = false) {
         self.color = color; self.area = area; self.opacity = opacity; self.pattern = pattern
         self.preserveAlpha = preserveAlpha ? true : nil
@@ -494,6 +536,8 @@ public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
     public var area: Mask?
     /// Lock Transparent Pixels: only where the layer has pixels, keeping its alpha. nil = off.
     public var preserveAlpha: Bool?
+    /// Edit ▸ Fade on this gradient (DocumentFade.swift); nil = none.
+    public var fade: PaintFade?
 
     public init(gradient: GradientFill, from a: CGPoint, to b: CGPoint, opacity: Double = 1, area: Mask? = nil,
                 preserveAlpha: Bool = false) {
@@ -513,6 +557,7 @@ public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
         opacity = (try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1
         area = try? c.decodeIfPresent(Mask.self, forKey: .area)
         preserveAlpha = try? c.decodeIfPresent(Bool.self, forKey: .preserveAlpha)
+        fade = try? c.decodeIfPresent(PaintFade.self, forKey: .fade)
     }
 }
 

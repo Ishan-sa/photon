@@ -14,6 +14,12 @@ import PhotonCore
 ///   --lr-keys keys may be any letter, digit, = - , . / ' \\ ` [ ], space, tab, return, esc, delete,
 ///                home, end, f5–f8 and arrows, with shift+ cmd+ opt+ ctrl+ caps+ (e.g. "g cmd+b opt+cmd+1")
 ///   --lr-snap-after n:out.png    a snapshot after the n-th key (repeatable)
+///   --lr-pins auto|always|selected|never   Show Pins   --lr-pin-menu  print the selected mask pin's right-click menu
+///   --lr-sort <criterion>[:desc]  View ▸ Sort (captureTime, userOrder, rating, fileName…)   --lr-move a.jpg>b.jpg  drag a photo before another
+///   --lr-nav fit|fill|1:1|3:1    a Navigator zoom preset   --lr-nav-click u,v  a click in the Navigator (0…1)
+///   --lr-hover-preset <name>     the pointer over a preset in the Presets panel (Lightroom's hover preview)
+///   --lr-edit-field <slider>     start typing into a Develop slider's value field (e.g. Exposure)
+///   --lr-history-to-before n    History ▸ Copy History Step Settings to Before on step n (0 = the first)
 ///   --lr-open a,b,…              open these photos and/or folders together (as File ▸ Open or a drop), then Reopen
 enum LibraryHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
@@ -39,6 +45,40 @@ enum LibraryHarness {
         if let f = value("--lr-flag").flatMap(PhotoFlag.init(rawValue:)) { model.applyLibrary(.flag(f)) }
         if let l = value("--lr-label").flatMap(ColorLabel.init(rawValue:)) { model.applyLibrary(.label(l)) }
 
+        // --lr-history-to-before n : History ▸ right-click step n (0 = the import) ▸ Copy History Step Settings to Before
+        if let n = value("--lr-history-to-before").flatMap(Int.init) { model.copyHistoryStepToBefore(n) }
+        // --lr-sort <criterion>[:desc] : View ▸ Sort;  --lr-move a.jpg>b.jpg : drag a.jpg before b.jpg (">" alone: to the end)
+        if let v = value("--lr-sort") {
+            let p = v.split(separator: ":").map(String.init)
+            model.setSort(LibrarySortCriterion(rawValue: p[0]), ascending: p.count > 1 ? p[1] != "desc" : nil)
+        }
+        for i in a.indices where a[i] == "--lr-move" && i + 1 < a.count {
+            let p = a[i + 1].split(separator: ">", omittingEmptySubsequences: false).map(String.init)
+            func id(_ n: String) -> URL? { model.items.first { $0.id.lastPathComponent == n }?.id }
+            if p.count == 2, let from = id(p[0]) { model.moveInUserOrder(from, before: id(p[1])) }
+        }
+        // --lr-pins auto|always|selected|never : Show Pins;  --lr-pin-menu : the menu a right-click on the selected mask's pin opens
+        if let v = value("--lr-pins").flatMap(PinVisibility.init(rawValue:)) { model.pinVisibility = v }
+        // --lr-nav fit|fill|1:1|<n:d> : a Navigator zoom preset;  --lr-nav-click u,v : a click in the Navigator (0…1 of the photo)
+        if let z = value("--lr-nav").flatMap(NavigatorZoom.init) {
+            for _ in 0..<30 where model.canvas.full.width == 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            model.applyNavigatorZoom(z)
+        }
+        if let c = value("--lr-nav-click") {
+            let n = c.split(separator: ",").compactMap { Double($0) }
+            if n.count == 2 { model.navigatorCenter(on: CGPoint(x: n[0], y: n[1])) }
+        }
+        // --lr-hover-preset <name> : the pointer over that preset (its look previews until --lr-hover-preset -)
+        if let n = value("--lr-hover-preset") {
+            model.hoverPreset((Preset.builtIns + PresetLibrary.shared.presets).first { $0.name == n })
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        // --lr-edit-field Exposure : click into that slider's value field (then Tab, ⇧Tab, ↑, ↓ in --lr-keys)
+        if let f = value("--lr-edit-field") {
+            for _ in 0..<30 where ValueFieldChain.shared.orderNames.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+            ValueFieldChain.shared.edit(named: f)
+            try? await Task.sleep(for: .milliseconds(400))
+        }
         if let keys = value("--lr-keys") {
             let snaps: [Int: String] = Dictionary(a.indices.filter { a[$0] == "--lr-snap-after" && $0 + 1 < a.count }.compactMap { i -> (Int, String)? in
                 let p = a[i + 1].split(separator: ":", maxSplits: 1).map(String.init)
@@ -48,6 +88,7 @@ enum LibraryHarness {
                 press(k)
                 try? await Task.sleep(for: .milliseconds(160))
                 if a.contains("--lr-trace") { print("after \(k):", state(model)) }
+                if a.contains("--lr-trace-fields") { print("fields:", ValueFieldChain.shared.orderNames.prefix(12)) }
                 if let out = snaps[i + 1] {
                     try? await Task.sleep(for: .milliseconds(900))
                     Debug.snapshot(model, to: URL(fileURLWithPath: out))
@@ -75,6 +116,11 @@ enum LibraryHarness {
         print("library: filter \(c.filtersEnabled ? "on" : "off"): \(c.filter.summary); showing \(model.visibleItems.count) of \(model.items.count);",
               "current:", model.current?.id.lastPathComponent ?? "none", "selected:", model.selection.count, "toast:", c.toast?.text ?? "-")
         print("lightroom:", state(model))
+        print("pins:", model.visiblePins().map { p in
+            "\(model.edit.layers.first { $0.id == p.id }?.name ?? "?")@\(String(format: "%.3f,%.3f", p.at.x, p.at.y))\(p.selected ? "*" : "")" }.joined(separator: " "),
+              "show=\(model.pinVisibility.rawValue) over=\(model.pointerOverPhoto) selectedLayer=\(model.selectedLayer?.name ?? "-")")
+        if a.contains("--lr-pin-menu"), let l = model.selectedLayer { for line in LRMenuDump.lines(LRContextMenu.maskPin(model, l)) { print("  pin menu: " + line) } }
+        print("order: \(model.librarySort.criterion.rawValue) \(model.librarySort.ascending ? "asc" : "desc"):", model.visibleItems.map(\.id.lastPathComponent).joined(separator: " "))
         for item in model.items {
             let m = model.metadata(item.id)
             var extra = ""
@@ -98,7 +144,12 @@ enum LibraryHarness {
             + "guide=\(m.cropGuide.rawValue)/\(m.cropGuideOrientation) rotate=\(String(format: "%.2f", e.transform.rotate)) pins=\(m.showPins) "
             + "layers=\(e.layers.count) overlay=\(m.showMaskOverlay)/\(m.maskOverlayColor) brush=\(Int(m.brushSize))/\(Int(m.brushHardness)) "
             + "items=\(m.items.count) sheet=\(m.keywordSheet?.rawValue ?? m.settingsSheet?.rawValue ?? (m.presetSheet ? "preset" : m.exportSheet ? "export" : "-")) "
-            + "snapshots=\(m.currentID.map { m.snapshots(for: $0).count } ?? 0) toast=\(m.catalog.toast?.text ?? "-")"
+            + "snapshots=\(m.currentID.map { m.snapshots(for: $0).count } ?? 0) toast=\(m.catalog.toast?.text ?? "-") "
+            + "canvas=\(Int(m.canvas.view.width))x\(Int(m.canvas.view.height))/\(Int(m.canvas.full.width))x\(Int(m.canvas.full.height)) pan=\(Int(m.pan.width)),\(Int(m.pan.height)) "
+            + "nav=\(m.navigatorZoom?.description ?? "-") navFrame=\(String(format: "%.2f,%.2f,%.2f,%.2f", m.navigatorVisible.minX, m.navigatorVisible.minY, m.navigatorVisible.width, m.navigatorVisible.height)) "
+            + "hover=\(m.hoverPreview.flatMap { h in (Preset.builtIns + PresetLibrary.shared.presets).first { $0.id == h.preset }?.name } ?? "-") shownExp=\(m.shownSettings.light.exposure) shownContrast=\(m.shownSettings.light.contrast) "
+            + "field=\(ValueFieldChain.shared.editingName ?? "-") contrast=\(e.light.contrast) "
+            + "beforeExp=\(m.customBefore(m.currentID).map { String($0.light.exposure) } ?? "default")"
     }
 
     /// "3", "shift+p", "cmd+up", "]", "`", "left": a key down and up through the event queue.

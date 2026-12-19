@@ -198,7 +198,7 @@ struct SliderRow: View {
                              begin: { model.beginChange() },
                              live: { v in var e = model.edit; e[keyPath: key] = v; model.edit = e },
                              end: { model.endChange() },
-                             commit: { v in model.change { $0[keyPath: key] = v } })
+                             commit: { v in model.change { $0[keyPath: key] = v } }, name: title)
             }
             if let track {
                 GradientSlider(value: binding, range: range, colors: track) { editing in

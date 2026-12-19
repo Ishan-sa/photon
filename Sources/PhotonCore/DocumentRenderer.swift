@@ -777,7 +777,8 @@ final class DocumentRenderPass {
         let rb = DocumentRenderer.bucket(need)
         switch l.content {
         case .image(let i):
-            guard let dev = r.developed(l.id, i, bucket: rb) else { return nil }
+            guard let developed = r.developed(l.id, i, bucket: rb) else { return nil }
+            let dev = ColorReinterpretation.apply(developed, i.reinterpret)     // Assign Profile
             var enc = DocKernels.encode(dev)
             if !i.erase.isEmpty {
                 enc = DocKernels.erase(enc, MaskRenderer.vector(i.erase.map { MaskItem(.add, .stroke($0)) }, extent: dev.extent))
