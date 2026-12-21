@@ -44,7 +44,10 @@ enum PhotoMergeTools {
              summary: "Makes a test set for Photo Merge from one photo: kind bracket (JPEGs at the EVs, clipping, noise, a small handheld shift/turn per frame and a moving red ball, with EXIF) or pano (frames of a rotating camera looking at the photo as a wide view, with overlap, pitch/roll jitter and exposure drift). Writes into `folder`; returns the files and the ground truth.",
              properties: [
                 "kind": prop("string", "bracket or pano.", ["enum": ["bracket", "pano"]]),
-                "source": prop("string", "The photo to make it from."),
+                "source": prop("string", "The photo to make it from, or “synthetic” for a drawn scene (scene_width × scene_height)."),
+                "scene_width": prop("number", "synthetic: width (default 1800)."),
+                "scene_height": prop("number", "synthetic: height (default 1200)."),
+                "seed": prop("number", "synthetic: the scene's random seed (default 11)."),
                 "folder": prop("string", "Folder for the files (made if missing)."),
                 "evs": prop(["array", "string"], "bracket: EVs (default -2,0,2).", ["items": ["type": "number"]]),
                 "max_edge": prop("number", "bracket: long edge in pixels (default 2048; 0 = the photo's size)."),
@@ -116,8 +119,14 @@ enum PhotoMergeTools {
 
     static func testSet(_ a: Arguments) throws -> ToolOutput {
         let kind = try a.string("kind").lowercased()
-        let src = URL(fileURLWithPath: (try a.string("source") as NSString).expandingTildeInPath)
+        var src = URL(fileURLWithPath: (try a.string("source") as NSString).expandingTildeInPath)
         let dir = URL(fileURLWithPath: (try a.string("folder") as NSString).expandingTildeInPath)
+        if try a.string("source") == "synthetic" {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            src = dir.appendingPathComponent("scene.jpg")
+            try PhotoMergeSynth.writeScene(to: src, width: try a.optInt("scene_width") ?? 1800, height: try a.optInt("scene_height") ?? 1200,
+                                           seed: UInt64(try a.optInt("seed") ?? 11))
+        }
         let name = try a.optString("name")
         switch kind {
         case "bracket":

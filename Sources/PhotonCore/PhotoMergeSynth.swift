@@ -27,7 +27,7 @@ public enum PhotoMergeSynth {
 
     public static func bracket(from source: URL, to dir: URL, name: String = "bracket", evs: [Double] = [-2, 0, 2],
                                maxEdge: CGFloat? = 2048, shift: Bool = true, movingObject: Bool = true,
-                               noise: Float = 0.003, seed: UInt64 = 1) throws -> Bracket {
+                               noise: Float = 0.003, seed: UInt64 = 1, startSecond: Int = 0) throws -> Bracket {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let src = try MergeSource(url: source)
         let L = src.linear(maxDimension: maxEdge)
@@ -55,7 +55,8 @@ public enum PhotoMergeSynth {
             if !T.isApproximatelyIdentity() { scene = HDRMerge.warp(scene.clampedToExtent().cropped(to: ext), T.inverse(), size: ext.size) }
             let shot = kernels.shoot.apply(extent: ext, arguments: [scene, Float(exp2(ev)), noise, Float(k * 7919 + Int(seed))]) ?? scene
             let exposure = 1.0 / 60 * exp2(ev)
-            let date = String(format: "2026:12:21 10:00:%02d", k)
+            let t = startSecond + k
+            let date = String(format: "2026:12:21 10:%02d:%02d", t / 60, t % 60)
             let url = dir.appendingPathComponent(String(format: "%@-%d.jpg", name, k + 1))
             try writeJPEG(shot, to: url, exif: [
                 kCGImagePropertyExifExposureTime: exposure, kCGImagePropertyExifFNumber: 8.0,
@@ -147,6 +148,26 @@ public enum PhotoMergeSynth {
                     let i = (y * w + x) * 4
                     px[i] = col.0; px[i + 1] = col.1; px[i + 2] = col.2
                 }
+            }
+        }
+        // fine texture everywhere (value noise at two scales), so every patch is distinctive
+        func hash(_ x: Int, _ y: Int, _ s: Int) -> Double {
+            var v = UInt64(truncatingIfNeeded: x &* 73856093 ^ y &* 19349663 ^ s &* 83492791) &+ seed
+            v ^= v >> 33; v = v &* 0xff51afd7ed558ccd; v ^= v >> 33
+            return Double(v % 1000) / 1000
+        }
+        func noise(_ x: Int, _ y: Int, _ cell: Int, _ s: Int) -> Double {
+            let gx = x / cell, gy = y / cell
+            let fx = Double(x % cell) / Double(cell), fy = Double(y % cell) / Double(cell)
+            let a = hash(gx, gy, s), b = hash(gx + 1, gy, s), c = hash(gx, gy + 1, s), d = hash(gx + 1, gy + 1, s)
+            return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+        }
+        let cell = max(3, max(w, h) / 300)
+        for y in 0..<h {
+            for x in 0..<w {
+                let n = (noise(x, y, cell, 1) - 0.5) * 36 + (noise(x, y, cell * 5, 2) - 0.5) * 30
+                let i = (y * w + x) * 4
+                for c in 0..<3 { px[i + c] = UInt8(clamping: Int((Double(px[i + c]) + n).rounded())) }
             }
         }
         // a window of light (clips in the brighter frames of a bracket)

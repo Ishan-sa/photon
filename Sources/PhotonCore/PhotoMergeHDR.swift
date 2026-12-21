@@ -381,7 +381,8 @@ public enum HDRMerge {
                 } else if covered[i][k] {
                     // clipped where the comparison says it shouldn't be (or black where it should be bright)
                     let v = level[i][k]
-                    let expected = blurred[local][k] / gains[i] / clips[i] * 1.4
+                    // what this photo would read here, from the comparison photo's brightest channel
+                    let expected = level[local][k] * clips[local] * gains[local] / gains[i] / clips[i]
                     if (v >= 0.97 && expected < 0.5 * exp2(-threshold)) || (v < 0.004 && expected > 0.05 * exp2(threshold)) {
                         ghost[k] = true; break
                     }
@@ -394,6 +395,13 @@ public enum HDRMerge {
         let votes = CAMask.blur(ghost.map { $0 ? Float(1) : 0 }, width: w, height: h, radius: 1, passes: 1)
         ghost = votes.map { $0 > 0.55 }
         let seeds = ghost
+        if let path = ProcessInfo.processInfo.environment["PHOTON_MERGE_GHOSTS"] {     // debugging: where photos disagree
+            let img = MergePixels(w: w, h: h, px: ghost.flatMap { $0 ? [Float(1), 0, 0, 1] : [Float(0), 0, 0, 1] }).ciImage()
+            if let cg = PhotoMerge.context.createCGImage(img, from: img.extent),
+               let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) {
+                CGImageDestinationAddImage(d, cg, nil); CGImageDestinationFinalize(d)
+            }
+        }
         // close the gaps inside a moving thing (where no photo could be compared), then grow over its edges
         let grow = (amount == .high ? 9 : amount == .medium ? 7 : 5) * unit
         ghost = CAMask.dilate(ghost, width: w, height: h, radius: grow + 8 * unit)
@@ -417,7 +425,7 @@ public enum HDRMerge {
             }
             regions.append(members)
         }
-        let minSeeds = max(12, Int(Float(n) * 0.00002))
+        let minSeeds = max(24, Int(Float(n) * 0.0001))
         let keep = regions.map { m in m.reduce(0) { $0 + (seeds[$1] ? 1 : 0) } >= minSeeds }
         var chosen = [Int](repeating: ref, count: regions.count)
         for (r, members) in regions.enumerated() where keep[r] {

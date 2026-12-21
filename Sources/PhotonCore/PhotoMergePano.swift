@@ -571,7 +571,16 @@ public enum PanoMerge {
 
     /// Content-Aware Fill of the transparent edges, worked out at up to 1600 px and laid into the
     /// full-size picture (soft detail there, as the edges are sky, ground and walls).
-    static func fillEdges(_ img: CIImage, valid: [Bool], lw: Int, lh: Int, canvas: CGSize) -> CIImage {
+    static func fillEdges(_ img: CIImage, valid fullValid: [Bool], lw fullW: Int, lh fullH: Int, canvas: CGSize) -> CIImage {
+        // at most 800 px: the patch search is the slow part, and edges are soft anyway
+        let f = max(1, Int((Double(max(fullW, fullH)) / 800).rounded(.up)))
+        let lw = max(1, fullW / f), lh = max(1, fullH / f)
+        var valid = [Bool](repeating: true, count: lw * lh)
+        for y in 0..<lh { for x in 0..<lw {
+            var all = true
+            for dy in 0..<f where all { for dx in 0..<f where !fullValid[min(fullH - 1, y * f + dy) * fullW + min(fullW - 1, x * f + dx)] { all = false; break } }
+            valid[y * lw + x] = all
+        } }
         let ext = CGRect(origin: .zero, size: canvas)
         let k = CGFloat(lw) / canvas.width
         let small = MergePixels(img.transformed(by: CGAffineTransform(scaleX: k, y: CGFloat(lh) / canvas.height))
