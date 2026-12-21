@@ -1,6 +1,7 @@
 import AppKit
 import PhotonCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Owner: Liquify agent. Filter ▸ Liquify… (⇧⌘X): Photoshop's Liquify workspace in a large window of
 // its own: the tool strip on the left, the preview (its own zoom and pan) in the middle, the
@@ -93,7 +94,9 @@ final class LiquifyPanel: NSPanel {
     /// OK: a new Liquify filter on top of the layer's stack, or the edited one's new mesh.
     func commit() {
         model.strokeEnded()
+        model.commitRevert()
         let doc = model.doc, id = model.layerID, mesh = model.mesh
+        LiquifyModel.rememberLast(mesh)
         if let i = model.editIndex {
             if let l = doc.document.layer(id), l.filters.indices.contains(i), l.filters[i].kind == .liquify {
                 if l.filters[i].liquify != mesh {
@@ -108,8 +111,11 @@ final class LiquifyPanel: NSPanel {
         close()
     }
 
+    /// Cancel; with ⌥ held it's Reset (back to how Liquify opened, still open), as in Photoshop.
     func cancel() {
         model.strokeEnded()
+        if model.revertBase != nil { model.cancelRevert(); return }
+        if model.altDown { model.reset(); return }
         close()
     }
 
@@ -143,7 +149,11 @@ final class LiquifyPanel: NSPanel {
 
     func handleKey(_ e: NSEvent) -> Bool {
         let m = model
-        if e.type == .flagsChanged { m.altDown = e.modifierFlags.contains(.option); return false }
+        if e.type == .flagsChanged {
+            m.altDown = e.modifierFlags.contains(.option)
+            m.ctrlDown = e.modifierFlags.contains(.control)
+            return false
+        }
         let down = e.type == .keyDown
         if e.window === panel, panel.firstResponder is NSTextView { return false }   // typing in a Properties field
         let mods = e.modifierFlags.intersection([.command, .option, .control])
@@ -180,6 +190,36 @@ final class LiquifyPanel: NSPanel {
             if let c = ch.first, ch.count == 1, let t = LiquifyTool.allCases.first(where: { $0.key == c }) { m.tool = t }
         }
         return true
+    }
+
+    // MARK: Load Mesh Options
+
+    /// Load Mesh…: a .photonmesh file (LiquifyMeshFile), stretched to this layer.
+    func chooseMeshToLoad() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [UTType(filenameExtension: LiquifyMeshFile.fileExtension) ?? .json]
+        p.allowsMultipleSelection = false
+        p.message = "Load a Liquify mesh"
+        p.beginSheetModal(for: panel) { [weak self] r in
+            guard r == .OK, let url = p.url, let self else { return }
+            do { try self.model.loadMesh(from: url) } catch { self.alert(error) }
+        }
+    }
+
+    /// Save Mesh…: the distortion as a .photonmesh file.
+    func chooseWhereToSaveMesh() {
+        let p = NSSavePanel()
+        p.allowedContentTypes = [UTType(filenameExtension: LiquifyMeshFile.fileExtension) ?? .json]
+        p.nameFieldStringValue = "\(model.layerName) Liquify.\(LiquifyMeshFile.fileExtension)"
+        p.beginSheetModal(for: panel) { [weak self] r in
+            guard r == .OK, let url = p.url, let self else { return }
+            do { try self.model.saveMesh(to: url) } catch { self.alert(error) }
+        }
+    }
+
+    private func alert(_ error: Error) {
+        let a = NSAlert(error: error)
+        a.beginSheetModal(for: panel)
     }
 
     // MARK: Harness

@@ -13,6 +13,13 @@ import PhotonCore
     static func cursor(_ m: LiquifyModel) -> NSCursor {
         if m.spaceHand || m.tool == .hand { return .openHand }
         if m.tool == .zoom { return PSCursors.cursor(.zoom(m.altDown ? .zoomOut : .zoomIn)) }
+        if m.tool == .face {
+            // over a feature's handle: the double arrow along its drag; elsewhere the arrow
+            guard let h = m.faceHover, let i = h.active else { return .arrow }
+            let ax = h.handles[i].axis
+            let deg = Int((atan2(ax.dy, ax.dx) * 180 / .pi / 15).rounded()) * 15
+            return PSCursors.cursor(.scale(angle: (deg + 360) % 180))
+        }
         switch PSBrushTip.liquify(diameter: diameter(m), density: m.brush.density) {
         case .tip(let s): return BrushTipCursors.cursor(s)
         case .precise, .tooBig, .standard: return PSCursors.cursor(.precise)

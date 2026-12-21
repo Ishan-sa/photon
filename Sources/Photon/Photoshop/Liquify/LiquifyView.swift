@@ -95,7 +95,7 @@ private struct LiquifyProperties: View {
     @Bindable var model: LiquifyModel
     let ok: () -> Void
     let cancel: () -> Void
-    @State private var open: Set<String> = ["brush", "reconstruct", "mask", "view"]
+    @State private var open: Set<String> = ["brush", "face", "face.eyes", "face.nose", "face.mouth", "face.faceShape", "mesh", "mask", "view", "reconstruct"]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -109,9 +109,11 @@ private struct LiquifyProperties: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     section("brush", "Brush Tool Options") { brushOptions }
-                    section("reconstruct", "Brush Reconstruct Options") { reconstruct }
+                    section("face", "Face-Aware Liquify") { faceAware }
+                    section("mesh", "Load Mesh Options") { meshOptions }
                     section("mask", "Mask Options") { maskOptions }
                     section("view", "View Options") { viewOptions }
+                    section("reconstruct", "Brush Reconstruct Options") { reconstruct }
                 }
                 .padding(12)
             }
@@ -120,45 +122,136 @@ private struct LiquifyProperties: View {
         }
         .background(PSLook.dock)
         .font(.system(size: 11))
+        .sheet(isPresented: Binding(get: { model.revertBase != nil }, set: { if !$0 { model.cancelRevert() } })) {
+            RevertReconstructionSheet(model: model)
+        }
     }
 
     private func section<C: View>(_ id: String, _ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button {
-                if open.contains(id) { open.remove(id) } else { open.insert(id) }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: open.contains(id) ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold)).frame(width: 10)
-                    Text(title).font(.system(size: 11, weight: .semibold))
-                    Spacer()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            disclosure(id, title, bold: true)
             if open.contains(id) { content().padding(.leading, 14) }
             Divider()
         }
     }
 
-    @ViewBuilder private var brushOptions: some View {
-        LiquifySlider(title: "Size", value: $model.brush.size, range: 1...15000, curved: true)
-        LiquifySlider(title: "Density", value: $model.brush.density, range: 0...100)
-        LiquifySlider(title: "Pressure", value: $model.brush.pressure, range: 1...100)
-        LiquifySlider(title: "Rate", value: $model.brush.rate, range: 0...100)
-        Toggle("Pin Edges", isOn: $model.brush.pinEdges).toggleStyle(.checkbox)
+    private func disclosure(_ id: String, _ title: String, bold: Bool) -> some View {
+        Button {
+            if open.contains(id) { open.remove(id) } else { open.insert(id) }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: open.contains(id) ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold)).frame(width: 10)
+                Text(title).font(.system(size: 11, weight: bold ? .semibold : .regular))
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
-    @ViewBuilder private var reconstruct: some View {
-        LiquifySlider(title: "Amount", value: $model.reconstructAmount, range: 0...100, suffix: "%")
+    // MARK: Brush Tool Options
+
+    @ViewBuilder private var brushOptions: some View {
+        LiquifySlider(title: "Size", value: $model.brush.size, range: LiquifyBrush.sizeRange, curved: true)
+        LiquifySlider(title: "Density", value: $model.brush.density, range: 0...100)
+        LiquifySlider(title: "Pressure", value: $model.brush.pressure, range: LiquifyBrush.pressureRange)
+        LiquifySlider(title: "Rate", value: $model.brush.rate, range: 0...100)
+        HStack(spacing: 14) {
+            Toggle("Stylus Pressure", isOn: $model.brush.stylusPressure).toggleStyle(.checkbox)
+                .help("A tablet pen's pressure scales the brush Pressure")
+            Toggle("Pin Edges", isOn: $model.brush.pinEdges).toggleStyle(.checkbox)
+        }
+    }
+
+    // MARK: Face-Aware Liquify
+
+    @ViewBuilder private var faceAware: some View {
+        if model.faceCount == 0 {
+            Text(model.facesSearched ? "No faces were found in this layer." : "Looking for faces…")
+                .foregroundStyle(.secondary)
+        } else {
+            HStack(spacing: 6) {
+                Text("Select Face:")
+                Picker("", selection: $model.selectedFace) {
+                    ForEach(Array(model.faceNames.enumerated()), id: \.offset) { i, n in Text(n).tag(i) }
+                }
+                .labelsHidden().controlSize(.small).frame(width: 92)
+                Spacer(minLength: 0)
+                Button("Reset") { model.resetFace() }.controlSize(.small).help("Sets this face's sliders back to 0")
+                Button("All") { model.resetAllFaces() }.controlSize(.small).help("Sets every face's sliders back to 0")
+            }
+            ForEach(LiquifyFaceGroup.allCases, id: \.self) { g in
+                disclosure("face." + g.rawValue, g.label, bold: false)
+                if open.contains("face." + g.rawValue) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(g.sliders, id: \.self) { s in faceSlider(s) }
+                    }
+                    .padding(.leading, 14)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func faceSlider(_ s: LiquifyFaceSlider) -> some View {
+        if s.isPerEye {
+            VStack(spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(s.label)
+                    Spacer()
+                    FaceField(model: model, slider: s, eye: .left)
+                    Button { model.setFaceLinked(s, !model.faceLinked(s)) } label: {
+                        Image(systemName: model.faceLinked(s) ? "link" : "link.badge.plus")
+                            .foregroundStyle(model.faceLinked(s) ? Color.accentColor : .secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(model.faceLinked(s) ? "Linked: both eyes change together (click to unlink)" : "Link the eyes")
+                    FaceField(model: model, slider: s, eye: .right)
+                }
+                HStack(spacing: 8) {
+                    FaceSliderBar(model: model, slider: s, eye: .left)
+                    FaceSliderBar(model: model, slider: s, eye: .right)
+                }
+            }
+        } else {
+            VStack(spacing: 1) {
+                HStack {
+                    Text(s.label)
+                    Spacer()
+                    FaceField(model: model, slider: s, eye: nil)
+                }
+                FaceSliderBar(model: model, slider: s, eye: nil)
+            }
+        }
+    }
+
+    // MARK: Load Mesh Options
+
+    @ViewBuilder private var meshOptions: some View {
         HStack {
-            Button("Reconstruct") { model.reconstruct() }.help("Moves the whole mesh back toward the original by the Amount")
-            Button("Restore All") { model.restoreAll() }.help("Removes every distortion, frozen areas too")
+            Button("Load Mesh…") { LiquifyWorkspace.current?.chooseMeshToLoad() }
+            Button("Load Last Mesh") { model.loadLastMesh() }.disabled(LiquifyModel.lastMesh == nil)
+            Button("Save Mesh…") { LiquifyWorkspace.current?.chooseWhereToSaveMesh() }.disabled(model.mesh.isIdentity)
         }
         .controlSize(.small)
-        .disabled(model.mesh.isIdentity)
     }
 
+    // MARK: Mask Options
+
     @ViewBuilder private var maskOptions: some View {
+        HStack(spacing: 6) {
+            ForEach(LiquifyMaskOp.allCases, id: \.self) { op in
+                Menu {
+                    ForEach(LiquifyMaskSource.allCases, id: \.self) { src in
+                        Button(src.label) { model.applyMask(op, from: src) }.disabled(!model.maskSourceAvailable(src))
+                    }
+                } label: {
+                    Image(systemName: op.symbol)
+                }
+                .menuStyle(.borderlessButton)
+                .frame(width: 40)
+                .help(op.label)
+            }
+        }
         HStack {
             Button("None") { model.maskNone() }.help("Thaws every frozen area")
             Button("Mask All") { model.maskAll() }.help("Freezes the whole image")
@@ -167,30 +260,72 @@ private struct LiquifyProperties: View {
         .controlSize(.small)
     }
 
+    // MARK: View Options
+
     @ViewBuilder private var viewOptions: some View {
-        Toggle("Show Image", isOn: $model.showImage).toggleStyle(.checkbox)
-        HStack {
+        HStack(spacing: 14) {
+            Toggle("Show Guides", isOn: $model.showGuides).toggleStyle(.checkbox)
+                .disabled(model.doc.document.guides.isEmpty)
+            Toggle("Show Face Overlay", isOn: $model.showFaceOverlay).toggleStyle(.checkbox)
+                .disabled(model.faceCount == 0)
+        }
+        HStack(spacing: 14) {
+            Toggle("Show Image", isOn: $model.showImage).toggleStyle(.checkbox)
             Toggle("Show Mesh", isOn: $model.showMesh).toggleStyle(.checkbox)
-            Spacer()
-            Picker("", selection: $model.meshSize) {
-                Text("Small").tag(0); Text("Medium").tag(1); Text("Large").tag(2)
+        }
+        if model.showMesh {
+            labeled("Mesh Size") {
+                Picker("", selection: $model.meshSize) {
+                    Text("Small").tag(0); Text("Medium").tag(1); Text("Large").tag(2)
+                }
             }
-            .labelsHidden().controlSize(.small).frame(width: 90)
-            .disabled(!model.showMesh)
+            labeled("Mesh Color") { colorPicker($model.meshColor) }
         }
         Toggle("Show Mask", isOn: $model.showMask).toggleStyle(.checkbox)
+        if model.showMask {
+            labeled("Mask Color") { colorPicker($model.maskColor) }
+        }
         Toggle("Show Backdrop", isOn: $model.showBackdrop).toggleStyle(.checkbox)
         if model.showBackdrop {
-            HStack {
-                Text("Mode").foregroundStyle(.secondary)
-                Picker("", selection: $model.backdropInFront) {
-                    Text("Behind").tag(false); Text("In Front").tag(true)
+            labeled("Use") {
+                Picker("", selection: $model.backdropLayer) {
+                    Text("All Layers").tag(UUID?.none)
+                    ForEach(model.backdropChoices, id: \.id) { c in Text(c.name).tag(UUID?.some(c.id)) }
                 }
-                .labelsHidden().controlSize(.small).frame(width: 100)
-                Spacer()
+            }
+            labeled("Mode") {
+                Picker("", selection: $model.backdropMode) {
+                    ForEach(LiquifyBackdropMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
             }
             LiquifySlider(title: "Opacity", value: $model.backdropOpacity, range: 0...100, suffix: "%")
         }
+    }
+
+    private func labeled<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack {
+            Text(title).foregroundStyle(.secondary).frame(width: 70, alignment: .leading)
+            content().labelsHidden().controlSize(.small).frame(width: 130)
+            Spacer()
+        }
+    }
+
+    private func colorPicker(_ b: Binding<LiquifyOverlayColor>) -> some View {
+        Picker("", selection: b) {
+            ForEach(LiquifyOverlayColor.allCases, id: \.self) { Text($0.label).tag($0) }
+        }
+    }
+
+    // MARK: Brush Reconstruct Options
+
+    @ViewBuilder private var reconstruct: some View {
+        HStack {
+            Button("Reconstruct…") { model.beginRevertReconstruction() }
+                .help("Revert Reconstruction: moves the whole distortion back toward the original by an Amount")
+            Button("Restore All") { model.restoreAll() }.help("Removes every distortion, frozen areas too")
+        }
+        .controlSize(.small)
+        .disabled(model.mesh.isIdentity)
     }
 
     private var footer: some View {
@@ -205,7 +340,8 @@ private struct LiquifyProperties: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel", action: cancel)
+                // ⌥ turns Cancel into Reset, as in Photoshop's dialogs
+                Button(model.altDown ? "Reset" : "Cancel", action: cancel)
                 Button("OK", action: ok)
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.loaded)
@@ -214,6 +350,74 @@ private struct LiquifyProperties: View {
         }
         .padding(12)
         .background(PSLook.bar)
+    }
+}
+
+extension LiquifyMaskOp {
+    var symbol: String {
+        switch self {
+        case .replace: "rectangle.dashed"
+        case .add: "plus.rectangle"
+        case .subtract: "minus.rectangle"
+        case .intersect: "square.on.square.intersection.dashed"
+        case .invert: "rectangle.righthalf.inset.filled"
+        }
+    }
+}
+
+/// A Face-Aware value field (−100…100); typing a value is one undo step.
+private struct FaceField: View {
+    let model: LiquifyModel
+    let slider: LiquifyFaceSlider
+    let eye: LiquifyEye?
+
+    var body: some View {
+        TextField("", value: Binding(get: { model.faceValue(slider, eye: eye ?? .left) },
+                                     set: { model.setFaceValue(slider, $0, eye: eye, undo: true) }),
+                  format: .number.precision(.fractionLength(0)))
+            .multilineTextAlignment(.trailing)
+            .textFieldStyle(.plain)
+            .font(.system(size: 11).monospacedDigit())
+            .frame(width: 34)
+    }
+}
+
+/// A Face-Aware slider (−100…100, 0 in the middle); a drag is one undo step.
+private struct FaceSliderBar: View {
+    let model: LiquifyModel
+    let slider: LiquifyFaceSlider
+    let eye: LiquifyEye?
+
+    var body: some View {
+        Slider(value: Binding(get: { model.faceValue(slider, eye: eye ?? .left) },
+                              set: { model.setFaceValue(slider, $0.rounded(), eye: eye) }),
+               in: LiquifyFaceSlider.range) { began in
+            if began { model.pushUndo() }
+        }
+        .controlSize(.mini)
+        .help(slider.label + (eye.map { " (\($0 == .left ? "left" : "right") eye)" } ?? ""))
+    }
+}
+
+/// Brush Reconstruct Options ▸ Reconstruct…: Photoshop's Revert Reconstruction dialog.
+private struct RevertReconstructionSheet: View {
+    @Bindable var model: LiquifyModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Revert Reconstruction").font(.headline)
+            LiquifySlider(title: "Amount", value: Binding(get: { model.reconstructAmount },
+                                                          set: { model.reconstructAmount = $0; model.previewRevert() }),
+                          range: 0...100)
+            HStack {
+                Spacer()
+                Button("Cancel") { model.cancelRevert() }.keyboardShortcut(.cancelAction)
+                Button("OK") { model.commitRevert() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 300)
+        .font(.system(size: 11))
     }
 }
 
@@ -268,7 +472,8 @@ struct LiquifyCanvas: NSViewRepresentable {
         // read what the drawing depends on, so SwiftUI redraws when it changes
         _ = (model.rendered, model.meshOverlay, model.backdrop, model.loaded, model.mesh, model.hover, model.zoom, model.pan, model.tool,
              model.brush, model.spaceHand, model.showMesh, model.meshSize, model.showMask, model.showImage, model.showBackdrop,
-             model.backdropOpacity, model.backdropInFront, model.preview, model.altDown)
+             model.backdropOpacity, model.backdropMode, model.preview, model.altDown, model.ctrlDown, model.showGuides,
+             model.showFaceOverlay, model.faceHover, model.maskColor, model.faceCount)
         v.model = model
         v.needsDisplay = true
         v.window?.invalidateCursorRects(for: v)
@@ -278,7 +483,7 @@ struct LiquifyCanvas: NSViewRepresentable {
 final class LiquifyCanvasNSView: NSView {
     weak var model: LiquifyModel?
 
-    private enum Drag { case none, pan(start: CGPoint, pan: CGSize), brush }
+    private enum Drag { case none, pan(start: CGPoint, pan: CGSize), brush, face, resize(start: CGPoint, size: Double, pressure: Double) }
     private var drag = Drag.none
 
     override var isFlipped: Bool { true }
@@ -335,9 +540,23 @@ final class LiquifyCanvasNSView: NSView {
         }
         let backdrop = m.showBackdrop ? m.backdrop : nil
         let alpha = CGFloat(m.backdropOpacity / 100)
-        if !m.backdropInFront { image(backdrop, alpha: alpha) }
-        if m.showImage { image(m.preview ? (m.rendered ?? m.original) : m.original) }
-        if m.backdropInFront { image(backdrop, alpha: alpha) }
+        let picture = m.preview ? (m.rendered ?? m.original) : m.original
+        switch m.backdropMode {
+        case .behind:
+            image(backdrop, alpha: alpha)
+            if m.showImage { image(picture) }
+        case .inFront:
+            if m.showImage { image(picture) }
+            image(backdrop, alpha: alpha)
+        case .blend:
+            // the two cross-faded: Opacity is how much of the backdrop shows
+            if backdrop == nil {
+                if m.showImage { image(picture) }
+            } else {
+                image(backdrop, alpha: alpha)
+                if m.showImage { image(picture, alpha: 1 - alpha) }
+            }
+        }
         let toView = CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: o.x, ty: o.y)
         // the freeze mask, red over frozen areas
         if m.showMask, let mask = m.maskImage() {
@@ -354,6 +573,24 @@ final class LiquifyCanvasNSView: NSView {
             ctx.restoreGState()
         }
         if m.showMesh { image(m.meshOverlay) }
+        // the document's guides
+        if m.showGuides {
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor(red: 0, green: 1, blue: 1, alpha: 0.9).cgColor)
+            ctx.setLineWidth(1)
+            for g in m.doc.document.guides {
+                if g.vertical {
+                    let x = (o.x + g.position * s).rounded() + 0.5
+                    ctx.move(to: CGPoint(x: x, y: rect.minY)); ctx.addLine(to: CGPoint(x: x, y: rect.maxY))
+                } else {
+                    let y = (o.y + g.position * s).rounded() + 0.5
+                    ctx.move(to: CGPoint(x: rect.minX, y: y)); ctx.addLine(to: CGPoint(x: rect.maxX, y: y))
+                }
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+        if m.tool == .face, m.showFaceOverlay, !m.spaceHand { drawFaces(ctx, m) }
         // brush outline
         // brush outline: the cursor is the brush (LiquifyCursors) unless it's too big for one
         if m.tool.isBrush, !m.spaceHand, let h = m.hover, LiquifyCursors.outlineOnCanvas(m) {
@@ -368,6 +605,57 @@ final class LiquifyCanvasNSView: NSView {
                 ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.45).cgColor)
                 ctx.strokeEllipse(in: CGRect(x: p.x - core / 2, y: p.y - core / 2, width: core, height: core))
             }
+        }
+    }
+
+    /// The Face tool's overlay: brackets around each face; over a feature, its outline and handles,
+    /// the one under the pointer filled, with its name beside it (as Photoshop shows them).
+    private func drawFaces(_ ctx: CGContext, _ m: LiquifyModel) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setLineWidth(1.5)
+        for i in 0..<m.faceCount {
+            guard let g = m.shownGeometry(i) else { continue }
+            let r = CGRect(origin: m.toView(g.box.origin), size: CGSize(width: g.box.width * m.scale, height: g.box.height * m.scale))
+                .insetBy(dx: -g.eyeDistance * m.scale * 0.25, dy: -g.eyeDistance * m.scale * 0.35)
+            let k = min(r.width, r.height) * 0.18
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(i == m.selectedFace ? 0.95 : 0.55).cgColor)
+            for (c, dx, dy) in [(CGPoint(x: r.minX, y: r.minY), k, k), (CGPoint(x: r.maxX, y: r.minY), -k, k),
+                                (CGPoint(x: r.minX, y: r.maxY), k, -k), (CGPoint(x: r.maxX, y: r.maxY), -k, -k)] {
+                ctx.move(to: CGPoint(x: c.x + dx, y: c.y)); ctx.addLine(to: c); ctx.addLine(to: CGPoint(x: c.x, y: c.y + dy))
+            }
+            ctx.strokePath()
+        }
+        guard let h = m.faceHover else { return }
+        if h.outline.count > 1 {
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.8).cgColor)
+            ctx.setLineWidth(1)
+            ctx.setLineDash(phase: 0, lengths: [4, 3])
+            ctx.addLines(between: h.outline.map(m.toView))
+            ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+        }
+        let rad = LiquifyModel.handleRadius * 0.7
+        for (n, hd) in h.handles.enumerated() {
+            let p = m.toView(hd.point)
+            let r = CGRect(x: p.x - rad, y: p.y - rad, width: rad * 2, height: rad * 2)
+            let filled = n == h.active
+            ctx.setFillColor((filled ? NSColor.white : NSColor.black.withAlphaComponent(0.35)).cgColor)
+            ctx.setStrokeColor(NSColor.white.cgColor)
+            ctx.setLineWidth(1.25)
+            if hd.slider.group == .faceShape { ctx.addRect(r) } else { ctx.addEllipse(in: r) }
+            ctx.drawPath(using: .fillStroke)
+        }
+        if let a = h.active {
+            let hd = h.handles[a]
+            let text = NSAttributedString(string: hd.label, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium),
+                                                                         .foregroundColor: NSColor.white])
+            let p = m.toView(hd.point)
+            let sz = text.size()
+            let box = CGRect(x: p.x + 12, y: p.y + 10, width: sz.width + 10, height: sz.height + 4)
+            NSColor.black.withAlphaComponent(0.7).setFill()
+            NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3).fill()
+            text.draw(at: CGPoint(x: box.minX + 5, y: box.minY + 2))
         }
     }
 
@@ -388,8 +676,16 @@ final class LiquifyCanvasNSView: NSView {
 
     private func point(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
 
-    override func mouseMoved(with e: NSEvent) { model?.hover = model?.toCanvas(point(e)) }
-    override func mouseExited(with e: NSEvent) { model?.hover = nil }
+    override func mouseMoved(with e: NSEvent) {
+        guard let m = model else { return }
+        let p = m.toCanvas(point(e))
+        m.hover = p
+        if m.tool == .face { m.faceHovered(at: p); window?.invalidateCursorRects(for: self) }
+    }
+    override func mouseExited(with e: NSEvent) { model?.hover = nil; model?.faceHovered(at: nil) }
+
+    /// A tablet pen's pressure (nil for a mouse).
+    private func pen(_ e: NSEvent) -> Double? { e.subtype == .tabletPoint ? Double(e.pressure) : nil }
 
     override func mouseDown(with e: NSEvent) {
         guard let m = model, m.loaded else { return }
@@ -397,7 +693,14 @@ final class LiquifyCanvasNSView: NSView {
         let v = point(e), p = m.toCanvas(v)
         m.hover = p
         let tool: LiquifyTool = m.spaceHand ? .hand : m.tool
+        // ⌃⌥-drag: brush Size (right/left) and Pressure (down/up), as Photoshop on the Mac
+        if tool.isBrush, e.modifierFlags.contains(.control), e.modifierFlags.contains(.option) {
+            drag = .resize(start: v, size: m.brush.size, pressure: m.brush.pressure)
+            return
+        }
         switch tool {
+        case .face:
+            drag = m.faceDragBegan(at: p) ? .face : .none
         case .hand:
             if m.zoom == nil { m.zoom = m.scale }
             drag = .pan(start: v, pan: m.pan)
@@ -406,7 +709,7 @@ final class LiquifyCanvasNSView: NSView {
             m.zoomStep(e.modifierFlags.contains(.option) ? -1 : 1, anchor: v)
             drag = .none
         default:
-            m.strokeBegan(at: p, alt: e.modifierFlags.contains(.option))
+            m.strokeBegan(at: p, alt: e.modifierFlags.contains(.option), pen: pen(e))
             drag = .brush
         }
     }
@@ -418,7 +721,9 @@ final class LiquifyCanvasNSView: NSView {
         switch drag {
         case .none: break
         case .pan(let start, let pan): m.pan = CGSize(width: pan.width + v.x - start.x, height: pan.height + v.y - start.y)
-        case .brush: m.strokeDragged(to: p, alt: e.modifierFlags.contains(.option))
+        case .brush: m.strokeDragged(to: p, alt: e.modifierFlags.contains(.option), pen: pen(e))
+        case .face: m.faceDragged(to: p)
+        case .resize(let start, let size, let pressure): m.resizeBrush(from: (size, pressure), dx: v.x - start.x, dy: v.y - start.y)
         }
     }
 
@@ -428,6 +733,8 @@ final class LiquifyCanvasNSView: NSView {
         case .none: break
         case .pan: NSCursor.openHand.set()
         case .brush: m.strokeEnded()
+        case .face: m.faceDragEnded()
+        case .resize: break
         }
         drag = .none
     }
