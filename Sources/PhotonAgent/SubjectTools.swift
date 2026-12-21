@@ -84,8 +84,9 @@ enum SubjectTools {
         if let n = run.notice { o["notice"] = .string(n) }
         if let out = try a.optString("out") {
             let url = Operations.path(out)
+            try SafeFiles.checkOutput(url, madeFrom: [ref.master, ref.item.companion].compactMap { $0 })
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try ImageWriter.encode(run.mask, format: .png, quality: 100, metadata: [:]).write(to: url)
+            try ImageWriter.encode(run.mask, format: .png, quality: 100, metadata: [:]).write(to: url, options: .atomic)
             o["path"] = .string(url.path)
         }
         return ToolOutput(Operations.result(ref, o))

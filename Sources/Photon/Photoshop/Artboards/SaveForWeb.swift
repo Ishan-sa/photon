@@ -316,7 +316,7 @@ import SwiftUI
             let single = !hasUser
             if single {
                 guard let r = results[0], let f = r.files.first else { message = "Nothing to save."; return }
-                do { try f.output.data.write(to: target, options: .atomic); commit(); close() } catch { message = error.localizedDescription }
+                do { try SafeFiles.checkOutput(target, madeFrom: doc.document.sourceFiles); try f.output.data.write(to: target, options: .atomic); commit(); close() } catch { message = error.localizedDescription }
                 return
             }
             switch await SaveForWebDialog.run(doc, which: which, base: panes[0], sliceSettings: sliceSettings, percent: percent,

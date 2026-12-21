@@ -171,6 +171,7 @@ enum DocSaveForWebTools {
                 if !dry {
                     var url = Operations.path(try a.string("out"))
                     if url.pathExtension.isEmpty { url = url.appendingPathComponent(docName).appendingPathExtension(base.format.fileExtension) }
+                    try SafeFiles.checkOutput(url, madeFrom: d.doc.sourceFiles)
                     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try out.data.write(to: url, options: .atomic)
                     path = url.path

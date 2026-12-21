@@ -16,7 +16,6 @@ public final class LaMaEngine: InpaintEngine, @unchecked Sendable {
 
     let model: MLModel
     let imageInput: String, maskInput: String, output: String
-    let lock = NSLock()
 
     public init(compiledModel url: URL) throws {
         let config = MLModelConfiguration()
@@ -55,7 +54,7 @@ public final class LaMaEngine: InpaintEngine, @unchecked Sendable {
         let img = try Self.feature(image, for: ins[imageInput]!, size: n, isMask: false)
         let msk = try Self.feature(mask, for: ins[maskInput]!, size: n, isMask: true)
         let provider = try MLDictionaryFeatureProvider(dictionary: [imageInput: img, maskInput: msk])
-        let result: MLFeatureProvider = try lock.withLock { try model.prediction(from: provider) }
+        let result: MLFeatureProvider = try OwnThread.lama.sync { [model] in try model.prediction(from: provider) }
         guard let value = result.featureValue(for: output) else { throw InpaintError.badResult }
         let filled: CGImage
         if let pb = value.imageBufferValue {

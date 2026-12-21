@@ -378,7 +378,7 @@ final class LibraryModel {
         sessionName = nil
         folder = url
         items = found
-        settingsByURL = [:]
+        settingsByURL = settingsByURL.filter { dirty.contains($0.key) }     // edits that couldn't be saved yet are kept, and tried again
         history = [:]
         snapshotsByID = [:]
         beforeByID = [:]
@@ -767,7 +767,7 @@ final class LibraryModel {
             await BackgroundBatch.run(entries, interval: 0.25, maxBatch: 2000, cancelled: { generation.current != token }, work: { entry -> (URL, Bool, Date?)? in
                 let stamp = LibraryModel.sidecarDate(entry.0)
                 if onlyChanged, stamp == entry.1 { return nil }
-                let s = (try? Sidecar.loadOrXMP(for: entry.0)) ?? nil
+                let s = Sidecar.peekOrXMP(for: entry.0)     // (a damaged one is reported when its photo is opened)
                 return (entry.0, !(s ?? EditSettings()).isDefault, stamp)
             }, deliver: { batch in
                 await MainActor.run {
@@ -1002,6 +1002,11 @@ final class LibraryModel {
     }
 
     var hasUnsavedEdits: Bool { !dirty.isEmpty }
+
+    /// Photos whose files are gone (in the Trash): nothing of theirs is written again.
+    func forgetEdits(of ids: [URL]) {
+        for id in ids { dirty.remove(id); settingsByURL[id] = nil; sidecars.forget(id) }
+    }
 
     // MARK: Snapshots and virtual copies (storage; the commands are in LibraryModel+Versions)
 

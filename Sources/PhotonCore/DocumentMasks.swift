@@ -137,7 +137,7 @@ public struct DocumentMaskSpace: Equatable, Sendable {
 /// Stored as 8-bit DeviceGray PNG and read back without colour management, so values round-trip.
 public enum MaskRaster {
     private final class Box: NSObject, @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
-    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 64; return c }()
+    private static let cache = WorkingSetCache<NSString, Box>(countLimit: 64, keepCount: 8)
     nonisolated(unsafe) static let ctx = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: NSNull()])
 
     /// A grey CIImage (value in red) as an 8-bit grey CGImage of its extent.

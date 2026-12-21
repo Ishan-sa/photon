@@ -13,7 +13,6 @@ public final class SubjectModelRunner: @unchecked Sendable {
     let model: MLModel
     let input: String, output: String
     let width: Int, height: Int
-    let lock = NSLock()
 
     public init(compiledModel url: URL, computeUnits: MLComputeUnits = SubjectModel.computeUnits) throws {
         let config = MLModelConfiguration()
@@ -105,7 +104,7 @@ public final class SubjectModelRunner: @unchecked Sendable {
             value = MLFeatureValue(multiArray: arr)
         }
         let provider = try MLDictionaryFeatureProvider(dictionary: [input: value])
-        let result: MLFeatureProvider = try lock.withLock { try model.prediction(from: provider) }
+        let result: MLFeatureProvider = try OwnThread.subject.sync { [model] in try model.prediction(from: provider) }
         guard let out = result.featureValue(for: output) else { throw SubjectError.badResult("The model") }
         if let pb = out.imageBufferValue {
             return SubjectEngines.grey(CIImage(cvPixelBuffer: pb, options: [.colorSpace: NSNull()]))

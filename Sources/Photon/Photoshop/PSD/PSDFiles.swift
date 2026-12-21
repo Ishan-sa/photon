@@ -24,13 +24,15 @@ extension DocumentSession {
     /// `openPSD`, finishing once the document is open (the harness waits on it).
     @discardableResult
     func openPSDNow(_ url: URL) async -> DocumentModel? {
-        let target = DocumentFactory.documentURL(besides: url)
+        let made = try? DocumentFactory.makeDocumentFolder(besides: url)
+        let target = made ?? DocumentFactory.documentURL(besides: url)
         let attempt = await Task.detached(priority: .userInitiated) { () -> Result<(PSDImport.Result, DocumentPackage, Bool), Error> in
             do {
+                guard made != nil else { throw CocoaError(.fileWriteNoPermission) }
                 let package = DocumentPackage(directory: target)
                 return .success((try PSDImport.read(url, into: package), package, true))
             } catch {
-                try? FileManager.default.removeItem(at: target)     // our half-made package
+                if made != nil { try? FileManager.default.removeItem(at: target) }     // our half-made package
                 if error is PSDError { return .failure(error) }
                 do {
                     let package = try DocumentPackage.newUntitled()

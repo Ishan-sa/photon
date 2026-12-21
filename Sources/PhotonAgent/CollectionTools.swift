@@ -229,6 +229,7 @@ enum CollectionTools {
                 guard c.kind == .smart, let g = c.rules else { throw AgentError.badArgument("“\(c.name)” isn't a smart collection.") }
                 guard let f = try a.optString("file") else { throw AgentError.badArgument("Give the file to write with --file.") }
                 let url = URL(fileURLWithPath: (f as NSString).expandingTildeInPath)
+                try SafeFiles.checkOutput(url)
                 let text: String
                 if url.pathExtension.lowercased() == "json" {
                     let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]

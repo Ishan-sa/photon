@@ -795,7 +795,7 @@ final class DocumentRenderPass {
             if !i.erase.isEmpty {
                 enc = DocKernels.erase(enc, MaskRenderer.vector(i.erase.map { MaskItem(.add, .stroke($0)) }, extent: dev.extent))
             }
-            let size = CGSize(width: max(i.pixelWidth, 1), height: max(i.pixelHeight, 1))
+            let size = i.contentSize
             return Raster(image: enc, rect: CGRect(origin: .zero, size: size), size: size, transform: i.transform, own: dev)
 
         case .paint(let p):

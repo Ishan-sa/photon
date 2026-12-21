@@ -10,7 +10,7 @@ import Foundation
 /// - frozen masks and embedded bitmaps per file;
 /// - the composite of the top-level layers below the one being edited, so dragging a slider on
 ///   a top adjustment layer only re-runs that layer.
-/// Thread-safe: NSCache plus a lock for the bookkeeping, and one lock per decoded source.
+/// Thread-safe: `WorkingSetCache` (what's in use survives low memory) plus a lock for the bookkeeping, and one lock per decoded source.
 final class DocumentRenderCache: @unchecked Sendable {
     final class Box: NSObject, @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
     final class CGBox: NSObject, @unchecked Sendable { let image: CGImage; init(_ i: CGImage) { image = i } }
@@ -25,12 +25,12 @@ final class DocumentRenderCache: @unchecked Sendable {
     /// (full-size exports), so the cache never holds several 24 MP float copies.
     static let maxMaterializedPixels = 4096 * 4096
 
-    let developed: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.totalCostLimit = 1_200_000_000; return c }()
-    let drawn: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.totalCostLimit = 600_000_000; return c }()
-    let files: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 64; return c }()
-    let bitmaps: NSCache<NSString, CGBox> = { let c = NSCache<NSString, CGBox>(); c.countLimit = 32; return c }()
-    let sources: NSCache<NSString, Source> = { let c = NSCache<NSString, Source>(); c.countLimit = 12; return c }()
-    let prefixes: NSCache<NSNumber, Box> = { let c = NSCache<NSNumber, Box>(); c.countLimit = 4; c.totalCostLimit = 400_000_000; return c }()
+    let developed = WorkingSetCache<NSString, Box>(costLimit: 1_200_000_000, keepCount: 64, keepCost: 300_000_000)
+    let drawn = WorkingSetCache<NSString, Box>(costLimit: 600_000_000, keepCount: 512, keepCost: 200_000_000)
+    let files = WorkingSetCache<NSString, Box>(countLimit: 64, keepCount: 8)
+    let bitmaps = WorkingSetCache<NSString, CGBox>(countLimit: 32, keepCount: 2)
+    let sources = WorkingSetCache<NSString, Source>(countLimit: 12, keepCount: 2)
+    let prefixes = WorkingSetCache<NSNumber, Box>(countLimit: 4, costLimit: 400_000_000, keepCount: 1)
 
     private let lock = NSLock()
     /// How often a photo was developed and a render resumed from a cached prefix (for tests).

@@ -59,6 +59,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Automated runs (harness, or PHOTON_WINDOW_SCREEN set) must not steal focus from the person
         // working: they stay in the background on the screen named by PHOTON_WINDOW_SCREEN.
         let quiet = CommandLine.arguments.contains("--harness") || Self.wantedScreen != nil
+        LibraryFile.onKept = { file, copy in
+            let s = "“\(file.lastPathComponent)” couldn't all be read (it's damaged, or from a newer version of Photon). A copy of it was kept as “\(copy.lastPathComponent)” in the same folder."
+            DispatchQueue.main.async { if CommandLine.arguments.contains("--harness") { print("kept:", s) }; AppDelegate.model?.alert = s }
+        }
         if !quiet { NSApp.activate(ignoringOtherApps: true) }
         if Self.screenMissing {
             // The named screen isn't connected (a laptop on its own): the run happens with every

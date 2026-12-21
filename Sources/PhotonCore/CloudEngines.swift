@@ -288,7 +288,7 @@ public struct CloudEngine: InpaintEngine {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         req.timeoutInterval = 300
         let (data, response) = try await CloudHTTP.session.data(for: req)
-        try Self.check(response, data, service: "Your server")
+        try Self.check(response, data, service: "Your server", sent: req)
         if let cg = Self.decode(data) { return cg }
         if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], var b64 = j["image"] as? String {
             if let comma = b64.firstIndex(of: ","), b64.hasPrefix("data:") { b64 = String(b64[b64.index(after: comma)...]) }
@@ -299,7 +299,28 @@ public struct CloudEngine: InpaintEngine {
 
     // MARK: Helpers
 
-    static func check(_ response: URLResponse, _ data: Data, service: String) throws {
+    /// The text without the keys `req` carried: a service (or your own server) may repeat the
+    /// request in its error, and errors are shown, and returned to agents.
+    static func redacted(_ text: String, _ req: URLRequest?) -> String {
+        var out = text
+        for h in ["Authorization", "x-goog-api-key"] {
+            guard let v = req?.value(forHTTPHeaderField: h) else { continue }
+            let key = v.split(separator: " ").last.map(String.init) ?? v        // without "Bearer" or "Key"
+            if key.count >= 4 { out = out.replacingOccurrences(of: key, with: "•••") }
+        }
+        return out
+    }
+
+    /// A request for an address a service answered with. The key goes along only over HTTPS to the
+    /// service's own hosts (`domain` or one under it): anywhere else it isn't theirs to have.
+    static func follow(_ u: URL, domain: String, authorization: String) -> URLRequest? {
+        guard u.scheme == "https", let h = u.host?.lowercased(), h == domain || h.hasSuffix("." + domain) else { return nil }
+        var r = URLRequest(url: u)
+        r.setValue(authorization, forHTTPHeaderField: "Authorization")
+        return r
+    }
+
+    static func check(_ response: URLResponse, _ data: Data, service: String, sent: URLRequest? = nil) throws {
         guard let http = response as? HTTPURLResponse else { return }
         guard (200..<300).contains(http.statusCode) else {
             var msg = String(data: data.prefix(400), encoding: .utf8) ?? ""
@@ -308,13 +329,13 @@ public struct CloudEngine: InpaintEngine {
                 else if let m = j["detail"] as? String ?? j["message"] as? String { msg = m }
             }
             let hint = http.statusCode == 401 || http.statusCode == 403 ? " Check the API key in Settings." : ""
-            throw InpaintError.engine("\(service) said \(http.statusCode): \(msg)\(hint)")
+            throw InpaintError.engine("\(service) said \(http.statusCode): \(redacted(msg, sent))\(hint)")
         }
     }
 
     static func json(_ req: URLRequest, service: String) async throws -> [String: Any] {
         let (data, response) = try await CloudHTTP.session.data(for: req)
-        try check(response, data, service: service)
+        try check(response, data, service: service, sent: req)
         guard let j = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw InpaintError.badResult }
         return j
     }

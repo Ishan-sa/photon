@@ -9,11 +9,16 @@ public enum FileHygiene {
         if FileManager.default.fileExists(atPath: dot.path) { try? FileManager.default.removeItem(at: dot) }
     }
 
-    /// Writes data with plain POSIX calls (no xattrs from us), atomically via rename.
+    /// Writes data with plain POSIX calls (no xattrs from us), atomically via rename. The temporary
+    /// name is its own, so two programs writing the same file never share one.
     public static func write(_ data: Data, to url: URL) throws {
         let fm = FileManager.default
-        let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).tmp")
-        guard fm.createFile(atPath: tmp.path, contents: data, attributes: nil) else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: url.path]) }
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        guard fm.createFile(atPath: tmp.path, contents: data, attributes: nil) else {
+            let full = errno == ENOSPC
+            try? fm.removeItem(at: tmp)          // what fitted on a full disk
+            throw CocoaError(full ? .fileWriteOutOfSpace : .fileWriteNoPermission, userInfo: [NSFilePathErrorKey: url.path])
+        }
         dropAppleDouble(for: tmp)
         if rename(tmp.path, url.path) != 0 {
             try? fm.removeItem(at: tmp)

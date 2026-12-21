@@ -81,7 +81,7 @@ struct PSDCursor {
     init(_ data: Data, from: Int = 0, to: Int? = nil) {
         self.data = data
         pos = data.startIndex + from
-        end = to.map { data.startIndex + $0 } ?? data.endIndex
+        end = min(to.map { data.startIndex + $0 } ?? data.endIndex, data.endIndex)      // a section never reaches past the file
     }
 
     var remaining: Int { end - pos }
@@ -97,8 +97,9 @@ struct PSDCursor {
     }
     mutating func i32() throws -> Int { Int(Int32(bitPattern: try u32())) }
     mutating func u64() throws -> UInt64 { UInt64(try u32()) << 32 | UInt64(try u32()) }
-    mutating func f32() throws -> Double { Double(Float(bitPattern: try u32())) }
-    mutating func f64() throws -> Double { Double(bitPattern: UInt64(try u32()) << 32 | UInt64(try u32())) }
+    // "not a number" and infinity come back as 0: a document holding one could never be saved (JSON has neither)
+    mutating func f32() throws -> Double { Double(Float(bitPattern: try u32())).within(1e9) }
+    mutating func f64() throws -> Double { Double(bitPattern: UInt64(try u32()) << 32 | UInt64(try u32())).within(1e9) }
     mutating func bytes(_ n: Int) throws -> Data { try need(n); defer { pos += n }; return data.subdata(in: pos..<(pos + n)) }
     mutating func skip(_ n: Int) throws { try need(n); pos += n }
     mutating func key() throws -> String {
@@ -400,7 +401,11 @@ struct PSDDescriptor: Equatable {
         return try read(&c)
     }
 
-    static func read(_ c: inout PSDCursor) throws -> PSDDescriptor {
+    /// Descriptors inside descriptors: far more than Photoshop nests them (each level takes stack).
+    static let maxDepth = 64
+
+    static func read(_ c: inout PSDCursor, depth: Int = 0) throws -> PSDDescriptor {
+        guard depth < maxDepth else { throw PSDError.unsupported("a descriptor nested too deep") }
         _ = try c.unicode()
         let cls = try readID(&c)
         let n = Int(try c.u32())
@@ -408,7 +413,7 @@ struct PSDDescriptor: Equatable {
         var d = PSDDescriptor(cls)
         for _ in 0..<n {
             let k = try readID(&c)
-            d.items.append((k, try readValue(&c)))
+            d.items.append((k, try readValue(&c, depth: depth)))
         }
         return d
     }
@@ -419,14 +424,15 @@ struct PSDDescriptor: Equatable {
         return String(decoding: d, as: UTF8.self)
     }
 
-    static func readValue(_ c: inout PSDCursor) throws -> PSDValue {
+    static func readValue(_ c: inout PSDCursor, depth: Int = 0) throws -> PSDValue {
+        guard depth < maxDepth else { throw PSDError.unsupported("a descriptor nested too deep") }
         let type = try c.key()
         switch type {
         case "long": return .long(try c.i32())
         case "doub": return .double(try c.f64())
         case "bool": return .bool(try c.u8() != 0)
         case "TEXT": return .text(try c.unicode())
-        case "Objc", "GlbO": return .object(try read(&c))
+        case "Objc", "GlbO": return .object(try read(&c, depth: depth + 1))
         case "enum": return .enumerated(type: try readID(&c), value: try readID(&c))
         case "UntF": let u = try c.key(); return .unitFloat(unit: u, value: try c.f64())
         case "UnFl":
@@ -438,7 +444,7 @@ struct PSDDescriptor: Equatable {
             let n = Int(try c.u32())
             guard n < 100_000 else { throw PSDError.truncated }
             var l: [PSDValue] = []
-            for _ in 0..<n { l.append(try readValue(&c)) }
+            for _ in 0..<n { l.append(try readValue(&c, depth: depth + 1)) }
             return .list(l)
         case "tdta": return .raw(try c.bytes(Int(try c.u32())))
         case "comp": return .long(Int(truncatingIfNeeded: try c.u64()))

@@ -11,6 +11,9 @@ import PhotonCore
 ///   --ps-paste                                       paste the pasteboard's image into the active document
 ///   --ps-save <path.photon>                          save the active document there (Save As, no panel)
 ///   --ps-export <file.jpg|png|tif|heic>              flattened export of the active document
+///   --ps-recover                                     offer recovery as at launch (answer: PHOTON_RECOVER=recover|discard);
+///                                                    needs PHOTON_SUPPORT_DIR, as autosave does in the harness
+///   --ps-autosave                                    write unsaved documents' recovery files now
 ///   --ps-wait <seconds>                              wait (e.g. for an outside change to be picked up)
 extension PSHarness {
     static func files(_ a: [String], session: DocumentSession, library: LibraryModel) async {
@@ -28,6 +31,10 @@ extension PSHarness {
             } else {
                 print("ps-files: --new-doc wants WxH, got", spec)
             }
+        }
+        if a.contains("--ps-recover") {
+            session.offerRecovery()
+            print("ps-recover:", session.documents.map { "\($0.title) layers \($0.document.allLayers.count) dirty \($0.isDirty)" })
         }
         for path in values(a, "--doc") { session.open(URL(fileURLWithPath: path)) }
         if a.contains("--edit-in-ps") {
@@ -51,6 +58,7 @@ extension PSHarness {
                 }
             }
         }
+        if a.contains("--ps-autosave") { DocumentFileState.shared.autosave(); print("ps-autosave: done") }
         if let secs = value(a, "--ps-wait").flatMap(Double.init) {
             let before = session.active?.document
             try? await Task.sleep(for: .seconds(secs))

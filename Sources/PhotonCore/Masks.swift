@@ -9,7 +9,7 @@ public enum MaskRenderer {
     public static var maxBitmapEdge: CGFloat = 4096
 
     private final class Box: NSObject, @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
-    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 64; return c }()
+    private static let cache = WorkingSetCache<NSString, Box>(countLimit: 64, keepCount: 16)
 
     /// - Parameters:
     ///   - base: the developed photo the mask lives on (used by luminance and colour-range items).
@@ -173,7 +173,7 @@ public enum MaskRenderer {
 /// or `SubjectMaskStore` on disk for photos.
 public enum SubjectMasker {
     private final class Box: NSObject, @unchecked Sendable { let image: CIImage?; init(_ i: CIImage?) { image = i } }
-    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 16; return c }()
+    private static let cache = WorkingSetCache<NSString, Box>(countLimit: 16, keepCount: 8)
     nonisolated(unsafe) private static let ctx = CIContext(options: [.cacheIntermediates: false])
 
     /// Mask for `base` (any size); `key` identifies the photo and its geometry.
@@ -223,7 +223,7 @@ public enum SubjectMasker {
         let req = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
         do {
-            try handler.perform([req])
+            try VisionTurn.perform([req], on: handler)
             guard let obs = req.results?.first else { return nil }
             let pb = try obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: handler)
             let mi = CIImage(cvPixelBuffer: pb, options: [.colorSpace: NSNull()])

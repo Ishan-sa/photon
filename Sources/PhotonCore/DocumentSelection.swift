@@ -352,7 +352,7 @@ public enum DocumentSelection {
     // MARK: Frozen rasters
 
     private final class Box: NSObject, @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
-    nonisolated(unsafe) private static let memory: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 48; return c }()
+    private static let memory = WorkingSetCache<NSString, Box>(countLimit: 48, keepCount: 4)
 
     /// Stores a grey image (extent at the origin) as a frozen raster in the package's `masks/`
     /// (kept in memory too, so the live selection survives garbage collection); returns the id

@@ -95,7 +95,7 @@ public enum DocActionBatch {
             if isDoc {
                 doc = try package.read()
             } else {
-                let settings = (try? Sidecar.load(for: url)) ?? nil
+                let settings = try Sidecar.load(for: url)
                 doc = try DocumentFactory.fromPhoto(url, settings: settings ?? EditSettings(), into: package)
             }
             var ctx = DocActionContext(doc: doc, package: package, exportFolder: o.folder, exportName: base)
@@ -113,7 +113,9 @@ public enum DocActionBatch {
             }
             if isDoc ? o.saveInputDocuments : o.saveDocuments {
                 try package.write(ctx.doc, preview: preview(ctx.doc, renderer: ctx.renderer))
-                package.collectGarbage(keeping: ctx.doc)
+                // (a document given to the batch keeps its loose files: it may be open in the app, whose
+                // undo history or unsaved layers use them; closing it there tidies up)
+                if !isDoc { package.collectGarbage(keeping: ctx.doc) }
                 r.document = package.directory
             }
         } catch {

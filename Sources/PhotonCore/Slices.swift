@@ -34,17 +34,18 @@ public struct DocSlice: Codable, Equatable, Hashable, Sendable, Identifiable {
 
     public init(rect: CGRect, name: String? = nil) {
         let r = rect.standardized.integral
-        x = Int(r.minX); y = Int(r.minY); width = max(1, Int(r.width)); height = max(1, Int(r.height))
+        x = Int(Double(r.minX).within(300_000)); y = Int(Double(r.minY).within(300_000))
+        width = Int(Double(r.width).within(300_000)).asPixelSize; height = Int(Double(r.height).within(300_000)).asPixelSize
         self.name = name
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
-        x = (try? c.decodeIfPresent(Int.self, forKey: .x)) ?? 0
-        y = (try? c.decodeIfPresent(Int.self, forKey: .y)) ?? 0
-        width = max(1, (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 1)
-        height = max(1, (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 1)
+        x = min(max((try? c.decodeIfPresent(Int.self, forKey: .x)) ?? 0, -300_000), 300_000)
+        y = min(max((try? c.decodeIfPresent(Int.self, forKey: .y)) ?? 0, -300_000), 300_000)
+        width = ((try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 1).asPixelSize
+        height = ((try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 1).asPixelSize
         name = try? c.decodeIfPresent(String.self, forKey: .name)
         kind = (try? c.decodeIfPresent(SliceKind.self, forKey: .kind)) ?? .image
         url = (try? c.decodeIfPresent(String.self, forKey: .url)) ?? ""
@@ -263,6 +264,7 @@ public enum SliceOps {
                               format: Format, quality: Int, to folder: URL, colorSpace: CGColorSpace? = nil) throws -> ExportResult {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var out = ExportResult()
+        var taken = Set<String>()
         let space = colorSpace ?? doc.canvas.colorSpace.cgSpace
         for s in slices {
             if let id = s.userID, doc.slices.first(where: { $0.id == id })?.kind == .noImage { out.skipped += 1; continue }
@@ -274,14 +276,9 @@ public enum SliceOps {
             if format == .jpeg { ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h)) }
             ctx.draw(piece, in: CGRect(x: 0, y: 0, width: w, height: h))
             guard let img = ctx.makeImage() else { continue }
-            var url = folder.appendingPathComponent(ArtboardOps.fileName(name(of: s, in: doc, documentName: documentName)))
-                .appendingPathExtension(format.fileExtension)
-            var n = 2
-            while out.files.contains(url) {
-                url = folder.appendingPathComponent(ArtboardOps.fileName(name(of: s, in: doc, documentName: documentName)) + "-\(n)")
-                    .appendingPathExtension(format.fileExtension)
-                n += 1
-            }
+            let file = SafeFiles.uniqueName(ArtboardOps.fileName(name(of: s, in: doc, documentName: documentName)), ext: format.fileExtension, taken: &taken)
+            let url = folder.appendingPathComponent(file).appendingPathExtension(format.fileExtension)
+            try SafeFiles.checkOutput(url, madeFrom: doc.sourceFiles)
             if format == .jpeg {
                 try DocumentPackage.writeJPEG(img, to: url, quality: Double(min(100, max(0, quality))) / 100)
             } else {

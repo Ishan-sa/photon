@@ -172,16 +172,13 @@ public final class GradientPresetLibrary: @unchecked Sendable {
     }
 
     public func add(_ p: GradientPreset) throws {
-        var list = saved.filter { $0.name != p.name }
-        list.append(p)
-        try write(list)
+        try FileLock.hold(file) { try write(saved.filter { $0.name != p.name } + [p]) }
     }
 
-    public func remove(_ name: String) throws { try write(saved.filter { $0.name != name }) }
+    public func remove(_ name: String) throws { try FileLock.hold(file) { try write(saved.filter { $0.name != name }) } }
 
     private func write(_ list: [GradientPreset]) throws {
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try e.encode(list).write(to: file, options: .atomic)
+        try LibraryFile.write(try e.encode(list), to: file, replacing: LossyArray<GradientPreset>.self)
     }
 }
