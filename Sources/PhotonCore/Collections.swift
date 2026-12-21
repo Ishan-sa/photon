@@ -388,29 +388,30 @@ public struct CollectionStore: Sendable {
     public func load() -> CollectionLibrary {
         guard let d = try? Data(contentsOf: file) else {
             let lib = CollectionLibrary.withDefaults()
-            try? save(lib)
+            if !FileManager.default.fileExists(atPath: file.path) { try? save(lib) }        // (one that can't be opened stays as it is)
             return lib
         }
         return (try? JSONDecoder().decode(CollectionLibrary.self, from: d)) ?? .withDefaults()
     }
 
     public func save(_ lib: CollectionLibrary) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var l = lib
         l.version = CollectionLibrary.currentVersion
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try enc.encode(l).write(to: file, options: .atomic)
+        try LibraryFile.write(try enc.encode(l), to: file, replacing: CollectionLibrary.self) { $0.version <= CollectionLibrary.currentVersion }
     }
 
-    /// Reads, changes and saves (only when it changed).
+    /// Reads, changes and saves (only when it changed); another program doing the same waits its turn.
     @discardableResult
     public func update<T>(_ body: (inout CollectionLibrary) throws -> T) throws -> T {
-        var lib = load()
-        let before = lib
-        let r = try body(&lib)
-        if lib != before || !FileManager.default.fileExists(atPath: file.path) { try save(lib) }
-        return r
+        try FileLock.hold(file) {
+            var lib = load()
+            let before = lib
+            let r = try body(&lib)
+            if lib != before || !FileManager.default.fileExists(atPath: file.path) { try save(lib) }
+            return r
+        }
     }
 
     /// A collection's key in the sort and User Order store.
@@ -484,7 +485,7 @@ public enum SmartCatalog {
         }
         if needs.contains(.develop), stamp != nil {
             if let d = cache?.develop(it, stamp: stamp) { f.hasAdjustments = d.0; f.cropped = d.1; f.monochrome = d.2 } else {
-                if let s = try? Sidecar.load(for: it.id) { f.setDevelop(s) }
+                if let s = Sidecar.peek(for: it.id) { f.setDevelop(s) }
                 cache?.setDevelop((f.hasAdjustments, f.cropped, f.monochrome), it, stamp: stamp)
             }
         }

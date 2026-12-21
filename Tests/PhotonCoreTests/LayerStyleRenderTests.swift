@@ -346,8 +346,7 @@ struct LayerStyleRenderTests {
 
     // MARK: Cache
 
-    @Test(.disabled(if: ContinuousIntegration.isRunning, "counts style renders in a cache that parallel suites also use; flaky on a loaded machine, and CI runners are small shared VMs (rerun it alone locally)"))
-    func styleRendersAreCachedAndOpacityDoesntRedrawThem() throws {
+    @Test func styleRendersAreCachedAndOpacityDoesntRedrawThem() throws {
         let r = DocumentRenderer(package: package)
         var sq = try square()
         var d = StyleShadow(); d.size = 4

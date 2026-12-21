@@ -287,6 +287,8 @@ extension LibraryModel {
     /// Stops at the first file that can't be trashed; never deletes anything outright.
     func moveToTrash(_ photos: [PhotoItem]) {
         let fm = FileManager.default
+        if isChanging { endChange() }
+        flushSaves()            // the last edits go to the Trash with their photo, and aren't written again after it
         var trashed: [URL] = []
         for p in photos {
             let copies = items.filter { $0.master == p.master && $0.isVirtualCopy }
@@ -294,14 +296,17 @@ extension LibraryModel {
             files += ([p.id] + copies.map(\.id)).map(Sidecar.url(for:))
             for f in files where fm.fileExists(atPath: f.path) {
                 do { try fm.trashItem(at: f, resultingItemURL: nil) } catch {
+                    if f != p.master { trashed += [p.id] + copies.map(\.id) }       // its photo is in the Trash already
                     alert = "Couldn't move “\(f.lastPathComponent)” to the Trash: \(error.localizedDescription). Nothing else was moved."
                     removeFromView(trashed)
+                    forgetEdits(of: trashed)
                     return
                 }
             }
             trashed += [p.id] + copies.map(\.id)
         }
         removeFromView(trashed)
+        forgetEdits(of: trashed)
         catalog.showToast("Moved \(photos.count) photo\(photos.count == 1 ? "" : "s") to the Trash")
     }
 

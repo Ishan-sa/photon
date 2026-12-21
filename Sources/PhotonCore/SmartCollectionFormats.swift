@@ -422,7 +422,7 @@ struct LuaParser {
                 if i + 3 < s.count, s[i + 2] == "[", s[i + 3] == "[" {
                     i += 4
                     while i + 1 < s.count, !(s[i] == "]" && s[i + 1] == "]") { i += 1 }
-                    i += 2
+                    i = min(i + 2, s.count)
                 } else {
                     while i < s.count, s[i] != "\n" { i += 1 }
                 }
@@ -492,7 +492,13 @@ struct LuaParser {
         return out
     }
 
+    /// Tables inside tables (each takes stack; Lightroom nests a few).
+    private var depth = 0
+
     private mutating func table() throws -> LuaValue {
+        depth += 1
+        defer { depth -= 1 }
+        guard depth <= 100 else { throw err("its tables are nested too deep") }
         i += 1
         var arr: [LuaValue] = [], fields: [String: LuaValue] = [:]
         while true {

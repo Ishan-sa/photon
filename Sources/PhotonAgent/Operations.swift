@@ -683,8 +683,9 @@ public enum Operations {
         if let proof, let gamut { o["softProof"] = proofJSON(proof, gamut) }
         if let out = try a.optString("out") {
             let url = path(out)
+            try SafeFiles.checkOutput(url, madeFrom: [ref.master, ref.item.companion].compactMap { $0 })
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: url)
+            try data.write(to: url, options: .atomic)
             o["path"] = .string(url.path)
         }
         let mime = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "tiff": "image/tiff"][format.rawValue]!
@@ -721,9 +722,16 @@ public enum Operations {
         o.stripLocation = try a.bool("strip_location")
         let dest = try a.optString("out").map(path) ?? ExportNaming.defaultFolder(for: folder)
 
-        let jobs = items.map { ExportJob(item: $0, settings: (try? Sidecar.loadOrXMP(for: $0.id)) ?? EditSettings()) }
+        // a photo whose edits can't be read isn't exported as if it had none
+        var unread: [ExportResult] = []
+        let jobs = items.compactMap { it -> ExportJob? in
+            do { return ExportJob(item: it, settings: try Sidecar.loadOrXMP(for: it.id) ?? EditSettings()) } catch {
+                unread.append(ExportResult(name: it.id.lastPathComponent, error: error.localizedDescription))
+                return nil
+            }
+        }
         let progress = exportProgress ?? { _, _ in }
-        let results = try await Exporter(options: o).run(jobs, to: dest, progress: progress)
+        let results = try await Exporter(options: o).run(jobs, to: dest, progress: progress) + unread
         let list = results.map { r -> JSON in
             var j: [String: JSON] = ["name": .string(r.name)]
             if let err = r.error { j["error"] = .string(err) } else {

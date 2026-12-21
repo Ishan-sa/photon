@@ -221,7 +221,7 @@ extension AIMasks {
     static func skyClassification(_ cg: CGImage) -> SkyScores {
         let req = VNClassifyImageRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-        guard (try? handler.perform([req])) != nil, let obs = req.results else { return SkyScores() }   // unknown: don't veto
+        guard (try? VisionTurn.perform([req], on: handler)) != nil, let obs = req.results else { return SkyScores() }   // unknown: don't veto
         var s = SkyScores(sky: 0, night: 0, outdoor: 0, indoor: 0)
         let skyLabels: Set<String> = ["sky", "blue_sky", "cloudy", "night_sky", "sunset_sunrise", "storm", "thunderstorm", "aurora", "rainbow", "haze"]
         let indoorLabels: Set<String> = ["interior_room", "kitchen", "bathroom", "bedroom", "living_room", "dining_room", "office",

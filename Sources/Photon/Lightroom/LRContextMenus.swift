@@ -244,8 +244,8 @@ enum LRContextMenu {
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         do {
-            if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
-            try FileManager.default.copyItem(at: url, to: dest)
+            guard !SafeFiles.same(url, dest) else { return }        // the preset's own file
+            try SafeFiles.replacing(dest) { try FileManager.default.copyItem(at: url, to: $0) }
         } catch {
             model.alert = "Couldn't export the preset. \(error.localizedDescription)"
         }

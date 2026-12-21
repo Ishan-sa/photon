@@ -29,12 +29,21 @@ public enum DocOperations {
             throw AgentError.badArgument("\(url.lastPathComponent) isn't a Photon document (a .photon package). Make one with doc new.")
         }
         let p = DocumentPackage(directory: url)
+        Seen.current?[document: url] = SafeFiles.stamp(p.documentURL)
         do { return Doc(package: p, doc: try p.read()) } catch { throw AgentError.badArgument(error.localizedDescription) }
     }
 
     /// Writes document.json and refreshes preview.jpg.
     static func save(_ d: Doc) throws {
-        try d.package.write(d.doc, preview: preview(d.package, d.doc, maxEdge: previewEdge, flatten: true))
+        let preview = preview(d.package, d.doc, maxEdge: previewEdge, flatten: true)
+        try FileLock.hold(d.package.documentURL) {
+            // saved in the app (or by another program) since it was opened here: that work stays
+            if let seen = Seen.current?[document: d.url], seen != SafeFiles.stamp(d.package.documentURL) {
+                throw AgentError.badArgument("\(d.url.lastPathComponent) was saved by another program while this ran. Nothing was changed; run it again.")
+            }
+            try d.package.write(d.doc, preview: preview)
+            Seen.current?[document: d.url] = SafeFiles.stamp(d.package.documentURL)
+        }
     }
 
     /// The composite as a CGImage, long edge at most `maxEdge` (nil = full size). `flatten` puts it on white.
@@ -1139,7 +1148,8 @@ public enum DocOperations {
         return (ImageWriter.encode(cg, format: format, quality: quality, metadata: meta), cg.width, cg.height)
     }
 
-    static func write(_ data: Data, to url: URL) throws {
+    static func write(_ data: Data, to url: URL, madeFrom sources: [URL] = []) throws {
+        try SafeFiles.checkOutput(url, madeFrom: sources)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
     }
@@ -1151,7 +1161,7 @@ public enum DocOperations {
         let (data, w, h) = try encode(d, size: try a.optInt("size") ?? 1024, format: fmt, quality: try a.optInt("quality") ?? 85)
         var o: [String: JSON] = ["doc": .string(d.url.path), "width": .number(Double(w)), "height": .number(Double(h)),
                                  "bytes": .number(Double(data.count)), "canvas": canvasJSON(d.doc.canvas), "stack": stack(d.doc)]
-        if let out { try write(data, to: out); o["path"] = .string(out.path) }
+        if let out { try write(data, to: out, madeFrom: d.doc.sourceFiles); o["path"] = .string(out.path) }
         return ToolOutput(.object(o), image: data, mimeType: mimeTypes[fmt.rawValue])
     }
 
@@ -1167,7 +1177,7 @@ public enum DocOperations {
             out = u
         }
         let (data, w, h) = try encode(d, size: try a.optInt("size"), format: fmt, quality: try a.optInt("quality") ?? 90)
-        try write(data, to: out!)
+        try write(data, to: out!, madeFrom: d.doc.sourceFiles)
         return ToolOutput(["doc": .string(d.url.path), "path": .string(out!.path), "format": .string(fmt.rawValue),
                            "width": .number(Double(w)), "height": .number(Double(h)), "bytes": .number(Double(data.count))])
     }

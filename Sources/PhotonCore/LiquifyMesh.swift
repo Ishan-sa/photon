@@ -1,3 +1,4 @@
+import Compression
 import CoreGraphics
 import Foundation
 
@@ -561,11 +562,11 @@ extension LiquifyMesh: Codable {
         cols = cs; rows = rs
         offsets = Array(repeating: 0, count: cs * rs * 2)
         freeze = Array(repeating: 0, count: cs * rs)
-        if let s = try? c.decodeIfPresent(String.self, forKey: .offsets), let d = Self.unpack(s), d.count == offsets.count * 4 {
+        if let s = try? c.decodeIfPresent(String.self, forKey: .offsets), let d = Self.unpack(s, count: offsets.count * 4) {
             let v = d.withUnsafeBytes { raw in (0..<offsets.count).map { Float(bitPattern: UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: $0 * 4, as: UInt32.self))) } }
             offsets = v.map { $0.isFinite ? $0 : 0 }
         }
-        if let s = try? c.decodeIfPresent(String.self, forKey: .freeze), let d = Self.unpack(s), d.count == freeze.count {
+        if let s = try? c.decodeIfPresent(String.self, forKey: .freeze), let d = Self.unpack(s, count: freeze.count) {
             freeze = [UInt8](d)
         }
         faces = (try? c.decodeIfPresent([LiquifyFace].self, forKey: .faces)) ?? []
@@ -591,8 +592,14 @@ extension LiquifyMesh: Codable {
         ((try? (d as NSData).compressed(using: .zlib)) as Data? ?? d).base64EncodedString()
     }
 
-    static func unpack(_ s: String) -> Data? {
-        guard let d = Data(base64Encoded: s) else { return nil }
-        return (try? (d as NSData).decompressed(using: .zlib)) as Data?
+    /// The `count` bytes packed in `s`; nil when it holds any other number (a small file can unpack to gigabytes).
+    static func unpack(_ s: String, count: Int) -> Data? {
+        guard let d = Data(base64Encoded: s), !d.isEmpty, count > 0 else { return nil }
+        var out = Data(count: count + 1)
+        let n = out.withUnsafeMutableBytes { o in
+            d.withUnsafeBytes { compression_decode_buffer(o.bindMemory(to: UInt8.self).baseAddress!, count + 1,
+                                                          $0.bindMemory(to: UInt8.self).baseAddress!, d.count, nil, COMPRESSION_ZLIB) }
+        }
+        return n == count ? out.prefix(count) : nil
     }
 }

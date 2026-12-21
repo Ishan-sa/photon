@@ -75,7 +75,7 @@ public enum XMPDevelop {
         // white balance: a RAW's is absolute (Kelvin, tint); other photos' is relative (−100…100)
         let wb = v["WhiteBalance"]?.lowercased()
         if isRAW {
-            if let wb, wb != "as shot", let k = num("Temperature"), let t = num("Tint") {
+            if let wb, wb != "as shot", let k = num("Temperature"), let t = num("Tint"), k.isFinite, t.isFinite {
                 e.light.whiteBalance = WhiteBalance(kelvin: k, tint: t)
                 used = true
             }
@@ -127,6 +127,13 @@ extension Sidecar {
     public static func loadOrXMP(for photo: URL) throws -> EditSettings? {
         if let s = try load(for: photo) { return s }
         guard VirtualCopy.parse(photo) == nil else { return nil }
+        return XMPDevelop.settings(for: photo)
+    }
+
+    /// `loadOrXMP` without side effects: a sidecar that can't be read gives nil and stays where it is.
+    public static func peekOrXMP(for photo: URL) -> EditSettings? {
+        if let s = peek(for: photo) { return s }
+        guard VirtualCopy.parse(photo) == nil, !hasFile(for: photo) else { return nil }
         return XMPDevelop.settings(for: photo)
     }
 }

@@ -339,8 +339,9 @@ extension Adjustment {
         func color(_ name: String, _ args: [Any]) -> CIImage {
             AdjustKernels.color(name).apply(extent: ext, arguments: [img] + args) ?? img
         }
-        func v3(_ a: [Double], _ k: Double = 1) -> CIVector {
-            CIVector(x: CGFloat(a[0] * k), y: CGFloat(a[1] * k), z: CGFloat(a[2] * k))
+        func v3(_ v: [Double], _ k: Double = 1) -> CIVector {
+            let a = v + [0, 0, 0]           // a damaged file's list can be short
+            return CIVector(x: CGFloat(a[0] * k), y: CGFloat(a[1] * k), z: CGFloat(a[2] * k))
         }
 
         switch self {
@@ -374,7 +375,7 @@ extension Adjustment {
         case .photoFilter(let p):
             return color("photoFilter", [CIVector(x: p.color.r, y: p.color.g, z: p.color.b), p.density / 100, p.preserveLuminosity ? 1.0 : 0.0])
         case .channelMixer(let p):
-            func row(_ a: [Double]) -> CIVector { CIVector(x: a[0] / 100, y: a[1] / 100, z: a[2] / 100, w: a[3] / 100) }
+            func row(_ v: [Double]) -> CIVector { let a = v + [0, 0, 0, 0]; return CIVector(x: a[0] / 100, y: a[1] / 100, z: a[2] / 100, w: a[3] / 100) }
             let r = row(p.red)
             return color("channelMixer", p.monochrome ? [r, r, r] : [r, row(p.green), row(p.blue)])
         case .selectiveColor(let p):

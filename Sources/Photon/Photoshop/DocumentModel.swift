@@ -193,6 +193,12 @@ final class DocumentModel: Identifiable {
         if selectedLayerIDs.isEmpty, let top = document.layers.last { selectedLayerIDs = [top.id] }
     }
 
+    /// Every other state History can go back to: their images stay in the package while it's open.
+    var historyStates: [PhotonDocument] {
+        undoStack.map(\.document) + redoStack.map(\.document) + snapshots.map(\.document) + [openingState]
+            + (historyBrushSource.map { [$0.document] } ?? []) + (gestureStart.map { [$0] } ?? [])
+    }
+
     // MARK: File state (the files agent drives these)
 
     /// After a save: new location (Save As) and clean state.

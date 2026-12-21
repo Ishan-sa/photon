@@ -247,7 +247,7 @@ public struct LensProfile: Equatable, Sendable {
         imageWidth = Int(r.number("ImageWidth") ?? 0); imageLength = Int(r.number("ImageLength") ?? 0)
         let info = r.string("LensInfo").split(separator: " ").map { s -> Double? in
             let q = s.split(separator: "/").compactMap { Double($0) }
-            return q.count == 2 && q[1] != 0 ? q[0] / q[1] : nil
+            return q.count == 2 && q[1] != 0 && (q[0] / q[1]).isFinite ? q[0] / q[1] : nil
         }
         if info.count >= 2, let a = info[0], let b = info[1], a > 0, b >= a { focalRange = a...b }
     }
@@ -337,7 +337,7 @@ enum LCPXML {
         var lists: [String: [String]] = [:]
 
         func string(_ k: String) -> String { values[k]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
-        func number(_ k: String) -> Double? { values[k].flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }.flatMap { $0.isFinite ? $0 : nil } }
+        func number(_ k: String) -> Double? { values[k].flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }.flatMap { $0.isFinite && abs($0) <= 1e9 ? $0 : nil } }
     }
 
     static func local(_ q: String) -> String { q.split(separator: ":").last.map(String.init) ?? q }

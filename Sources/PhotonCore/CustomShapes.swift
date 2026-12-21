@@ -243,35 +243,40 @@ public final class CustomShapeLibrary: @unchecked Sendable {
     }
 
     private func write(_ list: [CustomShape]) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
-        try e.encode(list).write(to: indexURL, options: .atomic)
+        try LibraryFile.write(try e.encode(list), to: indexURL, replacing: LossyArray<CustomShape>.self)
     }
 
     /// Edit ▸ Define Custom Shape…: keeps `path` (any space; its bounds move to the origin).
     @discardableResult
     public func add(name: String, path: VectorPath) throws -> CustomShape {
-        var list = defined
-        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let s = CustomShape(name: n.isEmpty ? "Shape \(list.count + 1)" : n, path: path)
-        list.append(s)
-        lock.lock(); defer { lock.unlock() }
-        try write(list)
-        return s
+        try FileLock.hold(indexURL) {
+            var list = defined
+            let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let s = CustomShape(name: n.isEmpty ? "Shape \(list.count + 1)" : n, path: path)
+            list.append(s)
+            lock.lock(); defer { lock.unlock() }
+            try write(list)
+            return s
+        }
     }
 
     public func remove(_ id: String) throws {
-        let list = defined.filter { $0.id != id }
-        lock.lock(); defer { lock.unlock() }
-        try write(list)
+        try FileLock.hold(indexURL) {
+            let list = defined.filter { $0.id != id }
+            lock.lock(); defer { lock.unlock() }
+            try write(list)
+        }
     }
 
     public func rename(_ id: String, to name: String) throws {
-        var list = defined
-        guard let i = list.firstIndex(where: { $0.id == id }) else { return }
-        list[i].name = name
-        lock.lock(); defer { lock.unlock() }
-        try write(list)
+        try FileLock.hold(indexURL) {
+            var list = defined
+            guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+            list[i].name = name
+            lock.lock(); defer { lock.unlock() }
+            try write(list)
+        }
     }
 
     /// The name Define Custom Shape suggests ("Shape 1", "Shape 2"…).

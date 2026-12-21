@@ -43,14 +43,12 @@ extension ArtboardOps {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let boards = doc.artboards.filter { ids.isEmpty || ids.contains($0.id) }
         var out: [URL] = []
+        var taken = Set<String>()
         for ab in boards {
             guard let d = document(for: ab.id, in: doc, options: options) else { continue }
-            var url = folder.appendingPathComponent(fileName(prefix + ab.name)).appendingPathExtension(type.fileExtension)
-            var n = 2
-            while out.contains(url) {
-                url = folder.appendingPathComponent(fileName(prefix + ab.name) + "-\(n)").appendingPathExtension(type.fileExtension)
-                n += 1
-            }
+            let name = SafeFiles.uniqueName(fileName(prefix + ab.name), ext: type.fileExtension, taken: &taken)
+            let url = folder.appendingPathComponent(name).appendingPathExtension(type.fileExtension)
+            try SafeFiles.checkOutput(url, madeFrom: doc.sourceFiles)
             if type == .psd {
                 _ = try PSDExport.write(d, renderer: renderer, to: url)
             } else {

@@ -46,7 +46,7 @@ extension AIMasks {
         // each person
         var masks: [MaskPlane] = []
         let inst = VNGeneratePersonInstanceMaskRequest()
-        if (try? handler.perform([inst])) != nil, let obs = inst.results?.first {
+        if (try? VisionTurn.perform([inst], on: handler)) != nil, let obs = inst.results?.first {
             for i in obs.allInstances {
                 if let pb = try? obs.generateScaledMaskForImage(forInstances: IndexSet(integer: i), from: handler) {
                     masks.append(MaskPlane.from(pb, w: w, h: h))
@@ -58,7 +58,7 @@ extension AIMasks {
         let seg = VNGeneratePersonSegmentationRequest()
         seg.qualityLevel = .accurate
         seg.outputPixelFormat = kCVPixelFormatType_OneComponent8
-        if (try? handler.perform([seg])) != nil, let pb = seg.results?.first?.pixelBuffer {
+        if (try? VisionTurn.perform([seg], on: handler)) != nil, let pb = seg.results?.first?.pixelBuffer {
             let u = MaskPlane.from(pb, w: w, h: h)
             if u.mean > 0.002 { union = u }
         }
@@ -83,7 +83,7 @@ extension AIMasks {
 
         // faces, each given to the person it sits on
         let faceReq = VNDetectFaceLandmarksRequest()
-        if (try? handler.perform([faceReq])) != nil {
+        if (try? VisionTurn.perform([faceReq], on: handler)) != nil {
             for f in faceReq.results ?? [] {
                 guard let face = face(f, w: w, h: h) else { continue }
                 var best = -1, bestV: Float = 0.2

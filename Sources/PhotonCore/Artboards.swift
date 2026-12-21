@@ -56,16 +56,17 @@ public struct Artboard: Codable, Equatable, Hashable, Sendable {
 
     public init(rect: CGRect, background: ArtboardBackgroundKind = .white, color: RGB = .white, presetName: String? = nil) {
         let r = rect.standardized
-        x = Double(r.minX); y = Double(r.minY); width = max(1, Double(r.width)); height = max(1, Double(r.height))
+        x = Double(r.minX).within(1e7); y = Double(r.minY).within(1e7)
+        width = max(1, Double(r.width).within(300_000)); height = max(1, Double(r.height).within(300_000))
         self.background = background; self.color = color; self.presetName = presetName
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        x = (try? c.decodeIfPresent(Double.self, forKey: .x)) ?? 0
-        y = (try? c.decodeIfPresent(Double.self, forKey: .y)) ?? 0
-        width = max(1, (try? c.decodeIfPresent(Double.self, forKey: .width)) ?? 1)
-        height = max(1, (try? c.decodeIfPresent(Double.self, forKey: .height)) ?? 1)
+        x = ((try? c.decodeIfPresent(Double.self, forKey: .x)) ?? 0).within(1e7)
+        y = ((try? c.decodeIfPresent(Double.self, forKey: .y)) ?? 0).within(1e7)
+        width = max(1, ((try? c.decodeIfPresent(Double.self, forKey: .width)) ?? 1).within(300_000))
+        height = max(1, ((try? c.decodeIfPresent(Double.self, forKey: .height)) ?? 1).within(300_000))
         background = (try? c.decodeIfPresent(ArtboardBackgroundKind.self, forKey: .background)) ?? .white
         color = (try? c.decodeIfPresent(RGB.self, forKey: .color)) ?? .white
         presetName = try? c.decodeIfPresent(String.self, forKey: .presetName)

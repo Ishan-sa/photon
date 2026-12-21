@@ -26,7 +26,7 @@ public struct Tool: Sendable {
             throw AgentError.badArgument("\(name) has no “\(k)” argument (it takes \(properties.keys.sorted().joined(separator: ", "))).")
         }
         for k in required where !a.has(k) { throw AgentError.badArgument("\(name) needs “\(k)”.") }
-        return try await run(a)
+        return try await turn(a) { try await run(a) }
     }
 }
 
