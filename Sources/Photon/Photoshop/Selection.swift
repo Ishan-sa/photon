@@ -266,23 +266,8 @@ extension DocumentModel {
     /// ⌘-click a layer/mask thumbnail: its pixels' transparency (`mask`: its layer mask; `vector`:
     /// its vector mask) as a selection, combined by `op`.
     func loadLayerAsSelection(_ id: UUID, mask: Bool, op: SelectionOp, vector: Bool = false) {
-        guard let layer = document.layer(id) else { return }
-        let size = document.size
-        let r = DocumentSelection.rasterSize(canvas: size)
-        let k = CGFloat(r.width) / size.width
-        let d = document
-        var grey: CIImage?
-        if vector {
-            grey = renderer.vectorMaskImage(id, in: d, scale: k)
-        } else if mask || layer.content.transform == nil {
-            if let m = renderer.maskImage(id, in: d, scale: k) { grey = m }
-            else if !mask { grey = DocumentSelection.image(DocumentSelection.all, width: r.width, height: r.height, rasters: nil) }
-        } else {
-            grey = DocumentSelection.alphaAsGrey(renderer.render(d, layers: [id], scale: k))
-        }
-        guard let g = grey else { NSSound.beep(); return }
-        let ext = CGRect(x: 0, y: 0, width: r.width, height: r.height)
-        let img = g.composited(over: CIImage(color: .black)).cropped(to: ext)
+        guard document.layer(id) != nil else { return }
+        guard let img = SmartSelectionEngine.layer(id, part: vector ? .vectorMask : mask ? .mask : .pixels, doc: document, renderer: renderer) else { NSSound.beep(); return }
         do { setSelection(try DocumentSelection.frozenSelection(img, into: package), op: op, label: "Load Selection") } catch { fail(error) }
     }
 }

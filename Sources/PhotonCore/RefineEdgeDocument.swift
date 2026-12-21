@@ -224,9 +224,11 @@ public enum RefineEdgeDocument {
 
 public enum RefineEdgeError: Error, LocalizedError, Equatable {
     case noMask(String)
+    case needsLayer
     public var errorDescription: String? {
         switch self {
         case .noMask(let n): "“\(n)” has no layer mask to refine. Add one first (Layer ▸ Layer Mask)."
+        case .needsLayer: "Select and Mask: this output needs a layer. Select one in the Layers panel."
         }
     }
 }

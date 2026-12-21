@@ -194,25 +194,12 @@ extension DocumentModel {
         selectPath(.work)
     }
 
-    /// The paint layer Fill/Stroke Path paint onto: the active one, or a new one above it.
-    private func paintTarget(_ d: inout PhotonDocument) -> UUID? {
-        if let l = activeLayer, case .paint = l.content, l.locks.canPaint, l.visible { return l.id }
-        return DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: activeLayerID, in: &d)
-    }
-
     /// Fill path with the foreground colour, onto a paint layer.
     func fillPath(color: RGB, opacity: Double = 1) {
         guard let path = currentPath() else { return }
         var target: UUID?
         change(label: "Fill Path") { d in
-            guard let id = paintTarget(&d), let l = d.layer(id) else { return }
-            target = id
-            let area = PathEditing.fillArea(path, layer: l, in: d)
-            d.update(id) { x in
-                guard case .paint(var p) = x.content else { return }
-                p.items.append(.fill(PaintFill(color: color, area: area, opacity: opacity)))
-                x.content = .paint(p)
-            }
+            target = PathEditing.fill(path, color: color, opacity: opacity, active: activeLayerID, in: &d)
         }
         if let target { selectedLayerIDs = [target]; targetsMask = false }
     }
@@ -220,20 +207,9 @@ extension DocumentModel {
     /// Stroke path with the brush (the session's size, hardness, opacity and flow), onto a paint layer.
     func strokePath(color: RGB, size: Double, hardness: Double, opacity: Double, flow: Double) {
         guard let path = currentPath() else { return }
-        let lines = PathEditing.strokePoints(path, spacing: CGFloat(max(1, size * 0.08)))
-        guard !lines.isEmpty else { return }
         var target: UUID?
         change(label: "Stroke Path") { d in
-            guard let id = paintTarget(&d), let l = d.layer(id) else { return }
-            target = id
-            let sp = DocumentMaskSpace(layer: l, in: d, linked: true)
-            d.update(id) { x in
-                guard case .paint(var p) = x.content else { return }
-                for pts in lines {
-                    p.items.append(.stroke(PaintStroke(stroke: sp.stroke(pts, diameter: size, hardness: hardness, flow: flow, opacity: opacity), color: color)))
-                }
-                x.content = .paint(p)
-            }
+            target = PathEditing.stroke(path, color: color, size: size, hardness: hardness, opacity: opacity, flow: flow, active: activeLayerID, in: &d)
         }
         if let target { selectedLayerIDs = [target]; targetsMask = false }
     }
