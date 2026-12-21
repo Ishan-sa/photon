@@ -495,3 +495,26 @@ The first three items are as written before the Photos round, which fixed or cha
   not freed memory. Not chased further.
 - **Exposure drag on the 100 MP photo: about 40 ms per change**, fitted or at 100%; fine, but it's
   the GPU re-developing at proxy size each time, with no caching of unchanged stages.
+
+## Collections and smart collections (5,000 JPEGs)
+
+Measured with `--lr-col-perf` (Library/CollectionsHarness.swift) on the 5,000-photo folder above
+(240 × 160 this time; the rules read EXIF and sidecars, not pixels), a **debug** build, with other
+agents building. Seven smart collections: Lightroom's five defaults plus "camera contains sony;
+rating ≥ 4; any(lens isn't empty; focal length > 10)" and "aspect ratio is portrait".
+
+| | Wall | Longest main-thread stall |
+|---|---|---|
+| Read every photo the library knows (EXIF, marks, edit settings), first time | 440–460 ms (background) | 36–41 ms |
+| Count all seven smart collections over them | under 5 ms more (background) | — |
+| Count again after a change of marks | 38–44 ms (background) | 32–37 ms |
+| Show a smart collection (evaluate, then make its photos the Grid's): 0–5,000 photos | 210–580 ms | 26–119 ms |
+| For comparison: back to All Photographs (the 5,000-photo folder opened again) | 138 ms | 199 ms |
+
+Evaluating rules never runs on the main thread: reading photos, counting and finding a smart
+collection's photos are `Task.detached`; the main thread only takes the result. What a stall is
+left when a collection is shown is the cost of any change of source (the photos loaded into the
+Grid, the old ones let go), the same as opening a folder, and below it. In the Core tests, 5,000
+photos against three rules with a nested group take about 60 ms in a debug build
+(`evaluatingFiveThousandPhotosIsQuick`). The facts are cached by modification time, so the
+background refresh every 10 s (while the Collections panel shows) only reads what changed.

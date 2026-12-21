@@ -40,7 +40,14 @@ struct CollectionsPanel: View {
                 CollectionRow(model: model, collection: row.collection, depth: row.depth)
             }
         }
-        .task { c.refresh(model) }
+        .task {
+            // the counts follow edits and other programs' changes too: the library's photos are
+            // looked at again now and then (in the background; unchanged files come from the cache)
+            while !Task.isCancelled {
+                c.refresh(model)
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
         .onChange(of: model.catalog.marksChanged) { c.scheduleCount(model) }
     }
 
