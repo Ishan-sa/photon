@@ -22,6 +22,15 @@ extension ShapeGeometry {
         return true
     }
 
+    /// Gives layer `id` other content; its linked masks stay where they are on the canvas.
+    public static func replaceContent(of id: UUID, with content: LayerContent, in doc: inout PhotonDocument, package: DocumentPackage?) {
+        guard let l = doc.layer(id) else { return }
+        var out = l
+        out.content = content
+        keepMasks(from: l, to: &out, in: doc, package: package)
+        doc.update(id) { $0 = out }
+    }
+
     /// Re-expresses `new`'s linked masks (copied from `old`) for its new content space.
     static func keepMasks(from old: DocLayer, to new: inout DocLayer, in doc: PhotonDocument, package: DocumentPackage? = nil) {
         if let m = old.mask, m.linked {

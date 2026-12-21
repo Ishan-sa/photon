@@ -167,26 +167,19 @@ extension DocumentModel {
         let tr = TextContent.moving(t.transform, contentPoint: b.origin, size: lay.size, to: .zero, size: b.size)
         let colour = TypeLayout.baseRun(t).color
         let shape = ShapeContent(path: path, fill: FillContent(.solid(colour)), transform: tr)
-        change(label: "Convert to Shape") { d in d.update(l.id) { $0.content = .shape(shape) } }
+        change(label: "Convert to Shape") { d in ShapeGeometry.replaceContent(of: l.id, with: .shape(shape), in: &d, package: package) }
     }
 
     /// Type ▸ Rasterize Type Layer: the text becomes pixels in an embedded bitmap on a pixel
     /// layer, keeping the layer's opacity, blending, masks and styles.
     func rasterizeTypeLayer() {
         guard let (l, _) = typeTarget() else { return }
-        var solo = l
-        solo.opacity = 1; solo.fill = 1; solo.blend = .normal; solo.mask = nil; solo.vectorMask = nil
-        solo.styles = []; solo.clipped = false; solo.visible = true
-        let alone = PhotonDocument(canvas: document.canvas, layers: [solo])
-        let img = renderer.render(alone, scale: 1).cropped(to: CGRect(x: 0, y: 0, width: document.canvas.width, height: document.canvas.height))
-        guard let cg = renderer.cgImage(img, format: document.canvas.pixelFormat) else { NSSound.beep(); return }
-        do {
-            let asset = try package.addAsset(image: cg, format: document.canvas.pixelFormat)
-            let paint = PaintContent(width: document.canvas.width, height: document.canvas.height,
-                                     transform: .centred(in: document.canvas), bitmapAssetID: asset)
-            change(label: "Rasterize Type Layer") { d in d.update(l.id) { $0.content = .paint(paint) } }
-        } catch {
+        var d = document
+        do { try LayerRasterize.content(l.id, in: &d, renderer: renderer) } catch {
             DocumentSession.shared.alert = error.localizedDescription
+            return
         }
+        let result = d
+        change(label: "Rasterize Type Layer") { $0 = result }
     }
 }

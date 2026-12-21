@@ -243,11 +243,9 @@ extension DocumentModel {
 
     /// Image ▸ Crop with a selection: the canvas cropped to its bounds.
     func cropToSelection() {
-        guard let sel = selection else { NSSound.beep(); return }
+        guard selection != nil else { NSSound.beep(); return }
         guard let b = selectionBounds?.integral, b.width >= 1, b.height >= 1 else { NSSound.beep(); return }
-        crop(to: b)
-        // geometry was mapped with the canvas; frozen rasters can't be
-        if !DocumentSelection.isVector(sel) { previousSelection = selection; selection = nil }
+        crop(to: b)                                      // the selection goes with the canvas
     }
 
     /// Select ▸ Save Selection.

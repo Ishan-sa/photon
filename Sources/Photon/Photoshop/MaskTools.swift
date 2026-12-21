@@ -185,7 +185,7 @@ final class MaskPaintToolHandler: CanvasToolHandler {
                 d.update(id) { l in
                     if l.mask == nil { l.mask = LayerMask(Mask(base: 1)) }
                     let sp = DocumentMaskSpace(layer: l, in: snapshot)
-                    l.mask!.mask.items.append(MaskItem(op, .stroke(Self.stroke(pts, sp, session, strength: strength))))
+                    l.mask!.mask.paint(op, .stroke(Self.stroke(pts, sp, session, strength: strength)))
                 }
             }
             if let l = doc.document.layer(id) { space = DocumentMaskSpace(layer: l, in: doc.document) }
@@ -200,7 +200,7 @@ final class MaskPaintToolHandler: CanvasToolHandler {
                 d.update(id) { l in
                     if l.filterMask == nil { l.filterMask = LayerMask(Mask(base: 1)) }
                     let sp = DocumentMaskSpace(layer: l, in: snapshot, linked: l.filterMask!.linked)
-                    l.filterMask!.mask.items.append(MaskItem(op, .stroke(Self.stroke(pts, sp, session, strength: strength))))
+                    l.filterMask!.mask.paint(op, .stroke(Self.stroke(pts, sp, session, strength: strength)))
                 }
             }
             if let l = doc.document.layer(id) { space = DocumentMaskSpace(layer: l, in: doc.document, linked: l.filterMask?.linked ?? true) }
@@ -507,7 +507,7 @@ extension DocumentModel {
                 d.update(layer.id) { l in
                     var lm = l.mask ?? LayerMask(Mask(base: subtract ? 1 : 0))
                     if !subtract && lm.mask.isTrivial { lm.mask = Mask(base: 0) }
-                    lm.mask.items.append(MaskItem(subtract ? .subtract : .add, .raster(id: id)))
+                    lm.mask.paint(subtract ? .subtract : .add, .raster(id: id))
                     lm.recipes[id] = shape
                     l.mask = lm
                 }
@@ -574,7 +574,7 @@ extension DocumentModel {
             d.update(l.id) { x in
                 var lm = x.mask ?? LayerMask(Mask(base: 0))
                 if lm.mask.isTrivial { lm.mask.base = 0 }
-                lm.mask.items.append(MaskItem(.add, .luminance(lo: 0.6, hi: 1, feather: 0.3)))
+                lm.mask.paint(.add, .luminance(lo: 0.6, hi: 1, feather: 0.3))
                 x.mask = lm
             }
         }
@@ -600,7 +600,7 @@ extension DocumentModel {
             d.update(id) { x in
                 var lm = x.mask ?? LayerMask(Mask(base: subtract ? 1 : 0))
                 if !subtract && lm.mask.isTrivial { lm.mask.base = 0 }
-                lm.mask.items.append(MaskItem(subtract ? .subtract : .add, .colorRange(color: c, range: 0.3)))
+                lm.mask.paint(subtract ? .subtract : .add, .colorRange(color: c, range: 0.3))
                 x.mask = lm
             }
         }

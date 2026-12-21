@@ -192,7 +192,7 @@ extension DocumentModel {
             d.update(l.id) { x in
                 var lm = x.mask ?? LayerMask(Mask(base: subtract ? 1 : 0))
                 if !subtract && lm.mask.isTrivial { lm.mask.base = 0 }
-                lm.mask.items.append(MaskItem(subtract ? .subtract : .add, .colorRange(color: color, range: range)))
+                lm.mask.paint(subtract ? .subtract : .add, .colorRange(color: color, range: range))
                 x.mask = lm
             }
         }
