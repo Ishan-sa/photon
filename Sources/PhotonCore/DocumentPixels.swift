@@ -114,9 +114,24 @@ public enum DocumentPixels {
         return ctx.makeImage()
     }
 
-    /// A rendered image (Core Image's linear working space) as a stored bitmap in `f`.
+    /// A rendered image (Core Image's linear working space) as a stored bitmap in `f`: what
+    /// `createCGImage` makes (RGBX when Core Image knows the image is opaque), rendered now into
+    /// its own mapping. `createCGImage`'s image renders again, into a fresh malloc'd copy, each
+    /// time its bytes are asked for; a merge of a 24 MP 16-bit layer left ~200 MB behind each time.
     public static func cgImage(_ image: CIImage, _ f: DocPixelFormat, context: CIContext = DocumentRenderer.context) -> CGImage? {
-        context.createCGImage(image, from: image.extent.integral, format: f.bits == 16 ? .RGBA16 : .RGBA8, colorSpace: f.space.cgSpace)
+        let r = image.extent.integral
+        guard !r.isInfinite, r.width >= 1, r.height >= 1 else { return nil }
+        let w = Int(r.width), h = Int(r.height)
+        let bpr = w * 4 * f.bits / 8
+        let buf = MappedBytes()
+        buf.resize(to: bpr * h)
+        guard let base = buf.base else { return nil }
+        context.render(image, toBitmap: base, rowBytes: bpr, bounds: r, format: f.bits == 16 ? .RGBA16 : .RGBA8, colorSpace: f.space.cgSpace)
+        var info = (image.isOpaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue
+        if f.bits == 16 { info |= CGBitmapInfo.byteOrder16Little.rawValue }
+        guard let provider = CGDataProvider(data: buf.data() as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: f.bits, bitsPerPixel: f.bits * 4, bytesPerRow: bpr, space: f.space.cgSpace,
+                       bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     /// Reads a stored bitmap (any depth, keeping its own profile).

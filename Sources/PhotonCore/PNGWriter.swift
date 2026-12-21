@@ -29,7 +29,8 @@ public enum PNGWriter {
         let cores = max(1, ProcessInfo.processInfo.activeProcessorCount)
         let bandRows = max(16, (h + cores * 4 - 1) / (cores * 4))
         let bands = (h + bandRows - 1) / bandRows
-        var pieces = [Data](repeating: Data(), count: bands)
+        // every big buffer in its own mapping (MappedBytes.swift): freed, it leaves the footprint
+        let pieces = (0..<bands).map { _ in MappedBytes() }
         var adlers = [uLong](repeating: 0, count: bands)
         var lengths = [Int](repeating: 0, count: bands)
         var failed = false
@@ -38,11 +39,13 @@ public enum PNGWriter {
         DispatchQueue.concurrentPerform(iterations: bands) { i in
             let y0 = i * bandRows, y1 = min(h, y0 + bandRows)
             let filteredCount = (rowBytes + 1) * (y1 - y0)
-            let filtered = UnsafeMutablePointer<UInt8>.allocate(capacity: filteredCount)
+            let filteredBuffer = MappedBytes()
+            filteredBuffer.resize(to: filteredCount)
+            let filtered = filteredBuffer.base!
             let work = UnsafeMutableRawPointer.allocate(byteCount: w * layout.bytesPerSourcePixel, alignment: 16)
             let prev = UnsafeMutablePointer<UInt8>.allocate(capacity: rowBytes)
             let cur = UnsafeMutablePointer<UInt8>.allocate(capacity: rowBytes)
-            defer { filtered.deallocate(); work.deallocate(); prev.deallocate(); cur.deallocate() }
+            defer { work.deallocate(); prev.deallocate(); cur.deallocate() }
 
             var pv = prev, cv = cur
             if y0 > 0 { layout.pngRow(base + (y0 - 1) * srcRow, width: w, work: work, into: pv) }
@@ -65,31 +68,32 @@ public enum PNGWriter {
                 lock.lock(); failed = true; lock.unlock(); return
             }
             let bound = Int(deflateBound(&strm, uLong(filteredCount))) + 64
-            var out = Data(count: bound)
-            let result: Int32 = out.withUnsafeMutableBytes { ob in
+            var result: Int32 = Z_OK
+            pieces[i].append(upTo: bound) { ob in
                 strm.next_in = filtered
                 strm.avail_in = uInt(filteredCount)
-                strm.next_out = ob.baseAddress!.assumingMemoryBound(to: Bytef.self)
+                strm.next_out = ob
                 strm.avail_out = uInt(bound)
-                return deflate(&strm, i == bands - 1 ? Z_FINISH : Z_SYNC_FLUSH)
+                result = deflate(&strm, i == bands - 1 ? Z_FINISH : Z_SYNC_FLUSH)
+                return Int(strm.total_out)
             }
             let ok = (i == bands - 1 ? result == Z_STREAM_END : result == Z_OK) && strm.avail_in == 0
-            out.count = Int(strm.total_out)
             deflateEnd(&strm)
             let adler = adler32(adler32(0, nil, 0), filtered, uInt(filteredCount))
             lock.lock()
-            if ok { pieces[i] = out; adlers[i] = adler; lengths[i] = filteredCount } else { failed = true }
+            if ok { adlers[i] = adler; lengths[i] = filteredCount } else { failed = true }
             lock.unlock()
         }
         guard !failed else { return nil }
         var adler = adlers[0]
         for i in 1..<bands { adler = adler32_combine(adler, adlers[i], lengths[i]) }
 
-        var png = Data(capacity: pieces.reduce(0) { $0 + $1.count + 12 } + 4096)
-        png.append(contentsOf: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let png = MappedBytes()
+        png.reserve(pieces.reduce(0) { $0 + $1.count + 12 } + 8192)
+        png.append([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         var ihdr = Data(be32(w)); ihdr.append(contentsOf: be32(h))
         ihdr.append(contentsOf: [UInt8(layout.bits), layout.opaque ? 2 : 6, 0, 0, 0])   // RGB / RGBA, deflate, no interlace
-        chunk("IHDR", ihdr, into: &png)
+        chunk("IHDR", ihdr, into: png)
         if let cs = image.colorSpace, let icc = cs.copyICCData() as Data?, let z = zlibCompress(icc) {
             // named as ImageIO names it (the colour space's name), else a generic name
             var name = (cs.name as String?).map { String($0.unicodeScalars.filter { $0.value >= 32 && $0.value < 127 }) } ?? ""
@@ -97,17 +101,19 @@ public enum PNGWriter {
             var body = Data(name.utf8)
             body.append(contentsOf: [0, 0])                                                // terminator, method 0
             body.append(z)
-            chunk("iCCP", body, into: &png)
+            chunk("iCCP", body, into: png)
         }
         for i in 0..<bands {
-            var body = Data(capacity: pieces[i].count + 6)
-            if i == 0 { body.append(contentsOf: [0x78, 0x5E]) }                            // zlib header (32K window, fast)
-            body.append(pieces[i])
-            if i == bands - 1 { body.append(contentsOf: be32(Int(adler))) }
-            chunk("IDAT", body, into: &png)
+            // one IDAT per band: the zlib header before the first, the checksum after the last
+            let head: [UInt8] = i == 0 ? [0x78, 0x5E] : []                                // 32K window, fast
+            let tail: [UInt8] = i == bands - 1 ? be32(Int(adler)) : []
+            png.append(be32(head.count + pieces[i].count + tail.count))
+            let start = png.count
+            png.append(Array("IDAT".utf8)); png.append(head); png.append(pieces[i]); png.append(tail)
+            png.append(be32(Int(crc32(0, png.base! + start, uInt(png.count - start)))))
         }
-        chunk("IEND", Data(), into: &png)
-        return png
+        chunk("IEND", Data(), into: png)
+        return png.data()
     }
 
     /// The source pixel layout and how to turn a row into PNG's (big-endian, straight alpha).
@@ -174,14 +180,12 @@ public enum PNGWriter {
         return [UInt8(v >> 24), UInt8((v >> 16) & 0xff), UInt8((v >> 8) & 0xff), UInt8(v & 0xff)]
     }
 
-    private static func chunk(_ type: String, _ body: Data, into png: inout Data) {
-        png.append(contentsOf: be32(body.count))
-        let t = Data(type.utf8)
-        png.append(t)
-        png.append(body)
-        var crc = t.withUnsafeBytes { crc32(0, $0.baseAddress!.assumingMemoryBound(to: Bytef.self), uInt($0.count)) }
-        crc = body.withUnsafeBytes { b in b.count == 0 ? crc : crc32(crc, b.baseAddress!.assumingMemoryBound(to: Bytef.self), uInt(b.count)) }
-        png.append(contentsOf: be32(Int(crc)))
+    private static func chunk(_ type: String, _ body: Data, into png: MappedBytes) {
+        png.append(be32(body.count))
+        let start = png.count
+        png.append(Array(type.utf8))
+        png.append(Array(body))
+        png.append(be32(Int(crc32(0, png.base! + start, uInt(png.count - start)))))
     }
 
     private static func zlibCompress(_ d: Data) -> Data? {

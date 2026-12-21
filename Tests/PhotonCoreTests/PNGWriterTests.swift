@@ -116,6 +116,51 @@ import UniformTypeIdentifiers
         #expect(back.dataProvider?.data as Data? == ref.dataProvider?.data as Data?)
     }
 
+    /// `DocumentPixels.cgImage` renders into its own mapping: the same bitmap `createCGImage`
+    /// makes (layout, alpha, numbers), opaque or not, 8 or 16 bits.
+    @Test(arguments: [8, 16])
+    func storedBitmapsAreWhatCreateCGImageMakes(bits: Int) throws {
+        let ramp = CIFilter(name: "CILinearGradient", parameters: [
+            "inputPoint0": CIVector(x: 0, y: 0), "inputPoint1": CIVector(x: 300, y: 80),
+            "inputColor0": CIColor(red: 0.1, green: 0.8, blue: 0.3, alpha: 0.2), "inputColor1": CIColor(red: 1.2, green: 0.2, blue: 0.7, alpha: 1),
+        ])!.outputImage!.cropped(to: CGRect(x: 5, y: 7, width: 301, height: 97))
+        let opaque = CIImage(cgImage: Self.bitmap(64, 40, bits: 8, space: CGColorSpace(name: CGColorSpace.sRGB)!, alpha: .noneSkipLast))
+        for img in [ramp, opaque] {
+            for space in [DocColorSpace.sRGB, .proPhotoRGB] {
+                let f = DocPixelFormat(space: space, bits: bits)
+                let mine = try #require(DocumentPixels.cgImage(img, f))
+                let ci = try #require(DocumentRenderer.context.createCGImage(img, from: img.extent.integral, format: bits == 16 ? .RGBA16 : .RGBA8,
+                                                                             colorSpace: space.cgSpace))
+                #expect(mine.width == ci.width && mine.height == ci.height && mine.bitsPerPixel == ci.bitsPerPixel)
+                #expect(mine.bitmapInfo == ci.bitmapInfo, "\(mine.bitmapInfo.rawValue) vs \(ci.bitmapInfo.rawValue)")
+                #expect(mine.colorSpace?.name == ci.colorSpace?.name)
+                // row by row (Core Image pads its rows)
+                let a = try #require(mine.dataProvider?.data as Data?), b = try #require(ci.dataProvider?.data as Data?)
+                let n = mine.width * mine.bitsPerPixel / 8
+                let same = (0..<mine.height).allSatisfy { y in
+                    a[(y * mine.bytesPerRow)..<(y * mine.bytesPerRow + n)] == b[(y * ci.bytesPerRow)..<(y * ci.bytesPerRow + n)]
+                }
+                if bits == 16 && img.isOpaque {
+                    // createCGImage passes a 16-bit opaque image through half floats (steps of
+                    // 32/65535 near white); these are the 16-bit numbers themselves
+                    var exact = [Float](repeating: 0, count: mine.width * mine.height * 4)
+                    DocumentRenderer.context.render(img, toBitmap: &exact, rowBytes: mine.width * 16, bounds: img.extent.integral, format: .RGBAf,
+                                                    colorSpace: space.cgSpace)
+                    var mineErr = 0, ciErr = 0
+                    for y in 0..<mine.height { for x in 0..<(mine.width * 4) {
+                        let o1 = y * mine.bytesPerRow + x * 2, o2 = y * ci.bytesPerRow + x * 2
+                        let want = Int((min(max(exact[y * mine.width * 4 + x], 0), 1) * 65535).rounded())
+                        mineErr = max(mineErr, abs((Int(a[o1]) | Int(a[o1 + 1]) << 8) - want))
+                        ciErr = max(ciErr, abs((Int(b[o2]) | Int(b[o2 + 1]) << 8) - want))
+                    } }
+                    #expect(mineErr <= 1 && ciErr <= 32, "mine \(mineErr), createCGImage \(ciErr)")
+                } else {
+                    #expect(same, "pixels differ")
+                }
+            }
+        }
+    }
+
     @Test func otherLayoutsAreLeftToImageIO() {
         let grey = CGContext(data: nil, width: 10, height: 10, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                              bitmapInfo: CGImageAlphaInfo.none.rawValue)!.makeImage()!
