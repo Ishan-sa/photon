@@ -253,6 +253,7 @@ public enum SliceOps {
     public struct ExportResult: Equatable, Sendable {
         public var files: [URL] = []
         public var skipped = 0
+        public init(files: [URL] = [], skipped: Int = 0) { self.files = files; self.skipped = skipped }
     }
 
     /// Writes each slice of `composite` (the flattened canvas at 100%, top-left origin) into

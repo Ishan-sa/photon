@@ -219,6 +219,8 @@ public enum WebExport {
         public var slice: NumberedSlice
         public var name: String
         public var output: WebOutput
+        /// Where it sits in the (Image Size-scaled) image, px, top-left origin.
+        public var rect: CGRect = .zero
         public var fileName: String { name + "." + output.settings.format.fileExtension }
     }
 
@@ -247,9 +249,22 @@ public enum WebExport {
             let set = settings(for: s, in: doc, base: base)
             while names.contains(name + "." + set.format.fileExtension) { name = ArtboardOps.fileName(SliceOps.name(of: s, in: doc, documentName: documentName)) + "-\(n)"; n += 1 }
             names.insert(name + "." + set.format.fileExtension)
-            out.append(SliceFile(slice: s, name: name, output: try WebOptimize.encode(piece, set, space: space)))
+            out.append(SliceFile(slice: s, name: name, output: try WebOptimize.encode(piece, set, space: space), rect: r))
         }
         return out
+    }
+
+    /// The optimized slices put back together (decoded), `size` px: what the dialog's panes show.
+    public static func assemble(_ files: [SliceFile], size: CGSize, space: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!) -> CGImage? {
+        let w = Int(size.width), h = Int(size.height)
+        guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .none
+        for f in files {
+            guard let img = WebOptimize.preview(f.output) else { continue }
+            ctx.draw(img, in: CGRect(x: f.rect.minX, y: CGFloat(h) - f.rect.maxY, width: f.rect.width, height: f.rect.height))
+        }
+        return ctx.makeImage()
     }
 
     /// Writes the files into `folder` (Save Optimized As with Images Only: the dialog passes an

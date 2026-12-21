@@ -14,13 +14,17 @@ extension PSHarness {
         let out = value(a, "--ps-artboards-out").map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("photon-artboards-\(UUID().uuidString)")
         let suite = ArtboardsSuite(session: session, out: out)
-        if a.contains("--ps-artboards-suite") { await suite.artboards() }
-        if a.contains("--ps-slices-suite") { await suite.slices() }
+        if a.contains("--ps-artboards-suite") { await suite.artboards(); suite.newDocumentArtboards() }
+        if a.contains("--ps-slices-suite") { await suite.slices(); await suite.saveForWebDialog() }   // SaveForWebHarness.swift
         if a.contains("--ps-artboards-suite") || a.contains("--ps-slices-suite") {
             print("ps-artboards-suite: \(suite.passed) passed, \(suite.failed) failed")
         }
         if a.contains("--ps-artboards-demo") { await suite.artboardsDemo() }
         if a.contains("--ps-slices-demo") { await suite.slicesDemo() }
+        if a.contains("--ps-save-for-web-demo") {
+            let t = value(a, "--ps-save-for-web-demo").flatMap { $0.hasPrefix("--") ? nil : $0 } ?? "2up"
+            await suite.saveForWebDemo(t)
+        }
     }
 }
 
