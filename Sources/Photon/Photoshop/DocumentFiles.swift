@@ -155,7 +155,8 @@ extension DocumentSession {
     @discardableResult func save(_ doc: DocumentModel) -> Bool {
         guard let url = doc.fileURL, !doc.package.isUntitled else { return saveAs(doc) }
         do {
-            try doc.package.write(doc.document, preview: previewImage(doc))
+            try doc.package.write(doc.document, preview: nil)
+            refreshPreview(doc)
             doc.didSave(to: doc.package, url: url)
             files.noteWritten(doc)
             files.noteRecent(url)
@@ -190,7 +191,8 @@ extension DocumentSession {
         }
         let old = doc.package
         do {
-            let package = try old.saveAs(to: url, doc.document, preview: previewImage(doc))
+            let package = try old.saveAs(to: url, doc.document, preview: nil)
+            refreshPreview(doc, package: package)
             if old.isUntitled, old.directory.standardizedFileURL != url {
                 try? FileManager.default.removeItem(at: old.directory)
             }
@@ -227,19 +229,21 @@ extension DocumentSession {
         return renderer.cgImage(img.composited(over: white), colorSpace: c.colorSpace)
     }
 
-    /// Renders the package's preview off the main thread and writes it in, unless the document
-    /// was saved or moved meanwhile (a save writes its own, newer preview).
+    /// Renders the package's preview off the main thread and writes it in, unless a save
+    /// meanwhile made its own, newer one.
     private func writePreviewLater(_ m: DocumentModel) {
-        let d = m.document, renderer = m.renderer, package = m.package
-        Task.detached(priority: .utility) {
-            guard let img = DocumentSession.previewImage(d, renderer: renderer) else { return }
-            await MainActor.run {
-                // the package as written (a later edit isn't saved yet); a save meanwhile wrote its own
-                guard m.package.directory == package.directory, !FileManager.default.fileExists(atPath: package.previewURL.path) else { return }
-                try? DocumentPackage.writeJPEG(img, to: package.previewURL, quality: 0.85)
-                FolderDocuments.shared.refresh()
-            }
-        }
+        let d = m.document, renderer = m.renderer
+        PackagePreviews.shared.fillIn(m.package, render: { DocumentSession.previewImage(d, renderer: renderer) },
+                                      written: { DispatchQueue.main.async { FolderDocuments.shared.refresh() } })
+    }
+
+    /// After a save: the package's old preview goes at once and the saved state's is rendered
+    /// off the main thread (a second for a big layered document); quitting waits for it
+    /// (`PackagePreviews.waitForPending`), so the preview on disk is never an older state's.
+    private func refreshPreview(_ m: DocumentModel, package: DocumentPackage? = nil) {
+        let d = m.document, renderer = m.renderer
+        PackagePreviews.shared.refresh(package ?? m.package, render: { DocumentSession.previewImage(d, renderer: renderer) },
+                                       written: { DispatchQueue.main.async { FolderDocuments.shared.refresh() } })
     }
 
     // MARK: Close

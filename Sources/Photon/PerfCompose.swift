@@ -145,7 +145,12 @@ import QuartzCore
         await PerfHarness.phase("compose-save", extra: ["canvas": size(d)]) {
             let t0 = CACurrentMediaTime()
             let ok = s.saveAs(d, to: target)
-            return ["ok": ok, "saveMs": (CACurrentMediaTime() - t0) * 1000, "packageMB": folderMB(target)]
+            let saveMs = (CACurrentMediaTime() - t0) * 1000
+            // the package's preview is rendered in the background (PackagePreviews)
+            await Task.detached { PackagePreviews.shared.waitForPending() }.value
+            let previewMs = (CACurrentMediaTime() - t0) * 1000
+            let hasPreview = FileManager.default.fileExists(atPath: DocumentPackage(directory: target).previewURL.path)
+            return ["ok": ok, "saveMs": saveMs, "previewReadyMs": previewMs, "preview": hasPreview, "packageMB": folderMB(target)]
         }
         let psd = dir.appendingPathComponent(target.deletingPathExtension().lastPathComponent + ".psd")
         await PerfHarness.phase("compose-psd-export") {
