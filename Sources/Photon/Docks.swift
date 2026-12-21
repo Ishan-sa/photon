@@ -12,11 +12,18 @@ struct DockView: View {
     /// The width the scroll view really gives its contents (less than the dock's when a
     /// scroll bar takes room).
     @State private var contentWidth: CGFloat = 0
+    /// How many of its panels are built, while the dock comes up (nil: all). Building every
+    /// Develop panel at once (a few hundred controls) held the main thread for a quarter of a
+    /// second on switching to Develop: the panels that fill the dock come at once, the ones below
+    /// it one a frame after.
+    @State private var built: Int? = -1
 
     var body: some View {
         let ws = WorkspaceController.shared
         let inner = max(0, (contentWidth > 0 ? min(contentWidth, width) : width) - Self.padding * 2)
-        let ids = ws.layout.dock(side).panels.filter { PanelRegistry.applies($0, model) }
+        let all = ws.layout.dock(side).panels.filter { PanelRegistry.applies($0, model) }
+        let count = built == -1 ? Self.firstBuild(all, collapsed: ws.layout.collapsed) : (built ?? all.count)
+        let ids = Array(all.prefix(count))
         VStack(spacing: 0) {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 10) {
@@ -31,7 +38,7 @@ struct DockView: View {
                             .environment(\.panelHost, PanelHost(id: id, floating: false))
                     }
                 }
-                if ids.isEmpty || !model.hasCurrent, ws.drag != nil {
+                if all.isEmpty || !model.hasCurrent, ws.drag != nil {
                     Text("Drop panels here")
                         .font(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 80)
@@ -49,6 +56,19 @@ struct DockView: View {
         }
         .frame(width: width)
         .frame(maxHeight: .infinity)
+        .task {
+            // the rest of the panels, one a frame
+            guard built == -1 else { return }
+            let all = WorkspaceController.shared.layout.dock(side).panels.filter { PanelRegistry.applies($0, model) }
+            var n = Self.firstBuild(all, collapsed: WorkspaceController.shared.layout.collapsed)
+            built = n
+            while n < all.count, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(10))
+                n += 1
+                built = n
+            }
+            built = nil
+        }
         .background(Color(white: 0.15))
         .clipped()
         .disabled(model.panelsDisabled)
@@ -57,6 +77,29 @@ struct DockView: View {
                 Color.clear.preference(key: DockFrameKey.self, value: [side: g.frame(in: .named(WorkspaceController.space))])
             }
         }
+    }
+}
+
+extension DockView {
+    /// How many panels, from the top, fill a dock as tall as the window (by rough heights: a
+    /// folded panel is its header): built at once, the rest after.
+    @MainActor static func firstBuild(_ ids: [String], collapsed: Set<String>) -> Int {
+        let tall = (NSApp.windows.first { $0.isVisible && !($0 is NSPanel) }?.frame.height ?? 1200) + 100
+        var y: CGFloat = 60, n = 0
+        for id in ids {
+            if y >= tall { break }
+            y += collapsed.contains(id) ? 34 : {
+                switch id {
+                case PanelID.histogram: 170
+                case PanelID.toolStrip: 80
+                case PanelID.navigator: 260
+                case PanelID.basic: 700
+                default: 300
+                }
+            }()
+            n += 1
+        }
+        return max(1, n)
     }
 }
 

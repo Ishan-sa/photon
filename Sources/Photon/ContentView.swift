@@ -7,6 +7,7 @@ struct ContentView: View {
     @Bindable var model: LibraryModel
     @State private var monitors: [Any] = []
     @State private var gesture = TrackpadState()
+    @State private var docks = DockLinger()
 
     private var ws: WorkspaceController { .shared }
 
@@ -108,10 +109,8 @@ struct ContentView: View {
                 Divider()
             }
             if left {
-                Group {
-                    if library { LibraryDock(side: .left, width: widths.left, model: model) } else { DockView(side: .left, width: widths.left, model: model) }
-                }
-                .lightsOut(dim)
+                dock(.left, width: widths.left, library: library)
+                    .lightsOut(dim)
                 DockResizeHandle(side: .left, width: widths.left).zIndex(2)
             }
             VStack(spacing: 0) {
@@ -134,10 +133,8 @@ struct ContentView: View {
             .zIndex(-1)
             if right {
                 DockResizeHandle(side: .right, width: widths.right).zIndex(2)
-                Group {
-                    if library { LibraryDock(side: .right, width: widths.right, model: model) } else { DockView(side: .right, width: widths.right, model: model) }
-                }
-                .lightsOut(dim)
+                dock(.right, width: widths.right, library: library)
+                    .lightsOut(dim)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -147,6 +144,23 @@ struct ContentView: View {
         .overlay { ShortcutsHelpView(model: model) }
         .onPreferenceChange(PanelFrameKey.self) { v in MainActor.assumeIsolated { ws.cardFrames = v } }
         .onPreferenceChange(DockFrameKey.self) { v in MainActor.assumeIsolated { ws.dockFrames = v } }
+    }
+
+    /// A side's dock: Library's panels or Develop's. The module just left keeps its dock, hidden,
+    /// a moment longer (`DockLinger`), so taking it down isn't in the same frame as building the
+    /// other: each was a long wait on the main thread, together they were longer.
+    @ViewBuilder private func dock(_ side: DockSide, width: CGFloat, library: Bool) -> some View {
+        let lingering = docks.lingering(model.module)
+        ZStack {
+            if !library || lingering == .develop {
+                DockView(side: side, width: width, model: model)
+                    .opacity(library ? 0 : 1).allowsHitTesting(!library)
+            }
+            if library || lingering == .library {
+                LibraryDock(side: side, width: width, model: model)
+                    .opacity(library ? 1 : 0).allowsHitTesting(library)
+            }
+        }
     }
 
     /// Single-key shortcuts: Photoshop tool keys, X/D paint colour, O mask overlay, [ ] brush size, \\ before/after, arrows, delete, return, esc.
@@ -365,5 +379,31 @@ private struct WindowTitles: ViewModifier {
         content
             .navigationTitle(photoshop ? (DocumentSession.shared.active?.title ?? "Photon") : model.folder == nil ? "Photon" : model.title)
             .navigationSubtitle(photoshop ? "" : model.openedPhotos?.count == 1 ? (model.folder?.lastPathComponent ?? "") : (model.current?.master.lastPathComponent ?? ""))
+    }
+}
+
+/// Which module's docks stay up, hidden, for a moment after switching away from it.
+@MainActor @Observable
+final class DockLinger {
+    @ObservationIgnored private var shown: LRModule?
+    @ObservationIgnored private var left: LRModule?
+    /// Bumped when the docks left go: the view reads it to be drawn again then.
+    private var tick = 0
+
+    /// The module whose docks linger (nil: none), seeing `now` is the module shown.
+    func lingering(_ now: LRModule) -> LRModule? {
+        _ = tick
+        if let s = shown, s != now {
+            left = s
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.left != nil else { return }
+                    self.left = nil
+                    self.tick &+= 1
+                }
+            }
+        }
+        shown = now
+        return left == now ? nil : left
     }
 }
