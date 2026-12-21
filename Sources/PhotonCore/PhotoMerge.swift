@@ -71,16 +71,101 @@ public enum PhotoMerge {
         ]
     }
 
-    // MARK: Panorama (stubs filled below)
+    // MARK: Panorama
+
+    /// Long edge of each photo for the dialog's preview.
+    static let panoPreviewFrameEdge: CGFloat = 900
+
+    public static func previewPano(_ urls: [URL], options: PanoMergeOptions, hdr: Bool = false, hdrOptions: HDRMergeOptions = HDRMergeOptions(),
+                                   edge: CGFloat = 1200) throws -> Preview {
+        let (frames, info) = try panoFrames(urls, hdr: hdr, hdrOptions: hdrOptions, maxDimension: panoPreviewFrameEdge)
+        let r = try PanoMerge.merge(frames, options: options, maxPixels: 12e6)
+        let (settings, cg) = try develop(r.image, info: info, exif: frames[0].exif, autoSettings: options.autoSettings, crop: r.crop, edge: edge)
+        return Preview(image: cg, settings: settings, report: r.report, projection: r.projection)
+    }
 
     public static func mergePano(_ urls: [URL], options: PanoMergeOptions, output: URL? = nil,
                                  cancelled: () -> Bool = { false }) throws -> Output {
-        throw PhotoMergeError.cantStitch("Not yet.")
+        try mergePano(urls, options: options, hdr: false, hdrOptions: HDRMergeOptions(), output: output, cancelled: cancelled)
     }
 
+    /// HDR Panorama: brackets grouped automatically, each merged to HDR, then stitched.
     public static func mergeHDRPano(_ urls: [URL], hdr: HDRMergeOptions, pano: PanoMergeOptions, output: URL? = nil,
                                     cancelled: () -> Bool = { false }) throws -> Output {
-        throw PhotoMergeError.cantStitch("Not yet.")
+        try mergePano(urls, options: pano, hdr: true, hdrOptions: hdr, output: output, cancelled: cancelled)
+    }
+
+    static func mergePano(_ urls: [URL], options: PanoMergeOptions, hdr: Bool, hdrOptions: HDRMergeOptions, output: URL?,
+                          cancelled: () -> Bool) throws -> Output {
+        let start = Date()
+        let (frames, info) = try panoFrames(urls, hdr: hdr, hdrOptions: hdrOptions, maxDimension: nil, cancelled: cancelled)
+        let r = try PanoMerge.merge(frames, options: options, cancelled: cancelled)
+        let url = output ?? PhotoMergeNaming.outputURL(for: urls, kind: hdr ? .hdrPano : .pano)
+        let (settings, w, h) = try finish(r.image, to: url, info: info, exif: frames[0].exif, autoSettings: options.autoSettings,
+                                          crop: r.crop, stack: options.createStack ? urls : nil)
+        var report = r.report
+        if hdr { report["brackets"] = "\(frames.count)" }
+        return Output(url: url, settings: settings, width: w, height: h, seconds: Date().timeIntervalSince(start), report: report)
+    }
+
+    /// The panorama's photos as linear pictures (HDR Panorama: one HDR merge per bracket).
+    static func panoFrames(_ urls: [URL], hdr: Bool, hdrOptions: HDRMergeOptions, maxDimension: CGFloat?,
+                           cancelled: () -> Bool = { false }) throws -> ([PanoMerge.Frame], LinearDNG.Info) {
+        let sources = try urls.map { try MergeSource(url: $0) }
+        guard sources.count >= 2 else { throw PhotoMergeError.needTwo }
+        var frames: [PanoMerge.Frame] = []
+        if hdr {
+            let groups = groupBrackets(sources)
+            guard groups.count >= 2, groups.allSatisfy({ $0.count >= 2 }) else {
+                throw PhotoMergeError.cantStitch("The photos aren't sets of bracketed exposures (found \(groups.map { "\($0.count)" }.joined(separator: ", ")) per set).")
+            }
+            for g in groups {
+                if cancelled() { throw PhotoMergeError.cancelled }
+                var o = hdrOptions
+                o.autoAlign = true
+                let r = try HDRMerge.merge(g.map { sources[$0] }, options: o, maxDimension: maxDimension, cancelled: cancelled)
+                frames.append(PanoMerge.Frame(image: r.image, exif: sources[g[r.referenceIndex]].exif))
+            }
+        } else {
+            for s in sources {
+                if cancelled() { throw PhotoMergeError.cancelled }
+                frames.append(PanoMerge.Frame(image: s.linear(maxDimension: maxDimension), exif: s.exif))
+            }
+        }
+        let ref = sources[sources.count / 2]
+        return (frames, LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: hdr ? "hdr-pano" : "pano"))
+    }
+
+    /// Splits photos into brackets: in capture order (then name), a new set starts when an exposure
+    /// repeats within the set or more than 30 s pass.
+    public static func groupBrackets(_ sources: [MergeSource]) -> [[Int]] {
+        func date(_ s: MergeSource) -> Date? {
+            guard let d = s.exif.dateTimeOriginal else { return nil }
+            let f = DateFormatter(); f.dateFormat = "yyyy:MM:dd HH:mm:ss"; f.locale = Locale(identifier: "en_US_POSIX")
+            return f.date(from: d)
+        }
+        let order = sources.indices.sorted {
+            let a = date(sources[$0]), b = date(sources[$1])
+            if let a, let b, a != b { return a < b }
+            return sources[$0].url.lastPathComponent.localizedStandardCompare(sources[$1].url.lastPathComponent) == .orderedAscending
+        }
+        var groups: [[Int]] = []
+        var current: [Int] = []
+        for i in order {
+            let ev = sources[i].exposureEV
+            let repeats = current.contains { j in
+                guard let a = sources[j].exposureEV, let ev else { return false }
+                return abs(a - ev) < 0.15
+            }
+            let gap: Bool = {
+                guard let last = current.last, let a = date(sources[last]), let b = date(sources[i]) else { return false }
+                return b.timeIntervalSince(a) > 30
+            }()
+            if !current.isEmpty && (repeats || gap) { groups.append(current); current = [] }
+            current.append(i)
+        }
+        if !current.isEmpty { groups.append(current) }
+        return groups
     }
 
     // MARK: Shared
