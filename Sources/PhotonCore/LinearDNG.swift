@@ -145,11 +145,13 @@ public enum LinearDNG {
         guard w > 0, hgt > 0, spp == 3, bps == 16 || bps == 32, comp == 1 || comp == 8 else {
             throw ReadError.unsupported("\(bps)-bit, \(spp) samples, compression \(comp)")
         }
+        // Deflate packs at most 1,032:1, so a small file saying it's huge is damaged
+        guard w <= 300_000, hgt <= 300_000, w * hgt <= 1 << 22 || w * hgt * 6 / 1100 <= data.count else { throw ReadError.unsupported("a damaged size") }
         let bytes = bps / 8
         // tiles or strips, as rectangles, grouped in bands of rows
         typealias Rect = (x: Int, y: Int, w: Int, h: Int, off: Int, len: Int)
         var bands: [[Rect]] = []
-        if let tw = t.value(raw, 322), let tl = t.value(raw, 323) {
+        if let tw = t.value(raw, 322), let tl = t.value(raw, 323), (1...65_536).contains(tw), (1...65_536).contains(tl) {
             let offs = t.values(raw, 324), lens = t.values(raw, 325)
             let across = (w + Int(tw) - 1) / Int(tw)
             for i in offs.indices where i < lens.count {
@@ -158,7 +160,7 @@ public enum LinearDNG {
                 bands[bands.count - 1].append(r)
             }
         } else {
-            let rps = Int(t.value(raw, 278) ?? UInt64(hgt))
+            let rps = min(Int(t.value(raw, 278) ?? UInt64(hgt)), hgt)
             let offs = t.values(raw, 273), lens = t.values(raw, 279)
             for i in offs.indices where i < lens.count { bands.append([(0, i * rps, w, rps, Int(offs[i]), Int(lens[i]))]) }
         }
@@ -267,14 +269,14 @@ public enum LinearDNG {
         let comp = Int(t.value(m, 259) ?? 1)
         guard comp == 1 || comp == 8 else { return nil }
         var rects: [(x: Int, y: Int, w: Int, h: Int, off: Int, len: Int)] = []
-        if let tw = t.value(m, 322), let tl = t.value(m, 323) {
+        if let tw = t.value(m, 322), let tl = t.value(m, 323), (1...65_536).contains(tw), (1...65_536).contains(tl) {
             let offs = t.values(m, 324), lens = t.values(m, 325)
             let across = (w + Int(tw) - 1) / Int(tw)
             for i in offs.indices where i < lens.count {
                 rects.append(((i % across) * Int(tw), (i / across) * Int(tl), Int(tw), Int(tl), Int(offs[i]), Int(lens[i])))
             }
         } else {
-            let rps = Int(t.value(m, 278) ?? UInt64(h))
+            let rps = min(Int(t.value(m, 278) ?? UInt64(h)), h)
             let offs = t.values(m, 273), lens = t.values(m, 279)
             for i in offs.indices where i < lens.count { rects.append((0, i * rps, w, rps, Int(offs[i]), Int(lens[i]))) }
         }
@@ -283,7 +285,7 @@ public enum LinearDNG {
             guard r.off >= 0, r.off + r.len <= t.d.count else { return nil }
             let src = t.d.subdata(in: (t.d.startIndex + r.off)..<(t.d.startIndex + r.off + r.len))
             guard let buf = comp == 8 ? inflate(src, expected: r.w * r.h) : [UInt8](src) else { return nil }
-            for y in 0..<min(r.h, h - r.y) {
+            for y in 0..<max(0, min(r.h, h - r.y)) {
                 let cols = min(r.w, w - r.x)
                 guard (y + 1) * r.w <= buf.count else { break }
                 for x in 0..<cols { out[(r.y + y) * w + r.x + x] = buf[y * r.w + x] }
@@ -389,10 +391,7 @@ public enum LinearDNG {
             for t in maskTiles { pad(&file); mo.append(UInt32(file.count)); file.append(t) }
             if mo.count == 1 { put32(&file, maskAt.offsets, mo[0]) } else { for (k, o) in mo.enumerated() { put32(&file, maskAt.offsets + 4 * k, o) } }
         }
-        let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).partial")
-        try file.write(to: tmp)
-        _ = try? FileManager.default.removeItem(at: url)
-        try FileManager.default.moveItem(at: tmp, to: url)
+        try SafeFiles.replacing(url) { try file.write(to: $0) }
     }
 
     /// XYZ (D65) → linear Rec. 2020: the DNG ColorMatrix1 of a file whose "camera" is linear Rec. 2020.
@@ -420,9 +419,11 @@ public enum LinearDNG {
             return String(rest[..<e])
         }
         guard let kind = attr("MergeKind") else { return nil }
-        return Info(asShotKelvin: attr("AsShotTemperature").flatMap(Double.init) ?? 6500,
-                    asShotTint: attr("AsShotTint").flatMap(Double.init) ?? 0,
-                    kind: kind, sourceEVRange: attr("SourceEVRange").flatMap(Double.init) ?? 0)
+        func number(_ name: String, _ range: ClosedRange<Double>, _ def: Double) -> Double {
+            attr(name).flatMap(Double.init).flatMap { $0.isFinite ? min(max($0, range.lowerBound), range.upperBound) : nil } ?? def
+        }
+        return Info(asShotKelvin: number("AsShotTemperature", 1000...100_000, 6500), asShotTint: number("AsShotTint", -500...500, 0),
+                    kind: kind, sourceEVRange: number("SourceEVRange", 0...100, 0))
     }
 
     static func brightest(_ rgba: Data, count: Int) -> Float {
@@ -583,7 +584,7 @@ public enum LinearDNG {
     }
 
     static func inflate(_ data: Data, expected: Int) -> [UInt8]? {
-        guard data.count > 6 else { return nil }
+        guard data.count > 6, expected > 0, expected / 1100 <= data.count else { return nil }
         var out = [UInt8](repeating: 0, count: expected)
         let n = data.withUnsafeBytes { (b: UnsafeRawBufferPointer) -> Int in
             let p = b.bindMemory(to: UInt8.self).baseAddress! + 2
@@ -719,7 +720,9 @@ public enum LinearDNG {
 
         func values(_ i: IFD, _ tag: UInt16) -> [UInt64] {
             guard let e = i[tag] else { return [] }
-            return (0..<e.count).map { k in
+            // no more of them than the file has room for
+            let size = [1: 1, 3: 2, 4: 4, 7: 1][Int(e.type)] ?? 4
+            return (0..<min(e.count, max(4, d.count) / size)).map { k in
                 switch e.type {
                 case 1, 7: UInt64(byte(e.valueAt + k))
                 case 3: UInt64(u16(e.valueAt + 2 * k))

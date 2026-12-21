@@ -815,7 +815,7 @@ final class LibraryModel {
             await BackgroundBatch.run(entries, interval: 0.25, maxBatch: 2000, cancelled: { generation.current != token }, work: { entry -> (URL, Bool, Date?)? in
                 let stamp = LibraryModel.sidecarDate(entry.0)
                 if onlyChanged, stamp == entry.1 { return nil }
-                let s = (try? Sidecar.loadOrXMP(for: entry.0)) ?? nil
+                let s = Sidecar.peekOrXMP(for: entry.0)     // (a damaged one is reported when its photo is opened)
                 return (entry.0, !(s ?? EditSettings()).isDefault, stamp)
             }, deliver: { batch in
                 await MainActor.run {

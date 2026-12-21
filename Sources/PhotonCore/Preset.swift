@@ -384,10 +384,9 @@ public struct PresetStore: Sendable {
     }
 
     private func saveFolders(_ f: PresetFolders) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try enc.encode(f).write(to: groupsFile, options: .atomic)
+        try LibraryFile.write(try enc.encode(f), to: groupsFile, replacing: PresetFolders.self)
     }
 
     /// New Group: an empty group (nothing happens if it's there already).

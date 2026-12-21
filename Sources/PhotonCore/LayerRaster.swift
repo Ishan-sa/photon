@@ -127,7 +127,7 @@ enum LayerRaster {
 
     /// Room a shape's stroke needs beyond its path bounds, content px.
     static func shapePad(_ s: ShapeContent) -> CGFloat {
-        ShapeGeometry.strokeOutset(s.stroke) + 1
+        min(ShapeGeometry.strokeOutset(s.stroke), 100_000) + 1
     }
 
     /// A shape's fill area (grey) and stroke (encoded RGBA) at `r` px per content px over `rect`.

@@ -72,17 +72,20 @@ enum DocActionTools {
 
         case "delete":
             let act = try find(try a.string("name"), in: actions)
-            actions.removeAll { $0.id == act.id }
-            try DocActionStore.save(actions, to: url)
+            actions = try DocActionStore.update(url) { list in
+                if let i = list.firstIndex(where: { $0.id == act.id }) ?? list.firstIndex(where: { $0.name == act.name }) { list.remove(at: i) }
+            }.actions
             return ToolOutput(["deleted": .string(act.name), "actions": .array(actions.map { .string($0.name) })])
 
         case "save":
             let name = try a.string("name")
             let steps = try parseSteps(a)
-            var act = DocActionStore.find(name, in: actions) ?? DocAction(name: name)
-            act.steps = steps
-            if let i = actions.firstIndex(where: { $0.id == act.id }) { actions[i] = act } else { actions.append(act) }
-            try DocActionStore.save(actions, to: url)
+            let act = try DocActionStore.update(url) { list -> DocAction in
+                var act = DocActionStore.find(name, in: list) ?? DocAction(name: name)
+                act.steps = steps
+                if let i = list.firstIndex(where: { $0.id == act.id }) { list[i] = act } else { list.append(act) }
+                return act
+            }.result
             return ToolOutput(try describe(act, steps: true))
 
         case "run":

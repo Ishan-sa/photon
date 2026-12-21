@@ -63,10 +63,13 @@ final class LibraryCollections {
     /// Changes the library and saves it; a failure is shown. Returns the body's result.
     @discardableResult
     func change<T>(_ model: LibraryModel?, _ body: (inout CollectionLibrary) throws -> T) -> T? {
-        var l = store.load()          // photon-cli may have changed it meanwhile
         do {
-            let r = try body(&l)
-            try store.save(l)
+            var l = lib
+            let r = try store.update { disk in          // read again: photon-cli may have changed it meanwhile
+                let r = try body(&disk)
+                l = disk
+                return r
+            }
             lib = l
             scheduleCount(model)
             return r

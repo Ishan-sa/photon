@@ -27,23 +27,35 @@ import PhotonCore
 
     /// Where the actions are kept; the harness uses its own file (or none) so it never touches the user's.
     @ObservationIgnored var storeURL: URL?
+    /// What the file held when it was last read or saved, to keep what photon-cli changes meanwhile.
+    @ObservationIgnored private var synced: [DocAction] = []
 
     init() {
         let harness = CommandLine.arguments.contains("--harness")
         storeURL = harness ? nil : DocActionStore.defaultURL
         actions = storeURL.map { DocActionStore.load(from: $0) } ?? DocActionStore.defaults
+        synced = actions
         selectedActionID = actions.first?.id
     }
 
     func useStore(_ url: URL?) {
         storeURL = url
         actions = url.map { DocActionStore.load(from: $0) } ?? DocActionStore.defaults
+        synced = actions
         selectedActionID = actions.first?.id
     }
 
     private func save() {
         guard let storeURL else { return }
-        do { try DocActionStore.save(actions, to: storeURL) } catch {
+        do {
+            try FileLock.hold(storeURL) {
+                if let disk = DocActionStore.read(from: storeURL), disk != synced {
+                    actions = DocActionStore.merged(base: synced, ours: actions, theirs: disk)
+                }
+                try DocActionStore.save(actions, to: storeURL)
+                synced = actions
+            }
+        } catch {
             DocumentSession.shared.alert = "Couldn't save the actions: \(error.localizedDescription)"
         }
     }

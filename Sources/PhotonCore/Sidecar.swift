@@ -5,10 +5,13 @@ public enum SidecarError: Error, LocalizedError {
     case unreadable(URL, backup: URL)
     /// A sidecar that exists but can't be read, so its library metadata couldn't be added safely.
     case damaged(URL)
+    /// A sidecar that's there but can't be opened (its permissions, a failing drive): left alone.
+    case cannotRead(URL)
     public var errorDescription: String? {
         switch self {
         case .damaged(let u): "The saved edits for \(u.lastPathComponent) couldn't be read, so its rating, flag and label weren't saved."
-        case .cannotWrite(let u): "Can't save edits in “\(u.deletingLastPathComponent().lastPathComponent)” (the folder is read-only or the drive was unplugged)."
+        case .cannotWrite(let u): "Can't save edits in “\(u.deletingLastPathComponent().lastPathComponent)” (the folder is read-only, the disk is full or the drive was unplugged)."
+        case .cannotRead(let u): "The saved edits for \(u.lastPathComponent) are there but can't be opened (check the file's permissions, or its drive). They were left as they are."
         case .unreadable(let u, let b): "The saved edits for \(u.lastPathComponent) couldn't be read. The file was kept as “\(b.lastPathComponent)” and the photo starts unedited."
         }
     }
@@ -41,40 +44,53 @@ public enum Sidecar {
             || !VirtualCopy.indices(of: photo).isEmpty
     }
 
-    /// Held while a sidecar is read, changed and written back: Photo Merge and Enhance save stacks
-    /// in the background while the window saves edits to the same files.
-    static let lock = NSRecursiveLock()
+    /// The sidecar's file (the old name while that's all there is) and what's in it; nil when the
+    /// photo has none. Throws when it's there but can't be opened: that's never "no edits".
+    private static func file(for photo: URL) throws -> (url: URL, data: Data)? {
+        for u in [url(for: photo), legacyURL(for: photo)] {
+            if let data = try? Data(contentsOf: u) { return (u, data) }
+            if FileManager.default.fileExists(atPath: u.path) { throw SidecarError.cannotRead(photo) }
+        }
+        return nil
+    }
 
     /// nil when the photo has no sidecar. Throws (after moving the file aside to `.bak`, so it
     /// is never overwritten) when a sidecar exists but can't be read.
     public static func load(for photo: URL) throws -> EditSettings? {
-        var u = url(for: photo)
-        if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
-        guard let data = try? Data(contentsOf: u) else { return nil }
+        guard let (u, data) = try file(for: photo) else { return nil }
         do {
             return try JSONDecoder().decode(EditSettings.self, from: data)
         } catch {
-            var bak = u.appendingPathExtension("bak")
-            var n = 2
-            while FileManager.default.fileExists(atPath: bak.path) { bak = u.appendingPathExtension("bak\(n)"); n += 1 }
-            try? FileManager.default.moveItem(at: u, to: bak)
+            let bak = LibraryFile.backupURL(u)
+            do { try FileManager.default.moveItem(at: u, to: bak) } catch { throw SidecarError.damaged(photo) }
             FileHygiene.dropAppleDouble(for: u)
             throw SidecarError.unreadable(photo, backup: bak)
         }
     }
 
+    /// Whether the photo has a sidecar (readable or not).
+    static func hasFile(for photo: URL) -> Bool {
+        [url(for: photo), legacyURL(for: photo)].contains { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// The settings without side effects, for looking through many photos: one that can't be read
+    /// gives nil and stays where it is, for `load` to report when the photo is opened.
+    public static func peek(for photo: URL) -> EditSettings? {
+        (try? file(for: photo)).flatMap { $0 }.flatMap { try? JSONDecoder().decode(EditSettings.self, from: $0.data) }
+    }
+
     /// Writes the sidecar, or removes it when the settings are back to default (and it holds no
     /// snapshots and isn't a virtual copy's). Snapshots already in the file are kept.
     public static func save(_ s: EditSettings, for photo: URL) throws {
-        lock.lock(); defer { lock.unlock() }
-        try save(s, snapshots: snapshots(for: photo), for: photo)
+        try FileLock.hold(url(for: photo)) { try save(s, snapshots: snapshots(for: photo), for: photo) }
     }
 
     /// Writes the settings and the photo's snapshots (the whole list, replacing what was there).
     /// The library metadata already in the file is kept.
     public static func save(_ s: EditSettings, snapshots: [Snapshot], for photo: URL) throws {
-        lock.lock(); defer { lock.unlock() }
-        try write(s, snapshots: snapshots, metadata: metadata(for: photo), before: before(for: photo), for: photo)
+        try FileLock.hold(url(for: photo)) {
+            try write(s, snapshots: snapshots, metadata: metadata(for: photo), before: before(for: photo), for: photo)
+        }
     }
 
     /// The photo's rating, flag and label as Photon saved them; nil when it has never set any (or
@@ -90,18 +106,19 @@ public enum Sidecar {
     /// `metadata` object out (and the sidecar with it when nothing else is left). A sidecar that
     /// exists but can't be read is never overwritten.
     public static func saveMetadata(_ m: LibraryMetadata?, for photo: URL) throws {
-        lock.lock(); defer { lock.unlock() }
-        var u = url(for: photo)
-        if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
-        // a first rating keeps the develop settings Lightroom left in the photo's XMP
-        let seed = FileManager.default.fileExists(atPath: u.path) || VirtualCopy.parse(photo) != nil ? nil : XMPDevelop.settings(for: photo)
-        var doc = Document(settings: seed ?? EditSettings(), snapshots: [])
-        if let data = try? Data(contentsOf: u) {
-            guard let d = try? JSONDecoder().decode(Document.self, from: data) else { throw SidecarError.damaged(photo) }
-            doc = d
+        try FileLock.hold(url(for: photo)) {
+            var doc: Document
+            if let (_, data) = try file(for: photo) {
+                guard let d = try? JSONDecoder().decode(Document.self, from: data) else { throw SidecarError.damaged(photo) }
+                doc = d
+            } else {
+                // a first rating keeps the develop settings Lightroom left in the photo's XMP
+                let seed = VirtualCopy.parse(photo) != nil ? nil : XMPDevelop.settings(for: photo)
+                doc = Document(settings: seed ?? EditSettings(), snapshots: [])
+            }
+            guard doc.metadata != m else { return }
+            try write(doc.settings, snapshots: doc.snapshots, metadata: m, before: doc.before, for: photo)
         }
-        guard doc.metadata != m else { return }
-        try write(doc.settings, snapshots: doc.snapshots, metadata: m, before: doc.before, for: photo)
     }
 
     /// The photo's Before state when it's been set (Copy After's Settings to Before, Copy History
@@ -116,40 +133,52 @@ public enum Sidecar {
     /// Sets (nil: clears) the photo's Before state, keeping its settings, snapshots and metadata.
     /// A sidecar that exists but can't be read is never overwritten.
     public static func saveBefore(_ b: EditSettings?, for photo: URL) throws {
-        lock.lock(); defer { lock.unlock() }
-        var u = url(for: photo)
-        if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
-        var doc = Document(settings: ((try? loadOrXMP(for: photo)) ?? nil) ?? EditSettings(), snapshots: [])
-        if let data = try? Data(contentsOf: u) {
-            guard let d = try? JSONDecoder().decode(Document.self, from: data) else { throw SidecarError.damaged(photo) }
-            doc = d
+        try FileLock.hold(url(for: photo)) {
+            var doc: Document
+            if let (_, data) = try file(for: photo) {
+                guard let d = try? JSONDecoder().decode(Document.self, from: data) else { throw SidecarError.damaged(photo) }
+                doc = d
+            } else {
+                doc = Document(settings: (VirtualCopy.parse(photo) != nil ? nil : XMPDevelop.settings(for: photo)) ?? EditSettings(), snapshots: [])
+            }
+            guard doc.before != b else { return }
+            try write(doc.settings, snapshots: doc.snapshots, metadata: doc.metadata, before: b, for: photo)
         }
-        guard doc.before != b else { return }
-        try write(doc.settings, snapshots: doc.snapshots, metadata: doc.metadata, before: b, for: photo)
     }
 
     static func write(_ s: EditSettings, snapshots: [Snapshot], metadata: LibraryMetadata?, before: EditSettings? = nil, for photo: URL) throws {
         let u = url(for: photo)
         let fm = FileManager.default
         let legacy = legacyURL(for: photo)
-        if fm.fileExists(atPath: legacy.path) {
-            try? fm.removeItem(at: legacy)
-            FileHygiene.dropAppleDouble(for: legacy)
+        // what's there and can't be read whole (damaged since it was opened, or a newer Photon's) is kept
+        if let (old, _) = try file(for: photo) {
+            do {
+                try LibraryFile.keep(old) { d in
+                    (try? LibraryFile.decode(Document.self, d)).map { $0.whole && $0.value.settings.version <= EditSettings().version } ?? false
+                }
+            } catch { throw SidecarError.cannotWrite(u) }
+        }
+        func remove(_ f: URL) throws {
+            guard fm.fileExists(atPath: f.path) else { return }
+            do { try fm.removeItem(at: f) } catch { throw SidecarError.cannotWrite(u) }
+            FileHygiene.dropAppleDouble(for: f)
         }
         // A virtual copy exists only as its sidecar, so it's kept even with no edits.
         // So is an unedited photo's whose XMP has develop settings: without the sidecar it would
         // take them again, and Reset wouldn't last.
         if s.isDefault && snapshots.isEmpty && metadata == nil && before == nil && VirtualCopy.parse(photo) == nil
             && XMPDevelop.settings(for: photo) == nil {
-            if fm.fileExists(atPath: u.path) {
-                try? fm.removeItem(at: u)
-                FileHygiene.dropAppleDouble(for: u)
-            }
+            try remove(u)
+            try remove(legacy)
             return
         }
+        // what's written is this version's, whatever was read (a newer one's file was just kept, once)
+        var s = s
+        s.version = min(s.version, EditSettings().version)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         do { try FileHygiene.write(try enc.encode(Document(settings: s, snapshots: snapshots, metadata: metadata, before: before)), to: u) } catch { throw SidecarError.cannotWrite(u) }
+        try? remove(legacy)         // the old name goes once the new file is there
     }
 
     /// The photo's snapshots, oldest first ([] when there are none or the sidecar can't be read).

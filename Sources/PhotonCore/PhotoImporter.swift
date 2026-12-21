@@ -350,17 +350,20 @@ public enum PhotoImporter {
         perform(plan(list, options: options), progress: progress)
     }
 
-    /// Copies one file; never replaces one. A copy that comes out the wrong size is moved to the
-    /// Trash (it's ours, just made) and reported.
+    /// Copies one file; never replaces one. It's copied under a temporary name and only takes its
+    /// own when it's whole: a full disk or a card pulled out leaves no half photo behind.
     static func copy(_ src: URL, to dst: URL, size expected: Int64) throws {
         let fm = FileManager.default
         if fm.fileExists(atPath: dst.path) {
             throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: dst.path,
                                                               NSLocalizedDescriptionKey: "“\(dst.lastPathComponent)” is already there."])
         }
-        try fm.copyItem(at: src, to: dst)
-        if expected > 0, size(of: dst) != expected {
-            try? fm.trashItem(at: dst, resultingItemURL: nil)
+        let tmp = dst.deletingLastPathComponent().appendingPathComponent(".\(dst.lastPathComponent).\(UUID().uuidString).partial")
+        defer { try? fm.removeItem(at: tmp) }
+        try fm.copyItem(at: src, to: tmp)
+        if expected <= 0 || size(of: tmp) == expected {
+            try fm.moveItem(at: tmp, to: dst)       // (throws if a file took the name meanwhile)
+        } else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "The copy of “\(src.lastPathComponent)” came out incomplete."])
         }
     }

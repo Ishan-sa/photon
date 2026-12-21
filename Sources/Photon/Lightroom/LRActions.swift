@@ -289,12 +289,13 @@ extension LibraryModel {
     func moveToTrash(_ photos: [PhotoItem]) {
         let fm = FileManager.default
         if isChanging { endChange() }
-        flushSaves()                    // what's still to be saved goes along, and nothing is written after
+        flushSaves()            // the last edits go to the Trash with their photo, and aren't written again after it
         var trashed: [URL] = []
         for p in photos {
             let copies = items.filter { $0.master == p.master && $0.isVirtualCopy }
             for f in PhotoScanner.files(of: p) {
                 do { try fm.trashItem(at: f, resultingItemURL: nil) } catch {
+                    if f != p.master { trashed += [p.id] + copies.map(\.id) }       // its photo is in the Trash already
                     alert = "Couldn't move “\(f.lastPathComponent)” to the Trash: \(error.localizedDescription). Nothing else was moved."
                     forgetTrashed(trashed)
                     return

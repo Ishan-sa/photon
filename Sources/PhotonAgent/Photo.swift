@@ -45,9 +45,26 @@ public struct PhotoRef: Sendable {
 
     static let supported = (PhotoScanner.rasterExtensions.sorted() + PhotoScanner.rawExtensions.sorted()).joined(separator: ", ")
 
-    public func settings() throws -> EditSettings { try Sidecar.loadOrXMP(for: id) ?? EditSettings() }
-    /// Saves the settings; the sidecar's snapshots are kept.
-    public func save(_ e: EditSettings) throws { try Sidecar.save(e, for: id) }
+    public func settings() throws -> EditSettings {
+        let e = try Sidecar.loadOrXMP(for: id) ?? EditSettings()
+        Seen.current?[photo: id] = e
+        return e
+    }
+    /// Saves the settings; the sidecar's snapshots are kept. If the app saved other edits since
+    /// `settings()` read them, both are kept; a clash saves nothing and says so.
+    public func save(_ e: EditSettings) throws {
+        try FileLock.hold(Sidecar.url(for: id)) {
+            var out = e
+            if let base = Seen.current?[photo: id], let now = Sidecar.peek(for: id), now != base {
+                guard let both = SettingsMerge.merge(base: base, ours: e, theirs: now) else {
+                    throw AgentError.badArgument("\(id.lastPathComponent) was edited in another program while this ran, in the same settings. Nothing was saved; run it again.")
+                }
+                out = both
+            }
+            try Sidecar.save(out, for: id)
+            Seen.current?[photo: id] = out
+        }
+    }
     public func source() throws -> SourceImage { try SourceImage(url: master, isRAW: item.isRAW) }
 
     /// Set when the agent named the JPEG of a pair: the edits went to the RAW.

@@ -97,7 +97,7 @@ public enum FillStore {
         let key = "\(photoPath)/\(file)" as NSString
         if let hit = cache.object(forKey: key) { return hit.image }
         let dir = folder(for: URL(fileURLWithPath: photoPath))
-        guard let img = CIImage(contentsOf: dir.appendingPathComponent(file)) else { return nil }
+        guard let img = CIImage(contentsOf: dir.appendingPathComponent(SafeFiles.plainName(file))) else { return nil }
         cache.setObject(Box(img), forKey: key)
         return img
     }
@@ -128,7 +128,7 @@ public enum FillStore {
     }
 
     public static func discard(_ file: String, for photo: URL) {
-        try? FileManager.default.removeItem(at: folder(for: photo).appendingPathComponent(file))
+        try? FileManager.default.removeItem(at: folder(for: photo).appendingPathComponent(SafeFiles.plainName(file)))
     }
 }
 
