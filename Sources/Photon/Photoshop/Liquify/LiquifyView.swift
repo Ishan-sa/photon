@@ -95,7 +95,10 @@ private struct LiquifyProperties: View {
     @Bindable var model: LiquifyModel
     let ok: () -> Void
     let cancel: () -> Void
-    @State private var open: Set<String> = ["brush", "face", "face.eyes", "face.nose", "face.mouth", "face.faceShape", "mesh", "mask", "view", "reconstruct"]
+    private var open: Set<String> {
+        get { model.openSections }
+        nonmutating set { model.openSections = newValue }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -171,7 +174,7 @@ private struct LiquifyProperties: View {
                 .foregroundStyle(.secondary)
         } else {
             HStack(spacing: 6) {
-                Text("Select Face:")
+                Text("Select Face:").fixedSize()
                 Picker("", selection: $model.selectedFace) {
                     ForEach(Array(model.faceNames.enumerated()), id: \.offset) { i, n in Text(n).tag(i) }
                 }
@@ -473,7 +476,7 @@ struct LiquifyCanvas: NSViewRepresentable {
         _ = (model.rendered, model.meshOverlay, model.backdrop, model.loaded, model.mesh, model.hover, model.zoom, model.pan, model.tool,
              model.brush, model.spaceHand, model.showMesh, model.meshSize, model.showMask, model.showImage, model.showBackdrop,
              model.backdropOpacity, model.backdropMode, model.preview, model.altDown, model.ctrlDown, model.showGuides,
-             model.showFaceOverlay, model.faceHover, model.maskColor, model.faceCount)
+             model.showFaceOverlay, model.faceHover, model.maskColor, model.faceCount, model.selectedFace)
         v.model = model
         v.needsDisplay = true
         v.window?.invalidateCursorRects(for: v)
@@ -619,16 +622,24 @@ final class LiquifyCanvasNSView: NSView {
             let r = CGRect(origin: m.toView(g.box.origin), size: CGSize(width: g.box.width * m.scale, height: g.box.height * m.scale))
                 .insetBy(dx: -g.eyeDistance * m.scale * 0.25, dy: -g.eyeDistance * m.scale * 0.35)
             let k = min(r.width, r.height) * 0.18
-            ctx.setStrokeColor(NSColor.white.withAlphaComponent(i == m.selectedFace ? 0.95 : 0.55).cgColor)
-            for (c, dx, dy) in [(CGPoint(x: r.minX, y: r.minY), k, k), (CGPoint(x: r.maxX, y: r.minY), -k, k),
-                                (CGPoint(x: r.minX, y: r.maxY), k, -k), (CGPoint(x: r.maxX, y: r.maxY), -k, -k)] {
-                ctx.move(to: CGPoint(x: c.x + dx, y: c.y)); ctx.addLine(to: c); ctx.addLine(to: CGPoint(x: c.x, y: c.y + dy))
+            // white over a dark edge, so the brackets show on light and dark skin and backgrounds alike
+            for (color, width) in [(NSColor.black.withAlphaComponent(0.45), 3.0), (NSColor.white.withAlphaComponent(i == m.selectedFace ? 0.95 : 0.6), 1.5)] {
+                ctx.setStrokeColor(color.cgColor)
+                ctx.setLineWidth(width)
+                for (c, dx, dy) in [(CGPoint(x: r.minX, y: r.minY), k, k), (CGPoint(x: r.maxX, y: r.minY), -k, k),
+                                    (CGPoint(x: r.minX, y: r.maxY), k, -k), (CGPoint(x: r.maxX, y: r.maxY), -k, -k)] {
+                    ctx.move(to: CGPoint(x: c.x + dx, y: c.y)); ctx.addLine(to: c); ctx.addLine(to: CGPoint(x: c.x, y: c.y + dy))
+                }
+                ctx.strokePath()
             }
-            ctx.strokePath()
         }
         guard let h = m.faceHover else { return }
         if h.outline.count > 1 {
-            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.8).cgColor)
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.4).cgColor)
+            ctx.setLineWidth(2.5)
+            ctx.addLines(between: h.outline.map(m.toView))
+            ctx.strokePath()
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.85).cgColor)
             ctx.setLineWidth(1)
             ctx.setLineDash(phase: 0, lengths: [4, 3])
             ctx.addLines(between: h.outline.map(m.toView))

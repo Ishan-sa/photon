@@ -22,7 +22,7 @@ import PhotonCore
     /// Bumped whenever the mesh changes (caches of the face handles key on it).
     @ObservationIgnored private(set) var meshRevision = 0
     /// The mesh as the workspace opened (⌥ Cancel = Reset goes back to it).
-    let initialMesh: LiquifyMesh
+    var initialMesh: LiquifyMesh
     var tool: LiquifyTool = .forwardWarp
     var brush: LiquifyBrush = LiquifyModel.lastBrush { didSet { Self.lastBrush = brush } }
     /// Brush Reconstruct Options ▸ Reconstruct…'s Revert Reconstruction Amount (%).
@@ -39,6 +39,9 @@ import PhotonCore
     var faceHover: LiquifyFaceHover?
     @ObservationIgnored var faceDrag: (handle: LiquifyFaceHandle, start: CGPoint, value: Double)?
     @ObservationIgnored var geometryCache: [String: LiquifyFaceGeometry] = [:]
+
+    /// Properties' open sections (disclosure triangles), kept with the model so the harness can set them.
+    var openSections: Set<String> = ["brush", "face", "face.eyes", "face.nose", "face.mouth", "face.faceShape", "mesh", "mask", "view", "reconstruct"]
 
     // View options
     var showGuides = false

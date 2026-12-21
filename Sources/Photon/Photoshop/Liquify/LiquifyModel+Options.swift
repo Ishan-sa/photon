@@ -76,7 +76,9 @@ extension LiquifyModel {
             LiquifyFaceDetect.faces(inCanvasRender: orig, scale: k, mesh: m, rect: rect)
         }.value
         if mesh.faces.isEmpty, !found.isEmpty {
-            mesh.faces = found.map { LiquifyFace(landmarks: $0) }        // not an edit: no undo step
+            let faces = found.map { LiquifyFace(landmarks: $0) }
+            mesh.faces = faces                                            // not an edit: no undo step
+            initialMesh.faces = faces
         }
         selectedFace = 0
         facesSearched = true

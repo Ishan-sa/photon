@@ -67,6 +67,8 @@ public enum LiquifyFaceSlider: String, CaseIterable, Codable, Sendable, CodingKe
 
     public static let range: ClosedRange<Double> = -100...100
 
+    static let index: [LiquifyFaceSlider: Int] = Dictionary(uniqueKeysWithValues: allCases.enumerated().map { ($1, $0) })
+
     /// By CLI name, raw value or label ("eye-size", "eyeSize", "Eye Size"; "forehead-height" too).
     public static func named(_ s: String) -> LiquifyFaceSlider? {
         let k = s.lowercased().replacingOccurrences(of: "_", with: "").replacingOccurrences(of: "-", with: "").replacingOccurrences(of: " ", with: "")
@@ -390,19 +392,38 @@ public enum LiquifyFaceWarp {
         return t * t * (3 - 2 * t)
     }
 
+    /// One face's slider values read once (−1…1), so the per-node loop does no dictionary lookups.
+    struct Values {
+        var eye: [(size: Double, height: Double, width: Double, tilt: Double)]
+        var all: [Double]
+        init(_ s: LiquifyFaceSettings) {
+            eye = LiquifyEye.allCases.map { e in
+                (s.value(.eyeSize, eye: e) / 100, s.value(.eyeHeight, eye: e) / 100, s.value(.eyeWidth, eye: e) / 100, s.value(.eyeTilt, eye: e) / 100)
+            }
+            all = LiquifyFaceSlider.allCases.map { s.value($0) / 100 }
+        }
+        @inline(__always) func value(_ s: LiquifyFaceSlider) -> Double {
+            all[LiquifyFaceSlider.index[s]!]
+        }
+    }
+
+    public static func forward(_ p: CGPoint, _ g: LiquifyFaceGeometry, _ s: LiquifyFaceSettings) -> CGVector {
+        forward(p, g, Values(s))
+    }
+
     /// The forward displacement of the content at `p` (mesh px) for one face: where the face's
     /// sliders move what's at `p`.
-    public static func forward(_ p: CGPoint, _ g: LiquifyFaceGeometry, _ s: LiquifyFaceSettings) -> CGVector {
+    static func forward(_ p: CGPoint, _ g: LiquifyFaceGeometry, _ s: Values) -> CGVector {
         var dx = 0.0, dy = 0.0
         let u = g.u, v = g.v, D = g.eyeDistance
         @inline(__always) func add(_ du: Double, _ dv: Double) { dx += u.dx * du + v.dx * dv; dy += u.dy * du + v.dy * dv }
 
         // eyes
-        let dist = s.value(.eyeDistance) / 100
+        let dist = s.all[4]
         for which in LiquifyEye.allCases {
             let e = g.eye(which)
-            let size = s.value(.eyeSize, eye: which) / 100, hgt = s.value(.eyeHeight, eye: which) / 100
-            let wid = s.value(.eyeWidth, eye: which) / 100, tilt = s.value(.eyeTilt, eye: which) / 100
+            let ev = s.eye[which == .left ? 0 : 1]
+            let size = ev.size, hgt = ev.height, wid = ev.width, tilt = ev.tilt
             guard size != 0 || hgt != 0 || wid != 0 || tilt != 0 || dist != 0 else { continue }
             let (a, b) = g.local(p, e.centre)
             let Ru = e.halfWidth * 2.0, Rv = max(e.halfHeight * 2.4, e.halfWidth * 1.3)
@@ -419,7 +440,7 @@ public enum LiquifyFaceWarp {
         }
 
         // nose
-        let nh = s.value(.noseHeight) / 100, nw = s.value(.noseWidth) / 100
+        let nh = s.all[5], nw = s.all[6]
         if nh != 0 || nw != 0 {
             let (a, b) = g.local(p, g.noseCentre)
             let Ru = g.noseHalfWidth * 2.2, Rv = g.noseHalfHeight * 2.0
@@ -431,8 +452,8 @@ public enum LiquifyFaceWarp {
         }
 
         // mouth
-        let smile = s.value(.smile) / 100, ul = s.value(.upperLip) / 100, ll = s.value(.lowerLip) / 100
-        let mw = s.value(.mouthWidth) / 100, mh = s.value(.mouthHeight) / 100
+        let smile = s.all[7], ul = s.all[8], ll = s.all[9]
+        let mw = s.all[10], mh = s.all[11]
         let am = g.mouthHalfWidth, bm = g.mouthHalfHeight
         if smile != 0 {
             for (c, o) in [(g.mouthLeft, -1.0), (g.mouthRight, 1.0)] {
@@ -463,7 +484,7 @@ public enum LiquifyFaceWarp {
         }
 
         // face shape
-        let fh = s.value(.forehead) / 100, ch = s.value(.chinHeight) / 100, jl = s.value(.jawline) / 100, fw = s.value(.faceWidth) / 100
+        let fh = s.all[12], ch = s.all[13], jl = s.all[14], fw = s.all[15]
         if fh != 0 {
             let (a, b) = g.local(p, g.foreheadCentre)
             let w = bump((a / (D * 1.25)) * (a / (D * 1.25)) + (b / (D * 0.95)) * (b / (D * 0.95)))
@@ -497,7 +518,7 @@ public enum LiquifyFaceWarp {
     }
 
     /// Every face's forward displacement at `p`.
-    static func forward(_ p: CGPoint, _ faces: [(LiquifyFaceGeometry, LiquifyFaceSettings)]) -> CGVector {
+    static func forward(_ p: CGPoint, _ faces: [(LiquifyFaceGeometry, Values)]) -> CGVector {
         var d = CGVector.zero
         for (g, s) in faces {
             let f = forward(p, g, s)
@@ -510,7 +531,7 @@ public enum LiquifyFaceWarp {
     /// content shown at node q comes from s, where s + forward(s) = q; solved by a damped
     /// fixed-point iteration (the deformations are gentle, so it converges in a few steps).
     public static func field(_ faces: [LiquifyFace], cols: Int, rows: Int, cellWidth: Double, cellHeight: Double) -> [Float] {
-        let active = faces.filter { !$0.settings.isNeutral }.map { ($0.geometry, $0.settings) }
+        let active = faces.filter { !$0.settings.isNeutral }.map { ($0.geometry, Values($0.settings)) }
         guard !active.isEmpty else { return [] }
         var out = [Float](repeating: 0, count: cols * rows * 2)
         // only nodes near a face can move: each face's box, grown by its eye distance
@@ -526,11 +547,12 @@ public enum LiquifyFaceWarp {
             for i in i0...i1 {
                 let q = CGPoint(x: Double(i) * cellWidth, y: Double(j) * cellHeight)
                 var s = q
-                for _ in 0..<10 {
+                for n in 0..<12 {
                     let f = forward(s, active)
+                    if n == 0, f.dx == 0, f.dy == 0 { break }                  // outside every feature
                     let nx = q.x - f.dx, ny = q.y - f.dy
                     let ex = nx - s.x, ey = ny - s.y
-                    s = CGPoint(x: s.x + ex * 0.8, y: s.y + ey * 0.8)
+                    s = CGPoint(x: s.x + ex * 0.9, y: s.y + ey * 0.9)
                     if ex * ex + ey * ey < 1e-4 { break }
                 }
                 let k = (j * cols + i) * 2

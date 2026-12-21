@@ -14,6 +14,7 @@ import PhotonCore
 ///   --snapshot out.png               with the workspace open, also writes out.liquify.png
 ///   --ps-liquify-ok | --ps-liquify-cancel
 ///   --ps-liquify-keys "shift+cmd+x;s;…"   real key events, first (⇧⌘X opens it; then tool keys, ⌘Z…)
+///   Face-Aware Liquify, Mask / Load Mesh / View options, the suite: see LiquifyFaceHarness.swift
 extension PSHarness {
     static func liquify(_ a: [String], session: DocumentSession) async {
         guard a.contains(where: { $0.hasPrefix("--ps-liquify") }), let doc = session.active else { return }
@@ -75,6 +76,7 @@ extension PSHarness {
             m.showBackdrop = o.contains("backdrop"); m.showImage = !o.contains("noimage")
         }
         if let t = value(a, "--ps-liquify-tool").flatMap(LiquifyTool.named) { m.tool = t }
+        await liquifyOptions(a, w)                                       // LiquifyFaceHarness.swift
         try? await Task.sleep(for: .milliseconds(300))                  // let the window lay out
         switch value(a, "--ps-liquify-zoom") {
         case "fit"?: m.fit()
@@ -84,10 +86,11 @@ extension PSHarness {
         if let h = values(a, "--ps-liquify-stroke").last?.split(separator: ":").last?.split(separator: ",").compactMap({ Double($0) }), h.count >= 2 {
             m.hover = CGPoint(x: h.count >= 4 ? h[2] : h[0], y: h.count >= 4 ? h[3] : h[1])   // the brush outline where the stroke ended
         }
+        await liquifyFaceHover(a, w)
         for _ in 0..<100 where !m.settled { try? await Task.sleep(for: .milliseconds(50)) }
         try? await Task.sleep(for: .milliseconds(200))
         print("ps-liquify:", w.panel.title, "screen:", w.panel.screen?.localizedName ?? "?", "frame:", w.panel.frame,
-              "mesh:", m.mesh.summary, "tool:", m.tool.rawValue, "brush:", Int(m.brush.size), "undo:", m.canUndo,
+              "mesh:", m.mesh.summary, "faces:", m.faceCount, "tool:", m.tool.rawValue, "brush:", Int(m.brush.size), "undo:", m.canUndo,
               "preview:", m.rendered.map { "\($0.width)x\($0.height)" } ?? "none")
         if let out = value(a, "--snapshot") {
             let url = URL(fileURLWithPath: out).deletingPathExtension().appendingPathExtension("liquify.png")
