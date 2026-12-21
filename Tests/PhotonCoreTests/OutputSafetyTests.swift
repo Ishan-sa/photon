@@ -52,6 +52,53 @@ import Testing
         #expect(try set.map { try Data(contentsOf: $0) } == hashes)
     }
 
+    @Test func enhanceNeverReplacesItsPhoto() throws {
+        let a = photo("a.jpg"), before = try Data(contentsOf: a)
+        var o = EnhanceOptions(); o.denoise = false; o.superResolution = true
+        #expect(throws: SafeFiles.Refusal.original(a)) {
+            _ = try Enhance.enhance(photo: a, isRAW: false, settings: EditSettings(), options: o, output: a)
+        }
+        #expect(try Data(contentsOf: a) == before)
+    }
+
+    /// Disks that can't swap two names (exFAT cards and SSDs) take the long way round. scripts/test-exfat.sh
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["IS_EXFAT_DIR"] != nil)) func replacingOnAnExFATDisk() throws {
+        let fm = FileManager.default
+        let d = URL(fileURLWithPath: ProcessInfo.processInfo.environment["IS_EXFAT_DIR"]!).appendingPathComponent("replacing-\(UUID().uuidString)")
+        try fm.createDirectory(at: d, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: d) }
+        let canvas = DocCanvas(width: 10, height: 10)
+        func document(_ name: String, _ layer: String) throws -> (DocumentPackage, PhotonDocument) {
+            let p = DocumentPackage(directory: d.appendingPathComponent(name))
+            let id = try p.addAsset(image: TestImages.cgImage(4, 4) { _, _ in (9, 9, 9) }, format: canvas.pixelFormat)
+            let doc = PhotonDocument(canvas: canvas, layers: [DocLayer(.paint(PaintContent(width: 4, height: 4, transform: .centred(in: canvas), bitmapAssetID: id)), name: layer)])
+            try p.write(doc)
+            return (p, doc)
+        }
+        let (old, _) = try document("Old.photon", "old"), (new, doc) = try document("New.photon", "new")
+        #expect(throws: (any Error).self) { try SafeFiles.replacing(old.directory) { _ in throw CocoaError(.fileWriteOutOfSpace) } }
+        #expect(try old.read().layers.map(\.name) == ["old"])
+        let saved = try new.saveAs(to: old.directory, doc)
+        #expect(try saved.read() == doc)
+        #expect(doc.referencedFiles.allSatisfy { fm.fileExists(atPath: saved.assetURL($0).path) })
+        #expect(try fm.contentsOfDirectory(atPath: d.path).filter { !$0.hasPrefix("._") }.sorted() == ["New.photon", "Old.photon"])
+        let photo = d.appendingPathComponent("p.jpg")
+        var e = EditSettings(); e.light.exposure = 1
+        for x in [1.0, 2] { e.light.exposure = x; try Sidecar.save(e, for: photo) }
+        #expect(try Sidecar.load(for: photo) == e)
+    }
+
+    /// Locks and checks on a save cost little: marking hundreds of photos stays quick.
+    @Test func savingManySidecarsStaysQuick() throws {
+        let photos = (0..<300).map { dir.appendingPathComponent("p\($0).jpg") }
+        let t = Date()
+        for p in photos { try Sidecar.saveMetadata(LibraryMetadata(rating: 3), for: p) }
+        for p in photos { try Sidecar.saveMetadata(LibraryMetadata(rating: 4), for: p) }
+        let ms = Date().timeIntervalSince(t) / 600 * 1000
+        print("sidecar save: \(ms) ms each")
+        #expect(ms < 20)
+    }
+
     @Test func anImportThatFailsLeavesNoHalfPhoto() throws {
         let a = photo("card.jpg")
         let to = dir.appendingPathComponent("library")
