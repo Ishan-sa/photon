@@ -221,7 +221,7 @@ public enum SubjectMasker {
         let req = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
         do {
-            try handler.perform([req])
+            try VisionTurn.perform([req], on: handler)
             guard let obs = req.results?.first else { return nil }
             let pb = try obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: handler)
             let mi = CIImage(cvPixelBuffer: pb, options: [.colorSpace: NSNull()])

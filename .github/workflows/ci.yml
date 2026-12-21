@@ -22,7 +22,7 @@ jobs:
       # GitHub sets CI=true already; tests gated with ContinuousIntegration.isRunning skip on it
       CI: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Select an Xcode with Swift 6.3 or later
         run: |

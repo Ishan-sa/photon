@@ -165,7 +165,7 @@ public enum AIMasks {
     static func foregroundInstances(_ cg: CGImage, w: Int, h: Int) -> [MaskPlane] {
         let req = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-        guard (try? handler.perform([req])) != nil, let obs = req.results?.first else { return [] }
+        guard (try? VisionTurn.perform([req], on: handler)) != nil, let obs = req.results?.first else { return [] }
         return obs.allInstances.compactMap { i in
             (try? obs.generateScaledMaskForImage(forInstances: IndexSet(integer: i), from: handler)).map { MaskPlane.from($0, w: w, h: h) }
         }
