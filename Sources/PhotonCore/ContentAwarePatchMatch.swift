@@ -138,9 +138,10 @@ enum CAPatchMatch {
         for y in 0..<h { for x in 0..<w where holeIn[y * w + x] { bx0 = min(bx0, x); bx1 = max(bx1, x); by0 = min(by0, y); by1 = max(by1, y) } }
         let holeSize = Float(max(bx1 - bx0 + 1, by1 - by0 + 1))
 
-        // sources: the sampling area (and the transformed copies), less a band around the hole:
-        // what touches the selection is often the rest of the object being removed
-        let gap = max(1, min(120, holeSize * 0.08))
+        // sources: the sampling area (and the transformed copies), less a band around the hole
+        // (what touches a selection is often the rest of the object being removed), as wide as
+        // a good part of the hole is thick: nothing for a thin seam, up to 120 px for a car
+        let gap = max(1, min(120, depth * 0.4))
         let allowed0 = Buf<Bool>(n, false)
         for i in 0..<n where sample[i] && !holeIn[i] && dist0[i] > gap { allowed0[i] = true }
         if P.variants.isEmpty {
@@ -848,8 +849,8 @@ enum CAPatchMatch {
         for i in 0..<(w * h) { if lv.hole[i] { holeCount += 1 } else { known[i] = true } }
         let match = Buf<Int32>(w * h, -1)
         // candidates: every source, or an even sample when that would be slow
-        let budget = 300_000_000 / max(1, holeCount * (2 * r + 1) * (2 * r + 1))
-        let maxCand = max(256, min(12_000, budget))
+        let budget = 80_000_000 / max(1, holeCount * (2 * r + 1) * (2 * r + 1))
+        let maxCand = max(128, min(6_000, budget))
         let all = lv.sources
         var cand: [Int32] = []
         if all.count <= maxCand { cand = all } else {
