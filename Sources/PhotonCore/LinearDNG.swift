@@ -105,7 +105,9 @@ public enum LinearDNG {
         public var errorDescription: String? { if case .unsupported(let s) = self { return "Can't read this DNG: \(s)." }; return nil }
     }
 
-    public static func read(_ url: URL) throws -> Image {
+    /// Decodes the picture; with `maxDimension`, straight to a smaller size (whole-pixel box
+    /// averaging while the tiles decode, so a 100 MP panorama's preview never holds it all).
+    public static func read(_ url: URL, maxDimension: Int? = nil) throws -> Image {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         guard let t = TIFF(data), let raw = t.rawIFD() else { throw ReadError.unsupported("no linear raw image") }
         let w = Int(t.value(raw, 256) ?? 0), hgt = Int(t.value(raw, 257) ?? 0)
@@ -117,59 +119,103 @@ public enum LinearDNG {
             throw ReadError.unsupported("\(bps)-bit, \(spp) samples, compression \(comp)")
         }
         let bytes = bps / 8
-        var out = Data(count: w * hgt * 8)
-        // tiles or strips, as rectangles
-        var rects: [(x: Int, y: Int, w: Int, h: Int, off: Int, len: Int)] = []
+        // tiles or strips, as rectangles, grouped in bands of rows
+        typealias Rect = (x: Int, y: Int, w: Int, h: Int, off: Int, len: Int)
+        var bands: [[Rect]] = []
         if let tw = t.value(raw, 322), let tl = t.value(raw, 323) {
             let offs = t.values(raw, 324), lens = t.values(raw, 325)
             let across = (w + Int(tw) - 1) / Int(tw)
             for i in offs.indices where i < lens.count {
-                rects.append(((i % across) * Int(tw), (i / across) * Int(tl), Int(tw), Int(tl), Int(offs[i]), Int(lens[i])))
+                let r: Rect = ((i % across) * Int(tw), (i / across) * Int(tl), Int(tw), Int(tl), Int(offs[i]), Int(lens[i]))
+                if i % across == 0 { bands.append([]) }
+                bands[bands.count - 1].append(r)
             }
         } else {
             let rps = Int(t.value(raw, 278) ?? UInt64(hgt))
             let offs = t.values(raw, 273), lens = t.values(raw, 279)
-            for i in offs.indices where i < lens.count { rects.append((0, i * rps, w, rps, Int(offs[i]), Int(lens[i]))) }
+            for i in offs.indices where i < lens.count { bands.append([(0, i * rps, w, rps, Int(offs[i]), Int(lens[i]))]) }
         }
+        let k = maxDimension.map { max(1, max(w, hgt) / max(1, $0)) } ?? 1
+        let ow = (w + k - 1) / k, oh = (hgt + k - 1) / k
+        var sums = [Float](repeating: 0, count: k > 1 ? ow * oh * 3 : 0)
+        var out = Data(count: k > 1 ? ow * oh * 8 : w * hgt * 8)
         var failed = false
         let lock = NSLock()
-        out.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
-            let d = dst.bindMemory(to: Float16.self)
-            let base = UInt(bitPattern: d.baseAddress)
-            DispatchQueue.concurrentPerform(iterations: rects.count) { k in
-                let r = rects[k]
-                let rowBytes = r.w * spp * bytes
-                guard r.off + r.len <= data.count else { lock.lock(); failed = true; lock.unlock(); return }
-                let src = data.subdata(in: r.off..<(r.off + r.len))
-                guard var buf = comp == 8 ? inflate(src, expected: rowBytes * r.h) : [UInt8](src), buf.count >= rowBytes * min(r.h, hgt - r.y) else {
-                    lock.lock(); failed = true; lock.unlock(); return
-                }
-                let dp = UnsafeMutablePointer<Float16>(bitPattern: base)!
-                let rows = min(r.h, hgt - r.y)
-                buf.withUnsafeMutableBufferPointer { b in
-                    for y in 0..<rows {
-                        let row = UnsafeMutableBufferPointer(rebasing: b[(y * rowBytes)..<((y + 1) * rowBytes)])
-                        if pred == 3 { undoFloatPredictor(row, samples: r.w * spp, bytes: bytes, stride: spp) }
-                        else if pred == 2 && bytes == 2 { undoIntPredictor16(row, stride: spp) }
-                        let cols = min(r.w, w - r.x)
-                        let o = ((r.y + y) * w + r.x) * 4
-                        for x in 0..<cols {
-                            for c in 0..<3 {
-                                let i = (x * spp + c) * bytes
-                                let v: Float16
-                                if bytes == 2 { v = Float16(bitPattern: UInt16(row[i]) | UInt16(row[i + 1]) << 8) }
-                                else { v = Float16(Float(bitPattern: UInt32(row[i]) | UInt32(row[i + 1]) << 8 | UInt32(row[i + 2]) << 16 | UInt32(row[i + 3]) << 24)) }
-                                dp[o + x * 4 + c] = v
+        for band in bands {
+            guard let y0 = band.first?.y, let bh = band.first?.h else { continue }
+            let rows = min(bh, hgt - y0)
+            guard rows > 0 else { continue }
+            // the band's rows as floats (RGB), decoded tile by tile in parallel
+            var strip = [Float](repeating: 0, count: rows * w * 3)
+            strip.withUnsafeMutableBufferPointer { sp in
+                let base = sp.baseAddress!
+                DispatchQueue.concurrentPerform(iterations: band.count) { q in
+                    let r = band[q]
+                    let rowBytes = r.w * spp * bytes
+                    guard r.off >= 0, r.off + r.len <= data.count else { lock.lock(); failed = true; lock.unlock(); return }
+                    let src = data.subdata(in: r.off..<(r.off + r.len))
+                    guard var buf = comp == 8 ? inflate(src, expected: rowBytes * r.h) : [UInt8](src), buf.count >= rowBytes * rows else {
+                        lock.lock(); failed = true; lock.unlock(); return
+                    }
+                    buf.withUnsafeMutableBufferPointer { b in
+                        for y in 0..<rows {
+                            let row = UnsafeMutableBufferPointer(rebasing: b[(y * rowBytes)..<((y + 1) * rowBytes)])
+                            if pred == 3 { undoFloatPredictor(row, samples: r.w * spp, bytes: bytes, stride: spp) }
+                            else if pred == 2 && bytes == 2 { undoIntPredictor16(row, stride: spp) }
+                            let cols = min(r.w, w - r.x)
+                            let o = (y * w + r.x) * 3
+                            for x in 0..<cols {
+                                for c in 0..<3 {
+                                    let i = (x * spp + c) * bytes
+                                    let v: Float
+                                    if bytes == 2 { v = Float(Float16(bitPattern: UInt16(row[i]) | UInt16(row[i + 1]) << 8)) }
+                                    else { v = Float(bitPattern: UInt32(row[i]) | UInt32(row[i + 1]) << 8 | UInt32(row[i + 2]) << 16 | UInt32(row[i + 3]) << 24) }
+                                    base[o + x * 3 + c] = v
+                                }
                             }
-                            dp[o + x * 4 + 3] = 1
                         }
+                    }
+                }
+            }
+            if failed { break }
+            if k == 1 {
+                out.withUnsafeMutableBytes { (o: UnsafeMutableRawBufferPointer) in
+                    let d = o.bindMemory(to: Float16.self)
+                    for y in 0..<rows {
+                        let dst = (y0 + y) * w * 4, src = y * w * 3
+                        for x in 0..<w {
+                            d[dst + x * 4] = Float16(strip[src + x * 3]); d[dst + x * 4 + 1] = Float16(strip[src + x * 3 + 1])
+                            d[dst + x * 4 + 2] = Float16(strip[src + x * 3 + 2]); d[dst + x * 4 + 3] = 1
+                        }
+                    }
+                }
+            } else {
+                for y in 0..<rows {
+                    let oy = (y0 + y) / k
+                    for x in 0..<w {
+                        let o = (oy * ow + x / k) * 3, s = (y * w + x) * 3
+                        sums[o] += strip[s]; sums[o + 1] += strip[s + 1]; sums[o + 2] += strip[s + 2]
                     }
                 }
             }
         }
         if failed { throw ReadError.unsupported("a damaged tile") }
+        if k > 1 {
+            out.withUnsafeMutableBytes { (o: UnsafeMutableRawBufferPointer) in
+                let d = o.bindMemory(to: Float16.self)
+                for oy in 0..<oh {
+                    let ch = min(k, hgt - oy * k)
+                    for ox in 0..<ow {
+                        let n = Float(ch * min(k, w - ox * k))
+                        let i = oy * ow + ox
+                        d[i * 4] = Float16(sums[i * 3] / n); d[i * 4 + 1] = Float16(sums[i * 3 + 1] / n)
+                        d[i * 4 + 2] = Float16(sums[i * 3 + 2] / n); d[i * 4 + 3] = 1
+                    }
+                }
+            }
+        }
         let p = t.probe()
-        return Image(width: w, height: hgt, rgba: out, baselineExposure: p.baselineExposure, info: p.info, exif: t.exif())
+        return Image(width: k > 1 ? ow : w, height: k > 1 ? oh : hgt, rgba: out, baselineExposure: p.baselineExposure, info: p.info, exif: t.exif())
     }
 
     // MARK: Write

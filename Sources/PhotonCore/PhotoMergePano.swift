@@ -42,6 +42,7 @@ public enum PanoMerge {
                              cancelled: () -> Bool = { false }) throws -> Result {
         guard frames.count >= 2 else { throw PhotoMergeError.needTwo }
         let n = frames.count
+        var t = Date()
         // analysis pictures and features
         let work = frames.map { $0.image.extent.size }
         let aScales = work.map { min(1, analysisEdge / max($0.width, $0.height)) }
@@ -52,7 +53,9 @@ public enum PanoMerge {
         }
         if cancelled() { throw PhotoMergeError.cancelled }
         let f35 = frames.compactMap { $0.exif.focalLength35mm }.first.map(Double.init)
+        PhotoMerge.timing("analysis pictures + features", &t)
         let sol = try PanoSolver.solve(feats, sizes: small.map { ($0.w, $0.h) }, focal35: f35)
+        PhotoMerge.timing("matching + bundle adjustment", &t)
         if cancelled() { throw PhotoMergeError.cancelled }
 
         // cameras at working scale
@@ -90,7 +93,9 @@ public enum PanoMerge {
         if cancelled() { throw PhotoMergeError.cancelled }
         let gains = exposureGains(lowFrames)
         var labels = initialLabels(lowFrames, w: lw, h: lh)
+        PhotoMerge.timing("low-res canvas + gains + labels", &t)
         let seamCount = refineSeams(&labels, lowFrames, gains: gains, w: lw, h: lh)
+        PhotoMerge.timing("seams", &t)
 
         // blend at full size
         let ext = CGRect(origin: .zero, size: canvas)

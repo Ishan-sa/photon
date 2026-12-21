@@ -103,6 +103,8 @@ public enum LRAction: String, CaseIterable, Sendable {
     case targetToneCurve, targetHue, targetSaturation, targetLuminance, targetBWMix, targetOff
     // export and other apps
     case export, exportWithPrevious, editInPhotoshop, editInOtherApp
+    // Photo ▸ Photo Merge (⇧: no dialog, the last settings)
+    case photoMergeHDR, photoMergeHDRHeadless, photoMergePano, photoMergePanoHeadless
 
     /// Holding the key repeats it (steps); everything else fires once per press.
     public var repeats: Bool {
@@ -303,6 +305,10 @@ public enum LRShortcuts {
             LRRow("⌥⇧⌘E", "Export with previous", .export, [b(LRKey(K.e, command: true, option: true, shift: true), .exportWithPrevious)]),
             LRRow("⌘E", "Edit in Photoshop (here: Compose)", .export, [b(.cmd(K.e), .editInPhotoshop)]),
             LRRow("⌥⌘E", "Edit in other application", .export, [b(LRKey(K.e, command: true, option: true), .editInOtherApp)]),
+            LRRow("⌃H", "Photo Merge ▸ HDR", .export, [b(LRKey(K.h, control: true), .photoMergeHDR)]),
+            LRRow("⇧⌃H", "Photo Merge ▸ HDR (no dialog, last settings)", .export, [b(LRKey(K.h, shift: true, control: true), .photoMergeHDRHeadless)]),
+            LRRow("⌃M", "Photo Merge ▸ Panorama", .export, [b(LRKey(K.m, control: true), .photoMergePano)]),
+            LRRow("⇧⌃M", "Photo Merge ▸ Panorama (no dialog, last settings)", .export, [b(LRKey(K.m, shift: true, control: true), .photoMergePanoHeadless)]),
         ]
     }()
 

@@ -205,6 +205,10 @@ import PhotonCore
         case .exportWithPrevious: m.exportWithPrevious()
         case .editInPhotoshop: if m.source != nil { DocumentSession.shared.editInPhotoshop(from: m) }
         case .editInOtherApp: m.editInOtherApplication()
+        case .photoMergeHDR: PhotoMergeController.shared.open(.hdr, model: m)
+        case .photoMergeHDRHeadless: PhotoMergeController.shared.headless(.hdr, model: m)
+        case .photoMergePano: PhotoMergeController.shared.open(.pano, model: m)
+        case .photoMergePanoHeadless: PhotoMergeController.shared.headless(.pano, model: m)
         }
     }
 }

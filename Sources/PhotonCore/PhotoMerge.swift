@@ -219,12 +219,61 @@ public enum PhotoMerge {
     /// Writes the merged picture, its settings and the stack.
     static func finish(_ linear: CIImage, to url: URL, info: LinearDNG.Info, exif: LinearDNG.Exif, autoSettings: Bool,
                        crop: CropRect?, stack: [URL]?) throws -> (EditSettings, Int, Int) {
-        let (settings, previewCG) = try develop(linear, info: info, exif: exif, autoSettings: autoSettings, crop: crop, edge: 1024)
+        // the merge is worked out once, into memory; the preview is made from those pixels
+        var t = Date()
         let (d, w, h) = halfPixels(linear)
+        timing("render \(w)×\(h)", &t)
+        // boxed down on the CPU first: Core Image resampling a 100 MP bitmap is slow
+        let k = max(1, max(w, h) / 2048)
+        let (sd, sw, sh) = boxDownsample(d, w, h, k)
+        let pixels = CIImage(bitmapData: sd, bytesPerRow: sw * 8, size: CGSize(width: sw, height: sh), format: .RGBAh, colorSpace: HDRSource.space)
+        let (settings, previewCG) = try develop(pixels, info: info, exif: exif, autoSettings: autoSettings, crop: crop, edge: 1024)
+        timing("develop", &t)
+        defer { timing("write", &t) }
         try LinearDNG.write(rgba: d, width: w, height: h, to: url, info: info, exif: exif, preview: previewCG)
         if settings != EditSettings() { try Sidecar.save(settings, for: url) }
         if let stack { try makeStack(top: url, members: stack) }
         return (settings, w, h)
+    }
+
+    /// RGBA halves averaged over k × k blocks.
+    static func boxDownsample(_ d: Data, _ w: Int, _ h: Int, _ k: Int) -> (Data, Int, Int) {
+        guard k > 1 else { return (d, w, h) }
+        let ow = (w + k - 1) / k, oh = (h + k - 1) / k
+        var out = Data(count: ow * oh * 8)
+        d.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
+            let s = src.bindMemory(to: Float16.self)
+            out.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
+                let o = dst.bindMemory(to: Float16.self)
+                let base = UInt(bitPattern: o.baseAddress)
+                DispatchQueue.concurrentPerform(iterations: oh) { oy in
+                    let op = UnsafeMutablePointer<Float16>(bitPattern: base)!
+                    for ox in 0..<ow {
+                        var acc = SIMD4<Float>(repeating: 0)
+                        var n: Float = 0
+                        for y in (oy * k)..<min(h, oy * k + k) {
+                            for x in (ox * k)..<min(w, ox * k + k) {
+                                let i = (y * w + x) * 4
+                                acc += SIMD4<Float>(Float(s[i]), Float(s[i + 1]), Float(s[i + 2]), Float(s[i + 3]))
+                                n += 1
+                            }
+                        }
+                        acc /= max(n, 1)
+                        let j = (oy * ow + ox) * 4
+                        op[j] = Float16(acc.x); op[j + 1] = Float16(acc.y); op[j + 2] = Float16(acc.z); op[j + 3] = Float16(acc.w)
+                    }
+                }
+            }
+        }
+        return (out, ow, oh)
+    }
+
+    /// Prints how long a step took when PHOTON_MERGE_TIMING is set.
+    static func timing(_ what: String, _ t: inout Date) {
+        if ProcessInfo.processInfo.environment["PHOTON_MERGE_TIMING"] != nil {
+            print(String(format: "  %@: %.2f s", what, Date().timeIntervalSince(t)))
+        }
+        t = Date()
     }
 
     /// Lightroom's Create Stack: the merged photo on top of its sources, collapsed.

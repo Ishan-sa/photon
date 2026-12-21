@@ -1,0 +1,264 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+/// Photo ▸ Photo Merge (Lightroom Classic): HDR… (⌃H), Panorama… (⌃M), HDR Panorama…, and the ⇧
+/// "headless" versions that merge straight away with the last settings. The merge runs in the
+/// background; the result (a floating-point DNG beside the first photo) joins the open photos and
+/// becomes current, stacked over its sources with Create Stack.
+@MainActor @Observable final class PhotoMergeController {
+    static let shared = PhotoMergeController()
+
+    /// The dialog showing (nil = none).
+    var kind: PhotoMergeKind?
+    var urls: [URL] = []
+    var hdr = HDRMergeOptions()
+    var pano = PanoMergeOptions()
+    var preview: CGImage?
+    var previewing = false
+    var previewError: String?
+    /// What the last preview found (the projection Auto Select Projection chose, gains, …).
+    var report: [String: String] = [:]
+    var autoProjection: PanoMergeOptions.Projection?
+    /// Merges running in the background.
+    var running = 0
+    /// The last merge's result (for the harness).
+    var lastOutput: URL?
+    var lastError: String?
+
+    @ObservationIgnored weak var model: LibraryModel?
+    @ObservationIgnored private var generation = 0
+
+    /// The selected photos, in filmstrip order (virtual copies use their photo).
+    static func selectedPhotos(_ model: LibraryModel) -> [URL] {
+        var seen = Set<URL>()
+        return model.items.filter { model.selection.contains($0.id) }.map(\.master).filter { seen.insert($0).inserted }
+    }
+
+    func open(_ kind: PhotoMergeKind, model: LibraryModel) {
+        let photos = Self.selectedPhotos(model)
+        guard photos.count >= 2 else {
+            NSSound.beep(); model.catalog.showToast("Select two or more photos to merge"); return
+        }
+        self.model = model
+        let memory = PhotoMergeMemory.load()
+        hdr = memory.hdr; pano = memory.pano
+        urls = photos
+        preview = nil; report = [:]; previewError = nil; autoProjection = nil
+        self.kind = kind
+        refreshPreview()
+    }
+
+    /// The ⇧ versions: no dialog, the last settings.
+    func headless(_ kind: PhotoMergeKind, model: LibraryModel) {
+        let photos = Self.selectedPhotos(model)
+        guard photos.count >= 2 else {
+            NSSound.beep(); model.catalog.showToast("Select two or more photos to merge"); return
+        }
+        self.model = model
+        let memory = PhotoMergeMemory.load()
+        start(kind, urls: photos, hdr: memory.hdr, pano: memory.pano)
+    }
+
+    func cancel() {
+        generation += 1
+        kind = nil
+        preview = nil
+    }
+
+    func merge() {
+        guard let kind else { return }
+        var memory = PhotoMergeMemory.load()
+        if kind == .hdr { memory.hdr = hdr } else { memory.pano = pano }
+        memory.save()
+        generation += 1
+        self.kind = nil
+        start(kind, urls: urls, hdr: hdr, pano: pano)
+    }
+
+    private func start(_ kind: PhotoMergeKind, urls: [URL], hdr: HDRMergeOptions, pano: PanoMergeOptions) {
+        running += 1
+        lastError = nil
+        model?.catalog.showToast("Merging \(kind.title)… (\(urls.count) photos)")
+        Task.detached(priority: .userInitiated) {
+            let result: Result<PhotoMerge.Output, Error>
+            do {
+                switch kind {
+                case .hdr: result = .success(try PhotoMerge.mergeHDR(urls, options: hdr))
+                case .pano: result = .success(try PhotoMerge.mergePano(urls, options: pano))
+                case .hdrPano: result = .success(try PhotoMerge.mergeHDRPano(urls, hdr: hdr, pano: pano))
+                }
+            } catch { result = .failure(error) }
+            await MainActor.run { self.finished(kind, result) }
+        }
+    }
+
+    private func finished(_ kind: PhotoMergeKind, _ result: Result<PhotoMerge.Output, Error>) {
+        running -= 1
+        switch result {
+        case .success(let out):
+            lastOutput = out.url
+            if ProcessInfo.processInfo.arguments.contains("--harness") {
+                print("photo merge \(kind.rawValue): \(out.url.lastPathComponent) \(out.width)×\(out.height) in \(String(format: "%.2f", out.seconds)) s",
+                      out.report.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))
+            }
+            guard let model else { return }
+            model.add([PhotoItem(master: out.url)])
+            model.reloadLibraryMetadata()
+            model.catalog.showToast("\(kind.title) merge done: \(out.url.lastPathComponent)")
+        case .failure(let e):
+            lastError = e.localizedDescription
+            if ProcessInfo.processInfo.arguments.contains("--harness") { print("photo merge failed:", e.localizedDescription) }
+            model?.alert = e.localizedDescription
+        }
+    }
+
+    /// Makes the dialog's preview again (the options changed); a newer request wins.
+    func refreshPreview() {
+        guard let kind else { return }
+        generation += 1
+        let token = generation
+        previewing = true
+        previewError = nil
+        let urls = urls, hdr = hdr, pano = pano
+        Task.detached(priority: .userInitiated) {
+            let r: Result<PhotoMerge.Preview, Error>
+            do {
+                switch kind {
+                case .hdr: r = .success(try PhotoMerge.previewHDR(urls, options: hdr))
+                case .pano: r = .success(try PhotoMerge.previewPano(urls, options: pano))
+                case .hdrPano: r = .success(try PhotoMerge.previewPano(urls, options: pano, hdr: true, hdrOptions: hdr))
+                }
+            } catch { r = .failure(error) }
+            await MainActor.run {
+                guard token == self.generation else { return }
+                self.previewing = false
+                switch r {
+                case .success(let p):
+                    self.preview = p.image; self.report = p.report; self.autoProjection = p.projection
+                case .failure(let e):
+                    self.preview = nil; self.previewError = e.localizedDescription
+                }
+            }
+        }
+    }
+}
+
+/// HDR Merge Preview / Panorama Merge Preview / HDR Panorama Merge Preview.
+struct PhotoMergeSheet: View {
+    @Bindable var merge: PhotoMergeController
+
+    var body: some View {
+        let kind = merge.kind ?? .hdr
+        VStack(alignment: .leading, spacing: 10) {
+            Text(kind.dialogTitle).font(.headline)
+            HStack(alignment: .top, spacing: 14) {
+                previewBox(kind)
+                VStack(alignment: .leading, spacing: 10) {
+                    if kind == .hdr { hdrOptions } else { panoOptions(kind) }
+                    Spacer(minLength: 8)
+                    Toggle("Create Stack", isOn: Binding(
+                        get: { kind == .hdr ? merge.hdr.createStack : merge.pano.createStack },
+                        set: { v in if kind == .hdr { merge.hdr.createStack = v } else { merge.pano.createStack = v } }))
+                        .toggleStyle(.checkbox)
+                    HStack {
+                        Button("Cancel", role: .cancel) { merge.cancel() }.keyboardShortcut(.cancelAction)
+                        Spacer()
+                        Button("Merge") { merge.merge() }.keyboardShortcut(.defaultAction)
+                    }
+                }
+                .frame(width: 220)
+            }
+        }
+        .padding(16)
+        .frame(width: 1020, height: 600)
+    }
+
+    private func previewBox(_ kind: PhotoMergeKind) -> some View {
+        ZStack {
+            Rectangle().fill(Color(white: 0.12))
+            if let cg = merge.preview {
+                Image(decorative: cg, scale: 1).resizable().interpolation(.high).aspectRatio(contentMode: .fit).padding(8)
+            }
+            if merge.previewing {
+                VStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(kind == .hdr ? "Creating HDR Preview…" : "Creating Panorama Preview…").font(.callout).foregroundStyle(.white)
+                }
+                .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+            } else if let e = merge.previewError {
+                Text(e).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center).padding(20)
+            }
+        }
+        .frame(width: 750, height: 540)
+    }
+
+    private var hdrOptions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("HDR Options").font(.subheadline.bold())
+            Toggle("Auto Align", isOn: hdrBinding(\.autoAlign)).toggleStyle(.checkbox)
+            Toggle("Auto Settings", isOn: hdrBinding(\.autoSettings)).toggleStyle(.checkbox)
+            Text("Deghost Amount").padding(.top, 6)
+            Picker("Deghost Amount", selection: hdrBinding(\.deghost)) {
+                ForEach(HDRMergeOptions.Deghost.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.radioGroup).labelsHidden()
+            Toggle("Show Deghost Overlay", isOn: hdrBinding(\.showDeghostOverlay)).toggleStyle(.checkbox)
+                .disabled(merge.hdr.deghost == .none)
+            if let ev = merge.report["evRange"] {
+                Text("Exposure range: \(ev) EV").font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+            }
+        }
+    }
+
+    private func panoOptions(_ kind: PhotoMergeKind) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Panorama Options").font(.subheadline.bold())
+            Text("Select Projection")
+            Toggle("Auto Select Projection", isOn: panoBinding(\.autoSelectProjection)).toggleStyle(.checkbox)
+            Picker("Projection", selection: Binding(
+                get: { merge.pano.autoSelectProjection ? (merge.autoProjection ?? merge.pano.projection) : merge.pano.projection },
+                set: { merge.pano.projection = $0; merge.pano.autoSelectProjection = false; merge.refreshPreview() })) {
+                ForEach(PanoMergeOptions.Projection.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.radioGroup).labelsHidden()
+            HStack {
+                Text("Boundary Warp")
+                Spacer()
+                Text("\(Int(merge.pano.boundaryWarp.rounded()))").monospacedDigit()
+            }
+            .padding(.top, 6)
+            Slider(value: Binding(get: { merge.pano.boundaryWarp }, set: { merge.pano.boundaryWarp = $0.rounded() }), in: 0...100,
+                   onEditingChanged: { editing in if !editing { merge.refreshPreview() } })
+            Toggle("Fill Edges", isOn: panoBinding(\.fillEdges)).toggleStyle(.checkbox)
+            Toggle("Auto Crop", isOn: panoBinding(\.autoCrop)).toggleStyle(.checkbox)
+            Toggle("Auto Settings", isOn: panoBinding(\.autoSettings)).toggleStyle(.checkbox)
+            if kind == .hdrPano {
+                Text("Each bracket is merged to HDR first (Auto Align on, Deghost: \(merge.hdr.deghost.label)).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func hdrBinding<T>(_ k: WritableKeyPath<HDRMergeOptions, T>) -> Binding<T> {
+        Binding(get: { merge.hdr[keyPath: k] }, set: { merge.hdr[keyPath: k] = $0; merge.refreshPreview() })
+    }
+
+    private func panoBinding<T>(_ k: WritableKeyPath<PanoMergeOptions, T>) -> Binding<T> {
+        Binding(get: { merge.pano[keyPath: k] }, set: { merge.pano[keyPath: k] = $0; merge.refreshPreview() })
+    }
+}
+
+/// Photo ▸ Photo Merge: HDR… ⌃H, Panorama… ⌃M, HDR Panorama…, as Lightroom's menu. The ⇧
+/// versions (⇧⌃H, ⇧⌃M: merge without the dialog, with the last settings) are keys only, as there.
+struct PhotoMergeMenu: View {
+    let model: LibraryModel
+    var body: some View {
+        let enough = model.selection.count >= 2
+        Button("HDR…") { PhotoMergeController.shared.open(.hdr, model: model) }
+            .keyboardShortcut("h", modifiers: .control).disabled(!enough)
+        Button("Panorama…") { PhotoMergeController.shared.open(.pano, model: model) }
+            .keyboardShortcut("m", modifiers: .control).disabled(!enough)
+        Button("HDR Panorama…") { PhotoMergeController.shared.open(.hdrPano, model: model) }.disabled(!enough)
+    }
+}

@@ -35,26 +35,41 @@ public final class HDRSource: @unchecked Sendable {
     /// `maxDimension` (nil = full size). Decoded once; a proxy is made once per size.
     public func linear(maxDimension: CGFloat?) -> CIImage {
         lock.lock(); defer { lock.unlock() }
-        if full == nil {
+        let wantsFull = maxDimension.map { $0 >= CGFloat(max(width, height)) } ?? true
+        if wantsFull && full == nil {
             guard let img = try? LinearDNG.read(url) else { return CIImage.empty() }
             full = CIImage(bitmapData: img.rgba, bytesPerRow: img.width * 8, size: CGSize(width: img.width, height: img.height),
                            format: .RGBAh, colorSpace: Self.space)
         }
-        guard let full else { return CIImage.empty() }
+        if wantsFull { return full ?? CIImage.empty() }
         let scale = maxDimension.map { min(1, $0 / CGFloat(max(width, height))) } ?? 1
-        guard scale < 1, let maxDimension else { return full }
+        guard scale < 1, let maxDimension else { return full ?? CIImage.empty() }
         if let (d, img) = proxy, d == maxDimension { return img }
-        let small = full.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
-        let r = CGRect(x: 0, y: 0, width: (CGFloat(width) * scale).rounded(), height: (CGFloat(height) * scale).rounded())
-        // keep the proxy as pixels, so each preview render doesn't resample the whole file
+        // a box-averaged decode at a whole fraction of the size (at least the proxy's), then Lanczos to it
+        let img: CIImage
+        if let small = try? LinearDNG.read(url, maxDimension: Int(maxDimension)) {
+            let base = CIImage(bitmapData: small.rgba, bytesPerRow: small.width * 8, size: CGSize(width: small.width, height: small.height),
+                               format: .RGBAh, colorSpace: Self.space)
+            img = resized(base, to: maxDimension)
+        } else {
+            img = CIImage.empty()
+        }
+        proxy = (maxDimension, img)
+        return img
+    }
+
+    /// `img` scaled so its long edge is `edge`, kept as pixels.
+    private func resized(_ base: CIImage, to edge: CGFloat) -> CIImage {
+        let k = min(1, edge / max(base.extent.width, base.extent.height))
+        guard k < 1 else { return base }
+        let r = CGRect(x: 0, y: 0, width: (base.extent.width * k).rounded(), height: (base.extent.height * k).rounded())
+        let small = base.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: 1]).cropped(to: r)
         let w = Int(r.width), h = Int(r.height)
         var data = Data(count: w * h * 8)
         data.withUnsafeMutableBytes { b in
-            Self.context.render(small.cropped(to: r), toBitmap: b.baseAddress!, rowBytes: w * 8, bounds: r, format: .RGBAh, colorSpace: Self.space)
+            Self.context.render(small, toBitmap: b.baseAddress!, rowBytes: w * 8, bounds: r, format: .RGBAh, colorSpace: Self.space)
         }
-        let img = CIImage(bitmapData: data, bytesPerRow: w * 8, size: r.size, format: .RGBAh, colorSpace: Self.space)
-        proxy = (maxDimension, img)
-        return img
+        return CIImage(bitmapData: data, bytesPerRow: w * 8, size: r.size, format: .RGBAh, colorSpace: Self.space)
     }
 
     /// The picture developed to the point a RAW decoder hands over: white balance, exposure,

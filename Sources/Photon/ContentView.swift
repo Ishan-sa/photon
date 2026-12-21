@@ -299,6 +299,9 @@ private struct LibrarySheets: ViewModifier {
         content
             .sheet(item: Binding(get: { ws.sheet }, set: { ws.sheet = $0 })) { WorkspaceNameSheet(kind: $0) }
             .sheet(isPresented: $model.exportSheet) { ExportSheet(model: model) }
+            .sheet(isPresented: Binding(get: { PhotoMergeController.shared.kind != nil }, set: { if !$0 { PhotoMergeController.shared.cancel() } })) {
+                PhotoMergeSheet(merge: PhotoMergeController.shared)
+            }
             .sheet(isPresented: Binding(get: { model.importSession != nil }, set: { if !$0 { model.importSession = nil } })) {
                 if let s = model.importSession { ImportSheet(model: model, session: s) }
             }

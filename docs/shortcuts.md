@@ -138,6 +138,10 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌥⇧⌘E | Export with previous |
 | ⌘E | Edit in Photoshop (here: Compose) |
 | ⌥⌘E | Edit in other application |
+| ⌃H | Photo Merge ▸ HDR |
+| ⇧⌃H | Photo Merge ▸ HDR (no dialog, last settings) |
+| ⌃M | Photo Merge ▸ Panorama |
+| ⇧⌃M | Photo Merge ▸ Panorama (no dialog, last settings) |
 
 ## Compose mode (Adobe Photoshop keys)
 

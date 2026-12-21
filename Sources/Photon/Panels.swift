@@ -262,7 +262,9 @@ struct BasicSection: View {
                 Spacer()
                 Button("Auto") { model.autoTone() }.controlSize(.small).help("Set the tone sliders for this photo")
             }
-            SliderRow(model: model, title: "Exposure", key: \.light.exposure, range: -5...5, step: 0.05, decimals: 2)
+            // a merged HDR / panorama (floating-point DNG) runs ±10 EV, as Lightroom's
+            SliderRow(model: model, title: "Exposure", key: \.light.exposure,
+                      range: model.source?.isHDR == true ? HDRSource.exposureRange : -5...5, step: 0.05, decimals: 2)
             SliderRow(model: model, title: "Contrast", key: \.light.contrast, range: -100...100)
             SliderRow(model: model, title: "Highlights", key: \.light.highlights, range: -100...100)
             SliderRow(model: model, title: "Shadows", key: \.light.shadows, range: -100...100)

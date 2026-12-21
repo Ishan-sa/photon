@@ -295,6 +295,7 @@ struct StudioCommands: Commands {
             Button("Edit in Other Application…") { model.editInOtherApplication() }.keyboardShortcut("e", modifiers: [.command, .option])
                 .disabled(model.current == nil)
             Button("Show in Finder") { model.showInFinder() }.keyboardShortcut("r").disabled(model.current == nil)
+            Menu("Photo Merge") { PhotoMergeMenu(model: model) }
             Divider()
             LibraryPhotoMenus(model: model)
             Divider()
