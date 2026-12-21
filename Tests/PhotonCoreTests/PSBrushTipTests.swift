@@ -96,4 +96,26 @@ struct PSBrushTipTests {
         #expect(spec("blur", .option) == PSCursorSpec(.brushCentre))
         #expect(spec("smudge", .option) == PSCursorSpec(.brushCentre))
     }
+
+    /// Preferences ▸ Cursors ▸ Show Only Crosshair While Painting: the crosshair while a stroke
+    /// is painted, the tip before and after; only for the brush-tip cursors.
+    @Test func onlyCrosshairWhilePainting() {
+        func c(_ style: PSPaintingCursors, d: Double = 40, painting: Bool, only: Bool, caps: Bool = false) -> PSBrushTip.Choice {
+            PSBrushTip.choose(diameter: d, hardness: 100, style: style, crosshair: true, capsLock: caps,
+                              painting: painting, onlyCrosshairWhilePainting: only)
+        }
+        for style in [PSPaintingCursors.normalBrushTip, .fullSizeBrushTip] {
+            #expect(c(style, painting: true, only: true) == .precise, "\(style)")
+            #expect(c(style, painting: false, only: true) == .tip(PSBrushTipSpec(diameter: 40, crosshair: true)), "\(style): between strokes")
+            #expect(c(style, painting: true, only: false) == .tip(PSBrushTipSpec(diameter: 40, crosshair: true)), "\(style): option off")
+            // a tip too big for a cursor: no outline over the canvas while painting either
+            #expect(c(style, d: 600, painting: true, only: true) == .precise)
+            #expect(c(style, d: 600, painting: false, only: true) == .tooBig(diameter: 600))
+        }
+        // Standard and Precise aren't brush tips: the option doesn't touch them
+        #expect(c(.standard, painting: true, only: true) == .standard)
+        #expect(c(.precise, painting: true, only: true) == .precise)
+        #expect(!PSPaintingCursors.standard.showsTip && !PSPaintingCursors.precise.showsTip)
+        #expect(PSPaintingCursors.normalBrushTip.showsTip && PSPaintingCursors.fullSizeBrushTip.showsTip)
+    }
 }

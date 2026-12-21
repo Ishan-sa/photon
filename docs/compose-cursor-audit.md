@@ -28,6 +28,13 @@ Adobe bitmaps were copied.
   it's on (`BrushOutline`, Select and Mask's ring), as with Photoshop's precise painting cursor.
 - **Brush tips**: the ring is drawn over the canvas (as before); the system cursor is a small
   centre cross, Photoshop's "Show Crosshair in Brush Tip" look.
+- **Preferences ▸ Cursors ▸ Show Only Crosshair While Painting** (off by default, dimmed unless
+  Painting Cursors is Normal or Full Size Brush Tip, like Show Crosshair in Brush Tip): while a
+  stroke is painted (button down) the pointer is the precise crosshair instead of the tip, and a
+  tip too big for a cursor isn't outlined over the canvas; the tip is back on release
+  (`PSBrushTip.choose(painting:onlyCrosshairWhilePainting:)`, `PaintingStroke`). Adobe's help
+  page couldn't be fetched (it refuses automated requests); the behaviour is Photoshop's as its
+  Preferences describe it ("improves performance with large brushes").
 
 ## Checking it
 

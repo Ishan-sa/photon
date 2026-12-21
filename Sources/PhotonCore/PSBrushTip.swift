@@ -6,11 +6,17 @@ import Foundation
 // Brush Tip at its whole size), with a crosshair in it when Show Crosshair in Brush Tip is on.
 // A tip too small to see, or too big for a cursor image, falls back to the precise crosshair
 // (the app then outlines a big tip over the canvas instead). Caps Lock gives the precise cursor.
+// Show Only Crosshair While Painting (off by default; like Show Crosshair in Brush Tip, only for
+// the brush-tip cursors) swaps the tip for the precise crosshair while a stroke is being painted
+// (mouse button down), and the big-tip outline over the canvas goes too; the tip is back on release.
 
 /// Preferences ▸ Cursors ▸ Painting Cursors.
 public enum PSPaintingCursors: String, CaseIterable, Identifiable, Sendable {
     case standard, precise, normalBrushTip, fullSizeBrushTip
     public var id: String { rawValue }
+    /// Whether the cursor is the tip's outline: only then do Show Crosshair in Brush Tip and Show
+    /// Only Crosshair While Painting apply (Photoshop dims them for Standard and Precise).
+    public var showsTip: Bool { self == .normalBrushTip || self == .fullSizeBrushTip }
     public var label: String {
         switch self {
         case .standard: "Standard"
@@ -63,10 +69,14 @@ public enum PSBrushTip {
     }
 
     /// The cursor for a brush `diameter` points across on screen.
+    /// `painting`: a stroke is under way (the button is down); with `onlyCrosshairWhilePainting`
+    /// (Preferences ▸ Cursors ▸ Show Only Crosshair While Painting) the tip is then the crosshair.
     public static func choose(diameter: Double, hardness: Double, style: PSPaintingCursors, crosshair: Bool,
-                              capsLock: Bool, sign: PSCursorBadge? = nil) -> Choice {
+                              capsLock: Bool, sign: PSCursorBadge? = nil,
+                              painting: Bool = false, onlyCrosshairWhilePainting: Bool = false) -> Choice {
         if capsLock || style == .precise { return .precise }
         if style == .standard { return .standard }
+        if painting && onlyCrosshairWhilePainting { return .precise }
         let d = outline(diameter: diameter, hardness: hardness, style: style)
         if d > maxDiameter { return .tooBig(diameter: d) }
         if d < minDiameter { return .precise }

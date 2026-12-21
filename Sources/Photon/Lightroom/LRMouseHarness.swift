@@ -13,6 +13,7 @@ import SwiftUI
 ///   --lr-drag x1,y1,x2,y2         a real left-button drag between window points (after the keys; repeatable)
 ///   --lr-hover x,y [--lr-hover-keys "up shift+up"]   the pointer over a slider, then keys (↑ / ↓ move it)
 ///   --lr-option                   ⌥ goes down (and stays): Lightroom's "Reset Tone" labels
+///   --lr-grid-drag a.jpg>c.jpg    a drop of a.jpg on c.jpg's Grid cell, checks User Order (GridDragHarness)
 enum LRMouseHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
         func values(_ flag: String) -> [String] { a.indices.filter { a[$0] == flag && $0 + 1 < a.count }.map { a[$0 + 1] } }
@@ -98,6 +99,7 @@ enum LRMouseHarness {
             let l = WorkspaceController.shared.layout
             print("collapsed right:", l.right.panels.filter { l.collapsed.contains($0) }, "solo:", PanelHeaderMenu.isSolo(.right))
         }
+        await GridDragHarness.run(a, model: model)
         if let p = value("--lr-right-click") {
             let n = p.split(separator: ",").compactMap { Double($0) }
             if n.count == 2 { await rightClick(at: CGPoint(x: n[0], y: n[1])) }
