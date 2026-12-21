@@ -64,6 +64,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌘G / ⇧⌘G | Group into stack / unstack |
 | S | Collapse/expand stack |
 | ⌘R | Show in Finder |
+| ⌃⌥I | Enhance… (Denoise, Raw Details, Super Resolution) |
 | ⌘F | Find (library filter text) |
 | \ | Library filter bar (Grid) |
 | ⌘L | Enable/disable filters |

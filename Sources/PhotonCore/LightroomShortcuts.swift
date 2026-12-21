@@ -90,6 +90,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     // selection and library
     case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, showInFinder, find, filterBar
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
+    case enhance
     // develop
     case beforeAfter, beforeAfterLeftRight, beforeAfterTopBottom, beforeAfterSplit, clipping
     case copyAfterToBefore, copyBeforeToAfter, swapBeforeAfter
@@ -221,6 +222,7 @@ public enum LRShortcuts {
                   [b(.cmd(K.g), .groupStack), b(LRKey(K.g, command: true, shift: true), .unstack)]),
             LRRow("S", "Collapse/expand stack", .library, [b(LRKey(K.s), .toggleStack)]),
             LRRow("⌘R", "Show in Finder", .library, [b(.cmd(K.r), .showInFinder)]),
+            LRRow("⌃⌥I", "Enhance… (Denoise, Raw Details, Super Resolution)", .library, [b(LRKey(K.i, option: true, control: true), .enhance)]),
             LRRow("⌘F", "Find (library filter text)", .library, [b(.cmd(K.f), .find)]),
             LRRow("\\", "Library filter bar (Grid)", .library, [b(LRKey(K.backslash), .filterBar, .grid)]),
             LRRow("⌘L", "Enable/disable filters", .library, [b(.cmd(K.l), .toggleFilters)]),
