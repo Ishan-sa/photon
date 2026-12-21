@@ -16,12 +16,20 @@ public enum ImageWriter {
             out[kCGImagePropertyExifDictionary] = exif
         }
         var tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+        // Enhance's note to Photon in its DNGs isn't a caption
+        let noted = EnhanceDNGWriter.note(inDescription: tiff[kCGImagePropertyTIFFImageDescription] as? String) != nil
+        if noted { tiff[kCGImagePropertyTIFFImageDescription] = nil }
+        // how the source's own pixels were stored
+        for k in [kCGImagePropertyTIFFPhotometricInterpretation, kCGImagePropertyTIFFCompression, kCGImagePropertyTIFFTileWidth, kCGImagePropertyTIFFTileLength] { tiff[k] = nil }
         tiff[kCGImagePropertyTIFFOrientation] = 1
         tiff[kCGImagePropertyTIFFXResolution] = 300
         tiff[kCGImagePropertyTIFFYResolution] = 300
         tiff[kCGImagePropertyTIFFResolutionUnit] = 2
         out[kCGImagePropertyTIFFDictionary] = tiff
-        if let v = props[kCGImagePropertyIPTCDictionary] { out[kCGImagePropertyIPTCDictionary] = v }
+        if var iptc = props[kCGImagePropertyIPTCDictionary] as? [CFString: Any] {
+            if noted { iptc[kCGImagePropertyIPTCCaptionAbstract] = nil }
+            if !iptc.isEmpty { out[kCGImagePropertyIPTCDictionary] = iptc }
+        }
         if !stripLocation, let v = props[kCGImagePropertyGPSDictionary] { out[kCGImagePropertyGPSDictionary] = v }
         out[kCGImagePropertyOrientation] = 1
         out[kCGImagePropertyDPIWidth] = 300

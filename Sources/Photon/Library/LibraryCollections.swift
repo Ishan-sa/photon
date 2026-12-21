@@ -32,6 +32,7 @@ final class LibraryCollections {
     @ObservationIgnored private var base: (folder: URL?, photos: [URL]?, name: String?)?
     /// How many photos were open before a collection was shown (All Photographs' count meanwhile).
     private(set) var baseCount: Int?
+    @ObservationIgnored private var liveFacts: [URL: SmartPhotoFacts] = [:]
     /// Bumped when a smart collection's photos were worked out (harness and tests wait on it).
     private(set) var evaluations = 0
 
@@ -141,6 +142,7 @@ final class LibraryCollections {
     /// The photos in a smart collection stay as they are while it's shown, but one that stops
     /// matching (its rating changed) leaves at once, as in Lightroom.
     private func applyLiveFilter(_ model: LibraryModel, facts: [URL: SmartPhotoFacts]) {
+        liveFacts = facts
         guard let c = activeCollection, c.kind == .smart, let rules = c.rules else { model.catalog.collectionFilter = nil; return }
         let ctx = SmartContext()
         model.catalog.collectionFilter = { item, m in
@@ -149,6 +151,19 @@ final class LibraryCollections {
             return rules.matches(f, ctx)
         }
     }
+
+    /// Photos made from ones in the smart collection shown (a merge, an enhanced photo): shown with
+    /// them when they match its rules too.
+    func include(_ photos: [PhotoItem], model: LibraryModel) {
+        guard let c = activeCollection, c.kind == .smart, let rules = c.rules else { return }
+        var facts = liveFacts
+        for p in photos { facts[p.id] = SmartCatalog.fact(p, needs: rules.needs, membership: lib.membership, cache: cache) }
+        applyLiveFilter(model, facts: facts)
+    }
+
+    /// Photos imported from elsewhere were added to the ones a collection shows: it isn't just the
+    /// collection any more.
+    func leftForMore() { active = nil; base = nil; baseCount = nil }
 
     /// All Photographs: back to what was open before a collection was shown.
     func leave(model: LibraryModel) {
@@ -369,7 +384,7 @@ final class LibraryCollections {
     func clearQuickCollection(model: LibraryModel, toast: Bool = true) {
         let quick = model.items.filter { model.metadata($0.id).quick }
         guard !quick.isEmpty else { return }
-        if let f = model.catalog.set(quick.map { var m = model.metadata($0.id); m.quick = false; return ($0, m) }) { model.alert = f }
+        if let f = model.changeMarks(quick.map { var m = model.metadata($0.id); m.quick = false; return ($0, m) }, name: "Clear Quick Collection") { model.alert = f }
         if toast { model.catalog.showToast("Cleared the Quick Collection") }
         model.keepCurrentVisible()
     }

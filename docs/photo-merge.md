@@ -11,9 +11,11 @@ Photos mode copies Lightroom Classic's **Photo ▸ Photo Merge**:
 
 Defaults are Lightroom's: Auto Align and Auto Settings on, Deghost None, Create Stack off; Auto Select
 Projection and Auto Crop on, Boundary Warp 0, Fill Edges off. The last settings are kept between merges.
+The photos are merged as they're turned in the library, and RAWs are all decoded with one white balance (the
+reference photo's, a panorama's middle one), so brackets shot on Auto White Balance don't mix colours.
 The merge runs in the background; the result is saved beside the first photo as `<first>-HDR.dng`,
 `<first>-Pano.dng` or `<first>-HDR-Pano.dng` (`-2`, `-3`… if taken), joins the open photos and becomes
-current. Auto Settings writes Auto Tone into its sidecar; Auto Crop is a crop in its sidecar, so it can be
+current (a regular collection being shown takes it in; if its folder isn't open any more it's just saved there). Auto Settings writes Auto Tone into its sidecar; Auto Crop is a crop in its sidecar, so it can be
 undone, as in Lightroom.
 
 **Edges.** Lightroom never shows the empty strips that aligned or stitched photos leave:
@@ -41,7 +43,7 @@ A DNG 1.4 file:
 
 - **IFD0**: an 8-bit RGB preview (up to 1024 px, made with the result's Auto Settings), the camera's
   Make/Model, `ColorMatrix1` = XYZ (D65) → linear Rec. 2020, `AsShotNeutral` 1,1,1, `BaselineExposure`,
-  an EXIF IFD copied from the reference photo and an XMP packet (`photon:MergeKind`,
+  Artist, Copyright and GPS, an EXIF IFD copied from the reference photo and an XMP packet (`photon:MergeKind`,
   `photon:AsShotTemperature`, `photon:AsShotTint`, `photon:SourceEVRange`).
 - **SubIFD**: the picture, `PhotometricInterpretation` LinearRaw, 3 samples of **16-bit floating point**
   (half), 256 × 256 tiles, Deflate with the floating-point predictor (TIFF predictor 3), `WhiteLevel` 1.

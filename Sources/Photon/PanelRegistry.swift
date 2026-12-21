@@ -61,12 +61,15 @@ enum PanelRegistry {
 struct PanelContent: View {
     let id: String
     @Bindable var model: LibraryModel
+    /// The Camera Raw window shows Photos' own panels (the Develop sliders, presets and its photo's
+    /// histogram) while the app is in Compose, whose panels are the document's.
+    var cameraRaw = false
 
     var body: some View {
-        if WorkspaceController.shared.mode == .photoshop { photoshop } else { lightroom }
+        if WorkspaceController.shared.mode == .photoshop, !cameraRaw { photoshop } else { lightroom }
     }
 
-    /// Photoshop mode: the document panels (never the Camera Raw sliders).
+    /// Photoshop mode's docks: the document panels.
     @ViewBuilder private var photoshop: some View {
         let session = DocumentSession.shared
         switch id {

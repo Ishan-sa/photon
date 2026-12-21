@@ -31,6 +31,8 @@ public enum EnhanceDNGWriter {
         public var shadowBias: Double?
         /// The file it was made from, for the description.
         public var source: String?
+        /// The photographer's name, copyright and position.
+        public var owner = DNGOwner()
 
         public init(make: String? = nil, model: String? = nil, whiteXY: SIMD2<Double> = EnhanceDNGWriter.d65,
                     baselineExposure: Double = 0, exif: EXIF = EXIF(), software: String = "Photon Enhance",
@@ -192,6 +194,9 @@ public enum EnhanceDNGWriter {
         entries.append((279, .long((0..<strips).map { s in UInt32(min(rowsPerStrip, height - s * rowsPerStrip) * rowBytes) })))
         let exif = exifEntries(metadata.exif)
         if !exif.isEmpty { entries.append((34665, .long([0]))) }
+        entries += metadata.owner.ifd0
+        let gps = metadata.owner.gps
+        if !gps.isEmpty { entries.append((34853, .long([0]))) }
 
         t.header()
         let ifd = t.appendIFD(entries)
@@ -199,6 +204,7 @@ public enum EnhanceDNGWriter {
             let e = t.appendIFD(exif)
             t.put32(at: ifd.valueOffset[34665]!, UInt32(e.start))
         }
+        if !gps.isEmpty { t.put32(at: ifd.valueOffset[34853]!, UInt32(t.appendIFD(gps).start)) }
         t.align()
         let start = t.data.count
         let at = ifd.valueOffset[273]!

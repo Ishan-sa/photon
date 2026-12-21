@@ -130,7 +130,12 @@ enum LRContextMenu {
                 .action("Export with Previous  (⌥⇧⌘E)") { p(); m.exportWithPrevious() },
             ]),
             .divider,
-            .action(count > 1 ? "Remove Photos…  (Delete)" : "Remove Photo…  (Delete)") { p(); m.confirmRemovePhotos() },
+        ]
+        // Delete takes photos out of the collection shown, as in Lightroom; the Trash is asked for by name
+        let inCollection = m.collections.activeCollection?.kind == .collection
+        if inCollection { items.append(.action("Remove from Collection  (Delete)") { p(); _ = m.collections.removeSelectedFromActive(model: m) }) }
+        items += [
+            .action((count > 1 ? "Remove Photos…" : "Remove Photo…") + (inCollection ? "" : "  (Delete)")) { p(); m.confirmRemovePhotos() },
         ]
         return items
     }
@@ -379,9 +384,9 @@ extension LibraryModel {
     /// A click on a grid cell's flag or stars: that photo alone, as in Lightroom.
     func applyLibrary(_ edit: LibraryEdit, to item: PhotoItem) {
         guard isolatedPhoto == nil else { return }
-        let (result, failure) = catalog.apply(edit, to: [item])
-        if let failure { alert = failure }
-        catalog.showToast(edit.message(result: result, count: 1))
+        let after = edit.apply(to: metadata(item.id))
+        if let failure = changeMarks([(item, after)], name: edit.name) { alert = failure }
+        catalog.showToast(edit.message(result: after, count: 1))
         keepCurrentVisible()
     }
 

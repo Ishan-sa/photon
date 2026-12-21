@@ -116,6 +116,17 @@ public enum FillStore {
         }
     }
 
+    /// Copies the fill images `settings` use from one photo's folder to another's, for a photo made
+    /// from this one that keeps its edits (Enhance). Ones that are gone are skipped.
+    public static func copyFills(of settings: EditSettings, from photo: URL, to other: URL) throws {
+        let from = folder(for: VirtualCopy.master(of: photo)), to = folder(for: other), fm = FileManager.default
+        let names = Set(DocumentFactory.fills(of: settings).map(SafeFiles.plainName)).filter { fm.fileExists(atPath: from.appendingPathComponent($0).path) }
+        guard !names.isEmpty else { return }
+        try FileHygiene.makeDirectory(to)
+        for n in names { try FileHygiene.write(Data(contentsOf: from.appendingPathComponent(n)), to: to.appendingPathComponent(n)) }
+        register(other)
+    }
+
     public static func discard(_ file: String, for photo: URL) {
         try? FileManager.default.removeItem(at: folder(for: photo).appendingPathComponent(SafeFiles.plainName(file)))
     }

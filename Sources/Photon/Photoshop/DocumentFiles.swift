@@ -73,7 +73,7 @@ extension DocumentSession {
         } else if Self.isPSD(url) {
             openPSD(url)                         // PSD agent: Photoshop files become documents beside them
         } else if DocumentFactory.isPhoto(url) {
-            do { makeDocument(fromPhoto: url, settings: try Sidecar.load(for: url) ?? EditSettings()) } catch {
+            do { makeDocument(fromPhoto: url, settings: try Sidecar.loadOrXMP(for: url) ?? EditSettings()) } catch {
                 alert = error.localizedDescription          // its edits can't be read: not opened as if it had none
             }
         } else {

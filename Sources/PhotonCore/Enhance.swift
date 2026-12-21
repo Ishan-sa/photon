@@ -99,6 +99,10 @@ public enum Enhance {
             return EnhanceAvailability(denoise: false, rawDetails: false, superResolution: false,
                                        note: "This photo was made by Enhance; enhance the original instead.")
         }
+        if isRAW, LinearDNG.isMerged(url) {
+            return EnhanceAvailability(denoise: true, rawDetails: false, superResolution: true,
+                                       note: "Raw Details doesn't apply to a merged photo: it has no camera data left to demosaic.")
+        }
         if isRAW { return EnhanceAvailability(denoise: true, rawDetails: true, superResolution: true, note: nil) }
         return EnhanceAvailability(denoise: false, rawDetails: false, superResolution: true,
                                    note: "Denoise and Raw Details need a RAW photo; Super Resolution works on any photo.")
@@ -108,7 +112,7 @@ public enum Enhance {
 
     /// Where the new photo goes: beside the original, "<name>-Enhanced-NR.dng" (a raster photo's
     /// Super Resolution: ".tif"), with "-2", "-3"… when that's taken.
-    public static func outputURL(for photo: URL, options o: EnhanceOptions, isRAW: Bool, exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) -> URL {
+    public static func outputURL(for photo: URL, options o: EnhanceOptions, isRAW: Bool, exists: (URL) -> Bool = Sidecar.isNameTaken) -> URL {
         let dir = photo.deletingLastPathComponent()
         let stem = photo.deletingPathExtension().lastPathComponent + "-" + o.fitted(isRAW: isRAW).suffix
         let ext = isRAW ? "dng" : "tif"
@@ -468,6 +472,15 @@ public enum Enhance {
         public var exif: EnhanceDNGWriter.EXIF
         /// The decoder's shadow bias for the original (see `EnhanceDNGWriter.Metadata.shadowBias`).
         public var shadowBias: Double
+        public var owner = DNGOwner()
+        /// A merged HDR or panorama: what its DNG says, so the new photo is one too (with its range,
+        /// and its empty edges: `alpha`, 0…1 per pixel, when it has any).
+        public var merged: Merged?
+        public struct Merged {
+            public var info: LinearDNG.Info
+            public var exif: LinearDNG.Exif
+            public var alpha: [Float]?
+        }
     }
 
     static let linear2020 = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)!
@@ -486,11 +499,75 @@ public enum Enhance {
     }
 
     /// The RAW's pixel size (upright) as Enhance decodes it.
-    public static func rawSize(_ url: URL) -> CGSize? { (try? rawFilter(url, lensProfile: false))?.outputImage?.extent.size }
+    public static func rawSize(_ url: URL) -> CGSize? {
+        if let m = LinearDNG.merged(url) { return CGSize(width: m.width, height: m.height) }
+        return (try? rawFilter(url, lensProfile: false))?.outputImage?.extent.size
+    }
+
+    /// A merged HDR or panorama for Enhance: its own pixels (Core Image's decoder would clip their
+    /// range), at the merge's exposure.
+    static func decodeMerged(_ url: URL, region: CGRect?) throws -> LinearRAW {
+        var m = try LinearDNG.read(url)
+        m.exif.owner = DNGOwner(properties: CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] } ?? [:])
+        let r = (region ?? CGRect(x: 0, y: 0, width: m.width, height: m.height))
+            .intersection(CGRect(x: 0, y: 0, width: m.width, height: m.height)).integral
+        let w = Int(r.width), h = Int(r.height), n = w * h
+        guard n > 0 else { throw EnhanceError.failed("Nothing to decode in \(url.lastPathComponent).") }
+        let gain = Float(exp2(m.baselineExposure))
+        var img = PlanarImage(width: w, height: h)
+        var alpha = [Float](repeating: 1, count: n)
+        m.rgba.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
+            let p = b.bindMemory(to: Float16.self)
+            img.data.withUnsafeMutableBufferPointer { o in
+                for y in 0..<h {
+                    for x in 0..<w {
+                        let s = ((y + Int(r.minY)) * m.width + x + Int(r.minX)) * 4, d = y * w + x
+                        for c in 0..<3 { o[c * n + d] = Float(p[s + c]) * gain }
+                        alpha[d] = Float(p[s + 3])
+                    }
+                }
+            }
+        }
+        return LinearRAW(image: img, whiteXY: EnhanceDNGWriter.d65, make: nil, model: nil, exif: EnhanceDNGWriter.EXIF(), shadowBias: 0,
+                         merged: .init(info: m.info ?? LinearDNG.Info(), exif: m.exif, alpha: alpha.contains { $0 < 0.998 } ? alpha : nil))
+    }
+
+    /// Writes an enhanced merge as the merge was written: Photo Merge's DNG, with a preview made as
+    /// the photo will develop. `scale`: Super Resolution's, for the empty edges.
+    static func writeMerged(_ img: PlanarImage, _ m: LinearRAW.Merged, scale: Int, settings: EditSettings, to url: URL) throws {
+        let w = img.width, h = img.height, n = w * h
+        var d = Data(count: n * 8)
+        d.withUnsafeMutableBytes { (b: UnsafeMutableRawBufferPointer) in
+            let o = b.bindMemory(to: Float16.self)
+            img.data.withUnsafeBufferPointer { p in
+                for y in 0..<h { for x in 0..<w {
+                    let i = y * w + x
+                    for c in 0..<3 { o[i * 4 + c] = Float16(min(max(p[c * n + i], 0), 65000)) }
+                    o[i * 4 + 3] = m.alpha.map { Float16($0[(y / scale) * (w / scale) + x / scale]) } ?? 1
+                } }
+            }
+        }
+        let k = max(1, max(w, h) / 1024)
+        let (sd, sw, sh) = PhotoMerge.boxDownsample(d, w, h, k)
+        let small = CIImage(bitmapData: sd, bytesPerRow: sw * 8, size: CGSize(width: sw, height: sh), format: .RGBAh, colorSpace: HDRSource.space)
+        var look = EditSettings()
+        look.light = settings.light
+        let preview = try? PhotoMerge.develop(small, info: m.info, exif: m.exif, autoSettings: false, crop: nil, edge: 1024, look: look).1
+        try LinearDNG.write(rgba: d, width: w, height: h, to: url, info: m.info, exif: m.exif, preview: preview)
+    }
 
     /// Decodes `url`; `region` (in upright full-size pixels, top-left origin) decodes just that part.
     public static func decodeRAW(_ url: URL, lensProfile: Bool, region: CGRect? = nil, context: CIContext? = nil) throws -> LinearRAW {
+        if LinearDNG.isMerged(url) { return try decodeMerged(url, region: region) }
         let f = try rawFilter(url, lensProfile: lensProfile)
+        // the decoder's shadow bias stays out of the pixels (and the gamut mapping that follows it):
+        // the new file says what it was, and it's applied when that is developed. Left on, the
+        // shadows were darkened twice.
+        let props = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] } ?? [:]
+        let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+        let bias = EnhanceDNGWriter.note(inDescription: tiff[kCGImagePropertyTIFFImageDescription] as? String)?.shadowBias ?? Double(f.shadowBias)
+        f.shadowBias = 0
+        f.isGamutMappingEnabled = false
         guard var img = f.outputImage else { throw EnhanceError.unsupported("Can't decode \(url.lastPathComponent).") }
         img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
         var bounds = img.extent
@@ -505,12 +582,10 @@ public enum Enhance {
         ctx.render(img, toBitmap: &px, rowBytes: w * 16, bounds: bounds, format: .RGBAf, colorSpace: linear2020)
         let planar = px.withUnsafeBufferPointer { PlanarImage(interleaved: $0, width: w, height: h, stride: 4) }
         let xy = SIMD2(Double(f.neutralChromaticity.x), Double(f.neutralChromaticity.y))
-        let props = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] } ?? [:]
-        let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
         return LinearRAW(image: planar, whiteXY: xy.x > 0 && xy.y > 0 ? xy : EnhanceDNGWriter.d65,
                          make: tiff[kCGImagePropertyTIFFMake] as? String, model: tiff[kCGImagePropertyTIFFModel] as? String,
                          exif: EnhanceDNGWriter.EXIF(imageIO: props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]),
-                         shadowBias: Double(f.shadowBias))
+                         shadowBias: bias, owner: DNGOwner(properties: props))
     }
 
     /// A raster photo as display-encoded 0…1 floats in its own colour space (upright).
@@ -576,6 +651,9 @@ public enum Enhance {
         let o = requested.fitted(isRAW: isRAW)
         guard !o.isEmpty else { throw EnhanceError.nothingChosen }
         guard !isEnhanced(photo) else { throw EnhanceError.alreadyEnhanced(photo.lastPathComponent) }
+        if !o.denoise, !o.superResolution, LinearDNG.isMerged(photo) {
+            throw EnhanceError.unsupported("Raw Details doesn't apply to a merged photo; use Denoise or Super Resolution.")
+        }
         let start = Date()
         let out = output ?? outputURL(for: photo, options: o, isRAW: isRAW)
         try SafeFiles.checkOutput(out, madeFrom: [photo])
@@ -613,8 +691,12 @@ public enum Enhance {
             var md = EnhanceDNGWriter.Metadata(make: raw.make, model: raw.model, whiteXY: raw.whiteXY, exif: raw.exif)
             md.shadowBias = raw.shadowBias
             md.source = photo.lastPathComponent
+            md.owner = raw.owner
             let tw = Date()
-            try write(atomically: out) { try EnhanceDNGWriter.write(raw.image, metadata: md, to: $0) }
+            try write(atomically: out) {
+                if let m = raw.merged { try writeMerged(raw.image, m, scale: o.superResolution ? 2 : 1, settings: e, to: $0) }
+                else { try EnhanceDNGWriter.write(raw.image, metadata: md, to: $0) }
+            }
             learn(.write, seconds: Date().timeIntervalSince(tw), megapixels: mp)
             return Result(output: out, width: raw.image.width, height: raw.image.height, seconds: Date().timeIntervalSince(start), options: o)
         }
@@ -665,10 +747,20 @@ public enum Enhance {
     /// the original with it. `id` is what the original's edits belong to (a virtual copy's id, or
     /// the photo).
     public static func finish(_ r: Result, original id: URL, settings e: EditSettings) throws {
-        try Sidecar.save(settings(from: e, options: r.options), snapshots: [], for: r.output)
-        let (orig, new) = metadata(original: Sidecar.metadata(for: id), stack: r.options.createStack, stackID: UUID().uuidString)
-        try Sidecar.saveMetadata(new.isEmpty ? nil : new, for: r.output)
+        let orig = try finish(output: r.output, options: r.options, original: id, settings: e, marks: LibraryMetadataXMP.shown(for: id)).original
         if r.options.createStack { try Sidecar.saveMetadata(orig, for: id) }
+    }
+
+    /// The same for the new photo only, from the marks the library shows for the original. Gives
+    /// back both photos' marks (the original's, with its stack, are the caller's to save).
+    @discardableResult
+    public static func finish(output: URL, options: EnhanceOptions, original id: URL, settings e: EditSettings,
+                              marks: LibraryMetadata) throws -> (original: LibraryMetadata, enhanced: LibraryMetadata) {
+        try FillStore.copyFills(of: e, from: id, to: output)            // the Remove fills are files beside the photo
+        try Sidecar.save(settings(from: e, options: options), snapshots: [], for: output)
+        let (orig, new) = metadata(original: marks, stack: options.createStack, stackID: UUID().uuidString)
+        try Sidecar.saveMetadata(new.isEmpty ? nil : new, for: output)
+        return (orig, new)
     }
 
     // MARK: The dialog's preview

@@ -57,7 +57,7 @@ Changes edit settings. `patch` is merged into the current settings (objects merg
 - Point Color: pointColor.swatches.<n>.hueShift, saturationShift, luminanceShift (±100), range (0–100); add swatches with add_color_swatch.
 - Color Grading (grading.* = colorGrading.*): shadows, midtones, highlights, global wheels with hue (0–360), saturation (0–100), luminance (±100), e.g. grading.shadows.hue; blending (0–100), balance (±100).
 - Calibration: shadowsTint, redHue, redSaturation, greenHue, greenSaturation, blueHue, blueSaturation (±100).
-- Lens: lensProfile (true/false, RAW only), defringe (true/false), distortion, vignetting (±100), vignettingMidpoint (0–100).
+- Lens: lensProfile (true/false, RAW only), defringe (true/false: Remove Chromatic Aberration), manual defringe purpleAmount and greenAmount (0–20) with the hues they take as purpleHueLow/purpleHueHigh (default 30–70) and greenHueLow/greenHueHigh (40–60) on 0–100 strips, redCyan and blueYellow (±100: resize the red or blue channel, for red, orange or blue edges that widen towards the corners), distortion, vignetting (±100), vignettingMidpoint (0–100).
 - Effects: vignette (amount) and vignetteRoundness (±100), vignetteMidpoint, vignetteFeather, vignetteHighlights, grain (amount), grainSize, grainRoughness (0–100).
 - Geometry: vertical, horizontal (±100), rotate (degrees clockwise; the slider runs ±10, straightening takes it to ±45), aspect (±50), scale (50–150), offsetX, offsetY (±30); crop x, y, w, h (0–1), ratio; quarterTurns.
 - Any dotted path, e.g. layers.0.opacity.

@@ -34,6 +34,16 @@ public enum Sidecar {
         photo.deletingLastPathComponent().appendingPathComponent(photo.lastPathComponent + legacySuffix)
     }
 
+    /// Whether a new photo can't be called `photo`: the file is there, or something a photo of that
+    /// name left behind when it was deleted or moved in the Finder is (its edits, a virtual copy's,
+    /// Remove fills, a `.xmp`), which the new photo would pick up as its own.
+    public static func isNameTaken(_ photo: URL) -> Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: photo.path) || fm.fileExists(atPath: url(for: photo).path) || fm.fileExists(atPath: legacyURL(for: photo).path)
+            || fm.fileExists(atPath: FillStore.folder(for: photo).path) || LibraryMetadataXMP.sidecar(for: photo) != nil
+            || !VirtualCopy.indices(of: photo).isEmpty
+    }
+
     /// The sidecar's file (the old name while that's all there is) and what's in it; nil when the
     /// photo has none. Throws when it's there but can't be opened: that's never "no edits".
     private static func file(for photo: URL) throws -> (url: URL, data: Data)? {
@@ -154,7 +164,10 @@ public enum Sidecar {
             FileHygiene.dropAppleDouble(for: f)
         }
         // A virtual copy exists only as its sidecar, so it's kept even with no edits.
-        if s.isDefault && snapshots.isEmpty && metadata == nil && before == nil && VirtualCopy.parse(photo) == nil {
+        // So is an unedited photo's whose XMP has develop settings: without the sidecar it would
+        // take them again, and Reset wouldn't last.
+        if s.isDefault && snapshots.isEmpty && metadata == nil && before == nil && VirtualCopy.parse(photo) == nil
+            && XMPDevelop.settings(for: photo) == nil {
             try remove(u)
             try remove(legacy)
             return
@@ -177,7 +190,7 @@ public enum Sidecar {
     }
 
     /// Remove-fill images (`FillStore` file names) that the saved edits of `photo` use: its
-    /// settings and snapshots, and those of its virtual copies, which share its fill folder.
+    /// settings, snapshots and Before state, and those of its virtual copies, which share its fill folder.
     /// nil when any of those sidecars can't be read, so nothing is cleaned up by mistake.
     public static func fillsInUse(for photo: URL) -> Set<String>? {
         let master = VirtualCopy.master(of: photo)
@@ -192,6 +205,7 @@ public enum Sidecar {
             guard let data = try? Data(contentsOf: u), let doc = try? JSONDecoder().decode(Document.self, from: data) else { return nil }
             used.formUnion(fills(doc.settings))
             for s in doc.snapshots { used.formUnion(fills(s.settings)) }
+            if let b = doc.before { used.formUnion(fills(b)) }
         }
         return used
     }

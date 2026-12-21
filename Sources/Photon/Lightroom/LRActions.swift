@@ -169,7 +169,7 @@ extension LibraryModel {
             m.stack = PhotoStack(id: id, top: item.id == top, collapsed: true)
             return (item, m)
         }
-        if let f = catalog.set(list) { alert = f }
+        if let f = changeMarks(list, name: "Group into Stack") { alert = f }
         if let top { select(top) }
         keepCurrentVisible()
         catalog.showToast("Grouped \(targets.count) photos into a stack")
@@ -185,7 +185,7 @@ extension LibraryModel {
             m.stack = nil
             return (item, m)
         }
-        if let f = catalog.set(list) { alert = f }
+        if let f = changeMarks(list, name: "Unstack") { alert = f }
         catalog.showToast("Unstacked \(list.count) photos")
     }
 
@@ -278,6 +278,7 @@ extension LibraryModel {
             return order[(i + 1)...].first { !gone.contains($0) } ?? order[..<i].reversed().first { !gone.contains($0) }
         }
         items.removeAll { gone.contains($0.id) }
+        takenOut.formUnion(gone)
         selection.subtract(gone)
         if let cur = currentID, gone.contains(cur) { select(next) }
         catalog.showToast("Removed \(gone.count) photo\(gone.count == 1 ? "" : "s") from view")
@@ -292,22 +293,26 @@ extension LibraryModel {
         var trashed: [URL] = []
         for p in photos {
             let copies = items.filter { $0.master == p.master && $0.isVirtualCopy }
-            var files = [p.master] + [p.companion].compactMap { $0 }
-            files += ([p.id] + copies.map(\.id)).map(Sidecar.url(for:))
-            for f in files where fm.fileExists(atPath: f.path) {
+            for f in PhotoScanner.files(of: p) {
                 do { try fm.trashItem(at: f, resultingItemURL: nil) } catch {
                     if f != p.master { trashed += [p.id] + copies.map(\.id) }       // its photo is in the Trash already
                     alert = "Couldn't move “\(f.lastPathComponent)” to the Trash: \(error.localizedDescription). Nothing else was moved."
-                    removeFromView(trashed)
-                    forgetEdits(of: trashed)
+                    forgetTrashed(trashed)
                     return
                 }
             }
             trashed += [p.id] + copies.map(\.id)
         }
-        removeFromView(trashed)
-        forgetEdits(of: trashed)
+        forgetTrashed(trashed)
         catalog.showToast("Moved \(photos.count) photo\(photos.count == 1 ? "" : "s") to the Trash")
+    }
+
+    /// Photos now in the Trash: out of the window and out of every collection.
+    private func forgetTrashed(_ ids: [URL]) {
+        guard !ids.isEmpty else { return }
+        dropEdits(of: ids)
+        collections.change(self) { $0.removeEverywhere(ids) }
+        removeFromView(ids)
     }
 
     // MARK: Develop

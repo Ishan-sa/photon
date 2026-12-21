@@ -107,7 +107,7 @@ The window has four parts:
 - **Color Grading:** shadow, midtone, highlight and global wheels (drag for hue and saturation, a slider for luminance), with Blending and Balance.
 - **Calibration:** shadows tint and the red, green and blue primaries.
 - **Snapshots and History** (bottom of the panel): save named versions of a photo's settings, kept in its sidecar, and click any step in History to go back to it.
-- **Lens Corrections:** *Enable Profile Corrections* uses the camera's lens data for RAW files (on by default); *Remove Chromatic Aberration* removes colour fringes along edges; *Distortion* fixes barrel or pincushion, filling the frame automatically; *Vignetting* and *Midpoint* brighten or darken the lens's own corners.
+- **Lens Corrections:** *Enable Profile Corrections* uses the camera's lens data for RAW files (on by default); *Remove Chromatic Aberration* removes colour fringes along edges by itself. The Manual tab has the controls for doing it by hand: *Defringe* takes purple and green fringes away, each with an *Amount* (0–20) and a range of hues, and its eyedropper sets them from a click on the fringe; *Red / Cyan* and *Blue / Yellow* line the colours up again where fringes widen towards the corners. *Distortion* fixes barrel or pincushion, filling the frame automatically; *Vignetting* and *Midpoint* brighten or darken the lens's own corners.
 - **Effects:** *Post-Crop Vignetting* (Amount, Midpoint, Roundness, Feather, Highlights) shapes the final frame, and *Grain* (Amount, Size, Roughness) adds film-like grain that looks the same at 100% as in the export.
 
 ### Tools
@@ -525,7 +525,7 @@ How the pieces fit:
 Photon is young and hasn't had outside testers yet. What's known to be missing or rough:
 
 - **No signed release yet.** Build it from source; `scripts/release.sh` is ready for a Developer ID but hasn't been run.
-- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. There are no collections beyond the Quick Collection, no smart collections, and none of Lightroom's Map, Book, Slideshow, Print or Web modules or publish services.
+- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. Collections and smart collections point to photos by path, so one moved or renamed in the Finder drops out of them. There's none of Lightroom's Map, Book, Slideshow, Print or Web modules or publish services.
 - **Compose is RGB only** (8 or 16 bits/channel, in sRGB, Display P3, Adobe RGB or ProPhoto RGB). CMYK, Lab, Grayscale and Indexed documents, 3D, video and timelines aren't there, and PSB, CMYK and Lab files open flattened. The Perspective Crop tool is missing.
 - **RAW support is Apple's.** RAW files decode with macOS's own RAW engine, so a camera works if macOS supports it. Photon ships no lens profiles: Compose's Lens Correction reads Adobe `.lcp` profiles only where Camera Raw or Lens Profile Creator already installed them.
 - **Shortcuts follow Adobe's Mac defaults** and can't be changed yet (Compose's Edit ▸ Keyboard Shortcuts… lists them); the audits above list the few rows marked not applicable.

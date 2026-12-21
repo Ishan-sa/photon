@@ -142,7 +142,7 @@ struct KeywordSheet: View {
         } else if let item = model.current {
             var m = model.metadata(item.id)
             m.keywords = k
-            if let f = model.catalog.set([(item, m)]) { model.alert = f }
+            if let f = model.changeMarks([(item, m)], name: "Keywords") { model.alert = f }
             model.catalog.showToast(LibraryEdit.setKeywords(k).message(result: m, count: 1))
         }
         dismiss()

@@ -42,6 +42,8 @@ struct MetalPreview: NSViewRepresentable {
     var context: CIContext = PreviewContext.shared
     /// The Loupe's background (Lightroom's Background Options), in sRGB 0…1.
     var background: (r: Double, g: Double, b: Double) = (0.09, 0.09, 0.1)
+    /// Photoshop's checkerboard behind a see-through picture (Camera Raw on a layer).
+    var checkerboard = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -64,6 +66,7 @@ struct MetalPreview: NSViewRepresentable {
         context.coordinator.ctx = self.context
         context.coordinator.fullSize = fullSize
         context.coordinator.transform = transform
+        context.coordinator.checkerboard = checkerboard
         context.coordinator.background = CIImage(color: CIColor(red: background.r, green: background.g, blue: background.b))
         v.needsDisplay = true
         // A view that got its first update before it was in a window can stop answering
@@ -87,6 +90,7 @@ struct MetalPreview: NSViewRepresentable {
         var fullSize: CGSize = .zero
         var transform = ViewTransform(center: .zero, scale: 1, rotation: 0, size: .zero)
         var drawQueued = false
+        var checkerboard = false
         var background = CIImage(color: CIColor(red: 0.09, green: 0.09, blue: 0.1))
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { view.needsDisplay = true }
@@ -106,6 +110,11 @@ struct MetalPreview: NSViewRepresentable {
                     .concatenating(CGAffineTransform(rotationAngle: -transform.rotation))
                     .concatenating(CGAffineTransform(translationX: cx, y: cy))
                 let placed = image.transformed(by: t)
+                if checkerboard, let f = CIFilter(name: "CICheckerboardGenerator", parameters: [
+                    "inputColor0": CIColor(red: 1, green: 1, blue: 1), "inputColor1": CIColor(red: 0.8, green: 0.8, blue: 0.8),
+                    "inputWidth": 8 * backing, "inputSharpness": 1, kCIInputCenterKey: CIVector(x: 0, y: 0)]), let board = f.outputImage {
+                    out = board.cropped(to: placed.extent.insetBy(dx: 0.5, dy: 0.5)).composited(over: out)
+                }
                 out = placed.composited(over: out).cropped(to: CGRect(origin: .zero, size: ds))
             }
             return out

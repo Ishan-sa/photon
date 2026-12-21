@@ -90,7 +90,11 @@ public final class Exporter: @unchecked Sendable {
             if let kb = options.maxKB, options.format.isLossy {
                 guard let fit = ImageWriter.fitUnderCap(
                     fullWidth: Int(target.width), maxBytes: kb * 1000, format: options.format, quality: options.quality,
-                    metadata: meta, render: { w in self.finish(edited, width: w, colorSpace: cs) })
+                    metadata: meta, render: { w in
+                        // a smaller width keeps the shape
+                        let h = w == Int(target.width) ? Int(target.height) : max(1, Int((target.height * CGFloat(w) / target.width).rounded()))
+                        return self.finish(edited, width: w, height: h, colorSpace: cs)
+                    })
                 else {
                     result.error = "Too detailed to fit under \(kb) KB even at a quarter of its size."
                     return result
@@ -98,7 +102,7 @@ public final class Exporter: @unchecked Sendable {
                 data = fit.data
                 result.size = fit.size; result.quality = fit.quality; result.shrunk = Int(fit.size.width) < Int(target.width)
             } else {
-                guard let cg = finish(edited, width: Int(target.width), colorSpace: cs) else { throw SourceError.unreadable(job.item.master) }
+                guard let cg = finish(edited, width: Int(target.width), height: Int(target.height), colorSpace: cs) else { throw SourceError.unreadable(job.item.master) }
                 let size = CGSize(width: cg.width, height: cg.height)
                 data = ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: meta(size))
                 result.size = size; result.quality = options.quality
@@ -112,18 +116,18 @@ public final class Exporter: @unchecked Sendable {
         return result
     }
 
-    /// Scales the edited photo to `width` (Lanczos), adds the watermark and renders it.
-    func finish(_ edited: CIImage, width: Int, colorSpace: CGColorSpace) -> CGImage? {
+    /// Scales the edited photo to `width` × `height` (Lanczos), adds the watermark and renders it.
+    /// Both sides are given: working one out from the other, already rounded, put a "Long edge 2048"
+    /// export of a portrait photo at 2047 or 2049.
+    func finish(_ edited: CIImage, width: Int, height: Int, colorSpace: CGColorSpace) -> CGImage? {
         var img = edited
-        let fullW = Int(edited.extent.width)
-        if width < fullW {
-            let s = Double(width) / Double(fullW)
+        let sx = Double(width) / Double(edited.extent.width), sy = Double(height) / Double(edited.extent.height)
+        if sx < 1 || sy < 1 {
             let f = CIFilter(name: "CILanczosScaleTransform")!
             f.setValue(edited.clampedToExtent(), forKey: kCIInputImageKey)   // no dark fringe at the edges
-            f.setValue(s, forKey: kCIInputScaleKey)
-            f.setValue(1.0, forKey: kCIInputAspectRatioKey)
-            let h = (Double(edited.extent.height) * s).rounded()
-            img = f.outputImage!.cropped(to: CGRect(x: 0, y: 0, width: Double(width), height: h))
+            f.setValue(sy, forKey: kCIInputScaleKey)
+            f.setValue(sx / sy, forKey: kCIInputAspectRatioKey)
+            img = f.outputImage!.cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
         }
         if let watermark { img = watermark.place(on: img) }
         let format: CIFormat = options.format == .tiff || options.format == .png ? .RGBA16 : .RGBA8
