@@ -39,7 +39,6 @@ public struct SkyMatte: Sendable {
     /// premultiplied (clear away from the edge); nil unless asked for.
     public var edges: [Float16]?
 
-    nonisolated(unsafe) static var lastLine: Plane?
     public static let analysisEdge: CGFloat = 2048
 
     /// Works out the matte of `picture` (linear, extent at the origin) at its size, or with the
@@ -233,7 +232,31 @@ public struct SkyMatte: Sendable {
             var known = Plane(w: w, h: h)
             for i in 0..<n where reached[i] && fit.v[i] > 0.95 { known.v[i] = 1 }
             guard known.v.reduce(0, +) > 50 else { return (fit, MaskPlane(w: w, h: h), Plane(w: w, h: h, fill: 1), 0.05) }
-            let B = RefineEdge.estimateColors(col, known: known, reach: Double(reach) * 12).0
+            var B = RefineEdge.estimateColors(col, known: known, reach: Double(reach) * 12).0
+            let L = col.luma
+            // sky cut off from that by a pole, a tower or a tree still runs out of the picture: plain
+            // patches along the top or the upper sides, about the same colour, count too
+            do {
+                let more = MaskPlane.components(cand.indices.map { cand[$0] && !reached[$0] }, w, h), k = more.size.count
+                var side = [Bool](repeating: false, count: k), off = [Float](repeating: 0, count: k), rough = off, inner = off
+                for y in 0..<(h - 1) { for x in 0..<w {
+                    let i = y * w + x
+                    guard more.label[i] >= 0 else { continue }
+                    let c = Int(more.label[i])
+                    if (x < 3 || x > w - 4 || y < 3) && y < h / 2 { side[c] = true }
+                    off[c] += SkyMatte.distance(col.rgb(i), B.rgb(i))
+                    guard x > 0, y > 0, x < w - 1, fit.v[i - 1] > 0.9, fit.v[i + 1] > 0.9, fit.v[i - w] > 0.9, fit.v[i + w] > 0.9 else { continue }
+                    rough[c] += abs(4 * L.v[i] - L.v[i - 1] - L.v[i + 1] - L.v[i - w] - L.v[i + w]); inner[c] += 1
+                } }
+                var added = false
+                for i in 0..<n where more.label[i] >= 0 {
+                    let c = Int(more.label[i]), m = Float(more.size[c])
+                    guard side[c], m > Float(n) / 5000, off[c] / m < 0.1, inner[c] > m * 0.2, rough[c] / inner[c] < 0.035 else { continue }
+                    reached[i] = true; added = true
+                    if fit.v[i] > 0.95 { known.v[i] = 1 }
+                }
+                if added { B = RefineEdge.estimateColors(col, known: known, reach: Double(reach) * 12).0 }
+            }
             // how much the open sky strays from its own smooth average: what still counts as its colour
             var stray: [Float] = []
             for i in stride(from: 0, to: n, by: 13) where known.v[i] > 0 { stray.append(SkyMatte.distance(col.rgb(i), B.rgb(i))) }
@@ -243,29 +266,25 @@ public struct SkyMatte: Sendable {
             // sky; on a building (a window, a frame, white siding) they aren't. What tells the two
             // apart is what's round them: a building's edges run in a couple of directions, and a
             // tree's in every one.
-            let L = col.luma
             let built = Self.straightness(L, radius: max(4, Int(Float(max(w, h)) * 0.012)))
-            SkyMatte.lastLine = built.line
             let edge = Float(max(w, h))
-            let near = known.maxFilter(Int(edge * 0.045)), far = known.maxFilter(Int(edge * 0.14))
+            let near = known.maxFilter(Int(edge * 0.045)), far = known.maxFilter(Int(edge * 0.14)), wide = known.maxFilter(Int(edge * 0.35))
             var out = fit, doubt = MaskPlane(w: w, h: h)
             var on = [Bool](repeating: false, count: n)
-            for i in 0..<n where !reached[i] && (far.v[i] > 0 || cand[i]) {
+            for i in 0..<n where !reached[i] && (wide.v[i] > 0 || cand[i]) {
                 if cand[i] { out.v[i] = 0 }
                 on[i] = SkyMatte.distance(col.rgb(i), B.rgb(i)) < alike * 1.3
             }
             let c = MaskPlane.components(on, w, h), nc = c.size.count
-            var straight = [Float](repeating: 0, count: nc), busy = straight, light = straight, rim = straight, plain = straight
-            var close = [Bool](repeating: false, count: nc), inReach = close, side = close
+            var straight = [Float](repeating: 0, count: nc), busy = straight, light = straight, rim = straight
+            var close = [Bool](repeating: false, count: nc), inReach = close
             let r = max(3, Int(edge * 0.003))
             for y in 1..<(h - 1) { for x in 1..<(w - 1) {
                 let i = y * w + x
                 guard c.label[i] >= 0 else { continue }
                 let k = Int(c.label[i])
                 straight[k] += built.line.v[i]; busy[k] += built.amount.v[i]
-                plain[k] += abs(4 * L.v[i] - L.v[i - 1] - L.v[i + 1] - L.v[i - w] - L.v[i + w])
                 if near.v[i] > 0 { close[k] = true }
-                if (x < 3 || x > w - 4 || y < 3) && y < h / 2 { side[k] = true }
                 if far.v[i] > 0 { inReach[k] = true }
                 for (dx, dy) in [(2 * r, 0), (-2 * r, 0), (0, 2 * r), (0, -2 * r)] {
                     let xx = x + dx, yy = y + dy
@@ -276,45 +295,121 @@ public struct SkyMatte: Sendable {
             var take = [Bool](repeating: false, count: nc)
             for k in 0..<nc where c.size[k] >= 3 {
                 let m = Float(c.size[k]), line = straight[k] / m, dense = busy[k] / m, around = light[k] / max(rim[k], 1)
-                let branches = line < 0.42 && dense > 0.02 && Float(c.size[k]) < Float(n) / 30
-                // open sky cut off from the rest (by a pole, a tower, a tree): plain, at the picture's edge
-                let open = side[k] && m > Float(n) / 4000 && plain[k] / m < 0.03 && line < 0.75
-                take[k] = open || (branches && (close[k] || (inReach[k] && around < 0.6)))
+                let branches = line < 0.40 && dense > 0.02 && Float(c.size[k]) < Float(n) / 30
+                take[k] = branches && (close[k] || (inReach[k] && around < 0.6))
             }
+            // in a tree a gap may have known sky on one side only; elsewhere it has to be most of the way round
+            // (judged along its rim: the middle of a wide one is plain)
+            var rimLine = [Float](repeating: 0, count: nc), rimCount = rimLine
+            for y in 1..<(h - 1) { for x in 1..<(w - 1) {
+                let i = y * w + x
+                guard c.label[i] >= 0, c.label[i - 1] != c.label[i] || c.label[i + 1] != c.label[i] || c.label[i - w] != c.label[i] || c.label[i + w] != c.label[i] else { continue }
+                rimLine[Int(c.label[i])] += built.line.v[i]; rimCount[Int(c.label[i])] += 1
+            } }
+            let share = (0..<nc).map { rimLine[$0] < rimCount[$0] * 0.3 ? 7 : rimLine[$0] < rimCount[$0] * 0.4 ? 20 : 45 }
+            let gaps = Self.across(c.label, c.size, L, known: reached, reach: max(4, Int(edge * 0.008)), share: share, take: &take)
             for i in 0..<n where c.label[i] >= 0 && take[Int(c.label[i])] { out.v[i] = 1 }
-            // what lies between accepted gaps is worth another look at full size
-            for i in 0..<n where cand[i] && !reached[i] && out.v[i] == 0 && built.line.v[i] < 0.42 && near.v[i] > 0 { doubt.v[i] = 1 }
+            // such a gap may get brighter towards the sun than the sky it was compared with
+            queue = []; head = 0
+            for i in 0..<n where c.label[i] >= 0 && gaps[Int(c.label[i])] { queue.append(Int32(i)) }
+            while head < queue.count {
+                let i = Int(queue[head]); head += 1
+                let x = i % w, a = soft.rgb(i)
+                for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && out.v[j] < 0.5 && c.label[j] < 0 {
+                    let d = a - soft.rgb(j)
+                    if max(abs(d.x), abs(d.y), abs(d.z)) < 0.012, SkyMatte.distance(col.rgb(j), B.rgb(j)) < 0.12 { out.v[j] = 1; queue.append(Int32(j)) }
+                }
+            }
             // the soft fringe of a patch that was dropped goes with it
             var kept = Plane(w: w, h: h)
             for i in 0..<n where out.v[i] > 0.5 { kept.v[i] = 1 }
+            // what lies between accepted gaps is worth another look at full size
+            let round = kept.maxFilter(reach * 2)
+            for i in 0..<n where cand[i] && !reached[i] && out.v[i] < 0.5 && round.v[i] > 0 && built.line.v[i] < 0.40
+                && (c.label[i] < 0 || c.size[Int(c.label[i])] < 40) { doubt.v[i] = 1 }
             let beside = kept.maxFilter(reach), tight = kept.maxFilter(2).boxed(1)
-            var allow = Plane(w: w, h: h, fill: 1)
+            var allow = Plane(w: w, h: h, fill: 1), refused = Plane(w: w, h: h)
             for i in 0..<n {
                 if beside.v[i] == 0 { out.v[i] = 0 }
                 // on a building, only right beside the sky can anything be part sky
-                let k = aiSmooth(0.34, 0.46, built.line.v[i])
+                let k = aiSmooth(0.38, 0.48, built.line.v[i])
                 allow.v[i] = 1 - k * (1 - tight.v[i])
+                // nor can a patch of the sky's colour that was looked at and refused
+                if c.label[i] >= 0, out.v[i] < 0.5 {
+                    let p = Int(c.label[i])
+                    if !take[p], c.size[p] >= (straight[p] / Float(c.size[p]) < 0.4 ? 40 : 8) { refused.v[i] = 1 }
+                }
             }
+            refused = refused.maxFilter(2).boxed(1)
+            for i in 0..<n { allow.v[i] = min(allow.v[i], max(1 - refused.v[i], tight.v[i])) }
             return (out, doubt, allow, alike)
         }
 
-        /// Round each pixel: how far its edges line up along two crossing directions (1: a grid,
-        /// 0: every way), and how much edge there is.
-        static func straightness(_ L: Plane, radius r: Int) -> (line: Plane, amount: Plane) {
+        /// Accepts patches that are only cut off by something thin and darker (a wire, a pole, a
+        /// bough): from most of their rim, known sky lies just across it. Goes on from patch to
+        /// patch into a tree. `share`: how much of the rim, in percent. A window's frame or a roof's edge has the wall on one side of it.
+        static func across(_ label: [Int32], _ size: [Int], _ L: Plane, known: [Bool], reach r: Int, share: [Int], take: inout [Bool]) -> [Bool] {
             let w = L.w, h = L.h
-            var c = Plane(w: w, h: h), s = c, m = c
+            var mine = [Bool](repeating: false, count: size.count)
+            var sky = known, rims = [[Int32]](repeating: [], count: size.count)
+            for i in 0..<(w * h) where label[i] >= 0 {
+                let k = Int(label[i]), x = i % w, y = i / w
+                if take[k] { sky[i] = true; continue }
+                guard size[k] >= 3, x > 0, y > 0, x < w - 1, y < h - 1 else { continue }
+                if label[i - 1] != label[i] || label[i + 1] != label[i] || label[i - w] != label[i] || label[i + w] != label[i] { rims[k].append(Int32(i)) }
+            }
+            for _ in 0..<12 {
+                var found: [Int] = []
+                for k in size.indices where !take[k] && !rims[k].isEmpty {
+                    var over = 0, all = 0
+                    for p in rims[k] {
+                        let i = Int(p), x = i % w, y = i / w
+                        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] where label[(y + dy) * w + x + dx] != label[i] {
+                            var low = L.v[i], hit = false, back = false
+                            for d in 1...(share[k] < 40 ? r * 2 : r) {         // a trunk is wider than a wire
+                                let xx = x + dx * d, yy = y + dy * d
+                                guard xx >= 0, yy >= 0, xx < w, yy < h else { back = true; break }      // the picture's edge says nothing
+                                let j = yy * w + xx
+                                if label[j] == label[i] { back = true; break }
+                                if sky[j] { hit = low < L.v[i] - 0.06; break }
+                                low = min(low, L.v[j])
+                            }
+                            if !back { all += 1; if hit { over += 1 } }
+                        }
+                    }
+                    if over * 100 > all * share[k] { found.append(k) }
+                }
+                guard !found.isEmpty else { break }
+                for k in found { take[k] = true; mine[k] = true }
+                for i in 0..<(w * h) where label[i] >= 0 && take[Int(label[i])] { sky[i] = true }
+            }
+            return mine
+        }
+
+        /// Round each pixel: how far its edges keep to a few directions (0: every way alike, as in
+        /// foliage; towards 1: the two or three of a wall, a window or a gable), and how much edge
+        /// there is.
+        static func straightness(_ L: Plane, radius r: Int) -> (line: Plane, amount: Plane) {
+            let w = L.w, h = L.h, n = w * h, bins = 12
+            var all = Plane(w: w, h: h), by = [Plane](repeating: Plane(w: w, h: h), count: bins)
             for y in 1..<(h - 1) { for x in 1..<(w - 1) {
                 let i = y * w + x
                 let gx = (L.v[i + 1] - L.v[i - 1]) / 2, gy = (L.v[i + w] - L.v[i - w]) / 2, g2 = gx * gx + gy * gy
                 guard g2 > 4e-4 else { continue }
-                // the direction's angle times four: opposite and perpendicular edges count as one
-                let c2 = (gx * gx - gy * gy) / g2, s2 = 2 * gx * gy / g2, g = min(g2.squareRoot(), 0.15)
-                c.v[i] = g * (c2 * c2 - s2 * s2); s.v[i] = g * 2 * c2 * s2; m.v[i] = g
+                var a = atan2(gy, gx) / .pi + 0.5 / Float(bins)                       // half a turn is the same edge
+                a -= a.rounded(.down)
+                let g = min(g2.squareRoot(), 0.15)
+                by[min(Int(a * Float(bins)), bins - 1)].v[i] = g; all.v[i] = g
             } }
-            c.box(r); s.box(r); m.box(r)
-            var line = m
-            for i in 0..<(w * h) { line.v[i] = m.v[i] > 1e-4 ? (c.v[i] * c.v[i] + s.v[i] * s.v[i]).squareRoot() / m.v[i] : 1 }
-            return (line, m)
+            all.box(r)
+            for k in 0..<bins { by[k].box(r) }
+            var line = Plane(w: w, h: h, fill: 1)
+            for i in 0..<n where all.v[i] > 1e-4 {
+                var a: Float = 0, b: Float = 0, c: Float = 0                              // the three commonest directions
+                for k in 0..<bins { let v = by[k].v[i]; if v > a { c = b; b = a; a = v } else if v > b { c = b; b = v } else if v > c { c = v } }
+                line.v[i] = min(max(((a + b + c) / all.v[i] - 0.25) / 0.75, 0), 1)
+            }
+            return (line, all)
         }
 
         @inline(__always) static func at(_ p: Plane, _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ tx: Float, _ ty: Float) -> Float {
