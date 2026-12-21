@@ -118,6 +118,14 @@ enum CAPatchMatch {
             }
         }
         texture(px0, valid: initial == nil ? hole0 : nil, w: w, h: h, radius: r, scale: P.texture)
+        // the fill stays within the picture's own range: 0…1, or wider for extended numbers
+        // (a wide-gamut or HDR picture in extended sRGB)
+        var lo = Px(0, 0, 0, 0), hi = Px(1, 1, 1, .greatestFiniteMagnitude)
+        img.rgb.withUnsafeBufferPointer { a in
+            for i in 0..<n { for c in 0..<3 where a[i * 3 + c].isFinite {
+                lo[c] = min(lo[c], a[i * 3 + c]); hi[c] = max(hi[c], a[i * 3 + c])
+            } }
+        }
 
         // pyramid depth: until the hole is a couple of patches thick (but the picture stays big
         // enough to hold sources)
@@ -174,7 +182,8 @@ enum CAPatchMatch {
         var prev: (lv: Level, field: Field)? = nil
         for l in stride(from: levels.count - 1, through: 0, by: -1) {
             let lv = levels[l]
-            let ctx = Ctx(lv, r: r, locality: P.locality, scale: (holeSize * 0.5 + 8) / Float(1 << l))
+            var ctx = Ctx(lv, r: r, locality: P.locality, scale: (holeSize * 0.5 + 8) / Float(1 << l))
+            ctx.lo = lo; ctx.hi = hi
             let f = Field(lv, r: r)
             var rng = SplitMix(seed: P.seed &+ UInt64(l) &* 0x9E3779B97F4A7C15)
             if let (plv, pf) = prev {
@@ -476,6 +485,8 @@ enum CAPatchMatch {
         let r: Int
         let lambda: Float, invD2: Float, variantCost: Float
         let fullN: Float
+        /// The range fill values are held to (the picture's own, at least 0…1).
+        var lo = Px(0, 0, 0, 0), hi = Px(1, 1, 1, .greatestFiniteMagnitude)
 
         init(_ lv: Level, r: Int, locality: Float, scale: Float) {
             T = lv.px.p; w = lv.w; h = lv.h
@@ -759,7 +770,7 @@ enum CAPatchMatch {
                 }
             }
             let T = c.T
-            let lo = Px(0, 0, 0, 0), hi = Px(1, 1, 1, .greatestFiniteMagnitude)
+            let lo = c.lo, hi = c.hi
             guard let lambda = screen else {
                 holes.withUnsafeBufferPointer { hl in
                     for hk in 0..<nh { T[Int(hl[hk])] = simd_clamp(col[hk], lo, hi) }
