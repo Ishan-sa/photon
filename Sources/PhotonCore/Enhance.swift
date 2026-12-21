@@ -74,6 +74,10 @@ public struct EnhanceAvailability: Equatable, Sendable {
     public var note: String?
 
     public var any: Bool { denoise || rawDetails || superResolution }
+
+    public init(denoise: Bool, rawDetails: Bool, superResolution: Bool, note: String?) {
+        self.denoise = denoise; self.rawDetails = rawDetails; self.superResolution = superResolution; self.note = note
+    }
 }
 
 public enum Enhance {
