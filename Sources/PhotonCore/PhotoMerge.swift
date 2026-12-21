@@ -31,7 +31,7 @@ public enum PhotoMerge {
 
     public static func previewHDR(_ urls: [URL], options: HDRMergeOptions, edge: CGFloat = 1200,
                                   cancelled: () -> Bool = { false }) throws -> Preview {
-        let sources = try urls.map { try MergeSource(url: $0) }
+        let sources = try urls.map(MergeSource.asShown)
         let r = try HDRMerge.merge(sources, options: options, maxDimension: edge, cancelled: cancelled)
         if cancelled() { throw PhotoMergeError.cancelled }
         let ref = sources[r.referenceIndex]
@@ -49,7 +49,7 @@ public enum PhotoMerge {
     public static func mergeHDR(_ urls: [URL], options: HDRMergeOptions, output: URL? = nil,
                                 cancelled: () -> Bool = { false }) throws -> Output {
         let start = Date()
-        let sources = try urls.map { try MergeSource(url: $0) }
+        let sources = try urls.map(MergeSource.asShown)
         let r = try HDRMerge.merge(sources, options: options, maxDimension: nil, cancelled: cancelled)
         let ref = sources[r.referenceIndex]
         let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange)
@@ -119,9 +119,10 @@ public enum PhotoMerge {
     /// The panorama's photos as linear pictures (HDR Panorama: one HDR merge per bracket).
     static func panoFrames(_ urls: [URL], hdr: Bool, hdrOptions: HDRMergeOptions, maxDimension: CGFloat?,
                            cancelled: () -> Bool = { false }) throws -> ([PanoMerge.Frame], LinearDNG.Info) {
-        let sources = try urls.map { try MergeSource(url: $0) }
+        let sources = try urls.map(MergeSource.asShown)
         guard sources.count >= 2 else { throw PhotoMergeError.needTwo }
         var frames: [PanoMerge.Frame] = []
+        let ref = sources[sources.count / 2]                    // its white balance is the panorama's
         if hdr {
             let groups = groupBrackets(sources)
             guard groups.count >= 2, groups.allSatisfy({ $0.count >= 2 }) else {
@@ -131,16 +132,15 @@ public enum PhotoMerge {
                 if cancelled() { throw PhotoMergeError.cancelled }
                 var o = hdrOptions
                 o.autoAlign = true
-                let r = try HDRMerge.merge(g.map { sources[$0] }, options: o, maxDimension: maxDimension, cancelled: cancelled)
+                let r = try HDRMerge.merge(g.map { sources[$0] }, options: o, maxDimension: maxDimension, whiteBalance: ref.asShot, cancelled: cancelled)
                 frames.append(PanoMerge.Frame(image: r.image, exif: sources[g[r.referenceIndex]].exif))
             }
         } else {
             for s in sources {
                 if cancelled() { throw PhotoMergeError.cancelled }
-                frames.append(PanoMerge.Frame(image: s.linear(maxDimension: maxDimension), exif: s.exif))
+                frames.append(PanoMerge.Frame(image: s.linear(maxDimension: maxDimension, whiteBalance: ref.asShot), exif: s.exif))
             }
         }
-        let ref = sources[sources.count / 2]
         return (frames, LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: hdr ? "hdr-pano" : "pano"))
     }
 

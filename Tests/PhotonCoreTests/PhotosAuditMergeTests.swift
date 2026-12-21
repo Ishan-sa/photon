@@ -1,6 +1,7 @@
 import CoreImage
 import Foundation
 import ImageIO
+import simd
 import Testing
 import UniformTypeIdentifiers
 @testable import PhotonCore
@@ -135,6 +136,60 @@ import UniformTypeIdentifiers
             var e = EditSettings(); e.light.exposure = ev
             let a = Self.mean(Pipeline.render(src, e, maxDimension: nil)), b = Self.mean(Pipeline.render(out, e, maxDimension: nil))
             for c in 0..<3 { #expect(abs(a[c] - b[c]) < 4, "EV \(ev): \(a) vs \(b)") }
+        }
+    }
+
+    /// The same scene shot on Auto White Balance: each frame's numbers are for its own white.
+    @Test func aBracketOnAutoWhiteBalanceMergesInOneColour() throws {
+        let dir = Self.dir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let w = 320, h = 240, n = w * h
+        var scene = PlanarImage(width: w, height: h)
+        for y in 0..<h { for x in 0..<w {
+            let v = 0.004 * pow(220, Float(x) / Float(w))                    // neutral, 8 stops left to right
+            for c in 0..<3 { scene.data[c * n + y * w + x] = v * (y / 24 % 2 == 0 ? 1 : 0.7) }
+        } }
+        let whites = [SIMD2(0.31271, 0.32902), SIMD2(0.3457, 0.3585), SIMD2(0.38, 0.377)]
+        var urls: [URL] = []
+        for (i, ev) in [-2.0, 0, 2].enumerated() {
+            let m = EnhanceDNGWriter.colorMatrix(white: whites[i]) * EnhanceDNGWriter.colorMatrix(white: whites[1]).inverse
+            var img = PlanarImage(width: w, height: h)
+            for k in 0..<n {
+                let v = m * SIMD3(Double(scene.data[k]), Double(scene.data[n + k]), Double(scene.data[2 * n + k])) * exp2(ev)
+                for c in 0..<3 { img.data[c * n + k] = Float(min(max(v[c], 0), 1)) }
+            }
+            let u = dir.appendingPathComponent("wb\(i).dng")
+            let exif = EnhanceDNGWriter.EXIF(iso: 100, exposureTime: 0.01 * exp2(ev), fNumber: 8)
+            try EnhanceDNGWriter.write(img, metadata: .init(make: "Test", model: "Camera", whiteXY: whites[i], exif: exif, software: "Photon tests"), to: u)
+            urls.append(u)
+        }
+        var o = HDRMergeOptions(); o.autoAlign = false; o.autoSettings = false
+        let r = try PhotoMerge.mergeHDR(urls, options: o)
+        let p = MergePixels(try MergeSource(url: r.url).linear(maxDimension: nil))
+        for x in stride(from: 30, to: w, by: 40) {
+            let i = (12 * w + x) * 4
+            let (a, b, c) = (p.px[i], p.px[i + 1], p.px[i + 2])
+            #expect(max(a, b, c) / max(min(a, b, c), 1e-6) < 1.06, "tinted at \(x): \(a), \(b), \(c)")
+        }
+    }
+
+    @Test func mergesFollowPhotosTurnedInTheLibrary() throws {
+        let dir = Self.dir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let scene = try PhotoMergeTests.scene(dir)
+        let set = try PhotoMergeSynth.bracket(from: scene, to: dir, name: "br", evs: [-2, 0, 2], maxEdge: 480, shift: false, movingObject: false)
+        let plain = try PhotoMerge.mergeHDR(set.urls, options: HDRMergeOptions())
+        for u in set.urls { var e = EditSettings(); e.quarterTurns = 1; try Sidecar.save(e, for: u) }
+        let turned = try PhotoMerge.mergeHDR(set.urls, options: HDRMergeOptions())
+        #expect(turned.width == plain.height && turned.height == plain.width)
+        let pv = try PhotoMerge.previewHDR(set.urls, options: HDRMergeOptions(), edge: 300)
+        #expect(pv.image.height > pv.image.width)
+        // turned clockwise: what was at the bottom left is at the top left
+        let a = TestImages.srgb8(Pipeline.render(try SourceImage(url: plain.url, isRAW: true), plain.settings, maxDimension: nil))
+        let b = TestImages.srgb8(Pipeline.render(try SourceImage(url: turned.url, isRAW: true), plain.settings, maxDimension: nil))
+        for (x, y) in [(40, 60), (200, 100), (400, 250)] {
+            let i = (y * a.w + x) * 4, j = (x * b.w + (b.w - 1 - y)) * 4
+            for c in 0..<3 { #expect(abs(Int(a.p[i + c]) - Int(b.p[j + c])) < 12, "(\(x), \(y)): \(a.p[i..<i + 3]) vs \(b.p[j..<j + 3])") }
         }
     }
 

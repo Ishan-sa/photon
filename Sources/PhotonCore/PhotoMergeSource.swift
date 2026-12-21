@@ -22,9 +22,19 @@ public struct MergeSource: @unchecked Sendable {
     public let asShot: (kelvin: Double, tint: Double)
     /// log2 of the light the exposure let in (shutter × ISO ÷ f-number²), nil without EXIF.
     public let exposureEV: Double?
+    /// 90° clockwise turns the photo has in Photon (Rotate Left / Right).
+    public let turns: Int
 
-    public init(url: URL) throws {
+    /// A photo as the library shows it: turned as it was there.
+    public static func asShown(_ url: URL) throws -> MergeSource {
+        let saved = (try? Data(contentsOf: Sidecar.url(for: url))).flatMap { try? JSONDecoder().decode(EditSettings.self, from: $0) }
+        return try MergeSource(url: url, turns: saved?.quarterTurns ?? 0)
+    }
+
+    public init(url: URL, turns: Int = 0) throws {
         self.url = url
+        self.turns = turns
+        func turned(_ s: CGSize) -> CGSize { turns % 2 == 0 ? s : CGSize(width: s.height, height: s.width) }
         let ext = url.pathExtension.lowercased()
         isRAW = PhotoScanner.rawExtensions.contains(ext)
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw SourceError.unreadable(url) }
@@ -32,7 +42,7 @@ public struct MergeSource: @unchecked Sendable {
         if isRAW, let p = LinearDNG.merged(url) {
             let i = p.info ?? LinearDNG.Info()
             asShot = (i.asShotKelvin, i.asShotTint)
-            size = CGSize(width: p.width, height: p.height)
+            size = turned(CGSize(width: p.width, height: p.height))
             var e = (try? LinearDNG.read(url, maxDimension: 64))?.exif ?? LinearDNG.Exif()
             e.owner = DNGOwner(properties: properties)
             exif = e
@@ -42,12 +52,12 @@ public struct MergeSource: @unchecked Sendable {
         var e = LinearDNG.Exif(properties: properties)
         if isRAW, let f = CIRAWFilter(imageURL: url) {
             asShot = (Double(f.neutralTemperature), Double(f.neutralTint))
-            size = f.outputImage?.extent.size ?? .zero
+            size = turned(f.outputImage?.extent.size ?? .zero)
             // RAW EXIF sometimes lacks what the decoder knows
             if e.cameraMake == nil { e.cameraMake = f.properties[kCGImagePropertyTIFFMake as String] as? String }
         } else {
             asShot = (6500, 0)
-            size = SourceImage.orientedSize(url) ?? .zero
+            size = turned(SourceImage.orientedSize(url) ?? .zero)
         }
         guard size.width > 0, size.height > 0 else { throw SourceError.unreadable(url) }
         exif = e
@@ -59,7 +69,10 @@ public struct MergeSource: @unchecked Sendable {
     }
 
     /// Linear light at `maxDimension` (nil = full size), origin 0,0, in Core Image's working space.
-    public func linear(maxDimension: CGFloat?, lensCorrection: Bool = true) -> CIImage {
+    /// `whiteBalance`: the one to decode it with (the reference photo's), so a bracket or a panorama
+    /// shot on Auto White Balance has one colour throughout; nil: its own as shot.
+    public func linear(maxDimension: CGFloat?, lensCorrection: Bool = true, whiteBalance: (kelvin: Double, tint: Double)? = nil) -> CIImage {
+        let wb = whiteBalance.flatMap { isRAW && differs(from: $0) ? $0 : nil }
         let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         var img: CIImage
         if isRAW, let p = LinearDNG.merged(url) {
@@ -69,6 +82,7 @@ public struct MergeSource: @unchecked Sendable {
             img = img.applyingFilter("CIColorMatrix", parameters: [
                 "inputRVector": CIVector(x: CGFloat(g), y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: CGFloat(g), z: 0, w: 0),
                 "inputBVector": CIVector(x: 0, y: 0, z: CGFloat(g), w: 0)])
+            if let wb { img = HDRSource.balanced(img, from: asShot, to: wb) }
         } else if isRAW, let f = CIRAWFilter(imageURL: url) {
             f.scaleFactor = Float(scale)
             f.isDraftModeEnabled = scale <= 0.5
@@ -76,6 +90,7 @@ public struct MergeSource: @unchecked Sendable {
             f.exposure = 0
             if f.isLocalToneMapSupported { f.localToneMapAmount = 0 }
             if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensCorrection }
+            if let wb { f.neutralTemperature = Float(wb.kelvin); f.neutralTint = Float(wb.tint) }
             img = f.outputImage ?? CIImage.empty()
         } else {
             var base: CIImage?
@@ -89,7 +104,12 @@ public struct MergeSource: @unchecked Sendable {
                 "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0), "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)])
             img = BaseCurve.inverse(clamped)
         }
-        return img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+        return Pipeline.turn(img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY)), turns)
+    }
+
+    /// Whether its own white balance is another than `wb` by more than the camera's rounding.
+    func differs(from wb: (kelvin: Double, tint: Double)) -> Bool {
+        isRAW && (abs(asShot.kelvin - wb.kelvin) > 5 || abs(asShot.tint - wb.tint) > 0.3)
     }
 }
 

@@ -55,17 +55,17 @@ public enum HDRMerge {
     static let analysisEdge: CGFloat = 1024
 
     public static func merge(_ sources: [MergeSource], options: HDRMergeOptions, maxDimension: CGFloat?,
-                             cancelled: () -> Bool = { false }) throws -> Result {
+                             whiteBalance: (kelvin: Double, tint: Double)? = nil, cancelled: () -> Bool = { false }) throws -> Result {
         guard sources.count >= 2 else { throw PhotoMergeError.needTwo }
         let size = sources[0].size
         for s in sources where abs(s.size.width - size.width) > 2 || abs(s.size.height - size.height) > 2 {
             throw PhotoMergeError.cantAlign("the photos aren't the same size (\(s.url.lastPathComponent)).")
         }
         var t = Date()
-        let images = sources.map { $0.linear(maxDimension: maxDimension) }
+        var images = sources.map { $0.linear(maxDimension: maxDimension) }
         let work = images[0].extent.size
         let aScale = min(1, analysisEdge / max(work.width, work.height))
-        let small = images.map { MergePixels(downscaled($0, aScale)) }
+        var small = images.map { MergePixels(downscaled($0, aScale)) }
         PhotoMerge.timing("hdr: load + analysis pictures", &t)
         if cancelled() { throw PhotoMergeError.cancelled }
 
@@ -76,6 +76,13 @@ public enum HDRMerge {
             ? sources.indices.sorted { evs[$0]! < evs[$1]! }
             : sources.indices.sorted { means[$0] < means[$1] }
         let ref = order[order.count / 2]
+        // one white balance for the whole bracket (the reference's): Auto White Balance changes it from
+        // shot to shot, and mixing them tinted the shadows and highlights differently
+        let wb = whiteBalance ?? sources[ref].asShot
+        for i in sources.indices where sources[i].differs(from: wb) {
+            images[i] = sources[i].linear(maxDimension: maxDimension, whiteBalance: wb)
+            small[i] = MergePixels(downscaled(images[i], aScale))
+        }
         var frames = sources.indices.map { i -> Frame in
             var g = 1.0
             if let e = evs[i], let r = evs[ref] { g = exp2(r - e) } else if means[i] > 0 { g = Double(means[ref] / means[i]) }

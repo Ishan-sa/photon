@@ -53,6 +53,7 @@ import SwiftUI
         urls = photos
         preview = nil; report = [:]; previewError = nil; autoProjection = nil
         self.kind = kind
+        model.flushSaves()
         refreshPreview()
     }
 
@@ -87,6 +88,7 @@ import SwiftUI
 
     private func start(_ kind: PhotoMergeKind, urls: [URL], hdr: HDRMergeOptions, pano: PanoMergeOptions) {
         running += 1
+        model?.flushSaves()             // the merge turns the photos as they're turned here
         lastError = nil
         model?.catalog.showToast("Merging \(kind.title)… (\(urls.count) photos)")
         Task.detached(priority: .userInitiated) {
