@@ -70,7 +70,7 @@ Status: **done** (fixed in this pass), **had** (Photon already did it), **left**
 | Survey: click picks the active photo, × deselects | had | **had** | — |
 | Compare: click a side to make it the active photo (keys rate it) | no click; Swap and Make Select buttons | **left**: Photon's Compare has no "active" photo apart from the Select; the buttons and ← → cover it | — |
 | White Balance selector (W) puts itself away after a click | stayed on | **done** | — |
-| Custom sort: drag thumbnails to reorder | no custom sort order | **done**: drag in the Grid or filmstrip (the selection moves together), View ▸ Sort becomes User Order, kept in `user-order.json` | `--lr-grid-drag a.jpg>c.jpg` (with `PHOTON_LIBRARY_DIR=<scratch>`), `LibraryUserOrderTests` |
+| Custom sort: drag thumbnails to reorder | no custom sort order | **done**: drag in the Grid or filmstrip: an insertion bar stands in the gap nearest the pointer (a cell's left half: before it, right half: after it; past a row's last cell: after it; below the grid / past the strip's end: the end), the drop lands there with the selection moving together in its order; from any sort View ▸ Sort becomes User Order (Lightroom switches to Custom Order on a drag), kept in `user-order.json` | `--lr-grid-drag a.jpg>c.jpg[:after]`, `--lr-filmstrip-drag …`, `--lr-drag-hold --snapshot out.png` (with `PHOTON_LIBRARY_DIR=<scratch>`), `LibraryDropSpotTests`, `LibraryUserOrderTests`; `photon_sort --move … --after …` |
 | Drag photos out to Finder / other apps | Lightroom can't either | n/a | — |
 
 ## Tone curve and the Targeted Adjustment Tool
