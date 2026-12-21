@@ -10,10 +10,8 @@ import SwiftUI
 final class DodgeBurnToolHandler: CanvasToolHandler {
     static let shared = DodgeBurnToolHandler()
 
-    static let dodgeBurnName = "Dodge & Burn"
-    static let spongeName = "Sponge"
-    /// The grey that Overlay leaves unchanged in Photon's compositor (measured in the tests).
-    static let neutralGrey = RGB(0.5, 0.5, 0.5)
+    static let dodgeBurnName = DodgeBurn.name
+    static let spongeName = DodgeBurn.spongeName
 
     private var active = false
 
@@ -64,50 +62,19 @@ final class DodgeBurnToolHandler: CanvasToolHandler {
     /// new one made above the active layer (part of the stroke's History step). Selects it.
     @discardableResult @MainActor static func prepareLayer(for tool: PSTool, doc: DocumentModel) -> UUID? {
         let sponge = tool == .sponge
-        if let l = doc.activeLayer, isOwnLayer(l, sponge: sponge) {
+        if let l = doc.activeLayer, DodgeBurn.isOwnLayer(l, sponge: sponge) {
             if sponge { doc.targetsMask = true }
             return l.id
         }
         let above = doc.activeLayerID
         var newID: UUID?
         doc.change(label: sponge ? "New Sponge Layer" : "New Dodge & Burn Layer") { d in
-            let l = sponge ? makeSponge(in: d) : makeDodgeBurn(in: d)
-            newID = DocumentLayerOps.insertNew(l, active: above, in: &d)
+            newID = DocumentLayerOps.insertNew(DodgeBurn.makeLayer(sponge: sponge, in: d), active: above, in: &d)
         }
         guard let newID else { return nil }
         doc.select([newID])
         doc.targetsMask = sponge
         return newID
-    }
-
-    @MainActor static func isOwnLayer(_ l: DocLayer, sponge: Bool) -> Bool {
-        if sponge {
-            if case .adjustment(.hueSaturation) = l.content, l.name.hasPrefix(spongeName), l.mask != nil { return true }
-            return false
-        }
-        if case .paint = l.content, l.name.hasPrefix(dodgeBurnName), l.blend == .overlay, l.locks.canPaint { return true }
-        return false
-    }
-
-    static func makeDodgeBurn(in d: PhotonDocument) -> DocLayer {
-        var l = DocumentLayerOps.makePixelLayer(in: d)
-        l.name = dodgeBurnName
-        l.blend = .overlay
-        if case .paint(var p) = l.content {
-            p.items.append(.fill(PaintFill(color: neutralGrey, area: DocumentSelection.all)))
-            l.content = .paint(p)
-        }
-        return l
-    }
-
-    static func makeSponge(in d: PhotonDocument) -> DocLayer {
-        var h = HueSaturation()
-        h.master.saturation = -100
-        var l = DocumentLayerOps.makeAdjustmentLayer(.hueSaturation, in: d)
-        l.content = .adjustment(.hueSaturation(h))
-        l.name = spongeName
-        l.mask = LayerMask(Mask(base: 0))                     // hidden until painted
-        return l
     }
 
     @MainActor static func installOptionsBar() {

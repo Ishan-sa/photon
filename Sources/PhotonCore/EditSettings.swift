@@ -213,9 +213,14 @@ public struct EditSettings: Codable, Equatable, Sendable {
         t.lens = lens
         t.effects = effects
         t.transform = transform
-        // Fill images belong to the photo they were made on, so Remove fills don't travel;
-        // a Retouch layer left with nothing on it is dropped.
-        t.layers = layers.compactMap { src in
+        // Fill images belong to the photo they were made on, so Remove fills don't travel, and the
+        // target keeps its own; its Clone and Heal strokes too, unless the source brings some.
+        // A Retouch layer left with nothing on it is dropped.
+        let strokesTravel = layers.contains { if case .retouch(let r) = $0.adjustment { !r.strokes.isEmpty } else { false } }
+        let own = target.layers.filter {
+            if case .retouch(let r) = $0.adjustment { !r.fills.isEmpty || (!strokesTravel && !r.strokes.isEmpty) } else { false }
+        }
+        t.layers = own + layers.compactMap { src in
             var l = src
             l.id = UUID()
             if case .retouch(var r) = l.adjustment {

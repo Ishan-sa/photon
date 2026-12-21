@@ -279,4 +279,35 @@ struct PatternLinkedTests {
         }
         return m
     }
+
+    /// Camera Raw on a smart object made of layers: its settings develop the flattened picture, keep
+    /// its transparency, and leave the layers inside as they are.
+    @Test func cameraRawSettingsDevelopASmartObjectMadeOfLayers() throws {
+        let pkg = DocumentPackage(directory: TestImages.dir().appendingPathComponent("cr-\(UUID().uuidString).photon"))
+        try pkg.ensureFolders()
+        var shape = DocLayer(.shape(ShapeGeometry.make(.rectangle(width: 20, height: 20, radii: [0, 0, 0, 0]), centre: CGPoint(x: 20, y: 20),
+                                                       fill: FillContent(.solid(RGB(0.5, 0.25, 0.25))), stroke: nil)))
+        shape.name = "Box"
+        var d = PhotonDocument(canvas: DocCanvas(width: 40, height: 40, colorSpace: .displayP3, bitDepth: 16), layers: [shape])
+        let id = try #require(try LinkedAssets.convertToSmartObject([shape.id], in: &d, package: pkg))
+        let r = DocumentRenderer(package: pkg)
+        func at(_ x: Int, _ y: Int) -> (Float, Float, Float, Float) {
+            let t = TestImages.pixels(r.render(d, scale: 1)), i = (y * t.w + x) * 4
+            return (t.p[i], t.p[i + 1], t.p[i + 2], t.p[i + 3])
+        }
+        let before = at(20, 20)
+        var e = EditSettings(); e.light.exposure = 1
+        let applied = d.applyCameraRaw(e, size: nil, to: id)
+        #expect(applied)
+        let after = at(20, 20)
+        #expect(after.0 > before.0 * 1.3 && after.3 == 1, "one stop brighter: \(before) \(after)")
+        #expect(at(3, 3).3 < 0.01, "still see-through outside the box")
+        e.light.exposure = 0; e.light.saturation = -100
+        d.applyCameraRaw(e, size: nil, to: id)
+        let grey = at(20, 20)
+        #expect(abs(grey.0 - grey.1) < 0.02)
+        d.applyCameraRaw(EditSettings(), size: nil, to: id)
+        let back = at(20, 20)
+        #expect(abs(back.0 - before.0) < 0.003 && abs(back.1 - before.1) < 0.003, "the default settings change nothing")
+    }
 }

@@ -105,8 +105,6 @@ final class ContentAwareToolHandler: CanvasToolHandler {
 
 /// Running the tools (also used by the harness).
 @MainActor enum ContentAwareActions {
-    static func format(_ doc: DocumentModel) -> DocPixelFormat { doc.document.canvas.pixelFormat }
-
     /// The selection, the canvas the tools see, and the layer they act above.
     static func inputs(_ doc: DocumentModel) -> (sel: Mask, document: PhotonDocument, renderer: DocumentRenderer, active: UUID?)? {
         guard let sel = doc.selection else { NSSound.beep(); DocumentSession.shared.alert = ContentAwareError.noSelection.localizedDescription; return nil }
@@ -116,26 +114,20 @@ final class ContentAwareToolHandler: CanvasToolHandler {
     static func patch(offset: CGPoint, doc: DocumentModel) {
         guard let (sel, d, renderer, active) = inputs(doc) else { return }
         let opts = ContentAwareUI.shared.patch
-        let fmt = format(doc)
         run("Patching…", doc: doc, label: "Patch Tool", compute: {
-            let comp = ContentAwareDocument.composite(d, upTo: active, renderer: renderer)
-            let grey = ContentAwareDocument.selectionImage(sel, doc: d, package: renderer.package)
-            return try ContentAwarePatchOp.run(composite: comp, selection: grey, canvas: d.size, offset: offset, options: opts, format: fmt)
+            try ContentAwareTools.patch(sel, offset: offset, options: opts, in: d, active: active, renderer: renderer)
         }, apply: { p, x in
-            try ContentAwareDocument.addRetouchPatch(p, engine: opts.contentAware ? "patch-content-aware" : "patch", active: active, in: &x, package: renderer.package)
+            try ContentAwareTools.addPatch(p, options: opts, active: active, in: &x, package: renderer.package)
         })
     }
 
     static func move(offset: CGPoint, doc: DocumentModel) {
         guard let (sel, d, renderer, active) = inputs(doc) else { return }
         let opts = ContentAwareUI.shared.move
-        let fmt = format(doc)
         run("Moving…", doc: doc, label: "Content-Aware Move", compute: {
-            let comp = ContentAwareDocument.composite(d, upTo: active, renderer: renderer)
-            let grey = ContentAwareDocument.selectionImage(sel, doc: d, package: renderer.package)
-            return try ContentAwareMoveOp.run(composite: comp, selection: grey, canvas: d.size, offset: offset, options: opts, format: fmt)
+            try ContentAwareTools.move(sel, offset: offset, options: opts, in: d, active: active, renderer: renderer)
         }, apply: { p, x in
-            try ContentAwareDocument.addPatchLayer(p, name: opts.mode == .move ? "Content-Aware Move" : "Content-Aware Extend", active: active, in: &x, renderer: renderer)
+            try ContentAwareTools.addMove(p, options: opts, active: active, in: &x, renderer: renderer)
         }, after: {
             // the selection follows the moved patch, as in Photoshop
             doc.moveSelection(dx: offset.x, dy: offset.y, label: "Move Selection")
@@ -146,13 +138,8 @@ final class ContentAwareToolHandler: CanvasToolHandler {
         let d = doc.document, renderer = doc.renderer, active = doc.activeLayerID
         let ui = ContentAwareUI.shared
         let (size, dark) = (ui.pupilSize, ui.darken)
-        let fmt = format(doc)
         run("Red Eye…", doc: doc, label: "Red Eye Tool", compute: {
-            let comp = ContentAwareDocument.composite(d, upTo: active, renderer: renderer)
-            guard let p = ContentAwareRedEye.run(composite: comp, canvas: d.size, point: point, pupilSize: size, darken: dark, format: fmt) else {
-                throw ContentAwareError.noRedEye
-            }
-            return p
+            try ContentAwareTools.redEye(at: point, pupilSize: size, darken: dark, in: d, active: active, renderer: renderer)
         }, apply: { p, x in
             try ContentAwareDocument.addRetouchPatch(p, engine: "red-eye", active: active, in: &x, package: renderer.package)
         })

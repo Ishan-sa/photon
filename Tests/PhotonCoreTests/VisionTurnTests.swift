@@ -55,3 +55,13 @@ struct VisionTurnTests {
         #expect(throws: (any Error).self) { try VisionTurn.perform([VNDetectFaceRectanglesRequest()], on: empty) }
     }
 }
+
+/// The Camera Raw window opens while the app is in Compose, whose panels are the document's. Asking
+/// for its panels the usual way gives nothing: the window was empty but for a histogram.
+@Test func cameraRawAsksForPhotosPanels() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let view = try String(contentsOf: root.appendingPathComponent("Sources/Photon/Photoshop/CameraRaw/CameraRawView.swift"), encoding: .utf8)
+    let asks = view.components(separatedBy: "PanelContent(id:").dropFirst()
+    #expect(asks.count >= 3)
+    for a in asks { #expect(a.prefix(80).contains("cameraRaw: true"), "PanelContent(id:\(a.prefix(60))") }
+}

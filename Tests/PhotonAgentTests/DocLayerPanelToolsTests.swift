@@ -73,4 +73,26 @@ import Testing
         }
         #expect(try read(url) == doc)
     }
+
+    /// Convert to Shape leaves a linked mask where it is on the canvas (the shape's box is smaller than the text's).
+    @Test func typeToShapeKeepsTheMaskInPlace() async throws {
+        let url = try await newDoc()
+        var doc = try read(url)
+        var run = TextRun("Photon"); run.size = 40
+        var l = DocLayer(.text(TextContent(runs: [run], transform: LayerTransform(x: 100, y: 50))), name: "Type")
+        l.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .path(.rectangle(CGRect(x: 0, y: 0.3, width: 1, height: 0.7))))]), linked: true)
+        doc.layers = [l]
+        try DocumentPackage(directory: url).write(doc)
+        func covered(_ d: PhotonDocument) throws -> CGRect {
+            let m = try #require(DocumentRenderer(package: DocumentPackage(directory: url)).maskImage(l.id, in: d, scale: 1))
+            return try #require(DocumentSelection.bounds(DocumentSelection.frozenSelection(m, into: DocumentPackage(directory: url)), canvas: d.size,
+                                                         rasters: DocumentSelection.rasters(DocumentPackage(directory: url))))
+        }
+        let before = try covered(doc)
+        _ = try await Sandbox.call("photon_doc_type", ["doc": .string(url.path), "layer": "Type", "action": "to-shape"])
+        let after = try read(url)
+        guard case .shape = try #require(after.layers.first).content else { Issue.record("not a shape"); return }
+        let now = try covered(after)
+        #expect(abs(now.minY - before.minY) < 2.5, "\(before) → \(now)")
+    }
 }

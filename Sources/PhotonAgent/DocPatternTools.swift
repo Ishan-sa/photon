@@ -42,8 +42,10 @@ enum DocPatternTools {
                           "layers": prop(["array", "string"], "The layers (id, name or #n).", ["items": ["type": "string"]])],
              required: ["doc", "layers"], positionals: ["doc", "layers"], aliases: ["layer": "layers"], run: smartObject),
         Tool(name: "photon_doc_linked", command: "doc linked",
-             summary: "Lists the document's linked and nested smart objects with their state (linked, modified, missing, embedded). update brings modified ones up to date from their files.",
-             properties: ["doc": DocTools.doc, "update": prop("boolean", "Update every smart object whose file changed.")],
+             summary: "Lists the document's linked and nested smart objects with their state (linked, modified, missing, embedded). update brings modified ones up to date from their files. A nested document's `contents` is a document of its own: change it with the photon_doc tools (Edit Contents), then update here. layer with to: Convert to Linked…, which writes an embedded one's file out and links to it.",
+             properties: ["doc": DocTools.doc, "update": prop("boolean", "Update every smart object whose file changed."),
+                          "layer": prop("string", "Convert to Linked: the embedded smart object (id, name or #n)."),
+                          "to": prop("string", "Convert to Linked: the file to write (a file already there is refused).")],
              required: ["doc"], positionals: ["doc"], aliases: [:], run: linked),
     ]
 
@@ -190,6 +192,18 @@ enum DocPatternTools {
     static func linked(_ a: Arguments) throws -> ToolOutput {
         var d = try DocOperations.open(a)
         var updated: [UUID] = []
+        if a.has("layer") || a.has("to") {
+            guard a.has("layer"), a.has("to") else { throw AgentError.badArgument("Convert to Linked needs the layer and “to”: the file to write.") }
+            let l = try DocOperations.resolve(d.doc, try a.string("layer")), url = Operations.path(try a.string("to"))
+            guard case .image(let i) = l.content else { throw AgentError.badArgument("“\(l.name)” isn't a smart object.") }
+            guard i.linkedPath == nil else { throw AgentError.badArgument("“\(l.name)” is linked already, to \(i.linkedPath ?? "").") }
+            let ext = d.package.assetURL(i.assetID).pathExtension
+            let dest = url.pathExtension.lowercased() == ext.lowercased() ? url : url.appendingPathExtension(ext)
+            guard !FileManager.default.fileExists(atPath: dest.path) else { throw AgentError.badArgument("\(dest.path) already exists; choose another name.") }
+            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            do { try LinkedAssets.convertToLinked(l.id, to: url, in: &d.doc, package: d.package) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            try DocOperations.save(d)
+        }
         if try a.bool("update") {
             updated = LinkedAssets.update(&d.doc, package: d.package)
             if !updated.isEmpty { try DocOperations.save(d) }
@@ -199,7 +213,7 @@ enum DocPatternTools {
             guard let s = states[r.layer.id], case .image(let i) = r.layer.content else { return nil }
             var o: [String: JSON] = ["id": .string(r.layer.id.uuidString), "name": .string(r.layer.name), "index": .number(Double(r.index)),
                                      "state": .string(s.rawValue), "document": .bool(LinkedAssets.holdsDocument(i))]
-            if let p = i.linkedPath { o["file"] = .string(p) }
+            if let p = i.linkedPath { o["file"] = .string(p) } else if LinkedAssets.holdsDocument(i) { o["contents"] = .string(LinkedAssets.url(i, package: d.package).path) }
             return .object(o)
         }
         return ToolOutput(.object(["doc": .string(d.url.path), "smartObjects": .array(rows),

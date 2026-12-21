@@ -53,6 +53,7 @@ import SwiftUI
         urls = photos
         preview = nil; report = [:]; previewError = nil; autoProjection = nil
         self.kind = kind
+        model.flushSaves()
         refreshPreview()
     }
 
@@ -87,6 +88,7 @@ import SwiftUI
 
     private func start(_ kind: PhotoMergeKind, urls: [URL], hdr: HDRMergeOptions, pano: PanoMergeOptions) {
         running += 1
+        model?.flushSaves()             // the merge turns the photos as they're turned here
         lastError = nil
         model?.catalog.showToast("Merging \(kind.title)… (\(urls.count) photos)")
         Task.detached(priority: .userInitiated) {
@@ -98,11 +100,11 @@ import SwiftUI
                 case .hdrPano: result = .success(try PhotoMerge.mergeHDRPano(urls, hdr: hdr, pano: pano))
                 }
             } catch { result = .failure(error) }
-            await MainActor.run { self.finished(kind, result) }
+            await MainActor.run { self.finished(kind, result, from: urls) }
         }
     }
 
-    private func finished(_ kind: PhotoMergeKind, _ result: Result<PhotoMerge.Output, Error>) {
+    private func finished(_ kind: PhotoMergeKind, _ result: Result<PhotoMerge.Output, Error>, from urls: [URL]) {
         running -= 1
         switch result {
         case .success(let out):
@@ -112,9 +114,11 @@ import SwiftUI
                       out.report.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))
             }
             guard let model else { return }
-            model.add([PhotoItem(master: out.url)])
+            // the photos it was made from may not be open any more: then it's in their folder
+            let shown = model.join([(PhotoItem(master: out.url), urls[0])])
             model.reloadLibraryMetadata()
-            model.catalog.showToast("\(kind.title) merge done: \(out.url.lastPathComponent)")
+            model.catalog.showToast("\(kind.title) merge done: \(out.url.lastPathComponent)"
+                                    + (shown ? "" : " in “\(out.url.deletingLastPathComponent().lastPathComponent)”"), seconds: shown ? 1.3 : 4)
         case .failure(let e):
             lastError = e.localizedDescription
             if ProcessInfo.processInfo.arguments.contains("--harness") { print("photo merge failed:", e.localizedDescription) }

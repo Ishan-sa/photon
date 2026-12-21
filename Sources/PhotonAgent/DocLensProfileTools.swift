@@ -97,7 +97,8 @@ enum DocLensProfileTools {
         let l = try DocOperations.resolve(d.doc, try a.string("layer"))
         let ctx = LensProfileContext.layer(l, in: d.doc, package: d.package)
         let lib = library(try a.optString("dir"))
-        let limit = max(try a.optInt("limit") ?? 25, 1)
+        let limit = try a.optInt("limit") ?? 25
+        guard (1...1000).contains(limit) else { throw AgentError.badArgument("“limit” is 1…1000.") }
         let installed = lib.index()
         let matches = lib.matches(for: ctx.shot, in: installed)
         var o: [String: JSON] = [

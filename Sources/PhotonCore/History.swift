@@ -8,7 +8,10 @@ public struct EditHistory: Equatable, Sendable {
     public struct Entry: Equatable, Sendable {
         public var settings: EditSettings
         public var label: String
-        public init(settings: EditSettings, label: String) { self.settings = settings; self.label = label }
+        /// When it was made, on the window's own count of changes (0: not counted): the steps a
+        /// Sync or Paste made on many photos share one, so they can be undone together.
+        public var stamp: Int
+        public init(settings: EditSettings, label: String, stamp: Int = 0) { self.settings = settings; self.label = label; self.stamp = stamp }
     }
 
     /// A row of the History panel.
@@ -39,23 +42,23 @@ public struct EditHistory: Equatable, Sendable {
     public var count: Int { undo.count + redo.count + 1 }
 
     /// Records a change from `before` to `after` (nothing when they're equal). Clears redo.
-    public mutating func record(from before: EditSettings, to after: EditSettings, label: String? = nil, presets: [Preset] = []) {
+    public mutating func record(from before: EditSettings, to after: EditSettings, label: String? = nil, presets: [Preset] = [], stamp: Int = 0) {
         guard before != after else { return }
-        undo.append(Entry(settings: before, label: label ?? HistoryLabel.describe(from: before, to: after, presets: presets)))
+        undo.append(Entry(settings: before, label: label ?? HistoryLabel.describe(from: before, to: after, presets: presets), stamp: stamp))
         redo = []
     }
 
     /// Steps back from `current`; returns the state to show, or nil when there's nothing to undo.
     public mutating func undo(from current: EditSettings) -> EditSettings? {
         guard let e = undo.popLast() else { return nil }
-        redo.append(Entry(settings: current, label: e.label))
+        redo.append(Entry(settings: current, label: e.label, stamp: e.stamp))
         return e.settings
     }
 
     /// Steps forward from `current`; returns the state to show, or nil when there's nothing to redo.
     public mutating func redo(from current: EditSettings) -> EditSettings? {
         guard let e = redo.popLast() else { return nil }
-        undo.append(Entry(settings: current, label: e.label))
+        undo.append(Entry(settings: current, label: e.label, stamp: e.stamp))
         return e.settings
     }
 
@@ -73,6 +76,9 @@ public struct EditHistory: Equatable, Sendable {
 
     /// Lightroom's Clear History Above This Step: forgets the steps after the current one.
     public mutating func dropRedo() { redo = [] }
+
+    /// Remove-fill images its steps use (kept while they can be gone back to).
+    public var fills: Set<String> { Set((undo + redo).flatMap { DocumentFactory.fills(of: $0.settings) }) }
 
     /// Every step, oldest first, given the photo's current settings.
     public func steps(current: EditSettings) -> [Step] {

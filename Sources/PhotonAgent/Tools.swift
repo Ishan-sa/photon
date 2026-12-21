@@ -26,7 +26,8 @@ public struct Tool: Sendable {
             throw AgentError.badArgument("\(name) has no “\(k)” argument (it takes \(properties.keys.sorted().joined(separator: ", "))).")
         }
         for k in required where !a.has(k) { throw AgentError.badArgument("\(name) needs “\(k)”.") }
-        return try await turn(a) { try await run(a) }
+        let out = try await turn(a) { try await run(a) }
+        return out.noting(ignored: a.unread)
     }
 }
 
@@ -56,9 +57,9 @@ Changes edit settings. `patch` is merged into the current settings (objects merg
 - Point Color: pointColor.swatches.<n>.hueShift, saturationShift, luminanceShift (±100), range (0–100); add swatches with add_color_swatch.
 - Color Grading (grading.* = colorGrading.*): shadows, midtones, highlights, global wheels with hue (0–360), saturation (0–100), luminance (±100), e.g. grading.shadows.hue; blending (0–100), balance (±100).
 - Calibration: shadowsTint, redHue, redSaturation, greenHue, greenSaturation, blueHue, blueSaturation (±100).
-- Lens: lensProfile (true/false, RAW only), defringe (true/false), distortion, vignetting (±100), vignettingMidpoint (0–100).
+- Lens: lensProfile (true/false, RAW only), defringe (true/false: Remove Chromatic Aberration), manual defringe purpleAmount and greenAmount (0–20) with the hues they take as purpleHueLow/purpleHueHigh (default 30–70) and greenHueLow/greenHueHigh (40–60) on 0–100 strips, redCyan and blueYellow (±100: resize the red or blue channel, for red, orange or blue edges that widen towards the corners), distortion, vignetting (±100), vignettingMidpoint (0–100).
 - Effects: vignette (amount) and vignetteRoundness (±100), vignetteMidpoint, vignetteFeather, vignetteHighlights, grain (amount), grainSize, grainRoughness (0–100).
-- Geometry: vertical, horizontal (±100), rotate (±10°), aspect (±50), scale (50–150), offsetX, offsetY (±30); crop x, y, w, h (0–1), ratio; quarterTurns.
+- Geometry: vertical, horizontal (±100), rotate (degrees clockwise; the slider runs ±10, straightening takes it to ±45), aspect (±50), scale (50–150), offsetX, offsetY (±30); crop x, y, w, h (0–1), ratio; quarterTurns.
 - Any dotted path, e.g. layers.0.opacity.
 Values out of range are refused before anything is saved.
 """
@@ -123,7 +124,8 @@ public enum Tools {
              required: ["photo"], positionals: ["photo"], aliases: ["at": "point"], run: Operations.autoWhiteBalance),
         Tool(name: "auto_tone", command: "auto-tone",
              summary: "Sets exposure, contrast, highlights, shadows, whites and blacks automatically (the Basic panel's Auto) and returns them. White balance, presence and colour stay as they are.",
-             properties: ["photo": photo], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.autoTone),
+             properties: ["photo": photo, "only": prop(["array", "string"], "Just some of them, e.g. [\"whites\", \"blacks\"] (Lightroom's ⇧-double-click on a slider's name).", ["items": ["type": "string"]])],
+             required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.autoTone),
         Tool(name: "histogram", command: "histogram",
              summary: "How the photo's tones are spread, to judge exposure and clipping: highlight and shadow clipping (percent of pixels at pure white or black in any channel; crushedShadows = near-black in all channels), luminance percentiles and means in display values 0–255, mean RGB (a colour cast shows as unequal means on neutral scenes) and 16 luminance buckets (percent of pixels, dark to bright).",
              properties: ["photo": photo, "view": prop("string", "edited (default) or original.", ["enum": ["edited", "original"]]),
@@ -231,10 +233,10 @@ public enum Tools {
                 "paths": prop(["array", "string"], "Photos and/or folders.", ["items": ["type": "string"]]),
                 "folder": prop("string", "A folder to export (same as listing it in paths)."),
                 "format": prop("string", "jpeg (default), heic, png or tiff."), "quality": prop("integer", "1–100 (default 90)."),
-                "long_edge": prop("integer", "Resize so the longest side is this many pixels."), "max_kb": prop("integer", "Keep each file under this size."),
+                "long_edge": prop("integer", "Resize so the longest side is this many pixels."),
                 "watermark": prop("string", "PNG to place in the corner."), "strip_location": prop("boolean", "Remove GPS data."),
                 "suffix": prop("string", "Added to file names."), "out": prop("string", "Destination folder."),
-             ], required: [], positionals: ["paths"], aliases: [:], run: Operations.export),
+             ].merging(ExportArguments.common) { x, _ in x }.merging(ExportArguments.watermark) { x, _ in x }, required: [], positionals: ["paths"], aliases: [:], run: Operations.export),
     ] + DocTools.all + DocStyleTools.all
         + DocFilterTools.all   // smart filters
         + DocLensProfileTools.all   // lens correction profiles
@@ -268,6 +270,7 @@ public enum Tools {
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
         + EnhanceTools.all      // Photo ▸ Enhance… (Denoise, Raw Details, Super Resolution)
+        + ParityTools.all       // what the app had and these didn't (docs/cli-parity.md)
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly

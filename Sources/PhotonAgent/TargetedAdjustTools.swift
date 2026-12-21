@@ -33,6 +33,7 @@ enum TargetedAdjustTools {
         let at = try point(a)
         guard (0...1).contains(at.x), (0...1).contains(at.y) else { throw AgentError.badArgument("“at” is fractions of the photo, 0–1.") }
         guard let amount = try a.optDouble("amount") else { throw AgentError.badArgument("Missing “amount”.") }
+        try Operations.checkRange("amount", amount, -200...200)
         let before = try ref.settings()
         let color = AutoWhiteBalance.sampleColor(try ref.source(), before, at: at)
         let target = kind.target(for: color, in: before)

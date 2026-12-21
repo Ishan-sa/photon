@@ -1,5 +1,4 @@
 import AppKit
-import CoreImage
 import PhotonCore
 
 /// Edit ▸ Cut / Copy / Copy Merged / Paste in Place / Paste Into, with pixels on the system
@@ -19,33 +18,9 @@ import PhotonCore
 
     /// The pixels a copy takes (nil: nothing to copy), and their bounds on the canvas.
     static func image(_ doc: DocumentModel, merged: Bool) -> (CGImage, CGRect)? {
-        let c = doc.document.canvas
-        let size = doc.document.size
-        let canvasRect = CGRect(origin: .zero, size: size)
-        let sel = doc.selection
-        let bounds = (sel.flatMap { DocumentSelection.bounds($0, canvas: size, rasters: doc.selectionRasters) } ?? canvasRect).integral
-            .intersection(canvasRect)
-        guard !bounds.isEmpty else { return nil }
-        var img: CIImage
-        if merged {
-            img = doc.renderer.render(doc.document, scale: 1)
-        } else {
-            guard let id = doc.activeLayerID else { return nil }
-            img = doc.renderer.render(doc.document, layers: [id], scale: 1)
-        }
-        let ext = CGRect(x: 0, y: 0, width: c.width, height: c.height)
-        if let sel {
-            let grey = DocumentSelection.image(sel, width: c.width, height: c.height, rasters: doc.selectionRasters)
-            img = img.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: grey])
-        }
-        img = img.cropped(to: ext)
-        // canvas top-left → Core Image's y-up
-        let ci = CGRect(x: bounds.minX, y: CGFloat(c.height) - bounds.maxY, width: bounds.width, height: bounds.height)
-        // a 16 Bits/Channel document copies 16-bit pixels (a 16-bit PNG on the pasteboard)
-        guard let cg = DocCanvasNSView.context.createCGImage(img.cropped(to: ci), from: ci, format: c.bitDepth == 16 ? .RGBA16 : .RGBA8,
-                                                             colorSpace: c.colorSpace.cgSpace)
-        else { return nil }
-        return (cg, bounds)
+        if !merged, doc.activeLayerID == nil { return nil }
+        return DocumentClipboard.pixels(doc.document, layer: merged ? nil : doc.activeLayerID, selection: doc.selection, renderer: doc.renderer)
+            .map { ($0.image, $0.rect) }
     }
 
     static func copy(_ doc: DocumentModel, merged: Bool) {

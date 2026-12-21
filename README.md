@@ -107,7 +107,7 @@ The window has four parts:
 - **Color Grading:** shadow, midtone, highlight and global wheels (drag for hue and saturation, a slider for luminance), with Blending and Balance.
 - **Calibration:** shadows tint and the red, green and blue primaries.
 - **Snapshots and History** (bottom of the panel): save named versions of a photo's settings, kept in its sidecar, and click any step in History to go back to it.
-- **Lens Corrections:** *Enable Profile Corrections* uses the camera's lens data for RAW files (on by default); *Remove Chromatic Aberration* removes colour fringes along edges; *Distortion* fixes barrel or pincushion, filling the frame automatically; *Vignetting* and *Midpoint* brighten or darken the lens's own corners.
+- **Lens Corrections:** *Enable Profile Corrections* uses the camera's lens data for RAW files (on by default); *Remove Chromatic Aberration* removes colour fringes along edges by itself. The Manual tab has the controls for doing it by hand: *Defringe* takes purple and green fringes away, each with an *Amount* (0–20) and a range of hues, and its eyedropper sets them from a click on the fringe; *Red / Cyan* and *Blue / Yellow* line the colours up again where fringes widen towards the corners. *Distortion* fixes barrel or pincushion, filling the frame automatically; *Vignetting* and *Midpoint* brighten or darken the lens's own corners.
 - **Effects:** *Post-Crop Vignetting* (Amount, Midpoint, Roundness, Feather, Highlights) shapes the final frame, and *Grain* (Amount, Size, Roughness) adds film-like grain that looks the same at 100% as in the export.
 
 ### Tools
@@ -349,10 +349,20 @@ The server describes each of its tools itself, so the client lists them once it'
 | `photon_enhance` | `enhance <photo> [--denoise 50] [--raw-details] [--super-resolution] [--stack] [--out file]` | Photo ▸ Enhance…: a denoised / Raw Details / 2× Super Resolution copy beside the photo (`-Enhanced-NR.dng` …), with its settings, stacked on request. Denoise 50 when nothing is named |
 | `photon_install_enhance_models` | `install-enhance-models [folder or .mlpackage] [--kind denoise\|super-resolution]` | Installs Enhance's converted Core ML models; without a path, says what's installed and how to get them |
 | `render_preview` | `render <photo> [--view edited\|original\|guides] [--long-edge 1024] [--proof p3 --gamut-warning] [--out file]` | An image of the result, so the agent can look at it, optionally soft-proofed |
-| `export` | `export <photos or folder>` | Full-quality export, same options as above |
+| `export` | `export <photos or folder>` | Full-quality export, same options as above. A file already there with the same name is kept and the new one numbered (`--existing rename`, the default; or `replace`, `skip`) |
 | `list_copies` / `create_copy` / `remove_copy` | `copies <photo>` / `create-copy <photo> [--from original]` / `remove-copy <photo.copy-N>` | Virtual copies; every tool takes a copy's id (`photo.jpg.copy-1`) as the photo |
 | `list_snapshots` / `create_snapshot` / `apply_snapshot` / `delete_snapshot` | `snapshots`, `create-snapshot <photo> [name]`, `apply-snapshot <photo> <name>`, `delete-snapshot` | Named versions of all settings, kept in the sidecar |
 | `reset` | `reset <photo>` | Remove all edits; a sidecar that holds snapshots stays, with default settings |
+| `sync_settings` | `sync-settings <from> <to…> [--group light …]` | Copy, Paste and Sync Settings: one photo's develop settings onto others, all or some groups |
+| `crop_photo` | `crop <photo> [4:5] [--rect x,y,w,h] [--swap] [--reset]` | Crop to a shape, a rectangle, or portrait ↔ landscape |
+| `auto_straighten` | `auto-straighten <photo> [--line x1,y1,x2,y2]` | Level the photo from its own edges, or from a line |
+| `retouch_photo` | `retouch <photo> --stroke '{"points": [[0.4,0.5]], "size": 0.03}' [--tool clone --source x,y]` | Healing Brush and Clone Stamp strokes on a Retouch layer |
+| `arrange_layer` | `arrange-layer <photo> <layer> up\|down\|top\|bottom\|duplicate\|duplicate-inverted` | Reorder or copy adjustment layers |
+| `update_snapshot` / `update_preset` | `update-snapshot <photo> <snapshot> [name] [--current-settings]` / `update-preset <preset> [name] [--from-photo p] [--export-to file]` | Rename or update a snapshot or preset; export a preset |
+| `photon_rate` / `photon_flag` / `photon_label` / `photon_keywords` | `rate`, `flag`, `label`, `keywords <photos…> <value>` | Stars, flags, colour labels and keywords; `list` filters by them |
+| `photon_stack` / `photon_quick_collection` / `photon_quick_collection_all` | `stack`, `quick-collection`, `quick-collection-all <folder> list\|save\|clear` | Stacks and the Quick Collection |
+| `photon_sort` / `photon_before` / `preset_group` | `sort <folder>`, `before <photo>`, `preset-group` | The folder's order, the Before state, preset folders |
+| `photon_trash_photos` | `trash-photos <photos…> [--confirm]` | Move photos to the Trash with everything that's theirs. Without `--confirm`, says what would go |
 | `reset_group` | `reset-group <photo> <group>` | Reset one Develop group (tone, presence, whiteBalance, hue, saturation, luminance, bwMix, sharpening, noiseReduction, vignette, grain, region), like Lightroom's ⌥-click on its label |
 | `targeted_adjust` | `target-adjust <photo> <kind> --at x,y --amount n` | Lightroom's Targeted Adjustment Tool: the tone curve region (toneCurve) or HSL / B&W Mix bands (hue, saturation, luminance, bwMix) of what's at that point move by `amount` |
 | `photon_collection` | `collection list\|create\|add\|remove\|rename\|duplicate\|move\|delete\|set-target\|show [name] [photos…] [--set S] [--kind set] [--to N]` | Lightroom's collections and collection sets, the same ones as the app's Collections panel (kept in the library folder's `collections.json`, never in photo folders). `set-target` makes B add to it (`quick` for the Quick Collection) |
@@ -437,9 +447,26 @@ Put `-` in front of a spec to subtract it.
 | `photon_doc_clip` | `doc clip <doc> <layer> [on\|off]` | Clipping mask (⌥⌘G): `on` clips to the layer below, `off` releases it and the clipped layers above it; toggles without a state |
 | `photon_doc_path` | `doc path <doc> list`, `doc path <doc> add <name> <path> [--replace]`, `doc path <doc> delete <name>` | The Paths panel: saved paths in canvas px (`work` is the Work Path), listed with bounds and SVG path data |
 | `photon_doc_arrange` | `doc move-layer <doc> <layer> --above <l> \| --below <l> \| --top \| --bottom \| --into <group>`, `doc arrange <doc> forward\|backward\|front\|back <layer>`, `doc group`, `doc ungroup`, `doc delete-layer`, `doc duplicate-layer` | Reorder (⌘] ⌘[ ⇧⌘] ⇧⌘[ too), group, ungroup, delete and duplicate, with the Layers panel's rules |
+| `photon_doc_selection` | `doc selection <doc> save <name> <specs…> [--modify feather=4 …] [--op add]`, `list`, `delete`, `work-path` | Selections, saved in the document: shapes, Magic Wand (`wand:x,y,32`), Quick Selection, `color:#hex`, `subject`, `sky`, a layer's pixels, painted with `brush:`… combined with `-` and `&`. Every `selection` argument and `doc mask selection:` take them, or `saved:<name>` |
+| `photon_doc_area` | `doc area <doc> <layer> copy-to-layer\|cut-to-layer\|clear\|mask-reveal\|mask-hide\|fill\|stroke\|bucket <specs…>` | What a selection does to a layer: ⌘J, ⇧⌘J, Delete, painting its mask, Fill, Stroke, Paint Bucket |
+| `photon_doc_refine_mask` | `doc refine-mask <doc> <layer> radius=10 … [--selection specs] [--output new-layer …] [--decontaminate 50]` | Select and Mask, with all its outputs |
+| `photon_doc_retouch` / `photon_doc_dodge_burn` | `doc retouch <doc> spot-healing\|healing\|clone\|remove\|red-eye <points>`, `doc dodge-burn <doc> dodge\|burn\|sponge <points>` | The healing tools and Remove, Dodge, Burn and Sponge, on layers of their own |
+| `photon_doc_patch` / `photon_doc_content_aware_move` / `photon_doc_content_aware_scale` / `photon_doc_content_aware_fill` | `doc patch`, `doc content-aware-move <doc> --selection s --by dx,dy`, `doc content-aware-scale <doc> <layer> --width-percent 70`, `doc content-aware-fill` | Patch, Content-Aware Move and Extend, Scale and Fill |
+| `photon_doc_crop` / `photon_doc_merge` / `photon_doc_auto` | `doc crop <doc> --rect x,y,w,h [--angle n]`, `doc merge <doc> down\|visible\|stamp\|flatten`, `doc auto <doc> tone\|contrast\|color` | Crop, Trim, Reveal All; the merges; Auto Tone, Contrast and Color |
+| `photon_doc_style` / `photon_doc_filter` / `photon_doc_liquify` / `photon_doc_lens_profiles` | `doc style`, `doc filter`, `doc liquify`, `doc lens-profiles` | Layer styles, smart filters, Liquify, lens profiles |
+| `photon_doc_warp` / `photon_doc_puppet_warp` | `doc warp`, `doc puppet-warp` | Warp, Warp Text, Split Warp, Puppet Warp |
+| `photon_doc_type` | `doc type <doc> <layer> style\|to-paragraph\|to-point\|work-path\|to-shape` | Style part of a text, and the Type menu's conversions |
+| `photon_doc_pixel_brush` / `photon_doc_move_pixels` / `photon_doc_fade` | `doc pixel-brush`, `doc move-pixels`, `doc fade` | Blur, Sharpen, Smudge and Mixer Brush; moving selected pixels; Edit ▸ Fade |
+| `photon_doc_copy` / `photon_doc_save_as` | `doc copy <doc> [to] [--layer l] [--selection s] [--into s]`, `doc save-as <doc> <out>` | Copy and paste pixels between documents, Paste Into; Save As |
+| `photon_doc_smart_object` / `photon_doc_place_linked` / `photon_doc_linked` / `photon_doc_relink` / `photon_doc_embed` | `doc smart-object`, `doc place-linked`, `doc linked`, `doc relink`, `doc embed` | Smart objects, nested and linked |
+| `photon_doc_library` / `photon_doc_patterns` / `photon_doc_shapes` / `photon_doc_define_shape` / `photon_doc_custom_shape` | `doc library style\|gradient\|pattern\|shape`, `doc patterns`, `doc shapes`, `doc define-shape`, `doc custom-shape` | Saved styles, gradients, patterns and shapes |
+| `photon_doc_link_layers` / `photon_doc_rasterize` / `photon_doc_blend_modes` | `doc link-layers`, `doc rasterize`, `doc blend-modes` | Linked layers, Layer ▸ Rasterize, the blend modes |
+| `photon_doc_artboard` / `photon_doc_slice` / `photon_doc_guides` / `photon_doc_save_for_web` | `doc artboard`, `doc slice`, `doc guides`, `doc save-for-web` | Artboards, slices, guides, Save for Web |
+| `photon_doc_mode` / `photon_doc_convert_profile` / `photon_doc_assign_profile` / `photon_doc_sample_color` | `doc mode`, `doc convert-profile`, `doc assign-profile`, `doc sample-color <doc> x,y` | Bit depth and profiles; the colour at a point |
+| `photon_doc_export_psd` / `photon_doc_import_psd` / `photon_doc_action` | `doc export-psd`, `doc import-psd`, `doc action` | Layered Photoshop files; Actions and batches |
 | `photon_doc_canvas` | `doc canvas-size <doc> --width --height [--anchor]`, `doc image-size <doc> --width \| --height \| --percent`, `doc rotate <doc> cw\|ccw\|180\|flip-h\|flip-v` | Canvas Size, Image Size and Image Rotation |
 | `photon_doc_render` | `doc render <doc> [--size 1024] [--out file]` | An image of the composite, to look at |
-| `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q]` | The flattened document at full size |
+| `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q] [--size n] [--max-kb n] [--color-profile displayP3] [--existing replace]` | The flattened document, as Export As does. A file already there is kept and the new one numbered |
 
 ```bash
 photon-cli doc new poster.photon --width 1080 --height 1350 --background "#101418"
@@ -464,6 +491,8 @@ Paths (for `doc path add`, `doc vector-mask` and `selection:` masks) are in canv
 - `path:<name>`: a saved path (`path:work` for the Work Path)
 
 Masks stay where they are on the canvas when they are linked or unlinked: a linked mask lives in the layer's own space and moves with it, an unlinked one stays put. A layer clipped to an adjustment or fill layer shows only where that layer's mask reveals.
+
+[docs/cli-parity.md](docs/cli-parity.md) lists every command of the app with its tool, and what is left out and why.
 
 AI masks (subject, sky, people…) are saved as recipes; the app works them out and freezes them when it opens the document.
 
@@ -496,11 +525,11 @@ How the pieces fit:
 Photon is young and hasn't had outside testers yet. What's known to be missing or rough:
 
 - **No signed release yet.** Build it from source; `scripts/release.sh` is ready for a Developer ID but hasn't been run.
-- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. There are no collections beyond the Quick Collection, no smart collections, and none of Lightroom's Map, Book, Slideshow, Print or Web modules or publish services.
+- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. Collections and smart collections point to photos by path, so one moved or renamed in the Finder drops out of them. There's none of Lightroom's Map, Book, Slideshow, Print or Web modules or publish services.
 - **Compose is RGB only** (8 or 16 bits/channel, in sRGB, Display P3, Adobe RGB or ProPhoto RGB). CMYK, Lab, Grayscale and Indexed documents, 3D, video and timelines aren't there, and PSB, CMYK and Lab files open flattened. The Perspective Crop tool is missing.
 - **RAW support is Apple's.** RAW files decode with macOS's own RAW engine, so a camera works if macOS supports it. Photon ships no lens profiles: Compose's Lens Correction reads Adobe `.lcp` profiles only where Camera Raw or Lens Profile Creator already installed them.
 - **Shortcuts follow Adobe's Mac defaults** and can't be changed yet (Compose's Edit ▸ Keyboard Shortcuts… lists them); the audits above list the few rows marked not applicable.
-- **Large libraries are not yet measured.** Speed and memory on very large folders and very large files haven't been profiled.
+- **Very large folders:** measured up to 5,000 photos and 100 MP files ([docs/performance.md](docs/performance.md), with what's still slow).
 - **Cloud engines change often.** Model ids are editable in Settings because providers rename them; a provider that changes its API will need an update.
 
 ## Contributing

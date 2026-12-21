@@ -102,15 +102,20 @@ public final class HDRSource: @unchecked Sendable {
         if hasTransparency { img = img.settingAlphaOne(in: ext) }
         let wb = light.effectiveWhiteBalance(asShotKelvin: info.asShotKelvin, asShotTint: info.asShotTint)
         if abs(wb.kelvin - info.asShotKelvin) > 0.5 || abs(wb.tint - info.asShotTint) > 0.05 {
-            let f = CIFilter.temperatureAndTint()
-            f.inputImage = img
-            f.neutral = CIVector(x: 6500, y: 0)
-            f.targetNeutral = CIVector(x: 6500 * info.asShotKelvin / max(wb.kelvin, 1000), y: -(wb.tint - info.asShotTint) / 1.5)
-            img = f.outputImage!.cropped(to: ext)
+            img = Self.balanced(img, from: (info.asShotKelvin, info.asShotTint), to: wb)
         }
         let gain = Float(exp2(baselineExposure + light.exposure))
         let hi = Float(max(0, -light.highlights / 100))
         return Self.kernel.apply(extent: ext, arguments: [img, gain, hi]) ?? img
+    }
+
+    /// A linear picture balanced for `a` as it is balanced for `b` (Kelvin and tint, a RAW's).
+    static func balanced(_ img: CIImage, from a: (kelvin: Double, tint: Double), to b: (kelvin: Double, tint: Double)) -> CIImage {
+        let f = CIFilter.temperatureAndTint()
+        f.inputImage = img
+        f.neutral = CIVector(x: 6500, y: 0)
+        f.targetNeutral = CIVector(x: 6500 * a.kelvin / max(b.kelvin, 1000), y: -(b.tint - a.tint) / 1.5)
+        return f.outputImage!.cropped(to: img.extent)
     }
 
     /// The Exposure slider's range for a merged file (Lightroom: ±10 for HDR DNGs).

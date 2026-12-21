@@ -137,13 +137,34 @@ public enum AgentError: Error, LocalizedError, Equatable {
     }
 }
 
-/// Typed reading of a tool's arguments object.
+/// Typed reading of a tool's arguments object. It remembers which arguments were looked at, so a
+/// call can say which ones did nothing (`Tool.call`).
 public struct Arguments: Sendable {
-    public let raw: [String: JSON]
+    public struct Raw: Sendable {
+        fileprivate let values: [String: JSON]
+        fileprivate final class Reads: @unchecked Sendable {
+            private let lock = NSLock()
+            private var keys: Set<String> = []
+            func note(_ k: some Sequence<String>) { lock.withLock { keys.formUnion(k) } }
+            var all: Set<String> { lock.withLock { keys } }
+        }
+        fileprivate let reads = Reads()
+
+        public subscript(_ k: String) -> JSON? { reads.note([k]); return values[k] }
+        /// The argument names given (looking at them isn't reading the arguments).
+        public var keys: [String] { Array(values.keys) }
+        /// Every argument, for a tool that hands them on.
+        public var all: [String: JSON] { reads.note(values.keys); return values }
+    }
+
+    public let raw: Raw
+    /// Arguments given that nothing has read.
+    var unread: [String] { raw.values.filter { !$0.value.isNull && !raw.reads.all.contains($0.key) }.keys.sorted() }
+
     public init(_ json: JSON) throws {
         switch json {
-        case .object(let o): raw = o
-        case .null: raw = [:]
+        case .object(let o): raw = Raw(values: o)
+        case .null: raw = Raw(values: [:])
         default: throw AgentError.badArgument("Arguments must be a JSON object.")
         }
     }
@@ -157,14 +178,20 @@ public struct Arguments: Sendable {
     public func optString(_ k: String) throws -> String? {
         guard let v = raw[k], !v.isNull else { return nil }
         if let s = v.string { return s }
-        if let n = v.number { return n == n.rounded() ? String(Int(n)) : String(n) }
+        if let n = v.number { return n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n) }
+        // [200, 200, 260, 200] where “200,200,260,200” is expected
+        if let a = v.array, !a.isEmpty, a.allSatisfy({ $0.number != nil }) { return a.compactMap(\.number).map { $0 == $0.rounded() && abs($0) < 1e15 ? String(Int($0)) : String($0) }.joined(separator: ",") }
         throw AgentError.badArgument("“\(k)” must be a string.")
     }
     public func optDouble(_ k: String) throws -> Double? {
         guard let v = raw[k], !v.isNull else { return nil }
-        if let n = v.number { return n }
-        if let s = v.string, let n = Double(s) { return n }
+        if let n = v.number ?? v.string.flatMap(Double.init) { return try Self.usable(n, k) }
         throw AgentError.badArgument("“\(k)” must be a number.")
+    }
+    /// Not nan, not infinite, not so large that turning it into pixels would overflow.
+    static func usable(_ n: Double, _ k: String) throws -> Double {
+        guard n.isFinite, abs(n) <= 1e9 else { throw AgentError.badArgument("“\(k)”: \(n) is out of range.") }
+        return n
     }
     public func optInt(_ k: String) throws -> Int? {
         guard let d = try optDouble(k) else { return nil }
@@ -181,7 +208,7 @@ public struct Arguments: Sendable {
     public func numbers(_ v: JSON, _ k: String) throws -> [Double] {
         if let a = v.array {
             return try a.flatMap { j -> [Double] in
-                if let n = j.number { return [n] }
+                if let n = j.number { return [try Self.usable(n, k)] }
                 if j.string != nil { return try numbers(j, k) }   // ["0.5,0.5"] from the command line
                 throw AgentError.badArgument("“\(k)” must hold numbers.")
             }
@@ -190,7 +217,7 @@ public struct Arguments: Sendable {
             let parts = s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
             return try parts.map { p in
                 guard let n = Double(p) else { throw AgentError.badArgument("“\(k)”: “\(p)” is not a number.") }
-                return n
+                return try Self.usable(n, k)
             }
         }
         throw AgentError.badArgument("“\(k)” must be a list of numbers.")

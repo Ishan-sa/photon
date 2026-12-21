@@ -172,6 +172,11 @@ public enum PhotoScanner {
                 items += items.flatMap { item in (copies[item.master.lastPathComponent] ?? []).map { item.virtualCopy($0) } }
             }
         }
+        return inOrder(items)
+    }
+
+    /// Photos as a folder lists them: by name, each one's virtual copies after it.
+    public static func inOrder(_ items: [PhotoItem]) -> [PhotoItem] {
         // the names and paths worked out once, not in every comparison
         let keyed = items.map { (item: $0, name: $0.master.lastPathComponent, path: $0.master.path) }
         return keyed.sorted {
@@ -184,6 +189,28 @@ public enum PhotoScanner {
 }
 
 extension PhotoScanner {
+    /// Every file that goes with a photo when it's moved to the Trash, the photo first: its JPEG
+    /// partner, its edits and its virtual copies', its Remove fills, and its `.xmp` (and .thm,
+    /// .wav), unless another photo of that name stays and they're its too. Left behind, they would
+    /// be taken up by the next photo of the same name (cameras start their numbers over).
+    public static func files(of item: PhotoItem) -> [URL] {
+        let dir = item.master.deletingLastPathComponent(), fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+        var out = [item.master] + [item.companion].compactMap { $0 }
+        for v in [item.master] + VirtualCopy.indices(of: item.master, in: names).map({ VirtualCopy.id(for: item.master, index: $0) }) {
+            out += [Sidecar.url(for: v), Sidecar.legacyURL(for: v)]
+        }
+        out.append(FillStore.folder(for: item.master))
+        let stem = item.displayName.lowercased(), going = Set([item.master, item.companion].compactMap { $0?.lastPathComponent })
+        let shared = names.contains { n in
+            let ext = (n as NSString).pathExtension.lowercased()
+            return !going.contains(n) && !n.hasPrefix(".") && (n as NSString).deletingPathExtension.lowercased() == stem
+                && (rasterExtensions.contains(ext) || rawExtensions.contains(ext))
+        }
+        if !shared { out += PhotoImporter.sidecars(of: item.master, in: names) }
+        return out.filter { fm.fileExists(atPath: $0.path) }
+    }
+
     /// The Photoshop-mode documents (`.photon` packages with a document.json) in `folder`, by name.
     public static func documents(in folder: URL) -> [URL] {
         let fm = FileManager.default

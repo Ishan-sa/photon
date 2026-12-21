@@ -1,0 +1,218 @@
+# What the app does, and the tool that does it
+
+Every command of the app that changes or reports on a photo, the library or a document, and the `photon-cli` / MCP tool for it. The CLI and the MCP server come from one table (`Tools.all`), so a tool here is in both.
+
+`CommandParityTests` reads this file. It collects the titles of the buttons and menu items in the app's code, the ids of Compose's shortcut and canvas-menu commands, and its tools, and fails when one isn't in the first column below, when a tool named in the second column doesn't exist, or when a row without a tool gives no reason. So a new command needs a tool, or a row under *Left out* saying why not. Names are separated by ` · `; `%` stands for a part that varies; ids (`edit.copy`) and tools (`tool:patch`) are written as in the code. A row covers every command of that name in its mode.
+
+What the check can't see: sliders and pickers (Develop's are all keys of `set_settings`, adjustments' are `params` in `list_layer_kinds`), a command whose title is made at run time, and whether a tool does all its command does.
+
+## Compose
+
+### File
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| `file.new` | `photon_doc_new` | Presets, artboards, profile and bit depth too |
+| `file.saveAs` · Save As… | `photon_doc_save_as` | |
+| `file.saveCopyPSD` | `photon_doc_export_psd` | `photon_doc_import_psd` opens one |
+| `file.exportAs` · Export As… · Quick Export as PNG | `photon_doc_export` | Size, quality, file size limit, sRGB or Display P3 |
+| `file.saveForWeb` · Save… | `photon_doc_save_for_web` | `dry_run` gives the sizes the dialog shows |
+| Artboards to Files… · Run | `photon_doc_artboard` | `export` |
+| Place Embedded… | `photon_doc_add_layer` | `image` |
+| Place Linked… | `photon_doc_place_linked` | |
+| Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
+| Insert Stop… · Delete Action · Delete Step · Duplicate · Rename… · Move Up · Move Down · Reset Actions | `photon_doc_action` | `show`, then `save` the changed steps, or `delete` |
+
+### Edit
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| `edit.copy` · Copy · `edit.copyMerged` · `edit.paste` · Paste · `edit.pasteInPlace` · `edit.pasteInto` | `photon_doc_copy` | One step, between documents or in one; the clipboard isn't touched |
+| `edit.cut` · Cut | `photon_doc_copy` `photon_doc_area` | Copy, then `clear` |
+| `edit.fill` · `edit.fillForeground` · `edit.fillBackground` · `edit.fillForegroundPreserve` · `edit.fillBackgroundPreserve` | `photon_doc_area` | `fill`, `preserve_transparency`; `photon_doc_paint` `fill` on a pixel layer |
+| Stroke… · `selection.stroke` | `photon_doc_area` | `stroke` |
+| `edit.fade` | `photon_doc_fade` | |
+| Content-Aware Fill… · `selection.contentAwareFill` | `photon_doc_content_aware_fill` | |
+| `edit.contentAwareScale` | `photon_doc_content_aware_scale` | |
+| Puppet Warp · `edit.puppetWarp` | `photon_doc_puppet_warp` | |
+| Define Pattern… | `photon_doc_patterns` | `define` |
+| Define Custom Shape… | `photon_doc_define_shape` | |
+| `edit.freeTransform` · `transform.free` · `transform.scale` · `transform.rotate` | `photon_doc_set` | `transform.x`, `.scaleX`, `.rotation`… |
+| `transform.skew` · `transform.distort` · `transform.perspective` · Rotate 180° · Rotate 90° Clockwise · Rotate 90° Counter Clockwise · Flip Horizontal · Flip Vertical · `transform.rotate180` · `transform.rotateCW` · `transform.rotateCCW` · `transform.flipH` · `transform.flipV` | `photon_doc_transform` | |
+| Warp · `transform.warp` · `transform.splitHorizontal` · `transform.splitVertical` · `transform.splitCrosswise` · `transform.removeWarpSplit` · Default · 3 x 3 · 4 x 4 · 5 x 5 · Custom… · Warp Text… · `type.warp` | `photon_doc_warp` | |
+| Assign Profile… | `photon_doc_assign_profile` | |
+| Convert to Profile… | `photon_doc_convert_profile` | |
+
+### Image
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| `image.levels` · `image.curves` · `image.hueSaturation` · `image.colorBalance` · `image.blackWhite` · `image.invert` · `image.desaturate` | `photon_doc_add_layer` | `adjustment` with `above` and `clipped` (Desaturate: hueSaturation, saturation −100) |
+| `image.autoTone` · `image.autoContrast` · `image.autoColor` | `photon_doc_auto` | |
+| `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | |
+| Crop · Trim… · Reveal All | `photon_doc_crop` | Reveal All of a layer mask is `photon_doc_mask` `reveal` |
+| `tool:crop` | `photon_doc_crop` | |
+
+### Layer
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| `layer.new` · `layer.newDialog` · Solid Color… · Gradient… · Pattern… · Pattern Fill… | `photon_doc_add_layer` | |
+| `layer.viaCopy` · `layer.viaCut` | `photon_doc_area` | `copy-to-layer`, `cut-to-layer` |
+| Layer from Background… · Convert to Layer | `photon_doc_set` | `isBackground=false` |
+| Duplicate Layer · Duplicate Layer… · Duplicate Layers · Delete Layer · Delete Layers · Delete · `layer.group` · Group from Layers · Group from Layers… · `layer.ungroup` · Ungroup Layers · `layer.front` · `layer.forward` · `layer.backward` · `layer.back` | `photon_doc_arrange` | |
+| `layer.hide` · `layer.lock` · `layer.lockTransparency` · `layer.blendNext` · `layer.blendPrevious` · Pass Through · Reset · Use Foreground Color | `photon_doc_set` | |
+| `layer.clip` · Create Clipping Mask · Release Clipping Mask | `photon_doc_clip` | |
+| `layer.merge` · Merge Down · `layer.mergeVisible` · Merge Visible · `layer.stampVisible` · Flatten Image | `photon_doc_merge` | |
+| Link Layers · Unlink Layers · Select Linked Layers | `photon_doc_link_layers` | |
+| Hide All · Reveal Selection · Hide Selection · Add Mask · Apply · Apply Layer Mask · Disable · Enable · Disable Layer Mask · Enable Layer Mask · Link · Unlink · Invert · Delete Layer Mask · Subject · Sky · Background · People · Luminance Range | `photon_doc_mask` | `selection:` takes any selection, `selection:saved:<name>` too |
+| Current Path · Disable Vector Mask · Enable Vector Mask · Delete Vector Mask · Make Vector Mask · `path.vectorMask` | `photon_doc_vector_mask` | |
+| Rasterize · Rasterize Layer · Rasterize Layer Style · Rasterize Vector Mask · Rasterize Type Layer · `type.rasterize` | `photon_doc_rasterize` | |
+| Blending Options… · Clear Layer Style · Copy Layer Style · Paste Layer Style · Create Layers · Global Light… · Hide All Effects · Show All Effects · Reset to Default | `photon_doc_style` | Copy and Paste are `copy-to`; the eyes are `enabled` |
+| New Style… · Rename Style… · Delete Style · New · Delete Gradient · Rename Pattern… · Delete Pattern · Delete Shape | `photon_doc_library` | |
+| Convert to Smart Object · Convert for Smart Filters · Convert for Smart Filters (Already a Smart Object) | `photon_doc_smart_object` | `doc filter` takes pixel, text and shape layers without it |
+| Embed Linked | `photon_doc_embed` | |
+| Relink to File… | `photon_doc_relink` | |
+| Convert to Linked… · Update Modified Content · Edit Contents | `photon_doc_linked` | Edit Contents: a nested document's `contents` opens with the same tools |
+| Snap to Origin | `photon_doc_set` | A new `pattern=` starts at the origin |
+
+### Type
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| Convert to Paragraph Text · Convert to Point Text · `type.toggleParagraph` · Create Work Path · `type.workPath` · Convert to Shape · `type.convertToShape` | `photon_doc_type` | `style` sets the characters of part of a text |
+| `type.fauxBold` · `type.fauxItalic` · `type.horizontal` · `type.vertical` | `photon_doc_set` | `text.fauxBold`, `text.orientation`, `text.antiAlias`… |
+
+### Select
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| `select.all` · All · `select.inverse` · `select.feather` · Border… · Smooth… · Expand… · Contract… · `select.transformSelection` · Transform Selection · Color Range… · `selection.colorRange` · Save Selection… · `selection.save` · Load Selection… · `selection.load` · Select Pixels · Add % To Selection · Subtract % From Selection · Intersect % With Selection · Make Selection · `path.makeSelection` | `photon_doc_selection` | A selection is a list of specs (shapes, `subject`, `sky`, `wand:`, `color:`, `layer:`…) or a saved one |
+| Edit in Quick Mask Mode · Exit Quick Mask | `photon_doc_selection` | `brush:` paints a selection |
+| `select.selectAndMask` · Select and Mask… | `photon_doc_refine_mask` | Every output; the Refine Edge Brush is left out (below) |
+| `selection.makeWorkPath` | `photon_doc_selection` | `work-path` |
+
+### Filter
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| `filter.cameraRaw` · Edit in Camera Raw… | `photon_doc_set` | `develop.<setting>` on image layers |
+| `filter.lensCorrection` · Load Profile… | `photon_doc_filter` `photon_doc_lens_profiles` | |
+| `filter.liquify` · Load Mesh… · Load Last Mesh · Save Mesh… · Mask All · Invert All · Reconstruct… · Restore All | `photon_doc_liquify` | |
+| Last Filter · `filter.last` · Edit Smart Filter… · Edit Smart Filter Blending Options… · Delete Smart Filter · Disable Smart Filter · Enable Smart Filter · Disable Smart Filters · Enable Smart Filters · Clear Smart Filters · Add Filter Mask · Delete Filter Mask · Disable Filter Mask · Enable Filter Mask · Invert Filter Mask | `photon_doc_filter` | |
+
+### Paths, guides, artboards, slices
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| Save Path… · Duplicate Path · Delete Path · `path.delete` · Fill Path · `path.fill` · Stroke Path · `path.stroke` · `path.deleteAnchor` · `path.addAnchor` | `photon_doc_path` | Points are edited as path data: `list <name>`, then `add` with `replace` |
+| New Guide… · Clear Guides | `photon_doc_guides` | |
+| Artboard… · Artboard from Group… · Artboard from Layers… | `photon_doc_artboard` | |
+| Clear Slices · `slice.delete` · `slice.options` · `slice.promote` · `slice.combine` · `slice.divide` · `slice.front` · `slice.forward` · `slice.backward` · `slice.back` | `photon_doc_slice` | |
+
+### Tools
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| `tool:move` | `photon_doc_set` `photon_doc_move_pixels` | A layer, or selected pixels |
+| `tool:artboard` | `photon_doc_artboard` | |
+| `tool:rectMarquee` · `tool:ellipseMarquee` · `tool:singleRowMarquee` · `tool:singleColumnMarquee` · `tool:lasso` · `tool:polygonLasso` · `tool:objectSelection` · `tool:quickSelection` · `tool:magicWand` | `photon_doc_selection` | |
+| `tool:slice` · `tool:sliceSelect` | `photon_doc_slice` | |
+| `tool:eyedropper` · `tool:colorSampler` · Eyedropper Color | `photon_doc_sample_color` | |
+| `tool:spotHealing` · `tool:healing` · `tool:remove` · `tool:cloneStamp` · `tool:redEye` | `photon_doc_retouch` | |
+| `tool:patch` | `photon_doc_patch` | |
+| `tool:contentAwareMove` | `photon_doc_content_aware_move` | |
+| `tool:brush` · `tool:pencil` · `tool:eraser` · `tool:gradient` · `layer.blendExtra` | `photon_doc_paint` | On a mask: `photon_doc_area` `mask-reveal` / `mask-hide` with a `brush:` selection |
+| `tool:paintBucket` | `photon_doc_area` | `bucket` |
+| `tool:blur` · `tool:sharpen` · `tool:smudge` · `tool:mixerBrush` · Clean Brush · Load Brush | `photon_doc_pixel_brush` | |
+| `tool:dodge` · `tool:burn` · `tool:sponge` | `photon_doc_dodge_burn` | |
+| `tool:pen` · `tool:freeformPen` · `tool:addAnchor` · `tool:deleteAnchor` · `tool:convertPoint` · `tool:pathSelection` · `tool:directSelection` | `photon_doc_path` | Whole paths as SVG data |
+| `tool:type` · `tool:verticalType` | `photon_doc_add_layer` `photon_doc_set` | |
+| `tool:rectangle` · `tool:ellipse` · `tool:polygon` · `tool:line` · `tool:triangle` | `photon_doc_add_layer` | |
+| `tool:customShape` | `photon_doc_custom_shape` | |
+
+### Left out
+
+| App | Tool | Why |
+| --- | --- | --- |
+| `file.open` · `file.openAs` · `file.close` · `file.closeAll` · Open · Close · Close Others | — | Windows and tabs: every tool names the document's file |
+| `file.save` · Save | — | Every tool saves what it changes |
+| `file.print` | — | Needs the print dialog and a printer; export instead |
+| `edit.undo` · `edit.redo` · Undo · Redo · Undo % · Redo % · `edit.toggleLastState` · New Snapshot · Rename Snapshot… · Delete Snapshot · New Document · Set History Brush Source · `tool:historyBrush` | — | History lives in the open window. An agent's change is one undo step there; `photon_doc_save_as` keeps a version |
+| `edit.transformAgain` | — | Repeats the last transform made on screen: give the same values again |
+| `select.deselect` · `select.reselect` · Clear Selection | — | There's no current selection to drop: each command names its own |
+| `layer.selectAll` · `layer.selectNext` · `layer.selectPrevious` · `layer.addNext` · `layer.addPrevious` · `layer.selectTop` · `layer.selectBottom` · `mask.target` · `mask.targetComposite` · `path.freeTransform` | — | What's highlighted in the panel: each command names its layer |
+| `tool:magneticLasso` | — | Follows a hand-drawn line; `quick:`, `object:` and `polygon:` select the same things |
+| `filter.vanishingPoint` | — | Not in the app either: the item is there for Photoshop's menu, off |
+| `crop.reset` | — | Drops a crop box being drawn |
+| `edit.preferences` · `edit.keyboardShortcuts` · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · `view.lockGuides` · Reset View Rotation · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
+| `view.proofColors` · `view.gamutWarning` | — | Compose's proof is on screen only; for a photo, `render_preview` and `histogram` take `proof` |
+| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Character Panel · Paragraph Panel · `paint.previousPreset` · `paint.nextPreset` · Add to Swatches · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
+| Reveal in Finder · Show in Finder | — | Tools return the path |
+| Browse… · Choose… · Create · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
+
+## Photos
+
+### Library
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| Open Folder… · Open Photo… · Find… · Enable Filters · ✓ Enable Filters · Clear Filter · Any Flag · Any Label · Any Rating · All Kinds · Picks Only · Picks and Unflagged · Rating % · Unrated · Unrated Only · Rejected · Flagged · Unflagged | `list_photos` | The filters are arguments |
+| Import Photos… · Import… | `photon_import` | |
+| Export… · Export Picks… · Export with Previous · Export % Photo% · Replace Them | `export` | Picks: `list_photos` with `flag` first |
+| Remove Photo… · Remove Photos… | `photon_trash_photos` | Move to Trash. Remove from View only changes the window |
+| Toggle Flagged Status · Increase Flag Status · Decrease Flag Status | `photon_flag` | |
+| None · Increase Rating · Decrease Rating | `photon_rate` `photon_label` | |
+| Add Keywords… · Edit Keywords… | `photon_keywords` | |
+| Group into Stack · Unstack · Collapse / Expand Stack | `photon_stack` | |
+| Add to Quick Collection · Remove from Quick Collection | `photon_quick_collection` | |
+| Save Quick Collection… · Clear Quick Collection · Show Quick Collection | `photon_quick_collection_all` | |
+| Create Collection… · Create Collection Set… · New Collection… · New Collection Set… · Rename · Duplicate Collection · Delete · Add to Target Collection “ · Remove from Target Collection “ · Remove from Collection · Set Quick Collection as Target · Show Photos in Collection | `photon_collection` | |
+| Create Smart Collection… · New Smart Collection… · Edit Smart Collection… · Export Smart Collection Settings… · Import Smart Collection Settings… | `photon_smart_collection` | |
+| Ascending · Descending | `photon_sort` | |
+| Create Virtual Copy | `create_copy` | `list_copies`, `remove_copy` |
+| HDR… · Panorama… · HDR Panorama… · Merge | `photon_photo_merge` | |
+| Enhance… · Enhance | `photon_enhance` | |
+| Edit in Compose | `photon_doc_new` | `from` |
+
+### Develop
+
+| App | Tool | Notes |
+| --- | --- | --- |
+| Copy Settings · Copy Settings… · Copy · Paste Settings · Paste Settings from Previous · Sync Settings · Sync Settings… · Synchronize | `sync_settings` | One step; `groups` for some of them |
+| Auto Tone · Auto Settings · Auto | `auto_tone` | |
+| Auto White Balance · White Balance Selector | `auto_white_balance` | |
+| Convert to Black & White · Convert to Color | `set_settings` | `monochrome` |
+| Reset · Reset All Edits · Reset All | `reset` `reset_group` | |
+| Rotate Left · Rotate Right · Rotate Left (CCW) · Rotate Right (CW) | `rotate` | |
+| Guided Upright · Straighten with Guides · Straighten | `straighten` | |
+| Auto Straighten | `auto_straighten` | |
+| Crop Overlay | `crop_photo` | |
+| Tone Curve · Hue · Saturation · Luminance · Black & White Mix | `targeted_adjust` | |
+| Delete Control Point · Flatten Curve | `set_settings` | `curve` |
+| Delete Swatch | `remove_color_swatch` | `add_color_swatch` |
+| Remove Tool · Remove | `remove_object` | |
+| Clone Stamp · Healing Brush | `retouch_photo` | |
+| Undo Last Stroke · Clear | `remove_layer` | A Retouch layer's strokes go with it |
+| Delete Layer · Delete… | `remove_layer` `delete_preset` `delete_snapshot` | |
+| Duplicate Layer · Duplicate · Duplicate and Invert · Move Layer Up · Move Layer Down | `arrange_layer` | |
+| Rename… · Hide · Show · Invert · Invert Mask · Delete Mask · Reveal All · Hide All · Brush · Linear Gradient · Radial Gradient · Range Mask · Add Luminance Range · Pick Color Range… · Select Subject · Add Subject · Subtract Subject · Select Sky · Select Background · Select People… · Select Object… · Subject · Sky · Background · People… · Object… · Create Mask · Warming (81) · Warming (85) · Cooling (80) · Cooling (82) · Sepia | `add_layer` `update_layer` | A mask's specs; `detect_people` numbers the people |
+| Copy After's Settings to Before · Copy Before's Settings to After · Swap Before and After Settings | `photon_before` | |
+| New Snapshot | `create_snapshot` | `apply_snapshot` puts it back |
+| Update with Current Settings | `update_snapshot` `update_preset` | |
+| Apply · Apply to Selected Photos | `apply_preset` | One photo at a time, or `sync_settings` from the first |
+| New Preset… · Create Preset… · Create | `save_preset` | |
+| Create Group… · Delete Group… · Hide Group · Manage Presets… | `preset_group` | |
+| Soft Proofing · ✓ Soft Proofing · Other… · Show Clipping · Clipping Indicators | `render_preview` `histogram` | `proof`, `gamut_warning`; clipping is in the histogram |
+
+### Left out
+
+| App | Tool | Why |
+| --- | --- | --- |
+| Undo · Redo · Clear History · Clear History Above This Step · Clear All · Copy History Step Settings to Before · Cut | — | History lives in the open window. An agent's change is one undo step there; a snapshot keeps a version |
+| Edit in Other Application… · Show in Finder · Open… · Open in Compose · Reopen “%” | — | Opens a window or another app; tools return the path |
+| Select All Photos · Select None · Previous Photo · Next Photo · Set Active Photo as Reference · Show All Photographs | — | What's highlighted in the window: each command names its photos |
+| Open in Develop · Open in Loupe · Library Module · Develop Module · Develop · Grid · Loupe · Compare · Survey · Reference View · Left / Right · Top / Bottom · Split Screen · Before Only · Info 1 · Info 2 · Cycle · Show Info Overlay · Hide Info Overlay · Show Info · Show Loupe Grid · Hide Loupe Grid · Lights On · Lights Dim · Lights Off · Next Light Mode · Full Screen Preview · Next Screen Mode · Show Top Panel · Hide Top Panel · Toolbar · Zoom In · Zoom Out · Toggle Zoom · Fit on Screen · Fit Screen · 100% · Reset View · Reset View Rotation · Mask Overlay · Show Mask Overlay · Overlay Colour · Masks Panel · Show Pins · Hide Pins · Photos Shortcuts | — | How the window looks |
+| Show Panels · Hide Panels · Show Everything · Hide Everything · Reset % · New Workspace… · Delete Workspace… · Dock · Float in Window · Collapse · Collapse All · Expand · Expand All · Solo Mode · Move to % Panel · Close | — | Panels and workspaces |
+| Select Subject Settings… · Remove Model · Download (%) · Download (about 220 MB) · Use a Model File… | — | Settings, API keys and downloads are yours to change. `photon-cli install-lama` and `install-subject-model` install the models, `photon_install_enhance_models` Enhance's |
+| Cancel · OK · Done · Save · Add · All · Replace · Change… · Browse… · Choose… · Choose Folder… · Choose Photos… · Check All · Check None · Uncheck All · Show All | — | Buttons inside dialogs, whose commands are above |

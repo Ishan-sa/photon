@@ -40,9 +40,29 @@ import Testing
         try Sidecar.save(e, for: theirs)                     // a photo someone edits, not an earlier export
         let before = try Data(contentsOf: theirs)
         var o = ExportOptions(); o.format = .jpeg
-        let r = try await Exporter(options: o).run([ExportJob(item: PhotoItem(master: a), settings: e)], to: shoot)
-        #expect(r[0].error != nil)
+        let r = try await Exporter(options: o).run([ExportJob(item: PhotoItem(master: a), settings: e)], to: shoot, existing: .replace)
+        #expect(r[0].error != nil, "not even when told to replace")
         #expect(try Data(contentsOf: theirs) == before)
+    }
+
+    /// Camera numbering repeats: another shoot's photo can have the same name and no edits yet.
+    @Test func anExportKeepsAFileThatIsAlreadyThere() async throws {
+        let a = photo("a.jpg")
+        let shoot = dir.appendingPathComponent("Untouched shoot")
+        try FileManager.default.createDirectory(at: shoot, withIntermediateDirectories: true)
+        let theirs = shoot.appendingPathComponent("A.jpg")
+        TestImages.write(TestImages.cgImage(5, 5) { _, _ in (1, 1, 1) }, to: theirs, type: .jpeg)
+        let before = try Data(contentsOf: theirs)
+        let ex = try Exporter(options: ExportOptions()), jobs = [ExportJob(item: PhotoItem(master: a), settings: EditSettings())]
+        for name in ["a 2.jpg", "a 3.jpg"] {
+            let r = await ex.run(jobs, to: shoot)
+            #expect(r[0].error == nil && r[0].name == name)
+            #expect(FileManager.default.fileExists(atPath: shoot.appendingPathComponent(name).path))
+        }
+        #expect(await ex.run(jobs, to: shoot, existing: .skip)[0].error != nil)
+        #expect(try Data(contentsOf: theirs) == before)
+        #expect(await ex.run(jobs, to: shoot, existing: .replace)[0].error == nil)
+        #expect(try Data(contentsOf: theirs) != before, "replaced only when asked")
     }
 
     @Test func aMergeIsNeverWrittenOverOneOfItsPhotos() throws {

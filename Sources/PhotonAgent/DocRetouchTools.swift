@@ -1,0 +1,202 @@
+import CoreGraphics
+import Foundation
+import PhotonCore
+
+/// `doc retouch` and `doc dodge-burn` (and their MCP tools): Compose's Spot Healing Brush, Healing
+/// Brush, Clone Stamp, Remove and Red Eye tools, and Dodge, Burn and Sponge.
+enum DocRetouchTools {
+    private static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
+        var o = extra
+        o["type"] = type
+        o["description"] = .string(description)
+        return .object(o)
+    }
+
+    private static let points = prop(["array", "string"], "x1,y1,x2,y2,… canvas px (one point = a dab); strokes separated by ';'.", ["items": ["type": "string"]])
+
+    static let all: [Tool] = [
+        Tool(name: "photon_doc_retouch", command: "doc retouch",
+             summary: "Retouches without changing the picture's own layers: the work goes on the active Retouch layer, or a new one above the active layer. tool spot-healing: paints over a blemish, matched to its surroundings. healing: copies texture from `source`, matched in tone. clone: copies `source` exactly. remove: takes out what the strokes or `selection` cover, with an engine from list_engines (content-aware by default). red-eye: a point in each red pupil.",
+             properties: [
+                "doc": DocTools.doc, "tool": prop("string", "spot-healing, healing, clone, remove or red-eye.", ["enum": ["spot-healing", "healing", "clone", "remove", "red-eye"]]),
+                "points": points,
+                "layer": prop("string", "The active layer: what's up to it is read, and the Retouch layer goes above it (default the top layer)."),
+                "size": prop("number", "Brush diameter, px (default 60)."), "hardness": prop("number", "0–100 (default 50; remove is fixed)."),
+                "opacity": prop("number", "healing, clone, spot-healing: 0–100 (default 100)."),
+                "source": prop(["array", "string"], "healing, clone: x,y to copy from, matched to the first point of the first stroke (⌥-click; Aligned).", ["items": ["type": "number"]]),
+                "selection": SelectionSpec.prop("remove: the area, instead of points."),
+                "engine": prop("string", "remove: engine id from list_engines (default content-aware)."), "prompt": prop("string", "remove: what to put there instead (cloud engines only)."),
+                "pupil_size": prop("number", "red-eye: 1–100 (default 50)."), "darken": prop("number", "red-eye: Darken Amount, 1–100 (default 50)."),
+             ], required: ["doc", "tool"], positionals: ["doc", "tool", "points"], aliases: [:], run: retouch),
+        Tool(name: "photon_doc_dodge_burn", command: "doc dodge-burn",
+             summary: "Dodge (lighten), Burn (darken) or Sponge (desaturate) along strokes, without changing the picture's pixels, as the app does: Dodge and Burn paint a “Dodge & Burn” layer (50% grey, Overlay), Sponge the mask of a “Sponge” Hue/Saturation layer; made above the active layer unless it is one already. restore paints the effect back (⌥).",
+             properties: [
+                "doc": DocTools.doc, "tool": prop("string", "dodge, burn or sponge.", ["enum": ["dodge", "burn", "sponge"]]), "points": points,
+                "layer": prop("string", "The active layer (default: the document's Dodge & Burn or Sponge layer, else the top layer)."),
+                "size": prop("number", "Brush diameter, px (default 60)."), "hardness": prop("number", "0–100 (default 50)."),
+                "exposure": prop("number", "Exposure (sponge: Flow), 1–100 % (default 100; 10–30 looks natural)."),
+                "restore": prop("boolean", "Sponge: bring the colour back. Dodge / Burn: the opposite tool."),
+             ], required: ["doc", "tool", "points"], positionals: ["doc", "tool", "points"], aliases: [:], run: dodgeBurn),
+    ]
+
+    /// Strokes from “x1,y1,x2,y2;x1,y1”.
+    static func strokes(_ a: Arguments, _ key: String = "points") throws -> [[CGPoint]] {
+        guard let v = a.raw[key], !v.isNull else { return [] }
+        let text: String
+        if let s = v.string { text = s } else {
+            text = (v.array ?? []).map { $0.string ?? $0.number.map { String($0) } ?? $0.array?.map { $0.number.map { String($0) } ?? "" }.joined(separator: ",") ?? "?" }.joined(separator: ",")
+        }
+        return try text.split(separator: ";").map { part in
+            let n = try DocOperations.numberList(String(part), key)
+            guard n.count >= 2, n.count % 2 == 0 else { throw AgentError.badArgument("“\(key)” takes x,y pairs in canvas px: x1,y1,x2,y2,… (strokes separated by ';').") }
+            return stride(from: 0, to: n.count, by: 2).map { CGPoint(x: n[$0], y: n[$0 + 1]) }
+        }
+    }
+
+    static func number(_ a: Arguments, _ k: String, _ def: Double, _ r: ClosedRange<Double>) throws -> Double {
+        let v = try a.optDouble(k) ?? def
+        try Operations.checkRange(k, v, r)
+        return v
+    }
+
+    private static func refuse(_ a: Arguments, _ keys: [String], tool: String) throws {
+        if let k = keys.first(where: { a.has($0) }) { throw AgentError.badArgument("“\(k)” doesn't go with \(tool).") }
+    }
+
+    static func retouch(_ a: Arguments) async throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        let tool = try a.string("tool").lowercased().replacingOccurrences(of: "_", with: "-")
+        guard ["spot-healing", "healing", "clone", "remove", "red-eye"].contains(tool) else { throw AgentError.badArgument("“tool” is spot-healing, healing, clone, remove or red-eye.") }
+        let active = try DocContentAwareMoveTools.active(a, d)
+        let strokes = try strokes(a), canvas = d.doc.canvasRect
+        let r = DocumentRenderer(package: d.package), space = DocumentMaskSpace(canvas: d.doc.canvas)
+        var o: [String: JSON] = ["tool": .string(tool)]
+        var target: UUID?
+        if tool != "remove" {
+            guard !strokes.isEmpty else { throw AgentError.badArgument("\(tool) needs points: x,y pairs in canvas px.") }
+            try refuse(a, ["selection", "engine", "prompt"], tool: tool)
+        }
+        if tool != "healing", tool != "clone" { try refuse(a, ["source"], tool: tool) }
+        if tool != "red-eye" {
+            try refuse(a, ["pupil_size", "darken"], tool: tool)
+            guard strokes.allSatisfy({ $0.contains { canvas.contains($0) } }) else {
+                throw AgentError.badArgument("A stroke is off the canvas (\(d.doc.canvas.width) × \(d.doc.canvas.height) px).")
+            }
+        }
+        switch tool {
+        case "red-eye":
+            try refuse(a, ["size", "hardness", "opacity"], tool: tool)
+            let pupil = try number(a, "pupil_size", 50, 1...100), dark = try number(a, "darken", 50, 1...100)
+            var at = active
+            for p in strokes.flatMap({ $0 }) {
+                do {
+                    let patch = try ContentAwareTools.redEye(at: p, pupilSize: pupil, darken: dark, in: d.doc, active: at, renderer: r)
+                    at = try ContentAwareDocument.addRetouchPatch(patch, engine: "red-eye", active: at, in: &d.doc, package: d.package)
+                } catch { throw AgentError.badArgument("\(Int(p.x)),\(Int(p.y)): \(error.localizedDescription)") }
+            }
+            target = at
+            o["eyes"] = .number(Double(strokes.flatMap { $0 }.count))
+        case "remove":
+            try refuse(a, ["opacity", "hardness"], tool: tool)
+            var painted: [BrushStroke] = []
+            if let sel = try await SelectionSpec.from(a, in: d) {
+                try refuse(a, ["points", "size"], tool: "a selection")
+                // Remove takes strokes: rows of dabs over the selected area
+                painted = try covering(sel.mask, in: d)
+                o["area"] = .object(SelectionSpec.describe(sel.mask, in: d))
+            } else {
+                guard !strokes.isEmpty else { throw AgentError.badArgument("remove needs points (strokes over what to remove) or a selection.") }
+                let size = try number(a, "size", 60, 1...5000)
+                painted = strokes.map { space.stroke($0, diameter: size, hardness: 0.85) }
+            }
+            let engine = try Operations.engine(try a.optString("engine") ?? "content-aware")
+            let prompt = try a.optString("prompt").flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+            if prompt != nil, !engine.acceptsPrompt { o["warning"] = .string("\(engine.name) ignores prompts; it only removes.") }
+            let reads = RetouchTools.removeReads(active: active, in: d.doc), pkg = d.package, fmt = d.doc.canvas.pixelFormat
+            let composite = r.render(d.doc, layers: reads, scale: 1)
+            let patch = try await DocContentAwareMoveTools.working { try await pkg.removeFill(engine: engine, composite: composite, strokes: painted, prompt: prompt, format: fmt) }
+            let id = RetouchTools.target(active: active, in: &d.doc)
+            RetouchTools.update(id, in: &d.doc) { $0.fills.append(patch) }
+            target = id
+            o["engine"] = .string(engine.id)
+        default:
+            let size = try number(a, "size", 60, 1...5000), hard = try number(a, "hardness", 50, 0...100) / 100, opacity = try number(a, "opacity", 100, 1...100) / 100
+            var offset = CGPoint.zero
+            if tool != "spot-healing" {
+                guard a.has("source") else { throw AgentError.badArgument("\(tool) needs “source”: x,y to copy from (canvas px).") }
+                let s = try DocPixelsTools.numbers(a, "source", count: 2), first = strokes[0][0]
+                offset = CGPoint(x: s[0] - first.x, y: s[1] - first.y)
+                guard hypot(offset.x, offset.y) >= 1 else { throw AgentError.badArgument("“source” is where the stroke starts, so nothing would change: pick another place to copy from.") }
+            }
+            let id = RetouchTools.target(active: active, in: &d.doc)
+            for s in strokes {
+                let rs = RetouchStroke(heal: tool != "clone", stroke: space.stroke(s, diameter: size, hardness: hard, flow: 1, opacity: opacity),
+                                       dx: offset.x / Double(d.doc.canvas.width), dy: offset.y / Double(d.doc.canvas.height))
+                RetouchTools.update(id, in: &d.doc) { $0.strokes.append(rs) }
+                if tool == "spot-healing", let off = RetouchTools.spotHealOffset(layer: id, in: d.doc, renderer: r) {
+                    RetouchTools.update(id, in: &d.doc) { $0.strokes[$0.strokes.count - 1].dx = off.x; $0.strokes[$0.strokes.count - 1].dy = off.y }
+                }
+            }
+            target = id
+            o["strokesAdded"] = .number(Double(strokes.count))
+        }
+        try DocOperations.save(d)
+        return try DocOperations.result(d, o, layer: target)
+    }
+
+    /// Brush strokes that cover a selection: a row every half brush, over each selected run.
+    static func covering(_ sel: Mask, in d: DocOperations.Doc) throws -> [BrushStroke] {
+        let k = min(1, 512 / max(d.doc.size.width, d.doc.size.height))
+        let w = max(1, Int((d.doc.size.width * k).rounded())), h = max(1, Int((d.doc.size.height * k).rounded()))
+        let bmp = DocumentSelection.bitmap(sel, width: w, height: h, rasters: DocumentSelection.rasters(d.package))
+        guard let b = bmp.bounds(threshold: 128) else { throw AgentError.badArgument("The selection is too small to remove.") }
+        let brush = max(3, min(b.width, b.height) / 12), space = DocumentMaskSpace(canvas: d.doc.canvas)
+        var out: [BrushStroke] = []
+        for y in Swift.stride(from: b.minY + brush / 4, through: max(b.maxY - 1, b.minY + brush / 4), by: brush / 2) {
+            let row = min(h - 1, Int(y)) * w
+            var x = Int(b.minX)
+            while x < w {
+                guard bmp.pixels[row + x] >= 128 else { x += 1; continue }
+                let start = x
+                while x < w, bmp.pixels[row + x] >= 128 { x += 1 }
+                out.append(space.stroke([CGPoint(x: (CGFloat(start) + 0.5) / k, y: (y + 0.5) / k), CGPoint(x: (CGFloat(x) - 0.5) / k, y: (y + 0.5) / k)],
+                                        diameter: brush / k, hardness: 0.85))
+            }
+        }
+        guard !out.isEmpty else { throw AgentError.badArgument("The selection is too small to remove.") }
+        return out
+    }
+
+    static func dodgeBurn(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        let tool = try a.string("tool").lowercased()
+        guard ["dodge", "burn", "sponge"].contains(tool) else { throw AgentError.badArgument("“tool” is dodge, burn or sponge.") }
+        let sponge = tool == "sponge", restore = try a.bool("restore")
+        let strokes = try strokes(a)
+        guard !strokes.isEmpty else { throw AgentError.badArgument("Give points: x1,y1,x2,y2,… in canvas px.") }
+        let size = try number(a, "size", 60, 1...5000), hard = try number(a, "hardness", 50, 0...100) / 100, exposure = try number(a, "exposure", 100, 1...100) / 100
+        let named = try a.optString("layer").map { try DocOperations.resolve(d.doc, $0) }
+        let active = named ?? d.doc.allLayers.last { DodgeBurn.isOwnLayer($0, sponge: sponge) } ?? d.doc.layers.last
+        var id = active?.id
+        if active.map({ !DodgeBurn.isOwnLayer($0, sponge: sponge) }) ?? true {
+            id = DocumentLayerOps.insertNew(DodgeBurn.makeLayer(sponge: sponge, in: d.doc), active: active?.id, in: &d.doc)
+        }
+        guard let id, let l = d.doc.layer(id) else { throw AgentError.badArgument("Couldn't make the \(tool) layer.") }
+        if let why = PaintOps.refusal(l, tool: tool) { throw AgentError.badArgument(why) }
+        for pts in strokes {
+            if sponge {
+                let sp = DocumentMaskSpace(layer: l, in: d.doc)
+                d.doc.update(id) { x in
+                    guard var m = x.mask else { return }
+                    m.mask.paint(restore ? .subtract : .add, .stroke(sp.stroke(pts, diameter: size, hardness: hard, flow: 1, opacity: exposure)))
+                    x.mask = m
+                }
+            } else {
+                PaintOps.append(.stroke(PaintOps.stroke(pts, layer: l, in: d.doc, color: (tool == "dodge") != restore ? .white : .black, diameter: size, hardness: hard,
+                                                        opacity: exposure, flow: 1, spacing: nil, aliased: false, erase: false, clip: nil)), to: id, in: &d.doc)
+            }
+        }
+        try DocOperations.save(d)
+        return try DocOperations.result(d, ["tool": .string(tool), "strokesAdded": .number(Double(strokes.count)), "newLayer": .bool(id != active?.id)], layer: id)
+    }
+}

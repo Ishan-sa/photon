@@ -54,7 +54,7 @@ public final class SourceImage: @unchecked Sendable {
         FillStore.register(url)          // Remove fills for this photo live beside it
         guard let isrc = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw SourceError.unreadable(url) }
         properties = (CGImageSourceCopyPropertiesAtIndex(isrc, 0, nil) as? [CFString: Any]) ?? [:]
-        if isRAW, let probe = LinearDNG.probe(url), probe.isFloatLinear, probe.width > 0, probe.height > 0 {
+        if isRAW, let probe = LinearDNG.merged(url) {
             hdr = HDRSource(url: url, probe: probe)
             lensCorrectionSupported = false
             size = CGSize(width: probe.width, height: probe.height)

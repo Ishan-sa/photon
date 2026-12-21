@@ -18,6 +18,7 @@ enum DocContentAwareTools {
              properties: [
                 "doc": DocTools.doc,
                 "layer": prop("string", "The active layer: the fill sees it and the layers below (default the top layer)."),
+                "selection": SelectionSpec.prop("The area to fill (or give rect, ellipse or polygon)."),
                 "rect": prop(["array", "string"], "The selection: x,y,w,h in canvas px.", ["items": ["type": "number"]]),
                 "ellipse": prop(["array", "string"], "An elliptical selection in the box x,y,w,h (canvas px).", ["items": ["type": "number"]]),
                 "polygon": prop(["array", "string"], "A polygon selection: x1,y1,x2,y2,… (canvas px).", ["items": ["type": "number"]]),
@@ -36,7 +37,10 @@ enum DocContentAwareTools {
         let active = try a.optString("layer").map { try DocOperations.resolve(d.doc, $0).id } ?? d.doc.layers.last?.id
         let canvas = d.doc.size
         let sel: Mask
-        if let r = try DocArtboardTools.numbers(a, "rect", count: 4) {
+        let ways = ["selection", "rect", "ellipse", "polygon"].filter { a.has($0) }
+        guard ways.count <= 1 else { throw AgentError.badArgument("Give one of \(ways.joined(separator: ", ")).") }
+        if let s = try await SelectionSpec.from(a, in: d) { sel = s.mask }
+        else if let r = try DocArtboardTools.numbers(a, "rect", count: 4) {
             sel = DocumentSelection.rect(CGRect(x: r[0], y: r[1], width: r[2], height: r[3]), canvas: canvas)
         } else if let r = try DocArtboardTools.numbers(a, "ellipse", count: 4) {
             sel = DocumentSelection.ellipse(CGRect(x: r[0], y: r[1], width: r[2], height: r[3]), canvas: canvas)
@@ -45,7 +49,7 @@ enum DocContentAwareTools {
             guard n.count >= 6, n.count % 2 == 0 else { throw AgentError.badArgument("“polygon” takes x,y pairs: at least three points.") }
             sel = DocumentSelection.polygon(stride(from: 0, to: n.count, by: 2).map { CGPoint(x: n[$0], y: n[$0 + 1]) }, canvas: canvas)
         } else {
-            throw AgentError.badArgument("Give the selection to fill: rect, ellipse or polygon (canvas px).")
+            throw AgentError.badArgument("Give the area to fill: selection, rect, ellipse or polygon (canvas px).")
         }
         var s = ContentAwareFillSettings()
         func pick<T: RawRepresentable>(_ k: String, _ v: inout T) throws where T.RawValue == String {

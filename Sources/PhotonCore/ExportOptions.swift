@@ -82,8 +82,9 @@ public enum ExportNaming {
     }
 
     /// Output names for a batch, numbering clashes (`a.jpg`, `a 2.jpg`) so nothing overwrites anything else.
-    public static func names(for items: [PhotoItem], options: ExportOptions) -> [String] {
-        var used = Set<String>()
+    /// With `avoiding`, names already taken in that folder are numbered past too.
+    public static func names(for items: [PhotoItem], options: ExportOptions, avoiding folder: URL? = nil) -> [String] {
+        var used = Set((folder.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []).map { $0.lowercased() })
         return items.map { item in
             let base = VirtualCopy.exportStem(item) + options.suffix
             var name = base + "." + options.format.fileExtension

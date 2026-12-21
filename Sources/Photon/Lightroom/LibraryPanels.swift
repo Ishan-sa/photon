@@ -169,7 +169,7 @@ struct KeywordingPanel: View {
                     let edits = targets.map { (item: PhotoItem) -> (PhotoItem, LibraryMetadata) in
                         var m = model.metadata(item.id); m.keywords.removeAll { $0.caseInsensitiveCompare(k) == .orderedSame }; return (item, m)
                     }
-                    if let f = model.catalog.set(edits) { model.alert = f }
+                    if let f = model.changeMarks(edits, name: "Keywords") { model.alert = f }
                 }
             }
             TextField("Add keywords (⌘K)", text: $text)

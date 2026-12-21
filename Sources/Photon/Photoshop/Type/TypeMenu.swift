@@ -141,16 +141,10 @@ extension DocumentModel {
         }
     }
 
-    /// The text's outlines on the canvas (canvas px).
-    private func typeOutline(_ t: TextContent) -> VectorPath {
-        let lay = TypeLayout(t, ppi: document.canvas.ppi)
-        return lay.outline().applying(t.transform.affine(content: lay.size))
-    }
-
     /// Type ▸ Create Work Path: the glyph outlines become the Work Path (the text stays).
     func createWorkPathFromType() {
         guard let (_, t) = typeTarget() else { return }
-        let p = typeOutline(t)
+        let p = TypeConvert.outline(t, ppi: document.canvas.ppi)
         guard !p.isEmpty else { return }
         change(label: "Create Work Path") { $0.workPath = p }
         selectPath(.work)
@@ -158,15 +152,7 @@ extension DocumentModel {
 
     /// Type ▸ Convert to Shape: the layer becomes a shape layer filled with the text colour.
     func convertTypeToShape() {
-        guard let (l, t) = typeTarget() else { return }
-        let lay = TypeLayout(t, ppi: document.canvas.ppi)
-        let local = lay.outline()
-        guard !local.isEmpty else { return }
-        let b = local.bounds
-        let path = local.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))
-        let tr = TextContent.moving(t.transform, contentPoint: b.origin, size: lay.size, to: .zero, size: b.size)
-        let colour = TypeLayout.baseRun(t).color
-        let shape = ShapeContent(path: path, fill: FillContent(.solid(colour)), transform: tr)
+        guard let (l, t) = typeTarget(), let shape = TypeConvert.shape(t, ppi: document.canvas.ppi) else { return }
         change(label: "Convert to Shape") { d in ShapeGeometry.replaceContent(of: l.id, with: .shape(shape), in: &d, package: package) }
     }
 

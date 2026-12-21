@@ -17,7 +17,7 @@ struct ExportSheet: View {
     @State private var problem: String?
 
     private var scope: [PhotoItem] {
-        onlySelected ? model.items.filter { model.selection.contains($0.id) } : model.items
+        onlySelected ? model.items.filter { model.selection.contains($0.id) } : model.exportAll
     }
     private var destination: URL? {
         if !customFolder.isEmpty { return URL(fileURLWithPath: customFolder, isDirectory: true) }
@@ -36,10 +36,10 @@ struct ExportSheet: View {
             onlySelected = model.selection.count > 1 || model.catalog.takeExportSelected()   // Export Picks
         }
         .confirmationDialog("Some files in “\(destination?.lastPathComponent ?? "")” have the same names", isPresented: $confirmReplace) {
-            Button("Replace Them") { start() }
+            Button("Replace Them") { start(replace: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Exported photos with the same name will be replaced. Other files are left alone.")
+            Text("Files with the same names will be replaced. Original photos, and photos with edits of their own, are never replaced.")
         }
     }
 
@@ -109,7 +109,7 @@ struct ExportSheet: View {
             }
             Section {
                 Picker("Photos", selection: $onlySelected) {
-                    Text("All \(model.items.count) in this folder").tag(false)
+                    Text(model.exportAll.count == model.items.count ? "All \(model.items.count) in this folder" : "All \(model.exportAll.count) the filter shows").tag(false)
                     Text("Selected (\(model.selection.count))").tag(true)
                 }
                 LabeledContent("Save to") {
@@ -198,7 +198,8 @@ struct ExportSheet: View {
         } else { start() }
     }
 
-    private func start() {
+    /// `replace`: the person said so in the question.
+    private func start(replace: Bool = false) {
         guard let dest = destination else { return }
         let jobs = scope.map { ExportJob(item: $0, settings: model.settings(for: $0.id)) }
         let options = options
@@ -208,7 +209,7 @@ struct ExportSheet: View {
         Task {
             do {
                 let ex = try Exporter(options: options)
-                let r = await ex.run(jobs, to: dest) { done, total in Task { @MainActor in progress = (done, total) } }
+                let r = await ex.run(jobs, to: dest, existing: replace ? .replace : .rename) { done, total in Task { @MainActor in progress = (done, total) } }
                 results = r
             } catch {
                 problem = error.localizedDescription

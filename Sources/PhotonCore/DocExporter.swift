@@ -1,0 +1,67 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+import ImageIO
+
+/// Renders a document flattened and writes it: Export As and Quick Export in the app, `doc export`
+/// for photon-cli and MCP.
+public enum DocExporter {
+    public struct Failure: LocalizedError {
+        public var errorDescription: String?
+        init(_ s: String) { errorDescription = s }
+    }
+
+    public static func export(_ doc: PhotonDocument, renderer: DocumentRenderer, options: ExportOptions, to url: URL) async -> Result<CGSize, Error> {
+        await Task.detached(priority: .userInitiated) {
+            do {
+                let size = try write(doc, renderer: renderer, options: options, to: url)
+                return .success(size)
+            } catch {
+                return .failure(error)
+            }
+        }.value
+    }
+
+    /// The flattened canvas at `width` px (aspect kept), in the export's colour space. Formats
+    /// without transparency (JPEG, HEIC) get a white matte, as in Photoshop's Export As.
+    public static func render(_ doc: PhotonDocument, renderer: DocumentRenderer, width: Int, options: ExportOptions) -> CGImage? {
+        let scale = CGFloat(width) / CGFloat(doc.canvas.width)
+        var img = renderer.render(doc, scale: scale)
+        if options.format.isLossy { img = img.composited(over: CIImage(color: .white).cropped(to: img.extent)) }
+        let space: DocColorSpace = options.colorProfile == .displayP3 ? .displayP3 : .sRGB
+        return renderer.cgImage(img, colorSpace: space)
+    }
+
+    public static func metadata(_ doc: PhotonDocument, size: CGSize) -> [CFString: Any] {
+        [kCGImagePropertyDPIWidth: doc.canvas.ppi, kCGImagePropertyDPIHeight: doc.canvas.ppi, kCGImagePropertyOrientation: 1]
+    }
+
+    /// The exported file, and its size in pixels.
+    public static func encoded(_ doc: PhotonDocument, renderer: DocumentRenderer, options: ExportOptions) throws -> (data: Data, size: CGSize) {
+        let target = options.targetSize(for: doc.size)
+        let width = max(1, Int(target.width))
+        let data: Data
+        let size: CGSize
+        if let kb = options.maxKB, options.format.isLossy {
+            guard let r = ImageWriter.fitUnderCap(fullWidth: width, maxBytes: kb * 1024, format: options.format, quality: options.quality,
+                                                  metadata: { metadata(doc, size: $0) },
+                                                  render: { render(doc, renderer: renderer, width: $0, options: options) }) else {
+                throw Failure("It can't be made smaller than \(kb) KB.")
+            }
+            data = r.data; size = r.size
+        } else {
+            guard let cg = render(doc, renderer: renderer, width: width, options: options) else { throw Failure("The document couldn't be rendered.") }
+            size = CGSize(width: cg.width, height: cg.height)
+            data = ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: metadata(doc, size: size))
+        }
+        return (data, size)
+    }
+
+    @discardableResult
+    public static func write(_ doc: PhotonDocument, renderer: DocumentRenderer, options: ExportOptions, to url: URL) throws -> CGSize {
+        let (data, size) = try encoded(doc, renderer: renderer, options: options)
+        try SafeFiles.checkOutput(url, madeFrom: doc.sourceFiles)       // the photo it was made from, above all
+        try data.write(to: url, options: .atomic)
+        return size
+    }
+}

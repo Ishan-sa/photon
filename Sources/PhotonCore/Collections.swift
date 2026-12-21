@@ -344,6 +344,12 @@ public struct CollectionLibrary: Codable, Equatable, Sendable {
         return before - collections[i].photos.count
     }
 
+    /// Takes photos out of every collection (they went to the Trash).
+    public mutating func removeEverywhere(_ photos: [URL]) {
+        let gone = Set(photos.map(Self.key))
+        for i in collections.indices where collections[i].kind == .collection { collections[i].photos.removeAll { gone.contains($0) } }
+    }
+
     /// Set as Target Collection (nil: the Quick Collection again).
     public mutating func setTarget(_ id: UUID?) throws {
         if let id {

@@ -45,14 +45,11 @@ extension LibraryModel {
             }
             await MainActor.run {
                 self.removing = false
-                guard self.currentID == id else {
-                    if case .success(let patch) = result { FillStore.discard(patch.file, for: item.master) }
-                    return
-                }
                 switch result {
                 case .success(let patch):
                   let apply = {
-                    self.change { s in
+                    // on the photo it was painted on, whichever is current by now
+                    self.change(on: id) { s in
                         if !s.layers.contains(where: { $0.id == layerID }) {
                             let at = min(targetIndex, s.layers.count)
                             var l = e.layers[targetIndex]
@@ -63,6 +60,7 @@ extension LibraryModel {
                         r.fills.append(patch)
                         s.layers[i].adjustment = .retouch(r)
                     }
+                    guard self.currentID == id else { return }
                     self.selectedLayerID = layerID
                     self.removeStrokes = []
                   }

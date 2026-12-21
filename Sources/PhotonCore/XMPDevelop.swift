@@ -100,6 +100,14 @@ public enum XMPDevelop {
         set("LuminanceSmoothing", 0...100) { e.detail.noiseLuminance = $0 }
         set("ColorNoiseReduction", 0...100) { e.detail.noiseColor = $0 }
 
+        if let ca = v["AutoLateralCA"] { e.lens.removeChromaticAberration = ca == "1" || ca.lowercased() == "true"; used = used || e.lens.removeChromaticAberration }
+        set("DefringePurpleAmount", 0...20) { e.lens.purpleAmount = $0 }
+        set("DefringePurpleHueLo", 0...100) { e.lens.purpleHueLow = $0 }
+        set("DefringePurpleHueHi", 0...100) { e.lens.purpleHueHigh = $0 }
+        set("DefringeGreenAmount", 0...20) { e.lens.greenAmount = $0 }
+        set("DefringeGreenHueLo", 0...100) { e.lens.greenHueLow = $0 }
+        set("DefringeGreenHueHi", 0...100) { e.lens.greenHueHigh = $0 }
+
         set("PostCropVignetteAmount", pm) { e.effects.vignetteAmount = $0 }
         set("PostCropVignetteMidpoint", 0...100) { e.effects.vignetteMidpoint = $0 }
         set("PostCropVignetteRoundness", pm) { e.effects.vignetteRoundness = $0 }

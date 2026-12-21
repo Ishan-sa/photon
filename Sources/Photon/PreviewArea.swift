@@ -39,7 +39,8 @@ struct PreviewArea: View {
             let vt = model.viewTransform(full: full, view: geo.size, backing: backing)
             ZStack {
                 MetalPreview(image: preview?.image, fullSize: full, transform: vt, owner: model, context: model.previewContext,
-                             background: (LoupeBackground(rawValue: loupeBackground) ?? .darkGray).rgb)
+                             background: (LoupeBackground(rawValue: loupeBackground) ?? .darkGray).rgb,
+                             checkerboard: model.isolatedPhoto != nil && model.source?.properties[kCGImagePropertyHasAlpha] as? Bool == true)
                 overlay(vt: vt, full: full, resizeAnchor: model.brushResize?.anchor, size: model.brushSize, hardness: model.brushHardness)
                 if model.lightsOut != .on || model.fullPreview {
                     // L (and F): the window round the photo goes dark, then black

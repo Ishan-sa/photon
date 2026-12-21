@@ -13,11 +13,12 @@ import PhotonCore
 ///     people[:i,j][:part+part]     people (all, or by index from detect_people), whole body
 ///                                  or parts: body, face, skin, hair, eyebrows, eyes, lips, teeth, clothes
 ///     object:x,y,w,h               the main object inside that box (AI)
+///     brush:x1,y1,…;size[;hardness] a brush stroke, its diameter a fraction of the width, hardness 0…1 (1)
 ///
 /// Coordinates are fractions (0…1) of the photo before crop, top-left origin. A leading `-`
 /// subtracts the shape instead of adding it. Several specs combine in order.
 public enum MaskSpec {
-    public static let help = "subject | sky | background | people[:i,j][:face+hair…] | object:x,y,w,h | linear:x1,y1,x2,y2 | radial:cx,cy,rx,ry[,feather] | luminance:lo,hi[,feather] | color:r,g,b[,range]; prefix - to subtract"
+    public static let help = "subject | sky | background | people[:i,j][:face+hair…] | object:x,y,w,h | linear:x1,y1,x2,y2 | radial:cx,cy,rx,ry[,feather] | luminance:lo,hi[,feather] | color:r,g,b[,range] | brush:x1,y1,x2,y2,…;size[;hardness] (painted; size as a fraction of the width, hardness 0–1); prefix - to subtract"
 
     /// `people`, `people:0,2`, `people:face+hair`, `people:1:face+eyes`.
     static func people(_ raw: String, _ rest: String) throws -> PeopleSelection {
@@ -50,6 +51,22 @@ public enum MaskSpec {
             let name = parts.first?.lowercased() ?? ""
             if name == "people" || name == "person" {
                 items.append(MaskItem(op, .people(try people(raw, parts.count > 1 ? parts[1] : ""))))
+                continue
+            }
+            if name == "brush" {
+                let p = (parts.count > 1 ? parts[1] : "").split(separator: ";").map(String.init)
+                func list(_ i: Int) throws -> [Double] {
+                    try p.indices.contains(i) ? p[i].split(separator: ",").map { x in
+                        guard let v = Double(x.trimmingCharacters(in: .whitespaces)), v.isFinite, abs(v) <= 100 else { throw AgentError.badArgument("Mask “\(raw)”: “\(x)” is not a number.") }
+                        return v
+                    } : []
+                }
+                let pts = try list(0), size = try list(1), hard = try list(2)
+                guard pts.count >= 2, pts.count % 2 == 0, size.count == 1, (0.0005...2).contains(size[0]), hard.count <= 1, (0...1).contains(hard.first ?? 1) else {
+                    throw AgentError.badArgument("Mask “\(raw)”: write brush:x1,y1,x2,y2,…;size[;hardness], everything as fractions (size 0.05 is 5% of the width).")
+                }
+                let line = stride(from: 0, to: pts.count, by: 2).map { CurvePoint(pts[$0], pts[$0 + 1]) }
+                items.append(MaskItem(op, .stroke(BrushStroke(points: line, size: size[0], hardness: hard.first ?? 1))))
                 continue
             }
             let n: [Double] = try parts.count > 1 ? parts[1].split(separator: ",").map { p in

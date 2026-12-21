@@ -85,11 +85,12 @@ final class LibraryCatalog {
     // MARK: Loading
 
     /// Reads every photo's metadata from its sidecar now, and the XMP of the rest in the background.
-    func load(_ items: [PhotoItem], folder: URL) {
+    /// `source`: whose filter it is (nil: photos opened one by one or imported, which start with none).
+    func load(_ items: [PhotoItem], source: String?) {
         Self.finishWrites()
         loadToken += 1; pendingSave = [:]
         own = [:]; xmp = [:]; stamps = [:]
-        restoreFilter(for: folder)
+        restoreFilter(for: source)
         readSidecars(items)
         readXMP(items.filter { !$0.isVirtualCopy && own[$0.id] == nil })
     }
@@ -244,6 +245,7 @@ final class LibraryCatalog {
             let result = done, failed = failure
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    if let failed { self.reportFailure?(failed) }           // also when other photos are open by now
                     guard load == self.loadToken else { return }
                     var o = self.own, x = self.xmp
                     for (i, d) in result.enumerated() where self.pendingSave[d.job.id] == token {
@@ -255,7 +257,6 @@ final class LibraryCatalog {
                     }
                     if x != self.xmp { self.xmp = x }
                     if o != self.own { self.own = o }
-                    if let failed { self.reportFailure?(failed) }
                 }
             }
         }
@@ -318,11 +319,11 @@ final class LibraryCatalog {
         saveFilter()
     }
 
-    /// The filter is remembered per folder, like Lightroom's per-source filter.
+    /// The filter is remembered per folder and per collection, like Lightroom's per-source filter.
     private struct Saved: Codable { var filter: LibraryFilter; var enabled: Bool }
 
-    private func restoreFilter(for folder: URL) {
-        folderKey = "libraryFilter." + folder.standardizedFileURL.path
+    private func restoreFilter(for source: String?) {
+        folderKey = source.map { "libraryFilter." + $0 }
         let saved = folderKey.flatMap { UserDefaults.standard.data(forKey: $0) }.flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         filter = saved?.filter ?? LibraryFilter()
         filtersEnabled = saved?.enabled ?? true
