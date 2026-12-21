@@ -103,7 +103,8 @@ extension LibraryModel {
     func sidecarFiles(_ item: PhotoItem) -> [String] {
         let dir = item.master.deletingLastPathComponent().path
         let listing: PhotoImporter.FolderListing
-        if let m = folderListingMemo, m.path == dir, Date().timeIntervalSince(m.at) < 2 {
+        // kept until something in the folder changes (the folder watcher lets it go)
+        if let m = folderListingMemo, m.path == dir {
             listing = m.listing
         } else {
             listing = PhotoImporter.FolderListing((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [])
@@ -148,7 +149,7 @@ extension LibraryModel {
     func toggleShowQuickCollection() {
         catalog.showingQuickCollection.toggle()
         keepCurrentVisible()
-        catalog.showToast(catalog.showingQuickCollection ? "Quick Collection (\(catalog.quickCount(items)))" : "All Photographs")
+        catalog.showToast(catalog.showingQuickCollection ? "Quick Collection (\(quickCount))" : "All Photographs")
     }
 
     /// The selected photos the filter shows (or the current one), as ⌘G and the like act on.

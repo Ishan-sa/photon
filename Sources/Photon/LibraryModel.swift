@@ -10,7 +10,7 @@ enum EditMode: Equatable { case normal, guides, crop }
 @MainActor @Observable
 final class LibraryModel {
     var folder: URL?
-    var items: [PhotoItem] = [] { didSet { listRevision &+= 1 } }
+    var items: [PhotoItem] = [] { didSet { listRevision &+= 1; itemsRevision &+= 1 } }
     var currentID: URL? {
         didSet {
             currentIDMirror = currentID
@@ -156,9 +156,14 @@ final class LibraryModel {
     /// Bumped when the photos, the sort or User Order change; with the catalog's revision it keys
     /// the memo of `visibleItems`, which half a dozen views ask for on every update.
     @ObservationIgnored var listRevision = 0
+    /// Bumped when the photos change (not their order): what the folders and stacks are worked
+    /// out from, so a new sort doesn't work them out again.
+    @ObservationIgnored var itemsRevision = 0
+    @ObservationIgnored var quickMemo: (items: Int, catalog: Int, count: Int)?
     @ObservationIgnored var visibleMemo: (model: Int, catalog: Int, items: [PhotoItem])?
     @ObservationIgnored var foldersMemo: (revision: Int, folders: [URL])?
-    /// The last folder listed for Metadata ▸ Sidecar Files, and when (see `sidecarFiles`).
+    /// The last folder listed for Metadata ▸ Sidecar Files, and when (see `sidecarFiles`); let go
+    /// when something in the folder changes.
     @ObservationIgnored var folderListingMemo: (path: String, at: Date, listing: PhotoImporter.FolderListing)?
     /// The same for the stacks' "2 of 3" (every Grid and filmstrip cell asks).
     @ObservationIgnored var stackMemo: (model: Int, catalog: Int, positions: [URL: (index: Int, count: Int)])?
@@ -266,12 +271,12 @@ final class LibraryModel {
     var folders: [URL] {
         // once per change of the photos (the filmstrip and the Folders panel ask on every update)
         _ = items.count
-        if let m = foldersMemo, m.revision == listRevision { return m.folders }
+        if let m = foldersMemo, m.revision == itemsRevision { return m.folders }
         // the few distinct parents first, then standardized (standardizing every photo's path is slow)
         var parents = Set<URL>(), seen = Set<URL>()
         let f = items.map { $0.master.deletingLastPathComponent() }.filter { parents.insert($0).inserted }
             .map(\.standardizedFileURL).filter { seen.insert($0).inserted }
-        foldersMemo = (listRevision, f)
+        foldersMemo = (itemsRevision, f)
         return f
     }
 
@@ -428,6 +433,7 @@ final class LibraryModel {
     private func watchFolders() {
         if watcher == nil {
             watcher = FolderWatcher { [weak self] in
+                self?.folderListingMemo = nil        // Metadata ▸ Sidecar Files lists the folder again
                 self?.reloadChangedSidecars()
                 self?.refreshVirtualCopies()
                 self?.reloadLibraryMetadata()
@@ -959,6 +965,7 @@ final class LibraryModel {
     }
 
     func flushSaves() {
+        LibraryCatalog.finishWrites()           // marks still being saved go first (and at quit, they're all saved)
         var failed: Set<URL> = []
         for id in dirty {
             do {
@@ -993,6 +1000,7 @@ final class LibraryModel {
         guard isolatedPhoto == nil else { return }
         do {
             let s = settings(for: id)
+            LibraryCatalog.finishWrites()
             try Sidecar.save(s, snapshots: list, for: id)
             sidecars.record(s, for: id)
             dirty.remove(id)
@@ -1042,18 +1050,39 @@ final class LibraryModel {
     /// the filmstrip. A copy being edited or with unsaved edits is never dropped.
     func refreshVirtualCopies() {
         guard folder != nil else { return }
-        let masters = Set(items.filter { !$0.isVirtualCopy }.map { $0.master.standardizedFileURL.path })
-        // scan the folders as the items spell them: standardizing turns /private/tmp into /tmp, and
-        // copies scanned under the other spelling would look new and appear twice
-        let parents = Set(items.map { $0.master.deletingLastPathComponent() })
-        var onDisk: [PhotoItem] = []
-        for p in parents { onDisk += ((try? PhotoScanner.scan(p, virtualCopies: true)) ?? []) }
-        onDisk = onDisk.filter { masters.contains($0.master.standardizedFileURL.path) }
+        // the folders are scanned off the main thread (5,000 photos: a tenth of a second, after
+        // every save in the folder); the photos open then are compared with what was found
+        let list = items
+        let generation = thumbnailGeneration, token = generation.current
+        Task.detached(priority: .utility) {
+            let masters = Set(list.filter { !$0.isVirtualCopy }.map { $0.master.standardizedFileURL.path })
+            // scan the folders as the items spell them: standardizing turns /private/tmp into /tmp, and
+            // copies scanned under the other spelling would look new and appear twice
+            let parents = Set(list.map { $0.master.deletingLastPathComponent() })
+            var onDisk: [PhotoItem] = []
+            for p in parents { onDisk += ((try? PhotoScanner.scan(p, virtualCopies: true)) ?? []) }
+            let found = onDisk.filter { masters.contains($0.master.standardizedFileURL.path) }
+            let scanned = Set(list.map(\.id))
+            await MainActor.run {
+                guard generation.current == token else { return }        // another folder opened meanwhile
+                self.applyVirtualCopies(found, scanned: scanned)
+            }
+        }
+    }
+
+    /// Adds the virtual copies found on disk and takes out those gone (another program made or
+    /// removed them).
+    /// `scanned`: the photos open when the scan began (one made or removed in Photon since is left as it is).
+    private func applyVirtualCopies(_ onDisk: [PhotoItem], scanned: Set<URL>) {
         let diskIDs = Set(onDisk.map(\.id)), haveIDs = Set(items.map(\.id))
         let keep: (PhotoItem) -> Bool = { item in
-            !item.isVirtualCopy || diskIDs.contains(item.id) || item.id == self.currentID || self.dirty.contains(item.id)
+            !item.isVirtualCopy || diskIDs.contains(item.id) || !scanned.contains(item.id) || item.id == self.currentID
+                || self.dirty.contains(item.id)
         }
-        let added = onDisk.filter { !haveIDs.contains($0.id) }
+        // new on disk (not one taken out in Photon since the scan began), and still there
+        let added = onDisk.filter {
+            !haveIDs.contains($0.id) && !scanned.contains($0.id) && FileManager.default.fileExists(atPath: Sidecar.url(for: $0.id).path)
+        }
         guard !added.isEmpty || items.contains(where: { !keep($0) }) else { return }
         var next = items.filter(keep)
         for copy in added {
@@ -1062,7 +1091,8 @@ final class LibraryModel {
             next.insert(copy, at: at)
             if let t = thumbnails[copy.master] { thumbnails[copy.id] = t }
         }
-        selection = selection.filter { id in next.contains { $0.id == id } }
+        let ids = Set(next.map(\.id))
+        selection = selection.filter(ids.contains)
         items = next
     }
 

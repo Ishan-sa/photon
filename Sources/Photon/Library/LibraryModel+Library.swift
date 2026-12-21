@@ -17,13 +17,24 @@ extension LibraryModel {
 
     func metadata(_ id: URL) -> LibraryMetadata { catalog.metadata(id) }
 
+    /// Photos in the Quick Collection, worked out once per change of the photos or their metadata
+    /// (the Catalog panel asks on each update).
+    var quickCount: Int {
+        _ = items.count
+        catalog.touchVisibleInputs()
+        if let m = quickMemo, m.items == itemsRevision, m.catalog == catalog.revision { return m.count }
+        let n = catalog.quickCount(items)
+        quickMemo = (itemsRevision, catalog.revision, n)
+        return n
+    }
+
     /// "2 of 3" for each photo in a stack, worked out once per change of the photos or their metadata.
     var stackPositions: [URL: (index: Int, count: Int)] {
         _ = items.count
         catalog.touchVisibleInputs()
-        if let m = stackMemo, m.model == listRevision, m.catalog == catalog.revision { return m.positions }
+        if let m = stackMemo, m.model == itemsRevision, m.catalog == catalog.revision { return m.positions }
         let p = catalog.stackPositions(items)
-        stackMemo = (listRevision, catalog.revision, p)
+        stackMemo = (itemsRevision, catalog.revision, p)
         return p
     }
 
@@ -113,12 +124,13 @@ extension LibraryModel {
     /// Folder opened: read the metadata and the folder's saved filter.
     func loadLibraryMetadata() {
         guard isolatedPhoto == nil, let folder else { return }
+        catalog.reportFailure = { [weak self] in self?.alert = $0 }
         catalog.load(items, folder: folder)
     }
 
     /// Something changed on disk (photon-cli, an agent, another app).
     func reloadLibraryMetadata() {
         guard isolatedPhoto == nil else { return }
-        if catalog.refresh(items) { keepCurrentVisible() }
+        catalog.refresh(items) { [weak self] changed in if changed { self?.keepCurrentVisible() } }
     }
 }

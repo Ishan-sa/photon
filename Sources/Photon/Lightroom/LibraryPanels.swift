@@ -45,7 +45,7 @@ private struct CatalogPanel: View {
             row("All Photographs", count: model.items.count, symbol: "photo.on.rectangle", on: !c.showingQuickCollection) {
                 if c.showingQuickCollection { model.toggleShowQuickCollection() }
             }
-            row("Quick Collection +", count: c.quickCount(model.items), symbol: "circle.fill", on: c.showingQuickCollection) {
+            row("Quick Collection +", count: model.quickCount, symbol: "circle.fill", on: c.showingQuickCollection) {
                 if !c.showingQuickCollection { model.toggleShowQuickCollection() }
             }
             .help("B adds or removes the selected photos; ⌘B shows the Quick Collection")
