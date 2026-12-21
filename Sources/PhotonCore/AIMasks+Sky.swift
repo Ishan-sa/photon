@@ -17,7 +17,8 @@ extension AIMasks {
     nonisolated(unsafe) static var skyClassifierGate = true
 
     /// `gate`: whether Vision's classifier may say there is no sky (Sky Replacement asks for one outright).
-    static func skyMask(_ base: CIImage, key: String, gate: Bool = skyClassifierGate) -> MaskPlane? {
+    /// `beforeSubject`: is given the mask as it was before the subject was taken out of it.
+    static func skyMask(_ base: CIImage, key: String, gate: Bool = skyClassifierGate, beforeSubject: ((MaskPlane) -> Void)? = nil) -> MaskPlane? {
         let (w, h) = MaskRGB.size(for: base.extent, edge: skyEdge)
         guard w >= 8, h >= 8, let img = MaskRGB(base, w: w, h: h) else { return nil }
         let n = w * h
@@ -199,6 +200,7 @@ extension AIMasks {
         }
 
         // 3b. take out the subject (a person or building standing against the sky)
+        beforeSubject?(sky)
         if let subject = subjectPlane(base, key: key, w: w, h: h) {
             var overlap: Float = 0
             for i in 0..<n { overlap += subject.v[i] * core.v[i] }

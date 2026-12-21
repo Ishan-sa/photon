@@ -56,7 +56,7 @@ public struct SkyMatte: Sendable {
         if k < 1 {
             img = img.clampedToExtent().applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: 1])
         }
-        let field = Fields(picture, guess.sky, room: guess.room, blue: guess.blue)
+        let field = Fields(picture, guess.sky, open: guess.open, room: guess.room, blue: guess.blue)
         progress?(0.4)
         var out = SkyMatte(width: W, height: H, sky: [UInt8](repeating: 0, count: W * H), color: field.mean, bottom: field.bottom, coverage: 0,
                            edges: wantsEdges ? [Float16](repeating: 0, count: W * H * 4) : nil)
@@ -66,13 +66,15 @@ public struct SkyMatte: Sendable {
 
     // MARK: Where the sky is
 
-    /// Select Sky's mask, or, in a room, the sky through its windows (`room`).
-    static func coarse(_ picture: CIImage) -> (sky: MaskPlane, room: Bool, blue: Bool)? {
+    /// Select Sky's mask, or, in a room, the sky through its windows (`room`). `open`: the same with
+    /// the subject still in it (Select Subject takes a tree whole, with the sky between its branches).
+    static func coarse(_ picture: CIImage) -> (sky: MaskPlane, open: MaskPlane?, room: Bool, blue: Bool)? {
         let (w, h) = MaskRGB.size(for: picture.extent, edge: AIMasks.skyEdge)
         guard w >= 8, h >= 8, let img = MaskRGB(picture, w: w, h: h) else { return nil }
         let s = AIMasks.skyClassification(img.cg)
         var room = s.indoor >= 0.3 || (s.furniture >= 0.55 && s.outdoor < 0.7)
-        let sky = room ? nil : AIMasks.skyMask(picture, key: "", gate: false)
+        var open: MaskPlane?
+        let sky = room ? nil : AIMasks.skyMask(picture, key: "", gate: false) { open = $0 }
         if !room, let sky, s.blue >= 0.25, s.window >= 0.4, s.outdoor < 0.75 {
             // Vision sees blue sky and a window, and what was found isn't blue: a ceiling, in a room
             // it didn't recognise as one
@@ -81,8 +83,8 @@ public struct SkyMatte: Sendable {
             c /= max(n, 1)
             room = c.z - c.x < 0.06 && n > Float(w * h) * 0.05
         }
-        guard room else { return sky.map { ($0, false, s.blue >= 0.4) } }
-        return windows(img).map { ($0, true, false) }
+        guard room else { return sky.map { ($0, open, false, s.blue >= 0.4) } }
+        return windows(img).map { ($0, nil, true, false) }
     }
 
     /// The sky through a room's windows: the brightest plain areas, or blue ones, that are cut off
@@ -169,7 +171,7 @@ public struct SkyMatte: Sendable {
         /// How much a clear sky pixel's brightness wavers (grain).
         var grain: Float = 0.004
 
-        init(_ picture: CIImage, _ g: MaskPlane, room: Bool, blue: Bool) {
+        init(_ picture: CIImage, _ g: MaskPlane, open: MaskPlane? = nil, room: Bool, blue: Bool) {
             let (w, h) = MaskRGB.size(for: picture.extent, edge: SkyMatte.analysisEdge)
             let rgb = MaskRGB(picture, w: w, h: h)!
             self.w = w; self.h = h
@@ -180,7 +182,15 @@ public struct SkyMatte: Sendable {
             var fit = big.guided(by: rgb.luma, r: max(2, Int((3 * k).rounded())), eps: 0.0008).map { aiSmooth(0.12, 0.88, $0) }
             let col = Planes(r: plane(MaskPlane(w: w, h: h, v: rgb.r)), g: plane(MaskPlane(w: w, h: h, v: rgb.g)), b: plane(MaskPlane(w: w, h: h, v: rgb.b)))
             let reach = max(3, Int((4 * k).rounded()))
-            let judged = room ? (sky: fit, doubt: MaskPlane(w: w, h: h), allow: Plane(w: w, h: h, fill: 1), alike: Float(0.05), leafy: Plane(w: w, h: h), base: nil) : Self.settle(fit, col, reach: reach, blue: blue)
+            let built = Self.straightness(col.luma, radius: max(4, Int(Float(max(w, h)) * 0.012)))
+            // in a tree the sky between the branches counts, subject or not
+            if let open {
+                let o = open.resized(w, h)
+                for i in 0..<(w * h) where o.v[i] > fit.v[i] {
+                    fit.v[i] += (o.v[i] - fit.v[i]) * (1 - aiSmooth(0.35, 0.5, built.line.v[i])) * aiSmooth(0.01, 0.03, built.amount.v[i])
+                }
+            }
+            let judged = room ? (sky: fit, doubt: MaskPlane(w: w, h: h), allow: Plane(w: w, h: h, fill: 1), alike: Float(0.05), leafy: Plane(w: w, h: h), base: nil) : Self.settle(fit, col, built, reach: reach, blue: blue)
             fit = judged.sky
             guess = plane(fit)
             allow = judged.allow
@@ -246,7 +256,7 @@ public struct SkyMatte: Sendable {
         /// the top of it without crossing an edge (clouds have soft ones), and any other patch has
         /// to be the colour the sky is there; one that isn't is dropped. `doubt`: single pixels to
         /// look at again at full size.
-        static func settle(_ fit: MaskPlane, _ col: Planes, reach: Int, blue: Bool) -> (sky: MaskPlane, doubt: MaskPlane, allow: Plane, alike: Float, leafy: Plane, base: Planes?) {
+        static func settle(_ fit: MaskPlane, _ col: Planes, _ built: (line: Plane, amount: Plane), reach: Int, blue: Bool) -> (sky: MaskPlane, doubt: MaskPlane, allow: Plane, alike: Float, leafy: Plane, base: Planes?) {
             let w = fit.w, h = fit.h, n = w * h
             let soft = Planes(r: col.r.boxed(1), g: col.g.boxed(1), b: col.b.boxed(1))
             let cand = fit.v.map { $0 > 0.5 }
@@ -312,7 +322,6 @@ public struct SkyMatte: Sendable {
             // sky; on a building (a window, a frame, white siding) they aren't. What tells the two
             // apart is what's round them: a building's edges run in a couple of directions, and a
             // tree's in every one.
-            let built = Self.straightness(L, radius: max(4, Int(Float(max(w, h)) * 0.012)))
             let edge = Float(max(w, h))
             let near = known.maxFilter(Int(edge * 0.045)), far = known.maxFilter(Int(edge * 0.14)), wide = known.maxFilter(Int(edge * 0.35))
             var out = fit, doubt = MaskPlane(w: w, h: h)
@@ -360,7 +369,7 @@ public struct SkyMatte: Sendable {
                 for i in 0..<n where cand[i] && c.label[i] >= 0 { yes[Int(c.label[i])] += 1 }
                 for k in 0..<nc { likely[k] = yes[k] * 2 > c.size[k] }
             }
-            let gaps = Self.across(c.label, c.size, L, known: reached, likely: likely, reach: max(4, Int(edge * 0.008)), share: share, take: &take)
+            let gaps = Self.across(c.label, c.size, L, known: reached, likely: likely, line: built.line, reach: max(4, Int(edge * 0.008)), share: share, take: &take)
             for i in 0..<n where c.label[i] >= 0 && take[Int(c.label[i])] { out.v[i] = 1 }
             // such a gap may get brighter towards the sun than the sky it was compared with
             queue = []; head = 0
@@ -405,10 +414,11 @@ public struct SkyMatte: Sendable {
         /// bough): from most of their rim, known sky lies just across it. Goes on from patch to
         /// patch into a tree. `share`: how much of the rim, in percent;
         /// a little is enough across a mere line. A window's frame or a roof's edge has the wall on one side of it.
-        static func across(_ label: [Int32], _ size: [Int], _ L: Plane, known: [Bool], likely: [Bool], reach r: Int, share: [Int], take: inout [Bool]) -> [Bool] {
+        static func across(_ label: [Int32], _ size: [Int], _ L: Plane, known: [Bool], likely: [Bool], line built: Plane, reach r: Int, share: [Int], take: inout [Bool]) -> [Bool] {
             let w = L.w, h = L.h
             var mine = [Bool](repeating: false, count: size.count)
             let line = max(3, r * 3 / 8 + 1)                                  // a wire's or a twig's width
+            let ways = [(1, 0), (-1, 0), (0, -1), (-1, -1), (1, -1), (0, 1), (1, 1), (-1, 1)]
             var sky = known, rims = [[Int32]](repeating: [], count: size.count)
             for i in 0..<(w * h) where label[i] >= 0 {
                 let k = Int(label[i]), x = i % w, y = i / w
@@ -420,11 +430,13 @@ public struct SkyMatte: Sendable {
                 var found: [Int] = []
                 for k in size.indices where !take[k] && !rims[k].isEmpty {
                     var over = 0, all = 0, thin = 0
+                    let roomy = size[k] > w * h / 8000                                  // open sky under a crown, not a spot on a wall
                     for p in rims[k] {
-                        let i = Int(p), x = i % w, y = i / w
-                        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] where label[(y + dy) * w + x + dx] != label[i] {
+                        let i = Int(p), x = i % w, y = i / w, far = share[k] <= 20 || (roomy && built.v[i] < 0.4) ? r * 2 : r     // a trunk is wider than a wire
+                        // (what lies under a wide one is the ground, sky or not)
+                        for (dx, dy) in roomy ? ways.prefix(5) : ways[...] where label[(y + dy) * w + x + dx] != label[i] {
                             var low = L.v[i], hit = false, back = false, wide = 0
-                            for d in 1...(share[k] <= 20 ? r * 2 : r) {         // a trunk is wider than a wire
+                            for d in 1...far {
                                 let xx = x + dx * d, yy = y + dy * d
                                 guard xx >= 0, yy >= 0, xx < w, yy < h else { back = true; break }      // the picture's edge says nothing
                                 let j = yy * w + xx

@@ -5,7 +5,7 @@ import Testing
 @testable import PhotonCore
 
 /// Sky Replacement on a drawn scene whose true mask is known: a pale sky, a gabled house, a wire,
-/// a thin antenna, a tree with gaps, and a white garage door as bright as the sky.
+/// a thin antenna, a bare tree, and a white garage door as bright as the sky.
 struct SkyReplacementTests {
     let package: DocumentPackage
     let renderer: DocumentRenderer
@@ -48,14 +48,17 @@ struct SkyReplacementTests {
         ctx.setStrokeColor(c(0.08, 0.08, 0.08)); ctx.setLineWidth(1.2)
         ctx.move(to: CGPoint(x: 0, y: 90)); ctx.addLine(to: CGPoint(x: W, y: 190)); ctx.strokePath()
         ctx.setLineWidth(3); ctx.move(to: CGPoint(x: 640, y: 310)); ctx.addLine(to: CGPoint(x: 640, y: 210)); ctx.strokePath()
-        // a tree: branches fanning out
-        ctx.setStrokeColor(c(0.2, 0.16, 0.1))
-        for i in 0..<26 {
-            let a = Double(i) / 25 * 2.2 - 1.1
-            ctx.setLineWidth(CGFloat(1.5 + Double(i % 4)))
-            ctx.move(to: CGPoint(x: 1000, y: 620)); ctx.addLine(to: CGPoint(x: 1000 + sin(a) * 260, y: 620 - cos(a) * 300))
+        // a bare tree
+        ctx.setStrokeColor(c(0.2, 0.16, 0.1)); ctx.setLineCap(.round)
+        var seed: UInt64 = 7
+        func random() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 40) / Double(1 << 24) }
+        func branch(_ p: CGPoint, _ angle: Double, _ length: Double, _ width: Double) {
+            let q = CGPoint(x: p.x + sin(angle) * length, y: p.y - cos(angle) * length)
+            ctx.setLineWidth(width); ctx.move(to: p); ctx.addLine(to: q); ctx.strokePath()
+            guard width > 1.3 else { return }
+            for side in [-1.0, 0.15, 1.0] { branch(q, angle + side * (0.35 + random() * 0.35), length * (0.68 + random() * 0.18), width * 0.64) }
         }
-        ctx.strokePath()
+        branch(CGPoint(x: 1000, y: 640), 0, 110, 13)
         return ctx.makeImage()!
     }
 
