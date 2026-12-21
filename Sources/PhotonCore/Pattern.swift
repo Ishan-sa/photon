@@ -211,9 +211,8 @@ public final class PatternLibrary: @unchecked Sendable {
     }
 
     private func write(_ list: [PatternEntry]) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try e.encode(list).write(to: indexURL, options: .atomic)
+        try LibraryFile.write(try e.encode(list), to: indexURL, replacing: [PatternEntry].self)
     }
 
     /// Edit ▸ Define Pattern…: stores `image` as a new pattern.
@@ -223,30 +222,36 @@ public final class PatternLibrary: @unchecked Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = "\(id).png"
         try DocumentPackage.writePNG(image, to: folder.appendingPathComponent(file))
-        var list = entries
-        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let entry = PatternEntry(id: id, name: n.isEmpty ? "Pattern \(list.count + 1)" : n, file: file, width: image.width, height: image.height)
-        list.append(entry)
-        lock.lock(); defer { lock.unlock() }
-        try write(list)
-        return entry
+        return try FileLock.hold(indexURL) {
+            var list = entries
+            let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let entry = PatternEntry(id: id, name: n.isEmpty ? "Pattern \(list.count + 1)" : n, file: file, width: image.width, height: image.height)
+            list.append(entry)
+            lock.lock(); defer { lock.unlock() }
+            try write(list)
+            return entry
+        }
     }
 
     public func rename(_ id: String, to name: String) throws {
-        var list = entries
-        guard let i = list.firstIndex(where: { $0.id == id }) else { return }
-        list[i].name = name
-        lock.lock(); defer { lock.unlock() }
-        try write(list)
+        try FileLock.hold(indexURL) {
+            var list = entries
+            guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+            list[i].name = name
+            lock.lock(); defer { lock.unlock() }
+            try write(list)
+        }
     }
 
     public func remove(_ id: String) throws {
-        var list = entries
-        guard let i = list.firstIndex(where: { $0.id == id }) else { return }
-        let e = list.remove(at: i)
-        try? FileManager.default.removeItem(at: folder.appendingPathComponent(e.file))
-        lock.lock(); defer { lock.unlock() }
-        try write(list)
+        try FileLock.hold(indexURL) {
+            var list = entries
+            guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+            let e = list.remove(at: i)
+            lock.lock(); defer { lock.unlock() }
+            try write(list)
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(SafeFiles.plainName(e.file)))      // once nothing lists it
+        }
     }
 
     public func url(for id: String) -> URL? {

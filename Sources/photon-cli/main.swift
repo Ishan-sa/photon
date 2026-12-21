@@ -104,6 +104,9 @@ case "install-subject-model":
     print("\nInstalled:", SubjectModel.compiled.path, SubjectModel.engine() == nil ? "(failed to load)" : "")
 case let cmd? where Tools.command(cmd) != nil || cmd == "doc":
     // agent commands: JSON out (export prints a summary unless --json)
+    LibraryFile.onKept = { file, copy in
+        FileHandle.standardError.write(Data("\(file.lastPathComponent) couldn't all be read, so a copy was kept as \(copy.path).\n".utf8))
+    }
     CloudProvider.useAppSettings()
     Operations.exportProgress = { done, total in FileHandle.standardError.write("\r\(done)/\(total)".data(using: .utf8)!) }
     exit(await CLI.run(args))
