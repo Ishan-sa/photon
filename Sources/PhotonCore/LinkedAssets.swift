@@ -174,9 +174,8 @@ public enum LinkedAssets {
         let src = package.assetURL(i.assetID)
         var dest = file.standardizedFileURL
         if dest.pathExtension.lowercased() != src.pathExtension.lowercased() { dest = dest.appendingPathExtension(src.pathExtension) }
-        let fm = FileManager.default
-        if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-        try fm.copyItem(at: src, to: dest)
+        try SafeFiles.checkOutput(dest)
+        try SafeFiles.replacing(dest) { try FileManager.default.copyItem(at: src, to: $0) }
         var n = i
         n.linkedPath = dest.path
         n.assetID = dest.path

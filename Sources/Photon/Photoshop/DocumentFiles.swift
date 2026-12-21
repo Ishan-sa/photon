@@ -64,6 +64,9 @@ extension DocumentSession {
                 let m = DocumentModel(document: doc, package: package, fileURL: package.isUntitled ? nil : url)
                 adopt(m)
                 files.noteRecent(url)
+                if package.isPartlyRead {
+                    alert = "“\(m.title)” holds things this version of Photon can't read, so they're not shown. If you save it, a copy of the document as it was is kept inside it (document.json.bak)."
+                }
             } catch {
                 alert = error.localizedDescription
             }
@@ -106,9 +109,8 @@ extension DocumentSession {
     /// folder can't be written to, the document stays untitled and asks where to go on ⌘S.
     @discardableResult
     func makeDocument(fromPhoto photo: URL, settings: EditSettings) -> DocumentModel? {
-        let target = DocumentFactory.documentURL(besides: photo)
         let fm = FileManager.default
-        do {
+        if let target = try? DocumentFactory.makeDocumentFolder(besides: photo) { do {
             let package = DocumentPackage(directory: target)
             let doc = try DocumentFactory.fromPhoto(photo, settings: settings, into: package, editing: .current)
             let m = DocumentModel(document: doc, package: package, fileURL: target)
@@ -122,8 +124,8 @@ extension DocumentSession {
             writePreviewLater(m)
             return m
         } catch {
-            if fm.fileExists(atPath: target.path) { try? fm.removeItem(at: target) }   // our half-made package
-        }
+            try? fm.removeItem(at: target)          // our half-made package
+        } }
         do {
             let package = try DocumentPackage.newUntitled()
             files.noteCreatedUntitled(package)
@@ -155,6 +157,7 @@ extension DocumentSession {
     /// ⌘S. Untitled documents ask where to go (Save As). Only ever writes the `.photon` package.
     @discardableResult func save(_ doc: DocumentModel) -> Bool {
         guard let url = doc.fileURL, !doc.package.isUntitled else { return saveAs(doc) }
+        files.checkOutsideChanges()          // photon-cli may have just saved it: ask before saving over that
         do {
             try doc.package.write(doc.document, preview: nil)
             refreshPreview(doc)
@@ -186,15 +189,15 @@ extension DocumentSession {
     @discardableResult func saveAs(_ doc: DocumentModel, to url: URL) -> Bool {
         var url = url.standardizedFileURL
         if url.pathExtension.lowercased() != DocumentPackage.pathExtension { url = url.appendingPathExtension(DocumentPackage.pathExtension) }
-        if let other = documents.first(where: { $0 !== doc && $0.package.directory.standardizedFileURL == url }) {
+        if let other = documents.first(where: { $0 !== doc && SafeFiles.same($0.package.directory, url) }) {
             alert = "“\(other.title)” is open there. Close it first, or choose another name."
             return false
         }
         let old = doc.package
         do {
-            let package = try old.saveAs(to: url, doc.document, preview: nil)
+            let package = try old.saveAs(to: url, doc.document, preview: nil, history: doc.historyStates)
             refreshPreview(doc, package: package)
-            if old.isUntitled, old.directory.standardizedFileURL != url {
+            if old.isUntitled, !SafeFiles.same(old.directory, url) {
                 try? FileManager.default.removeItem(at: old.directory)
             }
             doc.didSave(to: package, url: url)
@@ -288,7 +291,7 @@ extension DocumentSession {
         if p.isUntitled {
             try? FileManager.default.removeItem(at: p.directory)
         } else if let saved = try? p.read() {
-            p.collectGarbage(keeping: saved)
+            p.collectGarbage(keeping: saved, newerThan: 600)       // photon-cli may be adding a layer to it right now
         }
         remove(doc)
         files.watch(self)
@@ -471,6 +474,7 @@ enum DocExporter {
             size = CGSize(width: cg.width, height: cg.height)
             data = ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: metadata(doc, size: size))
         }
+        try SafeFiles.checkOutput(url, madeFrom: doc.sourceFiles)       // the photo it was made from, above all
         try data.write(to: url, options: .atomic)
         return size
     }

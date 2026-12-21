@@ -103,7 +103,7 @@ final class DocumentFileState {
     // MARK: Autosave and recovery
 
     private func startAutosave() {
-        guard timer == nil, !Self.isHarness else { return }
+        guard timer == nil, Self.keepsRecovery else { return }
         timer = Timer.scheduledTimer(withTimeInterval: Self.autosaveInterval, repeats: true) { _ in
             MainActor.assumeIsolated { DocumentFileState.shared.autosave() }
         }
@@ -111,7 +111,7 @@ final class DocumentFileState {
 
     /// Writes each dirty document's state to Recovery (once per change), and clears it for clean ones.
     func autosave() {
-        guard let session, !Self.isHarness else { return }
+        guard let session, Self.keepsRecovery else { return }
         for doc in session.documents {
             if doc.isDirty {
                 guard recovered[doc.id] != doc.revision else { continue }
@@ -126,25 +126,18 @@ final class DocumentFileState {
         }
     }
 
-    /// The recovery files on disk and what they hold.
-    static func recoveryFiles() -> [(file: URL, entry: RecoveryEntry)] {
-        let fm = FileManager.default
-        return ((try? fm.contentsOfDirectory(at: DocumentPackage.recoveryDirectory, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "json" }
-            .compactMap { f in (try? JSONDecoder().decode(RecoveryEntry.self, from: Data(contentsOf: f))).map { (f, $0) } }
-            .sorted { $0.entry.date < $1.entry.date }
-    }
+    /// Automated runs keep and offer recovery only in a support folder of their own.
+    private static var keepsRecovery: Bool { !isHarness || ProcessInfo.processInfo.environment["PHOTON_SUPPORT_DIR"] != nil }
 
     /// At launch: offers to restore documents that had unsaved changes when Photon last quit.
     func offerRecovery(session: DocumentSession) {
-        guard !Self.isHarness else { return }
+        guard Self.keepsRecovery else { return }
         self.session = session
-        let found = Self.recoveryFiles()
-        let openIDs = Set(session.documents.map(\.id))
-        let entries = found.filter { !openIDs.contains(UUID(uuidString: $0.file.deletingPathExtension().lastPathComponent) ?? UUID()) }
-        cleanUpUntitled(keeping: Set(entries.map { $0.entry.packagePath }))
-        let usable = entries.filter { FileManager.default.fileExists(atPath: $0.entry.packagePath) }
-        defer { for e in entries { try? FileManager.default.removeItem(at: e.file) } }
+        let fm = FileManager.default
+        let found = DocumentPackage.findRecovery()
+        cleanUpUntitled(keeping: Set(found.offered.map { $0.entry.packagePath }).union(found.needed))
+        for f in found.stale { try? fm.removeItem(at: f) }
+        let usable = found.offered
         guard !usable.isEmpty else { return }
         let names = usable.map { e -> String in
             let u = URL(fileURLWithPath: e.entry.packagePath)
@@ -155,11 +148,17 @@ final class DocumentFileState {
         a.informativeText = "Recover the unsaved changes? They open as unsaved documents."
         a.addButton(withTitle: "Recover")
         a.addButton(withTitle: "Discard")
-        if a.runModal() == .alertFirstButtonReturn {
+        // the harness answers with PHOTON_RECOVER=discard (anything else: recover)
+        let recover = Self.isHarness ? ProcessInfo.processInfo.environment["PHOTON_RECOVER"] != "discard" : a.runModal() == .alertFirstButtonReturn
+        if recover {
             for e in usable { session.restore(e.entry) }
+            autosave()          // each has a recovery file of its own again before the old one goes
+            let safe = Set(session.documents.filter { recovered[$0.id] != nil }.map(\.package.directory.path))
+            for e in usable where safe.contains(URL(fileURLWithPath: e.entry.packagePath, isDirectory: true).path) { try? fm.removeItem(at: e.file) }
         } else {
-            for e in usable where e.entry.packagePath.hasPrefix(DocumentPackage.untitledDirectory.path) {
-                try? FileManager.default.removeItem(atPath: e.entry.packagePath)
+            for e in usable {
+                if e.entry.packagePath.hasPrefix(DocumentPackage.untitledDirectory.path) { try? fm.removeItem(atPath: e.entry.packagePath) }
+                try? fm.removeItem(at: e.file)
             }
         }
     }
