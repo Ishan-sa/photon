@@ -38,7 +38,10 @@ import QuartzCore
                 build20(s, width: dims.first ?? 6000, height: dims.count > 1 ? dims[1] : 4000, photos: photos)
                 let call = (CACurrentMediaTime() - t0) * 1000
                 let shown = await CanvasClock.shared.waitForRender(of: s.active, since: CACurrentMediaTime())
-                return ["buildMs": call, "renderMs": shown, "layers": s.active?.document.allLayers.count ?? 0,
+                var slow: [String: Double] = [:]
+                for (n, ms) in buildSteps { slow[n, default: 0] = max(slow[n, default: 0], ms) }
+                let top = slow.sorted { $0.value > $1.value }.prefix(4).map { "\($0.key):\(Int($0.value))" }.joined(separator: ",")
+                return ["buildMs": call, "renderMs": shown, "slowestStepMs": top, "layers": s.active?.document.allLayers.count ?? 0,
                         "kinds": Set(s.active?.document.allLayers.map(\.kindLabel) ?? []).sorted().joined(separator: "/")]
             }
         }
@@ -64,31 +67,42 @@ import QuartzCore
 
     /// A 16-bit ProPhoto document with 20 layers: placed photos (two as smart objects), adjustment
     /// and fill layers, type, stamped pixel layers, empty pixel layers and masks.
+    /// Main-thread time of each step of the last `build20` (ms), slowest first.
+    static var buildSteps: [(String, Double)] = []
+
     static func build20(_ s: DocumentSession, width: Int, height: Int, photos: [URL]) {
-        s.newDocument(width: width, height: height, ppi: 300, background: .white, color: RGB(1, 1, 1), colorSpace: .proPhotoRGB, bitDepth: 16)
+        buildSteps = []
+        func step(_ name: String, _ body: () -> Void) {
+            let t0 = CACurrentMediaTime()
+            body()
+            buildSteps.append((name, (CACurrentMediaTime() - t0) * 1000))
+        }
+        step("new") { s.newDocument(width: width, height: height, ppi: 300, background: .white, color: RGB(1, 1, 1), colorSpace: .proPhotoRGB, bitDepth: 16) }
         guard let d = s.active else { return }
-        for p in photos { s.place([p], into: d, at: nil) }
+        for p in photos { step("place") { s.place([p], into: d, at: nil) } }
         // two of the photos as smart objects
         let images = d.document.layers.filter { $0.kindLabel != "Background" }.prefix(2)
-        for l in images { d.select([l.id]); d.convertToSmartObject() }
-        for k: Adjustment.Kind in [.curves, .levels, .hueSaturation, .exposure, .vibrance] { d.newAdjustmentLayer(k) }
-        d.newFillLayer(.solid(RGB(0.2, 0.4, 0.8)))
-        d.addMask(revealAll: true)
-        d.newFillLayer(.gradient(GradientFill()))
+        for l in images { step("smartObject") { d.select([l.id]); d.convertToSmartObject() } }
+        for k: Adjustment.Kind in [.curves, .levels, .hueSaturation, .exposure, .vibrance] { step("adjustment") { d.newAdjustmentLayer(k) } }
+        step("solidFill") { d.newFillLayer(.solid(RGB(0.2, 0.4, 0.8))) }
+        step("mask") { d.addMask(revealAll: true) }
+        step("gradientFill") { d.newFillLayer(.gradient(GradientFill())) }
         for i in 0..<3 {
-            d.change(label: "Type") { doc in
-                var run = TextRun("Performance \(i + 1)")
-                run.size = Double(height) / 12
-                var t = LayerTransform.centred(in: doc.canvas)
-                t.y = Double(height) * (0.25 + 0.25 * Double(i))
-                doc.layers.append(DocLayer(.text(TextContent(runs: [run], transform: t)), name: "Type \(i + 1)"))
+            step("type") {
+                d.change(label: "Type") { doc in
+                    var run = TextRun("Performance \(i + 1)")
+                    run.size = Double(height) / 12
+                    var t = LayerTransform.centred(in: doc.canvas)
+                    t.y = Double(height) * (0.25 + 0.25 * Double(i))
+                    doc.layers.append(DocLayer(.text(TextContent(runs: [run], transform: t)), name: "Type \(i + 1)"))
+                }
             }
         }
-        for _ in 0..<3 { d.stampVisible() }
-        d.addMask(revealAll: true)
-        d.newPixelLayer()
-        d.newPixelLayer()
-        d.addMask(revealAll: true)
+        for _ in 0..<3 { step("stampVisible") { d.stampVisible() } }
+        step("mask") { d.addMask(revealAll: true) }
+        step("pixelLayer") { d.newPixelLayer() }
+        step("pixelLayer") { d.newPixelLayer() }
+        step("mask") { d.addMask(revealAll: true) }
     }
 
     static func zoomPan(_ d: DocumentModel) async {
