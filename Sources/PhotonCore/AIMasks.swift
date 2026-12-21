@@ -51,7 +51,7 @@ public enum AIMasks {
     nonisolated(unsafe) static let ctx = CIContext(options: [.cacheIntermediates: false])
 
     private final class Box: NSObject, @unchecked Sendable { let value: Any?; init(_ v: Any?) { value = v } }
-    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 48; return c }()
+    private static let cache = WorkingSetCache<NSString, Box>(countLimit: 48, keepCount: 8)
 
     /// Runs `make` once per cache key; an empty photo key never caches (nothing identifies the photo).
     static func cached<T>(_ key: String, _ what: String, _ make: () -> T?) -> T? {
@@ -165,7 +165,7 @@ public enum AIMasks {
     static func foregroundInstances(_ cg: CGImage, w: Int, h: Int) -> [MaskPlane] {
         let req = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-        guard (try? handler.perform([req])) != nil, let obs = req.results?.first else { return [] }
+        guard (try? VisionTurn.perform([req], on: handler)) != nil, let obs = req.results?.first else { return [] }
         return obs.allInstances.compactMap { i in
             (try? obs.generateScaledMaskForImage(forInstances: IndexSet(integer: i), from: handler)).map { MaskPlane.from($0, w: w, h: h) }
         }
