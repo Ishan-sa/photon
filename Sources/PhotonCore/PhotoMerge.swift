@@ -51,6 +51,7 @@ public enum PhotoMerge {
         let start = Date()
         let sources = try urls.map(MergeSource.asShown)
         let r = try HDRMerge.merge(sources, options: options, maxDimension: nil, cancelled: cancelled)
+        if cancelled() { throw PhotoMergeError.cancelled }
         let ref = sources[r.referenceIndex]
         let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange)
         let url = output ?? PhotoMergeNaming.outputURL(for: urls, kind: .hdr)
@@ -146,36 +147,14 @@ public enum PhotoMerge {
         return (frames, LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: hdr ? "hdr-pano" : "pano"))
     }
 
-    /// Splits photos into brackets: in capture order (then name), a new set starts when an exposure
-    /// repeats within the set or more than 30 s pass.
+    /// Splits photos into brackets, as Auto-Stack by exposure bracket does (`ExposureBrackets`).
     public static func groupBrackets(_ sources: [MergeSource]) -> [[Int]] {
-        func date(_ s: MergeSource) -> Date? {
-            guard let d = s.exif.dateTimeOriginal else { return nil }
-            let f = DateFormatter(); f.dateFormat = "yyyy:MM:dd HH:mm:ss"; f.locale = Locale(identifier: "en_US_POSIX")
-            return f.date(from: d)
-        }
-        let order = sources.indices.sorted {
-            let a = date(sources[$0]), b = date(sources[$1])
-            if let a, let b, a != b { return a < b }
-            return sources[$0].url.lastPathComponent.localizedStandardCompare(sources[$1].url.lastPathComponent) == .orderedAscending
-        }
-        var groups: [[Int]] = []
-        var current: [Int] = []
-        for i in order {
-            let ev = sources[i].exposureEV
-            let repeats = current.contains { j in
-                guard let a = sources[j].exposureEV, let ev else { return false }
-                return abs(a - ev) < 0.15
-            }
-            let gap: Bool = {
-                guard let last = current.last, let a = date(sources[last]), let b = date(sources[i]) else { return false }
-                return b.timeIntervalSince(a) > 30
-            }()
-            if !current.isEmpty && (repeats || gap) { groups.append(current); current = [] }
-            current.append(i)
-        }
-        if !current.isEmpty { groups.append(current) }
-        return groups
+        ExposureBrackets.groups(sources.map { s in
+            var shot = ExposureBrackets.Shot(id: s.url, properties: s.properties)
+            shot.size = s.size
+            shot.exposureEV = s.exposureEV
+            return shot
+        })
     }
 
     // MARK: Shared

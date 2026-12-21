@@ -322,6 +322,10 @@ struct StudioCommands: Commands {
                 Button("Group into Stack") { model.groupIntoStack() }.keyboardShortcut("g").disabled(model.selection.count < 2)
                 Button("Unstack") { model.unstack() }.keyboardShortcut("g", modifiers: [.command, .shift])
                 Button("Collapse / Expand Stack  (S)") { model.toggleStackCollapsed() }
+                Button("Collapse All Stacks") { model.foldAllStacks(true) }
+                Button("Expand All Stacks") { model.foldAllStacks(false) }
+                Divider()
+                Button("Auto-Stack by Capture Time…") { model.openAutoStack() }.disabled(model.items.count < 2)
             }
             Button("Remove Photo…  (Delete)") { model.confirmRemovePhotos() }.disabled(model.current == nil)
             Divider()

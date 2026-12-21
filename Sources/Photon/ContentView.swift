@@ -91,6 +91,7 @@ struct ContentView: View {
             }
         }
         .overlay { LibraryToastView(catalog: model.catalog) }
+        .overlay { ActivityRows() }
     }
 
     private func panels(size: CGSize) -> some View {
@@ -286,6 +287,8 @@ private struct LibrarySheets: ViewModifier {
             .sheet(isPresented: Binding(get: { PhotoMergeController.shared.kind != nil }, set: { if !$0 { PhotoMergeController.shared.cancel() } })) {
                 PhotoMergeSheet(merge: PhotoMergeController.shared)
             }
+            .sheet(item: $model.autoStack) { AutoStackSheet(model: model, session: $0) }
+            .sheet(item: Binding(get: { StackMergeBatch.shared.report }, set: { StackMergeBatch.shared.report = $0 })) { StackMergeReportSheet(model: model, report: $0) }
             .sheet(isPresented: Binding(get: { model.importSession != nil }, set: { if !$0 { model.importSession = nil } })) {
                 if let s = model.importSession { ImportSheet(model: model, session: s) }
             }

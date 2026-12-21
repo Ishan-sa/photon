@@ -244,6 +244,7 @@ public enum Tools {
         + DocPixelBrushTools.all   // Blur / Sharpen / Smudge / Mixer Brush
         + RatingTools.all      // ratings, flags, colour labels
         + PhotoMergeTools.all  // Photo Merge: HDR, Panorama, HDR Panorama
+        + StackTools.all       // auto-stack, HDR on many stacks
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
         + ImportTools.all      // import: list a card's photos, copy them (RAW only by default)
         + DocPatternTools.all   // patterns and smart objects

@@ -164,7 +164,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Toggle Flagged Status · Increase Flag Status · Decrease Flag Status | `photon_flag` | |
 | None · Increase Rating · Decrease Rating | `photon_rate` `photon_label` | |
 | Add Keywords… · Edit Keywords… | `photon_keywords` | |
-| Group into Stack · Unstack · Collapse / Expand Stack | `photon_stack` | |
+| Group into Stack · Unstack · Collapse / Expand Stack · Collapse All Stacks · Expand All Stacks | `photon_stack` | `collapse` and `expand` take the photos: all of a folder's for the last two |
+| Auto-Stack by Capture Time… · Stack | `photon_auto_stack` | `by`: time or bracket; `dry_run` gives the counts the dialog shows |
 | Add to Quick Collection · Remove from Quick Collection | `photon_quick_collection` | |
 | Save Quick Collection… · Clear Quick Collection · Show Quick Collection | `photon_quick_collection_all` | |
 | Create Collection… · Create Collection Set… · New Collection… · New Collection Set… · Rename · Duplicate Collection · Delete · Add to Target Collection “ · Remove from Target Collection “ · Remove from Collection · Set Quick Collection as Target · Show Photos in Collection | `photon_collection` | |
@@ -172,6 +173,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Ascending · Descending | `photon_sort` | |
 | Create Virtual Copy | `create_copy` | `list_copies`, `remove_copy` |
 | HDR… · Panorama… · HDR Panorama… · Merge | `photon_photo_merge` | |
+| HDR… · Merge Again | `photon_merge_stacks` | HDR with several stacks selected; `again` for stacks merged already |
 | Enhance… · Enhance | `photon_enhance` | |
 | Edit in Compose | `photon_doc_new` | `from` |
 
