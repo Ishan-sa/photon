@@ -151,6 +151,16 @@ final class LibraryModel {
     private(set) var source: SourceImage?
     private(set) var loadingSource = false
     private(set) var thumbnails: [URL: NSImage] = [:]
+    /// Bumped when a new set of photos opens, so the old set's thumbnails stop being made.
+    @ObservationIgnored let thumbnailGeneration = Generation()
+    /// Photos whose thumbnail views drew, most recent last (see `thumbnail(_:)`).
+    @ObservationIgnored private var thumbnailUse = RecentKeys<URL>()
+    @ObservationIgnored private var thumbnailTrimScheduled = false
+    @ObservationIgnored private var lastThumbnailShown = Date.distantPast
+    /// Whether photos not looked at yet have edits on disk (see `isEdited`), and the sidecar
+    /// dates they were read at.
+    private(set) var editedOnDisk: [URL: Bool] = [:]
+    @ObservationIgnored private var editedStamps: [URL: Date?] = [:]
 
     private var settingsByURL: [URL: EditSettings] = [:]
     /// Each photo's (and virtual copy's) undo/redo steps this session, keyed by item id.
@@ -297,9 +307,13 @@ final class LibraryModel {
         source = nil
         gestureStart = nil
         saveFailureShown = false
+        editedOnDisk = [:]
+        editedStamps = [:]
         loadLibraryMetadata()
         select(visibleItems.first?.id, extend: false)
         loadThumbnails(found)
+        scanEdited(found)
+        prefetchCaptureDates(found)
     }
 
     /// Import's "Add to the photos already open": appends photos to the ones shown. Every open
@@ -328,7 +342,9 @@ final class LibraryModel {
             sessionName = nil
             watchFolders()
             catalog.add(fresh)
-            loadThumbnails(fresh)
+            loadThumbnails(fresh, fresh: false)
+            scanEdited(fresh)
+            prefetchCaptureDates(fresh)
         }
         if let firstNew = new.first?.id, let first = items.first(where: { key($0.id) == key(firstNew) })?.id {
             selection = [first]
@@ -343,6 +359,7 @@ final class LibraryModel {
                 self?.reloadChangedSidecars()
                 self?.refreshVirtualCopies()
                 self?.reloadLibraryMetadata()
+                self?.refreshEditedOnDisk()
             }
         }
         watcher?.watch(Set(folders))
@@ -460,21 +477,67 @@ final class LibraryModel {
         }
     }
 
-    private func loadThumbnails(_ items: [PhotoItem]) {
+    /// Makes the thumbnails a few at a time off the main thread and shows them in batches (one
+    /// redraw of the Grid and filmstrip per batch, not per photo). A new folder stops the old one's.
+    private func loadThumbnails(_ items: [PhotoItem], fresh: Bool = true) {
         var seen = Set<URL>()
         let list = items.filter { seen.insert($0.master).inserted }     // virtual copies share their photo's
+            .map { (master: $0.master, file: $0.companion ?? $0.master) }   // camera JPEG is faster to thumbnail than RAW
+        if fresh { thumbnailGeneration.next(); thumbnailUse.removeAll() }
+        let generation = thumbnailGeneration, token = generation.current
         Task.detached(priority: .utility) {
-            for item in list {
-                let url = item.companion ?? item.master       // camera JPEG is faster to thumbnail than RAW
-                guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { continue }
+            await BackgroundBatch.run(list, cancelled: { generation.current != token }, work: { entry -> (URL, CGImage)? in
+                guard let src = CGImageSourceCreateWithURL(entry.file as CFURL, nil) else { return nil }
                 let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                              kCGImageSourceCreateThumbnailWithTransform: true,
                                              kCGImageSourceThumbnailMaxPixelSize: 320]
-                guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { continue }
-                let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-                await MainActor.run { for it in self.items where it.master == item.master { self.thumbnails[it.id] = img } }
-            }
+                guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+                return (entry.master, cg)
+            }, deliver: { batch in
+                await MainActor.run {
+                    guard generation.current == token else { return }
+                    self.showThumbnails(batch)
+                }
+            })
         }
+    }
+
+    /// A Grid or filmstrip cell came on screen. A thumbnail keeps its decoded pixels once drawn
+    /// (about 270 KB at 320 px, against about 40 KB before), so scrolling through 5,000 photos
+    /// left some 3 GB behind for good. Once more than `drawnThumbnailLimit` photos were shown and
+    /// the scrolling has stopped for a second, the thumbnails shown longest ago are made again
+    /// from their files (the same pixels, not decoded until they're drawn again).
+    func noteThumbnailShown(_ item: PhotoItem) {
+        thumbnailUse.touch(item.master)
+        lastThumbnailShown = Date()
+        guard thumbnailUse.count > Self.drawnThumbnailLimit, !thumbnailTrimScheduled else { return }
+        thumbnailTrimScheduled = true
+        Task { @MainActor [weak self] in
+            // never while scrolling: replacing thumbnails redraws the Grid
+            while let s = self, Date().timeIntervalSince(s.lastThumbnailShown) < 1 { try? await Task.sleep(for: .milliseconds(250)) }
+            self?.trimDrawnThumbnails()
+        }
+    }
+
+    /// How many shown thumbnails stay decoded: well over a screenful of the smallest Grid cells.
+    nonisolated static let drawnThumbnailLimit = 1000
+
+    private func trimDrawnThumbnails() {
+        thumbnailTrimScheduled = false
+        let old = Set(thumbnailUse.trim(to: Self.drawnThumbnailLimit * 3 / 4))
+        guard !old.isEmpty else { return }
+        var seen = Set<URL>()
+        let again = items.filter { old.contains($0.master) && seen.insert($0.master).inserted }
+        loadThumbnails(again, fresh: false)
+    }
+
+    /// One batch of thumbnails: each goes to its photo and the photo's virtual copies.
+    private func showThumbnails(_ batch: [(URL, CGImage)]) {
+        let byMaster = Dictionary(batch.map { ($0.0, NSImage(cgImage: $0.1, size: NSSize(width: $0.1.width, height: $0.1.height))) },
+                                  uniquingKeysWith: { a, _ in a })
+        var t = thumbnails
+        for it in items { if let img = byMaster[it.master] { t[it.id] = img } }
+        thumbnails = t
     }
 
     // MARK: Settings
@@ -501,7 +564,67 @@ final class LibraryModel {
         return s
     }
 
-    func isEdited(_ id: URL) -> Bool { !settings(for: id).isDefault }
+    /// The Grid's and filmstrip's edited badge. A photo not looked at yet this session answers
+    /// from `editedOnDisk` (read off the main thread when the folder opened), so scrolling never
+    /// reads sidecars on the main thread or changes the model while views draw.
+    func isEdited(_ id: URL) -> Bool {
+        if let s = settingsByURL[id] { return !s.isDefault }
+        if isolatedPhoto != nil { return false }
+        return editedOnDisk[id] ?? false
+    }
+
+    /// Reads whether each photo has edits (its sidecar, or Lightroom's XMP) a few at a time off
+    /// the main thread, with each sidecar's date so a later change made outside is noticed.
+    private func scanEdited(_ items: [PhotoItem]) {
+        guard isolatedPhoto == nil, !items.isEmpty else { return }
+        let ids = items.map { ($0.id, Optional<Date>.none) }
+        readEdited(ids)
+    }
+
+    /// Photos not looked at yet whose sidecar changed on disk (photon-cli, an agent): read again.
+    private func refreshEditedOnDisk() {
+        guard isolatedPhoto == nil else { return }
+        let stale = editedStamps.filter { settingsByURL[$0.key] == nil }.map { ($0.key, $0.value) }
+        guard !stale.isEmpty else { return }
+        readEdited(stale, onlyChanged: true)
+    }
+
+    private func readEdited(_ entries: [(URL, Date?)], onlyChanged: Bool = false) {
+        let generation = thumbnailGeneration, token = generation.current
+        Task.detached(priority: .utility) {
+            await BackgroundBatch.run(entries, interval: 0.25, maxBatch: 2000, cancelled: { generation.current != token }, work: { entry -> (URL, Bool, Date?)? in
+                let stamp = LibraryModel.sidecarDate(entry.0)
+                if onlyChanged, stamp == entry.1 { return nil }
+                let s = (try? Sidecar.loadOrXMP(for: entry.0)) ?? nil
+                return (entry.0, !(s ?? EditSettings()).isDefault, stamp)
+            }, deliver: { batch in
+                await MainActor.run {
+                    guard generation.current == token else { return }
+                    var e = self.editedOnDisk
+                    for (id, edited, stamp) in batch { e[id] = edited; self.editedStamps[id] = stamp }
+                    if e != self.editedOnDisk { self.editedOnDisk = e }
+                }
+            })
+        }
+    }
+
+    nonisolated static func sidecarDate(_ id: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: Sidecar.url(for: id).path))?[.modificationDate] as? Date
+    }
+
+    /// Reads capture dates off the main thread when photos open, so View ▸ Sort ▸ Capture Time
+    /// doesn't read thousands of files on the main thread.
+    private func prefetchCaptureDates(_ items: [PhotoItem]) {
+        let list = items.filter { !$0.isVirtualCopy && captureDates[$0.master] == nil }.map { ($0.master, $0.companion ?? $0.master) }
+        guard !list.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            await BackgroundBatch.run(list, interval: 0.5, maxBatch: 5000, work: { entry -> (URL, Date?)? in
+                (entry.0, PhotoImporter.captureDate(entry.1))
+            }, deliver: { batch in
+                await MainActor.run { for (m, d) in batch where self.captureDates[m] == nil { self.captureDates[m] = .some(d) } }
+            })
+        }
+    }
 
     var edit: EditSettings {
         get { currentID.map { settings(for: $0) } ?? EditSettings() }

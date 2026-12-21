@@ -54,12 +54,22 @@ public struct PhotoInfo: Equatable, Sendable {
 
     /// "2024:05:01 18:30:12" (EXIF's local time).
     public static func exifDate(_ s: String) -> Date? {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "yyyy:MM:dd HH:mm:ss"
-        return f.date(from: s.trimmingCharacters(in: .whitespaces))
+        // one formatter, made again only when the time zone changes: making a DateFormatter costs
+        // far more than parsing with one, and sorting 5,000 photos by capture time parses 5,000 dates
+        exifDateLock.lock()
+        defer { exifDateLock.unlock() }
+        let zone = TimeZone.current
+        if exifDateFormatter?.timeZone != zone {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = zone
+            f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+            exifDateFormatter = f
+        }
+        return exifDateFormatter?.date(from: s.trimmingCharacters(in: .whitespaces))
     }
+    nonisolated(unsafe) private static var exifDateFormatter: DateFormatter?
+    private static let exifDateLock = NSLock()
 
     /// 1/250 sec, 0.5 sec, 2 sec (Lightroom's style).
     public static func shutter(_ t: Double) -> String {
