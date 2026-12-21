@@ -124,5 +124,5 @@ Status: **new** (Photon showed the system crosshair/arrow or an SF Symbol before
 - **⌘ with the selection and painting tools**: Photoshop switches to the Move tool while ⌘ is held
   (cursor included). Photon has no temporary Move tool, so the cursor doesn't change either.
 - **Move ⌘** (Auto-Select toggle): Photoshop shows no cursor change; neither does Photon.
-- **Liquify** keeps its own crosshair (it's a separate workspace; Photoshop shows a brush ring).
+- **Liquify**: the brush tools show the brush ring as the cursor (precise crosshair with the outline on the canvas when it's too big), Hand and Zoom theirs; the Face tool (A) is the arrow, and the double arrow along the drag over a feature's handle (Photoshop's diagonal double arrow).
 - Perspective Crop: no tool.

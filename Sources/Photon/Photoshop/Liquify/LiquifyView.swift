@@ -178,10 +178,10 @@ private struct LiquifyProperties: View {
                 Picker("", selection: $model.selectedFace) {
                     ForEach(Array(model.faceNames.enumerated()), id: \.offset) { i, n in Text(n).tag(i) }
                 }
-                .labelsHidden().controlSize(.small).frame(width: 92)
+                .labelsHidden().controlSize(.small).frame(width: 84)
                 Spacer(minLength: 0)
-                Button("Reset") { model.resetFace() }.controlSize(.small).help("Sets this face's sliders back to 0")
-                Button("All") { model.resetAllFaces() }.controlSize(.small).help("Sets every face's sliders back to 0")
+                Button("Reset") { model.resetFace() }.controlSize(.small).fixedSize().help("Sets this face's sliders back to 0")
+                Button("All") { model.resetAllFaces() }.controlSize(.small).fixedSize().help("Sets every face's sliders back to 0")
             }
             ForEach(LiquifyFaceGroup.allCases, id: \.self) { g in
                 disclosure("face." + g.rawValue, g.label, bold: false)
@@ -230,10 +230,12 @@ private struct LiquifyProperties: View {
     // MARK: Load Mesh Options
 
     @ViewBuilder private var meshOptions: some View {
-        HStack {
-            Button("Load Mesh…") { LiquifyWorkspace.current?.chooseMeshToLoad() }
-            Button("Load Last Mesh") { model.loadLastMesh() }.disabled(LiquifyModel.lastMesh == nil)
-            Button("Save Mesh…") { LiquifyWorkspace.current?.chooseWhereToSaveMesh() }.disabled(model.mesh.isIdentity)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button("Load Mesh…") { LiquifyWorkspace.current?.chooseMeshToLoad() }.fixedSize()
+                Button("Load Last Mesh") { model.loadLastMesh() }.fixedSize().disabled(LiquifyModel.lastMesh == nil)
+            }
+            Button("Save Mesh…") { LiquifyWorkspace.current?.chooseWhereToSaveMesh() }.fixedSize().disabled(model.mesh.isIdentity)
         }
         .controlSize(.small)
     }
