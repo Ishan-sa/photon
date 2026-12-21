@@ -1223,7 +1223,7 @@ public enum DocOperations {
         let wanted = out ?? d.url.deletingPathExtension().appendingPathExtension(o.format.fileExtension)
         let existing = try ExportArguments.existing(a)
         try SafeFiles.checkOutput(wanted, madeFrom: d.doc.sourceFiles)      // naming an original is a mistake, not a name to number
-        guard let url = ExportArguments.place(wanted, existing) else {
+        guard let url = ExportArguments.place(wanted, existing, separator: out == nil ? "-" : " ") else {
             return ToolOutput(["doc": .string(d.url.path), "skipped": true, "path": .string(wanted.path), "note": "A file with this name is already there, so nothing was exported."])
         }
         let data: Data, size: CGSize

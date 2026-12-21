@@ -23,7 +23,7 @@ enum DocSelectionTools {
              properties: [
                 "doc": DocTools.doc, "action": prop("string", "list (default), save, delete or work-path.", ["enum": ["list", "save", "delete", "work-path"]]),
                 "name": prop("string", "The saved selection's name (save: default Alpha 1, Alpha 2…)."),
-                "selection": SelectionSpec.prop("save: what to select. Default: the saved selection `name` itself, to modify it."),
+                "selection": SelectionSpec.prop("save: what to select. Default: the saved selection `name` itself, to modify it.", full: true),
                 "modify": prop(["array", "string"], "save: changes made in this order: \(modifyHelp).", ["items": ["type": "string"]]),
                 "op": prop("string", "save, when `name` exists: replace (default), add, subtract or intersect.", ["enum": .array(SelectionOp.allCases.map { .string($0.rawValue) })]),
                 "layer": prop("string", "wand, quick, color…: sample this layer alone (default: all layers)."),

@@ -76,7 +76,8 @@ enum ExportArguments {
     }
 
     /// Where one file goes: `url`, or `name 2`, `name 3`… beside a file that's to be kept; nil to skip it.
-    static func place(_ url: URL, _ existing: Exporter.Existing) -> URL? {
+    /// `separator`: “ 2” as exports are numbered, or “-2” for a name Photon made up itself.
+    static func place(_ url: URL, _ existing: Exporter.Existing, separator: String = " ") -> URL? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: url.path) else { return url }
         switch existing {
@@ -85,7 +86,7 @@ enum ExportArguments {
         case .rename:
             let dir = url.deletingLastPathComponent(), stem = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
             var n = 2, u = url
-            repeat { u = dir.appendingPathComponent("\(stem) \(n)" + (ext.isEmpty ? "" : ".\(ext)")); n += 1 } while fm.fileExists(atPath: u.path)
+            repeat { u = dir.appendingPathComponent("\(stem)\(separator)\(n)" + (ext.isEmpty ? "" : ".\(ext)")); n += 1 } while fm.fileExists(atPath: u.path)
             return u
         }
     }

@@ -17,7 +17,7 @@ scripts/build-app.sh --no-install   # release Photon.app in build/, ad-hoc signe
 
 - **`Sources/PhotonCore/`**: anything that can be tested without a window. Image maths, the develop pipeline, layers, masks, the document model and renderer, file formats, shortcut tables. Put the logic of a new feature here and test it.
 - **`Sources/Photon/`**: the SwiftUI app. Photos mode is `Lightroom/` and `Library/`; Compose is `Photoshop/`, one folder per area.
-- **`Sources/PhotonAgent/`**: operations for `photon-cli` and `photon-mcp`. A feature that changes a photo, a document or the library should also be reachable here: add a file for it and one registration line, with tests in `Tests/PhotonAgentTests/`.
+- **`Sources/PhotonAgent/`**: operations for `photon-cli` and `photon-mcp`. A feature that changes a photo, a document or the library should also be reachable here: add a file for it and one registration line, with tests in `Tests/PhotonAgentTests/`. Then add its commands to [docs/cli-parity.md](docs/cli-parity.md): `CommandParityTests` fails for a button, menu item or tool in the app that has neither a tool nor a reason there.
 
 Photos mode copies Lightroom Classic and Compose copies Photoshop: the same keys, menu places, dialog fields and wording. Look the behaviour up in Adobe's documentation rather than guess, and say in the pull request where Adobe doesn't document something. Don't copy Adobe's assets (cursors, icons, lens profiles, presets).
 

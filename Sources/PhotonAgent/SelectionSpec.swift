@@ -17,9 +17,12 @@ enum SelectionSpec {
     | highlights | midtones | shadows | skin-tones. Prefix - subtracts, & intersects, none adds
     """
 
-    static func prop(_ what: String) -> JSON {
-        ["type": ["array", "string"], "items": ["type": "string"],
-         "description": .string("\(what) Specs combined in order, canvas px: \(help).")]
+    /// A `selection` argument. The whole list of specs is only in photon_doc_selection's (`full`):
+    /// a dozen tools take one, and every copy is read by every agent.
+    static func prop(_ what: String, full: Bool = false) -> JSON {
+        let short = "rect:x,y,w,h, ellipse:x,y,w,h, polygon:…, saved:<name>, layer:<layer>, subject, wand:x,y… (photon_doc_selection's `selection` has them all)"
+        return ["type": ["array", "string"], "items": ["type": "string"],
+                "description": .string("\(what) Specs combined in order, canvas px: \(full ? help : short).")]
     }
 
     /// Where the smart specs look, and how (the options bars' settings and defaults).

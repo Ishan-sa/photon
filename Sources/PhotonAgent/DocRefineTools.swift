@@ -81,7 +81,16 @@ enum DocRefineTools {
         }
     }
 
-    static func settings(_ a: Arguments) throws -> RefineEdgeSettings {
+    /// The settings asked for that `settings` had to bring into range.
+    static func beyondRange(_ a: Arguments) throws -> [String] {
+        let raw = try asked(a), s = raw.clamped
+        return [("radius", raw.radius, s.radius), ("smooth", raw.smooth, s.smooth), ("feather", raw.feather, s.feather), ("contrast", raw.contrast, s.contrast),
+                ("shift", raw.shiftEdge, s.shiftEdge)].filter { $0.1 != $0.2 }.map { "\($0.0) \($0.2)" }
+    }
+
+    static func settings(_ a: Arguments) throws -> RefineEdgeSettings { try asked(a).clamped }
+
+    private static func asked(_ a: Arguments) throws -> RefineEdgeSettings {
         var s = RefineEdgeSettings()
         do { try apply(try pairs(a), to: &s) } catch let e as BadValue { throw AgentError.badArgument(e.description) }
         if let r = try a.optDouble("radius") { s.radius = r }
@@ -90,9 +99,6 @@ enum DocRefineTools {
         if let v = try a.optDouble("contrast") { s.contrast = v }
         if let v = try a.optDouble("shift") { s.shiftEdge = v }
         if a.has("smart") { s.smartRadius = try a.bool("smart") }
-        for (k, v, r) in [("radius", s.radius, 0.0...250.0), ("smooth", s.smooth, 0...100), ("feather", s.feather, 0...1000), ("contrast", s.contrast, 0...100), ("shift", s.shiftEdge, -100...100)] {
-            try Operations.checkRange(k, v, r)
-        }
         return s
     }
 
@@ -133,10 +139,13 @@ enum DocRefineTools {
         let pixels = RefineEdgeDocument.needsPixels(s)
             ? RefineEdgeDocument.outputPixels(source: src, matte: m, settings: s, scale: Double(size.scale), layer: reads, in: d.doc, renderer: r, maxEdge: edge) : nil
         var o: [String: JSON] = ["refined": true, "settings": describe(s), "output": .string(outputs.first { $0.1 == s.output }?.0 ?? "")]
+        var notes = start?.notes ?? []
+        let beyond = try beyondRange(a)
+        if !beyond.isEmpty { notes.append("Out of Photoshop's range, so the nearest value was used: \(beyond.joined(separator: ", ")) (\(keysHelp)).") }
         var soft = 0
         for v in m.values where v > 0.02 && v < 0.98 { soft += 1 }
         o["matte"] = ["width": .number(Double(m.width)), "height": .number(Double(m.height)), "selectedPixels": .number(Double(m.selectedCount)), "softEdgePixels": .number(Double(soft))]
-        if let n = start?.notes, !n.isEmpty { o["notes"] = .array(n.map { .string($0) }) }
+        if !notes.isEmpty { o["notes"] = .array(notes.map { .string($0) }) }
         switch s.output {
         case .selection:
             let mask = try RefineEdgeDocument.selection(m, into: d.package)

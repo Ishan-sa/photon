@@ -459,7 +459,7 @@ public enum Operations {
             let menu = WhiteBalanceMode.menu(isRAW: isRAW)
             guard let mode = WhiteBalanceMode(rawValue: name), mode != .custom, menu.contains(mode) else {
                 let offered = menu.filter { $0 != .custom }.map(\.rawValue).joined(separator: ", ")
-                throw AgentError.badArgument("“mode” on this photo is one of \(offered)\(isRAW ? "" : " (light sources need a RAW)"), or give a point. Set your own with set_settings \(isRAW ? "kelvin and kelvinTint" : "temperature and tint").")
+                throw AgentError.badArgument("“mode” on this photo is one of \(offered)\(isRAW ? "" : " (light sources need a RAW)"), or give a point. Set your own with set_settings: \(isRAW ? "kelvin and kelvinTint" : "temperature and tint here, kelvin on a RAW").")
             }
             switch mode {
             case .asShot: e.light.resetWhiteBalance()

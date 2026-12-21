@@ -147,7 +147,9 @@ import Testing
         _ = try await Sandbox.call("photon_doc_refine_mask", ["doc": d, "layer": "Px", "selection": sel, "output": "new-document", "out": .string(out.path)])
         #expect(try read(out).layers.map(\.name) == ["Layer 1"])
         #expect(await message("photon_doc_refine_mask", ["doc": d, "layer": "Px", "selection": sel, "decontaminate": 30]).contains("new-layer"))
-        #expect(await message("photon_doc_refine_mask", ["doc": d, "layer": "Px", "selection": sel, "radius": -4]).contains("out of range"))
+        // brought into range, and said so
+        let r = try await Sandbox.call("photon_doc_refine_mask", ["doc": d, "layer": "Px", "selection": sel, "radius": -4])
+        #expect(r["settings"]?["radius"] == 0 && r["notes"]?.array?.first?.string?.contains("radius") == true)
     }
 
     // MARK: Type, presets, slices
