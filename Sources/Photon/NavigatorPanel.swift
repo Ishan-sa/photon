@@ -130,14 +130,21 @@ struct NavigatorPanel: View {
         .help("Zoom: fit, fill, 1:1, or the ratio picked from the menu")
     }
 
-    private static let context = CIContext(options: [.cacheIntermediates: false])
+    nonisolated private static let context = CIContext(options: [.cacheIntermediates: false])
 
     /// A small render of the photo as shown (a hovered preset's look included), a moment after it settles.
     private func render() async {
         guard let src = model.source, src.url == model.current?.master else { image = nil; return }
         try? await Task.sleep(for: .milliseconds(40))
         if Task.isCancelled { return }
-        let ci = Pipeline.render(src, model.shownSettings, maxDimension: 360, crop: true)
-        image = Self.context.createCGImage(ci, from: ci.extent)
+        // the image is described here (the source is the main thread's), drawn off it: a RAW
+        // decodes again at this size
+        let ci = ImageBox(Pipeline.render(src, model.shownSettings, maxDimension: 360, crop: true))
+        let cg = await Task.detached(priority: .userInitiated) { CGImageBox(Self.context.createCGImage(ci.image, from: ci.image.extent)) }.value
+        if Task.isCancelled { return }
+        image = cg.image
     }
+
+    private final class ImageBox: @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
+    private final class CGImageBox: @unchecked Sendable { let image: CGImage?; init(_ i: CGImage?) { image = i } }
 }

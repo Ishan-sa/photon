@@ -148,6 +148,9 @@ final class LibraryModel {
     /// the memo of `visibleItems`, which half a dozen views ask for on every update.
     @ObservationIgnored var listRevision = 0
     @ObservationIgnored var visibleMemo: (model: Int, catalog: Int, items: [PhotoItem])?
+    @ObservationIgnored var foldersMemo: (revision: Int, folders: [URL])?
+    /// The last folder listed for Metadata ▸ Sidecar Files, and when (see `sidecarFiles`).
+    @ObservationIgnored var folderListingMemo: (path: String, at: Date, listing: PhotoImporter.FolderListing)?
     /// The same for the stacks' "2 of 3" (every Grid and filmstrip cell asks).
     @ObservationIgnored var stackMemo: (model: Int, catalog: Int, positions: [URL: (index: Int, count: Int)])?
     @ObservationIgnored let orderStore = LibraryOrderStore()
@@ -207,10 +210,15 @@ final class LibraryModel {
     /// The folders the open photos are in (one for a folder; photos opened one by one or imported
     /// can come from several).
     var folders: [URL] {
+        // once per change of the photos (the filmstrip and the Folders panel ask on every update)
+        _ = items.count
+        if let m = foldersMemo, m.revision == listRevision { return m.folders }
         // the few distinct parents first, then standardized (standardizing every photo's path is slow)
         var parents = Set<URL>(), seen = Set<URL>()
-        return items.map { $0.master.deletingLastPathComponent() }.filter { parents.insert($0).inserted }
+        let f = items.map { $0.master.deletingLastPathComponent() }.filter { parents.insert($0).inserted }
             .map(\.standardizedFileURL).filter { seen.insert($0).inserted }
+        foldersMemo = (listRevision, f)
+        return f
     }
 
     /// What the window title shows: the folder, the photo, "Previous Import · 12 photos", "12 photos".
@@ -567,7 +575,8 @@ final class LibraryModel {
         // Only when the edits really loaded: an unreadable sidecar must never cost the fills.
         // A photo and its virtual copies share one fill folder, so it's cleaned only when none of
         // them has been looked at yet, keeping every fill their edits or snapshots use.
-        if loaded {
+        // (no fill folder: nothing to clean, and no need to list the photo's folder twice to find out)
+        if loaded, FileManager.default.fileExists(atPath: FillStore.folder(for: VirtualCopy.master(of: id)).path) {
             let master = VirtualCopy.master(of: id)
             let versions = [master] + VirtualCopy.indices(of: master).map { VirtualCopy.id(for: master, index: $0) }
             if !versions.contains(where: { $0 != id && settingsByURL[$0] != nil }), let used = Sidecar.fillsInUse(for: master) {
