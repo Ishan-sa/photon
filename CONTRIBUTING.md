@@ -34,6 +34,13 @@ PHOTON_TEST_RAW=/path/to/photo.ARW swift test --filter BasicPanelTests  # RAW wh
 PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable                # after changing PSShortcutTable or docs/shortcuts.md
 ```
 
+The readers of files from elsewhere (PSD, DNG, `.lrsmcol`, `.photonmesh`, `.lcp`, XMP, sidecars, documents) are fuzzed with seeded, broken inputs in `HostileFileTests`, 150 rounds each. After changing one, run it for longer, and with another seed:
+
+```bash
+PHOTON_FUZZ_SEED=7 PHOTON_FUZZ_ROUNDS=5000 PHOTON_FUZZ_LOG=/tmp/fuzz.log PHOTON_FUZZ_KEEP=/tmp/bad.psd swift test --filter HostileFileTests/fuzzPSD
+PHOTON_FUZZ_FILE=/tmp/bad.psd swift test --filter HostileFileTests/fuzzPSD     # the input that failed, again
+```
+
 Rules the suite relies on:
 
 - **Never touch the user's things.** No real API keys, no real Keychain service, no files in `~/Library/Application Support/Photon`, no real presets or settings. Core tests that use engines run in their own `EngineScope` (the `.isolatedEngines` trait: in-memory keys, a private `UserDefaults` suite, a fake HTTP server, temporary model folders). Agent tests go through `Sandbox` in `Tests/PhotonAgentTests/Support.swift`, which points everything at temporary folders.
@@ -76,6 +83,7 @@ PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harne
 
 - **`--harness`** hosts the window without taking focus and stops settings and workspaces from being saved.
 - **`PHOTON_WINDOW_SCREEN`** names the display the windows go to (any part of its name). If no connected display matches, every window is invisible and click-through, but still lays out and draws, so snapshots work and nothing appears on your screen. The project's own runs use `LG`. If you have an LG display connected, pick a name that matches none of yours, e.g. `PHOTON_WINDOW_SCREEN=offscreen`.
+- **`PHOTON_SUPPORT_DIR`** moves `~/Library/Application Support/Photon` (untitled documents, recovery, patterns, styles, actions) and **`PHOTON_LIBRARY_DIR`** the library files, so a run never touches yours. With `PHOTON_SUPPORT_DIR` set, autosave and recovery work in the harness too (`--ps-autosave`, `--ps-recover`).
 - **`PHOTON_HARNESS_SIZE`** is the window size in points. Keep `1500x950` so snapshots compare.
 - **`--snapshot out.png`** saves the window as it is at the end of the run; **`--quit`** exits when done. Always pass `--quit`.
 
