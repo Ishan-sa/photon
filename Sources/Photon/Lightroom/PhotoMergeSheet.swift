@@ -27,6 +27,11 @@ import SwiftUI
     var lastError: String?
 
     @ObservationIgnored weak var model: LibraryModel?
+    /// The harness keeps the last settings in memory only (it never writes the app's settings).
+    @ObservationIgnored private var harnessMemory = PhotoMergeMemory()
+    private var harness: Bool { ProcessInfo.processInfo.arguments.contains("--harness") }
+    private func loadMemory() -> PhotoMergeMemory { harness ? harnessMemory : PhotoMergeMemory.load() }
+    private func saveMemory(_ m: PhotoMergeMemory) { if harness { harnessMemory = m } else { m.save() } }
     @ObservationIgnored private var generation = 0
     /// The preview wanted now, read off the main thread by the preview being made (a newer one stops it).
     nonisolated(unsafe) static var wanted = 0
@@ -43,7 +48,7 @@ import SwiftUI
             NSSound.beep(); model.catalog.showToast("Select two or more photos to merge"); return
         }
         self.model = model
-        let memory = PhotoMergeMemory.load()
+        let memory = loadMemory()
         hdr = memory.hdr; pano = memory.pano
         urls = photos
         preview = nil; report = [:]; previewError = nil; autoProjection = nil
@@ -58,7 +63,7 @@ import SwiftUI
             NSSound.beep(); model.catalog.showToast("Select two or more photos to merge"); return
         }
         self.model = model
-        let memory = PhotoMergeMemory.load()
+        let memory = loadMemory()
         start(kind, urls: photos, hdr: memory.hdr, pano: memory.pano)
     }
 
@@ -71,9 +76,9 @@ import SwiftUI
 
     func merge() {
         guard let kind else { return }
-        var memory = PhotoMergeMemory.load()
+        var memory = loadMemory()
         if kind == .hdr { memory.hdr = hdr } else { memory.pano = pano }
-        memory.save()
+        saveMemory(memory)
         generation += 1
         Self.wanted = generation
         self.kind = nil
@@ -178,6 +183,7 @@ struct PhotoMergeSheet: View {
         }
         .padding(16)
         .frame(width: 1020, height: 600)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func previewBox(_ kind: PhotoMergeKind) -> some View {

@@ -132,8 +132,8 @@ public enum PanoMerge {
         // Boundary Warp
         var validLow = coverage.map { $0 > 0.5 }
         if options.boundaryWarp > 0 {
-            let bw = boundaryWarpMaps(validLow, w: lw, h: lh, amount: options.boundaryWarp / 100)
-            out = applyBoundaryWarp(out, maps: bw, lowSize: (lw, lh), canvas: canvas)
+            let bw = boundaryWarpField(validLow, w: lw, h: lh, amount: options.boundaryWarp / 100)
+            out = applyBoundaryWarp(out, field: bw, lowSize: (lw, lh), canvas: canvas)
             validLow = bw.valid
         }
         // Fill Edges
@@ -500,11 +500,15 @@ public enum PanoMerge {
 
     // MARK: Boundary Warp
 
-    struct WarpMaps { var top: [Float], bottom: [Float], left: [Float], right: [Float]; var valid: [Bool] }
+    /// A displacement field on a coarse grid over the output (low-res canvas units): each output
+    /// point reads the panorama at itself + the displacement.
+    struct WarpField { var gw: Int, gh: Int; var dx: [Float], dy: [Float]; var valid: [Bool] }
 
-    /// Per column the picture's top and bottom edge, per row its left and right (smoothed, as
-    /// fractions of the low-res canvas), pulled towards the full rectangle by `amount`.
-    static func boundaryWarpMaps(_ valid: [Bool], w: Int, h: Int, amount: Double) -> WarpMaps {
+    /// Boundary Warp: the rectangle's edges are pulled onto the panorama's ragged edges (each edge
+    /// point straight across to the picture's edge there, by `amount`), and the displacement is
+    /// spread smoothly over the inside (a harmonic field), so straight lines bend gently instead of
+    /// the stretch piling up at the edges.
+    static func boundaryWarpField(_ valid: [Bool], w: Int, h: Int, amount: Double) -> WarpField {
         func smooth(_ v: [Float], radius: Int) -> [Float] {
             guard v.count > 2 else { return v }
             var out = v
@@ -523,47 +527,79 @@ public enum PanoMerge {
         for x in 0..<w {
             var t = -1, b = -1
             for y in 0..<h where valid[y * w + x] { if t < 0 { t = y }; b = y }
-            if t >= 0 { top[x] = Float(t); bottom[x] = Float(b + 1) } else { top[x] = Float(h) / 2; bottom[x] = Float(h) / 2 }
+            if t >= 0 { top[x] = Float(t + 1); bottom[x] = Float(b) } else { top[x] = Float(h) / 2; bottom[x] = Float(h) / 2 }
         }
         var left = [Float](repeating: 0, count: h), right = [Float](repeating: Float(w), count: h)
         for y in 0..<h {
             var l = -1, r = -1
             for x in 0..<w where valid[y * w + x] { if l < 0 { l = x }; r = x }
-            if l >= 0 { left[y] = Float(l); right[y] = Float(r + 1) } else { left[y] = Float(w) / 2; right[y] = Float(w) / 2 }
+            if l >= 0 { left[y] = Float(l + 1); right[y] = Float(r) } else { left[y] = Float(w) / 2; right[y] = Float(w) / 2 }
         }
-        // inset a pixel so the stretched edge doesn't sample the transparent rim
+        top = smooth(top, radius: max(1, w / 50)); bottom = smooth(bottom, radius: max(1, w / 50))
+        left = smooth(left, radius: max(1, h / 50)); right = smooth(right, radius: max(1, h / 50))
+        // the grid and its fixed edge displacements
+        let gw = 64, gh = max(8, Int((64 * Double(h) / Double(w)).rounded()))
+        var dx = [Float](repeating: 0, count: gw * gh), dy = dx
+        var fixed = [Bool](repeating: false, count: gw * gh)
         let a = Float(amount)
-        top = smooth(top.map { $0 + 1 }, radius: max(2, w / 60)).map { $0 * a }
-        bottom = smooth(bottom.map { $0 - 1 }, radius: max(2, w / 60)).map { Float(h) + ($0 - Float(h)) * a }
-        left = smooth(left.map { $0 + 1 }, radius: max(2, h / 60)).map { $0 * a }
-        right = smooth(right.map { $0 - 1 }, radius: max(2, h / 60)).map { Float(w) + ($0 - Float(w)) * a }
+        func sample(_ v: [Float], _ t: Float) -> Float { v[min(max(Int((t * Float(v.count - 1)).rounded()), 0), v.count - 1)] }
+        for i in 0..<gw {
+            let u = Float(i) / Float(gw - 1)
+            dy[i] = sample(top, u) * a; fixed[i] = true
+            let j = (gh - 1) * gw + i
+            dy[j] = (sample(bottom, u) - Float(h)) * a; fixed[j] = true
+        }
+        for jj in 0..<gh {
+            let v = Float(jj) / Float(gh - 1)
+            let l = jj * gw, r = jj * gw + gw - 1
+            dx[l] = sample(left, v) * a; fixed[l] = true
+            dx[r] = (sample(right, v) - Float(w)) * a; fixed[r] = true
+        }
+        // the inside: Laplace (Gauss–Seidel); each component only fixed where its edge sets it
+        func relax(_ f: inout [Float], _ isFixed: (Int, Int) -> Bool) {
+            for _ in 0..<1500 {
+                for j in 0..<gh {
+                    for i in 0..<gw where !isFixed(i, j) {
+                        var s: Float = 0, c: Float = 0
+                        if i > 0 { s += f[j * gw + i - 1]; c += 1 }
+                        if i < gw - 1 { s += f[j * gw + i + 1]; c += 1 }
+                        if j > 0 { s += f[(j - 1) * gw + i]; c += 1 }
+                        if j < gh - 1 { s += f[(j + 1) * gw + i]; c += 1 }
+                        f[j * gw + i] = s / c
+                    }
+                }
+            }
+        }
+        relax(&dy) { _, j in j == 0 || j == gh - 1 }          // dy set on the top and bottom rows
+        relax(&dx) { i, _ in i == 0 || i == gw - 1 }          // dx on the left and right columns
+        _ = fixed
         // which low-res pixels have picture after the warp
         var v2 = [Bool](repeating: false, count: w * h)
         for y in 0..<h {
             for x in 0..<w {
-                let sx = left[y] + (Float(x) + 0.5) / Float(w) * (right[y] - left[y])
-                let col = min(max(Int(sx), 0), w - 1)
-                let sy = top[col] + (Float(y) + 0.5) / Float(h) * (bottom[col] - top[col])
-                let X = min(max(Int(sx), 0), w - 1), Y = min(max(Int(sy), 0), h - 1)
+                let gx = Float(x) / Float(max(1, w - 1)) * Float(gw - 1), gy = Float(y) / Float(max(1, h - 1)) * Float(gh - 1)
+                let i0 = min(Int(gx), gw - 2), j0 = min(Int(gy), gh - 2)
+                let fx = gx - Float(i0), fy = gy - Float(j0)
+                func bil(_ f: [Float]) -> Float {
+                    let a = f[j0 * gw + i0], b = f[j0 * gw + i0 + 1], c = f[(j0 + 1) * gw + i0], d = f[(j0 + 1) * gw + i0 + 1]
+                    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+                }
+                let X = min(max(Int(Float(x) + bil(dx)), 0), w - 1), Y = min(max(Int(Float(y) + bil(dy)), 0), h - 1)
                 v2[y * w + x] = valid[Y * w + X]
             }
         }
-        return WarpMaps(top: top, bottom: bottom, left: left, right: right, valid: v2)
+        return WarpField(gw: gw, gh: gh, dx: dx, dy: dy, valid: v2)
     }
 
-    static func applyBoundaryWarp(_ img: CIImage, maps: WarpMaps, lowSize: (Int, Int), canvas: CGSize) -> CIImage {
-        func lut(_ v: [Float]) -> CIImage {
-            var rgba = [Float](repeating: 0, count: v.count * 4)
-            for i in v.indices { rgba[i * 4] = v[i]; rgba[i * 4 + 3] = 1 }
-            return MergePixels(w: v.count, h: 1, px: rgba).ciImage()
-        }
+    static func applyBoundaryWarp(_ img: CIImage, field f: WarpField, lowSize: (Int, Int), canvas: CGSize) -> CIImage {
+        var rgba = [Float](repeating: 0, count: f.gw * f.gh * 4)
+        for i in 0..<(f.gw * f.gh) { rgba[i * 4] = f.dx[i]; rgba[i * 4 + 1] = f.dy[i]; rgba[i * 4 + 3] = 1 }
+        let field = MergePixels(w: f.gw, h: f.gh, px: rgba).ciImage()
         let ext = CGRect(origin: .zero, size: canvas)
-        let colMap = lut(maps.top), colMap2 = lut(maps.bottom)
-        let rowMap = lut(maps.left), rowMap2 = lut(maps.right)
-        let out = kernels.boundary.apply(extent: ext, roiCallback: { i, _ in
-            i == 0 ? img.extent : i == 1 || i == 2 ? colMap.extent : rowMap.extent
-        }, arguments: [img, colMap, colMap2, rowMap, rowMap2,
-                       CIVector(x: CGFloat(lowSize.0), y: CGFloat(lowSize.1), z: canvas.width, w: canvas.height)])
+        let out = kernels.boundary.apply(extent: ext, roiCallback: { i, _ in i == 0 ? img.extent : field.extent },
+                                         arguments: [img.clampedToExtent(), field,
+                                                     CIVector(x: CGFloat(lowSize.0), y: CGFloat(lowSize.1), z: canvas.width, w: canvas.height),
+                                                     CIVector(x: CGFloat(f.gw), y: CGFloat(f.gh))])
         return out?.cropped(to: ext) ?? img
     }
 
@@ -676,20 +712,17 @@ public enum PanoMerge {
         }
         [[stitchable]] float4 panoPremultiply(coreimage::sample_t s) { return float4(s.rgb * s.a, s.a); }
         [[stitchable]] float4 panoDivideAlpha(coreimage::sample_t s) { return s.a > 1e-4 ? float4(s.rgb / s.a, 1.0) : float4(0.0); }
-        // Boundary Warp: output (x, y) → per row left/right, per column top/bottom (low-res maps)
-        [[stitchable]] float4 panoBoundary(coreimage::sampler img, coreimage::sampler top, coreimage::sampler bottom,
-                                           coreimage::sampler left, coreimage::sampler right, float4 dims,
+        // Boundary Warp: output (x, y) reads the panorama at itself + the displacement field
+        // (low-res canvas units, on a gw × gh grid); dims = lowW, lowH, canvasW, canvasH
+        [[stitchable]] float4 panoBoundary(coreimage::sampler img, coreimage::sampler field, float4 dims, float2 grid,
                                            coreimage::destination dest) {
             float2 d = dest.coord();
-            float fx = d.x / dims.z, fy = (dims.w - d.y) / dims.w;        // 0…1, y from the top
-            float ry = clamp(fy * dims.y, 0.5, dims.y - 0.5);
-            float l = left.sample(left.transform(float2(ry, 0.5))).r;
-            float r = right.sample(right.transform(float2(ry, 0.5))).r;
-            float sx = (l + fx * (r - l));                                 // low-res x
-            float cx = clamp(sx, 0.5, dims.x - 0.5);
-            float t = top.sample(top.transform(float2(cx, 0.5))).r;
-            float b = bottom.sample(bottom.transform(float2(cx, 0.5))).r;
-            float sy = (t + fy * (b - t));                                 // low-res y from the top
+            float lx = d.x / dims.z * dims.x, ly = (dims.w - d.y) / dims.w * dims.y;          // low-res, y from the top
+            float2 g = float2(lx / max(dims.x - 1.0, 1.0) * (grid.x - 1.0), ly / max(dims.y - 1.0, 1.0) * (grid.y - 1.0));
+            // grid rows are top first in the field picture, whose y runs up
+            float2 fc = float2(g.x + 0.5, grid.y - 0.5 - g.y);
+            float4 disp = field.sample(field.transform(fc));
+            float sx = lx + disp.r, sy = ly + disp.g;
             float2 p = float2(sx / dims.x * dims.z, dims.w - sy / dims.y * dims.w);
             return img.sample(img.transform(p));
         }
