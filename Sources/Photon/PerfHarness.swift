@@ -20,7 +20,8 @@ import QuartzCore
 ///   --perf-save <dir>            save the document, close it, reopen it; PSD export into <dir>
 ///   --perf-close                 close every document and report the memory that came back
 ///   --perf-idle ms               wait at the end (memory settles) before the final line
-///   --perf-sample out.txt        a profile of the main thread (PerfSampler) during --perf-sample-phases a,b (default: all)
+///   --perf-sample out.txt        a profile of the main thread (PerfSampler) during --perf-sample-phases a,b (default: all);
+///                                also out.txt.folded, every stack (flame-graph input); --perf-sample-part switch|load|after
 @MainActor enum PerfHarness {
     static var results: [[String: Any]] = []
     /// Set by Debug.run: how long the first `--open` took on the main thread.
@@ -30,6 +31,9 @@ import QuartzCore
     static var reopenTimes = 1
     /// --perf-sample-phases: the phases (name prefixes) the profiler samples; nil: every one.
     static var samplePhases: Set<String>?
+    /// --perf-sample-part switch|load|after: in Develop switching, profile only that part of each
+    /// step (the switch until drawn, until the photo has loaded, after its first frame).
+    static var samplePart: String? { CommandLine.arguments.firstIndex(of: "--perf-sample-part").flatMap { $0 + 1 < CommandLine.arguments.count ? CommandLine.arguments[$0 + 1] : nil } }
 
     static func run(_ a: [String], model: LibraryModel) async {
         guard a.contains(where: { $0.hasPrefix("--perf-") }) else { return }
@@ -289,19 +293,34 @@ import QuartzCore
         let a = CommandLine.arguments
         let pause = a.firstIndex(of: "--perf-develop-pause").flatMap { $0 + 1 < a.count ? Int(a[$0 + 1]) : nil } ?? 0
         var calls: [Double] = [], ready: [Double] = [], loaded: [Double] = [], drawn: [Double] = [], busy: [Double] = []
+        // the busy time by part of the step: until loaded (after the switch's own draw), loaded until
+        // its frame is drawn, and after that (the histogram, the Navigator…)
+        var busySwitch: [Double] = [], busyToLoad: [Double] = [], busyToFrame: [Double] = [], busyAfter: [Double] = []
         MainBusy.shared.start()
-        await phase("develop-switch", extra: ["steps": steps, "pauseMs": pause]) {
+        // the main thread's busy time with nothing happening, over as long as a step with its pause
+        // (the harness's own pings and timers): what a step's busy time is compared with
+        _ = MainBusy.shared.take()
+        try? await Task.sleep(for: .milliseconds(max(pause, 300)))
+        let idleBusy = MainBusy.shared.take()
+        await phase("develop-switch", extra: ["steps": steps, "pauseMs": pause, "idleBusyMs": idleBusy]) {
+            var busyAfterSwitch = 0.0
             for i in 0..<steps {
                 // the main thread's busy time since the last step began (that step's whole cost
                 // when there's a pause; without one, what comes after its frame lands in the next)
                 let b = MainBusy.shared.take()
-                if i > 0 { busy.append(b) }
+                if i > 0 { busy.append(b + busyAfterSwitch); busyAfter.append(b) }
+                // --perf-sample-part switch|load|after: profile only that part of each step
+                let part = samplePart
+                if part != nil { PerfSampler.shared.active = part == "switch" }
                 let t0 = CACurrentMediaTime()
                 model.step(1)
                 calls.append((CACurrentMediaTime() - t0) * 1000)
                 // the switch, until the window has laid out and drawn it (as a click in the Grid)
                 flush()
                 drawn.append((CACurrentMediaTime() - t0) * 1000)
+                busyAfterSwitch = MainBusy.shared.take()
+                busySwitch.append(busyAfterSwitch)
+                if part != nil { PerfSampler.shared.active = part == "load" }
                 // the new photo's source loaded, then the first frame drawn from it (a frame of the
                 // loading preview before that doesn't count)
                 while model.source == nil || model.source?.url != model.current?.master, CACurrentMediaTime() - t0 < 10 {
@@ -309,10 +328,15 @@ import QuartzCore
                 }
                 let t1 = CACurrentMediaTime()
                 loaded.append((t1 - t0) * 1000)
+                let toLoad = MainBusy.shared.take()
+                busyToLoad.append(toLoad); busyAfterSwitch += toLoad
                 while FrameClock.shared.lastCompleted < t1, CACurrentMediaTime() - t0 < 10 {
                     try? await Task.sleep(for: .milliseconds(1))
                 }
                 ready.append((CACurrentMediaTime() - t0) * 1000)
+                let toFrame = MainBusy.shared.take()
+                busyToFrame.append(toFrame); busyAfterSwitch += toFrame
+                if part != nil { PerfSampler.shared.active = part == "after" }
                 // --perf-develop-pause ms: a look at each photo before the next, as a person takes
                 if pause > 0 { try? await Task.sleep(for: .milliseconds(pause)) }
             }
@@ -330,8 +354,13 @@ import QuartzCore
             for (k, v) in stats(drawn) { out["switchAndDraw_" + k] = v }
             // the last step's: once things have settled
             try? await Task.sleep(for: .milliseconds(max(pause, 300)))
-            busy.append(MainBusy.shared.take())
+            let last = MainBusy.shared.take()
+            busy.append(last + busyAfterSwitch); busyAfter.append(last)
             for (k, v) in stats(busy) { out["mainBusy_" + k] = v }
+            for (k, v) in stats(busySwitch) { out["busySwitch_" + k] = v }
+            for (k, v) in stats(busyToLoad) { out["busyToLoad_" + k] = v }
+            for (k, v) in stats(busyToFrame) { out["busyToFrame_" + k] = v }
+            for (k, v) in stats(busyAfter) { out["busyAfterFrame_" + k] = v }
             out["rawContextsAlive"] = PreviewContext.alive
             return out
         }
