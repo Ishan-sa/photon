@@ -209,7 +209,7 @@ private struct SnapshotThumb: View {
             if let image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit) }
         }
         .overlay(Rectangle().stroke(Color.white.opacity(0.15), lineWidth: 1))
-        .task(id: snapshot.id) { image = HistoryActions.thumbnail(snapshot, doc: doc) }
+        .task(id: snapshot.id) { image = await HistoryActions.thumbnailOffMain(snapshot, doc: doc) }
     }
 }
 
@@ -220,13 +220,25 @@ private struct SnapshotThumb: View {
 
     static func thumbnail(_ s: DocumentModel.Snapshot, doc: DocumentModel) -> CGImage? {
         if let t = thumbs[s.id] { return t }
-        let d = s.document
-        let scale = 48 / CGFloat(max(d.canvas.width, d.canvas.height, 1))
-        let extent = CGRect(x: 0, y: 0, width: max(1, (CGFloat(d.canvas.width) * scale).rounded()), height: max(1, (CGFloat(d.canvas.height) * scale).rounded()))
-        let img = doc.renderer.render(d, scale: scale).cropped(to: extent)
-        let t = doc.renderer.cgImage(img, colorSpace: d.canvas.colorSpace)
+        let t = render(s.document, doc.renderer)
         thumbs[s.id] = t
         return t
+    }
+
+    /// The same, rendered off the main thread (a 100 MP photo's first develop takes a second).
+    static func thumbnailOffMain(_ s: DocumentModel.Snapshot, doc: DocumentModel) async -> CGImage? {
+        if let t = thumbs[s.id] { return t }
+        let d = s.document, r = doc.renderer
+        let t = await Task.detached(priority: .userInitiated) { render(d, r) }.value
+        thumbs[s.id] = t
+        return t
+    }
+
+    nonisolated private static func render(_ d: PhotonDocument, _ r: DocumentRenderer) -> CGImage? {
+        let scale = 48 / CGFloat(max(d.canvas.width, d.canvas.height, 1))
+        let extent = CGRect(x: 0, y: 0, width: max(1, (CGFloat(d.canvas.width) * scale).rounded()), height: max(1, (CGFloat(d.canvas.height) * scale).rounded()))
+        let img = r.render(d, scale: scale).cropped(to: extent)
+        return r.cgImage(img, colorSpace: d.canvas.colorSpace)
     }
 
     /// A symbol for a History row, by what the step was.
