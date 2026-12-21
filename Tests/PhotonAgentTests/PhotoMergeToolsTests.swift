@@ -33,7 +33,10 @@ import Testing
         let out = try JSON.parse(box.out.last!)
         let file = try #require(out["file"]?.string)
         #expect(file.hasSuffix("bracket-1-HDR.dng"))
-        #expect(out["width"]?.number == 480 && out["height"]?.number == 320)
+        // handheld frames: cropped to what all three cover
+        let w = out["width"]?.number ?? 0, h = out["height"]?.number ?? 0
+        #expect(w < 480 && w > 440 && h < 320 && h > 290, "\(w)×\(h)")
+        #expect(out["report"]?["croppedFrom"]?.string == "480×320")
         #expect(out["report"]?["evRange"]?.string.flatMap(Double.init).map { abs($0 - 4) < 0.2 } == true)
         #expect(LinearDNG.isFloatLinear(URL(fileURLWithPath: file)))
         #expect(Sidecar.metadata(for: URL(fileURLWithPath: file))?.stack?.top == true)

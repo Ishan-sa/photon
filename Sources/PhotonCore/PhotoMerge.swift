@@ -60,7 +60,7 @@ public enum PhotoMerge {
     }
 
     static func hdrReport(_ r: HDRMerge.Result) -> [String: String] {
-        [
+        var report = [
             "reference": r.frames[r.referenceIndex].source.url.lastPathComponent,
             "evRange": String(format: "%.2f", r.evRange),
             "gains": r.frames.map { String(format: "%+.2f", log2($0.gain)) }.joined(separator: " "),
@@ -71,6 +71,11 @@ public enum PhotoMerge {
             }.joined(separator: " "),
             "deghosted": r.ghostMask == nil ? "no" : "yes",
         ]
+        // Auto Align's crop to what every photo covers
+        if r.coveredArea.size != r.alignedSize {
+            report["croppedFrom"] = "\(Int(r.alignedSize.width))×\(Int(r.alignedSize.height))"
+        }
+        return report
     }
 
     // MARK: Panorama

@@ -120,6 +120,39 @@ import Testing
         #expect(peak > 3)
     }
 
+    @Test func autoAlignCropsTheHDRToWhatEveryPhotoCovers() throws {
+        let dir = TestImages.dir()
+        // handheld: each frame shifted by up to 1.2 % and turned by up to 0.7°
+        let set = try PhotoMergeSynth.bracket(from: try Self.scene(dir), to: dir, evs: [-2, 0, 2], maxEdge: nil, shift: true, movingObject: false)
+        let sources = try set.urls.map { try MergeSource(url: $0) }
+        let r = try HDRMerge.merge(sources, options: HDRMergeOptions(), maxDimension: nil)
+        let keep = r.coveredArea, full = CGRect(origin: .zero, size: r.alignedSize)
+        #expect(r.image.extent == CGRect(origin: .zero, size: keep.size))
+        #expect(keep.width < full.width && keep.height < full.height)
+        #expect(keep.width > 0.93 * full.width && keep.height > 0.93 * full.height, "kept \(keep) of \(full)")
+        // every pixel of the result lies inside every photo; the whole canvas didn't
+        let keepCI = CGRect(x: keep.minX, y: full.height - keep.maxY, width: keep.width, height: keep.height)
+        var uncoveredBefore = 0
+        for (i, f) in r.frames.enumerated() {
+            let white = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: sources[i].linear(maxDimension: nil).extent)
+            let warped = f.homography.isApproximatelyIdentity() ? white : HDRMerge.warp(white, f.homography, size: full.size)
+            let inside = MergePixels(warped.cropped(to: keepCI).transformed(by: CGAffineTransform(translationX: -keepCI.minX, y: -keepCI.minY)))
+            let empty = (0..<(inside.w * inside.h)).filter { inside.px[$0 * 4 + 3] < 0.999 }.count
+            #expect(empty == 0, "frame \(i): \(empty) uncovered pixels inside the result")
+            let all = MergePixels(warped)
+            uncoveredBefore += (0..<(all.w * all.h)).filter { all.px[$0 * 4 + 3] < 0.999 }.count
+        }
+        #expect(uncoveredBefore > 1000)
+        // the saved DNG is the cropped picture, with no empty part
+        let out = try PhotoMerge.mergeHDR(set.urls, options: HDRMergeOptions())
+        #expect(abs(out.width - Int(keep.width)) <= 1 && abs(out.height - Int(keep.height)) <= 1)
+        #expect(LinearDNG.probe(out.url)?.hasTransparency == false)
+        // no Auto Align: nothing to crop
+        var o = HDRMergeOptions(); o.autoAlign = false
+        let still = try HDRMerge.merge(sources, options: o, maxDimension: nil)
+        #expect(still.coveredArea == CGRect(origin: .zero, size: still.alignedSize))
+    }
+
     @Test func deghostTakesOneExposureWhereTheBallMoved() throws {
         let dir = TestImages.dir()
         let set = try PhotoMergeSynth.bracket(from: try Self.scene(dir), to: dir, evs: [-2, 0, 2], maxEdge: nil, shift: false, movingObject: true)

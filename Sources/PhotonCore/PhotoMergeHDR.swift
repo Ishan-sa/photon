@@ -44,6 +44,11 @@ public enum HDRMerge {
         /// Mean misalignment left after Auto Align (pixels at the analysis size, on well-exposed detail).
         public var alignmentError: Double
         public var analysisScale: Double
+        /// The part of the reference every photo covers (top-left pixels of the working size): with
+        /// Auto Align the merge is cropped to it, as Lightroom crops the uneven edges.
+        public var coveredArea: CGRect
+        /// The working size before that crop.
+        public var alignedSize: CGSize
     }
 
     /// Long edge of the pictures used for gains, alignment and deghosting.
@@ -145,8 +150,59 @@ public enum HDRMerge {
             let gs = frames.map { log2($0.gain) }
             return (gs.max() ?? 0) - (gs.min() ?? 0)
         }()
-        return Result(image: out.cropped(to: ext), ghostMask: ghost, frames: frames, referenceIndex: ref, evRange: evRange,
-                      alignmentError: alignErr, analysisScale: Double(aScale))
+        // Auto Align moved photos off the edges: keep only what every photo covers (Lightroom
+        // "will automatically align the images and crop any uneven edges")
+        let keep = coveredArea(frames.map(\.homography), sizes: images.map(\.extent.size), canvas: work)
+        var image = out.cropped(to: ext)
+        if keep != ext {
+            let ci = CGRect(x: keep.minX, y: work.height - keep.maxY, width: keep.width, height: keep.height)
+            let t = CGAffineTransform(translationX: -ci.minX, y: -ci.minY)
+            image = image.cropped(to: ci).transformed(by: t)
+            ghost = ghost?.cropped(to: ci).transformed(by: t)
+        }
+        return Result(image: image, ghostMask: ghost, frames: frames, referenceIndex: ref, evRange: evRange,
+                      alignmentError: alignErr, analysisScale: Double(aScale), coveredArea: keep, alignedSize: work)
+    }
+
+    /// The largest rectangle of the canvas (top-left pixels, whole pixels) whose every pixel centre
+    /// lies inside every photo once warped by its homography (photo pixels → canvas pixels).
+    /// The whole canvas when nothing moved.
+    static func coveredArea(_ homographies: [Matrix3], sizes: [CGSize], canvas: CGSize) -> CGRect {
+        let full = CGRect(origin: .zero, size: canvas)
+        let moved = homographies.indices.filter { !homographies[$0].isApproximatelyIdentity() }
+        guard !moved.isEmpty else { return full }
+        let inv = moved.map { (homographies[$0].inverse(), Double(sizes[$0].width), Double(sizes[$0].height)) }
+        let W = Int(canvas.width), H = Int(canvas.height)
+        // a pixel centre is inside a photo when it maps into the photo's rectangle
+        func inside(_ x: Double, _ y: Double) -> Bool {
+            for (Hi, w, h) in inv {
+                let p = Hi.apply(x, y)
+                if p.w <= 0 || p.x < 0 || p.y < 0 || p.x > w || p.y > h { return false }
+            }
+            return true
+        }
+        // the covered region is convex: a rectangle is covered when its corner pixels are
+        func covered(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int) -> Bool {
+            guard x0 >= 0, y0 >= 0, x1 <= W, y1 <= H, x1 > x0, y1 > y0 else { return false }
+            let l = Double(x0) + 0.5, r = Double(x1) - 0.5, t = Double(y0) + 0.5, b = Double(y1) - 0.5
+            return inside(l, t) && inside(r, t) && inside(l, b) && inside(r, b)
+        }
+        // coarse: cells wholly inside, their largest rectangle; then each side pushed out pixel by pixel
+        let step = max(1, Int((Double(max(W, H)) / 400).rounded(.up)))
+        let gw = W / step, gh = H / step
+        var cells = [Bool](repeating: false, count: gw * gh)
+        for gy in 0..<gh { for gx in 0..<gw { cells[gy * gw + gx] = covered(gx * step, gy * step, gx * step + step, gy * step + step) } }
+        guard let g = PanoMerge.largestRectangle(cells, w: gw, h: gh) else { return CGRect(x: W / 2, y: H / 2, width: 1, height: 1) }
+        var x0 = Int(g.minX) * step, y0 = Int(g.minY) * step, x1 = Int(g.maxX) * step, y1 = Int(g.maxY) * step
+        var grew = true
+        while grew {
+            grew = false
+            if covered(x0 - 1, y0, x1, y1) { x0 -= 1; grew = true }
+            if covered(x0, y0 - 1, x1, y1) { y0 -= 1; grew = true }
+            if covered(x0, y0, x1 + 1, y1) { x1 += 1; grew = true }
+            if covered(x0, y0, x1, y1 + 1) { y1 += 1; grew = true }
+        }
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
 
     // MARK: Pieces
