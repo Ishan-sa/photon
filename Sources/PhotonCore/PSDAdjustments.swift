@@ -164,7 +164,7 @@ enum PSDAdjustments {
 
         case .solidColor(let c):
             return [soco(c)]
-        case .develop, .retouch:
+        case .develop, .retouch, .colorLookup:       // Color Lookup: see PSDColorLookup (ColorLookup.swift)
             return nil
         }
     }

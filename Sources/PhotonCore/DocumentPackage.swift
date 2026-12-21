@@ -247,6 +247,7 @@ extension PhotonDocument {
                 for st in p.strokes { if let src = st.sourceAssetID { s.insert(src) } }     // History Brush rasters
             case .adjustment(let a):
                 if case .retouch(let r) = a { s.formUnion(r.fills.map(\.file)) }
+                if case .colorLookup(let c) = a, let id = c.assetID { s.insert(id) }
             default: break
             }
         }

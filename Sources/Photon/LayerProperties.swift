@@ -221,6 +221,9 @@ struct AdjustmentEditor: View {
             Picker("", selection: b.absolute) { Text("Relative").tag(false); Text("Absolute").tag(true) }
                 .pickerStyle(.segmented).labelsHidden().controlSize(.small)
 
+        case .colorLookup:
+            Text("Color Lookup works in Compose documents.").font(.caption).foregroundStyle(.secondary)
+
         case .invert:
             Text("Inverts the colours below this layer.").font(.caption).foregroundStyle(.secondary)
 

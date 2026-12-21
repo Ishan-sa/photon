@@ -632,6 +632,8 @@ final class DocumentRenderPass {
         var out: CIImage
         if case .retouch(let rt) = a {
             out = DocumentRenderer.placeFills(Retouch(strokes: rt.strokes).apply(to: lin), rt.fills, load: r.fillLoader)
+        } else if case .colorLookup(let p) = a {
+            out = ColorLookupRender.apply(p, to: lin, canvas: doc.canvas, package: r.package)   // ColorLookup.swift
         } else {
             out = a.apply(to: lin)
         }

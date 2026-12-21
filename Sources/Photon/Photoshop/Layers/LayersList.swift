@@ -423,7 +423,7 @@ struct NewFillOrAdjustmentMenu: View {
 enum DocAdjustmentKinds {
     static let groups: [[Adjustment.Kind]] = [
         [.brightnessContrast, .levels, .curves, .exposure],
-        [.vibrance, .hueSaturation, .colorBalance, .blackWhite, .photoFilter, .channelMixer, .selectiveColor],
+        [.vibrance, .hueSaturation, .colorBalance, .blackWhite, .photoFilter, .channelMixer, .colorLookup, .selectiveColor],
         [.invert, .posterize, .threshold, .gradientMap],
         [.develop],
     ]

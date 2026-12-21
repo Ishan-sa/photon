@@ -193,7 +193,7 @@ struct PSMenus: Commands {
                 Button("Pattern…") { if let d = doc { PatternFillDialog.newLayer(in: d) } }   // patterns agent
             }
             Menu("New Adjustment Layer") {
-                ForEach(Array(Adjustment.Kind.groups.enumerated()), id: \.offset) { i, group in
+                ForEach(Array(Adjustment.Kind.documentGroups.enumerated()), id: \.offset) { i, group in
                     if i > 0 { Divider() }
                     ForEach(group, id: \.self) { k in Button(k.label + "…") { doc?.newAdjustmentLayer(k) } }
                 }

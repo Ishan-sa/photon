@@ -360,7 +360,8 @@ public enum PSDExport {
             r.channels = px.channels
             records.append(r)
             report.layers += 1
-            report.rasterized.append(l.name)
+            // Photoshop does have Color Lookup; why it's baked all the same is in ColorLookup.swift
+            if case .adjustment(.colorLookup) = l.content { report.notes.append(PSDColorLookup.note(l.name)) } else { report.rasterized.append(l.name) }
         }
 
         /// Where a layer's pixels can be: its content's bounds (with room for strokes, glyph
