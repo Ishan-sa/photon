@@ -276,6 +276,15 @@ Nothing is downloaded unless you ask. Without either model, Select Subject uses 
 
 Both download from Hugging Face and are compiled and checked before they're installed in `~/Library/Application Support/Photon/Models`. To use a model you already have, pass its file: `photon-cli install-subject-model MyModel.mlpackage` takes any Core ML segmentation model with one image input and a one-channel mask output, and `photon-cli install-lama LaMa.mlpackage` takes a LaMa conversion.
 
+**Photo ▸ Enhance… (⌃⌥I)** uses two more, which come as PyTorch weights from their authors and are converted to Core ML on your Mac. `scripts/enhance-models/install.sh` downloads them from the authors' GitHub releases (checked against SHA-256), converts them in a temporary Python environment (torch 2.7, coremltools 9; needs `uv` or Python 3.10–3.12) and runs `photon-cli install-enhance-models`. Raw Details needs no model.
+
+| Model | Used by | Download | Install |
+| --- | --- | --- | --- |
+| SCUNet, `scunet_color_real_psnr` (Kai Zhang et al., [cszn/SCUNet](https://github.com/cszn/SCUNet), Apache 2.0), trained for real camera noise | Enhance ▸ Denoise | 72 MB (Core ML about 36 MB) | `scripts/enhance-models/install.sh`, or `photon-cli install-enhance-models <folder of .mlpackage>` |
+| SwinIR-S ×2, `002_lightweightSR_DIV2K_s64w8_SwinIR-S_x2` (Jingyun Liang et al., [JingyunLiang/SwinIR](https://github.com/JingyunLiang/SwinIR), Apache 2.0) | Enhance ▸ Super Resolution | 17 MB (Core ML about 2 MB) | the same |
+
+Enhance writes a new photo beside the original, as Lightroom does: `<name>-Enhanced-NR.dng` (Denoise, which includes Raw Details), `-Enhanced-RD.dng`, `-Enhanced-SR.dng` or `-Enhanced-NR-SR.dng`. RAWs (Bayer and X-Trans, as macOS decodes them) are worked on as scene-referred linear data and saved as a linear DNG (16-bit float) that opens as a RAW again, with the original's develop settings (Denoise sets manual Noise Reduction to 0), rating, label and keywords; Create Stack stacks it with the original, the new photo on top. A JPEG, TIFF, HEIC or PNG takes only Super Resolution and becomes a 16-bit `-Enhanced-SR.tif`. Denoise of a 24-megapixel RAW takes about 20 seconds on an M3 Pro (Neural Engine and GPU together); Super Resolution about a minute.
+
 ## Use it from an AI agent
 
 Photon can be driven by an AI agent through `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server, or through `photon-cli`, whose commands print JSON. Both run the same operations.
@@ -335,6 +344,8 @@ The server describes each of its tools itself, so the client lists them once it'
 | `list_engines` / `remove_object` | `engines` / `remove <photo> --rect x,y,w,h [--engine id]` | Remove things with Content-Aware, LaMa or a cloud engine |
 | `list_subject_engines` | `subject-engines` | Select Subject's engines (vision, model, fal, replicate, leonardo, custom), which are ready, the Cloud / Device setting and what `auto` uses now |
 | `subject_mask` | `subject-mask <photo> [--engine auto\|cloud\|device\|vision\|model\|fal\|…] [--out mask.png]` | Runs Select Subject on the photo and keeps the result for it, so its subject and background masks and exports use it |
+| `photon_enhance` | `enhance <photo> [--denoise 50] [--raw-details] [--super-resolution] [--stack] [--out file]` | Photo ▸ Enhance…: a denoised / Raw Details / 2× Super Resolution copy beside the photo (`-Enhanced-NR.dng` …), with its settings, stacked on request. Denoise 50 when nothing is named |
+| `photon_install_enhance_models` | `install-enhance-models [folder or .mlpackage] [--kind denoise\|super-resolution]` | Installs Enhance's converted Core ML models; without a path, says what's installed and how to get them |
 | `render_preview` | `render <photo> [--view edited\|original\|guides] [--long-edge 1024] [--proof p3 --gamut-warning] [--out file]` | An image of the result, so the agent can look at it, optionally soft-proofed |
 | `export` | `export <photos or folder>` | Full-quality export, same options as above |
 | `list_copies` / `create_copy` / `remove_copy` | `copies <photo>` / `create-copy <photo> [--from original]` / `remove-copy <photo.copy-N>` | Virtual copies; every tool takes a copy's id (`photo.jpg.copy-1`) as the photo |

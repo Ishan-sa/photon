@@ -11,7 +11,7 @@ import torch.nn.functional as F
 
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from scunet_coreml import roll2, LN2d  # noqa: E402
+from scunet_coreml import roll2, LN2d, shift_terms  # noqa: E402
 
 WS = 8
 
@@ -36,17 +36,8 @@ class Attn(nn.Module):
         idx = rel.sum(-1)
         b = self.relative_position_bias_table.detach()[idx.view(-1)].view(p * p, p * p, -1).permute(2, 0, 1)[None]
         if self.shift:
-            H, W, s = self.h, self.w, self.shift
-            img = torch.zeros(H, W)
-            cnt = 0
-            for hs in (slice(0, -p), slice(-p, -s), slice(-s, None)):
-                for wsl in (slice(0, -p), slice(-p, -s), slice(-s, None)):
-                    img[hs, wsl] = cnt
-                    cnt += 1
-            mw = img.view(H // p, p, W // p, p).permute(0, 2, 1, 3).reshape(-1, p * p)
-            m = mw[:, None, :] - mw[:, :, None]
-            m = torch.where(m != 0, torch.tensor(-100.0), torch.tensor(0.0))
-            b = b + m[:, None]
+            # SwinIR's region mask (-100 where query and key come from different regions)
+            self.row, self.col = shift_terms(self.h // p, self.w // p, p, self.shift, -100.0)
         self.bias = b
 
     def forward(self, x):
@@ -56,7 +47,11 @@ class Attn(nn.Module):
         t = self.qkv(x).reshape(3 * c, h // p, p, w // p, p).permute(1, 3, 2, 4, 0).reshape((h // p) * (w // p), p * p, 3 * c)
         t = t.reshape(-1, p * p, 3 * nh, hd).permute(0, 2, 1, 3)
         q, k, v = t[:, :nh], t[:, nh:2 * nh], t[:, 2 * nh:]
-        a = torch.softmax(torch.matmul(q * (hd ** -0.5), k.transpose(2, 3)) + self.bias, dim=-1)
+        sim = torch.matmul(q * (hd ** -0.5), k.transpose(2, 3)) + self.bias
+        if self.shift:
+            hw, ww = h // p, w // p
+            sim = (sim.reshape(hw, ww, nh, p * p, p * p) + self.row + self.col).reshape(hw * ww, nh, p * p, p * p)
+        a = torch.softmax(sim, dim=-1)
         o = torch.matmul(a, v).permute(0, 2, 1, 3).reshape(h // p, w // p, p, p, c)
         o = self.proj(o.permute(4, 0, 2, 1, 3).reshape(1, c, h, w))
         if self.shift:

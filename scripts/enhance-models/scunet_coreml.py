@@ -26,6 +26,24 @@ def roll2(x, s, h, w):
     return x
 
 
+def shift_terms(hw, ww, p, shift, value):
+    """The shifted-window attention mask as two small terms added by broadcasting: windows in the
+    last row of windows mask query/key pairs on different sides of row `p - shift`, windows in the
+    last column the same for columns. (A full [windows, 64, 64] constant per block would make the
+    model hundreds of MB.) Both sides masked adds the value twice, which softmax treats the same."""
+    s = p - shift
+    idx = torch.arange(p * p)
+    r = idx // p < s
+    c = idx % p < s
+    rowpat = (r[:, None] != r[None, :]).float() * value          # 64 x 64
+    colpat = (c[:, None] != c[None, :]).float() * value
+    row = torch.zeros(hw, 1, 1, p * p, p * p)
+    row[-1, 0, 0] = rowpat
+    col = torch.zeros(1, ww, 1, p * p, p * p)
+    col[0, -1, 0] = colpat
+    return row, col
+
+
 class LN2d(nn.Module):
     """LayerNorm over channels of an NCHW tensor (nn.LayerNorm on channels-last)."""
 
@@ -57,19 +75,9 @@ class WMSA(nn.Module):
         cord = torch.tensor(np.array([[i, j] for i in range(p) for j in range(p)]))
         rel = cord[:, None, :] - cord[None, :, :] + p - 1
         rp = self.relative_position_params.detach()[:, rel[:, :, 0].long(), rel[:, :, 1].long()]  # nh,64,64
-        hw, ww = self.h // p, self.w // p
-        b = rp[None].repeat(hw * ww, 1, 1, 1) if self.shifted else rp[None]
+        self.bias = rp[None]                                                    # 1, nh, 64, 64
         if self.shifted:
-            m = torch.zeros(hw, ww, p, p, p, p, dtype=torch.bool)
-            s = p - p // 2
-            m[-1, :, :s, :, s:, :] = True
-            m[-1, :, s:, :, :s, :] = True
-            m[:, -1, :, :s, :, s:] = True
-            m[:, -1, :, s:, :, :s] = True
-            m = m.reshape(hw * ww, p * p, p * p)
-            b = b.clone()
-            b = b.masked_fill(m[:, None], -1e4)
-        self.bias = b
+            self.row, self.col = shift_terms(self.h // p, self.w // p, p, p // 2, -1e4)
 
     def forward(self, x):
         p, nh, hd, c = WS, self.nh, self.hd, self.dim
@@ -81,6 +89,9 @@ class WMSA(nn.Module):
         t = t.reshape(-1, p * p, 3 * nh, hd).permute(0, 2, 1, 3)  # nW, 3nh, 64, hd
         q, k, v = t[:, :nh], t[:, nh:2 * nh], t[:, 2 * nh:]
         sim = torch.matmul(q, k.transpose(2, 3)) * (hd ** -0.5) + self.bias
+        if self.shifted:
+            hw, ww = h // p, w // p
+            sim = (sim.reshape(hw, ww, nh, p * p, p * p) + self.row + self.col).reshape(hw * ww, nh, p * p, p * p)
         a = torch.softmax(sim, dim=-1)
         o = torch.matmul(a, v)  # nW, nh, 64, hd
         o = o.permute(0, 2, 1, 3).reshape(h // p, w // p, p, p, c)
