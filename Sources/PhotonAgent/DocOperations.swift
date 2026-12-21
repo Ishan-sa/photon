@@ -29,12 +29,21 @@ public enum DocOperations {
             throw AgentError.badArgument("\(url.lastPathComponent) isn't a Photon document (a .photon package). Make one with doc new.")
         }
         let p = DocumentPackage(directory: url)
+        Seen.current?[document: url] = SafeFiles.stamp(p.documentURL)
         do { return Doc(package: p, doc: try p.read()) } catch { throw AgentError.badArgument(error.localizedDescription) }
     }
 
     /// Writes document.json and refreshes preview.jpg.
     static func save(_ d: Doc) throws {
-        try d.package.write(d.doc, preview: preview(d.package, d.doc, maxEdge: previewEdge, flatten: true))
+        let preview = preview(d.package, d.doc, maxEdge: previewEdge, flatten: true)
+        try FileLock.hold(d.package.documentURL) {
+            // saved in the app (or by another program) since it was opened here: that work stays
+            if let seen = Seen.current?[document: d.url], seen != SafeFiles.stamp(d.package.documentURL) {
+                throw AgentError.badArgument("\(d.url.lastPathComponent) was saved by another program while this ran. Nothing was changed; run it again.")
+            }
+            try d.package.write(d.doc, preview: preview)
+            Seen.current?[document: d.url] = SafeFiles.stamp(d.package.documentURL)
+        }
     }
 
     /// The composite as a CGImage, long edge at most `maxEdge` (nil = full size). `flatten` puts it on white.
