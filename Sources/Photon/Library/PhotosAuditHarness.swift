@@ -21,8 +21,8 @@ enum PhotosAuditHarness {
 
     func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !ok { failures += 1 } }
     func settle(_ ms: Int = 900) async { try? await Task.sleep(for: .milliseconds(ms)) }
-    func wait(_ what: String, _ done: () -> Bool) async {
-        for _ in 0..<150 where !done() { try? await Task.sleep(for: .milliseconds(100)) }
+    func wait(_ what: String, seconds: Int = 15, _ done: () -> Bool) async {
+        for _ in 0..<(seconds * 10) where !done() { try? await Task.sleep(for: .milliseconds(100)) }
         if !done() { print("  (timed out waiting for \(what))") }
     }
     func item(_ name: String) -> PhotoItem? { m.items.first { $0.id.lastPathComponent == name } }
@@ -60,6 +60,7 @@ enum PhotosAuditHarness {
         await marksThenEverything()
         await readOnlyFolder()
         await randomEdits()
+        await removeThenSwitch()
         await exportScope()
         print(failures == 0 ? "audit suite: all passed" : "audit suite: \(failures) failed")
     }
@@ -425,6 +426,25 @@ enum PhotosAuditHarness {
             m.flushSaves()
             check(ids.enumerated().allSatisfy { i, id in ((try? Sidecar.load(for: id)) ?? nil) ?? EditSettings() == start[i] }, "random \(seed): and on disk")
         }
+    }
+
+    /// Remove takes seconds (or a paid cloud call): moving on to the next photo meanwhile mustn't lose it.
+    func removeThenSwitch() async {
+        let d = folder("remove", ["a.jpg", "b.jpg"])
+        m.open(d)
+        await wait("the photo") { self.m.source != nil }
+        m.removeEngineID = "content-aware"
+        m.removeStrokes = [BrushStroke(points: [CurvePoint(0.5, 0.5)], size: 0.1, hardness: 1)]
+        m.applyRemove()
+        let a = m.currentID!
+        m.step(1)
+        await wait("Remove", seconds: 240) { !self.m.removing }
+        let fills = DocumentFactory.fills(of: m.settings(for: a))
+        check(fills.count == 1 && m.edit.isDefault, "a Remove that finishes after stepping to the next photo is on the photo it was painted on (\(fills.count) fill, engine \(m.currentEngine?.id ?? "none"), alert \(m.alert ?? "-"))")
+        check(m.selectedLayerID == nil, "and leaves the next photo alone")
+        m.select(a)
+        m.undoLast()
+        check(m.edit.isDefault, "⌘Z there takes it back")
     }
 
     // MARK: Export

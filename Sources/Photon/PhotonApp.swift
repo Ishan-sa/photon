@@ -142,6 +142,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PackagePreviews.shared.waitForPending(timeout: 30)
         guard let model = AppDelegate.model else { return .terminateNow }
         model.flushSaves()
+        if PhotoMergeController.shared.running > 0 {
+            let a = NSAlert()
+            a.messageText = "Photos are still being merged"
+            a.informativeText = "If you quit now, the merge is lost. The photos themselves aren't touched."
+            a.addButton(withTitle: "Don't Quit")
+            a.addButton(withTitle: "Quit Anyway")
+            if a.runModal() != .alertSecondButtonReturn { return .terminateCancel }
+        }
         guard model.hasUnsavedEdits else { return .terminateNow }
         let a = NSAlert()
         a.messageText = "Some edits couldn't be saved"

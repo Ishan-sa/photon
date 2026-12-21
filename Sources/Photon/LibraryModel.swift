@@ -900,6 +900,19 @@ final class LibraryModel {
         pendingLabel = nil
     }
 
+    /// A one-shot change to a photo that may not be the current one any more (work that finishes
+    /// later): its own undo step, on that photo.
+    func change(on id: URL, _ body: (inout EditSettings) -> Void) {
+        if id == currentID { change(body); return }
+        guard FileManager.default.fileExists(atPath: VirtualCopy.master(of: id).path) else { return }
+        let before = settings(for: id)
+        var after = before
+        body(&after)
+        record(id, from: before, to: after)
+        settingsByURL[id] = after
+        scheduleSave(id)
+    }
+
     /// Adds an undo step (named from the change unless `label` is given) and clears redo.
     private func record(_ id: URL, from before: EditSettings, to after: EditSettings, label: String? = nil) {
         guard before != after else { return }
