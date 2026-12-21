@@ -338,9 +338,7 @@ final class LibraryModel {
         if merge, folder != nil {
             add(found)
         } else {
-            load(folder: dirs.first ?? parents[0], items: found)
-            openedPhotos = found.filter { !$0.isVirtualCopy }.map(\.master)
-            sessionName = name
+            load(folder: dirs.first ?? parents[0], items: found, photos: found.filter { !$0.isVirtualCopy }.map(\.master), name: name)
         }
         remember()
     }
@@ -370,16 +368,23 @@ final class LibraryModel {
         }
     }
 
-    private func load(folder url: URL, items found: [PhotoItem], collection: UUID? = nil) {
+    /// `photos`, `name`: a set of photos rather than the folder (see `openedPhotos`, `sessionName`).
+    private func load(folder url: URL, items found: [PhotoItem], collection: UUID? = nil, photos: [URL]? = nil, name: String? = nil) {
+        if isChanging { endChange() }
         flushSaves()
+        keepHistory()
+        // edits that couldn't be saved (a drive unplugged, a read-only folder) are kept, and tried again
+        let unsaved = settingsByURL.filter { dirty.contains($0.key) }
         catalog.collectionFilter = nil
         collections.opened(folders: Array(Set(found.map { $0.master.deletingLastPathComponent() })), collection: collection)
-        openedPhotos = nil
-        sessionName = nil
+        openedPhotos = photos
+        sessionName = name
         folder = url
         items = found
-        settingsByURL = [:]
+        takenOut = []
+        settingsByURL = unsaved
         history = [:]
+        libraryUndo = []; libraryRedo = []
         snapshotsByID = [:]
         beforeByID = [:]
         renamingSnapshot = nil
@@ -405,9 +410,8 @@ final class LibraryModel {
     /// current photo stays if it's still there.
     func openCollection(_ found: [PhotoItem], name: String, id: UUID, keepCurrent: Bool = false) {
         let current = keepCurrent ? currentID : nil
-        load(folder: found.first?.master.deletingLastPathComponent() ?? folder ?? URL(fileURLWithPath: NSHomeDirectory()), items: found, collection: id)
-        openedPhotos = found.filter { !$0.isVirtualCopy }.map(\.master)
-        sessionName = name
+        load(folder: found.first?.master.deletingLastPathComponent() ?? folder ?? URL(fileURLWithPath: NSHomeDirectory()), items: found, collection: id,
+             photos: found.filter { !$0.isVirtualCopy }.map(\.master), name: name)
         loadSort()
         if let current, found.contains(where: { $0.id == current }) { select(current) }
     }
@@ -415,9 +419,31 @@ final class LibraryModel {
     /// Import's "Add to the photos already open": appends photos to the ones shown. Every open
     /// photo keeps its edits, undo history and sidecar tracking; the new ones' folders are watched
     /// too, and the first new photo becomes current.
-    func add(_ new: [PhotoItem]) {
+    func add(_ new: [PhotoItem]) { add(new, besides: [:]) }
+
+    /// Photos Photon made from open ones (a merge, an enhanced photo), each with the photo it goes
+    /// next to: they join the folder, collection or photos open, which stays what's open (its
+    /// title, sort and User Order), and a collection being shown takes them in, as in Lightroom.
+    /// False, and nothing changes, when the photos they were made from aren't open any more.
+    @discardableResult
+    func join(_ made: [(photo: PhotoItem, source: URL)]) -> Bool {
+        func key(_ u: URL) -> String { u.resolvingSymlinksInPath().path }
+        let open = Set(items.map { key($0.master) })
+        guard !made.isEmpty, made.contains(where: { open.contains(key($0.source)) }) else { return false }
+        if let c = collections.activeCollection {
+            if c.kind == .collection { collections.change(self) { try $0.add(made.map(\.photo.id), to: c.id) } }
+            else { collections.include(made.map(\.photo), model: self) }
+        }
+        add(made.map(\.photo), besides: Dictionary(made.map { (key($0.photo.id), key($0.source)) }, uniquingKeysWith: { a, _ in a }))
+        return true
+    }
+
+    /// `besides`: see `join` (new photo → source, by path); empty for an import.
+    private func add(_ new: [PhotoItem], besides: [String: String]) {
         guard folder != nil else {
-            if let first = new.first { load(folder: first.master.deletingLastPathComponent(), items: new); openedPhotos = new.filter { !$0.isVirtualCopy }.map(\.master) }
+            if let first = new.first {
+                load(folder: first.master.deletingLastPathComponent(), items: new, photos: new.filter { !$0.isVirtualCopy }.map(\.master))
+            }
             return
         }
         flushSaves()
@@ -433,9 +459,28 @@ final class LibraryModel {
         let have = Set(items.map { key($0.id) })
         let fresh = new.filter { !have.contains(key($0.id)) }
         if !fresh.isEmpty {
-            items += fresh
-            openedPhotos = items.filter { !$0.isVirtualCopy }.map(\.master)
-            sessionName = nil
+            // the folder open stays the folder when that's where they are
+            let here = folder.map(key)
+            if openedPhotos == nil, fresh.allSatisfy({ key($0.master.deletingLastPathComponent()) == here }) {
+                items = PhotoScanner.inOrder(items + fresh)
+            } else {
+                let sort = librarySort, order = userOrder
+                var list = items
+                for f in fresh {
+                    let at = besides[key(f.id)].flatMap { s in list.firstIndex { key($0.master) == s } } ?? list.endIndex
+                    list.insert(f, at: at)
+                }
+                items = list
+                openedPhotos = items.filter { !$0.isVirtualCopy }.map(\.master)
+                if besides.isEmpty {
+                    sessionName = nil
+                    if collections.active != nil { collections.leftForMore(); catalog.collectionFilter = nil }
+                } else if collections.active == nil, let k = sortKey {
+                    // a set of photos is known by what's in it: its sort and User Order go along
+                    if sort != LibrarySort() { try? orderStore.setSort(sort, for: k) }
+                    if !order.isEmpty { try? orderStore.setOrder(order, for: k) }
+                }
+            }
             watchFolders()
             collections.opened(folders: Array(Set(fresh.map { $0.master.deletingLastPathComponent() })), collection: collections.active)
             catalog.add(fresh)
@@ -443,7 +488,7 @@ final class LibraryModel {
             scanEdited(fresh)
             prefetchCaptureDates(fresh)
         }
-        if let firstNew = new.first?.id, let first = items.first(where: { key($0.id) == key(firstNew) })?.id {
+        if let firstNew = new.first?.id, let first = visibleItems.first(where: { key($0.id) == key(firstNew) })?.id {
             selection = [first]
             if currentID != first { switchTo(first) }
         }
@@ -721,6 +766,8 @@ final class LibraryModel {
         do { s = try Sidecar.loadOrXMP(for: id) ?? EditSettings(); loaded = true } catch { alert = error.localizedDescription }
         settingsByURL[id] = s
         if loaded { sidecars.record(s, for: id) }
+        // the steps from when it was open before, unless its edits were changed since
+        if loaded, let e = earlier.removeValue(forKey: id), e.settings == s { history[id] = e.history }
         // First look at this photo this session, so no undo history can need unused fill images.
         // Only when the edits really loaded: an unreadable sidecar must never cost the fills.
         // A photo and its virtual copies share one fill folder, so it's cleaned only when none of
@@ -729,7 +776,8 @@ final class LibraryModel {
         if loaded, FileManager.default.fileExists(atPath: FillStore.folder(for: VirtualCopy.master(of: id)).path) {
             let master = VirtualCopy.master(of: id)
             let versions = [master] + VirtualCopy.indices(of: master).map { VirtualCopy.id(for: master, index: $0) }
-            if !versions.contains(where: { $0 != id && settingsByURL[$0] != nil }), let used = Sidecar.fillsInUse(for: master) {
+            if !versions.contains(where: { $0 != id && settingsByURL[$0] != nil }), var used = Sidecar.fillsInUse(for: master) {
+                for v in versions { used.formUnion(history[v]?.fills ?? []); used.formUnion(earlier[v]?.history.fills ?? []) }
                 FillStore.collectGarbage(for: master, keeping: used)
             }
         }
@@ -855,21 +903,136 @@ final class LibraryModel {
     /// Adds an undo step (named from the change unless `label` is given) and clears redo.
     private func record(_ id: URL, from before: EditSettings, to after: EditSettings, label: String? = nil) {
         guard before != after else { return }
+        if batch == nil { stepCount += 1 }
+        libraryRedo = []
         history[id, default: EditHistory()].record(from: before, to: after, label: label,
-                                                   presets: Preset.builtIns + PresetLibrary.shared.presets)
+                                                   presets: Preset.builtIns + PresetLibrary.shared.presets, stamp: batch ?? stepCount)
     }
 
-    var canUndo: Bool { currentID.map { history[$0]?.canUndo ?? false } ?? false }
-    var canRedo: Bool { currentID.map { history[$0]?.canRedo ?? false } ?? false }
+    // MARK: Undo
 
+    /// Counts every change made in the window, so ⌘Z knows which came last: the current photo's
+    /// own step, or one on the library (a rating, a Sync on many photos).
+    @ObservationIgnored private var stepCount = 0
+    /// The count the steps being recorded share (a Sync's or Paste's).
+    @ObservationIgnored private var batch: Int?
+    /// Changes that aren't just the current photo's develop settings: ratings, flags, labels,
+    /// keywords and stacks, and settings put on several photos at once.
+    private struct LibraryStep {
+        enum Change { case marks([(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)]); case settings([URL]) }
+        let stamp: Int, name: String, change: Change
+    }
+    private var libraryUndo: [LibraryStep] = []
+    private var libraryRedo: [LibraryStep] = []
+    /// The steps of photos open earlier, and the settings they led to, for when they're open again.
+    @ObservationIgnored private var earlier: [URL: (history: EditHistory, settings: EditSettings)] = [:]
+    /// Photos taken out with Remove from View (their virtual copies on disk don't bring them back).
+    @ObservationIgnored var takenOut: Set<URL> = []
+
+    private func keepHistory() {
+        guard isolatedPhoto == nil else { return }
+        for (id, h) in history where !h.isEmpty { if let s = settingsByURL[id] { earlier[id] = (h, s) } }
+    }
+
+    var canUndo: Bool { !libraryUndo.isEmpty || (currentID.map { history[$0]?.canUndo ?? false } ?? false) }
+    var canRedo: Bool { !libraryRedo.isEmpty || (currentID.map { history[$0]?.canRedo ?? false } ?? false) }
+
+    /// Several photos' settings changed as one step: one ⌘Z takes it back from all of them.
+    private func asOneStep(_ name: String, _ body: () -> Set<URL>) {
+        stepCount += 1
+        batch = stepCount
+        let changed = body()
+        batch = nil
+        guard !changed.isEmpty, changed != Set([currentID].compactMap { $0 }) else { return }
+        libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .settings(Array(changed))))
+    }
+
+    /// Sets photos' marks (rating, flag, label, keywords, Quick Collection, stack) as one step ⌘Z
+    /// takes back, as in Lightroom; returns a failure message.
+    @discardableResult
+    func changeMarks(_ list: [(PhotoItem, LibraryMetadata)], name: String) -> String? {
+        let changes = list.map { (item: $0.0, before: metadata($0.0.id), after: $0.1) }.filter { $0.before != $0.after }
+        let failure = catalog.set(list)
+        let made = changes.filter { metadata($0.item.id) == $0.after }
+        guard !made.isEmpty else { return failure }
+        stepCount += 1
+        libraryRedo = []
+        libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .marks(made)))
+        return failure
+    }
+
+    /// ⌘Z: the last change, whichever it was: the current photo's last step, or a later one on the
+    /// library (a rating; a Sync, taken back from every photo not edited since).
     func undoLast() {
-        guard let id = currentID, let prev = history[id]?.undo(from: edit) else { return }
-        edit = prev
+        if isChanging { endChange() }
+        while let step = libraryUndo.last, step.stamp >= (currentID.flatMap { history[$0]?.undo.last?.stamp } ?? 0) {
+            libraryUndo.removeLast()
+            guard take(step, back: true) else { continue }      // nothing of it left
+            libraryRedo.append(step)
+            catalog.showToast("Undo \(step.name)")
+            return
+        }
+        if let id = currentID { stepBack(id) }
     }
 
     func redoLast() {
-        guard let id = currentID, let next = history[id]?.redo(from: edit) else { return }
-        edit = next
+        if isChanging { endChange() }
+        while let step = libraryRedo.last, step.stamp <= (currentID.flatMap { history[$0]?.redo.last?.stamp } ?? .max) {
+            libraryRedo.removeLast()
+            guard take(step, back: false) else { continue }
+            libraryUndo.append(step)
+            catalog.showToast("Redo \(step.name)")
+            return
+        }
+        if let id = currentID { stepForward(id) }
+    }
+
+    /// Takes a library step back, or makes it again; false when there was nothing left of it to do.
+    private func take(_ step: LibraryStep, back: Bool) -> Bool {
+        switch step.change {
+        case .marks(let list):
+            let open = Set(items.map(\.id)), order = visibleItems.map(\.id)
+            let new = list.filter { open.contains($0.item.id) }.map { c in
+                (c.item, metadata(c.item.id).changed(from: back ? c.after : c.before, to: back ? c.before : c.after))
+            }.filter { $0.1 != metadata($0.0.id) }
+            guard !new.isEmpty else { return false }
+            if let f = catalog.set(new) { alert = f }
+            keepCurrentVisible(order: order)
+            return true
+        case .settings(let ids):
+            var any = false
+            for id in ids where (back ? history[id]?.undo.last?.stamp : history[id]?.redo.last?.stamp) == step.stamp {
+                if back { stepBack(id) } else { stepForward(id) }
+                any = true
+            }
+            return any
+        }
+    }
+
+    private func stepBack(_ id: URL) {
+        guard let s = history[id]?.undo(from: settings(for: id)) else { return }
+        put(s, on: id)
+    }
+
+    private func stepForward(_ id: URL) {
+        guard let s = history[id]?.redo(from: settings(for: id)) else { return }
+        put(s, on: id)
+    }
+
+    private func put(_ s: EditSettings, on id: URL) {
+        settingsByURL[id] = s
+        scheduleSave(id)
+        guard id == currentID else { return }
+        if let l = selectedLayerID, !s.layers.contains(where: { $0.id == l }) { selectedLayerID = nil }
+        if let g = selectedGuide, g >= s.guides.count { selectedGuide = nil }
+    }
+
+    /// Photos that are gone (in the Trash): nothing of theirs is saved or undone any more.
+    func dropEdits(of ids: [URL]) {
+        for id in ids {
+            settingsByURL[id] = nil; history[id] = nil; earlier[id] = nil; snapshotsByID[id] = nil; beforeByID[id] = nil
+            dirty.remove(id); sidecars.forget(id)
+        }
     }
 
     /// History: goes to step `index` of the current photo; later steps stay as redo.
@@ -912,14 +1075,24 @@ final class LibraryModel {
     /// ⇧⌘S: syncs only the chosen groups from the current photo to the other selected ones.
     func syncToSelected(groups: Set<PresetGroup>) {
         let preset = Preset(name: "", from: edit, groups: groups)
-        let targets = selection.subtracting([currentID].compactMap { $0 })
-        for id in targets {
-            let before = settings(for: id)
-            let after = preset.apply(to: before)
-            guard before != after else { continue }
-            record(id, from: before, to: after, label: "Sync Settings")
-            settingsByURL[id] = after
-            scheduleSave(id)
+        changeAll(selection.subtracting([currentID].compactMap { $0 }), label: "Sync Settings") { preset.apply(to: $0) }
+    }
+
+    /// One change to several photos' settings, one step on each, undone together.
+    private func changeAll(_ targets: Set<URL>, label: String, _ body: (EditSettings) -> EditSettings) {
+        if isChanging { endChange() }
+        asOneStep(label) {
+            var changed = Set<URL>()
+            for id in targets {
+                let before = settings(for: id)
+                let after = body(before)
+                guard before != after else { continue }
+                record(id, from: before, to: after, label: label)
+                settingsByURL[id] = after
+                scheduleSave(id)
+                changed.insert(id)
+            }
+            return changed
         }
     }
     var canPaste: Bool { clipboard != nil }
@@ -929,48 +1102,26 @@ final class LibraryModel {
         guard let clip = clipboard else { return }
         if let groups = clipboardGroups {
             let preset = Preset(name: "", from: clip, groups: groups)
-            let targets = selection.isEmpty ? Set([currentID].compactMap { $0 }) : selection
-            for id in targets {
-                let before = settings(for: id)
-                let after = preset.apply(to: before)
-                guard before != after else { continue }
-                record(id, from: before, to: after, label: "Paste Settings")
-                settingsByURL[id] = after
-                scheduleSave(id)
-            }
+            changeTargets(label: "Paste Settings") { preset.apply(to: $0) }
             return
         }
         apply(clip, label: "Paste Settings")
     }
 
     private func apply(_ clip: EditSettings, label: String) {
-        let targets = selection.isEmpty ? Set([currentID].compactMap { $0 }) : selection
-        for id in targets {
-            let before = settings(for: id)
-            let after = clip.pasting(onto: before)
-            guard before != after else { continue }
-            record(id, from: before, to: after, label: label)
-            settingsByURL[id] = after
-            scheduleSave(id)
-        }
+        changeTargets(label: label) { clip.pasting(onto: $0) }
     }
 
     /// Copies the current photo's light + transform to every other selected photo.
-    func syncToSelected() { apply(edit, label: "Sync Settings") }
+    func syncToSelected() {
+        let clip = edit
+        changeAll(selection.subtracting([currentID].compactMap { $0 }), label: "Sync Settings") { clip.pasting(onto: $0) }
+    }
 
     /// A change to every selected photo (or the current one), one undo step each: a preset or a
     /// reset from a photo's context menu, as Lightroom's Develop Settings ▸ does to the selection.
     func changeTargets(label: String, _ body: (EditSettings) -> EditSettings) {
-        if isChanging { endChange() }
-        let targets = selection.isEmpty ? Set([currentID].compactMap { $0 }) : selection
-        for id in targets {
-            let before = settings(for: id)
-            let after = body(before)
-            guard before != after else { continue }
-            record(id, from: before, to: after, label: label)
-            settingsByURL[id] = after
-            scheduleSave(id)
-        }
+        changeAll(selection.isEmpty ? Set([currentID].compactMap { $0 }) : selection, label: label, body)
     }
 
     private func scheduleSave(_ id: URL) {
@@ -1075,7 +1226,7 @@ final class LibraryModel {
         let list = items
         let generation = thumbnailGeneration, token = generation.current
         Task.detached(priority: .utility) {
-            let masters = Set(list.filter { !$0.isVirtualCopy }.map { $0.master.standardizedFileURL.path })
+            let masters = Set(list.map { $0.master.standardizedFileURL.path })
             // scan the folders as the items spell them: standardizing turns /private/tmp into /tmp, and
             // copies scanned under the other spelling would look new and appear twice
             let parents = Set(list.map { $0.master.deletingLastPathComponent() })
@@ -1100,8 +1251,9 @@ final class LibraryModel {
                 || self.dirty.contains(item.id)
         }
         // new on disk (not one taken out in Photon since the scan began), and still there
-        let added = onDisk.filter {
-            !haveIDs.contains($0.id) && !scanned.contains($0.id) && FileManager.default.fileExists(atPath: Sidecar.url(for: $0.id).path)
+        // A collection shows the versions it holds: a copy of one of its photos isn't one of them.
+        let added = collections.active != nil ? [] : onDisk.filter {
+            !takenOut.contains($0.id) && !haveIDs.contains($0.id) && !scanned.contains($0.id) && FileManager.default.fileExists(atPath: Sidecar.url(for: $0.id).path)
         }
         guard !added.isEmpty || items.contains(where: { !keep($0) }) else { return }
         var next = items.filter(keep)

@@ -70,7 +70,7 @@ extension DocumentSession {
         } else if Self.isPSD(url) {
             openPSD(url)                         // PSD agent: Photoshop files become documents beside them
         } else if DocumentFactory.isPhoto(url) {
-            let settings = ((try? Sidecar.load(for: url)) ?? nil) ?? EditSettings()
+            let settings = ((try? Sidecar.loadOrXMP(for: url)) ?? nil) ?? EditSettings()
             makeDocument(fromPhoto: url, settings: settings)
         } else {
             alert = "Photon can't open “\(url.lastPathComponent)” in Compose. Choose a Photon document or a photo."

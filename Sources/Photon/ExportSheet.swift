@@ -17,7 +17,7 @@ struct ExportSheet: View {
     @State private var problem: String?
 
     private var scope: [PhotoItem] {
-        onlySelected ? model.items.filter { model.selection.contains($0.id) } : model.items
+        onlySelected ? model.items.filter { model.selection.contains($0.id) } : model.exportAll
     }
     private var destination: URL? {
         if !customFolder.isEmpty { return URL(fileURLWithPath: customFolder, isDirectory: true) }
@@ -109,7 +109,7 @@ struct ExportSheet: View {
             }
             Section {
                 Picker("Photos", selection: $onlySelected) {
-                    Text("All \(model.items.count) in this folder").tag(false)
+                    Text(model.exportAll.count == model.items.count ? "All \(model.items.count) in this folder" : "All \(model.exportAll.count) the filter shows").tag(false)
                     Text("Selected (\(model.selection.count))").tag(true)
                 }
                 LabeledContent("Save to") {

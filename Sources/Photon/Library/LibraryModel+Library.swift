@@ -53,9 +53,9 @@ extension LibraryModel {
         let targets = libraryTargets
         guard !targets.isEmpty else { NSSound.beep(); return }
         let order = visibleItems.map(\.id)
-        let (result, failure) = catalog.apply(edit, to: targets)
-        if let failure { alert = failure }
-        catalog.showToast(edit.message(result: result, count: targets.count))
+        let after = edit.apply(toAll: targets.map { metadata($0.id) })
+        if let failure = changeMarks(Array(zip(targets, after)), name: edit.name) { alert = failure }
+        catalog.showToast(edit.message(result: after[0], count: targets.count))
         if advance, let cur = currentID, let i = order.firstIndex(of: cur) {
             let now = Set(visibleItems.map(\.id))
             if let next = order[(i + 1)...].first(where: now.contains) { select(next); return }
@@ -119,13 +119,18 @@ extension LibraryModel {
         exportSheet = true
     }
 
+    /// Export's "All": the photos the filter shows (Lightroom never exports ones it hides).
+    var exportAll: [PhotoItem] { catalog.isFiltering || catalog.showingQuickCollection || catalog.collectionFilter != nil ? visibleItems : items }
+
     // MARK: Disk
 
     /// Folder opened: read the metadata and the folder's saved filter.
     func loadLibraryMetadata() {
         guard isolatedPhoto == nil, let folder else { return }
         catalog.reportFailure = { [weak self] in self?.alert = $0 }
-        catalog.load(items, folder: folder)
+        // a collection's own, the folder's, or none: a photo opened by itself always shows
+        let source = collections.active.map { "collection." + $0.uuidString } ?? (openedPhotos == nil ? folder.standardizedFileURL.path : nil)
+        catalog.load(items, source: source)
     }
 
     /// Something changed on disk (photon-cli, an agent, another app).

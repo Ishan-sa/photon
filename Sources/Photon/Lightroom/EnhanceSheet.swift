@@ -182,14 +182,7 @@ final class EnhanceSession {
             guard let self else { return }
             self.running = false
             if !made.isEmpty {
-                model.add(made.map { PhotoItem(master: $0.1) })
-                // each new photo sits beside its original (where the folder's name order puts it)
-                for m in made {
-                    guard let i = model.items.firstIndex(where: { $0.master == m.1 }) else { continue }
-                    let it = model.items.remove(at: i)
-                    let at = model.items.firstIndex { $0.master == m.0.master } ?? model.items.endIndex
-                    model.items.insert(it, at: at)
-                }
+                model.join(made.map { (PhotoItem(master: $0.1), $0.0.master) })          // each beside its original
                 let stacked = made.filter { $0.2.stack != nil }.map { ($0.0, $0.2) }
                 if !stacked.isEmpty, let f = model.catalog.set(stacked) { model.alert = f }
                 model.catalog.showToast(made.count == 1 ? "Enhanced “\(made[0].1.lastPathComponent)”" : "Enhanced \(made.count) photos")
