@@ -53,6 +53,7 @@ enum PhotoMergeTools {
                 "max_edge": prop("number", "bracket: long edge in pixels (default 2048; 0 = the photo's size)."),
                 "no_shift": prop("boolean", "bracket: no handheld movement."),
                 "no_ball": prop("boolean", "bracket: no moving object."),
+                "start_second": prop("number", "bracket: capture time of the first frame, seconds after 10:00 (default 0), so several brackets keep their order."),
                 "frames": prop("number", "pano: frames (default 6)."),
                 "rows": prop("number", "pano: rows (default 1)."),
                 "total_fov": prop("number", "pano: the photo's field of view in degrees (default 110)."),
@@ -134,7 +135,8 @@ enum PhotoMergeTools {
             if let v = a.raw["evs"], !v.isNull { evs = try a.numbers(v, "evs") }
             let edge = try a.optDouble("max_edge") ?? 2048
             let b = try PhotoMergeSynth.bracket(from: src, to: dir, name: name ?? "bracket", evs: evs, maxEdge: edge > 0 ? CGFloat(edge) : nil,
-                                                shift: !(try a.bool("no_shift")), movingObject: !(try a.bool("no_ball")))
+                                                shift: !(try a.bool("no_shift")), movingObject: !(try a.bool("no_ball")),
+                                                startSecond: try a.optInt("start_second") ?? 0)
             return ToolOutput(.object([
                 "files": .array(b.urls.map { .string($0.path) }), "evs": .array(b.evs.map { .number($0) }),
                 "shifts": .array(b.transforms.map { t in let p = t.inverse().apply(0, 0); return .string(String(format: "%.1f,%.1f", p.x, p.y)) }),

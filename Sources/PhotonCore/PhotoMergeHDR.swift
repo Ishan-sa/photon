@@ -403,7 +403,7 @@ public enum HDRMerge {
             }
         }
         // close the gaps inside a moving thing (where no photo could be compared), then grow over its edges
-        let grow = (amount == .high ? 9 : amount == .medium ? 7 : 5) * unit
+        let grow = (amount == .high ? 14 : amount == .medium ? 11 : 8) * unit
         ghost = CAMask.dilate(ghost, width: w, height: h, radius: grow + 8 * unit)
         ghost = CAMask.erode(ghost, width: w, height: h, radius: 8 * unit)
         guard ghost.contains(true) else { return [] }
