@@ -209,7 +209,8 @@ public enum PackBits {
 /// Builds one channel's RLE-compressed data row by row (rows are appended top to bottom).
 struct PSDChannelBuilder {
     var counts: [UInt16] = []
-    var packed: [UInt8] = []
+    /// The packed rows, in their own mapped memory (`MappedBytes`).
+    var packed: MappedBytes
     /// True while every byte seen so far was `probe` (used to tell an opaque composite).
     var allEqual = true
     let probe: UInt8
@@ -218,6 +219,7 @@ struct PSDChannelBuilder {
         counts.reserveCapacity(rows)
         self.rows = rows
         self.probe = probe
+        packed = MappedBytes()
     }
 
     /// Rows expected: the packed bytes are reserved for them at the first row (the most they can
@@ -235,10 +237,10 @@ struct PSDChannelBuilder {
     /// Appends one row of `n` bytes.
     mutating func append(_ p: UnsafePointer<UInt8>, _ n: Int) {
         let need = PackBits.maxEncoded(n)
-        if packed.capacity == 0, rows > 1 { packed.reserveCapacity(need * rows) }
+        if packed.capacity == 0, rows > 1 { packed.reserve(need * rows) }
         if scratch.count < need { scratch = [UInt8](repeating: 0, count: need) }
         let k = scratch.withUnsafeMutableBufferPointer { PackBits.encode(p, n, into: $0.baseAddress!) }
-        scratch.withUnsafeBufferPointer { packed.append(contentsOf: UnsafeBufferPointer(rebasing: $0[0..<k])) }
+        scratch.withUnsafeBufferPointer { packed.append($0.baseAddress!, k) }
         counts.append(UInt16(clamping: k))
         if allEqual {
             var i = 0
@@ -248,15 +250,91 @@ struct PSDChannelBuilder {
 
     mutating func append(_ row: [UInt8]) { row.withUnsafeBufferPointer { append($0) } }
 
-    /// The layer channel's data: compression 1 (RLE), row byte counts, rows.
+    /// The layer channel's data: compression 1 (RLE), row byte counts, rows. In mapped memory,
+    /// so the gigabyte a 100 MP export holds goes back to the system when the file is written.
     var layerChannelData: Data {
-        var b = PSDBytes()
-        if counts.isEmpty { b.u16(0); return b.data }   // no rows: raw, nothing
-        b.data.reserveCapacity(2 + counts.count * 2 + packed.count)
-        b.u16(1)
-        for c in counts { b.u16(c) }
-        b.bytes(packed)
-        return b.data
+        if counts.isEmpty { var b = PSDBytes(); b.u16(0); return b.data }   // no rows: raw, nothing
+        let out = MappedBytes()
+        out.reserve(2 + counts.count * 2 + packed.count)
+        out.u16(1)
+        for c in counts { out.u16(c) }
+        out.append(packed)
+        return out.data()
+    }
+}
+
+/// `count` zeroed elements in a mapping (the PSD writer's rendered rows: 50–400 MB each).
+struct MappedRows<T> {
+    let bytes = MappedBytes()
+    let count: Int
+    init(count: Int) {
+        self.count = count
+        bytes.resize(to: max(1, count * MemoryLayout<T>.stride))
+    }
+    var raw: UnsafeMutableRawPointer { UnsafeMutableRawPointer(bytes.base!) }
+    func withUnsafeBufferPointer<R>(_ body: (UnsafeBufferPointer<T>) throws -> R) rethrows -> R {
+        try body(UnsafeBufferPointer(start: raw.assumingMemoryBound(to: T.self), count: count))
+    }
+}
+
+/// A growable byte buffer in its own anonymous mapping. The PSD writer's channel buffers run to
+/// hundreds of megabytes each; from malloc, freeing them only put them on the allocator's
+/// reclaim list, so after a 100 MP export the process kept ~2 GB for a long while. A mapping is
+/// handed back to the system the moment it is freed (`munmap`).
+final class MappedBytes {
+    private(set) var base: UnsafeMutablePointer<UInt8>?
+    private(set) var capacity = 0
+    private(set) var count = 0
+
+    init() {}
+    deinit { if let base { munmap(base, capacity) } }
+
+    static let page = Int(getpagesize())
+
+    /// Room for at least `n` bytes in all (address space only until written).
+    func reserve(_ n: Int) {
+        guard n > capacity else { return }
+        let cap = (n + Self.page - 1) / Self.page * Self.page
+        let p = mmap(nil, cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)
+        guard let p, p != MAP_FAILED else { fatalError("Out of address space (\(cap) bytes)") }
+        let np = p.assumingMemoryBound(to: UInt8.self)
+        if let base {
+            np.update(from: base, count: count)
+            munmap(base, capacity)
+        }
+        base = np
+        capacity = cap
+    }
+
+    func append(_ p: UnsafePointer<UInt8>, _ n: Int) {
+        guard n > 0 else { return }
+        if count + n > capacity { reserve(max(count + n, capacity * 2, 1 << 16)) }
+        (base! + count).update(from: p, count: n)
+        count += n
+    }
+
+    /// `n` bytes in all, zero beyond what was written (a fresh mapping is zero-filled).
+    func resize(to n: Int) {
+        reserve(n)
+        count = n
+    }
+
+    func append(_ other: MappedBytes) { if let b = other.base { append(b, other.count) } }
+
+    func u16(_ v: UInt16) {
+        var be = v.bigEndian
+        withUnsafeBytes(of: &be) { append($0.baseAddress!.assumingMemoryBound(to: UInt8.self), 2) }
+    }
+
+    /// The bytes as `Data`, without copying: the `Data` owns the mapping from now on (this
+    /// buffer is left empty).
+    func data() -> Data {
+        guard let b = base, count > 0 else { return Data() }
+        let cap = capacity
+        base = nil; capacity = 0
+        let n = count
+        count = 0
+        return Data(bytesNoCopy: b, count: n, deallocator: .custom { p, _ in munmap(p, cap) })
     }
 }
 
