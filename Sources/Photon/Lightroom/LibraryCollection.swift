@@ -370,16 +370,14 @@ final class LibraryCellHost: NSHostingView<AnyView> {
     override func registerForDraggedTypes(_ newTypes: [NSPasteboard.PasteboardType]) {}
 }
 
-/// Cells of one size in rows (the Grid: as many columns as fit, the rows centred) or in one row (the
-/// filmstrip, centred in its height). Works out only the cells in the area asked for.
+/// The collection view's layout: `LibraryGridGeometry` (PhotonCore) places the cells and finds
+/// those in an area without going over the others.
 final class LibraryCollectionLayout: NSCollectionViewLayout {
     var itemSize = CGSize(width: 180, height: 180)
     var spacing: CGFloat = 6
     var inset = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
     var horizontal = false
-    private var count = 0, columns = 1
-    private var origin = CGPoint.zero
-    private var content = CGSize.zero
+    private var geometry = LibraryGridGeometry(itemSize: .zero, spacing: 0, inset: (0, 0, 0, 0), horizontal: false)
     private var preparedFor = CGSize.zero
 
     private var viewport: CGSize {
@@ -390,54 +388,23 @@ final class LibraryCollectionLayout: NSCollectionViewLayout {
     override func prepare() {
         super.prepare()
         guard let cv = collectionView else { return }
-        count = cv.numberOfSections > 0 ? cv.numberOfItems(inSection: 0) : 0
         let v = viewport
         preparedFor = v
-        let step = CGSize(width: itemSize.width + spacing, height: itemSize.height + spacing)
-        if horizontal {
-            columns = max(1, count)
-            let w = inset.left + CGFloat(count) * step.width - (count > 0 ? spacing : 0) + inset.right
-            content = CGSize(width: max(w, v.width), height: v.height)
-            origin = CGPoint(x: inset.left, y: max(0, (v.height - itemSize.height) / 2))
-            // the strip's length changed: the collection view takes it (LibraryCollectionView.setFrameSize)
-            if cv.frame.width != content.width {
-                DispatchQueue.main.async { [weak cv] in cv.map { $0.setFrameSize(NSSize(width: 0, height: $0.frame.height)) } }
-            }
-        } else {
-            let avail = v.width - inset.left - inset.right
-            columns = max(1, Int((avail + spacing) / step.width))
-            let rowWidth = CGFloat(columns) * step.width - spacing
-            let rows = (count + columns - 1) / columns
-            let h = inset.top + CGFloat(rows) * step.height - (rows > 0 ? spacing : 0) + inset.bottom
-            content = CGSize(width: v.width, height: max(h, v.height))
-            origin = CGPoint(x: inset.left + max(0, (avail - rowWidth) / 2), y: inset.top)
+        geometry = LibraryGridGeometry(itemSize: itemSize, spacing: spacing, inset: (inset.top, inset.left, inset.bottom, inset.right),
+                                       horizontal: horizontal)
+        geometry.layout(count: cv.numberOfSections > 0 ? cv.numberOfItems(inSection: 0) : 0, viewport: v)
+        // the strip's length changed: the collection view takes it (LibraryCollectionView.setFrameSize)
+        if horizontal, cv.frame.width != geometry.contentSize.width {
+            DispatchQueue.main.async { [weak cv] in cv.map { $0.setFrameSize(NSSize(width: 0, height: $0.frame.height)) } }
         }
     }
 
-    override var collectionViewContentSize: NSSize { content }
+    override var collectionViewContentSize: NSSize { geometry.contentSize }
 
-    func frame(_ i: Int) -> CGRect {
-        let c = horizontal ? i : i % columns, r = horizontal ? 0 : i / columns
-        return CGRect(x: origin.x + CGFloat(c) * (itemSize.width + spacing), y: origin.y + CGFloat(r) * (itemSize.height + spacing),
-                      width: itemSize.width, height: itemSize.height)
-    }
+    func frame(_ i: Int) -> CGRect { geometry.frame(i) }
 
     /// The cells whose frames meet `rect`.
-    func indices(in rect: CGRect) -> Range<Int> {
-        guard count > 0 else { return 0..<0 }
-        let lo: Int, hi: Int
-        if horizontal {
-            let step = itemSize.width + spacing
-            lo = Int(floor((rect.minX - origin.x) / step))
-            hi = Int(floor((rect.maxX - origin.x) / step)) + 1
-        } else {
-            let step = itemSize.height + spacing
-            lo = Int(floor((rect.minY - origin.y) / step)) * columns
-            hi = (Int(floor((rect.maxY - origin.y) / step)) + 1) * columns
-        }
-        let a = max(0, lo), b = min(count, hi)
-        return a < b ? a..<b : 0..<0
-    }
+    func indices(in rect: CGRect) -> Range<Int> { geometry.indices(in: rect) }
 
     private func attributes(_ i: Int) -> NSCollectionViewLayoutAttributes {
         let a = NSCollectionViewLayoutAttributes(forItemWith: IndexPath(item: i, section: 0))
@@ -450,7 +417,7 @@ final class LibraryCollectionLayout: NSCollectionViewLayout {
     }
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> NSCollectionViewLayoutAttributes? {
-        indexPath.item < count ? attributes(indexPath.item) : nil
+        indexPath.item < geometry.count ? attributes(indexPath.item) : nil
     }
 
     override func shouldInvalidateLayout(forBoundsChange newBounds: NSRect) -> Bool {
