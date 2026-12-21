@@ -159,7 +159,8 @@ public enum Enhance {
         if ProcessInfo.processInfo.environment["PHOTON_ENHANCE_LOG"] != nil {
             FileHandle.standardError.write("enhance \(step.rawValue): \(String(format: "%.2f", seconds)) s for \(String(format: "%.1f", megapixels)) MP\n".data(using: .utf8)!)
         }
-        guard megapixels > 0.5, seconds > 0 else { return }
+        // harness runs save no settings
+        guard megapixels > 0.5, seconds > 0, !ProcessInfo.processInfo.arguments.contains("--harness") else { return }
         let d = EngineScope.current?.store ?? .standard
         let r = seconds / megapixels
         let old = d.double(forKey: "enhance.rate." + step.rawValue)
