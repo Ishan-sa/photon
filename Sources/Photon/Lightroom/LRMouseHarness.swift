@@ -13,7 +13,8 @@ import SwiftUI
 ///   --lr-drag x1,y1,x2,y2         a real left-button drag between window points (after the keys; repeatable)
 ///   --lr-hover x,y [--lr-hover-keys "up shift+up"]   the pointer over a slider, then keys (↑ / ↓ move it)
 ///   --lr-option                   ⌥ goes down (and stays): Lightroom's "Reset Tone" labels
-///   --lr-grid-drag a.jpg>c.jpg    a drop of a.jpg on c.jpg's Grid cell, checks User Order (GridDragHarness)
+///   --lr-grid-drag a.jpg>c.jpg[:after]   a drag of a.jpg before (after) c.jpg in the Grid, checks the bar + User Order
+///   --lr-filmstrip-drag a.jpg>c.jpg[:after]   the same in the filmstrip (GridDragHarness; --lr-drag-hold snapshots mid-drag)
 enum LRMouseHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
         func values(_ flag: String) -> [String] { a.indices.filter { a[$0] == flag && $0 + 1 < a.count }.map { a[$0 + 1] } }

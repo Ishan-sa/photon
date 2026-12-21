@@ -5,6 +5,11 @@ import SwiftUI
 struct Filmstrip: View {
     @Bindable var model: LibraryModel
     var height: CGFloat = 116
+    /// The thumbnails' frames and the insertion bar's spot while a photo is dragged (User Order).
+    @State private var cellFrames = CellFrameBox()
+    @State private var dropSpot: LibraryDropSpot?
+    @State private var viewportWidth: CGFloat = 0
+    static let space = "lr.filmstrip"
 
     /// Thumbnails follow the strip's height; below ~96 pt the names make way for the pictures.
     private var showsNames: Bool { height >= 96 }
@@ -49,7 +54,12 @@ struct Filmstrip: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
+                // the whole strip takes the drop (past the last photo: the end)
+                .frame(minWidth: viewportWidth, maxHeight: .infinity, alignment: .leading)
+                .coordinateSpace(.named(Self.space))
+                .userOrderDropArea(model: model, box: cellFrames, spot: $dropSpot, spacing: 6, wraps: false, place: "filmstrip")
             }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { viewportWidth = $0 }
             .onChange(of: model.currentID) { _, id in
                 if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id, anchor: .center) } }
             }
@@ -67,12 +77,9 @@ struct Filmstrip: View {
               metadata: model.metadata(item.id), size: thumbSize, showsName: showsNames,
               stack: stackPositions[item.id])
             .id(item.id)
-            .draggable(item.id)          // drop on the Reference View pane, or on another photo to reorder
-            .dropDestination(for: URL.self) { urls, _ in
-                guard let u = urls.first else { return false }
-                model.moveInUserOrder(u, before: item.id)
-                return true
-            }
+            .harnessGridFrame(item.id, filmstrip: true)
+            .userOrderCell(item.id, in: cellFrames, space: Self.space)
+            .draggable(item.id)          // drop on the Reference View pane, or between photos to reorder (the strip takes it)
             // Lightroom: a double-click in the Library opens the photo in Loupe
             .onTapGesture(count: 2) { if model.module == .library { model.select(item.id); model.goToLoupe() } }
             .simultaneousGesture(TapGesture().onEnded {
