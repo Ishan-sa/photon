@@ -58,4 +58,18 @@ extension LibraryModel {
         if let key = sortKey { try? orderStore.setOrder(userOrder, for: key) }
         setSort(.userOrder, ascending: true)
     }
+
+    /// A drop into a gap of the Grid or filmstrip (0: before the first photo shown, the count:
+    /// after the last), where the insertion bar was: the dragged photos (the selection, when the
+    /// dragged one is in it) go there in their order, and the sort becomes User Order — also when
+    /// the photo lands where it was, and from any other sort, as Lightroom does.
+    func dropInUserOrder(_ dragged: URL, gap: Int) {
+        let shown = visibleItems.map(\.id)
+        guard let dragged = shown.first(where: { LibrarySort.same($0, dragged) }) else { return }
+        let moving = selection.contains(dragged) ? shown.filter { selection.contains($0) } : [dragged]
+        let target = LibraryDropSpot.target(gap: gap, shown: shown, moving: moving)
+        userOrder = LibrarySort.userOrder(moving: moving, before: target, shown: shown, saved: userOrder, all: items.map(\.id))
+        if let key = sortKey { try? orderStore.setOrder(userOrder, for: key) }
+        setSort(.userOrder, ascending: true)
+    }
 }
