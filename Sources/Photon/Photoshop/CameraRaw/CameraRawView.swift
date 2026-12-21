@@ -157,12 +157,12 @@ private struct CameraRawSidebar: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 10) {
                     if state.tab == .edit {
-                        PanelContent(id: PanelID.histogram, model: model)
+                        PanelContent(id: PanelID.histogram, model: model, cameraRaw: true)
                         ForEach(CameraRawView.panels, id: \.self) { id in
-                            PanelContent(id: id, model: model).id(id)
+                            PanelContent(id: id, model: model, cameraRaw: true).id(id)
                         }
                     } else {
-                        PanelContent(id: PanelID.presets, model: model)
+                        PanelContent(id: PanelID.presets, model: model, cameraRaw: true)
                     }
                 }
                 .environment(\.panelWidth, inner)

@@ -2,8 +2,8 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
-/// The Filter menu's filters (PSCommands' Filter section): Last Filter, Convert for Smart Filters
-/// (every filter is already smart here, so it's shown disabled), then Photoshop's submenus.
+/// The Filter menu's filters (PSCommands' Filter section): Last Filter, Convert for Smart Filters,
+/// then Photoshop's submenus.
 /// Everything is disabled on adjustment, fill and group layers, as in Photoshop.
 struct SmartFilterMenuTop: View {
     let doc: DocumentModel?
@@ -14,9 +14,11 @@ struct SmartFilterMenuTop: View {
             .keyboardShortcut("f", modifiers: [.command, .control])
             .disabled(last == nil || doc?.canAddSmartFilter != true || SmartFilterDialog.current != nil)
         Divider()
-        Button("Convert for Smart Filters") {}
-            .disabled(true)
-            .help("Every filter in Photon is a smart filter")
+        // Photoshop greys it out on a smart object; here it says why
+        Button(doc?.activeIsSmartObject == true ? "Convert for Smart Filters (Already a Smart Object)" : "Convert for Smart Filters") {
+            doc?.convertForSmartFilters()
+        }
+        .disabled(doc?.canConvertForSmartFilters != true)
     }
 }
 

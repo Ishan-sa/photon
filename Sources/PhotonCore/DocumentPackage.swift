@@ -58,6 +58,10 @@ public final class DocumentPackage: @unchecked Sendable {
     /// harness runs and tests never touch the person's.
     public static var supportDirectory: URL {
         if let d = supportOverride ?? ProcessInfo.processInfo.environment["PHOTON_SUPPORT_DIR"].map({ URL(fileURLWithPath: $0, isDirectory: true) }) { return d }
+        // a harness run's untitled documents and recovery files stay out of the person's own
+        if ProcessInfo.processInfo.arguments.contains("--harness") {
+            return FileManager.default.temporaryDirectory.appendingPathComponent("photon-harness-support", isDirectory: true)
+        }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Photon", isDirectory: true)
     }

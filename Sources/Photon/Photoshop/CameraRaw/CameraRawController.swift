@@ -89,6 +89,7 @@ final class CameraRawController: NSObject, NSWindowDelegate {
     /// OK: the edited settings go on the layer as one History step; the layer's pixel size
     /// follows if the developed size changed (a turn, a different crop).
     func commit() {
+        committed = true
         if session.isChanging { session.endChange() }
         let settings = session.edit
         var size: CGSize?
@@ -104,6 +105,10 @@ final class CameraRawController: NSObject, NSWindowDelegate {
         close()
     }
 
+    /// The layer was made a smart object just to open here: closing without OK undoes that.
+    var converted = false
+    private var committed = false
+
     func cancel() { close() }
 
     private func close() {
@@ -115,6 +120,7 @@ final class CameraRawController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         closing = true
         if session.isChanging { session.endChange() }
+        if converted, !committed, doc.undoLabel == "Convert to Smart Object" { doc.undo() }
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         panel.contentView = nil                   // let the Metal view and session go

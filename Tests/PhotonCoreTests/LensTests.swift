@@ -225,3 +225,82 @@ private func topLine(_ w: Int, _ h: Int) -> CIImage {
         }
     }
 }
+
+// MARK: Manual ▸ Defringe and Chromatic Aberration
+
+/// Dark | 4 px of `fringe` | bright, and a big disc of the same colour further right.
+private func fringed(_ fringe: (Double, Double, Double)) -> CIImage {
+    image(260, 120) { x, y in
+        if (x - 190) * (x - 190) + (y - 60) * (y - 60) < 40 * 40 { return fringe }
+        return x < 50 ? (0.06, 0.06, 0.06) : x < 54 ? fringe : (0.92, 0.92, 0.92)
+    }
+}
+
+@Test func manualDefringeTakesItsOwnColourOnly() {
+    let purple = (0.50, 0.24, 0.72), green = (0.30, 0.62, 0.26)
+    for (colour, other, set) in [(purple, green, \LensParams.purpleAmount), (green, purple, \LensParams.greenAmount)] {
+        func sat(_ c: (Double, Double, Double), _ amount: Double) -> (edge: Double, disc: Double, rim: Double) {
+            let p = Pixels(Lens.apply(fringed(c), lens { $0[keyPath: set] = amount }))
+            return (saturation(p.rgb(51, 20)), saturation(p.rgb(190, 60)), saturation(p.rgb(152, 60)))
+        }
+        let none = sat(colour, 0), some = sat(colour, 5), full = sat(colour, 20)
+        #expect(full.edge < none.edge * 0.15, "full strength leaves no colour: \(full.edge)")
+        #expect(some.edge < none.edge * 0.7 && some.edge > full.edge, "a low amount takes some")
+        #expect(abs(full.disc - none.disc) < 0.01 && full.rim > none.rim * 0.95, "a thing of that colour keeps it, to its rim: \(full.rim)")
+        #expect(abs(sat(other, 20).edge - sat(other, 0).edge) < 0.01, "the other colour is left alone")
+    }
+}
+
+@Test func manualDefringeKeepsToItsHues() {
+    let violet = (0.45, 0.24, 0.72)                         // about 266°
+    let edge = fringed(violet)
+    let before = saturation(Pixels(edge).rgb(51, 20))
+    let away = Pixels(Lens.apply(edge, lens { $0.purpleAmount = 20; $0.purpleHueLow = 80; $0.purpleHueHigh = 100 }))
+    #expect(abs(saturation(away.rgb(51, 20)) - before) < 0.02)
+    let on = Pixels(Lens.apply(edge, lens { $0.purpleAmount = 20; $0.purpleHueLow = 20; $0.purpleHueHigh = 45 }))
+    #expect(saturation(on.rgb(51, 20)) < before * 0.2)
+}
+
+@Test func redAndBlueLineUpWithGreen() {
+    // a white square whose red channel the lens drew a little bigger: an orange-red rim outside
+    let w = 600, h = 400, grow = 1.003
+    let img = image(w, h) { x, y in
+        func inside(_ s: Double) -> Double {
+            // a soft edge, as a lens draws it: a hard one could only move by whole pixels
+            let d = min(250 * s - abs(Double(x) + 0.5 - 300), 150 * s - abs(Double(y) + 0.5 - 200))
+            return 0.1 + 0.8 * min(1, max(0, d / 5 + 0.5))
+        }
+        return (inside(grow), inside(1), inside(1))
+    }
+    func rim(_ v: Double) -> Double {
+        let p = Pixels(Lens.apply(img, lens { $0.redCyan = v }))
+        return (546...554).map { let c = p.rgb($0, 200); return abs(c.0 - c.1) }.reduce(0, +)
+    }
+    let right = (grow - 1) / LensCorrection.maxFringe * 100
+    #expect(rim(right) < rim(0) * 0.35, "\(rim(right)) of \(rim(0))")
+    #expect(rim(-right) > rim(0), "the other way makes it worse")
+    let p = Pixels(Lens.apply(img, lens { $0.blueYellow = 60; $0.redCyan = -60 }))
+    #expect(p.w == w && p.h == h && p.alpha(0, 0) == 1 && p.alpha(w - 1, h - 1) == 1)
+}
+
+@Test func theFringeSelectorFindsTheColour() throws {
+    let url = TestImages.dir().appendingPathComponent("fringe-\(UUID().uuidString).png")
+    let green = (0.30, 0.62, 0.26)
+    TestImages.write(CIContext().createCGImage(fringed(green), from: CGRect(x: 0, y: 0, width: 260, height: 120))!, to: url)
+    let src = try SourceImage(url: url, isRAW: false)
+    var e = EditSettings(); e.lens.distortion = 3
+    let found = try #require(LensFringe.picked(src, e, at: CGPoint(x: 53.0 / 260, y: 20.0 / 120)))
+    #expect(found.greenAmount > 0 && found.purpleAmount == 0 && found.distortion == 3)
+    let at = try #require(LensFringe.position(ofHue: 113)).position
+    #expect(found.greenHueLow < at && at < found.greenHueHigh && found.greenHueHigh - found.greenHueLow >= LensFringe.minimumSpan)
+    #expect(LensFringe.picked(src, e, at: CGPoint(x: 0.3, y: 0.9)) == nil, "grey isn't a fringe")
+}
+
+@Test func lightroomDefringeSettingsAreRead() throws {
+    let e = try #require(XMPDevelop.settings(["AutoLateralCA": "1", "DefringePurpleAmount": "7", "DefringePurpleHueLo": "25",
+                                              "DefringePurpleHueHi": "80", "DefringeGreenAmount": "3"], isRAW: true))
+    #expect(e.lens.removeChromaticAberration && e.lens.purpleAmount == 7 && e.lens.purpleHueLow == 25 && e.lens.purpleHueHigh == 80)
+    #expect(e.lens.greenAmount == 3 && e.lens.greenHueLow == 40)
+    let back = try JSONDecoder().decode(EditSettings.self, from: JSONEncoder().encode(e))
+    #expect(back.lens == e.lens)
+}
