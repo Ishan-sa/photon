@@ -1,9 +1,9 @@
 # Performance: big catalogues and 100 MP files
 
 What Photon does with a 5,000-photo folder, 200 RAW files, a 100-megapixel 16-bit photo and a
-16-bit document with 20 layers: how it was measured, the numbers before and after two rounds of
-fixes, what was fixed, and what is still slow. The second round (the recycling Grid and RAW
-decoding off the main thread) is [further down](#round-2-a-recycling-grid-and-raws-decoded-off-the-main-thread).
+16-bit document with 20 layers: how it was measured, the numbers before and after three rounds of
+fixes, what was fixed, and what is still slow. The Photos round (the recycling Grid and RAW
+decoding off the main thread) is [further down](#photos-round-a-recycling-grid-and-raws-decoded-off-the-main-thread).
 
 ## Method
 
@@ -57,7 +57,7 @@ to the next as it really happened (when the main thread is busy, the next tick c
 frame longer than 25 ms (1.5 ticks) is a **dropped frame**.
 
 Hot spots were found with `sample <pid>` during the phase; memory with `footprint`, `vmmap`,
-`heap` and `leaks --traceTree`. In the second round `sample` couldn't attach to the harness
+`heap` and `leaks --traceTree`. In the Photos round `sample` couldn't attach to the harness
 process (it hung), so `--perf-sample` does the same from inside: a background thread stops the
 main thread every millisecond, walks its frame pointers and lets it go; `atos -o Photon -l <load
 address>` names the addresses it writes.
@@ -249,7 +249,7 @@ changed.
 The harness flags themselves (and the `FrameClock`, `StallWatch` and `Probe` they use) are only
 active with a `--perf-` flag.
 
-## Round 2: a recycling Grid, and RAWs decoded off the main thread
+## Photos round: a recycling Grid, and RAWs decoded off the main thread
 
 Same machine, data and harness; release builds of the branch before this round (`2f59a14`, with
 the new phases) and after it, run alternately. Two other agents were building throughout (load
@@ -285,7 +285,7 @@ While a RAW decodes, its embedded camera preview shows at once, with "Loading…
 
 ### What was fixed
 
-11. **The Grid and the filmstrip are an `NSCollectionView`** (`Lightroom/LibraryCollection.swift`,
+14. **The Grid and the filmstrip are an `NSCollectionView`** (`Lightroom/LibraryCollection.swift`,
     the geometry in `PhotonCore/LibraryGridGeometry.swift`). Only the cells on screen exist, and
     they're reused as it scrolls. Each cell is the same SwiftUI view as before in its own hosting
     view, reading its photo's thumbnail, marks, selection and stack from the model itself, so a
@@ -295,19 +295,19 @@ While a RAW decodes, its embedded camera preview shows at once, with "Loading…
     opens (Lightroom's photo menu, `LRMenuNS`); the drop (User Order) and its insertion bar are the
     collection view's, worked out with `LibraryDropSpot` on the cells in view; scroll-to-current
     moves as little as it can in the Grid and centres in the filmstrip, as before.
-12. **Clicking a photo cost 3 folder listings of the 5,000 files** (`settings(for:)`'s clean-up of
+15. **Clicking a photo cost 3 folder listings of the 5,000 files** (`settings(for:)`'s clean-up of
     unused fill images listed the folder twice to find virtual copies, even with no fill folder;
     the Metadata panel's Sidecar Files listed it on every update). The clean-up now starts only
     when the photo has a fill folder, and Sidecar Files reuse the folder's listing for two
     seconds. With the folders list worked out once per change (the filmstrip asked on every
     update) and the Navigator drawing its little picture off the main thread (for a RAW that was
     another decode on the main thread), a click went from 69 to 20 ms.
-13. **Drawn thumbnails are let go while scrolling.** The 2.9 GB peak wasn't the cells (the new
+16. **Drawn thumbnails are let go while scrolling.** The 2.9 GB peak wasn't the cells (the new
     Grid keeps only those on screen): it was the 5,000 thumbnails' decoded pixels, which were only
     trimmed once scrolling had stopped for a second, because trimming redrew the whole Grid. Now
     it redraws only the cells on screen, so the thumbnails shown longest ago are made again from
     their files a few times a second while scrolling: 2.85 GB → 0.86 GB.
-14. **RAWs decode off the main thread** (`LibraryModel.loadSource`, `SourceImage.warm`). Core
+17. **RAWs decode off the main thread** (`LibraryModel.loadSource`, `SourceImage.warm`). Core
     Image decoded the RAW inside the first frame's draw, on the main thread (0.12–0.4 s).
     Now the background task that opens the photo also draws a 64-px picture of it through a Core
     Image context of the photo's own, which decodes the RAW at proxy size into that context's
@@ -318,13 +318,13 @@ While a RAW decodes, its embedded camera preview shows at once, with "Loading…
     current one's frames. Meanwhile the RAW's embedded camera preview (`embeddedPreview`, 12–35 ms)
     shows, at the photo's size, with "Loading…", as Lightroom shows its embedded preview first.
     Edits made while it loads are kept and drawn once it's ready (`--perf-edit-during-load`).
-15. **The next RAW is decoded ahead** (`prefetchNeighbours`): in Develop or Loupe, once the current
+18. **The next RAW is decoded ahead** (`prefetchNeighbours`): in Develop or Loupe, once the current
     photo is ready, the next one the way you're stepping is opened and decoded in its own context
     in the background; stepping onto it takes it (or waits for it if it's nearly done). One at a
     time, as each decode needs about 1 GB while it runs. Photos and contexts let go are freed off
     the main thread.
 
-### Still slow after round 2
+### Still slow after the Photos round
 
 - **The thumbnail size slider: about 85 ms a step (p95 165 ms), against 50–65 before.** Each step
   draws every cell on screen again in its own hosting view, and a smaller size brings new cells
@@ -342,9 +342,9 @@ While a RAW decodes, its embedded camera preview shows at once, with "Loading…
   decoded ahead, and the histogram's and Navigator's own decodes can overlap, about 0.4–0.9 GB
   more at the peak (3.4–4.1 GB against 3.2–3.7 GB). It all goes back a few seconds after.
 
-## Still slow, and why (round 1)
+## Still slow, and why
 
-As written after round 1; the first three are fixed or changed by round 2 (above).
+The first three items are as written before the Photos round, which fixed or changed them (above).
 
 
 - **Grid and filmstrip with thousands of photos: 70–170 ms per change.** A filter change,
