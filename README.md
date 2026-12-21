@@ -494,7 +494,7 @@ How the pieces fit:
 Photon is young and hasn't had outside testers yet. What's known to be missing or rough:
 
 - **No signed release yet.** Build it from source; `scripts/release.sh` is ready for a Developer ID but hasn't been run.
-- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. There are no collections beyond the Quick Collection, no smart collections, and none of Lightroom's Map, Book, Slideshow, Print or Web modules or publish services.
+- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. Collections and smart collections point to photos by path, so one moved or renamed in the Finder drops out of them. There's none of Lightroom's Map, Book, Slideshow, Print or Web modules or publish services.
 - **Compose is RGB only** (8 or 16 bits/channel, in sRGB, Display P3, Adobe RGB or ProPhoto RGB). CMYK, Lab, Grayscale and Indexed documents, 3D, video and timelines aren't there, and PSB, CMYK and Lab files open flattened. The Perspective Crop tool is missing.
 - **RAW support is Apple's.** RAW files decode with macOS's own RAW engine, so a camera works if macOS supports it. Photon ships no lens profiles: Compose's Lens Correction reads Adobe `.lcp` profiles only where Camera Raw or Lens Profile Creator already installed them.
 - **Shortcuts follow Adobe's Mac defaults** and can't be changed yet (Compose's Edit ▸ Keyboard Shortcuts… lists them); the audits above list the few rows marked not applicable.
