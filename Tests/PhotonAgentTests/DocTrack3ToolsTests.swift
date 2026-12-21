@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
 @testable import PhotonAgent
 @testable import PhotonCore
@@ -130,5 +132,47 @@ extension DocTrack3ToolsTests {
         let w = try #require(try layer(url, "Two").content.transform?.warp)
         #expect(w.isSplit)
         await #expect(throws: AgentError.self) { try await cli(["doc", "warp", url.path, "Two", "split", "u=2"]) }
+    }
+}
+
+extension DocTrack3ToolsTests {
+    /// A cut-out: a 120 × 120 PNG, transparent but for an opaque ring (outer 50, inner 22).
+    func ringPNG(_ dir: URL) throws -> URL {
+        let n = 120
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        for y in 0..<n { for x in 0..<n {
+            let r = hypot(Double(x) + 0.5 - 60, Double(y) + 0.5 - 60)
+            guard r <= 50 && r >= 22 else { continue }
+            let i = (y * n + x) * 4
+            px[i] = 200; px[i + 1] = 60; px[i + 2] = 40; px[i + 3] = 255
+        } }
+        let cg = try #require(CGImage(width: n, height: n, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: n * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                      provider: CGDataProvider(data: Data(px) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let url = dir.appendingPathComponent("ring.png")
+        let d = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(d, cg, nil)
+        #expect(CGImageDestinationFinalize(d))
+        return url
+    }
+
+    @Test func puppetWarpMeshFollowsACutOut() async throws {
+        let dir = Sandbox.dir()
+        let url = dir.appendingPathComponent("puppet-ring.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "300", "--height", "200", "--replace"])
+        _ = try await cli(["doc", "add-layer", url.path, "--image", try ringPNG(dir).path, "--name", "Ring"])
+        let b = try #require(DocumentRenderer.bounds(of: try layer(url, "Ring"), in: try read(url)))
+        let c = (Double(b.midX), Double(b.midY)), k = Double(b.width) / 120
+        // pins on the ring's left and right; the right one moves down
+        let out = try await cli(["doc", "puppet-warp", url.path, "Ring", "\(c.0 - 36 * k),\(c.1); \(c.0 + 36 * k),\(c.1)>\(c.0 + 36 * k),\(c.1 + 15)",
+                                 "--density", "more", "--expansion", "3"])
+        let mesh = try #require(out["puppetWarp"]?["mesh"])
+        #expect(mesh["outlines"] == 2 && mesh["holes"] == 1 && mesh["pieces"] == 1, "\(mesh)")
+        #expect(out["puppetWarp"]?["density"] == "more" && out["puppetWarp"]?["expansion"] == 3)
+        let f = try #require(try layer(url, "Ring").filters.first?.puppet)
+        #expect(f.density == .more && f.expansion == 3 && f.pins.count == 2)
+        // the hole and the corners have no mesh: pins there are refused
+        await #expect(throws: AgentError.self) { try await cli(["doc", "puppet-warp", url.path, "Ring", "\(c.0),\(c.1)"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "puppet-warp", url.path, "Ring", "\(Double(b.minX) + 3),\(Double(b.minY) + 3)"]) }
     }
 }
