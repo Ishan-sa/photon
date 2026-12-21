@@ -28,6 +28,21 @@ public enum LibraryMetadataXMP {
         return nil
     }
 
+    /// The photo's marks as the library shows them: what Photon saved, else what its XMP says (its
+    /// JPEG partner's too). Anything that adds to a photo's marks starts from these: a first
+    /// `metadata` object of Photon's own replaces the XMP's rating, label and keywords.
+    public static func shown(for id: URL) -> LibraryMetadata {
+        if let m = Sidecar.metadata(for: id) { return m }
+        guard VirtualCopy.parse(id) == nil else { return LibraryMetadata() }
+        var partner: URL?
+        if PhotoScanner.rawExtensions.contains(id.pathExtension.lowercased()), !LibraryPreferences.separateJPEGs {
+            let dir = id.deletingLastPathComponent(), stem = id.deletingPathExtension().lastPathComponent
+            partner = PhotoScanner.companionPreference.flatMap { [$0, $0.uppercased()] }.map { dir.appendingPathComponent(stem + "." + $0) }
+                .first { FileManager.default.fileExists(atPath: $0.path) }
+        }
+        return read(id, companion: partner) ?? LibraryMetadata()
+    }
+
     /// The rating and label in an XMP packet (nil when it has neither).
     public static func parse(xmp data: Data) -> LibraryMetadata? {
         guard let meta = CGImageMetadataCreateFromXMPData(data as CFData) else { return nil }

@@ -31,6 +31,20 @@ public enum Sidecar {
         photo.deletingLastPathComponent().appendingPathComponent(photo.lastPathComponent + legacySuffix)
     }
 
+    /// Whether a new photo can't be called `photo`: the file is there, or something a photo of that
+    /// name left behind when it was deleted or moved in the Finder is (its edits, a virtual copy's,
+    /// Remove fills, a `.xmp`), which the new photo would pick up as its own.
+    public static func isNameTaken(_ photo: URL) -> Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: photo.path) || fm.fileExists(atPath: url(for: photo).path) || fm.fileExists(atPath: legacyURL(for: photo).path)
+            || fm.fileExists(atPath: FillStore.folder(for: photo).path) || LibraryMetadataXMP.sidecar(for: photo) != nil
+            || !VirtualCopy.indices(of: photo).isEmpty
+    }
+
+    /// Held while a sidecar is read, changed and written back: Photo Merge and Enhance save stacks
+    /// in the background while the window saves edits to the same files.
+    static let lock = NSRecursiveLock()
+
     /// nil when the photo has no sidecar. Throws (after moving the file aside to `.bak`, so it
     /// is never overwritten) when a sidecar exists but can't be read.
     public static func load(for photo: URL) throws -> EditSettings? {
@@ -52,12 +66,14 @@ public enum Sidecar {
     /// Writes the sidecar, or removes it when the settings are back to default (and it holds no
     /// snapshots and isn't a virtual copy's). Snapshots already in the file are kept.
     public static func save(_ s: EditSettings, for photo: URL) throws {
+        lock.lock(); defer { lock.unlock() }
         try save(s, snapshots: snapshots(for: photo), for: photo)
     }
 
     /// Writes the settings and the photo's snapshots (the whole list, replacing what was there).
     /// The library metadata already in the file is kept.
     public static func save(_ s: EditSettings, snapshots: [Snapshot], for photo: URL) throws {
+        lock.lock(); defer { lock.unlock() }
         try write(s, snapshots: snapshots, metadata: metadata(for: photo), before: before(for: photo), for: photo)
     }
 
@@ -74,6 +90,7 @@ public enum Sidecar {
     /// `metadata` object out (and the sidecar with it when nothing else is left). A sidecar that
     /// exists but can't be read is never overwritten.
     public static func saveMetadata(_ m: LibraryMetadata?, for photo: URL) throws {
+        lock.lock(); defer { lock.unlock() }
         var u = url(for: photo)
         if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
         // a first rating keeps the develop settings Lightroom left in the photo's XMP
@@ -99,6 +116,7 @@ public enum Sidecar {
     /// Sets (nil: clears) the photo's Before state, keeping its settings, snapshots and metadata.
     /// A sidecar that exists but can't be read is never overwritten.
     public static func saveBefore(_ b: EditSettings?, for photo: URL) throws {
+        lock.lock(); defer { lock.unlock() }
         var u = url(for: photo)
         if !FileManager.default.fileExists(atPath: u.path) { u = legacyURL(for: photo) }
         var doc = Document(settings: ((try? loadOrXMP(for: photo)) ?? nil) ?? EditSettings(), snapshots: [])
@@ -119,7 +137,10 @@ public enum Sidecar {
             FileHygiene.dropAppleDouble(for: legacy)
         }
         // A virtual copy exists only as its sidecar, so it's kept even with no edits.
-        if s.isDefault && snapshots.isEmpty && metadata == nil && before == nil && VirtualCopy.parse(photo) == nil {
+        // So is an unedited photo's whose XMP has develop settings: without the sidecar it would
+        // take them again, and Reset wouldn't last.
+        if s.isDefault && snapshots.isEmpty && metadata == nil && before == nil && VirtualCopy.parse(photo) == nil
+            && XMPDevelop.settings(for: photo) == nil {
             if fm.fileExists(atPath: u.path) {
                 try? fm.removeItem(at: u)
                 FileHygiene.dropAppleDouble(for: u)
@@ -140,7 +161,7 @@ public enum Sidecar {
     }
 
     /// Remove-fill images (`FillStore` file names) that the saved edits of `photo` use: its
-    /// settings and snapshots, and those of its virtual copies, which share its fill folder.
+    /// settings, snapshots and Before state, and those of its virtual copies, which share its fill folder.
     /// nil when any of those sidecars can't be read, so nothing is cleaned up by mistake.
     public static func fillsInUse(for photo: URL) -> Set<String>? {
         let master = VirtualCopy.master(of: photo)
@@ -155,6 +176,7 @@ public enum Sidecar {
             guard let data = try? Data(contentsOf: u), let doc = try? JSONDecoder().decode(Document.self, from: data) else { return nil }
             used.formUnion(fills(doc.settings))
             for s in doc.snapshots { used.formUnion(fills(s.settings)) }
+            if let b = doc.before { used.formUnion(fills(b)) }
         }
         return used
     }

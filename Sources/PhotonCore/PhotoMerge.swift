@@ -204,7 +204,7 @@ public enum PhotoMerge {
     /// The develop settings and an sRGB picture of a merged result: written small to a temporary
     /// DNG and opened as Photon opens the real one, so the preview is what the merge will be.
     static func develop(_ linear: CIImage, info: LinearDNG.Info, exif: LinearDNG.Exif, autoSettings: Bool,
-                        crop: CropRect?, edge: CGFloat) throws -> (EditSettings, CGImage) {
+                        crop: CropRect?, edge: CGFloat, look: EditSettings = EditSettings()) throws -> (EditSettings, CGImage) {
         let k = min(1, edge / max(linear.extent.width, linear.extent.height))
         let small = HDRMerge.downscaled(linear, k)
         let (d, w, h) = halfPixels(small)
@@ -214,7 +214,7 @@ public enum PhotoMerge {
         let tmp = dir.appendingPathComponent("preview.dng")
         try LinearDNG.write(rgba: d, width: w, height: h, to: tmp, info: info, exif: exif, preview: nil)
         let src = try SourceImage(url: tmp, isRAW: true)
-        var s = EditSettings()
+        var s = look
         if let crop { s.crop = crop }
         if autoSettings { s.light = AutoTone.estimate(src, s) }
         let img = Pipeline.render(src, s, maxDimension: nil)
@@ -288,7 +288,7 @@ public enum PhotoMerge {
     public static func makeStack(top: URL, members: [URL]) throws {
         let id = UUID().uuidString
         for u in [top] + members {
-            var m = Sidecar.metadata(for: u) ?? LibraryMetadata()
+            var m = LibraryMetadataXMP.shown(for: u)       // a rating from Lightroom's XMP stays
             m.stack = PhotoStack(id: id, top: u == top, collapsed: true)
             try Sidecar.saveMetadata(m, for: u)
         }

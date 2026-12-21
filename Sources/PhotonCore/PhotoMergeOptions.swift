@@ -88,13 +88,13 @@ public enum PhotoMergeError: Error, LocalizedError, Equatable {
 
 public enum PhotoMergeNaming {
     /// "<first>-HDR.dng" beside the first photo; "-HDR-2.dng" etc. when that's taken.
-    public static func outputURL(for sources: [URL], kind: PhotoMergeKind, fileManager: FileManager = .default) -> URL {
+    public static func outputURL(for sources: [URL], kind: PhotoMergeKind) -> URL {
         let first = sources.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }.first ?? sources[0]
         let dir = first.deletingLastPathComponent()
         let stem = first.deletingPathExtension().lastPathComponent + kind.suffix
         var url = dir.appendingPathComponent(stem + ".dng")
         var n = 2
-        while fileManager.fileExists(atPath: url.path) {
+        while Sidecar.isNameTaken(url) {
             url = dir.appendingPathComponent("\(stem)-\(n).dng"); n += 1
         }
         return url
