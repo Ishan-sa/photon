@@ -14,7 +14,21 @@ Projection and Auto Crop on, Boundary Warp 0, Fill Edges off. The last settings 
 The merge runs in the background; the result is saved beside the first photo as `<first>-HDR.dng`,
 `<first>-Pano.dng` or `<first>-HDR-Pano.dng` (`-2`, `-3`… if taken), joins the open photos and becomes
 current. Auto Settings writes Auto Tone into its sidecar; Auto Crop is a crop in its sidecar, so it can be
-undone, as in Lightroom. Adobe's help pages refused automated reading (HTTP 403); the names, keys and
+undone, as in Lightroom.
+
+**Edges.** Lightroom never shows the empty strips that aligned or stitched photos leave:
+
+- *HDR with Auto Align*: the merge is cropped to the largest rectangle every photo covers. Julieanne
+  Kost (Adobe) on Lightroom Classic's HDR merge: "Lightroom will automatically align the images and crop
+  any uneven edges" ([jkost.com, 2024](https://jkost.com/blog/2024/09/creating-high-dynamic-range-images-hdr-in-lightroom-classic.html)).
+  Adobe doesn't say whether that crop is in the pixels or a removable crop; Photon crops the pixels
+  (the DNG is a few pixels smaller than the photos, the report says `croppedFrom`), as the HDR dialog has
+  no Auto Crop to turn off. HDR Panorama's brackets are cropped the same way before stitching.
+- *Panorama / HDR Panorama with Auto Crop and Fill Edges off*: the uncovered edges stay empty, stored as
+  the DNG's transparency mask and shown **white**, as Lightroom shows them ("unwanted white areas along the
+  edges", Adobe's [Boundary Warp tutorial](https://www.adobe.com/learn/lightroom-classic/web/panorama-boundary-warp);
+  Lightroom's panorama DNGs carry an embedded mask). They stay white whatever the Exposure, and Auto
+  Settings leaves them out. With Auto Crop on they are there too, outside the (removable) crop. Adobe's help pages refused automated reading (HTTP 403); the names, keys and
 defaults above are from Adobe's help as indexed by search and from Lightroom Classic itself, and the
 default of Auto Crop was not confirmed.
 
@@ -33,6 +47,8 @@ A DNG 1.4 file:
   (half), 256 × 256 tiles, Deflate with the floating-point predictor (TIFF predictor 3), `WhiteLevel` 1.
   Values are scene-referred linear light, white-balanced, normalised so the brightest is 1.0;
   `BaselineExposure` brings it back to the reference exposure.
+- **A second SubIFD** when part of a panorama is empty: DNG 1.4's transparency mask (`NewSubFileType` 4,
+  `PhotometricInterpretation` 32895), 8-bit, 256 × 256 Deflate tiles, 0 = empty.
 
 Why this format: it is what Lightroom writes for merges (a linear floating-point DNG), it holds the whole
 range (half floats keep 10 bits of precision over 30 stops), and other raw converters can open it.
@@ -57,7 +73,10 @@ itself (`LinearDNG.read`, straight to proxy size for previews) and develops them
    pixels (median ratio of pixels well exposed in both neighbouring exposures); the pixels win when EXIF
    is missing, for JPEGs, or when the two disagree by more than ⅓ EV.
 3. Auto Align: Vision's homographic registration and Harris/BRIEF/RANSAC homographies on
-   exposure-matched grey pictures (1024 px); whichever leaves the smaller difference.
+   exposure-matched grey pictures (1024 px); whichever leaves the smaller difference. The result is
+   cropped to the largest rectangle whose every pixel centre lies inside every aligned photo (the
+   covered area is convex, so a rectangle is in it when its corners are: cells of a coarse grid, the
+   largest rectangle of them, then each side pushed out pixel by pixel).
 4. Blend: per pixel, a hat weight on each photo's own level (nothing near its noise floor or clipping)
    × its exposure; the darkest photo always counts a little in highlights and the brightest in shadows.
 5. Deghost (at 512 px): where a photo disagrees with the reference, or the nearest well-exposed exposure,
@@ -81,11 +100,13 @@ itself (`LinearDNG.read`, straight to proxy size for previews) and develops them
 6. Seams on a 1600 px canvas: each pixel starts with the photo it lies deepest inside; between neighbours
    the seam is re-routed by dynamic programming along the least-difference path through the overlap.
 7. Three-band blending: fine detail switches sharply at the seam, middle frequencies over ~0.4 % of the
-   width, broad light over ~3 % (blurs normalised by coverage, so nothing outside a photo leaks in).
+   width, broad light over ~3 % (blurs normalised by coverage, so nothing outside a photo leaks in). Each
+   photo counts only where it is, at full resolution; the picture's alpha is that coverage, pixel by pixel
+   (the seam labels are worked out at 1600 px, too coarse for the edges).
 8. Boundary Warp: the rectangle's edges are pulled onto the panorama's edges and the displacement is
    spread over the inside as a harmonic field (64-column grid). Fill Edges: Content-Aware Fill
-   (`ContentAwareSynth`, PatchMatch) at up to 800 px, laid into the full-size picture. Auto Crop: the largest
-   rectangle of picture.
+   (`ContentAwareSynth`, PatchMatch) at up to 800 px, laid into the full-size picture (and into every pixel
+   no photo reached). Auto Crop: the largest rectangle of picture, one 1600 px-canvas pixel in from each side.
 
 HDR Panorama groups the photos in capture order (then name): a new bracket starts when an exposure
 repeats or more than 30 s pass.
