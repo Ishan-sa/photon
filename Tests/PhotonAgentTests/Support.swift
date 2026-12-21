@@ -16,6 +16,8 @@ enum Sandbox {
         SubjectModel.folder = tmp.appendingPathComponent("models")           // nor their installed model
         setenv("PHOTON_LIBRARY_DIR", tmp.appendingPathComponent("library").path, 1)   // nor their sort and User Order
         setenv("PHOTON_MODELS_DIR", tmp.appendingPathComponent("models").path, 1)     // nor their Enhance models
+        setenv("PHOTON_SKIES_DIR", tmp.appendingPathComponent("skies").path, 1)       // nor their skies
+        setenv("PHOTON_LUTS_DIR", tmp.appendingPathComponent("luts").path, 1)         // nor their LUTs
         Operations.presetStore = PresetStore(folder: FileManager.default.temporaryDirectory
             .appendingPathComponent("photon-agent-presets-\(UUID().uuidString)", isDirectory: true))   // never the user's presets
         CustomShapeLibrary.shared = CustomShapeLibrary(folder: tmp.appendingPathComponent("shapes"))   // never the user's custom shapes

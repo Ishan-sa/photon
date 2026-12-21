@@ -14,7 +14,7 @@ enum DocPSDTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_export_psd", command: "doc export-psd",
              summary: """
-             Saves a copy of a document as a layered Photoshop file (.psd, 8-bit RGB, at most 30000 px a side): every layer with its name, visibility, opacity, fill, blend mode, clipping, layer mask, vector mask and groups; image, paint, text, shape and gradient layers as pixels; adjustment layers Photoshop has (Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Invert, Posterize, Threshold, Gradient Map, Solid Color) as real adjustment layers; Light & Color and Retouch layers baked into a "(rasterized)" pixel layer; layer styles baked into their layer's pixels. The merged image is included, so Preview and Quick Look show it. The document is not changed.
+             Saves a copy of a document as a layered Photoshop file (.psd, 8-bit RGB, at most 30000 px a side): every layer with its name, visibility, opacity, fill, blend mode, clipping, layer mask, vector mask and groups; image, paint, text, shape and gradient layers as pixels; adjustment layers Photoshop has (Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Invert, Posterize, Threshold, Gradient Map, Solid Color) as real adjustment layers; Light & Color, Retouch and Color Lookup layers baked into a "(rasterized)" pixel layer; layer styles baked into their layer's pixels. The merged image is included, so Preview and Quick Look show it. The document is not changed.
              """,
              properties: [
                 "doc": DocTools.doc,
