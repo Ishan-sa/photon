@@ -48,10 +48,12 @@ import QuartzCore
             try? await Task.sleep(for: .milliseconds(500))
             await PerfHarness.phase("close-all", extra: ["docs": s.documents.count]) {
                 // only saved documents (an unsaved one would ask)
+                let weakDocs = s.documents.map { WeakDoc(doc: $0, renderer: $0.renderer) }
                 for d in s.documents where !d.isDirty { _ = s.close(d) }
                 // what the process gives back once the documents are gone
                 for _ in 0..<10 { try? await Task.sleep(for: .milliseconds(300)) }
-                return ["docsLeft": s.documents.count]
+                return ["docsLeft": s.documents.count, "modelsAlive": weakDocs.filter { $0.doc != nil }.count,
+                        "renderersAlive": weakDocs.filter { $0.renderer != nil }.count]
             }
         }
     }
@@ -121,6 +123,8 @@ import QuartzCore
         d.fitOnScreen()
     }
 
+    static var closedDoc = WeakDoc()
+
     static func saveReopen(_ s: DocumentSession, _ d: DocumentModel, dir: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let target = dir.appendingPathComponent("perf-\(Int(Date().timeIntervalSince1970)).photon")
@@ -143,6 +147,7 @@ import QuartzCore
             let t0 = CACurrentMediaTime()
             _ = s.close(d)
             let closeMs = (CACurrentMediaTime() - t0) * 1000
+            closedDoc = WeakDoc(doc: d, renderer: d.renderer)
             try? await Task.sleep(for: .milliseconds(500))
             let afterClose = Probe.footprintMB
             let t1 = CACurrentMediaTime()
@@ -150,6 +155,7 @@ import QuartzCore
             let open = (CACurrentMediaTime() - t1) * 1000
             let shown = await CanvasClock.shared.waitForRender(of: s.active, since: t1)
             return ["closeMs": closeMs, "afterCloseMB": afterClose, "reopenCallMs": open, "firstRenderMs": shown,
+                    "closedModelAlive": closedDoc.doc != nil, "closedRendererAlive": closedDoc.renderer != nil,
                     "layers": s.active?.document.allLayers.count ?? 0]
         }
     }
@@ -184,16 +190,24 @@ import QuartzCore
     }
 
     /// Ms from `since` until the canvas showed a render of `doc` (with `settle`: until renders
-    /// stop coming for 150 ms, i.e. the view is up to date). -1 after 60 s.
+    /// stop coming for 150 ms, i.e. the view is up to date; 0 when the view needed no new render
+    /// within 400 ms, e.g. zooming between 100% and 200% reuses the 100% render). -1 after 60 s.
     func waitForRender(of doc: DocumentModel?, since t0: Double, settle: Bool = false) async -> Double {
         guard let doc else { return -1 }
         while CACurrentMediaTime() - t0 < 60 {
             if let t = shownAt[doc.id], t >= t0 {
                 if !settle { return (t - t0) * 1000 }
                 if CACurrentMediaTime() - t > 0.15 { return (t - t0) * 1000 }
+            } else if settle, CACurrentMediaTime() - t0 > 0.4, !DocCanvasNSView.live.allObjects.contains(where: { $0.isRendering }) {
+                return 0
             }
             try? await Task.sleep(for: .milliseconds(2))
         }
         return -1
     }
+}
+
+struct WeakDoc {
+    weak var doc: DocumentModel?
+    weak var renderer: DocumentRenderer?
 }

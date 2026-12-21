@@ -243,6 +243,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
     private var shown: RenderKey?
     private var inFlight: RenderKey?
+    /// A render is running or waiting (the perf harness waits for the view to be up to date).
+    var isRendering: Bool { inFlight != nil || pending != nil }
     private var pending: (key: RenderKey, job: () -> Void)?
     private(set) var lastImage: CGImage?
     private static let queue = DispatchQueue(label: "photon.ps.canvas", qos: .userInteractive)

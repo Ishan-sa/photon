@@ -46,7 +46,11 @@ import QuartzCore
         await PerfCompose.run(a, model: model)
         if let ms = value("--perf-idle").flatMap(Double.init) {
             try? await Task.sleep(for: .milliseconds(Int(ms)))
-            record("idle", ["footprintMB": Probe.footprintMB])
+            let before = Probe.footprintMB
+            let relieved = MemoryRelief.now()
+            try? await Task.sleep(for: .milliseconds(300))
+            record("idle", ["footprintMB": before, "afterReliefMB": Probe.footprintMB, "reliefMB": Double(relieved) / 1_048_576,
+                            "savedDocModelAlive": PerfCompose.closedDoc.doc != nil, "savedDocRendererAlive": PerfCompose.closedDoc.renderer != nil])
         }
         record("end", ["footprintMB": Probe.footprintMB, "peakFootprintMB": Probe.peakFootprintMB, "residentMB": Probe.residentMB])
         if let out = value("--perf-out"),
