@@ -176,14 +176,18 @@ struct CollectionDialogView: View {
     let dialog: CollectionDialog
 
     var body: some View {
-        switch dialog {
-        case .collection(let p): CreateCollectionSheet(model: model, parent: p)
-        case .set(let p): CreateSetSheet(model: model, parent: p)
-        case .smart(let p): SmartCollectionSheet(model: model, editing: nil, parent: p)
-        case .editSmart(let id): SmartCollectionSheet(model: model, editing: id, parent: nil)
-        case .rename(let id): RenameCollectionSheet(model: model, id: id)
-        case .saveQuick: SaveQuickCollectionSheet(model: model)
+        Group {
+            switch dialog {
+            case .collection(let p): CreateCollectionSheet(model: model, parent: p)
+            case .set(let p): CreateSetSheet(model: model, parent: p)
+            case .smart(let p): SmartCollectionSheet(model: model, editing: nil, parent: p)
+            case .editSmart(let id): SmartCollectionSheet(model: model, editing: id, parent: nil)
+            case .rename(let id): RenameCollectionSheet(model: model, id: id)
+            case .saveQuick: SaveQuickCollectionSheet(model: model)
+            }
         }
+        // an opaque background (also so a harness snapshot of the sheet shows its text)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 

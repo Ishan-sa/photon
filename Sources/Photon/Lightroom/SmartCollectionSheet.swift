@@ -114,7 +114,7 @@ struct SmartCollectionSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 680)
+        .frame(width: 760)
         .onAppear { option.start() }
         .onDisappear { option.stop() }
         .task(id: root.group) {
@@ -207,11 +207,11 @@ private struct SmartRuleRow: View {
     var body: some View {
         let f = node.rule.field
         HStack(spacing: 6) {
-            fieldMenu.frame(width: 150, alignment: .leading)
+            fieldMenu.frame(width: 140, alignment: .leading)
             Picker("", selection: Binding(get: { node.rule.op }, set: { setOp($0) })) {
                 ForEach(f.operators, id: \.self) { Text($0.label(for: f)) }
             }
-            .labelsHidden().frame(width: 190)
+            .labelsHidden().fixedSize().frame(width: 200, alignment: .leading)
             values
             Spacer(minLength: 0)
             RowButtons(parent: parent, child: node, option: option)
@@ -254,18 +254,18 @@ private struct SmartRuleRow: View {
         case (.date, .inLast), (.date, .notInLast):
             TextField("", text: $node.rule.value).frame(width: 50)
             Picker("", selection: $node.rule.unit) { ForEach(SmartDateUnit.allCases, id: \.self) { Text($0.label) } }
-                .labelsHidden().frame(width: 90)
+                .labelsHidden().fixedSize()
         case (.rating, _):
             stars($node.rule.value)
             if r.op == .inRange { Text("to"); stars($node.rule.value2) }
         case (.choice, _):
             Picker("", selection: $node.rule.value) { ForEach(r.field.choices, id: \.value) { Text($0.title).tag($0.value) } }
-                .labelsHidden().frame(width: 170)
+                .labelsHidden().fixedSize()
         default:
             let wide = r.field.kind == .text || r.field.kind == .multiText
-            TextField(r.field.kind == .date ? "yyyy-mm-dd" : "", text: $node.rule.value).frame(width: wide ? 170 : 90)
-            if r.op == .inRange { Text("to"); TextField(r.field.kind == .date ? "yyyy-mm-dd" : "", text: $node.rule.value2).frame(width: 90) }
-            if let u = r.field.unitLabel { Text(u).foregroundStyle(.secondary) }
+            TextField(r.field.kind == .date ? "yyyy-mm-dd" : "", text: $node.rule.value).frame(width: wide ? 180 : 90)
+            if r.op == .inRange { Text("to").fixedSize(); TextField(r.field.kind == .date ? "yyyy-mm-dd" : "", text: $node.rule.value2).frame(width: 90) }
+            if let u = r.field.unitLabel { Text(u).foregroundStyle(.secondary).fixedSize() }
         }
     }
 
@@ -273,6 +273,6 @@ private struct SmartRuleRow: View {
         Picker("", selection: v) {
             ForEach(0...5, id: \.self) { n in Text(n == 0 ? "none" : String(repeating: "★", count: n)).tag(String(n)) }
         }
-        .labelsHidden().frame(width: 90)
+        .labelsHidden().fixedSize()
     }
 }
