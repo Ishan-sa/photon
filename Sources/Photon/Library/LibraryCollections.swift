@@ -1,0 +1,430 @@
+import AppKit
+import Observation
+import PhotonCore
+
+/// Lightroom's Collections panel on the app side: the collections library (`collections.json`),
+/// which collection is the source the Grid shows, the target collection (B), and smart collections'
+/// counts and photos, worked out in the background over every folder the library knows.
+@MainActor @Observable
+final class LibraryCollections {
+    /// What the panel shows (read from and saved to the library folder).
+    private(set) var lib: CollectionLibrary
+    /// The collection (or smart collection) being shown as the source; nil: a folder or photos.
+    private(set) var active: UUID?
+    /// Sets folded shut in the panel.
+    var collapsedSets: Set<UUID> = []
+    /// The panel's filter field.
+    var filter = ""
+    /// Smart collections' counts (nil until worked out).
+    private(set) var smartCounts: [UUID: Int] = [:]
+    /// The dialog that's open.
+    var dialog: CollectionDialog?
+    /// Read in the background: what the rules test about every photo the library knows.
+    private(set) var universe: [SmartPhotoFacts] = []
+    @ObservationIgnored private var universeNeeds: SmartNeeds = []
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
+    @ObservationIgnored private var refreshAgain = false
+    @ObservationIgnored private var countToken = 0
+    @ObservationIgnored private var refreshSoon: Task<Void, Never>?
+    @ObservationIgnored let cache = SmartCatalog.FactsCache()
+    @ObservationIgnored let store = CollectionStore()
+    /// What was open before a collection was shown (All Photographs goes back to it).
+    @ObservationIgnored private var base: (folder: URL?, photos: [URL]?, name: String?)?
+    /// How many photos were open before a collection was shown (All Photographs' count meanwhile).
+    private(set) var baseCount: Int?
+    /// Bumped when a smart collection's photos were worked out (harness and tests wait on it).
+    private(set) var evaluations = 0
+
+    init() { lib = CollectionStore().load() }
+
+    var activeCollection: PhotoCollection? { active.flatMap { lib[$0] } }
+    var target: PhotoCollection? { lib.targetCollection }
+    var sets: [PhotoCollection] { lib.collections.filter { $0.kind == .set }.sorted { lib.path(of: $0.id).localizedStandardCompare(lib.path(of: $1.id)) == .orderedAscending } }
+
+    func path(_ id: UUID) -> String { lib.path(of: id) }
+
+    /// The panel's rows (sets folded shut leave their contents out, unless the filter is on).
+    var rows: [(collection: PhotoCollection, depth: Int)] {
+        let all = Set(lib.collections.filter { $0.kind == .set }.map(\.id))
+        return lib.rows(expanded: all.subtracting(collapsedSets), filter: filter)
+    }
+
+    func count(_ c: PhotoCollection) -> Int? {
+        switch c.kind {
+        case .collection: c.photos.count
+        case .smart: smartCounts[c.id]
+        case .set: nil
+        }
+    }
+
+    // MARK: Saving
+
+    /// Changes the library and saves it; a failure is shown. Returns the body's result.
+    @discardableResult
+    func change<T>(_ model: LibraryModel?, _ body: (inout CollectionLibrary) throws -> T) -> T? {
+        var l = store.load()          // photon-cli may have changed it meanwhile
+        do {
+            let r = try body(&l)
+            try store.save(l)
+            lib = l
+            scheduleCount(model)
+            return r
+        } catch {
+            if let model { model.alert = error.localizedDescription } else { NSSound.beep() }
+            return nil
+        }
+    }
+
+    /// Reads the library file again (photon-cli may have changed it).
+    func reload() {
+        let l = store.load()
+        if l != lib { lib = l }
+        if let a = active, lib[a] == nil { active = nil }
+    }
+
+    // MARK: The source
+
+    /// Called whenever photos are opened: no collection is the source any more (unless one is being
+    /// opened), and the folders become ones the library knows.
+    func opened(folders: [URL], collection: UUID? = nil) {
+        if collection == nil { active = nil; base = nil; baseCount = nil }
+        let known = Set(lib.catalogFolders)
+        let fresh = folders.filter { !known.contains(CollectionLibrary.folderKey($0)) }
+        if !fresh.isEmpty { change(nil) { $0.noteFolders(fresh) } }
+    }
+
+    /// Shows a collection or smart collection in the Grid (Lightroom: click it in the panel).
+    func show(_ id: UUID, model: LibraryModel) {
+        guard let c = lib[id] else { return }
+        if c.kind == .set {
+            if collapsedSets.contains(id) { collapsedSets.remove(id) } else { collapsedSets.insert(id) }
+            return
+        }
+        if active == nil { base = (model.folder, model.openedPhotos, model.sessionName); baseCount = model.items.count }
+        let rules = c.rules, needs = rules?.needs ?? []
+        let folders = lib.catalogFolders, membership = lib.membership, cache = cache
+        let overlay = liveMetadata(model)
+        let ctx = SmartContext()
+        Task.detached(priority: .userInitiated) {
+            let found: [PhotoItem]
+            var facts: [URL: SmartPhotoFacts] = [:]
+            if c.kind == .collection {
+                found = SmartCatalog.items(of: c)
+            } else {
+                let items = SmartCatalog.items(inFolders: folders)
+                var all = SmartCatalog.facts(items, needs: needs, membership: membership, cache: cache)
+                for i in all.indices { if let m = overlay[CollectionLibrary.key(all[i].id)] { all[i].metadata = m } }
+                let match = all.filter { rules?.matches($0, ctx) ?? true }
+                for f in match { facts[f.id] = f }
+                let ids = Set(match.map(\.id))
+                found = items.filter { ids.contains($0.id) }
+            }
+            let list = found, kept = facts
+            await MainActor.run {
+                self.active = id
+                model.openCollection(list, name: c.name, id: id)
+                self.applyLiveFilter(model, facts: kept)
+                self.evaluations += 1
+            }
+        }
+    }
+
+    /// The photos in a smart collection stay as they are while it's shown, but one that stops
+    /// matching (its rating changed) leaves at once, as in Lightroom.
+    private func applyLiveFilter(_ model: LibraryModel, facts: [URL: SmartPhotoFacts]) {
+        guard let c = activeCollection, c.kind == .smart, let rules = c.rules else { model.catalog.collectionFilter = nil; return }
+        let ctx = SmartContext()
+        model.catalog.collectionFilter = { item, m in
+            var f = facts[item.id] ?? SmartPhotoFacts(item)
+            f.metadata = m
+            return rules.matches(f, ctx)
+        }
+    }
+
+    /// All Photographs: back to what was open before a collection was shown.
+    func leave(model: LibraryModel) {
+        guard active != nil else { return }
+        let b = base
+        active = nil; base = nil; baseCount = nil
+        model.catalog.collectionFilter = nil
+        if let p = b?.photos { model.open(urls: p, name: b?.name) } else if let f = b?.folder { model.open(f) }
+    }
+
+    // MARK: Smart collection counts
+
+    /// Each open photo's metadata as the app shows it, by key (what the rules see for them).
+    func liveMetadata(_ model: LibraryModel) -> [String: LibraryMetadata] {
+        var out: [String: LibraryMetadata] = [:]
+        for it in model.items { out[CollectionLibrary.key(it.id)] = model.catalog.metadata(it.id) }
+        return out
+    }
+
+    /// Reads the library's photos again in the background, then counts.
+    func refresh(_ model: LibraryModel, needs extra: SmartNeeds = []) {
+        if refreshing != nil { refreshAgain = true; return }
+        reload()
+        let needs = lib.collections.compactMap(\.rules).reduce(extra) { $0.union($1.needs) }.union(universeNeeds.intersection(extra))
+        let folders = lib.catalogFolders, membership = lib.membership, cache = cache
+        refreshing = Task { [weak self] in
+            let facts = await Task.detached(priority: .utility) {
+                SmartCatalog.facts(SmartCatalog.items(inFolders: folders), needs: needs, membership: membership, cache: cache)
+            }.value
+            guard let self else { return }
+            self.universe = facts
+            self.universeNeeds = needs
+            self.refreshing = nil
+            self.count(model)
+            if self.refreshAgain { self.refreshAgain = false; self.refresh(model) }
+        }
+    }
+
+    /// Counts again soon (after metadata changes), and reads the photos again a little later.
+    func scheduleCount(_ model: LibraryModel?) {
+        guard let model else { return }
+        count(model)
+        refreshSoon?.cancel()
+        refreshSoon = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.refresh(model)
+        }
+    }
+
+    /// Counts every smart collection's photos in the background (the open photos as shown).
+    func count(_ model: LibraryModel) {
+        countToken += 1
+        let token = countToken
+        let smart = lib.collections.filter { $0.kind == .smart }.map { ($0.id, $0.rules ?? SmartRuleGroup()) }
+        let facts = universe, overlay = liveMetadata(model)
+        Task.detached(priority: .utility) {
+            var all = facts
+            for i in all.indices { if let m = overlay[CollectionLibrary.key(all[i].id)] { all[i].metadata = m } }
+            let ctx = SmartContext()
+            var counts: [UUID: Int] = [:]
+            for (id, rules) in smart { counts[id] = all.reduce(0) { $0 + (rules.matches($1, ctx) ? 1 : 0) } }
+            let result = counts
+            await MainActor.run {
+                guard token == self.countToken else { return }
+                if result != self.smartCounts { self.smartCounts = result }
+            }
+        }
+    }
+
+    /// The photos the dialog's rules match now, for its live count (nil while the photos are read).
+    func matching(_ rules: SmartRuleGroup, model: LibraryModel) async -> Int? {
+        if !universeNeeds.isSuperset(of: rules.needs) || (universe.isEmpty && refreshing == nil) {
+            refresh(model, needs: rules.needs)
+        }
+        if refreshing != nil { return nil }
+        let facts = universe, overlay = liveMetadata(model)
+        return await Task.detached(priority: .userInitiated) {
+            let ctx = SmartContext()
+            return facts.reduce(0) { n, f in
+                var f = f
+                if let m = overlay[CollectionLibrary.key(f.id)] { f.metadata = m }
+                return n + (rules.matches(f, ctx) ? 1 : 0)
+            }
+        }.value
+    }
+
+    var isReading: Bool { refreshing != nil }
+
+    // MARK: Commands
+
+    /// Create Collection…: with the selected photos (as new virtual copies if asked), as the target.
+    @discardableResult
+    func createCollection(_ name: String, in parent: UUID?, includeSelected: Bool, virtualCopies: Bool, makeTarget: Bool, model: LibraryModel) -> UUID? {
+        var photos: [URL] = []
+        if includeSelected {
+            let targets = model.libraryTargets
+            photos = virtualCopies ? model.makeVirtualCopies(of: targets).map(\.id) : targets.map(\.id)
+        }
+        let id = change(model) { lib -> UUID in
+            let id = try lib.create(name, kind: .collection, in: parent, photos: photos)
+            if makeTarget { try lib.setTarget(id) }
+            return id
+        }
+        if id != nil { model.catalog.showToast("Created collection “\(name.trimmingCharacters(in: .whitespaces))”" + (photos.isEmpty ? "" : " (\(photos.count) photo\(photos.count == 1 ? "" : "s"))")) }
+        return id
+    }
+
+    @discardableResult
+    func createSmart(_ name: String, in parent: UUID?, rules: SmartRuleGroup, model: LibraryModel) -> UUID? {
+        change(model) { try $0.create(name, kind: .smart, in: parent, rules: rules) }
+    }
+
+    @discardableResult
+    func createSet(_ name: String, in parent: UUID?, model: LibraryModel) -> UUID? {
+        change(model) { try $0.create(name, kind: .set, in: parent) }
+    }
+
+    func editSmart(_ id: UUID, name: String, rules: SmartRuleGroup, model: LibraryModel) {
+        change(model) { lib in
+            try lib.setRules(rules, of: id)
+            if lib[id]?.name != name { try lib.rename(id, to: name) }
+        }
+        if active == id { show(id, model: model) }       // shown: its photos again
+    }
+
+    func rename(_ id: UUID, to name: String, model: LibraryModel) {
+        change(model) { try $0.rename(id, to: name) }
+        if active == id, let c = lib[id] { model.sessionName = c.name }
+    }
+
+    func duplicate(_ id: UUID, model: LibraryModel) { change(model) { try $0.duplicate(id) } }
+
+    /// Delete (asks first, as Lightroom does). The photos aren't touched.
+    func confirmDelete(_ id: UUID, model: LibraryModel) {
+        guard let c = lib[id] else { return }
+        let a = NSAlert()
+        a.messageText = c.kind == .set ? "Delete the collection set “\(c.name)” and everything in it?" : "Delete the \(c.kind.label.lowercased()) “\(c.name)”?"
+        a.informativeText = "The photos aren't deleted."
+        a.addButton(withTitle: "Delete")
+        a.addButton(withTitle: "Cancel")
+        a.buttons.first?.hasDestructiveAction = true
+        if a.runModal() == .alertFirstButtonReturn { delete(id, model: model) }
+    }
+
+    func delete(_ id: UUID, model: LibraryModel) {
+        let wasShown = active.map { a in a == id || lib.descendants(of: id).contains { $0.id == a } } ?? false
+        change(model) { $0.delete(id) }
+        if wasShown { leave(model: model) }
+    }
+
+    /// Set as Target Collection (again on the target: back to the Quick Collection).
+    func toggleTarget(_ id: UUID?, model: LibraryModel) {
+        let new = id == lib.target ? nil : id
+        change(model) { try $0.setTarget(new) }
+        model.catalog.showToast(new.flatMap { lib[$0] }.map { "“\($0.name)” is the target collection" } ?? "The Quick Collection is the target collection")
+    }
+
+    /// Adds photos to a collection (a drop on it, or Add to Target Collection).
+    func add(_ photos: [URL], to id: UUID, model: LibraryModel) {
+        guard let c = lib[id] else { return }
+        let n = change(model) { try $0.add(photos, to: id) } ?? 0
+        model.catalog.showToast(n == 0 ? "Already in “\(c.name)”" : "Added \(n) photo\(n == 1 ? "" : "s") to “\(c.name)”")
+        if active == id { show(id, model: model) }
+    }
+
+    /// B with a collection as the target: adds the photos, or takes them out when all are in it
+    /// (as B does with the Quick Collection). False when the Quick Collection is the target.
+    func toggleInTarget(model: LibraryModel) -> Bool {
+        guard let t = target else { return false }
+        let photos = model.libraryTargets
+        guard !photos.isEmpty else { NSSound.beep(); return true }
+        let have = Set(t.photos)
+        let allIn = photos.allSatisfy { have.contains(CollectionLibrary.key($0.id)) }
+        if allIn {
+            change(model) { try $0.remove(photos.map(\.id), from: t.id) }
+            model.catalog.showToast("Removed from target collection “\(t.name)”")
+            if active == t.id { removeShown(photos, model: model) }
+        } else {
+            change(model) { try $0.add(photos.map(\.id), to: t.id) }
+            model.catalog.showToast("Added to target collection “\(t.name)”")
+        }
+        return true
+    }
+
+    /// Delete in a collection: takes the selected photos out of it (the photos stay on disk).
+    /// False when no collection is shown (Delete removes photos as before).
+    func removeSelectedFromActive(model: LibraryModel) -> Bool {
+        guard let c = activeCollection else { return false }
+        guard c.kind == .collection else { NSSound.beep(); return true }        // a smart collection's photos follow its rules
+        let photos = model.libraryTargets
+        guard !photos.isEmpty else { return true }
+        change(model) { try $0.remove(photos.map(\.id), from: c.id) }
+        model.catalog.showToast("Removed \(photos.count) photo\(photos.count == 1 ? "" : "s") from “\(c.name)”")
+        removeShown(photos, model: model)
+        return true
+    }
+
+    private func removeShown(_ photos: [PhotoItem], model: LibraryModel) {
+        let gone = Set(photos.map(\.id))
+        let rest = model.items.filter { !gone.contains($0.id) }
+        if let c = activeCollection { model.openCollection(rest, name: c.name, id: c.id, keepCurrent: true) }
+    }
+
+    /// The regular collections a photo is in (the photo's right-click Go to Collection).
+    func collections(containing item: PhotoItem) -> [PhotoCollection] { lib.collections(containing: item.id) }
+
+    /// Save Quick Collection… (⌥⌘B): the Quick Collection's photos as a new collection.
+    func saveQuickCollection(name: String, clear: Bool, model: LibraryModel) {
+        let quick = model.items.filter { model.metadata($0.id).quick }
+        guard change(model, { try $0.create(name, kind: .collection, photos: quick.map(\.id)) }) != nil else { return }
+        if clear { clearQuickCollection(model: model, toast: false) }
+        model.catalog.showToast("Saved the Quick Collection as “\(name)”")
+    }
+
+    /// Clear Quick Collection (⇧⌘B).
+    func clearQuickCollection(model: LibraryModel, toast: Bool = true) {
+        let quick = model.items.filter { model.metadata($0.id).quick }
+        guard !quick.isEmpty else { return }
+        if let f = model.catalog.set(quick.map { var m = model.metadata($0.id); m.quick = false; return ($0, m) }) { model.alert = f }
+        if toast { model.catalog.showToast("Cleared the Quick Collection") }
+        model.keepCurrentVisible()
+    }
+
+    func setSortByKind(_ on: Bool, model: LibraryModel) { change(model) { $0.sortByKind = on } }
+
+    // MARK: Import / export smart collection settings
+
+    func exportSettings(_ id: UUID) {
+        guard let c = lib[id], let rules = c.rules else { return }
+        let p = NSSavePanel()
+        p.nameFieldStringValue = c.name + ".lrsmcol"
+        p.allowedContentTypes = [.init(filenameExtension: "lrsmcol") ?? .data]
+        guard p.runModal() == .OK, let url = p.url else { return }
+        try? LightroomSmartCollection.write(name: c.name, rules: rules, id: c.id).write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func importSettings(into parent: UUID?, model: LibraryModel) {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.init(filenameExtension: "lrsmcol") ?? .data, .json]
+        p.allowsMultipleSelection = true
+        guard p.runModal() == .OK else { return }
+        for url in p.urls { importSettings(url, into: parent, model: model) }
+    }
+
+    @discardableResult
+    func importSettings(_ url: URL, into parent: UUID?, model: LibraryModel) -> UUID? {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { model.alert = "Can't read \(url.lastPathComponent)."; return nil }
+        let imported: LightroomSmartCollection.Imported
+        do {
+            if let g = try? JSONDecoder().decode(SmartRuleGroup.self, from: Data(text.utf8)), !g.items.isEmpty {
+                imported = .init(name: url.deletingPathExtension().lastPathComponent, rules: g, skipped: [])
+            } else {
+                imported = try LightroomSmartCollection.read(text)
+            }
+        } catch { model.alert = error.localizedDescription; return nil }
+        let id = change(model) { lib -> UUID in
+            var n = imported.name, i = 2
+            while lib.collections.contains(where: { $0.parent == parent && $0.name.caseInsensitiveCompare(n) == .orderedSame }) { n = "\(imported.name) \(i)"; i += 1 }
+            return try lib.create(n, kind: .smart, in: parent, rules: imported.rules)
+        }
+        if !imported.skipped.isEmpty {
+            model.alert = "“\(imported.name)” was imported without \(imported.skipped.count) rule\(imported.skipped.count == 1 ? "" : "s") Photon has no data for: \(imported.skipped.joined(separator: "; "))."
+        }
+        return id
+    }
+}
+
+/// The Collections panel's dialogs.
+enum CollectionDialog: Identifiable, Equatable {
+    case collection(parent: UUID?)
+    case smart(parent: UUID?)
+    case set(parent: UUID?)
+    case editSmart(UUID)
+    case rename(UUID)
+    case saveQuick
+
+    var id: String {
+        switch self {
+        case .collection(let p): "c" + (p?.uuidString ?? "")
+        case .smart(let p): "s" + (p?.uuidString ?? "")
+        case .set(let p): "t" + (p?.uuidString ?? "")
+        case .editSmart(let i): "e" + i.uuidString
+        case .rename(let i): "r" + i.uuidString
+        case .saveQuick: "q"
+        }
+    }
+}

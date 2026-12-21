@@ -121,6 +121,22 @@ public struct CollectionLibrary: Codable, Equatable, Sendable {
     /// The path with the part that exists resolved (realpath), then without /private before tmp,
     /// var and etc (the spelling the Finder and `standardizedFileURL` use).
     static func canonical(_ path: String) -> String {
+        canonicalLock.lock()
+        if let c = canonicalMemo[path] { canonicalLock.unlock(); return c }
+        canonicalLock.unlock()
+        let c = resolve(path)
+        // only folders that exist are remembered (one made later resolves differently)
+        guard FileManager.default.fileExists(atPath: path) else { return c }
+        canonicalLock.lock()
+        if canonicalMemo.count > 20_000 { canonicalMemo = [:] }
+        canonicalMemo[path] = c
+        canonicalLock.unlock()
+        return c
+    }
+    nonisolated(unsafe) private static var canonicalMemo: [String: String] = [:]
+    private static let canonicalLock = NSLock()
+
+    private static func resolve(_ path: String) -> String {
         var head = path, tail: [String] = []
         let fm = FileManager.default
         while head.count > 1, !fm.fileExists(atPath: head) {
@@ -367,8 +383,14 @@ public struct CollectionStore: Sendable {
 
     public var file: URL { folder.appending(path: "collections.json", directoryHint: .notDirectory) }
 
+    /// The library; one never saved starts with Lightroom's defaults, saved at once so their ids
+    /// stay the same for the app and photon-cli.
     public func load() -> CollectionLibrary {
-        guard let d = try? Data(contentsOf: file) else { return .withDefaults() }
+        guard let d = try? Data(contentsOf: file) else {
+            let lib = CollectionLibrary.withDefaults()
+            try? save(lib)
+            return lib
+        }
         return (try? JSONDecoder().decode(CollectionLibrary.self, from: d)) ?? .withDefaults()
     }
 

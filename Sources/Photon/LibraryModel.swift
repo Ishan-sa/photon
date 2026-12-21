@@ -89,6 +89,8 @@ final class LibraryModel {
     var exportSheet = false
     /// Ratings, flags, colour labels and the Library Filter (Library/LibraryCatalog.swift).
     let catalog = LibraryCatalog()
+    /// The Collections panel: collections, smart collections, sets, the target (Library/LibraryCollections.swift).
+    let collections = LibraryCollections()
 
     // Lightroom's view keys (Lightroom/LRKeys.swift has the keys, Lightroom/LRActions.swift what they do).
     /// Library (G, E, C, N; ⌥⌘1) or Develop (D; ⌥⌘2).
@@ -365,8 +367,10 @@ final class LibraryModel {
         }
     }
 
-    private func load(folder url: URL, items found: [PhotoItem]) {
+    private func load(folder url: URL, items found: [PhotoItem], collection: UUID? = nil) {
         flushSaves()
+        catalog.collectionFilter = nil
+        collections.opened(folders: Array(Set(found.map { $0.master.deletingLastPathComponent() })), collection: collection)
         openedPhotos = nil
         sessionName = nil
         folder = url
@@ -391,6 +395,18 @@ final class LibraryModel {
         loadThumbnails(found)
         scanEdited(found)
         prefetchCaptureDates(found)
+    }
+
+    /// Shows a collection's photos (Collections panel): they become the photos open, titled with
+    /// its name; its sort and User Order are its own. `keepCurrent`: after photos left it, the
+    /// current photo stays if it's still there.
+    func openCollection(_ found: [PhotoItem], name: String, id: UUID, keepCurrent: Bool = false) {
+        let current = keepCurrent ? currentID : nil
+        load(folder: found.first?.master.deletingLastPathComponent() ?? folder ?? URL(fileURLWithPath: NSHomeDirectory()), items: found, collection: id)
+        openedPhotos = found.filter { !$0.isVirtualCopy }.map(\.master)
+        sessionName = name
+        loadSort()
+        if let current, found.contains(where: { $0.id == current }) { select(current) }
     }
 
     /// Import's "Add to the photos already open": appends photos to the ones shown. Every open
@@ -418,6 +434,7 @@ final class LibraryModel {
             openedPhotos = items.filter { !$0.isVirtualCopy }.map(\.master)
             sessionName = nil
             watchFolders()
+            collections.opened(folders: Array(Set(fresh.map { $0.master.deletingLastPathComponent() })), collection: collections.active)
             catalog.add(fresh)
             loadThumbnails(fresh, fresh: false)
             scanEdited(fresh)

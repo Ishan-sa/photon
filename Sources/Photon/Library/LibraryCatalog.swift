@@ -8,9 +8,11 @@ import PhotonCore
 @MainActor @Observable
 final class LibraryCatalog {
     /// What Photon saved, by item id (photo or virtual copy).
-    private(set) var own: [URL: LibraryMetadata] = [:] { didSet { revision &+= 1 } }
+    private(set) var own: [URL: LibraryMetadata] = [:] { didSet { revision &+= 1; marksChanged &+= 1 } }
     /// Rating and label from XMP, for photos Photon has saved nothing for.
-    private(set) var xmp: [URL: LibraryMetadata] = [:] { didSet { revision &+= 1 } }
+    private(set) var xmp: [URL: LibraryMetadata] = [:] { didSet { revision &+= 1; marksChanged &+= 1 } }
+    /// Bumped when any photo's marks change (the Collections panel counts smart collections again).
+    private(set) var marksChanged = 0
     private(set) var filter = LibraryFilter() { didSet { revision &+= 1 } }
     private(set) var filtersEnabled = true { didSet { revision &+= 1 } }
     /// The message on the canvas after a rating, flag or label change ("Rating set to 3 stars").
@@ -21,13 +23,18 @@ final class LibraryCatalog {
     /// Reads what `visible(_:)` depends on, so a view that got the shown photos from the memo is
     /// still told when they change.
     func touchVisibleInputs() {
-        _ = own.count; _ = xmp.count; _ = filter; _ = filtersEnabled; _ = showingQuickCollection
+        _ = own.count; _ = xmp.count; _ = filter; _ = filtersEnabled; _ = showingQuickCollection; _ = filterToken
     }
 
     /// Bumped by ⌘F to put the cursor in the filter's file name field.
     var focusSearch = 0
     /// ⌘B: the filmstrip and grid show only the Quick Collection.
     var showingQuickCollection = false { didSet { revision &+= 1 } }
+    /// A smart collection being shown: a photo that stops matching its rules leaves the Grid
+    /// (LibraryCollections sets it).
+    @ObservationIgnored var collectionFilter: ((PhotoItem, LibraryMetadata) -> Bool)? { didSet { revision &+= 1; filterToken &+= 1 } }
+    /// Bumped with `collectionFilter`, for views to be told.
+    private(set) var filterToken = 0
     /// Set by Export Picks so the Export sheet starts on the selected photos even when there's one.
     @ObservationIgnored var exportSelected = false
 
@@ -50,6 +57,7 @@ final class LibraryCatalog {
     func visible(_ items: [PhotoItem]) -> [PhotoItem] {
         var shown = items
         if showingQuickCollection { shown = shown.filter { metadata($0.id).quick } }
+        if let f = collectionFilter { shown = shown.filter { f($0, metadata($0.id)) } }
         if isFiltering { shown = shown.filter { filter.matches($0, metadata($0.id)) } }
         let stacked = items.map { (id: $0.id, stack: metadata($0.id).stack) }
         if stacked.contains(where: { $0.stack != nil }) {

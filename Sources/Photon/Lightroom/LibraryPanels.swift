@@ -17,6 +17,7 @@ struct LibraryDock: View {
                     NavigatorPanel(model: model)
                     CatalogPanel(model: model)
                     FolderPanel(model: model)
+                    CollectionsPanel(model: model)
                 } else {
                     PanelSection(title: "Histogram") { HistogramPanel(model: model) }
                     if let item = model.current {
@@ -42,8 +43,11 @@ private struct CatalogPanel: View {
     var body: some View {
         let c = model.catalog
         PanelSection(title: "Catalog") {
-            row("All Photographs", count: model.items.count, symbol: "photo.on.rectangle", on: !c.showingQuickCollection) {
+            let inCollection = model.collections.active != nil
+            row("All Photographs", count: inCollection ? model.collections.baseCount ?? model.items.count : model.items.count, symbol: "photo.on.rectangle",
+                on: !c.showingQuickCollection && !inCollection) {
                 if c.showingQuickCollection { model.toggleShowQuickCollection() }
+                model.collections.leave(model: model)
             }
             row("Quick Collection +", count: model.quickCount, symbol: "circle.fill", on: c.showingQuickCollection) {
                 if !c.showingQuickCollection { model.toggleShowQuickCollection() }

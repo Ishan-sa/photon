@@ -7,6 +7,7 @@ import PhotonCore
 extension LibraryModel {
     /// The open source's key in the order store.
     var sortKey: String? {
+        if let id = collections.active { return CollectionStore.orderKey(id) }
         if let p = openedPhotos { return LibraryOrderStore.key(photos: p) }
         return folder.map { LibraryOrderStore.key(folder: $0) }
     }

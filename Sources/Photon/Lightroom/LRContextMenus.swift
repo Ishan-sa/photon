@@ -103,9 +103,14 @@ enum LRContextMenu {
         items += [
             .action("Add Keywords…  (⌘K)") { p(); m.keywordSheet = .add },
             .action("Edit Keywords…  (⇧⌘K)") { p(); m.keywordSheet = .edit },
-            .action(meta.quick ? "Remove from Quick Collection  (B)" : "Add to Quick Collection  (B)") {
+            m.collections.target.map { t in
+                .action((t.photos.contains(CollectionLibrary.key(item.id)) ? "Remove from Target Collection “" : "Add to Target Collection “") + t.name + "”  (B)") {
+                    p(); _ = m.collections.toggleInTarget(model: m)
+                }
+            } ?? .action(meta.quick ? "Remove from Quick Collection  (B)" : "Add to Quick Collection  (B)") {
                 p(); m.applyLibrary(.toggleQuickCollection)
             },
+            CollectionsMenus.goTo(m, item),
             .divider,
             .menu("Stacking", [
                 .action("Group into Stack  (⌘G)", enabled: count > 1) { p(); m.groupIntoStack() },
