@@ -123,6 +123,8 @@ extension PSHarness {
     ///   --t3-pin-alt-click x,y (deletes a pin) · --t3-pin-rotate x,y,deg (⌥-drag near the pin at x,y)
     ///   --t3-pin-depth up|down · --t3-pin-fixed deg|auto · --t3-pin-remove-all
     ///   --t3-puppet-key return|esc|delete|h   (commits at the end unless --t3-puppet-keep)
+    ///   --t3-puppet-mesh-png out.png   the canvas with the (deformed) mesh, its outline and the pins drawn
+    ///                                  over it, written before the commit (Show Mesh as a file)
     static func track3Warps(_ a: [String], session: DocumentSession) async {
         guard let doc = session.active, a.contains(where: { $0.hasPrefix("--t3-split") || $0.hasPrefix("--t3-warp") || $0.hasPrefix("--t3-remove-split") || $0.hasPrefix("--t3-puppet") || $0.hasPrefix("--t3-pin") }) else { return }
         for _ in 0..<40 where doc.viewSize.width == 0 { try? await Task.sleep(for: .milliseconds(100)) }
@@ -228,9 +230,55 @@ extension PSHarness {
         print("t3-puppet:", s.warp.summary, "pins:", s.warp.pins.map { p in
             "\(Int(p.rest.x)),\(Int(p.rest.y))→\(Int(p.at.x)),\(Int(p.at.y))" + (p.depth != 0 ? " d\(p.depth)" : "") + (p.angle.map { " \(Int($0))°" } ?? "")
         }, "selected:", s.selected.count, "mesh:", s.warp.mesh.triangles.count, "triangles")
+        let clock = ContinuousClock()
+        let took = clock.measure { _ = PuppetMesh(s.warp) }
+        let m = s.warp.mesh
+        print("t3-puppet-mesh:", m.vertices.count, "vertices,", m.outlines.count, "outlines (\(m.holes) holes),", m.pieces, "pieces,",
+              "spacing", Int(m.spacing.rounded()), "px, shape", "\(s.warp.shape.cols)x\(s.warp.shape.rows),", "built in", took)
+        if let out = value(a, "--t3-puppet-mesh-png") { puppetMeshPNG(doc, s, to: URL(fileURLWithPath: out)) }
         if PuppetWarpWorkspace.isActive(doc), !a.contains("--t3-puppet-keep") { PuppetWarpWorkspace.commit(doc) }
         if let l = doc.activeLayer {
             print("t3-puppet: layer", l.name, l.kindLabel, "filters:", l.filters.map { $0.kind.label + " " + $0.summary }, "history:", doc.historyLabels.suffix(2))
         }
+    }
+}
+
+extension PSHarness {
+    /// The canvas as it shows now, with the mesh (white over black, as the overlay), the outline
+    /// it was built from (cyan, where it lands) and the pins (yellow) drawn over it.
+    static func puppetMeshPNG(_ doc: DocumentModel, _ s: PuppetWarpSession, to url: URL) {
+        let img = doc.renderer.render(doc.document, scale: 1)
+        let W = Int(doc.document.canvas.width), H = Int(doc.document.canvas.height)
+        guard let base = doc.renderer.cgImage(img.composited(over: CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: img.extent)),
+                                              colorSpace: doc.document.canvas.colorSpace),
+              let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { print("t3-puppet-mesh-png: can't draw"); return }
+        ctx.draw(base, in: CGRect(x: 0, y: 0, width: W, height: H))
+        // canvas px (y down) → the context (y up)
+        ctx.translateBy(x: 0, y: CGFloat(H)); ctx.scaleBy(x: 1, y: -1)
+        let m = s.warp.mesh, x = s.warp.isIdentity ? m.vertices : s.warp.solved()
+        let line = max(1, CGFloat(max(W, H)) / 1500)
+        let p = CGMutablePath()
+        for t in m.triangles {
+            p.move(to: s.toCanvas(x[t.0])); p.addLine(to: s.toCanvas(x[t.1])); p.addLine(to: s.toCanvas(x[t.2])); p.closeSubpath()
+        }
+        ctx.addPath(p); ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.5)); ctx.setLineWidth(line * 2.2); ctx.strokePath()
+        ctx.addPath(p); ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.85)); ctx.setLineWidth(line); ctx.strokePath()
+        if s.warp.isIdentity {
+            for o in m.outlines {
+                let q = CGMutablePath()
+                q.addLines(between: o.map { s.toCanvas($0) }); q.closeSubpath()
+                ctx.addPath(q); ctx.setStrokeColor(CGColor(red: 0, green: 0.9, blue: 1, alpha: 1)); ctx.setLineWidth(line * 2); ctx.strokePath()
+            }
+        }
+        for pin in s.warp.pins {
+            let c = s.toCanvas(pin.at), r = line * 7
+            ctx.setFillColor(CGColor(red: 1, green: 0.85, blue: 0.1, alpha: 1))
+            ctx.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            ctx.setStrokeColor(CGColor(gray: 0, alpha: 1)); ctx.setLineWidth(line)
+            ctx.strokeEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+        }
+        guard let out = ctx.makeImage() else { return }
+        do { try DocumentPackage.writePNG(out, to: url); print("t3-puppet-mesh-png:", url.path) } catch { print("t3-puppet-mesh-png:", error) }
     }
 }
