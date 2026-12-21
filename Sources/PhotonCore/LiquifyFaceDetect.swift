@@ -8,7 +8,7 @@ public enum LiquifyFaceDetect {
     /// image (px, top-left origin) to the mesh. Faces smaller than `minSize` px are skipped.
     public static func faces(in image: CGImage, minSize: CGFloat = 12, toMesh: (CGPoint) -> CGPoint) -> [LiquifyFaceLandmarks] {
         let req = VNDetectFaceLandmarksRequest()
-        guard (try? VNImageRequestHandler(cgImage: image, options: [:]).perform([req])) != nil else { return [] }
+        guard (try? VisionTurn.perform([req], on: VNImageRequestHandler(cgImage: image, options: [:]))) != nil else { return [] }
         let w = CGFloat(image.width), h = CGFloat(image.height), size = CGSize(width: w, height: h)
         var out: [LiquifyFaceLandmarks] = []
         for f in req.results ?? [] {

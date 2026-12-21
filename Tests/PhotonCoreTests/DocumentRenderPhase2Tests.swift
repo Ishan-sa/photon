@@ -168,8 +168,7 @@ struct DocumentRenderPhase2Tests {
         return VectorPath(subpaths: [.init(nodes: nodes, closed: true)])
     }
 
-    @Test(.disabled(if: ContinuousIntegration.isRunning, "counts vector-mask draws in a cache that parallel suites also use; flaky on a loaded machine, and CI runners are small shared VMs (rerun it alone locally)"))
-    func vectorMasksAreDrawnOnceAndOnlyOverTheirBounds() throws {
+    @Test func vectorMasksAreDrawnOnceAndOnlyOverTheirBounds() throws {
         let W = 2000, H = 1500
         var layers = [solid(1, 1, 1, "Paper")]
         for i in 0..<60 {

@@ -297,7 +297,7 @@ public enum HDRMerge {
         guard let a = cgGray(moving), let b = cgGray(reference) else { return nil }
         let req = VNHomographicImageRegistrationRequest(targetedCGImage: a, options: [:])
         let handler = VNImageRequestHandler(cgImage: b, options: [:])
-        guard (try? handler.perform([req])) != nil,
+        guard (try? VisionTurn.perform([req], on: handler)) != nil,
               let obs = req.results?.first as? VNImageHomographicAlignmentObservation else { return nil }
         let t = obs.warpTransform    // column-major simd_float3x3, Core Image (bottom-left) pixel coordinates
         let M = Matrix3([Double(t.columns.0.x), Double(t.columns.1.x), Double(t.columns.2.x),
