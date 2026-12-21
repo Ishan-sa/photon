@@ -165,7 +165,6 @@ final class LibraryModel {
     /// Photos whose thumbnail views drew, most recent last (see `thumbnail(_:)`).
     @ObservationIgnored private var thumbnailUse = RecentKeys<URL>()
     @ObservationIgnored private var thumbnailTrimScheduled = false
-    @ObservationIgnored private var lastThumbnailShown = Date.distantPast
     /// Whether photos not looked at yet have edits on disk (see `isEdited`), and the sidecar
     /// dates they were read at.
     private(set) var editedOnDisk: [URL: Bool] = [:]
@@ -525,17 +524,16 @@ final class LibraryModel {
 
     /// A Grid or filmstrip cell came on screen. A thumbnail keeps its decoded pixels once drawn
     /// (about 270 KB at 320 px, against about 40 KB before), so scrolling through 5,000 photos
-    /// left some 3 GB behind for good. Once more than `drawnThumbnailLimit` photos were shown and
-    /// the scrolling has stopped for a second, the thumbnails shown longest ago are made again
-    /// from their files (the same pixels, not decoded until they're drawn again).
+    /// left some 3 GB behind for good. Once more than `drawnThumbnailLimit` photos were shown, the
+    /// thumbnails shown longest ago are made again from their files (the same pixels, not decoded
+    /// until they're drawn again), a few times a second while the Grid scrolls: only the cells on
+    /// screen redraw when thumbnails change (LibraryCollection), and those are the ones kept.
     func noteThumbnailShown(_ item: PhotoItem) {
         thumbnailUse.touch(item.master)
-        lastThumbnailShown = Date()
         guard thumbnailUse.count > Self.drawnThumbnailLimit, !thumbnailTrimScheduled else { return }
         thumbnailTrimScheduled = true
         Task { @MainActor [weak self] in
-            // never while scrolling: replacing thumbnails redraws the Grid
-            while let s = self, Date().timeIntervalSince(s.lastThumbnailShown) < 1 { try? await Task.sleep(for: .milliseconds(250)) }
+            try? await Task.sleep(for: .milliseconds(300))
             self?.trimDrawnThumbnails()
         }
     }
