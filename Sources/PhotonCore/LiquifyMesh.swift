@@ -15,7 +15,7 @@ import Foundation
 
 /// Liquify's tools, in the workspace's tool strip order, with Photoshop's keys.
 public enum LiquifyTool: String, CaseIterable, Codable, Sendable {
-    case forwardWarp, reconstruct, smooth, twirlClockwise, pucker, bloat, pushLeft, freezeMask, thawMask, hand, zoom
+    case forwardWarp, reconstruct, smooth, twirlClockwise, pucker, bloat, pushLeft, freezeMask, thawMask, face, hand, zoom
 
     public var label: String {
         switch self {
@@ -28,6 +28,7 @@ public enum LiquifyTool: String, CaseIterable, Codable, Sendable {
         case .pushLeft: "Push Left Tool"
         case .freezeMask: "Freeze Mask Tool"
         case .thawMask: "Thaw Mask Tool"
+        case .face: "Face Tool"
         case .hand: "Hand Tool"
         case .zoom: "Zoom Tool"
         }
@@ -44,13 +45,14 @@ public enum LiquifyTool: String, CaseIterable, Codable, Sendable {
         case .pushLeft: "o"
         case .freezeMask: "f"
         case .thawMask: "d"
+        case .face: "a"
         case .hand: "h"
         case .zoom: "z"
         }
     }
 
-    /// Tools that paint with the brush (Hand and Zoom don't).
-    public var isBrush: Bool { self != .hand && self != .zoom }
+    /// Tools that paint with the brush (Face, Hand and Zoom don't).
+    public var isBrush: Bool { self != .hand && self != .zoom && self != .face }
 
     /// Tools that keep working while the pointer is held still (their Rate sets how fast).
     public var isContinuous: Bool {
@@ -66,7 +68,7 @@ public enum LiquifyTool: String, CaseIterable, Codable, Sendable {
         let aliases: [String: LiquifyTool] = [
             "forward": .forwardWarp, "warp": .forwardWarp, "forward-warp": .forwardWarp, "twirl": .twirlClockwise,
             "twirl-clockwise": .twirlClockwise, "push": .pushLeft, "push-left": .pushLeft, "freeze": .freezeMask,
-            "thaw": .thawMask, "freeze-mask": .freezeMask, "thaw-mask": .thawMask,
+            "thaw": .thawMask, "freeze-mask": .freezeMask, "thaw-mask": .thawMask, "face-tool": .face,
         ]
         if let a = aliases[k] { return a }
         if k.count == 1, let c = k.first { return allCases.first { $0.key == c } }
@@ -86,9 +88,26 @@ public struct LiquifyBrush: Equatable, Codable, Sendable {
     public var rate: Double = 80
     /// Keep the layer's edges in place.
     public var pinEdges = false
+    /// Stylus Pressure: a tablet pen's pressure scales Pressure (Photoshop's checkbox).
+    public var stylusPressure = false
 
-    public init(size: Double = 100, density: Double = 50, pressure: Double = 100, rate: Double = 80, pinEdges: Bool = false) {
+    public init(size: Double = 100, density: Double = 50, pressure: Double = 100, rate: Double = 80, pinEdges: Bool = false,
+                stylusPressure: Bool = false) {
         self.size = size; self.density = density; self.pressure = pressure; self.rate = rate; self.pinEdges = pinEdges
+        self.stylusPressure = stylusPressure
+    }
+
+    /// Brush Tool Options' ranges (Photoshop's): Size 1…15000 px, Density 0…100, Pressure 1…100, Rate 0…100.
+    public static let sizeRange: ClosedRange<Double> = 1...15000
+    public static let pressureRange: ClosedRange<Double> = 1...100
+
+    /// The brush for one dab with a pen at `pen` (0…1) pressure: Pressure scaled when Stylus
+    /// Pressure is on (a mouse reports 1).
+    public func withPen(_ pen: Double?) -> LiquifyBrush {
+        guard stylusPressure, let pen, pen.isFinite else { return self }
+        var b = self
+        b.pressure = max(1, pressure * min(max(pen, 0), 1))
+        return b
     }
 
     /// 0…1 at `t` = distance / radius: full strength inside the dense core, then a smooth falloff.
@@ -112,6 +131,11 @@ public struct LiquifyMesh: Equatable, Hashable, Sendable {
     public private(set) var offsets: [Float]
     /// 0 (thawed) … 255 (frozen) per node.
     public private(set) var freeze: [UInt8]
+    /// Face-Aware Liquify: the faces found in the layer, with their sliders (mesh px).
+    public var faces: [LiquifyFace] = [] { didSet { if faces != oldValue { updateFaceField() } } }
+    /// The faces' backward map per node (empty when no slider is moved); it sits under the brush
+    /// work (`effectiveOffsets`).
+    public private(set) var faceField: [Float] = []
 
     public static let maxNodes = 256
 
@@ -135,8 +159,38 @@ public struct LiquifyMesh: Equatable, Hashable, Sendable {
     public var cellWidth: Double { width / Double(cols - 1) }
     public var cellHeight: Double { height / Double(rows - 1) }
 
-    /// No node moved.
-    public var isIdentity: Bool { !offsets.contains { $0 != 0 } }
+    /// No node moved (by the brushes or the faces' sliders).
+    public var isIdentity: Bool { !offsets.contains { $0 != 0 } && !faceField.contains { $0 != 0 } }
+    /// The brushes moved no node.
+    public var brushIsIdentity: Bool { !offsets.contains { $0 != 0 } }
+
+    /// The offsets the render uses: the brush work on top of the faces' warp, the faces' part held
+    /// back by the freeze mask. At node q: brush(q) + face(q + brush(q)) — the brushes move the
+    /// face-warped picture, as they move whatever is already there.
+    public var effectiveOffsets: [Float] {
+        guard !faceField.isEmpty else { return offsets }
+        var out = offsets
+        let cw = Float(cellWidth), ch = Float(cellHeight)
+        for j in 0..<rows {
+            for i in 0..<cols {
+                let n = j * cols + i, k = n * 2
+                let bx = offsets[k], by = offsets[k + 1]
+                let f = Self.sample(faceField, cols, rows, Float(i) + bx / cw, Float(j) + by / ch)
+                let thaw = 1 - Float(freeze[n]) / 255
+                out[k] = bx + f.0 * thaw
+                out[k + 1] = by + f.1 * thaw
+            }
+        }
+        return out
+    }
+
+    private mutating func updateFaceField() {
+        faceField = LiquifyFaceWarp.field(faces, cols: cols, rows: rows, cellWidth: cellWidth, cellHeight: cellHeight)
+        if !faceField.contains(where: { $0 != 0 }) { faceField = [] }
+    }
+
+    /// Some face has a slider moved.
+    public var hasFaceEdits: Bool { faces.contains { !$0.settings.isNeutral } }
     /// Some node frozen.
     public var hasFreeze: Bool { freeze.contains { $0 != 0 } }
 
@@ -144,6 +198,7 @@ public struct LiquifyMesh: Equatable, Hashable, Sendable {
     public var maxOffset: Double {
         var m: Float = 0
         var i = 0
+        let offsets = effectiveOffsets
         while i < offsets.count {
             let d = offsets[i] * offsets[i] + offsets[i + 1] * offsets[i + 1]
             if d > m { m = d }
@@ -155,17 +210,41 @@ public struct LiquifyMesh: Equatable, Hashable, Sendable {
     /// Node (i, j)'s position, document px within the mesh.
     public func node(_ i: Int, _ j: Int) -> CGPoint { CGPoint(x: Double(i) * cellWidth, y: Double(j) * cellHeight) }
 
+    /// Node (i, j)'s offset (brushes and faces together).
     public func offset(_ i: Int, _ j: Int) -> CGVector {
         let k = (j * cols + i) * 2
-        return CGVector(dx: Double(offsets[k]), dy: Double(offsets[k + 1]))
+        let n = (j * cols + i)
+        guard !faceField.isEmpty else { return CGVector(dx: Double(offsets[k]), dy: Double(offsets[k + 1])) }
+        let bx = offsets[k], by = offsets[k + 1]
+        let f = Self.sample(faceField, cols, rows, Float(i) + bx / Float(cellWidth), Float(j) + by / Float(cellHeight))
+        let thaw = 1 - Float(freeze[n]) / 255
+        return CGVector(dx: Double(bx + f.0 * thaw), dy: Double(by + f.1 * thaw))
     }
 
     public func frozen(_ i: Int, _ j: Int) -> Double { Double(freeze[j * cols + i]) / 255 }
 
     /// The offset at `p` (document px within the mesh), interpolated; the edge's beyond the mesh.
     public func displacement(at p: CGPoint) -> CGVector {
-        let v = Self.sample(offsets, cols, rows, Float(p.x / cellWidth), Float(p.y / cellHeight))
-        return CGVector(dx: Double(v.0), dy: Double(v.1))
+        let b = Self.sample(offsets, cols, rows, Float(p.x / cellWidth), Float(p.y / cellHeight))
+        guard !faceField.isEmpty else { return CGVector(dx: Double(b.0), dy: Double(b.1)) }
+        let s = CGPoint(x: p.x + Double(b.0), y: p.y + Double(b.1))
+        let f = Self.sample(faceField, cols, rows, Float(s.x / cellWidth), Float(s.y / cellHeight))
+        let thaw = Float(1 - frozen(at: p))
+        return CGVector(dx: Double(b.0 + f.0 * thaw), dy: Double(b.1 + f.1 * thaw))
+    }
+
+    /// Where the content that was at `p` shows now (mesh px): the inverse of `source(of:)`, solved
+    /// by fixed-point iteration (handles and tests; exact enough for gentle distortions).
+    public func destination(of p: CGPoint) -> CGPoint {
+        var q = p
+        for _ in 0..<40 {
+            let d = displacement(at: q)
+            let n = CGPoint(x: p.x - d.dx, y: p.y - d.dy)
+            let e = hypot(n.x - q.x, n.y - q.y)
+            q = CGPoint(x: q.x + (n.x - q.x) * 0.7, y: q.y + (n.y - q.y) * 0.7)
+            if e < 0.01 { break }
+        }
+        return q
     }
 
     /// Where the content shown at `p` comes from (document px within the mesh).
@@ -200,7 +279,9 @@ public struct LiquifyMesh: Equatable, Hashable, Sendable {
     public var summary: String {
         let m = maxOffset
         let moved = isIdentity ? "no distortion" : "up to \(m < 10 ? String(format: "%.1f", m) : String(Int(m.rounded()))) px"
+        let faceEdits = faces.filter { !$0.settings.isNeutral }.count
         return "\(cols)×\(rows) mesh, \(moved)" + (hasFreeze ? ", frozen areas" : "")
+            + (faceEdits > 0 ? ", \(faceEdits) face\(faceEdits == 1 ? "" : "s") reshaped" : "")
     }
 
     // MARK: Brush tools
@@ -277,7 +358,7 @@ public struct LiquifyMesh: Equatable, Hashable, Sendable {
                 }
             }
             return
-        case .hand, .zoom:
+        case .face, .hand, .zoom:
             return
         }
         if brush.pinEdges { pinEdges() }
@@ -351,8 +432,12 @@ public struct LiquifyMesh: Equatable, Hashable, Sendable {
         }
     }
 
-    /// Restore All: every distortion gone, frozen areas too (as in Photoshop).
-    public mutating func restoreAll() { offsets = Array(repeating: 0, count: offsets.count) }
+    /// Restore All: every distortion gone, frozen areas too (as in Photoshop), the faces' sliders
+    /// back to 0.
+    public mutating func restoreAll() {
+        offsets = Array(repeating: 0, count: offsets.count)
+        for i in faces.indices { faces[i].settings.reset() }
+    }
 
     /// Pin Edges: the border nodes back in place.
     public mutating func pinEdges() {
@@ -369,6 +454,56 @@ public struct LiquifyMesh: Equatable, Hashable, Sendable {
     public mutating func thawAll() { freeze = Array(repeating: 0, count: nodeCount) }
     public mutating func invertFreeze() { freeze = freeze.map { 255 - $0 } }
 
+    /// Mask Options with a source (a selection, the layer's transparency or its layer mask) as a
+    /// value per node (0…255): Replace Selection, Add to Selection, Subtract from Selection,
+    /// Intersect with Selection, Invert Selection (inverts the frozen mask where the source is).
+    public mutating func combineFreeze(_ source: [UInt8], _ op: LiquifyMaskOp) {
+        guard source.count == freeze.count else { return }
+        for k in freeze.indices {
+            let f = Int(freeze[k]), s = Int(source[k])
+            let v: Int
+            switch op {
+            case .replace: v = s
+            case .add: v = max(f, s)
+            case .subtract: v = f * (255 - s) / 255
+            case .intersect: v = min(f, s)
+            case .invert: v = (f * (255 - s) + (255 - f) * s) / 255
+            }
+            freeze[k] = UInt8(min(max(v, 0), 255))
+        }
+    }
+
+    /// Replaces the freeze mask outright (Reset, tests).
+    public mutating func setFreeze(_ values: [UInt8]) { if values.count == freeze.count { freeze = values } }
+
+    /// The distortion with the faces' sliders baked into the brush offsets (Save Mesh, Load Last
+    /// Mesh): the faces stay, their sliders back to 0.
+    public func baked() -> LiquifyMesh {
+        var m = self
+        m.offsets = effectiveOffsets
+        for i in m.faces.indices { m.faces[i].settings.reset() }
+        return m
+    }
+
+    /// `other`'s distortion laid onto this mesh's grid and size (Load Mesh: a mesh saved from
+    /// another image is stretched to this layer, as Photoshop does): this mesh's freeze mask and
+    /// faces stay, their sliders back to 0.
+    public func loading(_ other: LiquifyMesh) -> LiquifyMesh {
+        var m = self
+        let src = other.effectiveOffsets
+        let sx = Float(other.width / width), sy = Float(other.height / height)
+        let fx = Float(other.cols - 1) / Float(cols - 1), fy = Float(other.rows - 1) / Float(rows - 1)
+        for j in 0..<rows {
+            for i in 0..<cols {
+                let v = Self.sample(src, other.cols, other.rows, Float(i) * fx, Float(j) * fy)
+                let k = (j * cols + i) * 2
+                m.offsets[k] = v.0 / sx; m.offsets[k + 1] = v.1 / sy
+            }
+        }
+        for i in m.faces.indices { m.faces[i].settings.reset() }
+        return m
+    }
+
     /// Sets one node's offset (tests, the CLI's raw edits).
     public mutating func setOffset(_ i: Int, _ j: Int, _ v: CGVector) {
         let k = (j * cols + i) * 2
@@ -376,10 +511,44 @@ public struct LiquifyMesh: Equatable, Hashable, Sendable {
     }
 }
 
+/// Mask Options' five combine buttons.
+public enum LiquifyMaskOp: String, CaseIterable, Sendable {
+    case replace, add, subtract, intersect, invert
+    public var label: String {
+        switch self {
+        case .replace: "Replace Selection"
+        case .add: "Add to Selection"
+        case .subtract: "Subtract from Selection"
+        case .intersect: "Intersect with Selection"
+        case .invert: "Invert Selection"
+        }
+    }
+    public static func named(_ s: String) -> LiquifyMaskOp? {
+        let k = s.lowercased()
+        return allCases.first { $0.rawValue == k || $0.label.lowercased() == k } ?? (k == "new" ? .replace : nil)
+    }
+}
+
+/// What Mask Options take a mask from (each button's menu).
+public enum LiquifyMaskSource: String, CaseIterable, Sendable {
+    case selection, transparency, layerMask
+    public var label: String {
+        switch self {
+        case .selection: "Selection"
+        case .transparency: "Transparency"
+        case .layerMask: "Layer Mask"
+        }
+    }
+    public static func named(_ s: String) -> LiquifyMaskSource? {
+        let k = s.lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: " ", with: "")
+        return allCases.first { $0.rawValue.lowercased() == k } ?? (k == "alpha" ? .transparency : k == "mask" ? .layerMask : nil)
+    }
+}
+
 // MARK: - Coding: compact (zlib-compressed floats, base64) and lenient
 
 extension LiquifyMesh: Codable {
-    private enum Keys: String, CodingKey { case cols, rows, width, height, offsets, freeze }
+    private enum Keys: String, CodingKey { case cols, rows, width, height, offsets, freeze, faces }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -399,6 +568,8 @@ extension LiquifyMesh: Codable {
         if let s = try? c.decodeIfPresent(String.self, forKey: .freeze), let d = Self.unpack(s), d.count == freeze.count {
             freeze = [UInt8](d)
         }
+        faces = (try? c.decodeIfPresent([LiquifyFace].self, forKey: .faces)) ?? []
+        updateFaceField()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -413,6 +584,7 @@ extension LiquifyMesh: Codable {
             try c.encode(Self.pack(d), forKey: .offsets)
         }
         if hasFreeze { try c.encode(Self.pack(Data(freeze)), forKey: .freeze) }
+        if !faces.isEmpty { try c.encode(faces, forKey: .faces) }
     }
 
     static func pack(_ d: Data) -> String {

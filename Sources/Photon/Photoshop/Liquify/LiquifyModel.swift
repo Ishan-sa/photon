@@ -18,20 +18,47 @@ import PhotonCore
     /// Preview px per document px.
     let k: CGFloat
 
-    var mesh: LiquifyMesh
+    var mesh: LiquifyMesh { didSet { meshRevision &+= 1 } }
+    /// Bumped whenever the mesh changes (caches of the face handles key on it).
+    @ObservationIgnored private(set) var meshRevision = 0
+    /// The mesh as the workspace opened (⌥ Cancel = Reset goes back to it).
+    var initialMesh: LiquifyMesh
     var tool: LiquifyTool = .forwardWarp
     var brush: LiquifyBrush = LiquifyModel.lastBrush { didSet { Self.lastBrush = brush } }
-    /// Brush Reconstruct Options ▸ Reconstruct's amount (%).
+    /// Brush Reconstruct Options ▸ Reconstruct…'s Revert Reconstruction Amount (%).
     var reconstructAmount: Double = 100
+    /// Revert Reconstruction is open: the mesh it started from (its Amount previews live).
+    var revertBase: LiquifyMesh?
+
+    // Face-Aware Liquify
+    /// Select Face: the face the sliders show (index into `mesh.faces`).
+    var selectedFace = 0
+    /// Vision has looked for faces (the Face-Aware controls say "No faces found" until it finds some).
+    var facesSearched = false
+    /// The Face tool's hovered feature handles and the one under the pointer.
+    var faceHover: LiquifyFaceHover?
+    @ObservationIgnored var faceDrag: (handle: LiquifyFaceHandle, start: CGPoint, value: Double)?
+    @ObservationIgnored var geometryCache: [String: LiquifyFaceGeometry] = [:]
+
+    /// Properties' open sections (disclosure triangles), kept with the model so the harness can set them.
+    var openSections: Set<String> = ["brush", "face", "face.eyes", "face.nose", "face.mouth", "face.faceShape", "mesh", "mask", "view", "reconstruct"]
 
     // View options
+    var showGuides = false
+    var showFaceOverlay = true
     var showImage = true
     var showMesh = false { didSet { if showMesh != oldValue { render() } } }
     var meshSize = 1 { didSet { if meshSize != oldValue { render() } } }    // 0 small, 1 medium, 2 large
+    var meshColor: LiquifyOverlayColor = .gray { didSet { if meshColor != oldValue { render() } } }
     var showMask = true
+    var maskColor: LiquifyOverlayColor = .red
     var showBackdrop = false
     var backdropOpacity: Double = 50
-    var backdropInFront = false
+    /// Show Backdrop ▸ Use: nil = All Layers, else one layer.
+    var backdropLayer: UUID? { didSet { if backdropLayer != oldValue { Task { await loadBackdrop() } } } }
+    var backdropMode: LiquifyBackdropMode = .behind
+    /// Show Backdrop ▸ Use's choices: the document's other layers, top first.
+    private(set) var backdropChoices: [(id: UUID, name: String)] = []
     /// Preview off: the layer as it was.
     var preview = true
 
@@ -50,6 +77,9 @@ import PhotonCore
     // Pointer and view
     var hover: CGPoint?
     var spaceHand = false
+    /// ⌃⌥ held (the brush resize drag) and the pen's pressure in the stroke (Stylus Pressure).
+    var ctrlDown = false
+    @ObservationIgnored var penPressure: Double?
     /// ⌥ held: Twirl counter-clockwise, Push right, Pucker ↔ Bloat.
     var altDown = false
     var zoom: CGFloat?                // view points per document px; nil = fit
@@ -74,11 +104,15 @@ import PhotonCore
         canvasSize = CGSize(width: d.canvas.width, height: d.canvas.height)
         meshRect = LiquifyRender.meshRect(of: l, in: d)
         k = min(1, 2400 / max(canvasSize.width, canvasSize.height, 1))
-        if let i = editIndex, l.filters.indices.contains(i), let m = l.filters[i].liquify {
-            mesh = m
+        let m: LiquifyMesh
+        if let i = editIndex, l.filters.indices.contains(i), let f = l.filters[i].liquify {
+            m = f
         } else {
-            mesh = LiquifyRender.newMesh(for: l, in: d)
+            m = LiquifyRender.newMesh(for: l, in: d)
         }
+        mesh = m
+        initialMesh = m
+        backdropChoices = d.allLayers.filter { $0.id != l.id }.reversed().map { ($0.id, $0.name) }
     }
 
     var title: String { "Liquify (\(layerName))" }
@@ -106,6 +140,29 @@ import PhotonCore
         input = orig.map { CIImage(cgImage: $0) }
         loaded = true
         render()
+        await findFaces()
+    }
+
+    /// Show Backdrop ▸ Use: All Layers (the document without this layer) or one layer alone.
+    func loadBackdrop() async {
+        let d = doc.document, renderer = doc.renderer, id = layerID, k = k, only = backdropLayer
+        let rect = CGRect(origin: .zero, size: canvasSize), cs = d.canvas.colorSpace
+        let img = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            let full = CGRect(x: 0, y: 0, width: rect.width * k, height: rect.height * k).integral
+            var shown = d
+            if let only {
+                func has(_ l: DocLayer) -> Bool { l.id == only || l.children.contains(where: has) }
+                func visit(_ l: DocLayer) {
+                    if l.id == only { return }
+                    if has(l) { l.children.forEach(visit) } else { shown.update(l.id) { $0.visible = false } }
+                }
+                d.layers.forEach(visit)
+            } else {
+                shown.update(id) { $0.visible = false }
+            }
+            return renderer.cgImage(renderer.render(shown, scale: k).cropped(to: full), colorSpace: cs)
+        }.value
+        if backdropLayer == only { backdrop = img }
     }
 
     /// The mesh's rectangle in the preview's working space (y up).
@@ -121,11 +178,12 @@ import PhotonCore
         dirty = false
         let m = mesh, f = frame, renderer = doc.renderer, cs = doc.document.canvas.colorSpace
         let every = showMesh ? meshEvery : 0
+        let gridColor = meshColor.cgColor
         Task {
             let (img, grid) = await Task.detached(priority: .userInitiated) { () -> (CGImage?, CGImage?) in
                 let out = LiquifyRender.apply(m, to: input, frame: f, extent: input.extent)
                 var grid: CGImage?
-                if every > 0, let g = Self.gridImage(m, frame: f, extent: input.extent, every: every) {
+                if every > 0, let g = Self.gridImage(m, frame: f, extent: input.extent, every: every, color: gridColor) {
                     let warped = LiquifyRender.apply(m, to: CIImage(cgImage: g), frame: f, extent: input.extent)
                     grid = renderer.cgImage(warped, colorSpace: cs)
                 }
@@ -150,15 +208,16 @@ import PhotonCore
     /// Document px → mesh px.
     func toMesh(_ p: CGPoint) -> CGPoint { LiquifyRender.toMesh(p, mesh, rect: meshRect) }
 
-    /// The brush in mesh px.
+    /// The brush in mesh px (Pressure scaled by the pen with Stylus Pressure on).
     private var meshBrush: LiquifyBrush {
-        var b = brush
+        var b = brush.withPen(penPressure)
         b.size = brush.size * LiquifyRender.meshScale(mesh, rect: meshRect)
         return b
     }
 
-    func strokeBegan(at p: CGPoint, alt: Bool) {
+    func strokeBegan(at p: CGPoint, alt: Bool, pen: Double? = nil) {
         guard tool.isBrush else { return }
+        penPressure = pen
         pushUndo()
         strokeLast = p
         strokeAlt = alt
@@ -174,8 +233,9 @@ import PhotonCore
         }
     }
 
-    func strokeDragged(to p: CGPoint, alt: Bool) {
+    func strokeDragged(to p: CGPoint, alt: Bool, pen: Double? = nil) {
         guard let a = strokeLast, tool.isBrush else { return }
+        if let pen { penPressure = pen }
         strokeAlt = alt
         mesh.stroke(tool, from: toMesh(a), to: toMesh(p), brush: meshBrush, alt: alt)
         strokeLast = p
@@ -186,6 +246,7 @@ import PhotonCore
         ticker?.invalidate()
         ticker = nil
         strokeLast = nil
+        penPressure = nil
     }
 
     /// The tools that keep working while the pointer is held still.
@@ -208,8 +269,8 @@ import PhotonCore
 
     // MARK: Commands
 
-    private func pushUndo() {
-        undoStack.append(mesh)
+    func pushUndo(_ before: LiquifyMesh? = nil) {
+        undoStack.append(before ?? mesh)
         if undoStack.count > 60 { undoStack.removeFirst() }
         redoStack = []
     }
@@ -289,13 +350,14 @@ import PhotonCore
     }
 
     /// The unwarped grid: lines through every `every`th node over `frame` (working space, y up).
-    nonisolated static func gridImage(_ m: LiquifyMesh, frame f: CGRect, extent: CGRect, every: Int) -> CGImage? {
+    nonisolated static func gridImage(_ m: LiquifyMesh, frame f: CGRect, extent: CGRect, every: Int,
+                                      color: CGColor = CGColor(gray: 0.75, alpha: 0.8)) -> CGImage? {
         let w = Int(extent.width), h = Int(extent.height)
         guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.translateBy(x: -extent.minX, y: -extent.minY)
-        ctx.setStrokeColor(CGColor(gray: 0.75, alpha: 0.8))
+        ctx.setStrokeColor(color)
         ctx.setLineWidth(max(1, min(f.width, f.height) / 1400))
         let cw = f.width / CGFloat(m.cols - 1), ch = f.height / CGFloat(m.rows - 1)
         var i = 0
@@ -325,21 +387,22 @@ import PhotonCore
         return p
     }
 
-    @ObservationIgnored private var maskCache: (freeze: [UInt8], image: CGImage?)?
+    @ObservationIgnored private var maskCache: (freeze: [UInt8], color: LiquifyOverlayColor, image: CGImage?)?
 
     /// The freeze mask as a red overlay (one pixel per node), for Show Mask.
     func maskImage() -> CGImage? {
         guard mesh.hasFreeze else { return nil }
-        if let c = maskCache, c.freeze == mesh.freeze { return c.image }
+        if let c = maskCache, c.freeze == mesh.freeze, c.color == maskColor { return c.image }
         let f = mesh.freeze
         var px = [UInt8](repeating: 0, count: f.count * 4)
+        let c = maskColor.rgb
         for (n, v) in f.enumerated() {
-            let a = UInt16(v) * 128 / 255                      // premultiplied red at half opacity
-            px[n * 4] = UInt8(a); px[n * 4 + 3] = UInt8(a)
+            let a = Double(v) * 128 / 255                      // premultiplied, half opacity
+            px[n * 4] = UInt8(a * c.0); px[n * 4 + 1] = UInt8(a * c.1); px[n * 4 + 2] = UInt8(a * c.2); px[n * 4 + 3] = UInt8(a)
         }
         let img = CGContext(data: &px, width: mesh.cols, height: mesh.rows, bitsPerComponent: 8, bytesPerRow: mesh.cols * 4,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
-        maskCache = (f, img)
+        maskCache = (f, maskColor, img)
         return img
     }
 }
