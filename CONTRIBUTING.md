@@ -1,0 +1,120 @@
+# Contributing to Photon
+
+Thanks for helping. This page covers building, testing, checking a change in the app with the test harness, and how commits are written.
+
+## Build
+
+You need macOS 15 or later on Apple silicon and Xcode 26.4 or later (Swift 6.3). There are no dependencies to fetch.
+
+```bash
+swift build --jobs 4          # debug build: Photon, photon-cli, photon-mcp
+scripts/build-app.sh --no-install   # release Photon.app in build/, ad-hoc signed
+```
+
+`--jobs 4` keeps a build from taking the whole machine; drop it if you like.
+
+## Where code goes
+
+- **`Sources/PhotonCore/`**: anything that can be tested without a window. Image maths, the develop pipeline, layers, masks, the document model and renderer, file formats, shortcut tables. Put the logic of a new feature here and test it.
+- **`Sources/Photon/`**: the SwiftUI app. Photos mode is `Lightroom/` and `Library/`; Compose is `Photoshop/`, one folder per area.
+- **`Sources/PhotonAgent/`**: operations for `photon-cli` and `photon-mcp`. A feature that changes a photo, a document or the library should also be reachable here: add a file for it and one registration line, with tests in `Tests/PhotonAgentTests/`.
+
+Photos mode copies Lightroom Classic and Compose copies Photoshop: the same keys, menu places, dialog fields and wording. Look the behaviour up in Adobe's documentation rather than guess, and say in the pull request where Adobe doesn't document something. Don't copy Adobe's assets (cursors, icons, lens profiles, presets).
+
+## Tests
+
+Tests use Swift Testing (`import Testing`, `@Test`, `#expect`).
+
+```bash
+swift test --jobs 4                                  # everything, a few minutes
+swift test --filter LayerStyleRenderTests            # one suite
+swift test --filter 'DocumentRenderTests/cachedRendersMatchFreshOnes'   # one test
+scripts/test-exfat.sh                                # plus a check on a scratch exFAT volume
+PHOTON_TEST_RAW=/path/to/photo.ARW swift test --filter BasicPanelTests  # RAW white-balance tests on a RAW of yours
+PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable                # after changing PSShortcutTable or docs/shortcuts.md
+```
+
+Rules the suite relies on:
+
+- **Never touch the user's things.** No real API keys, no real Keychain service, no files in `~/Library/Application Support/Photon`, no real presets or settings. Core tests that use engines run in their own `EngineScope` (the `.isolatedEngines` trait: in-memory keys, a private `UserDefaults` suite, a fake HTTP server, temporary model folders). Agent tests go through `Sandbox` in `Tests/PhotonAgentTests/Support.swift`, which points everything at temporary folders.
+- **No network.** Cloud engines are tested against `StubProtocol`, a fake server.
+- **Make your own pictures.** Tests draw what they need (`TestImages`, `Sandbox.photo`). A test that needs a real file (a camera RAW) must skip itself when the file isn't there.
+- **Three render-cache tests are timing-sensitive** (`cachedRendersMatchFreshOnes`, `vectorMasksAreDrawnOnceAndOnlyOverTheirBounds`, `styleRendersAreCachedAndOpacityDoesntRedrawThem`): they count renders in a cache other suites also use, so on a busy machine they can fail. Rerun them alone before treating a failure as real.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs `swift build` and `swift test` on GitHub's Apple silicon macOS runner, with the newest Xcode there that has Swift 6.3 or later. It first checks that the runner has a Metal device, because Core Image runs Photon's kernels on the GPU (GitHub's runners have a virtual one).
+
+GitHub sets `CI=true`. A few tests need something a runner doesn't have, so they're disabled when `CI` is set and always run on your Mac:
+
+| Test | Why it's skipped on CI |
+| --- | --- |
+| `CloudEngineTests` (whole suite: OpenAI, Gemini, fal.ai and custom-server requests) | Writes test keys to the login Keychain (under a test service), which a CI runner doesn't have unlocked |
+| `cachedRendersMatchFreshOnes` | Counts renders in a shared cache; flaky under load, and CI runners are small shared VMs |
+| `vectorMasksAreDrawnOnceAndOnlyOverTheirBounds` | The same, for vector-mask draws |
+| `styleRendersAreCachedAndOpacityDoesntRedrawThem` | The same, for layer-style renders |
+| `presenceIsFastEnoughOnAPreview` | A speed budget (1.5 s for a 2560 px Texture/Clarity/Dehaze render) meant for a real Apple GPU; a runner's virtual GPU is far slower |
+
+To gate another test, give it a reason and add it to this table:
+
+```swift
+@Test(.disabled(if: ContinuousIntegration.isRunning, "what the runner lacks"))
+```
+
+Run `CI=true swift test` to see what CI will skip. The exFAT check and the RAW tests skip themselves on CI already (no `IS_EXFAT_DIR`, no RAW file).
+
+## Checking a change in the app: the harness
+
+The app has a test harness: launch flags that open photos or documents, change settings, run commands, press keys, then save a picture of the window and quit. Use it to check a change, or to make screenshots, without the app taking over your screen.
+
+Run it only like this:
+
+```bash
+PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness <flags…> --snapshot out.png --quit
+```
+
+- **`--harness`** hosts the window without taking focus and stops settings and workspaces from being saved.
+- **`PHOTON_WINDOW_SCREEN`** names the display the windows go to (any part of its name). If no connected display matches, every window is invisible and click-through, but still lays out and draws, so snapshots work and nothing appears on your screen. The project's own runs use `LG`. If you have an LG display connected, pick a name that matches none of yours, e.g. `PHOTON_WINDOW_SCREEN=offscreen`.
+- **`PHOTON_HARNESS_SIZE`** is the window size in points. Keep `1500x950` so snapshots compare.
+- **`--snapshot out.png`** saves the window as it is at the end of the run; **`--quit`** exits when done. Always pass `--quit`.
+
+Don't launch the app any other way to check a change, and don't use screen-control tools to click through it. If a feature can't be reached by the existing flags, add flags for it: the flow is `Debug.run` in `Sources/Photon/PhotonApp.swift`, Photos-mode flags (`--lr-…`) are in `Sources/Photon/Library/LibraryHarness.swift`, and Compose flags (`--ps-…`, `--doc`, `--new-doc`) are in `Sources/Photon/Photoshop/PSHarness.swift` and its extensions. Add a `PSHarness` extension for a new Compose area, with its flags listed at the top, and one call in `PSHarness.run`.
+
+Examples:
+
+```bash
+# Photos: Develop with some settings, in the Before / After split
+PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness -beforeAfterSplit YES \
+  --mode lightroom --open ~/scratch/photos --select a.jpg --set exposure=0.3 --set shadows=35 \
+  --layout beforeAfter --snapshot out.png --quit
+
+# Photos: Library grid, rate the selection, then real key presses
+PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness \
+  --mode lightroom --open ~/scratch/photos --lr-select a.jpg,b.jpg --lr-rate 4 --lr-keys "g cmd+=" \
+  --snapshot out.png --quit
+
+# Compose: open a document and select a layer
+PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness \
+  --mode photoshop --open ~/scratch/photos --doc ~/scratch/poster.photon --ps-select-layer "Curves 1" \
+  --snapshot out.png --quit
+```
+
+`--open <folder>` is always needed (it starts the flow); the harness writes sidecars next to the photos it opens, so point it at **copies** in a scratch folder, never at your originals. `photon-cli doc …` is the quickest way to build a test document (see the README).
+
+Look at every snapshot you rely on: a passing run only means nothing crashed.
+
+## Commits and pull requests
+
+- **Small commits**, each building and passing tests. One change per commit.
+- **Plain messages** that say what changed for someone using Photon, starting with the area, in the present tense:
+  - `Free Transform: the right-click menu has Split Warp and Puppet Warp`
+  - `Shortcut table and docs: V cycles Move / Artboard`
+  - `Tests: the Presence speed budget is skipped on CI`
+- **No trailers.** No `Co-Authored-By` or generated-by lines in commit messages.
+- **Keep shared files merge-friendly.** `PSTool.swift`, `PSShortcutTable.swift`, `PSCursorArt.swift`, `CanvasTools.swift`, `docs/shortcuts.md`, the menu files and `LightroomShortcuts.swift` are edited by many changes: add to them in small, separate hunks rather than reorganising them.
+- **Docs move with the code.** A new key goes in `docs/shortcuts.md` (then regenerate the audit), a new CLI command or MCP tool in the README's tables.
+- Before opening a pull request: `swift build` and `swift test` pass, the README and docs match, and harness snapshots of anything visible are attached or described.
+
+## Releases
+
+`scripts/release.sh` builds, signs with a Developer ID (hardened runtime), notarizes and staples. It needs `PHOTON_SIGN_IDENTITY` and `PHOTON_NOTARY_PROFILE`; run it without them to see what to set up. Only maintainers with the Developer ID can make a release.
