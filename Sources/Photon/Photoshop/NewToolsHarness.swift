@@ -17,6 +17,7 @@ import PhotonCore
 //   --ps-pixel-size n  --ps-pixel-hardness n  --ps-pixel-strength n  --ps-pixel-mode <mode>  --ps-pixel-sample-all  --ps-pixel-finger  --ps-pixel-protect on|off
 //   --ps-mixer wet,load,mix,flow (%)  --ps-mixer-load x,y (⌥-click)  --ps-mixer-solid  --ps-mixer-clean
 //   --ps-mixer-keep (don't load / clean after each stroke)  --ps-pixel-live tool,x1,y1,x2,y2 (left mid-drag: the preview)
+//   --ps-mixer-preset "Very Wet, Heavy Mix" (any case/punctuation)  --ps-mixer-no-load  --ps-mixer-no-clean
 extension PSHarness {
     static func newTools(_ a: [String], session: DocumentSession) async {
         NewToolOptions.install()
@@ -89,6 +90,13 @@ extension PSHarness {
             let n = v.split(separator: ",").compactMap { Double($0) }
             if n.count == 4 { s.mixer = PixelBrush.Mixer(wet: n[0] / 100, load: n[1] / 100, mix: n[2] / 100, flow: n[3] / 100) }
         }
+        if let v = value(a, "--ps-mixer-preset") {
+            if let p = PixelBrush.MixerPreset.parse(v) { s.choose(p) } else { print("ps-mixer-preset: unknown", v) }
+            print("ps-mixer-preset:", s.preset?.label ?? "Custom", String(format: "wet %.0f load %.0f mix %.0f flow %.0f",
+                                                                     s.mixer.wet * 100, s.mixer.load * 100, s.mixer.mix * 100, s.mixer.flow * 100))
+        }
+        if a.contains("--ps-mixer-no-load") { s.loadAfterStroke = false }
+        if a.contains("--ps-mixer-no-clean") { s.cleanAfterStroke = false }
         if a.contains("--ps-mixer-solid") { s.loadSolidColorsOnly = true }
         if a.contains("--ps-mixer-keep") { s.loadAfterStroke = false; s.cleanAfterStroke = false }
         if a.contains("--ps-mixer-clean") { s.clean() }
@@ -134,7 +142,8 @@ extension PSHarness {
             }
             if release { session.tool = saved }
             print("ps-pixel:", v, "history:", doc.historyLabels.suffix(2), "active:", doc.activeLayer?.name ?? "-", "alert:", session.alert ?? "-",
-                  "load:", String(format: "%.2f", s.load.amount), "pickup:", s.load.pickup != nil)
+                  "load:", String(format: "%.2f", s.load.amount), "pickup:", s.load.pickup != nil, "reservoir:", s.load.reservoir != nil,
+                  "preset:", s.preset?.label ?? "Custom")
         }
         for v in values(a, "--ps-pixel") { stroke(v, release: true) }
         probe("after")

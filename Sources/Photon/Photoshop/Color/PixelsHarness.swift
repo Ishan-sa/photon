@@ -55,6 +55,7 @@ extension PSHarness {
         await transformSelection()
         await fade()
         bitDepth()
+        pixelBrushes()
         print("ps-pixels-suite: \(passed) passed, \(failed) failed")
     }
 
