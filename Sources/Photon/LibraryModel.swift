@@ -130,6 +130,8 @@ final class LibraryModel {
     var keywordSheet: KeywordSheetKind?
     var settingsSheet: SettingsSheetKind?
     var presetSheet = false
+    /// Photo ▸ Enhance… (⌃⌥I): its dialog while it's open.
+    var enhance: EnhanceSession?
     /// The groups ⇧⌘C copied (nil: everything ⌘C copies).
     var clipboardGroups: Set<PresetGroup>?
     /// Each photo's EXIF for the info overlay, read once.

@@ -305,6 +305,9 @@ private struct LibrarySheets: ViewModifier {
             .sheet(item: $model.keywordSheet) { KeywordSheet(model: model, kind: $0) }
             .sheet(item: $model.settingsSheet) { SettingsGroupsSheet(model: model, kind: $0) }
             .sheet(isPresented: $model.presetSheet) { NewPresetSheet(model: model, library: PresetLibrary.shared) }
+            .sheet(isPresented: Binding(get: { model.enhance != nil }, set: { if !$0, model.enhance?.running != true { model.enhance = nil } })) {
+                if let s = model.enhance { EnhanceSheet(model: model, session: s) }
+            }
             .sheet(isPresented: Binding(get: { model.peopleSheetLayer != nil }, set: { if !$0 { model.peopleSheetLayer = nil } })) {
                 if let id = model.peopleSheetLayer { PeopleMaskSheet(model: model, layerID: id) }
             }

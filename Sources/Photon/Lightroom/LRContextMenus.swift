@@ -93,6 +93,7 @@ enum LRContextMenu {
                 .action("Edit in Compose  (⌘E)") { p(); m.whenSourceReady { DocumentSession.shared.editInPhotoshop(from: m) } },
                 .action("Edit in Other Application…  (⌥⌘E)") { p(); m.editInOtherApplication() },
             ]),
+            .action("Enhance…  (⌃⌥I)") { p(); m.openEnhance() },
             .divider,
         ]
         items += ratingFlagLabel(m, prepare: p)
