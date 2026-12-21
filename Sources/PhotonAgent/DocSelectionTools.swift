@@ -78,15 +78,17 @@ enum DocSelectionTools {
 
     static func list(_ d: DocOperations.Doc) -> JSON {
         .array(d.doc.savedSelections.map { s in
-            .object(SelectionSpec.describe(s.mask, in: d).merging(["name": .string(s.name), "id": .string(s.id.uuidString)]) { a, _ in a })
+            .object(SelectionSpec.describe(s.mask, in: d).merging(["name": .string(s.name)]) { a, _ in a })
         })
     }
 
     static func run(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
         let action = (try a.optString("action") ?? "list").lowercased().replacingOccurrences(of: "_", with: "-")
+        // each one's bounds in the list; after a change their names are enough
         func answer(_ o: [String: JSON]) -> ToolOutput {
-            ToolOutput(.object(o.merging(["doc": .string(d.url.path), "canvas": DocOperations.canvasJSON(d.doc.canvas), "savedSelections": list(d)]) { x, _ in x }))
+            ToolOutput(.object(o.merging(["doc": .string(d.url.path), "canvas": DocOperations.canvasJSON(d.doc.canvas),
+                                          "savedSelections": o.isEmpty ? list(d) : .array(d.doc.savedSelections.map { .string($0.name) })]) { x, _ in x }))
         }
         func existing(_ name: String) throws -> NamedSelection {
             guard let s = SelectionSpec.named(name, in: d.doc) else {

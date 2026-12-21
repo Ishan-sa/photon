@@ -173,12 +173,12 @@ enum DocTools {
                 "out": prop("string", "Also save the image to this path."),
              ], required: ["doc"], positionals: ["doc"], aliases: [:], run: DocOperations.render),
         Tool(name: "photon_doc_export", command: "doc export",
-             summary: "Exports the flattened document at full size (or a long edge) like File ▸ Export: JPEG and HEIC on white, PNG and TIFF keep transparency. Default: <document>.jpg beside the document.",
+             summary: "Exports the flattened document like File ▸ Export As: at full size unless a size is given, in sRGB (or displayP3); JPEG and HEIC on white, PNG and TIFF keep transparency. Default: <document>.jpg beside the document. A file already there is kept and the new one numbered, unless existing is replace. Returns the path written.",
              properties: [
                 "doc": doc, "out": prop("string", "Output file (its extension picks the format unless `format` is given)."),
                 "format": prop("string", "jpeg (default), png, tiff or heic."), "quality": prop("integer", "1–100 (default 90)."),
                 "size": prop("integer", "Long edge, px (default: full size)."),
-             ], required: ["doc"], positionals: ["doc"], aliases: [:], run: DocOperations.export),
+             ].merging(ExportArguments.common) { x, _ in x }, required: ["doc"], positionals: ["doc"], aliases: ["long-edge": "size"], run: DocOperations.export),
     ]
 
     /// Command-line spellings of arrange and canvas actions (not listed in MCP: photon_doc_arrange

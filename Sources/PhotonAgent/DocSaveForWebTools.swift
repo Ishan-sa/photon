@@ -20,6 +20,7 @@ enum DocSaveForWebTools {
              properties: [
                 "doc": DocTools.doc,
                 "out": prop("string", "A file (no slices), or the folder the images folder goes in (slices). Not needed with dry_run or store."),
+                "existing": ExportArguments.existingProp,
                 "preset": prop("string", "A Save for Web preset by name (the other options change it)."),
                 "format": prop("string", "gif, jpg, png8 or png24.", ["enum": ["gif", "jpg", "jpeg", "png8", "png24"]]),
                 "quality": prop("number", "JPEG quality 0–100 (Low 10, Medium 30, High 60, Very High 80, Maximum 100)."),
@@ -173,8 +174,11 @@ enum DocSaveForWebTools {
                     if url.pathExtension.isEmpty { url = url.appendingPathComponent(docName).appendingPathExtension(base.format.fileExtension) }
                     try SafeFiles.checkOutput(url, madeFrom: d.doc.sourceFiles)
                     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try out.data.write(to: url, options: .atomic)
-                    path = url.path
+                    guard let to = ExportArguments.place(url, try ExportArguments.existing(a)) else {
+                        return ToolOutput(["doc": .string(d.url.path), "skipped": true, "path": .string(url.path), "note": "A file with this name is already there, so nothing was saved."])
+                    }
+                    try out.data.write(to: to, options: .atomic)
+                    path = to.path
                 }
                 return ToolOutput(["doc": .string(d.url.path), "files": [entry(out, path: path, name: docName)],
                                    "bytes": .number(Double(out.bytes)), "download": .string(speed.annotation(out.bytes))])
@@ -188,7 +192,7 @@ enum DocSaveForWebTools {
             var folder: URL?
             if !dry {
                 let f = Operations.path(try a.string("out")).appendingPathComponent("images", isDirectory: true)
-                urls = try WebExport.write(files, to: f)
+                urls = try ExportArguments.deliver(try ExportArguments.existing(a), to: f, madeFrom: d.doc.sourceFiles) { try WebExport.write(files, to: $0) }.files
                 folder = f
             }
             let total = files.reduce(0) { $0 + $1.output.bytes }

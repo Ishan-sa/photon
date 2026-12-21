@@ -441,11 +441,7 @@ extension LibraryModel {
     func straighten(alongViewLine a: CGPoint, _ b: CGPoint) {
         let dx = b.x - a.x, dy = b.y - a.y
         guard hypot(dx, dy) > 8 else { return }
-        var deg = atan2(dy, dx) * 180 / .pi                // view y points down
-        // the nearest of 0°, ±90°, 180°
-        while deg > 45 { deg -= 90 }
-        while deg < -45 { deg += 90 }
-        change(label: "Straighten") { $0.transform.rotate = max(-45, min(45, $0.transform.rotate - deg)) }
+        change(label: "Straighten") { $0.transform.rotate = AutoStraighten.rotation(leveling: a, b, from: $0.transform.rotate) }
     }
 
     func cycleCropGuide() {

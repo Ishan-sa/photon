@@ -313,13 +313,19 @@ public enum TypeConvert {
     /// The text's outlines on the canvas (canvas px).
     public static func outline(_ t: TextContent, ppi: Double) -> VectorPath {
         let lay = TypeLayout(t, ppi: ppi)
-        return lay.outline().applying(t.transform.affine(content: lay.size))
+        return bent(lay, t).applying(t.transform.affine(content: lay.size))
+    }
+
+    /// The letters' outlines in content px, through Warp Text when the text has it.
+    private static func bent(_ lay: TypeLayout, _ t: TextContent) -> VectorPath {
+        guard let p = LayerContent.text(t).placement, p.isWarped else { return lay.outline() }
+        return lay.outline().mapped { p.warped($0, content: lay.size) }
     }
 
     /// Convert to Shape: the outlines as a shape filled with the text's colour. Nil when the text draws nothing.
     public static func shape(_ t: TextContent, ppi: Double) -> ShapeContent? {
         let lay = TypeLayout(t, ppi: ppi)
-        let local = lay.outline()
+        let local = bent(lay, t)
         guard !local.isEmpty else { return nil }
         let b = local.bounds
         let path = local.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))

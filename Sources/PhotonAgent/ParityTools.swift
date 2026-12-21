@@ -8,4 +8,5 @@ enum ParityTools {
         + DocRetouchTools.all                            // healing, clone, remove, red eye; dodge, burn, sponge
         + DocTypeTools.all                               // the Type menu
         + DocCopyTools.all                               // Copy / Paste / Paste Into, Save As
+        + PhotoParityTools.all                           // Photos: sync, crop, straighten, heal, layer order, Trash…
 }

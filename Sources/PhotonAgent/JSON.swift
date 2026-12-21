@@ -179,6 +179,8 @@ public struct Arguments: Sendable {
         guard let v = raw[k], !v.isNull else { return nil }
         if let s = v.string { return s }
         if let n = v.number { return n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n) }
+        // [200, 200, 260, 200] where “200,200,260,200” is expected
+        if let a = v.array, !a.isEmpty, a.allSatisfy({ $0.number != nil }) { return a.compactMap(\.number).map { $0 == $0.rounded() && abs($0) < 1e15 ? String(Int($0)) : String($0) }.joined(separator: ",") }
         throw AgentError.badArgument("“\(k)” must be a string.")
     }
     public func optDouble(_ k: String) throws -> Double? {

@@ -159,12 +159,13 @@ enum DocAreaTools {
         case "trim":
             let t = try a.string("trim").lowercased()
             guard let basis: TrimBasis = ["transparent": .transparent, "color": .topLeftColor, "colour": .topLeftColor][t] else { throw AgentError.badArgument("“trim” is transparent or color.") }
-            guard let r = DocumentOps.trimRect(d.doc, renderer: DocumentRenderer(package: d.package), basis: basis) else { throw AgentError.badArgument("Nothing to trim: the document is empty, or all one colour.") }
+            guard let r = DocumentOps.trimRect(d.doc, renderer: DocumentRenderer(package: d.package), basis: basis) else {
+                return try DocOperations.result(d, ["changed": false, "note": .string(basis == .transparent ? "No empty edges to trim: the picture reaches every side, or there's nothing on the canvas." : "No edges the colour of the top-left pixel to trim.")])
+            }
             o["cropped"] = DocOperations.rect(r)
-            if r == d.doc.canvasRect { o["note"] = "There were no edges to trim: nothing changed."; return try DocOperations.result(d, o) }
             d.doc = DocumentOps.crop(d.doc, to: r)
         default:
-            guard let remap = DocumentOps.revealAllRemap(d.doc) else { return try DocOperations.result(d, ["note": "Every layer is inside the canvas already: nothing changed."]) }
+            guard let remap = DocumentOps.revealAllRemap(d.doc) else { return try DocOperations.result(d, ["changed": false, "note": "Every layer is inside the canvas already."]) }
             d.doc = remap.apply(to: d.doc)
         }
         try DocOperations.save(d)

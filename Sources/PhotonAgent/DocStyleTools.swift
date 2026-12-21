@@ -28,7 +28,7 @@ enum DocStyleTools {
                 "effect": prop("string", "copy-to/move-to: only this effect (a kind or its number in list)."),
                 "set": prop(["array", "object", "string"], "key=value strings, or an object {key: value}.", ["items": ["type": "string"]]),
                 "global_angle": prop("number", "The document's Global Light angle, degrees."),
-                "global_altitude": prop("number", "The document's Global Light altitude, degrees."),
+                "global_altitude": prop("number", "The document's Global Light altitude, 0–90 degrees."),
              ], required: ["doc", "layer"], positionals: ["doc", "layer", "action", "kind", "set"], aliases: [:], run: run),
     ]
 
@@ -108,8 +108,8 @@ enum DocStyleTools {
         default:
             throw AgentError.badArgument("“\(action)”: say list, add, set, remove, clear, copy-to or move-to.")
         }
-        if let ang = try a.optDouble("global_angle") { d.doc.globalLightAngle = ang; changed = true }
-        if let alt = try a.optDouble("global_altitude") { d.doc.globalLightAltitude = min(max(alt, 0), 90); changed = true }
+        if let ang = try a.optDouble("global_angle") { try Operations.checkRange("global_angle", ang, -360...360); d.doc.globalLightAngle = ang; changed = true }
+        if let alt = try a.optDouble("global_altitude") { try Operations.checkRange("global_altitude", alt, 0...90); d.doc.globalLightAltitude = alt; changed = true }
         if changed {
             d.doc.update(l.id) { $0.styles = styles; $0.blendIf = blendIf }
             try DocOperations.save(d)

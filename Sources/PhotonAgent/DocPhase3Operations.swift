@@ -330,6 +330,7 @@ extension DocOperations {
         let c = try a.optString("color").map(color) ?? .black
         let bg = try a.optString("background").map(color) ?? .white
         let space = DocumentMaskSpace(layer: l, in: d.doc, linked: true)
+        if let s = try a.optDouble("spacing") { try Operations.checkRange("spacing", s, 0.01...1000) }
         var o: [String: JSON] = [:]
         var notes: [String] = []
         func unit(_ k: String, _ def: Double) throws -> Double {

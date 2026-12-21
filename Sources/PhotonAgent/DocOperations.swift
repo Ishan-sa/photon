@@ -330,6 +330,7 @@ public enum DocOperations {
     static func addLayer(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
         // with --shape, --fill is the shape's own fill
+        for k in ["paint", "group"] { _ = try a.bool(k) }         // true or false, not some other word
         let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape", "pattern", "gradient"]
             .filter { a.has($0) && (a.raw[$0]?.bool != false) && !($0 == "fill" && a.has("shape")) }
         guard kinds.count == 1 else {
@@ -878,11 +879,14 @@ public enum DocOperations {
     static func path(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
         let action = (try a.optString("action") ?? "list").lowercased()
+        // a path's outline can run to thousands of points: short ones, or the one asked for by name
+        let asked = (try a.optString("name") ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         func describe(_ name: String, _ p: VectorPath, work: Bool = false) -> JSON {
             var o: [String: JSON] = ["name": .string(name), "bounds": rect(p.bounds),
                                      "subpaths": .number(Double(p.subpaths.count)),
-                                     "points": .number(Double(p.subpaths.map(\.nodes.count).reduce(0, +))),
-                                     "svg": .string(PathSpec.svgData(p))]
+                                     "points": .number(Double(p.subpaths.map(\.nodes.count).reduce(0, +)))]
+            let svg = PathSpec.svgData(p)
+            if svg.count <= 600 || (action == "list" && (name.lowercased() == asked || (work && asked == "work"))) { o["svg"] = .string(svg) }
             if work { o["work"] = true }
             return .object(o)
         }
@@ -895,7 +899,7 @@ public enum DocOperations {
         switch action {
         case "list", "info":
             return ToolOutput(["doc": .string(d.url.path), "paths": list(), "canvas": canvasJSON(d.doc.canvas),
-                               "note": "Paths are canvas px, top-left origin. svg is the path as SVG path data."])
+                               "note": "Paths are canvas px, top-left origin. svg is the path as SVG path data; a long one shows when you name it (list <name>)."])
         case "add", "set", "save":
             let name = try a.string("name").trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty else { throw AgentError.badArgument("Name the path.") }
@@ -1206,24 +1210,28 @@ public enum DocOperations {
         let (data, w, h) = try encode(d, size: try a.optInt("size") ?? 1024, format: fmt, quality: try a.optInt("quality") ?? 85)
         var o: [String: JSON] = ["doc": .string(d.url.path), "width": .number(Double(w)), "height": .number(Double(h)),
                                  "bytes": .number(Double(data.count)), "canvas": canvasJSON(d.doc.canvas), "stack": stack(d.doc)]
-        if let out { try write(data, to: out, madeFrom: d.doc.sourceFiles); o["path"] = .string(out.path) }
+        if let out { try ExportArguments.checkPreview(out, madeFrom: d.doc.sourceFiles); try write(data, to: out, madeFrom: d.doc.sourceFiles); o["path"] = .string(out.path) }
         return ToolOutput(.object(o), image: data, mimeType: mimeTypes[fmt.rawValue])
     }
 
     static func export(_ a: Arguments) throws -> ToolOutput {
         let d = try open(a)
-        var out = try a.optString("out").map(Operations.path)
-        let fmt = try format(a, out: out, default: .jpeg)
-        if out == nil {
-            let dir = d.url.deletingLastPathComponent(), base = d.url.deletingPathExtension().lastPathComponent
-            var u = dir.appendingPathComponent("\(base).\(fmt.fileExtension)")
-            var n = 2
-            while FileManager.default.fileExists(atPath: u.path) { u = dir.appendingPathComponent("\(base)-\(n).\(fmt.fileExtension)"); n += 1 }
-            out = u
+        let out = try a.optString("out").map(Operations.path)
+        var o = ExportOptions()
+        o.format = try format(a, out: out, default: .jpeg)
+        try ExportArguments.apply(a, longEdge: "size", to: &o)
+        let wanted = out ?? d.url.deletingPathExtension().appendingPathExtension(o.format.fileExtension)
+        let existing = try ExportArguments.existing(a)
+        try SafeFiles.checkOutput(wanted, madeFrom: d.doc.sourceFiles)      // naming an original is a mistake, not a name to number
+        guard let url = ExportArguments.place(wanted, existing) else {
+            return ToolOutput(["doc": .string(d.url.path), "skipped": true, "path": .string(wanted.path), "note": "A file with this name is already there, so nothing was exported."])
         }
-        let (data, w, h) = try encode(d, size: try a.optInt("size"), format: fmt, quality: try a.optInt("quality") ?? 90)
-        try write(data, to: out!, madeFrom: d.doc.sourceFiles)
-        return ToolOutput(["doc": .string(d.url.path), "path": .string(out!.path), "format": .string(fmt.rawValue),
-                           "width": .number(Double(w)), "height": .number(Double(h)), "bytes": .number(Double(data.count))])
+        let data: Data, size: CGSize
+        do { (data, size) = try DocExporter.encoded(d.doc, renderer: DocumentRenderer(package: d.package), options: o) } catch { throw AgentError.badArgument(error.localizedDescription) }
+        try write(data, to: url, madeFrom: d.doc.sourceFiles)
+        var r: [String: JSON] = ["doc": .string(d.url.path), "path": .string(url.path), "format": .string(o.format.rawValue), "colorProfile": .string(o.colorProfile.rawValue),
+                                 "width": .number(Double(size.width)), "height": .number(Double(size.height)), "bytes": .number(Double(data.count))]
+        if url != wanted { r["note"] = .string("\(wanted.lastPathComponent) was already there and is kept; this export is \(url.lastPathComponent).") }
+        return ToolOutput(.object(r))
     }
 }

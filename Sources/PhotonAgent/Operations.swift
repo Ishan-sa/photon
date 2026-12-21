@@ -267,7 +267,7 @@ public enum Operations {
     ]
 
     static let transformRanges: [String: ClosedRange<Double>] = [
-        "vertical": -100...100, "horizontal": -100...100, "rotate": -10...10, "aspect": -50...50,
+        "vertical": -100...100, "horizontal": -100...100, "rotate": -45...45, "aspect": -50...50,
         "scale": 50...150, "offsetX": -30...30, "offsetY": -30...30,
     ]
 
@@ -381,7 +381,8 @@ public enum Operations {
         else if try a.bool("invert_mask") { var m = Mask(); m.invert = true; layer.mask = m }
         if let o = try a.optDouble("opacity") { layer.opacity = o }
         if let b = try blend(a) { layer.blend = b }
-        let at = try a.optInt("index").map { min(max($0, 0), e.layers.count) } ?? e.layers.count
+        let at = try a.optInt("index") ?? e.layers.count
+        guard (0...e.layers.count).contains(at) else { throw AgentError.badArgument("“index” is 0 (the bottom) to \(e.layers.count) (the top).") }
         e.layers.insert(layer, at: at)
         try validate(e)
         let engine = try SubjectTools.choice(a, "subject_engine")
@@ -458,7 +459,7 @@ public enum Operations {
             let menu = WhiteBalanceMode.menu(isRAW: isRAW)
             guard let mode = WhiteBalanceMode(rawValue: name), mode != .custom, menu.contains(mode) else {
                 let offered = menu.filter { $0 != .custom }.map(\.rawValue).joined(separator: ", ")
-                throw AgentError.badArgument("“mode” on this photo is one of \(offered)\(isRAW ? "" : " (light sources need a RAW)"), or give a point. Set a custom Kelvin with set_settings kelvin=….")
+                throw AgentError.badArgument("“mode” on this photo is one of \(offered)\(isRAW ? "" : " (light sources need a RAW)"), or give a point. Set your own with set_settings \(isRAW ? "kelvin and kelvinTint" : "temperature and tint").")
             }
             switch mode {
             case .asShot: e.light.resetWhiteBalance()
@@ -679,7 +680,7 @@ public enum Operations {
             guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f) else { throw AgentError.badArgument("“format” is jpeg, png, heic or tiff.") }
             return v
         } ?? .jpeg
-        let quality = try a.optInt("quality") ?? 85
+        let quality = try ExportArguments.quality(a, 85)
         var proof = try proofSettings(a)
         proof?.gamutWarning = try a.bool("gamut_warning")
         let (cg, histogram, gamut) = try previewWithHistogram(ref, view: view, longEdge: longEdge, proof: proof)
@@ -690,7 +691,7 @@ public enum Operations {
         if let proof, let gamut { o["softProof"] = proofJSON(proof, gamut) }
         if let out = try a.optString("out") {
             let url = path(out)
-            try SafeFiles.checkOutput(url, madeFrom: [ref.master, ref.item.companion].compactMap { $0 })
+            try ExportArguments.checkPreview(url, madeFrom: [ref.master, ref.item.companion].compactMap { $0 })
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
             o["path"] = .string(url.path)
@@ -721,11 +722,13 @@ public enum Operations {
             guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f) else { throw AgentError.badArgument("“format” is jpeg, heic, png or tiff.") }
             o.format = v
         }
-        if let q = try a.optInt("quality") { o.quality = min(max(q, 1), 100) }
-        if let v = try a.optInt("long_edge") { o.resize = .longEdge; o.resizeValue = v }
-        if let v = try a.optInt("max_kb") { o.maxKB = v }
-        if let v = try a.optString("watermark") { o.watermark = WatermarkStyle(imagePath: path(v).path) }
-        if let v = try a.optString("suffix") { o.suffix = v }
+        try ExportArguments.apply(a, longEdge: "long_edge", to: &o)
+        o.watermark = try ExportArguments.watermark(a)
+        let existing = try ExportArguments.existing(a)
+        if let v = try a.optString("suffix") {
+            guard !v.contains("/"), !v.contains(":") else { throw AgentError.badArgument("“suffix” is added to file names, so it can't have / or : in it. Use out for the folder.") }
+            o.suffix = v
+        }
         o.stripLocation = try a.bool("strip_location")
         let dest = try a.optString("out").map(path) ?? ExportNaming.defaultFolder(for: folder)
 
@@ -738,11 +741,6 @@ public enum Operations {
             }
         }
         let progress = exportProgress ?? { _, _ in }
-        var existing = Exporter.Existing.rename
-        if let e = try a.optString("existing") {
-            guard let v = Exporter.Existing(rawValue: e) else { throw AgentError.badArgument("“existing” is rename, replace or skip.") }
-            existing = v
-        }
         let results = try await Exporter(options: o).run(jobs, to: dest, existing: existing, progress: progress) + unread
         let list = results.map { r -> JSON in
             var j: [String: JSON] = ["name": .string(r.name)]
