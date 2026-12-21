@@ -36,13 +36,14 @@ struct Filmstrip: View {
     private var stackPositions: [URL: (index: Int, count: Int)] { model.catalog.stackPositions(model.items) }
 
     private var strip: some View {
-        ScrollViewReader { proxy in
+        let stacks = stackPositions          // once per update, not once per thumbnail
+        return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: true) {
                 LazyHStack(spacing: 6) {
                     // documents made in Photoshop mode sit beside their photo (only theirs when single photos were opened)
                     ForEach(entries) { entry in
                         switch entry {
-                        case .photo(let item): photo(item)
+                        case .photo(let item): photo(item, stack: stacks[item.id])
                         case .document(let d): document(d)
                         }
                     }
@@ -61,12 +62,13 @@ struct Filmstrip: View {
         .onChange(of: folders) { _, f in docs.track(f) }
     }
 
-    private func photo(_ item: PhotoItem) -> some View {
+    private func photo(_ item: PhotoItem, stack: (index: Int, count: Int)?) -> some View {
         Thumb(item: item, image: model.thumbnails[item.id], isCurrent: item.id == model.currentID && docs.selected == nil,
               isSelected: model.selection.contains(item.id), isEdited: model.isEdited(item.id),
               metadata: model.metadata(item.id), size: thumbSize, showsName: showsNames,
-              stack: stackPositions[item.id])
+              stack: stack)
             .id(item.id)
+            .onAppear { model.noteThumbnailShown(item) }      // drawn thumbnails are capped (LibraryModel)
             .draggable(item.id)          // drop on the Reference View pane, or on another photo to reorder
             .dropDestination(for: URL.self) { urls, _ in
                 guard let u = urls.first else { return false }
