@@ -13,7 +13,7 @@ enum SelectionSpec {
     static let help = """
     all | rect:x,y,w,h | ellipse:x,y,w,h | polygon:x1,y1,x2,y2,… | svg:<path data> | path:<saved path> | row:y | column:x | saved:<saved selection> \
     | layer:<layer> (its pixels; ⌘-click) | mask:<layer> | vector-mask:<layer> | subject | sky | background | object:x,y,w,h | wand:x,y[,tolerance] (Magic Wand) \
-    | quick:x1,y1,x2,y2,…[;brush size] (Quick Selection stroke) | color:#rrggbb[,#rrggbb…][;fuzziness] (Color Range) \
+    | quick:x1,y1,x2,y2,…[;brush size] (Quick Selection stroke) | brush:x1,y1,x2,y2,…;size[;hardness] (painted, as in Quick Mask) | color:#rrggbb[,#rrggbb…][;fuzziness] (Color Range) \
     | highlights | midtones | shadows | skin-tones. Prefix - subtracts, & intersects, none adds
     """
 
@@ -140,6 +140,13 @@ enum SelectionSpec {
             let brush = p.count > 1 ? try numbers(p[1], "brush size").first ?? 60 : 60
             guard brush > 0, brush <= 5000 else { throw AgentError.badArgument("“\(raw)”: the brush size is 1…5000 px.") }
             return try frozen(SmartSelectionEngine.quick(source(SmartSelectionEngine.quickEdge), points: try points(p.first ?? ""), radius: max(1, brush / 2), canvas: d.doc.canvas))
+        case "brush", "paint":
+            let p = rest.split(separator: ";").map(String.init)
+            let size = p.count > 1 ? try numbers(p[1], "brush size").first ?? 60 : 60, hard = p.count > 2 ? try numbers(p[2], "hardness").first ?? 50 : 50
+            try Operations.checkRange("brush size", size, 1...5000)
+            try Operations.checkRange("hardness", hard, 0...100)
+            let stroke = DocumentMaskSpace(canvas: d.doc.canvas).stroke(try points(p.first ?? ""), diameter: size, hardness: hard / 100)
+            return Mask(base: 0, items: [MaskItem(.add, .stroke(stroke))])
         case "color", "colour":
             let p = rest.split(separator: ";").map(String.init)
             let colors = try (p.first ?? "").split(separator: ",").map { try DocOperations.color(String($0)) }

@@ -14,13 +14,14 @@ enum DocFilterTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_filter", command: "doc filter",
              summary: """
-             A layer's Smart Filters (Photoshop's non-destructive filters), applied in order to the layer's own pixels before its masks and styles. Only image, pixel, text and shape layers take them. action add <kind> [key=value…]: a new filter on top of the stack with Photoshop's defaults (kinds: \(SmartFilterParams.kindsHelp)). set <n> key=value…: change filter n (its number in list, from 1 = the first applied). remove <n>. move <n> <to>: reorder (order matters). clear: every filter and the filter mask. mask reveal|hide|delete|enable|disable|invert: the filter mask (hide = black: no filtering until painted). list (default): the filters and their settings. Keys per kind are listed by list; sizes are px at 100% (gaussian-blur radius=4, unsharp-mask amount=80 radius=1.5 threshold=2, add-noise amount=10% distribution=gaussian mono=on, motion-blur angle=30 distance=20, lens-correction distortion=12 vertical=-25 angle=1.5 scale=105 edge=edge-extension). lens-correction is Filter ▸ Lens Correction: distortion (Remove Distortion, + fixes barrel), redcyan / greenmagenta / blueyellow (the fringe fixes), vignette and midpoint, vertical / horizontal perspective (−vertical straightens verticals that lean in at the top), angle (degrees clockwise), scale (50–150%) and edge (edge-extension, transparency, black, white); its Auto Correction tab is a lens profile: profile=auto (matched to the photo's camera and lens; the result says which), profile="<profile name>", profile=/path/to/file.lcp or profile=none, with geometric=, ca=, vignette-profile= and auto-scale= (on|off); photon_doc_lens_profiles lists the profiles. Every filter also takes enabled=on|off (its eye), blend=<mode> and opacity=0–1 or % (its blending options).
+             A layer's Smart Filters (Photoshop's non-destructive filters), applied in order to the layer's own pixels before its masks and styles. Only image, pixel, text and shape layers take them. action add <kind> [key=value…]: a new filter on top of the stack with Photoshop's defaults (kinds: \(SmartFilterParams.kindsHelp)). set <n> key=value…: change filter n (its number in list, from 1 = the first applied). remove <n>. move <n> <to>: reorder (order matters). clear: every filter and the filter mask. mask reveal|hide|delete|enable|disable|invert|selection: the filter mask (hide = black: no filtering until painted). list (default): the filters and their settings. Keys per kind are listed by list; sizes are px at 100% (gaussian-blur radius=4, unsharp-mask amount=80 radius=1.5 threshold=2, add-noise amount=10% distribution=gaussian mono=on, motion-blur angle=30 distance=20, lens-correction distortion=12 vertical=-25 angle=1.5 scale=105 edge=edge-extension). lens-correction is Filter ▸ Lens Correction: distortion (Remove Distortion, + fixes barrel), redcyan / greenmagenta / blueyellow (the fringe fixes), vignette and midpoint, vertical / horizontal perspective (−vertical straightens verticals that lean in at the top), angle (degrees clockwise), scale (50–150%) and edge (edge-extension, transparency, black, white); its Auto Correction tab is a lens profile: profile=auto (matched to the photo's camera and lens; the result says which), profile="<profile name>", profile=/path/to/file.lcp or profile=none, with geometric=, ca=, vignette-profile= and auto-scale= (on|off); photon_doc_lens_profiles lists the profiles. Every filter also takes enabled=on|off (its eye), blend=<mode> and opacity=0–1 or % (its blending options).
              """,
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
                 "action": prop("string", "list (default), add, set, remove, move, clear or mask.",
                                ["enum": ["list", "add", "set", "remove", "move", "clear", "mask"]]),
-                "kind": prop("string", "add: the filter kind; set/remove/move: its number in list (from 1); mask: reveal, hide, delete, enable, disable or invert."),
+                "kind": prop("string", "add: the filter kind; set/remove/move: its number in list (from 1); mask: reveal, hide, delete, enable, disable, invert, or selection (filters only inside `selection`)."),
+                "selection": SelectionSpec.prop("mask selection: where the filters show."),
                 "set": prop(["array", "object", "string"], "key=value strings, or an object {key: value}; move: the new number.", ["items": ["type": "string"]]),
              ], required: ["doc", "layer"], positionals: ["doc", "layer", "action", "kind", "set"], aliases: [:], run: run),
     ]
@@ -66,7 +67,7 @@ enum DocFilterTools {
                 "base": .number(m.mask.base), "invert": .bool(m.mask.invert)]
     }
 
-    static func run(_ a: Arguments) throws -> ToolOutput {
+    static func run(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
         let l = try DocOperations.resolve(d.doc, try a.string("layer"))
         let action = (try a.optString("action") ?? "list").lowercased()
@@ -124,7 +125,12 @@ enum DocFilterTools {
             case "invert":
                 guard mask != nil else { throw AgentError.badArgument("The layer has no filter mask.") }
                 mask?.mask.invert.toggle()
-            default: throw AgentError.badArgument("“\(what)”: mask takes reveal, hide, delete, enable, disable or invert.")
+            case "selection":
+                guard let sel = try await SelectionSpec.from(a, in: d) else { throw AgentError.badArgument("mask selection needs the selection.") }
+                var m = mask ?? LayerMask(Mask(base: 1))
+                m.mask = try DocumentSelection.mask(sel.mask, in: DocumentMaskSpace(layer: l, in: d.doc, linked: m.linked), canvas: d.doc.size, package: d.package)
+                mask = m
+            default: throw AgentError.badArgument("“\(what)”: mask takes reveal, hide, delete, enable, disable, invert or selection.")
             }
             changed = true
         default:

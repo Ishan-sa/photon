@@ -7,6 +7,7 @@ enum ParityTools {
         + DocContentAwareMoveTools.all                   // Patch, Content-Aware Move, Content-Aware Scale
         + DocRetouchTools.all                            // healing, clone, remove, red eye; dodge, burn, sponge
         + DocTypeTools.all                               // the Type menu
+        + DocLibraryTools.all                            // the Styles, Gradients, Patterns and Shapes panels' presets
         + DocCopyTools.all                               // Copy / Paste / Paste Into, Save As
         + PhotoParityTools.all                           // Photos: sync, crop, straighten, heal, layer order, Trash…
 }

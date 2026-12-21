@@ -15,13 +15,13 @@ enum DocAreaTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_area", command: "doc area",
-             summary: "Does something with a selected area of a layer. copy-to-layer: Layer via Copy (⌘J), a copy showing only the area. cut-to-layer: Layer via Cut (⇧⌘J), and the area is hidden on the original. clear: hides the area (Delete; through the layer's mask, so it can come back). fill: Edit ▸ Fill with a colour or pattern. stroke: Edit ▸ Stroke, a line `width` px wide along the area's edge. bucket: the Paint Bucket at `at`, filling pixels like the one there. Fill, stroke and bucket paint a pixel layer, or make a new one above any other kind (on an adjustment or fill layer, fill paints its mask).",
+             summary: "Does something with a selected area of a layer. copy-to-layer: Layer via Copy (⌘J), a copy showing only the area. cut-to-layer: Layer via Cut (⇧⌘J), and the area is hidden on the original. clear: hides the area (Delete; through the layer's mask, so it can come back). mask-reveal / mask-hide: paint the layer's mask white or black there (a brush: selection paints as the Brush does; opacity for grey), made if it has none. fill: Edit ▸ Fill with a colour or pattern. stroke: Edit ▸ Stroke, a line `width` px wide along the area's edge. bucket: the Paint Bucket at `at`, filling pixels like the one there. Fill, stroke and bucket paint a pixel layer, or make a new one above any other kind (on an adjustment or fill layer, fill paints its mask).",
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
-                "action": prop("string", "copy-to-layer, cut-to-layer, clear, fill, stroke or bucket.", ["enum": ["copy-to-layer", "cut-to-layer", "clear", "fill", "stroke", "bucket"]]),
+                "action": prop("string", "copy-to-layer, cut-to-layer, clear, mask-reveal, mask-hide, fill, stroke or bucket.", ["enum": ["copy-to-layer", "cut-to-layer", "clear", "mask-reveal", "mask-hide", "fill", "stroke", "bucket"]]),
                 "selection": SelectionSpec.prop("The area. Required, except for fill (everything) and bucket (no limit)."),
                 "color": prop("string", "fill, stroke, bucket: #rrggbb (default black)."), "pattern": prop("string", "fill, bucket: a pattern (doc patterns lists them) instead of a colour."),
-                "opacity": prop("number", "fill, stroke, bucket: 0–1 or % (default 1)."), "width": prop("number", "stroke: px, 1–250 (default 3)."),
+                "opacity": prop("number", "fill, stroke, bucket, mask-…: 0–1 or % (default 1)."), "width": prop("number", "stroke: px, 1–250 (default 3)."),
                 "location": prop("string", "stroke: inside, center (default) or outside.", ["enum": ["inside", "center", "outside"]]),
                 "preserve_transparency": prop("boolean", "fill: only where the layer has pixels."),
                 "at": prop(["array", "string"], "bucket: x,y to click, canvas px.", ["items": ["type": "number"]]),
@@ -70,9 +70,9 @@ enum DocAreaTools {
         var d = try DocOperations.open(a)
         let l = try DocOperations.resolve(d.doc, try a.string("layer"))
         let action = try a.string("action").lowercased().replacingOccurrences(of: "_", with: "-")
-        let options: [String: [String]] = ["copy-to-layer": [], "cut-to-layer": [], "clear": [], "fill": ["color", "pattern", "opacity", "preserve_transparency"],
+        let options: [String: [String]] = ["copy-to-layer": [], "cut-to-layer": [], "clear": [], "mask-reveal": ["opacity"], "mask-hide": ["opacity"], "fill": ["color", "pattern", "opacity", "preserve_transparency"],
                                            "stroke": ["color", "opacity", "width", "location"], "bucket": ["color", "pattern", "opacity", "at", "tolerance", "not_contiguous", "sample_all"]]
-        guard let takes = options[action] else { throw AgentError.badArgument("“action” is copy-to-layer, cut-to-layer, clear, fill, stroke or bucket.") }
+        guard let takes = options[action] else { throw AgentError.badArgument("“action” is copy-to-layer, cut-to-layer, clear, mask-reveal, mask-hide, fill, stroke or bucket.") }
         try refuse(a, Set(options.values.flatMap { $0 }).subtracting(takes).sorted(), action)
         if l.locks.all { throw AgentError.badArgument("“\(l.name)” is locked (doc set <doc> \"\(l.name)\" locks.all=false).") }
         if ["cut-to-layer"].contains(action) || (["fill", "stroke", "bucket"].contains(action) && { if case .paint = l.content { return true }; return false }()), !l.locks.canPaint {
@@ -96,6 +96,8 @@ enum DocAreaTools {
                 target = try DocumentSelection.layerVia(cut: action == "cut-to-layer", layer: l.id, selection: area, in: &d.doc, package: d.package)
             case "clear":
                 try DocumentSelection.clear(area, layer: l.id, in: &d.doc, package: d.package)
+            case "mask-reveal", "mask-hide":
+                try DocumentSelection.fillMask(area, color: action == "mask-reveal" ? .white : .black, opacity: opacity, layer: l.id, in: &d.doc, package: d.package)
             case "fill":
                 switch l.content {
                 case .adjustment, .fill, .group:
