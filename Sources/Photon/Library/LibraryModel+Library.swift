@@ -17,6 +17,16 @@ extension LibraryModel {
 
     func metadata(_ id: URL) -> LibraryMetadata { catalog.metadata(id) }
 
+    /// "2 of 3" for each photo in a stack, worked out once per change of the photos or their metadata.
+    var stackPositions: [URL: (index: Int, count: Int)] {
+        _ = items.count
+        catalog.touchVisibleInputs()
+        if let m = stackMemo, m.model == listRevision, m.catalog == catalog.revision { return m.positions }
+        let p = catalog.stackPositions(items)
+        stackMemo = (listRevision, catalog.revision, p)
+        return p
+    }
+
     /// What a rating, flag or label key acts on: the selected photos the filter shows, else the current one.
     var libraryTargets: [PhotoItem] {
         let shown = visibleItems

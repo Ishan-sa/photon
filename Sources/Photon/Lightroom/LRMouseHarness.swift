@@ -8,7 +8,7 @@ import SwiftUI
 ///   --lr-context-run "grid>Set Rating>★★★"   runs a menu item by its path (repeatable; `>` separates)
 ///   --lr-right-click x,y          a real right-click (window points, top-left origin): prints the menu that opens
 ///   --lr-click x,y[:2]            a real left click (or double-click) at a window point (repeatable)
-///   --lr-mods opt|cmd|shift       modifiers held for --lr-click
+///   --lr-mods opt|cmd|shift       modifiers held for --lr-click (posted through the queue; --lr-direct: straight to the window)
 ///   --lr-queue                    --lr-click through the app's event queue (its monitors see it: double-click resets)
 ///   --lr-drag x1,y1,x2,y2         a real left-button drag between window points (after the keys; repeatable)
 ///   --lr-hover x,y [--lr-hover-keys "up shift+up"]   the pointer over a slider, then keys (↑ / ↓ move it)
@@ -174,7 +174,9 @@ enum LRMouseHarness {
                                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
                                               context: nil, eventNumber: 0, clickCount: c, pressure: 1) {
                     // straight to the window, like --drag: SwiftUI's gestures skip queued clicks on a window that isn't key
-                    if mods.isEmpty, !CommandLine.arguments.contains("--lr-queue") { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) }
+                    // (--lr-direct: with the modifiers too, for SwiftUI's taps on Grid and filmstrip cells)
+                    let direct = mods.isEmpty || CommandLine.arguments.contains("--lr-direct")
+                    if direct, !CommandLine.arguments.contains("--lr-queue") { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) }
                     try? await Task.sleep(for: .milliseconds(30))           // a press lasts a moment
                 }
             }

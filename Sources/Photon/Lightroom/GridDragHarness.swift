@@ -14,7 +14,7 @@ import SwiftUI
 /// The drop goes through AppKit's drag-and-drop path in the hidden window: the dragged cell's own
 /// payload (its photo's URL, as `.draggable` writes it) on a pasteboard, then the dragging
 /// destination calls the window server makes (entered, updated, prepare, perform, conclude) on the
-/// view under the point, so SwiftUI's drop delegate runs as it does for a mouse drag.
+/// view under the point (the Grid's or filmstrip's collection view), as for a mouse drag.
 /// It doesn't post mouse events to start a drag: a real drag session follows the physical pointer
 /// (not the hidden window's) and would drop the photo on whatever is under it on screen.
 /// Use PHOTON_LIBRARY_DIR=<scratch> so the run's user-order.json isn't the real library's.
@@ -44,7 +44,7 @@ enum GridDragHarness {
                 print("\(place) drag \(spec): NOT FOUND"); ok = false; continue
             }
             // the target's cell laid out (the Grid comes up after the switch)
-            for _ in 0..<40 where (strip ? GridCellFrames.strip : GridCellFrames.frames)[to.id] == nil {
+            for _ in 0..<40 where GridCellFrames.frame(to.id, strip: strip) == nil {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             try? await Task.sleep(for: .milliseconds(200))
@@ -93,7 +93,7 @@ enum GridDragHarness {
                                 snapshot: URL?) async -> (Bool, LibraryDropSpot?) {
         let place = strip ? "filmstrip" : "grid"
         guard let w = LRMouseHarness.window, let cv = w.contentView,
-              let cell = (strip ? GridCellFrames.strip : GridCellFrames.frames)[target] else {
+              let cell = GridCellFrames.frame(target, strip: strip) else {
             print("  no \(place) cell frame for", target.lastPathComponent); return (false, nil)
         }
         // the point in window points (SwiftUI's global space is the window's, top-left origin)
@@ -146,26 +146,16 @@ enum GridDragHarness {
     }
 }
 
-/// Window-point frames of the Grid's and the filmstrip's cells, and the insertion bar's spot in
-/// each ("grid", "filmstrip"), recorded only for --lr-grid-drag / --lr-filmstrip-drag.
+/// Where the Grid's and the filmstrip's cells are (window points, top-left origin; nil when not on
+/// screen), asked of the live views, and the insertion bar's spot in each ("grid", "filmstrip"),
+/// recorded only for --lr-grid-drag / --lr-filmstrip-drag.
 @MainActor enum GridCellFrames {
     static let on = CommandLine.arguments.contains("--lr-grid-drag") || CommandLine.arguments.contains("--lr-filmstrip-drag")
-    static var frames: [URL: CGRect] = [:]
-    static var strip: [URL: CGRect] = [:]
+    /// Set by each LibraryCollection ("grid", "filmstrip").
+    static var lookups: [String: (URL) -> CGRect?] = [:]
     static var spot: [String: LibraryDropSpot] = [:]
-}
 
-extension View {
-    /// Records the cell's frame for the drag harness (nothing otherwise).
-    @ViewBuilder func harnessGridFrame(_ id: URL, filmstrip: Bool = false) -> some View {
-        if GridCellFrames.on {
-            onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
-                if filmstrip { GridCellFrames.strip[id] = $0 } else { GridCellFrames.frames[id] = $0 }
-            }
-        } else {
-            self
-        }
-    }
+    static func frame(_ id: URL, strip: Bool) -> CGRect? { lookups[strip ? "filmstrip" : "grid"]?(id) }
 }
 
 /// What the window server hands a dragging destination, for a drop made by the harness.

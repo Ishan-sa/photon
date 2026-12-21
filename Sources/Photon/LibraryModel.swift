@@ -148,6 +148,8 @@ final class LibraryModel {
     /// the memo of `visibleItems`, which half a dozen views ask for on every update.
     @ObservationIgnored var listRevision = 0
     @ObservationIgnored var visibleMemo: (model: Int, catalog: Int, items: [PhotoItem])?
+    /// The same for the stacks' "2 of 3" (every Grid and filmstrip cell asks).
+    @ObservationIgnored var stackMemo: (model: Int, catalog: Int, positions: [URL: (index: Int, count: Int)])?
     @ObservationIgnored let orderStore = LibraryOrderStore()
     @ObservationIgnored var captureDates: [URL: Date?] = [:]
 
