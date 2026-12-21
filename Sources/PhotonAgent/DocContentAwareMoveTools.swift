@@ -122,7 +122,7 @@ enum DocContentAwareMoveTools {
         var d = try DocOperations.open(a)
         let l = try DocOperations.resolve(d.doc, try a.string("layer"))
         if l.isGroup { throw AgentError.badArgument("“\(l.name)” is a group: Content-Aware Scale works on one layer's pixels. Merge it first (doc merge).") }
-        if case .adjustment = l.content { throw AgentError.badArgument("“\(l.name)” is an adjustment layer: Content-Aware Scale works on pixels.") }
+        if case .adjustment = l.content { throw AgentError.badArgument("“\(l.name)” has no pixels of its own, it changes the layers below it: Content-Aware Scale needs an image or pixel layer.") }
         guard l.visible else { throw AgentError.badArgument("“\(l.name)” is hidden: show it first (doc set <doc> \"\(l.name)\" visible=true).") }
         let r = DocumentRenderer(package: d.package)
         guard let (_, src) = ContentAwareDocument.layerPixels(l.id, in: d.doc, renderer: r), src.width >= 2, src.height >= 2 else {

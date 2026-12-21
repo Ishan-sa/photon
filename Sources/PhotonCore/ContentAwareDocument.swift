@@ -138,7 +138,7 @@ public enum ContentAwareDocument {
     public static func scaleLayer(_ id: UUID, to target: CGRect, protect: Protect = .none, in d: inout PhotonDocument,
                                   renderer: DocumentRenderer, workEdge: Int = 640) throws -> UUID {
         guard let l = d.layer(id) else { throw ContentAwareError.badLayer("No such layer.") }
-        if case .adjustment = l.content { throw ContentAwareError.badLayer("“\(l.name)” is an adjustment layer: Content-Aware Scale works on pixels.") }
+        if case .adjustment = l.content { throw ContentAwareError.badLayer("“\(l.name)” has no pixels of its own, it changes the layers below it: Content-Aware Scale needs an image or pixel layer.") }
         guard let (img, src) = layerPixels(id, in: d, renderer: renderer) else { throw ContentAwareError.badLayer("“\(l.name)” has no pixels to scale.") }
         let t = target.standardized.integral
         guard t.width >= 1, t.height >= 1 else { throw ContentAwareError.badLayer("The target size is empty.") }
