@@ -16,11 +16,31 @@ public enum PaintRaster {
     /// stroke can be stamped all at once or a few points at a time (the live preview).
     public struct Dabber: Sendable {
         public let spacing: CGFloat
+        /// Dabs centred outside it are left out (nil: none are): the picture and the brush's reach.
+        /// A stroke may run a long way off a cropped picture, or off the world in a damaged file.
+        public let within: CGRect?
         private var last: CGPoint?
         private var lastPressure: CGFloat = 1
         private var carry: CGFloat = 0
 
-        public init(spacing: CGFloat) { self.spacing = max(spacing, 0.25) }
+        public init(spacing: CGFloat, within: CGRect? = nil) { self.spacing = max(spacing, 0.25); self.within = within }
+
+        /// The dabs `first`, `first + spacing`… along a → b (`len` long) that land in `box`: their
+        /// numbers, and how many there are in all.
+        static func landing(from a: CGPoint, to b: CGPoint, len: CGFloat, first: CGFloat, spacing: CGFloat, in box: CGRect?) -> (range: Range<Int>, count: Int) {
+            guard first <= len, len.isFinite else { return (0..<0, 0) }
+            let count = Int(min(((len - first) / spacing).rounded(.down), 1e15)) + 1
+            guard let box else { return (0..<count, count) }
+            var lo: CGFloat = 0, hi: CGFloat = 1
+            for (p, d, c0, c1) in [(a.x, b.x - a.x, box.minX, box.maxX), (a.y, b.y - a.y, box.minY, box.maxY)] {
+                if d == 0 { if p < c0 || p > c1 { return (0..<0, count) }; continue }
+                let u = (c0 - p) / d, v = (c1 - p) / d
+                lo = max(lo, min(u, v)); hi = min(hi, max(u, v))
+            }
+            guard lo <= hi else { return (0..<0, count) }
+            let i0 = max(0, Int(((lo * len - first) / spacing).rounded(.down))), i1 = min(count, Int(((hi * len - first) / spacing).rounded(.down)) + 2)
+            return (i0..<max(i0, i1), count)
+        }
 
         /// Adds a point; returns the dabs to stamp (position, pressure).
         public mutating func add(_ q: CGPoint, pressure: CGFloat = 1) -> [(CGPoint, CGFloat)] {
@@ -30,14 +50,13 @@ public enum PaintRaster {
             }
             let dx = q.x - a.x, dy = q.y - a.y, len = (dx * dx + dy * dy).squareRoot()
             guard len > 0 else { return [] }
-            var out: [(CGPoint, CGFloat)] = []
-            var t = spacing - carry
-            while t <= len {
-                let u = t / len
-                out.append((CGPoint(x: a.x + dx * u, y: a.y + dy * u), lastPressure + (pressure - lastPressure) * u))
-                t += spacing
+            let first = spacing - carry
+            let on = Self.landing(from: a, to: q, len: len, first: first, spacing: spacing, in: within)
+            let out = on.range.map { i in
+                let u = (first + CGFloat(i) * spacing) / len
+                return (CGPoint(x: a.x + dx * u, y: a.y + dy * u), lastPressure + (pressure - lastPressure) * u)
             }
-            carry = len - (t - spacing)
+            carry = len - (first + CGFloat(on.count - 1) * spacing)
             last = q; lastPressure = pressure
             return out
         }
@@ -99,7 +118,7 @@ public enum PaintRaster {
         ctx.setShouldAntialias(!aliased)
         if cap == nil { ctx.setAlpha(opacity) }
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-        var dabber = Dabber(spacing: spacing)
+        var dabber = Dabber(spacing: spacing, within: CGRect(x: 0, y: 0, width: W, height: H).insetBy(dx: -1.5 * r - 2, dy: -1.5 * r - 2))
         for (i, p) in b.points.enumerated() {
             let q = CGPoint(x: CGFloat(p.x) * W, y: (1 - CGFloat(p.y)) * H)
             let pr = s.pressures.flatMap { i < $0.count ? CGFloat(min(max($0[i], 0.05), 1)) : nil } ?? 1

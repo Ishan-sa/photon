@@ -57,8 +57,14 @@ enum LayerBaking {
             b.minX.isFinite && b.minY.isFinite && b.maxX.isFinite && b.maxY.isFinite ? u.union(b) : u
         }
         let f = all.insetBy(dx: 0.001, dy: 0.001).integral.union(canvas)
+        return fits(f, canvas) ? f : canvas
+    }
+
+    /// Whether a bitmap covering `f` is of a size to make.
+    static func fits(_ f: CGRect, _ canvas: CGRect) -> Bool {
         let limit = CGFloat(PSDFile.maxSide)
-        return f.width * f.height <= max(maxPixels, canvas.width * canvas.height) && f.width <= limit && f.height <= limit ? f : canvas
+        return f.width * f.height <= max(maxPixels, canvas.width * canvas.height)
+            && f.width <= max(limit, canvas.width) && f.height <= max(limit, canvas.height)
     }
 
     /// `doc` (or `ids` of it) over `frame` as an embedded bitmap.

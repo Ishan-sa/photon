@@ -369,12 +369,13 @@ public struct BrushStroke: Codable, Equatable, Hashable, Sendable {
         self.points = points; self.size = size; self.hardness = hardness; self.flow = flow; self.opacity = opacity
     }
 
-    /// A damaged file's point at 1e308 would mean dabs all the way there: points stay within 20
-    /// pictures of the picture (nobody paints that far out), the size within 20 of it.
+    /// A damaged file can put a point at 1e308. The limits are far past any real stroke's: a small
+    /// crop of a big picture leaves its strokes hundreds of pictures away, and hundreds wide.
+    /// (Drawing skips the dabs that don't reach the picture.)
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        points = try c.decode([CurvePoint].self, forKey: .points).map { CurvePoint(min(max($0.x, -20), 21), min(max($0.y, -20), 21)) }
-        size = min(max(try c.decode(Double.self, forKey: .size), 0), 20)
+        points = try c.decode([CurvePoint].self, forKey: .points).map { CurvePoint($0.x.within(1e7), $0.y.within(1e7)) }
+        size = max(try c.decode(Double.self, forKey: .size).within(1e7), 0)
         hardness = try c.decode(Double.self, forKey: .hardness)
         flow = try c.decode(Double.self, forKey: .flow)
         opacity = try c.decode(Double.self, forKey: .opacity)

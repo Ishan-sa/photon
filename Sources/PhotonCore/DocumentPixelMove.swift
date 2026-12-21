@@ -100,6 +100,7 @@ public enum DocumentPixelMove {
         // the frame the rest covers: the canvas and whatever the layer has past it
         var frame = canvas
         if case .paint = l.content, let b = DocumentRenderer.bounds(of: l, in: doc) { frame = frame.union(b.integral) }
+        guard LayerBaking.fits(frame, canvas) else { throw MoveError.failed("“\(l.name)” reaches too far past the canvas to move its pixels.") }
         let pixels = layerPixels([l], frame: frame, in: doc, renderer: renderer)
         let mask = selectionImage(selection, frame: frame, in: doc, package: package)
         let ext = CGRect(origin: .zero, size: frame.size)
@@ -173,6 +174,7 @@ public enum DocumentPixelMove {
         var frame = doc.canvasRect
         for l in [t, f] { if let b = DocumentRenderer.bounds(of: l, in: doc) { frame = frame.union(b.integral) } }
         frame = frame.integral
+        guard LayerBaking.fits(frame, doc.canvasRect) else { throw MoveError.failed("“\(t.name)” reaches too far past the canvas to move its pixels.") }
         let img = layerPixels([t, f], frame: frame, in: doc, renderer: renderer)
         guard let cg = renderer.cgImage(img.cropped(to: CGRect(origin: .zero, size: frame.size)), format: doc.canvas.pixelFormat) else {
             throw MoveError.failed("Couldn't render the moved pixels.")

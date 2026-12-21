@@ -54,6 +54,7 @@ extension DocumentSelection {
                                 package: DocumentPackage) throws -> UUID? {
         guard let layer = d.layer(id) else { return nil }
         let canvas = d.size
+        guard !isEmpty(sel, canvas: canvas, package: package) else { throw DocumentError.nothingSelected }
         var copyMask: LayerMask
         switch layer.content {
         case .adjustment, .fill, .group:
@@ -87,9 +88,15 @@ extension DocumentSelection {
         return c.id
     }
 
+    /// True when no pixel of the canvas is selected at all, not even faintly.
+    static func isEmpty(_ sel: Mask, canvas: CGSize, package: DocumentPackage) -> Bool {
+        let s = rasterSize(canvas: canvas)
+        return bitmap(sel, width: s.width, height: s.height, rasters: rasters(package)).bounds() == nil
+    }
+
     /// Delete with a selection: the area hidden on `id` through its mask (made if needed).
     public static func clear(_ sel: Mask, layer id: UUID, in d: inout PhotonDocument, package: DocumentPackage) throws {
-        guard let layer = d.layer(id) else { return }
+        guard let layer = d.layer(id), !isEmpty(sel, canvas: d.size, package: package) else { return }
         var lm = layer.mask ?? LayerMask(Mask(base: 1), linked: true)
         try paint(sel, .subtract, onto: &lm.mask, space: maskSpace(layer, in: d), canvas: d.size, package: package)
         makeMaskable(&d, id)

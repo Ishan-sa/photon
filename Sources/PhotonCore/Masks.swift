@@ -134,7 +134,7 @@ public enum MaskRenderer {
     }
 
     static func drawStroke(_ s: BrushStroke, in ctx: CGContext, W: CGFloat, H: CGFloat) {
-        guard let first = s.points.first else { return }
+        guard !s.points.isEmpty else { return }
         let r = max(CGFloat(s.size) * W / 2, 0.5)
         let hard = CGFloat(min(max(s.hardness, 0), 1))
         let flow = CGFloat(min(max(s.flow, 0.01), 1))
@@ -150,20 +150,9 @@ public enum MaskRenderer {
         func stamp(_ c: CGPoint) {
             ctx.drawRadialGradient(dab, startCenter: c, startRadius: 0, endCenter: c, endRadius: r, options: [])
         }
-        var last = p(first)
-        stamp(last)
-        var carry: CGFloat = 0
-        for q in s.points.dropFirst().map(p) {
-            let dx = q.x - last.x, dy = q.y - last.y, len = (dx * dx + dy * dy).squareRoot()
-            if len == 0 { continue }
-            var t = spacing - carry
-            while t <= len {
-                stamp(CGPoint(x: last.x + dx * t / len, y: last.y + dy * t / len))
-                t += spacing
-            }
-            carry = len - (t - spacing)
-            last = q
-        }
+        // only the dabs that reach the picture
+        var dabs = PaintRaster.Dabber(spacing: spacing, within: CGRect(x: 0, y: 0, width: W, height: H).insetBy(dx: -r - 2, dy: -r - 2))
+        for q in s.points { for (c, _) in dabs.add(p(q)) { stamp(c) } }
         ctx.endTransparencyLayer()
         ctx.restoreGState()
     }

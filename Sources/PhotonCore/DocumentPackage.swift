@@ -9,10 +9,12 @@ public enum DocumentError: Error, LocalizedError {
     case assetMissing(String)
     /// The package was moved or deleted while the document was open.
     case gone(URL)
+    case nothingSelected
     public var errorDescription: String? {
         switch self {
         case .notADocument(let u): "“\(u.lastPathComponent)” isn't a Photon document."
         case .unreadable(let u, let why): "Can't read “\(u.lastPathComponent)”: \(why)"
+        case .nothingSelected: "The selected area is empty."
         case .assetMissing(let id): "The document is missing its embedded file \(id)."
         case .gone(let u): "“\(u.lastPathComponent)” isn't in “\(u.deletingLastPathComponent().lastPathComponent)” any more: it was moved or deleted while it was open, and its images went with it. Put it back there, then save again."
         }
