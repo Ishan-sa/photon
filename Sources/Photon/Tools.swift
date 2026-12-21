@@ -200,7 +200,7 @@ struct OptionsBar: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .clipped()
         .background(Color(white: 0.14))
-        .disabled(model.source == nil)
+        .disabled(model.panelsDisabled)
     }
 
     private var bar: some View {
@@ -251,8 +251,7 @@ struct OptionsBar: View {
                      : "Click something that should be neutral grey to set white balance.")
                     .font(.caption).foregroundStyle(.secondary)
             case .hand, .zoom, .rotateView:
-                Text(String(format: model.effectiveZoom >= 1 ? "%.0f%%" : "%.1f%%", model.effectiveZoom * 100))
-                    .font(.caption.monospacedDigit()).frame(width: 46, alignment: .leading)
+                ZoomReadout(model: model)
                 Button("Fit Screen") { model.fitOnScreen() }.controlSize(.small).help("⌘0")
                 Button("100%") { model.actualPixels() }.controlSize(.small).help("⌘1")
                 if model.tool == .rotateView || model.viewRotation != 0 {
@@ -293,5 +292,16 @@ struct OptionsBar: View {
             Slider(value: value, in: range).controlSize(.mini).frame(width: 80)
             Text(String(format: format, value.wrappedValue)).font(.caption.monospacedDigit()).frame(width: 52, alignment: .leading)
         }
+    }
+}
+
+/// The zoom in the options bar: its own view, as it changes with each photo's size (the bar
+/// round it doesn't).
+private struct ZoomReadout: View {
+    @Bindable var model: LibraryModel
+
+    var body: some View {
+        Text(String(format: model.effectiveZoom >= 1 ? "%.0f%%" : "%.1f%%", model.effectiveZoom * 100))
+            .font(.caption.monospacedDigit()).frame(width: 46, alignment: .leading)
     }
 }

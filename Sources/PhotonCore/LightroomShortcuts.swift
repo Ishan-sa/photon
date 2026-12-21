@@ -87,6 +87,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     // rating, flags, labels: handled by LibraryEdit.forKey (⇧ / Caps Lock move on)
     case libraryKey
     case quickCollection, showQuickCollection
+    case saveQuickCollection, clearQuickCollection, quickCollectionTarget, newCollection
     // selection and library
     case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, showInFinder, find, filterBar
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
@@ -211,8 +212,12 @@ public enum LRShortcuts {
             LRRow("6 / 7 / 8 / 9", "Red / yellow / green / blue label", .rating, digits(6...9)),
             LRRow("⇧+rating/flag/label key", "Set and move to the next photo", .rating, []),
             LRRow("Caps Lock", "Auto-advance after rating/flagging", .rating, []),
-            LRRow("B", "Add to Quick Collection", .rating, [b(LRKey(K.b), .quickCollection)]),
+            LRRow("B", "Add to Quick Collection (or the target collection)", .rating, [b(LRKey(K.b), .quickCollection)]),
             LRRow("⌘B", "Show Quick Collection", .rating, [b(.cmd(K.b), .showQuickCollection)]),
+            LRRow("⌥⌘B", "Save Quick Collection", .rating, [b(LRKey(K.b, command: true, option: true), .saveQuickCollection)]),
+            LRRow("⇧⌘B", "Clear Quick Collection", .rating, [b(LRKey(K.b, command: true, shift: true), .clearQuickCollection)]),
+            LRRow("⌥⇧⌘B", "Set Quick Collection as target collection", .rating,
+                  [b(LRKey(K.b, command: true, option: true, shift: true), .quickCollectionTarget)]),
 
             // Selection and library
             LRRow("⌘A", "Select all", .library, [b(.cmd(K.a), .selectAll)]),
@@ -230,6 +235,7 @@ public enum LRShortcuts {
                   [b(.cmd(K.k), .addKeywords), b(LRKey(K.k, command: true, shift: true), .editKeywords)]),
             LRRow("⌘[ / ⌘]", "Rotate left / right", .library, [b(.cmd(K.leftBracket), .rotateLeft), b(.cmd(K.rightBracket), .rotateRight)]),
             LRRow("⇧⌘I", "Import", .library, [b(LRKey(K.i, command: true, shift: true), .importPhotos)]),
+            LRRow("⌘N", "New collection (Library)", .library, [b(.cmd(K.n), .newCollection, .grid)]),
             LRRow("Delete", "Remove photo", .library, [b(LRKey(K.delete), .removePhoto), b(LRKey(K.forwardDelete), .removePhoto)]),
             LRRow("Photo drag (Grid / filmstrip)", "Custom order: the sort becomes User Order", .library, []),
 

@@ -6,12 +6,22 @@ import SwiftUI
 /// go back to it; the later steps stay until the next change, so you can come back to them.
 struct HistorySection: View {
     @Bindable var model: LibraryModel
+
+    var body: some View {
+        // the steps are their own view: they change with the photo, the panel round them doesn't
+        PanelSection(title: "History") { HistorySteps(model: model) }
+    }
+}
+
+/// History's steps and its footer.
+private struct HistorySteps: View {
+    @Bindable var model: LibraryModel
     private let rowHeight: CGFloat = 22
 
     var body: some View {
         let history = model.currentID.flatMap { model.history[$0] } ?? EditHistory()
         let steps = Array(history.steps(current: model.edit).reversed())
-        PanelSection(title: "History") {
+        VStack(alignment: .leading, spacing: 8) {
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     VStack(spacing: 0) {

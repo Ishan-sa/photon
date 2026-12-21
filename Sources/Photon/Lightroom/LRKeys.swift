@@ -121,8 +121,13 @@ import PhotonCore
         case .lastPhoto: m.selectEnd(last: true)
         // rating, flags, labels, Quick Collection
         case .libraryKey: _ = LibraryKeys.handle(e, model: m)
-        case .quickCollection: m.applyLibrary(.toggleQuickCollection, advance: e.modifierFlags.contains(.capsLock))
+        case .quickCollection:
+            if !m.collections.toggleInTarget(model: m) { m.applyLibrary(.toggleQuickCollection, advance: e.modifierFlags.contains(.capsLock)) }
         case .showQuickCollection: m.toggleShowQuickCollection()
+        case .saveQuickCollection: m.collections.dialog = .saveQuick
+        case .clearQuickCollection: m.collections.clearQuickCollection(model: m)
+        case .quickCollectionTarget: m.collections.toggleTarget(nil, model: m)
+        case .newCollection: m.collections.dialog = .collection(parent: nil)
         // selection and library
         case .selectAll: m.selection = Set(m.visibleItems.map(\.id))
         case .selectNone: m.selection = []
@@ -142,7 +147,7 @@ import PhotonCore
         case .rotateLeft: m.rotate(clockwise: false)
         case .rotateRight: m.rotate(clockwise: true)
         case .importPhotos: m.importPhotos()
-        case .removePhoto: m.confirmRemovePhotos()
+        case .removePhoto: if !m.collections.removeSelectedFromActive(model: m) { m.confirmRemovePhotos() }
         // develop
         case .beforeAfter: m.toggleBefore()
         case .copyAfterToBefore: m.copyAfterToBefore()
@@ -189,7 +194,7 @@ import PhotonCore
         case .brushLarger: m.brushSize = min(1500, m.brushSize * 1.2)
         case .featherSmaller: m.changeFeather(by: -10)
         case .featherLarger: m.changeFeather(by: 10)
-        case .newSnapshot: if m.source != nil { m.newSnapshot() }
+        case .newSnapshot: if m.module == .library { m.collections.dialog = .collection(parent: nil) } else if m.source != nil { m.newSnapshot() }
         case .newPreset: if m.source != nil { m.presetSheet = true }
         case .copySettings: if m.current != nil { m.copySettings(); m.catalog.showToast("Settings copied") }
         case .copySettingsDialog: if m.current != nil { m.settingsSheet = .copy }

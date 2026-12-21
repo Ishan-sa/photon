@@ -3,7 +3,9 @@
 What Photon does with a 5,000-photo folder, 200 RAW files, a 100-megapixel 16-bit photo and a
 16-bit document with 20 layers: how it was measured, the numbers before and after three rounds of
 fixes, what was fixed, and what is still slow. The Photos round (the recycling Grid and RAW
-decoding off the main thread) is [further down](#photos-round-a-recycling-grid-and-raws-decoded-off-the-main-thread).
+decoding off the main thread) is [further down](#photos-round-a-recycling-grid-and-raws-decoded-off-the-main-thread),
+and after it the [second Photos round](#photos-round-2-develop-panels-grid-cells-marks-on-500-photos-modules)
+(Develop's panels, the Grid's cells, marks on many photos, switching modules).
 
 ## Method
 
@@ -32,10 +34,12 @@ in `Sources/Photon/PerfHarness.swift` and `PerfCompose.swift`:
 
 | Flag | Measures |
 |---|---|
-| `--perf-library` | re-open (scan), thumbnails, Grid scroll, five Library Filter changes, Sort by Capture Time, clicking photos in the Grid, the thumbnail size slider, stepping through photos in Develop (`--perf-phases` picks some of thumbs, scroll, filter, sort, select, cellsize, develop) |
-| `--perf-develop-steps n`, `--perf-develop-pause ms` | how many photos Develop steps through, and a pause on each (as a person looks at it) |
+| `--perf-library` | re-open (scan), thumbnails, Grid scroll, five Library Filter changes, Sort by Capture Time, clicking photos in the Grid, the thumbnail size slider, stepping through photos in Develop (`--perf-phases` picks some of thumbs, scroll, filter, sort, select, cellsize, develop; `marks` and `modules` only when asked for) |
+| `--perf-develop-steps n`, `--perf-develop-pause ms` | how many photos Develop steps through, and a pause on each (as a person looks at it); each step's main-thread busy time, split into the switch until drawn, until the photo has loaded, until its frame, and after it, with the busy time of an idle step for comparison (`MainBusy`: a run loop observer, wake to sleep) |
+| `--perf-phases marks` | the rating, flag and label keys on 500 selected photos in the Grid, each until drawn, then back; once saved, ten of the sidecars are checked against the window (`diskMatches`). Writes sidecars: run it on a copy |
+| `--perf-phases modules` | Library Grid → Develop → Grid, three times, each until drawn |
 | `--perf-edit-during-load` | an Exposure change while the next photo loads: checks it lands on that photo and shows (`--perf-loading-snapshot out.png`: the photo area while a RAW loads) |
-| `--perf-sample out.txt` | a profile of the main thread during `--perf-sample-phases a,b` (`PerfSampler`): return addresses by samples, for `atos` |
+| `--perf-sample out.txt` | a profile of the main thread during `--perf-sample-phases a,b` (`PerfSampler`): return addresses by samples, for `atos`, and `out.txt.folded`, every stack with its samples (flame-graph input); `--perf-sample-part switch\|load\|after` profiles only that part of each Develop step |
 | `--perf-slider` | an Exposure drag on the current photo, fitted and at 100%: each change until the GPU finished the frame showing it |
 | `--perf-export <dir>` | the current photo at full size (JPEG 90), and the folder's first 50 |
 | `--perf-edit-in-compose`, `--perf-compose-open <file>` | Edit in Compose / File ▸ Open of a photo, until the canvas shows it |
@@ -342,6 +346,117 @@ While a RAW decodes, its embedded camera preview shows at once, with "Loading…
   decoded ahead, and the histogram's and Navigator's own decodes can overlap, about 0.4–0.9 GB
   more at the peak (3.4–4.1 GB against 3.2–3.7 GB). It all goes back a few seconds after.
 
+## Photos round 2: Develop panels, Grid cells, marks on 500 photos, modules
+
+Same machine, data and harness; release builds of `0a4c804` (master before this round, with this
+round's harness) and of the branch after it, run alternately. Other agents were building
+throughout (load average 7–31), so single numbers move by 20–30%: each row gives both runs where
+there were two. The marks and module numbers are from a fresh copy of the 5,000 photos for each
+build (the marks write sidecars).
+
+### Photos: 5,000 JPEGs
+
+| | Before | After |
+|---|---|---|
+| Develop, next photo: the switch until the window has drawn it (main thread), p50 | 105, 101 ms | 26, 27 ms |
+| — with 0.3 s on each photo: the switch / until it has loaded / after its first frame | 95, 97 / 75, 75 / 32, 34 ms | 27, 37 / 20, 29 / 34, 72 ms |
+| — the main thread busy for the whole step, p50 (an idle step: 19–20 / 29–45 ms) | 202, 207 ms | 88, 141 ms |
+| — next photo until its frame is on screen, p50 | 192, 182 ms | 52, 56 ms |
+| — main-thread stalls over 100 ms in 20 steps; the longest | 17, 15; 188 ms | 0, 0; 56–63 ms |
+| Sort by Capture Time, until drawn (the Photos round started at 74, 77) | 94, 86 ms | 72, 53 ms |
+| Thumbnail size slider, each step: p50 / p95 (started at 47, 65 / 99, 108) | 108, 86 / 184, 176 ms | 51, 45 / 75, 77 ms |
+| Filter changes (five), until drawn | 49–142 ms | 37–81 ms |
+| Click a photo in the Grid, until drawn, p50 | 24, 24 ms | 20, 18 ms |
+| Grid scroll at 2,400 and 14,400 pt/s: dropped frames | 0, 0 | 0, 0 |
+| Rating, flag or label key on 500 selected photos: until drawn / longest stall | 270–339 / 270–339 ms | 24–27 / 23–25 ms |
+| — the sidecars on disk once saved match the window | 10 of 10 | 10 of 10 |
+| Library Grid → Develop, until drawn | 318–326 ms | 142–182 ms |
+| Develop → Library Grid, until drawn | 156–172 ms | 75–100 ms |
+| Open the folder again: the call; the longest stall after it | 222; 350 ms | 200; 246 ms |
+
+### Photos: 200 RAW files (ARW), 0.3 s on each in Develop
+
+| | Before | After |
+|---|---|---|
+| The switch until drawn (main thread), p50 | 144 ms | 48 ms |
+| Main thread busy until the photo has loaded, p50 | 160 ms | 42 ms |
+| The whole step, p50 | 365 ms | 170 ms |
+| Next photo until its frame is on screen, p50 | 322 ms | 127 ms |
+| Main-thread stalls over 100 ms in 20 steps; the longest | 46; 184 ms | 0; 61 ms |
+| An Exposure change made while the photo loads (`--perf-edit-during-load`) | PASS | PASS |
+
+### What was fixed
+
+19. **Develop's panels drew themselves again for every photo** (`LibraryModel.edit`,
+    `Panels.swift`, `Docks.swift`). Every view showing a setting read it through `currentID` and
+    the dictionary of every photo's settings, so every slider row, every panel round them and
+    the dock itself were drawn and laid out again on each switch, then again when the photo had
+    loaded: the dock was disabled while it loaded (every control in it changed), and the lines
+    for the photo's size and camera settings went away and came back (everything under them
+    moved twice). Now the views read the current photo's settings through one stored copy, which
+    changes only when they're different (stepping onto an unedited photo changes nothing in the
+    panels); each slider row compares what it shows before drawing again; the panels stay enabled
+    while the next photo loads (edits then apply to it, as the keys' already did); those two lines
+    keep their room while it loads; the History, Snapshots, Lens profile check box, Navigator
+    picture and zoom readout are their own views; the window's title and Photos toolbar are their
+    own content (the title went over all 5,000 photos on every switch); the right-click menus of
+    presets, history steps, snapshots, layers and point colours are built when they open (SwiftUI
+    built them on every update, and they read the selection, so every preset row was drawn again
+    on each switch). Switch until drawn: 101–105 → 26–27 ms; stalls over 100 ms: 15–17 → 0.
+20. **The Navigator decoded the photo again on the main thread** (`SourceImage.prepareProxy`). The
+    photo kept one downsized copy, so the Navigator's (360 px) and the preview's (2,560 px)
+    threw each other away, and each was decoded again in the next frame that asked. It keeps both
+    now, and the Navigator's is made with the photo, off the main thread.
+21. **Grid and filmstrip cells** (`LibraryCollection.swift`). A cell's SwiftUI view had an id per
+    photo, so a cell reused for another photo (after a sort, or scrolling) was made again from
+    nothing; and each step of the thumbnail slider drew every cell on screen again before the
+    collection view had laid them out, then the new ones again (1,417 cells drawn for 10 steps).
+    Now a cell keeps its view and is given the new values, isn't touched when it shows the same
+    photo at the same place and size, and is drawn at a new size after the layout, once (719
+    for the 10 steps). Sorting also stopped looking 5,000 photos up by URL afterwards (it sorts
+    positions), reads the marks only when sorting by them, and the folders and stacks are worked
+    out again only when the photos change, not when their order does.
+22. **Marks on many photos** (`LibraryCatalog.saveInBackground`). A rating, flag or label key on
+    500 photos wrote their 500 sidecars on the main thread, changing the catalog 500 times (each
+    change compared whole), then the folder watcher rescanned the folder and read every sidecar's
+    date on the main thread. From 50 photos on, the change shows at once and is saved in the
+    background, in order, then kept as saved (`store`'s rules, the RAWs' `.xmp` too; a failure is
+    shown and undoes it in the window). Every other sidecar write, opening another folder and
+    quitting wait for those saves first. 270–339 → 24–27 ms.
+23. **The folder watcher** (`refreshVirtualCopies`, `LibraryCatalog.refresh`). After every save in
+    the folder (Develop's too, 0.6 s after each edit) it scanned the folder for virtual copies and
+    read every sidecar's date on the main thread, about 0.15 s with 5,000 photos. Both now run off
+    the main thread and leave alone what changed in Photon meanwhile. Metadata ▸ Sidecar Files
+    keeps the folder's listing until something in it changes.
+24. **Switching Library and Develop** (`DockView.firstBuild`, `DockLinger`). Building every Develop
+    panel held the main thread for about 0.22 s, and taking them down again (in the same frame as
+    building the Library's panels and Grid) another 0.07 s. The panels that fill the dock are
+    built at once and the ones below it one a frame after; the docks of the module left stay,
+    hidden, for 50 ms, so they're taken down after the new ones are drawn.
+
+Changes you can see, all while something loads or opens: the Develop panels are no longer greyed
+out for the 0.1–0.4 s a photo takes to load (they can be used then); the size line under the
+file name and the camera line under the histogram stay (blank) instead of closing up; on
+switching to Develop the panels below the dock's height appear over the next few frames.
+
+### Still slow after this round
+
+- **Library → Develop: 0.14–0.18 s.** Building the panels that fill the dock (Histogram, Tools,
+  Basic: a few hundred SwiftUI views, a few dozen AppKit sliders and markers), the photo area and
+  the left dock. Lazy stacks would build fewer, but they'd also break Tab between the value
+  fields of panels below the fold and panel dragging; keeping the docks alive in Library would
+  cost every Grid click. Not done.
+- **The Develop panels are one SwiftUI graph.** With nothing in them changing, a switch costs
+  about 25 ms; but anything that changes in a dock (the file name, the histogram arriving) marks
+  the whole dock's layout dirty, so each such change costs in proportion to the number of panels
+  open. Hosting each panel in its own view would end that; the panel dragging works across them
+  through SwiftUI preferences, so it'd have to move to AppKit too.
+- **After a photo's first frame: about 30 ms** on the main thread, for the histogram and the
+  Navigator (each drawn again when its picture arrives) and the filmstrip cells showing the
+  current and selected photo.
+- **Opening the 5,000-photo folder: about 0.2 s in the call** (scanning it, reading the sidecars
+  that exist, the first selection) and one long frame after it, laying out the new photos.
+
 ## Still slow, and why
 
 The first three items are as written before the Photos round, which fixed or changed them (above).
@@ -380,3 +495,26 @@ The first three items are as written before the Photos round, which fixed or cha
   not freed memory. Not chased further.
 - **Exposure drag on the 100 MP photo: about 40 ms per change**, fitted or at 100%; fine, but it's
   the GPU re-developing at proxy size each time, with no caching of unchanged stages.
+
+## Collections and smart collections (5,000 JPEGs)
+
+Measured with `--lr-col-perf` (Library/CollectionsHarness.swift) on the 5,000-photo folder above
+(240 × 160 this time; the rules read EXIF and sidecars, not pixels), a **debug** build, with other
+agents building. Seven smart collections: Lightroom's five defaults plus "camera contains sony;
+rating ≥ 4; any(lens isn't empty; focal length > 10)" and "aspect ratio is portrait".
+
+| | Wall | Longest main-thread stall |
+|---|---|---|
+| Read every photo the library knows (EXIF, marks, edit settings), first time | 440–460 ms (background) | 36–41 ms |
+| Count all seven smart collections over them | under 5 ms more (background) | — |
+| Count again after a change of marks | 38–44 ms (background) | 32–37 ms |
+| Show a smart collection (evaluate, then make its photos the Grid's): 0–5,000 photos | 210–580 ms | 26–119 ms |
+| For comparison: back to All Photographs (the 5,000-photo folder opened again) | 138 ms | 199 ms |
+
+Evaluating rules never runs on the main thread: reading photos, counting and finding a smart
+collection's photos are `Task.detached`; the main thread only takes the result. What a stall is
+left when a collection is shown is the cost of any change of source (the photos loaded into the
+Grid, the old ones let go), the same as opening a folder, and below it. In the Core tests, 5,000
+photos against three rules with a nested group take about 60 ms in a debug build
+(`evaluatingFiveThousandPhotosIsQuick`). The facts are cached by modification time, so the
+background refresh every 10 s (while the Collections panel shows) only reads what changed.

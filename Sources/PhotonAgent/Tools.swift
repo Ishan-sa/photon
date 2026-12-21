@@ -259,6 +259,7 @@ public enum Tools {
         + BeforeTools.all       // the Before state (Copy After's Settings to Before, swap)
         + PresetGroupTools.all  // preset groups (folders): new, rename, delete, move, show / hide
         + SortTools.all         // View ▸ Sort and User Order (custom order)
+        + CollectionTools.all   // collections, smart collections, collection sets
         + DocProfileTools.all   // Convert to Profile / Assign Profile
         + DocModeTools.all      // Image ▸ Mode ▸ 8 / 16 Bits/Channel
         + DocPixelsTools.all    // moving selected pixels, Fade

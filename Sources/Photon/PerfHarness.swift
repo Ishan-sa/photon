@@ -7,7 +7,8 @@ import QuartzCore
 /// `perf: <phase> key=value …` lines; `--perf-out file.json` also writes them as JSON.
 ///
 ///   --perf-library               after --open: re-open (scan), thumbnails, Grid scroll, filters, Develop switching
-///   --perf-phases a,b            only these of thumbs, scroll, filter, sort, select, cellsize, develop (default: all)
+///   --perf-phases a,b            only these of thumbs, scroll, filter, sort, select, cellsize, develop (default: all);
+///                                also marks (rating/flag/label keys on 500 selected: writes sidecars, use a copy), modules
 ///   --perf-scroll-frames n       Grid scroll length in frames (default 600)   --perf-scroll-speed px (default 40)
 ///   --perf-develop-steps n       photos to step through in Develop (default 20)   --perf-develop-pause ms  between them (default 0)
 ///   --perf-edit-during-load      after them: an Exposure change while the next photo loads, checked once it's shown
@@ -20,7 +21,8 @@ import QuartzCore
 ///   --perf-save <dir>            save the document, close it, reopen it; PSD export into <dir>
 ///   --perf-close                 close every document and report the memory that came back
 ///   --perf-idle ms               wait at the end (memory settles) before the final line
-///   --perf-sample out.txt        a profile of the main thread (PerfSampler) during --perf-sample-phases a,b (default: all)
+///   --perf-sample out.txt        a profile of the main thread (PerfSampler) during --perf-sample-phases a,b (default: all);
+///                                also out.txt.folded, every stack (flame-graph input); --perf-sample-part switch|load|after
 @MainActor enum PerfHarness {
     static var results: [[String: Any]] = []
     /// Set by Debug.run: how long the first `--open` took on the main thread.
@@ -30,6 +32,9 @@ import QuartzCore
     static var reopenTimes = 1
     /// --perf-sample-phases: the phases (name prefixes) the profiler samples; nil: every one.
     static var samplePhases: Set<String>?
+    /// --perf-sample-part switch|load|after: in Develop switching, profile only that part of each
+    /// step (the switch until drawn, until the photo has loaded, after its first frame).
+    static var samplePart: String? { CommandLine.arguments.firstIndex(of: "--perf-sample-part").flatMap { $0 + 1 < CommandLine.arguments.count ? CommandLine.arguments[$0 + 1] : nil } }
 
     static func run(_ a: [String], model: LibraryModel) async {
         guard a.contains(where: { $0.hasPrefix("--perf-") }) else { return }
@@ -198,14 +203,17 @@ import QuartzCore
         }
         if phases.contains("sort") {
         await phase("sort-capture-time") {
+            LibraryCellHost.perf = (0, 0, 0, 0)
             let t0 = CACurrentMediaTime()
             model.setSort(.captureTime, ascending: true)
             flush()
             let ms = (CACurrentMediaTime() - t0) * 1000
+            let cells = LibraryCellHost.perf
             try? await Task.sleep(for: .milliseconds(150))
             model.setSort(.fileName, ascending: true)
             flush()
-            return ["sortAndDrawMs": ms]
+            return ["sortAndDrawMs": ms, "cellsMade": cells.made, "cellsConfigured": cells.configured,
+                    "cellLayouts": cells.layouts, "cellLayoutMs": cells.layoutMs]
         }
         }
         // clicking photos in the Grid: each selection until the window has drawn it
@@ -228,6 +236,7 @@ import QuartzCore
         if phases.contains("cellsize") {
             var lat: [Double] = []
             await phase("grid-cell-size") {
+                LibraryCellHost.perf = (0, 0, 0, 0)
                 let start = model.gridCellSize
                 for size in [120.0, 140, 160, 200, 240, 300, 240, 200, 160, start] {
                     let t0 = CACurrentMediaTime()
@@ -236,14 +245,77 @@ import QuartzCore
                     lat.append((CACurrentMediaTime() - t0) * 1000)
                     try? await Task.sleep(for: .milliseconds(60))
                 }
-                return stats(lat).reduce(into: [:]) { $0["sizeAndDraw_" + $1.key] = $1.value }
+                let cells = LibraryCellHost.perf
+                return stats(lat).reduce(into: ["cellsMade": cells.made, "cellsConfigured": cells.configured,
+                                                "cellLayouts": cells.layouts, "cellLayoutMs": cells.layoutMs]) { $0["sizeAndDraw_" + $1.key] = $1.value }
             }
         }
+        // marks on a selection of 500 (a copy of the folder: this writes their sidecars), and
+        // switching modules
+        if phases.contains("marks") { await marks(model) }
+        if phases.contains("modules") { await modules(model) }
         // Develop: step through photos
         model.goToDevelop()
         try? await Task.sleep(for: .milliseconds(800))
         if phases.contains("develop") { await developSteps(model, steps: steps) }
         if CommandLine.arguments.contains("--perf-edit-during-load") { await editDuringLoad(model) }
+    }
+
+    /// Rating, flag and label keys on 500 selected photos in the Grid: each until drawn (and the
+    /// longest stall while it settles), then back as they were.
+    static func marks(_ model: LibraryModel) async {
+        model.goToGrid()
+        let shown = model.visibleItems
+        guard shown.count >= 500, let first = shown.first else { return }
+        model.select(first.id)
+        model.selection = Set(shown.prefix(500).map(\.id))
+        flush()
+        try? await Task.sleep(for: .milliseconds(300))
+        let edits: [(String, LibraryEdit)] = [("rate-3", .rating(3)), ("flag-pick", .flag(.pick)), ("label-red", .toggleLabel(.red)),
+                                              ("label-red-off", .toggleLabel(.red)), ("flag-none", .flag(.none)), ("rate-0", .rating(0))]
+        for (name, edit) in edits {
+            await phase("marks500-" + name) {
+                let t0 = CACurrentMediaTime()
+                model.applyLibrary(edit)
+                let call = (CACurrentMediaTime() - t0) * 1000
+                flush()
+                let ms = (CACurrentMediaTime() - t0) * 1000
+                try? await Task.sleep(for: .milliseconds(400))
+                // what's on disk once the saves are done is what the window shows
+                LibraryCatalog.finishWrites()
+                try? await Task.sleep(for: .milliseconds(100))
+                let sample = Array(shown.prefix(500)).enumerated().filter { $0.offset % 50 == 0 }.map(\.element)
+                let matches = sample.filter { Sidecar.metadata(for: $0.id) == model.catalog.own[$0.id] }.count
+                return ["callMs": call, "applyAndDrawMs": ms, "selected": model.selection.count, "diskMatches": "\(matches)/\(sample.count)",
+                        "rating0": model.metadata(first.id).rating]
+            }
+        }
+        model.select(first.id)
+    }
+
+    /// Library ↔ Develop (G, D) on the current photo: each until drawn, and the longest stall.
+    static func modules(_ model: LibraryModel) async {
+        model.goToGrid()
+        flush()
+        try? await Task.sleep(for: .milliseconds(500))
+        for round in 0..<3 {
+            await phase("module-develop-\(round)") {
+                let t0 = CACurrentMediaTime()
+                model.goToDevelop()
+                flush()
+                let ms = (CACurrentMediaTime() - t0) * 1000
+                try? await Task.sleep(for: .milliseconds(600))
+                return ["switchAndDrawMs": ms]
+            }
+            await phase("module-grid-\(round)") {
+                let t0 = CACurrentMediaTime()
+                model.goToGrid()
+                flush()
+                let ms = (CACurrentMediaTime() - t0) * 1000
+                try? await Task.sleep(for: .milliseconds(600))
+                return ["switchAndDrawMs": ms]
+            }
+        }
     }
 
     static func gridScroll(_ model: LibraryModel, name: String, frames: Int, speed: Double) async {
@@ -288,12 +360,35 @@ import QuartzCore
     static func developSteps(_ model: LibraryModel, steps: Int) async {
         let a = CommandLine.arguments
         let pause = a.firstIndex(of: "--perf-develop-pause").flatMap { $0 + 1 < a.count ? Int(a[$0 + 1]) : nil } ?? 0
-        var calls: [Double] = [], ready: [Double] = [], loaded: [Double] = []
-        await phase("develop-switch", extra: ["steps": steps, "pauseMs": pause]) {
-            for _ in 0..<steps {
+        var calls: [Double] = [], ready: [Double] = [], loaded: [Double] = [], drawn: [Double] = [], busy: [Double] = []
+        // the busy time by part of the step: until loaded (after the switch's own draw), loaded until
+        // its frame is drawn, and after that (the histogram, the Navigator…)
+        var busySwitch: [Double] = [], busyToLoad: [Double] = [], busyToFrame: [Double] = [], busyAfter: [Double] = []
+        MainBusy.shared.start()
+        // the main thread's busy time with nothing happening, over as long as a step with its pause
+        // (the harness's own pings and timers): what a step's busy time is compared with
+        _ = MainBusy.shared.take()
+        try? await Task.sleep(for: .milliseconds(max(pause, 300)))
+        let idleBusy = MainBusy.shared.take()
+        await phase("develop-switch", extra: ["steps": steps, "pauseMs": pause, "idleBusyMs": idleBusy]) {
+            var busyAfterSwitch = 0.0
+            for i in 0..<steps {
+                // the main thread's busy time since the last step began (that step's whole cost
+                // when there's a pause; without one, what comes after its frame lands in the next)
+                let b = MainBusy.shared.take()
+                if i > 0 { busy.append(b + busyAfterSwitch); busyAfter.append(b) }
+                // --perf-sample-part switch|load|after: profile only that part of each step
+                let part = samplePart
+                if part != nil { PerfSampler.shared.active = part == "switch" }
                 let t0 = CACurrentMediaTime()
                 model.step(1)
                 calls.append((CACurrentMediaTime() - t0) * 1000)
+                // the switch, until the window has laid out and drawn it (as a click in the Grid)
+                flush()
+                drawn.append((CACurrentMediaTime() - t0) * 1000)
+                busyAfterSwitch = MainBusy.shared.take()
+                busySwitch.append(busyAfterSwitch)
+                if part != nil { PerfSampler.shared.active = part == "load" }
                 // the new photo's source loaded, then the first frame drawn from it (a frame of the
                 // loading preview before that doesn't count)
                 while model.source == nil || model.source?.url != model.current?.master, CACurrentMediaTime() - t0 < 10 {
@@ -301,10 +396,15 @@ import QuartzCore
                 }
                 let t1 = CACurrentMediaTime()
                 loaded.append((t1 - t0) * 1000)
+                let toLoad = MainBusy.shared.take()
+                busyToLoad.append(toLoad); busyAfterSwitch += toLoad
                 while FrameClock.shared.lastCompleted < t1, CACurrentMediaTime() - t0 < 10 {
                     try? await Task.sleep(for: .milliseconds(1))
                 }
                 ready.append((CACurrentMediaTime() - t0) * 1000)
+                let toFrame = MainBusy.shared.take()
+                busyToFrame.append(toFrame); busyAfterSwitch += toFrame
+                if part != nil { PerfSampler.shared.active = part == "after" }
                 // --perf-develop-pause ms: a look at each photo before the next, as a person takes
                 if pause > 0 { try? await Task.sleep(for: .milliseconds(pause)) }
             }
@@ -319,6 +419,16 @@ import QuartzCore
             for (k, v) in stats(calls) { out["call_" + k] = v }
             for (k, v) in stats(ready) { out["frame_" + k] = v }
             for (k, v) in stats(loaded) { out["source_" + k] = v }
+            for (k, v) in stats(drawn) { out["switchAndDraw_" + k] = v }
+            // the last step's: once things have settled
+            try? await Task.sleep(for: .milliseconds(max(pause, 300)))
+            let last = MainBusy.shared.take()
+            busy.append(last + busyAfterSwitch); busyAfter.append(last)
+            for (k, v) in stats(busy) { out["mainBusy_" + k] = v }
+            for (k, v) in stats(busySwitch) { out["busySwitch_" + k] = v }
+            for (k, v) in stats(busyToLoad) { out["busyToLoad_" + k] = v }
+            for (k, v) in stats(busyToFrame) { out["busyToFrame_" + k] = v }
+            for (k, v) in stats(busyAfter) { out["busyAfterFrame_" + k] = v }
             out["rawContextsAlive"] = PreviewContext.alive
             return out
         }
@@ -520,6 +630,39 @@ enum Probe {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
         return r == 0 ? Double(ri.ri_lifetime_max_phys_footprint) / 1_048_576 : 0
+    }
+}
+
+/// How long the main thread has been busy (not waiting for events), from a run loop observer:
+/// the time from each wake to the next sleep, the last commit of the frame included.
+@MainActor final class MainBusy {
+    static let shared = MainBusy()
+    private var observer: CFRunLoopObserver?
+    private var since: Double?
+    private var total = 0.0
+
+    func start() {
+        guard observer == nil else { return }
+        let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue,
+                                                   true, CFIndex.max) { _, activity in
+            MainActor.assumeIsolated {
+                let me = MainBusy.shared
+                let now = CACurrentMediaTime()
+                if activity == .afterWaiting { me.since = now } else if let s = me.since { me.total += now - s; me.since = nil }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+        observer = o
+        since = CACurrentMediaTime()
+    }
+
+    /// The busy milliseconds since the last call (the current stretch included).
+    func take() -> Double {
+        let now = CACurrentMediaTime()
+        var t = total
+        if let s = since { t += now - s; since = now }
+        total = 0
+        return t * 1000
     }
 }
 

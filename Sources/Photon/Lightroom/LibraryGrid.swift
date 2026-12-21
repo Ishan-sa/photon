@@ -71,7 +71,8 @@ private struct GridCellHost: View {
             // drag to put photos in your own order (Lightroom's User Order): the grid takes the
             // drop where its insertion bar is; the right-click menu is the collection view's
             .draggable(item.id)
-            .id(item.id)                 // a reused cell starts fresh (hover)
+            // a reused cell is updated in place for its new photo (no new view: that's much slower
+            // to make); GridCell lets go of the hover it had
     }
 }
 
@@ -205,6 +206,7 @@ private struct GridCell: View {
             .stroke(isCurrent ? Color.white.opacity(0.9) : (isSelected ? Color.white.opacity(0.45) : .black.opacity(0.4)), lineWidth: isCurrent ? 2 : 1))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .onChange(of: item.id) { hovering = false }       // reused for another photo
         .help(item.editingNote)
     }
 

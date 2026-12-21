@@ -353,6 +353,8 @@ The server describes each of its tools itself, so the client lists them once it'
 | `reset` | `reset <photo>` | Remove all edits; a sidecar that holds snapshots stays, with default settings |
 | `reset_group` | `reset-group <photo> <group>` | Reset one Develop group (tone, presence, whiteBalance, hue, saturation, luminance, bwMix, sharpening, noiseReduction, vignette, grain, region), like Lightroom's ⌥-click on its label |
 | `targeted_adjust` | `target-adjust <photo> <kind> --at x,y --amount n` | Lightroom's Targeted Adjustment Tool: the tone curve region (toneCurve) or HSL / B&W Mix bands (hue, saturation, luminance, bwMix) of what's at that point move by `amount` |
+| `photon_collection` | `collection list\|create\|add\|remove\|rename\|duplicate\|move\|delete\|set-target\|show [name] [photos…] [--set S] [--kind set] [--to N]` | Lightroom's collections and collection sets, the same ones as the app's Collections panel (kept in the library folder's `collections.json`, never in photo folders). `set-target` makes B add to it (`quick` for the Quick Collection) |
+| `photon_smart_collection` | `smart-collection list\|create\|edit\|show\|export\|import [name] [--rules "rating >= 4; keywords contains beach"] [--match all\|any\|none] [--folder F] [--file x.lrsmcol]` | Smart collections: rules on one line (or `--rules-json`), groups as `any(…)`; `show` lists the matching photos in every folder the library knows; `export`/`import` use Lightroom's `.lrsmcol` (or Photon's JSON) |
 
 `photon-cli <command> --help` shows each command's options.
 

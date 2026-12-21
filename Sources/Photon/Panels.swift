@@ -166,10 +166,39 @@ struct SliderRow: View {
     /// When set, the slider's track is this colour strip (Temp, Tint, Calibration, Hue).
     var track: [Color]?
 
-    private var value: Double { model.edit[keyPath: key] }
+    /// Reads the model (any edit, another photo, the focus) and hands the row what it shows: a
+    /// row whose value didn't change isn't drawn or laid out again (`SliderRowContent` compares
+    /// what it shows). Switching photos or moving one slider updates only the rows that changed.
+    var body: some View {
+        SliderRowContent(model: model, title: title, key: key, range: range, step: step, decimals: decimals,
+                         defaultValue: defaultValue, dot: dot, track: track,
+                         value: model.edit[keyPath: key], focused: model.focusedSlider == key)
+            .equatable()
+    }
+}
 
-    /// . / , picked this slider: = and − move it (Lightroom draws a ring round it).
-    private var focused: Bool { model.focusedSlider == key }
+/// A Develop slider row: its name, its value (drag or type it) and the slider.
+struct SliderRowContent: View, Equatable {
+    let model: LibraryModel
+    let title: String
+    let key: WritableKeyPath<EditSettings, Double>
+    let range: ClosedRange<Double>
+    let step: Double
+    let decimals: Int
+    let defaultValue: Double
+    let dot: Color?
+    let track: [Color]?
+    /// The value shown (the photo's), and whether . / , picked this slider: = and − move it
+    /// (Lightroom draws a ring round it).
+    let value: Double
+    let focused: Bool
+
+    /// What it shows; the actions read the model when they run.
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.value == b.value && a.focused == b.focused && a.model === b.model && a.key == b.key && a.title == b.title
+            && a.range == b.range && a.step == b.step && a.decimals == b.decimals && a.defaultValue == b.defaultValue
+            && a.dot == b.dot && a.track == b.track
+    }
 
     /// ⌥-drag shows Lightroom's threshold view for these.
     private var clipKind: ClippingPreview? {
@@ -186,6 +215,7 @@ struct SliderRow: View {
     private var autoKey: Bool { key == \EditSettings.light.whites || key == \EditSettings.light.blacks }
 
     var body: some View {
+        let model = model, key = key, title = title
         VStack(spacing: 1) {
             HStack(spacing: 6) {
                 if let dot { Circle().fill(dot).frame(width: 9, height: 9) }
@@ -206,6 +236,7 @@ struct SliderRow: View {
                 }
                 .resetsOnDoubleClick(resetValue)
             } else {
+                let clipKind = clipKind
                 Slider(value: binding, in: range) { editing in
                     if editing {
                         model.beginChange()
@@ -227,7 +258,7 @@ struct SliderRow: View {
         .padding(.horizontal, focused ? -4 : 0)
         .padding(.vertical, focused ? -2 : 0)
         // Lightroom: ↑ / ↓ move the slider under the pointer (⇧ for a bigger step)
-        .nudgesWithArrows { up, large in
+        .nudgesWithArrows { [range, step] up, large in
             let v = SliderNudge.value(model.edit[keyPath: key], range: range, step: step, up: up, large: large)
             if v != model.edit[keyPath: key] { model.change(label: title) { $0[keyPath: key] = v } }
         }
@@ -239,8 +270,9 @@ struct SliderRow: View {
     }
 
     private var binding: Binding<Double> {
-        Binding(get: { value }, set: { v in
-            guard abs(v - value) > 1e-9 else { return }       // a layout echo, not a move
+        let model = model, key = key, step = step, value = value
+        return Binding(get: { value }, set: { v in
+            guard abs(v - model.edit[keyPath: key]) > 1e-9 else { return }       // a layout echo, not a move
             var e = model.edit
             e[keyPath: key] = (v / step).rounded() * step
             model.edit = e

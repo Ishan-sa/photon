@@ -6,13 +6,23 @@ import SwiftUI
 /// rename, update or delete.
 struct SnapshotsSection: View {
     @Bindable var model: LibraryModel
+
+    var body: some View {
+        // the list is its own view: it changes with the photo, the panel round it doesn't
+        PanelSection(title: "Snapshots") { SnapshotsList(model: model) }
+    }
+}
+
+/// The photo's snapshots under the + button.
+private struct SnapshotsList: View {
+    @Bindable var model: LibraryModel
     @State private var name = ""
     @State private var deleting: Snapshot?
     @FocusState private var nameFocused: Bool
 
     var body: some View {
         let list = model.currentID.map { model.snapshots(for: $0) } ?? []
-        PanelSection(title: "Snapshots") {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(list.isEmpty ? "Save the current settings to come back to them later." : "\(list.count) saved with this photo")
                     .font(.caption).foregroundStyle(.secondary)

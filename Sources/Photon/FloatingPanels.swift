@@ -97,7 +97,7 @@ struct FloatingPanelView: View {
             let width = contentWidth > 0 ? min(contentWidth, g.size.width) : g.size.width
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 8) {
-                    if model.current == nil, WorkspaceController.shared.mode == .lightroom {
+                    if !model.hasCurrent, WorkspaceController.shared.mode == .lightroom {
                         note("No photo selected")
                     } else if !PanelRegistry.applies(id, model) {
                         note(PanelRegistry.unavailableNote(id, model))
@@ -112,7 +112,7 @@ struct FloatingPanelView: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
             }
-            .disabled(model.source == nil && WorkspaceController.shared.mode == .lightroom)
+            .disabled(model.panelsDisabled && WorkspaceController.shared.mode == .lightroom)
         }
         .frame(minWidth: WorkspaceLayout.minDockWidth, minHeight: 100)
         .background(Color(white: 0.15))

@@ -61,6 +61,7 @@ extension LibraryModel {
         let copy = item.virtualCopy((taken.max() ?? 0) + 1)
         let s = edit
         do {
+            LibraryCatalog.finishWrites()
             try Sidecar.save(s, snapshots: [], for: copy.id)
         } catch {
             alert = error.localizedDescription
