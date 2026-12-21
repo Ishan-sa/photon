@@ -1,0 +1,224 @@
+# Performance: big catalogues and 100 MP files
+
+What Photon does with a 5,000-photo folder, 200 RAW files, a 100-megapixel 16-bit photo and a
+16-bit document with 20 layers: how it was measured, the numbers before and after this round of
+fixes, what was fixed, and what is still slow.
+
+## Method
+
+**Machine.** MacBook Pro, Apple M3 Pro (12 cores), 18 GB, macOS 27.2. Release build
+(`swift build -c release`). Three other builds were running on the same Mac during the runs (load
+average around 7, little free memory), so timings move by ±20% between runs and memory figures
+more than that; every "before" and "after" below came from the same harness on the same data,
+run back to back.
+
+**Data** (generated, never real photo folders; the scripts are in `scripts/perf/`):
+
+- 5,000 JPEGs, 1200 × 800, 310 MB in all: shapes and gradients with grain, EXIF capture dates
+  spread over 2018–2026 and not in file-name order, five camera models, XMP ratings on most and
+  colour labels on a fifth (`make-library.swift`).
+- 200 Sony ARW files (24–33 MP, no JPEG partners): clones of four RAWs.
+- A 12288 × 8192 (100 MP) photo, as a 16-bit TIFF (604 MB) and a JPEG (62 MB)
+  (`make-100mp.swift`).
+- A 6000 × 4000, 16 bits/channel, ProPhoto RGB document with 20 layers: white Background, four
+  placed photos (two converted to smart objects), Curves, Levels, Hue/Saturation, Exposure and
+  Vibrance adjustment layers, a colour fill and a gradient fill, three type layers, three Stamp
+  Visible pixel layers, two empty pixel layers, and masks on four layers.
+
+**The harness.** Everything runs in the hidden harness window (`PHOTON_WINDOW_SCREEN=LG
+PHOTON_HARNESS_SIZE=1500x950 Photon --harness --open <folder> --perf-… --quit`), with the flags
+in `Sources/Photon/PerfHarness.swift` and `PerfCompose.swift`:
+
+| Flag | Measures |
+|---|---|
+| `--perf-library` | re-open (scan), thumbnails, Grid scroll, five Library Filter changes, Sort by Capture Time, stepping through photos in Develop (`--perf-phases` picks some) |
+| `--perf-slider` | an Exposure drag on the current photo, fitted and at 100%: each change until the GPU finished the frame showing it |
+| `--perf-export <dir>` | the current photo at full size (JPEG 90), and the folder's first 50 |
+| `--perf-edit-in-compose`, `--perf-compose-open <file>` | Edit in Compose / File ▸ Open of a photo, until the canvas shows it |
+| `--perf-layers20 WxH` | builds the 20-layer document above, step by step |
+| `--perf-zoom` | zoom 25%…200% (until the canvas is up to date) and 60 pan steps at 100% |
+| `--perf-save <dir>` | Save As `.photon`, PSD export, close, reopen |
+| `--perf-close`, `--perf-idle ms` | close every document; memory once things settle |
+| `--perf-out file.json` | everything as JSON as well |
+
+Each phase reports its wall time, **the longest main-thread stall** during it (a background thread
+pings the main queue every 3 ms; the longest wait for an answer is how long the main thread was
+blocked) and the number of stalls over 100 ms, the **footprint** (what Activity Monitor shows:
+`phys_footprint`) at its end and its peak, sampled every 3 ms.
+
+**Grid scroll** moves the Grid's scroll view by a fixed step at each 60 Hz tick, then lays out and
+draws the window. *Work* is the main-thread time of that frame; *frame* is the time from one tick
+to the next as it really happened (when the main thread is busy, the next tick comes late). A
+frame longer than 25 ms (1.5 ticks) is a **dropped frame**.
+
+Hot spots were found with `sample <pid>` during the phase; memory with `footprint`, `vmmap`,
+`heap` and `leaks --traceTree`.
+
+## Results
+
+### Photos: 5,000 JPEGs
+
+| | Before | After |
+|---|---|---|
+| Open the folder (main thread) | 503 ms | 140 ms |
+| Open it again | 520 ms | 149 ms |
+| Every thumbnail made (first open) | 73.7 s | 1.1 s |
+| Every thumbnail made (open again) | 74.8 s | 1.8 s |
+| Grid scroll, 2,400 pt/s: dropped frames | 90 of 600 | 0 of 600 |
+| — frame p95 / main-thread work p95 | 86 / 85 ms | 18 / 15 ms |
+| Grid scroll, 14,400 pt/s: dropped frames | 90 of 200 | 0 of 200 |
+| — frame p95 / stalls over 100 ms | 119 ms / 19 | 18 ms / 0 |
+| Filter: rating ≥ 3 stars (main thread) | 6,032 ms | 120 ms |
+| Filter: Flagged | 134 ms | 90 ms |
+| Filter: text "IMG_01" | 347 ms | 113 ms |
+| Filter: red label | 519 ms | 102 ms |
+| Filter: off | 352 ms | 67 ms |
+| Sort by Capture Time | 4,437 ms | 100 ms |
+| Develop, next photo until its frame is on screen: p50 / max | 1,995 / 10,690 ms | 169 / 300 ms |
+| Footprint, peak over the whole run | 904 MB | 882 MB |
+| Scrolling through all 5,000 in the Grid: footprint a second after it stops | 2.9 GB (never comes back) | 0.78 GB |
+
+### Photos: 200 RAW files (ARW, no JPEG partners)
+
+| | Before | After |
+|---|---|---|
+| Every thumbnail made | 40.0 s | 17.1 s |
+| Footprint, peak while they're made | 3.0 GB | 3.45 GB |
+| Filters (main thread) | 19–83 ms | 11–62 ms |
+| Develop, next RAW until its frame is on screen (p50) | 365 ms | 365 ms (see below) |
+
+### Photos: the 100 MP 16-bit TIFF
+
+| | Before | After |
+|---|---|---|
+| Exposure drag, fitted: change → frame on screen, p50 / p95 | 39 / 41 ms | 39 / 41 ms |
+| Exposure drag at 100%: p50 / p95 | 38 / 46 ms | 38 / 46 ms |
+| Export at full size (JPEG 90, 48 MB) | 837 ms, peak 2.06 GB | 851 ms, peak 2.06 GB |
+
+These were within budget; nothing changed here.
+
+### Compose: the 100 MP photo (Edit in Compose: ProPhoto RGB, 16 bits)
+
+| | Before | After |
+|---|---|---|
+| Edit in Compose: main thread blocked by the command | 979–2,216 ms | 16 ms |
+| — longest main-thread stall until the canvas shows it | 1.7–3.0 s | 0.46 s |
+| — canvas first shows it | 2.4–3.6 s | 2.9 s |
+| Zoom 25% → 200%: render p50 / slowest (the first 100% view) | 72 ms / 1.0–1.5 s | 70 ms / 1.0–1.1 s |
+| Pan at 100%: main-thread work per step, p95 | 4 ms | 4 ms |
+| Save (`.photon`) | 52–59 ms | 55–67 ms |
+| PSD export (1.09 GB file) | 4.1–4.5 s, +4.18 GB, peak 4.75–4.91 GB | 3.3–3.8 s, +2.40 GB, peak 2.96 GB |
+| Close, reopen: until the canvas shows it | 1.3–1.45 s (stall 0.7 s) | 0.9 s (stall 0.1–0.4 s) |
+| Footprint once every document is closed | 0.85–3.0 GB | 2.2 GB (see below) |
+
+### Compose: 6000 × 4000, 16 bits, 20 layers
+
+| | Before | After |
+|---|---|---|
+| Building it (every step, main thread) | 7.9 s | 5.6 s |
+| — Stamp Visible, each | 3.05 s | 2.19 s |
+| — Convert to Smart Object | 603 ms | 17 ms |
+| Canvas first shows all 20 layers | 1.47 s | 1.46 s |
+| Zoom: render p50 / slowest | 33 ms / 1.0 s | 34 ms / 1.0 s |
+| Pan at 100%: main-thread work p95; up to date after | 2.4 ms; 1.3 s | 5.2 ms; 0.76 s |
+| Save (`.photon`) | 1.87 s | 1.96 s |
+| PSD export (747 MB, 20 layers) | 19.8 s, +4.48 GB, peak 5.65 GB | 16.3 s, +1.28 GB, peak 3.76 GB |
+| Close, reopen: until the canvas shows it | 2.68 s (stall 1.95 s) | 1.23 s (stall 0.12 s) |
+| Footprint once every document is closed | 3.9 GB | 1.37 GB |
+
+## What was fixed
+
+Each fix keeps what the app does and how images look; only when and where the work happens
+changed.
+
+1. **Thumbnails** (`LibraryModel.loadThumbnails`, `PhotonCore/BackgroundBatch.swift`). They were
+   made one at a time, and each one hopped to the main thread on its own, where it walked all
+   5,000 photos to find its own and made the Grid and filmstrip redraw: 5,000 redraws of 5,000
+   cells. Now they're made a few at a time (half the cores; RAW files without a JPEG partner three
+   at a time, after the rest, as each decodes whole) and handed over in batches, one redraw per
+   batch. A new folder stops the old folder's work. 73.7 s → 1.1 s; RAW 40 s → 17 s. Tests:
+   `BackgroundBatchTests`.
+2. **Edited badges** (`LibraryModel.isEdited`). Each Grid and filmstrip cell read its photo's
+   sidecar (or its XMP) on the main thread the first time it was drawn, and stored the result in
+   the model *while the views were drawing*, which made every other cell draw again. Whether each
+   photo has edits is now read off the main thread when the folder opens (and again for a sidecar
+   another program changed). This was most of the Grid's dropped frames (90 → 0).
+3. **Filmstrip stack positions** (`Filmstrip.swift`). Every thumbnail worked out the whole
+   folder's stack positions: 5,000 × 5,000 per update. Now once per update. With 1 and 2 this
+   took Develop's photo switch from 2 s (up to 10 s) to 0.17–0.24 s.
+4. **Capture dates** (`PhotoInfo.exifDate`, `LibraryModel.prefetchCaptureDates`). Sorting by
+   Capture Time read 5,000 files on the main thread and made a new `DateFormatter` for each date;
+   the dates are now read off the main thread when the folder opens, with one formatter. 4.4 s →
+   0.1 s.
+5. **The shown photos** (`LibraryModel.visibleItems`). The Grid, filmstrip, filter bar, Folders
+   panel and the selection logic each filtered and sorted all photos on every update; now it's
+   worked out once per change (a memo keyed by revision counters, which still lets each view
+   observe what it depends on). With 2 and 4 this took filter changes from 0.13–6 s to
+   0.07–0.12 s.
+6. **Folder scan** (`PhotoScanner.scan`). Each photo's virtual copies were found by going over
+   every file name in the folder (5,000 × 5,000), and the sort made URL names in every
+   comparison. One pass, names worked out once: 503 → 140 ms. The filmstrip and the folder list
+   also stopped standardizing every photo's path on each update (`FolderDocuments.arrange`,
+   `LibraryModel.folders`). Tests: `ScanSpeedTests` (same items in the same order as before).
+7. **Thumbnails that were drawn** (`LibraryModel.noteThumbnailShown`, `RecentKeys`). A thumbnail
+   keeps its decoded pixels once drawn (270 KB at 320 px, against about 40 KB before), so
+   scrolling through 5,000 photos left 2.9 GB behind for good. Once more than 1,000 photos were
+   shown and scrolling has stopped for a second, the ones shown longest ago are made again from
+   their files (the same pixels, not decoded until drawn again). 2.9 GB → 0.78 GB.
+8. **Edit in Compose** (`DocumentSession.makeDocument`). The package's preview (the whole photo
+   developed and shrunk to 1600 px) was made on the main thread before the document showed; it's
+   now made in the background and written into the package when ready (unless a save wrote one
+   first). Main thread 1–2.2 s → 16 ms. The History panel's snapshot thumbnail was also rendered on
+   the main thread, inside every step that changed the document; now off it (Convert to Smart
+   Object on the 20-layer document: 603 → 17 ms).
+9. **PSD export** (`PSDFile.write(to:)`, `PSDChannelBuilder`). The file was built as one `Data`,
+   each section copied into the one around it, then written; and each channel's buffer grew by
+   doubling, leaving a trail of freed copies. Now the parts go straight into the file (atomically,
+   as before) and each channel's buffer is reserved once. +4.2–4.5 GB → +1.3–2.4 GB. Tests:
+   `PSDStreamTests` (the file is byte for byte what `PSDExport.data` builds, 8 and 16 bits, and
+   reads back).
+10. **Closing a document** (`DocumentSession.discard`). Menus SwiftUI built while a document was
+    active (Layer ▸ Rasterize's items, for one) keep the closed `DocumentModel` alive until they're
+    built again, and with it its renderer's caches: gigabytes for a 100 MP document. Its renders
+    are now dropped when it closes. 20-layer document: 3.9 GB → 1.37 GB once closed.
+
+The harness flags themselves (and the `FrameClock`, `StallWatch` and `Probe` they use) are only
+active with a `--perf-` flag.
+
+## Still slow, and why
+
+- **Grid and filmstrip with thousands of photos: 70–170 ms per change.** A filter change,
+  selecting a photo or stepping in Develop still costs 0.1–0.17 s with 5,000 photos. The Grid's
+  `ForEach` gives each cell an explicit `.id`, so SwiftUI builds every cell's view value (all
+  5,000) on each update, and `ScrollViewReader.scrollTo` searches all ids linearly; the
+  filmstrip's cells also build their context menus eagerly. The fix is a recycling grid
+  (`NSCollectionView`) for the Grid and filmstrip, which belongs with the Grid's drag-and-drop
+  code (another track tonight), so it was left.
+- **Scrolling the whole Grid peaks at about 3 GB** before the drawn thumbnails are let go: the
+  Grid keeps the cells it made (and their layers' pixels) until it updates. Same cause and fix as
+  above. A very fast fling (43,000 pt/s) still drops about 80% of frames for the same reason.
+- **Develop on a RAW file: about 0.37 s per photo**, most of it Core Image decoding the RAW for the
+  first frame on the main thread (inside the Metal view's draw). Warming the RAW filter in the
+  background would need a change to how `SourceImage` hands RAW output to the pipeline; not done.
+- **RAW thumbnails decode the whole RAW** (`kCGImageSourceCreateThumbnailFromImageAlways`), about
+  0.2 s and a few hundred MB each. The embedded camera preview would be twenty times faster but
+  looks like the camera's rendering, not Photon's; Lightroom shows it first and replaces it, which
+  would be the way to do it.
+- **Stamp Visible / Merge on 16-bit documents: about 2.2 s each at 24 MP**, 70% of it writing the
+  new layer as a 16-bit PNG on the main thread (ImageIO's adaptive PNG filtering). A fixed PNG
+  filter (none) was measured 43% faster and slightly smaller on photographic content but larger on
+  smooth gradients; writing the asset in the background needs the History step to wait for it.
+  Left as is.
+- **Save of the 20-layer document: about 1.9 s** on the main thread, rendering the package preview.
+  Unlike Edit in Compose (a new package), moving it to the background would leave the previous
+  preview in a just-saved package for a moment, or for good if Photon quits right after ⌘S.
+- **PSD export of 16-bit documents still holds every layer's encoded channels and the composite in
+  memory** before writing (1.3–2.4 GB at these sizes). Encoding each layer straight into the file
+  would bring it down to one band at a time.
+- **Memory after closing a 100 MP document that was exported to PSD stays around 2.2 GB**: the
+  freed PSD buffers stay in the process as empty "Malloc Large" regions the allocator doesn't hand
+  back (`malloc_zone_pressure_relief` returns nothing; `MemoryRelief` asks anyway). Without a PSD
+  export, closing gives everything back (about 0.24 GB left, with the 100 MP photo still current
+  in Photos).
+- **Exposure drag on the 100 MP photo: about 40 ms per change**, fitted or at 100%; fine, but it's
+  the GPU re-developing at proxy size each time, with no caching of unchanged stages.
