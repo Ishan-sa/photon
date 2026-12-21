@@ -128,6 +128,10 @@ public struct LibraryOrderStore: Sendable {
 
     public static var defaultFolder: URL {
         if let d = ProcessInfo.processInfo.environment["PHOTON_LIBRARY_DIR"] { return URL(fileURLWithPath: d, isDirectory: true) }
+        // a harness run never touches the person's own library file
+        if ProcessInfo.processInfo.arguments.contains("--harness") {
+            return FileManager.default.temporaryDirectory.appending(path: "photon-harness-library", directoryHint: .isDirectory)
+        }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Photon/Library", directoryHint: .isDirectory)
     }
