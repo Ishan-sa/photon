@@ -45,6 +45,12 @@ public struct LibrarySort: Codable, Equatable, Sendable {
     /// The entries in this order. Ties fall back to the file name (a virtual copy after its photo);
     /// User Order puts photos in `userOrder` (ids) first, in that order, then the rest by name.
     public func sorted(_ list: [Entry], userOrder: [URL] = []) -> [Entry] {
+        order(list, userOrder: userOrder).map { list[$0] }
+    }
+
+    /// The same order as `sorted`, as positions in `list` (for a caller that keeps something
+    /// else alongside each entry: it doesn't have to look its things up again by id).
+    public func order(_ list: [Entry], userOrder: [URL] = []) -> [Int] {
         let rank = Dictionary(userOrder.enumerated().map { ($1.standardizedFileURL.path, $0) }, uniquingKeysWith: { a, _ in a })
         func byName(_ a: Entry, _ b: Entry) -> Bool {
             let c = a.master.lastPathComponent.localizedStandardCompare(b.master.lastPathComponent)
@@ -84,7 +90,8 @@ public struct LibrarySort: Codable, Equatable, Sendable {
                 return cmp(kind(a.master), kind(b.master))
             }
         }
-        let up = list.sorted { a, b in
+        let up = list.indices.sorted { i, j in
+            let a = list[i], b = list[j]
             let c = compare(a, b)
             return c != 0 ? c < 0 : byName(a, b)
         }

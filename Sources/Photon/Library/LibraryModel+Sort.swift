@@ -31,15 +31,21 @@ extension LibraryModel {
     /// Photos in the sort's order (the filter's result, or any list of open photos).
     func sorted(_ list: [PhotoItem]) -> [PhotoItem] {
         if librarySort == LibrarySort() { return list }           // File Name, A–Z: as listed
-        if librarySort.criterion == .captureTime {
-            for it in list where captureDates[it.master] == nil {
-                captureDates[it.master] = .some(PhotoImporter.captureDate(it.companion ?? it.master))
+        let byTime = librarySort.criterion == .captureTime
+        // the marks only when the sort is by one (each is a look-up by the photo's URL)
+        let byMarks = [.rating, .pick, .labelText, .labelColor].contains(librarySort.criterion)
+        let entries = list.map { it -> LibrarySort.Entry in
+            var date: Date?
+            if byTime {
+                if let d = captureDates[it.master] { date = d } else {
+                    date = PhotoImporter.captureDate(it.companion ?? it.master)
+                    captureDates[it.master] = .some(date)
+                }
             }
+            return LibrarySort.Entry(id: it.id, master: it.master, copyIndex: it.copyIndex, captureDate: date,
+                                     metadata: byMarks ? metadata(it.id) : LibraryMetadata())
         }
-        let byID = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let entries = list.map { LibrarySort.Entry(id: $0.id, master: $0.master, copyIndex: $0.copyIndex,
-                                                   captureDate: captureDates[$0.master] ?? nil, metadata: metadata($0.id)) }
-        return librarySort.sorted(entries, userOrder: userOrder).compactMap { byID[$0.id] }
+        return librarySort.order(entries, userOrder: userOrder).map { list[$0] }
     }
 
     /// A drag in the Grid or filmstrip: the dragged photos (the selection, when the dragged one is
