@@ -1,8 +1,9 @@
 # Performance: big catalogues and 100 MP files
 
 What Photon does with a 5,000-photo folder, 200 RAW files, a 100-megapixel 16-bit photo and a
-16-bit document with 20 layers: how it was measured, the numbers before and after this round of
-fixes, what was fixed, and what is still slow.
+16-bit document with 20 layers: how it was measured, the numbers before and after three rounds of
+fixes, what was fixed, and what is still slow. The Photos round (the recycling Grid and RAW
+decoding off the main thread) is [further down](#photos-round-a-recycling-grid-and-raws-decoded-off-the-main-thread).
 
 ## Method
 
@@ -31,14 +32,18 @@ in `Sources/Photon/PerfHarness.swift` and `PerfCompose.swift`:
 
 | Flag | Measures |
 |---|---|
-| `--perf-library` | re-open (scan), thumbnails, Grid scroll, five Library Filter changes, Sort by Capture Time, stepping through photos in Develop (`--perf-phases` picks some) |
+| `--perf-library` | re-open (scan), thumbnails, Grid scroll, five Library Filter changes, Sort by Capture Time, clicking photos in the Grid, the thumbnail size slider, stepping through photos in Develop (`--perf-phases` picks some of thumbs, scroll, filter, sort, select, cellsize, develop) |
+| `--perf-develop-steps n`, `--perf-develop-pause ms` | how many photos Develop steps through, and a pause on each (as a person looks at it) |
+| `--perf-edit-during-load` | an Exposure change while the next photo loads: checks it lands on that photo and shows (`--perf-loading-snapshot out.png`: the photo area while a RAW loads) |
+| `--perf-sample out.txt` | a profile of the main thread during `--perf-sample-phases a,b` (`PerfSampler`): return addresses by samples, for `atos` |
 | `--perf-slider` | an Exposure drag on the current photo, fitted and at 100%: each change until the GPU finished the frame showing it |
 | `--perf-export <dir>` | the current photo at full size (JPEG 90), and the folder's first 50 |
 | `--perf-edit-in-compose`, `--perf-compose-open <file>` | Edit in Compose / File ▸ Open of a photo, until the canvas shows it |
 | `--perf-layers20 WxH` | builds the 20-layer document above, step by step |
 | `--perf-zoom` | zoom 25%…200% (until the canvas is up to date) and 60 pan steps at 100% |
 | `--perf-save <dir>` | Save As `.photon`, PSD export, close, reopen |
-| `--perf-close`, `--perf-idle ms` | close every document; memory once things settle |
+| `--perf-close`, `--perf-idle ms` | close every document; memory once things settle (second by second, with malloc's own count and the dirty memory per VM tag) |
+| `--perf-relief-steps` | during `--perf-idle`: the footprint after emptying each Core Image cache and after malloc's pressure relief |
 | `--perf-out file.json` | everything as JSON as well |
 
 Each phase reports its wall time, **the longest main-thread stall** during it (a background thread
@@ -52,7 +57,10 @@ to the next as it really happened (when the main thread is busy, the next tick c
 frame longer than 25 ms (1.5 ticks) is a **dropped frame**.
 
 Hot spots were found with `sample <pid>` during the phase; memory with `footprint`, `vmmap`,
-`heap` and `leaks --traceTree`.
+`heap` and `leaks --traceTree`. In the Photos round `sample` couldn't attach to the harness
+process (it hung), so `--perf-sample` does the same from inside: a background thread stops the
+main thread every millisecond, walks its frame pointers and lets it go; `atos -o Photon -l <load
+address>` names the addresses it writes.
 
 ## Results
 
@@ -126,6 +134,28 @@ These were within budget; nothing changed here.
 | Close, reopen: until the canvas shows it | 2.68 s (stall 1.95 s) | 1.23 s (stall 0.12 s) |
 | Footprint once every document is closed | 3.9 GB | 1.37 GB |
 
+### Compose, second round: Stamp Visible, Save, memory after a PSD export
+
+Measured on 21 December 2026 against `master` at 68e133b ("before"), same machine and data,
+release builds, before and after runs interleaved (three or four of each; other agents were
+building, load average 5–7). Ranges are over the runs.
+
+| | Before | After |
+|---|---|---|
+| 20 layers: building it (every step, main thread) | 5.7–11.6 s | 2.0–2.5 s |
+| — Stamp Visible, the slowest of the three | 2.06–3.92 s | 0.87–1.21 s (the first: 0.23–0.40 s) |
+| — footprint once built | 774–939 MB | 914–942 MB |
+| 20 layers: Save (`.photon`), main thread | 0.83–2.35 s | 7–14 ms |
+| — its preview in the package, written in the background | (inside the save) | 0.45–0.54 s after ⌘S |
+| 20 layers: PSD export | 19.0–21.8 s, +1.12–1.50 GB, peak 3.8 GB | 13.1–16.8 s, −0.20…+0.28 GB, peak 3.6–4.3 GB |
+| 20 layers: footprint once every document is closed | 1.38–1.43 GB | 0.50–0.68 GB |
+| 100 MP: PSD export (1.09 GB file) | 3.6–4.3 s, +2.40–2.42 GB, peak 2.97 GB | 3.5–4.7 s, −0.04…+0.62 GB, peak 2.62–2.80 GB |
+| 100 MP: footprint after the export, document still open | 2.96–2.97 GB | 1.0–1.16 GB |
+| 100 MP: footprint once every document is closed | 1.76–2.21 GB | 0.24–0.39 GB |
+
+Before, the 100 MP figure after closing came down by itself only sometimes: to 0.21 GB after 25 s
+in one run, not at all in 25 s in another (see 13 below).
+
 ## What was fixed
 
 Each fix keeps what the app does and how images look; only when and where the work happens
@@ -181,11 +211,141 @@ changed.
     active (Layer ▸ Rasterize's items, for one) keep the closed `DocumentModel` alive until they're
     built again, and with it its renderer's caches: gigabytes for a 100 MP document. Its renders
     are now dropped when it closes. 20-layer document: 3.9 GB → 1.37 GB once closed.
+11. **Writing a 16-bit layer** (`PhotonCore/PNGWriter.swift`, `DocumentPackage.writePNG`). Stamp
+    Visible, merges, pastes and strokes store their bitmap as a 16-bit PNG; ImageIO filtered every
+    row adaptively and deflated the whole image on one thread: 1.5–3.5 s for 24 MP. The new
+    writer splits the rows into bands, filters them with Up and deflates the bands at once at zlib
+    level 2, each band ending on a byte boundary so they join into one zlib stream (as pigz does).
+    6000 × 4000 × 16 bits: 1.5–3.5 s → 0.1–0.4 s, files the same size or smaller. It stays PNG,
+    so old documents, PSD export and anything reading the assets are untouched: the file decodes
+    to exactly the numbers ImageIO's does (straight alpha computed with vImage, as ImageIO does),
+    with the same ICC profile (ImageIO rewrites Adobe RGB's; this one keeps the colour space's
+    own, which reads back as Adobe RGB by name). Other layouts (grey masks, BGRA, floats) still go
+    to ImageIO. Also, `DocumentPixels.cgImage` now renders into its own memory instead of
+    returning `createCGImage`'s image, which rendered again into a new 200 MB copy each time its
+    bytes were read and, for opaque images, went through half floats (up to 32/65535 off; now
+    within 1). Tests: `PNGWriterTests` (8/16 bits, four profiles, three alpha layouts, both byte
+    orders, tiny and tall images, against ImageIO's own PNG of the same bitmap).
+12. **Save** (`PhotonCore/PackagePreviews.swift`, `DocumentSession.save`/`saveAs`). The package's
+    `preview.jpg` was rendered inside ⌘S on the main thread (0.8–2.4 s for the 20-layer document).
+    Now the save writes `document.json`, deletes the old preview at once and renders the new one
+    in the background; a newer save's preview wins over an older one still rendering, and Quit
+    waits for the ones in flight (`applicationShouldTerminate`). So the preview on disk is always
+    the saved state's or missing (the filmstrip keeps showing the old thumbnail until the new one
+    lands), never an older state's, even when Photon quits right after ⌘S. Edit in Compose's
+    first preview goes through the same queue and never overwrites a save's. Tests:
+    `PackagePreviewsTests`.
+13. **Memory after a PSD export** (`PhotonCore/MappedBytes.swift`, `PSDExport`, `PSDFormat`).
+    Found with `--perf-idle` and `--perf-relief-steps`: after closing, 1.9 GB of the 2.1 GB was
+    dirty "Malloc Large" memory that malloc itself counted as free (it held 0.3 GB), and neither
+    emptying Core Image's caches nor `malloc_zone_pressure_relief` gave any of it back; macOS's
+    allocator keeps freed large blocks on a reclaim list and returns them when it chooses (25 s
+    in one run, never in another). They were the export's channel buffers, the composite and the
+    rendered rows. These now live in their own anonymous mappings, unmapped the moment they're
+    freed. 100 MP: 2.2 GB → 0.24–0.39 GB once closed; the export itself no longer grows the
+    footprint (+2.4 GB → about 0). The PNG writer's buffers use the same mappings. Tests:
+    `MappedBytesTests`, `PSDStreamTests`.
 
 The harness flags themselves (and the `FrameClock`, `StallWatch` and `Probe` they use) are only
 active with a `--perf-` flag.
 
+## Photos round: a recycling Grid, and RAWs decoded off the main thread
+
+Same machine, data and harness; release builds of the branch before this round (`2f59a14`, with
+the new phases) and after it, run alternately. Two other agents were building throughout (load
+average 6–30), so single numbers move by 20–30%: each row gives both runs.
+
+### Photos: 5,000 JPEGs
+
+| | Before | After |
+|---|---|---|
+| Click a photo in the Grid, until the window has drawn it: p50 / p95 | 75, 73 / 81, 81 ms | 20, 21 / 26, 23 ms |
+| Develop, next photo until its frame is on screen: p50 | 249, 235 ms | 167, 178 ms |
+| — main-thread stalls over 100 ms in 20 steps | 27, 18 | 7, 4 |
+| Filter changes (five), update and draw | 61–114 ms | 42–100 ms |
+| Sort by Capture Time, update and draw | 74, 77 ms | 95, 102 ms |
+| Thumbnail size slider, each step: p50 / p95 | 47, 65 / 99, 108 ms | 83, 84 / 161, 168 ms |
+| Grid scroll at 2,400 and 14,400 pt/s: dropped frames | 0 of 600, 0 of 200 | 0 of 600, 0 of 200 |
+| Scrolling through all 5,000 (7,200 pt/s): footprint peak | 2.85 GB | 0.86 GB |
+| — then a 43,000 pt/s fling back: peak, dropped frames | 2.87 GB, 1 of 614 | 0.97 GB, 0 of 614 |
+| — a few seconds after it stops | 0.73–0.76 GB | 0.73 GB |
+
+### Photos: 200 RAW files (ARW), stepping through them in Develop
+
+| | Before | After |
+|---|---|---|
+| Next photo until its frame is on screen: p50 / p95 | 585, 488 / 742, 747 ms | 353, 425 / 477, 612 ms |
+| — with 0.8 s on each photo (the next one is decoded meanwhile) | (no decoding ahead) | 315 / 351 ms |
+| Longest main-thread stall | 479, 530 ms | 148, 275 ms |
+| Main-thread stalls over 100 ms in 20 steps | 52, 47 | 38, 47 |
+| Footprint peak while stepping / a few seconds after | 3.2–3.7 GB / 0.25 GB | 3.4–4.1 GB / 0.25 GB |
+| An Exposure change made while the photo loads | (blocked) | applied to that photo, shown once it's decoded (PASS) |
+
+While a RAW decodes, its embedded camera preview shows at once, with "Loading…" under it.
+
+### What was fixed
+
+14. **The Grid and the filmstrip are an `NSCollectionView`** (`Lightroom/LibraryCollection.swift`,
+    the geometry in `PhotonCore/LibraryGridGeometry.swift`). Only the cells on screen exist, and
+    they're reused as it scrolls. Each cell is the same SwiftUI view as before in its own hosting
+    view, reading its photo's thumbnail, marks, selection and stack from the model itself, so a
+    thumbnail, a click or a rating redraws the few cells showing, and the list of 5,000 is only
+    gone over when it changes. Clicks, ⌘/⇧-clicks, double-click, the badges, hover, tooltips and
+    the drag source are the cells' own SwiftUI, as before; the right-click menu is built when it
+    opens (Lightroom's photo menu, `LRMenuNS`); the drop (User Order) and its insertion bar are the
+    collection view's, worked out with `LibraryDropSpot` on the cells in view; scroll-to-current
+    moves as little as it can in the Grid and centres in the filmstrip, as before.
+15. **Clicking a photo cost 3 folder listings of the 5,000 files** (`settings(for:)`'s clean-up of
+    unused fill images listed the folder twice to find virtual copies, even with no fill folder;
+    the Metadata panel's Sidecar Files listed it on every update). The clean-up now starts only
+    when the photo has a fill folder, and Sidecar Files reuse the folder's listing for two
+    seconds. With the folders list worked out once per change (the filmstrip asked on every
+    update) and the Navigator drawing its little picture off the main thread (for a RAW that was
+    another decode on the main thread), a click went from 69 to 20 ms.
+16. **Drawn thumbnails are let go while scrolling.** The 2.9 GB peak wasn't the cells (the new
+    Grid keeps only those on screen): it was the 5,000 thumbnails' decoded pixels, which were only
+    trimmed once scrolling had stopped for a second, because trimming redrew the whole Grid. Now
+    it redraws only the cells on screen, so the thumbnails shown longest ago are made again from
+    their files a few times a second while scrolling: 2.85 GB → 0.86 GB.
+17. **RAWs decode off the main thread** (`LibraryModel.loadSource`, `SourceImage.warm`). Core
+    Image decoded the RAW inside the first frame's draw, on the main thread (0.12–0.4 s).
+    Now the background task that opens the photo also draws a 64-px picture of it through a Core
+    Image context of the photo's own, which decodes the RAW at proxy size into that context's
+    caches; the photo's frames are then drawn in that context and find it decoded. Its own,
+    because Core Image fills one context's caches one picture at a time and a draw in it waits for
+    a fill going on (measured: a cached 0 ms draw took 278 ms while another RAW decoded in the same
+    context, 0 ms in another): decoding the next RAW in the shared context would have held up the
+    current one's frames. Meanwhile the RAW's embedded camera preview (`embeddedPreview`, 12–35 ms)
+    shows, at the photo's size, with "Loading…", as Lightroom shows its embedded preview first.
+    Edits made while it loads are kept and drawn once it's ready (`--perf-edit-during-load`).
+18. **The next RAW is decoded ahead** (`prefetchNeighbours`): in Develop or Loupe, once the current
+    photo is ready, the next one the way you're stepping is opened and decoded in its own context
+    in the background; stepping onto it takes it (or waits for it if it's nearly done). One at a
+    time, as each decode needs about 1 GB while it runs. Photos and contexts let go are freed off
+    the main thread.
+
+### Still slow after the Photos round
+
+- **The thumbnail size slider: about 85 ms a step (p95 165 ms), against 50–65 before.** Each step
+  draws every cell on screen again in its own hosting view, and a smaller size brings new cells
+  (a new hosting view each, the first time). Sort changes are 20 ms slower for the same reason
+  (every cell on screen is new).
+- **Develop's panels cost the main thread about 100 ms per photo switch**, JPEG or RAW: SwiftUI
+  laying out the right-hand panels again (the profile is all `sizeThatFits` in stacks), once when
+  the photo changes and once when it has loaded (and once more for a RAW's embedded preview).
+  That's what's left in the RAW numbers' stalls; making the panels cheaper to update is its own
+  job.
+- **Filter changes: 40–100 ms**, most of it SwiftUI updating the panels and filter bar that read the
+  metadata, plus 5–15 ms working out which photos match (`PhotoKind.of` parses each file's
+  extension each time).
+- **Stepping through RAWs quickly needs more memory**: the current photo, the next one being
+  decoded ahead, and the histogram's and Navigator's own decodes can overlap, about 0.4–0.9 GB
+  more at the peak (3.4–4.1 GB against 3.2–3.7 GB). It all goes back a few seconds after.
+
 ## Still slow, and why
+
+The first three items are as written before the Photos round, which fixed or changed them (above).
+
 
 - **Grid and filmstrip with thousands of photos: 70–170 ms per change.** A filter change,
   selecting a photo or stepping in Develop still costs 0.1–0.17 s with 5,000 photos. The Grid's
@@ -204,21 +364,19 @@ active with a `--perf-` flag.
   0.2 s and a few hundred MB each. The embedded camera preview would be twenty times faster but
   looks like the camera's rendering, not Photon's; Lightroom shows it first and replaces it, which
   would be the way to do it.
-- **Stamp Visible / Merge on 16-bit documents: about 2.2 s each at 24 MP**, 70% of it writing the
-  new layer as a 16-bit PNG on the main thread (ImageIO's adaptive PNG filtering). A fixed PNG
-  filter (none) was measured 43% faster and slightly smaller on photographic content but larger on
-  smooth gradients; writing the asset in the background needs the History step to wait for it.
-  Left as is.
-- **Save of the 20-layer document: about 1.9 s** on the main thread, rendering the package preview.
-  Unlike Edit in Compose (a new package), moving it to the background would leave the previous
-  preview in a just-saved package for a moment, or for good if Photon quits right after ⌘S.
+- **Stamp Visible / Merge on 16-bit documents: 0.2–1.2 s each at 24 MP** (was 2.2 s). What's left
+  is rendering the document, most of it decoding the earlier stamps' 16-bit PNGs (ImageIO inflates
+  on one thread, 0.3–0.5 s each); the second and third stamps of the 20-layer document read one
+  and two of them. Keeping a decoded copy of recently written bitmaps would save it, at 190 MB
+  each.
+- **Quit right after saving a big document waits for its preview** (0.5 s for the 20-layer one).
+  That's the price of never leaving a stale preview; the save itself is instant.
 - **PSD export of 16-bit documents still holds every layer's encoded channels and the composite in
   memory** before writing (1.3–2.4 GB at these sizes). Encoding each layer straight into the file
   would bring it down to one band at a time.
-- **Memory after closing a 100 MP document that was exported to PSD stays around 2.2 GB**: the
-  freed PSD buffers stay in the process as empty "Malloc Large" regions the allocator doesn't hand
-  back (`malloc_zone_pressure_relief` returns nothing; `MemoryRelief` asks anyway). Without a PSD
-  export, closing gives everything back (about 0.24 GB left, with the 100 MP photo still current
-  in Photos).
+- **The 20-layer document still leaves 0.5–0.65 GB once closed** (0.24–0.39 GB for the 100 MP
+  photo). `--perf-idle` shows malloc still counting 1.1–1.2 GB as in use (0.3–0.45 GB of it
+  touched, as Malloc Large) and the closed `DocumentModel` still alive (see 10): live objects,
+  not freed memory. Not chased further.
 - **Exposure drag on the 100 MP photo: about 40 ms per change**, fitted or at 100%; fine, but it's
   the GPU re-developing at proxy size each time, with no caching of unchanged stages.

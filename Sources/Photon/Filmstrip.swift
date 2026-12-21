@@ -5,11 +5,6 @@ import SwiftUI
 struct Filmstrip: View {
     @Bindable var model: LibraryModel
     var height: CGFloat = 116
-    /// The thumbnails' frames and the insertion bar's spot while a photo is dragged (User Order).
-    @State private var cellFrames = CellFrameBox()
-    @State private var dropSpot: LibraryDropSpot?
-    @State private var viewportWidth: CGFloat = 0
-    static let space = "lr.filmstrip"
 
     /// Thumbnails follow the strip's height; below ~96 pt the names make way for the pictures.
     private var showsNames: Bool { height >= 96 }
@@ -20,14 +15,6 @@ struct Filmstrip: View {
     /// The library's folders (photos opened one by one can come from several).
     private var folders: Set<URL> { Set(model.folders) }
 
-    /// The filmstrip's entries the Library Filter lets through (documents count as unrated, unflagged).
-    private var entries: [FilmstripEntry] {
-        docs.arrange(model.visibleItems, onlyMatching: model.openedPhotos != nil).filter { entry in
-            if case .document(let d) = entry { return model.catalog.showsDocument(named: d.name) }
-            return true
-        }
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             // the Grid has its own filter bar (\\) at the top
@@ -36,31 +23,34 @@ struct Filmstrip: View {
         }
     }
 
-    private var stackPositions: [URL: (index: Int, count: Int)] { model.catalog.stackPositions(model.items) }
-
     private var strip: some View {
-        let stacks = stackPositions          // once per update, not once per thumbnail
-        return ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: true) {
-                LazyHStack(spacing: 6) {
-                    // documents made in Photoshop mode sit beside their photo (only theirs when single photos were opened)
-                    ForEach(entries) { entry in
-                        switch entry {
-                        case .photo(let item): photo(item, stack: stacks[item.id])
-                        case .document(let d): document(d)
-                        }
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                // the whole strip takes the drop (past the last photo: the end)
-                .frame(minWidth: viewportWidth, maxHeight: .infinity, alignment: .leading)
-                .coordinateSpace(.named(Self.space))
-                .userOrderDropArea(model: model, box: cellFrames, spot: $dropSpot, spacing: 6, wraps: false, place: "filmstrip")
-            }
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { viewportWidth = $0 }
-            .onChange(of: model.currentID) { _, id in
-                if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id, anchor: .center) } }
+        let model = model, docs = docs
+        let shown = model.visibleItems, documents = docs.entries
+        let onlyMatching = model.openedPhotos != nil
+        let size = thumbSize, names = showsNames
+        // a cell: the thumbnail, 3 pt round it, the name under it
+        let cell = CGSize(width: size.width + 6, height: size.height + 6 + (names ? 3 + Self.nameHeight : 0))
+        // the filter decides which documents show too
+        var filterKey = Hasher()
+        filterKey.combine(onlyMatching)
+        filterKey.combine(model.catalog.isFiltering)
+        filterKey.combine(model.catalog.revision)
+        // only the cells on screen are made, and reused as it scrolls (LibraryCollection)
+        return LibraryCollection(model: model, place: .filmstrip,
+                                 token: LibraryListToken(items: shown, documents: documents, extra: filterKey.finalize()),
+                                 // documents made in Photoshop mode sit beside their photo (only theirs when single photos were opened)
+                                 entries: {
+                                     docs.arrange(shown, onlyMatching: onlyMatching).filter { entry in
+                                         if case .document(let d) = entry { return model.catalog.showsDocument(named: d.name) }
+                                         return true
+                                     }
+                                 },
+                                 itemSize: cell, inset: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10),
+                                 cellStyle: Int(size.width) * 2 + (names ? 1 : 0),
+                                 current: model.currentID) { entry, _ in
+            switch entry {
+            case .photo(let item): AnyView(FilmstripCellHost(model: model, docs: docs, item: item, size: size, showsName: names))
+            case .document(let d): AnyView(DocumentCellHost(docs: docs, entry: d, size: size, showsName: names))
             }
         }
         .frame(height: height)
@@ -70,29 +60,50 @@ struct Filmstrip: View {
         .onChange(of: folders) { _, f in docs.track(f) }
     }
 
-    private func photo(_ item: PhotoItem, stack: (index: Int, count: Int)?) -> some View {
+    /// A name's line under a thumbnail (10 pt).
+    static let nameHeight: CGFloat = {
+        let f = NSFont.systemFont(ofSize: 10)
+        return ceil(f.ascender - f.descender + f.leading)
+    }()
+}
+
+/// A photo in the filmstrip as the collection view hosts it: reads its thumbnail, marks and state
+/// from the model, and takes the clicks (the right-click menu is the collection view's).
+private struct FilmstripCellHost: View {
+    let model: LibraryModel
+    let docs: FolderDocuments
+    let item: PhotoItem
+    let size: CGSize
+    let showsName: Bool
+
+    var body: some View {
         Thumb(item: item, image: model.thumbnails[item.id], isCurrent: item.id == model.currentID && docs.selected == nil,
               isSelected: model.selection.contains(item.id), isEdited: model.isEdited(item.id),
-              metadata: model.metadata(item.id), size: thumbSize, showsName: showsNames,
-              stack: stack)
-            .onAppear { model.noteThumbnailShown(item) }      // drawn thumbnails are capped (LibraryModel)
-            .harnessGridFrame(item.id, filmstrip: true)
-            .userOrderCell(item.id, in: cellFrames, space: Self.space)
+              metadata: model.metadata(item.id), size: size, showsName: showsName,
+              stack: model.stackPositions[item.id])
             .draggable(item.id)          // drop on the Reference View pane, or between photos to reorder (the strip takes it)
             // Lightroom: a double-click in the Library opens the photo in Loupe
             .onTapGesture(count: 2) { if model.module == .library { model.select(item.id); model.goToLoupe() } }
             .simultaneousGesture(TapGesture().onEnded {
-                let f = NSEvent.modifierFlags
+                let f = LibraryCollection.clickModifiers
                 docs.selected = nil
                 model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
             })
-            .lrContextMenu { LRContextMenu.photo(model, item, place: .filmstrip) }
+            .id(item.id)
     }
+}
 
-    private func document(_ d: FolderDocuments.Entry) -> some View {
+/// A Compose document in the filmstrip, as the collection view hosts it.
+private struct DocumentCellHost: View {
+    let docs: FolderDocuments
+    let entry: FolderDocuments.Entry
+    let size: CGSize
+    let showsName: Bool
+
+    var body: some View {
+        let d = entry
         DocumentThumb(entry: d, image: docs.previews[d.url], isSelected: docs.selected == d.url,
-                      size: thumbSize, showsName: showsNames)
-            .id(d.url)
+                      size: size, showsName: showsName)
             .onTapGesture(count: 2) { docs.open(d.url) }
             .onTapGesture { docs.selected = d.url }
             .help("\(d.name): a Compose document. Double-click or press Return to open it.")
@@ -100,6 +111,7 @@ struct Filmstrip: View {
                 Button("Open in Compose") { docs.open(d.url) }
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.url]) }
             }
+            .id(d.url)
     }
 }
 

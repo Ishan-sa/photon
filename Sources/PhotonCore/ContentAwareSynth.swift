@@ -75,16 +75,15 @@ public struct ContentAwareFillSettings: Codable, Equatable, Hashable, Sendable {
         o.angles = rotation.angles
         o.scales = scale ? [0.8, 1.25] : []
         o.mirror = mirror
+        // Auto favours what's near the selection; a painted or rectangular area is used evenly
+        o.locality = sampling == .auto ? 1 : 0.25
         return o
     }
 }
 
-/// Patch-based synthesis for Content-Aware Fill, Patch and Content-Aware Move: multi-scale
-/// PatchMatch (Barnes et al. 2009; Wexler et al. 2007) like `ContentAwareEngine`, plus what
-/// Photoshop's workspace adds: a sampling area patches must come from, patches that may turn,
-/// scale and mirror (an atlas of transformed copies of the sampling area searched with the
-/// picture), and colour adaptation (patches matched and pasted with their mean brightness and
-/// colour shifted towards the place they land).
+/// Patch-based synthesis for Content-Aware Fill, Patch and Content-Aware Move: the multi-scale
+/// PatchMatch completion of `CAPatchMatch`, with what Photoshop's workspace adds: a sampling area
+/// patches must come from, patches that may turn, scale and mirror, and colour adaptation.
 public enum ContentAwareSynth {
     public struct Options: Sendable, Equatable {
         public var radius = 3                       // 7×7 patches
@@ -94,20 +93,24 @@ public enum ContentAwareSynth {
         public var angles: [Float] = []
         public var scales: [Float] = []
         public var mirror = false
+        /// Prefer sources near the hole (Photoshop's Auto sampling); 0 = anywhere in the area alike.
+        public var locality: Float = 1
+        /// Weight of local texture (sharpness) against colour when patches are compared.
+        public var texture: Float = 6
         public var seed: UInt64 = 0x5EED
         public init() {}
-    }
 
-    struct Level {
-        var w: Int, h: Int
-        /// The target picture's rows/columns at this level (the atlas sits below it).
-        var tw: Int, th: Int
-        var rgb: [Float]
-        var hole: [Bool]
-        /// May be part of a source patch.
-        var allowed: [Bool]
-        /// Has a colour (gaps between atlas blocks don't).
-        var colored: [Bool]
+        /// The transformed copies of the sampling area these options search.
+        var variants: [CAPatchMatch.Variant] {
+            var v: [CAPatchMatch.Variant] = []
+            for a in angles { v.append(.init(angle: a, scale: 1, mirror: false)) }
+            for s in scales { v.append(.init(angle: 0, scale: s, mirror: false)) }
+            if mirror {
+                v.append(.init(angle: 0, scale: 1, mirror: true))
+                for a in angles.prefix(2) { v.append(.init(angle: a, scale: 1, mirror: true)) }
+            }
+            return v
+        }
     }
 
     /// Fills the `hole` pixels of `img` from patches lying entirely in `sample` (both `img`-sized).
@@ -120,377 +123,14 @@ public enum ContentAwareSynth {
         var sampleOK = (0..<(w * h)).map { sample[$0] && !hole[$0] }
         if !sampleOK.contains(true) { sampleOK = hole.map { !$0 } }           // nothing painted: anything outside the hole
         guard sampleOK.contains(true) else { return img }
-
-        let base = buildAtlas(img, hole: hole, sample: sampleOK, initial: initial, options: o)
-        var rng = SplitMix(seed: o.seed)
-        let r = o.radius
-        // pyramid until the hole is a few patches across
-        var levels = [base]
-        func holeSpan(_ l: Level) -> Int {
-            var minX = l.tw, maxX = -1, minY = l.th, maxY = -1
-            for y in 0..<l.th { for x in 0..<l.tw where l.hole[y * l.w + x] {
-                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
-            } }
-            return maxX < 0 ? 0 : max(maxX - minX, maxY - minY) + 1
-        }
-        while levels.count < 6, let last = levels.last, holeSpan(last) > 4 * r, min(last.tw, last.th) / 2 >= 4 * (2 * r + 1) {
-            levels.append(downsample(last))
-        }
-        if initial == nil { diffuse(&levels[levels.count - 1]) }
-
-        var nnf: [Int] = []
-        for li in stride(from: levels.count - 1, through: 0, by: -1) {
-            var L = levels[li]
-            let W = L.w, H = L.h
-            // sources: centres whose whole patch is allowed
-            var notAllowedNear = [Bool](repeating: false, count: W * H)
-            for y in 0..<H { for x in 0..<W where !L.allowed[y * W + x] {
-                for yy in max(0, y - r)...min(H - 1, y + r) { for xx in max(0, x - r)...min(W - 1, x + r) { notAllowedNear[yy * W + xx] = true } }
-            } }
-            var sources: [Int] = []
-            var isSource = [Bool](repeating: false, count: W * H)
-            for y in r..<max(r, H - r) { for x in r..<max(r, W - r) where !notAllowedNear[y * W + x] {
-                sources.append(y * W + x); isSource[y * W + x] = true
-            } }
-            if sources.isEmpty { for i in 0..<(W * H) where L.allowed[i] { sources.append(i); isSource[i] = true } }
-            guard !sources.isEmpty else { break }
-            // targets: centres in the target picture whose patch touches the hole
-            var holeNear = [Bool](repeating: false, count: W * H)
-            for y in 0..<L.th { for x in 0..<L.tw where L.hole[y * W + x] {
-                for yy in max(0, y - r)...min(L.th - 1, y + r) { for xx in max(0, x - r)...min(L.tw - 1, x + r) { holeNear[yy * W + xx] = true } }
-            } }
-            var targets: [Int] = []
-            for y in 0..<L.th { for x in 0..<L.tw where holeNear[y * W + x] { targets.append(y * W + x) } }
-
-            var newNNF = [Int](repeating: -1, count: W * H)
-            let coarse = li < levels.count - 1 ? levels[li + 1] : nil
-            // the hole starts as the coarser level's result (never what was there before)
-            if let c = coarse {
-                for y in 0..<L.th { for x in 0..<L.tw where L.hole[y * W + x] {
-                    let cx = min(c.w - 1, x / 2), cy = min(c.h - 1, y / 2)
-                    let s = (cy * c.w + cx) * 3, d = (y * W + x) * 3
-                    L.rgb[d] = c.rgb[s]; L.rgb[d + 1] = c.rgb[s + 1]; L.rgb[d + 2] = c.rgb[s + 2]
-                } }
-            }
-            for t in targets {
-                var q = -1
-                if let c = coarse, !nnf.isEmpty {
-                    let x = t % W, y = t / W
-                    let cx = min(c.w - 1, x / 2), cy = min(c.h - 1, y / 2)
-                    let cq = nnf[cy * c.w + cx]
-                    if cq >= 0 {
-                        let qx = min(W - 1, (cq % c.w) * 2 + x % 2), qy = min(H - 1, (cq / c.w) * 2 + y % 2)
-                        if isSource[qy * W + qx] { q = qy * W + qx }
-                    }
-                }
-                newNNF[t] = q >= 0 ? q : sources[rng.int(sources.count)]
-            }
-            nnf = newNNF
-            let srcMeans = o.colorAdaptation > 0 ? means(L, r: r) : []
-            if coarse != nil {
-                let tm = o.colorAdaptation > 0 ? means(L, r: r) : []
-                let d = targets.map { distance(L, $0, nnf[$0], r: r, cap: .infinity, alpha: o.colorAdaptation, tMeans: tm, sMeans: srcMeans) }
-                vote(&L, nnf: nnf, targets: targets, dist: d, r: r, alpha: o.colorAdaptation, tMeans: tm, sMeans: srcMeans)
-            }
-            let iterations = li == levels.count - 1 ? 10 : (li == 0 ? 4 : 6)
-            for it in 0..<iterations {
-                let tm = o.colorAdaptation > 0 ? means(L, r: r) : []
-                let d = search(L, nnf: &nnf, targets: targets, isSource: isSource, sources: sources, r: r,
-                               reverse: it % 2 == 1, rng: &rng, alpha: o.colorAdaptation, tMeans: tm, sMeans: srcMeans)
-                vote(&L, nnf: nnf, targets: targets, dist: d, r: r, alpha: o.colorAdaptation, tMeans: tm, sMeans: srcMeans)
-            }
-            levels[li] = L
-        }
-        var out = img
-        let L0 = levels[0]
-        for y in 0..<h { for x in 0..<w where hole[y * w + x] {
-            let s = y * L0.w + x, d = y * w + x
-            out.rgb[d * 3] = L0.rgb[s * 3]; out.rgb[d * 3 + 1] = L0.rgb[s * 3 + 1]; out.rgb[d * 3 + 2] = L0.rgb[s * 3 + 2]
-        } }
-        return out
-    }
-
-    // MARK: The atlas
-
-    /// The picture on top, then (in 64-row blocks, so every pyramid level keeps them apart) the
-    /// sampling area turned, scaled and mirrored as the options ask.
-    static func buildAtlas(_ img: CAImage, hole: [Bool], sample: [Bool], initial: CAImage?, options o: Options) -> Level {
-        let w = img.width, h = img.height
-        func up(_ v: Int) -> Int { (v + 63) / 64 * 64 }
-        // sampling area's box and centre
-        var minX = w, minY = h, maxX = -1, maxY = -1
-        for y in 0..<h { for x in 0..<w where sample[y * w + x] { minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) } }
-        let cx = Float(minX + maxX) / 2, cy = Float(minY + maxY) / 2
-        let sw = Float(maxX - minX + 1), sh = Float(maxY - minY + 1)
-
-        struct Variant { var angle: Float; var scale: Float; var mirror: Bool }
-        var variants: [Variant] = []
-        for a in o.angles { variants.append(Variant(angle: a, scale: 1, mirror: false)) }
-        for s in o.scales { variants.append(Variant(angle: 0, scale: s, mirror: false)) }
-        if o.mirror {
-            variants.append(Variant(angle: 0, scale: 1, mirror: true))
-            for a in o.angles.prefix(2) { variants.append(Variant(angle: a, scale: 1, mirror: true)) }
-        }
-        // keep the atlas to about 4 × the picture's area
-        let maxVariantArea = Float(w * h) * 4 / Float(max(1, variants.count))
-
-        struct Block { var w: Int; var h: Int; var rgb: [Float]; var ok: [Bool] }
-        var blocks: [Block] = []
-        for v in variants {
-            var k = v.scale
-            let rad = v.angle * .pi / 180
-            let c = cos(rad), s = sin(rad)
-            // the transformed sampling box
-            var bw = (abs(c) * sw + abs(s) * sh) * k, bh = (abs(s) * sw + abs(c) * sh) * k
-            if bw * bh > maxVariantArea { let f = (maxVariantArea / (bw * bh)).squareRoot(); k *= f; bw *= f; bh *= f }
-            let BW = max(1, Int(bw.rounded(.up)) + 2), BH = max(1, Int(bh.rounded(.up)) + 2)
-            var rgb = [Float](repeating: 0, count: BW * BH * 3)
-            var ok = [Bool](repeating: false, count: BW * BH)
-            for y in 0..<BH { for x in 0..<BW {
-                // block → picture: undo scale, rotation, mirror about the sampling area's centre
-                let dx = (Float(x) - Float(BW) / 2) / k, dy = (Float(y) - Float(BH) / 2) / k
-                var px = c * dx + s * dy, py = -s * dx + c * dy
-                if v.mirror { px = -px }
-                px += cx; py += cy
-                let x0 = Int(px.rounded(.down)), y0 = Int(py.rounded(.down))
-                guard x0 >= 0, y0 >= 0, x0 + 1 < w, y0 + 1 < h,
-                      sample[y0 * w + x0], sample[y0 * w + x0 + 1], sample[(y0 + 1) * w + x0], sample[(y0 + 1) * w + x0 + 1] else { continue }
-                let p = img.sample(px, py)
-                let i = y * BW + x
-                rgb[i * 3] = p.0; rgb[i * 3 + 1] = p.1; rgb[i * 3 + 2] = p.2
-                ok[i] = true
-            } }
-            if ok.contains(true) { blocks.append(Block(w: BW, h: BH, rgb: rgb, ok: ok)) }
-        }
-
-        let TW = up(w), TH = up(h)
-        let W = max(TW, blocks.map { up($0.w) }.max() ?? 0)
-        var H = TH
-        var rowsAt: [Int] = []
-        for b in blocks { H += 64; rowsAt.append(H); H += up(b.h) }        // a 64-row gap, then the block
-        var L = Level(w: W, h: H, tw: TW, th: TH,
-                      rgb: [Float](repeating: 0, count: W * H * 3), hole: [Bool](repeating: false, count: W * H),
-                      allowed: [Bool](repeating: false, count: W * H), colored: [Bool](repeating: false, count: W * H))
-        for y in 0..<h { for x in 0..<w {
-            let s = y * w + x, d = y * W + x
-            if hole[s], let ini = initial {
-                L.rgb[d * 3] = ini.rgb[s * 3]; L.rgb[d * 3 + 1] = ini.rgb[s * 3 + 1]; L.rgb[d * 3 + 2] = ini.rgb[s * 3 + 2]
-            } else {
-                L.rgb[d * 3] = img.rgb[s * 3]; L.rgb[d * 3 + 1] = img.rgb[s * 3 + 1]; L.rgb[d * 3 + 2] = img.rgb[s * 3 + 2]
-            }
-            L.hole[d] = hole[s]
-            L.allowed[d] = sample[s]
-            L.colored[d] = true
-        } }
-        for (b, row) in zip(blocks, rowsAt) {
-            for y in 0..<b.h { for x in 0..<b.w where b.ok[y * b.w + x] {
-                let s = y * b.w + x, d = (row + y) * W + x
-                L.rgb[d * 3] = b.rgb[s * 3]; L.rgb[d * 3 + 1] = b.rgb[s * 3 + 1]; L.rgb[d * 3 + 2] = b.rgb[s * 3 + 2]
-                L.allowed[d] = true
-                L.colored[d] = true
-            } }
-        }
-        return L
-    }
-
-    static func downsample(_ l: Level) -> Level {
-        let w = max(1, l.w / 2), h = max(1, l.h / 2)
-        var o = Level(w: w, h: h, tw: max(1, l.tw / 2), th: max(1, l.th / 2),
-                      rgb: [Float](repeating: 0, count: w * h * 3), hole: [Bool](repeating: false, count: w * h),
-                      allowed: [Bool](repeating: false, count: w * h), colored: [Bool](repeating: false, count: w * h))
-        for y in 0..<h { for x in 0..<w {
-            var acc: (Float, Float, Float) = (0, 0, 0), n: Float = 0
-            var anyHole = false, allAllowed = true, anyColor = false
-            for dy in 0..<2 { for dx in 0..<2 {
-                let i = min(l.h - 1, y * 2 + dy) * l.w + min(l.w - 1, x * 2 + dx)
-                if l.hole[i] { anyHole = true }
-                if !l.allowed[i] { allAllowed = false }
-                guard l.colored[i] else { continue }
-                anyColor = true
-                if l.hole[i] { continue }
-                acc.0 += l.rgb[i * 3]; acc.1 += l.rgb[i * 3 + 1]; acc.2 += l.rgb[i * 3 + 2]; n += 1
-            } }
-            let i = y * w + x
-            o.hole[i] = anyHole
-            o.allowed[i] = allAllowed && !anyHole
-            o.colored[i] = anyColor
-            if n > 0 { o.rgb[i * 3] = acc.0 / n; o.rgb[i * 3 + 1] = acc.1 / n; o.rgb[i * 3 + 2] = acc.2 / n }
-            else if anyHole {
-                // keep a starting guess (Patch's initial picture) through the pyramid
-                var a: (Float, Float, Float) = (0, 0, 0), m: Float = 0
-                for dy in 0..<2 { for dx in 0..<2 {
-                    let j = min(l.h - 1, y * 2 + dy) * l.w + min(l.w - 1, x * 2 + dx)
-                    guard l.colored[j] else { continue }
-                    a.0 += l.rgb[j * 3]; a.1 += l.rgb[j * 3 + 1]; a.2 += l.rgb[j * 3 + 2]; m += 1
-                } }
-                if m > 0 { o.rgb[i * 3] = a.0 / m; o.rgb[i * 3 + 1] = a.1 / m; o.rgb[i * 3 + 2] = a.2 / m }
-            }
-        } }
-        return o
-    }
-
-    /// First guess at the coarsest level: average known neighbours inward.
-    static func diffuse(_ l: inout Level) {
-        var known = (0..<(l.w * l.h)).map { !l.hole[$0] && l.colored[$0] }
-        var remaining = (0..<(l.w * l.h)).filter { l.hole[$0] }.count
-        while remaining > 0 {
-            var next = known, changed = 0
-            for y in 0..<l.th { for x in 0..<l.tw where l.hole[y * l.w + x] && !known[y * l.w + x] {
-                var acc: (Float, Float, Float) = (0, 0, 0), n: Float = 0
-                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
-                    let nx = x + dx, ny = y + dy
-                    guard nx >= 0, ny >= 0, nx < l.w, ny < l.h, known[ny * l.w + nx] else { continue }
-                    let j = ny * l.w + nx
-                    acc.0 += l.rgb[j * 3]; acc.1 += l.rgb[j * 3 + 1]; acc.2 += l.rgb[j * 3 + 2]; n += 1
-                }
-                if n > 0 {
-                    let i = y * l.w + x
-                    l.rgb[i * 3] = acc.0 / n; l.rgb[i * 3 + 1] = acc.1 / n; l.rgb[i * 3 + 2] = acc.2 / n
-                    next[i] = true; changed += 1
-                }
-            } }
-            known = next
-            remaining -= changed
-            if changed == 0 { break }
-        }
-    }
-
-    // MARK: Matching
-
-    /// Each pixel's patch mean (over the coloured pixels), 3 per pixel.
-    static func means(_ L: Level, r: Int) -> [Float] {
-        let W = L.w, H = L.h
-        // summed-area tables of colour and count
-        var sat = [Float](repeating: 0, count: (W + 1) * (H + 1) * 4)
-        for y in 0..<H {
-            var row: (Float, Float, Float, Float) = (0, 0, 0, 0)
-            for x in 0..<W {
-                let i = y * W + x
-                if L.colored[i] { row.0 += L.rgb[i * 3]; row.1 += L.rgb[i * 3 + 1]; row.2 += L.rgb[i * 3 + 2]; row.3 += 1 }
-                let o = ((y + 1) * (W + 1) + x + 1) * 4, u = (y * (W + 1) + x + 1) * 4
-                sat[o] = sat[u] + row.0; sat[o + 1] = sat[u + 1] + row.1; sat[o + 2] = sat[u + 2] + row.2; sat[o + 3] = sat[u + 3] + row.3
-            }
-        }
-        var out = [Float](repeating: 0, count: W * H * 3)
-        for y in 0..<H {
-            let y0 = max(0, y - r), y1 = min(H, y + r + 1)
-            for x in 0..<W {
-                let x0 = max(0, x - r), x1 = min(W, x + r + 1)
-                func at(_ yy: Int, _ xx: Int, _ c: Int) -> Float { sat[(yy * (W + 1) + xx) * 4 + c] }
-                let n = at(y1, x1, 3) - at(y0, x1, 3) - at(y1, x0, 3) + at(y0, x0, 3)
-                guard n > 0 else { continue }
-                for c in 0..<3 { out[(y * W + x) * 3 + c] = (at(y1, x1, c) - at(y0, x1, c) - at(y1, x0, c) + at(y0, x0, c)) / n }
-            }
-        }
-        return out
-    }
-
-    /// Sum of squared differences between the target patch at p and the source patch at q, after
-    /// shifting the source by `alpha` × the difference of their means (target pixels without a
-    /// colour are skipped).
-    @inline(__always)
-    static func distance(_ L: Level, _ p: Int, _ q: Int, r: Int, cap: Float, alpha: Float, tMeans: [Float], sMeans: [Float]) -> Float {
-        let W = L.w, H = L.h
-        let px = p % W, py = p / W, qx = q % W, qy = q / W
-        var b: (Float, Float, Float) = (0, 0, 0)
-        if alpha > 0 {
-            b = (alpha * (tMeans[p * 3] - sMeans[q * 3]), alpha * (tMeans[p * 3 + 1] - sMeans[q * 3 + 1]), alpha * (tMeans[p * 3 + 2] - sMeans[q * 3 + 2]))
-        }
-        var d: Float = 0
-        return L.rgb.withUnsafeBufferPointer { c in
-            L.colored.withUnsafeBufferPointer { col in
-                for dy in -r...r {
-                    let ay = py + dy, by = qy + dy
-                    if ay < 0 || ay >= H || by < 0 || by >= H { continue }
-                    for dx in -r...r {
-                        let ax = px + dx, bx = qx + dx
-                        if ax < 0 || ax >= W || bx < 0 || bx >= W { continue }
-                        let ai = ay * W + ax
-                        if !col[ai] { continue }
-                        let a = ai * 3, bb = (by * W + bx) * 3
-                        let e0 = c[a] - c[bb] - b.0, e1 = c[a + 1] - c[bb + 1] - b.1, e2 = c[a + 2] - c[bb + 2] - b.2
-                        d += e0 * e0 + e1 * e1 + e2 * e2
-                    }
-                    if d > cap { return d }
-                }
-                return d
-            }
-        }
-    }
-
-    static func search(_ L: Level, nnf: inout [Int], targets: [Int], isSource: [Bool], sources: [Int], r: Int,
-                       reverse: Bool, rng: inout SplitMix, alpha: Float, tMeans: [Float], sMeans: [Float]) -> [Float] {
-        let W = L.w, H = L.h
-        var dist = [Float](repeating: .infinity, count: W * H)
-        for t in targets { dist[t] = distance(L, t, nnf[t], r: r, cap: .infinity, alpha: alpha, tMeans: tMeans, sMeans: sMeans) }
-        let order = reverse ? Array(targets.reversed()) : targets
-        let step = reverse ? 1 : -1
-        for t in order {
-            let x = t % W, y = t / W
-            var best = nnf[t], bestD = dist[t]
-            func tryQ(_ q: Int) {
-                guard q >= 0, q < W * H, isSource[q], q != best else { return }
-                let d = distance(L, t, q, r: r, cap: bestD, alpha: alpha, tMeans: tMeans, sMeans: sMeans)
-                if d < bestD { bestD = d; best = q }
-            }
-            for (nx, ny) in [(x + step, y), (x, y + step)] where nx >= 0 && ny >= 0 && nx < W && ny < H {
-                let nq = nnf[ny * W + nx]
-                guard nq >= 0 else { continue }
-                let qx = nq % W - (nx - x), qy = nq / W - (ny - y)
-                if qx >= 0, qy >= 0, qx < W, qy < H { tryQ(qy * W + qx) }
-            }
-            var radius = max(W, H)
-            while radius >= 1 {
-                let bx = best % W, by = best / W
-                let qx = bx + rng.int(2 * radius + 1) - radius, qy = by + rng.int(2 * radius + 1) - radius
-                if qx >= 0, qy >= 0, qx < W, qy < H { tryQ(qy * W + qx) }
-                radius /= 2
-            }
-            tryQ(sources[rng.int(sources.count)])
-            nnf[t] = best; dist[t] = bestD
-        }
-        return dist
-    }
-
-    /// Each hole pixel = weighted average of what the overlapping patches' matches (shifted by
-    /// their colour adaptation) put there; closer matches weigh more.
-    static func vote(_ L: inout Level, nnf: [Int], targets: [Int], dist: [Float], r: Int, alpha: Float, tMeans: [Float], sMeans: [Float]) {
-        let W = L.w, H = L.h
-        var ds = dist.filter { $0.isFinite }
-        var sigma2: Float = 1
-        if !ds.isEmpty { ds.sort(); sigma2 = max(ds[Int(Double(ds.count - 1) * 0.75)], 1e-4) }
-        let distOf: (Int, Int) -> Float = { i, t in dist.count == targets.count ? dist[i] : dist[t] }
-        var acc = [Float](repeating: 0, count: W * H * 3)
-        var n = [Float](repeating: 0, count: W * H)
-        for (k, t) in targets.enumerated() {
-            let q = nnf[t]
-            guard q >= 0 else { continue }
-            let dt = distOf(k, t)
-            let wt: Float = dt.isFinite ? exp(-dt / (2 * sigma2)) + 1e-3 : 1e-3
-            var b: (Float, Float, Float) = (0, 0, 0)
-            if alpha > 0 {
-                b = (alpha * (tMeans[t * 3] - sMeans[q * 3]), alpha * (tMeans[t * 3 + 1] - sMeans[q * 3 + 1]), alpha * (tMeans[t * 3 + 2] - sMeans[q * 3 + 2]))
-            }
-            let tx = t % W, ty = t / W, qx = q % W, qy = q / W
-            for dy in -r...r {
-                let ay = ty + dy, by = qy + dy
-                if ay < 0 || ay >= H || by < 0 || by >= H { continue }
-                for dx in -r...r {
-                    let ax = tx + dx, bx = qx + dx
-                    if ax < 0 || ax >= W || bx < 0 || bx >= W { continue }
-                    let a = ay * W + ax
-                    guard L.hole[a] else { continue }
-                    let s = (by * W + bx) * 3
-                    acc[a * 3] += (L.rgb[s] + b.0) * wt; acc[a * 3 + 1] += (L.rgb[s + 1] + b.1) * wt; acc[a * 3 + 2] += (L.rgb[s + 2] + b.2) * wt
-                    n[a] += wt
-                }
-            }
-        }
-        for i in 0..<(W * H) where L.hole[i] && n[i] > 0 {
-            L.rgb[i * 3] = max(0, min(1, acc[i * 3] / n[i]))
-            L.rgb[i * 3 + 1] = max(0, min(1, acc[i * 3 + 1] / n[i]))
-            L.rgb[i * 3 + 2] = max(0, min(1, acc[i * 3 + 2] / n[i]))
-        }
+        var p = CAPatchMatch.Params()
+        p.radius = o.radius
+        p.colorAdaptation = o.colorAdaptation
+        p.texture = o.texture
+        p.locality = o.locality
+        p.variants = o.variants
+        p.seed = o.seed
+        return CAPatchMatch.complete(img, hole: hole, sample: sampleOK, params: p, initial: initial)
     }
 
     // MARK: Sampling areas

@@ -264,6 +264,7 @@ public enum Tools {
         + DocPixelsTools.all    // moving selected pixels, Fade
         + DocArtboardTools.all  // artboards and slices
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
+        + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly

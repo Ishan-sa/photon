@@ -146,14 +146,28 @@ public enum PhotoImporter {
     /// The sidecars of `photo` among `names` (its folder's listing): `<stem>.xmp|thm|wav` and
     /// `<file>.xmp`, any case. A JPEG next to a RAW of its name leaves them to the RAW.
     public static func sidecars(of photo: URL, in names: [String]) -> [URL] {
+        sidecars(of: photo, in: FolderListing(names))
+    }
+
+    /// A folder's file names, also by their lower-case names (worked out once for many photos).
+    public struct FolderListing: Sendable {
+        public let names: [String]
+        let lower: [String: [String]]
+        public init(_ names: [String]) {
+            self.names = names
+            lower = Dictionary(grouping: names.filter { !$0.hasPrefix(".") }, by: { $0.lowercased() })
+        }
+    }
+
+    /// `sidecars(of:in:)` with the folder's listing already worked out.
+    public static func sidecars(of photo: URL, in listing: FolderListing) -> [URL] {
         let dir = photo.deletingLastPathComponent()
         let file = photo.lastPathComponent.lowercased()
         let stem = photo.deletingPathExtension().lastPathComponent.lowercased()
-        let lower = Set(names.map { $0.lowercased() })
         if !PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased()),
-           PhotoScanner.rawExtensions.contains(where: { lower.contains(stem + "." + $0) }) { return [] }
+           PhotoScanner.rawExtensions.contains(where: { listing.lower[stem + "." + $0] != nil }) { return [] }
         let wanted = Set(sidecarExtensions.map { stem + "." + $0 } + [file + ".xmp"])
-        return names.filter { !$0.hasPrefix(".") && wanted.contains($0.lowercased()) }.sorted().map { dir.appendingPathComponent($0) }
+        return wanted.flatMap { listing.lower[$0] ?? [] }.sorted().map { dir.appendingPathComponent($0) }
     }
 
     /// A sidecar's name for a copy of its photo named `name` (`IMG_1.xmp` → `IMG_1-2.xmp`,

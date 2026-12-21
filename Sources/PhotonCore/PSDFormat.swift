@@ -209,7 +209,8 @@ public enum PackBits {
 /// Builds one channel's RLE-compressed data row by row (rows are appended top to bottom).
 struct PSDChannelBuilder {
     var counts: [UInt16] = []
-    var packed: [UInt8] = []
+    /// The packed rows, in their own mapped memory (`MappedBytes`).
+    var packed: MappedBytes
     /// True while every byte seen so far was `probe` (used to tell an opaque composite).
     var allEqual = true
     let probe: UInt8
@@ -218,6 +219,7 @@ struct PSDChannelBuilder {
         counts.reserveCapacity(rows)
         self.rows = rows
         self.probe = probe
+        packed = MappedBytes()
     }
 
     /// Rows expected: the packed bytes are reserved for them at the first row (the most they can
@@ -235,10 +237,10 @@ struct PSDChannelBuilder {
     /// Appends one row of `n` bytes.
     mutating func append(_ p: UnsafePointer<UInt8>, _ n: Int) {
         let need = PackBits.maxEncoded(n)
-        if packed.capacity == 0, rows > 1 { packed.reserveCapacity(need * rows) }
+        if packed.capacity == 0, rows > 1 { packed.reserve(need * rows) }
         if scratch.count < need { scratch = [UInt8](repeating: 0, count: need) }
         let k = scratch.withUnsafeMutableBufferPointer { PackBits.encode(p, n, into: $0.baseAddress!) }
-        scratch.withUnsafeBufferPointer { packed.append(contentsOf: UnsafeBufferPointer(rebasing: $0[0..<k])) }
+        scratch.withUnsafeBufferPointer { packed.append($0.baseAddress!, k) }
         counts.append(UInt16(clamping: k))
         if allEqual {
             var i = 0
@@ -248,15 +250,16 @@ struct PSDChannelBuilder {
 
     mutating func append(_ row: [UInt8]) { row.withUnsafeBufferPointer { append($0) } }
 
-    /// The layer channel's data: compression 1 (RLE), row byte counts, rows.
+    /// The layer channel's data: compression 1 (RLE), row byte counts, rows. In mapped memory,
+    /// so the gigabyte a 100 MP export holds goes back to the system when the file is written.
     var layerChannelData: Data {
-        var b = PSDBytes()
-        if counts.isEmpty { b.u16(0); return b.data }   // no rows: raw, nothing
-        b.data.reserveCapacity(2 + counts.count * 2 + packed.count)
-        b.u16(1)
-        for c in counts { b.u16(c) }
-        b.bytes(packed)
-        return b.data
+        if counts.isEmpty { var b = PSDBytes(); b.u16(0); return b.data }   // no rows: raw, nothing
+        let out = MappedBytes()
+        out.reserve(2 + counts.count * 2 + packed.count)
+        out.u16(1)
+        for c in counts { out.u16(c) }
+        out.append(packed)
+        return out.data()
     }
 }
 

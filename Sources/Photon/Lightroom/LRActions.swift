@@ -98,10 +98,19 @@ extension LibraryModel {
     }
 
     /// Lightroom's Metadata ▸ Sidecar Files: the JPEG partner's and the sidecars' extensions ("JPG, xmp").
+    /// The folder is listed at most every two seconds: the Metadata panel asks on every update,
+    /// and listing a folder of thousands of photos takes milliseconds.
     func sidecarFiles(_ item: PhotoItem) -> [String] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: item.master.deletingLastPathComponent().path)) ?? []
+        let dir = item.master.deletingLastPathComponent().path
+        let listing: PhotoImporter.FolderListing
+        if let m = folderListingMemo, m.path == dir, Date().timeIntervalSince(m.at) < 2 {
+            listing = m.listing
+        } else {
+            listing = PhotoImporter.FolderListing((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [])
+            folderListingMemo = (dir, Date(), listing)
+        }
         return [item.companion?.pathExtension.uppercased()].compactMap { $0 }
-            + PhotoImporter.sidecars(of: item.master, in: names).map(\.pathExtension)
+            + PhotoImporter.sidecars(of: item.master, in: listing).map(\.pathExtension)
     }
 
     // MARK: Zoom and navigation

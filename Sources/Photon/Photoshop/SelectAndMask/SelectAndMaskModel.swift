@@ -717,7 +717,7 @@ final class SelectAndMaskModel {
         let needsPixels = s.output == .newLayer || s.output == .newDocument || (s.decontaminate && s.output.allowsDecontaminate)
         let report: @Sendable (Double) -> Void = { p in Task { @MainActor in SelectAndMask.shared.model?.progress = p } }
         Task {
-            let (matte, pixels) = await Task.detached(priority: .userInitiated) { () -> (SelectionMatte, RGBABitmap?) in
+            let (matte, pixels) = await Task.detached(priority: .userInitiated) { () -> (SelectionMatte, RefineEdgeDocument.OutputPixels?) in
                 let full = RefineEdgeDocument.size(d.canvas, maxEdge: DocumentSelection.rasterMaxEdge)
                 let same = full.width == workSource.width && full.height == workSource.height
                 let src = same ? workSource : RefineEdgeDocument.source(layer: sourceLayer, in: d, renderer: r, maxEdge: DocumentSelection.rasterMaxEdge)
@@ -742,12 +742,10 @@ final class SelectAndMaskModel {
                 }
                 let fz = hasZone ? zone.resized(width: full.width, height: full.height) : nil
                 let m = RefineEdge.refine(image: src, matte: fb, zone: fz, settings: s, scale: Double(full.scale)) { p in report(0.15 + p * 0.7) }
-                var px: RGBABitmap?
-                if needsPixels {
-                    px = s.decontaminate && s.output.allowsDecontaminate
-                        ? RefineEdge.decontaminate(image: src, alpha: m, amount: s.decontaminateAmount / 100, reach: max(4, s.radius * Double(full.scale)))
-                        : src
-                }
+                // at the document's depth and profile (8-bit sRGB documents: the picture read above)
+                let px = needsPixels ? RefineEdgeDocument.outputPixels(source: src, matte: m, settings: s, scale: Double(full.scale),
+                                                                       layer: sourceLayer, in: d, renderer: r,
+                                                                       maxEdge: DocumentSelection.rasterMaxEdge) : nil
                 report(0.95)
                 return (m, px)
             }.value
@@ -755,7 +753,7 @@ final class SelectAndMaskModel {
         }
     }
 
-    private func apply(_ m: SelectionMatte, pixels: RGBABitmap?, settings s: RefineEdgeSettings) {
+    private func apply(_ m: SelectionMatte, pixels: RefineEdgeDocument.OutputPixels?, settings s: RefineEdgeSettings) {
         let doc = self.doc, pkg = doc.package
         var failure: Error?
         let layer = layerID.flatMap { doc.document.layer($0) }
@@ -808,7 +806,7 @@ final class SelectAndMaskModel {
     }
 
     /// Output to New Document: the refined pixels in a new untitled document.
-    private func newDocument(_ px: RGBABitmap, matte m: SelectionMatte, mask: Bool) -> Error? {
+    private func newDocument(_ px: RefineEdgeDocument.OutputPixels, matte m: SelectionMatte, mask: Bool) -> Error? {
         do {
             let pkg = try DocumentPackage.newUntitled()
             DocumentFileState.shared.noteCreatedUntitled(pkg)

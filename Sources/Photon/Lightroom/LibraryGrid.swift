@@ -8,66 +8,34 @@ import SwiftUI
 /// and the thumbnail size.
 struct LibraryGrid: View {
     @Bindable var model: LibraryModel
-    /// The cells' frames and the insertion bar's spot while a photo is dragged (User Order).
-    @State private var cellFrames = CellFrameBox()
-    @State private var dropSpot: LibraryDropSpot?
-    @State private var viewportHeight: CGFloat = 0
-    static let space = "lr.grid"
 
     private var ws: WorkspaceController { .shared }
 
     var body: some View {
         let shown = model.visibleItems
-        let stacks = model.catalog.stackPositions(model.items)
         let cell = CGFloat(model.gridCellSize)
         VStack(spacing: 0) {
             if model.gridFilterBar {
                 LibraryFilterBar(model: model)
                 Divider()
             }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    if shown.isEmpty {
-                        Text(model.catalog.showingQuickCollection ? "The Quick Collection is empty. Press B to add photos, ⌘B to go back."
-                                                                  : "No photos match the filter.")
-                            .font(.callout).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity).padding(.top, 80)
-                    }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: cell, maximum: cell), spacing: 6)], spacing: 6) {
-                        ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
-                            GridCell(item: item, index: i + 1, image: model.thumbnails[item.id], metadata: model.metadata(item.id),
-                                     isCurrent: item.id == model.currentID, isSelected: model.selection.contains(item.id),
-                                     isEdited: model.isEdited(item.id), stack: stacks[item.id], size: cell,
-                                     actions: GridCellActions(model: model, item: item))
-                                .id(item.id)
-                                .onAppear { model.noteThumbnailShown(item) }      // drawn thumbnails are capped (LibraryModel)
-                                .harnessGridFrame(item.id)
-                                .userOrderCell(item.id, in: cellFrames, space: Self.space)
-                                .onTapGesture(count: 2) {
-                                    model.select(item.id)
-                                    model.goToLoupe()
-                                }
-                                .simultaneousGesture(TapGesture().onEnded {
-                                    let f = NSEvent.modifierFlags
-                                    model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
-                                })
-                                .lrContextMenu { LRContextMenu.photo(model, item, place: .grid) }
-                                // drag to put photos in your own order (Lightroom's User Order): the
-                                // grid takes the drop where its insertion bar is
-                                .draggable(item.id)
-                        }
-                    }
-                    .padding(10)
-                    // the whole visible area takes the drop (below the last row: the end)
-                    .frame(maxWidth: .infinity, minHeight: shown.isEmpty ? 0 : viewportHeight, alignment: .top)
-                    .coordinateSpace(.named(Self.space))
-                    .userOrderDropArea(model: model, box: cellFrames, spot: $dropSpot, spacing: 6, wraps: true, place: "grid")
+            // only the cells on screen are made, and they're reused as it scrolls (LibraryCollection);
+            // each cell reads the model itself, so this view doesn't redraw for a thumbnail or a click
+            LibraryCollection(model: model, place: .grid, token: LibraryListToken(items: shown),
+                              entries: { shown.map { .photo($0) } },
+                              itemSize: CGSize(width: cell, height: cell), cellStyle: Int(cell),
+                              current: model.currentID, scrollsToCurrentOnAppear: true) { entry, i in
+                guard case .photo(let item) = entry else { return AnyView(EmptyView()) }
+                return AnyView(GridCellHost(model: model, item: item, index: i + 1, size: cell))
+            }
+            .overlay(alignment: .top) {
+                if shown.isEmpty {
+                    Text(model.catalog.showingQuickCollection ? "The Quick Collection is empty. Press B to add photos, ⌘B to go back."
+                                                              : "No photos match the filter.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding(.top, 80)
+                        .allowsHitTesting(false)
                 }
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { viewportHeight = $0 }
-                .onChange(of: model.currentID) { _, id in
-                    if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
-                }
-                .onAppear { if let id = model.currentID { proxy.scrollTo(id) } }
             }
             if ws.layout.optionsBarVisible && ws.chrome != .allHidden {
                 Divider()
@@ -75,6 +43,35 @@ struct LibraryGrid: View {
             }
         }
         .background(Color(white: 0.2))
+    }
+}
+
+/// One Grid cell as the collection view hosts it: reads the photo's thumbnail, marks and state
+/// from the model (so it updates on its own), and takes the clicks. Click selects, ⌘-click adds,
+/// ⇧-click selects a run; a double-click opens the photo in Loupe; drag it to reorder.
+private struct GridCellHost: View {
+    let model: LibraryModel
+    let item: PhotoItem
+    let index: Int
+    let size: CGFloat
+
+    var body: some View {
+        GridCell(item: item, index: index, image: model.thumbnails[item.id], metadata: model.metadata(item.id),
+                 isCurrent: item.id == model.currentID, isSelected: model.selection.contains(item.id),
+                 isEdited: model.isEdited(item.id), stack: model.stackPositions[item.id], size: size,
+                 actions: GridCellActions(model: model, item: item))
+            .onTapGesture(count: 2) {
+                model.select(item.id)
+                model.goToLoupe()
+            }
+            .simultaneousGesture(TapGesture().onEnded {
+                let f = LibraryCollection.clickModifiers
+                model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
+            })
+            // drag to put photos in your own order (Lightroom's User Order): the grid takes the
+            // drop where its insertion bar is; the right-click menu is the collection view's
+            .draggable(item.id)
+            .id(item.id)                 // a reused cell starts fresh (hover)
     }
 }
 

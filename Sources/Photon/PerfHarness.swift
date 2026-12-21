@@ -7,9 +7,10 @@ import QuartzCore
 /// `perf: <phase> key=value …` lines; `--perf-out file.json` also writes them as JSON.
 ///
 ///   --perf-library               after --open: re-open (scan), thumbnails, Grid scroll, filters, Develop switching
-///   --perf-phases a,b            only these of thumbs, scroll, filter, sort, develop (default: all)
+///   --perf-phases a,b            only these of thumbs, scroll, filter, sort, select, cellsize, develop (default: all)
 ///   --perf-scroll-frames n       Grid scroll length in frames (default 600)   --perf-scroll-speed px (default 40)
-///   --perf-develop-steps n       photos to step through in Develop (default 20)
+///   --perf-develop-steps n       photos to step through in Develop (default 20)   --perf-develop-pause ms  between them (default 0)
+///   --perf-edit-during-load      after them: an Exposure change while the next photo loads, checked once it's shown
 ///   --perf-slider                on the current photo: an Exposure drag, change → frame on screen
 ///   --perf-export <dir>          export the current photo at full size (JPEG 90), and the first 50 photos
 ///   --perf-compose-open <file>   open a photo as a Compose document (as File ▸ Open)
@@ -19,6 +20,7 @@ import QuartzCore
 ///   --perf-save <dir>            save the document, close it, reopen it; PSD export into <dir>
 ///   --perf-close                 close every document and report the memory that came back
 ///   --perf-idle ms               wait at the end (memory settles) before the final line
+///   --perf-sample out.txt        a profile of the main thread (PerfSampler) during --perf-sample-phases a,b (default: all)
 @MainActor enum PerfHarness {
     static var results: [[String: Any]] = []
     /// Set by Debug.run: how long the first `--open` took on the main thread.
@@ -26,17 +28,24 @@ import QuartzCore
     static var phases: Set<String> = []
     /// --perf-reopen-times n: open the folder again n times (default 1).
     static var reopenTimes = 1
+    /// --perf-sample-phases: the phases (name prefixes) the profiler samples; nil: every one.
+    static var samplePhases: Set<String>?
 
     static func run(_ a: [String], model: LibraryModel) async {
         guard a.contains(where: { $0.hasPrefix("--perf-") }) else { return }
         func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
         StallWatch.shared.start()
         FrameClock.enabled = true
+        // --perf-sample out.txt [--perf-sample-phases a,b]: a profile of the main thread during those phases (all by default)
+        if value("--perf-sample") != nil {
+            samplePhases = value("--perf-sample-phases").map { Set($0.split(separator: ",").map(String.init)) }
+            PerfSampler.shared.start()
+        }
         record("start", ["footprintMB": Probe.footprintMB, "firstOpenMs": (firstOpen ?? 0) * 1000, "items": model.items.count])
 
         if a.contains("--perf-library") {
             reopenTimes = value("--perf-reopen-times").flatMap(Int.init) ?? 1
-            phases = Set((value("--perf-phases") ?? "thumbs,scroll,filter,sort,develop").split(separator: ",").map(String.init))
+            phases = Set((value("--perf-phases") ?? "thumbs,scroll,filter,sort,select,cellsize,develop").split(separator: ",").map(String.init))
             await library(model, frames: value("--perf-scroll-frames").flatMap(Int.init) ?? 600,
                           speed: value("--perf-scroll-speed").flatMap(Double.init) ?? 40,
                           steps: value("--perf-develop-steps").flatMap(Int.init) ?? 20)
@@ -45,7 +54,17 @@ import QuartzCore
         if let dir = value("--perf-export") { await export(model, to: URL(fileURLWithPath: dir)) }
         await PerfCompose.run(a, model: model)
         if let ms = value("--perf-idle").flatMap(Double.init) {
-            try? await Task.sleep(for: .milliseconds(Int(ms)))
+            // the footprint over the wait (when memory comes back), and malloc's own view at the start
+            let m0 = Probe.mallocMB
+            var curve: [String] = []
+            let t0 = CACurrentMediaTime()
+            while (CACurrentMediaTime() - t0) * 1000 < ms {
+                curve.append("\(Int(CACurrentMediaTime() - t0)):\(Int(Probe.footprintMB))/g\(Int(Probe.ledgers.graphics))")
+                try? await Task.sleep(for: .milliseconds(1000))
+            }
+            if a.contains("--perf-relief-steps") { reliefSteps() }
+            record("idle-curve", ["footprintBySecond": curve.joined(separator: ","), "mallocInUseMB": m0.inUse, "mallocAllocatedMB": m0.allocated,
+                                  "dirtyMBByTag": Probe.dirtyByTag()])
             let before = Probe.footprintMB
             let relieved = MemoryRelief.now()
             try? await Task.sleep(for: .milliseconds(300))
@@ -53,10 +72,22 @@ import QuartzCore
                             "savedDocModelAlive": PerfCompose.closedDoc.doc != nil, "savedDocRendererAlive": PerfCompose.closedDoc.renderer != nil])
         }
         record("end", ["footprintMB": Probe.footprintMB, "peakFootprintMB": Probe.peakFootprintMB, "residentMB": Probe.residentMB])
+        if let out = value("--perf-sample") { PerfSampler.shared.write(to: URL(fileURLWithPath: out)) }
         if let out = value("--perf-out"),
            let d = try? JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys]) {
             try? d.write(to: URL(fileURLWithPath: out))
         }
+    }
+
+    /// What gives memory back after a document closes, one step at a time (footprint and the
+    /// graphics ledger after each).
+    static func reliefSteps() {
+        func snap() -> String { "\(Int(Probe.footprintMB))/g\(Int(Probe.ledgers.graphics))/p\(Int(Probe.ledgers.purgeableNonVolatile))" }
+        var out: [String: Any] = ["0-start": snap()]
+        DocumentRenderer.context.clearCaches(); usleep(300_000); out["1-renderer-ctx"] = snap()
+        DocCanvasNSView.context.clearCaches(); usleep(300_000); out["2-canvas-ctx"] = snap()
+        malloc_zone_pressure_relief(nil, 0); usleep(300_000); out["3-malloc"] = snap()
+        record("relief-steps", out)
     }
 
     /// Prints and keeps one phase's numbers.
@@ -78,7 +109,10 @@ import QuartzCore
         StallWatch.shared.reset()
         let before = Probe.footprintMB
         let t0 = CACurrentMediaTime()
+        let sampling = CommandLine.arguments.contains("--perf-sample") && (samplePhases?.contains { name.hasPrefix($0) } ?? true)
+        if sampling { PerfSampler.shared.active = true }
         let more = await body()
+        if sampling { PerfSampler.shared.active = false }
         let ms = (CACurrentMediaTime() - t0) * 1000
         let s = StallWatch.shared.snapshot()
         var v: [String: Any] = ["ms": ms, "maxStallMs": s.maxStall, "stalls100": s.over100,
@@ -151,10 +185,14 @@ import QuartzCore
             await phase(name) {
                 let t0 = CACurrentMediaTime()
                 model.updateFilter(f)
+                let t1 = CACurrentMediaTime()
+                _ = model.visibleItems
+                let t2 = CACurrentMediaTime()
                 flush()
                 let ms = (CACurrentMediaTime() - t0) * 1000
                 try? await Task.sleep(for: .milliseconds(150))
-                return ["updateAndDrawMs": ms, "shown": model.visibleItems.count]
+                return ["updateAndDrawMs": ms, "shown": model.visibleItems.count,
+                        "callMs": (t1 - t0) * 1000, "listMs": (t2 - t1) * 1000]
             }
         }
         }
@@ -170,10 +208,42 @@ import QuartzCore
             return ["sortAndDrawMs": ms]
         }
         }
+        // clicking photos in the Grid: each selection until the window has drawn it
+        if phases.contains("select") {
+            var lat: [Double] = [], calls: [Double] = []
+            await phase("grid-select", extra: ["steps": 20]) {
+                let shown = model.visibleItems
+                for i in 0..<min(20, shown.count) {
+                    let t0 = CACurrentMediaTime()
+                    model.select(shown[(i * 7 + 3) % shown.count].id)
+                    calls.append((CACurrentMediaTime() - t0) * 1000)
+                    flush()
+                    lat.append((CACurrentMediaTime() - t0) * 1000)
+                    try? await Task.sleep(for: .milliseconds(60))
+                }
+                return stats(lat).reduce(into: stats(calls).reduce(into: [:]) { $0["call_" + $1.key] = $1.value }) { $0["selectAndDraw_" + $1.key] = $1.value }
+            }
+        }
+        // the Grid toolbar's thumbnail size slider
+        if phases.contains("cellsize") {
+            var lat: [Double] = []
+            await phase("grid-cell-size") {
+                let start = model.gridCellSize
+                for size in [120.0, 140, 160, 200, 240, 300, 240, 200, 160, start] {
+                    let t0 = CACurrentMediaTime()
+                    model.gridCellSize = size
+                    flush()
+                    lat.append((CACurrentMediaTime() - t0) * 1000)
+                    try? await Task.sleep(for: .milliseconds(60))
+                }
+                return stats(lat).reduce(into: [:]) { $0["sizeAndDraw_" + $1.key] = $1.value }
+            }
+        }
         // Develop: step through photos
         model.goToDevelop()
         try? await Task.sleep(for: .milliseconds(800))
         if phases.contains("develop") { await developSteps(model, steps: steps) }
+        if CommandLine.arguments.contains("--perf-edit-during-load") { await editDuringLoad(model) }
     }
 
     static func gridScroll(_ model: LibraryModel, name: String, frames: Int, speed: Double) async {
@@ -216,19 +286,27 @@ import QuartzCore
     }
 
     static func developSteps(_ model: LibraryModel, steps: Int) async {
-        var calls: [Double] = [], ready: [Double] = []
-        await phase("develop-switch", extra: ["steps": steps]) {
+        let a = CommandLine.arguments
+        let pause = a.firstIndex(of: "--perf-develop-pause").flatMap { $0 + 1 < a.count ? Int(a[$0 + 1]) : nil } ?? 0
+        var calls: [Double] = [], ready: [Double] = [], loaded: [Double] = []
+        await phase("develop-switch", extra: ["steps": steps, "pauseMs": pause]) {
             for _ in 0..<steps {
                 let t0 = CACurrentMediaTime()
-                let frames = FrameClock.shared.count
                 model.step(1)
                 calls.append((CACurrentMediaTime() - t0) * 1000)
-                // the new photo's first frame after its source loaded
-                while (model.source == nil || FrameClock.shared.lastCompleted < t0 || FrameClock.shared.count == frames),
-                      CACurrentMediaTime() - t0 < 10 {
-                    try? await Task.sleep(for: .milliseconds(2))
+                // the new photo's source loaded, then the first frame drawn from it (a frame of the
+                // loading preview before that doesn't count)
+                while model.source == nil || model.source?.url != model.current?.master, CACurrentMediaTime() - t0 < 10 {
+                    try? await Task.sleep(for: .milliseconds(1))
+                }
+                let t1 = CACurrentMediaTime()
+                loaded.append((t1 - t0) * 1000)
+                while FrameClock.shared.lastCompleted < t1, CACurrentMediaTime() - t0 < 10 {
+                    try? await Task.sleep(for: .milliseconds(1))
                 }
                 ready.append((CACurrentMediaTime() - t0) * 1000)
+                // --perf-develop-pause ms: a look at each photo before the next, as a person takes
+                if pause > 0 { try? await Task.sleep(for: .milliseconds(pause)) }
             }
             var out: [String: Any] = [:]
             // the filmstrip follows the current photo
@@ -240,8 +318,60 @@ import QuartzCore
             }
             for (k, v) in stats(calls) { out["call_" + k] = v }
             for (k, v) in stats(ready) { out["frame_" + k] = v }
+            for (k, v) in stats(loaded) { out["source_" + k] = v }
+            out["rawContextsAlive"] = PreviewContext.alive
             return out
         }
+    }
+
+    /// --perf-edit-during-load: steps to the next photo and moves Exposure (+0.7) before it has
+    /// loaded; once it has, checks the edit went to that photo (not the one before) and that the
+    /// photo is shown with it: brighter than with the Exposure it had. Then puts it back.
+    static func editDuringLoad(_ model: LibraryModel) async {
+        let before = model.currentID
+        let beforeExposure = model.edit.light.exposure
+        // two on with --perf-loading-snapshot: past the photo decoded ahead, so it shows loading
+        model.step(CommandLine.arguments.contains("--perf-loading-snapshot") ? 2 : 1)
+        guard let id = model.currentID, id != before else { print("perf: edit-during-load no next photo"); return }
+        let loadingAtEdit = model.source == nil
+        // --perf-loading-snapshot out.png: the photo area while it loads (the embedded preview, "Loading…")
+        let a = CommandLine.arguments
+        if let out = a.firstIndex(of: "--perf-loading-snapshot").flatMap({ $0 + 1 < a.count ? a[$0 + 1] : nil }) {
+            for _ in 0..<100 where model.loadingPreview == nil && model.source == nil { try? await Task.sleep(for: .milliseconds(2)) }
+            flush()
+            Debug.snapshot(model, to: URL(fileURLWithPath: out))
+            print("perf: loading snapshot", out, "showing the embedded preview:", model.source == nil && model.loadingPreview != nil)
+        }
+        let start = model.edit.light.exposure
+        var e = model.edit
+        e.light.exposure = start + 0.7
+        model.edit = e
+        let t0 = CACurrentMediaTime()
+        while model.source == nil || model.source?.url != model.current?.master, CACurrentMediaTime() - t0 < 10 {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        func brightness() -> Double {
+            guard let p = model.previewImage() else { return -1 }
+            let k = 64 / max(p.image.extent.width, p.image.extent.height)
+            let small = p.image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+            let avg = small.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: small.extent)])
+            var px = [Float](repeating: 0, count: 4)
+            CIContext().render(avg, toBitmap: &px, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBAf, colorSpace: nil)
+            return Double(px[0] + px[1] + px[2]) / 3
+        }
+        let edited = brightness()
+        let kept = model.edit.light.exposure
+        var back = model.edit
+        back.light.exposure = start
+        model.edit = back
+        try? await Task.sleep(for: .milliseconds(100))
+        let plain = brightness()
+        let previousUntouched = before.map { model.settings(for: $0).light.exposure == beforeExposure } ?? true
+        let ok = loadingAtEdit && abs(kept - (start + 0.7)) < 1e-9 && edited > plain + 0.01 && previousUntouched
+        record("edit-during-load", ["photo": id.lastPathComponent, "editedWhileLoading": loadingAtEdit, "exposureKept": kept,
+                                    "brightnessEdited": edited, "brightnessWithout": plain, "previousPhotoUntouched": previousUntouched,
+                                    "result": ok ? "PASS" : "FAIL"])
     }
 
     /// An Exposure drag on the current photo: each change until the frame showing it is on screen.
@@ -339,6 +469,50 @@ enum Probe {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
         }
         return kr == KERN_SUCCESS ? Double(info.resident_size) / 1_048_576 : 0
+    }
+    /// Dirty (and swapped/compressed) MB of the process's memory by VM tag, largest first: what
+    /// `vmmap -summary` shows, read in-process. 1 malloc, 3 malloc large, 52 CG image, 68 Core
+    /// Image, 70 ImageIO, 88 IOSurface, 100 IOAccelerator.
+    static func dirtyByTag(top: Int = 6) -> String {
+        var byTag: [UInt32: UInt64] = [:]
+        var address: mach_vm_address_t = 0
+        var size: mach_vm_size_t = 0
+        var depth: natural_t = 0
+        let page = UInt64(vm_kernel_page_size)
+        while true {
+            var info = vm_region_submap_info_data_64_t()
+            var count = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_data_64_t>.size / MemoryLayout<natural_t>.size)
+            let kr = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    mach_vm_region_recurse(mach_task_self_, &address, &size, &depth, $0, &count)
+                }
+            }
+            guard kr == KERN_SUCCESS else { break }
+            if info.is_submap != 0 { depth += 1; continue }
+            byTag[info.user_tag, default: 0] += UInt64(info.pages_dirtied + info.pages_swapped_out) * page
+            address += size
+        }
+        return byTag.sorted { $0.value > $1.value }.prefix(top).map { "\($0.key):\($0.value / 1_048_576)" }.joined(separator: ",")
+    }
+
+    /// Footprint parts from the kernel's ledgers (MB): graphics (Metal/IOSurface memory charged to
+    /// the process), purgeable non-volatile, and media.
+    static var ledgers: (graphics: Double, purgeableNonVolatile: Double, media: Double) {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        guard kr == KERN_SUCCESS else { return (0, 0, 0) }
+        return (Double(info.ledger_tag_graphics_footprint) / 1_048_576, Double(info.ledger_purgeable_nonvolatile) / 1_048_576,
+                Double(info.ledger_tag_media_footprint) / 1_048_576)
+    }
+
+    /// Every malloc zone's bytes in use and bytes it holds from the system.
+    static var mallocMB: (inUse: Double, allocated: Double) {
+        var s = malloc_statistics_t()
+        malloc_zone_statistics(nil, &s)
+        return (Double(s.size_in_use) / 1_048_576, Double(s.size_allocated) / 1_048_576)
     }
     static var peakFootprintMB: Double {
         var ri = rusage_info_v4()
