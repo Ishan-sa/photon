@@ -90,12 +90,12 @@ final class CASSession {
         let t = target.standardized
         guard t.width >= 1, t.height >= 1 else { return }
         let d = doc.document, pkg = doc.renderer.package, img = pixels, src = source, prot = protectMask
-        let cs = d.canvas.colorSpace.cgSpace
+        let cs = d.canvas.colorSpace.cgSpace, fmt = d.canvas.pixelFormat
         previewing = true
         Task {
             let cg: CGImage? = await Task.detached(priority: .userInitiated) {
                 let frame = ContentAwareFrame(box: src, canvas: d.size, maxEdge: 360)
-                let pic = frame.picture(img, colorSpace: cs)
+                let pic = frame.picture(img, format: fmt)
                 var mask: [Float]? = nil
                 switch prot {
                 case .none: break

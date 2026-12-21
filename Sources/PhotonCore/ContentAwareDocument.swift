@@ -143,7 +143,7 @@ public enum ContentAwareDocument {
         let t = target.standardized.integral
         guard t.width >= 1, t.height >= 1 else { throw ContentAwareError.badLayer("The target size is empty.") }
         let scaled = scaledPixels(img, source: src, target: t.size, protect: protect, doc: d, package: renderer.package, workEdge: workEdge)
-        guard let cg = scaled.cgImage(colorSpace: d.canvas.colorSpace.cgSpace) else { throw InpaintError.badResult }
+        guard let cg = scaled.cgImage(format: d.canvas.pixelFormat) else { throw InpaintError.badResult }
         let p = ContentAwarePatch(image: cg, box: t)
         var layer = try bitmapLayer(placed(p, canvas: d.canvas), name: l.name + " (Content-Aware Scale)", in: d, renderer: renderer)
         layer.opacity = l.opacity; layer.blend = l.blend
@@ -155,9 +155,8 @@ public enum ContentAwareDocument {
     /// The layer's pixels in `source` carved to `target` size.
     public static func scaledPixels(_ img: CIImage, source src: CGRect, target: CGSize, protect: Protect, doc d: PhotonDocument,
                                     package: DocumentPackage, workEdge: Int) -> CAImage {
-        let cs = d.canvas.colorSpace.cgSpace
         let ci = CGRect(x: src.minX, y: CGFloat(d.canvas.height) - src.maxY, width: src.width, height: src.height)
-        let pixels = CAImage(ciImage: img, rect: ci, colorSpace: cs)
+        let pixels = CAImage(ciImage: img, rect: ci, format: d.canvas.pixelFormat)
         var prot: [Float]? = nil
         switch protect {
         case .none: break

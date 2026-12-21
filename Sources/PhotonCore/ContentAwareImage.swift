@@ -6,7 +6,8 @@ import Foundation
 // Move, Red Eye, Content-Aware Scale): a float RGB(A) picture, masks as Float arrays, distance-based
 // dilation and a fast Laplace solver for gradient-domain (Poisson) blending.
 
-/// A picture as floats: `rgb` 3 per pixel (gamma-encoded 0…1), `alpha` 1 per pixel, rows top first.
+/// A picture as floats: `rgb` 3 per pixel (gamma-encoded numbers in the profile it was read in,
+/// 0…1, floats from a 16-bit or wide-gamut document), `alpha` 1 per pixel, rows top first.
 public struct CAImage: Sendable, Equatable {
     public var width: Int
     public var height: Int
@@ -134,6 +135,50 @@ public struct CAImage: Sendable, Equatable {
     }
 
     nonisolated(unsafe) static let context = CIContext(options: [.cacheIntermediates: false])
+
+    // MARK: At a document's colour space and depth
+
+    /// Renders a CIImage's `rect` (CI coordinates, y-up) as a document's pixels are: numbers in its
+    /// profile. An 8-bit sRGB document reads 8-bit sRGB exactly as before; any other (16 bits, or
+    /// a wider profile) reads floats, so fine steps and colours outside sRGB come through whole.
+    public init(ciImage img: CIImage, rect: CGRect, format f: DocPixelFormat) {
+        guard f.wide else { self.init(ciImage: img, rect: rect, colorSpace: f.space.cgSpace); return }
+        let r = rect.integral
+        let w = max(1, Int(r.width)), h = max(1, Int(r.height))
+        var buf = [Float](repeating: 0, count: w * h * 4)
+        CAImage.context.render(img, toBitmap: &buf, rowBytes: w * 16, bounds: CGRect(x: r.minX, y: r.minY, width: CGFloat(w), height: CGFloat(h)),
+                               format: .RGBAf, colorSpace: f.space.cgSpace)
+        var rgb = [Float](repeating: 0, count: w * h * 3)
+        var alpha = [Float](repeating: 0, count: w * h)
+        for i in 0..<(w * h) {
+            let a = min(max(buf[i * 4 + 3], 0), 1)
+            alpha[i] = a
+            guard a > 0 else { continue }
+            rgb[i * 3] = buf[i * 4] / a; rgb[i * 3 + 1] = buf[i * 4 + 1] / a; rgb[i * 3 + 2] = buf[i * 4 + 2] / a
+        }
+        self.init(width: w, height: h, rgb: rgb, alpha: alpha)
+    }
+
+    /// As an RGBA CGImage in a document's profile: 8-bit sRGB for an 8-bit sRGB document (exactly
+    /// as `cgImage(mask:colorSpace:)`), else 32-bit floats, clipped to the profile's gamut as the
+    /// stored pixels will be (`DocumentPackage.addAsset(image:format:)` takes it to the depth).
+    public func cgImage(mask: [Float]? = nil, format f: DocPixelFormat) -> CGImage? {
+        guard f.wide else { return cgImage(mask: mask, colorSpace: f.space.cgSpace) }
+        var buf = [Float](repeating: 0, count: count * 4)
+        let a = mask ?? alpha
+        for i in 0..<count {
+            let al = max(0, min(1, a[i]))
+            buf[i * 4 + 3] = al
+            for c in 0..<3 { buf[i * 4 + c] = max(0, min(1, rgb[i * 3 + c])) * al }
+        }
+        let data = buf.withUnsafeBufferPointer { Data(buffer: $0) }
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 32, bitsPerPixel: 128, bytesPerRow: width * 16,
+                       space: f.space.cgSpace,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue
+                                                    | CGBitmapInfo.byteOrder32Little.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
 
     /// As an RGBA CGImage (alpha from `alpha`, or `mask` if given), in sRGB unless told otherwise.
     public func cgImage(mask: [Float]? = nil, colorSpace: CGColorSpace? = nil) -> CGImage? {

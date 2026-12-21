@@ -133,11 +133,11 @@ final class CAFModel {
         generation += 1
         let gen = generation
         let s = settings, st = strokes, canvas = canvasSize, eng = engine
-        let cs = doc.document.canvas.colorSpace.cgSpace
+        let cs = doc.document.canvas.colorSpace.cgSpace, fmt = doc.document.canvas.pixelFormat
         previewing = true
         Task {
             let planned: Result<ContentAwareFillOp.Plan, Error> = await Task.detached(priority: .userInitiated) {
-                do { return .success(try ContentAwareFillOp.plan(selection: grey, canvas: canvas, settings: s, strokes: st, maxEdge: 360, composite: comp, colorSpace: cs)) }
+                do { return .success(try ContentAwareFillOp.plan(selection: grey, canvas: canvas, settings: s, strokes: st, maxEdge: 360, composite: comp, format: fmt)) }
                 catch { return .failure(error) }
             }.value
             guard gen == generation else { return }
@@ -151,7 +151,7 @@ final class CAFModel {
                 guard fillChanged || preview == nil else { previewing = false; return }
                 let filled: Result<CGImage?, Error> = await Task.detached(priority: .userInitiated) {
                     do {
-                        let r = try await ContentAwareFillOp.fill(plan, composite: comp, settings: s, engine: eng, colorSpace: cs)
+                        let r = try await ContentAwareFillOp.fill(plan, composite: comp, settings: s, engine: eng, format: fmt)
                         return .success(r.result.cgImage(mask: [Float](repeating: 1, count: r.result.count), colorSpace: cs))
                     } catch { return .failure(error) }
                 }.value
@@ -208,7 +208,7 @@ final class CAFModel {
     static func run(doc: DocumentModel, selection sel: Mask, settings s: ContentAwareFillSettings, strokes st: [ContentAwareSamplingStroke],
                     engine eng: InpaintEngine?, label: String) {
         let d = doc.document, renderer = doc.renderer, active = doc.activeLayerID
-        let cs = d.canvas.colorSpace.cgSpace
+        let fmt = d.canvas.pixelFormat
         let ui = ContentAwareUI.shared
         ui.busy = "Content-Aware Fill…"
         Task {
@@ -216,8 +216,8 @@ final class CAFModel {
                 do {
                     let comp = ContentAwareDocument.composite(d, upTo: active, renderer: renderer)
                     let grey = ContentAwareDocument.selectionImage(sel, doc: d, package: renderer.package)
-                    let plan = try ContentAwareFillOp.plan(selection: grey, canvas: d.size, settings: s, strokes: st, maxEdge: 900, composite: comp, colorSpace: cs)
-                    return .success(try await ContentAwareFillOp.fill(plan, composite: comp, settings: s, engine: eng, colorSpace: cs).patch)
+                    let plan = try ContentAwareFillOp.plan(selection: grey, canvas: d.size, settings: s, strokes: st, maxEdge: 900, composite: comp, format: fmt)
+                    return .success(try await ContentAwareFillOp.fill(plan, composite: comp, settings: s, engine: eng, format: fmt).patch)
                 } catch { return .failure(error) }
             }.value
             ui.busy = nil

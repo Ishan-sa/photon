@@ -25,9 +25,21 @@ public enum RefineEdgeDocument {
         return d
     }
 
-    /// The picture Select and Mask reads, in sRGB at ≤ `maxEdge`: a layer with pixels of its own
+    /// The picture Select and Mask reads (to find edges), 8-bit sRGB at ≤ `maxEdge`: a layer with pixels of its own
     /// alone (masks off, on transparency); otherwise the composite (that layer's masks off).
     public static func source(layer id: UUID?, in doc: PhotonDocument, renderer: DocumentRenderer, maxEdge: CGFloat) -> RGBABitmap {
+        RGBABitmap(ciImage: sourceImage(layer: id, in: doc, renderer: renderer, maxEdge: maxEdge))
+    }
+
+    /// The same picture as `source` at the document's colour space and depth (floats in its
+    /// profile, unless it's an 8-bit sRGB document): what outputs with new pixels copy from.
+    public static func sourcePixels(layer id: UUID?, in doc: PhotonDocument, renderer: DocumentRenderer, maxEdge: CGFloat) -> CAImage {
+        let img = sourceImage(layer: id, in: doc, renderer: renderer, maxEdge: maxEdge)
+        return CAImage(ciImage: img, rect: img.extent, format: doc.canvas.pixelFormat)
+    }
+
+    /// The picture `source` reads, as Core Image (extent (0, 0, w, h) at the `size` for `maxEdge`).
+    static func sourceImage(layer id: UUID?, in doc: PhotonDocument, renderer: DocumentRenderer, maxEdge: CGFloat) -> CIImage {
         let s = size(doc.canvas, maxEdge: maxEdge)
         let rect = CGRect(x: 0, y: 0, width: s.width, height: s.height)
         var img: CIImage
@@ -38,7 +50,7 @@ public enum RefineEdgeDocument {
             img = renderer.render(doc, scale: s.scale)
         }
         img = img.cropped(to: rect)
-        return RGBABitmap(ciImage: img.composited(over: CIImage(color: .clear).cropped(to: rect)))
+        return img.composited(over: CIImage(color: .clear).cropped(to: rect))
     }
 
     /// The selection (canvas-normalised; nil = nothing) as a `width × height` matte.
@@ -100,6 +112,39 @@ public enum RefineEdgeDocument {
         return c.id
     }
 
+    /// The pixels an output with new pixels (New Layer, New Document, Decontaminate Colors) puts
+    /// on its layer.
+    public enum OutputPixels: Sendable {
+        /// An 8-bit sRGB document: the 8-bit sRGB picture Select and Mask read, as always.
+        case legacy(RGBABitmap)
+        /// Any other document: floats in its profile, so its depth and gamut carry through.
+        case deep(CAImage)
+    }
+
+    /// The output's pixels for `matte`: the source picture (`src`, what Select and Mask read),
+    /// decontaminated when the settings ask. A 16-bit or wide-gamut document reads the source
+    /// again at its own precision (`layer`, `maxEdge` as for `source`).
+    public static func outputPixels(source src: RGBABitmap, matte m: SelectionMatte, settings s: RefineEdgeSettings, scale: Double,
+                                    layer id: UUID?, in doc: PhotonDocument, renderer: DocumentRenderer, maxEdge: CGFloat) -> OutputPixels {
+        let decontaminate = s.decontaminate && s.output.allowsDecontaminate
+        let amount = s.decontaminateAmount / 100, reach = max(4, s.radius * scale)
+        guard doc.canvas.pixelFormat.wide else {
+            return .legacy(decontaminate ? RefineEdge.decontaminate(image: src, alpha: m, amount: amount, reach: reach) : src)
+        }
+        let px = sourcePixels(layer: id, in: doc, renderer: renderer, maxEdge: maxEdge)
+        return .deep(decontaminate ? RefineEdge.decontaminate(colors: px, alpha: m, amount: amount, reach: reach) : px)
+    }
+
+    /// `newPixelLayer` for either kind of output pixels.
+    @discardableResult
+    public static func newPixelLayer(_ pixels: OutputPixels, matte: SelectionMatte, asMask: Bool, name: String, above id: UUID?,
+                                     in doc: inout PhotonDocument, package: DocumentPackage) throws -> UUID {
+        switch pixels {
+        case .legacy(let b): try newPixelLayer(b, matte: matte, asMask: asMask, name: name, above: id, in: &doc, package: package)
+        case .deep(let c): try newPixelLayer(c, matte: matte, asMask: asMask, name: name, above: id, in: &doc, package: package)
+        }
+    }
+
     /// Output with new pixels (New Layer, or Decontaminate Colors): `pixels` (sRGB, canvas-sized at
     /// any scale) as an embedded PNG pixel layer above `id` (at the top if nil). With `mask` the
     /// matte becomes its layer mask; otherwise it's baked into the pixels' transparency. Hides
@@ -117,6 +162,25 @@ public enum RefineEdgeDocument {
             }
         }
         guard let cg = cgImage(px) else { throw DocumentError.unreadable(package.directory, "can't make the new layer's pixels") }
+        return try addPixelLayer(cg, matte: m, asMask: asMask, name: name, above: id, in: &doc, package: package)
+    }
+
+    /// `newPixelLayer` with float pixels in the document's profile (`OutputPixels.deep`): stored at
+    /// the document's depth.
+    @discardableResult
+    public static func newPixelLayer(_ pixels: CAImage, matte: SelectionMatte, asMask: Bool, name: String, above id: UUID?,
+                                     in doc: inout PhotonDocument, package: DocumentPackage) throws -> UUID {
+        var px = pixels
+        let m = matte.width == px.width && matte.height == px.height ? matte : matte.resized(width: px.width, height: px.height)
+        if !asMask { for i in 0..<px.count { px.alpha[i] *= min(max(m.values[i], 0), 1) } }
+        guard let cg = px.cgImage(format: doc.canvas.pixelFormat) else {
+            throw DocumentError.unreadable(package.directory, "can't make the new layer's pixels")
+        }
+        return try addPixelLayer(cg, matte: m, asMask: asMask, name: name, above: id, in: &doc, package: package)
+    }
+
+    static func addPixelLayer(_ cg: CGImage, matte m: SelectionMatte, asMask: Bool, name: String, above id: UUID?,
+                              in doc: inout PhotonDocument, package: DocumentPackage) throws -> UUID {
         let asset = try package.addAsset(image: cg, format: doc.canvas.pixelFormat)
         var layer = DocumentLayerOps.bitmapLayer(asset: asset, name: name, canvas: doc.canvas)
         layer.mask = nil
