@@ -613,13 +613,29 @@ struct DocLayerRow: View {
         let t = LayerThumbnails.of(doc)
         let targeted = isActive && !doc.targetsMask && !doc.targetsVectorMask && (layer.mask != nil || layer.vectorMask != nil)
         return Group {
-            if LayerThumbnails.hasPixels(layer), let img = t.content[layer.id] {
+            if case .text = layer.content {
+                // Photoshop shows a type layer as a "T", not a picture of its letters
+                ZStack {
+                    RoundedRectangle(cornerRadius: 2).fill(Color(white: 0.30))
+                    Text("T").font(.system(size: 19, weight: .regular, design: .serif)).foregroundStyle(Color(white: 0.92))
+                }
+                .frame(width: 30, height: 30)
+            } else if LayerThumbnails.hasPixels(layer), let img = t.content[layer.id] {
                 ZStack {
                     Checkerboard(cell: 3)
                     Image(decorative: img, scale: 1).resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
                 }
                 .frame(width: 30, height: 30)
                 .clipShape(RoundedRectangle(cornerRadius: 2))
+                .overlay(alignment: .bottomTrailing) {
+                    // a shape layer's picture carries Photoshop's small shape badge in its corner
+                    if case .shape = layer.content {
+                        Image(systemName: "square.on.circle")
+                            .font(.system(size: 7, weight: .semibold)).foregroundStyle(.white)
+                            .padding(1.5).background(RoundedRectangle(cornerRadius: 2).fill(Color(white: 0.18)))
+                            .offset(x: 2, y: 2)
+                    }
+                }
             } else {
                 LayerKindIcon(layer: layer, size: 30)
             }

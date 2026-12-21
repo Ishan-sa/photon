@@ -16,6 +16,57 @@ It has two modes, switched at the top of the window:
 
 The keyboard shortcuts match Lightroom Classic in Photos and Photoshop in Compose, so muscle memory carries over.
 
+It's written in Swift with SwiftUI, Core Image and Metal, and it also comes with:
+
+- **`photon-cli`**, a command-line tool whose commands print JSON, and **`photon-mcp`**, a [Model Context Protocol](https://modelcontextprotocol.io) server. Both run the same operations as the app (develop settings, masks, presets, import, export, and layered `.photon` documents), so an AI agent or a script can edit photos the way you do.
+- **AI masks and removal** that run on your Mac by default: Apple's Vision framework is built in, and two open models (BiRefNet for Select Subject, LaMa for Remove) are optional downloads. Cloud engines (fal.ai, Replicate, Leonardo.Ai, OpenAI, Google Gemini or your own server) work with API keys you bring yourself. Keys are kept in the macOS Keychain and never written to settings files, sidecars or the repo.
+
+Photon is in active development; see [Status and known gaps](#status-and-known-gaps).
+
+<p align="center">
+  <img src="docs/images/photos-develop.jpg" width="900" alt="Photos mode, Develop: a before/after split of a lake at dusk with the Basic panel on the right">
+</p>
+<p align="center">
+  <img src="docs/images/photos-library.jpg" width="440" alt="Photos mode, Library: a grid of eight landscapes with ratings, flags and labels">
+  <img src="docs/images/compose.jpg" width="440" alt="Compose mode: a poster with an image, Curves and Hue/Saturation layers, a masked fill layer and a text group">
+</p>
+
+*Screenshots come from the app's test harness, on generated scenes.*
+
+## Requirements
+
+- macOS 15 (Sequoia) or later
+- A Mac with Apple silicon
+- Xcode 26.4 or later, or another Swift 6.3 toolchain (`swift --version` should say 6.3 or newer)
+
+Photon has no third-party dependencies: everything is Apple frameworks, so `swift build` works offline.
+
+## Build and run
+
+```bash
+git clone <this repo> photon && cd photon
+swift build                       # debug build of the app, photon-cli and photon-mcp
+.build/debug/Photon               # run the app straight from the build
+scripts/build-app.sh              # release build, Photon.app (ad-hoc signed) installed to /Applications
+scripts/build-app.sh --no-install # the same, but leaves the app in build/Photon.app
+```
+
+Running `.build/debug/Photon` skips the app bundle, so there's no Dock icon artwork and Finder doesn't know the `.photon` document type; `scripts/build-app.sh` makes the real app. It puts `photon-cli` and `photon-mcp` inside it (`Photon.app/Contents/MacOS/`).
+
+`scripts/release.sh` makes a signed and notarized build for distribution; it needs a Developer ID (it explains what's missing when run without one).
+
+## Tests
+
+```bash
+swift test                                       # every test (Swift Testing), a few minutes
+swift test --filter DocumentRenderTests          # one suite
+scripts/test-exfat.sh                            # every test plus a check on a scratch exFAT volume
+PHOTON_TEST_RAW=/path/to/photo.ARW swift test --filter BasicPanelTests   # RAW white-balance tests on your own RAW
+PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable                 # rewrite docs/shortcuts-audit.md
+```
+
+The tests never touch your API keys, presets, installed models or settings: they use a test Keychain service or in-memory keys, temporary folders and a fake HTTP server. Tests that need a real RAW file skip themselves when there isn't one. On CI (`CI` set) a few tests are skipped because the runner lacks what they need; [CONTRIBUTING.md](CONTRIBUTING.md) lists them.
+
 ## Use it
 
 Open **Photon** from Applications, then open photos with ⌘O: one photo, several, or a whole folder (⇧⌘O). You can also drop photos or folders on the window, or use **Open With ▸ Photon** in Finder.
@@ -210,19 +261,20 @@ Exports go to an `Exports` folder inside the photo folder, or to any folder you 
 
 **RAW:** camera RAW files open directly. A RAW and JPEG with the same name show as one photo, and you edit the RAW. The starting look matches the camera's own JPEG.
 
-## Build
+## Keyboard shortcuts
 
-```bash
-scripts/build-app.sh            # release build, install to /Applications
-scripts/test-exfat.sh           # tests, including a real exFAT volume check
-swift test                      # tests only
-```
+Photos uses Lightroom Classic's Mac keys and Compose uses Photoshop's. [docs/shortcuts.md](docs/shortcuts.md) lists every one, by mode and area. Two audits say, row by row, what each key does in Photon and where a feature is missing: [docs/shortcuts-audit-lightroom.md](docs/shortcuts-audit-lightroom.md) for Photos and [docs/shortcuts-audit.md](docs/shortcuts-audit.md) for Compose (generated from the shortcut table; `PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable` refreshes it). The mouse and cursor behaviour has its own audits: [docs/photos-mode-interaction-audit.md](docs/photos-mode-interaction-audit.md) and [docs/compose-cursor-audit.md](docs/compose-cursor-audit.md).
 
-There's also a command-line tool for batch exports with each photo's saved edits:
+## Optional on-device models
 
-```bash
-.build/release/photon-cli export "<folder>" --format jpeg --long-edge 2048 --max-kb 1500
-```
+Nothing is downloaded unless you ask. Without either model, Select Subject uses Apple Vision and Remove uses Content-Aware fill.
+
+| Model | Used by | Size | Install |
+| --- | --- | --- | --- |
+| BiRefNet_lite, Core ML (`metaclass/birefnet-lite-coreml`, MIT, pinned to one revision) | Select Subject on the device | about 95 MB | **Settings ▸ AI & Remove ▸ Download**, or `photon-cli install-subject-model` |
+| LaMa, Core ML (`mlboydaisuke/LaMa-CoreML`, Apache 2.0) | Remove on the device | about 220 MB | **Settings ▸ AI & Remove**, or `photon-cli install-lama` |
+
+Both download from Hugging Face and are compiled and checked before they're installed in `~/Library/Application Support/Photon/Models`. To use a model you already have, pass its file: `photon-cli install-subject-model MyModel.mlpackage` takes any Core ML segmentation model with one image input and a one-channel mask output, and `photon-cli install-lama LaMa.mlpackage` takes a LaMa conversion.
 
 ## Use it from an AI agent
 
@@ -234,15 +286,32 @@ If Photon is open, an agent's edits show up there as they're saved, even on the 
 - Each outside change is one step you can undo with ⌘Z.
 - If you change a photo in the app at the same moment, your own change wins.
 
-### Add it to Claude Code
+### Register the MCP server
 
-`scripts/build-app.sh` puts both tools inside the app. Then add the server:
+`photon-mcp` is a stdio server with no arguments. `scripts/build-app.sh` puts it (and `photon-cli`) inside the app; to use a build instead, run `swift build -c release --product photon-mcp` and use `.build/release/photon-mcp` in place of the app path below.
+
+Claude Code:
 
 ```bash
 claude mcp add photon -- /Applications/Photon.app/Contents/MacOS/photon-mcp
 ```
 
-To run it from a build instead, use `swift build -c release --product photon-mcp` and point at `.build/release/photon-mcp`. Any MCP client that can start a stdio server works the same way.
+Claude Desktop, Cursor and most other clients take a JSON entry (for Claude Desktop, in `~/Library/Application Support/Claude/claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "photon": { "command": "/Applications/Photon.app/Contents/MacOS/photon-mcp" }
+  }
+}
+```
+
+The server describes each of its tools itself, so the client lists them once it's connected. `photon-cli` needs no setup:
+
+```bash
+.build/release/photon-cli list ~/Pictures/Shoot
+.build/release/photon-cli export ~/Pictures/Shoot --format jpeg --long-edge 2048 --max-kb 1500
+```
 
 ### Tools
 
@@ -383,13 +452,42 @@ Presets are the same files the app's Presets panel uses (`~/Library/Application 
 
 Cloud Remove and Select Subject engines use the keys and settings from **Photon ▸ Settings**. The first time a tool reads a key, macOS asks whether it may use the Keychain item. `photon-cli install-subject-model [model.mlpackage]` installs the BiRefNet model (or your own) for on-device Select Subject.
 
-## How it's built
+## Project layout
 
-- **Structure:** SwiftPM with these targets:
-  - `PhotonCore`: image maths, layers, masks, pipeline and export, all tested
-  - `Photon`: the SwiftUI app
-  - `PhotonAgent`: the operations agents use, shared by the next two
-  - `photon-cli`: the command-line tool
-  - `photon-mcp`: the MCP server
-- **Pipeline:** Core Image throughout, with custom Metal kernels for tone, perspective warp, every adjustment layer and mask algebra. The preview and the export run the same code.
-- **Design notes:** `docs/superpowers/specs/`.
+One Swift package (`Package.swift`), no dependencies:
+
+| Path | What's there |
+| --- | --- |
+| `Sources/PhotonCore/` | Everything that can be tested without a window: the develop pipeline, adjustment layers and masks, the `.photon` document model and renderer, PSD import and export, selections, paths, type, warps, AI mask and engine plumbing, export, sidecars, and both shortcut tables |
+| `Sources/Photon/` | The SwiftUI app. `Lightroom/` and `Library/` are Photos mode; `Photoshop/` is Compose, one folder per area (Layers, Masks, Selection, Paint, Type, Filters, PSD…); the files at the top are the shared window, panels and develop sections |
+| `Sources/PhotonAgent/` | The operations `photon-cli` and `photon-mcp` share: one file per feature, each registering its MCP tools and CLI commands |
+| `Sources/photon-cli/`, `Sources/photon-mcp/` | The two thin executables |
+| `Tests/PhotonCoreTests/`, `Tests/PhotonAgentTests/` | Swift Testing suites for the two libraries |
+| `Resources/` | `Info.plist` and the icon artwork |
+| `scripts/` | `build-app.sh`, `release.sh`, `test-exfat.sh` and the icon generators |
+| `docs/` | Shortcut lists and audits, screenshots, and `superpowers/` (the design specs and the plans each feature was built from) |
+
+How the pieces fit:
+- **Pipeline:** Core Image throughout, with custom Metal kernels (compiled at run time from source in `PhotonCore`) for tone, perspective warp, every adjustment layer and mask algebra. The preview and the export run the same code.
+- **Edits are files:** a photo's develop settings, layers and library metadata live in `<photo>.photon.json` beside it; a Compose document is a `.photon` package holding `document.json`, its bitmaps and a preview. The app, the CLI and the MCP server read and write the same files, and the app reloads when they change.
+- **The test harness:** the app accepts `--harness` flags that open photos or documents, run commands and save a snapshot of the window, so features can be checked without anyone at the screen. [CONTRIBUTING.md](CONTRIBUTING.md) explains it.
+
+## Status and known gaps
+
+Photon is young and hasn't had outside testers yet. What's known to be missing or rough:
+
+- **No signed release yet.** Build it from source; `scripts/release.sh` is ready for a Developer ID but hasn't been run.
+- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. There are no collections beyond the Quick Collection, no smart collections, and none of Lightroom's Map, Book, Slideshow, Print or Web modules or publish services.
+- **Compose is RGB only** (8 or 16 bits/channel, in sRGB, Display P3, Adobe RGB or ProPhoto RGB). CMYK, Lab, Grayscale and Indexed documents, 3D, video and timelines aren't there, and PSB, CMYK and Lab files open flattened. The Perspective Crop tool is missing.
+- **RAW support is Apple's.** RAW files decode with macOS's own RAW engine, so a camera works if macOS supports it. Photon ships no lens profiles: Compose's Lens Correction reads Adobe `.lcp` profiles only where Camera Raw or Lens Profile Creator already installed them.
+- **Shortcuts follow Adobe's Mac defaults** and can't be changed yet (Compose's Edit ▸ Keyboard Shortcuts… lists them); the audits above list the few rows marked not applicable.
+- **Large libraries are not yet measured.** Speed and memory on very large folders and very large files haven't been profiled.
+- **Cloud engines change often.** Model ids are editable in Settings because providers rename them; a provider that changes its API will need an update.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test, use the harness and write commits.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The optional models keep their own licences (BiRefNet_lite: MIT, LaMa: Apache 2.0), and cloud services are used under your own accounts and their terms.

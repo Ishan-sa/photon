@@ -1,6 +1,37 @@
+# SwiftPM / Xcode build products
 .build/
 build/
+dist/
 .swiftpm/
 *.xcodeproj
-.DS_Store
+xcuserdata/
+DerivedData/
+*.xcarchive
+*.dSYM/
+
+# Release artifacts (scripts/release.sh)
+*.zip
+*.dmg
+*.icns
+*.iconset/
+
+# Downloaded or user-supplied AI models (installed into Application Support, never the repo)
+*.mlmodel
+*.mlmodelc/
+*.mlpackage/
+
+# Local scratch: test photos, harness snapshots, documents made while trying things
+scratch/
+tmp/
+*.photon/
+*.ARW
+*.CR3
+*.NEF
+*.DNG
+
+# Agent worktrees and local settings
 .claude/worktrees/
+.claude/settings.local.json
+
+# macOS
+.DS_Store

@@ -300,7 +300,7 @@ struct SaveForWebSettings: View {
                 GridRow { Toggle("Transparency", isOn: s.transparency); matte }
                 GridRow {
                     Picker("", selection: s.transparencyDither) { ForEach(WebDither.allCases, id: \.self) { Text($0.transparencyLabel).tag($0) } }
-                        .labelsHidden().disabled(!model.current.transparency)
+                        .labelsHidden().fixedSize().disabled(!model.current.transparency)
                     number("Amount:", s.transparencyDitherAmount, 0...100, suffix: "%")
                         .disabled(!model.current.transparency || model.current.transparencyDither == .none)
                 }
