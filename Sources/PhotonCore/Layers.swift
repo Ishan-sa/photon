@@ -368,6 +368,17 @@ public struct BrushStroke: Codable, Equatable, Hashable, Sendable {
     public init(points: [CurvePoint], size: Double, hardness: Double = 0.5, flow: Double = 1, opacity: Double = 1) {
         self.points = points; self.size = size; self.hardness = hardness; self.flow = flow; self.opacity = opacity
     }
+
+    /// A damaged file's point at 1e308 would mean dabs all the way there: points stay within 20
+    /// pictures of the picture (nobody paints that far out), the size within 20 of it.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        points = try c.decode([CurvePoint].self, forKey: .points).map { CurvePoint(min(max($0.x, -20), 21), min(max($0.y, -20), 21)) }
+        size = min(max(try c.decode(Double.self, forKey: .size), 0), 20)
+        hardness = try c.decode(Double.self, forKey: .hardness)
+        flow = try c.decode(Double.self, forKey: .flow)
+        opacity = try c.decode(Double.self, forKey: .opacity)
+    }
 }
 
 public enum MaskShape: Codable, Equatable, Hashable, Sendable {

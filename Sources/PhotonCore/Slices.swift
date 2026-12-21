@@ -34,17 +34,18 @@ public struct DocSlice: Codable, Equatable, Hashable, Sendable, Identifiable {
 
     public init(rect: CGRect, name: String? = nil) {
         let r = rect.standardized.integral
-        x = Int(r.minX); y = Int(r.minY); width = max(1, Int(r.width)); height = max(1, Int(r.height))
+        x = Int(Double(r.minX).within(300_000)); y = Int(Double(r.minY).within(300_000))
+        width = Int(Double(r.width).within(300_000)).asPixelSize; height = Int(Double(r.height).within(300_000)).asPixelSize
         self.name = name
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
-        x = (try? c.decodeIfPresent(Int.self, forKey: .x)) ?? 0
-        y = (try? c.decodeIfPresent(Int.self, forKey: .y)) ?? 0
-        width = max(1, (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 1)
-        height = max(1, (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 1)
+        x = min(max((try? c.decodeIfPresent(Int.self, forKey: .x)) ?? 0, -300_000), 300_000)
+        y = min(max((try? c.decodeIfPresent(Int.self, forKey: .y)) ?? 0, -300_000), 300_000)
+        width = ((try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 1).asPixelSize
+        height = ((try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 1).asPixelSize
         name = try? c.decodeIfPresent(String.self, forKey: .name)
         kind = (try? c.decodeIfPresent(SliceKind.self, forKey: .kind)) ?? .image
         url = (try? c.decodeIfPresent(String.self, forKey: .url)) ?? ""
@@ -263,8 +264,8 @@ public enum SliceOps {
                               format: Format, quality: Int, to folder: URL, colorSpace: CGColorSpace? = nil) throws -> ExportResult {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var out = ExportResult()
-        let space = colorSpace ?? doc.canvas.colorSpace.cgSpace
         var taken = Set<String>()
+        let space = colorSpace ?? doc.canvas.colorSpace.cgSpace
         for s in slices {
             if let id = s.userID, doc.slices.first(where: { $0.id == id })?.kind == .noImage { out.skipped += 1; continue }
             let r = s.rect.integral.intersection(CGRect(x: 0, y: 0, width: composite.width, height: composite.height))

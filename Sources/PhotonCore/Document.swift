@@ -64,9 +64,9 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        width = max(1, try c.decode(Int.self, forKey: .width))
-        height = max(1, try c.decode(Int.self, forKey: .height))
-        ppi = (try? c.decodeIfPresent(Double.self, forKey: .ppi)) ?? 300
+        width = try c.decode(Int.self, forKey: .width).asPixelSize
+        height = try c.decode(Int.self, forKey: .height).asPixelSize
+        ppi = min(max((try? c.decodeIfPresent(Double.self, forKey: .ppi)) ?? 300, 1), 30_000)
         colorSpace = (try? c.decodeIfPresent(DocColorSpace.self, forKey: .colorSpace)) ?? .sRGB
         bitDepth = DocCanvas.validDepth((try? c.decodeIfPresent(Int.self, forKey: .bitDepth)) ?? 8)
     }
@@ -310,18 +310,18 @@ public struct LayerTransform: Codable, Equatable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        x = try c.decode(Double.self, forKey: .x)
-        y = try c.decode(Double.self, forKey: .y)
-        scaleX = (try? c.decodeIfPresent(Double.self, forKey: .scaleX)) ?? 1
-        scaleY = (try? c.decodeIfPresent(Double.self, forKey: .scaleY)) ?? 1
-        rotation = (try? c.decodeIfPresent(Double.self, forKey: .rotation)) ?? 0
+        x = try c.decode(Double.self, forKey: .x).within(1e7)
+        y = try c.decode(Double.self, forKey: .y).within(1e7)
+        scaleX = ((try? c.decodeIfPresent(Double.self, forKey: .scaleX)) ?? 1).within(1e4)
+        scaleY = ((try? c.decodeIfPresent(Double.self, forKey: .scaleY)) ?? 1).within(1e4)
+        rotation = ((try? c.decodeIfPresent(Double.self, forKey: .rotation)) ?? 0).within(1e6)
         distortion = LayerTransform.validDistortion((try? c.decodeIfPresent([Double].self, forKey: .distortion)) ?? nil)
         warp = (try? c.decodeIfPresent(LayerWarp.self, forKey: .warp)) ?? nil
     }
 
     /// 8 finite numbers, not all ~0; anything else is no distortion.
     public static func validDistortion(_ d: [Double]?) -> [Double]? {
-        guard let d, d.count == 8, d.allSatisfy(\.isFinite), d.contains(where: { abs($0) > 1e-6 }) else { return nil }
+        guard let d, d.count == 8, d.allSatisfy({ abs($0) <= 1e7 }), d.contains(where: { abs($0) > 1e-6 }) else { return nil }
         return d
     }
 
@@ -391,7 +391,7 @@ public struct ImageContent: Codable, Equatable, Sendable {
         self.assetID = assetID; self.originalName = originalName; self.settings = settings
         self.pixelWidth = pixelWidth; self.pixelHeight = pixelHeight; self.transform = transform
     }
-    public var contentSize: CGSize { CGSize(width: pixelWidth, height: pixelHeight) }
+    public var contentSize: CGSize { CGSize(width: pixelWidth.asPixelSize, height: pixelHeight.asPixelSize) }
 }
 
 public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
@@ -617,8 +617,8 @@ public struct PaintContent: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        width = max(1, (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 1)
-        height = max(1, (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 1)
+        width = ((try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 1).asPixelSize
+        height = ((try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 1).asPixelSize
         transform = try c.decode(LayerTransform.self, forKey: .transform)
         bitmapAssetID = try? c.decodeIfPresent(String.self, forKey: .bitmapAssetID)
         if c.contains(.items) {
@@ -741,10 +741,10 @@ public struct TextRun: Codable, Equatable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? ""
         func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? d }
-        font = v(.font, font); size = v(.size, size); color = v(.color, color); tracking = v(.tracking, tracking)
-        leading = (try? c.decodeIfPresent(Double.self, forKey: .leading)) ?? nil
-        baselineShift = v(.baselineShift, baselineShift); allCaps = v(.allCaps, allCaps); underline = v(.underline, underline)
-        kerning = v(.kerning, kerning); horizontalScale = v(.horizontalScale, horizontalScale); verticalScale = v(.verticalScale, verticalScale)
+        font = v(.font, font); size = v(.size, size).within(1e4); color = v(.color, color); tracking = v(.tracking, tracking).within(1e5)
+        leading = ((try? c.decodeIfPresent(Double.self, forKey: .leading)) ?? nil)?.within(1e5)
+        baselineShift = v(.baselineShift, baselineShift).within(1e5); allCaps = v(.allCaps, allCaps); underline = v(.underline, underline)
+        kerning = v(.kerning, kerning); horizontalScale = v(.horizontalScale, horizontalScale).within(1e4); verticalScale = v(.verticalScale, verticalScale).within(1e4)
         fauxBold = v(.fauxBold, fauxBold); fauxItalic = v(.fauxItalic, fauxItalic); smallCaps = v(.smallCaps, smallCaps)
         strikethrough = v(.strikethrough, strikethrough)
     }
@@ -785,8 +785,8 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
         runs = (try? c.decodeIfPresent([TextRun].self, forKey: .runs)) ?? []
         transform = try c.decode(LayerTransform.self, forKey: .transform)
         func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? d }
-        boxWidth = (try? c.decodeIfPresent(Double.self, forKey: .boxWidth)) ?? nil
-        boxHeight = (try? c.decodeIfPresent(Double.self, forKey: .boxHeight)) ?? nil
+        boxWidth = ((try? c.decodeIfPresent(Double.self, forKey: .boxWidth)) ?? nil)?.within(1e6)
+        boxHeight = ((try? c.decodeIfPresent(Double.self, forKey: .boxHeight)) ?? nil)?.within(1e6)
         orientation = v(.orientation, orientation); antiAlias = v(.antiAlias, antiAlias)
         if let ps = (try? c.decodeIfPresent(LossyArray<ParagraphStyle>.self, forKey: .paragraphs))?.values, !ps.isEmpty {
             paragraphs = ps
