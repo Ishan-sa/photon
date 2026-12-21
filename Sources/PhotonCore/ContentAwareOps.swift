@@ -54,8 +54,8 @@ public struct ContentAwareFrame: Sendable, Equatable {
     public var ciRect: CGRect { CGRect(x: box.minX, y: canvas.height - box.maxY, width: box.width, height: box.height) }
 
     /// The canvas picture's box at work size.
-    public func picture(_ composite: CIImage, colorSpace: CGColorSpace? = nil) -> CAImage {
-        CAImage(ciImage: scaled(composite.clampedToExtent()), rect: CGRect(x: 0, y: 0, width: width, height: height), colorSpace: colorSpace)
+    public func picture(_ composite: CIImage, format: DocPixelFormat = .legacy) -> CAImage {
+        CAImage(ciImage: scaled(composite.clampedToExtent()), rect: CGRect(x: 0, y: 0, width: width, height: height), format: format)
     }
 
     /// A grey canvas-sized image (value in red, extent (0, 0, W, H)) at work size, 0…1.
@@ -73,11 +73,11 @@ public struct ContentAwareFrame: Sendable, Equatable {
     public func toWork(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - box.minX) * CGFloat(width) / box.width, y: (p.y - box.minY) * CGFloat(height) / box.height) }
 
     /// A work-size result (alpha = `alpha`) back at canvas size, as a patch for `box`.
-    public func patch(_ img: CAImage, alpha: [Float], colorSpace: CGColorSpace? = nil) -> ContentAwarePatch? {
+    public func patch(_ img: CAImage, alpha: [Float], format: DocPixelFormat = .legacy) -> ContentAwarePatch? {
         var out = img
         out.alpha = alpha
         let full = out.resized(Int(box.width), Int(box.height))
-        guard let cg = full.cgImage(colorSpace: colorSpace) else { return nil }
+        guard let cg = full.cgImage(format: format) else { return nil }
         return ContentAwarePatch(image: cg, box: box)
     }
 }
@@ -110,7 +110,7 @@ public enum ContentAwareFillOp {
     /// `composite` (optional) lets Auto sampling leave out areas unlike the hole's surroundings.
     public static func plan(selection: CIImage, canvas: CGSize, settings: ContentAwareFillSettings,
                             strokes: [ContentAwareSamplingStroke] = [], maxEdge: Int, composite: CIImage? = nil,
-                            colorSpace: CGColorSpace? = nil) throws -> Plan {
+                            format: DocPixelFormat = .legacy) throws -> Plan {
         guard let sb = bounds(of: selection, canvas: canvas), sb.width >= 1, sb.height >= 1 else { throw ContentAwareError.noSelection }
         // context around the hole: as wide as the hole (Auto / Rectangular), plus painted sampling
         let band = max(24, max(sb.width, sb.height) * 1.0)
@@ -129,7 +129,7 @@ public enum ContentAwareFillOp {
         // edge shows fill, not the original
         let hole = CAMask.dilate(sel.map { $0 > 0.02 }, width: w, height: h, radius: max(1.5, Float(frame.k) * 2))
         let minBand = Float(max(8, 16 * frame.k))
-        let picture = composite.map { frame.picture($0, colorSpace: colorSpace) }
+        let picture = composite.map { frame.picture($0, format: format) }
         var sample: [Bool]
         switch settings.sampling {
         case .auto: sample = ContentAwareSynth.autoSample(hole: hole, width: w, height: h, minBand: minBand, image: picture)
@@ -166,9 +166,9 @@ public enum ContentAwareFillOp {
     /// Fills the plan's hole on `composite` (the canvas as the fill sees it). With an engine other
     /// than the built-in one (LaMa…), the engine fills and the sampling options don't apply.
     public static func fill(_ plan: Plan, composite: CIImage, settings: ContentAwareFillSettings, engine: InpaintEngine? = nil,
-                            colorSpace: CGColorSpace? = nil) async throws -> (result: CAImage, patch: ContentAwarePatch) {
+                            format: DocPixelFormat = .legacy) async throws -> (result: CAImage, patch: ContentAwarePatch) {
         let f = plan.frame
-        let img = f.picture(composite, colorSpace: colorSpace)
+        let img = f.picture(composite, format: format)
         var out: CAImage
         if let engine, engine.id != ContentAwareEngine().id {
             out = try await inpaint(img, hole: plan.hole, engine: engine)
@@ -179,7 +179,7 @@ public enum ContentAwareFillOp {
         // alpha: the hole, softened by a pixel (the layer's mask is the selection itself)
         let alpha = CAMask.blur(plan.hole.map { $0 ? 1 : 0 }, width: f.width, height: f.height, radius: 1, passes: 1)
             .enumerated().map { plan.hole[$0.offset] ? 1 : $0.element }
-        guard let patch = f.patch(out, alpha: alpha, colorSpace: colorSpace) else { throw InpaintError.badResult }
+        guard let patch = f.patch(out, alpha: alpha, format: format) else { throw InpaintError.badResult }
         return (out, patch)
     }
 
@@ -230,13 +230,13 @@ public enum ContentAwarePatchOp {
 
     /// The patch (canvas px). `offset`: how far the region was dragged (canvas px).
     public static func run(composite: CIImage, selection: CIImage, canvas: CGSize, offset: CGPoint, options o: Options,
-                           maxEdge: Int = 900, colorSpace: CGColorSpace? = nil) throws -> ContentAwarePatch {
+                           maxEdge: Int = 900, format: DocPixelFormat = .legacy) throws -> ContentAwarePatch {
         guard let sb = ContentAwareFillOp.bounds(of: selection, canvas: canvas) else { throw ContentAwareError.noSelection }
         let moved = sb.offsetBy(dx: offset.x, dy: offset.y)
         let pad = max(12, max(sb.width, sb.height) * (o.contentAware ? 0.35 : 0.12))
         let frame = ContentAwareFrame(box: sb.union(moved).insetBy(dx: -pad, dy: -pad), canvas: canvas, maxEdge: maxEdge)
         let w = frame.width, h = frame.height
-        let img = frame.picture(composite, colorSpace: colorSpace)
+        let img = frame.picture(composite, format: format)
         let selW = frame.mask(selection)
         let dx = Float(offset.x * frame.k), dy = Float(offset.y * frame.k)
         // the area that changes, and where each of its pixels copies from
@@ -268,7 +268,7 @@ public enum ContentAwarePatchOp {
         let soft = Int(max(0, min(7, o.diffusion)) / 2)
         let alpha = CAMask.blur(dest, width: w, height: h, radius: max(0, Int(CGFloat(soft) * max(frame.k, 0.5))), passes: 1)
             .enumerated().map { region[$0.offset] ? max($0.element, dest[$0.offset]) : 0 }
-        guard let p = frame.patch(out, alpha: alpha, colorSpace: colorSpace) else { throw InpaintError.badResult }
+        guard let p = frame.patch(out, alpha: alpha, format: format) else { throw InpaintError.badResult }
         return p
     }
 
@@ -306,13 +306,13 @@ public enum ContentAwareMoveOp {
     }
 
     public static func run(composite: CIImage, selection: CIImage, canvas: CGSize, offset: CGPoint, options o: Options,
-                           maxEdge: Int = 900, colorSpace: CGColorSpace? = nil) throws -> ContentAwarePatch {
+                           maxEdge: Int = 900, format: DocPixelFormat = .legacy) throws -> ContentAwarePatch {
         guard let sb = ContentAwareFillOp.bounds(of: selection, canvas: canvas) else { throw ContentAwareError.noSelection }
         let moved = sb.offsetBy(dx: offset.x, dy: offset.y)
         let pad = max(24, max(sb.width, sb.height) * 0.9)
         let frame = ContentAwareFrame(box: sb.union(moved).insetBy(dx: -pad, dy: -pad), canvas: canvas, maxEdge: maxEdge)
         let w = frame.width, h = frame.height
-        let img = frame.picture(composite, colorSpace: colorSpace)
+        let img = frame.picture(composite, format: format)
         let selW = frame.mask(selection)
         let dx = Float(offset.x * frame.k), dy = Float(offset.y * frame.k)
         let src = CAMask.dilate(selW.map { $0 > 0.02 }, width: w, height: h, radius: max(1.5, Float(frame.k) * 2))
@@ -354,7 +354,7 @@ public enum ContentAwareMoveOp {
         let changed = (0..<(w * h)).map { (o.mode == .move && src[$0]) || outer[$0] }
         let alpha = CAMask.blur(changed.map { $0 ? 1 : 0 }, width: w, height: h, radius: 1, passes: 1)
             .enumerated().map { changed[$0.offset] ? 1 : $0.element }
-        guard let p = frame.patch(out, alpha: alpha, colorSpace: colorSpace) else { throw InpaintError.badResult }
+        guard let p = frame.patch(out, alpha: alpha, format: format) else { throw InpaintError.badResult }
         return p
     }
 }
@@ -429,10 +429,10 @@ public enum ContentAwareRedEye {
 
     /// Red Eye at a canvas point: the corrected pupil as a patch, or nil if there's no red there.
     public static func run(composite: CIImage, canvas: CGSize, point: CGPoint, pupilSize: Double = 50, darken: Double = 50,
-                           colorSpace: CGColorSpace? = nil) -> ContentAwarePatch? {
+                           format: DocPixelFormat = .legacy) -> ContentAwarePatch? {
         let r = max(12, min(canvas.width, canvas.height) * 0.05)
         let frame = ContentAwareFrame(box: CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r), canvas: canvas, maxEdge: 800)
-        let img = frame.picture(composite, colorSpace: colorSpace)
+        let img = frame.picture(composite, format: format)
         guard let m = detect(img, at: frame.toWork(point), pupilSize: pupilSize) else { return nil }
         let out = correct(img, mask: m, darken: darken)
         guard let b = CAMask.bounds(m, width: frame.width, height: frame.height, threshold: 0.001) else { return nil }
@@ -441,7 +441,7 @@ public enum ContentAwareRedEye {
         var cut = out.cropped(crop)
         let mc = CAImage(width: frame.width, height: frame.height, rgb: m.flatMap { [$0, $0, $0] }).cropped(crop)
         cut.alpha = (0..<cut.count).map { mc.rgb[$0 * 3] }
-        guard let cg = cut.cgImage(colorSpace: colorSpace) else { return nil }
+        guard let cg = cut.cgImage(format: format) else { return nil }
         let box = CGRect(x: frame.box.minX + crop.minX / frame.k, y: frame.box.minY + crop.minY / frame.k,
                          width: crop.width / frame.k, height: crop.height / frame.k)
         return ContentAwarePatch(image: cg, box: box)
