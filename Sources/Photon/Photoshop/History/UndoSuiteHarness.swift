@@ -34,6 +34,7 @@ extension PSHarness {
         bursts()
         transform()
         smartObjects()
+        savedWhileWorking()
         await savedElsewhere()
         try? FileManager.default.removeItem(at: folder)
         print("ps-undo-suite: \(passed) passed, \(failures.count) failed")
@@ -261,6 +262,44 @@ extension PSHarness {
         d.redo(); d.redo()
         check("and redo still gets there", d.document.layer(l.id)?.opacity == 0.5)
         session.remove(d)
+    }
+
+    /// Save As keeps what History, the selection and a floating selection still need.
+    private func savedWhileWorking() {
+        guard let d = makeDocument(DocPixelFormat(space: .sRGB, bits: 8)) else { return }
+        d.select([d.document.layers[1].id])
+        let layer = d.document.layers[1].id
+        let box = DocumentSelection.rect(CGRect(x: 45, y: 25, width: 30, height: 20), canvas: d.document.size)
+        guard let sel = try? DocumentSelection.frozenSelection(DocumentSelection.image(box, width: 120, height: 80, rasters: nil), into: d.package) else { return }
+        d.setSelection(sel)
+        let p = CGPoint(x: 60, y: 35)
+        func drag(_ dx: Double) {
+            guard SelectedPixels.shared.begin(p.applying(CGAffineTransform(translationX: moved, y: 0)), duplicate: false, doc: d) else { return }
+            SelectedPixels.shared.drag(to: p.applying(CGAffineTransform(translationX: moved + dx, y: 0)), shift: false, doc: d)
+            SelectedPixels.shared.end(doc: d)
+            moved += dx
+        }
+        var moved = 0.0
+        drag(10)
+        let one = picture(d), before = covered()
+        let target = folder.appendingPathComponent("Working.photon")
+        check("Save As with a selection floating", session.saveAs(d, to: target))
+        func kept(_ m: Mask?) -> Bool {
+            m.map { DocumentSelection.rasterIDs($0).allSatisfy { FileManager.default.fileExists(atPath: d.package.maskURL(MaskRasterPlacement.file($0)).path) } } ?? true
+        }
+        check("the selection's own mask is in the new document", kept(d.selection) && d.undoStack.allSatisfy { kept($0.selection) })
+        drag(5)
+        check("the pixels move on after Save As", abs(covered() - before) <= before / 50, "\(covered()) of \(before) pixels")
+        d.undo()
+        check("undo after Save As", same(picture(d, fresh: true), one))
+        session.remove(d)
+
+        /// How much of the layer has pixels, drawn from the files on disk.
+        func covered() -> Int {
+            let r = DocumentRenderer(package: d.package)
+            guard let cg = r.cgImage(r.render(d.document, layers: [layer], scale: 1), colorSpace: .sRGB), let px = cg.dataProvider?.data as Data? else { return 0 }
+            return stride(from: 3, to: px.count, by: 4).filter { px[$0] > 200 }.count
+        }
     }
 
     /// Save As with a smart object's contents open in a tab: that tab saves into the new document.

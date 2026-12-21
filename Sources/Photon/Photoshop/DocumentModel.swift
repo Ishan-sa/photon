@@ -217,7 +217,20 @@ final class DocumentModel: Identifiable {
     /// Every other state History can go back to: their images stay in the package while it's open.
     var historyStates: [PhotonDocument] {
         undoStack.map(\.document) + redoStack.map(\.document) + snapshots.map(\.document) + [openingState]
-            + (historyBrushSource.map { [$0.document] } ?? []) + (gestureStart.map { [$0] } ?? [])
+            + (historyBrushSource.map { [$0.document] } ?? []) + (gestureStart.map { [$0] } ?? []) + [workingFiles]
+    }
+
+    /// Files the open document needs that no state of it names, as a document that does: the masks
+    /// of selections (now, in History, for Reselect) and the pixels of a floating selection.
+    private var workingFiles: PhotonDocument {
+        var d = PhotonDocument(canvas: document.canvas)
+        let selections = [selection, previousSelection, gestureSelection] + (undoStack + redoStack).map(\.selection) + snapshots.map(\.selection)
+        d.savedSelections = selections.compactMap { $0 }.map { NamedSelection(name: "", mask: $0) }
+        if let f = SelectedPixels.shared.float, f.docID == id {
+            d.savedSelections.append(NamedSelection(name: "", mask: f.startSelection))
+            d.layers = [f.lift.restAsset, f.lift.pieceAsset].map { DocumentLayerOps.bitmapLayer(asset: $0, name: "", canvas: document.canvas) }
+        }
+        return d
     }
 
     // MARK: File state (the files agent drives these)
