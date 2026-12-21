@@ -49,6 +49,9 @@ public final class SourceImage: @unchecked Sendable {
             lensCorrectionSupported = f.isLensCorrectionSupported
             asShotTemp = f.neutralTemperature
             asShotTint = f.neutralTint
+            // a DNG Enhance made keeps the original's shadow bias, so it renders like the original
+            let desc = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFImageDescription] as? String
+            if let b = EnhanceDNGWriter.note(inDescription: desc)?.shadowBias { f.shadowBias = Float(b) }
             size = out.extent.size
             colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         } else {
