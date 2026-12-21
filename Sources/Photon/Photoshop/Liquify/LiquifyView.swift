@@ -50,6 +50,7 @@ extension LiquifyTool {
         case .pushLeft: "arrow.left.to.line"
         case .freezeMask: "snowflake"
         case .thawMask: "drop"
+        case .face: "face.smiling"
         case .hand: "hand.raised"
         case .zoom: "magnifyingglass"
         }
