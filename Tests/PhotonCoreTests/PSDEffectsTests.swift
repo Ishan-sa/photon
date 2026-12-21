@@ -22,7 +22,7 @@ struct PSDEffectsTests {
     }
 
     func paint(_ name: String, _ w: Int, _ h: Int, at c: CGPoint, _ rgb: (UInt8, UInt8, UInt8)) throws -> DocLayer {
-        let id = try package.addAsset(image: TestImages.cgImage(w, h) { _, _ in rgb })
+        let id = try package.addAsset(image: TestImages.cgImage(w, h) { _, _ in rgb }, format: .legacy)
         return DocLayer(.paint(PaintContent(width: w, height: h, transform: LayerTransform(x: Double(c.x), y: Double(c.y)), bitmapAssetID: id)),
                         name: name)
     }
@@ -143,7 +143,7 @@ struct PSDEffectsTests {
     @Test func documentPatternsTravelInThePSD() throws {
         // a pattern only this document has (not built in, not in the library)
         let tile = try TestImages.cgImage(8, 8) { x, y in (x < 4) != (y < 4) ? (255, 0, 0) : (0, 0, 255) }
-        let asset = try package.addAsset(image: tile)
+        let asset = try package.addAsset(image: tile, format: .legacy)
         let p = PatternFill(patternID: "doc-only-\(UUID().uuidString)", name: "Red Blue", assetID: asset)
         var l = try paint("P", 16, 16, at: CGPoint(x: 16, y: 16), (0, 0, 0))
         l.styles = [.patternOverlay(StylePatternOverlay(p))]

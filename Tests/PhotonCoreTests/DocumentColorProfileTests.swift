@@ -94,7 +94,7 @@ struct DocumentColorProfileTests {
     }
 
     @Test func assignReReadsImageAndPixelLayers() throws {
-        let asset = try package.addAsset(image: TestImages.cgImage(8, 8) { _, _ in (128, 64, 191) })
+        let asset = try package.addAsset(image: TestImages.cgImage(8, 8) { _, _ in (128, 64, 191) }, format: .legacy)
         let img = DocLayer(.image(ImageContent(assetID: asset, pixelWidth: 8, pixelHeight: 8,
                                                transform: .centred(in: DocCanvas(width: 8, height: 8)))), name: "Photo")
         var d = doc([img])
@@ -104,7 +104,7 @@ struct DocumentColorProfileTests {
         if case .image(let i) = d.layers[0].content { #expect(i.reinterpret == [ColorReinterpretation(from: .sRGB, to: .adobeRGB)]) }
 
         // a pixel layer's bitmap is re-tagged: same numbers, new profile
-        let bmp = try package.addAsset(image: TestImages.cgImage(8, 8) { _, _ in (128, 64, 191) })
+        let bmp = try package.addAsset(image: TestImages.cgImage(8, 8) { _, _ in (128, 64, 191) }, format: .legacy)
         var p = doc([DocumentLayerOps.bitmapLayer(asset: bmp, name: "Pixels", canvas: DocCanvas(width: 8, height: 8))])
         try DocumentColorProfile.assign(&p, to: .displayP3, package: package)
         guard case .paint(let pc) = p.layers[0].content else { Issue.record("paint"); return }

@@ -80,7 +80,7 @@ enum DocPatternTools {
         guard let tile = PatternTiles.load(url) else { throw AgentError.badArgument("\(url.lastPathComponent) isn't an image.") }
         let id = UUID().uuidString
         let asset: String
-        do { asset = try package.addAsset(image: tile) } catch { throw AgentError.badArgument(error.localizedDescription) }
+        do { asset = try package.addAsset(image: tile, format: .asGiven) } catch { throw AgentError.badArgument(error.localizedDescription) }
         return PatternFill(patternID: id, name: url.deletingPathExtension().lastPathComponent, assetID: asset)
     }
 

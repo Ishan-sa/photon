@@ -260,8 +260,10 @@ public enum Tools {
         + PresetGroupTools.all  // preset groups (folders): new, rename, delete, move, show / hide
         + SortTools.all         // View ▸ Sort and User Order (custom order)
         + DocProfileTools.all   // Convert to Profile / Assign Profile
+        + DocModeTools.all      // Image ▸ Mode ▸ 8 / 16 Bits/Channel
         + DocPixelsTools.all    // moving selected pixels, Fade
         + DocArtboardTools.all  // artboards and slices
+        + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly

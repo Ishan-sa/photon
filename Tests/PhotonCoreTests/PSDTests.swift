@@ -19,7 +19,7 @@ struct PSDTests {
     // MARK: Helpers
 
     func paint(_ name: String, _ w: Int, _ h: Int, at c: CGPoint, _ rgb: (UInt8, UInt8, UInt8)) throws -> DocLayer {
-        let id = try package.addAsset(image: TestImages.cgImage(w, h) { _, _ in rgb })
+        let id = try package.addAsset(image: TestImages.cgImage(w, h) { _, _ in rgb }, format: .legacy)
         return DocLayer(.paint(PaintContent(width: w, height: h, transform: LayerTransform(x: Double(c.x), y: Double(c.y)), bitmapAssetID: id)),
                         name: name)
     }

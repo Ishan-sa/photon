@@ -41,7 +41,7 @@ private struct PSTab: View {
             Text(doc.title).font(.system(size: 11, weight: active ? .medium : .regular)).lineLimit(1)
             Text("@ \(doc.zoomLabel)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
             if let l = doc.activeLayer {
-                Text("(\(l.name), \(doc.document.canvas.colorSpace.label)/8)").font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+                Text("(\(l.name), \(doc.document.canvas.modeLabel))").font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
             }
             if doc.isDirty {
                 Circle().fill(Color.primary.opacity(0.75)).frame(width: 6, height: 6).help("Unsaved changes")
@@ -283,7 +283,7 @@ struct PSStatusBar: View {
             sep
             Text(verbatim: "\(c.width) px × \(c.height) px (\(formatPPI(c.ppi)) ppi)").monospacedDigit()
             sep
-            Text(c.colorSpace.label + "/8")
+            Text(c.profileStatusLabel).help("Document Profile")
             if doc.viewRotation != 0 { sep; Text("View rotated \(doc.viewRotationDegrees)°").foregroundStyle(.secondary) }
             Spacer()
             if let n = DocumentSession.shared.notice {

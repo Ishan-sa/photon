@@ -27,6 +27,34 @@ public struct DocumentPreset: Equatable, Sendable, Identifiable {
     ]
 }
 
+/// Photos ▸ Edit in Compose's document, as Lightroom Classic's Preferences ▸ External Editing ▸
+/// Edit in Adobe Photoshop: Color Space (ProPhoto RGB, Adobe RGB (1998), Display P3, sRGB) and
+/// Bit Depth (16 or 8 bits/component). Lightroom's defaults are ProPhoto RGB and 16 bits.
+public struct ComposeEditing: Codable, Equatable, Sendable {
+    /// nil = the photo's own profile (Display P3 for a raw).
+    public var colorSpace: DocColorSpace?
+    public var bitDepth: Int
+    public init(colorSpace: DocColorSpace?, bitDepth: Int) { self.colorSpace = colorSpace; self.bitDepth = DocCanvas.validDepth(bitDepth) }
+    public static let lightroomDefault = ComposeEditing(colorSpace: .proPhotoRGB, bitDepth: 16)
+    /// The order Lightroom's Color Space menu lists them.
+    public static let spaces: [DocColorSpace] = [.proPhotoRGB, .adobeRGB, .displayP3, .sRGB]
+
+    static let spaceKey = "compose.editing.colorSpace", bitsKey = "compose.editing.bitDepth"
+
+    /// The app's preference (Settings ▸ External Editing); Lightroom's defaults until it is set.
+    public static var current: ComposeEditing {
+        get {
+            let s = CloudProvider.store.string(forKey: spaceKey).flatMap(DocColorSpace.init(rawValue:)) ?? lightroomDefault.colorSpace
+            let b = CloudProvider.store.object(forKey: bitsKey) as? Int ?? lightroomDefault.bitDepth
+            return ComposeEditing(colorSpace: s, bitDepth: b)
+        }
+        set {
+            CloudProvider.store.set(newValue.colorSpace?.rawValue ?? lightroomDefault.colorSpace?.rawValue, forKey: spaceKey)
+            CloudProvider.store.set(newValue.bitDepth, forKey: bitsKey)
+        }
+    }
+}
+
 public enum DocumentFactory {
     /// The name Photoshop gives its locked bottom layer.
     public static let backgroundName = "Background"
@@ -34,8 +62,8 @@ public enum DocumentFactory {
     /// A new blank document; non-transparent backgrounds get a locked Background fill layer,
     /// a transparent one starts with an empty "Layer 1" (as in Photoshop).
     public static func blank(width: Int, height: Int, ppi: Double = 300, background: DocumentBackground = .white,
-                             color: RGB = RGB(1, 1, 1), colorSpace: DocColorSpace = .sRGB) -> PhotonDocument {
-        let canvas = DocCanvas(width: width, height: height, ppi: ppi, colorSpace: colorSpace)
+                             color: RGB = RGB(1, 1, 1), colorSpace: DocColorSpace = .sRGB, bitDepth: Int = 8) -> PhotonDocument {
+        let canvas = DocCanvas(width: width, height: height, ppi: ppi, colorSpace: colorSpace, bitDepth: bitDepth)
         var doc = PhotonDocument(canvas: canvas)
         let fill: RGB? = switch background {
         case .white: RGB(1, 1, 1)
@@ -57,13 +85,17 @@ public enum DocumentFactory {
     /// Edit in Photoshop Mode: a document the size of the photo's cropped output whose locked
     /// Background is the photo (embedded into `package`, with a copy of `settings`). Remove fills
     /// the settings use are copied into the package's assets too, so the layer renders the same.
-    public static func fromPhoto(_ photo: URL, settings: EditSettings, into package: DocumentPackage) throws -> PhotonDocument {
+    /// `editing` is Lightroom's Preferences ▸ External Editing (Color Space, Bit Depth); nil = the
+    /// photo's own profile (Display P3 for a raw) at 8 bits.
+    public static func fromPhoto(_ photo: URL, settings: EditSettings, into package: DocumentPackage,
+                                 editing: ComposeEditing? = nil) throws -> PhotonDocument {
         let src = try loadSource(photo)
         let out = Pipeline.outputSize(src, settings)
         let w = max(1, Int(out.width.rounded())), h = max(1, Int(out.height.rounded()))
         let assetID = try package.addAsset(copying: photo)
         try copyFills(of: settings, photo: photo, into: package)
-        let canvas = DocCanvas(width: w, height: h, ppi: ppi(of: src) ?? 300, colorSpace: colorSpace(for: src))
+        let canvas = DocCanvas(width: w, height: h, ppi: ppi(of: src) ?? 300, colorSpace: editing?.colorSpace ?? colorSpace(for: src),
+                               bitDepth: editing?.bitDepth ?? 8)
         var layer = DocLayer(.image(ImageContent(assetID: assetID, originalName: photo.lastPathComponent, settings: settings,
                                                  pixelWidth: w, pixelHeight: h, transform: .centred(in: canvas))),
                              name: backgroundName)
@@ -103,7 +135,7 @@ public enum DocumentFactory {
     /// (canvas px; nil = the canvas centre).
     public static func imageLayer(for image: CGImage, name: String, canvas: DocCanvas, into package: DocumentPackage,
                                   center: CGPoint? = nil) throws -> DocLayer {
-        let assetID = try package.addAsset(image: image)
+        let assetID = try package.addAsset(image: image, format: .asGiven)     // an image layer: its own file, as it is
         var t = LayerTransform.centred(in: canvas)
         if let center { t.x = Double(center.x); t.y = Double(center.y) }
         return DocLayer(.image(ImageContent(assetID: assetID, originalName: nil, settings: EditSettings(),

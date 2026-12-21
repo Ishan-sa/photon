@@ -465,7 +465,7 @@ struct LensProfileTests {
         let package = DocumentPackage(directory: TestImages.dir().appendingPathComponent("LensProfile-\(UUID().uuidString).photon", isDirectory: true))
         try package.ensureFolders()
         let renderer = DocumentRenderer(package: package)
-        let id = try package.addAsset(image: TestImages.cgImage(300, 200) { _, _ in (128, 128, 128) })
+        let id = try package.addAsset(image: TestImages.cgImage(300, 200) { _, _ in (128, 128, 128) }, format: .legacy)
         func doc(_ f: SmartFilter) -> PhotonDocument {
             var l = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 300, pixelHeight: 200, transform: LayerTransform(x: 150, y: 100))))
             l.filters = [f]

@@ -111,10 +111,10 @@ extension DocumentMasks {
         let tmp = PhotonDocument(canvas: DocCanvas(width: W, height: H, ppi: doc.canvas.ppi, colorSpace: doc.canvas.colorSpace),
                                  layers: [solo])
         let img = renderer.render(tmp, scale: 1).cropped(to: CGRect(x: 0, y: 0, width: W, height: H))
-        guard let cg = renderer.cgImage(img, colorSpace: doc.canvas.colorSpace) else {
+        guard let cg = renderer.cgImage(img, format: doc.canvas.pixelFormat) else {
             throw DocumentError.unreadable(renderer.package.directory, "couldn't render the masked layer")
         }
-        let asset = try renderer.package.addAsset(image: cg)
+        let asset = try renderer.package.addAsset(image: cg, format: doc.canvas.pixelFormat)
         var nt = t
         nt.scaleX = t.scaleX / Double(kx)
         nt.scaleY = t.scaleY / Double(ky)

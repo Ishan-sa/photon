@@ -186,8 +186,39 @@ struct PSDFile {
         return try Self.decodePlanes(&cur, compression: comp, width: width, height: height, planes: channels, depth: depth)
     }
 
+    /// A layer channel's pixels as 16-bit values (16-bit files keep theirs; 8-bit ones × 257).
+    func decode16(_ ch: Channel, width w: Int, height h: Int) throws -> [UInt16] {
+        guard w > 0, h > 0 else { return [] }
+        var cur = PSDCursor(ch.data)
+        let comp = Int(try cur.u16())
+        return try Self.rawPlanes(&cur, compression: comp, width: w, height: h, planes: 1, depth: depth).map { try Self.to16($0, w: w, h: h, depth: depth) }[0]
+    }
+
+    /// The merged image's channels as 16-bit values; nil when there is none.
+    func decodeComposite16() throws -> [[UInt16]]? {
+        guard composite.count >= 2 else { return nil }
+        var cur = PSDCursor(composite)
+        let comp = Int(try cur.u16())
+        return try Self.rawPlanes(&cur, compression: comp, width: width, height: height, planes: channels, depth: depth)
+            .map { try Self.to16($0, w: width, h: height, depth: depth) }
+    }
+
+    /// Raw planes (prediction undone) as 16-bit values.
+    static func to16(_ p: [UInt8], w: Int, h: Int, depth: Int) throws -> [UInt16] {
+        guard depth == 16 else { return try to8(p, w: w, h: h, depth: depth).map { UInt16($0) &* 257 } }
+        var out = [UInt16](repeating: 0, count: w * h)
+        for i in 0..<min(w * h, p.count / 2) { out[i] = UInt16(p[i * 2]) << 8 | UInt16(p[i * 2 + 1]) }
+        return out
+    }
+
     /// `planes` consecutive planes of channel data after the compression code.
     static func decodePlanes(_ c: inout PSDCursor, compression: Int, width w: Int, height h: Int, planes: Int, depth: Int) throws -> [[UInt8]] {
+        try rawPlanes(&c, compression: compression, width: w, height: h, planes: planes, depth: depth).map { try to8($0, w: w, h: h, depth: depth) }
+    }
+
+    /// `planes` consecutive planes after the compression code, decompressed and unpredicted, at
+    /// the file's depth (big-endian samples).
+    static func rawPlanes(_ c: inout PSDCursor, compression: Int, width w: Int, height h: Int, planes: Int, depth: Int) throws -> [[UInt8]] {
         let rowBytes = depth == 1 ? (w + 7) / 8 : w * max(depth / 8, 1)
         var raw: [[UInt8]] = []
         switch compression {
@@ -224,9 +255,9 @@ struct PSDFile {
             // ZIP (zlib), one stream per channel; 3 adds per-row prediction
             guard planes == 1 else {
                 let all = try inflate(try c.bytes(c.remaining), count: rowBytes * h * planes)
-                return try (0..<planes).map { p in
+                return (0..<planes).map { p in
                     let slice = Array(all[(p * rowBytes * h)..<((p + 1) * rowBytes * h)])
-                    return try to8(compression == 3 ? unpredict(slice, w: w, h: h, depth: depth) : slice, w: w, h: h, depth: depth)
+                    return compression == 3 ? unpredict(slice, w: w, h: h, depth: depth) : slice
                 }
             }
             var plane = try inflate(try c.bytes(c.remaining), count: rowBytes * h)
@@ -235,7 +266,7 @@ struct PSDFile {
         default:
             throw PSDError.unsupported("compression \(compression)")
         }
-        return try raw.map { try to8($0, w: w, h: h, depth: depth) }
+        return raw
     }
 
     /// 1-, 16- and 32-bit planes as 8-bit (32-bit is linear light: encoded with the sRGB curve).

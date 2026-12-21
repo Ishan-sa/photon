@@ -41,7 +41,9 @@ import PhotonCore
         img = img.cropped(to: ext)
         // canvas top-left → Core Image's y-up
         let ci = CGRect(x: bounds.minX, y: CGFloat(c.height) - bounds.maxY, width: bounds.width, height: bounds.height)
-        guard let cg = DocCanvasNSView.context.createCGImage(img.cropped(to: ci), from: ci, format: .RGBA8, colorSpace: c.colorSpace.cgSpace)
+        // a 16 Bits/Channel document copies 16-bit pixels (a 16-bit PNG on the pasteboard)
+        guard let cg = DocCanvasNSView.context.createCGImage(img.cropped(to: ci), from: ci, format: c.bitDepth == 16 ? .RGBA16 : .RGBA8,
+                                                             colorSpace: c.colorSpace.cgSpace)
         else { return nil }
         return (cg, bounds)
     }

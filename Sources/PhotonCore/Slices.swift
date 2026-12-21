@@ -29,6 +29,8 @@ public struct DocSlice: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var target = ""
     public var message = ""
     public var altText = ""
+    /// The slice's own Save for Web settings (nil: the document's, which the auto slices use).
+    public var web: WebSettings?
 
     public init(rect: CGRect, name: String? = nil) {
         let r = rect.standardized.integral
@@ -49,6 +51,7 @@ public struct DocSlice: Codable, Equatable, Hashable, Sendable, Identifiable {
         target = (try? c.decodeIfPresent(String.self, forKey: .target)) ?? ""
         message = (try? c.decodeIfPresent(String.self, forKey: .message)) ?? ""
         altText = (try? c.decodeIfPresent(String.self, forKey: .altText)) ?? ""
+        web = (try? c.decodeIfPresent(WebSettings.self, forKey: .web)) ?? nil
     }
 
     public var rect: CGRect {
@@ -250,6 +253,7 @@ public enum SliceOps {
     public struct ExportResult: Equatable, Sendable {
         public var files: [URL] = []
         public var skipped = 0
+        public init(files: [URL] = [], skipped: Int = 0) { self.files = files; self.skipped = skipped }
     }
 
     /// Writes each slice of `composite` (the flattened canvas at 100%, top-left origin) into

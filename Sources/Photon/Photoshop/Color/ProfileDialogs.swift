@@ -10,15 +10,26 @@ import SwiftUI
 extension DocumentModel {
     /// Edit ▸ Convert to Profile as one History step.
     func convertToProfile(_ profile: DocColorSpace, intent: RenderingIntent = .relativeColorimetric,
-                          blackPointCompensation: Bool = true, flatten: Bool = false) {
+                          blackPointCompensation: Bool = true, dither: Bool = true, flatten: Bool = false) {
         var d = document
         do {
             try DocumentColorProfile.convert(&d, to: profile, intent: intent, blackPointCompensation: blackPointCompensation,
-                                             flatten: flatten, renderer: renderer)
+                                             dither: dither, flatten: flatten, renderer: renderer)
         } catch { DocumentSession.shared.alert = error.localizedDescription; return }
         let result = d
         change(label: "Convert to Profile") { $0 = result }
         if flatten { selectedLayerIDs = document.layers.last.map { [$0.id] } ?? [] }
+    }
+
+    /// Image ▸ Mode ▸ 8 Bits/Channel / 16 Bits/Channel as one History step (named as the command).
+    func setBitDepth(_ bits: Int) {
+        guard bits != document.canvas.bitDepth else { return }
+        var d = document
+        do { try DocumentMode.setBitDepth(&d, to: bits, package: package) } catch {
+            DocumentSession.shared.alert = error.localizedDescription; return
+        }
+        let result = d
+        change(label: "\(bits) Bits/Channel") { $0 = result }
     }
 
     /// Edit ▸ Assign Profile as one History step.
@@ -85,7 +96,7 @@ extension DocumentModel {
         var d = start
         if v.preview {
             try? DocumentColorProfile.convert(&d, to: v.destination, intent: v.intent, blackPointCompensation: v.blackPoint,
-                                              flatten: v.flatten, renderer: doc.renderer)
+                                              dither: v.dither, flatten: v.flatten, renderer: doc.renderer)
         }
         let result = d
         doc.live { $0 = result }
@@ -95,7 +106,7 @@ extension DocumentModel {
         doc.live { $0 = start }
         doc.endGesture()
         guard ok else { return }
-        doc.convertToProfile(v.destination, intent: v.intent, blackPointCompensation: v.blackPoint, flatten: v.flatten)
+        doc.convertToProfile(v.destination, intent: v.intent, blackPointCompensation: v.blackPoint, dither: v.dither, flatten: v.flatten)
     }
 
     static func previewAssign(_ v: AssignValues, doc: DocumentModel, start: PhotonDocument) {
@@ -155,14 +166,15 @@ struct ConvertToProfileView: View {
                                 ForEach(RenderingIntent.allCases, id: \.self) { Text($0.label).tag($0) }
                             }
                             .labelsHidden().frame(width: 200, alignment: .leading)
-                            .help("These four profiles are matrix profiles: Perceptual and Saturation give Relative Colorimetric's result")
+                            .help("These four profiles are matrix profiles: Perceptual and Saturation give Relative Colorimetric's result. Absolute Colorimetric keeps the source's white (sRGB and Adobe RGB are D65, ProPhoto D50), so converting between them tints the picture.")
                         }
                         GridRow {
                             Text("")
                             VStack(alignment: .leading, spacing: 6) {
                                 Toggle("Use Black Point Compensation", isOn: $values.blackPoint).toggleStyle(.checkbox)
+                                    .help("These profiles all have their black at 0, so it changes nothing between them")
                                 Toggle("Use Dither", isOn: $values.dither).toggleStyle(.checkbox)
-                                    .help("Photon converts in floating point, so there is nothing to dither")
+                                    .help("8 Bits/Channel documents: pixel layers are rewritten with dither so gradients don't band")
                                 Toggle("Flatten Image to Preserve Appearance", isOn: $values.flatten).toggleStyle(.checkbox)
                             }
                         }
@@ -221,5 +233,24 @@ struct AssignProfileView: View {
         }
         .onAppear { if opening == nil { opening = values }; preview(values) }
         .onChange(of: values) { _, v in preview(v) }
+    }
+}
+
+/// Image ▸ Mode: Photoshop's list with the modes Photon has (RGB Color) and the bit depths, the
+/// current ones checked. 32 Bits/Channel is listed but off: Photon has no 32-bit documents.
+struct ImageModeMenu: View {
+    let doc: DocumentModel?
+
+    var body: some View {
+        Menu("Mode") {
+            Toggle("RGB Color", isOn: .constant(doc != nil)).disabled(doc == nil)
+            Divider()
+            ForEach([8, 16], id: \.self) { b in
+                Toggle("\(b) Bits/Channel", isOn: Binding(get: { doc?.document.canvas.bitDepth == b },
+                                                          set: { on in if on { doc?.setBitDepth(b) } }))
+            }
+            Toggle("32 Bits/Channel", isOn: .constant(false)).disabled(true)
+        }
+        .disabled(doc == nil)
     }
 }

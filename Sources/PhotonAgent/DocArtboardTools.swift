@@ -190,6 +190,7 @@ enum DocArtboardTools {
             o["id"] = .string(id.uuidString)
             if !u.url.isEmpty { o["url"] = .string(u.url) }
             if u.kind == .noImage { o["type"] = "noImage" }
+            if let w = u.web { o["web"] = DocSaveForWebTools.describe(w) }
         }
         return .object(o)
     }

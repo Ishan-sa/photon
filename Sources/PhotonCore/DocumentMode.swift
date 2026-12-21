@@ -1,0 +1,91 @@
+import CoreGraphics
+import Foundation
+
+// Image ▸ Mode ▸ 8 Bits/Channel / 16 Bits/Channel.
+//
+// - 8 → 16: the document's depth becomes 16. Pixels already stored keep their values (Photoshop
+//   converts each 8-bit value to its 16-bit equal, which adds nothing), and everything made from
+//   now on (merges, strokes, filters on pixels) is worked and stored at 16 bits.
+// - 16 → 8: every 16-bit bitmap a pixel layer holds (its pixels, its Blur/Smudge/History Brush
+//   stroke sources) is rewritten at 8 bits in the document's profile with dither, as Photoshop
+//   does by default (Color Settings ▸ Conversion Options ▸ Use Dither), so smooth gradients don't
+//   band. Image layers (smart objects) keep their own files, as Photoshop's smart objects keep
+//   their own depth.
+
+public enum DocumentMode {
+    /// Converts the document to `bits` per channel (8 or 16). `dither` (default on, Photoshop's
+    /// default) adds noise below one 8-bit step when going down to 8 bits.
+    public static func setBitDepth(_ doc: inout PhotonDocument, to bits: Int, dither: Bool = true, package: DocumentPackage) throws {
+        let b = DocCanvas.validDepth(bits)
+        guard b != doc.canvas.bitDepth else { return }
+        if b == 8 {
+            let format = DocPixelFormat(space: doc.canvas.colorSpace, bits: 8)
+            var done: [String: String] = [:]
+            func rewrite(_ id: String) throws -> String {
+                if let hit = done[id] { return hit }
+                guard let cg = package.bitmap(id), cg.bitsPerComponent > 8,
+                      let eight = DocumentPixels.eightBit(cg, space: format.space, dither: dither) else { done[id] = id; return id }
+                let new = try package.addAsset(image: eight, format: format)
+                done[id] = new
+                return new
+            }
+            func fix(_ l: inout DocLayer) throws {
+                switch l.content {
+                case .paint(var p):
+                    if let a = p.bitmapAssetID { p.bitmapAssetID = try rewrite(a) }
+                    for k in p.items.indices {
+                        if case .stroke(var s) = p.items[k], let a = s.sourceAssetID {
+                            s.sourceAssetID = try rewrite(a)
+                            p.items[k] = .stroke(s)
+                        }
+                    }
+                    l.content = .paint(p)
+                case .group(var g):
+                    for k in g.children.indices { try fix(&g.children[k]) }
+                    l.content = .group(g)
+                default:
+                    break
+                }
+            }
+            for k in doc.layers.indices { try fix(&doc.layers[k]) }
+        }
+        doc.canvas.bitDepth = b
+    }
+}
+
+extension DocumentPixels {
+    /// A 16-bit bitmap as 8 bits in `space` (premultiplied). With `dither`, each value is rounded
+    /// up or down at a threshold that varies from pixel to pixel (a fixed pattern, so the result
+    /// doesn't change between runs), instead of always to the nearest step.
+    public static func eightBit(_ image: CGImage, space: DocColorSpace, dither: Bool) -> CGImage? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0,
+              let wide = CGContext(data: nil, width: w, height: h, bitsPerComponent: 16, bytesPerRow: 0, space: space.cgSpace,
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue),
+              let out = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space.cgSpace,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let src = wide.data, let dst = out.data else { return nil }
+        wide.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let sr = wide.bytesPerRow, dr = out.bytesPerRow
+        for y in 0..<h {
+            let s = (src + y * sr).assumingMemoryBound(to: UInt16.self), d = (dst + y * dr).assumingMemoryBound(to: UInt8.self)
+            for x in 0..<w {
+                let a = Int((Double(s[x * 4 + 3]) / 257).rounded())
+                d[x * 4 + 3] = UInt8(a)
+                for c in 0..<3 {
+                    let v = Double(s[x * 4 + c]) / 257
+                    let t = dither ? threshold(x, y, c) : 0.5
+                    d[x * 4 + c] = UInt8(min(Double(a), max(0, (v + t - 0.5).rounded())))
+                }
+            }
+        }
+        return out.makeImage()
+    }
+
+    /// 0…1, evenly spread, fixed per pixel and channel.
+    @inline(__always) static func threshold(_ x: Int, _ y: Int, _ c: Int) -> Double {
+        var k = UInt32(truncatingIfNeeded: x &* 73_856_093 ^ y &* 19_349_663 ^ (c + 1) &* 83_492_791)
+        k ^= k >> 16; k = k &* 0x7feb_352d; k ^= k >> 15; k = k &* 0x846c_a68b; k ^= k >> 16
+        return Double(k) / Double(UInt32.max)
+    }
+}

@@ -390,7 +390,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         guard let (img, rect) = PixelBrush.work(j, source: src, brush: &load) else { return }
         if tool == .mixerBrush { settings.load = load }
         let asset: String
-        do { asset = try doc.package.addAsset(image: img) } catch { session.alert = error.localizedDescription; return }
+        do { asset = try doc.package.addAsset(image: img, format: doc.document.canvas.pixelFormat) } catch { session.alert = error.localizedDescription; return }
         let sel = clip(doc: doc), target = target
         var painted: UUID?
         doc.change(label: label) { d in

@@ -9,11 +9,15 @@ import Foundation
 // so it's one item in the paint layer, undoable, and nothing else in the document is touched.
 // The app's tool is Photoshop/Paint/PixelBrushTools.swift.
 
-/// Premultiplied RGBA floats, 0…1, rows top first.
+/// Premultiplied RGBA floats, 0…1, rows top first: the compositor's numbers (gamma-encoded sRGB).
+/// In a wide document (16 bits or a profile wider than sRGB, DocumentPixels.swift) they can go
+/// outside 0…1 and the patch comes back as a half-float image.
 public struct PixelPatch: Equatable, Sendable {
     public let width: Int
     public let height: Int
     public var px: [Float]
+    /// Made from (and made back into) a half-float working image.
+    public var wide = false
 
     public init(width: Int, height: Int, px: [Float]) {
         precondition(px.count == width * height * 4)
@@ -29,40 +33,29 @@ public struct PixelPatch: Equatable, Sendable {
         }
     }
 
-    /// The image's pixels (sRGB, as stored), drawn at its size.
+    /// The image's pixels (the compositor's numbers), drawn at its size. A half-float image
+    /// (a wide document's) gives a wide patch.
     public init?(cgImage img: CGImage) {
-        let w = img.width, h = img.height
-        guard let ctx = LayerRaster.rgbaContext(w, h) else { return nil }
+        let w = img.width, h = img.height, wide = PixelBrush.isWide(img)
+        guard let ctx = LayerRaster.rgbaContext(w, h, wide: wide) else { return nil }
         ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let data = ctx.data else { return nil }
-        let row = ctx.bytesPerRow
-        let p = data.assumingMemoryBound(to: UInt8.self)
-        var out = [Float](repeating: 0, count: w * h * 4)
-        for y in 0..<h {
-            for x in 0..<w {
-                let s = p + y * row + x * 4, d = (y * w + x) * 4
-                out[d] = Float(s[0]) / 255; out[d + 1] = Float(s[1]) / 255; out[d + 2] = Float(s[2]) / 255; out[d + 3] = Float(s[3]) / 255
-            }
-        }
-        self.init(width: w, height: h, px: out)
+        self.init(width: w, height: h, px: DocumentPixels.floats(ctx))
+        self.wide = wide
     }
 
     public func cgImage() -> CGImage? { cgImage(CGRect(x: 0, y: 0, width: width, height: height)) }
 
-    /// The pixels in `r` (patch px, top-left origin) as an image.
+    /// The pixels in `r` (patch px, top-left origin) as an image (8-bit, or half-float when wide).
     public func cgImage(_ r: CGRect) -> CGImage? {
         let rr = r.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
-        guard !rr.isEmpty, let ctx = LayerRaster.rgbaContext(Int(rr.width), Int(rr.height)), let data = ctx.data else { return nil }
-        let row = ctx.bytesPerRow, p = data.assumingMemoryBound(to: UInt8.self)
-        let x0 = Int(rr.minX), y0 = Int(rr.minY)
-        for y in 0..<Int(rr.height) {
-            for x in 0..<Int(rr.width) {
-                let s = ((y + y0) * width + x + x0) * 4, d = p + y * row + x * 4
-                let a = min(max(px[s + 3], 0), 1)
-                d[3] = UInt8((a * 255).rounded())
-                for c in 0..<3 { d[c] = UInt8((min(max(px[s + c], 0), a) * 255).rounded()) }
-            }
+        guard !rr.isEmpty, let ctx = LayerRaster.rgbaContext(Int(rr.width), Int(rr.height), wide: wide) else { return nil }
+        let w = Int(rr.width), h = Int(rr.height), x0 = Int(rr.minX), y0 = Int(rr.minY)
+        var part = [Float](repeating: 0, count: w * h * 4)
+        for y in 0..<h {
+            let s = ((y + y0) * width + x0) * 4
+            for i in 0..<(w * 4) { part[y * w * 4 + i] = px[s + i] }
         }
+        DocumentPixels.store(part, into: ctx)
         return ctx.makeImage()
     }
 
@@ -122,8 +115,14 @@ public enum PixelBrush {
                                                                                         "inputIntensity": 0.4 + 2.6 * s]).cropped(to: extent)
             }
         }
+        if isWide(img) {
+            return context.createCGImage(out.cropped(to: extent), from: extent, format: .RGBAh, colorSpace: DocumentPixels.extendedSRGB)
+        }
         return context.createCGImage(out.cropped(to: extent), from: extent, format: .RGBA8, colorSpace: nil)
     }
+
+    /// A half-float working image (a wide document's, DocumentPixels.swift) rather than an 8-bit one.
+    public static func isWide(_ img: CGImage) -> Bool { img.bitmapInfo.contains(.floatComponents) }
 
     nonisolated(unsafe) static let context = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
 
@@ -136,7 +135,7 @@ public enum PixelBrush {
     public static func apply(_ mode: BlendMode, result: CGImage, over base: CGImage) -> CGImage? {
         guard mode != .normal else { return result }
         let w = base.width, h = base.height
-        guard let ctx = LayerRaster.rgbaContext(w, h) else { return nil }
+        guard let ctx = LayerRaster.rgbaContext(w, h, wide: isWide(base)) else { return nil }
         let r = CGRect(x: 0, y: 0, width: w, height: h)
         ctx.draw(base, in: r)
         let cg: CGBlendMode = switch mode {
@@ -417,16 +416,21 @@ extension PixelBrush {
     }
 
     /// What a stroke reads, canvas-sized: the composite (`sampleAll`), a canvas-covering pixel
-    /// layer's own pixels, or another layer's look on the canvas.
+    /// layer's own pixels, or another layer's look on the canvas. A wide document's (16 bits, or a
+    /// profile wider than sRGB) is a half-float working image, so the stroke keeps its precision.
     public static func source(_ d: PhotonDocument, layer: UUID?, sampleAll: Bool, renderer r: DocumentRenderer) -> CGImage? {
         let rect = CGRect(x: 0, y: 0, width: d.canvas.width, height: d.canvas.height)
+        func image(_ img: CIImage) -> CGImage? {
+            guard d.canvas.pixelFormat.wide else { return r.cgImage(img, colorSpace: d.canvas.colorSpace) }
+            return DocumentRenderer.context.createCGImage(img, from: img.extent.integral, format: .RGBAh, colorSpace: DocumentPixels.extendedSRGB)
+        }
         if !sampleAll, let id = layer, let l = d.layer(id) {
             if coversCanvas(l, d) { return DocHistoryBrush.layerRaster(id, in: d, width: d.canvas.width, height: d.canvas.height, renderer: r) }
             switch l.content {
             case .adjustment, .fill, .group: break                  // their look is the whole picture's
-            default: return r.cgImage(r.render(d, layers: [id], scale: 1).cropped(to: rect), colorSpace: d.canvas.colorSpace)
+            default: return image(r.render(d, layers: [id], scale: 1).cropped(to: rect))
             }
         }
-        return r.cgImage(r.render(d, scale: 1).cropped(to: rect), colorSpace: d.canvas.colorSpace)
+        return image(r.render(d, scale: 1).cropped(to: rect))
     }
 }

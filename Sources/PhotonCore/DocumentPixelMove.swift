@@ -120,11 +120,11 @@ public enum DocumentPixelMove {
         // the piece's own rect, in frame CI coordinates (y-up)
         let pr = CGRect(x: selBounds.minX - frame.minX, y: frame.maxY - selBounds.maxY, width: selBounds.width, height: selBounds.height)
         let pieceImage = piece.cropped(to: pr).transformed(by: CGAffineTransform(translationX: -pr.minX, y: -pr.minY))
-        guard let restCG = renderer.cgImage(restImage.cropped(to: ext), colorSpace: doc.canvas.colorSpace),
-              let pieceCG = renderer.cgImage(pieceImage.cropped(to: CGRect(origin: .zero, size: pr.size)), colorSpace: doc.canvas.colorSpace)
+        guard let restCG = renderer.cgImage(restImage.cropped(to: ext), format: doc.canvas.pixelFormat),
+              let pieceCG = renderer.cgImage(pieceImage.cropped(to: CGRect(origin: .zero, size: pr.size)), format: doc.canvas.pixelFormat)
         else { throw MoveError.failed("Couldn't render the layer's pixels.") }
-        return Lift(restAsset: try package.addAsset(image: restCG), restFrame: frame,
-                    pieceAsset: try package.addAsset(image: pieceCG), pieceRect: selBounds)
+        return Lift(restAsset: try package.addAsset(image: restCG, format: doc.canvas.pixelFormat), restFrame: frame,
+                    pieceAsset: try package.addAsset(image: pieceCG, format: doc.canvas.pixelFormat), pieceRect: selBounds)
     }
 
     /// The rest as a pixel layer's content.
@@ -174,10 +174,10 @@ public enum DocumentPixelMove {
         for l in [t, f] { if let b = DocumentRenderer.bounds(of: l, in: doc) { frame = frame.union(b.integral) } }
         frame = frame.integral
         let img = layerPixels([t, f], frame: frame, in: doc, renderer: renderer)
-        guard let cg = renderer.cgImage(img.cropped(to: CGRect(origin: .zero, size: frame.size)), colorSpace: doc.canvas.colorSpace) else {
+        guard let cg = renderer.cgImage(img.cropped(to: CGRect(origin: .zero, size: frame.size)), format: doc.canvas.pixelFormat) else {
             throw MoveError.failed("Couldn't render the moved pixels.")
         }
-        let asset = try package.addAsset(image: cg)
+        let asset = try package.addAsset(image: cg, format: doc.canvas.pixelFormat)
         let content = LayerContent.paint(PaintContent(width: Int(frame.width), height: Int(frame.height),
                                                       transform: LayerTransform(x: Double(frame.midX), y: Double(frame.midY)),
                                                       bitmapAssetID: asset))
