@@ -46,7 +46,6 @@ Rules the suite relies on:
 - **Never touch the user's things.** No real API keys, no real Keychain service, no files in `~/Library/Application Support/Photon`, no real presets or settings. Core tests that use engines run in their own `EngineScope` (the `.isolatedEngines` trait: in-memory keys, a private `UserDefaults` suite, a fake HTTP server, temporary model folders). Agent tests go through `Sandbox` in `Tests/PhotonAgentTests/Support.swift`, which points everything at temporary folders.
 - **No network.** Cloud engines are tested against `StubProtocol`, a fake server.
 - **Make your own pictures.** Tests draw what they need (`TestImages`, `Sandbox.photo`). A test that needs a real file (a camera RAW) must skip itself when the file isn't there.
-- **Three render-cache tests are timing-sensitive** (`cachedRendersMatchFreshOnes`, `vectorMasksAreDrawnOnceAndOnlyOverTheirBounds`, `styleRendersAreCachedAndOpacityDoesntRedrawThem`): they count renders in a cache other suites also use, so on a busy machine they can fail. Rerun them alone before treating a failure as real.
 
 ### Continuous integration
 
@@ -57,9 +56,6 @@ GitHub sets `CI=true`. A few tests need something a runner doesn't have, so they
 | Test | Why it's skipped on CI |
 | --- | --- |
 | `CloudEngineTests` (whole suite: OpenAI, Gemini, fal.ai and custom-server requests) | Writes test keys to the login Keychain (under a test service), which a CI runner doesn't have unlocked |
-| `cachedRendersMatchFreshOnes` | Counts renders in a shared cache; flaky under load, and CI runners are small shared VMs |
-| `vectorMasksAreDrawnOnceAndOnlyOverTheirBounds` | The same, for vector-mask draws |
-| `styleRendersAreCachedAndOpacityDoesntRedrawThem` | The same, for layer-style renders |
 | `presenceIsFastEnoughOnAPreview` | A speed budget (1.5 s for a 2560 px Texture/Clarity/Dehaze render) meant for a real Apple GPU; a runner's virtual GPU is far slower |
 | `createLayersSplitsTheEffectsAndLooksTheSame` | On a runner's virtual GPU the bevel split into layers renders visibly apart from the live bevel; on Apple GPUs they match. Not yet explained; what was ruled out is in the comment above the test |
 

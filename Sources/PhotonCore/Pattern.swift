@@ -274,7 +274,7 @@ public final class PatternLibrary: @unchecked Sendable {
 
 public enum PatternTiles {
     final class Box: NSObject, @unchecked Sendable { let image: CGImage; init(_ i: CGImage) { image = i } }
-    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 64; return c }()
+    private static let cache = WorkingSetCache<NSString, Box>(countLimit: 64, keepCount: 8)
 
     /// The pattern's tile as sRGB premultiplied RGBA (top-left origin): built-in, else the
     /// document's embedded copy (`assets`), else the library's file.
