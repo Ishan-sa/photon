@@ -94,6 +94,7 @@ struct MetalPreview: NSViewRepresentable {
             ctx.render(out, to: drawable.texture, commandBuffer: cb, bounds: CGRect(origin: .zero, size: ds),
                        colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!)
             cb.present(drawable)
+            if FrameClock.enabled { cb.addCompletedHandler { _ in FrameClock.shared.completed() } }   // --perf-* timing
             cb.commit()
         }
     }

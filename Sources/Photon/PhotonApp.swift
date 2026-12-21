@@ -393,7 +393,9 @@ enum Debug {
         func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
         guard let folder = value("--open") else { return false }
         applyWorkspaceFlags(a)
+        let openStart = CACurrentMediaTime()
         model.open(URL(fileURLWithPath: folder))
+        PerfHarness.firstOpen = CACurrentMediaTime() - openStart
         if let name = value("--select"), let item = model.items.first(where: { $0.master.lastPathComponent == name }) {
             model.select(item.id)
         }
@@ -587,6 +589,7 @@ enum Debug {
             await LibraryHarness.run(a, model: model)
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
+            await PerfHarness.run(a, model: model)             // --perf-* measurements (PerfHarness.swift)
             if a.contains("--ps-dump-menus") == false, a.contains("--dump-menus") { PSHarness.dumpMenus() }
             try? await Task.sleep(for: .milliseconds(1500))
             if a.contains("--dblclick-sliders"), let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) {
