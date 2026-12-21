@@ -18,6 +18,7 @@ import PhotonCore
 //   --ps-mixer wet,load,mix,flow (%)  --ps-mixer-load x,y (⌥-click)  --ps-mixer-solid  --ps-mixer-clean
 //   --ps-mixer-keep (don't load / clean after each stroke)  --ps-pixel-live tool,x1,y1,x2,y2 (left mid-drag: the preview)
 //   --ps-mixer-preset "Very Wet, Heavy Mix" (any case/punctuation)  --ps-mixer-no-load  --ps-mixer-no-clean
+//        (a --ps-pixel stroke can carry preset=veryWetHeavyMix and fg=rrggbb of its own)
 extension PSHarness {
     static func newTools(_ a: [String], session: DocumentSession) async {
         NewToolOptions.install()
@@ -132,6 +133,11 @@ extension PSHarness {
             let saved = session.tool
             session.tool = t
             let mods: NSEvent.ModifierFlags = parts.contains("alt") ? [.option] : []
+            // per stroke: preset=veryWetHeavyMix (letters only), fg=rrggbb
+            if let p = parts.first(where: { $0.hasPrefix("preset=") }).flatMap({ PixelBrush.MixerPreset.parse(String($0.dropFirst(7))) }) { s.choose(p) }
+            if let hex = parts.first(where: { $0.hasPrefix("fg=") }).map({ String($0.dropFirst(3)) }), hex.count == 6, let v = UInt32(hex, radix: 16) {
+                session.foreground = RGB(Double(v >> 16 & 255) / 255, Double(v >> 8 & 255) / 255, Double(v & 255) / 255)
+            }
             let steps = 30
             for i in 0...steps {
                 let u = CGFloat(i) / CGFloat(steps)
