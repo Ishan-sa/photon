@@ -7,7 +7,7 @@ import QuartzCore
 /// `perf: <phase> key=value …` lines; `--perf-out file.json` also writes them as JSON.
 ///
 ///   --perf-library               after --open: re-open (scan), thumbnails, Grid scroll, filters, Develop switching
-///   --perf-phases a,b            only these of thumbs, scroll, filter, sort, develop (default: all)
+///   --perf-phases a,b            only these of thumbs, scroll, filter, sort, select, cellsize, develop (default: all)
 ///   --perf-scroll-frames n       Grid scroll length in frames (default 600)   --perf-scroll-speed px (default 40)
 ///   --perf-develop-steps n       photos to step through in Develop (default 20)
 ///   --perf-slider                on the current photo: an Exposure drag, change → frame on screen
@@ -36,7 +36,7 @@ import QuartzCore
 
         if a.contains("--perf-library") {
             reopenTimes = value("--perf-reopen-times").flatMap(Int.init) ?? 1
-            phases = Set((value("--perf-phases") ?? "thumbs,scroll,filter,sort,develop").split(separator: ",").map(String.init))
+            phases = Set((value("--perf-phases") ?? "thumbs,scroll,filter,sort,select,cellsize,develop").split(separator: ",").map(String.init))
             await library(model, frames: value("--perf-scroll-frames").flatMap(Int.init) ?? 600,
                           speed: value("--perf-scroll-speed").flatMap(Double.init) ?? 40,
                           steps: value("--perf-develop-steps").flatMap(Int.init) ?? 20)
@@ -170,6 +170,36 @@ import QuartzCore
             return ["sortAndDrawMs": ms]
         }
         }
+        // clicking photos in the Grid: each selection until the window has drawn it
+        if phases.contains("select") {
+            var lat: [Double] = []
+            await phase("grid-select", extra: ["steps": 20]) {
+                let shown = model.visibleItems
+                for i in 0..<min(20, shown.count) {
+                    let t0 = CACurrentMediaTime()
+                    model.select(shown[(i * 7 + 3) % shown.count].id)
+                    flush()
+                    lat.append((CACurrentMediaTime() - t0) * 1000)
+                    try? await Task.sleep(for: .milliseconds(60))
+                }
+                return stats(lat).reduce(into: [:]) { $0["selectAndDraw_" + $1.key] = $1.value }
+            }
+        }
+        // the Grid toolbar's thumbnail size slider
+        if phases.contains("cellsize") {
+            var lat: [Double] = []
+            await phase("grid-cell-size") {
+                let start = model.gridCellSize
+                for size in [120.0, 140, 160, 200, 240, 300, 240, 200, 160, start] {
+                    let t0 = CACurrentMediaTime()
+                    model.gridCellSize = size
+                    flush()
+                    lat.append((CACurrentMediaTime() - t0) * 1000)
+                    try? await Task.sleep(for: .milliseconds(60))
+                }
+                return stats(lat).reduce(into: [:]) { $0["sizeAndDraw_" + $1.key] = $1.value }
+            }
+        }
         // Develop: step through photos
         model.goToDevelop()
         try? await Task.sleep(for: .milliseconds(800))
@@ -216,17 +246,21 @@ import QuartzCore
     }
 
     static func developSteps(_ model: LibraryModel, steps: Int) async {
-        var calls: [Double] = [], ready: [Double] = []
+        var calls: [Double] = [], ready: [Double] = [], loaded: [Double] = []
         await phase("develop-switch", extra: ["steps": steps]) {
             for _ in 0..<steps {
                 let t0 = CACurrentMediaTime()
-                let frames = FrameClock.shared.count
                 model.step(1)
                 calls.append((CACurrentMediaTime() - t0) * 1000)
-                // the new photo's first frame after its source loaded
-                while (model.source == nil || FrameClock.shared.lastCompleted < t0 || FrameClock.shared.count == frames),
-                      CACurrentMediaTime() - t0 < 10 {
-                    try? await Task.sleep(for: .milliseconds(2))
+                // the new photo's source loaded, then the first frame drawn from it (a frame of the
+                // loading preview before that doesn't count)
+                while model.source == nil || model.source?.url != model.current?.master, CACurrentMediaTime() - t0 < 10 {
+                    try? await Task.sleep(for: .milliseconds(1))
+                }
+                let t1 = CACurrentMediaTime()
+                loaded.append((t1 - t0) * 1000)
+                while FrameClock.shared.lastCompleted < t1, CACurrentMediaTime() - t0 < 10 {
+                    try? await Task.sleep(for: .milliseconds(1))
                 }
                 ready.append((CACurrentMediaTime() - t0) * 1000)
             }
@@ -240,6 +274,7 @@ import QuartzCore
             }
             for (k, v) in stats(calls) { out["call_" + k] = v }
             for (k, v) in stats(ready) { out["frame_" + k] = v }
+            for (k, v) in stats(loaded) { out["source_" + k] = v }
             return out
         }
     }
