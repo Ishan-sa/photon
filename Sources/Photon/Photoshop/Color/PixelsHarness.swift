@@ -54,6 +54,7 @@ extension PSHarness {
         await movePixels()
         await transformSelection()
         await fade()
+        bitDepth()
         print("ps-pixels-suite: \(passed) passed, \(failed) failed")
     }
 
@@ -160,6 +161,51 @@ extension PSHarness {
         check("convert + flatten: one Background", d.document.layers.count == 1 && d.document.layers[0].isBackground
               && d.document.canvas.colorSpace == .proPhotoRGB)
         check("status bar label", d.document.canvas.profileStatusLabel == "ProPhoto RGB (8bpc)")
+    }
+
+    // MARK: 5. 16 Bits/Channel (DocumentPixels.swift, DocumentMode.swift)
+
+    /// The 16-bit numbers (0…1) of the composite at (x, y) in the document's profile.
+    func pixel16(_ d: DocumentModel, _ x: Int, _ y: Int) -> (Double, Double, Double) {
+        let c = d.document.canvas
+        var px = [UInt16](repeating: 0, count: 4)
+        let r = CGRect(x: x, y: c.height - 1 - y, width: 1, height: 1)
+        DocumentRenderer.context.render(d.renderer.render(d.document, scale: 1).cropped(to: r), toBitmap: &px, rowBytes: 8, bounds: r,
+                                        format: .RGBA16, colorSpace: c.colorSpace.cgSpace)
+        return (Double(px[0]) / 65535, Double(px[1]) / 65535, Double(px[2]) / 65535)
+    }
+
+    func bitDepth() {
+        guard let d = makeDocument(space: .proPhotoRGB) else { check("16-bit: document", false); return }
+        d.setBitDepth(16)
+        check("16-bit: Image ▸ Mode ▸ 16 Bits/Channel", d.document.canvas.bitDepth == 16 && d.undoLabel == "16 Bits/Channel", d.undoLabel ?? "-")
+        check("16-bit: tab reads RGB/16, status bar the profile at 16bpc",
+              d.document.canvas.modeLabel == "RGB/16" && d.document.canvas.profileStatusLabel == "ProPhoto RGB (16bpc)")
+        // ProPhoto green, outside sRGB, as the foreground; painted over the canvas and flattened
+        let green = DocumentPixels.compositorColor(RGB(0.1, 0.9, 0.1), from: .proPhotoRGB)
+        d.change(label: "Fill") { doc in
+            doc.layers.append(DocLayer(.fill(FillContent(.solid(green))), name: "Green"))
+        }
+        let n = pixel16(d, 100, 50)
+        check("16-bit: a colour outside sRGB shows unclipped", abs(n.0 - 0.1) < 0.01 && abs(n.1 - 0.9) < 0.01, "\(n)")
+        if let s = DocCanvasNSView.sample(d, at: CGPoint(x: 100, y: 50)) {
+            let back = DocumentPixels.documentNumbers(s, in: .proPhotoRGB)
+            check("16-bit: the Eyedropper keeps it", abs(back.g - 0.9) < 0.01 && abs(back.r - 0.1) < 0.01, "\(back)")
+        } else { check("16-bit: the Eyedropper keeps it", false, "nothing sampled") }
+        d.convertToProfile(.proPhotoRGB, flatten: true)
+        let asset: String? = { if case .paint(let p) = d.document.layers.first?.content { return p.bitmapAssetID }; return nil }()
+        let cg = asset.flatMap { d.package.bitmap($0) }
+        check("16-bit: Flatten stores a 16-bit ProPhoto bitmap", cg?.bitsPerComponent == 16 && DocColorSpace.matching(cg?.colorSpace) == .proPhotoRGB,
+              "\(cg?.bitsPerComponent ?? 0)")
+        let m = pixel16(d, 100, 50)
+        check("16-bit: and it reads back unclipped", abs(m.1 - 0.9) < 0.01 && abs(m.0 - 0.1) < 0.01, "\(m)")
+        d.setBitDepth(8)
+        let cg8 = (({ if case .paint(let p) = d.document.layers.first?.content { return p.bitmapAssetID }; return nil }() as String?)).flatMap { d.package.bitmap($0) }
+        check("8-bit: 16 → 8 rewrites the pixels at 8 bits", d.document.canvas.bitDepth == 8 && cg8?.bitsPerComponent == 8 && d.undoLabel == "8 Bits/Channel")
+        d.undo()
+        check("8-bit: undo puts 16 bits back", d.document.canvas.bitDepth == 16)
+        d.convertToProfile(.sRGB, intent: .absoluteColorimetric)
+        check("Absolute Colorimetric: ProPhoto → sRGB one step", d.document.canvas.colorSpace == .sRGB && d.undoLabel == "Convert to Profile")
     }
 
     // MARK: 2–4 (filled in by the items that follow)
