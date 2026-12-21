@@ -440,6 +440,9 @@ public enum SmartFilterEngine {
 
         case .lensCorrection:
             return LensCorrection.apply(f, img, ctx)
+
+        case .shadowsHighlights:
+            return ShadowsHighlights.apply(f, img, ctx)
         }
     }
 

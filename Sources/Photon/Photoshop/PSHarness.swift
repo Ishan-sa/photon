@@ -30,6 +30,7 @@ import PhotonCore
         await shapes(a, session: s)
         await painting(a, session: s)
         await styles(a, session: s)
+        if a.contains("--ps-sh-more") { ShadowsHighlightsUI.shared.showMore = true }
         await smartFilters(a, session: s)
         await liquify(a, session: s)
         await track3(a, session: s)                    // track 3: puppet/split warp, custom shapes, links, rasterize (Track3Harness.swift)
@@ -46,6 +47,7 @@ import PhotonCore
         await pixels(a, session: s)                    // profiles, moving selected pixels, Transform Selection, Fade (Color/PixelsHarness.swift)
         await newTools(a, session: s)                  // Magnetic Lasso, Single Row/Column, brush tips… (NewToolsHarness.swift)
         await artboardsAndSlices(a, session: s)        // artboards, slices, Save for Web (Artboards/ArtboardsHarness.swift)
+        await adjust(a, session: s)                    // Color Lookup, Replace / Match Color, Equalize, Sky Replacement (Adjust/AdjustHarness.swift)
         if let d = s.active {
             print("ps-doc:", d.title, "\(d.document.canvas.width)x\(d.document.canvas.height)",
                   "layers:", d.document.allLayers.map { "\($0.name)[\($0.kindLabel)]" },

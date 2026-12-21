@@ -33,6 +33,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case puppetWarp
     // Filter ▸ Lens Correction (Custom tab in `values`, Auto Correction's profile in `SmartFilter.lensProfile`)
     case lensCorrection
+    // Image ▸ Adjustments ▸ Shadows/Highlights (ShadowsHighlights.swift)
+    case shadowsHighlights
 
     public var label: String {
         switch self {
@@ -64,6 +66,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .liquify: "Liquify"
         case .puppetWarp: "Puppet Warp"
         case .lensCorrection: "Lens Correction"
+        case .shadowsHighlights: "Shadows/Highlights"
         }
     }
 
@@ -80,6 +83,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .liquify: "Liquify"
         case .puppetWarp: "Puppet Warp"
         case .lensCorrection: "Lens Correction"
+        case .shadowsHighlights: "Adjustments"
         }
     }
 
@@ -111,6 +115,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             "smart": .smartSharpen, "noise": .addNoise, "dust": .dustAndScratches, "dust-scratches": .dustAndScratches,
             "high-pass": .highPass, "highpass": .highPass, "min": .minimum, "max": .maximum, "edges": .findEdges,
             "halftone": .colorHalftone, "pixelate": .mosaic, "denoise": .reduceNoise,
+            "shadows/highlights": .shadowsHighlights, "shadow-highlight": .shadowsHighlights,
         ]
         if let a = aliases[k] { return a }
         return allCases.first {
@@ -183,6 +188,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
                     P("amount", "Amount", 1, 500, 100, unit: "%")]
         case .findEdges, .liquify, .puppetWarp:
             return []
+        case .shadowsHighlights:
+            return ShadowsHighlights.params
         case .lensCorrection:
             // Photoshop's Custom tab, in its order; Edge is the Auto Correction tab's
             return [P("distortion", "Remove Distortion", -100, 100, 0, decimals: 2, section: "Geometric Distortion"),

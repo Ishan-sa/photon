@@ -1,0 +1,535 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+
+// The mask Sky Replacement works with: how much of every pixel is sky, at full size.
+//
+// Select Sky (AIMasks+Sky.swift) finds the sky on a 1024 px copy. That is right about where the sky
+// is but far too coarse for what sits against it, so here the edge is worked out again on the
+// picture itself:
+//
+//  - Near the edge each pixel is taken as a mix of the sky behind it and something in front:
+//    C = t·B + (1 − t)·F. B is the sky's colour spread in from the clear sky around; F is tried as
+//    the colour of what's nearby and as its darkest tone, and the one that explains the pixel
+//    best is used. That gives leaves, twigs and window bars their partly-covered pixels.
+//  - Where the two colours are too alike to tell apart (a white fascia on an overcast sky) the
+//    colour says nothing, and the mask found on the small copy, fitted to the picture's own
+//    edges, decides.
+//  - Inside the clear sky, thin dark lines the small copy never saw (wires, antennas, a bird, bare
+//    twigs) are found as what a closing (local maximum, then minimum) fills in.
+//
+// A pixel half covered by a twig still has the old sky's brightness in it. Laying the new sky
+// over at half strength would leave a pale rim, so the matte also gives each of those pixels the
+// colour of what's in front with the old sky taken out (F, solved from the mix above). They go
+// on a layer of their own under the new sky.
+
+public struct SkyMatte: Sendable {
+    public var width: Int
+    public var height: Int
+    /// 255 = sky, rows top first.
+    public var sky: [UInt8]
+    /// The old sky's mean colour and brightness (sRGB numbers, 0…1), and the row (0…1 of the
+    /// height) nearly all of the sky is above.
+    public var color: SIMD3<Float>
+    public var bottom: Double
+    /// The share of the picture that is sky.
+    public var coverage: Double
+
+    /// The foreground colours along the edge: RGBA half floats, extended sRGB numbers,
+    /// premultiplied (clear away from the edge); nil unless asked for.
+    public var edges: [Float16]?
+
+    nonisolated(unsafe) static var lastLine: Plane?
+    public static let analysisEdge: CGFloat = 2048
+
+    /// Works out the matte of `picture` (linear, extent at the origin) at its size, or with the
+    /// long edge at most `maxEdge`. nil when there is no sky to be found.
+    public static func find(in picture: CIImage, maxEdge: CGFloat = .infinity, edges wantsEdges: Bool = true,
+                            progress: (@Sendable (Double) -> Void)? = nil) -> SkyMatte? {
+        let ext = picture.extent
+        guard ext.width >= 16, ext.height >= 16, !ext.isInfinite else { return nil }
+        guard let guess = coarse(picture) else { return nil }
+        progress?(0.25)
+        let k = min(1, maxEdge / max(ext.width, ext.height))
+        let W = max(1, Int((ext.width * k).rounded())), H = max(1, Int((ext.height * k).rounded()))
+        // the picture's numbers at the size asked for
+        var img = picture.transformed(by: CGAffineTransform(translationX: -ext.minX, y: -ext.minY))
+        if k < 1 {
+            img = img.clampedToExtent().applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: 1])
+        }
+        let field = Fields(picture, guess.sky, room: guess.room, blue: guess.blue)
+        progress?(0.4)
+        var out = SkyMatte(width: W, height: H, sky: [UInt8](repeating: 0, count: W * H), color: field.mean, bottom: field.bottom, coverage: 0,
+                           edges: wantsEdges ? [Float16](repeating: 0, count: W * H * 4) : nil)
+        solve(img, field, into: &out, progress: progress)
+        return out
+    }
+
+    // MARK: Where the sky is
+
+    /// Select Sky's mask, or, in a room, the sky through its windows (`room`).
+    static func coarse(_ picture: CIImage) -> (sky: MaskPlane, room: Bool, blue: Bool)? {
+        let (w, h) = MaskRGB.size(for: picture.extent, edge: AIMasks.skyEdge)
+        guard w >= 8, h >= 8, let img = MaskRGB(picture, w: w, h: h) else { return nil }
+        let s = AIMasks.skyClassification(img.cg)
+        var room = s.indoor >= 0.3 || (s.furniture >= 0.55 && s.outdoor < 0.7)
+        let sky = room ? nil : AIMasks.skyMask(picture, key: "", gate: false)
+        if !room, let sky, s.blue >= 0.25, s.window >= 0.4, s.outdoor < 0.75 {
+            // Vision sees blue sky and a window, and what was found isn't blue: a ceiling, in a room
+            // it didn't recognise as one
+            var c = SIMD3<Float>(), n: Float = 0
+            for i in 0..<(w * h) where sky.v[i] > 0.5 { c += SIMD3(img.r[i], img.g[i], img.b[i]); n += 1 }
+            c /= max(n, 1)
+            room = c.z - c.x < 0.06 && n > Float(w * h) * 0.05
+        }
+        guard room else { return sky.map { ($0, false, s.blue >= 0.4) } }
+        return windows(img).map { ($0, true, false) }
+    }
+
+    /// The sky through a room's windows: the brightest plain areas, or blue ones, that are cut off
+    /// from the rest by a hard edge all round (a frame), as a white ceiling or wall isn't.
+    static func windows(_ img: MaskRGB) -> MaskPlane? {
+        let w = img.w, h = img.h, n = w * h
+        let L = img.luma
+        var on = [Bool](repeating: false, count: n)
+        for i in 0..<n {
+            let r = img.r[i], g = img.g[i], b = img.b[i], mx = max(r, g, b), mn = min(r, g, b)
+            let sat = mx > 1e-4 ? (mx - mn) / mx : 0
+            let blue = b >= g && g >= r - 0.02 && sat > 0.1 && L.v[i] > 0.45
+            on[i] = blue || L.v[i] > 0.955
+        }
+        let grown = MaskPlane(w: w, h: h, v: on.map { $0 ? 1 : 0 })
+        let comps = MaskPlane.components(on, w, h)
+        let nc = comps.size.count
+        // how hard the edge round each region is, and what is just outside it
+        var rim = [Float](repeating: 0, count: nc), hard = rim, below = [Int](repeating: 0, count: nc), top = [Int](repeating: h, count: nc)
+        for y in 2..<(h - 2) { for x in 2..<(w - 2) {
+            let i = y * w + x
+            guard comps.label[i] >= 0 else { continue }
+            let c = Int(comps.label[i])
+            top[c] = min(top[c], y); below[c] = max(below[c], y)
+            guard grown.v[i - 1] == 0 || grown.v[i + 1] == 0 || grown.v[i - w] == 0 || grown.v[i + w] == 0 else { continue }
+            rim[c] += 1
+            let far = min(L.v[i - 2], L.v[i + 2], L.v[i - 2 * w], L.v[i + 2 * w])
+            if L.v[i] - far > 0.12 { hard[c] += 1 }
+        } }
+        var out = MaskPlane(w: w, h: h), found = 0
+        for i in 0..<n where comps.label[i] >= 0 {
+            let c = Int(comps.label[i])
+            let size = comps.size[c]
+            // big enough to be a pane, not a wall's worth, framed, and reaching the upper half
+            if size > n / 2500, size < n * 45 / 100, hard[c] > rim[c] * 0.55, top[c] < h * 6 / 10 { out.v[i] = 1; found += 1 }
+        }
+        guard found > n / 1500 else { return nil }
+        return out.guided(by: L, r: 3, eps: 0.0015).map { aiSmooth(0.1, 0.9, $0) }
+    }
+
+    // MARK: Colours either side
+
+    /// Smooth maps over the picture (at most `analysisEdge` px): the sky's colour, the
+    /// foreground's, the first guess fitted to the picture, and where the edge has to be solved.
+    struct Fields {
+        var w = 0, h = 0
+        var guess: Plane, unknown: Plane
+        /// 0 where nothing can be sky, however alike it looks.
+        var allow: Plane
+        var sky: Planes, front: Planes, dark: Planes
+        var mean = SIMD3<Float>(repeating: 0.8)
+        var bottom = 0.5
+        /// How far a pixel may be from the sky's local colour and still be plain sky: a blown-out
+        /// overcast has next to no leeway (so a white window frame isn't sky), clouds have more.
+        var alike: Float = 0.05
+        /// How much a clear sky pixel's brightness wavers (grain).
+        var grain: Float = 0.004
+
+        init(_ picture: CIImage, _ g: MaskPlane, room: Bool, blue: Bool) {
+            let (w, h) = MaskRGB.size(for: picture.extent, edge: SkyMatte.analysisEdge)
+            let rgb = MaskRGB(picture, w: w, h: h)!
+            self.w = w; self.h = h
+            let k = Double(max(w, h)) / 1024
+            func plane(_ m: MaskPlane) -> Plane { var p = Plane(w: m.w, h: m.h); p.v = m.v; return p }
+            // the first guess follows this larger copy's edges
+            let big = g.resized(w, h)
+            var fit = big.guided(by: rgb.luma, r: max(2, Int((3 * k).rounded())), eps: 0.0008).map { aiSmooth(0.12, 0.88, $0) }
+            let col = Planes(r: plane(MaskPlane(w: w, h: h, v: rgb.r)), g: plane(MaskPlane(w: w, h: h, v: rgb.g)), b: plane(MaskPlane(w: w, h: h, v: rgb.b)))
+            let reach = max(3, Int((4 * k).rounded()))
+            let judged = room ? (sky: fit, doubt: MaskPlane(w: w, h: h), allow: Plane(w: w, h: h, fill: 1), alike: 0.05) : Self.settle(fit, col, reach: reach, blue: blue)
+            fit = judged.sky
+            guess = plane(fit)
+            allow = judged.allow
+            alike = judged.alike
+            // the edge, and everything the first guess was unsure of, a few pixels wide
+            var edge = judged.doubt
+            for i in 0..<(w * h) where fit.v[i] > 0.03 && fit.v[i] < 0.97 { edge.v[i] = 1 }
+            let on = fit.map { $0 >= 0.5 ? 1 : 0 }
+            for y in 0..<h { for x in 0..<w where on[x, y] != on.at(x + 1, y) || on[x, y] != on.at(x, y + 1) { edge[x, y] = 1 } }
+            let u = plane(edge).maxFilter(reach)
+            unknown = u.boxed(max(1, reach / 2))
+            // colours well inside either side
+            var ks = Plane(w: w, h: h), kf = Plane(w: w, h: h)
+            for i in 0..<(w * h) where u.v[i] < 0.5 { if fit.v[i] > 0.97 { ks.v[i] = 1 } else if fit.v[i] < 0.03 { kf.v[i] = 1 } }
+            if ks.v.reduce(0, +) < 50 { for i in 0..<(w * h) where fit.v[i] > 0.9 { ks.v[i] = 1 } }
+            sky = RefineEdge.estimateColors(col, known: ks, reach: Double(reach) * 3).0
+            front = RefineEdge.estimateColors(col, known: kf, reach: Double(reach) * 2).0
+            // the darkest colour nearby that isn't sky (a branch among its leaves)
+            let lum = col.luma
+            func low(_ p: Plane) -> Plane {
+                var q = p
+                for i in q.v.indices { q.v[i] = 1 - (fit.v[i] > 0.9 && lum.v[i] > 0.5 ? 1 : p.v[i]) }
+                q = q.maxFilter(reach).boxed(reach)
+                for i in q.v.indices { q.v[i] = 1 - q.v[i] }
+                return q
+            }
+            dark = Planes(r: low(col.r), g: low(col.g), b: low(col.b))
+            // the old sky as a whole
+            var sum = SIMD3<Float>(), count: Float = 0, rows = [Float](repeating: 0, count: h)
+            for i in 0..<(w * h) where fit.v[i] > 0.9 { sum += col.rgb(i); count += 1; rows[i / w] += 1 }
+            if count > 0 {
+                mean = sum / count
+                var acc: Float = 0
+                for y in 0..<h { acc += rows[y]; if acc >= count * 0.997 { bottom = Double(y + 1) / Double(h); break } }
+            }
+            var diffs: [Float] = []
+            for y in stride(from: 1, to: h - 1, by: 7) { for x in stride(from: 1, to: w - 1, by: 7) where ks.v[y * w + x] > 0 {
+                diffs.append(abs(lum.v[y * w + x] - (lum.v[y * w + x - 1] + lum.v[y * w + x + 1]) / 2))
+            } }
+            if diffs.count > 20 { diffs.sort(); grain = max(0.002, diffs[diffs.count / 2] * 1.5) }
+        }
+
+        /// Select Sky fills holes and joins separate patches that look about right, which on a house
+        /// takes in pale siding, wet paving or a window. Here the sky is what can be reached from
+        /// the top of it without crossing an edge (clouds have soft ones), and any other patch has
+        /// to be the colour the sky is there; one that isn't is dropped. `doubt`: single pixels to
+        /// look at again at full size.
+        static func settle(_ fit: MaskPlane, _ col: Planes, reach: Int, blue: Bool) -> (sky: MaskPlane, doubt: MaskPlane, allow: Plane, alike: Float) {
+            let w = fit.w, h = fit.h, n = w * h
+            let soft = Planes(r: col.r.boxed(1), g: col.g.boxed(1), b: col.b.boxed(1))
+            let cand = fit.v.map { $0 > 0.5 }
+            let comps = MaskPlane.components(cand, w, h)
+            guard !comps.size.isEmpty else { return (fit, MaskPlane(w: w, h: h), Plane(w: w, h: h, fill: 1), 0.05) }
+            // the patch to start from: the biggest, preferring ones that reach the top and, when
+            // Vision says the sky is blue, blue ones (a balcony's ceiling reaches the top too)
+            var tint = [Float](repeating: 0, count: comps.size.count)
+            for i in 0..<n where comps.label[i] >= 0 { tint[Int(comps.label[i])] += col.b.v[i] - col.r.v[i] }
+            func worth(_ c: Int) -> Float { Float(comps.size[c]) * (comps.touchesTop[c] ? 3 : 1) * (blue && tint[c] / Float(comps.size[c]) > 0.08 ? 5 : 1) }
+            let main = Int32(comps.size.indices.max { worth($0) < worth($1) }!)
+            var reached = [Bool](repeating: false, count: n), queue: [Int32] = []
+            for x in 0..<w where comps.label[x] == main { reached[x] = true; queue.append(Int32(x)) }
+            if queue.isEmpty {
+                // from its middle: the pixel furthest in along its rows
+                var best = -1, run = 0, at = 0
+                for i in 0..<n { if comps.label[i] == main { run += 1; if run > best { best = run; at = i - run / 2 } } else { run = 0 }; if i % w == w - 1 { run = 0 } }
+                reached[at] = true; queue.append(Int32(at))
+            }
+            var head = 0
+            while head < queue.count {
+                let i = Int(queue[head]); head += 1
+                let x = i % w, a = soft.rgb(i)
+                for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && cand[j] && !reached[j] {
+                    let d = a - soft.rgb(j)
+                    if max(abs(d.x), abs(d.y), abs(d.z)) < 0.03 { reached[j] = true; queue.append(Int32(j)) }
+                }
+            }
+            var known = Plane(w: w, h: h)
+            for i in 0..<n where reached[i] && fit.v[i] > 0.95 { known.v[i] = 1 }
+            guard known.v.reduce(0, +) > 50 else { return (fit, MaskPlane(w: w, h: h), Plane(w: w, h: h, fill: 1), 0.05) }
+            let B = RefineEdge.estimateColors(col, known: known, reach: Double(reach) * 12).0
+            // how much the open sky strays from its own smooth average: what still counts as its colour
+            var stray: [Float] = []
+            for i in stride(from: 0, to: n, by: 13) where known.v[i] > 0 { stray.append(SkyMatte.distance(col.rgb(i), B.rgb(i))) }
+            stray.sort()
+            let alike = min(max(0.016 + 3 * (stray.isEmpty ? 0 : stray[stray.count / 2]), 0.022), 0.05)
+            // Every other patch of the sky's colour. Between branches there are many, and they are
+            // sky; on a building (a window, a frame, white siding) they aren't. What tells the two
+            // apart is what's round them: a building's edges run in a couple of directions, and a
+            // tree's in every one.
+            let L = col.luma
+            let built = Self.straightness(L, radius: max(4, Int(Float(max(w, h)) * 0.012)))
+            SkyMatte.lastLine = built.line
+            let edge = Float(max(w, h))
+            let near = known.maxFilter(Int(edge * 0.045)), far = known.maxFilter(Int(edge * 0.14))
+            var out = fit, doubt = MaskPlane(w: w, h: h)
+            var on = [Bool](repeating: false, count: n)
+            for i in 0..<n where !reached[i] && (far.v[i] > 0 || cand[i]) {
+                if cand[i] { out.v[i] = 0 }
+                on[i] = SkyMatte.distance(col.rgb(i), B.rgb(i)) < alike * 1.3
+            }
+            let c = MaskPlane.components(on, w, h), nc = c.size.count
+            var straight = [Float](repeating: 0, count: nc), busy = straight, light = straight, rim = straight, plain = straight
+            var close = [Bool](repeating: false, count: nc), inReach = close, side = close
+            let r = max(3, Int(edge * 0.003))
+            for y in 1..<(h - 1) { for x in 1..<(w - 1) {
+                let i = y * w + x
+                guard c.label[i] >= 0 else { continue }
+                let k = Int(c.label[i])
+                straight[k] += built.line.v[i]; busy[k] += built.amount.v[i]
+                plain[k] += abs(4 * L.v[i] - L.v[i - 1] - L.v[i + 1] - L.v[i - w] - L.v[i + w])
+                if near.v[i] > 0 { close[k] = true }
+                if (x < 3 || x > w - 4 || y < 3) && y < h / 2 { side[k] = true }
+                if far.v[i] > 0 { inReach[k] = true }
+                for (dx, dy) in [(2 * r, 0), (-2 * r, 0), (0, 2 * r), (0, -2 * r)] {
+                    let xx = x + dx, yy = y + dy
+                    guard xx >= 0, yy >= 0, xx < w, yy < h, c.label[yy * w + xx] != c.label[i], !reached[yy * w + xx] else { continue }
+                    light[k] += L.v[yy * w + xx] / max(L.v[i], 0.05); rim[k] += 1
+                }
+            } }
+            var take = [Bool](repeating: false, count: nc)
+            for k in 0..<nc where c.size[k] >= 3 {
+                let m = Float(c.size[k]), line = straight[k] / m, dense = busy[k] / m, around = light[k] / max(rim[k], 1)
+                let branches = line < 0.42 && dense > 0.02 && Float(c.size[k]) < Float(n) / 30
+                // open sky cut off from the rest (by a pole, a tower, a tree): plain, at the picture's edge
+                let open = side[k] && m > Float(n) / 4000 && plain[k] / m < 0.03 && line < 0.75
+                take[k] = open || (branches && (close[k] || (inReach[k] && around < 0.6)))
+            }
+            for i in 0..<n where c.label[i] >= 0 && take[Int(c.label[i])] { out.v[i] = 1 }
+            // what lies between accepted gaps is worth another look at full size
+            for i in 0..<n where cand[i] && !reached[i] && out.v[i] == 0 && built.line.v[i] < 0.42 && near.v[i] > 0 { doubt.v[i] = 1 }
+            // the soft fringe of a patch that was dropped goes with it
+            var kept = Plane(w: w, h: h)
+            for i in 0..<n where out.v[i] > 0.5 { kept.v[i] = 1 }
+            let beside = kept.maxFilter(reach), tight = kept.maxFilter(2).boxed(1)
+            var allow = Plane(w: w, h: h, fill: 1)
+            for i in 0..<n {
+                if beside.v[i] == 0 { out.v[i] = 0 }
+                // on a building, only right beside the sky can anything be part sky
+                let k = aiSmooth(0.34, 0.46, built.line.v[i])
+                allow.v[i] = 1 - k * (1 - tight.v[i])
+            }
+            return (out, doubt, allow, alike)
+        }
+
+        /// Round each pixel: how far its edges line up along two crossing directions (1: a grid,
+        /// 0: every way), and how much edge there is.
+        static func straightness(_ L: Plane, radius r: Int) -> (line: Plane, amount: Plane) {
+            let w = L.w, h = L.h
+            var c = Plane(w: w, h: h), s = c, m = c
+            for y in 1..<(h - 1) { for x in 1..<(w - 1) {
+                let i = y * w + x
+                let gx = (L.v[i + 1] - L.v[i - 1]) / 2, gy = (L.v[i + w] - L.v[i - w]) / 2, g2 = gx * gx + gy * gy
+                guard g2 > 4e-4 else { continue }
+                // the direction's angle times four: opposite and perpendicular edges count as one
+                let c2 = (gx * gx - gy * gy) / g2, s2 = 2 * gx * gy / g2, g = min(g2.squareRoot(), 0.15)
+                c.v[i] = g * (c2 * c2 - s2 * s2); s.v[i] = g * 2 * c2 * s2; m.v[i] = g
+            } }
+            c.box(r); s.box(r); m.box(r)
+            var line = m
+            for i in 0..<(w * h) { line.v[i] = m.v[i] > 1e-4 ? (c.v[i] * c.v[i] + s.v[i] * s.v[i]).squareRoot() / m.v[i] : 1 }
+            return (line, m)
+        }
+
+        @inline(__always) static func at(_ p: Plane, _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ tx: Float, _ ty: Float) -> Float {
+            p.v.withUnsafeBufferPointer { v in
+                let a = v[y0 * p.w + x0] * (1 - tx) + v[y0 * p.w + x1] * tx
+                let b = v[y1 * p.w + x0] * (1 - tx) + v[y1 * p.w + x1] * tx
+                return a * (1 - ty) + b * ty
+            }
+        }
+    }
+
+    // MARK: Solving the edge
+
+    static let tile = 768
+
+    static func solve(_ img: CIImage, _ f: Fields, into out: inout SkyMatte, progress: (@Sendable (Double) -> Void)?) {
+        let W = out.width, H = out.height
+        // half the widest wire looked for, px: about 0.1 % of the picture
+        let r = max(2, Int((Double(max(W, H)) * 0.0011).rounded()))
+        // how far a mixed pixel can be from clear sky, px (a lens's blur)
+        let q = max(1, Int((Double(max(W, H)) * 0.00045).rounded()))
+        let pad = max(2 * r, 6 * q) + 4
+        let cols = (W + tile - 1) / tile, rows = (H + tile - 1) / tile
+        let srgb = CGColorSpace(name: CGColorSpace.extendedSRGB)!
+        let counter = NSLock()
+        nonisolated(unsafe) var done = 0, total = 0.0
+        out.sky.withUnsafeMutableBufferPointer { skyOut in
+            nonisolated(unsafe) let skyOut = skyOut
+            func run(_ edges: UnsafeMutablePointer<Float16>?) {
+                nonisolated(unsafe) let edges = edges
+                DispatchQueue.concurrentPerform(iterations: cols * rows) { n in
+                    let x0 = (n % cols) * tile, y0 = (n / cols) * tile, x1 = min(W, x0 + tile), y1 = min(H, y0 + tile)
+                    // a tile with nothing of the sky in it needs no work
+                    var any = false
+                    let gx0 = max(0, x0 * f.w / W - 2), gx1 = min(f.w - 1, x1 * f.w / W + 2), gy0 = max(0, y0 * f.h / H - 2), gy1 = min(f.h - 1, y1 * f.h / H + 2)
+                    look: for y in gy0...gy1 { for x in gx0...gx1 where f.guess.v[y * f.w + x] > 0.004 || f.unknown.v[y * f.w + x] > 0.01 { any = true; break look } }
+                    var sum = 0.0
+                    if any {
+                        autoreleasepool {
+                            let px0 = max(0, x0 - pad), py0 = max(0, y0 - pad), px1 = min(W, x1 + pad), py1 = min(H, y1 + pad)
+                            let w = px1 - px0, h = py1 - py0
+                            var px = [Float](repeating: 0, count: w * h * 4)
+                            AIMasks.ctx.render(img, toBitmap: &px, rowBytes: w * 16, bounds: CGRect(x: px0, y: H - py1, width: w, height: h), format: .RGBAf, colorSpace: srgb)
+                            sum = solveTile(px, w, h, at: (px0, py0), core: (x0, y0, x1, y1), size: (W, H), wire: r, mix: q, f, sky: skyOut.baseAddress!, edges: edges)
+                        }
+                    }
+                    counter.lock(); done += 1; total += sum; let p = Double(done) / Double(cols * rows); counter.unlock()
+                    progress?(0.4 + 0.6 * p)
+                }
+            }
+            if out.edges != nil { out.edges!.withUnsafeMutableBufferPointer { run($0.baseAddress!) } } else { run(nil) }
+        }
+        out.coverage = total / Double(W * H)
+    }
+
+    /// One tile (with its margin) of the picture. Returns the sum of its sky.
+    private static func solveTile(_ px: [Float], _ w: Int, _ h: Int, at o: (Int, Int), core: (Int, Int, Int, Int), size: (Int, Int), wire r: Int, mix q: Int, _ f: Fields,
+                                  sky: UnsafeMutablePointer<UInt8>, edges: UnsafeMutablePointer<Float16>?) -> Double {
+        let n = w * h
+        func plane() -> Plane { Plane(w: w, h: h) }
+        // the maps, at this tile's pixels
+        var g = plane(), u = plane()
+        var B = Planes(w: w, h: h), far = plane(), allow = plane()
+        let sx = Float(f.w) / Float(size.0), sy = Float(f.h) / Float(size.1)
+        for y in 0..<h {
+            let fy = min(max((Float(y + o.1) + 0.5) * sy - 0.5, 0), Float(f.h - 1)), fy0 = Int(fy), fy1 = min(fy0 + 1, f.h - 1), ty = fy - Float(fy0)
+            for x in 0..<w {
+                let fx = min(max((Float(x + o.0) + 0.5) * sx - 0.5, 0), Float(f.w - 1)), fx0 = Int(fx), fx1 = min(fx0 + 1, f.w - 1), tx = fx - Float(fx0)
+                func at(_ p: Plane) -> Float { Fields.at(p, fx0, fy0, fx1, fy1, tx, ty) }
+                let i = y * w + x
+                g.v[i] = at(f.guess); u.v[i] = min(at(f.unknown) * 1.5, 1)
+                guard g.v[i] > 0.002 || u.v[i] > 0.01 else { continue }
+                allow.v[i] = at(f.allow)
+                let b = SIMD3(at(f.sky.r), at(f.sky.g), at(f.sky.b))
+                B.r.v[i] = b.x; B.g.v[i] = b.y; B.b.v[i] = b.z
+                // how far from the sky what stands in front is hereabouts
+                let F1 = SIMD3(at(f.front.r), at(f.front.g), at(f.front.b)), F2 = SIMD3(at(f.dark.r), at(f.dark.g), at(f.dark.b))
+                far.v[i] = 0.5 * (distance(F1, b) + distance(F2, b))
+            }
+        }
+        @inline(__always) func c(_ i: Int) -> SIMD3<Float> { SIMD3(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]) }
+        let floorNoise = 0.012 + 4 * f.grain, haze = max(floorNoise, f.alike * 0.8)
+
+        // The sky's colour right here: the mean of the pixels close by that plainly are sky, where
+        // there are any (clouds differ from the wide average).
+        var pure = plane()
+        for i in 0..<n where u.v[i] > 0.01 || g.v[i] > 0.5 {
+            let d = distance(c(i), B.rgb(i))
+            pure.v[i] = d < f.alike * 1.4 + 2 * f.grain && d < far.v[i] * 0.4 ? 1 : 0
+        }
+        do {
+            let near = 4 * q + 2
+            let k = pure.boxed(near)
+            var R = plane(), G = plane(), Bl = plane()
+            for i in 0..<n where pure.v[i] > 0 { R.v[i] = px[i * 4]; G.v[i] = px[i * 4 + 1]; Bl.v[i] = px[i * 4 + 2] }
+            R.box(near); G.box(near); Bl.box(near)
+            for i in 0..<n where k.v[i] > 0.02 {
+                let t = min(k.v[i] / 0.12, 1), m = SIMD3(R.v[i], G.v[i], Bl.v[i]) / k.v[i], b = B.rgb(i)
+                let v = b + (m - b) * t
+                B.r.v[i] = v.x; B.g.v[i] = v.y; B.b.v[i] = v.z
+            }
+        }
+
+        // D: how unlike the sky each pixel is. In clear sky, only thin dark lines count: what a
+        // closing (local maximum, then minimum) of the brightness fills in.
+        var D = plane()
+        var L = plane()
+        for i in 0..<n { L.v[i] = min(max(0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2], 0), 1.2) }
+        var closed = L.maxFilter(r)
+        for i in 0..<n { closed.v[i] = -closed.v[i] }
+        closed = closed.maxFilter(r)
+        for i in 0..<n {
+            let v = c(i)
+            var d: Float = 0
+            if u.v[i] > 0.01 {
+                let b = B.rgb(i), e = v - b
+                // brighter than the sky (a flare, the lit rim of a cloud) isn't something in front
+                d = max(distance(v, b) * (e.sum() > 0 ? 0.35 : 1) - haze, 0) * u.v[i]
+            }
+            if g.v[i] > 0.35, u.v[i] < 1 { d = max(d, max(-closed.v[i] - L.v[i] - floorNoise, 0) * 1.25 * (1 - u.v[i])) }
+            D.v[i] = d
+        }
+        // The farthest from the sky any pixel gets within reach of a lens's blur: what stands in
+        // front at full strength. A twig thinner than a pixel or two never gets there itself, so
+        // one that leaves no plateau is measured against the foreground around it instead.
+        let top = D.maxFilter(q)
+        var ero = D; for i in 0..<n { ero.v[i] = -D.v[i] }
+        ero = ero.maxFilter(1); for i in 0..<n { ero.v[i] = -ero.v[i] }
+        let solid = ero.maxFilter(q + 1)
+        // mixed pixels are only found next to sky
+        var clear = plane()
+        for i in 0..<n where (u.v[i] > 0.01 || g.v[i] > 0.5) && D.v[i] < f.alike * 0.7 && allow.v[i] > 0.5 { clear.v[i] = 1 }
+        clear = clear.maxFilter(q + 1).boxed(1)
+
+        var ref = plane(), cover = plane()
+        for i in 0..<n where u.v[i] > 0.01 || g.v[i] > 0.002 {
+            guard top.v[i] > 0.004 else { continue }
+            let firm = aiSmooth(0.45, 0.8, solid.v[i] / top.v[i])
+            // in clear sky a wire is taken for nearly black
+            let around = u.v[i] * min(far.v[i], 0.9) + (1 - u.v[i]) * max(L.v[i] - 0.18, 0.2)
+            ref.v[i] = max(top.v[i], firm * top.v[i] + (1 - firm) * around)
+            let k = min(D.v[i] / max(ref.v[i] * 0.94, 1e-3), 1)
+            // away from any sky there is nothing to see through to
+            cover.v[i] = 1 - (1 - k) * min(clear.v[i] * 1.5, 1)
+        }
+
+        // the colour of what's in front: the pixels nearby that are most plainly it
+        var weight = plane(), fr = plane(), fg = plane(), fb = plane(), fd = plane()
+        if edges != nil {
+            for i in 0..<n where D.v[i] > 0 && top.v[i] > 0.004 {
+                let k = D.v[i] / top.v[i], k2 = k * k, m = k2 * k2 * k2
+                weight.v[i] = m; fr.v[i] = m * px[i * 4]; fg.v[i] = m * px[i * 4 + 1]; fb.v[i] = m * px[i * 4 + 2]; fd.v[i] = m * D.v[i]
+            }
+            for _ in 0..<2 { weight.box(q); fr.box(q); fg.box(q); fb.box(q); fd.box(q) }
+        }
+
+        var sum = 0.0
+        for y in core.1..<core.3 {
+            for x in core.0..<core.2 {
+                let i = (y - o.1) * w + x - o.0
+                guard g.v[i] > 0.002 || u.v[i] > 0.01 else { continue }
+                let guess = g.v[i], un = u.v[i]
+                var t = guess
+                if ref.v[i] > 0 || un > 0.01 {
+                    let solved = 1 - cover.v[i]
+                    // where foreground and sky are nearly one colour, the first guess counts
+                    let sure = un * aiSmooth(0.05, 0.16, max(far.v[i], top.v[i]))
+                    t = guess + (solved - guess) * sure
+                    if un < 1, guess > 0.35 { t = min(t, un * t + (1 - un) * guess * solved) }
+                }
+                t = min(max((t - 0.05) / 0.92, 0), 1) * allow.v[i]
+                let j = y * size.0 + x
+                sky[j] = UInt8(t * 255 + 0.5)
+                sum += Double(t)
+
+                guard let edges, un > 0.01 || t < 0.996 else { continue }
+                let v = c(i)
+                var out = v
+                let kept = clear.v[i] <= 0 && t < 0.5 ? 1 : aiSmooth(0.82, 0.97, 1 - t)
+                if kept < 1 {
+                    if weight.v[i] > 0.004 {
+                        // along the line from the sky's colour through it, out to full strength
+                        let m = SIMD3(fr.v[i], fg.v[i], fb.v[i]) / weight.v[i], d = fd.v[i] / weight.v[i], b = B.rgb(i)
+                        let k = min(max(ref.v[i] / max(d, 1e-3), 1), 2.5)
+                        let q: SIMD3<Float> = b + (m - b) * k
+                        out = q.clamped(lowerBound: m * 0.4, upperBound: m * 1.15)
+                    } else if t > 0.5 {
+                        // clear sky near an edge: only seen when the edge is shifted or faded
+                        let fx = min(Int(Float(x) * sx), f.w - 1), fy = min(Int(Float(y) * sy), f.h - 1)
+                        out = f.front.rgb(fy * f.w + fx)
+                    }
+                    out = out + (v - out) * kept
+                }
+                edges[j * 4] = Float16(out.x); edges[j * 4 + 1] = Float16(out.y); edges[j * 4 + 2] = Float16(out.z); edges[j * 4 + 3] = 1
+            }
+        }
+        return sum
+    }
+
+    @inline(__always) static func distance(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { let d = a - b; return (d * d).sum().squareRoot() * 0.57735 }
+
+    // MARK: As images
+
+    /// The sky as grey (Core Image's way up, extent (0, 0, width, height)), not colour managed.
+    public var image: CIImage { SelectionBitmap(width: width, height: height, pixels: sky).ciImage }
+
+    /// The edge colours as an image to store in a pixel layer; nil if they weren't asked for.
+    public var edgeImage: CGImage? {
+        guard let edges else { return nil }
+        let data = edges.withUnsafeBufferPointer { Data(buffer: $0) }
+        guard let p = CGDataProvider(data: data as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: width * 8,
+                       space: CGColorSpace(name: CGColorSpace.extendedSRGB)!,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue
+                                                    | CGBitmapInfo.byteOrder16Little.rawValue),
+                       provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+}

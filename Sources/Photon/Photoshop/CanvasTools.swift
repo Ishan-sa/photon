@@ -98,6 +98,8 @@ extension CanvasToolHandler {
         if doc.transformState.isActive { return TransformToolHandler.shared }
         if PuppetWarpWorkspace.isActive(doc) { return PuppetToolHandler.shared }                // track 3: Edit ▸ Puppet Warp
         if ContentAwareScaleMode.isActive(doc) { return ContentAwareScaleHandler.shared }    // content-aware agent: ⌥⇧⌘C
+        if let m = SkyReplacementDialog.current, m.doc === doc { return tool == .hand || tool == .zoom ? nil : SkyToolHandler.shared }   // Edit ▸ Sky Replacement
+        if let m = ReplaceColorDialog.current, m.doc === doc { return tool == .hand || tool == .zoom ? nil : ReplaceColorToolHandler.shared }   // its eyedroppers
         if doc.maskToolState.pickingColorRange { return MaskPaintToolHandler.shared }   // Color Range's pick
         switch tool {
         case .move: return MoveToolHandler.shared

@@ -188,7 +188,7 @@ public enum DocumentPixelMove {
     }
 
     /// `l` with new content; its linked masks re-expressed so they stay put on the canvas.
-    static func replacingContent(_ l: DocLayer, with content: LayerContent, in doc: PhotonDocument,
+    public static func replacingContent(_ l: DocLayer, with content: LayerContent, in doc: PhotonDocument,
                                  package: DocumentPackage?) throws -> DocLayer {
         var n = l
         n.content = content
@@ -218,7 +218,7 @@ public enum DocumentPixelMove {
             if var t = x.content.transform { t.x -= Double(frame.minX); t.y -= Double(frame.minY); x.content.transform = t }
             return x
         }
-        var d = PhotonDocument(canvas: DocCanvas(width: w, height: h, ppi: doc.canvas.ppi, colorSpace: doc.canvas.colorSpace), layers: ls)
+        var d = PhotonDocument(canvas: DocCanvas(width: w, height: h, ppi: doc.canvas.ppi, colorSpace: doc.canvas.colorSpace, bitDepth: doc.canvas.bitDepth), layers: ls)
         d.globalLightAngle = doc.globalLightAngle; d.globalLightAltitude = doc.globalLightAltitude
         return renderer.render(d, layers: Set(ls.map(\.id)), scale: 1).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
     }

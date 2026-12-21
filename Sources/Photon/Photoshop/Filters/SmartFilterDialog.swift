@@ -114,7 +114,8 @@ final class SmartFilterPanel: NSPanel {
         self.label = kind == .blending ? "Edit Filter Blending Options" : isNew ? filter.kind.label : "Edit \(filter.kind.label)"
         super.init()
         doc.beginGesture(label: label)
-        if isNew { doc.live { DocumentModel.append(filter, to: id, in: &$0) } }
+        let sel = doc.selection
+        if isNew { doc.live { DocumentModel.append(filter, to: id, in: &$0, selection: sel) } }
         makePanel()
     }
 
@@ -263,6 +264,16 @@ struct SmartFilterDialogView: View {
         Group {
             if wide, let lens = state.lens {
                 LensCorrectionDialogLayout(state: state, ui: lens, update: update, ok: ok, cancel: cancel, reset: reset)
+            } else if state.filter.kind == .shadowsHighlights && state.kind == .settings {
+                HStack(alignment: .top, spacing: 16) {                                      // Adjust/AdjustMenu.swift
+                    ShadowsHighlightsSettings(filter: $state.filter).frame(width: 340)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button("OK", action: ok).keyboardShortcut(.defaultAction).frame(width: 90)
+                        PSCancelButton(cancel: cancel, reset: reset).frame(width: 90)
+                        Toggle("Preview", isOn: $state.preview).toggleStyle(.checkbox).padding(.top, 4)
+                            .onChange(of: state.preview) { _, _ in update() }
+                    }
+                }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 16) {
