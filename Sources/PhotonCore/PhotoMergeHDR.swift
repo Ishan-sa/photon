@@ -56,10 +56,12 @@ public enum HDRMerge {
         for s in sources where abs(s.size.width - size.width) > 2 || abs(s.size.height - size.height) > 2 {
             throw PhotoMergeError.cantAlign("the photos aren't the same size (\(s.url.lastPathComponent)).")
         }
+        var t = Date()
         let images = sources.map { $0.linear(maxDimension: maxDimension) }
         let work = images[0].extent.size
         let aScale = min(1, analysisEdge / max(work.width, work.height))
         let small = images.map { MergePixels(downscaled($0, aScale)) }
+        PhotoMerge.timing("hdr: load + analysis pictures", &t)
         if cancelled() { throw PhotoMergeError.cancelled }
 
         // order and rough gains
@@ -81,14 +83,16 @@ public enum HDRMerge {
         var smallH = [Matrix3](repeating: .identity, count: sources.count)
         if options.autoAlign {
             let refGray = MergeFeatures.Gray(small[ref], gain: 1)
+            let refFeatures = MergeFeatures.features(refGray, maxPoints: 1500)
             for i in sources.indices where i != ref {
                 if cancelled() { throw PhotoMergeError.cancelled }
                 let g = MergeFeatures.Gray(small[i], gain: Float(frames[i].gain))
-                smallH[i] = align(g, onto: refGray) ?? .identity
+                smallH[i] = align(g, onto: refGray, referenceFeatures: refFeatures) ?? .identity
             }
         }
         // warped analysis pictures, then gains from the pixels
         let warpedSmall = small.indices.map { i in smallH[i].isApproximatelyIdentity() ? small[i] : MergePixels(warp(small[i].ciImage(), smallH[i], size: CGSize(width: small[ref].w, height: small[ref].h))) }
+        PhotoMerge.timing("hdr: align", &t)
         refineGains(&frames, warpedSmall, order: order, ref: ref)
         let alignErr = alignmentError(warpedSmall, frames, ref: ref)
 
@@ -115,19 +119,25 @@ public enum HDRMerge {
 
         // deghost
         var ghost: CIImage?
+        PhotoMerge.timing("hdr: gains + blend graph", &t)
         if options.deghost != .none {
-            let masks = deghostMasks(warpedSmall, frames, order: order, ref: ref, amount: options.deghost)
+            defer { PhotoMerge.timing("hdr: deghost", &t) }
+            if cancelled() { throw PhotoMergeError.cancelled }
+            // worked out at half the analysis size (moving things are big; it's 4× quicker)
+            let half = warpedSmall.map { $0.halved() }
+            let mw = half[ref].w, mh = half[ref].h
+            let masks = deghostMasks(half, frames, order: order, ref: ref, amount: options.deghost)
             if !masks.isEmpty {
-                var union = [Float](repeating: 0, count: small[ref].w * small[ref].h)
+                var union = [Float](repeating: 0, count: mw * mh)
                 for (i, m) in masks {
-                    let mi = maskImage(m, w: small[ref].w, h: small[ref].h, to: work)
+                    let mi = maskImage(m, w: mw, h: mh, to: work)
                     let frame = warped[i].applyingFilter("CIColorMatrix", parameters: [
                         "inputRVector": CIVector(x: frames[i].gain, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: frames[i].gain, z: 0, w: 0),
                         "inputBVector": CIVector(x: 0, y: 0, z: frames[i].gain, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)])
                     out = kernels.mix.apply(extent: ext, arguments: [out, frame, mi]) ?? out
                     for k in union.indices { union[k] = max(union[k], m[k]) }
                 }
-                ghost = maskImage(union, w: small[ref].w, h: small[ref].h, to: work)
+                ghost = maskImage(union, w: mw, h: mh, to: work)
             }
         }
         let evRange: Double = {
@@ -161,10 +171,11 @@ public enum HDRMerge {
     }
 
     /// Homography taking `moving`'s pixels onto `reference`'s (top-left origin), or nil.
-    static func align(_ moving: MergeFeatures.Gray, onto reference: MergeFeatures.Gray) -> Matrix3? {
+    static func align(_ moving: MergeFeatures.Gray, onto reference: MergeFeatures.Gray,
+                      referenceFeatures: MergeFeatures.Features? = nil) -> Matrix3? {
         var candidates: [Matrix3] = []
         if let v = visionHomography(moving, reference) { candidates.append(v) }
-        let fa = MergeFeatures.features(moving, maxPoints: 1500), fb = MergeFeatures.features(reference, maxPoints: 1500)
+        let fa = MergeFeatures.features(moving, maxPoints: 1500), fb = referenceFeatures ?? MergeFeatures.features(reference, maxPoints: 1500)
         let m = MergeFeatures.match(fa, fb)
         if m.count >= 12,
            let r = MergeFeatures.ransacHomography(m.map { (Double(fa.points[$0.a].x), Double(fa.points[$0.a].y)) },
@@ -322,45 +333,55 @@ public enum HDRMerge {
                              amount: HDRMergeOptions.Deghost) -> [(Int, [Float])] {
         let w = px[ref].w, h = px[ref].h, n = w * h
         let threshold: Float = amount == .low ? 0.7 : amount == .medium ? 0.45 : 0.3
-        func goodPixel(_ i: Int, _ k: Int) -> Bool {
-            guard px[i].px[k * 4 + 3] > 0.99 else { return false }
-            let v = px[i].peak(k) / frames[i].clip
-            return v > 0.04 && v < 0.9
+        // per photo: its level against its clipping, covered or not, blurred normalised luminance
+        let unitR = max(1, Int((Float(max(w, h)) / 1024 * 2).rounded()))
+        var level = [[Float]](), covered = [[Bool]]()
+        for i in frames.indices {
+            var v = [Float](repeating: 0, count: n), c = [Bool](repeating: false, count: n)
+            let clip = frames[i].clip
+            px[i].px.withUnsafeBufferPointer { pb in
+                let p = pb.baseAddress!
+                for k in 0..<n {
+                    let q = p + k * 4
+                    v[k] = max(q[0], q[1], q[2]) / clip
+                    c[k] = q[3] > 0.99
+                }
+            }
+            level.append(v); covered.append(c)
         }
+        func goodPixel(_ i: Int, _ k: Int) -> Bool { covered[i][k] && level[i][k] > 0.04 && level[i][k] < 0.9 }
         // compared on blurred luminance: fine detail a resampled, sub-pixel-aligned frame renders
         // a little differently doesn't count as movement; a pixel counts for a photo only when its
         // whole neighbourhood is well exposed there (so clipped or black neighbours don't mix in)
-        let unitR = max(1, Int((Float(max(w, h)) / 1024 * 2).rounded()))
         let goodMask = frames.indices.map { i in
             CAMask.erode((0..<n).map { goodPixel(i, $0) }, width: w, height: h, radius: Float(unitR * 2 + 1))
         }
-        func good(_ i: Int, _ k: Int) -> Bool { goodMask[i][k] }
         // usable as the comparison for clipping: above the noise floor
         let usableMask = frames.indices.map { i in
-            CAMask.erode((0..<n).map { k -> Bool in
-                guard px[i].px[k * 4 + 3] > 0.99 else { return false }
-                let v = px[i].peak(k) / frames[i].clip
-                return v > 0.004 && v < 0.9
-            }, width: w, height: h, radius: Float(unitR * 2 + 1))
+            CAMask.erode((0..<n).map { covered[i][$0] && level[i][$0] > 0.004 && level[i][$0] < 0.9 }, width: w, height: h, radius: Float(unitR * 2 + 1))
         }
         let blurred = frames.indices.map { i in
             CAMask.blur((0..<n).map { px[i].lum($0) * Float(frames[i].gain) }, width: w, height: h, radius: unitR, passes: 2)
         }
-        func nl(_ i: Int, _ k: Int) -> Float { log2(max(blurred[i][k], 1e-6)) }
+        let logs = blurred.map { b in b.map { log2(max($0, 1e-6)) } }
         let refRank = order.firstIndex(of: ref)!
         // the order of preference for the comparison picture: the reference, then outwards from it
         let byDistance = order.indices.sorted { abs($0 - refRank) < abs($1 - refRank) }.map { order[$0] }
         var ghost = [Bool](repeating: false, count: n)
+        let gains = frames.map { Float($0.gain) }, clips = frames.map(\.clip)
         for k in 0..<n {
-            guard let local = byDistance.first(where: { good($0, k) }) ?? byDistance.first(where: { usableMask[$0][k] }) else { continue }
-            let base = nl(local, k)
+            var local = -1
+            for j in byDistance where goodMask[j][k] { local = j; break }
+            if local < 0 { for j in byDistance where usableMask[j][k] { local = j; break } }
+            guard local >= 0 else { continue }
+            let base = logs[local][k], localGood = goodMask[local][k]
             for i in frames.indices where i != local {
-                if good(i, k) && good(local, k) {
-                    if abs(nl(i, k) - base) > threshold { ghost[k] = true; break }
-                } else if px[i].px[k * 4 + 3] > 0.99 {
+                if goodMask[i][k] && localGood {
+                    if abs(logs[i][k] - base) > threshold { ghost[k] = true; break }
+                } else if covered[i][k] {
                     // clipped where the comparison says it shouldn't be (or black where it should be bright)
-                    let v = px[i].peak(k) / frames[i].clip
-                    let expected = blurred[local][k] / Float(frames[i].gain) / frames[i].clip * 1.4
+                    let v = level[i][k]
+                    let expected = blurred[local][k] / gains[i] / clips[i] * 1.4
                     if (v >= 0.97 && expected < 0.5 * exp2(-threshold)) || (v < 0.004 && expected > 0.05 * exp2(threshold)) {
                         ghost[k] = true; break
                     }
@@ -403,11 +424,8 @@ public enum HDRMerge {
             var scores = [Double](repeating: 0, count: frames.count)
             var refLevel = 0.0
             for k in members {
-                for i in frames.indices where px[i].px[k * 4 + 3] > 0.99 {
-                    let v = px[i].peak(k) / frames[i].clip
-                    if v > 0.004 && v < 0.9 { scores[i] += 1 }
-                }
-                refLevel += Double(px[ref].peak(k) / frames[ref].clip)
+                for i in frames.indices where covered[i][k] && level[i][k] > 0.004 && level[i][k] < 0.9 { scores[i] += 1 }
+                refLevel += Double(level[ref][k])
             }
             refLevel /= Double(max(1, members.count))
             let top = scores.max() ?? 0

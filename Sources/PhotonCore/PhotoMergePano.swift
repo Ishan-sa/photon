@@ -91,10 +91,12 @@ public enum PanoMerge {
             lowFrames.append(MergePixels(warpFrame(src, c, lowGeo)))
         }
         if cancelled() { throw PhotoMergeError.cancelled }
-        let gains = exposureGains(lowFrames)
-        var labels = initialLabels(lowFrames, w: lw, h: lh)
+        let planes = lowFrames.map(plane)
+        let gains = exposureGains(planes)
+        let overlapDiff = overlapDifference(planes, gains: gains)
+        var labels = initialLabels(planes, w: lw, h: lh)
         PhotoMerge.timing("low-res canvas + gains + labels", &t)
-        let seamCount = refineSeams(&labels, lowFrames, gains: gains, w: lw, h: lh)
+        let seamCount = refineSeams(&labels, planes, gains: gains, w: lw, h: lh)
         PhotoMerge.timing("seams", &t)
 
         // blend at full size
@@ -117,8 +119,8 @@ public enum PanoMerge {
             let B2 = upscale(normalizedBlur(lowW, radius: r2 * lowK, ext: lowW.extent), to: canvas)
             var label = [Float](repeating: 0, count: lw * lh)
             for k in 0..<(lw * lh) where labels[k] == i { label[k] = 1; coverage[k] = 1 }
-            let masks = [max(1, Int((1.0 * 1).rounded())), max(1, Int((r1 * lowK).rounded())), max(2, Int((r2 * lowK).rounded()))].map { r in
-                maskImage(CAMask.blur(label, width: lw, height: lh, radius: r), w: lw, h: lh, to: canvas)
+            let masks = [0.8, max(0.8, r1 * lowK * 0.8), max(1.6, r2 * lowK * 0.8)].map { sigma in
+                maskImage(MergeFeatures.blur(MergeFeatures.Gray(w: lw, h: lh, v: label), sigma: Float(sigma)).v, w: lw, h: lh, to: canvas)
             }
             acc[0] = kernels.band.apply(extent: ext, arguments: [acc[0], W, B1, masks[0], Float(0)]) ?? acc[0]
             acc[1] = kernels.band.apply(extent: ext, arguments: [acc[1], B1, B2, masks[1], Float(0)]) ?? acc[1]
@@ -153,6 +155,7 @@ public enum PanoMerge {
             "reprojectionErrorPx": String(format: "%.3f", sol.rmsError),
             "gainsEV": gains.map { String(format: "%+.2f", log2($0)) }.joined(separator: " "),
             "seams": "\(seamCount)",
+            "overlapDifference": String(format: "%.4f", overlapDiff),
             "size": "\(Int(canvas.width))×\(Int(canvas.height))",
         ]
         return Result(image: out.cropped(to: ext), projection: projection, crop: crop, report: report)
@@ -250,31 +253,49 @@ public enum PanoMerge {
         return out?.cropped(to: CGRect(origin: .zero, size: g.size)) ?? CIImage.empty()
     }
 
+    // MARK: Low-resolution planes
+
+    /// A photo on the low-resolution canvas: luminance and coverage.
+    struct Plane { var lum: [Float]; var valid: [Bool] }
+
+    static func plane(_ p: MergePixels) -> Plane {
+        let n = p.w * p.h
+        var lum = [Float](repeating: 0, count: n), valid = [Bool](repeating: false, count: n)
+        p.px.withUnsafeBufferPointer { pb in
+            let s = pb.baseAddress!
+            lum.withUnsafeMutableBufferPointer { lb in valid.withUnsafeMutableBufferPointer { vb in
+                for i in 0..<n {
+                    let q = s + i * 4
+                    lb[i] = 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2]
+                    vb[i] = q[3] > 0.99
+                }
+            } }
+        }
+        return Plane(lum: lum, valid: valid)
+    }
+
     // MARK: Exposure
 
     /// Brown & Lowe's gain compensation on the low-resolution canvas.
-    static func exposureGains(_ f: [MergePixels]) -> [Double] {
+    static func exposureGains(_ f: [Plane]) -> [Double] {
         let n = f.count
-        guard let first = f.first else { return [] }
-        let count = first.w * first.h
+        guard let count = f.first?.lum.count else { return [] }
         var N = [Double](repeating: 0, count: n * n), I = [Double](repeating: 0, count: n * n)
-        var valid = [[Bool]]()
-        for p in f { valid.append((0..<count).map { p.px[$0 * 4 + 3] > 0.99 }) }
         for i in 0..<n {
             for j in 0..<n where j != i {
                 var s = 0.0, c = 0.0
-                var k = 0
-                while k < count {
-                    defer { k += 2 }
-                    guard valid[i][k], valid[j][k] else { continue }
-                    let a = Double(f[i].lum(k))
-                    guard a.isFinite else { continue }
-                    s += a; c += 1
-                }
+                f[i].lum.withUnsafeBufferPointer { li in f[i].valid.withUnsafeBufferPointer { vi in f[j].valid.withUnsafeBufferPointer { vj in
+                    var k = 0
+                    while k < count {
+                        if vi[k] && vj[k] && li[k].isFinite { s += Double(li[k]); c += 1 }
+                        k += 2
+                    }
+                } } }
                 N[i * n + j] = c; I[i * n + j] = c > 0 ? s / c : 0
             }
         }
-        let meanI = I.filter { $0 > 0 }.reduce(0, +) / Double(max(1, I.filter { $0 > 0 }.count))
+        let positive = I.filter { $0 > 0 }
+        let meanI = positive.reduce(0, +) / Double(max(1, positive.count))
         guard meanI > 0 else { return [Double](repeating: 1, count: n) }
         let sn = 0.1 * meanI, sg = 0.1
         var A = [Double](repeating: 0, count: n * n), b = [Double](repeating: 0, count: n)
@@ -291,79 +312,139 @@ public enum PanoMerge {
         return g.map { $0.isFinite && $0 > 0.1 ? $0 : 1 }
     }
 
+    /// How much overlapping photos still differ after alignment and gains: mean |difference| of
+    /// perceptual luminance over the mean, where two photos overlap (0 = identical).
+    static func overlapDifference(_ f: [Plane], gains: [Double]) -> Double {
+        guard let count = f.first?.lum.count else { return 0 }
+        let g = f.indices.map { i in f[i].lum.map { pow(max($0 * Float(gains[i]), 0), 1 / 2.2) } }
+        var diff = 0.0, sum = 0.0
+        for i in f.indices {
+            for j in (i + 1)..<f.count {
+                g[i].withUnsafeBufferPointer { a in g[j].withUnsafeBufferPointer { b in
+                    f[i].valid.withUnsafeBufferPointer { vi in f[j].valid.withUnsafeBufferPointer { vj in
+                        var k = 0
+                        while k < count {
+                            if vi[k] && vj[k] { diff += Double(abs(a[k] - b[k])); sum += Double(a[k] + b[k]) / 2 }
+                            k += 2
+                        }
+                    } }
+                } }
+            }
+        }
+        return sum > 0 ? diff / sum : 0
+    }
+
     // MARK: Seams
 
+    /// Chamfer distance (3-4) to the nearest pixel that isn't `inside`, in pixels.
+    static func insideDistance(_ inside: [Bool], w: Int, h: Int) -> [Float] {
+        var d = [Float](repeating: 0, count: w * h)
+        inside.withUnsafeBufferPointer { ib in
+            d.withUnsafeMutableBufferPointer { db in
+                let big: Float = 1e9
+                for i in 0..<(w * h) { db[i] = ib[i] ? big : 0 }
+                for y in 0..<h {
+                    for x in 0..<w {
+                        let i = y * w + x
+                        var v = db[i]
+                        if v == 0 { continue }
+                        if x == 0 || y == 0 || x == w - 1 || y == h - 1 { db[i] = 1; continue }
+                        v = min(v, db[i - 1] + 1, db[i - w] + 1, db[i - w - 1] + 1.4142, db[i - w + 1] + 1.4142)
+                        db[i] = v
+                    }
+                }
+                for y in stride(from: h - 1, through: 0, by: -1) {
+                    for x in stride(from: w - 1, through: 0, by: -1) {
+                        let i = y * w + x
+                        var v = db[i]
+                        if v <= 1 { continue }
+                        v = min(v, db[i + 1] + 1, db[i + w] + 1, db[i + w + 1] + 1.4142, db[i + w - 1] + 1.4142)
+                        db[i] = v
+                    }
+                }
+            }
+        }
+        return d
+    }
+
     /// Each pixel → the photo it lies deepest inside (−1 = none).
-    static func initialLabels(_ f: [MergePixels], w: Int, h: Int) -> [Int] {
+    static func initialLabels(_ f: [Plane], w: Int, h: Int) -> [Int] {
         var best = [Float](repeating: -1, count: w * h), label = [Int](repeating: -1, count: w * h)
-        for (i, p) in f.enumerated() {
-            let outside = (0..<(w * h)).map { p.px[$0 * 4 + 3] < 0.99 }
-            guard outside.contains(false) else { continue }
-            let d = CAMask.distance(to: outside, width: w, height: h)
-            for k in 0..<(w * h) where !outside[k] && d[k] > best[k] { best[k] = d[k]; label[k] = i }
+        for (i, p) in f.enumerated() where p.valid.contains(true) {
+            let d = insideDistance(p.valid, w: w, h: h)
+            d.withUnsafeBufferPointer { db in best.withUnsafeMutableBufferPointer { bb in label.withUnsafeMutableBufferPointer { lb in
+                for k in 0..<(w * h) where db[k] > 0 && db[k] > bb[k] { bb[k] = db[k]; lb[k] = i }
+            } } }
         }
         return label
     }
 
     /// Re-routes the seam between every two neighbouring photos along the least-difference path
     /// through their overlap. Returns how many seams were routed.
-    static func refineSeams(_ label: inout [Int], _ f: [MergePixels], gains: [Double], w: Int, h: Int) -> Int {
-        let n = f.count
+    static func refineSeams(_ label: inout [Int], _ f: [Plane], gains: [Double], w: Int, h: Int) -> Int {
+        let n = f.count, count = w * h
         var routed = 0
-        // perceptual luminance per photo
-        let L = (0..<n).map { i in (0..<(w * h)).map { k -> Float in
-            f[i].px[k * 4 + 3] > 0.99 ? pow(max(f[i].lum(k) * Float(gains[i]), 0), 1 / 2.2) : -1 } }
-        // centres on the canvas
+        // perceptual luminance per photo (−1 outside it)
+        let L: [[Float]] = (0..<n).map { i in
+            var out = [Float](repeating: -1, count: count)
+            f[i].lum.withUnsafeBufferPointer { lb in f[i].valid.withUnsafeBufferPointer { vb in out.withUnsafeMutableBufferPointer { ob in
+                let g = Float(gains[i])
+                for k in 0..<count where vb[k] { ob[k] = pow(max(lb[k] * g, 0), 1 / 2.2) }
+            } } }
+            return out
+        }
         let centres = (0..<n).map { i -> (Double, Double) in
             var sx = 0.0, sy = 0.0, c = 0.0
-            for k in stride(from: 0, to: w * h, by: 3) where L[i][k] >= 0 { sx += Double(k % w); sy += Double(k / w); c += 1 }
+            f[i].valid.withUnsafeBufferPointer { vb in
+                var k = 0
+                while k < count { if vb[k] { sx += Double(k % w); sy += Double(k / w); c += 1 }; k += 3 }
+            }
             return c > 0 ? (sx / c, sy / c) : (0, 0)
         }
         for i in 0..<n {
             for j in (i + 1)..<n {
                 // do they share a seam?
                 var adjacent = 0
-                for k in 0..<(w * h) where label[k] == i {
-                    let x = k % w
-                    if x + 1 < w && label[k + 1] == j { adjacent += 1 } else if k + w < w * h && label[k + w] == j { adjacent += 1 }
-                    if adjacent > 8 { break }
-                    _ = x
+                label.withUnsafeBufferPointer { lb in
+                    for k in 0..<(count - w) where lb[k] == i {
+                        if (k % w + 1 < w && lb[k + 1] == j) || lb[k + w] == j { adjacent += 1; if adjacent > 8 { break } }
+                    }
                 }
                 guard adjacent > 8 else { continue }
                 let horizontal = abs(centres[i].0 - centres[j].0) >= abs(centres[i].1 - centres[j].1)
                 let (first, second) = horizontal ? (centres[i].0 <= centres[j].0 ? (i, j) : (j, i))
                                                  : (centres[i].1 <= centres[j].1 ? (i, j) : (j, i))
-                // the band the seam may move in: overlap pixels currently labelled i or j
-                func inBand(_ k: Int) -> Bool { L[i][k] >= 0 && L[j][k] >= 0 && (label[k] == i || label[k] == j) }
-                func cost(_ k: Int) -> Float {
-                    let x = k % w
-                    var c = abs(L[i][k] - L[j][k])
-                    if x + 1 < w, L[i][k + 1] >= 0, L[j][k + 1] >= 0 { c += 0.5 * abs((L[i][k + 1] - L[i][k]) - (L[j][k + 1] - L[j][k])) }
-                    return c + 0.002
-                }
-                // dynamic programming across the band: horizontal neighbours → a path from top to bottom
                 let lines = horizontal ? h : w, along = horizontal ? w : h
-                func idx(_ line: Int, _ pos: Int) -> Int { horizontal ? line * w + pos : pos * w + line }
                 var acc = [Float](repeating: .infinity, count: lines * along)
-                var from = [Int](repeating: -1, count: lines * along)
+                var from = [Int32](repeating: -1, count: lines * along)
+                var band = [Bool](repeating: false, count: lines * along)
                 var any = false
-                for l in 0..<lines {
-                    for p in 0..<along {
-                        let k = idx(l, p)
-                        guard inBand(k) else { continue }
-                        var best: Float = l == 0 ? 0 : .infinity, bi = -1
-                        if l > 0 {
-                            for d in -1...1 {
-                                let q = p + d
-                                guard q >= 0, q < along else { continue }
-                                let a = acc[(l - 1) * along + q]
-                                if a < best { best = a; bi = q }
+                L[i].withUnsafeBufferPointer { li in L[j].withUnsafeBufferPointer { lj in label.withUnsafeBufferPointer { lb in
+                    acc.withUnsafeMutableBufferPointer { ab in from.withUnsafeMutableBufferPointer { fb in band.withUnsafeMutableBufferPointer { bb in
+                        for l in 0..<lines {
+                            for p in 0..<along {
+                                let k = horizontal ? l * w + p : p * w + l
+                                guard li[k] >= 0, lj[k] >= 0, lb[k] == i || lb[k] == j else { continue }
+                                bb[l * along + p] = true
+                                // the difference here, plus the difference of the two photos' gradients
+                                var c = abs(li[k] - lj[k]) + 0.002
+                                let k2 = horizontal ? (p + 1 < along ? k + 1 : k) : (p + 1 < along ? k + w : k)
+                                if li[k2] >= 0, lj[k2] >= 0 { c += 0.5 * abs((li[k2] - li[k]) - (lj[k2] - lj[k])) }
+                                var best: Float = l == 0 ? 0 : .infinity, bi: Int32 = -1
+                                if l > 0 {
+                                    for d in -1...1 {
+                                        let q = p + d
+                                        guard q >= 0, q < along else { continue }
+                                        let a = ab[(l - 1) * along + q]
+                                        if a < best { best = a; bi = Int32(q) }
+                                    }
+                                    if bi < 0 { best = 0 }       // the band starts again here
+                                }
+                                ab[l * along + p] = best + c; fb[l * along + p] = bi; any = true
                             }
-                            if bi < 0 { best = 0 }       // the band starts again here
                         }
-                        acc[l * along + p] = best + cost(k); from[l * along + p] = bi; any = true
-                    }
-                }
+                    } } }
+                } } }
                 guard any else { continue }
                 // trace back from the cheapest end of each run of lines
                 var path = [Int](repeating: -1, count: lines)
@@ -375,18 +456,18 @@ public enum PanoMerge {
                     var p = bp
                     while l >= 0 && p >= 0 {
                         path[l] = p
-                        let prev = from[l * along + p]
+                        let prev = Int(from[l * along + p])
                         l -= 1
                         if prev < 0 { break }
                         p = prev
                     }
                 }
                 // relabel the band by side of the path
-                for l in 0..<lines where path[l] >= 0 {
-                    for p in 0..<along {
-                        let k = idx(l, p)
-                        guard inBand(k) else { continue }
-                        label[k] = p <= path[l] ? first : second
+                label.withUnsafeMutableBufferPointer { lb in
+                    for l in 0..<lines where path[l] >= 0 {
+                        for p in 0..<along where band[l * along + p] {
+                            lb[horizontal ? l * w + p : p * w + l] = p <= path[l] ? first : second
+                        }
                     }
                 }
                 routed += 1
@@ -518,24 +599,27 @@ public enum PanoMerge {
 
     /// The largest axis-aligned rectangle of `true` (histogram-stack method).
     static func largestRectangle(_ valid: [Bool], w: Int, h: Int) -> CGRect? {
-        var heights = [Int](repeating: 0, count: w)
+        var heights = [Int](repeating: 0, count: w + 1)
+        var stack = [Int](repeating: 0, count: w + 2)
         var best = 0, bestRect = CGRect.zero
-        for y in 0..<h {
-            for x in 0..<w { heights[x] = valid[y * w + x] ? heights[x] + 1 : 0 }
-            var stack: [Int] = []
-            for x in 0...w {
-                let cur = x < w ? heights[x] : 0
-                while let top = stack.last, heights[top] >= cur {
-                    stack.removeLast()
-                    let height = heights[top]
-                    let left = stack.last.map { $0 + 1 } ?? 0
-                    let area = height * (x - left)
-                    if area > best { best = area; bestRect = CGRect(x: left, y: y - height + 1, width: x - left, height: height) }
-                    if x == w && stack.isEmpty { break }
+        valid.withUnsafeBufferPointer { vb in heights.withUnsafeMutableBufferPointer { hb in stack.withUnsafeMutableBufferPointer { sb in
+            for y in 0..<h {
+                for x in 0..<w { hb[x] = vb[y * w + x] ? hb[x] + 1 : 0 }
+                hb[w] = 0
+                var top = 0                                   // stack size
+                for x in 0...w {
+                    let cur = hb[x]
+                    while top > 0 && hb[sb[top - 1]] >= cur {
+                        let height = hb[sb[top - 1]]
+                        top -= 1
+                        let left = top > 0 ? sb[top - 1] + 1 : 0
+                        let area = height * (x - left)
+                        if area > best { best = area; bestRect = CGRect(x: left, y: y - height + 1, width: x - left, height: height) }
+                    }
+                    sb[top] = x; top += 1
                 }
-                stack.append(x)
             }
-        }
+        } } }
         return best > 0 ? bestRect : nil
     }
 

@@ -29,9 +29,11 @@ public enum PhotoMerge {
 
     // MARK: HDR
 
-    public static func previewHDR(_ urls: [URL], options: HDRMergeOptions, edge: CGFloat = 1200) throws -> Preview {
+    public static func previewHDR(_ urls: [URL], options: HDRMergeOptions, edge: CGFloat = 1200,
+                                  cancelled: () -> Bool = { false }) throws -> Preview {
         let sources = try urls.map { try MergeSource(url: $0) }
-        let r = try HDRMerge.merge(sources, options: options, maxDimension: edge)
+        let r = try HDRMerge.merge(sources, options: options, maxDimension: edge, cancelled: cancelled)
+        if cancelled() { throw PhotoMergeError.cancelled }
         let ref = sources[r.referenceIndex]
         let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange)
         var (settings, cg) = try develop(r.image, info: info, exif: ref.exif, autoSettings: options.autoSettings, crop: nil, edge: edge)
@@ -77,9 +79,10 @@ public enum PhotoMerge {
     static let panoPreviewFrameEdge: CGFloat = 900
 
     public static func previewPano(_ urls: [URL], options: PanoMergeOptions, hdr: Bool = false, hdrOptions: HDRMergeOptions = HDRMergeOptions(),
-                                   edge: CGFloat = 1200) throws -> Preview {
-        let (frames, info) = try panoFrames(urls, hdr: hdr, hdrOptions: hdrOptions, maxDimension: panoPreviewFrameEdge)
-        let r = try PanoMerge.merge(frames, options: options, maxPixels: 12e6)
+                                   edge: CGFloat = 1200, cancelled: () -> Bool = { false }) throws -> Preview {
+        let (frames, info) = try panoFrames(urls, hdr: hdr, hdrOptions: hdrOptions, maxDimension: panoPreviewFrameEdge, cancelled: cancelled)
+        let r = try PanoMerge.merge(frames, options: options, maxPixels: 12e6, cancelled: cancelled)
+        if cancelled() { throw PhotoMergeError.cancelled }
         let (settings, cg) = try develop(r.image, info: info, exif: frames[0].exif, autoSettings: options.autoSettings, crop: r.crop, edge: edge)
         return Preview(image: cg, settings: settings, report: r.report, projection: r.projection)
     }

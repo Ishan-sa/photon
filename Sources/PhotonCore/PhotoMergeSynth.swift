@@ -120,6 +120,49 @@ public enum PhotoMergeSynth {
         return Panorama(urls: urls, rotations: rots, focal: f, gainsEV: gains)
     }
 
+    /// A made-up photo with plenty to match (tests, or a test set without a photo): a sky-to-ground
+    /// gradient, a bright "window", and a few hundred rectangles and discs of many sizes and colours.
+    public static func writeScene(to url: URL, width w: Int, height h: Int, seed: UInt64 = 11) throws {
+        var state = seed
+        func rnd() -> Double { state = state &* 6364136223846793005 &+ 1442695040888963407; return Double(state >> 11) / Double(1 << 53) }
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        for y in 0..<h {
+            for x in 0..<w {
+                let t = Double(y) / Double(h)
+                let i = (y * w + x) * 4
+                px[i] = UInt8(90 + 80 * (1 - t)); px[i + 1] = UInt8(110 + 60 * (1 - t)); px[i + 2] = UInt8(150 + 60 * (1 - t)); px[i + 3] = 255
+            }
+        }
+        let shapes = max(60, w * h / 2500)
+        for k in 0..<shapes {
+            let size = (0.01 + 0.06 * pow(rnd(), 2)) * Double(max(w, h))
+            let cx = rnd() * Double(w), cy = rnd() * Double(h)
+            let col = (UInt8(rnd() * 230 + 10), UInt8(rnd() * 230 + 10), UInt8(rnd() * 230 + 10))
+            let disc = k % 3 == 0
+            let x0 = max(0, Int(cx - size)), x1 = min(w - 1, Int(cx + size)), y0 = max(0, Int(cy - size * 0.7)), y1 = min(h - 1, Int(cy + size * 0.7))
+            guard x0 < x1, y0 < y1 else { continue }
+            for y in y0...y1 {
+                for x in x0...x1 {
+                    if disc { let dx = (Double(x) - cx) / size, dy = (Double(y) - cy) / (size * 0.7); if dx * dx + dy * dy > 1 { continue } }
+                    let i = (y * w + x) * 4
+                    px[i] = col.0; px[i + 1] = col.1; px[i + 2] = col.2
+                }
+            }
+        }
+        // a window of light (clips in the brighter frames of a bracket)
+        let wx0 = w * 6 / 10, wx1 = w * 8 / 10, wy0 = h / 10, wy1 = h * 3 / 10
+        for y in wy0..<wy1 { for x in wx0..<wx1 where (x - wx0) % max(8, w / 40) > 2 { let i = (y * w + x) * 4; px[i] = 252; px[i + 1] = 250; px[i + 2] = 240 } }
+        let provider = CGDataProvider(data: Data(px) as CFData)!
+        guard let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                               space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
+            throw PhotoMergeError.unreadable(url.lastPathComponent)
+        }
+        CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { throw PhotoMergeError.unreadable(url.lastPathComponent) }
+    }
+
     /// Camera → world rotation: yaw about the vertical (y, down), then pitch about x, then roll about z (degrees).
     public static func rotation(yaw: Double, pitch: Double, roll: Double) -> Matrix3 {
         let y = yaw * .pi / 180, p = pitch * .pi / 180, r = roll * .pi / 180

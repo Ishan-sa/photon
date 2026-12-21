@@ -1,4 +1,6 @@
+import Accelerate
 import Foundation
+import simd
 
 /// The camera geometry of a panorama: every photo is the same camera turned about its centre
 /// (a rotation and a shared focal length). Found from feature matches:
@@ -162,20 +164,32 @@ public enum PanoSolver {
             return (R, refineFocal ? focal * exp(p[np - 1]) : focal)
         }
         let delta = 2.0
+        func sm(_ m: Matrix3) -> simd_double3x3 {
+            simd_double3x3(rows: [SIMD3(m.m[0], m.m[1], m.m[2]), SIMD3(m.m[3], m.m[4], m.m[5]), SIMD3(m.m[6], m.m[7], m.m[8])])
+        }
+        let total = pairs.reduce(0) { $0 + $1.p.count * 4 }
         func residuals(_ p: [Double]) -> [Double] {
             let (R, f) = unpack(p)
-            var out: [Double] = []
-            out.reserveCapacity(pairs.reduce(0) { $0 + $1.p.count * 4 })
-            for pm in pairs {
-                let Ki = K(f, centres[pm.i]), Kj = K(f, centres[pm.j])
-                let Hij = Kj * transpose(R[pm.j]) * R[pm.i] * Ki.inverse()
-                let Hji = Ki * transpose(R[pm.i]) * R[pm.j] * Kj.inverse()
-                for k in pm.p.indices {
-                    let a = Hij.apply(pm.p[k].0, pm.p[k].1), b = Hji.apply(pm.q[k].0, pm.q[k].1)
-                    for e in [a.x - pm.q[k].0, a.y - pm.q[k].1, b.x - pm.p[k].0, b.y - pm.p[k].1] {
-                        let v = (a.w > 0 && b.w > 0) ? e : 50
-                        // Huber: r → sign·sqrt(2δ|r| − δ²) beyond δ
-                        out.append(abs(v) <= delta ? v : (v < 0 ? -1 : 1) * (2 * delta * abs(v) - delta * delta).squareRoot())
+            let Rs = R.map(sm)
+            var out = [Double](repeating: 0, count: total)
+            var o = 0
+            out.withUnsafeMutableBufferPointer { ob in
+                for pm in pairs {
+                    let ci = centres[pm.i], cj = centres[pm.j]
+                    let Ki = simd_double3x3(rows: [SIMD3(f, 0, ci.0), SIMD3(0, f, ci.1), SIMD3(0, 0, 1)])
+                    let Kj = simd_double3x3(rows: [SIMD3(f, 0, cj.0), SIMD3(0, f, cj.1), SIMD3(0, 0, 1)])
+                    let Hij = Kj * Rs[pm.j].transpose * Rs[pm.i] * Ki.inverse
+                    let Hji = Ki * Rs[pm.i].transpose * Rs[pm.j] * Kj.inverse
+                    for k in pm.p.indices {
+                        let a = Hij * SIMD3(pm.p[k].0, pm.p[k].1, 1), b = Hji * SIMD3(pm.q[k].0, pm.q[k].1, 1)
+                        let ok = a.z > 0 && b.z > 0
+                        let e0 = a.x / a.z - pm.q[k].0, e1 = a.y / a.z - pm.q[k].1, e2 = b.x / b.z - pm.p[k].0, e3 = b.y / b.z - pm.p[k].1
+                        for e in [e0, e1, e2, e3] {
+                            let v = ok ? e : 50
+                            // Huber: r → sign·sqrt(2δ|r| − δ²) beyond δ
+                            ob[o] = abs(v) <= delta ? v : (v < 0 ? -1 : 1) * (2 * delta * abs(v) - delta * delta).squareRoot()
+                            o += 1
+                        }
                     }
                 }
             }
@@ -199,11 +213,11 @@ public enum PanoSolver {
             for a in 0..<np {
                 for b in a..<np {
                     var s = 0.0
-                    for t in r.indices { s += J[a][t] * J[b][t] }
+                    J[a].withUnsafeBufferPointer { x in J[b].withUnsafeBufferPointer { y in vDSP_dotprD(x.baseAddress!, 1, y.baseAddress!, 1, &s, vDSP_Length(r.count)) } }
                     A[a * np + b] = s; A[b * np + a] = s
                 }
                 var s = 0.0
-                for t in r.indices { s += J[a][t] * r[t] }
+                J[a].withUnsafeBufferPointer { x in r.withUnsafeBufferPointer { y in vDSP_dotprD(x.baseAddress!, 1, y.baseAddress!, 1, &s, vDSP_Length(r.count)) } }
                 g[a] = -s
             }
             var improved = false

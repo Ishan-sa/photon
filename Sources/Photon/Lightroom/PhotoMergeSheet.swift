@@ -28,6 +28,8 @@ import SwiftUI
 
     @ObservationIgnored weak var model: LibraryModel?
     @ObservationIgnored private var generation = 0
+    /// The preview wanted now, read off the main thread by the preview being made (a newer one stops it).
+    nonisolated(unsafe) static var wanted = 0
 
     /// The selected photos, in filmstrip order (virtual copies use their photo).
     static func selectedPhotos(_ model: LibraryModel) -> [URL] {
@@ -62,6 +64,7 @@ import SwiftUI
 
     func cancel() {
         generation += 1
+        Self.wanted = generation
         kind = nil
         preview = nil
     }
@@ -72,6 +75,7 @@ import SwiftUI
         if kind == .hdr { memory.hdr = hdr } else { memory.pano = pano }
         memory.save()
         generation += 1
+        Self.wanted = generation
         self.kind = nil
         start(kind, urls: urls, hdr: hdr, pano: pano)
     }
@@ -118,16 +122,18 @@ import SwiftUI
         guard let kind else { return }
         generation += 1
         let token = generation
+        Self.wanted = token
         previewing = true
         previewError = nil
         let urls = urls, hdr = hdr, pano = pano
         Task.detached(priority: .userInitiated) {
             let r: Result<PhotoMerge.Preview, Error>
+            let stale = { PhotoMergeController.wanted != token }
             do {
                 switch kind {
-                case .hdr: r = .success(try PhotoMerge.previewHDR(urls, options: hdr))
-                case .pano: r = .success(try PhotoMerge.previewPano(urls, options: pano))
-                case .hdrPano: r = .success(try PhotoMerge.previewPano(urls, options: pano, hdr: true, hdrOptions: hdr))
+                case .hdr: r = .success(try PhotoMerge.previewHDR(urls, options: hdr, cancelled: stale))
+                case .pano: r = .success(try PhotoMerge.previewPano(urls, options: pano, cancelled: stale))
+                case .hdrPano: r = .success(try PhotoMerge.previewPano(urls, options: pano, hdr: true, hdrOptions: hdr, cancelled: stale))
                 }
             } catch { r = .failure(error) }
             await MainActor.run {

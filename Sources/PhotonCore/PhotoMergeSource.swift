@@ -126,6 +126,28 @@ public struct MergePixels: Sendable {
         return CIImage(bitmapData: d, bytesPerRow: w * 16, size: CGSize(width: w, height: h), format: .RGBAf, colorSpace: Self.linearSRGB)
     }
 
+    /// Half the size (2 × 2 box averages).
+    public func halved() -> MergePixels {
+        let ow = max(1, w / 2), oh = max(1, h / 2)
+        var out = [Float](repeating: 0, count: ow * oh * 4)
+        px.withUnsafeBufferPointer { sb in
+            let sp = sb.baseAddress!
+            out.withUnsafeMutableBufferPointer { ob in
+                let op = ob.baseAddress!
+                for y in 0..<oh {
+                    for x in 0..<ow {
+                        let a = sp + ((2 * y) * w + 2 * x) * 4, b = a + w * 4
+                        let o = op + (y * ow + x) * 4
+                        for c in 0..<4 { o[c] = (a[c] + a[c + 4] + b[c] + b[c + 4]) * 0.25 }
+                        // alpha: covered only where all four were
+                        o[3] = min(min(a[3], a[7]), min(b[3], b[7]))
+                    }
+                }
+            }
+        }
+        return MergePixels(w: ow, h: oh, px: out)
+    }
+
     /// The share `q` (0…1) quantile of the brightest channel, over pixels whose alpha is set.
     public func peakQuantile(_ q: Double) -> Float {
         var v: [Float] = []

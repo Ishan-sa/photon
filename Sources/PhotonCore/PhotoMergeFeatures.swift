@@ -1,3 +1,4 @@
+import Accelerate
 import Dispatch
 import Foundation
 
@@ -16,8 +17,21 @@ public enum MergeFeatures {
         /// Perceptual grey (gamma 1/2.2 of luminance, times `gain`, clipped to 0…1).
         public init(_ p: MergePixels, gain: Float = 1) {
             w = p.w; h = p.h
-            var out = [Float](repeating: 0, count: p.w * p.h)
-            for i in 0..<(p.w * p.h) { out[i] = pow(min(max(p.lum(i) * gain, 0), 1), 1 / 2.2) }
+            let n = p.w * p.h
+            var out = [Float](repeating: 0, count: n)
+            p.px.withUnsafeBufferPointer { pb in
+                let s = pb.baseAddress!
+                out.withUnsafeMutableBufferPointer { ob in
+                    let o = ob.baseAddress!
+                    for i in 0..<n {
+                        let q = s + i * 4
+                        o[i] = min(max((0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2]) * gain, 0), 1)
+                    }
+                    var count = Int32(n)
+                    let exps = [Float](repeating: Float(1 / 2.2), count: n)
+                    vvpowf(o, exps, o, &count)
+                }
+            }
             v = out
         }
         @inline(__always) func at(_ x: Int, _ y: Int) -> Float { v[min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)] }
@@ -34,37 +48,24 @@ public enum MergeFeatures {
 
     // MARK: Smoothing
 
-    /// Separable Gaussian blur (radius 3σ).
+    /// Separable Gaussian blur (radius 3σ). Pointer loops: these run on every analysis picture,
+    /// and debug builds (the tests) check every array subscript.
     static func blur(_ g: Gray, sigma: Float) -> Gray {
         let r = max(1, Int((sigma * 3).rounded(.up)))
         var k = (0...(2 * r)).map { i -> Float in let x = Float(i - r); return exp(-x * x / (2 * sigma * sigma)) }
-        let s = k.reduce(0, +); k = k.map { $0 / s }
+        let sum = k.reduce(0, +); k = k.map { $0 / sum }
         let w = g.w, h = g.h
+        var src = g.v
         var tmp = [Float](repeating: 0, count: w * h), out = tmp
-        g.v.withUnsafeBufferPointer { src in
-            tmp.withUnsafeMutableBufferPointer { t in
-                let tp = t.baseAddress!
-                DispatchQueue.concurrentPerform(iterations: h) { y in
-                    for x in 0..<w {
-                        var acc: Float = 0
-                        for i in 0...(2 * r) { acc += src[y * w + min(max(x + i - r, 0), w - 1)] * k[i] }
-                        tp[y * w + x] = acc
-                    }
-                }
+        src.withUnsafeMutableBufferPointer { sb in tmp.withUnsafeMutableBufferPointer { tb in out.withUnsafeMutableBufferPointer { ob in
+            var s = vImage_Buffer(data: sb.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+            var t = vImage_Buffer(data: tb.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+            var o = vImage_Buffer(data: ob.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+            k.withUnsafeBufferPointer { kp in
+                _ = vImageConvolve_PlanarF(&s, &t, nil, 0, 0, kp.baseAddress!, 1, UInt32(2 * r + 1), 0, vImage_Flags(kvImageEdgeExtend))
+                _ = vImageConvolve_PlanarF(&t, &o, nil, 0, 0, kp.baseAddress!, UInt32(2 * r + 1), 1, 0, vImage_Flags(kvImageEdgeExtend))
             }
-        }
-        tmp.withUnsafeBufferPointer { src in
-            out.withUnsafeMutableBufferPointer { o in
-                let op = o.baseAddress!
-                DispatchQueue.concurrentPerform(iterations: h) { y in
-                    for x in 0..<w {
-                        var acc: Float = 0
-                        for i in 0...(2 * r) { acc += src[min(max(y + i - r, 0), h - 1) * w + x] * k[i] }
-                        op[y * w + x] = acc
-                    }
-                }
-            }
-        }
+        } } }
         return Gray(w: w, h: h, v: out)
     }
 
@@ -74,46 +75,74 @@ public enum MergeFeatures {
     /// `mask` (same size, true = usable) keeps corners off borders and invalid areas.
     public static func detect(_ g: Gray, maxPoints: Int = 2000, mask: [Bool]? = nil) -> [Keypoint] {
         let w = g.w, h = g.h
+        guard w > 40, h > 40 else { return [] }
         let s = blur(g, sigma: 1)
         var ixx = [Float](repeating: 0, count: w * h), iyy = ixx, ixy = ixx
-        for y in 1..<(h - 1) {
-            for x in 1..<(w - 1) {
-                let dx = (s.v[y * w + x + 1] - s.v[y * w + x - 1]) * 0.5
-                let dy = (s.v[(y + 1) * w + x] - s.v[(y - 1) * w + x]) * 0.5
-                ixx[y * w + x] = dx * dx; iyy[y * w + x] = dy * dy; ixy[y * w + x] = dx * dy
-            }
+        s.v.withUnsafeBufferPointer { sb in
+            let sp = sb.baseAddress!
+            ixx.withUnsafeMutableBufferPointer { a in iyy.withUnsafeMutableBufferPointer { b in ixy.withUnsafeMutableBufferPointer { c in
+                let ap = a.baseAddress!, bp = b.baseAddress!, cp = c.baseAddress!
+                DispatchQueue.concurrentPerform(iterations: h - 2) { yy in
+                    let y = yy + 1
+                    for x in 1..<(w - 1) {
+                        let i = y * w + x
+                        let dx = (sp[i + 1] - sp[i - 1]) * 0.5, dy = (sp[i + w] - sp[i - w]) * 0.5
+                        ap[i] = dx * dx; bp[i] = dy * dy; cp[i] = dx * dy
+                    }
+                }
+            } } }
         }
         let a = blur(Gray(w: w, h: h, v: ixx), sigma: 1.5).v
         let b = blur(Gray(w: w, h: h, v: iyy), sigma: 1.5).v
         let c = blur(Gray(w: w, h: h, v: ixy), sigma: 1.5).v
         var R = [Float](repeating: 0, count: w * h)
-        for i in 0..<(w * h) { R[i] = a[i] * b[i] - c[i] * c[i] - 0.04 * (a[i] + b[i]) * (a[i] + b[i]) }
+        var maxR: Float = 0
+        a.withUnsafeBufferPointer { ap in b.withUnsafeBufferPointer { bp in c.withUnsafeBufferPointer { cp in
+            R.withUnsafeMutableBufferPointer { rp in
+                for i in 0..<(w * h) {
+                    let t = ap[i] + bp[i]
+                    let r = ap[i] * bp[i] - cp[i] * cp[i] - 0.04 * t * t
+                    rp[i] = r
+                    if r > maxR { maxR = r }
+                }
+            }
+        } } }
         let border = 18
         let cell = max(16, Int((Double(w * h) / Double(max(1, maxPoints / 4))).squareRoot()))
         let cx = (w + cell - 1) / cell, cy = (h + cell - 1) / cell
         let perCell = max(2, maxPoints / max(1, cx * cy))
-        var maxR: Float = 0
-        for r in R where r > maxR { maxR = r }
-        let floor = maxR * 1e-4
+        let floor = maxR * 1e-3
         var out: [Keypoint] = []
-        for gy in 0..<cy {
-            for gx in 0..<cx {
-                var cand: [Keypoint] = []
-                let y0 = max(border, gy * cell), y1 = min(h - border, (gy + 1) * cell)
-                let x0 = max(border, gx * cell), x1 = min(w - border, (gx + 1) * cell)
-                guard y0 < y1, x0 < x1 else { continue }
-                for y in y0..<y1 {
-                    for x in x0..<x1 {
-                        let r = R[y * w + x]
-                        guard r > floor else { continue }
-                        if let mask, !mask[y * w + x] { continue }
-                        var peak = true
-                        for dy in -2...2 where peak { for dx in -2...2 where dx != 0 || dy != 0 { if R[(y + dy) * w + x + dx] >= r { peak = false; break } } }
-                        if peak { cand.append(Keypoint(x: Float(x), y: Float(y), score: r)) }
+        R.withUnsafeBufferPointer { rb in
+            let rp = rb.baseAddress!
+            for gy in 0..<cy {
+                for gx in 0..<cx {
+                    var cand: [Keypoint] = []
+                    let y0 = max(border, gy * cell), y1 = min(h - border, (gy + 1) * cell)
+                    let x0 = max(border, gx * cell), x1 = min(w - border, (gx + 1) * cell)
+                    guard y0 < y1, x0 < x1 else { continue }
+                    for y in y0..<y1 {
+                        for x in x0..<x1 {
+                            let i = y * w + x
+                            let r = rp[i]
+                            guard r > floor, r >= rp[i - 1], r >= rp[i + 1], r >= rp[i - w], r >= rp[i + w] else { continue }
+                            if let mask, !mask[i] { continue }
+                            var peak = true
+                            var dy = -2
+                            while dy <= 2 && peak {
+                                var dx = -2
+                                while dx <= 2 {
+                                    if (dx != 0 || dy != 0) && rp[i + dy * w + dx] >= r { peak = false; break }
+                                    dx += 1
+                                }
+                                dy += 1
+                            }
+                            if peak { cand.append(Keypoint(x: Float(x), y: Float(y), score: r)) }
+                        }
                     }
+                    cand.sort { $0.score > $1.score }
+                    out += cand.prefix(perCell)
                 }
-                cand.sort { $0.score > $1.score }
-                out += cand.prefix(perCell)
             }
         }
         return out
@@ -136,14 +165,23 @@ public enum MergeFeatures {
     public static func describe(_ g: Gray, _ points: [Keypoint]) -> Features {
         let s = blur(g, sigma: 2)
         var kept: [Keypoint] = [], desc: [Descriptor] = []
-        for p in points {
-            let x = Int(p.x), y = Int(p.y)
-            guard x >= 16, y >= 16, x < g.w - 16, y < g.h - 16 else { continue }
-            var words = [UInt64](repeating: 0, count: 4)
-            for (i, t) in pattern.enumerated() {
-                if s.v[(y + t.1) * g.w + x + t.0] < s.v[(y + t.3) * g.w + x + t.2] { words[i >> 6] |= 1 << UInt64(i & 63) }
+        let pat = pattern
+        s.v.withUnsafeBufferPointer { sb in
+            let sp = sb.baseAddress!
+            for p in points {
+                let x = Int(p.x), y = Int(p.y)
+                guard x >= 16, y >= 16, x < g.w - 16, y < g.h - 16 else { continue }
+                var words: (UInt64, UInt64, UInt64, UInt64) = (0, 0, 0, 0)
+                let c = sp + y * g.w + x
+                for i in 0..<256 {
+                    let t = pat[i]
+                    if c[t.1 * g.w + t.0] < c[t.3 * g.w + t.2] {
+                        let bit: UInt64 = 1 << UInt64(i & 63)
+                        switch i >> 6 { case 0: words.0 |= bit; case 1: words.1 |= bit; case 2: words.2 |= bit; default: words.3 |= bit }
+                    }
+                }
+                kept.append(p); desc.append(Descriptor(a: words.0, b: words.1, c: words.2, d: words.3))
             }
-            kept.append(p); desc.append(Descriptor(a: words[0], b: words[1], c: words[2], d: words[3]))
         }
         return Features(points: kept, descriptors: desc)
     }
@@ -164,15 +202,20 @@ public enum MergeFeatures {
             var out = [(Int, Int, Int)](repeating: (-1, 999, 999), count: from.count)
             out.withUnsafeMutableBufferPointer { o in
                 let op = o.baseAddress!
-                DispatchQueue.concurrentPerform(iterations: max(1, from.count)) { i in
-                    guard i < from.count else { return }
-                    var b1 = 999, b2 = 999, bi = -1
-                    for j in 0..<to.count {
-                        let d = hamming(from[i], to[j])
-                        if d < b1 { b2 = b1; b1 = d; bi = j } else if d < b2 { b2 = d }
+                from.withUnsafeBufferPointer { fb in to.withUnsafeBufferPointer { tb in
+                    let fp = fb.baseAddress!, tp = tb.baseAddress!, n = tb.count
+                    DispatchQueue.concurrentPerform(iterations: max(1, fb.count)) { i in
+                        guard i < fb.count else { return }
+                        let q = fp[i]
+                        var b1 = 999, b2 = 999, bi = -1
+                        for j in 0..<n {
+                            let t = tp[j]
+                            let d = (q.a ^ t.a).nonzeroBitCount + (q.b ^ t.b).nonzeroBitCount + (q.c ^ t.c).nonzeroBitCount + (q.d ^ t.d).nonzeroBitCount
+                            if d < b1 { b2 = b1; b1 = d; bi = j } else if d < b2 { b2 = d }
+                        }
+                        op[i] = (bi, b1, b2)
                     }
-                    op[i] = (bi, b1, b2)
-                }
+                } }
             }
             return out
         }
@@ -215,6 +258,19 @@ public enum MergeFeatures {
         return Matrix3(H.m.map { $0 / H.m[8] })
     }
 
+    /// The exact homography through four point pairs (h₃₃ = 1, an 8 × 8 solve): RANSAC's sample model.
+    static func homography4(_ src: [(Double, Double)], _ dst: [(Double, Double)]) -> Matrix3? {
+        var A = [Double](repeating: 0, count: 64), b = [Double](repeating: 0, count: 8)
+        for k in 0..<4 {
+            let (x, y) = src[k], (u, v) = dst[k]
+            let r1 = 2 * k * 8, r2 = (2 * k + 1) * 8
+            A[r1] = x; A[r1 + 1] = y; A[r1 + 2] = 1; A[r1 + 6] = -u * x; A[r1 + 7] = -u * y; b[2 * k] = u
+            A[r2 + 3] = x; A[r2 + 4] = y; A[r2 + 5] = 1; A[r2 + 6] = -v * x; A[r2 + 7] = -v * y; b[2 * k + 1] = v
+        }
+        guard let h = MergeMath.solve(A, b, n: 8), h.allSatisfy({ $0.isFinite }) else { return nil }
+        return Matrix3(h + [1])
+    }
+
     public struct RansacResult: Sendable { public var H: Matrix3; public var inliers: [Int] }
 
     /// RANSAC for a homography between matched points; `threshold` in pixels of `dst`.
@@ -231,7 +287,7 @@ public enum MergeFeatures {
             i += 1
             var idx: [Int] = []
             while idx.count < 4 { let r = rnd(n); if !idx.contains(r) { idx.append(r) } }
-            guard let H = homography(idx.map { src[$0] }, idx.map { dst[$0] }) else { continue }
+            guard let H = homography4(idx.map { src[$0] }, idx.map { dst[$0] }) else { continue }
             var inl: [Int] = []
             for k in 0..<n {
                 let p = H.apply(src[k].0, src[k].1)

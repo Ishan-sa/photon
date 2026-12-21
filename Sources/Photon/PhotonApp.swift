@@ -590,6 +590,7 @@ enum Debug {
             }
             await ImportHarness.run(a, model: model)
             await LibraryHarness.run(a, model: model)
+            await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             await PerfHarness.run(a, model: model)             // --perf-* measurements (PerfHarness.swift)
