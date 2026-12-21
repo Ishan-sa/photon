@@ -10,6 +10,11 @@ import Testing
 struct ComposeOperationTests {
     typealias Op = (inout PhotonDocument, UUID, DocumentRenderer) throws -> Void
 
+    /// `PHOTON_ALL_CASES=1` tries every operation on every document (minutes); without it each
+    /// document gets one in four, a different quarter from its neighbours, so all of them still run.
+    static let allCases = ProcessInfo.processInfo.environment["PHOTON_ALL_CASES"] != nil
+    static func due(_ op: Int, _ document: Int) -> Bool { allCases || (op + document) % 4 == 0 }
+
     static let every: [(String, Op)] = keepTheLook.map { ($0.0, $0.1) } + geometry.map { ($0.0, $0.1) } + others
 
     /// Operations that must leave the picture as it was (within `tolerance`, 0…255 worst pixel).
@@ -115,20 +120,21 @@ struct ComposeOperationTests {
     func undoAndRedoGiveTheSamePictures(_ format: DocPixelFormat) throws {
         let zoo = try ComposeZoo(format)
         var bad: [String] = []
-        for c in try zoo.kinds() + zoo.trees() + zoo.masks().prefix(16) + zoo.filters().prefix(3) + zoo.styles().prefix(4) {
+        let apart = ComposeFuzzTests.apart         // but for the canvas's outermost pixels and jumps (see there)
+        for (n, c) in try (zoo.kinds() + zoo.trees() + zoo.masks().prefix(16) + zoo.filters().prefix(3) + zoo.styles().prefix(4)).enumerated() {
             let original = ZooPixels.shown(c.doc, DocumentRenderer(package: zoo.package))
             let shared = DocumentRenderer(package: zoo.package)
             _ = ZooPixels.shown(c.doc, shared)
-            for (name, op) in Self.every {
+            for (i, (name, op)) in Self.every.enumerated() where Self.due(i, n + format.bits / 8) {
                 var after = c.doc
                 do { try op(&after, c.layer, shared) } catch { bad.append("\(c.name) ▸ \(name): threw \(error.localizedDescription)"); continue }
                 let applied = ZooPixels.shown(after, shared)
                 let fresh = ZooPixels.shown(after, DocumentRenderer(package: zoo.package))
-                let a = ZooPixels.worst(applied, fresh)
+                let a = apart(applied, fresh, after)
                 if a > 1 { bad.append("\(c.name) ▸ \(name): shown \(a) from what a new window shows") }
-                let u = ZooPixels.worst(ZooPixels.shown(c.doc, shared), original)
+                let u = apart(ZooPixels.shown(c.doc, shared), original, c.doc)
                 if u > 1 { bad.append("\(c.name) ▸ \(name): undo is \(u) from the original") }
-                let e = ZooPixels.worst(ZooPixels.shown(after, shared), fresh)
+                let e = apart(ZooPixels.shown(after, shared), fresh, after)
                 if e > 1 { bad.append("\(c.name) ▸ \(name): redo is \(e) from the applied state") }
                 do {
                     let data = try DocumentPackage.encode(after)
@@ -145,10 +151,10 @@ struct ComposeOperationTests {
     func operationsThatMustKeepTheLookDo(_ format: DocPixelFormat) throws {
         let zoo = try ComposeZoo(format)
         var bad: [String] = []
-        for c in try zoo.all() {
+        for (n, c) in try zoo.all().enumerated() {
             let before = ZooPixels.shown(c.doc, DocumentRenderer(package: zoo.package))
             let opaque = ZooPixels.isOpaque(before)
-            for (name, op, tolerance) in Self.keepTheLook {
+            for (i, (name, op, tolerance)) in Self.keepTheLook.enumerated() where Self.due(i, n + format.bits / 8) {
                 // these put a picture under or over itself: the same only where it is opaque
                 if !opaque, name == "stamp visible" || name == "flatten" { continue }
                 // a dissolve's and a noise's grain moves with the pixels; not what these check

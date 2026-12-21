@@ -351,4 +351,73 @@ struct ComposeAuditTests {
             #expect(stray.isEmpty, "\(sx) × \(sy): \(stray.count) pixels outside the layer")
         }
     }
+
+    // MARK: Edges
+
+    /// A small crop of a big picture leaves strokes many canvases away: they save and reopen as
+    /// they were, and draw the same (they were pulled in to 20 canvases, which bent them).
+    @Test func strokesFarOffACroppedCanvasSurviveSaving() throws {
+        let zoo = try ComposeZoo(.legacy)
+        let canvas = DocCanvas(width: 3000, height: 2000, ppi: 72)
+        var l = DocLayer(.fill(FillContent(.solid(RGB(0.8, 0.3, 0.2)))), name: "Fill")
+        l.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .stroke(BrushStroke(points: [CurvePoint(0.005, 0.005), CurvePoint(0.99, 0.9)], size: 0.01, hardness: 1)))]), linked: false)
+        var p = DocLayer(.paint(PaintContent(width: 3000, height: 2000, transform: .centred(in: canvas))), name: "Paint")
+        let s = PaintOps.stroke([CGPoint(x: 30, y: 5), CGPoint(x: 2900, y: 1950)], layer: p, in: PhotonDocument(canvas: canvas, layers: [p]), color: RGB(0, 0, 1), diameter: 12,
+                                hardness: 1, opacity: 1, flow: 1, spacing: nil, aliased: false, erase: false, clip: nil)
+        if case .paint(var c) = p.content { c.items = [.stroke(s)]; p.content = .paint(c) }
+        let d = DocumentOps.crop(PhotonDocument(canvas: canvas, layers: [l, p]), to: CGRect(x: 0, y: 0, width: 60, height: 40))
+        let back = try JSONDecoder().decode(PhotonDocument.self, from: DocumentPackage.encode(d))
+        #expect(back == d)
+        let a = px(d)
+        #expect(ZooPixels.worst(a, px(back)) < 1 && !ZooPixels.isBlank(a))
+    }
+
+    /// Dabs that can't reach the picture aren't drawn: a stroke from a damaged file that runs to the
+    /// end of the world takes no time, and the ones on the picture stay where they were.
+    @Test func dabsFarOffThePictureCostNothing() {
+        let near = BrushStroke(points: [CurvePoint(-0.5, 0.5), CurvePoint(1.5, 0.5)], size: 0.1, hardness: 1)
+        let far = BrushStroke(points: [CurvePoint(-0.5, 0.5), CurvePoint(1.5, 0.5), CurvePoint(1e6, 0.5), CurvePoint(1e6, 1e6), CurvePoint(-1e6, 1e6)], size: 0.1, hardness: 1)
+        let t = Date()
+        let a = MaskRenderer.draw([MaskItem(.add, .stroke(near))], w: 400, h: 300), b = MaskRenderer.draw([MaskItem(.add, .stroke(far))], w: 400, h: 300)
+        #expect(ZooPixels.worst(ZooPixels.floats(a), ZooPixels.floats(b)) < 1)
+        var dabs = PaintRaster.Dabber(spacing: 1, within: CGRect(x: 0, y: 0, width: 400, height: 300))
+        _ = dabs.add(CGPoint(x: 10, y: 10))
+        #expect(dabs.add(CGPoint(x: 1e12, y: 10)).count <= 392)
+        #expect(Date().timeIntervalSince(t) < 2)
+        // leaving some out doesn't move the others
+        var all = PaintRaster.Dabber(spacing: 7), some = PaintRaster.Dabber(spacing: 7, within: CGRect(x: 100, y: 0, width: 50, height: 300))
+        for q in [CGPoint(x: -90, y: 20), CGPoint(x: 130, y: 45), CGPoint(x: 133, y: 47), CGPoint(x: 700, y: 60)] {
+            let x = all.add(q).map(\.0).filter { $0.x >= 100 && $0.x <= 150 }, y = some.add(q).map(\.0).filter { $0.x >= 100 && $0.x <= 150 }
+            #expect(x.count == y.count && zip(x, y).allSatisfy { hypot($0.x - $1.x, $0.y - $1.y) < 1e-6 })
+        }
+    }
+
+    /// The canvas never grows past what a document can hold (300,000 px): it reopened smaller.
+    @Test func theCanvasStopsAtTheLargestDocument() throws {
+        let zoo = try ComposeZoo(.legacy)
+        var d = PhotonDocument(canvas: zoo.canvas, layers: [try zoo.pixels(), try zoo.pixels(x: 1_000_000, y: -900_000)])
+        d = DocumentOps.revealAll(d)
+        var board = PhotonDocument(canvas: zoo.canvas, layers: [try zoo.pixels()])
+        ArtboardOps.add(CGRect(x: -2_000_000, y: 0, width: 100, height: 100), to: &board)
+        for x in [d, board, DocumentOps.resizeCanvas(d, width: 5_000_000, height: 10, anchor: .center), DocumentOps.resizeImage(d, width: 9_000_000, height: 4)] {
+            #expect(x.canvas.width <= 300_000 && x.canvas.height <= 300_000)
+            #expect(try JSONDecoder().decode(PhotonDocument.self, from: DocumentPackage.encode(x)) == x)
+        }
+        // what was on the canvas is still on it
+        #expect(d.canvasRect.contains(try #require(d.bounds(of: d.layers[0]))))
+    }
+
+    /// Delete and Layer Via Cut with nothing selected change nothing.
+    @Test func nothingSelectedDoesNothing() throws {
+        let zoo = try ComposeZoo(.legacy)
+        var l = try zoo.pixels(); l.content.transform?.warp = LayerWarp(style: .flag, bend: 40)
+        let d = PhotonDocument(canvas: zoo.canvas, layers: [l])
+        for sel in [Mask(base: 0), DocumentSelection.rect(CGRect(x: 200, y: 200, width: 30, height: 30), canvas: d.size)] {
+            var x = d
+            try DocumentSelection.clear(sel, layer: l.id, in: &x, package: zoo.package)
+            #expect(x == d)
+            #expect(throws: (any Error).self) { try DocumentSelection.layerVia(cut: true, layer: l.id, selection: sel, in: &x, package: zoo.package) }
+            #expect(x == d)
+        }
+    }
 }
