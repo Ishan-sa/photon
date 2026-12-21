@@ -209,7 +209,8 @@ private func scaledScene(_ n: Int) -> CIImage {
     #expect(abs(mean(bigH.lumas(0..<1600, 0..<800)) - mean(smallH.lumas(0..<800, 0..<400))) < 0.01)
 }
 
-@Test func presenceIsFastEnoughOnAPreview() {
+@Test(.disabled(if: ContinuousIntegration.isRunning, "a speed budget for a real Apple GPU; a CI runner's virtual GPU is far slower"))
+func presenceIsFastEnoughOnAPreview() {
     // a 2560 px proxy with all three sliders: render must stay interactive
     let img = scaledScene(2560)
     let l = light(texture: 40, clarity: 40, dehaze: 40)
