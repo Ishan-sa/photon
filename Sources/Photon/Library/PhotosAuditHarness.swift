@@ -445,6 +445,11 @@ enum PhotosAuditHarness {
         m.select(a)
         m.undoLast()
         check(m.edit.isDefault, "⌘Z there takes it back")
+        // work finishing for a virtual copy that was deleted meanwhile doesn't bring it back
+        let gone = VirtualCopy.id(for: d.appendingPathComponent("b.jpg"), index: 1)
+        m.change(on: gone) { $0.light.exposure = 1 }
+        m.flushSaves()
+        check(VirtualCopy.indices(of: d.appendingPathComponent("b.jpg")).isEmpty, "a removed virtual copy stays removed")
     }
 
     // MARK: Export

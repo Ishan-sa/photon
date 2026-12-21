@@ -904,7 +904,10 @@ final class LibraryModel {
     /// later): its own undo step, on that photo.
     func change(on id: URL, _ body: (inout EditSettings) -> Void) {
         if id == currentID { change(body); return }
-        guard FileManager.default.fileExists(atPath: VirtualCopy.master(of: id).path) else { return }
+        // gone meanwhile: a photo in the Trash, or a virtual copy removed (it's only its sidecar)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: VirtualCopy.master(of: id).path),
+              VirtualCopy.parse(id) == nil || fm.fileExists(atPath: Sidecar.url(for: id).path) else { return }
         let before = settings(for: id)
         var after = before
         body(&after)
