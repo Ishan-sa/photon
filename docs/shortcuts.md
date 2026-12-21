@@ -52,8 +52,11 @@ Keys in Photos never fire in Compose, and vice versa.
 | 6 / 7 / 8 / 9 | Red / yellow / green / blue label |
 | ⇧+rating/flag/label key | Set and move to the next photo |
 | Caps Lock | Auto-advance after rating/flagging |
-| B | Add to Quick Collection |
+| B | Add to Quick Collection (or the target collection) |
 | ⌘B | Show Quick Collection |
+| ⌥⌘B | Save Quick Collection |
+| ⇧⌘B | Clear Quick Collection |
+| ⌥⇧⌘B | Set Quick Collection as target collection |
 
 ### Selection and library
 | Keys | Action |
@@ -64,12 +67,14 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌘G / ⇧⌘G | Group into stack / unstack |
 | S | Collapse/expand stack |
 | ⌘R | Show in Finder |
+| ⌃⌥I | Enhance… (Denoise, Raw Details, Super Resolution) |
 | ⌘F | Find (library filter text) |
 | \ | Library filter bar (Grid) |
 | ⌘L | Enable/disable filters |
 | ⌘K / ⇧⌘K | Add / edit keywords |
 | ⌘[ / ⌘] | Rotate left / right |
 | ⇧⌘I | Import |
+| ⌘N | New collection (Library) |
 | Delete | Remove photo |
 | Photo drag (Grid / filmstrip) | Custom order: the sort becomes User Order |
 

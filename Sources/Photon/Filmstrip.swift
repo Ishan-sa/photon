@@ -89,7 +89,6 @@ private struct FilmstripCellHost: View {
                 docs.selected = nil
                 model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
             })
-            .id(item.id)
     }
 }
 
@@ -111,7 +110,6 @@ private struct DocumentCellHost: View {
                 Button("Open in Compose") { docs.open(d.url) }
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.url]) }
             }
-            .id(d.url)
     }
 }
 

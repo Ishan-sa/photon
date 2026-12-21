@@ -10,8 +10,17 @@ enum EditMode: Equatable { case normal, guides, crop }
 @MainActor @Observable
 final class LibraryModel {
     var folder: URL?
-    var items: [PhotoItem] = [] { didSet { listRevision &+= 1 } }
-    var currentID: URL?
+    var items: [PhotoItem] = [] { didSet { listRevision &+= 1; itemsRevision &+= 1 } }
+    var currentID: URL? {
+        didSet {
+            currentIDMirror = currentID
+            if hasCurrent != (currentID != nil) { hasCurrent = currentID != nil }
+            syncCurrentEdit()
+        }
+    }
+    /// Whether a photo is current: for views that only show or hide something with it, so they
+    /// aren't drawn again for every photo switch (they'd be if they read `currentID`).
+    private(set) var hasCurrent = false
     var selection: Set<URL> = []
     var tool: Tool = .hand
     /// Overlay/gesture mode, derived from the tool.
@@ -80,6 +89,8 @@ final class LibraryModel {
     var exportSheet = false
     /// Ratings, flags, colour labels and the Library Filter (Library/LibraryCatalog.swift).
     let catalog = LibraryCatalog()
+    /// The Collections panel: collections, smart collections, sets, the target (Library/LibraryCollections.swift).
+    let collections = LibraryCollections()
 
     // Lightroom's view keys (Lightroom/LRKeys.swift has the keys, Lightroom/LRActions.swift what they do).
     /// Library (G, E, C, N; ⌥⌘1) or Develop (D; ⌥⌘2).
@@ -130,6 +141,8 @@ final class LibraryModel {
     var keywordSheet: KeywordSheetKind?
     var settingsSheet: SettingsSheetKind?
     var presetSheet = false
+    /// Photo ▸ Enhance… (⌃⌥I): its dialog while it's open.
+    var enhance: EnhanceSession?
     /// The groups ⇧⌘C copied (nil: everything ⌘C copies).
     var clipboardGroups: Set<PresetGroup>?
     /// Each photo's EXIF for the info overlay, read once.
@@ -147,9 +160,14 @@ final class LibraryModel {
     /// Bumped when the photos, the sort or User Order change; with the catalog's revision it keys
     /// the memo of `visibleItems`, which half a dozen views ask for on every update.
     @ObservationIgnored var listRevision = 0
+    /// Bumped when the photos change (not their order): what the folders and stacks are worked
+    /// out from, so a new sort doesn't work them out again.
+    @ObservationIgnored var itemsRevision = 0
+    @ObservationIgnored var quickMemo: (items: Int, catalog: Int, count: Int)?
     @ObservationIgnored var visibleMemo: (model: Int, catalog: Int, items: [PhotoItem])?
     @ObservationIgnored var foldersMemo: (revision: Int, folders: [URL])?
-    /// The last folder listed for Metadata ▸ Sidecar Files, and when (see `sidecarFiles`).
+    /// The last folder listed for Metadata ▸ Sidecar Files, and when (see `sidecarFiles`); let go
+    /// when something in the folder changes.
     @ObservationIgnored var folderListingMemo: (path: String, at: Date, listing: PhotoImporter.FolderListing)?
     /// The same for the stacks' "2 of 3" (every Grid and filmstrip cell asks).
     @ObservationIgnored var stackMemo: (model: Int, catalog: Int, positions: [URL: (index: Int, count: Int)])?
@@ -157,8 +175,16 @@ final class LibraryModel {
     @ObservationIgnored var captureDates: [URL: Date?] = [:]
 
     /// Preview source for the current photo (proxy-backed).
-    private(set) var source: SourceImage?
-    private(set) var loadingSource = false
+    private(set) var source: SourceImage? { didSet { updatePanelsDisabled() } }
+    private(set) var loadingSource = false { didSet { updatePanelsDisabled() } }
+    /// The Develop panels are disabled while there's no photo to edit: none open, or it couldn't
+    /// be read. Not while the next one loads (edits made then apply to it, as with the keys), so
+    /// switching photos doesn't disable and enable every control in the panels each time.
+    private(set) var panelsDisabled = true
+    private func updatePanelsDisabled() {
+        let d = source == nil && !loadingSource
+        if panelsDisabled != d { panelsDisabled = d }
+    }
     private(set) var thumbnails: [URL: NSImage] = [:]
     /// Bumped when a new set of photos opens, so the old set's thumbnails stop being made.
     @ObservationIgnored let thumbnailGeneration = Generation()
@@ -170,7 +196,27 @@ final class LibraryModel {
     private(set) var editedOnDisk: [URL: Bool] = [:]
     @ObservationIgnored private var editedStamps: [URL: Date?] = [:]
 
-    private var settingsByURL: [URL: EditSettings] = [:]
+    private var settingsByURL: [URL: EditSettings] = [:] { didSet { syncCurrentEdit() } }
+    /// The current photo's settings as `edit` hands them to views. Views showing them depend on
+    /// this alone, not on which photo is current, so stepping onto a photo with the same settings
+    /// (most aren't edited) doesn't update the Develop panels, and one with other settings updates
+    /// only the controls whose values changed.
+    private var currentEdit = EditSettings()
+    /// The current photo's settings aren't read yet (`edit` reads them when first asked).
+    @ObservationIgnored private var currentEditStale = false
+    /// `currentID`, read without making the reader depend on it.
+    @ObservationIgnored private var currentIDMirror: URL?
+
+    private func syncCurrentEdit() {
+        guard let id = currentIDMirror else {
+            currentEditStale = false
+            if currentEdit != EditSettings() { currentEdit = EditSettings() }
+            return
+        }
+        guard let s = settingsByURL[id] else { currentEditStale = true; return }
+        currentEditStale = false
+        if currentEdit != s { currentEdit = s }
+    }
     /// Each photo's (and virtual copy's) undo/redo steps this session, keyed by item id.
     private(set) var history: [URL: EditHistory] = [:]
     /// Each photo's snapshots as saved in its sidecar (loaded when first asked for).
@@ -199,7 +245,17 @@ final class LibraryModel {
 
     nonisolated static let proxyEdge: CGFloat = 2560
 
-    var current: PhotoItem? { items.first { $0.id == currentID } }
+    /// The photo being edited. Many views ask on every update; the photos are only gone over when
+    /// it moved in the list (its place is remembered).
+    var current: PhotoItem? {
+        guard let id = currentID else { return nil }
+        let list = items
+        if let i = currentIndexMemo, i < list.count, list[i].id == id { return list[i] }
+        guard let i = list.firstIndex(where: { $0.id == id }) else { return nil }
+        currentIndexMemo = i
+        return list[i]
+    }
+    @ObservationIgnored private var currentIndexMemo: Int?
 
     // MARK: Folder
 
@@ -219,19 +275,22 @@ final class LibraryModel {
     var folders: [URL] {
         // once per change of the photos (the filmstrip and the Folders panel ask on every update)
         _ = items.count
-        if let m = foldersMemo, m.revision == listRevision { return m.folders }
+        if let m = foldersMemo, m.revision == itemsRevision { return m.folders }
         // the few distinct parents first, then standardized (standardizing every photo's path is slow)
         var parents = Set<URL>(), seen = Set<URL>()
         let f = items.map { $0.master.deletingLastPathComponent() }.filter { parents.insert($0).inserted }
             .map(\.standardizedFileURL).filter { seen.insert($0).inserted }
-        foldersMemo = (listRevision, f)
+        foldersMemo = (itemsRevision, f)
         return f
     }
 
     /// What the window title shows: the folder, the photo, "Previous Import · 12 photos", "12 photos".
     var title: String {
+        // a folder: its name (without going over its photos, which this is asked on every photo switch)
+        if sessionName == nil, openedPhotos == nil { return folder?.lastPathComponent ?? "Photon" }
         let one = photoCount == 1 ? items.first { !$0.isVirtualCopy }?.master.lastPathComponent : nil
-        if let n = sessionName { return "\(n) · " + (one ?? "\(photoCount) photos") }
+        // a collection counts its virtual copies too (one can hold only copies)
+        if let n = sessionName { return "\(n) · " + (collections.active != nil ? "\(items.count) photo\(items.count == 1 ? "" : "s")" : one ?? "\(photoCount) photos") }
         if openedPhotos != nil { return one ?? "\(photoCount) photos" }
         return folder?.lastPathComponent ?? "Photon"
     }
@@ -311,8 +370,10 @@ final class LibraryModel {
         }
     }
 
-    private func load(folder url: URL, items found: [PhotoItem]) {
+    private func load(folder url: URL, items found: [PhotoItem], collection: UUID? = nil) {
         flushSaves()
+        catalog.collectionFilter = nil
+        collections.opened(folders: Array(Set(found.map { $0.master.deletingLastPathComponent() })), collection: collection)
         openedPhotos = nil
         sessionName = nil
         folder = url
@@ -337,6 +398,18 @@ final class LibraryModel {
         loadThumbnails(found)
         scanEdited(found)
         prefetchCaptureDates(found)
+    }
+
+    /// Shows a collection's photos (Collections panel): they become the photos open, titled with
+    /// its name; its sort and User Order are its own. `keepCurrent`: after photos left it, the
+    /// current photo stays if it's still there.
+    func openCollection(_ found: [PhotoItem], name: String, id: UUID, keepCurrent: Bool = false) {
+        let current = keepCurrent ? currentID : nil
+        load(folder: found.first?.master.deletingLastPathComponent() ?? folder ?? URL(fileURLWithPath: NSHomeDirectory()), items: found, collection: id)
+        openedPhotos = found.filter { !$0.isVirtualCopy }.map(\.master)
+        sessionName = name
+        loadSort()
+        if let current, found.contains(where: { $0.id == current }) { select(current) }
     }
 
     /// Import's "Add to the photos already open": appends photos to the ones shown. Every open
@@ -364,6 +437,7 @@ final class LibraryModel {
             openedPhotos = items.filter { !$0.isVirtualCopy }.map(\.master)
             sessionName = nil
             watchFolders()
+            collections.opened(folders: Array(Set(fresh.map { $0.master.deletingLastPathComponent() })), collection: collections.active)
             catalog.add(fresh)
             loadThumbnails(fresh, fresh: false)
             scanEdited(fresh)
@@ -379,6 +453,7 @@ final class LibraryModel {
     private func watchFolders() {
         if watcher == nil {
             watcher = FolderWatcher { [weak self] in
+                self?.folderListingMemo = nil        // Metadata ▸ Sidecar Files lists the folder again
                 self?.reloadChangedSidecars()
                 self?.refreshVirtualCopies()
                 self?.reloadLibraryMetadata()
@@ -461,7 +536,7 @@ final class LibraryModel {
         selectedGuide = nil
         selectedLayerID = nil
         renamingSnapshot = nil
-        hoverPreview = nil
+        if hoverPreview != nil { hoverPreview = nil }      // (not Equatable: setting nil again would update its readers)
         showMaskOverlay = false
         cloneSource = nil
         cloneOffset = nil
@@ -495,8 +570,8 @@ final class LibraryModel {
         let previous = DecodedPhoto(source: source, context: sourceContext)
         DispatchQueue.global(qos: .utility).async { previous.release() }
         sourceContext = nil
+        loadingSource = true    // (first: the panels stay enabled throughout)
         source = nil            // never let the previous photo's pixels drive the tools
-        loadingSource = true
         loadingPreview = nil
         let e = settings(for: item.id)
         let pending = prefetches.removeValue(forKey: item.master)
@@ -518,6 +593,7 @@ final class LibraryModel {
             }
             if generation.current == token {
                 src?.warm(light: e.light, lensProfile: e.lens.profile, maxDimension: LibraryModel.proxyEdge, context: context)
+                src?.prepareProxy(maxDimension: NavigatorPanel.renderEdge)     // the Navigator's, too
             }
             let decoded = DecodedPhoto(source: src, context: context)
             await MainActor.run {
@@ -723,7 +799,13 @@ final class LibraryModel {
     }
 
     var edit: EditSettings {
-        get { currentID.map { settings(for: $0) } ?? EditSettings() }
+        get {
+            let shown = currentEdit
+            guard currentEditStale, let id = currentIDMirror else { return shown }
+            // read now (that keeps them and updates `currentEdit`), or as read when they can't be
+            // kept (a single-photo session)
+            return settings(for: id)
+        }
         set {
             guard let id = currentID else { return }
             settingsByURL[id] = newValue
@@ -903,6 +985,7 @@ final class LibraryModel {
     }
 
     func flushSaves() {
+        LibraryCatalog.finishWrites()           // marks still being saved go first (and at quit, they're all saved)
         var failed: Set<URL> = []
         for id in dirty {
             do {
@@ -937,6 +1020,7 @@ final class LibraryModel {
         guard isolatedPhoto == nil else { return }
         do {
             let s = settings(for: id)
+            LibraryCatalog.finishWrites()
             try Sidecar.save(s, snapshots: list, for: id)
             sidecars.record(s, for: id)
             dirty.remove(id)
@@ -986,18 +1070,39 @@ final class LibraryModel {
     /// the filmstrip. A copy being edited or with unsaved edits is never dropped.
     func refreshVirtualCopies() {
         guard folder != nil else { return }
-        let masters = Set(items.filter { !$0.isVirtualCopy }.map { $0.master.standardizedFileURL.path })
-        // scan the folders as the items spell them: standardizing turns /private/tmp into /tmp, and
-        // copies scanned under the other spelling would look new and appear twice
-        let parents = Set(items.map { $0.master.deletingLastPathComponent() })
-        var onDisk: [PhotoItem] = []
-        for p in parents { onDisk += ((try? PhotoScanner.scan(p, virtualCopies: true)) ?? []) }
-        onDisk = onDisk.filter { masters.contains($0.master.standardizedFileURL.path) }
+        // the folders are scanned off the main thread (5,000 photos: a tenth of a second, after
+        // every save in the folder); the photos open then are compared with what was found
+        let list = items
+        let generation = thumbnailGeneration, token = generation.current
+        Task.detached(priority: .utility) {
+            let masters = Set(list.filter { !$0.isVirtualCopy }.map { $0.master.standardizedFileURL.path })
+            // scan the folders as the items spell them: standardizing turns /private/tmp into /tmp, and
+            // copies scanned under the other spelling would look new and appear twice
+            let parents = Set(list.map { $0.master.deletingLastPathComponent() })
+            var onDisk: [PhotoItem] = []
+            for p in parents { onDisk += ((try? PhotoScanner.scan(p, virtualCopies: true)) ?? []) }
+            let found = onDisk.filter { masters.contains($0.master.standardizedFileURL.path) }
+            let scanned = Set(list.map(\.id))
+            await MainActor.run {
+                guard generation.current == token else { return }        // another folder opened meanwhile
+                self.applyVirtualCopies(found, scanned: scanned)
+            }
+        }
+    }
+
+    /// Adds the virtual copies found on disk and takes out those gone (another program made or
+    /// removed them).
+    /// `scanned`: the photos open when the scan began (one made or removed in Photon since is left as it is).
+    private func applyVirtualCopies(_ onDisk: [PhotoItem], scanned: Set<URL>) {
         let diskIDs = Set(onDisk.map(\.id)), haveIDs = Set(items.map(\.id))
         let keep: (PhotoItem) -> Bool = { item in
-            !item.isVirtualCopy || diskIDs.contains(item.id) || item.id == self.currentID || self.dirty.contains(item.id)
+            !item.isVirtualCopy || diskIDs.contains(item.id) || !scanned.contains(item.id) || item.id == self.currentID
+                || self.dirty.contains(item.id)
         }
-        let added = onDisk.filter { !haveIDs.contains($0.id) }
+        // new on disk (not one taken out in Photon since the scan began), and still there
+        let added = onDisk.filter {
+            !haveIDs.contains($0.id) && !scanned.contains($0.id) && FileManager.default.fileExists(atPath: Sidecar.url(for: $0.id).path)
+        }
         guard !added.isEmpty || items.contains(where: { !keep($0) }) else { return }
         var next = items.filter(keep)
         for copy in added {
@@ -1006,7 +1111,8 @@ final class LibraryModel {
             next.insert(copy, at: at)
             if let t = thumbnails[copy.master] { thumbnails[copy.id] = t }
         }
-        selection = selection.filter { id in next.contains { $0.id == id } }
+        let ids = Set(next.map(\.id))
+        selection = selection.filter(ids.contains)
         items = next
     }
 

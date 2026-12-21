@@ -21,6 +21,7 @@ import PhotonCore
 ///   --lr-edit-field <slider>     start typing into a Develop slider's value field (e.g. Exposure)
 ///   --lr-history-to-before n    History ▸ Copy History Step Settings to Before on step n (0 = the first)
 ///   --lr-open a,b,…              open these photos and/or folders together (as File ▸ Open or a drop), then Reopen
+///   --lr-enhance …               Photo ▸ Enhance… (flags in EnhanceHarness.swift)
 enum LibraryHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
         func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
@@ -44,6 +45,7 @@ enum LibraryHarness {
         if let r = value("--lr-rate").flatMap(Int.init) { model.applyLibrary(.rating(r)) }
         if let f = value("--lr-flag").flatMap(PhotoFlag.init(rawValue:)) { model.applyLibrary(.flag(f)) }
         if let l = value("--lr-label").flatMap(ColorLabel.init(rawValue:)) { model.applyLibrary(.label(l)) }
+        await EnhanceHarness.run(a, model: model)      // --lr-enhance…: Photo ▸ Enhance…
 
         // --lr-history-to-before n : History ▸ right-click step n (0 = the import) ▸ Copy History Step Settings to Before
         if let n = value("--lr-history-to-before").flatMap(Int.init) { model.copyHistoryStepToBefore(n) }

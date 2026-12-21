@@ -22,6 +22,8 @@ final class PerfSampler: @unchecked Sendable {
     /// address → samples it was on the stack in; address → samples it was the top frame in
     private var inclusive: [UInt: Int] = [:]
     private var top: [UInt: Int] = [:]
+    /// Whole stacks (innermost first) by samples, for the folded report.
+    private var stacks: [[UInt]: Int] = [:]
     private var total = 0
 
     /// Call on the main thread.
@@ -47,6 +49,7 @@ final class PerfSampler: @unchecked Sendable {
                 top[buf[0], default: 0] += 1
                 var seen = Set<UInt>()
                 for i in 0..<n where seen.insert(buf[i]).inserted { inclusive[buf[i], default: 0] += 1 }
+                stacks[Array(UnsafeBufferPointer(start: buf, count: n)), default: 0] += 1
                 lock.unlock()
             }
             usleep(1000)
@@ -108,5 +111,22 @@ final class PerfSampler: @unchecked Sendable {
         lines.append("== self")
         for (a, c) in tops.sorted(by: { $0.value > $1.value }).prefix(limit / 4) { lines.append("\(c) \(describe(a))") }
         try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        // and every stack, outermost first, one per line with its samples ("folded", for flame graphs)
+        lock.lock(); let all = stacks; lock.unlock()
+        var names: [UInt: String] = [:]
+        func name(_ a: UInt) -> String {
+            if let n = names[a] { return n }
+            var info = Dl_info()
+            var n = String(format: "0x%lx", a)
+            if dladdr(UnsafeRawPointer(bitPattern: a), &info) != 0 {
+                let image = info.dli_fname.map { (String(cString: $0) as NSString).lastPathComponent } ?? "?"
+                n = image + "`" + (info.dli_sname.map { String(cString: $0) } ?? n)
+            }
+            names[a] = n
+            return n
+        }
+        let folded = all.sorted { $0.value > $1.value }.map { s, c in s.reversed().map(name).joined(separator: ";") + " \(c)" }
+        try? folded.joined(separator: "\n").write(to: url.appendingPathExtension("folded"), atomically: true, encoding: .utf8)
     }
 }
+

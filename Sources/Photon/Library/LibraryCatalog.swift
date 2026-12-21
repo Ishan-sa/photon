@@ -8,9 +8,11 @@ import PhotonCore
 @MainActor @Observable
 final class LibraryCatalog {
     /// What Photon saved, by item id (photo or virtual copy).
-    private(set) var own: [URL: LibraryMetadata] = [:] { didSet { revision &+= 1 } }
+    private(set) var own: [URL: LibraryMetadata] = [:] { didSet { revision &+= 1; marksChanged &+= 1 } }
     /// Rating and label from XMP, for photos Photon has saved nothing for.
-    private(set) var xmp: [URL: LibraryMetadata] = [:] { didSet { revision &+= 1 } }
+    private(set) var xmp: [URL: LibraryMetadata] = [:] { didSet { revision &+= 1; marksChanged &+= 1 } }
+    /// Bumped when any photo's marks change (the Collections panel counts smart collections again).
+    private(set) var marksChanged = 0
     private(set) var filter = LibraryFilter() { didSet { revision &+= 1 } }
     private(set) var filtersEnabled = true { didSet { revision &+= 1 } }
     /// The message on the canvas after a rating, flag or label change ("Rating set to 3 stars").
@@ -21,13 +23,18 @@ final class LibraryCatalog {
     /// Reads what `visible(_:)` depends on, so a view that got the shown photos from the memo is
     /// still told when they change.
     func touchVisibleInputs() {
-        _ = own.count; _ = xmp.count; _ = filter; _ = filtersEnabled; _ = showingQuickCollection
+        _ = own.count; _ = xmp.count; _ = filter; _ = filtersEnabled; _ = showingQuickCollection; _ = filterToken
     }
 
     /// Bumped by ⌘F to put the cursor in the filter's file name field.
     var focusSearch = 0
     /// ⌘B: the filmstrip and grid show only the Quick Collection.
     var showingQuickCollection = false { didSet { revision &+= 1 } }
+    /// A smart collection being shown: a photo that stops matching its rules leaves the Grid
+    /// (LibraryCollections sets it).
+    @ObservationIgnored var collectionFilter: ((PhotoItem, LibraryMetadata) -> Bool)? { didSet { revision &+= 1; filterToken &+= 1 } }
+    /// Bumped with `collectionFilter`, for views to be told.
+    private(set) var filterToken = 0
     /// Set by Export Picks so the Export sheet starts on the selected photos even when there's one.
     @ObservationIgnored var exportSelected = false
 
@@ -41,6 +48,8 @@ final class LibraryCatalog {
     @ObservationIgnored private var xmpToken = 0
 
     func metadata(_ id: URL) -> LibraryMetadata { own[id] ?? xmp[id] ?? LibraryMetadata() }
+    /// What's been read or saved for the photo (nil: nothing yet, or its XMP is still being read).
+    func knownMetadata(_ id: URL) -> LibraryMetadata? { own[id] ?? xmp[id] }
 
     /// True when the filter is on and has something to filter by.
     var isFiltering: Bool { filtersEnabled && filter.hasCriteria }
@@ -50,6 +59,7 @@ final class LibraryCatalog {
     func visible(_ items: [PhotoItem]) -> [PhotoItem] {
         var shown = items
         if showingQuickCollection { shown = shown.filter { metadata($0.id).quick } }
+        if let f = collectionFilter { shown = shown.filter { f($0, metadata($0.id)) } }
         if isFiltering { shown = shown.filter { filter.matches($0, metadata($0.id)) } }
         let stacked = items.map { (id: $0.id, stack: metadata($0.id).stack) }
         if stacked.contains(where: { $0.stack != nil }) {
@@ -76,6 +86,8 @@ final class LibraryCatalog {
 
     /// Reads every photo's metadata from its sidecar now, and the XMP of the rest in the background.
     func load(_ items: [PhotoItem], folder: URL) {
+        Self.finishWrites()
+        loadToken += 1; pendingSave = [:]
         own = [:]; xmp = [:]; stamps = [:]
         restoreFilter(for: folder)
         readSidecars(items)
@@ -93,8 +105,9 @@ final class LibraryCatalog {
         for item in items {
             let dir = item.id.deletingLastPathComponent()
             if names[dir] == nil { names[dir] = Set((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []) }
+            // the sidecar's name looked up first; its URL only for the photos that have one
+            guard names[dir]?.contains(item.id.lastPathComponent + Sidecar.suffix) == true else { continue }
             let file = Sidecar.url(for: item.id)
-            guard names[dir]?.contains(file.lastPathComponent) == true else { continue }
             stamps[item.id] = Self.modified(file)
             if let m = Sidecar.metadata(for: item.id) { own[item.id] = m }
         }
@@ -120,22 +133,36 @@ final class LibraryCatalog {
     }
 
     /// Picks up metadata another program saved (photon-cli, an agent) and new virtual copies.
-    /// Returns true when anything changed.
-    @discardableResult
-    func refresh(_ items: [PhotoItem]) -> Bool {
-        var changed = false
-        for item in items {
-            let file = Sidecar.url(for: item.id)
-            let now = Self.modified(file)
-            guard now != stamps[item.id] else { continue }
-            stamps[item.id] = now
-            let m = now == nil ? nil : Sidecar.metadata(for: item.id)
-            if own[item.id] != m { own[item.id] = m; changed = true }
+    /// The sidecars are looked at off the main thread (after the saves still going on), then
+    /// `done` is called on it with whether anything changed.
+    func refresh(_ items: [PhotoItem], done: @escaping @MainActor (Bool) -> Void) {
+        let load = loadToken
+        let known = items.map { ($0.id, stamps[$0.id]) }
+        Self.writes.async {
+            var found: [(URL, Date?, Date?, LibraryMetadata?)] = []
+            for (id, stamp) in known {
+                let now = Self.modified(Sidecar.url(for: id))
+                guard now != stamp else { continue }
+                found.append((id, stamp, now, now == nil ? nil : Sidecar.metadata(for: id)))
+            }
+            let result = found
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard load == self.loadToken, !result.isEmpty else { done(false); return }
+                    var o = self.own
+                    for (id, was, now, m) in result where self.stamps[id] == was && self.pendingSave[id] == nil {
+                        self.stamps[id] = now
+                        o[id] = m
+                    }
+                    let changed = o != self.own
+                    if changed { self.own = o }
+                    done(changed)
+                }
+            }
         }
-        return changed
     }
 
-    private static func modified(_ url: URL) -> Date? {
+    nonisolated private static func modified(_ url: URL) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
@@ -145,19 +172,93 @@ final class LibraryCatalog {
     @discardableResult
     func apply(_ edit: LibraryEdit, to items: [PhotoItem]) -> (metadata: LibraryMetadata, failure: String?) {
         let after = edit.apply(toAll: items.map { metadata($0.id) })
-        var failure: String?
-        for (item, m) in zip(items, after) {
-            if let f = store(m, for: item) { failure = failure ?? f }
-        }
+        let failure = set(Array(zip(items, after)))
         return (after.first ?? LibraryMetadata(), failure)
     }
 
     /// Sets each photo's metadata as given (stacks give each member its own); returns a failure message.
+    /// A change to many photos (a key on a big selection) is shown at once and saved in the
+    /// background (`saveInBackground`); a failure there is reported through `reportFailure`.
     @discardableResult
     func set(_ list: [(PhotoItem, LibraryMetadata)]) -> String? {
+        let changes = list.filter { $0.1 != metadata($0.0.id) }
+        if changes.count >= Self.backgroundSaveCount {
+            saveInBackground(changes)
+            return nil
+        }
+        Self.finishWrites()                  // after any still being saved, in order
         var failure: String?
-        for (item, m) in list { if let f = store(m, for: item) { failure = failure ?? f } }
+        for (item, m) in changes { if let f = store(m, for: item) { failure = failure ?? f } }
         return failure
+    }
+
+    // MARK: Saving many in the background
+
+    /// From this many photos on, a change is saved off the main thread (each sidecar is a file
+    /// read and written: about half a millisecond, so 500 photos held the main thread for 0.3 s).
+    nonisolated static let backgroundSaveCount = 50
+    /// Where they're saved, one change after another.
+    nonisolated private static let writes = DispatchQueue(label: "com.ishansachdeva.photon.metadata-writes", qos: .userInitiated)
+
+    /// Waits for the changes still being saved: before anything else writes a sidecar (so the
+    /// last change wins, and no write reads a file another is about to replace), and at quit.
+    nonisolated static func finishWrites() { writes.sync {} }
+
+    /// Told about a save that failed in the background (the window shows it as an alert).
+    @ObservationIgnored var reportFailure: ((String) -> Void)?
+    /// The latest background save of each photo: an older one finishing doesn't undo a newer change.
+    @ObservationIgnored private var pendingSave: [URL: Int] = [:]
+    @ObservationIgnored private var saveToken = 0
+    /// Bumped when another set of photos loads: saves for the last set don't touch it.
+    @ObservationIgnored private var loadToken = 0
+
+    /// Shows the change now (one change of `own`, not one per photo: each change of it is compared
+    /// whole by Observation, and redraws what shows it), and saves it in the background exactly as
+    /// `store` would, then keeps what was saved.
+    private func saveInBackground(_ changes: [(PhotoItem, LibraryMetadata)]) {
+        saveToken += 1
+        let token = saveToken, load = loadToken
+        let before = changes.map { own[$0.0.id] }
+        var o = own
+        for (item, m) in changes { o[item.id] = m; pendingSave[item.id] = token }
+        own = o
+        struct Job: Sendable { let id: URL; let master: URL; let isCopy: Bool; let m: LibraryMetadata; let xmp: LibraryMetadata? }
+        let jobs = changes.map { Job(id: $0.0.id, master: $0.0.master, isCopy: $0.0.isVirtualCopy, m: $0.1, xmp: xmp[$0.0.id]) }
+        Self.writes.async {
+            struct Done: Sendable { let job: Job; let keep: LibraryMetadata?; let xmpWritten: Bool; let saved: Bool; let stamp: Date? }
+            var done: [Done] = []
+            var failure: String?
+            for job in jobs {
+                var xmpWritten = false
+                if !job.isCopy {
+                    do { xmpWritten = try LibraryMetadataXMP.write(job.m, toSidecarOf: job.master) } catch {
+                        failure = failure ?? "\(job.master.deletingPathExtension().lastPathComponent).xmp couldn't be updated with the rating and label."
+                    }
+                }
+                let xmpNow = xmpWritten ? job.m : job.xmp
+                let keep: LibraryMetadata? = job.m.isEmpty && (xmpNow?.isEmpty ?? true) ? nil : job.m
+                var saved = true
+                do { try Sidecar.saveMetadata(keep, for: job.id) } catch { saved = false; failure = failure ?? error.localizedDescription }
+                done.append(Done(job: job, keep: keep, xmpWritten: xmpWritten, saved: saved, stamp: saved ? Self.modified(Sidecar.url(for: job.id)) : nil))
+            }
+            let result = done, failed = failure
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard load == self.loadToken else { return }
+                    var o = self.own, x = self.xmp
+                    for (i, d) in result.enumerated() where self.pendingSave[d.job.id] == token {
+                        self.pendingSave[d.job.id] = nil
+                        if d.xmpWritten { x[d.job.id] = d.job.m }
+                        // as `store`: what was saved, or (it couldn't be) what was there before
+                        o[d.job.id] = d.saved ? d.keep : before[i]
+                        if d.saved { self.stamps[d.job.id] = d.stamp }
+                    }
+                    if x != self.xmp { self.xmp = x }
+                    if o != self.own { self.own = o }
+                    if let failed { self.reportFailure?(failed) }
+                }
+            }
+        }
     }
 
     /// Saves one photo's metadata. A RAW whose `.xmp` sidecar exists gets the rating and label

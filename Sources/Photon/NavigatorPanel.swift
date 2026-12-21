@@ -49,44 +49,57 @@ extension LibraryModel {
 /// (a hovered preset's look too), the frame of what the view shows, and the zoom presets.
 struct NavigatorPanel: View {
     @Bindable var model: LibraryModel
+    /// The long edge its picture is rendered at.
+    nonisolated static let renderEdge: CGFloat = 360
+
+    /// Reads nothing about the photo itself: the picture and the zoom presets do, so switching
+    /// photos updates those and not the panel round them.
+    var body: some View {
+        PanelSection(title: "Navigator", accessory: AnyView(NavigatorPresets(model: model))) {
+            NavigatorPicture(model: model)
+        }
+    }
+}
+
+/// The Navigator's picture: the photo as shown and the frame of what the view shows.
+private struct NavigatorPicture: View {
+    @Bindable var model: LibraryModel
     @State private var image: CGImage?
     @Environment(\.panelWidth) private var panelWidth
 
     private struct Key: Equatable { var id: URL?; var settings: EditSettings; var ready: Bool }
 
     var body: some View {
-        PanelSection(title: "Navigator", accessory: AnyView(presets)) {
-            GeometryReader { g in
-                let size = fitted(in: g.size)
-                let origin = CGPoint(x: (g.size.width - size.width) / 2, y: (g.size.height - size.height) / 2)
-                ZStack(alignment: .topLeading) {
-                    Color.black.opacity(0.25)
-                    if let image {
-                        Image(decorative: image, scale: 1).resizable().frame(width: size.width, height: size.height)
-                            .offset(x: origin.x, y: origin.y)
-                        if model.zoom != nil {
-                            let r = model.navigatorVisible
-                            Rectangle().stroke(Color.white, lineWidth: 1.5)
-                                .shadow(color: .black.opacity(0.6), radius: 1)
-                                .frame(width: max(4, r.width * size.width), height: max(4, r.height * size.height))
-                                .offset(x: origin.x + r.minX * size.width, y: origin.y + r.minY * size.height)
-                                .allowsHitTesting(false)
-                        }
-                    } else {
-                        Text(model.current == nil ? "No photo" : "").font(.caption).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        GeometryReader { g in
+            let size = fitted(in: g.size)
+            let origin = CGPoint(x: (g.size.width - size.width) / 2, y: (g.size.height - size.height) / 2)
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.25)
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().frame(width: size.width, height: size.height)
+                        .offset(x: origin.x, y: origin.y)
+                    if model.zoom != nil {
+                        let r = model.navigatorVisible
+                        Rectangle().stroke(Color.white, lineWidth: 1.5)
+                            .shadow(color: .black.opacity(0.6), radius: 1)
+                            .frame(width: max(4, r.width * size.width), height: max(4, r.height * size.height))
+                            .offset(x: origin.x + r.minX * size.width, y: origin.y + r.minY * size.height)
+                            .allowsHitTesting(false)
                     }
+                } else {
+                    Text(model.hasCurrent ? "" : "No photo").font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                    guard size.width > 0 else { return }
-                    model.navigatorCenter(on: CGPoint(x: (v.location.x - origin.x) / size.width, y: (v.location.y - origin.y) / size.height))
-                })
             }
-            .frame(height: height)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .help("Click or drag to move the view; the frame is what the photo area shows")
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                guard size.width > 0 else { return }
+                model.navigatorCenter(on: CGPoint(x: (v.location.x - origin.x) / size.width, y: (v.location.y - origin.y) / size.height))
+            })
         }
+        .frame(height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .help("Click or drag to move the view; the frame is what the photo area shows")
         .task(id: Key(id: model.currentID, settings: model.shownSettings, ready: model.source != nil)) { await render() }
     }
 
@@ -104,8 +117,31 @@ struct NavigatorPanel: View {
         return CGSize(width: s, height: s * aspect)
     }
 
+    nonisolated private static let context = CIContext(options: [.cacheIntermediates: false])
+
+    /// A small render of the photo as shown (a hovered preset's look included), a moment after it settles.
+    private func render() async {
+        guard let src = model.source, src.url == model.current?.master else { image = nil; return }
+        try? await Task.sleep(for: .milliseconds(40))
+        if Task.isCancelled { return }
+        // the image is described here (the source is the main thread's), drawn off it: a RAW
+        // decodes again at this size
+        let ci = ImageBox(Pipeline.render(src, model.shownSettings, maxDimension: NavigatorPanel.renderEdge, crop: true))
+        let cg = await Task.detached(priority: .userInitiated) { CGImageBox(Self.context.createCGImage(ci.image, from: ci.image.extent)) }.value
+        if Task.isCancelled { return }
+        image = cg.image
+    }
+
+    private final class ImageBox: @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
+    private final class CGImageBox: @unchecked Sendable { let image: CGImage?; init(_ i: CGImage?) { image = i } }
+}
+
+/// The Navigator's zoom presets in its header.
+private struct NavigatorPresets: View {
+    @Bindable var model: LibraryModel
+
     /// FIT  FILL  1:1  3:1 ▾ in the header.
-    private var presets: some View {
+    var body: some View {
         let on = model.navigatorZoom
         let custom = model.navigatorCustom
         return HStack(spacing: 4) {
@@ -129,22 +165,4 @@ struct NavigatorPanel: View {
         .fixedSize()
         .help("Zoom: fit, fill, 1:1, or the ratio picked from the menu")
     }
-
-    nonisolated private static let context = CIContext(options: [.cacheIntermediates: false])
-
-    /// A small render of the photo as shown (a hovered preset's look included), a moment after it settles.
-    private func render() async {
-        guard let src = model.source, src.url == model.current?.master else { image = nil; return }
-        try? await Task.sleep(for: .milliseconds(40))
-        if Task.isCancelled { return }
-        // the image is described here (the source is the main thread's), drawn off it: a RAW
-        // decodes again at this size
-        let ci = ImageBox(Pipeline.render(src, model.shownSettings, maxDimension: 360, crop: true))
-        let cg = await Task.detached(priority: .userInitiated) { CGImageBox(Self.context.createCGImage(ci.image, from: ci.image.extent)) }.value
-        if Task.isCancelled { return }
-        image = cg.image
-    }
-
-    private final class ImageBox: @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
-    private final class CGImageBox: @unchecked Sendable { let image: CGImage?; init(_ i: CGImage?) { image = i } }
 }

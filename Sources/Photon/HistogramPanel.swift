@@ -28,6 +28,7 @@ struct HistogramPanel: View {
     }
 
     var body: some View {
+        let info = Self.cameraInfo(model.source?.properties)
         VStack(spacing: 5) {
             ZStack(alignment: .top) {
                 HistogramGraph(histogram: histogram)
@@ -45,7 +46,6 @@ struct HistogramPanel: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.06)))
 
-            let info = Self.cameraInfo(model.source?.properties)
             if showInfo, !info.isEmpty {
                 HStack(spacing: 0) {
                     ForEach(Array(info.enumerated()), id: \.offset) { i, s in
@@ -57,12 +57,18 @@ struct HistogramPanel: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .padding(.horizontal, 6)
+            } else if showInfo, infoShown, model.source == nil, model.loadingSource {
+                // the line kept while the next photo loads, so the panels under it don't move up and back
+                Text(" ").font(.system(size: 10.5)).lineLimit(1)
             }
         }
+        .onChange(of: model.source.map { _ in !info.isEmpty }) { _, shown in if let shown { infoShown = shown } }
         .task(id: key) { await refresh() }
     }
 
     @State private var regionWidth: CGFloat = 0
+    /// The last photo had camera settings to show (its line stays while the next one loads).
+    @State private var infoShown = false
 
     /// The hovered (or dragged) region lit up, its name and value at the bottom, as in Lightroom.
     @ViewBuilder private var regionOverlay: some View {
