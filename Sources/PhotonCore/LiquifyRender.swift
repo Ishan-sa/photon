@@ -45,7 +45,7 @@ public enum LiquifyRender {
     /// The mesh as a float image (cols × rows; red = dx, green = dy), row 0 at the top.
     public static func meshImage(_ m: LiquifyMesh) -> CIImage {
         var px = [Float](repeating: 0, count: m.nodeCount * 4)
-        let o = m.offsets
+        let o = m.effectiveOffsets
         for n in 0..<m.nodeCount {
             px[n * 4] = o[n * 2]; px[n * 4 + 1] = o[n * 2 + 1]; px[n * 4 + 3] = 1
         }
