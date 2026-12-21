@@ -87,6 +87,22 @@ public enum VirtualCopy {
         }.sorted()
     }
 
+    /// Every photo's copy numbers among `names` (a listing of one folder), by the photo's file
+    /// name, ascending: the same as `indices(of:in:)` for each photo, in one pass.
+    static func indicesByPhoto(in names: [String]) -> [String: [Int]] {
+        var out: [String: [Int]] = [:]
+        for name in names where name.hasSuffix(Sidecar.suffix) {
+            let stem = name.dropLast(Sidecar.suffix.count)
+            // the copy number follows the last marker (a number can't contain one)
+            guard let r = stem.range(of: marker, options: .backwards) else { continue }
+            let mid = stem[r.upperBound...]
+            guard let n = Int(mid), n > 0, String(n) == mid else { continue }
+            out[String(stem[..<r.lowerBound]), default: []].append(n)
+        }
+        for k in out.keys { out[k]!.sort() }
+        return out
+    }
+
     /// Copy numbers of `master` saved on disk, ascending.
     public static func indices(of master: URL) -> [Int] {
         indices(of: master, in: (try? FileManager.default.contentsOfDirectory(atPath: master.deletingLastPathComponent().path)) ?? [])
@@ -149,14 +165,21 @@ public enum PhotoScanner {
         items += standaloneRaws.map { PhotoItem(master: $0) }
         items += rasters.values.flatMap { $0 }.map { PhotoItem(master: $0) }
         if virtualCopies {
-            items += items.flatMap { item in VirtualCopy.indices(of: item.master, in: names).map { item.virtualCopy($0) } }
+            // each photo's copies from one pass over the names (asking per photo went over every
+            // name for every photo: seconds for a 5,000-photo folder)
+            let copies = VirtualCopy.indicesByPhoto(in: names)
+            if !copies.isEmpty {
+                items += items.flatMap { item in (copies[item.master.lastPathComponent] ?? []).map { item.virtualCopy($0) } }
+            }
         }
-        return items.sorted {
-            let c = $0.master.lastPathComponent.localizedStandardCompare($1.master.lastPathComponent)
+        // the names and paths worked out once, not in every comparison
+        let keyed = items.map { (item: $0, name: $0.master.lastPathComponent, path: $0.master.path) }
+        return keyed.sorted {
+            let c = $0.name.localizedStandardCompare($1.name)
             if c != .orderedSame { return c == .orderedAscending }
-            if $0.master.path != $1.master.path { return $0.master.path < $1.master.path }
-            return ($0.copyIndex ?? 0) < ($1.copyIndex ?? 0)
-        }
+            if $0.path != $1.path { return $0.path < $1.path }
+            return ($0.item.copyIndex ?? 0) < ($1.item.copyIndex ?? 0)
+        }.map(\.item)
     }
 }
 

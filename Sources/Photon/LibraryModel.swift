@@ -201,8 +201,10 @@ final class LibraryModel {
     /// The folders the open photos are in (one for a folder; photos opened one by one or imported
     /// can come from several).
     var folders: [URL] {
-        var seen = Set<URL>()
-        return items.map { $0.master.deletingLastPathComponent().standardizedFileURL }.filter { seen.insert($0).inserted }
+        // the few distinct parents first, then standardized (standardizing every photo's path is slow)
+        var parents = Set<URL>(), seen = Set<URL>()
+        return items.map { $0.master.deletingLastPathComponent() }.filter { parents.insert($0).inserted }
+            .map(\.standardizedFileURL).filter { seen.insert($0).inserted }
     }
 
     /// What the window title shows: the folder, the photo, "Previous Import · 12 photos", "12 photos".
