@@ -258,3 +258,4 @@ extension PhotonDocument {
         return s
     }
 }
+            if let m = l.filterMask { mask(m.mask) }
