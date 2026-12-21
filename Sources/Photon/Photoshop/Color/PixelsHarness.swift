@@ -70,7 +70,7 @@ extension PSHarness {
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
         ctx.fill(CGRect(x: 20, y: 100 - 30 - 40, width: 40, height: 40))   // CG is y-up
-        guard let cg = ctx.makeImage(), let asset = try? pkg.addAsset(image: cg) else { return nil }
+        guard let cg = ctx.makeImage(), let asset = try? pkg.addAsset(image: cg, format: canvas.pixelFormat) else { return nil }
         let px = DocumentLayerOps.bitmapLayer(asset: asset, name: "Pixels", canvas: canvas)
         let model = DocumentModel(document: PhotonDocument(canvas: canvas, layers: [bg, px]), package: pkg, fileURL: nil)
         model.activeLayerID = px.id

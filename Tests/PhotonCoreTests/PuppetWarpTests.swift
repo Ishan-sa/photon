@@ -110,7 +110,7 @@ struct PuppetWarpTests {
         try pkg.ensureFolders()
         let r = DocumentRenderer(package: pkg)
         // a 100 × 100 photo: left half red, right half blue
-        let id = try pkg.addAsset(image: TestImages.cgImage(100, 100) { x, _ in x < 50 ? (255, 0, 0) : (0, 0, 255) })
+        let id = try pkg.addAsset(image: TestImages.cgImage(100, 100) { x, _ in x < 50 ? (255, 0, 0) : (0, 0, 255) }, format: .legacy)
         var l = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 100, pixelHeight: 100, transform: LayerTransform(x: 100, y: 100))))
         var doc = PhotonDocument(canvas: DocCanvas(width: 200, height: 200), layers: [l])
         var w = try #require(PuppetRender.newPuppet(for: l.id, in: doc, renderer: r))

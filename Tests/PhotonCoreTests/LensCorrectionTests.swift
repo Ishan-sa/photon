@@ -18,7 +18,7 @@ struct LensCorrectionTests {
 
     /// A 200×200 photo layer filling the canvas, one colour.
     func flat(_ c: (UInt8, UInt8, UInt8), _ filter: SmartFilter) throws -> PhotonDocument {
-        let id = try package.addAsset(image: TestImages.cgImage(200, 200) { _, _ in c })
+        let id = try package.addAsset(image: TestImages.cgImage(200, 200) { _, _ in c }, format: .legacy)
         var l = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 200, pixelHeight: 200, transform: LayerTransform(x: 100, y: 100))))
         l.filters = [filter]
         return PhotonDocument(canvas: DocCanvas(width: 200, height: 200), layers: [l])
@@ -101,7 +101,7 @@ struct LensCorrectionTests {
         // a white square on black: resizing red puts red without green beside the square's edge
         let id = try package.addAsset(image: TestImages.cgImage(200, 200) { x, y in
             (40..<160).contains(x) && (40..<160).contains(y) ? (255, 255, 255) : (0, 0, 0)
-        })
+        }, format: .legacy)
         var l = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 200, pixelHeight: 200, transform: LayerTransform(x: 100, y: 100))))
         l.filters = [SmartFilter(.lensCorrection, ["redcyan": -100])]
         let out = renderer.render(PhotonDocument(canvas: DocCanvas(width: 200, height: 200), layers: [l]), scale: 1)

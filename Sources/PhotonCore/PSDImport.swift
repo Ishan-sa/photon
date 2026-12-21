@@ -55,7 +55,7 @@ public enum PSDImport {
         let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
         let ppi = (props?[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72
         let canvas = DocCanvas(width: cg.width, height: cg.height, ppi: ppi)
-        let id = try package.addAsset(image: cg)
+        let id = try package.addAsset(image: cg, format: canvas.pixelFormat)
         var l = DocLayer(.paint(PaintContent(width: cg.width, height: cg.height, transform: .centred(in: canvas), bitmapAssetID: id)),
                          name: DocumentFactory.backgroundName)
         DocumentFactory.lockAsBackground(&l)
@@ -201,7 +201,7 @@ public enum PSDImport {
             if id.hasPrefix("photon-builtin-"), let b = BuiltInPattern(rawValue: String(id.dropFirst("photon-builtin-".count))) { return PatternFill(b) }
             if let hit = embeddedPatterns[id] { return hit }
             if let fp = filePatterns.first(where: { $0.id == id }) ?? filePatterns.first(where: { $0.name == name && id.isEmpty }),
-               let asset = try? package.addAsset(image: fp.image) {
+               let asset = try? package.addAsset(image: fp.image, format: .asGiven) {
                 let p = PatternFill(patternID: id.isEmpty ? "psd-" + fp.name : id, name: fp.name, assetID: asset)
                 embeddedPatterns[id] = p
                 return p
@@ -294,7 +294,7 @@ public enum PSDImport {
             guard !r.isEmpty, let cg = try image(rec) else {
                 return DocLayer(.paint(PaintContent(width: cw, height: ch, transform: .centred(in: canvas))), name: name)
             }
-            let id = try package.addAsset(image: cg)
+            let id = try package.addAsset(image: cg, format: canvas.pixelFormat)
             let t = LayerTransform(x: Double(r.left) + Double(r.width) / 2, y: Double(r.top) + Double(r.height) / 2)
             return DocLayer(.paint(PaintContent(width: r.width, height: r.height, transform: t, bitmapAssetID: id)), name: name)
         }
@@ -416,7 +416,7 @@ public enum PSDImport {
             let grey = file.colorMode == 1
             let r = planes[0], g = grey ? r : planes[min(1, planes.count - 1)], b = grey ? r : planes[min(2, planes.count - 1)]
             guard let cg = Self.rgba(file.width, file.height, r, g, b, nil, space: grey ? canvas.colorSpace.cgSpace : space) else { return nil }
-            let id = try package.addAsset(image: cg)
+            let id = try package.addAsset(image: cg, format: canvas.pixelFormat)
             var l = DocLayer(.paint(PaintContent(width: file.width, height: file.height, transform: .centred(in: canvas), bitmapAssetID: id)),
                              name: DocumentFactory.backgroundName)
             DocumentFactory.lockAsBackground(&l)

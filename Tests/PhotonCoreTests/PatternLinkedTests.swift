@@ -46,7 +46,7 @@ struct PatternLinkedTests {
             case (false, false): (255, 255, 255)
             }
         }
-        let asset = try package.addAsset(image: tile)
+        let asset = try package.addAsset(image: tile, format: .legacy)
         var p = PatternFill(patternID: "test-quadrants", name: "Quadrants", assetID: asset)
         p.scale = scale; p.angle = angle
         return p

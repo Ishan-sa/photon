@@ -137,13 +137,21 @@ public final class DocumentPackage: @unchecked Sendable {
         return id
     }
 
-    /// Embeds a bitmap as PNG (merge/stamp results, pastes); returns its asset id.
-    public func addAsset(image: CGImage) throws -> String {
+    /// Embeds a pixel layer's bitmap (merge/stamp results, pastes, strokes…) as PNG in the
+    /// document's profile at its bit depth (`DocumentPixels.storable`); returns its asset id.
+    /// Pass `doc.canvas.pixelFormat`.
+    public func addAsset(image: CGImage, format: DocPixelFormat) throws -> String {
         try ensureFolders()
+        guard let stored = DocumentPixels.storable(image, format) else {
+            throw DocumentError.unreadable(assetsDirectory, "can't convert the bitmap to \(format.space.label)/\(format.bits)")
+        }
         let id = "\(UUID().uuidString).png"
-        try Self.writePNG(image, to: assetURL(id))
+        try Self.writePNG(stored, to: assetURL(id))
         return id
     }
+
+    /// A stored bitmap (any depth, in its own profile).
+    public func bitmap(_ id: String) -> CGImage? { DocumentPixels.read(assetURL(id)) }
 
     /// Stores a frozen mask (grey, white = reveal); returns its id for `MaskShape.raster`.
     public func addMask(_ image: CGImage) throws -> String {

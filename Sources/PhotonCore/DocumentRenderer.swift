@@ -95,9 +95,15 @@ public final class DocumentRenderer: @unchecked Sendable {
         return (pass.probedMask, pass.probedVector)
     }
 
-    /// A rendered image as a CGImage in the document's colour space (export, preview.jpg, merges).
+    /// A rendered image as an 8-bit CGImage in the document's colour space (previews, thumbnails).
     public func cgImage(_ image: CIImage, colorSpace: DocColorSpace) -> CGImage? {
         DocumentRenderer.context.createCGImage(image, from: image.extent.integral, format: .RGBA8, colorSpace: colorSpace.cgSpace)
+    }
+
+    /// A rendered image as a pixel layer stores it: the document's profile at its bit depth
+    /// (merges, stamps, brush sources). Pass `doc.canvas.pixelFormat`.
+    public func cgImage(_ image: CIImage, format: DocPixelFormat) -> CGImage? {
+        DocumentPixels.cgImage(image, format)
     }
 
     /// Forget cached renders (after an asset changed on disk).
@@ -195,12 +201,12 @@ public final class DocumentRenderer: @unchecked Sendable {
         return out
     }
 
+    /// A pixel layer's stored bitmap (DocumentPixels.swift: any depth, in its own profile).
     func bitmap(_ assetID: String?) -> CGImage? {
         guard let assetID else { return nil }
         let key = assetID as NSString
         if let hit = cache.bitmaps.object(forKey: key) { return hit.image }
-        guard let src = CGImageSourceCreateWithURL(package.assetURL(assetID) as CFURL, nil),
-              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        guard let cg = package.bitmap(assetID) else { return nil }
         cache.bitmaps.setObject(.init(cg), forKey: key)
         return cg
     }
@@ -790,10 +796,11 @@ final class DocumentRenderPass {
         case .paint(let p):
             let size = CGSize(width: max(p.width, 1), height: max(p.height, 1))
             let w = max(1, Int((size.width * rb).rounded(.up))), h = max(1, Int((size.height * rb).rounded(.up)))
+            let wide = doc.canvas.pixelFormat.wide
             var hh = Hasher()
-            hh.combine("paint"); hh.combine(p.items); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h)
-            let img = drawn(hh.finalize(), cost: w * h * 4) {
-                LayerRaster.paint(p, w: w, h: h, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory,
+            hh.combine("paint"); hh.combine(p.items); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h); hh.combine(wide)
+            let img = drawn(hh.finalize(), cost: w * h * (wide ? 8 : 4)) {
+                LayerRaster.paint(p, w: w, h: h, wide: wide, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory,
                                   source: { [r] in r.bitmap($0) }) { [r] m in
                     let ext = CGRect(x: 0, y: 0, width: w, height: h)
                     let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)

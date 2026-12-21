@@ -23,7 +23,7 @@ struct LayerStyleRenderTests {
     }
 
     func square(_ rgb: (UInt8, UInt8, UInt8) = (0, 0, 0), size: Int = 10, at c: Double = 20) throws -> DocLayer {
-        let id = try package.addAsset(image: TestImages.cgImage(size, size) { _, _ in rgb })
+        let id = try package.addAsset(image: TestImages.cgImage(size, size) { _, _ in rgb }, format: .legacy)
         return DocLayer(.image(ImageContent(assetID: id, pixelWidth: size, pixelHeight: size, transform: LayerTransform(x: c, y: c))))
     }
 
@@ -368,7 +368,7 @@ struct LayerStyleRenderTests {
     // MARK: Blend If
 
     @Test func blendIfUnderlyingHidesTheLayerOverDarkPixels() throws {
-        let id = try package.addAsset(image: TestImages.cgImage(20, 10) { x, _ in x < 10 ? (50, 50, 50) : (200, 200, 200) })
+        let id = try package.addAsset(image: TestImages.cgImage(20, 10) { x, _ in x < 10 ? (50, 50, 50) : (200, 200, 200) }, format: .legacy)
         let bg = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 20, pixelHeight: 10, transform: LayerTransform(x: 10, y: 5))))
         var red = solid(1, 0, 0)
         var b = BlendIf(); b.gray.underlying = BlendIfRange(128, 128, 255, 255)

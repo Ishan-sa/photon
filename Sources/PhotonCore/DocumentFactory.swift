@@ -103,7 +103,7 @@ public enum DocumentFactory {
     /// (canvas px; nil = the canvas centre).
     public static func imageLayer(for image: CGImage, name: String, canvas: DocCanvas, into package: DocumentPackage,
                                   center: CGPoint? = nil) throws -> DocLayer {
-        let assetID = try package.addAsset(image: image)
+        let assetID = try package.addAsset(image: image, format: .asGiven)     // an image layer: its own file, as it is
         var t = LayerTransform.centred(in: canvas)
         if let center { t.x = Double(center.x); t.y = Double(center.y) }
         return DocLayer(.image(ImageContent(assetID: assetID, originalName: nil, settings: EditSettings(),

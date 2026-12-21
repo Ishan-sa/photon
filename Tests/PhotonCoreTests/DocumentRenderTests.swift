@@ -27,7 +27,7 @@ struct DocumentRenderTests {
 
     /// An image layer of a flat `w`×`h` picture, embedded in the package.
     func image(_ w: Int, _ h: Int, _ rgb: (UInt8, UInt8, UInt8), at t: LayerTransform) throws -> DocLayer {
-        let id = try package.addAsset(image: TestImages.cgImage(w, h) { _, _ in rgb })
+        let id = try package.addAsset(image: TestImages.cgImage(w, h) { _, _ in rgb }, format: .legacy)
         return DocLayer(.image(ImageContent(assetID: id, pixelWidth: w, pixelHeight: h, transform: t)))
     }
 
@@ -236,7 +236,7 @@ struct DocumentRenderTests {
 
     @Test func masksReadOwnPixelsOnImagesAndTheCompositeBelowOtherwise() throws {
         // left half black, right half white
-        let id = try package.addAsset(image: TestImages.cgImage(20, 20) { x, _ in x < 10 ? (0, 0, 0) : (255, 255, 255) })
+        let id = try package.addAsset(image: TestImages.cgImage(20, 20) { x, _ in x < 10 ? (0, 0, 0) : (255, 255, 255) }, format: .legacy)
         var img = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 20, pixelHeight: 20, transform: LayerTransform(x: 10, y: 10))))
         let bright = LayerMask(Mask(base: 0, items: [MaskItem(.add, .luminance(lo: 0.5, hi: 1, feather: 0))]))
         img.mask = bright
@@ -270,7 +270,7 @@ struct DocumentRenderTests {
 
     @Test func rotationAndFlip() throws {
         // a 20×10 image: left half red, right half blue; flipped horizontally the blue is on the left
-        let id = try package.addAsset(image: TestImages.cgImage(20, 10) { x, _ in x < 10 ? (255, 0, 0) : (0, 0, 255) })
+        let id = try package.addAsset(image: TestImages.cgImage(20, 10) { x, _ in x < 10 ? (255, 0, 0) : (0, 0, 255) }, format: .legacy)
         var l = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 20, pixelHeight: 10, transform: LayerTransform(x: 20, y: 20, scaleX: -1))))
         let flipped = renderer.render(doc(40, 40, [l]), scale: 1)
         #expect(near(px(flipped, 13, 20), (0, 0, 255, 255)) && near(px(flipped, 26, 20), (255, 0, 0, 255)))
@@ -352,7 +352,7 @@ struct DocumentRenderTests {
 
     @Test func cachedRendersMatchFreshOnes() throws {
         // an asymmetric picture, so a flipped cache would show
-        let id = try package.addAsset(image: TestImages.cgImage(30, 20) { x, y in (UInt8(x * 8), UInt8(y * 12), 40) })
+        let id = try package.addAsset(image: TestImages.cgImage(30, 20) { x, y in (UInt8(x * 8), UInt8(y * 12), 40) }, format: .legacy)
         let img = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 30, pixelHeight: 20, transform: LayerTransform(x: 15, y: 10))))
         var adj = DocLayer(.adjustment(.exposure(ExposureAdjust())))
         var d = doc(30, 20, [solid(1, 1, 1), img, solid(0, 0, 0), adj])

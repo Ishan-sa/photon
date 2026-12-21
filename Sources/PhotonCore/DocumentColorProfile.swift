@@ -143,10 +143,9 @@ public enum DocumentColorProfile {
         var retagged: [String: String] = [:]
         func retag(_ id: String) throws -> String {
             if let hit = retagged[id] { return hit }
-            guard let src = CGImageSourceCreateWithURL(package.assetURL(id) as CFURL, nil),
-                  let cg = CGImageSourceCreateImageAtIndex(src, 0, nil),
-                  let out = reinterpret(cg, from: old, as: profile) else { return id }
-            let new = try package.addAsset(image: out)
+            guard let cg = package.bitmap(id),
+                  let out = reinterpret(cg, from: old, as: profile, bits: doc.canvas.bitDepth) else { return id }
+            let new = try package.addAsset(image: out, format: DocPixelFormat(space: profile, bits: doc.canvas.bitDepth))
             retagged[id] = new
             return new
         }
@@ -197,12 +196,13 @@ public enum DocumentColorProfile {
         return RGB(clip(e[0]), clip(e[1]), clip(e[2]))
     }
 
-    /// A bitmap's numbers in `from`, tagged `to` (an 8-bit copy).
-    public static func reinterpret(_ cg: CGImage, from: DocColorSpace, as to: DocColorSpace) -> CGImage? {
-        let w = cg.width, h = cg.height
+    /// A bitmap's numbers in `from`, tagged `to` (an 8- or 16-bit copy).
+    public static func reinterpret(_ cg: CGImage, from: DocColorSpace, as to: DocColorSpace, bits: Int = 8) -> CGImage? {
+        let w = cg.width, h = cg.height, b = DocCanvas.validDepth(bits)
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue | (b == 16 ? CGBitmapInfo.byteOrder16Little.rawValue : 0)
         guard w > 0, h > 0,
-              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: from.cgSpace,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: b, bytesPerRow: 0, space: from.cgSpace,
+                                  bitmapInfo: info) else { return nil }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
         return ctx.makeImage()?.copy(colorSpace: to.cgSpace)
     }

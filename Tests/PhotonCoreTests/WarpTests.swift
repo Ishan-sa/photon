@@ -176,7 +176,7 @@ struct WarpTests {
 
     @Test func aWarpedSquareFillsItsPatchAndNothingElse() throws {
         let (pkg, r) = try renderSetup()
-        let id = try pkg.addAsset(image: TestImages.cgImage(100, 100) { _, _ in (255, 0, 0) })
+        let id = try pkg.addAsset(image: TestImages.cgImage(100, 100) { _, _ in (255, 0, 0) }, format: .legacy)
         let size = CGSize(width: 100, height: 100)
         // custom: the bottom-right corner pulled out, an inner point pushed
         let W = WarpPatch.identity.moving(point: 15, by: CGPoint(x: 0.5, y: 0.4)).moving(point: 5, by: CGPoint(x: -0.15, y: 0.1))
@@ -205,7 +205,7 @@ struct WarpTests {
 
     @Test func aLinkedMaskAndVectorMaskWarpWithTheLayer() throws {
         let (pkg, r) = try renderSetup()
-        let id = try pkg.addAsset(image: TestImages.cgImage(200, 100) { _, _ in (0, 0, 255) })
+        let id = try pkg.addAsset(image: TestImages.cgImage(200, 100) { _, _ in (0, 0, 255) }, format: .legacy)
         let size = CGSize(width: 200, height: 100)
         let t = LayerTransform(x: 200, y: 160, warp: LayerWarp(style: .arc, bend: 70))
         var l = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 200, pixelHeight: 100, transform: t)))
