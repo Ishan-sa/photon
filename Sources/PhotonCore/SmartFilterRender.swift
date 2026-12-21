@@ -31,13 +31,18 @@ extension DocumentRenderPass {
         h.combine("smart-filters")
         cache.hashContent(l, into: &h)
         h.combine(l.filters.filter(\.enabled)); h.combine(s); h.combine(doc.canvas.width); h.combine(doc.canvas.height)
-        h.combine(doc.canvas.ppi)
+        h.combine(doc.canvas.ppi); h.combine(doc.canvas.pixelFormat)
         let key = "\(h.finalize())" as NSString
         if let hit = cache.drawn.object(forKey: key) { return hit.image }
         var ctx = SmartFilterContext(scale: s, extent: canvas, bounds: filterBounds(l))
         if l.filters.contains(where: { $0.kind == .liquify || $0.kind == .puppetWarp || $0.lensProfile != nil }) { ctx.layerFrame = LiquifyRender.frame(of: l, in: doc, scale: s) }
         var img = c.placed
         for f in l.filters where f.enabled { img = SmartFilterEngine.apply(f, to: img, ctx) }
+        // no filter leaves a transparency or a colour past its ends (Reduce Noise rings below 0 at
+        // edges); ones that only move pixels leave them exactly as they were
+        if l.filters.contains(where: { $0.enabled && ($0.blend != .normal || ($0.kind != .liquify && $0.kind != .puppetWarp)) }) {
+            img = SmartFilterKernels.color("sfClampPremul", canvas, [img.cropped(to: canvas)]) ?? img
+        }
         SmartFilterEngine.countRun()
         let (m, cost) = DocumentRenderCache.materialize(img.cropped(to: canvas), context: DocumentRenderer.context)
         guard cost > 0 else { return img.cropped(to: canvas) }       // too big to keep (full-size export): lazy
@@ -86,6 +91,6 @@ extension DocumentRenderer {
         let out = pass.smartFiltered(l, c, below: pass.clear)
         let H = CGFloat(doc.canvas.height)
         let r = CGRect(x: rect.minX * scale, y: (H - rect.maxY) * scale, width: rect.width * scale, height: rect.height * scale).integral
-        return DocKernels.decode(out.placed.cropped(to: r))
+        return pass.decode(out.placed.cropped(to: r))
     }
 }

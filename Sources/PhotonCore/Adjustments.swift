@@ -389,7 +389,7 @@ extension Adjustment {
             let n = max(2, levels.rounded())
             return lut(LUT.rgb(master: { min((($0 * n).rounded(.down)) / (n - 1), 1) }))
         case .threshold(let level):
-            let t = level / 255
+            let t = (level - 0.5) / 255                        // halfway to the level below, so the level itself is white
             return luma(LUT.image { x in x >= t ? (1, 1, 1, 1) : (0, 0, 0, 1) })
         case .gradientMap(let p):
             return luma(LUT.image { x in
