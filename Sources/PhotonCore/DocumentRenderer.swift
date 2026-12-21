@@ -107,7 +107,15 @@ public final class DocumentRenderer: @unchecked Sendable {
     }
 
     /// Forget cached renders (after an asset changed on disk).
-    public func invalidate() { cache.removeAll() }
+    /// Nested smart objects' renderers go too (their caches hold their own developed photos).
+    public func invalidate() {
+        cache.removeAll()
+        nestedLock.lock()
+        let children = nested.values.map(\.renderer)
+        nested = [:]
+        nestedLock.unlock()
+        for c in children { c.invalidate() }
+    }
 
     public static let context = CIContext(options: [.cacheIntermediates: false])
 
