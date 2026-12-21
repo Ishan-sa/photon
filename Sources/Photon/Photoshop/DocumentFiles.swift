@@ -70,8 +70,9 @@ extension DocumentSession {
         } else if Self.isPSD(url) {
             openPSD(url)                         // PSD agent: Photoshop files become documents beside them
         } else if DocumentFactory.isPhoto(url) {
-            let settings = ((try? Sidecar.load(for: url)) ?? nil) ?? EditSettings()
-            makeDocument(fromPhoto: url, settings: settings)
+            do { makeDocument(fromPhoto: url, settings: try Sidecar.load(for: url) ?? EditSettings()) } catch {
+                alert = error.localizedDescription          // its edits can't be read: not opened as if it had none
+            }
         } else {
             alert = "Photon can't open “\(url.lastPathComponent)” in Compose. Choose a Photon document or a photo."
         }
@@ -325,7 +326,7 @@ extension DocumentSession {
         for f in files {
             do {
                 // a photo (or a filmstrip virtual copy) comes with its Photon edits, if it has any
-                let settings = (try? Sidecar.load(for: f)) ?? nil
+                let settings = try Sidecar.load(for: f)
                 var l = try DocumentFactory.imageLayer(for: VirtualCopy.master(of: f), canvas: doc.document.canvas, into: doc.package,
                                                        settings: settings)
                 if let point { l.content.transform?.x = Double(point.x); l.content.transform?.y = Double(point.y) }

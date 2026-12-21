@@ -46,8 +46,8 @@ public enum LibraryMetadataXMP {
         let keywords = subjects(meta)
         guard rating != nil || label != nil || !keywords.isEmpty else { return nil }
         var m = LibraryMetadata(label: ColorLabel(xmp: label), keywords: keywords)
-        if let r = rating.flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }) {
-            if r < 0 { m.flag = .reject } else { m.rating = Int(r.rounded()) }
+        if let r = rating.flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }), r.isFinite {       // "nan" and "inf" parse too
+            if r < 0 { m.flag = .reject } else { m.rating = Int(min(r, 5).rounded()) }
         }
         return m
     }

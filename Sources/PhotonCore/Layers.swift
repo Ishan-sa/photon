@@ -450,7 +450,10 @@ struct LossyArray<T: Decodable>: Decodable {
     init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()
         while !c.isAtEnd {
-            if let v = try? c.decode(T.self) { values.append(v) } else { _ = try? c.decode(Skip.self) }
+            if let v = try? c.decode(T.self) { values.append(v) } else {
+                _ = try? c.decode(Skip.self)
+                (decoder.userInfo[DecodeLosses.key] as? DecodeLosses)?.n += 1       // told, so the file is kept before it's replaced
+            }
         }
     }
 }

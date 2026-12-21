@@ -100,7 +100,7 @@ public enum LinkedAssets {
         let u = url(i, package: package)
         guard FileManager.default.fileExists(atPath: u.path) else { return nil }
         var out = i
-        if i.linkedPath != nil, !isDocument(u), let s = (try? Sidecar.load(for: u)) ?? nil { out.settings = s }
+        if i.linkedPath != nil, !isDocument(u), let s = Sidecar.peek(for: u) { out.settings = s }
         guard let (w, h) = try? contentSize(u, settings: out.settings) else { return nil }
         out.pixelWidth = w; out.pixelHeight = h
         out.linkedModified = modified(u)
@@ -129,7 +129,7 @@ public enum LinkedAssets {
         let file = file.standardizedFileURL
         let doc = isDocument(file)
         guard doc || DocumentFactory.isPhoto(file) else { throw DocumentError.unreadable(file, "it isn't a photo or a Photon document") }
-        let settings = doc ? EditSettings() : (((try? Sidecar.load(for: file)) ?? nil) ?? EditSettings())
+        let settings = doc ? EditSettings() : (try Sidecar.load(for: file) ?? EditSettings())
         let (w, h) = try contentSize(file, settings: settings)
         var t = LayerTransform.centred(in: canvas)
         let k = DocumentFactory.fitScale(CGSize(width: w, height: h), in: canvas)
@@ -160,7 +160,7 @@ public enum LinkedAssets {
         i.assetID = file.path
         i.originalName = file.lastPathComponent
         i.linkedModified = nil
-        if !isDocument(file) { i.settings = ((try? Sidecar.load(for: file)) ?? nil) ?? i.settings }
+        if !isDocument(file) { i.settings = try Sidecar.load(for: file) ?? i.settings }
         let (w, h) = try contentSize(file, settings: i.settings)
         i.pixelWidth = w; i.pixelHeight = h
         i.linkedModified = modified(file)

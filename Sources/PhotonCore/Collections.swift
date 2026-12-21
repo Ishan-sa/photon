@@ -484,7 +484,7 @@ public enum SmartCatalog {
         }
         if needs.contains(.develop), stamp != nil {
             if let d = cache?.develop(it, stamp: stamp) { f.hasAdjustments = d.0; f.cropped = d.1; f.monochrome = d.2 } else {
-                if let s = try? Sidecar.load(for: it.id) { f.setDevelop(s) }
+                if let s = Sidecar.peek(for: it.id) { f.setDevelop(s) }
                 cache?.setDevelop((f.hasAdjustments, f.cropped, f.monochrome), it, stamp: stamp)
             }
         }

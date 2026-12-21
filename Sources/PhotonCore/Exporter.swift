@@ -16,6 +16,10 @@ public struct ExportResult: Sendable, Identifiable {
     /// True when a size cap made the photo smaller than asked.
     public var shrunk = false
     public var error: String?
+
+    /// A photo that couldn't be exported, and why.
+    public init(name: String, error: String) { self.name = name; self.error = error }
+    init(name: String) { self.name = name }
 }
 
 public final class Exporter: @unchecked Sendable {

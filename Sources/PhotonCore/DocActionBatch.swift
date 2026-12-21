@@ -95,7 +95,7 @@ public enum DocActionBatch {
             if isDoc {
                 doc = try package.read()
             } else {
-                let settings = (try? Sidecar.load(for: url)) ?? nil
+                let settings = try Sidecar.load(for: url)
                 doc = try DocumentFactory.fromPhoto(url, settings: settings ?? EditSettings(), into: package)
             }
             var ctx = DocActionContext(doc: doc, package: package, exportFolder: o.folder, exportName: base)
