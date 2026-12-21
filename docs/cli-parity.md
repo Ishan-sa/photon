@@ -70,7 +70,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Rasterize · Rasterize Layer · Rasterize Layer Style · Rasterize Vector Mask · Rasterize Type Layer · `type.rasterize` | `photon_doc_rasterize` | |
 | Blending Options… · Clear Layer Style · Copy Layer Style · Paste Layer Style · Create Layers · Global Light… · Hide All Effects · Show All Effects · Reset to Default | `photon_doc_style` | Copy and Paste are `copy-to`; the eyes are `enabled` |
 | New Style… · Rename Style… · Delete Style · New · Delete Gradient · Rename Pattern… · Delete Pattern · Delete Shape | `photon_doc_library` | |
-| Convert to Smart Object | `photon_doc_smart_object` | |
+| Convert to Smart Object · Convert for Smart Filters · Convert for Smart Filters (Already a Smart Object) | `photon_doc_smart_object` | `doc filter` takes pixel, text and shape layers without it |
 | Embed Linked | `photon_doc_embed` | |
 | Relink to File… | `photon_doc_relink` | |
 | Convert to Linked… · Update Modified Content · Edit Contents | `photon_doc_linked` | Edit Contents: a nested document's `contents` opens with the same tools |
@@ -143,7 +143,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `select.deselect` · `select.reselect` · Clear Selection | — | There's no current selection to drop: each command names its own |
 | `layer.selectAll` · `layer.selectNext` · `layer.selectPrevious` · `layer.addNext` · `layer.addPrevious` · `layer.selectTop` · `layer.selectBottom` · `mask.target` · `mask.targetComposite` · `path.freeTransform` | — | What's highlighted in the panel: each command names its layer |
 | `tool:magneticLasso` | — | Follows a hand-drawn line; `quick:`, `object:` and `polygon:` select the same things |
-| `filter.vanishingPoint` · Convert for Smart Filters | — | Not in the app either: the items are there for Photoshop's menu, off |
+| `filter.vanishingPoint` | — | Not in the app either: the item is there for Photoshop's menu, off |
 | `crop.reset` | — | Drops a crop box being drawn |
 | `edit.preferences` · `edit.keyboardShortcuts` · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · `view.lockGuides` · Reset View Rotation · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
 | `view.proofColors` · `view.gamutWarning` | — | Compose's proof is on screen only; for a photo, `render_preview` and `histogram` take `proof` |
@@ -167,7 +167,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Group into Stack · Unstack · Collapse / Expand Stack | `photon_stack` | |
 | Add to Quick Collection · Remove from Quick Collection | `photon_quick_collection` | |
 | Save Quick Collection… · Clear Quick Collection · Show Quick Collection | `photon_quick_collection_all` | |
-| Create Collection… · Create Collection Set… · New Collection… · New Collection Set… · Rename · Duplicate Collection · Delete · Add to Target Collection “ · Remove from Target Collection “ · Set Quick Collection as Target · Show Photos in Collection | `photon_collection` | |
+| Create Collection… · Create Collection Set… · New Collection… · New Collection Set… · Rename · Duplicate Collection · Delete · Add to Target Collection “ · Remove from Target Collection “ · Remove from Collection · Set Quick Collection as Target · Show Photos in Collection | `photon_collection` | |
 | Create Smart Collection… · New Smart Collection… · Edit Smart Collection… · Export Smart Collection Settings… · Import Smart Collection Settings… | `photon_smart_collection` | |
 | Ascending · Descending | `photon_sort` | |
 | Create Virtual Copy | `create_copy` | `list_copies`, `remove_copy` |
