@@ -2,8 +2,8 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
-// Owner: track 3. Edit ▸ Puppet Warp, on the canvas as in Photoshop: a mesh over the active
-// layer's content; click to add a pin, drag pins to move them (⇧-click selects several), ⌥-click
+// Owner: track 3. Edit ▸ Puppet Warp, on the canvas as in Photoshop: a mesh built from the active
+// layer's opaque outline (holes kept); click to add a pin, drag pins to move them (⇧-click selects several), ⌥-click
 // a pin to delete it, ⌥-drag near a pin to turn it (its Rotate becomes Fixed), Delete removes the
 // selected pins, H hides the mesh. The options bar has Mode, Density, Expansion, Show Mesh, Pin
 // Depth, Rotate (Auto / Fixed and its angle), Remove All Pins, Cancel and Commit; Return commits,
@@ -392,7 +392,7 @@ struct PuppetWarpOptionsView: View {
                 }
                 .labelsHidden().fixedSize()
                 PSNumberField(title: "Expansion", value: Binding(get: { s.warp.expansion }, set: { v in PuppetWarpWorkspace.change(doc) { $0.warp.expansion = min(max(v, -100), 500) } }),
-                              range: -100...500, unit: "px", help: "How far the mesh reaches past the layer's edges")
+                              range: -100...500, unit: "px", help: "How far the mesh reaches past the content's outline (negative pulls it in)")
                 Toggle("Show Mesh", isOn: Binding(get: { s.showMesh }, set: { s.showMesh = $0 })).toggleStyle(.checkbox)
                 Divider().frame(height: 16)
                 Text("Pin Depth:").foregroundStyle(.secondary)

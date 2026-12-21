@@ -15,14 +15,14 @@ enum DocPuppetWarpTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_puppet_warp", command: "doc puppet-warp",
              summary: """
-             Edit ▸ Puppet Warp: a mesh over the layer's content (its opaque pixels, grown by expansion px, default 2) is deformed as-rigid-as-possible so the pins land where they're dragged. pins: a JSON list of {"at": [x, y], "to": [x, y], "depth": n, "angle": degrees} (document px, top-left origin; "to" defaults to "at": a pin that holds its spot; depth: Pin Depth, higher draws on top where parts overlap; angle: Rotate Fixed, the mesh around the pin turns to it, omit for Auto), or the short form "x,y>x2,y2; x,y" (> moves a pin). mode rigid, normal (default) or distort (how stretchy the mesh is); density fewer, normal (default) or more points. On a smart object (and text and shape layers) it is a smart filter (filter=n edits the layer's n-th filter instead of adding one); on a pixel layer the pixels change, as in Photoshop. No pins: lists the layer's Puppet Warp filters.
+             Edit ▸ Puppet Warp: a triangle mesh built from the layer's opaque outline as Photoshop's is (grown by expansion px, default 2, negative pulls it in; holes stay open, separate pieces stay separate) is deformed as-rigid-as-possible so the pins land where they're dragged. pins: a JSON list of {"at": [x, y], "to": [x, y], "depth": n, "angle": degrees} (document px, top-left origin; "to" defaults to "at": a pin that holds its spot; depth: Pin Depth, higher draws on top where parts overlap; angle: Rotate Fixed, the mesh around the pin turns to it, omit for Auto), or the short form "x,y>x2,y2; x,y" (> moves a pin). mode rigid, normal (default) or distort (how stretchy the mesh is); density fewer, normal (default) or more points (Photoshop's Fewer Points / Normal / More Points: the mesh's point spacing). The result's "mesh" gives its triangles, vertices, outlines, holes and pieces. On a smart object (and text and shape layers) it is a smart filter (filter=n edits the layer's n-th filter instead of adding one); on a pixel layer the pixels change, as in Photoshop. No pins: lists the layer's Puppet Warp filters.
              """,
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
                 "pins": prop(["array", "string"], "Pins: JSON objects {at, to, depth, angle}, or \"x,y>x2,y2; x,y\".", ["items": ["type": "object"]]),
                 "mode": prop("string", "rigid, normal or distort.", ["enum": ["rigid", "normal", "distort"]]),
-                "density": prop("string", "fewer, normal or more.", ["enum": ["fewer", "normal", "more"]]),
-                "expansion": prop("number", "How far the mesh reaches past the content's edge, px (default 2)."),
+                "density": prop("string", "Density: fewer (Fewer Points), normal or more (More Points).", ["enum": ["fewer", "normal", "more"]]),
+                "expansion": prop("number", "Expansion: how far the mesh's outline reaches past the content's edge, px (default 2; -100…500, negative pulls it in)."),
                 "filter": prop("integer", "Edit this smart filter (its number in the layer's stack, 1 = first applied) instead of adding one."),
              ], required: ["doc", "layer"], positionals: ["doc", "layer", "pins"], aliases: [:], run: run),
     ]
@@ -82,8 +82,13 @@ enum DocPuppetWarpTools {
 
     static func describe(_ w: PuppetWarp, rect: CGRect) -> JSON {
         func r(_ v: CGFloat) -> JSON { .number((Double(v) * 100).rounded() / 100) }
+        let m = w.mesh
         return ["mode": .string(w.mode.rawValue), "density": .string(w.density.rawValue), "expansion": .number(w.expansion),
-                "summary": .string(w.summary), "triangles": .number(Double(w.mesh.triangles.count)),
+                "summary": .string(w.summary),
+                "mesh": ["triangles": .number(Double(m.triangles.count)), "vertices": .number(Double(m.vertices.count)),
+                         "outlines": .number(Double(m.outlines.count)), "holes": .number(Double(m.holes)), "pieces": .number(Double(m.pieces)),
+                         "spacing": .number((m.spacing * 100).rounded() / 100)],
+                "triangles": .number(Double(m.triangles.count)),
                 "pins": .array(w.pins.map { p in
                     let a = PuppetRender.toDocument(p.rest, w, rect: rect), t = PuppetRender.toDocument(p.at, w, rect: rect)
                     var o: [String: JSON] = ["at": [r(a.x), r(a.y)], "to": [r(t.x), r(t.y)], "depth": .number(Double(p.depth))]
