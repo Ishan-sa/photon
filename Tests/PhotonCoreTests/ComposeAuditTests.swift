@@ -420,4 +420,32 @@ struct ComposeAuditTests {
             #expect(x == d)
         }
     }
+
+    /// A linked mask belongs to its layer, however far the layer runs past the canvas. (It was
+    /// stretched over the part of the layer on the canvas, so it slid as the layer was moved out.)
+    @Test(arguments: ["pixels", "photo", "type", "shape", "distorted", "warped"])
+    func linkedMasksStayOnLayersPastTheCanvas(_ kind: String) throws {
+        var l: DocLayer
+        switch kind {
+        case "photo": l = try zoo.photo()
+        case "type", "shape": l = try #require(try zoo.kinds().first { $0.name == kind }.flatMap { $0.doc.layer($0.layer) })
+        default: l = try zoo.pixels()
+        }
+        l.content.transform = LayerTransform(x: 36, y: 24, scaleX: 2.2, scaleY: 2.2)
+        if kind == "distorted" { l.content.transform?.distortion = [4, 0, 0, 5, 0, -3, 2, 0] }
+        if kind == "warped" { l.content.transform?.warp = LayerWarp(style: .flag, bend: 30) }
+        for shape in [MaskShape.path(.rectangle(CGRect(x: 0.3, y: 0.3, width: 0.5, height: 0.4))), .stroke(ComposeZoo.dab([(0.3, 0.3), (0.7, 0.6)], 0.2)),
+                      .raster(id: try zoo.rasterMask(36, 24))] {
+            l.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, shape)]), linked: true)
+            var d = PhotonDocument(canvas: zoo.canvas, layers: [l])
+            d.update(l.id) { $0.content.transform?.x = 6; $0.content.transform?.y = 40 }
+            // the same document with room all round, cut back to the canvas
+            let big = DocumentOps.resizeCanvas(d, width: 372, height: 348, anchor: .center)
+            let wide = px(big), W = 372
+            var cut: [Float] = []
+            for y in 150..<198 { cut += wide[((y * W + 150) * 4)..<((y * W + 222) * 4)] }
+            #expect(!ZooPixels.isBlank(cut), "nothing to compare")
+            #expect(ZooPixels.mean(px(d), cut) < 0.6, "\(shape): \(ZooPixels.mean(px(d), cut))")
+        }
+    }
 }

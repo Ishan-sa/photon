@@ -725,8 +725,10 @@ final class DocumentRenderPass {
             if let w = warp {
                 return DocPatchWarp.pull(img, mesh: w.patch, destToUV: w.uvToRaster.inverted(), contentToSource: w.P, extent: box)
             }
-            guard let P = projective else { return img.transformed(by: toCanvas.inverted()).cropped(to: box) }
-            return DocWarp.apply(img, P.inverse(), extent: box)
+            // all of `box`, however little of it is on the canvas: a mask is fitted to this image's extent
+            let whole = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: box)
+            let seen = projective.map { DocWarp.apply(img, $0.inverse(), extent: box) } ?? img.transformed(by: toCanvas.inverted())
+            return seen.composited(over: whole).cropped(to: box)
         }
 
         /// Covers only part of the canvas in a non-affine way (a mask there is black elsewhere).
