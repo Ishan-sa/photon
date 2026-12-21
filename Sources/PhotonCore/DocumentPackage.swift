@@ -119,8 +119,11 @@ public final class DocumentPackage: @unchecked Sendable {
     // MARK: Assets
 
     /// An absolute path (a linked smart object's file, see LinkedAssets.swift) is returned as it is.
-    public func assetURL(_ id: String) -> URL { id.hasPrefix("/") ? URL(fileURLWithPath: id) : assetsDirectory.appendingPathComponent(id) }
-    public func maskURL(_ id: String) -> URL { masksDirectory.appendingPathComponent(id) }
+    /// Any other name is a file straight inside `assets/`, whatever the document says.
+    public func assetURL(_ id: String) -> URL {
+        id.hasPrefix("/") ? URL(fileURLWithPath: id) : assetsDirectory.appendingPathComponent(SafeFiles.plainName(id))
+    }
+    public func maskURL(_ id: String) -> URL { masksDirectory.appendingPathComponent(SafeFiles.plainName(id)) }
 
     /// Copies a file in; returns its asset id ("<uuid>.<ext>").
     public func addAsset(copying url: URL) throws -> String {

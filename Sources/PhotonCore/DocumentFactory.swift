@@ -155,6 +155,16 @@ public enum DocumentFactory {
         return url
     }
 
+    /// Makes that package's folder and returns it, so two documents made at once (poster.psd and
+    /// poster.jpg opened together) never get the same one.
+    public static func makeDocumentFolder(besides photo: URL) throws -> URL {
+        while true {
+            let url = documentURL(besides: photo)
+            if mkdir(url.path, 0o755) == 0 { return url }
+            guard errno == EEXIST else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: url.path]) }
+        }
+    }
+
     // MARK: Helpers
 
     /// Scale that fits `size` inside the canvas without enlarging it.
@@ -200,7 +210,7 @@ public enum DocumentFactory {
         let folder = FillStore.folder(for: VirtualCopy.master(of: photo))
         let fm = FileManager.default
         for name in Set(names) {
-            let from = folder.appendingPathComponent(name), to = package.assetURL(name)
+            let from = folder.appendingPathComponent(SafeFiles.plainName(name)), to = package.assetURL(name)
             guard fm.fileExists(atPath: from.path), !fm.fileExists(atPath: to.path) else { continue }
             try fm.createDirectory(at: package.assetsDirectory, withIntermediateDirectories: true)
             try fm.copyItem(at: from, to: to)
