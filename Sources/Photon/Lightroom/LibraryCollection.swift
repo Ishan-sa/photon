@@ -84,9 +84,10 @@ struct LibraryCollection: NSViewRepresentable {
         if layout.itemSize != itemSize || layout.spacing != spacing || layout.inset != inset {
             layout.itemSize = itemSize; layout.spacing = spacing; layout.inset = inset
             layout.invalidateLayout()
-            redraw = true
         }
-        if c.cellStyle != cellStyle { c.cellStyle = cellStyle; redraw = true }
+        // a new size or style: the cells are drawn again as the collection view lays them out at it
+        // (LibraryCollectionView.layout), only those still showing, each once
+        if c.cellStyle != cellStyle { c.cellStyle = cellStyle; cv.needsLayout = true }
         if c.token != token {
             c.token = token
             let new = entries()
@@ -131,7 +132,15 @@ struct LibraryCollection: NSViewRepresentable {
         /// Each entry's index among the photos shown (`visibleItems`); nil for a document.
         private var photoIndex: [Int?] = []
         private var photoCount = 0
-        private var indexOfID: [URL: Int] = [:]
+        /// Each entry's place by id, worked out when first asked for after a change (scrolling to
+        /// the current photo, the drag harness): 5,000 URLs to hash on every sort otherwise.
+        private var indexOfID: [URL: Int] {
+            if let m = indexMemo { return m }
+            let m = Dictionary(entries.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+            indexMemo = m
+            return m
+        }
+        private var indexMemo: [URL: Int]?
         private var bar: NSView?
         private var spot: LibraryDropSpot?
 
@@ -143,7 +152,7 @@ struct LibraryCollection: NSViewRepresentable {
                 return nil
             }
             photoCount = n
-            indexOfID = Dictionary(e.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+            indexMemo = nil
         }
 
         // MARK: Cells
@@ -156,19 +165,36 @@ struct LibraryCollection: NSViewRepresentable {
             return item
         }
 
+        /// Gives the cell its entry. A cell already showing that entry at that place and style keeps
+        /// its SwiftUI view as it is (it updates itself from the model); otherwise the view gets the
+        /// new values in place (a reused cell for another photo, a new size), which is much cheaper
+        /// for SwiftUI than a new view.
         private func configure(_ item: LibraryCellItem, at i: Int) {
             guard i < entries.count, let cell else { return }
             let entry = entries[i]
+            if case .photo(let p) = entry { model?.noteThumbnailShown(p) }      // drawn thumbnails are capped (LibraryModel)
+            let shown = LibraryCellItem.Shown(entry: entry, index: i, style: cellStyle)
+            guard item.shown != shown else { return }
+            item.shown = shown
+            LibraryCellHost.perf.configured += 1
             item.host.rootView = cell(entry, i)
             item.host.menuProvider = { [weak self] in self?.menu(for: entry) }
-            if case .photo(let p) = entry { model?.noteThumbnailShown(p) }      // drawn thumbnails are capped (LibraryModel)
         }
 
-        /// The cells on screen, drawn again from the entries and the cell builder.
+        /// The cells on screen, drawn again where what they show changed.
         func redrawVisible() {
             guard let cv = collectionView else { return }
             for ip in cv.indexPathsForVisibleItems() {
                 if let item = cv.item(at: ip) as? LibraryCellItem { configure(item, at: ip.item) }
+            }
+        }
+
+        /// After the collection view laid out its cells: those it kept (it only asks for new ones)
+        /// still drawn at the old size or style are drawn again.
+        func didLayout() {
+            guard let cv = collectionView else { return }
+            for ip in cv.indexPathsForVisibleItems() {
+                if let item = cv.item(at: ip) as? LibraryCellItem, item.shown?.style != cellStyle { configure(item, at: ip.item) }
             }
         }
 
@@ -317,6 +343,11 @@ final class LibraryCollectionView: NSCollectionView {
 
     override var acceptsFirstResponder: Bool { false }
 
+    override func layout() {
+        super.layout()
+        coordinator?.didLayout()
+    }
+
     /// As long as the cells need along the strip: NSCollectionView sizes itself to a custom layout
     /// only downwards.
     override func setFrameSize(_ newSize: NSSize) {
@@ -339,8 +370,17 @@ final class LibraryCellItem: NSCollectionViewItem {
     static let id = NSUserInterfaceItemIdentifier("photon.library.cell")
     var host: LibraryCellHost { view as! LibraryCellHost }
 
+    /// What the cell's view was made for: its entry, its place in the list and the cells' style.
+    struct Shown: Equatable {
+        var entry: FilmstripEntry
+        var index: Int
+        var style: Int
+    }
+    var shown: Shown?
+
     override func loadView() {
         let h = LibraryCellHost(rootView: AnyView(EmptyView()))
+        LibraryCellHost.perf.made += 1
         h.sizingOptions = []                 // the layout sizes it; no constraints to work out
         view = h
     }
@@ -349,6 +389,17 @@ final class LibraryCellItem: NSCollectionViewItem {
 final class LibraryCellHost: NSHostingView<AnyView> {
     /// The right-click menu (a photo's: Lightroom's photo menu); nil leaves it to the SwiftUI view.
     var menuProvider: (() -> NSMenu?)?
+
+    /// The perf harness's counts: cells made, laid out, and the time their layout took (ms).
+    @MainActor static var perf = (made: 0, layouts: 0, layoutMs: 0.0, configured: 0)
+
+    override func layout() {
+        guard FrameClock.enabled else { super.layout(); return }
+        let t = CACurrentMediaTime()
+        super.layout()
+        Self.perf.layouts += 1
+        Self.perf.layoutMs += (CACurrentMediaTime() - t) * 1000
+    }
 
     required init(rootView: AnyView) { super.init(rootView: rootView) }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
