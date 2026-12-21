@@ -57,11 +57,13 @@ final class DocumentRenderCache: @unchecked Sendable {
         let ext = img.extent.integral
         let w = Int(ext.width), h = Int(ext.height)
         guard w > 0, h > 0, w * h <= maxMaterializedPixels, !ext.isInfinite else { return (img, 0) }
-        var data = Data(count: w * h * 8)
-        data.withUnsafeMutableBytes { p in
-            context.render(img, toBitmap: p.baseAddress!, rowBytes: w * 8, bounds: ext, format: .RGBAh, colorSpace: nil)
-        }
-        let out = CIImage(bitmapData: data, bytesPerRow: w * 8, size: ext.size, format: .RGBAh, colorSpace: nil)
+        // in its own mapping, unmapped when the cache lets it go (a freed malloc block this big
+        // stays in the process: closing a document didn't give its rasters back)
+        let buf = MappedBytes()
+        buf.resize(to: w * h * 8)
+        guard let base = buf.base else { return (img, 0) }
+        context.render(img, toBitmap: base, rowBytes: w * 8, bounds: ext, format: .RGBAh, colorSpace: nil)
+        let out = CIImage(bitmapData: buf.data(), bytesPerRow: w * 8, size: ext.size, format: .RGBAh, colorSpace: nil)
             .transformed(by: CGAffineTransform(translationX: ext.minX, y: ext.minY))
         return (out, w * h * 8)
     }
