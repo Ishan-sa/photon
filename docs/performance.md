@@ -38,7 +38,8 @@ in `Sources/Photon/PerfHarness.swift` and `PerfCompose.swift`:
 | `--perf-layers20 WxH` | builds the 20-layer document above, step by step |
 | `--perf-zoom` | zoom 25%…200% (until the canvas is up to date) and 60 pan steps at 100% |
 | `--perf-save <dir>` | Save As `.photon`, PSD export, close, reopen |
-| `--perf-close`, `--perf-idle ms` | close every document; memory once things settle |
+| `--perf-close`, `--perf-idle ms` | close every document; memory once things settle (second by second, with malloc's own count and the dirty memory per VM tag) |
+| `--perf-relief-steps` | during `--perf-idle`: the footprint after emptying each Core Image cache and after malloc's pressure relief |
 | `--perf-out file.json` | everything as JSON as well |
 
 Each phase reports its wall time, **the longest main-thread stall** during it (a background thread
@@ -126,6 +127,28 @@ These were within budget; nothing changed here.
 | Close, reopen: until the canvas shows it | 2.68 s (stall 1.95 s) | 1.23 s (stall 0.12 s) |
 | Footprint once every document is closed | 3.9 GB | 1.37 GB |
 
+### Compose, second round: Stamp Visible, Save, memory after a PSD export
+
+Measured on 21 December 2026 against `master` at 68e133b ("before"), same machine and data,
+release builds, before and after runs interleaved (three or four of each; other agents were
+building, load average 5–7). Ranges are over the runs.
+
+| | Before | After |
+|---|---|---|
+| 20 layers: building it (every step, main thread) | 5.7–11.6 s | 2.0–2.5 s |
+| — Stamp Visible, the slowest of the three | 2.06–3.92 s | 0.87–1.21 s (the first: 0.23–0.40 s) |
+| — footprint once built | 774–939 MB | 914–942 MB |
+| 20 layers: Save (`.photon`), main thread | 0.83–2.35 s | 7–14 ms |
+| — its preview in the package, written in the background | (inside the save) | 0.45–0.54 s after ⌘S |
+| 20 layers: PSD export | 19.0–21.8 s, +1.12–1.50 GB, peak 3.8 GB | 13.1–16.8 s, −0.20…+0.28 GB, peak 3.6–4.3 GB |
+| 20 layers: footprint once every document is closed | 1.38–1.43 GB | 0.50–0.68 GB |
+| 100 MP: PSD export (1.09 GB file) | 3.6–4.3 s, +2.40–2.42 GB, peak 2.97 GB | 3.7–4.7 s, −0.04…+0.5 GB, peak 2.62–2.80 GB |
+| 100 MP: footprint after the export, document still open | 2.96–2.97 GB | 1.0–1.16 GB |
+| 100 MP: footprint once every document is closed | 1.76–2.21 GB | 0.24–0.39 GB |
+
+Before, the 100 MP figure after closing came down by itself only sometimes: to 0.21 GB after 25 s
+in one run, not at all in 25 s in another (see 13 below).
+
 ## What was fixed
 
 Each fix keeps what the app does and how images look; only when and where the work happens
@@ -181,6 +204,40 @@ changed.
     active (Layer ▸ Rasterize's items, for one) keep the closed `DocumentModel` alive until they're
     built again, and with it its renderer's caches: gigabytes for a 100 MP document. Its renders
     are now dropped when it closes. 20-layer document: 3.9 GB → 1.37 GB once closed.
+11. **Writing a 16-bit layer** (`PhotonCore/PNGWriter.swift`, `DocumentPackage.writePNG`). Stamp
+    Visible, merges, pastes and strokes store their bitmap as a 16-bit PNG; ImageIO filtered every
+    row adaptively and deflated the whole image on one thread: 1.5–3.5 s for 24 MP. The new
+    writer splits the rows into bands, filters them with Up and deflates the bands at once at zlib
+    level 2, each band ending on a byte boundary so they join into one zlib stream (as pigz does).
+    6000 × 4000 × 16 bits: 1.5–3.5 s → 0.1–0.4 s, files the same size or smaller. It stays PNG,
+    so old documents, PSD export and anything reading the assets are untouched: the file decodes
+    to exactly the numbers ImageIO's does (straight alpha computed with vImage, as ImageIO does),
+    with the same ICC profile (ImageIO rewrites Adobe RGB's; this one keeps the colour space's
+    own, which reads back as Adobe RGB by name). Other layouts (grey masks, BGRA, floats) still go
+    to ImageIO. Also, `DocumentPixels.cgImage` now renders into its own memory instead of
+    returning `createCGImage`'s image, which rendered again into a new 200 MB copy each time its
+    bytes were read and, for opaque images, went through half floats (up to 32/65535 off; now
+    within 1). Tests: `PNGWriterTests` (8/16 bits, four profiles, three alpha layouts, both byte
+    orders, tiny and tall images, against ImageIO's own PNG of the same bitmap).
+12. **Save** (`PhotonCore/PackagePreviews.swift`, `DocumentSession.save`/`saveAs`). The package's
+    `preview.jpg` was rendered inside ⌘S on the main thread (0.8–2.4 s for the 20-layer document).
+    Now the save writes `document.json`, deletes the old preview at once and renders the new one
+    in the background; a newer save's preview wins over an older one still rendering, and Quit
+    waits for the ones in flight (`applicationShouldTerminate`). So the preview on disk is always
+    the saved state's or missing (the filmstrip keeps showing the old thumbnail until the new one
+    lands), never an older state's, even when Photon quits right after ⌘S. Edit in Compose's
+    first preview goes through the same queue and never overwrites a save's. Tests:
+    `PackagePreviewsTests`.
+13. **Memory after a PSD export** (`PhotonCore/MappedBytes.swift`, `PSDExport`, `PSDFormat`).
+    Found with `--perf-idle` and `--perf-relief-steps`: after closing, 1.9 GB of the 2.1 GB was
+    dirty "Malloc Large" memory that malloc itself counted as free (it held 0.3 GB), and neither
+    emptying Core Image's caches nor `malloc_zone_pressure_relief` gave any of it back; macOS's
+    allocator keeps freed large blocks on a reclaim list and returns them when it chooses (25 s
+    in one run, never in another). They were the export's channel buffers, the composite and the
+    rendered rows. These now live in their own anonymous mappings, unmapped the moment they're
+    freed. 100 MP: 2.2 GB → 0.24–0.39 GB once closed; the export itself no longer grows the
+    footprint (+2.4 GB → about 0). The PNG writer's buffers use the same mappings. Tests:
+    `MappedBytesTests`, `PSDStreamTests`.
 
 The harness flags themselves (and the `FrameClock`, `StallWatch` and `Probe` they use) are only
 active with a `--perf-` flag.
@@ -204,21 +261,19 @@ active with a `--perf-` flag.
   0.2 s and a few hundred MB each. The embedded camera preview would be twenty times faster but
   looks like the camera's rendering, not Photon's; Lightroom shows it first and replaces it, which
   would be the way to do it.
-- **Stamp Visible / Merge on 16-bit documents: about 2.2 s each at 24 MP**, 70% of it writing the
-  new layer as a 16-bit PNG on the main thread (ImageIO's adaptive PNG filtering). A fixed PNG
-  filter (none) was measured 43% faster and slightly smaller on photographic content but larger on
-  smooth gradients; writing the asset in the background needs the History step to wait for it.
-  Left as is.
-- **Save of the 20-layer document: about 1.9 s** on the main thread, rendering the package preview.
-  Unlike Edit in Compose (a new package), moving it to the background would leave the previous
-  preview in a just-saved package for a moment, or for good if Photon quits right after ⌘S.
+- **Stamp Visible / Merge on 16-bit documents: 0.2–1.2 s each at 24 MP** (was 2.2 s). What's left
+  is rendering the document, most of it decoding the earlier stamps' 16-bit PNGs (ImageIO inflates
+  on one thread, 0.3–0.5 s each); the second and third stamps of the 20-layer document read one
+  and two of them. Keeping a decoded copy of recently written bitmaps would save it, at 190 MB
+  each.
+- **Quit right after saving a big document waits for its preview** (0.5 s for the 20-layer one).
+  That's the price of never leaving a stale preview; the save itself is instant.
 - **PSD export of 16-bit documents still holds every layer's encoded channels and the composite in
   memory** before writing (1.3–2.4 GB at these sizes). Encoding each layer straight into the file
   would bring it down to one band at a time.
-- **Memory after closing a 100 MP document that was exported to PSD stays around 2.2 GB**: the
-  freed PSD buffers stay in the process as empty "Malloc Large" regions the allocator doesn't hand
-  back (`malloc_zone_pressure_relief` returns nothing; `MemoryRelief` asks anyway). Without a PSD
-  export, closing gives everything back (about 0.24 GB left, with the 100 MP photo still current
-  in Photos).
+- **The 20-layer document still leaves 0.5–0.65 GB once closed** (0.24–0.39 GB for the 100 MP
+  photo). `--perf-idle` shows malloc still counting 1.1–1.2 GB as in use (0.3–0.45 GB of it
+  touched, as Malloc Large) and the closed `DocumentModel` still alive (see 10): live objects,
+  not freed memory. Not chased further.
 - **Exposure drag on the 100 MP photo: about 40 ms per change**, fitted or at 100%; fine, but it's
   the GPU re-developing at proxy size each time, with no caching of unchanged stages.
