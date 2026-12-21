@@ -491,8 +491,12 @@ final class LibraryModel {
             .map { (master: $0.master, file: $0.companion ?? $0.master) }   // camera JPEG is faster to thumbnail than RAW
         if fresh { thumbnailGeneration.next(); thumbnailUse.removeAll() }
         let generation = thumbnailGeneration, token = generation.current
+        // RAW files decode whole for their thumbnail (hundreds of MB each): fewer at a time, after the rest
+        let isRAW = { (u: URL) in PhotoScanner.rawExtensions.contains(u.pathExtension.lowercased()) }
+        let groups = [(list.filter { !isRAW($0.file) }, BackgroundBatch.defaultConcurrency), (list.filter { isRAW($0.file) }, 3)]
         Task.detached(priority: .utility) {
-            await BackgroundBatch.run(list, cancelled: { generation.current != token }, work: { entry -> (URL, CGImage)? in
+            for (list, concurrency) in groups where !list.isEmpty {
+            await BackgroundBatch.run(list, concurrency: concurrency, cancelled: { generation.current != token }, work: { entry -> (URL, CGImage)? in
                 guard let src = CGImageSourceCreateWithURL(entry.file as CFURL, nil) else { return nil }
                 let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                              kCGImageSourceCreateThumbnailWithTransform: true,
@@ -505,6 +509,7 @@ final class LibraryModel {
                     self.showThumbnails(batch)
                 }
             })
+            }
         }
     }
 
