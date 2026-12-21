@@ -85,8 +85,7 @@ public struct CloudSubjectEngine: SubjectEngine {
             }
             guard let get = (p["urls"] as? [String: Any])?["get"] as? String, let u = URL(string: get) else { throw SubjectError.badResult("Replicate") }
             try await Task.sleep(for: .seconds(1))
-            var r = URLRequest(url: u)
-            r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            guard let r = CloudEngine.follow(u, domain: "replicate.com", authorization: "Bearer \(key)") else { throw SubjectError.badResult("Replicate") }
             p = try await CloudEngine.json(r, service: "Replicate")
         }
         let out = p["output"]
@@ -145,7 +144,7 @@ public struct CloudSubjectEngine: SubjectEngine {
         req.httpBody = try JSONSerialization.data(withJSONObject: ["image": CloudEngine.png(image).base64EncodedString()])
         req.timeoutInterval = 300
         let (data, response) = try await CloudHTTP.session.data(for: req)
-        try CloudEngine.check(response, data, service: "Your server")
+        try CloudEngine.check(response, data, service: "Your server", sent: req)
         if let cg = CloudEngine.decode(data) { return cg }
         if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let b64 = (j["mask"] ?? j["image"]) as? String,
            let d = Data(base64Encoded: Self.stripDataURL(b64)), let cg = CloudEngine.decode(d) { return cg }
@@ -211,7 +210,10 @@ extension CloudEngine {
         guard let requestID = submitted["request_id"] as? String else { throw InpaintError.badResult }
         let statusURL = (submitted["status_url"] as? String).flatMap(URL.init) ?? URL(string: "https://queue.fal.run/\(model)/requests/\(requestID)/status")!
         let resultURL = (submitted["response_url"] as? String).flatMap(URL.init) ?? URL(string: "https://queue.fal.run/\(model)/requests/\(requestID)")!
-        func get(_ u: URL) -> URLRequest { var r = URLRequest(url: u); r.setValue("Key \(key)", forHTTPHeaderField: "Authorization"); return r }
+        func get(_ u: URL) throws -> URLRequest {
+            guard let r = follow(u, domain: "fal.run", authorization: "Key \(key)") else { throw InpaintError.badResult }
+            return r
+        }
         for _ in 0..<180 {
             let s = try await json(get(statusURL), service: service)
             let status = (s["status"] as? String ?? "").uppercased()
