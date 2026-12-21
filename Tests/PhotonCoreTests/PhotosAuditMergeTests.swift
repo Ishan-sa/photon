@@ -302,3 +302,76 @@ import UniformTypeIdentifiers
         }
     }
 }
+
+/// Merged and enhanced photos in the rest of the app: Edit in Compose, presets, export, white balance.
+@Suite(.serialized, .isolatedEngines) struct PhotosAuditOutputTests {
+    static func compare(_ a: CIImage, _ b: CIImage, _ what: String, within: Int = 6) {
+        #expect(abs(a.extent.width - b.extent.width) <= 1 && abs(a.extent.height - b.extent.height) <= 1, "\(what): \(a.extent.size) vs \(b.extent.size)")
+        let p = TestImages.srgb8(a), q = TestImages.srgb8(b)
+        var sum = 0, n = 0
+        for y in stride(from: 4, to: min(p.h, q.h) - 4, by: 7) { for x in stride(from: 4, to: min(p.w, q.w) - 4, by: 7) {
+            for c in 0..<3 { sum += abs(Int(p.p[(y * p.w + x) * 4 + c]) - Int(q.p[(y * q.w + x) * 4 + c])); n += 1 }
+        } }
+        #expect(Double(sum) / Double(max(n, 1)) < Double(within), "\(what): mean difference \(Double(sum) / Double(max(n, 1)))")
+    }
+
+    @Test func mergedAndEnhancedPhotosLookTheSameInComposeAndExported() async throws {
+        let dir = PhotosAuditMergeTests.dir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let scene = try PhotoMergeTests.scene(dir)
+        let set = try PhotoMergeSynth.bracket(from: scene, to: dir, name: "br", evs: [-2, 0, 2], maxEdge: 480, shift: false, movingObject: false)
+        let hdr = try PhotoMerge.mergeHDR(set.urls, options: HDRMergeOptions())
+        var po = PanoMergeOptions(); po.autoCrop = false
+        let frames = try PhotoMergeSynth.panorama(from: scene, to: dir, name: "pn", frames: 3, totalFOV: 60, frameFOV: 32, frameSize: CGSize(width: 300, height: 380))
+        let pano = try PhotoMerge.mergePano(frames.urls, options: po)
+        let raw = dir.appendingPathComponent("raw.dng")
+        try EnhanceFixtures.writeRAW(EnhanceFixtures.scene(), to: raw)
+        let nr = try Enhance.enhance(photo: raw, isRAW: true, settings: EditSettings(), options: EnhanceOptions(denoise: false, rawDetails: true))
+        for (name, url, base) in [("HDR", hdr.url, hdr.settings), ("panorama", pano.url, pano.settings), ("enhanced", nr.output, EditSettings())] {
+            for k in 0..<3 {
+                var e = base
+                if k > 0 {
+                    e.light.exposure -= 1.5; e.light.highlights = -60; e.light.whiteBalance = WhiteBalance(kelvin: 4500, tint: 8)
+                    e.effects.vignetteAmount = -30
+                    var l = Layer(.exposure(ExposureAdjust())); l.mask = Mask(base: 0, items: [MaskItem(.add, .radial(cx: 0.5, cy: 0.5, rx: 0.3, ry: 0.3, feather: 0.4))])
+                    e.layers = [Layer(.invert), l]
+                }
+                if k == 2 { e.quarterTurns = 1; e.transform.rotate = 3; e.crop = CropRect(x: 0.05, y: 0.1, w: 0.8, h: 0.75) }
+                let src = try SourceImage(url: url, isRAW: true)
+                let shown = Pipeline.render(src, e, maxDimension: nil)
+                let small = Pipeline.render(src, e, maxDimension: 200)
+                let kx = small.extent.width / shown.extent.width
+                Self.compare(small, shown.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: kx]).cropped(to: small.extent), "\(name) \(k): preview", within: 9)
+                let pkg = DocumentPackage(directory: dir.appendingPathComponent("\(name)\(k).photon"))
+                let doc = try DocumentFactory.fromPhoto(url, settings: e, into: pkg)
+                Self.compare(DocumentRenderer(package: pkg).render(doc, scale: 1), shown, "\(name) \(k): Edit in Compose")
+                var o = ExportOptions(); o.format = .png
+                let r = try Exporter(options: o).export(ExportJob(item: PhotoItem(master: url), settings: e), name: "\(name)\(k).png", to: dir)
+                #expect(r.error == nil)
+                Self.compare(Pipeline.render(try SourceImage(url: dir.appendingPathComponent(r.name), isRAW: false), EditSettings(), maxDimension: nil), shown, "\(name) \(k): exported")
+            }
+        }
+    }
+
+    /// A virtual copy of a photo with Remove fills, a Before state and snapshots with others: opening
+    /// the photo again cleans up only fills nothing uses.
+    @Test func fillsInUseAnywhereAreKept() throws {
+        let dir = PhotosAuditMergeTests.dir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = PhotosAuditMergeTests.photo(dir, "a.jpg")
+        func fill() throws -> (String, EditSettings) {
+            let f = try FillStore.save(TestImages.cgImage(8, 8) { _, _ in (255, 0, 0) }, for: a)
+            var e = EditSettings()
+            e.layers = [Layer(.retouch(Retouch(strokes: [], fills: [FillPatch(file: f, x: 0, y: 0, w: 0.1, h: 0.1, engine: "t")])))]
+            return (f, e)
+        }
+        let (now, e1) = try fill(), (snap, e2) = try fill(), (before, e3) = try fill(), (copy, e4) = try fill(), (unused, _) = try fill()
+        try Sidecar.save(e1, snapshots: [Snapshot(name: "s", settings: e2)], for: a)
+        try Sidecar.saveBefore(e3, for: a)
+        try Sidecar.save(e4, snapshots: [], for: VirtualCopy.id(for: a, index: 1))
+        let used = try #require(Sidecar.fillsInUse(for: a))
+        FillStore.collectGarbage(for: a, keeping: used)
+        let left = Set(try FileManager.default.contentsOfDirectory(atPath: FillStore.folder(for: a).path))
+        #expect(left == [now, snap, before, copy], "\(left) without \(unused)")
+    }
+}
