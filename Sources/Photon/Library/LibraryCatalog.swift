@@ -8,17 +8,26 @@ import PhotonCore
 @MainActor @Observable
 final class LibraryCatalog {
     /// What Photon saved, by item id (photo or virtual copy).
-    private(set) var own: [URL: LibraryMetadata] = [:]
+    private(set) var own: [URL: LibraryMetadata] = [:] { didSet { revision &+= 1 } }
     /// Rating and label from XMP, for photos Photon has saved nothing for.
-    private(set) var xmp: [URL: LibraryMetadata] = [:]
-    private(set) var filter = LibraryFilter()
-    private(set) var filtersEnabled = true
+    private(set) var xmp: [URL: LibraryMetadata] = [:] { didSet { revision &+= 1 } }
+    private(set) var filter = LibraryFilter() { didSet { revision &+= 1 } }
+    private(set) var filtersEnabled = true { didSet { revision &+= 1 } }
     /// The message on the canvas after a rating, flag or label change ("Rating set to 3 stars").
     private(set) var toast: Toast?
+    /// Bumped when anything `visible(_:)` reads changes (the model's memo of the shown photos).
+    @ObservationIgnored private(set) var revision = 0
+
+    /// Reads what `visible(_:)` depends on, so a view that got the shown photos from the memo is
+    /// still told when they change.
+    func touchVisibleInputs() {
+        _ = own.count; _ = xmp.count; _ = filter; _ = filtersEnabled; _ = showingQuickCollection
+    }
+
     /// Bumped by ⌘F to put the cursor in the filter's file name field.
     var focusSearch = 0
     /// ⌘B: the filmstrip and grid show only the Quick Collection.
-    var showingQuickCollection = false
+    var showingQuickCollection = false { didSet { revision &+= 1 } }
     /// Set by Export Picks so the Export sheet starts on the selected photos even when there's one.
     @ObservationIgnored var exportSelected = false
 

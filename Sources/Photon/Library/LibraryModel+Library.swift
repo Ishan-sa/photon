@@ -5,7 +5,15 @@ import PhotonCore
 /// photos, and the filtered filmstrip that navigation moves through.
 extension LibraryModel {
     /// The photos the filmstrip shows: all of them, or those the Library Filter lets through.
-    var visibleItems: [PhotoItem] { sorted(catalog.visible(items)) }
+    var visibleItems: [PhotoItem] {
+        // read what the list depends on first, so views keep being told when it changes
+        _ = items.count; _ = librarySort; _ = userOrder.count
+        catalog.touchVisibleInputs()
+        if let m = visibleMemo, m.model == listRevision, m.catalog == catalog.revision { return m.items }
+        let shown = sorted(catalog.visible(items))
+        visibleMemo = (listRevision, catalog.revision, shown)
+        return shown
+    }
 
     func metadata(_ id: URL) -> LibraryMetadata { catalog.metadata(id) }
 

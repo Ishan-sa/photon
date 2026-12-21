@@ -10,7 +10,7 @@ enum EditMode: Equatable { case normal, guides, crop }
 @MainActor @Observable
 final class LibraryModel {
     var folder: URL?
-    var items: [PhotoItem] = []
+    var items: [PhotoItem] = [] { didSet { listRevision &+= 1 } }
     var currentID: URL?
     var selection: Set<URL> = []
     var tool: Tool = .hand
@@ -142,8 +142,12 @@ final class LibraryModel {
     /// photo and the Navigator show them until the pointer leaves.
     var hoverPreview: (preset: UUID, settings: EditSettings)?
     /// View ▸ Sort for the open folder or photos, and their User Order (photo ids).
-    var librarySort = LibrarySort()
-    var userOrder: [URL] = []
+    var librarySort = LibrarySort() { didSet { listRevision &+= 1 } }
+    var userOrder: [URL] = [] { didSet { listRevision &+= 1 } }
+    /// Bumped when the photos, the sort or User Order change; with the catalog's revision it keys
+    /// the memo of `visibleItems`, which half a dozen views ask for on every update.
+    @ObservationIgnored var listRevision = 0
+    @ObservationIgnored var visibleMemo: (model: Int, catalog: Int, items: [PhotoItem])?
     @ObservationIgnored let orderStore = LibraryOrderStore()
     @ObservationIgnored var captureDates: [URL: Date?] = [:]
 

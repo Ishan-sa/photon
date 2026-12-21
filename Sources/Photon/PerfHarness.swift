@@ -141,7 +141,9 @@ import QuartzCore
             ("filter-label-red", { $0 = LibraryFilter(); $0.labels = [.red] }),
             ("filter-clear", { $0 = LibraryFilter() }),
         ]
-        for (name, f) in filters where phases.contains("filter") {
+        let filterRounds = phases.contains("filter-loop") ? 15 : 1
+        for _ in 0..<filterRounds {
+        for (name, f) in filters where phases.contains("filter") || phases.contains("filter-loop") {
             await phase(name) {
                 let t0 = CACurrentMediaTime()
                 model.updateFilter(f)
@@ -150,6 +152,7 @@ import QuartzCore
                 try? await Task.sleep(for: .milliseconds(150))
                 return ["updateAndDrawMs": ms, "shown": model.visibleItems.count]
             }
+        }
         }
         if phases.contains("sort") {
         await phase("sort-capture-time") {
