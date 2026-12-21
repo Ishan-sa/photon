@@ -23,7 +23,7 @@ extension DocumentSelection {
             let r = rasterSize(canvas: space.size)
             s = try frozenSelection(image(s, width: r.width, height: r.height, rasters: rasters(package)), into: package)
         }
-        m.items += s.items.map { MaskItem(op, $0.shape) }
+        for i in s.items { m.paint(op, i.shape) }
     }
 
     /// The space a new linked mask on `layer` would use (its content for placed layers, else the canvas).
@@ -115,8 +115,8 @@ extension DocumentSelection {
                     "inputBVector": CIVector(x: k, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
                 ]).cropped(to: s.extent)
             }
-            lm.mask.items.append(MaskItem(.subtract, .raster(id: try freeze(scaled(o), into: package))))
-            if g > 0.001 { lm.mask.items.append(MaskItem(.add, .raster(id: try freeze(scaled(o * g), into: package)))) }
+            lm.mask.paint(.subtract, .raster(id: try freeze(scaled(o), into: package)))
+            if g > 0.001 { lm.mask.paint(.add, .raster(id: try freeze(scaled(o * g), into: package))) }
         }
         makeMaskable(&d, id)
         d.update(id) { $0.mask = lm }

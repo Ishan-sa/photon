@@ -9,25 +9,19 @@ public extension PathEditing {
 
     // MARK: Vector mask space
 
-    /// Vector-mask px → canvas px for `layer`: the layer's transform for a linked mask on a layer
-    /// with its own placement (as the compositor draws it), else the identity.
-    static func vectorMaskToCanvas(_ layer: DocLayer, linked: Bool, in doc: PhotonDocument) -> CGAffineTransform {
-        guard linked, let t = layer.content.transform else { return .identity }
-        return t.affine(content: DocumentRenderer.contentSize(of: layer, in: doc))
-    }
-
     /// The layer's vector mask path in canvas px (nil when it has none).
     static func canvasPath(ofVectorMaskOf layer: DocLayer, in doc: PhotonDocument) -> VectorPath? {
         guard let vm = layer.vectorMask else { return nil }
-        return vm.path.applying(vectorMaskToCanvas(layer, linked: vm.linked, in: doc))
+        guard vm.linked, layer.content.transform != nil else { return vm.path }
+        return DocumentMaskSpace(layer: layer, in: doc, linked: true).path(toCanvas: vm.path)
     }
 
     /// `layer`'s vector mask with its path set from a canvas-px path, stored in the layer's own
     /// space when linked. Keeps the mask's other settings (or makes a linked one).
     static func vectorMask(canvasPath: VectorPath, for layer: DocLayer, in doc: PhotonDocument) -> VectorMask {
         var vm = layer.vectorMask ?? VectorMask(path: VectorPath())
-        let t = vectorMaskToCanvas(layer, linked: vm.linked, in: doc)
-        vm.path = t.isIdentity ? canvasPath : canvasPath.applying(t.inverted())
+        vm.path = vm.linked && layer.content.transform != nil
+            ? DocumentMaskSpace(layer: layer, in: doc, linked: true).path(fromCanvas: canvasPath) : canvasPath
         return vm
     }
 
@@ -73,7 +67,7 @@ public extension PathEditing {
     /// Fill Path onto a paint layer: the area in the layer's content space (normalised), for `PaintFill`.
     static func fillArea(_ canvasPath: VectorPath, layer: DocLayer, in doc: PhotonDocument) -> Mask {
         let sp = DocumentMaskSpace(layer: layer, in: doc, linked: true)
-        return Mask(base: 0, items: maskItems(for: canvasPath.applying(sp.fromCanvas), size: sp.size))
+        return Mask(base: 0, items: maskItems(for: sp.path(fromCanvas: canvasPath), size: sp.size))
     }
 
     /// Stroke Path with the brush: one brush stroke per subpath, points about `spacing` canvas px apart.
@@ -93,12 +87,12 @@ public extension PathEditing {
         // at the layer's own resolution, or the canvas's where the layer is enlarged
         let k = min(max(1, space.scale), DocumentMasks.frozenMaxEdge / max(space.size.width, space.size.height, 1))
         let w = max(1, Int((space.size.width * k).rounded())), h = max(1, Int((space.size.height * k).rounded()))
-        let toPx = vectorMaskToCanvas(layer, linked: vm.linked, in: doc)
-            .concatenating(space.fromCanvas)
-            .concatenating(CGAffineTransform(scaleX: CGFloat(w) / space.size.width, y: CGFloat(h) / space.size.height))
+        let toPx = CGAffineTransform(scaleX: CGFloat(w) / space.size.width, y: CGFloat(h) / space.size.height)
+        // both in the layer's content (as usual): the path as it is, however the layer is placed
+        let own = vm.linked && !space.isCanvas ? vm.path : space.path(fromCanvas: canvasPath(ofVectorMaskOf: layer, in: doc) ?? vm.path)
         let rect = CGRect(x: 0, y: 0, width: w, height: h)
         var m: CIImage
-        if let cg = LayerRaster.pathMask(vm.path, w: w, h: h, transform: toPx) {
+        if let cg = LayerRaster.pathMask(own, w: w, h: h, transform: toPx) {
             m = MaskRaster.ciImage(cg)
         } else {
             m = CIImage(color: .black).cropped(to: rect)
@@ -112,7 +106,7 @@ public extension PathEditing {
         // stored inverted and subtracted: mask × vector
         let hidden = DocKernels.maskFinish(m, invert: true, density: 1).cropped(to: rect)
         let id = try package.freezeMask(hidden)
-        lm.mask.items.append(MaskItem(.subtract, .raster(id: id)))
+        lm.mask.paint(.subtract, .raster(id: id))
         return lm
     }
 

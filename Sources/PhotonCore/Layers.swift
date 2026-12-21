@@ -413,6 +413,24 @@ public struct Mask: Codable, Equatable, Hashable, Sendable {
     public init(base: Double, items: [MaskItem] = []) { self.base = base; self.items = items }
     /// A mask that changes nothing.
     public var isTrivial: Bool { items.isEmpty && !invert && base >= 1 }
+
+    /// The same mask with its Invert switch off: base and ops flipped instead (exact, as
+    /// reveal and hide are each other's opposite: 1 − (m + a − ma) = (1 − m)(1 − a)).
+    public var withoutInvert: Mask {
+        guard invert else { return self }
+        var m = self
+        m.invert = false
+        m.base = 1 - base
+        m.items = items.map { MaskItem($0.op == .add ? .subtract : .add, $0.shape) }
+        return m
+    }
+
+    /// Paints on the mask as it shows: `.add` paints white (reveals), `.subtract` black (hides),
+    /// after an Invert too.
+    public mutating func paint(_ op: MaskOp, _ shape: MaskShape) {
+        if invert { self = withoutInvert }
+        items.append(MaskItem(op, shape))
+    }
 }
 
 // MARK: - Layers

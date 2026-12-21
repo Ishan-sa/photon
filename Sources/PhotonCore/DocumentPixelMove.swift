@@ -193,14 +193,15 @@ public enum DocumentPixelMove {
         var n = l
         n.content = content
         if let m = l.mask, m.linked {
-            n.mask = try DocumentMaskOps.convert(m, from: DocumentMaskSpace(layer: l, in: doc), to: DocumentMaskSpace(layer: n, in: doc),
-                                                 package: package)
+            n.mask = try DocumentMaskOps.convert(m, from: DocumentMaskSpace(layer: l, in: doc, linked: true),
+                                                 to: DocumentMaskSpace(layer: n, in: doc, linked: true), canvas: doc.size, package: package)
         }
-        if var vm = l.vectorMask, vm.linked, let old = l.content.transform, let new = content.transform {
-            let H = Matrix3(new.affine(content: DocumentRenderer.contentSize(of: n, in: doc))).inverse()
-                * old.homography(content: DocumentRenderer.contentSize(of: l, in: doc))
-            vm.path = vm.path.applying(H)
-            n.vectorMask = vm
+        if let m = l.filterMask, m.linked {
+            n.filterMask = try DocumentMaskOps.convert(m, from: DocumentMaskSpace(layer: l, in: doc, linked: true),
+                                                       to: DocumentMaskSpace(layer: n, in: doc, linked: true), canvas: doc.size, package: package)
+        }
+        if let vm = l.vectorMask, vm.linked, let p = PathEditing.canvasPath(ofVectorMaskOf: l, in: doc) {
+            n.vectorMask = PathEditing.vectorMask(canvasPath: p, for: n, in: doc)
         }
         return n
     }
@@ -212,14 +213,12 @@ public enum DocumentPixelMove {
     static func layerPixels(_ layers: [DocLayer], frame: CGRect, in doc: PhotonDocument, renderer: DocumentRenderer) -> CIImage {
         let w = max(1, Int(frame.width.rounded())), h = max(1, Int(frame.height.rounded()))
         let ls: [DocLayer] = layers.map { l in
-            var x = l
-            x.visible = true; x.opacity = 1; x.fill = 1; x.blend = .normal; x.styles = []; x.mask = nil; x.vectorMask = nil
-            x.clipped = false; x.blendIf = nil; x.advancedBlending = nil; x.filters = []; x.filterMask = nil
+            var x = l.ownPixels(filters: false)
             if var t = x.content.transform { t.x -= Double(frame.minX); t.y -= Double(frame.minY); x.content.transform = t }
             return x
         }
-        var d = PhotonDocument(canvas: DocCanvas(width: w, height: h, ppi: doc.canvas.ppi, colorSpace: doc.canvas.colorSpace), layers: ls)
-        d.globalLightAngle = doc.globalLightAngle; d.globalLightAltitude = doc.globalLightAltitude
+        var d = doc.holding(ls)                     // the document's depth and colours too
+        d.canvas.width = w; d.canvas.height = h
         return renderer.render(d, layers: Set(ls.map(\.id)), scale: 1).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
     }
 

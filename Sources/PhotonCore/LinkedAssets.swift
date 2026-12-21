@@ -207,9 +207,14 @@ public enum LinkedAssets {
             members[i].isBackground = false; members[i].locks = LayerLocks()
         }
         if let f = members.first, f.clipped { members[0].clipped = false }
-        var inner = PhotonDocument(canvas: doc.canvas, layers: members, source: nil)
-        inner.globalLightAngle = doc.globalLightAngle
-        inner.globalLightAltitude = doc.globalLightAltitude
+        // one layer: its blend mode and opacity stay outside, on the smart object, so the picture doesn't change
+        let alone = members.count == 1 && !isPassThrough(members[0]) && !members[0].isBackground
+        let outside = members[0]
+        if alone { members[0].blend = .normal; members[0].opacity = 1; members[0].blendIf = nil; members[0].link = nil }
+        // the contents' canvas: this one, and whatever the layers have past its edges
+        let frame = LayerBaking.frame(of: members, in: doc)
+        var inner = doc.holding(members).canvas(on: frame)
+        inner.source = nil
 
         // the nested package, holding copies of the files its layers use
         let assetID = nestedAssetID(anchorLayer.name)
@@ -227,19 +232,25 @@ public enum LinkedAssets {
         try nested.write(inner, preview: preview)
 
         var i = ImageContent(assetID: assetID, originalName: "\(anchorLayer.name).\(DocumentPackage.pathExtension)",
-                             pixelWidth: doc.canvas.width, pixelHeight: doc.canvas.height, transform: .centred(in: doc.canvas))
+                             pixelWidth: inner.canvas.width, pixelHeight: inner.canvas.height,
+                             transform: LayerTransform(x: Double(frame.midX), y: Double(frame.midY)))
         i.linkedModified = modified(nested.directory)
         var so = DocLayer(.image(i), name: anchorLayer.name)
         so.clipped = anchorLayer.clipped && !anchorLayer.isBackground
         so.colorLabel = anchorLayer.colorLabel
+        so.visible = anchorLayer.visible
+        if alone { so.blend = outside.blend; so.opacity = outside.opacity; so.blendIf = outside.blendIf; so.link = outside.link }
         for m in members where m.id != anchor { doc.remove(m.id) }
         guard let loc = doc.location(of: anchor) else { return nil }
         var sibs = doc.children(of: loc.parent)
         sibs[loc.index] = so
         doc.setChildren(of: loc.parent, sibs)
         DocumentLayerOps.normalizeClipping(in: &doc)
+        doc.pruneLinks()
         return so.id
     }
+
+    static func isPassThrough(_ l: DocLayer) -> Bool { if case .group(let g) = l.content { return g.passThrough }; return false }
 
     /// A nested document's file name: the layer's name (its tab title in Edit Contents) and a short unique suffix.
     static func nestedAssetID(_ name: String) -> String {

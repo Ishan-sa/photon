@@ -122,6 +122,11 @@ public enum DocumentOps {
                 return r
             }
             t.boxWidth = t.boxWidth.map { $0 * sy }; t.boxHeight = t.boxHeight.map { $0 * sy }
+            t.paragraphs = t.paragraphs.map { p in
+                var p = p
+                p.indentLeft *= sy; p.indentRight *= sy; p.indentFirst *= sy; p.spaceBefore *= sy; p.spaceAfter *= sy
+                return p
+            }
             t.transform.scaleX /= sy; t.transform.scaleY /= sy
             t.transform.distortion = grown(t.transform.distortion, sy, sy)
             l.content = .text(t)
@@ -140,6 +145,7 @@ public enum DocumentOps {
             l.vectorMask = v
         }
         if var m = l.mask { m.feather *= s; l.mask = m }
+        if var m = l.filterMask { m.feather *= s; l.filterMask = m }
         if var v = l.vectorMask { v.feather *= s; l.vectorMask = v }
         l.styles = l.styles.map { scaled($0, by: s) }
         return l

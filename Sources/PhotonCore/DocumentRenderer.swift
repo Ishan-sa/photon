@@ -219,7 +219,11 @@ public final class DocumentRenderer: @unchecked Sendable {
         return cg
     }
 
-    var maskLoader: (String) -> CIImage? { { [unowned self] id in self.fileImage(self.package.maskURL(id), raw: true) } }
+    var maskLoader: (String) -> CIImage? {
+        { [unowned self] id in
+            self.fileImage(self.package.maskURL(MaskRasterPlacement.file(id)), raw: true).map { MaskRasterPlacement.place($0, id) }
+        }
+    }
     var fillLoader: (String) -> CIImage? { { [unowned self] f in self.fileImage(self.package.assetURL(f), raw: false) } }
 
     /// An image layer's developed photo (linear, origin 0,0) at `bucket` raster px per content px.

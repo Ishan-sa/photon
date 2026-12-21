@@ -229,10 +229,11 @@ extension PhotonDocument {
     public var referencedFiles: Set<String> {
         var s = Set<String>()
         func mask(_ m: Mask) {
-            for item in m.items { if case .raster(let id) = item.shape { s.insert(id) } }
+            for item in m.items { if case .raster(let id) = item.shape { s.insert(MaskRasterPlacement.file(id)) } }
         }
         for l in allLayers {
             if let m = l.mask { mask(m.mask) }
+            if let m = l.filterMask { mask(m.mask) }
             switch l.content {
             case .image(let i):
                 s.insert(i.assetID)

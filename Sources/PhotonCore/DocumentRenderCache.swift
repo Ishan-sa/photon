@@ -100,6 +100,7 @@ final class DocumentRenderCache: @unchecked Sendable {
     /// Everything about a layer that changes how it renders (recursively for groups).
     func hash(_ l: DocLayer, into h: inout Hasher) {
         h.combine(l.id); h.combine(l.visible); h.combine(l.opacity); h.combine(l.fill); h.combine(l.blend)
+        h.combine(l.isBackground)                       // Deep knockout stops at it
         h.combine(l.clipped); h.combine(l.mask); h.combine(l.vectorMask); h.combine(l.styles); h.combine(l.blendIf)
         h.combine(l.advancedBlending)   // blending agent: Advanced Blending
         h.combine(l.filters); h.combine(l.filterMask)   // smart filters agent
@@ -111,7 +112,7 @@ final class DocumentRenderCache: @unchecked Sendable {
         case .image(let i):
             h.combine(0); h.combine(i.assetID); h.combine(i.pixelWidth); h.combine(i.pixelHeight)
             h.combine(i.transform); h.combine(i.erase); h.combine(settingsHash(l.id, i.settings))
-            h.combine(i.linkedPath); h.combine(i.linkedModified)
+            h.combine(i.linkedPath); h.combine(i.linkedModified); h.combine(i.reinterpret)
         case .paint(let p):
             h.combine(1); h.combine(p.items); h.combine(p.bitmapAssetID)
             h.combine(p.width); h.combine(p.height); h.combine(p.transform)

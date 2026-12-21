@@ -168,6 +168,7 @@ public enum DocumentLayerOps {
         let before = order[..<lastIdx].last { !gone.contains($0) }
         for id in top { doc.remove(id) }
         normalizeClipping(in: &doc)
+        doc.pruneLinks()
         return after ?? before
     }
 
@@ -204,6 +205,8 @@ public enum DocumentLayerOps {
             doc.setChildren(of: loc.parent, sibs)
             out += g.children.map(\.id)
         }
+        normalizeClipping(in: &doc)
+        doc.pruneLinks()
         return out
     }
 
@@ -488,8 +491,10 @@ public enum DocumentLayerOps {
         var src = doc
         let base = plan.base.flatMap { doc.layer($0) }
         if let base { src.update(base.id) { $0.opacity = 1; $0.blend = .normal } }
-        let asset = try renderAsset(src, ids: withDescendants(plan.members, in: doc), renderer: renderer)
-        var result = bitmapLayer(asset: asset, name: plan.name, canvas: doc.canvas)
+        // pixels past the canvas stay, unless the result is the Background
+        let frame = base?.isBackground == true ? doc.canvasRect : LayerBaking.frame(of: plan.members.compactMap { doc.layer($0) }, in: doc)
+        let asset = try LayerBaking.asset(src, ids: withDescendants(plan.members, in: doc), frame: frame, renderer: renderer)
+        var result = DocLayer(LayerBaking.content(asset, frame), name: plan.name)
         if let base {
             // A pass-through group rendered on its own is a Normal layer.
             result.opacity = base.opacity
@@ -502,6 +507,8 @@ public enum DocumentLayerOps {
         let anchor = plan.base ?? plan.members.last!
         doc.insert(result, above: anchor)
         for id in plan.members { doc.remove(id) }
+        normalizeClipping(in: &doc)
+        doc.pruneLinks()
         return result.id
     }
 
@@ -523,6 +530,8 @@ public enum DocumentLayerOps {
         let at = doc.layers.firstIndex { $0.visible } ?? 0
         doc.layers.removeAll { $0.visible }
         doc.layers.insert(result, at: min(at, doc.layers.count))
+        normalizeClipping(in: &doc)
+        doc.pruneLinks()
         return result.id
     }
 

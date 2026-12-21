@@ -216,6 +216,16 @@ public enum DocumentSelection {
     public static func mapped(_ m: Mask, canvas: CGSize, to space: DocumentMaskSpace) -> Mask? {
         if space.isCanvas { return m }
         guard isVector(m) else { return nil }
+        if space.isBent {
+            // a distorted layer: its outline maps through the bend; the rest (and a warp) is redrawn in it
+            guard space.warp == nil, isPathOnly(m) else { return nil }
+            var o = m
+            o.items = m.items.map { item in
+                guard case .path(let v) = item.shape else { return item }
+                return MaskItem(item.op, space.shape(canvasPath: v.applying(CGAffineTransform(scaleX: canvas.width, y: canvas.height))))
+            }
+            return o
+        }
         // canvas-normalised → canvas px → space px → space-normalised
         let t = CGAffineTransform(scaleX: canvas.width, y: canvas.height)
             .concatenating(space.fromCanvas)
@@ -275,6 +285,7 @@ public enum DocumentSelection {
             return onCanvas.transformed(by: CGAffineTransform(scaleX: rect.width / CGFloat(cs.width), y: rect.height / CGFloat(cs.height))).cropped(to: rect)
         }
         let canvasScale = CGFloat(cs.width) / canvas.width
+        if space.isBent { return space.pull(onCanvas, canvasHeight: canvas.height, scale: canvasScale, k: k, rect: rect) }
         let t = space.ciTransform(maskScale: k, canvasHeight: canvas.height, scale: canvasScale)
         // outside the canvas nothing is selected
         return onCanvas.composited(over: CIImage(color: .black)).transformed(by: t.inverted()).cropped(to: rect)
@@ -362,7 +373,9 @@ public enum DocumentSelection {
 
     /// Loads frozen rasters for selections: memory first, then the package.
     public static func rasters(_ package: DocumentPackage) -> (String) -> CIImage? {
-        { id in memory.object(forKey: id as NSString)?.image ?? package.maskImage(id) }
+        { id in
+            memory.object(forKey: MaskRasterPlacement.file(id) as NSString).map { MaskRasterPlacement.place($0.image, id) } ?? package.maskImage(id)
+        }
     }
 
     /// A grey image as a selection: one frozen raster item (nil if nothing reaches 50%... kept

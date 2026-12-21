@@ -19,7 +19,9 @@ public enum MaskRenderer {
     public static func render(_ mask: Mask, base: CIImage, subject: (() -> CIImage?)?, key: String = "",
                               rasters: ((String) -> CIImage?)? = nil) -> CIImage {
         let ext = base.extent
-        var m = CIImage(color: CIColor(red: mask.base, green: mask.base, blue: mask.base)).cropped(to: ext)
+        // a grey base (a gradient from or to a grey) is that number, not a colour to convert
+        var m = mask.base <= 0 || mask.base >= 1 ? CIImage(color: CIColor(red: mask.base, green: mask.base, blue: mask.base)).cropped(to: ext)
+            : DocKernels.constant(mask.base, mask.base, mask.base, extent: ext)
         var batch: [MaskItem] = []
         func flush() {
             guard let op = batch.first?.op else { return }
