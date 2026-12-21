@@ -36,8 +36,7 @@ public final class Exporter: @unchecked Sendable {
     public func run(_ jobs: [ExportJob], to folder: URL, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> [ExportResult] {
         let names = ExportNaming.names(for: jobs.map(\.item), options: options)
         // Never write into a folder that holds the originals.
-        let dest = folder.standardizedFileURL.resolvingSymlinksInPath().path
-        if jobs.contains(where: { $0.item.master.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path == dest }) {
+        if jobs.contains(where: { SafeFiles.same($0.item.master.deletingLastPathComponent(), folder) }) {
             return names.map { ExportResult(name: $0, error: "Refused: exports can't go into the folder with the original photos.") }
         }
         do { try FileHygiene.makeDirectory(folder) } catch {
@@ -88,7 +87,9 @@ public final class Exporter: @unchecked Sendable {
                 data = ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: meta(size))
                 result.size = size; result.quality = options.quality
             }
-            try FileHygiene.write(data, to: folder.appendingPathComponent(name))
+            let out = folder.appendingPathComponent(name)
+            try SafeFiles.checkOutput(out, madeFrom: [job.item.master])     // another folder's photos are originals too
+            try FileHygiene.write(data, to: out)
             result.bytes = data.count
         } catch {
             result.error = error.localizedDescription
@@ -127,10 +128,11 @@ public enum WatermarkStore {
         _ = try Watermark(WatermarkStyle(imagePath: url.path))       // validate it's an image
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let dest = folder.appendingPathComponent("watermark." + (url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased()))
-        for old in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where old.lastPathComponent.hasPrefix("watermark.") {
+        try SafeFiles.replacing(dest) { try fm.copyItem(at: url, to: $0) }
+        for old in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where old.lastPathComponent.hasPrefix("watermark.") && old.lastPathComponent != dest.lastPathComponent {
             try? fm.removeItem(at: old)
         }
-        try fm.copyItem(at: url, to: dest)
         return dest
     }
 }

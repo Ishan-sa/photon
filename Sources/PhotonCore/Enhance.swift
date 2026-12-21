@@ -578,6 +578,7 @@ public enum Enhance {
         guard !isEnhanced(photo) else { throw EnhanceError.alreadyEnhanced(photo.lastPathComponent) }
         let start = Date()
         let out = output ?? outputURL(for: photo, options: o, isRAW: isRAW)
+        try SafeFiles.checkOutput(out, madeFrom: [photo])
         // weights for one progress bar over the steps
         let steps: [(String, Double)] = [("Decoding", 0.1)] + (o.denoise ? [("Denoising", 1)] : []) + (o.superResolution ? [("Super Resolution", 2)] : []) + [("Writing", 0.1)]
         let tracker = ProgressTracker(steps: steps, progress: progress)
@@ -657,15 +658,7 @@ public enum Enhance {
     /// Writes to a temporary name beside `url`, then moves it into place (no half-written photo
     /// ever appears in the folder).
     static func write(atomically url: URL, _ body: (URL) throws -> Void) throws {
-        let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString.prefix(8)).partial")
-        do {
-            try body(tmp)
-            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
-            try FileManager.default.moveItem(at: tmp, to: url)
-        } catch {
-            try? FileManager.default.removeItem(at: tmp)
-            throw error
-        }
+        try SafeFiles.replacing(url, body)
     }
 
     /// Saves the new photo's sidecar (the original's settings, metadata and the stack) and stacks

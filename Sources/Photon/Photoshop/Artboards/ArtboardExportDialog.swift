@@ -137,12 +137,11 @@ struct ArtboardsToFilesView: View {
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 var out: [URL] = []
+                var taken = Set<String>()
                 for ab in document.artboards {
                     guard let d = ArtboardOps.document(for: ab.id, in: document) else { continue }
                     let ext = psd ? "psd" : options.format.fileExtension
-                    var url = folder.appendingPathComponent(ArtboardOps.fileName(ab.name)).appendingPathExtension(ext)
-                    var n = 2
-                    while out.contains(url) { url = folder.appendingPathComponent(ArtboardOps.fileName(ab.name) + "-\(n)").appendingPathExtension(ext); n += 1 }
+                    let url = folder.appendingPathComponent(SafeFiles.uniqueName(ArtboardOps.fileName(ab.name), ext: ext, taken: &taken)).appendingPathExtension(ext)
                     if psd { _ = try PSDExport.write(d, renderer: renderer, to: url) } else { try DocExporter.write(d, renderer: renderer, options: options, to: url) }
                     out.append(url)
                 }

@@ -364,10 +364,7 @@ public enum LinearDNG {
             for t in maskTiles { pad(&file); mo.append(UInt32(file.count)); file.append(t) }
             if mo.count == 1 { put32(&file, maskAt.offsets, mo[0]) } else { for (k, o) in mo.enumerated() { put32(&file, maskAt.offsets + 4 * k, o) } }
         }
-        let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).partial")
-        try file.write(to: tmp)
-        _ = try? FileManager.default.removeItem(at: url)
-        try FileManager.default.moveItem(at: tmp, to: url)
+        try SafeFiles.replacing(url) { try file.write(to: $0) }
     }
 
     /// XYZ (D65) → linear Rec. 2020: the DNG ColorMatrix1 of a file whose "camera" is linear Rec. 2020.

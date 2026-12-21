@@ -244,11 +244,8 @@ public enum WebExport {
                            width: (s.rect.maxX * k).rounded() - (s.rect.minX * k).rounded(), height: (s.rect.maxY * k).rounded() - (s.rect.minY * k).rounded())
                 .intersection(CGRect(x: 0, y: 0, width: scaled.width, height: scaled.height))
             guard !r.isEmpty, let piece = scaled.cropping(to: r) else { continue }
-            var name = ArtboardOps.fileName(SliceOps.name(of: s, in: doc, documentName: documentName))
-            var n = 2
             let set = settings(for: s, in: doc, base: base)
-            while names.contains(name + "." + set.format.fileExtension) { name = ArtboardOps.fileName(SliceOps.name(of: s, in: doc, documentName: documentName)) + "-\(n)"; n += 1 }
-            names.insert(name + "." + set.format.fileExtension)
+            let name = SafeFiles.uniqueName(ArtboardOps.fileName(SliceOps.name(of: s, in: doc, documentName: documentName)), ext: set.format.fileExtension, taken: &names)
             out.append(SliceFile(slice: s, name: name, output: try WebOptimize.encode(piece, set, space: space), rect: r))
         }
         return out
@@ -274,6 +271,7 @@ public enum WebExport {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return try files.map { f in
             let url = folder.appendingPathComponent(f.fileName)
+            try SafeFiles.checkOutput(url)
             try f.output.data.write(to: url, options: .atomic)
             return url
         }

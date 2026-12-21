@@ -54,6 +54,7 @@ public enum PhotoMerge {
         let ref = sources[r.referenceIndex]
         let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange)
         let url = output ?? PhotoMergeNaming.outputURL(for: urls, kind: .hdr)
+        try SafeFiles.checkOutput(url, madeFrom: urls)
         let (settings, w, h) = try finish(r.image, to: url, info: info, exif: ref.exif, autoSettings: options.autoSettings,
                                           crop: nil, stack: options.createStack ? urls : nil)
         return Output(url: url, settings: settings, width: w, height: h, seconds: Date().timeIntervalSince(start), report: hdrReport(r))
@@ -109,6 +110,7 @@ public enum PhotoMerge {
         let (frames, info) = try panoFrames(urls, hdr: hdr, hdrOptions: hdrOptions, maxDimension: nil, cancelled: cancelled)
         let r = try PanoMerge.merge(frames, options: options, cancelled: cancelled)
         let url = output ?? PhotoMergeNaming.outputURL(for: urls, kind: hdr ? .hdrPano : .pano)
+        try SafeFiles.checkOutput(url, madeFrom: urls)
         let (settings, w, h) = try finish(r.image, to: url, info: info, exif: frames[0].exif, autoSettings: options.autoSettings,
                                           crop: r.crop, stack: options.createStack ? urls : nil)
         var report = r.report
@@ -187,7 +189,8 @@ public enum PhotoMerge {
               let d = context.jpegRepresentation(of: img, colorSpace: cs, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.9]) else {
             throw PhotoMergeError.cantStitch("The preview couldn't be written.")
         }
-        try d.write(to: url)
+        try SafeFiles.checkOutput(url)
+        try d.write(to: url, options: .atomic)
     }
 
     /// Renders a linear picture to half floats in linear Rec. 2020 (the DNG's space).

@@ -264,6 +264,7 @@ public enum SliceOps {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var out = ExportResult()
         let space = colorSpace ?? doc.canvas.colorSpace.cgSpace
+        var taken = Set<String>()
         for s in slices {
             if let id = s.userID, doc.slices.first(where: { $0.id == id })?.kind == .noImage { out.skipped += 1; continue }
             let r = s.rect.integral.intersection(CGRect(x: 0, y: 0, width: composite.width, height: composite.height))
@@ -274,14 +275,9 @@ public enum SliceOps {
             if format == .jpeg { ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h)) }
             ctx.draw(piece, in: CGRect(x: 0, y: 0, width: w, height: h))
             guard let img = ctx.makeImage() else { continue }
-            var url = folder.appendingPathComponent(ArtboardOps.fileName(name(of: s, in: doc, documentName: documentName)))
-                .appendingPathExtension(format.fileExtension)
-            var n = 2
-            while out.files.contains(url) {
-                url = folder.appendingPathComponent(ArtboardOps.fileName(name(of: s, in: doc, documentName: documentName)) + "-\(n)")
-                    .appendingPathExtension(format.fileExtension)
-                n += 1
-            }
+            let file = SafeFiles.uniqueName(ArtboardOps.fileName(name(of: s, in: doc, documentName: documentName)), ext: format.fileExtension, taken: &taken)
+            let url = folder.appendingPathComponent(file).appendingPathExtension(format.fileExtension)
+            try SafeFiles.checkOutput(url, madeFrom: doc.sourceFiles)
             if format == .jpeg {
                 try DocumentPackage.writeJPEG(img, to: url, quality: Double(min(100, max(0, quality))) / 100)
             } else {

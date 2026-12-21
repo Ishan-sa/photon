@@ -1139,7 +1139,8 @@ public enum DocOperations {
         return (ImageWriter.encode(cg, format: format, quality: quality, metadata: meta), cg.width, cg.height)
     }
 
-    static func write(_ data: Data, to url: URL) throws {
+    static func write(_ data: Data, to url: URL, madeFrom sources: [URL] = []) throws {
+        try SafeFiles.checkOutput(url, madeFrom: sources)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
     }
@@ -1151,7 +1152,7 @@ public enum DocOperations {
         let (data, w, h) = try encode(d, size: try a.optInt("size") ?? 1024, format: fmt, quality: try a.optInt("quality") ?? 85)
         var o: [String: JSON] = ["doc": .string(d.url.path), "width": .number(Double(w)), "height": .number(Double(h)),
                                  "bytes": .number(Double(data.count)), "canvas": canvasJSON(d.doc.canvas), "stack": stack(d.doc)]
-        if let out { try write(data, to: out); o["path"] = .string(out.path) }
+        if let out { try write(data, to: out, madeFrom: d.doc.sourceFiles); o["path"] = .string(out.path) }
         return ToolOutput(.object(o), image: data, mimeType: mimeTypes[fmt.rawValue])
     }
 
@@ -1167,7 +1168,7 @@ public enum DocOperations {
             out = u
         }
         let (data, w, h) = try encode(d, size: try a.optInt("size"), format: fmt, quality: try a.optInt("quality") ?? 90)
-        try write(data, to: out!)
+        try write(data, to: out!, madeFrom: d.doc.sourceFiles)
         return ToolOutput(["doc": .string(d.url.path), "path": .string(out!.path), "format": .string(fmt.rawValue),
                            "width": .number(Double(w)), "height": .number(Double(h)), "bytes": .number(Double(data.count))])
     }

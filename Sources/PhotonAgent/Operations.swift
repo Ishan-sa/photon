@@ -680,8 +680,9 @@ public enum Operations {
         if let proof, let gamut { o["softProof"] = proofJSON(proof, gamut) }
         if let out = try a.optString("out") {
             let url = path(out)
+            try SafeFiles.checkOutput(url, madeFrom: [ref.master, ref.item.companion].compactMap { $0 })
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: url)
+            try data.write(to: url, options: .atomic)
             o["path"] = .string(url.path)
         }
         let mime = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "tiff": "image/tiff"][format.rawValue]!
