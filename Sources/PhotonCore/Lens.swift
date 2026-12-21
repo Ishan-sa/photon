@@ -15,6 +15,19 @@ public struct LensParams: Codable, Equatable, Hashable, Sendable {
     public var vignetting: Double = 0
     /// 0…100: how far the vignetting correction reaches in from the corners.
     public var vignettingMidpoint: Double = 50
+
+    // Manual ▸ Defringe, as in Lightroom: how strongly purple and green fringes go (0…20), and
+    // which hues count as one (0…100 along each strip, `LensFringe`).
+    public var purpleAmount: Double = 0
+    public var purpleHueLow: Double = 30
+    public var purpleHueHigh: Double = 70
+    public var greenAmount: Double = 0
+    public var greenHueLow: Double = 40
+    public var greenHueHigh: Double = 60
+    // Manual ▸ Chromatic Aberration (Lightroom had these up to version 3): resizes the red or the
+    // blue channel (−100…100), for red/cyan (or orange) and blue/yellow edges that get wider towards the corners.
+    public var redCyan: Double = 0
+    public var blueYellow: Double = 0
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -24,6 +37,10 @@ public struct LensParams: Codable, Equatable, Hashable, Sendable {
         distortion = (try? c.decodeIfPresent(Double.self, forKey: .distortion)) ?? 0
         vignetting = (try? c.decodeIfPresent(Double.self, forKey: .vignetting)) ?? 0
         vignettingMidpoint = (try? c.decodeIfPresent(Double.self, forKey: .vignettingMidpoint)) ?? 50
+        func d(_ k: CodingKeys, _ v: Double) -> Double { (try? c.decodeIfPresent(Double.self, forKey: k)) ?? v }
+        purpleAmount = d(.purpleAmount, 0); purpleHueLow = d(.purpleHueLow, 30); purpleHueHigh = d(.purpleHueHigh, 70)
+        greenAmount = d(.greenAmount, 0); greenHueLow = d(.greenHueLow, 40); greenHueHigh = d(.greenHueHigh, 60)
+        redCyan = d(.redCyan, 0); blueYellow = d(.blueYellow, 0)
     }
 
     public var isDefault: Bool { self == LensParams() }
@@ -32,7 +49,7 @@ public struct LensParams: Codable, Equatable, Hashable, Sendable {
 /// Runs right after the photo is decoded and turned, before noise reduction and tone, so it works
 /// on the lens's own light. (The RAW profile is applied in `SourceImage`.)
 ///
-/// Order: fringes are removed on the untouched pixels, then vignetting is undone in sensor
+/// Order: the red and blue channels are lined up, fringes are removed, then vignetting is undone in sensor
 /// positions, then the distortion warp moves everything. Every position is measured from the
 /// image centre in units of the half-diagonal, so a preview proxy and the full-resolution export
 /// match.
@@ -48,7 +65,9 @@ public enum Lens {
     public static func apply(_ img: CIImage, _ p: LensParams, scale: CGFloat = 1) -> CIImage {
         guard !p.isDefault, !img.extent.isInfinite, img.extent.width >= 2, img.extent.height >= 2 else { return img }
         var out = img
+        if p.redCyan != 0 || p.blueYellow != 0 { out = LensFringe.align(out, redCyan: p.redCyan, blueYellow: p.blueYellow) }
         if p.removeChromaticAberration { out = defringe(out, scale: scale) }
+        if p.purpleAmount > 0 || p.greenAmount > 0 { out = LensFringe.defringe(out, p, scale: scale) }
         if p.vignetting != 0 { out = vignette(out, amount: p.vignetting, midpoint: p.vignettingMidpoint) }
         if p.distortion != 0 { out = distort(out, amount: p.distortion) }
         return out
@@ -264,6 +283,64 @@ enum LensKernels {
         float le = length(Ce), l0 = length(C0);
         if (le > l0) Ce *= l0 / le;
         return float4(dec(Y0 + mix(C0, Ce, edge)), c.a);
+    }
+
+    // How much a hue belongs to lo…hi (degrees), with a soft edge.
+    static float inHues(float h, float lo, float hi) {
+        return h < 0.0 ? 0.0 : smoothstep(lo - 12.0, lo, h) * (1.0 - smoothstep(hi, hi + 12.0, h));
+    }
+
+    // Manual Defringe: near an edge between dark and light, colour in the chosen hues fades to the
+    // colour of the two sides without those hues in them (grey when they have nothing else).
+    // purple / green: strength 0…1, first hue, last hue (degrees), reach in pixels.
+    [[stitchable]] float4 lensFringe(coreimage::sampler src, float4 purple, float4 green, float4 bounds, coreimage::destination dest) {
+        float2 dc = dest.coord();
+        if (dc.x < bounds.x || dc.y < bounds.y || dc.x > bounds.x + bounds.z || dc.y > bounds.y + bounds.w) return float4(0.0);
+        float4 c = src.sample(src.transform(dc));
+        float3 p = enc(c.rgb);
+        float h = hueOf(p);
+        float wp = purple.x * inHues(h, purple.y, purple.z), wg = green.x * inHues(h, green.y, green.z);
+        if (max(wp, wg) <= 0.0) return c;
+        float amount = wp >= wg ? purple.x : green.x, reach = wp >= wg ? purple.w : green.w;
+        float Y0 = dot(p, LUM), lo = Y0, hi = Y0, w = 0.0;
+        float3 other = float3(0.0);
+        for (int y = -4; y <= 4; y++) {
+            for (int x = -4; x <= 4; x++) {
+                if (x * x + y * y > 17) continue;
+                float3 n = enc(src.sample(src.transform(dc + float2(x, y) * (reach / 4.0))).rgb);
+                float Y = dot(n, LUM), hn = hueOf(n);
+                lo = min(lo, Y); hi = max(hi, Y);
+                float k = 1.0 - max(purple.x > 0.0 ? inHues(hn, purple.y, purple.z) : 0.0, green.x > 0.0 ? inHues(hn, green.y, green.z) : 0.0);
+                other += (n - Y) * k; w += k;
+            }
+        }
+        // A fringe is a thin line; something purple or green carries on. Look three times as far:
+        // a line fills little of that disc, the edge of a thing about half of it.
+        float2 hues = wp >= wg ? purple.yz : green.yz;
+        float same = 0.0;
+        for (int i = 0; i < 40; i++) {
+            float r = 3.0 * reach * sqrt((float(i) + 0.5) / 40.0), a = float(i) * 2.399963;
+            float3 n = enc(src.sample(src.transform(dc + r * float2(cos(a), sin(a)))).rgb);
+            float mx = max(n.r, max(n.g, n.b)), mn = min(n.r, min(n.g, n.b));
+            same += inHues(hueOf(n), hues.x, hues.y) * smoothstep(0.03, 0.10, mx - mn);
+        }
+        float thing = smoothstep(0.26, 0.38, same / 40.0);
+        // a higher amount trusts gentler edges
+        float t = mix(0.4, 0.12, amount);
+        float edge = smoothstep(t * 0.5, t, hi - lo);
+        float3 C0 = p - Y0, Ce = w > 0.5 ? other / w : float3(0.0);
+        float le = length(Ce), l0 = length(C0);
+        if (le > l0 * 0.5) Ce *= l0 * 0.5 / max(le, 1e-5);
+        return float4(dec(Y0 + mix(C0, Ce, max(wp, wg) * edge * (1.0 - thing))), c.a);
+    }
+
+    // Red and blue read at a slightly different size from green (scale.x, scale.y), from the centre.
+    [[stitchable]] float4 lensAlign(coreimage::sampler src, float2 centre, float2 scale, float4 bounds, coreimage::destination dest) {
+        float2 dc = dest.coord(), d = dc - centre, lo = bounds.xy + 0.5, hi = bounds.xy + bounds.zw - 0.5;
+        float4 c = src.sample(src.transform(dc));
+        c.r = src.sample(src.transform(clamp(centre + d * scale.x, lo, hi))).r;
+        c.b = src.sample(src.transform(clamp(centre + d * scale.y, lo, hi))).b;
+        return c;
     }
     """
 
