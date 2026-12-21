@@ -112,12 +112,38 @@ public struct SkyMatte: Sendable {
             let far = min(L.v[i - 2], L.v[i + 2], L.v[i - 2 * w], L.v[i + 2 * w])
             if L.v[i] - far > 0.12 { hard[c] += 1 }
         } }
-        var out = MaskPlane(w: w, h: h), found = 0
-        for i in 0..<n where comps.label[i] >= 0 {
+        // each region's tint and brightness, its box, and how much of its rim runs in a few directions
+        var tint = [Float](repeating: 0, count: nc), light = tint, x0 = [Int](repeating: w, count: nc), x1 = [Int](repeating: 0, count: nc), ways = [[Float]](repeating: [Float](repeating: 0, count: 12), count: nc)
+        for y in 1..<(h - 1) { for x in 1..<(w - 1) {
+            let i = y * w + x
+            guard comps.label[i] >= 0 else { continue }
             let c = Int(comps.label[i])
-            let size = comps.size[c]
-            // big enough to be a pane, not a wall's worth, framed, and reaching the upper half
-            if size > n / 2500, size < n * 45 / 100, hard[c] > rim[c] * 0.55, top[c] < h * 6 / 10 { out.v[i] = 1; found += 1 }
+            tint[c] += img.b[i] - img.r[i]; light[c] += L.v[i]; x0[c] = min(x0[c], x); x1[c] = max(x1[c], x)
+            guard comps.label[i - 1] != comps.label[i] || comps.label[i + 1] != comps.label[i] || comps.label[i - w] != comps.label[i] || comps.label[i + w] != comps.label[i] else { continue }
+            var a = atan2(L.v[i + w] - L.v[i - w], L.v[i + 1] - L.v[i - 1]) / .pi + 1.0 / 24
+            a -= a.rounded(.down)
+            ways[c][min(Int(a * 12), 11)] += 1
+        } }
+        var out = MaskPlane(w: w, h: h), found = 0, queue: [Int32] = [], box = [(Int, Int, Int, Int)]()
+        var sky = [Bool](repeating: false, count: nc)
+        for c in 0..<nc where top[c] < h * 6 / 10 && comps.size[c] < n * 45 / 100 {
+            let size = comps.size[c], m = Float(size)
+            // bright blue with a frame somewhere: a pane, though its clouds and haze have soft edges
+            if tint[c] > m * 0.08, light[c] > m * 0.74, hard[c] > rim[c] * 0.15, size > n / 2500 { sky[c] = true; box.append((x0[c], top[c], x1[c], min(h - 1, 2 * below[c] - top[c]))); continue }
+            // else plain white: a pane's worth, framed all round by straight edges (a lamp in the ceiling is round)
+            let line = ways[c].sorted(by: >).prefix(4).reduce(0, +) / max(ways[c].reduce(0, +), 1)
+            if size > n / 1200, hard[c] > rim[c] * 0.55, line > 0.7 { sky[c] = true }
+        }
+        for i in 0..<n where comps.label[i] >= 0 && sky[Int(comps.label[i])] { out.v[i] = 1; found += 1; queue.append(Int32(i)) }
+        // the clouds in a blue pane, and the paler sky lower down in it
+        var head = 0
+        while head < queue.count {
+            let i = Int(queue[head]), x = i % w, y = i / w; head += 1
+            guard box.contains(where: { x >= $0.0 && x <= $0.2 && y >= $0.1 && y <= $0.3 }) else { continue }
+            for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && out.v[j] == 0 {
+                guard L.v[j] > 0.7, img.b[j] >= img.r[j] - 0.01, abs(L.v[i] - L.v[j]) < 0.04, box.contains(where: { j % w >= $0.0 && j % w <= $0.2 && j / w >= $0.1 && j / w <= $0.3 }) else { continue }
+                out.v[j] = 1; found += 1; queue.append(Int32(j))
+            }
         }
         guard found > n / 1500 else { return nil }
         return out.guided(by: L, r: 3, eps: 0.0015).map { aiSmooth(0.1, 0.9, $0) }
@@ -132,6 +158,8 @@ public struct SkyMatte: Sendable {
         var guess: Plane, unknown: Plane
         /// 0 where nothing can be sky, however alike it looks.
         var allow: Plane
+        /// How much like foliage it is round here.
+        var leafy: Plane
         var sky: Planes, front: Planes, dark: Planes
         var mean = SIMD3<Float>(repeating: 0.8)
         var bottom = 0.5
@@ -152,11 +180,12 @@ public struct SkyMatte: Sendable {
             var fit = big.guided(by: rgb.luma, r: max(2, Int((3 * k).rounded())), eps: 0.0008).map { aiSmooth(0.12, 0.88, $0) }
             let col = Planes(r: plane(MaskPlane(w: w, h: h, v: rgb.r)), g: plane(MaskPlane(w: w, h: h, v: rgb.g)), b: plane(MaskPlane(w: w, h: h, v: rgb.b)))
             let reach = max(3, Int((4 * k).rounded()))
-            let judged = room ? (sky: fit, doubt: MaskPlane(w: w, h: h), allow: Plane(w: w, h: h, fill: 1), alike: 0.05) : Self.settle(fit, col, reach: reach, blue: blue)
+            let judged = room ? (sky: fit, doubt: MaskPlane(w: w, h: h), allow: Plane(w: w, h: h, fill: 1), alike: Float(0.05), leafy: Plane(w: w, h: h), base: nil) : Self.settle(fit, col, reach: reach, blue: blue)
             fit = judged.sky
             guess = plane(fit)
             allow = judged.allow
             alike = judged.alike
+            leafy = judged.leafy
             // the edge, and everything the first guess was unsure of, a few pixels wide
             var edge = judged.doubt
             for i in 0..<(w * h) where fit.v[i] > 0.03 && fit.v[i] < 0.97 { edge.v[i] = 1 }
@@ -167,8 +196,10 @@ public struct SkyMatte: Sendable {
             // colours well inside either side
             var ks = Plane(w: w, h: h), kf = Plane(w: w, h: h)
             for i in 0..<(w * h) where u.v[i] < 0.5 { if fit.v[i] > 0.97 { ks.v[i] = 1 } else if fit.v[i] < 0.03 { kf.v[i] = 1 } }
+            // a gap between branches is all edge, but its middle is as much the sky as any
+            if let b = judged.base { for i in 0..<(w * h) where fit.v[i] > 0.97 && SkyMatte.away(col.rgb(i), b.rgb(i)) < alike * 1.3 { ks.v[i] = 1 } }
             if ks.v.reduce(0, +) < 50 { for i in 0..<(w * h) where fit.v[i] > 0.9 { ks.v[i] = 1 } }
-            sky = RefineEdge.estimateColors(col, known: ks, reach: Double(reach) * 3).0
+            sky = Self.spread(col, ks, reach: Double(reach) * 3)
             front = RefineEdge.estimateColors(col, known: kf, reach: Double(reach) * 2).0
             // the darkest colour nearby that isn't sky (a branch among its leaves)
             let lum = col.luma
@@ -195,17 +226,32 @@ public struct SkyMatte: Sendable {
             if diffs.count > 20 { diffs.sort(); grain = max(0.002, diffs[diffs.count / 2] * 1.5) }
         }
 
+        /// The colour of the `known` pixels spread over the picture. The estimate is made on a smaller
+        /// copy, where a gap a pixel or two wide would be mixed with the branches round it: so
+        /// everything else is given the sky's colour first, a rough one and then the spread one.
+        static func spread(_ col: Planes, _ known: Plane, reach: Double) -> Planes {
+            var sum = SIMD3<Float>(), n: Float = 0
+            for i in known.v.indices where known.v[i] > 0 { sum += col.rgb(i); n += 1 }
+            let mean = sum / max(n, 1)
+            var filled = col, out: Planes?
+            for _ in 0..<2 {
+                for i in known.v.indices where known.v[i] == 0 { let c = out?.rgb(i) ?? mean; filled.r.v[i] = c.x; filled.g.v[i] = c.y; filled.b.v[i] = c.z }
+                out = RefineEdge.estimateColors(filled, known: known, reach: reach).0
+            }
+            return out!
+        }
+
         /// Select Sky fills holes and joins separate patches that look about right, which on a house
         /// takes in pale siding, wet paving or a window. Here the sky is what can be reached from
         /// the top of it without crossing an edge (clouds have soft ones), and any other patch has
         /// to be the colour the sky is there; one that isn't is dropped. `doubt`: single pixels to
         /// look at again at full size.
-        static func settle(_ fit: MaskPlane, _ col: Planes, reach: Int, blue: Bool) -> (sky: MaskPlane, doubt: MaskPlane, allow: Plane, alike: Float) {
+        static func settle(_ fit: MaskPlane, _ col: Planes, reach: Int, blue: Bool) -> (sky: MaskPlane, doubt: MaskPlane, allow: Plane, alike: Float, leafy: Plane, base: Planes?) {
             let w = fit.w, h = fit.h, n = w * h
             let soft = Planes(r: col.r.boxed(1), g: col.g.boxed(1), b: col.b.boxed(1))
             let cand = fit.v.map { $0 > 0.5 }
             let comps = MaskPlane.components(cand, w, h)
-            guard !comps.size.isEmpty else { return (fit, MaskPlane(w: w, h: h), Plane(w: w, h: h, fill: 1), 0.05) }
+            guard !comps.size.isEmpty else { return (fit, MaskPlane(w: w, h: h), Plane(w: w, h: h, fill: 1), 0.05, Plane(w: w, h: h), nil) }
             // the patch to start from: the biggest, preferring ones that reach the top and, when
             // Vision says the sky is blue, blue ones (a balcony's ceiling reaches the top too)
             var tint = [Float](repeating: 0, count: comps.size.count)
@@ -231,8 +277,8 @@ public struct SkyMatte: Sendable {
             }
             var known = Plane(w: w, h: h)
             for i in 0..<n where reached[i] && fit.v[i] > 0.95 { known.v[i] = 1 }
-            guard known.v.reduce(0, +) > 50 else { return (fit, MaskPlane(w: w, h: h), Plane(w: w, h: h, fill: 1), 0.05) }
-            var B = RefineEdge.estimateColors(col, known: known, reach: Double(reach) * 12).0
+            guard known.v.reduce(0, +) > 50 else { return (fit, MaskPlane(w: w, h: h), Plane(w: w, h: h, fill: 1), 0.05, Plane(w: w, h: h), nil) }
+            var B = Self.spread(col, known, reach: Double(reach) * 12)
             let L = col.luma
             // sky cut off from that by a pole, a tower or a tree still runs out of the picture: plain
             // patches along the top or the upper sides, about the same colour, count too
@@ -255,7 +301,7 @@ public struct SkyMatte: Sendable {
                     reached[i] = true; added = true
                     if fit.v[i] > 0.95 { known.v[i] = 1 }
                 }
-                if added { B = RefineEdge.estimateColors(col, known: known, reach: Double(reach) * 12).0 }
+                if added { B = Self.spread(col, known, reach: Double(reach) * 12) }
             }
             // how much the open sky strays from its own smooth average: what still counts as its colour
             var stray: [Float] = []
@@ -273,7 +319,7 @@ public struct SkyMatte: Sendable {
             var on = [Bool](repeating: false, count: n)
             for i in 0..<n where !reached[i] && (wide.v[i] > 0 || cand[i]) {
                 if cand[i] { out.v[i] = 0 }
-                on[i] = SkyMatte.distance(col.rgb(i), B.rgb(i)) < alike * 1.3
+                on[i] = SkyMatte.away(col.rgb(i), B.rgb(i)) < alike * 1.3
             }
             let c = MaskPlane.components(on, w, h), nc = c.size.count
             var straight = [Float](repeating: 0, count: nc), busy = straight, light = straight, rim = straight
@@ -292,31 +338,33 @@ public struct SkyMatte: Sendable {
                     light[k] += L.v[yy * w + xx] / max(L.v[i], 0.05); rim[k] += 1
                 }
             } }
-            var take = [Bool](repeating: false, count: nc)
-            for k in 0..<nc where c.size[k] >= 3 {
-                let m = Float(c.size[k]), line = straight[k] / m, dense = busy[k] / m, around = light[k] / max(rim[k], 1)
-                let branches = line < 0.40 && dense > 0.02 && Float(c.size[k]) < Float(n) / 30
-                take[k] = branches && (close[k] || (inReach[k] && around < 0.6))
-            }
-            // in a tree a gap may have known sky on one side only; elsewhere it has to be most of the way round
-            // (judged along its rim: the middle of a wide one is plain)
+            // the same along each patch's rim (the middle of a wide one is plain)
             var rimLine = [Float](repeating: 0, count: nc), rimCount = rimLine
             for y in 1..<(h - 1) { for x in 1..<(w - 1) {
                 let i = y * w + x
                 guard c.label[i] >= 0, c.label[i - 1] != c.label[i] || c.label[i + 1] != c.label[i] || c.label[i - w] != c.label[i] || c.label[i + w] != c.label[i] else { continue }
                 rimLine[Int(c.label[i])] += built.line.v[i]; rimCount[Int(c.label[i])] += 1
             } }
+            var take = [Bool](repeating: false, count: nc)
+            for k in 0..<nc where c.size[k] >= 3 {
+                let m = Float(c.size[k]), line = straight[k] / m, dense = busy[k] / m, around = light[k] / max(rim[k], 1)
+                // (a strip of white wall seen beside a tree is wide, with its own straight edges)
+                let branches = line < 0.40 && dense > 0.02 && c.size[k] < n / 30 && (c.size[k] < n / 12000 || rimLine[k] < rimCount[k] * 0.3)
+                take[k] = branches && (close[k] || (inReach[k] && around < 0.6))
+            }
+            // in a tree a gap may have known sky on one side only; elsewhere it has to be most of the way round
             let share = (0..<nc).map { rimLine[$0] < rimCount[$0] * 0.3 ? 7 : rimLine[$0] < rimCount[$0] * 0.4 ? 20 : 45 }
             let gaps = Self.across(c.label, c.size, L, known: reached, reach: max(4, Int(edge * 0.008)), share: share, take: &take)
             for i in 0..<n where c.label[i] >= 0 && take[Int(c.label[i])] { out.v[i] = 1 }
             // such a gap may get brighter towards the sun than the sky it was compared with
             queue = []; head = 0
-            for i in 0..<n where c.label[i] >= 0 && gaps[Int(c.label[i])] { queue.append(Int32(i)) }
+            for i in 0..<n where reached[i] || (c.label[i] >= 0 && gaps[Int(c.label[i])]) { queue.append(Int32(i)) }
             while head < queue.count {
                 let i = Int(queue[head]); head += 1
                 let x = i % w, a = soft.rgb(i)
                 for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && out.v[j] < 0.5 && c.label[j] < 0 {
                     let d = a - soft.rgb(j)
+                    if reached[i], (col.rgb(j) - B.rgb(j)).sum() < 0 { continue }          // from the open sky, only a glow in it
                     if max(abs(d.x), abs(d.y), abs(d.z)) < 0.012, SkyMatte.distance(col.rgb(j), B.rgb(j)) < 0.12 { out.v[j] = 1; queue.append(Int32(j)) }
                 }
             }
@@ -342,7 +390,9 @@ public struct SkyMatte: Sendable {
             }
             refused = refused.maxFilter(2).boxed(1)
             for i in 0..<n { allow.v[i] = min(allow.v[i], max(1 - refused.v[i], tight.v[i])) }
-            return (out, doubt, allow, alike)
+            var leafy = built.line
+            for i in 0..<n { leafy.v[i] = (1 - aiSmooth(0.25, 0.4, built.line.v[i])) * aiSmooth(0.01, 0.03, built.amount.v[i]) }
+            return (out, doubt, allow, alike, leafy, B)
         }
 
         /// Accepts patches that are only cut off by something thin and darker (a wire, a pole, a
@@ -472,7 +522,7 @@ public struct SkyMatte: Sendable {
         func plane() -> Plane { Plane(w: w, h: h) }
         // the maps, at this tile's pixels
         var g = plane(), u = plane()
-        var B = Planes(w: w, h: h), far = plane(), allow = plane()
+        var B = Planes(w: w, h: h), far = plane(), allow = plane(), leafy = plane()
         let sx = Float(f.w) / Float(size.0), sy = Float(f.h) / Float(size.1)
         for y in 0..<h {
             let fy = min(max((Float(y + o.1) + 0.5) * sy - 0.5, 0), Float(f.h - 1)), fy0 = Int(fy), fy1 = min(fy0 + 1, f.h - 1), ty = fy - Float(fy0)
@@ -482,7 +532,7 @@ public struct SkyMatte: Sendable {
                 let i = y * w + x
                 g.v[i] = at(f.guess); u.v[i] = min(at(f.unknown) * 1.5, 1)
                 guard g.v[i] > 0.002 || u.v[i] > 0.01 else { continue }
-                allow.v[i] = at(f.allow)
+                allow.v[i] = at(f.allow); leafy.v[i] = at(f.leafy)
                 let b = SIMD3(at(f.sky.r), at(f.sky.g), at(f.sky.b))
                 B.r.v[i] = b.x; B.g.v[i] = b.y; B.b.v[i] = b.z
                 // how far from the sky what stands in front is hereabouts
@@ -542,6 +592,7 @@ public struct SkyMatte: Sendable {
         // mixed pixels are only found next to sky
         var clear = plane()
         for i in 0..<n where (u.v[i] > 0.01 || g.v[i] > 0.5) && D.v[i] < f.alike * 0.7 && allow.v[i] > 0.5 { clear.v[i] = 1 }
+        let farther = clear.maxFilter(6 * q).boxed(q)
         clear = clear.maxFilter(q + 1).boxed(1)
 
         var ref = plane(), cover = plane()
@@ -603,6 +654,13 @@ public struct SkyMatte: Sendable {
                     }
                     out = out + (v - out) * kept
                 }
+                // A gap among needles or leaves too small to have a clear pixel in it stays, but not
+                // as a white speck: it takes the colour of the leaves.
+                if leafy.v[i] > 0, farther.v[i] > 0, weight.v[i] > 0.004 {
+                    let m = SIMD3(fr.v[i], fg.v[i], fb.v[i]) / weight.v[i], paler = (v - m).sum() / 3
+                    let speck = leafy.v[i] * farther.v[i] * kept * un * aiSmooth(0.12, 0.3, paler) * (1 - aiSmooth(0.25, 0.7, distance(v, B.rgb(i)) / max(far.v[i], 0.1)))
+                    out = out + (m - out) * speck
+                }
                 edges[j * 4] = Float16(out.x); edges[j * 4 + 1] = Float16(out.y); edges[j * 4 + 2] = Float16(out.z); edges[j * 4 + 3] = 1
             }
         }
@@ -610,6 +668,10 @@ public struct SkyMatte: Sendable {
     }
 
     @inline(__always) static func distance(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { let d = a - b; return (d * d).sum().squareRoot() * 0.57735 }
+
+    /// How far `v` is from being the sky `b`: what stands in front of it is darker, while a spot that's
+    /// brighter (towards the sun, or clipped) is mostly still sky.
+    @inline(__always) static func away(_ v: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { distance(v, b) * ((v - b).sum() > 0 ? 0.5 : 1) }
 
     // MARK: As images
 
