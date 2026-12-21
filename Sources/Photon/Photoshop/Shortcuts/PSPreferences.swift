@@ -85,6 +85,9 @@ import SwiftUI
     var paintingCursors: PSPaintingCursors = .normalBrushTip { didSet { save("paintingCursors", paintingCursors.rawValue) } }
     /// Cursors ▸ Show Crosshair in Brush Tip.
     var crosshairInBrushTip = false { didSet { save("crosshairInBrushTip", crosshairInBrushTip) } }
+    /// Cursors ▸ Show Only Crosshair While Painting: the crosshair instead of the tip while a stroke
+    /// is painted (Photoshop: better performance with large brushes).
+    var onlyCrosshairWhilePainting = false { didSet { save("onlyCrosshairWhilePainting", onlyCrosshairWhilePainting) } }
 
     init() {
         guard persist else { return }
@@ -96,6 +99,7 @@ import SwiftUI
         if defaults.object(forKey: "ps.pref.gridSubdivisions") != nil { gridSubdivisions = min(32, max(1, defaults.integer(forKey: "ps.pref.gridSubdivisions"))) }
         if let s = defaults.string(forKey: "ps.pref.paintingCursors").flatMap(PSPaintingCursors.init(rawValue:)) { paintingCursors = s }
         crosshairInBrushTip = defaults.bool(forKey: "ps.pref.crosshairInBrushTip")
+        onlyCrosshairWhilePainting = defaults.bool(forKey: "ps.pref.onlyCrosshairWhilePainting")
     }
 
     private func save(_ key: String, _ v: Any) {
@@ -153,7 +157,9 @@ struct PSPreferencesView: View {
                     ForEach(PSPaintingCursors.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Show Crosshair in Brush Tip", isOn: $prefs.crosshairInBrushTip)
-                    .disabled(prefs.paintingCursors == .standard || prefs.paintingCursors == .precise)
+                    .disabled(!prefs.paintingCursors.showsTip)
+                Toggle("Show Only Crosshair While Painting", isOn: $prefs.onlyCrosshairWhilePainting)
+                    .disabled(!prefs.paintingCursors.showsTip)
             }
             Section("Guides, Grid") {
                 Picker("Guides", selection: $prefs.guideColor) { ForEach(PSPreferences.GuideColor.allCases) { Text($0.label).tag($0) } }
