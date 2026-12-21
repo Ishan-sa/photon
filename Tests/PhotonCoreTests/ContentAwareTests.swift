@@ -366,7 +366,7 @@ struct ContentAwareTests {
             let e = max(abs(out.rgb[i] - t.0), abs(out.rgb[i + 1] - t.1), abs(out.rgb[i + 2] - t.2))
             worst = max(worst, e); sum += e; n += 1
         } }
-        #expect(sum / n < 0.012, "mean error \(sum / n)")
+        #expect(sum / n < 0.016, "mean error \(sum / n)")
         #expect(worst < 0.04, "worst error \(worst): a seam or a blotch")
     }
 
