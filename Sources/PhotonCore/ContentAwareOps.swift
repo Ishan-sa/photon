@@ -177,7 +177,7 @@ public enum ContentAwareFillOp {
         let img = f.picture(composite, format: format)
         var out: CAImage
         if let engine, engine.id != ContentAwareEngine().id {
-            out = try await inpaint(img, hole: plan.hole, engine: engine)
+            out = try await inpaint(img, hole: plan.hole, engine: engine, precise: format.wide)
         } else {
             guard plan.sample.contains(true) || settings.sampling != .custom else { throw ContentAwareError.nothingToSample }
             out = ContentAwareSynth.fill(img, hole: plan.hole, sample: plan.sample, options: settings.synthOptions)
@@ -189,8 +189,10 @@ public enum ContentAwareFillOp {
         return (out, patch)
     }
 
-    /// Runs another inpaint engine on a work picture.
-    static func inpaint(_ img: CAImage, hole: [Bool], engine: InpaintEngine) async throws -> CAImage {
+    /// Runs another inpaint engine on a work picture. The engine works in 8-bit sRGB; `precise`
+    /// (a 16-bit or wide-gamut document) re-bases its result on the full-precision picture
+    /// (`PreciseInpaint.rebase`), so the fill has no 8-bit steps and no seam.
+    static func inpaint(_ img: CAImage, hole: [Bool], engine: InpaintEngine, precise: Bool = false) async throws -> CAImage {
         var k = CGFloat(engine.workingSize) / CGFloat(max(img.width, img.height))
         if !engine.needsExactSize { k = min(k, 1) }
         let w = max(8, Int((CGFloat(img.width) * k).rounded())), h = max(8, Int((CGFloat(img.height) * k).rounded()))
@@ -201,7 +203,8 @@ public enum ContentAwareFillOp {
         guard let cgImg = small.cgImage(mask: [Float](repeating: 1, count: w * h)), let cgMask = CAMask.cgImage(hard, width: w, height: h)
         else { throw InpaintError.badResult }
         let filled = try await engine.inpaint(image: cgImg, mask: cgMask, prompt: nil)
-        var back = CAImage(cgImage: filled).resized(img.width, img.height)
+        var back = precise ? PreciseInpaint.rebase(CAImage(cgImage: filled), onto: img, hole: m, dequantize: true)
+                           : CAImage(cgImage: filled).resized(img.width, img.height)
         // keep the known pixels exactly
         for i in 0..<img.count where !hole[i] {
             back.rgb[i * 3] = img.rgb[i * 3]; back.rgb[i * 3 + 1] = img.rgb[i * 3 + 1]; back.rgb[i * 3 + 2] = img.rgb[i * 3 + 2]
