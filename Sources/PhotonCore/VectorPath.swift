@@ -108,6 +108,16 @@ public struct PathNode: Codable, Equatable, Hashable, Sendable {
         self.anchor = anchor; inHandle = i ?? anchor; outHandle = o ?? anchor; self.kind = kind
     }
 
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func p(_ k: CodingKeys) throws -> CGPoint {
+            let q = try c.decode(CGPoint.self, forKey: k)
+            return CGPoint(x: Double(q.x).within(1e7), y: Double(q.y).within(1e7))
+        }
+        anchor = try p(.anchor); inHandle = try p(.inHandle); outHandle = try p(.outHandle)
+        kind = try c.decode(Kind.self, forKey: .kind)
+    }
+
     public func applying(_ t: CGAffineTransform) -> PathNode {
         var n = self
         n.anchor = anchor.applying(t); n.inHandle = inHandle.applying(t); n.outHandle = outHandle.applying(t)

@@ -291,6 +291,8 @@ Photon can be driven by an AI agent through `photon-mcp`, a [Model Context Proto
 
 Every edit goes into the photo's `<photo>.photon.json` sidecar, like an edit made in the app, so it stays non-destructive.
 
+No command writes over an original: an `out` that is the photo itself, a camera RAW or a photo with edits of its own is refused. Several commands on one photo or document (two terminals, two agents) take turns, and edits saved in the app while a command runs are kept; if both changed the same setting, the command says so and saves nothing. A sidecar or library file that can't be read whole (damaged, or from a newer Photon) is copied to `….bak` before a new one is saved.
+
 If Photon is open, an agent's edits show up there as they're saved, even on the photo you're looking at:
 - Each outside change is one step you can undo with ⌘Z.
 - If you change a photo in the app at the same moment, your own change wins.

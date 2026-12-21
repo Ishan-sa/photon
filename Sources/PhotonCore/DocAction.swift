@@ -265,15 +265,39 @@ public enum DocActionStore {
 
     /// The saved actions, or the defaults when nothing is saved yet (or the file can't be read).
     public static func load(from url: URL = defaultURL) -> [DocAction] {
-        guard let data = try? Data(contentsOf: url), let f = try? JSONDecoder().decode(File.self, from: data) else { return defaults }
-        return f.actions
+        read(from: url) ?? defaults
+    }
+
+    /// The saved actions; nil when there are none or the file can't be read.
+    public static func read(from url: URL) -> [DocAction]? {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(File.self, from: $0) }?.actions
     }
 
     public static func save(_ actions: [DocAction], to url: URL = defaultURL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try e.encode(File(actions: actions)).write(to: url, options: .atomic)
+        try LibraryFile.write(try e.encode(File(actions: actions)), to: url, replacing: File.self) { $0.version <= File(actions: []).version }
+    }
+
+    /// Reads the saved actions, changes them and saves them; another program doing the same waits its turn.
+    @discardableResult
+    public static func update<T>(_ url: URL = defaultURL, _ body: (inout [DocAction]) throws -> T) throws -> (result: T, actions: [DocAction]) {
+        try FileLock.hold(url) {
+            var a = load(from: url)
+            let r = try body(&a)
+            try save(a, to: url)
+            return (r, a)
+        }
+    }
+
+    /// The list to save when another program changed the file since `base` was read from it (or
+    /// saved to it): `ours`, with the actions it added, changed or deleted that we left alone.
+    public static func merged(base: [DocAction], ours: [DocAction], theirs: [DocAction]) -> [DocAction] {
+        let was = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let now = Dictionary(theirs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let mine = Set(ours.map(\.id))
+        return ours.compactMap { a in was[a.id] == a ? now[a.id] : a }
+            + theirs.filter { t in !mine.contains(t.id) && was[t.id] != t }
     }
 
     /// An action by name (case-insensitive) or id.

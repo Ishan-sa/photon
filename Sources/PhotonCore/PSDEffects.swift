@@ -90,7 +90,7 @@ enum PSDEffects {
     /// The stops, midpoints and opacity stops of a 'Grdn' (style, angle… are the caller's).
     static func gradient(_ d: PSDDescriptor?, into g: inout GradientFill) -> Bool {
         guard let d, case .list(let cl)? = d["Clrs"] else { return false }
-        let interp = d.number("Intr") ?? 4096
+        let interp = max(d.number("Intr") ?? 4096, 1)             // 0 would make every place "not a number"
         var stops: [GradientStop] = [], mids: [Double] = []
         for (i, v) in cl.enumerated() {
             guard case .object(let o) = v else { continue }
@@ -559,7 +559,7 @@ extension PSDEffects {
         _ = try c.u32()
         let top = Int(try c.u32()), left = Int(try c.u32()), bottom = Int(try c.u32()), right = Int(try c.u32())
         let pw = right - left, ph = bottom - top
-        guard pw > 0, ph > 0, pw * ph < 50_000_000 else { throw PSDError.truncated }
+        guard pw > 0, ph > 0, pw <= 300_000, ph <= 300_000, pw * ph < 50_000_000 else { throw PSDError.truncated }
         let count = Int(try c.u32())
         var planes: [[UInt8]] = []
         for _ in 0..<(count + 2) {

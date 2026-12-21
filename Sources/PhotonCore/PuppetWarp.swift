@@ -91,8 +91,9 @@ extension PuppetShape: Codable {
         let c = try decoder.container(keyedBy: Keys.self)
         let cs = (try? c.decode(Int.self, forKey: .cols)) ?? 1, rs = (try? c.decode(Int.self, forKey: .rows)) ?? 1
         var bits: [UInt8] = []
-        if let s = try? c.decode(String.self, forKey: .bits), let d = LiquifyMesh.unpack(s) { bits = [UInt8](d) }
-        self.init(cols: min(max(cs, 1), 1024), rows: min(max(rs, 1), 1024), bits: bits)
+        let cols = min(max(cs, 1), 1024), rows = min(max(rs, 1), 1024)
+        if let s = try? c.decode(String.self, forKey: .bits), let d = LiquifyMesh.unpack(s, count: cols * rows) { bits = [UInt8](d) }
+        self.init(cols: cols, rows: rows, bits: bits)
     }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Keys.self)

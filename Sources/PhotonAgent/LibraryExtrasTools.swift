@@ -116,14 +116,14 @@ enum LibraryExtrasTools {
 
     static func save(_ refs: [PhotoRef], _ body: (inout LibraryMetadata, PhotoRef) -> Void) throws -> ToolOutput {
         var out: [JSON] = []
-        for ref in refs {
+        for ref in refs { try FileLock.hold(Sidecar.url(for: ref.id)) {
             var m = RatingTools.current(ref).0
             body(&m, ref)
             try Sidecar.saveMetadata(m.isEmpty ? nil : m, for: ref.id)
             var o = json(m)
             o["photo"] = .string(ref.id.path)
             out.append(.object(o))
-        }
+        } }
         return ToolOutput(["count": .number(Double(out.count)), "photos": .array(out)])
     }
 }

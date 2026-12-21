@@ -162,27 +162,30 @@ public struct LibraryOrderStore: Sendable {
     }
 
     private func write(_ s: Saved) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try enc.encode(s).write(to: file, options: .atomic)
+        try LibraryFile.write(try enc.encode(s), to: file, replacing: Saved.self)
     }
 
     /// The source's User Order (photo ids), [] when it has none.
     public func order(_ key: String) -> [URL] { (read().orders[key] ?? []).map { URL(fileURLWithPath: $0) } }
 
     public func setOrder(_ ids: [URL], for key: String) throws {
-        var s = read()
-        s.orders[key] = ids.isEmpty ? nil : ids.map { $0.standardizedFileURL.path }
-        try write(s)
+        try FileLock.hold(file) {
+            var s = read()
+            s.orders[key] = ids.isEmpty ? nil : ids.map { $0.standardizedFileURL.path }
+            try write(s)
+        }
     }
 
     /// The source's sort (Lightroom remembers it per folder / collection); nil when never set.
     public func sort(_ key: String) -> LibrarySort? { read().sorts[key] }
 
     public func setSort(_ sort: LibrarySort, for key: String) throws {
-        var s = read()
-        s.sorts[key] = sort
-        try write(s)
+        try FileLock.hold(file) {
+            var s = read()
+            s.sorts[key] = sort
+            try write(s)
+        }
     }
 }

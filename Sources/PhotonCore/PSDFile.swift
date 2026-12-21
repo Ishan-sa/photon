@@ -31,6 +31,8 @@ struct PSDFile {
         var width: Int { max(0, right - left) }
         var height: Int { max(0, bottom - top) }
         var isEmpty: Bool { width == 0 || height == 0 }
+        /// A size a layer can have: 300,000 px a side (Photoshop's largest document), 2 gigapixels in all.
+        var isPlausible: Bool { width <= 300_000 && height <= 300_000 && width * height <= 1 << 31 }
         init(top: Int = 0, left: Int = 0, bottom: Int = 0, right: Int = 0) {
             self.top = top; self.left = left; self.bottom = bottom; self.right = right
         }
@@ -277,6 +279,9 @@ struct PSDFile {
     /// the file's depth (big-endian samples).
     static func rawPlanes(_ c: inout PSDCursor, compression: Int, width w: Int, height h: Int, planes: Int, depth: Int) throws -> [[UInt8]] {
         let rowBytes = depth == 1 ? (w + 7) / 8 : w * max(depth / 8, 1)
+        // what a few bytes can't unpack to isn't there: neither PackBits (64:1) nor Deflate (1,032:1) does better
+        let (total, over) = (rowBytes * h).multipliedReportingOverflow(by: planes)
+        guard !over, total <= 1 << 26 || total / 1100 <= c.remaining else { throw PSDError.truncated }
         var raw: [[UInt8]] = []
         switch compression {
         case 0:
@@ -286,6 +291,7 @@ struct PSDFile {
             }
         case 1:
             var counts: [Int] = []
+            try c.need(planes * h * 2)
             counts.reserveCapacity(planes * h)
             for _ in 0..<(planes * h) { counts.append(Int(try c.u16())) }
             for p in 0..<planes {
@@ -486,6 +492,7 @@ struct PSDLayerRecord {
     static func read(_ c: inout PSDCursor) throws -> (PSDLayerRecord, [(Int, Int)]) {
         var r = PSDLayerRecord()
         r.rect = PSDFile.Rect(top: try c.i32(), left: try c.i32(), bottom: try c.i32(), right: try c.i32())
+        guard r.rect.isPlausible else { throw PSDError.unsupported("a damaged layer record") }
         let n = Int(try c.u16())
         guard n <= 64 else { throw PSDError.truncated }
         var chans: [(Int, Int)] = []
@@ -522,20 +529,23 @@ struct PSDLayerRecord {
         var m = PSDFile.MaskData()
         guard length >= 18 else { return m }
         m.rect = PSDFile.Rect(top: try c.i32(), left: try c.i32(), bottom: try c.i32(), right: try c.i32())
+        if !m.rect.isPlausible { m.rect = PSDFile.Rect() }
         m.defaultColor = try c.u8()
         m.flags = try c.u8()
         if length == 20 { return m }
         if m.flags & 0x10 != 0, c.remaining >= 1 {
             let p = try c.u8()
             if p & 1 != 0 { m.userDensity = Double(try c.u8()) / 255 }
-            if p & 2 != 0 { m.userFeather = try c.f64() }
+            func feather() throws -> Double { min(max(try c.f64(), 0), 1000) }
+            if p & 2 != 0 { m.userFeather = try feather() }
             if p & 4 != 0 { m.vectorDensity = Double(try c.u8()) / 255 }
-            if p & 8 != 0 { m.vectorFeather = try c.f64() }
+            if p & 8 != 0 { m.vectorFeather = try feather() }
         }
         if c.remaining >= 18 {
             m.realFlags = try c.u8()
             m.realDefaultColor = try c.u8()
-            m.realRect = PSDFile.Rect(top: try c.i32(), left: try c.i32(), bottom: try c.i32(), right: try c.i32())
+            let r = PSDFile.Rect(top: try c.i32(), left: try c.i32(), bottom: try c.i32(), right: try c.i32())
+            m.realRect = r.isPlausible ? r : PSDFile.Rect()
         }
         return m
     }

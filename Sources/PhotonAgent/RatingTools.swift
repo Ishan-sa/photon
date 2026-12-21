@@ -91,7 +91,7 @@ enum RatingTools {
 
     static func apply(_ edit: LibraryEdit, to refs: [PhotoRef]) throws -> ToolOutput {
         var out: [JSON] = []
-        for ref in refs {
+        for ref in refs { try FileLock.hold(Sidecar.url(for: ref.id)) {        // read, change and save in one go
             let (before, source) = current(ref)
             let m = edit.apply(to: before)
             var o = metadataJSON(m)
@@ -109,7 +109,7 @@ enum RatingTools {
             let keep: LibraryMetadata? = m.isEmpty && (behind?.isEmpty ?? true) ? nil : m
             try Sidecar.saveMetadata(keep, for: ref.id)
             out.append(.object(o))
-        }
+        } }
         return ToolOutput(["count": .number(Double(out.count)), "photos": .array(out)])
     }
 

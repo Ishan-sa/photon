@@ -138,20 +138,20 @@ public final class StylePresetLibrary: @unchecked Sendable {
 
     @discardableResult
     public func add(_ p: StylePreset) throws -> StylePreset {
-        var list = saved
-        list.append(p)
-        try write(list)
+        try FileLock.hold(file) { try write(saved + [p]) }
         return p
     }
 
     public func rename(_ id: String, to name: String) throws {
-        var list = saved
-        guard let i = list.firstIndex(where: { $0.id == id }) else { return }
-        list[i].name = name
-        try write(list)
+        try FileLock.hold(file) {
+            var list = saved
+            guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+            list[i].name = name
+            try write(list)
+        }
     }
 
-    public func remove(_ id: String) throws { try write(saved.filter { $0.id != id }) }
+    public func remove(_ id: String) throws { try FileLock.hold(file) { try write(saved.filter { $0.id != id }) } }
 
     /// By id, or name (case-insensitive), for agents.
     public func find(_ ref: String) -> StylePreset? {
@@ -162,9 +162,8 @@ public final class StylePresetLibrary: @unchecked Sendable {
 
     private func write(_ list: [StylePreset]) throws {
         lock.lock(); defer { lock.unlock() }
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try e.encode(list).write(to: file, options: .atomic)
+        try LibraryFile.write(try e.encode(list), to: file, replacing: LossyArray<StylePreset>.self)
     }
 }
 
