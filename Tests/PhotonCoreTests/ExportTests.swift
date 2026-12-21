@@ -167,7 +167,7 @@ private func logoURL(in dir: URL) -> URL {
     let flat = CIImage(color: CIColor(red: 0.6, green: 0.6, blue: 0.6)).cropped(to: CGRect(x: 0, y: 0, width: 6000, height: 4000))
     var o95 = ExportOptions(); o95.quality = 95
     let ex = try Exporter(options: ExportOptions())
-    let cg = try #require(ex.finish(flat, width: 3600, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!))
+    let cg = try #require(ex.finish(flat, width: 3600, height: 2400, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!))
     #expect(cg.width == 3600 && cg.height == 2400)
     let img = CIImage(cgImage: cg)
     let p = TestImages.srgb8(img.cropped(to: CGRect(x: 0, y: 1200, width: 4, height: 1)).transformed(by: CGAffineTransform(translationX: 0, y: -1200))).p
