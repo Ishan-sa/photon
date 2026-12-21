@@ -14,6 +14,20 @@ struct PuppetWarpTests {
         PuppetWarp(width: 200, height: 100, shape: .full(cols: 100, rows: 50), mode: mode, density: density, pins: pins)
     }
 
+    /// A shape from a predicate over mesh px (`n` samples a side over a `size` square).
+    func shape(_ n: Int, _ size: Double, _ inside: (Double, Double) -> Bool) -> PuppetShape {
+        var bits = [UInt8](repeating: 0, count: n * n)
+        for j in 0..<n { for i in 0..<n where inside((Double(i) + 0.5) * size / Double(n), (Double(j) + 0.5) * size / Double(n)) { bits[j * n + i] = 1 } }
+        return PuppetShape(cols: n, rows: n, bits: bits)
+    }
+
+    func triangleArea(_ m: PuppetMesh) -> Double {
+        m.triangles.reduce(0) { a, t in
+            let A = m.vertices[t.0], B = m.vertices[t.1], C = m.vertices[t.2]
+            return a + abs(Double((B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x))) / 2
+        }
+    }
+
     @Test func meshFollowsTheShapeAndExpansion() {
         // an L: the left column and the bottom row of a 10 × 10 shape grid
         var bits = [UInt8](repeating: 0, count: 100)
@@ -21,15 +35,83 @@ struct PuppetWarpTests {
         for i in 0..<10 { bits[90 + i] = 1 }
         var w = PuppetWarp(width: 100, height: 100, shape: PuppetShape(cols: 10, rows: 10, bits: bits), expansion: 0)
         let m = w.mesh
-        #expect(!m.triangles.isEmpty)
+        #expect(!m.triangles.isEmpty && m.outlines.count == 1 && m.holes == 0)
         #expect(m.locate(CGPoint(x: 5, y: 50)) != nil)                  // on the L
         #expect(m.locate(CGPoint(x: 70, y: 30)) == nil)                 // the empty corner has no mesh
-        let full = bar().mesh
-        #expect(full.triangles.count == 2 * (full.cols - 1) * (full.rows - 1))
+        // the mesh is the L's area (20 % + 10 % − the shared 2 %), no more
+        #expect(abs(triangleArea(m) - 2800) < 2800 * 0.06, "\(triangleArea(m))")
         // more expansion, more mesh; More Points, more triangles
         w.expansion = 20
-        #expect(w.mesh.triangles.count > m.triangles.count)
+        #expect(triangleArea(w.mesh) > triangleArea(m) * 1.4)
+        let full = bar().mesh
         #expect(bar(density: .more).mesh.triangles.count > full.triangles.count && bar(density: .fewer).mesh.triangles.count < full.triangles.count)
+        // a negative expansion pulls the mesh in
+        w.expansion = -3
+        #expect(triangleArea(w.mesh) < triangleArea(m))
+    }
+
+    @Test func aDiscFollowsItsOutline() {
+        // a disc of radius 60 in a 200 px square, expansion 6: the outline is a circle of radius 66
+        let s = shape(200, 200) { x, y in hypot(x - 100, y - 100) <= 60 }
+        let w = PuppetWarp(width: 200, height: 200, shape: s, expansion: 6)
+        let m = w.mesh
+        #expect(m.outlines.count == 1)
+        for p in m.outlines[0] { #expect(abs(Double(hypot(p.x - 100, p.y - 100)) - 66) < 1.5, "\(p)") }
+        // the triangles fill the circle without overlapping (their areas add up to it)
+        let disc: Double = .pi * 66 * 66
+        #expect(abs(triangleArea(m) - disc) < disc * 0.03, "\(triangleArea(m))")
+        // nothing reaches the square's corners, which a grid would have
+        #expect(m.vertices.allSatisfy { hypot($0.x - 100, $0.y - 100) < 67.5 })
+        // everything in the disc is covered
+        var missed = 0
+        for y in stride(from: 42.0, through: 158, by: 4) { for x in stride(from: 42.0, through: 158, by: 4) where hypot(x - 100, y - 100) < 63 {
+            if m.locate(CGPoint(x: x, y: y)).map({ min($0.w.0, $0.w.1, $0.w.2) >= -1e-6 }) != true { missed += 1 }
+        } }
+        #expect(missed == 0)
+    }
+
+    @Test func holesStayOpenAndPiecesStayApart() {
+        // a ring (outer 80, inner 40): its hole has no mesh
+        let ring = PuppetWarp(width: 200, height: 200, shape: shape(200, 200) { x, y in (40...80).contains(hypot(x - 100, y - 100)) }, expansion: 2)
+        let m = ring.mesh
+        #expect(m.outlines.count == 2 && m.holes == 1)
+        #expect(m.locate(CGPoint(x: 100, y: 100)) == nil && m.locate(CGPoint(x: 100, y: 75)) == nil)
+        #expect(m.locate(CGPoint(x: 100, y: 40)) != nil)
+        let ringArea: Double = .pi * Double(82 * 82 - 38 * 38)
+        #expect(abs(triangleArea(m) - ringArea) < ringArea * 0.04, "\(triangleArea(m))")
+        // a hole smaller than the mesh spacing is filled
+        let speck = PuppetWarp(width: 200, height: 200, shape: shape(200, 200) { x, y in hypot(x - 100, y - 100) <= 80 && hypot(x - 100, y - 100) > 2 }, expansion: 0)
+        #expect(speck.mesh.holes == 0)
+        // two blobs: two outlines, no triangle joins them
+        var twoBits = [UInt8](repeating: 0, count: 20000)
+        for k in twoBits.indices {
+            let x = Double(k % 200) + 0.5, y = Double(k / 200) + 0.5
+            if hypot(x - 50, y - 50) < 35 || hypot(x - 150, y - 50) < 35 { twoBits[k] = 1 }
+        }
+        let two = PuppetWarp(width: 200, height: 100, shape: PuppetShape(cols: 200, rows: 100, bits: twoBits), expansion: 2)
+        let tm = two.mesh
+        #expect(tm.outlines.count == 2)
+        for t in tm.triangles {
+            let xs = [tm.vertices[t.0].x, tm.vertices[t.1].x, tm.vertices[t.2].x]
+            #expect(xs.allSatisfy { $0 < 100 } || xs.allSatisfy { $0 > 100 })
+        }
+        // pins on the left blob move it; the right blob (no pins) stays
+        let moved = PuppetWarp(width: 200, height: 100, shape: two.shape, expansion: 2,
+                               pins: [PuppetPin(at: CGPoint(x: 30, y: 50), to: CGPoint(x: 30, y: 30)), PuppetPin(at: CGPoint(x: 70, y: 50), to: CGPoint(x: 70, y: 30)),
+                                      PuppetPin(at: CGPoint(x: 150, y: 50))])
+        let x = moved.solved()
+        #expect(d(tm.map(CGPoint(x: 50, y: 50), deformed: x)!, CGPoint(x: 50, y: 30)) < 1)
+        #expect(d(tm.map(CGPoint(x: 160, y: 60), deformed: x)!, CGPoint(x: 160, y: 60)) < 1)
+    }
+
+    @Test func theMeshIsCachedAndDeterministic() {
+        let s = shape(120, 120) { x, y in hypot(x - 60, y - 60) <= 40 }
+        let a = PuppetWarp(width: 120, height: 120, shape: s)
+        var b = a
+        b.pins = [PuppetPin(at: CGPoint(x: 60, y: 60))]; b.mode = .rigid
+        #expect(a.mesh === b.mesh)                                       // pins and mode don't rebuild it
+        let fresh = PuppetMesh(a)
+        #expect(fresh.vertices == a.mesh.vertices && fresh.triangles.count == a.mesh.triangles.count)
     }
 
     @Test func pinsHoldAndATranslationIsRigid() {

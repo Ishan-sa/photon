@@ -155,7 +155,7 @@ public enum PuppetRender {
     /// The layer's coverage over its mesh rect, at most `longSide` samples a side: its content
     /// as rendered with `filters` (the smart filters below the puppet), alpha > 5 %.
     public static func shape(of layerID: UUID, in doc: PhotonDocument, renderer: DocumentRenderer, filters: [SmartFilter],
-                             longSide: Int = 160) -> PuppetShape? {
+                             longSide: Int = 320) -> PuppetShape? {
         guard let l = doc.layer(layerID) else { return nil }
         let rect = LiquifyRender.meshRect(of: l, in: doc)
         guard rect.width >= 1, rect.height >= 1 else { return nil }
