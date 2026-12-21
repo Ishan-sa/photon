@@ -352,9 +352,15 @@ public struct SkyMatte: Sendable {
                 let branches = line < 0.40 && dense > 0.02 && c.size[k] < n / 30 && (c.size[k] < n / 12000 || rimLine[k] < rimCount[k] * 0.3)
                 take[k] = branches && (close[k] || (inReach[k] && around < 0.6))
             }
-            // in a tree a gap may have known sky on one side only; elsewhere it has to be most of the way round
-            let share = (0..<nc).map { rimLine[$0] < rimCount[$0] * 0.3 ? 7 : rimLine[$0] < rimCount[$0] * 0.4 ? 20 : 45 }
-            let gaps = Self.across(c.label, c.size, L, known: reached, reach: max(4, Int(edge * 0.008)), share: share, take: &take)
+            // in a tree a gap may have known sky on one side only; elsewhere a bit more of the way round
+            let share = (0..<nc).map { rimLine[$0] < rimCount[$0] * 0.3 ? 7 : rimLine[$0] < rimCount[$0] * 0.4 ? 20 : 25 }
+            var likely = [Bool](repeating: false, count: nc)                 // Select Sky thought so too
+            do {
+                var yes = [Int](repeating: 0, count: nc)
+                for i in 0..<n where cand[i] && c.label[i] >= 0 { yes[Int(c.label[i])] += 1 }
+                for k in 0..<nc { likely[k] = yes[k] * 2 > c.size[k] }
+            }
+            let gaps = Self.across(c.label, c.size, L, known: reached, likely: likely, reach: max(4, Int(edge * 0.008)), share: share, take: &take)
             for i in 0..<n where c.label[i] >= 0 && take[Int(c.label[i])] { out.v[i] = 1 }
             // such a gap may get brighter towards the sun than the sky it was compared with
             queue = []; head = 0
@@ -397,10 +403,12 @@ public struct SkyMatte: Sendable {
 
         /// Accepts patches that are only cut off by something thin and darker (a wire, a pole, a
         /// bough): from most of their rim, known sky lies just across it. Goes on from patch to
-        /// patch into a tree. `share`: how much of the rim, in percent. A window's frame or a roof's edge has the wall on one side of it.
-        static func across(_ label: [Int32], _ size: [Int], _ L: Plane, known: [Bool], reach r: Int, share: [Int], take: inout [Bool]) -> [Bool] {
+        /// patch into a tree. `share`: how much of the rim, in percent;
+        /// a little is enough across a mere line. A window's frame or a roof's edge has the wall on one side of it.
+        static func across(_ label: [Int32], _ size: [Int], _ L: Plane, known: [Bool], likely: [Bool], reach r: Int, share: [Int], take: inout [Bool]) -> [Bool] {
             let w = L.w, h = L.h
             var mine = [Bool](repeating: false, count: size.count)
+            let line = max(3, r * 3 / 8 + 1)                                  // a wire's or a twig's width
             var sky = known, rims = [[Int32]](repeating: [], count: size.count)
             for i in 0..<(w * h) where label[i] >= 0 {
                 let k = Int(label[i]), x = i % w, y = i / w
@@ -411,23 +419,23 @@ public struct SkyMatte: Sendable {
             for _ in 0..<12 {
                 var found: [Int] = []
                 for k in size.indices where !take[k] && !rims[k].isEmpty {
-                    var over = 0, all = 0
+                    var over = 0, all = 0, thin = 0
                     for p in rims[k] {
                         let i = Int(p), x = i % w, y = i / w
                         for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] where label[(y + dy) * w + x + dx] != label[i] {
-                            var low = L.v[i], hit = false, back = false
-                            for d in 1...(share[k] < 40 ? r * 2 : r) {         // a trunk is wider than a wire
+                            var low = L.v[i], hit = false, back = false, wide = 0
+                            for d in 1...(share[k] <= 20 ? r * 2 : r) {         // a trunk is wider than a wire
                                 let xx = x + dx * d, yy = y + dy * d
                                 guard xx >= 0, yy >= 0, xx < w, yy < h else { back = true; break }      // the picture's edge says nothing
                                 let j = yy * w + xx
                                 if label[j] == label[i] { back = true; break }
-                                if sky[j] { hit = low < L.v[i] - 0.06; break }
+                                if sky[j] { hit = low < L.v[i] - 0.06; wide = d; break }
                                 low = min(low, L.v[j])
                             }
-                            if !back { all += 1; if hit { over += 1 } }
+                            if !back { all += 1; if hit { over += 1; if wide <= line { thin += 1 } } }
                         }
                     }
-                    if over * 100 > all * share[k] { found.append(k) }
+                    if over * 100 > all * share[k] || (likely[k] && thin * 100 > all * 12) { found.append(k) }
                 }
                 guard !found.isEmpty else { break }
                 for k in found { take[k] = true; mine[k] = true }
