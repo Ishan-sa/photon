@@ -1,0 +1,139 @@
+import CoreImage
+import Foundation
+import ImageIO
+
+/// One photo going into Photo Merge: its file, what its EXIF says about the exposure, and its
+/// pixels as scene-referred linear light.
+///
+/// - A camera RAW is decoded by Core Image's RAW decoder with its tone curve off (boost 0) and the
+///   camera's white balance: linear light, as the sensor saw it (Lightroom merges RAW data too).
+///   The decoder's lens correction is on where it has one, so panoramas stitch straight.
+/// - A JPEG/HEIC/TIFF/PNG is taken back through the inverse of the base curve (see `BaseCurve`),
+///   an approximation of undoing the camera's own curve.
+/// - A merged DNG (an HDR going into a panorama) is its linear data at its baseline exposure.
+public struct MergeSource: @unchecked Sendable {
+    public let url: URL
+    public let isRAW: Bool
+    public let properties: [CFString: Any]
+    public let exif: LinearDNG.Exif
+    /// Upright pixel size.
+    public let size: CGSize
+    /// The camera's as-shot white balance (RAW), else 6500 K / 0.
+    public let asShot: (kelvin: Double, tint: Double)
+    /// log2 of the light the exposure let in (shutter × ISO ÷ f-number²), nil without EXIF.
+    public let exposureEV: Double?
+
+    public init(url: URL) throws {
+        self.url = url
+        let ext = url.pathExtension.lowercased()
+        isRAW = PhotoScanner.rawExtensions.contains(ext)
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw SourceError.unreadable(url) }
+        properties = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]) ?? [:]
+        if isRAW, let p = LinearDNG.probe(url), p.isFloatLinear {
+            let i = p.info ?? LinearDNG.Info()
+            asShot = (i.asShotKelvin, i.asShotTint)
+            size = CGSize(width: p.width, height: p.height)
+            let img = try? LinearDNG.read(url)
+            exif = img?.exif ?? LinearDNG.Exif()
+            exposureEV = nil
+            return
+        }
+        var e = LinearDNG.Exif(properties: properties)
+        if isRAW, let f = CIRAWFilter(imageURL: url) {
+            asShot = (Double(f.neutralTemperature), Double(f.neutralTint))
+            size = f.outputImage?.extent.size ?? .zero
+            // RAW EXIF sometimes lacks what the decoder knows
+            if e.cameraMake == nil { e.cameraMake = f.properties[kCGImagePropertyTIFFMake as String] as? String }
+        } else {
+            asShot = (6500, 0)
+            size = SourceImage.orientedSize(url) ?? .zero
+        }
+        guard size.width > 0, size.height > 0 else { throw SourceError.unreadable(url) }
+        exif = e
+        if let t = e.exposureTime, t > 0, let n = e.fNumber, n > 0 {
+            exposureEV = log2(t * Double(e.iso ?? 100) / (n * n))
+        } else {
+            exposureEV = nil
+        }
+    }
+
+    /// Linear light at `maxDimension` (nil = full size), origin 0,0, in Core Image's working space.
+    public func linear(maxDimension: CGFloat?, lensCorrection: Bool = true) -> CIImage {
+        let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
+        var img: CIImage
+        if isRAW, let p = LinearDNG.probe(url), p.isFloatLinear {
+            let h = HDRSource(url: url, probe: p)
+            img = h.linear(maxDimension: maxDimension)
+            let g = Float(exp2(h.baselineExposure))
+            img = img.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: CGFloat(g), y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: CGFloat(g), z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: CGFloat(g), w: 0)])
+        } else if isRAW, let f = CIRAWFilter(imageURL: url) {
+            f.scaleFactor = Float(scale)
+            f.isDraftModeEnabled = scale <= 0.5
+            f.boostAmount = 0
+            f.exposure = 0
+            if f.isLocalToneMapSupported { f.localToneMapAmount = 0 }
+            if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensCorrection }
+            img = f.outputImage ?? CIImage.empty()
+        } else {
+            var base: CIImage?
+            if scale < 1, let maxDimension {
+                base = SourceImage.thumbnail(url, maxPixel: maxDimension)
+            } else {
+                base = CIImage(contentsOf: url, options: [.applyOrientationProperty: true])
+            }
+            // 8-bit pictures end at white (YCbCr rounding can overshoot it a little)
+            let clamped = (base ?? CIImage.empty()).applyingFilter("CIColorClamp", parameters: [
+                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0), "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)])
+            img = BaseCurve.inverse(clamped)
+        }
+        return img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+    }
+}
+
+/// Pixels of a picture on the CPU: `w` × `h` × 4 floats, top row first.
+public struct MergePixels: Sendable {
+    public let w: Int, h: Int
+    public var px: [Float]
+
+    public init(w: Int, h: Int, px: [Float]) { self.w = w; self.h = h; self.px = px }
+
+    static let context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+                                             .cacheIntermediates: false])
+    static let linearSRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+
+    /// Renders `img` (extent from 0,0) as linear floats.
+    public init(_ img: CIImage) {
+        let r = img.extent.integral
+        let w = max(1, Int(r.width)), h = max(1, Int(r.height))
+        self.w = w; self.h = h
+        var buf = [Float](repeating: 0, count: w * h * 4)
+        buf.withUnsafeMutableBytes { b in
+            Self.context.render(img, toBitmap: b.baseAddress!, rowBytes: w * 16,
+                                bounds: CGRect(x: r.minX, y: r.minY, width: CGFloat(w), height: CGFloat(h)),
+                                format: .RGBAf, colorSpace: Self.linearSRGB)
+        }
+        px = buf
+    }
+
+    @inline(__always) public func lum(_ i: Int) -> Float { 0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2] }
+    @inline(__always) public func peak(_ i: Int) -> Float { max(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]) }
+
+    /// As a CIImage again (top row first, like `init(_:)` read it).
+    public func ciImage() -> CIImage {
+        let d = px.withUnsafeBytes { Data($0) }
+        return CIImage(bitmapData: d, bytesPerRow: w * 16, size: CGSize(width: w, height: h), format: .RGBAf, colorSpace: Self.linearSRGB)
+    }
+
+    /// The share `q` (0…1) quantile of the brightest channel, over pixels whose alpha is set.
+    public func peakQuantile(_ q: Double) -> Float {
+        var v: [Float] = []
+        v.reserveCapacity(w * h / 4 + 1)
+        var i = 0
+        while i < w * h { if px[i * 4 + 3] > 0.5 { v.append(peak(i)) }; i += 2 }
+        guard !v.isEmpty else { return 1 }
+        v.sort()
+        return v[min(v.count - 1, Int(Double(v.count - 1) * q))]
+    }
+}

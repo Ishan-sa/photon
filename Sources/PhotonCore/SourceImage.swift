@@ -31,6 +31,10 @@ public final class SourceImage: @unchecked Sendable {
     /// (Enable Profile Corrections). False for JPEG/PNG/HEIC and for RAWs it has no data for.
     public let lensCorrectionSupported: Bool
 
+    /// A merged HDR or panorama (floating-point linear DNG), developed by Photon itself.
+    public let hdr: HDRSource?
+    /// True for a merged HDR / panorama: the Exposure slider runs ±10 EV, as Lightroom's.
+    public var isHDR: Bool { hdr != nil }
     private var raw: CIRAWFilter?
     private var asShotTemp: Float = 6500
     private var asShotTint: Float = 0
@@ -43,7 +47,13 @@ public final class SourceImage: @unchecked Sendable {
         FillStore.register(url)          // Remove fills for this photo live beside it
         guard let isrc = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw SourceError.unreadable(url) }
         properties = (CGImageSourceCopyPropertiesAtIndex(isrc, 0, nil) as? [CFString: Any]) ?? [:]
-        if isRAW {
+        if isRAW, let probe = LinearDNG.probe(url), probe.isFloatLinear, probe.width > 0, probe.height > 0 {
+            hdr = HDRSource(url: url, probe: probe)
+            lensCorrectionSupported = false
+            size = CGSize(width: probe.width, height: probe.height)
+            colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        } else if isRAW {
+            hdr = nil
             guard let f = CIRAWFilter(imageURL: url), let out = f.outputImage else { throw SourceError.unreadable(url) }
             raw = f
             lensCorrectionSupported = f.isLensCorrectionSupported
@@ -52,6 +62,7 @@ public final class SourceImage: @unchecked Sendable {
             size = out.extent.size
             colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         } else {
+            hdr = nil
             let w = properties[kCGImagePropertyPixelWidth] as? Int ?? 0
             let h = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
             let o = properties[kCGImagePropertyOrientation] as? Int ?? 1
@@ -66,7 +77,8 @@ public final class SourceImage: @unchecked Sendable {
     /// The camera's white balance (RAW only): colour temperature in Kelvin and tint on the
     /// decoder's −150…150 scale. nil for JPEG/PNG/HEIC, whose white balance is baked in.
     public var asShotWhiteBalance: (kelvin: Double, tint: Double)? {
-        raw == nil ? nil : (Double(asShotTemp), Double(asShotTint))
+        if let hdr { return (hdr.info.asShotKelvin, hdr.info.asShotTint) }
+        return raw == nil ? nil : (Double(asShotTemp), Double(asShotTint))
     }
 
     /// The Kelvin and tint `light` renders this RAW with (nil for raster images).
@@ -81,6 +93,7 @@ public final class SourceImage: @unchecked Sendable {
     /// data (e.g. Sony ARW); we set it on every call (the filter is reused across renders), so
     /// unticked means really off. The output size is the same either way.
     public func image(light: LightParams, maxDimension: CGFloat?, lensProfile: Bool = false) -> CIImage {
+        if let hdr { return hdr.image(light: light, maxDimension: maxDimension) }
         let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         if let f = raw {
             f.scaleFactor = Float(scale)
