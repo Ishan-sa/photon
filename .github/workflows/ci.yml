@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    # Apple silicon runner (Photon targets macOS 15+ on Apple silicon)
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      # GitHub sets CI=true already; tests gated with ContinuousIntegration.isRunning skip on it
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select an Xcode with Swift 6.3 or later
+        run: |
+          set -euo pipefail
+          # newest release Xcode first, betas only as a fallback
+          candidates=$( { ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V -r; \
+                          ls -d /Applications/Xcode_*.app 2>/dev/null | grep -i beta | sort -V -r; } || true)
+          for app in $candidates; do
+            v=$(DEVELOPER_DIR="$app/Contents/Developer" xcrun swift --version 2>/dev/null \
+                | sed -nE 's/.*Swift version ([0-9]+)\.([0-9]+).*/\1 \2/p' | head -1)
+            [ -z "$v" ] && continue
+            set -- $v
+            if [ "$1" -gt 6 ] || { [ "$1" -eq 6 ] && [ "$2" -ge 3 ]; }; then
+              sudo xcode-select -s "$app/Contents/Developer"
+              echo "Using $app (Swift $1.$2)"
+              exit 0
+            fi
+          done
+          echo "::error::No Xcode with Swift 6.3 or later on this runner. Installed: $(ls -d /Applications/Xcode_*.app | xargs -n1 basename | tr '\n' ' ')"
+          exit 1
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+
+      - name: Metal device
+        # Core Image runs Photon's kernels on the GPU. GitHub's Apple silicon runners expose a
+        # virtual Metal device; without one most render tests can't run, so stop here and say why.
+        run: |
+          cat > "$RUNNER_TEMP/metal.swift" <<'EOF'
+          import Metal
+          guard let device = MTLCreateSystemDefaultDevice() else {
+              print("::error::This runner has no Metal device; Photon's Core Image kernels need one.")
+              exit(1)
+          }
+          print("Metal device:", device.name)
+          EOF
+          swift "$RUNNER_TEMP/metal.swift"
+
+      - name: Build
+        run: swift build --build-tests
+
+      - name: Test
+        run: swift test --skip-build
