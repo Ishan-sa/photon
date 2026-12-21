@@ -7,7 +7,8 @@ import QuartzCore
 /// `perf: <phase> key=value …` lines; `--perf-out file.json` also writes them as JSON.
 ///
 ///   --perf-library               after --open: re-open (scan), thumbnails, Grid scroll, filters, Develop switching
-///   --perf-phases a,b            only these of thumbs, scroll, filter, sort, select, cellsize, develop (default: all)
+///   --perf-phases a,b            only these of thumbs, scroll, filter, sort, select, cellsize, develop (default: all);
+///                                also marks (rating/flag/label keys on 500 selected: writes sidecars, use a copy), modules
 ///   --perf-scroll-frames n       Grid scroll length in frames (default 600)   --perf-scroll-speed px (default 40)
 ///   --perf-develop-steps n       photos to step through in Develop (default 20)   --perf-develop-pause ms  between them (default 0)
 ///   --perf-edit-during-load      after them: an Exposure change while the next photo loads, checked once it's shown
@@ -202,14 +203,17 @@ import QuartzCore
         }
         if phases.contains("sort") {
         await phase("sort-capture-time") {
+            LibraryCellHost.perf = (0, 0, 0, 0)
             let t0 = CACurrentMediaTime()
             model.setSort(.captureTime, ascending: true)
             flush()
             let ms = (CACurrentMediaTime() - t0) * 1000
+            let cells = LibraryCellHost.perf
             try? await Task.sleep(for: .milliseconds(150))
             model.setSort(.fileName, ascending: true)
             flush()
-            return ["sortAndDrawMs": ms]
+            return ["sortAndDrawMs": ms, "cellsMade": cells.made, "cellsConfigured": cells.configured,
+                    "cellLayouts": cells.layouts, "cellLayoutMs": cells.layoutMs]
         }
         }
         // clicking photos in the Grid: each selection until the window has drawn it
@@ -232,6 +236,7 @@ import QuartzCore
         if phases.contains("cellsize") {
             var lat: [Double] = []
             await phase("grid-cell-size") {
+                LibraryCellHost.perf = (0, 0, 0, 0)
                 let start = model.gridCellSize
                 for size in [120.0, 140, 160, 200, 240, 300, 240, 200, 160, start] {
                     let t0 = CACurrentMediaTime()
@@ -240,14 +245,77 @@ import QuartzCore
                     lat.append((CACurrentMediaTime() - t0) * 1000)
                     try? await Task.sleep(for: .milliseconds(60))
                 }
-                return stats(lat).reduce(into: [:]) { $0["sizeAndDraw_" + $1.key] = $1.value }
+                let cells = LibraryCellHost.perf
+                return stats(lat).reduce(into: ["cellsMade": cells.made, "cellsConfigured": cells.configured,
+                                                "cellLayouts": cells.layouts, "cellLayoutMs": cells.layoutMs]) { $0["sizeAndDraw_" + $1.key] = $1.value }
             }
         }
+        // marks on a selection of 500 (a copy of the folder: this writes their sidecars), and
+        // switching modules
+        if phases.contains("marks") { await marks(model) }
+        if phases.contains("modules") { await modules(model) }
         // Develop: step through photos
         model.goToDevelop()
         try? await Task.sleep(for: .milliseconds(800))
         if phases.contains("develop") { await developSteps(model, steps: steps) }
         if CommandLine.arguments.contains("--perf-edit-during-load") { await editDuringLoad(model) }
+    }
+
+    /// Rating, flag and label keys on 500 selected photos in the Grid: each until drawn (and the
+    /// longest stall while it settles), then back as they were.
+    static func marks(_ model: LibraryModel) async {
+        model.goToGrid()
+        let shown = model.visibleItems
+        guard shown.count >= 500, let first = shown.first else { return }
+        model.select(first.id)
+        model.selection = Set(shown.prefix(500).map(\.id))
+        flush()
+        try? await Task.sleep(for: .milliseconds(300))
+        let edits: [(String, LibraryEdit)] = [("rate-3", .rating(3)), ("flag-pick", .flag(.pick)), ("label-red", .toggleLabel(.red)),
+                                              ("label-red-off", .toggleLabel(.red)), ("flag-none", .flag(.none)), ("rate-0", .rating(0))]
+        for (name, edit) in edits {
+            await phase("marks500-" + name) {
+                let t0 = CACurrentMediaTime()
+                model.applyLibrary(edit)
+                let call = (CACurrentMediaTime() - t0) * 1000
+                flush()
+                let ms = (CACurrentMediaTime() - t0) * 1000
+                try? await Task.sleep(for: .milliseconds(400))
+                // what's on disk once the saves are done is what the window shows
+                LibraryCatalog.finishWrites()
+                try? await Task.sleep(for: .milliseconds(100))
+                let sample = Array(shown.prefix(500)).enumerated().filter { $0.offset % 50 == 0 }.map(\.element)
+                let matches = sample.filter { Sidecar.metadata(for: $0.id) == model.catalog.own[$0.id] }.count
+                return ["callMs": call, "applyAndDrawMs": ms, "selected": model.selection.count, "diskMatches": "\(matches)/\(sample.count)",
+                        "rating0": model.metadata(first.id).rating]
+            }
+        }
+        model.select(first.id)
+    }
+
+    /// Library ↔ Develop (G, D) on the current photo: each until drawn, and the longest stall.
+    static func modules(_ model: LibraryModel) async {
+        model.goToGrid()
+        flush()
+        try? await Task.sleep(for: .milliseconds(500))
+        for round in 0..<3 {
+            await phase("module-develop-\(round)") {
+                let t0 = CACurrentMediaTime()
+                model.goToDevelop()
+                flush()
+                let ms = (CACurrentMediaTime() - t0) * 1000
+                try? await Task.sleep(for: .milliseconds(600))
+                return ["switchAndDrawMs": ms]
+            }
+            await phase("module-grid-\(round)") {
+                let t0 = CACurrentMediaTime()
+                model.goToGrid()
+                flush()
+                let ms = (CACurrentMediaTime() - t0) * 1000
+                try? await Task.sleep(for: .milliseconds(600))
+                return ["switchAndDrawMs": ms]
+            }
+        }
     }
 
     static func gridScroll(_ model: LibraryModel, name: String, frames: Int, speed: Double) async {
