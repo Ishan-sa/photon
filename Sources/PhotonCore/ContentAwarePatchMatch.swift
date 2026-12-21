@@ -25,7 +25,8 @@ import simd
 ///   rest of an object the selection didn't quite cover) only pulls a bounded amount.
 /// - Sources: the sampling area less a band around the hole (what touches a selection is often
 ///   the rest of the object), and Auto sampling prefers nearby ones (a cost that grows with the
-///   distance from the hole).
+///   distance from the hole). Lone dark stalks standing below the hole's middle aren't sources at
+///   the finer levels (`stalks`), so a road behind a removed car comes back as road.
 /// - Rotation, scale and mirror: transformed copies of the sampling area are searched as well.
 /// - Multi-threaded (row strips searched in two interleaved phases) and deterministic for a seed.
 enum CAPatchMatch {
@@ -174,6 +175,33 @@ enum CAPatchMatch {
             downsampleSources(from: levels[l - 1], to: levels[l], shared: shared)
             findSources(levels[l], r: r)
         }
+        // stalks aren't sources at the finer levels; the coarse ones still see the ground they
+        // stand on (left out there, a single stalk would take a coarse patch's width of road with it)
+        if initial == nil, P.variants.isEmpty {
+            var st = stalks(px0, hole: holeIn, w: w, h: h)
+            var sw = w, sh = h
+            for l in 0..<min(levels.count, max(1, levels.count - 2)) {
+                let lv = levels[l]
+                if l > 0 {
+                    var d = [Bool](repeating: false, count: lv.w * lv.h)
+                    for y in 0..<lv.h { for x in 0..<lv.w {
+                        for dy in 0..<2 { for dx in 0..<2 where 2 * x + dx < sw && 2 * y + dy < sh && st[(2 * y + dy) * sw + 2 * x + dx] {
+                            d[y * lv.w + x] = true
+                        } }
+                    } }
+                    st = d; sw = lv.w; sh = lv.h
+                }
+                guard st.contains(true) else { break }
+                var cut: [Int] = []
+                for i in 0..<(lv.w * lv.h) where st[i] && lv.allowed[i] { lv.allowed[i] = false; cut.append(i) }
+                guard !cut.isEmpty else { continue }
+                findSources(lv, r: r)
+                if lv.sources.isEmpty {           // (never all of them)
+                    for i in cut { lv.allowed[i] = true }
+                    findSources(lv, r: r)
+                }
+            }
+        }
         // a level without whole source patches can't start the fill: begin below it
         while levels.count > 1, levels[levels.count - 1].sources.isEmpty { levels.removeLast() }
 
@@ -239,6 +267,74 @@ enum CAPatchMatch {
             let v = L0.px[i]
             out.rgb[i * 3] = v[0]; out.rgb[i * 3 + 1] = v[1]; out.rgb[i * 3 + 2] = v[2]
         }
+        return out
+    }
+
+    // MARK: Stalks
+
+    /// Lone dark upright thin structures (stalks, posts, a twig standing in a road) from the hole's
+    /// middle down: things standing in front of the scene. As sources they made a removed car's
+    /// road come back with stalks planted in it, copied whole from the verge beside it; the fine
+    /// levels go without them (the coarse ones still see the ground they stand on). Found as runs
+    /// down a column of pixels darker than both their sides, at least 4 widths long, on a plain
+    /// background (not one blade among many), and only while they're rare (brick joints or window
+    /// mullions are a pattern, material to fill with). Light uprights aren't counted: over water
+    /// or a smooth surface they're mostly reflections and highlights, part of what's being filled.
+    static func stalks(_ px: Buf<Px>, hole: [Bool], w: Int, h: Int) -> [Bool] {
+        var out = [Bool](repeating: false, count: w * h)
+        guard let hb = CAMask.bounds(hole.map { $0 ? 1 : 0 }, width: w, height: h) else { return out }
+        let rt = max(2, min(12, Int((Float(min(w, h)) / 300).rounded())))
+        let side = max(5, rt + 2), far = 2 * rt + 3
+        let t: Float = 0.05
+        let ys = max(0, Int(hb.midY))
+        @inline(__always) func luma(_ i: Int) -> Float { let v = px[i]; return 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2] }
+        // across each row: darker (-1) than both sides `side` px away
+        let b = Buf<Int8>(w * h, 0)
+        parallelChunks(h - ys, minPer: 8) { rows in
+            for yy in rows {
+                let y = ys + yy
+                for x in side..<max(side, w - side) {
+                    let i = y * w + x
+                    // (and already a few px out: a sharp stalk, not a soft shadow)
+                    let c = luma(i), l = luma(i - side), r = luma(i + side), l2 = luma(i - 4), r2 = luma(i + 4)
+                    if min(l, r) - c > t, min(l2, r2) - c > t * 0.6 { b[i] = -1 }
+                }
+            }
+        }
+        let Lmin = 4 * rt
+        for x in far..<max(far, w - far) {
+            var y = ys
+            while y < h {
+                // a run down the column (a pixel either side allowed) of one kind
+                let i = y * w + x
+                let p = b[i]
+                guard p != 0 else { y += 1; continue }
+                var e = y, crowd = 0
+                var cx = x
+                while e < h {
+                    var hit = -1
+                    for dx in [0, -1, 1] where cx + dx >= 0 && cx + dx < w && b[e * w + cx + dx] == p { hit = cx + dx; break }
+                    guard hit >= 0 else { break }
+                    cx = hit
+                    if cx - far >= 0, b[e * w + cx - far] == p { crowd += 1 }
+                    if cx + far < w, b[e * w + cx + far] == p { crowd += 1 }
+                    e += 1
+                }
+                let len = e - y
+                if len >= Lmin, Float(crowd) <= 0.3 * Float(len) {
+                    var mx = x
+                    for yy in y..<e {
+                        for dx in -1...1 where mx + dx >= 0 && mx + dx < w && b[yy * w + mx + dx] == p { mx += dx; break }
+                        for xx in max(0, mx - rt)...min(w - 1, mx + rt) { out[yy * w + xx] = true }
+                    }
+                }
+                y = e + 1
+            }
+        }
+        // many of them make a pattern (brick joints, window mullions, a picket fence): material
+        // to fill with after all
+        let found = out[(ys * w)...].reduce(0) { $0 + ($1 ? 1 : 0) }
+        if Float(found) > 0.06 * Float((h - ys) * w) { return [Bool](repeating: false, count: w * h) }
         return out
     }
 
