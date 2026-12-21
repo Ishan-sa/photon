@@ -70,6 +70,11 @@ final class FolderDocuments {
     func arrange(_ items: [PhotoItem], onlyMatching: Bool) -> [FilmstripEntry] {
         var bySource: [String: [Entry]] = [:]
         for e in entries { if let s = e.source { bySource[URL(fileURLWithPath: s).standardizedFileURL.path, default: []].append(e) } }
+        // no documents made from photos: just the photos (and any others), without standardizing
+        // thousands of paths on every filmstrip update
+        if bySource.isEmpty {
+            return items.map { .photo($0) } + (onlyMatching ? [] : entries.map { .document($0) })
+        }
         var used = Set<URL>()
         var out: [FilmstripEntry] = []
         for (i, item) in items.enumerated() {

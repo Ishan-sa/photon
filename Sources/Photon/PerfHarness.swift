@@ -24,6 +24,8 @@ import QuartzCore
     /// Set by Debug.run: how long the first `--open` took on the main thread.
     static var firstOpen: Double?
     static var phases: Set<String> = []
+    /// --perf-reopen-times n: open the folder again n times (default 1).
+    static var reopenTimes = 1
 
     static func run(_ a: [String], model: LibraryModel) async {
         guard a.contains(where: { $0.hasPrefix("--perf-") }) else { return }
@@ -33,6 +35,7 @@ import QuartzCore
         record("start", ["footprintMB": Probe.footprintMB, "firstOpenMs": (firstOpen ?? 0) * 1000, "items": model.items.count])
 
         if a.contains("--perf-library") {
+            reopenTimes = value("--perf-reopen-times").flatMap(Int.init) ?? 1
             phases = Set((value("--perf-phases") ?? "thumbs,scroll,filter,sort,develop").split(separator: ",").map(String.init))
             await library(model, frames: value("--perf-scroll-frames").flatMap(Int.init) ?? 600,
                           speed: value("--perf-scroll-speed").flatMap(Double.init) ?? 40,
@@ -110,11 +113,13 @@ import QuartzCore
             while model.thumbnailCount < masters, CACurrentMediaTime() - t0 < 120 { try? await Task.sleep(for: .milliseconds(20)) }
             return ["thumbnails": model.thumbnailCount, "of": masters]
         }
-        await phase("reopen-scan") {
-            let t0 = CACurrentMediaTime()
-            model.open(folder)
-            let ms = (CACurrentMediaTime() - t0) * 1000
-            return ["openCallMs": ms, "items": model.items.count]
+        for _ in 0..<reopenTimes {
+            await phase("reopen-scan") {
+                let t0 = CACurrentMediaTime()
+                model.open(folder)
+                let ms = (CACurrentMediaTime() - t0) * 1000
+                return ["openCallMs": ms, "items": model.items.count]
+            }
         }
         await phase("thumbnails-reopen") {
             let t0 = CACurrentMediaTime()
@@ -219,6 +224,13 @@ import QuartzCore
                 ready.append((CACurrentMediaTime() - t0) * 1000)
             }
             var out: [String: Any] = [:]
+            // the filmstrip follows the current photo
+            if let root = window()?.contentView {
+                func scrollViews(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? [] + v.subviews.flatMap(scrollViews) }
+                if let strip = scrollViews(root).first(where: { ($0.documentView?.frame.width ?? 0) > 20 * max(1, $0.documentView?.frame.height ?? 1) }) {
+                    out["filmstripX"] = Double(strip.contentView.bounds.origin.x)
+                }
+            }
             for (k, v) in stats(calls) { out["call_" + k] = v }
             for (k, v) in stats(ready) { out["frame_" + k] = v }
             return out

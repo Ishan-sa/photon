@@ -13,9 +13,7 @@ struct Filmstrip: View {
     private var docs: FolderDocuments { .shared }
     private var thumbSize: CGSize { CGSize(width: (thumbHeight * 1.513).rounded(), height: thumbHeight) }
     /// The library's folders (photos opened one by one can come from several).
-    private var folders: Set<URL> {
-        Set(model.items.map { $0.master.deletingLastPathComponent().standardizedFileURL })
-    }
+    private var folders: Set<URL> { Set(model.folders) }
 
     /// The filmstrip's entries the Library Filter lets through (documents count as unrated, unflagged).
     private var entries: [FilmstripEntry] {
@@ -67,7 +65,6 @@ struct Filmstrip: View {
               isSelected: model.selection.contains(item.id), isEdited: model.isEdited(item.id),
               metadata: model.metadata(item.id), size: thumbSize, showsName: showsNames,
               stack: stack)
-            .id(item.id)
             .onAppear { model.noteThumbnailShown(item) }      // drawn thumbnails are capped (LibraryModel)
             .draggable(item.id)          // drop on the Reference View pane, or on another photo to reorder
             .dropDestination(for: URL.self) { urls, _ in
