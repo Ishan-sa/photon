@@ -349,7 +349,7 @@ The server describes each of its tools itself, so the client lists them once it'
 | `photon_enhance` | `enhance <photo> [--denoise 50] [--raw-details] [--super-resolution] [--stack] [--out file]` | Photo ▸ Enhance…: a denoised / Raw Details / 2× Super Resolution copy beside the photo (`-Enhanced-NR.dng` …), with its settings, stacked on request. Denoise 50 when nothing is named |
 | `photon_install_enhance_models` | `install-enhance-models [folder or .mlpackage] [--kind denoise\|super-resolution]` | Installs Enhance's converted Core ML models; without a path, says what's installed and how to get them |
 | `render_preview` | `render <photo> [--view edited\|original\|guides] [--long-edge 1024] [--proof p3 --gamut-warning] [--out file]` | An image of the result, so the agent can look at it, optionally soft-proofed |
-| `export` | `export <photos or folder>` | Full-quality export, same options as above |
+| `export` | `export <photos or folder>` | Full-quality export, same options as above. A file already there with the same name is kept and the new one numbered (`--existing rename`, the default; or `replace`, `skip`) |
 | `list_copies` / `create_copy` / `remove_copy` | `copies <photo>` / `create-copy <photo> [--from original]` / `remove-copy <photo.copy-N>` | Virtual copies; every tool takes a copy's id (`photo.jpg.copy-1`) as the photo |
 | `list_snapshots` / `create_snapshot` / `apply_snapshot` / `delete_snapshot` | `snapshots`, `create-snapshot <photo> [name]`, `apply-snapshot <photo> <name>`, `delete-snapshot` | Named versions of all settings, kept in the sidecar |
 | `reset` | `reset <photo>` | Remove all edits; a sidecar that holds snapshots stays, with default settings |
@@ -500,7 +500,7 @@ Photon is young and hasn't had outside testers yet. What's known to be missing o
 - **Compose is RGB only** (8 or 16 bits/channel, in sRGB, Display P3, Adobe RGB or ProPhoto RGB). CMYK, Lab, Grayscale and Indexed documents, 3D, video and timelines aren't there, and PSB, CMYK and Lab files open flattened. The Perspective Crop tool is missing.
 - **RAW support is Apple's.** RAW files decode with macOS's own RAW engine, so a camera works if macOS supports it. Photon ships no lens profiles: Compose's Lens Correction reads Adobe `.lcp` profiles only where Camera Raw or Lens Profile Creator already installed them.
 - **Shortcuts follow Adobe's Mac defaults** and can't be changed yet (Compose's Edit ▸ Keyboard Shortcuts… lists them); the audits above list the few rows marked not applicable.
-- **Large libraries are not yet measured.** Speed and memory on very large folders and very large files haven't been profiled.
+- **Very large folders:** measured up to 5,000 photos and 100 MP files ([docs/performance.md](docs/performance.md), with what's still slow).
 - **Cloud engines change often.** Model ids are editable in Settings because providers rename them; a provider that changes its API will need an update.
 
 ## Contributing
