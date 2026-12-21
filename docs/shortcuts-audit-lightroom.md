@@ -74,6 +74,7 @@ action has a key.
 | ⌘G / ⇧⌘G | Group into stack / unstack | missing | **new feature**: stacks in library metadata, the current photo on top, collapsed; "2 of 3" badges in Grid and filmstrip |
 | S | Collapse/expand stack | wrong (Clone Stamp) | **new feature**: a collapsed stack shows only its top photo |
 | ⌘R | Show in Finder | missing | fixed |
+| ⌃⌥I | Enhance… | missing | **new feature**: Photo ▸ Enhance… dialog (Denoise with Amount, Raw Details, Super Resolution, Create Stack, estimated time, 100 % preview loupe); writes `-Enhanced-NR.dng` and friends beside the original, stacked; models installed separately (scripts/enhance-models/install.sh) |
 | ⌘F | Find (library filter text) | works (menu) | works (also opens the Grid's filter bar; the text now also finds keywords) |
 | \ | Library filter bar (Grid) | missing | fixed: shows/hides the filter bar over the Grid |
 | ⌘L | Enable/disable filters | works (menu) | works (checked from posted events) |

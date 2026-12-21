@@ -241,6 +241,7 @@ public enum Tools {
         + DocLiquifyTools.all  // liquify
         + DocPixelBrushTools.all   // Blur / Sharpen / Smudge / Mixer Brush
         + RatingTools.all      // ratings, flags, colour labels
+        + PhotoMergeTools.all  // Photo Merge: HDR, Panorama, HDR Panorama
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
         + ImportTools.all      // import: list a card's photos, copy them (RAW only by default)
         + DocPatternTools.all   // patterns and smart objects
@@ -259,12 +260,14 @@ public enum Tools {
         + BeforeTools.all       // the Before state (Copy After's Settings to Before, swap)
         + PresetGroupTools.all  // preset groups (folders): new, rename, delete, move, show / hide
         + SortTools.all         // View ▸ Sort and User Order (custom order)
+        + CollectionTools.all   // collections, smart collections, collection sets
         + DocProfileTools.all   // Convert to Profile / Assign Profile
         + DocModeTools.all      // Image ▸ Mode ▸ 8 / 16 Bits/Channel
         + DocPixelsTools.all    // moving selected pixels, Fade
         + DocArtboardTools.all  // artboards and slices
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
+        + EnhanceTools.all      // Photo ▸ Enhance… (Denoise, Raw Details, Super Resolution)
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly

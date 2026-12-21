@@ -7,6 +7,7 @@ struct ContentView: View {
     @Bindable var model: LibraryModel
     @State private var monitors: [Any] = []
     @State private var gesture = TrackpadState()
+    @State private var docks = DockLinger()
 
     private var ws: WorkspaceController { .shared }
 
@@ -22,7 +23,7 @@ struct ContentView: View {
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                 .help("Photos: your photos and their develop settings, with the filmstrip. Compose: documents built from layers.")
             }
-            if photoshop { photoshopToolbar } else { lightroomToolbar }
+            if photoshop { photoshopToolbar } else { LightroomToolbar(model: model) }
         }
         .modifier(LibrarySheets(model: model))
         .onAppear {
@@ -49,8 +50,7 @@ struct ContentView: View {
             return true
         }
         .preferredColorScheme(.dark)
-        .navigationTitle(photoshop ? (DocumentSession.shared.active?.title ?? "Photon") : model.folder == nil ? "Photon" : model.title)
-        .navigationSubtitle(photoshop ? "" : model.openedPhotos?.count == 1 ? (model.folder?.lastPathComponent ?? "") : (model.current?.master.lastPathComponent ?? ""))
+        .modifier(WindowTitles(model: model, photoshop: photoshop))
     }
 
     /// Photoshop mode's title bar: the mode switch, the workspace menu and the panel toggle.
@@ -63,35 +63,6 @@ struct ContentView: View {
                 Label("Panels", systemImage: "sidebar.right")
             }
             .help("Show or hide the panels (F8). Tab hides them, ⇧Tab everything but the canvas.")
-        }
-    }
-
-    @ToolbarContentBuilder private var lightroomToolbar: some ToolbarContent {
-        ToolbarItemGroup {
-            Button { model.choose() } label: { Label("Open", systemImage: "folder") }
-                .help("Open photos or a folder (⌘O)")
-            Button { model.toggleFit() } label: {
-                Label("Zoom", systemImage: model.zoom != nil ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-            }
-            .help("Fit / 1:1 (Z or Space). Pinch, ⌥-scroll or ⌘+ / ⌘− to zoom")
-            .disabled(model.source == nil || model.mode != .normal)
-            Toggle(isOn: $model.showOriginal) { Label("Before", systemImage: "rectangle.split.2x1") }
-                .help("Show the photo before your edits (\\)")
-                .disabled(model.source == nil)
-            Button { model.exportSheet = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                .help("Export (⇧⌘E)")
-                .disabled(model.items.isEmpty)
-        }
-        ToolbarItemGroup {
-            WorkspaceMenu()
-            Toggle(isOn: Binding(get: { ws.layout.left.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.left) })) {
-                Label("Left Panel", systemImage: "sidebar.left")
-            }
-            .help("Show or hide the left panel (F7)")
-            Toggle(isOn: Binding(get: { ws.layout.right.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.right) })) {
-                Label("Right Panel", systemImage: "sidebar.right")
-            }
-            .help("Show or hide the right panel (F8). Tab hides both, ⇧Tab everything.")
         }
     }
 
@@ -138,10 +109,8 @@ struct ContentView: View {
                 Divider()
             }
             if left {
-                Group {
-                    if library { LibraryDock(side: .left, width: widths.left, model: model) } else { DockView(side: .left, width: widths.left, model: model) }
-                }
-                .lightsOut(dim)
+                dock(.left, width: widths.left, library: library)
+                    .lightsOut(dim)
                 DockResizeHandle(side: .left, width: widths.left).zIndex(2)
             }
             VStack(spacing: 0) {
@@ -164,10 +133,8 @@ struct ContentView: View {
             .zIndex(-1)
             if right {
                 DockResizeHandle(side: .right, width: widths.right).zIndex(2)
-                Group {
-                    if library { LibraryDock(side: .right, width: widths.right, model: model) } else { DockView(side: .right, width: widths.right, model: model) }
-                }
-                .lightsOut(dim)
+                dock(.right, width: widths.right, library: library)
+                    .lightsOut(dim)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -177,6 +144,23 @@ struct ContentView: View {
         .overlay { ShortcutsHelpView(model: model) }
         .onPreferenceChange(PanelFrameKey.self) { v in MainActor.assumeIsolated { ws.cardFrames = v } }
         .onPreferenceChange(DockFrameKey.self) { v in MainActor.assumeIsolated { ws.dockFrames = v } }
+    }
+
+    /// A side's dock: Library's panels or Develop's. The module just left keeps its dock, hidden,
+    /// a moment longer (`DockLinger`), so taking it down isn't in the same frame as building the
+    /// other: each was a long wait on the main thread, together they were longer.
+    @ViewBuilder private func dock(_ side: DockSide, width: CGFloat, library: Bool) -> some View {
+        let lingering = docks.lingering(model.module)
+        ZStack {
+            if !library || lingering == .develop {
+                DockView(side: side, width: width, model: model)
+                    .opacity(library ? 0 : 1).allowsHitTesting(!library)
+            }
+            if library || lingering == .library {
+                LibraryDock(side: side, width: width, model: model)
+                    .opacity(library ? 1 : 0).allowsHitTesting(library)
+            }
+        }
     }
 
     /// Single-key shortcuts: Photoshop tool keys, X/D paint colour, O mask overlay, [ ] brush size, \\ before/after, arrows, delete, return, esc.
@@ -299,12 +283,19 @@ private struct LibrarySheets: ViewModifier {
         content
             .sheet(item: Binding(get: { ws.sheet }, set: { ws.sheet = $0 })) { WorkspaceNameSheet(kind: $0) }
             .sheet(isPresented: $model.exportSheet) { ExportSheet(model: model) }
+            .sheet(isPresented: Binding(get: { PhotoMergeController.shared.kind != nil }, set: { if !$0 { PhotoMergeController.shared.cancel() } })) {
+                PhotoMergeSheet(merge: PhotoMergeController.shared)
+            }
             .sheet(isPresented: Binding(get: { model.importSession != nil }, set: { if !$0 { model.importSession = nil } })) {
                 if let s = model.importSession { ImportSheet(model: model, session: s) }
             }
             .sheet(item: $model.keywordSheet) { KeywordSheet(model: model, kind: $0) }
             .sheet(item: $model.settingsSheet) { SettingsGroupsSheet(model: model, kind: $0) }
+            .sheet(item: Bindable(model.collections).dialog) { CollectionDialogView(model: model, dialog: $0) }
             .sheet(isPresented: $model.presetSheet) { NewPresetSheet(model: model, library: PresetLibrary.shared) }
+            .sheet(isPresented: Binding(get: { model.enhance != nil }, set: { if !$0, model.enhance?.running != true { model.enhance = nil } })) {
+                if let s = model.enhance { EnhanceSheet(model: model, session: s) }
+            }
             .sheet(isPresented: Binding(get: { model.peopleSheetLayer != nil }, set: { if !$0 { model.peopleSheetLayer = nil } })) {
                 if let id = model.peopleSheetLayer { PeopleMaskSheet(model: model, layerID: id) }
             }
@@ -346,5 +337,80 @@ extension View {
     /// L's cover over everything but the photo: none, 80% dark, black.
     func lightsOut(_ opacity: Double) -> some View {
         overlay { if opacity > 0 { Color.black.opacity(opacity).allowsHitTesting(false) } }
+    }
+}
+
+/// Photos mode's title bar. Its own content, so the photo it reads (Zoom, Before need one) only
+/// updates these buttons when the photo changes, not the whole window.
+private struct LightroomToolbar: ToolbarContent {
+    @Bindable var model: LibraryModel
+    private var ws: WorkspaceController { .shared }
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup {
+            Button { model.choose() } label: { Label("Open", systemImage: "folder") }
+                .help("Open photos or a folder (⌘O)")
+            Button { model.toggleFit() } label: {
+                Label("Zoom", systemImage: model.zoom != nil ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            }
+            .help("Fit / 1:1 (Z or Space). Pinch, ⌥-scroll or ⌘+ / ⌘− to zoom")
+            .disabled(model.source == nil || model.mode != .normal)
+            Toggle(isOn: $model.showOriginal) { Label("Before", systemImage: "rectangle.split.2x1") }
+                .help("Show the photo before your edits (\\)")
+                .disabled(model.source == nil)
+            Button { model.exportSheet = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                .help("Export (⇧⌘E)")
+                .disabled(model.items.isEmpty)
+        }
+        ToolbarItemGroup {
+            WorkspaceMenu()
+            Toggle(isOn: Binding(get: { ws.layout.left.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.left) })) {
+                Label("Left Panel", systemImage: "sidebar.left")
+            }
+            .help("Show or hide the left panel (F7)")
+            Toggle(isOn: Binding(get: { ws.layout.right.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.right) })) {
+                Label("Right Panel", systemImage: "sidebar.right")
+            }
+            .help("Show or hide the right panel (F8). Tab hides both, ⇧Tab everything.")
+        }
+    }
+}
+
+/// The window's title (the folder or the photos) and subtitle (the photo): their own view, so a
+/// photo switch updates them and not the whole window.
+private struct WindowTitles: ViewModifier {
+    let model: LibraryModel
+    let photoshop: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(photoshop ? (DocumentSession.shared.active?.title ?? "Photon") : model.folder == nil ? "Photon" : model.title)
+            .navigationSubtitle(photoshop ? "" : model.openedPhotos?.count == 1 ? (model.folder?.lastPathComponent ?? "") : (model.current?.master.lastPathComponent ?? ""))
+    }
+}
+
+/// Which module's docks stay up, hidden, for a moment after switching away from it.
+@MainActor @Observable
+final class DockLinger {
+    @ObservationIgnored private var shown: LRModule?
+    @ObservationIgnored private var left: LRModule?
+    /// Bumped when the docks left go: the view reads it to be drawn again then.
+    private var tick = 0
+
+    /// The module whose docks linger (nil: none), seeing `now` is the module shown.
+    func lingering(_ now: LRModule) -> LRModule? {
+        _ = tick
+        if let s = shown, s != now {
+            left = s
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.left != nil else { return }
+                    self.left = nil
+                    self.tick &+= 1
+                }
+            }
+        }
+        shown = now
+        return left == now ? nil : left
     }
 }

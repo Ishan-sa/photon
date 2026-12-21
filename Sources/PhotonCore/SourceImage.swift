@@ -31,10 +31,21 @@ public final class SourceImage: @unchecked Sendable {
     /// (Enable Profile Corrections). False for JPEG/PNG/HEIC and for RAWs it has no data for.
     public let lensCorrectionSupported: Bool
 
+    /// A merged HDR or panorama (floating-point linear DNG), developed by Photon itself.
+    public let hdr: HDRSource?
+    /// True for a merged HDR / panorama: the Exposure slider runs ±10 EV, as Lightroom's.
+    public var isHDR: Bool { hdr != nil }
+    /// A merged panorama with empty edges: where the picture is (white = there), at the size
+    /// `image(light:maxDimension:)` gives; nil for every other photo.
+    public func transparencyMask(maxDimension: CGFloat?) -> CIImage? { hdr?.transparency(maxDimension: maxDimension) }
     private var raw: CIRAWFilter?
     private var asShotTemp: Float = 6500
     private var asShotTint: Float = 0
-    private var proxyCache: (CGFloat, CIImage)?
+    /// Downsized pixels by long edge: the preview's proxy and the Navigator's little one (each
+    /// asking for its own size used to throw the other's away, and decode it again on the main
+    /// thread at the next frame).
+    private var proxyCache: [(CGFloat, CIImage)] = []
+    private static let proxyCacheLimit = 2
     private var fullCache: CIImage?
 
     public init(url: URL, isRAW: Bool) throws {
@@ -43,15 +54,25 @@ public final class SourceImage: @unchecked Sendable {
         FillStore.register(url)          // Remove fills for this photo live beside it
         guard let isrc = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw SourceError.unreadable(url) }
         properties = (CGImageSourceCopyPropertiesAtIndex(isrc, 0, nil) as? [CFString: Any]) ?? [:]
-        if isRAW {
+        if isRAW, let probe = LinearDNG.probe(url), probe.isFloatLinear, probe.width > 0, probe.height > 0 {
+            hdr = HDRSource(url: url, probe: probe)
+            lensCorrectionSupported = false
+            size = CGSize(width: probe.width, height: probe.height)
+            colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        } else if isRAW {
+            hdr = nil
             guard let f = CIRAWFilter(imageURL: url), let out = f.outputImage else { throw SourceError.unreadable(url) }
             raw = f
             lensCorrectionSupported = f.isLensCorrectionSupported
             asShotTemp = f.neutralTemperature
             asShotTint = f.neutralTint
+            // a DNG Enhance made keeps the original's shadow bias, so it renders like the original
+            let desc = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFImageDescription] as? String
+            if let b = EnhanceDNGWriter.note(inDescription: desc)?.shadowBias { f.shadowBias = Float(b) }
             size = out.extent.size
             colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         } else {
+            hdr = nil
             let w = properties[kCGImagePropertyPixelWidth] as? Int ?? 0
             let h = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
             let o = properties[kCGImagePropertyOrientation] as? Int ?? 1
@@ -66,7 +87,8 @@ public final class SourceImage: @unchecked Sendable {
     /// The camera's white balance (RAW only): colour temperature in Kelvin and tint on the
     /// decoder's −150…150 scale. nil for JPEG/PNG/HEIC, whose white balance is baked in.
     public var asShotWhiteBalance: (kelvin: Double, tint: Double)? {
-        raw == nil ? nil : (Double(asShotTemp), Double(asShotTint))
+        if let hdr { return (hdr.info.asShotKelvin, hdr.info.asShotTint) }
+        return raw == nil ? nil : (Double(asShotTemp), Double(asShotTint))
     }
 
     /// The Kelvin and tint `light` renders this RAW with (nil for raster images).
@@ -81,6 +103,7 @@ public final class SourceImage: @unchecked Sendable {
     /// data (e.g. Sony ARW); we set it on every call (the filter is reused across renders), so
     /// unticked means really off. The output size is the same either way.
     public func image(light: LightParams, maxDimension: CGFloat?, lensProfile: Bool = false) -> CIImage {
+        if let hdr { return hdr.image(light: light, maxDimension: maxDimension) }
         let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         if let f = raw {
             f.scaleFactor = Float(scale)
@@ -101,12 +124,7 @@ public final class SourceImage: @unchecked Sendable {
         }
         var img: CIImage
         if let maxDimension, scale < 1 {
-            if let (d, cached) = proxyCache, d == maxDimension {
-                img = cached
-            } else {
-                img = Self.thumbnail(url, maxPixel: maxDimension) ?? CIImage.empty()
-                proxyCache = (maxDimension, img)
-            }
+            img = proxy(maxDimension)
         } else {
             if fullCache == nil { fullCache = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) }
             img = fullCache ?? CIImage.empty()
@@ -120,6 +138,27 @@ public final class SourceImage: @unchecked Sendable {
             img = f.outputImage!.cropped(to: img.extent)
         }
         return img
+    }
+
+    /// A raster photo's downsized pixels for this long edge, decoded the first time.
+    private func proxy(_ maxDimension: CGFloat) -> CIImage {
+        if let i = proxyCache.firstIndex(where: { $0.0 == maxDimension }) {
+            let hit = proxyCache.remove(at: i)
+            proxyCache.append(hit)                      // the most recently used last
+            return hit.1
+        }
+        let img = Self.thumbnail(url, maxPixel: maxDimension) ?? CIImage.empty()
+        proxyCache.append((maxDimension, img))
+        if proxyCache.count > Self.proxyCacheLimit { proxyCache.removeFirst() }
+        return img
+    }
+
+    /// Decodes a raster photo's proxy for this long edge now, on the calling thread (before the
+    /// photo is handed to the main thread), so drawing it at that size there doesn't decode.
+    /// Nothing for a RAW (its decoder scales) or when the photo is no bigger than that.
+    public func prepareProxy(maxDimension: CGFloat) {
+        guard raw == nil, min(1, maxDimension / max(size.width, size.height)) < 1 else { return }
+        _ = proxy(maxDimension)
     }
 
     /// A RAW's embedded camera preview (the camera's own JPEG of it), turned upright: what shows

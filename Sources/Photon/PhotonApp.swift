@@ -295,12 +295,15 @@ struct StudioCommands: Commands {
             Button("Edit in Other Application…") { model.editInOtherApplication() }.keyboardShortcut("e", modifiers: [.command, .option])
                 .disabled(model.current == nil)
             Button("Show in Finder") { model.showInFinder() }.keyboardShortcut("r").disabled(model.current == nil)
+            Button("Enhance…") { model.openEnhance() }.keyboardShortcut("i", modifiers: [.control, .option]).disabled(model.current == nil)
+            Menu("Photo Merge") { PhotoMergeMenu(model: model) }
             Divider()
             LibraryPhotoMenus(model: model)
             Divider()
             Button("Add to Quick Collection  (B)") { model.applyLibrary(.toggleQuickCollection) }.disabled(model.current == nil)
             Button(model.catalog.showingQuickCollection ? "Show All Photographs" : "Show Quick Collection") { model.toggleShowQuickCollection() }
                 .keyboardShortcut("b")
+            QuickCollectionMenuItems(model: model)
             Button("Add Keywords…") { model.keywordSheet = .add }.keyboardShortcut("k").disabled(model.current == nil)
             Button("Edit Keywords…") { model.keywordSheet = .edit }.keyboardShortcut("k", modifiers: [.command, .shift]).disabled(model.current == nil)
             Menu("Stacking") {
@@ -354,7 +357,7 @@ struct StudioCommands: Commands {
                 }
             }
         }
-        CommandMenu("Library") { LibraryFilterMenu(model: model) }
+        CommandMenu("Library") { LibraryCollectionMenu(model: model); Divider(); LibraryFilterMenu(model: model) }
         CommandMenu("Layer") {
             Menu("New Adjustment Layer") {
                 ForEach(Array(Adjustment.Kind.groups.enumerated()), id: \.offset) { i, group in
@@ -589,6 +592,8 @@ enum Debug {
             }
             await ImportHarness.run(a, model: model)
             await LibraryHarness.run(a, model: model)
+            await CollectionsHarness.run(a, model: model)       // --lr-col-* (Library/CollectionsHarness.swift)
+            await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             await PerfHarness.run(a, model: model)             // --perf-* measurements (PerfHarness.swift)

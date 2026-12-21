@@ -113,7 +113,7 @@ final class FolderDocuments {
 }
 
 /// One thumbnail in Lightroom mode's filmstrip.
-enum FilmstripEntry: Identifiable {
+enum FilmstripEntry: Identifiable, Equatable {
     case photo(PhotoItem)
     case document(FolderDocuments.Entry)
     var id: URL {

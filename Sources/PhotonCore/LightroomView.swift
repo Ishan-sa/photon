@@ -20,6 +20,10 @@ public struct PhotoInfo: Equatable, Sendable {
     public var focalLength: Double?
     public var lens: String?
     public var camera: String?
+    /// EXIF Flash: whether it fired (nil: not recorded). For smart collections' Flash State.
+    public var flashFired: Bool?
+    /// Whether the photo has GPS coordinates. For smart collections' GPS Data.
+    public var hasGPS = false
 
     public init(fileName: String, captureDate: Date? = nil, pixelSize: CGSize? = nil, exposureTime: Double? = nil,
                 fNumber: Double? = nil, iso: Int? = nil, focalLength: Double? = nil, lens: String? = nil, camera: String? = nil) {
@@ -46,6 +50,8 @@ public struct PhotoInfo: Equatable, Sendable {
         let make = (tiff[kCGImagePropertyTIFFMake] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
         let model = (tiff[kCGImagePropertyTIFFModel] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
         info.camera = model.isEmpty ? (make.isEmpty ? nil : make) : (model.lowercased().hasPrefix(make.lowercased()) || make.isEmpty ? model : "\(make) \(model)")
+        info.flashFired = (exif[kCGImagePropertyExifFlash] as? Int).map { $0 & 1 == 1 }
+        if let gps = p[kCGImagePropertyGPSDictionary] as? [CFString: Any], gps[kCGImagePropertyGPSLatitude] != nil { info.hasGPS = true }
         if let s = (exif[kCGImagePropertyExifDateTimeOriginal] ?? tiff[kCGImagePropertyTIFFDateTime]) as? String {
             info.captureDate = exifDate(s)
         }

@@ -147,6 +147,11 @@ public enum AutoTone {
     static func measure(_ src: SourceImage, _ e: EditSettings) -> Stats? {
         var img = Pipeline.develop(src, e, maxDimension: measureEdge)
         if !e.crop.isFull { img = Pipeline.applyCrop(img, e.crop) }
+        // a panorama's empty edges don't count
+        if let m = Pipeline.coverage(src, e, maxDimension: measureEdge, crop: true, matching: img) {
+            img = img.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: m])
+                .cropped(to: img.extent)
+        }
         let ext = img.extent.integral
         let w = Int(ext.width), h = Int(ext.height)
         guard w > 0, h > 0, w * h < 4_000_000 else { return nil }

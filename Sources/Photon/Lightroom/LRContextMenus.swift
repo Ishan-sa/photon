@@ -60,8 +60,12 @@ struct LRMenuContent: View {
 
 extension View {
     /// Lightroom's right-click menu, built when the menu opens.
-    func lrContextMenu(_ items: @escaping () -> [LRMenuItem]) -> some View {
-        contextMenu { LRMenuContent(items: items()) }
+    ///
+    /// AppKit's (`ContextMenuCatcher`), not SwiftUI's `contextMenu`: SwiftUI builds a context
+    /// menu's contents on every update of the view, so a menu that reads the model (the
+    /// selection, the photo's history) updated its view on every photo switch.
+    func lrContextMenu(_ items: @escaping @MainActor () -> [LRMenuItem]) -> some View {
+        overlay { ContextMenuCatcher { _ in items() } }
     }
 }
 
@@ -93,15 +97,21 @@ enum LRContextMenu {
                 .action("Edit in Compose  (⌘E)") { p(); m.whenSourceReady { DocumentSession.shared.editInPhotoshop(from: m) } },
                 .action("Edit in Other Application…  (⌥⌘E)") { p(); m.editInOtherApplication() },
             ]),
+            .action("Enhance…  (⌃⌥I)") { p(); m.openEnhance() },
             .divider,
         ]
         items += ratingFlagLabel(m, prepare: p)
         items += [
             .action("Add Keywords…  (⌘K)") { p(); m.keywordSheet = .add },
             .action("Edit Keywords…  (⇧⌘K)") { p(); m.keywordSheet = .edit },
-            .action(meta.quick ? "Remove from Quick Collection  (B)" : "Add to Quick Collection  (B)") {
+            m.collections.target.map { t in
+                .action((t.photos.contains(CollectionLibrary.key(item.id)) ? "Remove from Target Collection “" : "Add to Target Collection “") + t.name + "”  (B)") {
+                    p(); _ = m.collections.toggleInTarget(model: m)
+                }
+            } ?? .action(meta.quick ? "Remove from Quick Collection  (B)" : "Add to Quick Collection  (B)") {
                 p(); m.applyLibrary(.toggleQuickCollection)
             },
+            CollectionsMenus.goTo(m, item),
             .divider,
             .menu("Stacking", [
                 .action("Group into Stack  (⌘G)", enabled: count > 1) { p(); m.groupIntoStack() },

@@ -87,9 +87,11 @@ public enum LRAction: String, CaseIterable, Sendable {
     // rating, flags, labels: handled by LibraryEdit.forKey (⇧ / Caps Lock move on)
     case libraryKey
     case quickCollection, showQuickCollection
+    case saveQuickCollection, clearQuickCollection, quickCollectionTarget, newCollection
     // selection and library
     case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, showInFinder, find, filterBar
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
+    case enhance
     // develop
     case beforeAfter, beforeAfterLeftRight, beforeAfterTopBottom, beforeAfterSplit, clipping
     case copyAfterToBefore, copyBeforeToAfter, swapBeforeAfter
@@ -103,6 +105,8 @@ public enum LRAction: String, CaseIterable, Sendable {
     case targetToneCurve, targetHue, targetSaturation, targetLuminance, targetBWMix, targetOff
     // export and other apps
     case export, exportWithPrevious, editInPhotoshop, editInOtherApp
+    // Photo ▸ Photo Merge (⇧: no dialog, the last settings)
+    case photoMergeHDR, photoMergeHDRHeadless, photoMergePano, photoMergePanoHeadless
 
     /// Holding the key repeats it (steps); everything else fires once per press.
     public var repeats: Bool {
@@ -210,8 +214,12 @@ public enum LRShortcuts {
             LRRow("6 / 7 / 8 / 9", "Red / yellow / green / blue label", .rating, digits(6...9)),
             LRRow("⇧+rating/flag/label key", "Set and move to the next photo", .rating, []),
             LRRow("Caps Lock", "Auto-advance after rating/flagging", .rating, []),
-            LRRow("B", "Add to Quick Collection", .rating, [b(LRKey(K.b), .quickCollection)]),
+            LRRow("B", "Add to Quick Collection (or the target collection)", .rating, [b(LRKey(K.b), .quickCollection)]),
             LRRow("⌘B", "Show Quick Collection", .rating, [b(.cmd(K.b), .showQuickCollection)]),
+            LRRow("⌥⌘B", "Save Quick Collection", .rating, [b(LRKey(K.b, command: true, option: true), .saveQuickCollection)]),
+            LRRow("⇧⌘B", "Clear Quick Collection", .rating, [b(LRKey(K.b, command: true, shift: true), .clearQuickCollection)]),
+            LRRow("⌥⇧⌘B", "Set Quick Collection as target collection", .rating,
+                  [b(LRKey(K.b, command: true, option: true, shift: true), .quickCollectionTarget)]),
 
             // Selection and library
             LRRow("⌘A", "Select all", .library, [b(.cmd(K.a), .selectAll)]),
@@ -221,6 +229,7 @@ public enum LRShortcuts {
                   [b(.cmd(K.g), .groupStack), b(LRKey(K.g, command: true, shift: true), .unstack)]),
             LRRow("S", "Collapse/expand stack", .library, [b(LRKey(K.s), .toggleStack)]),
             LRRow("⌘R", "Show in Finder", .library, [b(.cmd(K.r), .showInFinder)]),
+            LRRow("⌃⌥I", "Enhance… (Denoise, Raw Details, Super Resolution)", .library, [b(LRKey(K.i, option: true, control: true), .enhance)]),
             LRRow("⌘F", "Find (library filter text)", .library, [b(.cmd(K.f), .find)]),
             LRRow("\\", "Library filter bar (Grid)", .library, [b(LRKey(K.backslash), .filterBar, .grid)]),
             LRRow("⌘L", "Enable/disable filters", .library, [b(.cmd(K.l), .toggleFilters)]),
@@ -228,6 +237,7 @@ public enum LRShortcuts {
                   [b(.cmd(K.k), .addKeywords), b(LRKey(K.k, command: true, shift: true), .editKeywords)]),
             LRRow("⌘[ / ⌘]", "Rotate left / right", .library, [b(.cmd(K.leftBracket), .rotateLeft), b(.cmd(K.rightBracket), .rotateRight)]),
             LRRow("⇧⌘I", "Import", .library, [b(LRKey(K.i, command: true, shift: true), .importPhotos)]),
+            LRRow("⌘N", "New collection (Library)", .library, [b(.cmd(K.n), .newCollection, .grid)]),
             LRRow("Delete", "Remove photo", .library, [b(LRKey(K.delete), .removePhoto), b(LRKey(K.forwardDelete), .removePhoto)]),
             LRRow("Photo drag (Grid / filmstrip)", "Custom order: the sort becomes User Order", .library, []),
 
@@ -303,6 +313,10 @@ public enum LRShortcuts {
             LRRow("⌥⇧⌘E", "Export with previous", .export, [b(LRKey(K.e, command: true, option: true, shift: true), .exportWithPrevious)]),
             LRRow("⌘E", "Edit in Photoshop (here: Compose)", .export, [b(.cmd(K.e), .editInPhotoshop)]),
             LRRow("⌥⌘E", "Edit in other application", .export, [b(LRKey(K.e, command: true, option: true), .editInOtherApp)]),
+            LRRow("⌃H", "Photo Merge ▸ HDR", .export, [b(LRKey(K.h, control: true), .photoMergeHDR)]),
+            LRRow("⇧⌃H", "Photo Merge ▸ HDR (no dialog, last settings)", .export, [b(LRKey(K.h, shift: true, control: true), .photoMergeHDRHeadless)]),
+            LRRow("⌃M", "Photo Merge ▸ Panorama", .export, [b(LRKey(K.m, control: true), .photoMergePano)]),
+            LRRow("⇧⌃M", "Photo Merge ▸ Panorama (no dialog, last settings)", .export, [b(LRKey(K.m, shift: true, control: true), .photoMergePanoHeadless)]),
         ]
     }()
 

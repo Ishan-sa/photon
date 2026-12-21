@@ -12,7 +12,29 @@ public enum Pipeline {
         img = Detail.sharpen(img, e.detail, scale: detailScale(img, src, e))
         if crop, !e.crop.isFull { img = applyCrop(img, e.crop) }
         // post-crop effects work on the final frame
-        return Effects.apply(img, e.effects, scale: detailScale(img, src, e, cropped: crop))
+        img = Effects.apply(img, e.effects, scale: detailScale(img, src, e, cropped: crop))
+        if let m = coverage(src, e, maxDimension: maxDimension, crop: crop, matching: img) {
+            let white = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: img.extent)
+            img = img.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: white, kCIInputMaskImageKey: m])
+                .cropped(to: img.extent)
+        }
+        return img
+    }
+
+    /// Where a merged panorama has picture (white) and where its edges are empty (black, from the
+    /// file's transparency mask), through the photo's geometry (rotation, distortion, Transform,
+    /// crop) so it lines up with `img`; nil for every other photo. The empty parts are shown white
+    /// (as Lightroom shows them) and Auto Settings leaves them out.
+    static func coverage(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?, crop: Bool, matching img: CIImage) -> CIImage? {
+        guard var m = src.transparencyMask(maxDimension: maxDimension) else { return nil }
+        m = turn(m, e.quarterTurns)
+        if e.lens.distortion != 0 { m = Lens.distort(m, amount: e.lens.distortion) }
+        m = warp(m, e.transform)
+        if crop, !e.crop.isFull { m = applyCrop(m, e.crop) }
+        if m.extent.size != img.extent.size, m.extent.width > 0, m.extent.height > 0 {
+            m = m.transformed(by: CGAffineTransform(scaleX: img.extent.width / m.extent.width, y: img.extent.height / m.extent.height))
+        }
+        return m.transformed(by: CGAffineTransform(translationX: img.extent.minX - m.extent.minX, y: img.extent.minY - m.extent.minY))
     }
 
     /// The Develop stage: lens corrections, noise reduction, calibration, dehaze, tone,

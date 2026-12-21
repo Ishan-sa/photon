@@ -155,7 +155,7 @@ public enum Operations {
         try checkRanges(tree)
         try checkDevelopRanges(tree)
         let e = try decodeSettings(tree, checking: leaves)
-        try validate(e)
+        try validate(e, hdr: LinearDNG.isFloatLinear(ref.master))
         let engine = try SubjectTools.choice(a, "subject_engine")
         try ref.save(e)
         var out = ["settings": try JSON(encoding: e)]
@@ -261,11 +261,12 @@ public enum Operations {
         "scale": 50...150, "offsetX": -30...30, "offsetY": -30...30,
     ]
 
-    static func validate(_ e: EditSettings) throws {
+    /// `hdr`: a merged HDR / panorama, whose Exposure runs ±10 EV (Lightroom's range for them).
+    static func validate(_ e: EditSettings, hdr: Bool = false) throws {
         let check = checkRange
         for (k, v) in try JSON(encoding: e.light).object ?? [:] {
             guard let n = v.number else { continue }      // whiteBalance, profile and treatment have their own checks
-            try check("light.\(k)", n, k == "exposure" ? -5...5 : -100...100)
+            try check("light.\(k)", n, k == "exposure" ? (hdr ? HDRSource.exposureRange : -5...5) : -100...100)
         }
         for (k, v) in try JSON(encoding: e.transform).object ?? [:] {
             if let r = transformRanges[k], let n = v.number { try check("transform.\(k)", n, r) }
