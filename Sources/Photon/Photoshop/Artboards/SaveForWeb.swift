@@ -365,10 +365,10 @@ struct SaveForWebView: View {
             HStack(alignment: .top, spacing: 8) {
                 SaveForWebTools(model: model)
                 SaveForWebPanes(model: model).frame(width: 800, height: 620)
-                SaveForWebSettings(model: model).frame(width: 268)
+                SaveForWebSettings(model: model).frame(width: 340)
             }
             SaveForWebBottomBar(model: model, close: close)
         }
-        .frame(width: 1140)
+        .frame(width: 1210)
     }
 }
