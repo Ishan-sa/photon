@@ -17,7 +17,9 @@ public final class PackagePreviews: @unchecked Sendable {
     private var refreshed: Set<String> = []
     private var counter = 0
     private let group = DispatchGroup()
-    private let queue = DispatchQueue(label: "com.ishansachdeva.photon.previews", qos: .utility, attributes: .concurrent)
+    // user-initiated, not utility: ⌘S asked for it, and Quit may be waiting on it (a busy Mac starved
+    // utility renders for over 10 s in the tests)
+    private let queue = DispatchQueue(label: "com.ishansachdeva.photon.previews", qos: .userInitiated, attributes: .concurrent)
 
     public init() {}
 
