@@ -89,6 +89,8 @@ action has a key.
 | Y | Before/after left-right | partial | fixed: side by side left/right; Y again = Loupe |
 | ⌥Y | Before/after top-bottom | missing | fixed |
 | ⇧Y | Before/after split screen | missing | fixed |
+| ⌥⇧⌘← / ⌥⇧⌘→ | Copy After's Settings to Before / Before's to After | missing | fixed |
+| ⌥⇧⌘↑ | Swap Before and After Settings | missing | fixed |
 | J | Clipping indicators | wrong (Healing Brush; was ⌥J) | fixed |
 | ⌥-drag slider | Clipping preview (Exposure, Whites, Blacks, sharpening, masking) | missing | **new feature**: Exposure/Whites show black with only clipped channels lit, Blacks white with only crushed channels dark, sharpening sliders an edge mask |
 | Double-click slider name | Reset slider | works | works |
@@ -128,6 +130,10 @@ action has a key.
 | ⇧⌘S | Sync settings (dialog) | wrong (Straighten with Guides) | fixed: asks which groups go to the other selected photos |
 | ⌥⌘S | Sync settings (no dialog) | works | works |
 | ⌘Z / ⇧⌘Z | Undo / redo | works | works |
+
+The Before/After keys above (\, Y, ⌥Y, ⇧Y and the three ⌥⇧⌘-arrow Settings commands) were checked on
+2026-12-20. Adobe's "Keyboard shortcuts for Lightroom Classic" page refuses automated fetches (HTTP 403), so
+the source is Julieanne Kost's (Adobe) Lightroom Classic Before & After tip on jkost.com; every key matched.
 
 ## Export and other apps
 | Keys | Action | Before | Now |
