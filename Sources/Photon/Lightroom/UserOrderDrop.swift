@@ -90,13 +90,41 @@ struct UserOrderDropDelegate: DropDelegate {
         MainActor.assumeIsolated {
             let s = spot ?? spot(at: info.location)
             spot = nil
-            guard let s, let provider = info.itemProviders(for: [.fileURL, .url]).first else { return false }
+            let providers = info.itemProviders(for: [.fileURL, .url])
+            guard let s, !providers.isEmpty else { return false }
             let model = model
-            _ = provider.loadObject(ofClass: NSURL.self) { obj, _ in
-                guard let url = obj as? URL ?? (obj as? NSURL).map({ $0 as URL }) else { return }
-                Task { @MainActor in model.dropInUserOrder(url, gap: s.gap) }
+            // the loads start now, while the drag's pasteboard is still there
+            let group = DispatchGroup()
+            let found = URLBox(count: providers.count)
+            for (i, p) in providers.enumerated() {
+                group.enter()
+                _ = p.loadObject(ofClass: NSURL.self) { obj, _ in
+                    found.set(i, (obj as? NSURL).map { $0 as URL })
+                    group.leave()
+                }
+            }
+            group.notify(queue: .main) {
+                MainActor.assumeIsolated {
+                    let urls = found.all
+                    guard let first = urls.first else { return }
+                    // a library photo: reorder; files from elsewhere (the Finder) open, as a drop on the window does
+                    if model.visibleItems.contains(where: { LibrarySort.same($0.id, first) }) {
+                        model.dropInUserOrder(first, gap: s.gap)
+                    } else {
+                        model.open(urls: urls)
+                    }
+                }
             }
             return true
         }
     }
+}
+
+/// The URLs a drop's item providers load (on their own queues), in the providers' order.
+private final class URLBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [URL?]
+    init(count: Int) { urls = Array(repeating: nil, count: count) }
+    func set(_ i: Int, _ u: URL?) { lock.lock(); urls[i] = u; lock.unlock() }
+    var all: [URL] { lock.lock(); defer { lock.unlock() }; return urls.compactMap { $0 } }
 }
