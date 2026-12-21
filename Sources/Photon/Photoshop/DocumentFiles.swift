@@ -111,11 +111,14 @@ extension DocumentSession {
             let package = DocumentPackage(directory: target)
             let doc = try DocumentFactory.fromPhoto(photo, settings: settings, into: package, editing: .current)
             let m = DocumentModel(document: doc, package: package, fileURL: target)
-            try package.write(doc, preview: previewImage(m))
+            // the preview (the whole photo developed and shrunk: over a second for 100 MP) is
+            // made off the main thread and added to the package when it's ready
+            try package.write(doc, preview: nil)
             adopt(m)
             files.noteWritten(m)
             files.noteRecent(target)
             FolderDocuments.shared.refresh()
+            writePreviewLater(m)
             return m
         } catch {
             if fm.fileExists(atPath: target.path) { try? fm.removeItem(at: target) }   // our half-made package
@@ -213,11 +216,30 @@ extension DocumentSession {
     /// The flattened preview stored in the package (filmstrip, Quick Look): at most 1600 px,
     /// on white where the canvas is transparent.
     func previewImage(_ doc: DocumentModel) -> CGImage? {
-        let c = doc.document.canvas
+        Self.previewImage(doc.document, renderer: doc.renderer)
+    }
+
+    nonisolated static func previewImage(_ d: PhotonDocument, renderer: DocumentRenderer) -> CGImage? {
+        let c = d.canvas
         let scale = min(1, 1600 / CGFloat(max(c.width, c.height)))
-        let img = doc.renderer.render(doc.document, scale: scale)
+        let img = renderer.render(d, scale: scale)
         let white = CIImage(color: .white).cropped(to: img.extent)
-        return doc.renderer.cgImage(img.composited(over: white), colorSpace: c.colorSpace)
+        return renderer.cgImage(img.composited(over: white), colorSpace: c.colorSpace)
+    }
+
+    /// Renders the package's preview off the main thread and writes it in, unless the document
+    /// was saved or moved meanwhile (a save writes its own, newer preview).
+    private func writePreviewLater(_ m: DocumentModel) {
+        let d = m.document, renderer = m.renderer, package = m.package
+        Task.detached(priority: .utility) {
+            guard let img = DocumentSession.previewImage(d, renderer: renderer) else { return }
+            await MainActor.run {
+                // the package as written (a later edit isn't saved yet); a save meanwhile wrote its own
+                guard m.package.directory == package.directory, !FileManager.default.fileExists(atPath: package.previewURL.path) else { return }
+                try? DocumentPackage.writeJPEG(img, to: package.previewURL, quality: 0.85)
+                FolderDocuments.shared.refresh()
+            }
+        }
     }
 
     // MARK: Close
@@ -265,6 +287,10 @@ extension DocumentSession {
         }
         remove(doc)
         files.watch(self)
+        // Menus SwiftUI built while the document was active can keep the model alive until they're
+        // built again; its renders (gigabytes for a 100 MP document) go now, not then.
+        doc.renderer.invalidate()
+        MemoryRelief.soon()
     }
 
     // MARK: Place / paste
