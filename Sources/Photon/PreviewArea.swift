@@ -38,7 +38,7 @@ struct PreviewArea: View {
             let full = preview?.fullSize ?? .zero
             let vt = model.viewTransform(full: full, view: geo.size, backing: backing)
             ZStack {
-                MetalPreview(image: preview?.image, fullSize: full, transform: vt, owner: model,
+                MetalPreview(image: preview?.image, fullSize: full, transform: vt, owner: model, context: model.previewContext,
                              background: (LoupeBackground(rawValue: loupeBackground) ?? .darkGray).rgb)
                 overlay(vt: vt, full: full, resizeAnchor: model.brushResize?.anchor, size: model.brushSize, hardness: model.brushHardness)
                 if model.lightsOut != .on || model.fullPreview {
@@ -58,7 +58,19 @@ struct PreviewArea: View {
                         .allowsHitTesting(false)
                 }
                 if model.source == nil, model.current != nil {
-                    ProgressView().controlSize(.large)
+                    if model.loadingPreview != nil {
+                        // Lightroom: the embedded preview, with "Loading…" until the photo is decoded
+                        VStack {
+                            Spacer()
+                            Text("Loading…").font(.callout).foregroundStyle(.white)
+                                .padding(.horizontal, 12).padding(.vertical, 5)
+                                .background(.black.opacity(0.6), in: Capsule())
+                                .padding(.bottom, 18)
+                        }
+                        .allowsHitTesting(false)
+                    } else {
+                        ProgressView().controlSize(.large)
+                    }
                 }
                 if let busy = model.subjectBusy {
                     VStack(spacing: 10) {

@@ -184,7 +184,15 @@ final class LibraryModel {
     private var clipboard: EditSettings?
     private var gestureStart: (id: URL, settings: EditSettings)?
     private var saveFailureShown = false
-    private var sourceToken = 0
+    /// Bumped for each photo opened, so a slower load of the one before never lands.
+    @ObservationIgnored private let sourceGeneration = Generation()
+    /// While a RAW decodes: its embedded camera preview, which the photo area shows with "Loading…".
+    private(set) var loadingPreview: CIImage?
+    /// RAWs next to the current photo being decoded ahead, or decoded (by their file).
+    @ObservationIgnored private var prefetches: [URL: PrefetchJob] = [:]
+    /// The context the current photo is drawn in (a RAW's own, with it decoded in its caches).
+    @ObservationIgnored private var sourceContext: CIContext?
+    var previewContext: CIContext { source == nil ? PreviewContext.shared : sourceContext ?? PreviewContext.shared }
     /// What each sidecar held when we last read or wrote it, to notice edits saved by other programs.
     @ObservationIgnored private var sidecars = SidecarTracker()
     @ObservationIgnored private var watcher: FolderWatcher?
@@ -460,7 +468,7 @@ final class LibraryModel {
         removeStrokes = []
         zoom = nil
         pan = .zero
-        if id == nil { source = nil } else { loadSource() }
+        if id == nil { source = nil; loadingPreview = nil } else { loadSource() }
     }
 
     /// ← →: the previous or next photo the Library Filter shows.
@@ -474,21 +482,86 @@ final class LibraryModel {
         if j != i { select(shown[j].id) }
     }
 
+    /// Opens the current photo off the main thread. A RAW decodes there too (about a third of a
+    /// second for 24–33 MP; before, the first frame did it on the main thread), in a Core Image
+    /// context of its own that its frames are then drawn in, while its embedded camera preview
+    /// shows with "Loading…", as Lightroom does. Edits made meanwhile simply apply: the photo is
+    /// drawn from the settings as they are when it's ready. The next RAW is decoded in the
+    /// background meanwhile, so stepping through them finds it ready (or nearly).
     private func loadSource() {
-        guard let item = current else { source = nil; return }
-        sourceToken += 1
-        let token = sourceToken
+        guard let item = current else { source = nil; loadingPreview = nil; return }
+        let generation = sourceGeneration, token = generation.next()
+        // the photo before (its decoded RAW and context) goes away off the main thread
+        let previous = DecodedPhoto(source: source, context: sourceContext)
+        DispatchQueue.global(qos: .utility).async { withExtendedLifetime(previous) {} }
+        sourceContext = nil
         source = nil            // never let the previous photo's pixels drive the tools
         loadingSource = true
+        loadingPreview = nil
+        let e = settings(for: item.id)
+        let pending = prefetches.removeValue(forKey: item.master)
         Task.detached(priority: .userInitiated) {
-            let src = try? SourceImage(url: item.master, isRAW: item.isRAW)
-            _ = src?.image(light: LightParams(), maxDimension: LibraryModel.proxyEdge)   // warm the proxy
-            await MainActor.run {
-                guard token == self.sourceToken else { return }
-                self.source = src
-                self.loadingSource = false
-                if src == nil { self.alert = "Can't read \(item.master.lastPathComponent)." }
+            // the embedded preview unless a decode made ahead is (all but) ready
+            if item.isRAW, !(pending?.finished ?? false), let preview = SourceImage.embeddedPreview(item.master, maxPixel: LibraryModel.proxyEdge) {
+                let box = PreviewBox(preview)
+                await MainActor.run { if generation.current == token, self.source == nil { self.loadingPreview = box.image } }
             }
+            let ready = await pending?.task.value
+            guard generation.current == token else { return }       // stepped on already
+            var src = ready?.source, context = ready?.context ?? PreviewContext.shared
+            if src == nil {
+                src = try? SourceImage(url: item.master, isRAW: item.isRAW)
+                if item.isRAW { context = PreviewContext.make() }
+            }
+            if generation.current == token {
+                src?.warm(light: e.light, lensProfile: e.lens.profile, maxDimension: LibraryModel.proxyEdge, context: context)
+            }
+            let decoded = DecodedPhoto(source: src, context: context)
+            await MainActor.run {
+                guard generation.current == token else { return }
+                self.source = decoded.source
+                self.sourceContext = decoded.context
+                self.loadingSource = false
+                self.loadingPreview = nil
+                if decoded.source == nil { self.alert = "Can't read \(item.master.lastPathComponent)." }
+                self.prefetchNeighbours()
+            }
+        }
+    }
+
+    /// Decodes the RAW after the current photo (as the filter shows them; before it when stepping
+    /// back) in the background, in its own context (the current photo's frames never wait for it),
+    /// in Develop or Loupe, once the current one is ready; any other is let go. One at a time: each
+    /// decoded RAW keeps a few hundred MB.
+    private func prefetchNeighbours() {
+        guard module == .develop || viewLayout == .single, let cur = currentID else {
+            let dropped = Array(prefetches.values)
+            prefetches = [:]
+            DispatchQueue.global(qos: .utility).async { withExtendedLifetime(dropped) {} }
+            return
+        }
+        let shown = visibleItems
+        guard let i = shown.firstIndex(where: { $0.id == cur }) else { return }
+        let master = shown[i].master
+        // the next one the way the photos are being stepped through (forwards unless going back)
+        let back = previousID.flatMap { p in shown.firstIndex { $0.id == p } }.map { $0 > i } ?? false
+        let near = [back ? i - 1 : i + 1].filter { shown.indices.contains($0) }.map { shown[$0] }.filter { $0.isRAW && $0.master != master }
+        let keep = Set(near.map(\.master))
+        // the ones no longer next to it go (their decoded RAWs freed off the main thread)
+        let dropped = prefetches.filter { !keep.contains($0.key) }.map(\.value)
+        if !dropped.isEmpty { DispatchQueue.global(qos: .utility).async { withExtendedLifetime(dropped) {} } }
+        prefetches = prefetches.filter { keep.contains($0.key) }
+        for item in near where prefetches[item.master] == nil {
+            let e = settings(for: item.id)
+            let job = PrefetchJob()
+            job.task = Task.detached(priority: .utility) {
+                defer { job.finish() }
+                guard let src = try? SourceImage(url: item.master, isRAW: true) else { return nil }
+                let context = PreviewContext.make()
+                src.warm(light: e.light, lensProfile: e.lens.profile, maxDimension: LibraryModel.proxyEdge, context: context)
+                return DecodedPhoto(source: src, context: context)
+            }
+            prefetches[item.master] = job
         }
     }
 
@@ -957,7 +1030,7 @@ final class LibraryModel {
 
     /// The image the preview shows, in proxy pixels, plus the full-size output it stands for.
     func previewImage() -> (image: CIImage, fullSize: CGSize)? {
-        guard let src = source else { return nil }
+        guard let src = source else { return loadingPreview.map { ($0, $0.extent.size) } }
         let e = showOriginal ? (currentID.flatMap(customBefore).map { beforeSettings(edit, custom: $0) } ?? EditSettings()) : (hoverPreview?.settings ?? edit)
         let cropping = mode == .normal || showOriginal
         let edge: CGFloat? = (zoom ?? 0) * max(src.size.width, src.size.height) > Self.proxyEdge ? nil : Self.proxyEdge
@@ -1072,4 +1145,25 @@ final class LibraryModel {
 
 private extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+/// A picture handed from a background task to the main actor.
+private final class PreviewBox: @unchecked Sendable {
+    let image: CIImage
+    init(_ image: CIImage) { self.image = image }
+}
+
+/// A photo opened, and the Core Image context it's drawn in (with it decoded in its caches).
+private struct DecodedPhoto: @unchecked Sendable {
+    let source: SourceImage?
+    let context: CIContext?
+}
+
+/// A RAW being decoded ahead of time (LibraryModel.prefetchNeighbours), and whether it's done.
+private final class PrefetchJob: @unchecked Sendable {
+    var task: Task<DecodedPhoto?, Never>!
+    private let lock = NSLock()
+    private var done = false
+    var finished: Bool { lock.lock(); defer { lock.unlock() }; return done }
+    func finish() { lock.lock(); done = true; lock.unlock() }
 }

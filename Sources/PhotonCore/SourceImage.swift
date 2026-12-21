@@ -122,6 +122,40 @@ public final class SourceImage: @unchecked Sendable {
         return img
     }
 
+    /// A RAW's embedded camera preview (the camera's own JPEG of it), turned upright: what shows
+    /// while the RAW decodes, as Lightroom shows its embedded preview first. Fast (it isn't
+    /// decoded from the RAW data); nil when the file carries no preview of a useful size.
+    public static func embeddedPreview(_ url: URL, maxPixel: CGFloat) -> CIImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageIfAbsent: false,
+            kCGImageSourceCreateThumbnailFromImageAlways: false,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(maxPixel),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary), max(cg.width, cg.height) >= 320 else { return nil }
+        return CIImage(cgImage: cg)
+    }
+
+    /// Makes the proxy now, on the calling thread, as the first frame drawn from it would: a raster
+    /// photo's downsized pixels; for a RAW, a small render through `context`, which makes Core
+    /// Image decode the RAW at proxy size and keep it in the context's caches, so the first frame
+    /// drawn on the main thread (in the same context) doesn't decode it. Core Image fills one
+    /// context's caches one picture at a time, and a draw in that context waits for a fill going
+    /// on: give each RAW its own context, and draw nothing else in it meanwhile.
+    public func warm(light: LightParams, lensProfile: Bool, maxDimension: CGFloat, context: CIContext) {
+        let img = image(light: light, maxDimension: maxDimension, lensProfile: lensProfile)
+        guard isRAW, img.extent.width >= 1, img.extent.height >= 1 else { return }
+        // a little picture of the whole of it: every tile of the decoded RAW is read for it
+        let k = min(1, 64 / max(img.extent.width, img.extent.height))
+        let small = img.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        let r = small.extent.integral
+        guard r.width >= 1, r.height >= 1 else { return }
+        var px = [UInt8](repeating: 0, count: 4 * Int(r.width) * Int(r.height))
+        context.render(small, toBitmap: &px, rowBytes: 4 * Int(r.width), bounds: r, format: .RGBA8, colorSpace: nil)
+    }
+
     static func thumbnail(_ url: URL, maxPixel: CGFloat) -> CIImage? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let opts: [CFString: Any] = [

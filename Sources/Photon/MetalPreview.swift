@@ -3,6 +3,22 @@ import CoreImage
 import MetalKit
 import SwiftUI
 
+/// The Core Image contexts the photo preview draws with. A RAW is decoded in the background, before
+/// its first frame, in the context its frames are then drawn in (LibraryModel.loadSource): what it
+/// decoded stays in that context's caches, so the first frame on the main thread finds it.
+enum PreviewContext {
+    nonisolated static let device = MTLCreateSystemDefaultDevice()!
+    /// Photos other than RAWs, and a RAW's embedded preview while it loads.
+    nonisolated static let shared = make()
+
+    /// A RAW's own context: Core Image fills a context's caches one picture at a time and a draw
+    /// waits for a fill going on, so decoding the next RAW in the background in the context the
+    /// current one draws in would hold up its frames.
+    nonisolated static func make() -> CIContext {
+        CIContext(mtlDevice: device, options: [.cacheIntermediates: true, .workingFormat: CIFormat.RGBAh])
+    }
+}
+
 /// Draws a CIImage with Metal at a given view transform.
 struct MetalPreview: NSViewRepresentable {
     /// The live preview view, for debug snapshots.
@@ -15,6 +31,8 @@ struct MetalPreview: NSViewRepresentable {
     var fullSize: CGSize
     var transform: ViewTransform
     var owner: LibraryModel
+    /// The context to draw with (the photo's: `LibraryModel.previewContext`).
+    var context: CIContext = PreviewContext.shared
     /// The Loupe's background (Lightroom's Background Options), in sRGB 0…1.
     var background: (r: Double, g: Double, b: Double) = (0.09, 0.09, 0.1)
 
@@ -36,6 +54,7 @@ struct MetalPreview: NSViewRepresentable {
 
     func updateNSView(_ v: MTKView, context: Context) {
         context.coordinator.image = image
+        context.coordinator.ctx = self.context
         context.coordinator.fullSize = fullSize
         context.coordinator.transform = transform
         context.coordinator.background = CIImage(color: CIColor(red: background.r, green: background.g, blue: background.b))
@@ -54,9 +73,9 @@ struct MetalPreview: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, MTKViewDelegate {
-        let device = MTLCreateSystemDefaultDevice()!
+        let device = PreviewContext.device
         lazy var queue = device.makeCommandQueue()!
-        lazy var ctx = CIContext(mtlDevice: device, options: [.cacheIntermediates: true, .workingFormat: CIFormat.RGBAh])
+        var ctx = PreviewContext.shared
         var image: CIImage?
         var fullSize: CGSize = .zero
         var transform = ViewTransform(center: .zero, scale: 1, rotation: 0, size: .zero)
