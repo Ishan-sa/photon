@@ -39,7 +39,9 @@ private func stubSession() -> URLSession {
 @Suite(.serialized) enum CloudStubSuites {}
 
 extension CloudStubSuites {
-@Suite(.serialized) struct CloudEngineTests {
+@Suite(.serialized, .disabled(if: ContinuousIntegration.isRunning,
+                               "writes test keys to the login Keychain, which a CI runner doesn't have unlocked"))
+struct CloudEngineTests {
     init() {
         KeychainStore.service = "com.ishansachdeva.photon.tests"    // never the real keys
         CloudHTTP.session = stubSession()

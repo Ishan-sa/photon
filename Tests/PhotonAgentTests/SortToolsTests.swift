@@ -22,6 +22,14 @@ import Testing
         #expect(names(out).first == "c.jpg")
         out = try await Tools.call("photon_sort", ["folder": .string(d.path), "order": "c.jpg,b.jpg"])
         #expect(names(out) == ["c.jpg", "b.jpg", "d.jpg", "a.jpg"])      // the rest as they were shown (rating, Z–A)
+        // after a photo, several keeping their order
+        out = try await Tools.call("photon_sort", ["folder": .string(d.path), "move": "a.jpg,c.jpg", "after": "d.jpg"])
+        #expect(names(out) == ["b.jpg", "d.jpg", "c.jpg", "a.jpg"])     // c before a, as they were shown
+        out = try await Tools.call("photon_sort", ["folder": .string(d.path), "move": "b.jpg", "after": "a.jpg"])
+        #expect(names(out) == ["d.jpg", "c.jpg", "a.jpg", "b.jpg"])
+        await #expect(throws: AgentError.self) {
+            try await Tools.call("photon_sort", ["folder": .string(d.path), "move": "b.jpg", "after": "a.jpg", "before": "c.jpg"])
+        }
         // the photo folder holds only the photos and c's sidecar
         #expect(Set(try FileManager.default.contentsOfDirectory(atPath: d.path)).isSubset(of: ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "c.jpg.photon.json"]))
         await #expect(throws: AgentError.self) { try await Tools.call("photon_sort", ["folder": .string(d.path), "by": "nope"]) }

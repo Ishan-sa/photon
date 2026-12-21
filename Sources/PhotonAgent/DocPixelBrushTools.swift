@@ -2,10 +2,12 @@ import CoreGraphics
 import Foundation
 import PhotonCore
 
-/// `photon-cli doc pixel-brush <doc> <layer> <tool> x1,y1,x2,y2,… [--size … --hardness … --strength … --mode …
-/// --sample-all --no-protect-detail --finger --color … --wet … --load … --mix … --flow …]` and the
-/// `photon_doc_pixel_brush` MCP tool: Photoshop's Blur, Sharpen, Smudge and Mixer Brush on a pixel
-/// layer. The stroke is worked out on the pixels it touches and kept as one stroke in the layer.
+/// `photon-cli doc pixel-brush <doc> <layer> <tool> x1,y1,x2,y2,…[;x1,y1,…] [--size … --hardness … --strength … --mode …
+/// --sample-all --no-protect-detail --finger --color … --preset … --wet … --load … --mix … --flow … --load-from x,y
+/// --solid --clean --no-load-after --no-clean-after]` and the `photon_doc_pixel_brush` MCP tool: Photoshop's Blur,
+/// Sharpen, Smudge and Mixer Brush on a pixel layer. Each stroke is worked out on the pixels it touches and kept as
+/// one stroke in the layer; strokes separated by ';' run in order, the Mixer Brush carrying its paint between them
+/// as Photoshop's load / clean after each stroke toggles say.
 enum DocPixelBrushTools {
     private static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
         var o = extra
@@ -17,7 +19,7 @@ enum DocPixelBrushTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_pixel_brush", command: "doc pixel-brush",
              summary: """
-             Blur, Sharpen, Smudge or Mixer Brush strokes on a pixel layer that covers the canvas (doc add-layer --paint makes one), like Photoshop's tools of those names. tool: blur, sharpen, smudge or mixer. points: x1,y1,x2,y2,… in canvas px. size (brush diameter px, default 40), hardness 0–100 (50). Blur / Sharpen / Smudge: strength 1–100 (50), mode (normal, darken, lighten, hue, saturation, color, luminosity), sample_all (read the composite of all visible layers instead of the layer's own pixels: paint an empty layer above the picture), protect_detail (Sharpen, default on), finger (Smudge's Finger Painting: starts with color). Mixer: color (the reservoir, default black), wet, load, mix, flow 0–100 (50, 50, 50, 100), sample_all. The stroke is kept as one item in the layer (undoable in the app).
+             Blur, Sharpen, Smudge or Mixer Brush strokes on a pixel layer that covers the canvas (doc add-layer --paint makes one), like Photoshop's tools of those names. tool: blur, sharpen, smudge or mixer. points: x1,y1,x2,y2,… in canvas px. size (brush diameter px, default 40), hardness 0–100 (50). Blur / Sharpen / Smudge: strength 1–100 (50), mode (normal, darken, lighten, hue, saturation, color, luminosity), sample_all (read the composite of all visible layers instead of the layer's own pixels: paint an empty layer above the picture), protect_detail (Sharpen, default on), finger (Smudge's Finger Painting: starts with color). Mixer: color (the reservoir, default black), preset (Photoshop's useful mixer brush combinations: \(PixelBrush.MixerPreset.allCases.map(\.label).joined(separator: "; "))) sets wet, load and mix; wet, load, mix, flow 0–100 (50, 50, 50, 100) override it; load_from x,y loads the reservoir from the picture under the brush (⌥-click), solid with it loads their average (Load Solid Colors Only); clean starts with a clean, empty brush (Clean Brush); sample_all. Several strokes: separate them with ';' — after each the brush is cleaned and reloaded unless no_clean_after / no_load_after (Photoshop's two toggles). Each stroke is kept as one item in the layer (undoable in the app).
              """,
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
@@ -33,6 +35,13 @@ enum DocPixelBrushTools {
                 "color": prop("string", "#rrggbb: Finger Painting's colour, the Mixer Brush's load (default black)."),
                 "wet": prop("number", "Mixer: 0–100 (default 50)."), "load": prop("number", "Mixer: 1–100 (default 50)."),
                 "mix": prop("number", "Mixer: 0–100 (default 50)."), "flow": prop("number", "Mixer: 1–100 (default 100)."),
+                "preset": prop("string", "Mixer: a useful mixer brush combination (Dry, Moist, Wet, Very Wet, … Heavy Mix).",
+                               ["enum": .array(PixelBrush.MixerPreset.allCases.map { .string($0.label) })]),
+                "load_from": prop("string", "Mixer: x,y canvas px — load the brush from the picture there (⌥-click)."),
+                "solid": prop("boolean", "Mixer: with load_from, load the average colour (Load Solid Colors Only)."),
+                "clean": prop("boolean", "Mixer: start with a clean, empty brush (Clean Brush)."),
+                "no_load_after": prop("boolean", "Mixer: don't reload the brush after each stroke."),
+                "no_clean_after": prop("boolean", "Mixer: don't clean the brush after each stroke."),
              ], required: ["doc", "layer", "tool", "points"], positionals: ["doc", "layer", "tool", "points"], aliases: [:], run: run),
     ]
 
@@ -48,9 +57,12 @@ enum DocPixelBrushTools {
         guard let kind = PixelBrush.Kind(rawValue: name == "mixer-brush" || name == "mixerbrush" ? "mixer" : name) else {
             throw AgentError.badArgument("tool: blur, sharpen, smudge or mixer.")
         }
-        let n = try DocOperations.numberList(try a.strings("points").joined(separator: ","), "points")
-        guard n.count >= 2, n.count % 2 == 0 else { throw AgentError.badArgument("points: x1,y1,x2,y2,… in canvas px.") }
-        let pts = stride(from: 0, to: n.count, by: 2).map { CGPoint(x: n[$0], y: n[$0 + 1]) }
+        let strokes: [[CGPoint]] = try a.strings("points").joined(separator: ",").split(separator: ";").map { part in
+            let n = try DocOperations.numberList(String(part).trimmingCharacters(in: CharacterSet(charactersIn: ", ")), "points")
+            guard n.count >= 2, n.count % 2 == 0 else { throw AgentError.badArgument("points: x1,y1,x2,y2,… in canvas px (strokes separated by ';').") }
+            return stride(from: 0, to: n.count, by: 2).map { CGPoint(x: n[$0], y: n[$0 + 1]) }
+        }
+        guard let pts = strokes.first else { throw AgentError.badArgument("points: x1,y1,x2,y2,… in canvas px.") }
         func num(_ k: String, _ def: Double, _ r: ClosedRange<Double>) throws -> Double {
             let v = try a.optDouble(k) ?? def
             try Operations.checkRange(k, v, r)
@@ -69,22 +81,58 @@ enum DocPixelBrushTools {
             job.mode = bm
         }
         if try a.bool("finger") { job.finger = color }
-        job.mixer = PixelBrush.Mixer(wet: try num("wet", 50, 0...100) / 100, load: try num("load", 50, 1...100) / 100,
-                                     mix: try num("mix", 50, 0...100) / 100, flow: try num("flow", 100, 1...100) / 100)
+        var preset = PixelBrush.Mixer(wet: 0.5, load: 0.5, mix: 0.5, flow: 1)
+        if let name = try a.optString("preset") {
+            guard let p = PixelBrush.MixerPreset.parse(name) else {
+                throw AgentError.badArgument("preset: " + PixelBrush.MixerPreset.allCases.map(\.label).joined(separator: "; ") + ".")
+            }
+            preset = p.applied(to: preset)
+        }
+        job.mixer = PixelBrush.Mixer(wet: try num("wet", preset.wet * 100, 0...100) / 100, load: try num("load", preset.load * 100, 1...100) / 100,
+                                     mix: try num("mix", preset.mix * 100, 0...100) / 100, flow: try num("flow", 100, 1...100) / 100)
         let sampleAll = try a.bool("sample_all")
         let r = DocumentRenderer(package: d.package)
-        guard let src = PixelBrush.source(d.doc, layer: l.id, sampleAll: sampleAll, renderer: r) else {
-            throw AgentError.badArgument("Couldn't read the picture under the stroke.")
+        // the brush: loaded with the colour, from the picture (⌥-click), or clean
+        let colorLoad = PixelPatch(width: 1, height: 1, color: color)
+        var loadSource: PixelPatch? = colorLoad
+        var load = PixelBrush.MixerBrushLoad(reservoir: colorLoad)
+        if let at = try a.optString("load_from") {
+            let n = try DocOperations.numberList(at, "load_from")
+            guard n.count == 2 else { throw AgentError.badArgument("load_from: x,y in canvas px.") }
+            guard let all = PixelBrush.source(d.doc, layer: nil, sampleAll: true, renderer: r), let whole = PixelPatch(cgImage: all) else {
+                throw AgentError.badArgument("Couldn't read the picture to load the brush from.")
+            }
+            let sampled = PixelBrush.sample(whole, at: CGPoint(x: n[0], y: n[1]), radius: size / 2, solid: try a.bool("solid"))
+            loadSource = sampled
+            load = PixelBrush.MixerBrushLoad(reservoir: sampled)
         }
-        var load = PixelBrush.MixerBrushLoad.color(color)
-        guard let (img, rect) = PixelBrush.work(job, source: src, brush: &load) else {
-            throw AgentError.badArgument("The stroke is off the canvas.")
+        if try a.bool("clean") { load = PixelBrush.MixerBrushLoad() }
+        let loadAfter = !(try a.bool("no_load_after")), cleanAfter = !(try a.bool("no_clean_after"))
+        var rects: [JSON] = []
+        for (i, points) in strokes.enumerated() {
+            job.points = points
+            guard let src = PixelBrush.source(d.doc, layer: l.id, sampleAll: sampleAll, renderer: r) else {
+                throw AgentError.badArgument("Couldn't read the picture under the stroke.")
+            }
+            guard let (img, rect) = PixelBrush.work(job, source: src, brush: &load) else {
+                throw AgentError.badArgument("Stroke \(i + 1) is off the canvas.")
+            }
+            let asset = try d.package.addAsset(image: img, format: d.doc.canvas.pixelFormat)
+            PaintOps.append(.stroke(PixelBrush.stroke(job, asset: asset, rect: rect, layer: l, in: d.doc, clip: nil)), to: l.id, in: &d.doc)
+            if kind == .mixer { load.afterStroke(load: loadAfter, clean: cleanAfter, source: loadSource) }
+            rects.append(.array([rect.minX, rect.minY, rect.width, rect.height].map { .number(Double($0)) }))
         }
-        let asset = try d.package.addAsset(image: img, format: d.doc.canvas.pixelFormat)
-        PaintOps.append(.stroke(PixelBrush.stroke(job, asset: asset, rect: rect, layer: l, in: d.doc, clip: nil)), to: l.id, in: &d.doc)
         try DocOperations.save(d)
-        return try DocOperations.result(d, ["tool": .string(kind.rawValue), "label": .string(kind.label),
-                                            "rect": .array([rect.minX, rect.minY, rect.width, rect.height].map { .number(Double($0)) }),
-                                            "sampleAll": .bool(sampleAll)], layer: l.id)
+        var out: [String: JSON] = ["tool": .string(kind.rawValue), "label": .string(kind.label), "rect": rects[0],
+                                   "strokes": .number(Double(rects.count)), "sampleAll": .bool(sampleAll)]
+        if rects.count > 1 { out["rects"] = .array(rects) }
+        if kind == .mixer {
+            out["preset"] = .string(PixelBrush.MixerPreset.matching(job.mixer)?.label ?? "Custom")
+            out["mixer"] = .object(["wet": .number((job.mixer.wet * 100).rounded()), "load": .number((job.mixer.load * 100).rounded()),
+                                    "mix": .number((job.mixer.mix * 100).rounded()), "flow": .number((job.mixer.flow * 100).rounded())])
+            out["brush"] = .object(["loaded": .bool(load.reservoir != nil), "amount": .number((load.amount * 1000).rounded() / 1000),
+                                    "dirty": .bool(load.pickup != nil)])
+        }
+        return try DocOperations.result(d, out, layer: l.id)
     }
 }

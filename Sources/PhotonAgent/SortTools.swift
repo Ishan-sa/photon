@@ -8,11 +8,12 @@ import PhotonCore
 ///     photon-cli sort ~/Pictures/Shoot                              (the folder in its sort)
 ///     photon-cli sort ~/Pictures/Shoot --by rating --descending
 ///     photon-cli sort ~/Pictures/Shoot --move c.jpg --before a.jpg  (User Order, as a drag)
+///     photon-cli sort ~/Pictures/Shoot --move a.jpg,b.jpg --after d.jpg
 ///     photon-cli sort ~/Pictures/Shoot --order c.jpg,a.jpg          (these first, the rest after)
 enum SortTools {
     static let all: [Tool] = [
         Tool(name: "photon_sort", command: "sort",
-             summary: "A folder's photo order as the app's Grid and filmstrip show it (Lightroom's View ▸ Sort): returns the photos in order; `by` changes the sort (" + LibrarySortCriterion.allCases.map(\.rawValue).joined(separator: ", ") + "), `descending` its direction. User Order is your own order: `move` with `before` puts photos before another (as dragging in the Grid does; no `before` = the end), `order` lists photos to put first in that order. Either switches the sort to userOrder.",
+             summary: "A folder's photo order as the app's Grid and filmstrip show it (Lightroom's View ▸ Sort): returns the photos in order; `by` changes the sort (" + LibrarySortCriterion.allCases.map(\.rawValue).joined(separator: ", ") + "), `descending` its direction. User Order is your own order: `move` with `before` or `after` puts photos before or after another, keeping their order (as dragging in the Grid does; neither = the end), `order` lists photos to put first in that order. Either switches the sort to userOrder.",
              properties: [
                 "folder": .object(["type": "string", "description": "The folder of photos."]),
                 "by": .object(["type": "string", "description": .string("The sort: " + LibrarySortCriterion.allCases.map(\.rawValue).joined(separator: ", ") + "."),
@@ -20,6 +21,7 @@ enum SortTools {
                 "descending": .object(["type": "boolean", "description": "Z–A (default A–Z)."]),
                 "move": .object(["type": ["array", "string"], "items": ["type": "string"], "description": "User Order: photos to move (file names or paths)."]),
                 "before": .object(["type": "string", "description": "User Order: the photo they go before (default: the end)."]),
+                "after": .object(["type": "string", "description": "User Order: the photo they go after (instead of `before`)."]),
                 "order": .object(["type": ["array", "string"], "items": ["type": "string"], "description": "User Order: photos to put first, in this order (comma-separated or a list)."]),
              ],
              required: ["folder"], positionals: ["folder"], aliases: ["desc": "descending", "sort": "by"], run: run),
@@ -56,7 +58,12 @@ enum SortTools {
         if !moving.isEmpty || !first.isEmpty {
             let shown = sort.sorted(entries(), userOrder: userOrder).map(\.id)
             if !moving.isEmpty {
-                userOrder = LibrarySort.moving(moving, before: try a.optString("before").map(photo), in: shown)
+                // the gap they drop into, as a drag's insertion bar: before a photo, after one, or the end
+                let before = try a.optString("before").map(photo), after = try a.optString("after").map(photo)
+                if before != nil && after != nil { throw AgentError.badArgument("Give `before` or `after`, not both.") }
+                let gap = before.flatMap { b in shown.firstIndex { LibrarySort.same($0, b) } }
+                    ?? after.flatMap { t in shown.firstIndex { LibrarySort.same($0, t) }.map { $0 + 1 } } ?? shown.count
+                userOrder = LibraryDropSpot.order(dropping: moving, at: gap, in: shown)
             } else {
                 userOrder = first + shown.filter { !first.contains($0) }
             }

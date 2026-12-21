@@ -30,15 +30,24 @@ import SwiftUI
 
     // Mixer Brush
     var mixer = PixelBrush.Mixer(wet: 0.5, load: 0.5, mix: 0.5, flow: 1)
+    /// "Load the brush after each stroke" / "Clean the brush after each stroke" (both on, as Photoshop).
     var loadAfterStroke = true
     var cleanAfterStroke = true
     var loadSolidColorsOnly = false
     /// What's in the brush now (canvas px).
     var load = PixelBrush.MixerBrushLoad()
+    /// What loading the brush fills it with: the foreground colour, or the paint last ⌥-clicked.
+    var loadSource: PixelPatch?
     /// The reservoir was ⌥-clicked from the canvas (else it holds the foreground colour).
     var loadedFromCanvas = false
     /// The foreground colour the reservoir was last filled with.
     var loadedColor: RGB?
+    /// The brush has been loaded or cleaned at least once (before that it starts with the foreground).
+    var started = false
+
+    /// The "Useful mixer brush combinations" entry the settings match (nil: Custom).
+    var preset: PixelBrush.MixerPreset? { PixelBrush.MixerPreset.matching(mixer) }
+    func choose(_ p: PixelBrush.MixerPreset) { mixer = p.applied(to: mixer) }
 
     func mode(_ t: PSTool) -> PhotonCore.BlendMode { modes[t] ?? .normal }
     func strength(_ t: PSTool) -> Double {
@@ -56,19 +65,44 @@ import SwiftUI
         }
     }
 
-    /// Fills the reservoir with `color` (Load Brush, or a new foreground colour).
+    /// Load Brush: fills the reservoir with `color` (also a new foreground colour).
     func loadColor(_ color: RGB) {
-        load.reservoir = PixelPatch(width: 1, height: 1, color: color)
+        let p = PixelPatch(width: 1, height: 1, color: color)
+        load.reservoir = p
         load.amount = 1
+        loadSource = p
         loadedFromCanvas = false
         loadedColor = color
+        started = true
+    }
+
+    /// ⌥-click: the paint under the brush fills the reservoir, and is what loading refills it with.
+    func loadSample(_ p: PixelPatch) {
+        load.reservoir = p
+        load.amount = 1
+        loadSource = p
+        loadedFromCanvas = true
+        loadedColor = nil
+        started = true
     }
 
     /// Clean Brush: no paint, nothing picked up.
     func clean() {
         load = PixelBrush.MixerBrushLoad()
-        loadedFromCanvas = false
-        loadedColor = nil
+        started = true
+    }
+
+    /// Before a stroke: a brush never loaded starts with the foreground colour, and a new
+    /// foreground colour (when it wasn't loaded from the canvas) loads it.
+    func beforeStroke(foreground: RGB) {
+        if !started { loadColor(foreground) }
+        else if !loadedFromCanvas, let c = loadedColor, c != foreground { loadColor(foreground) }
+    }
+
+    /// After a stroke, Photoshop's load / clean toggles.
+    func afterStroke(_ used: PixelBrush.MixerBrushLoad) {
+        load = used
+        load.afterStroke(load: loadAfterStroke, clean: cleanAfterStroke, source: loadSource)
     }
 }
 
@@ -275,20 +309,11 @@ final class PixelBrushToolHandler: CanvasToolHandler {
 
     // MARK: Mixer
 
-    /// Before a stroke: the reservoir refilled (Load the brush after each stroke, or a new
-    /// foreground colour) and the bristles cleaned (Clean the brush after each stroke).
+    /// Before a stroke: the brush as the last stroke left it (PixelBrushSettings.afterStroke), or
+    /// loaded with a new foreground colour.
     private func prepareMixer(session: DocumentSession) {
-        let s = settings
-        if s.load.reservoir == nil && !s.loadedFromCanvas && s.loadedColor == nil && s.load.pickup == nil {
-            s.loadColor(session.foreground)                     // first use: loaded with the foreground
-        } else if s.loadedColor != nil, s.loadedColor != session.foreground {
-            s.loadColor(session.foreground)                     // a new foreground colour loads it
-        } else if s.loadAfterStroke, s.load.reservoir != nil || s.loadedColor != nil {
-            if s.load.reservoir == nil, let c = s.loadedColor { s.loadColor(c) }
-            s.load.amount = 1
-        }
-        if s.cleanAfterStroke { s.load.pickup = nil }
-        mixerStart = s.load
+        settings.beforeStroke(foreground: session.foreground)
+        mixerStart = settings.load
     }
 
     /// ⌥-click: the paint under the brush goes into the reservoir (its average with Load Solid
@@ -301,10 +326,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
             .intersection(CGRect(x: 0, y: 0, width: src.width, height: src.height))
         guard !box.isEmpty, let crop = src.cropping(to: box), let patch = PixelPatch(cgImage: crop) else { return }
         let s = settings
-        s.load.reservoir = PixelBrush.sample(patch, at: CGPoint(x: p.x - box.minX, y: p.y - box.minY), radius: r, solid: s.loadSolidColorsOnly)
-        s.load.amount = 1
-        s.loadedFromCanvas = true
-        s.loadedColor = nil
+        s.loadSample(PixelBrush.sample(patch, at: CGPoint(x: p.x - box.minX, y: p.y - box.minY), radius: r, solid: s.loadSolidColorsOnly))
     }
 
     // MARK: Preview
@@ -388,7 +410,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         let j = job(session: session)
         var load = mixerStart
         guard let (img, rect) = PixelBrush.work(j, source: src, brush: &load) else { return }
-        if tool == .mixerBrush { settings.load = load }
+        if tool == .mixerBrush { settings.afterStroke(load) }
         let asset: String
         do { asset = try doc.package.addAsset(image: img, format: doc.document.canvas.pixelFormat) } catch { session.alert = error.localizedDescription; return }
         let sel = clip(doc: doc), target = target
@@ -499,7 +521,7 @@ struct MixerBrushOptionsBar: View {
                 .toggleStyle(.button).controlSize(.small).help("Load the brush after each stroke")
             Toggle(isOn: $s.cleanAfterStroke) { Image(systemName: "drop.degreesign.slash") }
                 .toggleStyle(.button).controlSize(.small).help("Clean the brush after each stroke")
-            divider
+            presetMenu
             PSValueField(title: "Wet", value: percent(\.wet), range: 0...100, unit: "%", help: "How much paint the brush picks up from the canvas")
             PSValueField(title: "Load", value: percent(\.load), range: 1...100, unit: "%", help: "How much paint the reservoir holds: low loads dry out sooner")
             PSValueField(title: "Mix", value: percent(\.mix), range: 0...100, unit: "%", help: "Canvas paint to reservoir paint (needs some Wet)")
@@ -515,6 +537,25 @@ struct MixerBrushOptionsBar: View {
     }
 
     private var divider: some View { Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1, height: 18) }
+
+    /// Photoshop's "Useful mixer brush combinations": sets Wet, Load and Mix; "Custom" when they
+    /// match none.
+    private var presetMenu: some View {
+        Menu {
+            ForEach(Array(PixelBrush.MixerPreset.groups.enumerated()), id: \.offset) { i, group in
+                if i > 0 { Divider() }
+                ForEach(group, id: \.self) { p in
+                    Button { s.choose(p) } label: {
+                        if s.preset == p { Label(p.label, systemImage: "checkmark") } else { Text(p.label) }
+                    }
+                }
+            }
+        } label: {
+            Text(s.preset?.label ?? "Custom").frame(minWidth: 118, alignment: .leading)
+        }
+        .menuStyle(.borderlessButton).controlSize(.small).fixedSize()
+        .help("Useful mixer brush combinations")
+    }
 
     private func percent(_ kp: WritableKeyPath<PixelBrush.Mixer, Double>) -> Binding<Double> {
         Binding(get: { (s.mixer[keyPath: kp] * 100).rounded() }, set: { s.mixer[keyPath: kp] = $0 / 100 })

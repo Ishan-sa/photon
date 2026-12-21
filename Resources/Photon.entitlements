@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the Developer ID build (scripts/release.sh), used for Photon, photon-cli and
+  photon-mcp, all signed with the hardened runtime. None are needed today:
+  - Photon isn't sandboxed, so opening photos anywhere and calling cloud engines need no entitlement.
+  - Core Image compiles the Metal kernels in Apple's compiler service: no JIT or unsigned memory.
+  - API keys are generic passwords in the login Keychain: no keychain-access-groups.
+  - No Apple Events, camera, microphone, location or Photos library access.
+  Add an entitlement here only with the feature that needs it, and say why.
+-->
+<plist version="1.0">
+<dict/>
+</plist>

@@ -27,14 +27,15 @@ struct IsolatedSubjectEngines: TestTrait, SuiteTrait, TestScoping {
 
     func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws {
         guard testCase != nil else { try await function(); return }
-        let name = "com.ishansachdeva.photon.agent-tests.subject-\(UUID().uuidString)"
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("photon-agent-subject-\(UUID().uuidString)", isDirectory: true)
+        // a suite name that is a path keeps the settings file in the temporary folder, so
+        // no empty plist is left in ~/Library/Preferences after the test
+        let name = tmp.appendingPathComponent("settings").path
         let c = URLSessionConfiguration.ephemeral
         c.protocolClasses = [SubjectStub.self]
         let scope = EngineScope(keys: .init(), store: UserDefaults(suiteName: name)!, session: URLSession(configuration: c),
                                 subjectMasks: tmp.appendingPathComponent("masks"), models: tmp.appendingPathComponent("models"))
         defer {
-            UserDefaults.standard.removePersistentDomain(forName: name)
             try? FileManager.default.removeItem(at: tmp)
         }
         try await EngineScope.$current.withValue(scope) { try await function() }

@@ -226,10 +226,12 @@ public enum PixelBrush {
         public var reservoir: PixelPatch?
         /// 0…1 of the reservoir left.
         public var amount: Double = 1
-        /// Canvas paint on the bristles (same size as the reservoir), or nil: clean.
+        /// The colour of the canvas paint on the bristles (brush-local), or nil: clean.
         public var pickup: PixelPatch?
-        public init(reservoir: PixelPatch? = nil, amount: Double = 1, pickup: PixelPatch? = nil) {
-            self.reservoir = reservoir; self.amount = amount; self.pickup = pickup
+        /// How much canvas paint each bristle holds, 0…1 (brush-local, `pickup`'s size; nil: full).
+        public var pickupQuantity: [Float]?
+        public init(reservoir: PixelPatch? = nil, amount: Double = 1, pickup: PixelPatch? = nil, pickupQuantity: [Float]? = nil) {
+            self.reservoir = reservoir; self.amount = amount; self.pickup = pickup; self.pickupQuantity = pickupQuantity
         }
 
         /// A brush loaded with one colour.
@@ -266,34 +268,53 @@ public enum PixelBrush {
         return p.px[(y * p.width + x) * 4 + k]
     }
 
-    /// Paints a Mixer Brush stroke into `p`: each dab lays down the reservoir mixed with the paint
-    /// on the bristles (Mix), the bristles pick up the canvas (Wet), and the reservoir drains along
-    /// the stroke (Load). `spacing` patch px between dabs (it sets how fast the load drains).
+    /// How far a full reservoir goes at `load` (0…1), in patch px, for a brush of `radius`:
+    /// Load 100% never runs out; low loads dry out within a few brush widths.
+    public static func reach(load: Double, radius: CGFloat) -> Double {
+        load >= 0.999 ? .infinity : Double(2 * radius) * (1 + 40 * min(max(load, 0), 1))
+    }
+
+    /// Paints a Mixer Brush stroke into `p`, Photoshop's two reservoirs:
+    /// - the reservoir (Load): the loaded paint (a colour, or a patch ⌥-clicked from the canvas). It
+    ///   drains as paint goes on, faster at low Load and high Flow; a dry brush fades out with it.
+    /// - the pickup (the bristles): canvas paint taken up under each dab. Wet sets how much they
+    ///   hold (a moist brush only a little, a very wet one a full load), and they turn it over at a
+    ///   steady rate as they lay paint down and take up more, so wetter brushes drag the canvas's
+    ///   colours into longer, stronger streaks. It stays on the brush across strokes until cleaned.
+    /// Each dab lays down reservoir and bristle paint, the bristles' share being Mix × how much they
+    /// hold (Mix 0: all reservoir; Wet 0 picks nothing up, so Mix does nothing), at Flow; a wet brush
+    /// lays its pigment thinner, blending more with the canvas. `spacing` patch px between dabs (it
+    /// sets how fast the reservoir drains). Plain arithmetic on the patch's floats, so it's the same
+    /// at 8 and 16 bits (and keeps a wide document's numbers outside 0…1).
     public static func mix(_ p: inout PixelPatch, dabs: [CGPoint], radius: CGFloat, hardness: Double, settings m: Mixer,
                            brush: inout MixerBrushLoad, spacing: CGFloat) {
-        guard let first = dabs.first else { return }
+        guard !dabs.isEmpty else { return }
         let r = max(1, Int(ceil(radius))), side = 2 * r + 1
         let h = Float(min(max(hardness / 100, 0), 1))
         let wet = Float(min(max(m.wet, 0), 1)), mixK = Float(min(max(m.mix, 0), 1)), flow = Float(min(max(m.flow, 0), 1))
-        // the bristles: what they carry, brush-local at this size
+        let reservoir = brush.reservoir
+        // the bristles: the colour of the canvas paint they carry and how much, brush-local at this size
         var pick = [Float](repeating: 0, count: side * side * 4)
+        var held = [Float](repeating: 0, count: side * side)
         if let old = brush.pickup {
-            for j in 0..<side { for i in 0..<side { for k in 0..<4 { pick[(j * side + i) * 4 + k] = read(old, i, j, side: side, k) } } }
-        } else {
-            let cx = Int(first.x.rounded()), cy = Int(first.y.rounded())
             for j in 0..<side {
                 for i in 0..<side {
-                    let x = min(max(cx + i - r, 0), p.width - 1), y = min(max(cy + j - r, 0), p.height - 1)
-                    for k in 0..<4 { pick[(j * side + i) * 4 + k] = p.px[p.index(x, y) + k] }
+                    for k in 0..<4 { pick[(j * side + i) * 4 + k] = read(old, i, j, side: side, k) }
+                    if let q = brush.pickupQuantity, q.count == old.width * old.height {
+                        let x = min(old.width - 1, i * old.width / side), y = min(old.height - 1, j * old.height / side)
+                        held[j * side + i] = q[y * old.width + x]
+                    } else { held[j * side + i] = 1 }
                 }
             }
         }
-        // how far a full load goes, in brush diameters (Load 100%: it never runs out)
-        let reach = m.load >= 0.999 ? Double.infinity : Double(2 * radius) * (0.5 + 30 * m.load)
+        let reach = Self.reach(load: m.load, radius: radius)
+        let absorb = wet * 0.5                          // canvas paint taken up per dab
+        let shed: Float = 0.35                          // bristle paint laid down per dab
+        let thin = 1 - 0.5 * wet                        // a wet brush lays pigment thinner
         var amount = Float(brush.amount)
         for c in dabs {
             let cx = Int(c.x.rounded()), cy = Int(c.y.rounded())
-            let hasPaint = brush.reservoir != nil && amount > 0
+            let res: Float = reservoir != nil ? amount : 0                        // reservoir paint left
             for j in 0..<side {
                 let y = cy + j - r
                 guard y >= 0, y < p.height else { continue }
@@ -302,28 +323,115 @@ public enum PixelBrush {
                     guard x >= 0, x < p.width else { continue }
                     let w = falloff((Float((i - r) * (i - r) + (j - r) * (j - r))).squareRoot() / Float(radius), hardness: h)
                     guard w > 0 else { continue }
-                    let q = p.index(x, y), d = (j * side + i) * 4
-                    // what the brush lays down: reservoir and bristle paint by Mix (a dry brush, Wet 0,
-                    // lays down only its reservoir; an empty one only what's on the bristles)
-                    var paint = SIMD4<Float>(repeating: 0)
-                    let canvasShare: Float = !hasPaint ? 1 : wet == 0 ? 0 : 1 - (1 - mixK) * amount
+                    let q = p.index(x, y), b = j * side + i, d = b * 4
+                    // what goes on: the reservoir's and the bristles' paint, and how much of it
+                    let cs = mixK * held[b]                                      // the bristles' share
+                    let rw = res * (1 - cs), total = rw + cs
+                    let dep = w * flow * total * thin
+                    var old = SIMD4<Float>(repeating: 0)
                     for k in 0..<4 {
-                        let res = hasPaint ? read(brush.reservoir!, i, j, side: side, k) : 0
-                        paint[k] = res + (pick[d + k] - res) * canvasShare
+                        old[k] = p.px[q + k]
+                        guard dep > 0 else { continue }
+                        let rv = reservoir.map { read($0, i, j, side: side, k) } ?? 0
+                        let paint = (rv * rw + pick[d + k] * cs) / total
+                        p.px[q + k] = old[k] + (paint - old[k]) * dep
                     }
-                    // a dry brush with nothing left lays down nothing; a wet one spreads its paint thinner
-                    let dep = w * flow * (wet == 0 ? (hasPaint ? amount : 0) : 1 - 0.6 * wet)
-                    for k in 0..<4 {
-                        let old = p.px[q + k]
-                        p.px[q + k] = old + (paint[k] - old) * dep
-                        pick[d + k] += (old - pick[d + k]) * w * wet * 0.35   // the bristles take up the canvas as it was, keeping some
-                    }
+                    // the bristles shed some paint and take up the canvas as it was
+                    let a = w * absorb
+                    guard a > 0 else { continue }
+                    let kept = held[b] * (1 - w * shed)
+                    let t = a / (kept + a)
+                    for k in 0..<4 { pick[d + k] += (old[k] - pick[d + k]) * t }
+                    held[b] = min(1, kept + a)
                 }
             }
-            if reach.isFinite, hasPaint { amount = max(0, amount - Float(Double(spacing) / reach)) }
+            if reach.isFinite, reservoir != nil { amount = max(0, amount - Float(Double(spacing) * Double(flow) / reach)) }
         }
         brush.amount = Double(amount)
-        brush.pickup = PixelPatch(width: side, height: side, px: pick)
+        if wet > 0 || brush.pickup != nil {
+            brush.pickup = PixelPatch(width: side, height: side, px: pick)
+            brush.pickupQuantity = held
+        }
+    }
+}
+
+// MARK: - Mixer Brush presets and the brush between strokes
+
+extension PixelBrush {
+    /// Photoshop's "Useful mixer brush combinations" (the pop-up beside the load toggles): Wet,
+    /// Load and Mix; Flow isn't part of them. Four paint states (Dry, Moist, Wet, Very Wet), each
+    /// with a medium setting first and a light and heavy one: Dry varies the Load, the others the
+    /// Mix. Numbers as reported by Photoshop users (Adobe's help names the menu, not the numbers).
+    public enum MixerPreset: String, CaseIterable, Sendable {
+        case dry = "Dry"
+        case dryLightLoad = "Dry, Light Load"
+        case dryHeavyLoad = "Dry, Heavy Load"
+        case moist = "Moist"
+        case moistLightMix = "Moist, Light Mix"
+        case moistHeavyMix = "Moist, Heavy Mix"
+        case wet = "Wet"
+        case wetLightMix = "Wet, Light Mix"
+        case wetHeavyMix = "Wet, Heavy Mix"
+        case veryWet = "Very Wet"
+        case veryWetLightMix = "Very Wet, Light Mix"
+        case veryWetHeavyMix = "Very Wet, Heavy Mix"
+
+        public var label: String { rawValue }
+
+        /// Wet, Load, Mix in percent.
+        public var percents: (wet: Double, load: Double, mix: Double) {
+            switch self {
+            case .dry: (0, 50, 0)
+            case .dryLightLoad: (0, 5, 0)
+            case .dryHeavyLoad: (0, 100, 0)
+            case .moist: (10, 5, 50)
+            case .moistLightMix: (10, 5, 0)
+            case .moistHeavyMix: (10, 5, 100)
+            case .wet: (50, 50, 50)
+            case .wetLightMix: (50, 50, 0)
+            case .wetHeavyMix: (50, 50, 100)
+            case .veryWet: (100, 50, 50)
+            case .veryWetLightMix: (100, 50, 0)
+            case .veryWetHeavyMix: (100, 50, 100)
+            }
+        }
+
+        /// `m` with this preset's Wet, Load and Mix (Flow kept).
+        public func applied(to m: Mixer) -> Mixer {
+            let v = percents
+            return Mixer(wet: v.wet / 100, load: v.load / 100, mix: v.mix / 100, flow: m.flow)
+        }
+
+        /// The preset `m` matches (nil: Photoshop's "Custom"). A dry brush ignores Mix.
+        public static func matching(_ m: Mixer) -> MixerPreset? {
+            allCases.first { p in
+                let v = p.percents
+                func eq(_ a: Double, _ b: Double) -> Bool { abs(a * 100 - b) < 0.5 }
+                return eq(m.wet, v.wet) && eq(m.load, v.load) && (v.wet == 0 || eq(m.mix, v.mix))
+            }
+        }
+
+        /// A name as typed (any case, commas and spaces optional: "very-wet-heavy-mix", "Dry").
+        public static func parse(_ s: String) -> MixerPreset? {
+            let key = { (t: String) in t.lowercased().filter { $0.isLetter } }
+            return allCases.first { key($0.rawValue) == key(s) }
+        }
+
+        /// The menu's groups (a separator between each).
+        public static let groups: [[MixerPreset]] = [[.dry, .dryLightLoad, .dryHeavyLoad], [.moist, .moistLightMix, .moistHeavyMix],
+                                                     [.wet, .wetLightMix, .wetHeavyMix], [.veryWet, .veryWetLightMix, .veryWetHeavyMix]]
+    }
+}
+
+extension PixelBrush.MixerBrushLoad {
+    /// After a stroke, Photoshop's two toggles: "Clean the brush after each stroke" empties it
+    /// (reservoir and bristles), "Load the brush after each stroke" refills the reservoir with
+    /// `source` (the foreground colour, or the paint last ⌥-clicked from the canvas). Both on: a
+    /// clean, freshly loaded brush every stroke; both off: the brush carries on as it is, dirty
+    /// and draining.
+    public mutating func afterStroke(load: Bool, clean: Bool, source: PixelPatch?) {
+        if clean { self = .init() }
+        if load, let source { reservoir = source; amount = 1 }
     }
 }
 

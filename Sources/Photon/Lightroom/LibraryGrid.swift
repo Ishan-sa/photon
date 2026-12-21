@@ -8,6 +8,11 @@ import SwiftUI
 /// and the thumbnail size.
 struct LibraryGrid: View {
     @Bindable var model: LibraryModel
+    /// The cells' frames and the insertion bar's spot while a photo is dragged (User Order).
+    @State private var cellFrames = CellFrameBox()
+    @State private var dropSpot: LibraryDropSpot?
+    @State private var viewportHeight: CGFloat = 0
+    static let space = "lr.grid"
 
     private var ws: WorkspaceController { .shared }
 
@@ -37,6 +42,7 @@ struct LibraryGrid: View {
                                 .id(item.id)
                                 .onAppear { model.noteThumbnailShown(item) }      // drawn thumbnails are capped (LibraryModel)
                                 .harnessGridFrame(item.id)
+                                .userOrderCell(item.id, in: cellFrames, space: Self.space)
                                 .onTapGesture(count: 2) {
                                     model.select(item.id)
                                     model.goToLoupe()
@@ -46,17 +52,18 @@ struct LibraryGrid: View {
                                     model.select(item.id, extend: f.contains(.command), range: f.contains(.shift))
                                 })
                                 .lrContextMenu { LRContextMenu.photo(model, item, place: .grid) }
-                                // drag to put photos in your own order (Lightroom's Custom Order)
+                                // drag to put photos in your own order (Lightroom's User Order): the
+                                // grid takes the drop where its insertion bar is
                                 .draggable(item.id)
-                                .dropDestination(for: URL.self) { urls, _ in
-                                    guard let u = urls.first else { return false }
-                                    model.moveInUserOrder(u, before: item.id)
-                                    return true
-                                }
                         }
                     }
                     .padding(10)
+                    // the whole visible area takes the drop (below the last row: the end)
+                    .frame(maxWidth: .infinity, minHeight: shown.isEmpty ? 0 : viewportHeight, alignment: .top)
+                    .coordinateSpace(.named(Self.space))
+                    .userOrderDropArea(model: model, box: cellFrames, spot: $dropSpot, spacing: 6, wraps: true, place: "grid")
                 }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { viewportHeight = $0 }
                 .onChange(of: model.currentID) { _, id in
                     if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
                 }
