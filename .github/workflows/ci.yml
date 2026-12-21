@@ -17,7 +17,7 @@ jobs:
   build-and-test:
     # Apple silicon runner (Photon targets macOS 15+ on Apple silicon)
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # GitHub sets CI=true already; tests gated with ContinuousIntegration.isRunning skip on it
       CI: "true"
@@ -65,8 +65,10 @@ jobs:
           EOF
           swift "$RUNNER_TEMP/metal.swift"
 
+      # Release with testing enabled: the image-processing tests (content-aware fill, photo merge,
+      # enhance) run ~50x slower in a debug build, which overran the runner's time limit.
       - name: Build
-        run: swift build --build-tests
+        run: swift build -c release --build-tests -Xswiftc -enable-testing
 
       - name: Test
-        run: swift test --skip-build
+        run: swift test -c release -Xswiftc -enable-testing --skip-build

@@ -26,7 +26,7 @@ Photos mode copies Lightroom Classic and Compose copies Photoshop: the same keys
 Tests use Swift Testing (`import Testing`, `@Test`, `#expect`).
 
 ```bash
-swift test --jobs 4                                  # everything, a few minutes
+swift test --jobs 4                                  # everything, a few minutes (release: add -c release -Xswiftc -enable-testing, seconds)
 swift test --filter LayerStyleRenderTests            # one suite
 swift test --filter 'DocumentRenderTests/cachedRendersMatchFreshOnes'   # one test
 scripts/test-exfat.sh                                # plus a check on a scratch exFAT volume
@@ -43,7 +43,7 @@ Rules the suite relies on:
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs `swift build` and `swift test` on GitHub's Apple silicon macOS runner, with the newest Xcode there that has Swift 6.3 or later. It first checks that the runner has a Metal device, because Core Image runs Photon's kernels on the GPU (GitHub's runners have a virtual one).
+`.github/workflows/ci.yml` runs a release build with testing enabled and its tests (`swift build -c release --build-tests -Xswiftc -enable-testing`, then `swift test -c release -Xswiftc -enable-testing --skip-build`; the whole suite takes seconds that way instead of minutes) on GitHub's Apple silicon macOS runner, with the newest Xcode there that has Swift 6.3 or later. It first checks that the runner has a Metal device, because Core Image runs Photon's kernels on the GPU (GitHub's runners have a virtual one).
 
 GitHub sets `CI=true`. A few tests need something a runner doesn't have, so they're disabled when `CI` is set and always run on your Mac:
 
