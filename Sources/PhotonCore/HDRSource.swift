@@ -20,6 +20,8 @@ public final class HDRSource: @unchecked Sendable {
     public let width: Int, height: Int
     public let baselineExposure: Double
     public let info: LinearDNG.Info
+    /// Parts of the picture are empty (a panorama's uncovered edges, Auto Crop off): shown white.
+    public let hasTransparency: Bool
     private var full: CIImage?
     private var proxy: (CGFloat, CIImage)?
     private let lock = NSLock()
@@ -29,7 +31,25 @@ public final class HDRSource: @unchecked Sendable {
         width = probe.width; height = probe.height
         baselineExposure = probe.baselineExposure
         info = probe.info ?? LinearDNG.Info()
+        hasTransparency = probe.hasTransparency
     }
+
+    /// Where the picture is (1) and isn't (0), as grey, the size `linear(maxDimension:)` gives;
+    /// nil when the file has no transparency mask.
+    public func transparency(maxDimension: CGFloat?) -> CIImage? {
+        guard hasTransparency else { return nil }
+        let img = linear(maxDimension: maxDimension)
+        return Self.alphaKernel.apply(extent: img.extent, arguments: [img])
+    }
+
+    static let alphaKernel: CIColorKernel = {
+        let src = """
+        #include <CoreImage/CoreImage.h>
+        using namespace metal;
+        [[stitchable]] float4 hdrAlphaToGrey(coreimage::sample_t s) { float a = clamp(s.a, 0.0, 1.0); return float4(a, a, a, 1.0); }
+        """
+        return try! CIKernel.kernels(withMetalString: src).first as! CIColorKernel
+    }()
 
     /// The file's pixels as linear light (Rec. 2020 primaries, Core Image converts), at
     /// `maxDimension` (nil = full size). Decoded once; a proxy is made once per size.
@@ -78,6 +98,8 @@ public final class HDRSource: @unchecked Sendable {
         var img = linear(maxDimension: maxDimension)
         guard !img.extent.isEmpty else { return img }
         let ext = img.extent
+        // the empty parts are drawn white at the end (`Pipeline.render`); developed as opaque
+        if hasTransparency { img = img.settingAlphaOne(in: ext) }
         let wb = light.effectiveWhiteBalance(asShotKelvin: info.asShotKelvin, asShotTint: info.asShotTint)
         if abs(wb.kelvin - info.asShotKelvin) > 0.5 || abs(wb.tint - info.asShotTint) > 0.05 {
             let f = CIFilter.temperatureAndTint()

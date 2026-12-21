@@ -14,6 +14,9 @@ import Foundation
 ///   XMP packet with what Photon needs to develop it (the source's as-shot white balance).
 /// - SubIFD: the picture, PhotometricInterpretation LinearRaw, 3 samples × 16-bit float,
 ///   256 × 256 tiles, Deflate with the floating-point predictor (TIFF predictor 3), WhiteLevel 1.
+/// - A second SubIFD when part of the picture is empty (a panorama's uncovered edges): DNG 1.4's
+///   transparency mask (NewSubFileType 4, PhotometricInterpretation 32895), 8-bit, 0 = transparent,
+///   as Lightroom embeds in panoramas it doesn't crop. Photon shows those parts white, as Lightroom.
 ///
 /// Values are normalised so the brightest is 1.0 (the DNG white level for floating point);
 /// `baselineExposure` (EV) brings the picture back to the reference exposure. Photon reads these
@@ -68,7 +71,8 @@ public enum LinearDNG {
         }
     }
 
-    /// A decoded file: `rgba` is width × height × 4 halves (alpha 1), linear Rec. 2020, upright.
+    /// A decoded file: `rgba` is width × height × 4 halves, linear Rec. 2020, upright; alpha is the
+    /// transparency mask (1 where the file has none).
     public struct Image: @unchecked Sendable {
         public let width: Int, height: Int
         public let rgba: Data
@@ -84,6 +88,8 @@ public enum LinearDNG {
         public var width = 0, height = 0
         public var isFloatLinear = false
         public var baselineExposure = 0.0
+        /// The file has a transparency mask (parts of the picture are empty).
+        public var hasTransparency = false
         public var info: Info?
     }
 
@@ -200,6 +206,7 @@ public enum LinearDNG {
             }
         }
         if failed { throw ReadError.unsupported("a damaged tile") }
+        let mask = t.maskIFD().flatMap { readMask(t, $0, width: w, height: hgt) }
         if k > 1 {
             out.withUnsafeMutableBytes { (o: UnsafeMutableRawBufferPointer) in
                 let d = o.bindMemory(to: Float16.self)
@@ -214,8 +221,54 @@ public enum LinearDNG {
                 }
             }
         }
+        if let mask {
+            // alpha from the mask (averaged over the same blocks)
+            out.withUnsafeMutableBytes { (o: UnsafeMutableRawBufferPointer) in
+                let d = o.bindMemory(to: Float16.self)
+                if k == 1 {
+                    for i in 0..<(w * hgt) { d[i * 4 + 3] = Float16(Float(mask[i]) / 255) }
+                } else {
+                    for oy in 0..<oh { for ox in 0..<ow {
+                        var a = 0, n = 0
+                        for y in (oy * k)..<min(hgt, oy * k + k) { for x in (ox * k)..<min(w, ox * k + k) { a += Int(mask[y * w + x]); n += 1 } }
+                        d[(oy * ow + ox) * 4 + 3] = Float16(Float(a) / Float(max(n, 1) * 255))
+                    } }
+                }
+            }
+        }
         let p = t.probe()
         return Image(width: k > 1 ? ow : w, height: k > 1 ? oh : hgt, rgba: out, baselineExposure: p.baselineExposure, info: p.info, exif: t.exif())
+    }
+
+    /// The transparency mask's 8-bit values (width × height), from its tiles or strips.
+    static func readMask(_ t: TIFF, _ m: TIFF.IFD, width w: Int, height h: Int) -> [UInt8]? {
+        guard Int(t.value(m, 256) ?? 0) == w, Int(t.value(m, 257) ?? 0) == h, (t.value(m, 258) ?? 8) == 8 else { return nil }
+        let comp = Int(t.value(m, 259) ?? 1)
+        guard comp == 1 || comp == 8 else { return nil }
+        var rects: [(x: Int, y: Int, w: Int, h: Int, off: Int, len: Int)] = []
+        if let tw = t.value(m, 322), let tl = t.value(m, 323) {
+            let offs = t.values(m, 324), lens = t.values(m, 325)
+            let across = (w + Int(tw) - 1) / Int(tw)
+            for i in offs.indices where i < lens.count {
+                rects.append(((i % across) * Int(tw), (i / across) * Int(tl), Int(tw), Int(tl), Int(offs[i]), Int(lens[i])))
+            }
+        } else {
+            let rps = Int(t.value(m, 278) ?? UInt64(h))
+            let offs = t.values(m, 273), lens = t.values(m, 279)
+            for i in offs.indices where i < lens.count { rects.append((0, i * rps, w, rps, Int(offs[i]), Int(lens[i]))) }
+        }
+        var out = [UInt8](repeating: 255, count: w * h)
+        for r in rects {
+            guard r.off >= 0, r.off + r.len <= t.d.count else { return nil }
+            let src = t.d.subdata(in: (t.d.startIndex + r.off)..<(t.d.startIndex + r.off + r.len))
+            guard let buf = comp == 8 ? inflate(src, expected: r.w * r.h) : [UInt8](src) else { return nil }
+            for y in 0..<min(r.h, h - r.y) {
+                let cols = min(r.w, w - r.x)
+                guard (y + 1) * r.w <= buf.count else { break }
+                for x in 0..<cols { out[(r.y + y) * w + r.x + x] = buf[y * r.w + x] }
+            }
+        }
+        return out
     }
 
     // MARK: Write
@@ -230,6 +283,7 @@ public enum LinearDNG {
         let scale = peak > 0 ? 1 / peak : 1
         let baseline = Double(log2(1 / scale)) + extraBaselineEV
         let tiles = encodeTiles(rgba, width: width, height: height, scale: scale)
+        let maskTiles = encodeMaskTiles(rgba, width: width, height: height)
 
         var file = Data([0x49, 0x49, 42, 0, 8, 0, 0, 0])
         // preview (IFD0's own image)
@@ -275,7 +329,28 @@ public enum LinearDNG {
             (50719, .long([0, 0])), (50720, .long([UInt32(width), UInt32(height)])),
         ]
         let (rawIFD, pr) = appendIFD(&file, raw)
-        put32(&file, p0[330]!, UInt32(rawIFD))
+        // the transparency mask
+        var maskAt: (ifd: Int, offsets: Int)?
+        if let maskTiles {
+            let mask: [(UInt16, TIFFValue)] = [
+                (254, .long([4])), (256, .long([UInt32(width)])), (257, .long([UInt32(height)])),
+                (258, .short([8])), (259, .short([8])), (262, .short([32895])), (277, .short([1])), (284, .short([1])),
+                (322, .long([UInt32(tile)])), (323, .long([UInt32(tile)])),
+                (324, .long(Array(repeating: 0, count: maskTiles.count))), (325, .long(maskTiles.map { UInt32($0.count) })),
+            ]
+            let (at, pm) = appendIFD(&file, mask)
+            maskAt = (at, pm[324]!)
+        }
+        if let maskAt {
+            // two SubIFDs: an array elsewhere in the file
+            pad(&file)
+            let list = file.count
+            for v in [UInt32(rawIFD), UInt32(maskAt.ifd)] { var x = v.littleEndian; file.append(Data(bytes: &x, count: 4)) }
+            put32(&file, p0[330]! - 4, 2)        // the entry's count
+            put32(&file, p0[330]!, UInt32(list))
+        } else {
+            put32(&file, p0[330]!, UInt32(rawIFD))
+        }
         // preview pixels
         pad(&file)
         put32(&file, p0[273]!, UInt32(file.count)); file.append(pv.data)
@@ -284,6 +359,11 @@ public enum LinearDNG {
         for t in tiles { pad(&file); offsets.append(UInt32(file.count)); file.append(t) }
         let at = pr[324]!
         if tiles.count == 1 { put32(&file, at, offsets[0]) } else { for (k, o) in offsets.enumerated() { put32(&file, at + 4 * k, o) } }
+        if let maskTiles, let maskAt {
+            var mo: [UInt32] = []
+            for t in maskTiles { pad(&file); mo.append(UInt32(file.count)); file.append(t) }
+            if mo.count == 1 { put32(&file, maskAt.offsets, mo[0]) } else { for (k, o) in mo.enumerated() { put32(&file, maskAt.offsets + 4 * k, o) } }
+        }
         let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).partial")
         try file.write(to: tmp)
         _ = try? FileManager.default.removeItem(at: url)
@@ -372,6 +452,37 @@ public enum LinearDNG {
                         }
                         row.withUnsafeMutableBufferPointer { r in applyFloatPredictor(r, samples: tile * 3, bytes: 2, stride: 3) }
                         for i in 0..<rowBytes { bb[y * rowBytes + i] = row[i] }
+                    }
+                }
+                let z = deflate(buf)
+                lock.lock(); out[k] = z; lock.unlock()
+            }
+        }
+        return out
+    }
+
+    /// The transparency mask's tiles (8-bit alpha, Deflate), or nil when every pixel is opaque.
+    static func encodeMaskTiles(_ rgba: Data, width w: Int, height h: Int) -> [Data]? {
+        let opaque = rgba.withUnsafeBytes { (b: UnsafeRawBufferPointer) -> Bool in
+            let p = b.bindMemory(to: Float16.self)
+            for i in 0..<(w * h) where Float(p[i * 4 + 3]) < 0.998 { return false }
+            return true
+        }
+        if opaque { return nil }
+        let across = (w + tile - 1) / tile, down = (h + tile - 1) / tile
+        var out = [Data](repeating: Data(), count: across * down)
+        let lock = NSLock()
+        rgba.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
+            let p = b.bindMemory(to: Float16.self)
+            DispatchQueue.concurrentPerform(iterations: across * down) { k in
+                let tx = k % across, ty = k / across
+                var buf = [UInt8](repeating: 0, count: tile * tile)
+                for y in 0..<tile {
+                    let Y = min(h - 1, ty * tile + y)
+                    for x in 0..<tile {
+                        let X = min(w - 1, tx * tile + x)
+                        let a = Float(p[(Y * w + X) * 4 + 3])
+                        buf[y * tile + x] = UInt8(min(max(a.isFinite ? a : 0, 0), 1) * 255 + 0.5)
                     }
                 }
                 let z = deflate(buf)
@@ -617,6 +728,14 @@ public enum LinearDNG {
             return candidates.first { (value($0, 254) ?? 0) == 0 && value($0, 262) == 34892 }
         }
 
+        /// The transparency mask's IFD (NewSubFileType 4, PhotometricInterpretation 32895).
+        func maskIFD() -> IFD? {
+            for o in values(ifd0, 330) {
+                if let s = ifd(at: Int(o)), (value(s, 254) ?? 0) & 4 != 0, value(s, 262) == 32895 { return s }
+            }
+            return nil
+        }
+
         func probe() -> Probe {
             var p = Probe()
             p.baselineExposure = double(ifd0, 50730) ?? 0
@@ -625,6 +744,7 @@ public enum LinearDNG {
                 p.width = Int(value(r, 256) ?? 0); p.height = Int(value(r, 257) ?? 0)
                 p.isFloatLinear = value(r, 339) == 3 && value(r, 277) == 3
             }
+            p.hasTransparency = maskIFD() != nil
             return p
         }
 

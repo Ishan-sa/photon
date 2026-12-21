@@ -276,6 +276,55 @@ import Testing
         #expect(filled.crop == nil)
     }
 
+    @Test func panoramaWithoutAutoCropKeepsItsEmptyEdgesTransparentAndShowsThemWhite() throws {
+        let dir = TestImages.dir()
+        let scene = try Self.scene(dir, w: 1800, h: 900)
+        let set = try PhotoMergeSynth.panorama(from: scene, to: dir, frames: 3, totalFOV: 90, frameFOV: 36, frameSize: CGSize(width: 400, height: 500))
+        var o = PanoMergeOptions(); o.autoCrop = false; o.fillEdges = false
+        let frames = try set.urls.map { PanoMerge.Frame(image: try MergeSource(url: $0).linear(maxDimension: nil), exif: LinearDNG.Exif()) }
+        let r = try PanoMerge.merge(frames, options: o)
+        #expect(r.crop == nil)
+        // alpha is the photos' coverage, pixel by pixel: nothing black inside it
+        let px = MergePixels(r.image)
+        let n = px.w * px.h
+        let empty = (0..<n).filter { px.px[$0 * 4 + 3] < 0.5 }.count
+        let blackInside = (0..<n).filter { px.px[$0 * 4 + 3] >= 0.5 && px.peak($0) <= 1e-6 }.count
+        #expect(empty > n / 50, "\(empty) empty of \(n)")
+        // (the frames' own black pixels aside)
+        let ownBlack = frames.reduce(0) { t, f in let q = MergePixels(f.image); return t + (0..<(q.w * q.h)).filter { q.peak($0) <= 1e-6 }.count }
+        #expect(blackInside <= ownBlack, "\(blackInside) black pixels inside the panorama (\(ownBlack) in the frames)")
+
+        // the DNG carries a transparency mask; Photon shows the empty parts white, whatever the Exposure
+        let out = try PhotoMerge.mergePano(set.urls, options: o)
+        #expect(LinearDNG.probe(out.url)?.hasTransparency == true)
+        let img = try LinearDNG.read(out.url)
+        let alpha = img.rgba.withUnsafeBytes { (b: UnsafeRawBufferPointer) -> [Float] in
+            let p = b.bindMemory(to: Float16.self)
+            return (0..<(img.width * img.height)).map { Float(p[$0 * 4 + 3]) }
+        }
+        #expect(alpha.filter { $0 < 0.5 }.count > alpha.count / 50)
+        let src = try SourceImage(url: out.url, isRAW: true)
+        for ev in [-3.0, 0, 3] {
+            var e = EditSettings(); e.light.exposure = ev
+            let shown = TestImages.pixels(Pipeline.render(src, e, maxDimension: nil))
+            #expect(shown.w == img.width && shown.h == img.height)
+            var notWhite = 0, checked = 0
+            for i in stride(from: 0, to: alpha.count, by: 7) where alpha[i] < 0.01 {
+                checked += 1
+                if shown.p[i * 4] < 0.99 || shown.p[i * 4 + 1] < 0.99 || shown.p[i * 4 + 2] < 0.99 { notWhite += 1 }
+            }
+            #expect(checked > 100 && notWhite == 0, "exposure \(ev): \(notWhite) of \(checked) empty pixels not white")
+        }
+
+        // Auto Crop on: the crop holds only covered pixels
+        o.autoCrop = true
+        let cropped = try PanoMerge.merge(frames, options: o)
+        let crop = try #require(cropped.crop)
+        let cpx = MergePixels(Pipeline.applyCrop(cropped.image, crop))
+        let outside = (0..<(cpx.w * cpx.h)).filter { cpx.px[$0 * 4 + 3] < 0.5 || cpx.peak($0) <= 1e-6 }.count
+        #expect(outside == 0, "\(outside) empty pixels inside Auto Crop")
+    }
+
     @Test func largestRectangleInsideTheCoverage() {
         // a ragged shape: rows 2…7 full width except a notch
         let w = 10, h = 10

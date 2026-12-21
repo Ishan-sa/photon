@@ -35,6 +35,9 @@ public final class SourceImage: @unchecked Sendable {
     public let hdr: HDRSource?
     /// True for a merged HDR / panorama: the Exposure slider runs ±10 EV, as Lightroom's.
     public var isHDR: Bool { hdr != nil }
+    /// A merged panorama with empty edges: where the picture is (white = there), at the size
+    /// `image(light:maxDimension:)` gives; nil for every other photo.
+    public func transparencyMask(maxDimension: CGFloat?) -> CIImage? { hdr?.transparency(maxDimension: maxDimension) }
     private var raw: CIRAWFilter?
     private var asShotTemp: Float = 6500
     private var asShotTint: Float = 0
