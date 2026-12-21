@@ -15,6 +15,8 @@ struct PSDFile {
     /// Channels in the merged image (3 for RGB, 4 with transparency).
     var channels = 3
     var resources: [(id: Int, data: Data)] = []
+    /// Names of the resources that have one (saved paths).
+    var resourceNames: [Int: String] = [:]
     /// Bottom to top.
     var layers: [PSDLayerRecord] = []
     /// The layer count is written negative: the merged image's first extra channel is its transparency.
@@ -25,6 +27,8 @@ struct PSDFile {
     var globalBlocks: [Block] = []
 
     static let maxSide = 30_000
+    /// Photoshop's limit for the format: 2 GB.
+    static let maxBytes = Int(Int32.max)
 
     struct Rect: Equatable {
         var top = 0, left = 0, bottom = 0, right = 0
@@ -76,7 +80,7 @@ struct PSDFile {
         b.u32(0)                                         // colour mode data
         b.section { r in
             for res in resources {
-                r.key("8BIM"); r.u16(UInt16(res.id)); r.u16(0)   // empty Pascal name, padded to 2
+                r.key("8BIM"); r.u16(UInt16(res.id)); r.pascal(resourceNames[res.id] ?? "", pad: 2)
                 r.u32(UInt32(res.data.count)); r.bytes(res.data); r.align(2)
             }
         }
@@ -109,7 +113,7 @@ struct PSDFile {
         head.u32(0)                                      // colour mode data
         head.section { r in
             for res in resources {
-                r.key("8BIM"); r.u16(UInt16(res.id)); r.u16(0)
+                r.key("8BIM"); r.u16(UInt16(res.id)); r.pascal(resourceNames[res.id] ?? "", pad: 2)
                 r.u32(UInt32(res.data.count)); r.bytes(res.data); r.align(2)
             }
         }
@@ -130,6 +134,8 @@ struct PSDFile {
             var d = PSDBytes(); d.bytes(blk.data); d.align(4)
             tail.u32(UInt32(d.data.count)); tail.bytes(d.data)
         }
+        let total = head.data.count + 8 + infoRaw + infoPad + tail.data.count + composite.count
+        guard total < Self.maxBytes else { throw PSDError.tooManyBytes(total) }     // before anything is written over
         var lengths = PSDBytes()
         lengths.u32(UInt32(4 + infoRaw + infoPad + tail.data.count))
         lengths.u32(UInt32(infoRaw + infoPad))
@@ -178,7 +184,8 @@ struct PSDFile {
         while rc.remaining >= 12 {
             guard try rc.key() == "8BIM" else { break }
             let id = Int(try rc.u16())
-            _ = try rc.pascal(pad: 2)
+            let name = try rc.pascal(pad: 2)
+            if !name.isEmpty { f.resourceNames[id] = name }
             let n = Int(try rc.u32())
             let d = try rc.bytes(n)
             if n % 2 == 1 { try? rc.skip(1) }
@@ -463,7 +470,17 @@ struct PSDLayerRecord {
             if let m = mask {
                 e.section { md in
                     md.i32(m.rect.top); md.i32(m.rect.left); md.i32(m.rect.bottom); md.i32(m.rect.right)
-                    md.u8(m.defaultColor); md.u8(m.flags); md.zeros(2)
+                    md.u8(m.defaultColor)
+                    if m.vectorDensity != nil || m.vectorFeather != nil {
+                        // mask parameters: the vector mask's density and feather
+                        md.u8(m.flags | 0x10)
+                        md.u8((m.vectorDensity != nil ? 4 : 0) | (m.vectorFeather != nil ? 8 : 0))
+                        if let v = m.vectorDensity { md.u8(UInt8((min(max(v, 0), 1) * 255).rounded())) }
+                        if let v = m.vectorFeather { md.f64(v) }
+                    } else {
+                        md.u8(m.flags)
+                    }
+                    md.zeros(2)
                 }
             } else {
                 e.u32(0)

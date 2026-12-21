@@ -10,11 +10,13 @@ public enum PSDError: Error, LocalizedError, Equatable {
     case truncated
     case unsupported(String)
     case tooLarge(Int, Int)
+    case tooManyBytes(Int)
     public var errorDescription: String? {
         switch self {
         case .notAPSD: "The file isn't a Photoshop document."
         case .truncated: "The Photoshop document is damaged (it ends too early)."
         case .unsupported(let why): "Photon can't read this Photoshop document: \(why)."
+        case .tooManyBytes(let n): "It would be \(String(format: "%.1f", Double(n) / 1_073_741_824)) GB; a PSD holds at most 2 GB. Merge layers or make the image smaller."
         case .tooLarge(let w, let h): "\(w) × \(h) px is larger than a PSD can hold (30,000 px a side)."
         }
     }
