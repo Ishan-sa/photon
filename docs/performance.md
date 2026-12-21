@@ -3,7 +3,8 @@
 What Photon does with a 5,000-photo folder, 200 RAW files, a 100-megapixel 16-bit photo and a
 16-bit document with 20 layers: how it was measured, the numbers before and after three rounds of
 fixes, what was fixed, and what is still slow. The Photos round (the recycling Grid and RAW
-decoding off the main thread) is [further down](#photos-round-a-recycling-grid-and-raws-decoded-off-the-main-thread).
+decoding off the main thread) is [further down](#photos-round-a-recycling-grid-and-raws-decoded-off-the-main-thread), and after it the
+[closed documents round](#closed-documents-round-what-kept-a-closed-documents-memory).
 
 ## Method
 
@@ -342,6 +343,52 @@ While a RAW decodes, its embedded camera preview shows at once, with "Loading…
   decoded ahead, and the histogram's and Navigator's own decodes can overlap, about 0.4–0.9 GB
   more at the peak (3.4–4.1 GB against 3.2–3.7 GB). It all goes back a few seconds after.
 
+## Closed documents round: what kept a closed document's memory
+
+Same machine, data and harness; release builds of `a137b04` ("before") and the branch after this
+round, runs interleaved, two of each, other agents building (load average 7–13). The 20-layer
+document is built, zoomed, saved, exported to PSD, closed, reopened and closed again
+(`--perf-layers20 6000x4000 --perf-zoom --perf-save <dir> --perf-close --perf-idle 3000`).
+Retainers were found on the debug harness at 3000 × 2000 while it idled after closing: `heap`
+for what's alive, `leaks --traceTree` for who holds it, `lldb` attached to read what an unnamed
+block is, `vmmap`/`footprint` for freed-but-kept memory.
+
+| | Before | After |
+|---|---|---|
+| Footprint before the document (the folder open) | 341–343 MB | 341 MB |
+| — the document built | 928–940 MB | 941 MB |
+| — zoomed around | 1257–1262 MB | 1245–1260 MB |
+| — half a second after the first close | 919–1060 MB | 841–842 MB |
+| — every document closed (3 s later) | 513–676 MB | 389–457 MB |
+| — what the closed document still holds (that, less the first line) | 170–335 MB | 48–116 MB |
+| Peak over the whole run | 3.64–3.79 GB | 3.56–3.57 GB |
+| Reopen: until the canvas shows it | 984–985 ms | 985–1013 ms |
+
+What held it:
+
+19. **Nested smart objects' renderers** (`DocumentRenderer.invalidate`). Closing a document empties
+    its renderer's caches, but each `.photon` smart object inside it has a renderer of its own
+    (with its own developed photos and rasters) that stayed, and with it everything it had cached.
+    `invalidate()` now empties and drops them too.
+20. **Rasters freed into malloc's keeping** (`DocumentRenderCache.materialize`). The render cache
+    keeps the layers it has drawn as half-float rasters in `Data`; emptying it freed them, but
+    blocks that big go back to malloc's large-block cache rather than to the system, and stay in
+    the footprint ("Malloc Large (empty)" in `vmmap`, 380 MB at 3000 × 2000), as the PSD export's
+    did (13). They now live in their own mappings (`MappedBytes`), unmapped when the cache lets
+    them go. This is most of the drop.
+21. **Still holding the closed `DocumentModel`, harmlessly now:** SwiftUI's own caches — the Edit
+    and Layer menus' items built while it was active (`PSMenuItem`, `ArtboardExportMenuItems`,
+    `RasterizeMenuItems` keep their `doc`) and a `Text` filter closure kept in a `GeometryReader`'s
+    size cache — hold the object until they're built again. With its renderer emptied it's the
+    document's description and its undo list, a few hundred KB.
+
+Looked at and left: Core Graphics keeps a converted copy of each big stored bitmap it draws into a
+16-bit working raster in an image cache of its own (`rip_image_data`; three of them were 285 MB of
+the 3000 × 2000 run), which outlived the images. Loading the bitmaps with vImage instead removed
+those copies (the closed document then held 50 MB) but made ImageIO keep decoded copies while the
+document is open: 0.6–1.2 GB more for the 20-layer document, peak +0.5 GB. Not worth it; what's
+left of that cache goes back as the cache is used again or under memory pressure.
+
 ## Still slow, and why
 
 The first three items are as written before the Photos round, which fixed or changed them (above).
@@ -374,9 +421,9 @@ The first three items are as written before the Photos round, which fixed or cha
 - **PSD export of 16-bit documents still holds every layer's encoded channels and the composite in
   memory** before writing (1.3–2.4 GB at these sizes). Encoding each layer straight into the file
   would bring it down to one band at a time.
-- **The 20-layer document still leaves 0.5–0.65 GB once closed** (0.24–0.39 GB for the 100 MP
-  photo). `--perf-idle` shows malloc still counting 1.1–1.2 GB as in use (0.3–0.45 GB of it
-  touched, as Malloc Large) and the closed `DocumentModel` still alive (see 10): live objects,
-  not freed memory. Not chased further.
+- **A closed 20-layer document leaves 50–120 MB** (it was 0.5–0.65 GB; see the
+  [closed documents round](#closed-documents-round-what-kept-a-closed-documents-memory)): what's
+  left of Core Graphics' image cache, and the closed `DocumentModel` object that SwiftUI's menus
+  keep until they're built again (21). The 100 MP photo wasn't measured again.
 - **Exposure drag on the 100 MP photo: about 40 ms per change**, fitted or at 100%; fine, but it's
   the GPU re-developing at proxy size each time, with no caching of unchanged stages.
