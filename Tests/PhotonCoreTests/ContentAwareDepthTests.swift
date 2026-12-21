@@ -244,7 +244,7 @@ struct ContentAwareDepthTests {
             let t0 = Date()
             let comp = ContentAwareDocument.composite(d, upTo: nil, renderer: r)
             let grey = ContentAwareDocument.selectionImage(sel, doc: d, package: p)
-            let plan = try ContentAwareFillOp.plan(selection: grey, canvas: d.size, settings: .init(), maxEdge: 900, composite: comp,
+            let plan = try ContentAwareFillOp.plan(selection: grey, canvas: d.size, settings: .init(), maxEdge: ContentAwareFillOp.fullQualityEdge, composite: comp,
                                                    format: canvas.pixelFormat)
             let t1 = Date()
             let res = try await ContentAwareFillOp.fill(plan, composite: comp, settings: .init(), format: canvas.pixelFormat)

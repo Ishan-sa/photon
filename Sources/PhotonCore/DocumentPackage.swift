@@ -195,7 +195,13 @@ public final class DocumentPackage: @unchecked Sendable {
 
     // MARK: Image files
 
+    /// RGBA bitmaps (8 or 16 bits) go through `PNGWriter` (parallel, many times faster than
+    /// ImageIO, the same pixels and profile); anything else through ImageIO.
     public static func writePNG(_ image: CGImage, to url: URL) throws {
+        if let data = PNGWriter.data(image) {
+            try data.write(to: url, options: .atomic)
+            return
+        }
         guard let d = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
             throw DocumentError.unreadable(url, "can't write PNG")
         }

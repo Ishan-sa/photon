@@ -137,7 +137,7 @@ final class CAFModel {
         previewing = true
         Task {
             let planned: Result<ContentAwareFillOp.Plan, Error> = await Task.detached(priority: .userInitiated) {
-                do { return .success(try ContentAwareFillOp.plan(selection: grey, canvas: canvas, settings: s, strokes: st, maxEdge: 360, composite: comp, format: fmt)) }
+                do { return .success(try ContentAwareFillOp.plan(selection: grey, canvas: canvas, settings: s, strokes: st, maxEdge: ContentAwareFillOp.previewEdge, composite: comp, format: fmt)) }
                 catch { return .failure(error) }
             }.value
             guard gen == generation else { return }
@@ -216,7 +216,7 @@ final class CAFModel {
                 do {
                     let comp = ContentAwareDocument.composite(d, upTo: active, renderer: renderer)
                     let grey = ContentAwareDocument.selectionImage(sel, doc: d, package: renderer.package)
-                    let plan = try ContentAwareFillOp.plan(selection: grey, canvas: d.size, settings: s, strokes: st, maxEdge: 900, composite: comp, format: fmt)
+                    let plan = try ContentAwareFillOp.plan(selection: grey, canvas: d.size, settings: s, strokes: st, maxEdge: ContentAwareFillOp.fullQualityEdge, composite: comp, format: fmt)
                     return .success(try await ContentAwareFillOp.fill(plan, composite: comp, settings: s, engine: eng, format: fmt).patch)
                 } catch { return .failure(error) }
             }.value

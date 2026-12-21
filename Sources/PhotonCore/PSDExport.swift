@@ -385,11 +385,11 @@ public enum PSDExport {
         }
 
         /// Renders `region` (canvas px, top-left) of `img` as 8-bit RGBA, premultiplied, rows top first.
-        func renderRows(_ img: CIImage, _ rect: PSDFile.Rect) -> [UInt8] {
+        func renderRows(_ img: CIImage, _ rect: PSDFile.Rect) -> MappedRows<UInt8> {
             let w = rect.width, h = rect.height
-            var buf = [UInt8](repeating: 0, count: w * h * 4)
+            let buf = MappedRows<UInt8>(count: w * h * 4)
             let ci = CGRect(x: rect.left, y: H - rect.bottom, width: w, height: h)
-            DocumentRenderer.context.render(img, toBitmap: &buf, rowBytes: w * 4, bounds: ci, format: .RGBA8, colorSpace: space)
+            DocumentRenderer.context.render(img, toBitmap: buf.raw, rowBytes: w * 4, bounds: ci, format: .RGBA8, colorSpace: space)
             return buf
         }
 
@@ -430,11 +430,11 @@ public enum PSDExport {
         // MARK: 16 bits
 
         /// Renders `region` as 16-bit RGBA, premultiplied, rows top first.
-        func renderRows16(_ img: CIImage, _ rect: PSDFile.Rect) -> [UInt16] {
+        func renderRows16(_ img: CIImage, _ rect: PSDFile.Rect) -> MappedRows<UInt16> {
             let w = rect.width, h = rect.height
-            var buf = [UInt16](repeating: 0, count: w * h * 4)
+            let buf = MappedRows<UInt16>(count: w * h * 4)
             let ci = CGRect(x: rect.left, y: H - rect.bottom, width: w, height: h)
-            DocumentRenderer.context.render(img, toBitmap: &buf, rowBytes: w * 8, bounds: ci, format: .RGBA16, colorSpace: space)
+            DocumentRenderer.context.render(img, toBitmap: buf.raw, rowBytes: w * 8, bounds: ci, format: .RGBA16, colorSpace: space)
             return buf
         }
 
@@ -665,12 +665,12 @@ public enum PSDExport {
             }
             // builders: alpha, red, green, blue; the merged image is red, green, blue (alpha)
             let order = b[0].allEqual ? [1, 2, 3] : [1, 2, 3, 0]
-            var out = PSDBytes()
-            out.data.reserveCapacity(2 + order.reduce(0) { $0 + b[$1].counts.count * 2 + b[$1].packed.count })
+            let out = MappedBytes()             // in its own mapping: see MappedBytes
+            out.reserve(2 + order.reduce(0) { $0 + b[$1].counts.count * 2 + b[$1].packed.count })
             out.u16(1)
             for c in order { for k in b[c].counts { out.u16(k) } }
-            for c in order { out.bytes(b[c].packed) }
-            return (out.data, order.count)
+            for c in order { out.append(b[c].packed) }
+            return (out.data(), order.count)
         }
     }
 }

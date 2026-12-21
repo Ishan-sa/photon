@@ -54,7 +54,17 @@ import QuartzCore
         if let dir = value("--perf-export") { await export(model, to: URL(fileURLWithPath: dir)) }
         await PerfCompose.run(a, model: model)
         if let ms = value("--perf-idle").flatMap(Double.init) {
-            try? await Task.sleep(for: .milliseconds(Int(ms)))
+            // the footprint over the wait (when memory comes back), and malloc's own view at the start
+            let m0 = Probe.mallocMB
+            var curve: [String] = []
+            let t0 = CACurrentMediaTime()
+            while (CACurrentMediaTime() - t0) * 1000 < ms {
+                curve.append("\(Int(CACurrentMediaTime() - t0)):\(Int(Probe.footprintMB))/g\(Int(Probe.ledgers.graphics))")
+                try? await Task.sleep(for: .milliseconds(1000))
+            }
+            if a.contains("--perf-relief-steps") { reliefSteps() }
+            record("idle-curve", ["footprintBySecond": curve.joined(separator: ","), "mallocInUseMB": m0.inUse, "mallocAllocatedMB": m0.allocated,
+                                  "dirtyMBByTag": Probe.dirtyByTag()])
             let before = Probe.footprintMB
             let relieved = MemoryRelief.now()
             try? await Task.sleep(for: .milliseconds(300))
@@ -67,6 +77,17 @@ import QuartzCore
            let d = try? JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys]) {
             try? d.write(to: URL(fileURLWithPath: out))
         }
+    }
+
+    /// What gives memory back after a document closes, one step at a time (footprint and the
+    /// graphics ledger after each).
+    static func reliefSteps() {
+        func snap() -> String { "\(Int(Probe.footprintMB))/g\(Int(Probe.ledgers.graphics))/p\(Int(Probe.ledgers.purgeableNonVolatile))" }
+        var out: [String: Any] = ["0-start": snap()]
+        DocumentRenderer.context.clearCaches(); usleep(300_000); out["1-renderer-ctx"] = snap()
+        DocCanvasNSView.context.clearCaches(); usleep(300_000); out["2-canvas-ctx"] = snap()
+        malloc_zone_pressure_relief(nil, 0); usleep(300_000); out["3-malloc"] = snap()
+        record("relief-steps", out)
     }
 
     /// Prints and keeps one phase's numbers.
@@ -448,6 +469,50 @@ enum Probe {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
         }
         return kr == KERN_SUCCESS ? Double(info.resident_size) / 1_048_576 : 0
+    }
+    /// Dirty (and swapped/compressed) MB of the process's memory by VM tag, largest first: what
+    /// `vmmap -summary` shows, read in-process. 1 malloc, 3 malloc large, 52 CG image, 68 Core
+    /// Image, 70 ImageIO, 88 IOSurface, 100 IOAccelerator.
+    static func dirtyByTag(top: Int = 6) -> String {
+        var byTag: [UInt32: UInt64] = [:]
+        var address: mach_vm_address_t = 0
+        var size: mach_vm_size_t = 0
+        var depth: natural_t = 0
+        let page = UInt64(vm_kernel_page_size)
+        while true {
+            var info = vm_region_submap_info_data_64_t()
+            var count = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_data_64_t>.size / MemoryLayout<natural_t>.size)
+            let kr = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    mach_vm_region_recurse(mach_task_self_, &address, &size, &depth, $0, &count)
+                }
+            }
+            guard kr == KERN_SUCCESS else { break }
+            if info.is_submap != 0 { depth += 1; continue }
+            byTag[info.user_tag, default: 0] += UInt64(info.pages_dirtied + info.pages_swapped_out) * page
+            address += size
+        }
+        return byTag.sorted { $0.value > $1.value }.prefix(top).map { "\($0.key):\($0.value / 1_048_576)" }.joined(separator: ",")
+    }
+
+    /// Footprint parts from the kernel's ledgers (MB): graphics (Metal/IOSurface memory charged to
+    /// the process), purgeable non-volatile, and media.
+    static var ledgers: (graphics: Double, purgeableNonVolatile: Double, media: Double) {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        guard kr == KERN_SUCCESS else { return (0, 0, 0) }
+        return (Double(info.ledger_tag_graphics_footprint) / 1_048_576, Double(info.ledger_purgeable_nonvolatile) / 1_048_576,
+                Double(info.ledger_tag_media_footprint) / 1_048_576)
+    }
+
+    /// Every malloc zone's bytes in use and bytes it holds from the system.
+    static var mallocMB: (inUse: Double, allocated: Double) {
+        var s = malloc_statistics_t()
+        malloc_zone_statistics(nil, &s)
+        return (Double(s.size_in_use) / 1_048_576, Double(s.size_allocated) / 1_048_576)
     }
     static var peakFootprintMB: Double {
         var ri = rusage_info_v4()

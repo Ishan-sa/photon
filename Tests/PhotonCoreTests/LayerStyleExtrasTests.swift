@@ -287,7 +287,22 @@ struct LayerStyleExtrasTests {
         }
     }
 
-    @Test(.disabled(if: ContinuousIntegration.isRunning, "on CI's virtual GPU the split bevel layers render up to 0.54 apart from the live bevel; on Apple GPUs they match within 0.03 (not yet explained)"))
+    // Skipped on CI: on GitHub's paravirtual GPU the composite after Create Layers came out up to
+    // 0.54 (linear) from the live one; on an M3 Pro it is 0.0026. Ruled out on the Mac (Dec 2026):
+    // - Core Image settings: working format RGBA8 or RGBAf, low priority: 0.0023–0.0026.
+    //   (`.useSoftwareRenderer` is ignored on macOS 27: the context still says Metal, so the
+    //   CPU path can't stand in for another GPU.)
+    // - The caches: with style images and prefix composites left as lazy recipes (rendered inside
+    //   the final graph instead of materialised): 0.0026.
+    // - Reading outside a kernel's region (uninitialised texture edges): both composites rendered
+    //   in 3 × 3 and 7 × 7 px tiles are identical to the whole render.
+    // - Storing the parts as 8-bit assets: `layerStyleBakesEffectsAndFill` goes through the same
+    //   render → 8-bit CGImage → PNG → raster path with semi-transparent colour and passes on CI.
+    // - The bevel's shading: the live-bevel tests pass on CI.
+    // - Shared state between parallel tests: kernel caches are locked, every test has its own
+    //   package and renderer; repeated parallel runs give the same 0.0026.
+    // Not known: which of the five new layers differs on the runner (its log has only the max).
+    @Test(.disabled(if: ContinuousIntegration.isRunning, "on CI's virtual GPU the split bevel layers render up to 0.54 apart from the live bevel; on Apple GPUs they match within 0.03 (not yet explained: see the comment above)"))
     func createLayersSplitsTheEffectsAndLooksTheSame() throws {
         var sq = try square((0, 0, 255), size: 16)
         sq.name = "Box"

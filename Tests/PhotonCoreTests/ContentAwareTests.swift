@@ -287,6 +287,101 @@ struct ContentAwareTests {
         #expect(big.filter { $0 > 0.5 }.count > small.filter { $0 > 0.5 }.count)
     }
 
+    // MARK: What the PatchMatch engine has to get right on photos
+
+    @Test func sharpTextureWinsOverANearbyBlurOfTheSameColour() {
+        // left: sharp grain around 0.5; right: the same grain blurred to a flat 0.5 (an
+        // out-of-focus area). The hole is in the sharp part, the blur well within reach.
+        let w = 120, h = 80
+        var rng = SplitMix(seed: 31)
+        var img = CAImage(width: w, height: h)
+        let grain = (0..<(w * h)).map { _ in Float(rng.int(1000)) / 1000 - 0.5 }
+        let soft = CAMask.blur(grain, width: w, height: h, radius: 6, passes: 3)
+        for i in 0..<(w * h) {
+            let v = 0.5 + 0.3 * (i % w < 64 ? grain[i] : soft[i])
+            img.rgb[i * 3] = v; img.rgb[i * 3 + 1] = v * 0.9; img.rgb[i * 3 + 2] = v * 0.8
+        }
+        let hole = (0..<(w * h)).map { i -> Bool in let x = i % w, y = i / w; return x >= 30 && x < 52 && y >= 28 && y < 52 }
+        let out = ContentAwareSynth.fill(img, hole: hole, sample: ContentAwareSynth.autoSample(hole: hole, width: w, height: h))
+        let sharp = Self.stats(img, { i in i % w < 64 && !hole[i] }), filled = Self.stats(out, { hole[$0] })
+        #expect(abs(filled.mean - sharp.mean) < 0.03, "mean \(filled.mean) vs \(sharp.mean)")
+        #expect(filled.sd > sharp.sd * 0.7, "the fill is grainy like its surroundings (sd \(filled.sd) vs \(sharp.sd)), not a smooth smear")
+        // and grainy at the pixel scale: neighbours differ as much as they do outside
+        func roughness(_ im: CAImage, _ inside: (Int) -> Bool) -> Float {
+            var s: Float = 0, n: Float = 0
+            for i in 0..<(w * h) where i % w < w - 1 && inside(i) && inside(i + 1) { s += abs(im.rgb[i * 3] - im.rgb[(i + 1) * 3]); n += 1 }
+            return s / max(n, 1)
+        }
+        #expect(roughness(out, { hole[$0] }) > roughness(img, { i in i % w < 64 && !hole[i] }) * 0.6)
+    }
+
+    @Test func aHorizonRunsThroughTheHole() {
+        // sky above row 40, ground below, both grainy; the hole straddles the line
+        let w = 120, h = 80
+        var rng = SplitMix(seed: 5)
+        var img = CAImage(width: w, height: h)
+        for y in 0..<h { for x in 0..<w {
+            let n = (Float(rng.int(1000)) / 1000 - 0.5) * 0.06
+            let c: (Float, Float, Float) = y < 40 ? (0.3, 0.5, 0.8) : (0.4, 0.35, 0.2)
+            let i = y * w + x
+            img.rgb[i * 3] = c.0 + n; img.rgb[i * 3 + 1] = c.1 + n; img.rgb[i * 3 + 2] = c.2 + n
+        } }
+        let hole = (0..<(w * h)).map { i -> Bool in let x = i % w, y = i / w; return x >= 45 && x < 75 && y >= 24 && y < 56 }
+        for i in 0..<(w * h) where hole[i] { img.rgb[i * 3] = 1; img.rgb[i * 3 + 1] = 0; img.rgb[i * 3 + 2] = 0 }
+        let out = ContentAwareSynth.fill(img, hole: hole, sample: ContentAwareSynth.autoSample(hole: hole, width: w, height: h))
+        var wrong = 0, total = 0
+        for y in 24..<56 where abs(y - 40) > 3 { for x in 45..<75 {
+            let b = out.rgb[(y * w + x) * 3 + 2]
+            total += 1
+            if (y < 40) != (b > 0.5) { wrong += 1 }
+        } }
+        #expect(Float(wrong) / Float(total) < 0.03, "\(wrong) of \(total) pixels on the wrong side of the horizon")
+        // the line stays where it was in every column
+        for x in 45..<75 {
+            let line = (24..<56).first { out.rgb[($0 * w + x) * 3 + 2] < 0.5 } ?? 56
+            #expect(abs(line - 40) <= 2, "column \(x): horizon at row \(line)")
+        }
+    }
+
+    @Test func aPlainGradientBackgroundIsRebuiltWithoutSeams() {
+        // a person-shaped blob on a smooth two-way gradient: the fill must be the gradient
+        let w = 110, h = 80
+        func bg(_ x: Int, _ y: Int) -> (Float, Float, Float) {
+            (0.25 + 0.5 * Float(x) / Float(w), 0.35 + 0.4 * Float(y) / Float(h), 0.6 - 0.2 * Float(x + y) / Float(w + h))
+        }
+        var img = CAImage(width: w, height: h)
+        var hole = [Bool](repeating: false, count: w * h)
+        for y in 0..<h { for x in 0..<w {
+            let i = y * w + x
+            let inBlob = pow(Float(x - 55) / 20, 2) + pow(Float(y - 44) / 22, 2) < 1 || pow(Float(x - 55) / 7, 2) + pow(Float(y - 18) / 9, 2) < 1
+            let c = inBlob ? (0.8, 0.2, 0.15) : bg(x, y)
+            img.rgb[i * 3] = c.0; img.rgb[i * 3 + 1] = c.1; img.rgb[i * 3 + 2] = c.2
+            hole[i] = inBlob
+        } }
+        hole = CAMask.dilate(hole, width: w, height: h, radius: 2)
+        let out = ContentAwareSynth.fill(img, hole: hole, sample: ContentAwareSynth.autoSample(hole: hole, width: w, height: h))
+        var worst: Float = 0, sum: Float = 0, n: Float = 0
+        for y in 0..<h { for x in 0..<w where hole[y * w + x] {
+            let t = bg(x, y), i = (y * w + x) * 3
+            let e = max(abs(out.rgb[i] - t.0), abs(out.rgb[i + 1] - t.1), abs(out.rgb[i + 2] - t.2))
+            worst = max(worst, e); sum += e; n += 1
+        } }
+        #expect(sum / n < 0.016, "mean error \(sum / n)")
+        #expect(worst < 0.04, "worst error \(worst): a seam or a blotch")
+    }
+
+    @Test func fillsAreDeterministic() {
+        let w = 56, h = 44
+        let img = Self.texture(w, h, seed: 12)
+        let hole = (0..<(w * h)).map { i -> Bool in let x = i % w, y = i / w; return x >= 20 && x < 34 && y >= 14 && y < 30 }
+        let sample = ContentAwareSynth.autoSample(hole: hole, width: w, height: h)
+        var o = ContentAwareSynth.Options()
+        o.mirror = true
+        let a = ContentAwareSynth.fill(img, hole: hole, sample: sample, options: o)
+        let b = ContentAwareSynth.fill(img, hole: hole, sample: sample, options: o)
+        #expect(a.rgb == b.rgb, "same input, same seed: the same pixels, whatever the threads did")
+    }
+
     @Test func settingsDecodeLeniently() throws {
         let s = try JSONDecoder().decode(ContentAwareFillSettings.self, from: Data(#"{"sampling":"custom","rotation":"weird"}"#.utf8))
         #expect(s.sampling == .custom && s.rotation == .none && s.output == .newLayer && s.engine == "content-aware")
