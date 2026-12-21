@@ -9,7 +9,8 @@ import QuartzCore
 ///   --perf-library               after --open: re-open (scan), thumbnails, Grid scroll, filters, Develop switching
 ///   --perf-phases a,b            only these of thumbs, scroll, filter, sort, select, cellsize, develop (default: all)
 ///   --perf-scroll-frames n       Grid scroll length in frames (default 600)   --perf-scroll-speed px (default 40)
-///   --perf-develop-steps n       photos to step through in Develop (default 20)
+///   --perf-develop-steps n       photos to step through in Develop (default 20)   --perf-develop-pause ms  between them (default 0)
+///   --perf-edit-during-load      after them: an Exposure change while the next photo loads, checked once it's shown
 ///   --perf-slider                on the current photo: an Exposure drag, change → frame on screen
 ///   --perf-export <dir>          export the current photo at full size (JPEG 90), and the first 50 photos
 ///   --perf-compose-open <file>   open a photo as a Compose document (as File ▸ Open)
@@ -221,6 +222,7 @@ import QuartzCore
         model.goToDevelop()
         try? await Task.sleep(for: .milliseconds(800))
         if phases.contains("develop") { await developSteps(model, steps: steps) }
+        if CommandLine.arguments.contains("--perf-edit-during-load") { await editDuringLoad(model) }
     }
 
     static func gridScroll(_ model: LibraryModel, name: String, frames: Int, speed: Double) async {
@@ -263,8 +265,10 @@ import QuartzCore
     }
 
     static func developSteps(_ model: LibraryModel, steps: Int) async {
+        let a = CommandLine.arguments
+        let pause = a.firstIndex(of: "--perf-develop-pause").flatMap { $0 + 1 < a.count ? Int(a[$0 + 1]) : nil } ?? 0
         var calls: [Double] = [], ready: [Double] = [], loaded: [Double] = []
-        await phase("develop-switch", extra: ["steps": steps]) {
+        await phase("develop-switch", extra: ["steps": steps, "pauseMs": pause]) {
             for _ in 0..<steps {
                 let t0 = CACurrentMediaTime()
                 model.step(1)
@@ -280,6 +284,8 @@ import QuartzCore
                     try? await Task.sleep(for: .milliseconds(1))
                 }
                 ready.append((CACurrentMediaTime() - t0) * 1000)
+                // --perf-develop-pause ms: a look at each photo before the next, as a person takes
+                if pause > 0 { try? await Task.sleep(for: .milliseconds(pause)) }
             }
             var out: [String: Any] = [:]
             // the filmstrip follows the current photo
@@ -294,6 +300,47 @@ import QuartzCore
             for (k, v) in stats(loaded) { out["source_" + k] = v }
             return out
         }
+    }
+
+    /// --perf-edit-during-load: steps to the next photo and moves Exposure (+0.7) before it has
+    /// loaded; once it has, checks the edit went to that photo (not the one before) and that the
+    /// photo is shown with it: brighter than with the Exposure it had. Then puts it back.
+    static func editDuringLoad(_ model: LibraryModel) async {
+        let before = model.currentID
+        let beforeExposure = model.edit.light.exposure
+        model.step(1)
+        guard let id = model.currentID, id != before else { print("perf: edit-during-load no next photo"); return }
+        let loadingAtEdit = model.source == nil
+        let start = model.edit.light.exposure
+        var e = model.edit
+        e.light.exposure = start + 0.7
+        model.edit = e
+        let t0 = CACurrentMediaTime()
+        while model.source == nil || model.source?.url != model.current?.master, CACurrentMediaTime() - t0 < 10 {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        func brightness() -> Double {
+            guard let p = model.previewImage() else { return -1 }
+            let k = 64 / max(p.image.extent.width, p.image.extent.height)
+            let small = p.image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+            let avg = small.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: small.extent)])
+            var px = [Float](repeating: 0, count: 4)
+            CIContext().render(avg, toBitmap: &px, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBAf, colorSpace: nil)
+            return Double(px[0] + px[1] + px[2]) / 3
+        }
+        let edited = brightness()
+        let kept = model.edit.light.exposure
+        var back = model.edit
+        back.light.exposure = start
+        model.edit = back
+        try? await Task.sleep(for: .milliseconds(100))
+        let plain = brightness()
+        let previousUntouched = before.map { model.settings(for: $0).light.exposure == beforeExposure } ?? true
+        let ok = loadingAtEdit && abs(kept - (start + 0.7)) < 1e-9 && edited > plain + 0.01 && previousUntouched
+        record("edit-during-load", ["photo": id.lastPathComponent, "editedWhileLoading": loadingAtEdit, "exposureKept": kept,
+                                    "brightnessEdited": edited, "brightnessWithout": plain, "previousPhotoUntouched": previousUntouched,
+                                    "result": ok ? "PASS" : "FAIL"])
     }
 
     /// An Exposure drag on the current photo: each change until the frame showing it is on screen.
