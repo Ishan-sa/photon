@@ -214,7 +214,8 @@ public enum DocOperations {
     }
 
     static func canvasJSON(_ c: DocCanvas) -> JSON {
-        ["width": .number(Double(c.width)), "height": .number(Double(c.height)), "ppi": .number(c.ppi), "colorSpace": .string(c.colorSpace.rawValue)]
+        ["width": .number(Double(c.width)), "height": .number(Double(c.height)), "ppi": .number(c.ppi), "colorSpace": .string(c.colorSpace.rawValue),
+         "bitDepth": .number(Double(c.bitDepth)), "mode": .string(c.modeLabel)]
     }
 
     // MARK: doc new
@@ -235,12 +236,21 @@ public enum DocOperations {
         let package = DocumentPackage(directory: out)
         var doc: PhotonDocument
         var note: String?
+        let bits = try a.optInt("bits")
+        if let bits, bits != 8, bits != 16 { throw AgentError.badArgument("bits is 8 or 16.") }
+        let space: DocColorSpace? = try a.optString("color_space").map { s in
+            guard let v = DocColorSpace.parse(s) else {
+                throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB.")
+            }
+            return v
+        }
         if let from {
             for k in ["width", "height", "background", "ppi", "preset", "artboards"] where a.has(k) {
                 throw AgentError.badArgument("“\(k)” doesn't go with “from”: the document takes the photo's size.")
             }
             let ref = try PhotoRef.resolve(from)
-            do { doc = try DocumentFactory.fromPhoto(ref.master, settings: try ref.settings(), into: package) } catch {
+            let editing = space == nil && bits == nil ? nil : ComposeEditing(colorSpace: space, bitDepth: bits ?? 8)
+            do { doc = try DocumentFactory.fromPhoto(ref.master, settings: try ref.settings(), into: package, editing: editing) } catch {
                 try? fm.removeItem(at: out)
                 throw AgentError.badArgument("Couldn't make a document from \(ref.master.lastPathComponent): \(error.localizedDescription)")
             }
@@ -265,15 +275,11 @@ public enum DocOperations {
             case "transparent", "none": background = .transparent
             default: background = .color; c = try color(bg)
             }
-            let space: DocColorSpace = try a.optString("color_space").map { s in
-                guard let v = DocColorSpace.parse(s) else {
-                    throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB.")
-                }
-                return v
-            } ?? .sRGB
             doc = try a.bool("artboards")      // File ▸ New's Artboards checkbox: one artboard holding Layer 1
-                ? DocumentFactory.blankArtboard(width: w, height: h, ppi: ppi ?? 300, background: background, color: c, colorSpace: space)
-                : DocumentFactory.blank(width: w, height: h, ppi: ppi ?? 300, background: background, color: c, colorSpace: space)
+                ? DocumentFactory.blankArtboard(width: w, height: h, ppi: ppi ?? 300, background: background, color: c,
+                                                colorSpace: space ?? .sRGB, bitDepth: bits ?? 8)
+                : DocumentFactory.blank(width: w, height: h, ppi: ppi ?? 300, background: background, color: c, colorSpace: space ?? .sRGB,
+                                        bitDepth: bits ?? 8)
         }
         let d = Doc(package: package, doc: doc)
         try save(d)

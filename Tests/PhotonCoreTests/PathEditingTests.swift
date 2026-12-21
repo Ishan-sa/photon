@@ -279,7 +279,7 @@ struct VectorMaskPathTests {
 
     /// A red 40×20 image layer drawn at 2× with its centre at (50, 40) on a 100×80 canvas.
     func setup() throws -> (PhotonDocument, DocLayer) {
-        let id = try package.addAsset(image: TestImages.cgImage(40, 20) { _, _ in (255, 0, 0) })
+        let id = try package.addAsset(image: TestImages.cgImage(40, 20) { _, _ in (255, 0, 0) }, format: .legacy)
         let l = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 40, pixelHeight: 20,
                                              transform: LayerTransform(x: 50, y: 40, scaleX: 2, scaleY: 2))))
         return (PhotonDocument(canvas: DocCanvas(width: 100, height: 80), layers: [l]), l)

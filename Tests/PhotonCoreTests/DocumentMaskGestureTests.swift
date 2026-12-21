@@ -20,7 +20,7 @@ struct DocumentMaskGestureTests {
 
     /// A 200×100 image layer, scaled and turned, centred at (300, 200).
     func imageLayer(rotation: Double = 30, scale: Double = 1.5, rgb: (UInt8, UInt8, UInt8) = (200, 40, 40)) throws -> DocLayer {
-        let id = try package.addAsset(image: TestImages.cgImage(200, 100) { _, _ in rgb })
+        let id = try package.addAsset(image: TestImages.cgImage(200, 100) { _, _ in rgb }, format: .legacy)
         return DocLayer(.image(ImageContent(assetID: id, pixelWidth: 200, pixelHeight: 100,
                                             transform: LayerTransform(x: 300, y: 200, scaleX: scale, scaleY: scale, rotation: rotation))),
                         name: "Photo")

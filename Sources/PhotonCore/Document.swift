@@ -55,8 +55,12 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
     public var height: Int
     public var ppi: Double = 300
     public var colorSpace: DocColorSpace = .sRGB
-    public init(width: Int, height: Int, ppi: Double = 300, colorSpace: DocColorSpace = .sRGB) {
+    /// Image ▸ Mode's bits per channel: 8 or 16. Pixel layers' bitmaps are stored at this depth in
+    /// `colorSpace` (DocumentPixels.swift). Documents from before it are 8.
+    public var bitDepth: Int = 8
+    public init(width: Int, height: Int, ppi: Double = 300, colorSpace: DocColorSpace = .sRGB, bitDepth: Int = 8) {
         self.width = max(1, width); self.height = max(1, height); self.ppi = ppi; self.colorSpace = colorSpace
+        self.bitDepth = DocCanvas.validDepth(bitDepth)
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -64,7 +68,12 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
         height = max(1, try c.decode(Int.self, forKey: .height))
         ppi = (try? c.decodeIfPresent(Double.self, forKey: .ppi)) ?? 300
         colorSpace = (try? c.decodeIfPresent(DocColorSpace.self, forKey: .colorSpace)) ?? .sRGB
+        bitDepth = DocCanvas.validDepth((try? c.decodeIfPresent(Int.self, forKey: .bitDepth)) ?? 8)
     }
+    /// 16 for 16 (and anything above), else 8.
+    public static func validDepth(_ b: Int) -> Int { b >= 16 ? 16 : 8 }
+    /// Photoshop's mode label for the tab title and status bar: "RGB/8", "RGB/16".
+    public var modeLabel: String { "RGB/\(bitDepth)" }
 }
 
 /// A document's RGB profile (Photoshop's document profile). Colours inside the compositor are

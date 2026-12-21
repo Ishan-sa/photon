@@ -25,7 +25,7 @@ struct DocumentRenderPhase2Tests {
     }
 
     func image(_ w: Int, _ h: Int, _ rgb: (UInt8, UInt8, UInt8), at t: LayerTransform) throws -> DocLayer {
-        let id = try package.addAsset(image: TestImages.cgImage(w, h) { _, _ in rgb })
+        let id = try package.addAsset(image: TestImages.cgImage(w, h) { _, _ in rgb }, format: .legacy)
         return DocLayer(.image(ImageContent(assetID: id, pixelWidth: w, pixelHeight: h, transform: t)))
     }
 

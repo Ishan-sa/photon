@@ -88,7 +88,7 @@ struct SplitWarpTests {
         let p = DocumentPackage(directory: TestImages.dir().appendingPathComponent("SplitWarp.photon", isDirectory: true))
         try p.ensureFolders()
         let r = DocumentRenderer(package: p)
-        let id = try p.addAsset(image: TestImages.cgImage(100, 100) { _, _ in (255, 0, 0) })
+        let id = try p.addAsset(image: TestImages.cgImage(100, 100) { _, _ in (255, 0, 0) }, format: .legacy)
         // a 3×3 grid with its middle anchor pulled: only the middle bends
         let g = WarpMesh.grid(columns: 3, rows: 3)
         let mesh = g.moving(point: 3 * g.width + 3, by: CGPoint(x: 0.08, y: 0.05))

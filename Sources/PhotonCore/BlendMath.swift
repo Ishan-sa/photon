@@ -54,30 +54,33 @@ public enum BlendMath {
     /// `dstW` wide, the source's top-left at column `x0`, row `y0`) in mode `m`:
     /// co = cs(1−ab) + cb(1−as) + as·ab·B(Cb, Cs). Dissolve shows whole source pixels where the
     /// coverage beats the pixel's threshold (pixel coordinates are the destination's).
-    static func composite(_ src: UnsafePointer<UInt8>, w: Int, h: Int, srcRow: Int,
-                          onto dst: UnsafeMutablePointer<UInt8>, dstRow: Int, x0: Int, y0: Int, mode m: BlendMode, seed: UInt32) {
+    /// `src` (w×h, rows top first) blended onto `dst` at (x0, y0) (rows top first), both
+    /// premultiplied working rasters (8-bit or half-float, `WorkingPixels`).
+    static func composite(_ src: WorkingPixels, w: Int, h: Int, onto dst: WorkingPixels, x0: Int, y0: Int,
+                          mode m: BlendMode, seed: UInt32) {
+        let clamp = !dst.half
         for r in 0..<h {
             for c in 0..<w {
-                let si = r * srcRow + c * 4, di = (y0 + r) * dstRow + (x0 + c) * 4
-                let sa = Double(src[si + 3]) / 255
+                let sa = src.get(c, r, 3)
                 guard sa > 0 else { continue }
-                let s = (Double(src[si]) / 255 / sa, Double(src[si + 1]) / 255 / sa, Double(src[si + 2]) / 255 / sa)
+                let s = (src.get(c, r, 0) / sa, src.get(c, r, 1) / sa, src.get(c, r, 2) / sa)
+                let dx = x0 + c, dy = y0 + r
                 if m == .dissolve {
-                    guard noise(x0 + c, y0 + r, seed: seed) < sa else { continue }
-                    dst[di] = UInt8((min(max(s.0, 0), 1) * 255).rounded()); dst[di + 1] = UInt8((min(max(s.1, 0), 1) * 255).rounded())
-                    dst[di + 2] = UInt8((min(max(s.2, 0), 1) * 255).rounded()); dst[di + 3] = 255
+                    guard noise(dx, dy, seed: seed) < sa else { continue }
+                    dst.set(dx, dy, 0, clamp ? min(max(s.0, 0), 1) : s.0); dst.set(dx, dy, 1, clamp ? min(max(s.1, 0), 1) : s.1)
+                    dst.set(dx, dy, 2, clamp ? min(max(s.2, 0), 1) : s.2); dst.set(dx, dy, 3, 1)
                     continue
                 }
-                let ab = Double(dst[di + 3]) / 255
-                let b = ab > 0 ? (Double(dst[di]) / 255 / ab, Double(dst[di + 1]) / 255 / ab, Double(dst[di + 2]) / 255 / ab) : (0, 0, 0)
+                let ab = dst.get(dx, dy, 3)
+                let b = ab > 0 ? (dst.get(dx, dy, 0) / ab, dst.get(dx, dy, 1) / ab, dst.get(dx, dy, 2) / ab) : (0, 0, 0)
                 let B = rgb(b, s, m)
-                func out(_ cs: Double, _ cb: Double, _ bl: Double) -> UInt8 {
+                func out(_ cs: Double, _ cb: Double, _ bl: Double) -> Double {
                     let v = sa * (1 - ab) * cs + ab * (1 - sa) * cb + sa * ab * bl
-                    return UInt8((min(max(v, 0), 1) * 255).rounded())
+                    return clamp ? min(max(v, 0), 1) : v
                 }
-                let ao = sa + ab * (1 - sa)
-                dst[di] = out(s.0, b.0, B.0); dst[di + 1] = out(s.1, b.1, B.1); dst[di + 2] = out(s.2, b.2, B.2)
-                dst[di + 3] = UInt8((min(max(ao, 0), 1) * 255).rounded())
+                let ao = min(max(sa + ab * (1 - sa), 0), 1)
+                dst.set(dx, dy, 0, out(s.0, b.0, B.0)); dst.set(dx, dy, 1, out(s.1, b.1, B.1)); dst.set(dx, dy, 2, out(s.2, b.2, B.2))
+                dst.set(dx, dy, 3, ao)
             }
         }
     }

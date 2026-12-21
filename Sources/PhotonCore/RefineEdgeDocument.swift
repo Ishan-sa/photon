@@ -117,7 +117,7 @@ public enum RefineEdgeDocument {
             }
         }
         guard let cg = cgImage(px) else { throw DocumentError.unreadable(package.directory, "can't make the new layer's pixels") }
-        let asset = try package.addAsset(image: cg)
+        let asset = try package.addAsset(image: cg, format: doc.canvas.pixelFormat)
         var layer = DocumentLayerOps.bitmapLayer(asset: asset, name: name, canvas: doc.canvas)
         layer.mask = nil
         if let id, doc.layer(id) != nil {

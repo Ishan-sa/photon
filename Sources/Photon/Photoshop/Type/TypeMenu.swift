@@ -179,9 +179,9 @@ extension DocumentModel {
         solo.styles = []; solo.clipped = false; solo.visible = true
         let alone = PhotonDocument(canvas: document.canvas, layers: [solo])
         let img = renderer.render(alone, scale: 1).cropped(to: CGRect(x: 0, y: 0, width: document.canvas.width, height: document.canvas.height))
-        guard let cg = renderer.cgImage(img, colorSpace: document.canvas.colorSpace) else { NSSound.beep(); return }
+        guard let cg = renderer.cgImage(img, format: document.canvas.pixelFormat) else { NSSound.beep(); return }
         do {
-            let asset = try package.addAsset(image: cg)
+            let asset = try package.addAsset(image: cg, format: document.canvas.pixelFormat)
             let paint = PaintContent(width: document.canvas.width, height: document.canvas.height,
                                      transform: .centred(in: document.canvas), bitmapAssetID: asset)
             change(label: "Rasterize Type Layer") { d in d.update(l.id) { $0.content = .paint(paint) } }

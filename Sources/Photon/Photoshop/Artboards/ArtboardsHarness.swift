@@ -63,7 +63,7 @@ extension PSHarness {
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.setFillColor(CGColor(srgbRed: c.0 / 255, green: c.1 / 255, blue: c.2 / 255, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
-        return ctx.makeImage().flatMap { try? pkg.addAsset(image: $0) }
+        return ctx.makeImage().flatMap { try? pkg.addAsset(image: $0, format: .legacy) }
     }
 
     func pixel(_ d: DocumentModel, _ x: Int, _ y: Int) -> (Int, Int, Int, Int) {

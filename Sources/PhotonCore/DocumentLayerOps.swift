@@ -468,10 +468,10 @@ public enum DocumentLayerOps {
             img = img.composited(over: colour)
         }
         img = img.cropped(to: rect)
-        guard let cg = renderer.cgImage(img, colorSpace: doc.canvas.colorSpace) else {
+        guard let cg = renderer.cgImage(img, format: doc.canvas.pixelFormat) else {
             throw DocumentError.unreadable(renderer.package.directory, "couldn't render the merged layers")
         }
-        return try renderer.package.addAsset(image: cg)
+        return try renderer.package.addAsset(image: cg, format: doc.canvas.pixelFormat)
     }
 
     /// A canvas-sized pixel layer holding an embedded bitmap.

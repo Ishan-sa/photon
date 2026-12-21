@@ -80,7 +80,7 @@ enum DocPixelBrushTools {
         guard let (img, rect) = PixelBrush.work(job, source: src, brush: &load) else {
             throw AgentError.badArgument("The stroke is off the canvas.")
         }
-        let asset = try d.package.addAsset(image: img)
+        let asset = try d.package.addAsset(image: img, format: d.doc.canvas.pixelFormat)
         PaintOps.append(.stroke(PixelBrush.stroke(job, asset: asset, rect: rect, layer: l, in: d.doc, clip: nil)), to: l.id, in: &d.doc)
         try DocOperations.save(d)
         return try DocOperations.result(d, ["tool": .string(kind.rawValue), "label": .string(kind.label),

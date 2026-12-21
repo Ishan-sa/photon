@@ -21,7 +21,7 @@ extension ArtboardsSuite {
         }
         ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.9))
         ctx.fillEllipse(in: CGRect(x: 40, y: 40, width: 140, height: 140))
-        guard let img = ctx.makeImage(), let asset = try? d.package.addAsset(image: img) else { return nil }
+        guard let img = ctx.makeImage(), let asset = try? d.package.addAsset(image: img, format: d.document.canvas.pixelFormat) else { return nil }
         let layer = DocumentLayerOps.bitmapLayer(asset: asset, name: "Gradient", canvas: d.document.canvas)
         d.change(label: "Add") { doc in doc.layers.insert(layer, at: 1) }
         d.change(label: "Slices") {

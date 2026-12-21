@@ -100,7 +100,7 @@ struct PaintItemTests {
     }
 
     @Test func eraseRemovesTheEmbeddedBitmapToo() throws {
-        let id = try package.addAsset(image: TestImages.cgImage(40, 40) { _, _ in (0, 255, 0) })
+        let id = try package.addAsset(image: TestImages.cgImage(40, 40) { _, _ in (0, 255, 0) }, format: .legacy)
         var p = PaintContent(width: 40, height: 40, transform: .centred(in: canvas), bitmapAssetID: id)
         p.items = [.stroke(PaintStroke(stroke: BrushStroke(points: [CurvePoint(0.5, 0.5)], size: 0.3, hardness: 1), color: .black, erase: true))]
         let out = renderer.render(doc([DocLayer(.paint(p))]), scale: 1)

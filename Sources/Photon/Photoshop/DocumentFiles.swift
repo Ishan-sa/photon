@@ -15,13 +15,15 @@ extension DocumentSession {
     // MARK: New / Open
 
     func newDocument(width: Int, height: Int, ppi: Double, background: DocumentBackground, color: RGB, colorSpace: DocColorSpace,
-                     name: String? = nil, artboards: Bool = false) {
+                     bitDepth: Int = 8, name: String? = nil, artboards: Bool = false) {
         do {
             let package = try DocumentPackage.newUntitled()
             files.noteCreatedUntitled(package)
             let doc = artboards      // File ▸ New's Artboards checkbox (ArtboardDocument.swift)
-                ? DocumentFactory.blankArtboard(width: width, height: height, ppi: ppi, background: background, color: color, colorSpace: colorSpace)
-                : DocumentFactory.blank(width: width, height: height, ppi: ppi, background: background, color: color, colorSpace: colorSpace)
+                ? DocumentFactory.blankArtboard(width: width, height: height, ppi: ppi, background: background, color: color, colorSpace: colorSpace,
+                                                bitDepth: bitDepth)
+                : DocumentFactory.blank(width: width, height: height, ppi: ppi, background: background, color: color, colorSpace: colorSpace,
+                                        bitDepth: bitDepth)
             let m = DocumentModel(document: doc, package: package, fileURL: nil)
             let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             m.untitledName = trimmed.isEmpty ? files.nextUntitledName() : trimmed
@@ -107,7 +109,7 @@ extension DocumentSession {
         let fm = FileManager.default
         do {
             let package = DocumentPackage(directory: target)
-            let doc = try DocumentFactory.fromPhoto(photo, settings: settings, into: package)
+            let doc = try DocumentFactory.fromPhoto(photo, settings: settings, into: package, editing: .current)
             let m = DocumentModel(document: doc, package: package, fileURL: target)
             try package.write(doc, preview: previewImage(m))
             adopt(m)
@@ -121,7 +123,7 @@ extension DocumentSession {
         do {
             let package = try DocumentPackage.newUntitled()
             files.noteCreatedUntitled(package)
-            let doc = try DocumentFactory.fromPhoto(photo, settings: settings, into: package)
+            let doc = try DocumentFactory.fromPhoto(photo, settings: settings, into: package, editing: .current)
             let m = DocumentModel(document: doc, package: package, fileURL: nil)
             m.untitledName = photo.deletingPathExtension().lastPathComponent
             m.markDirty()

@@ -129,6 +129,11 @@ public enum DocumentFade {
         let o = min(max(f.opacity, 0), 1)
         let out = f.mode == .normal ? DocKernels.mix(b, a, mask: nil, opacity: o, extent: ext)
             : DocKernels.blend(a, onto: b, mode: f.mode, opacity: o, extent: ext)
+        if DocumentPixels.isHalfFloat(ctx) {          // 16-bit / wide documents (DocumentPixels.swift)
+            DocumentRenderer.context.render(out.cropped(to: ext), toBitmap: data, rowBytes: ctx.bytesPerRow, bounds: ext,
+                                            format: .RGBAh, colorSpace: nil)
+            return
+        }
         guard ctx.bitsPerComponent == 8, ctx.bitsPerPixel == 32 else { return }
         var buf = [UInt8](repeating: 0, count: w * h * 4)
         DocumentRenderer.context.render(out.cropped(to: ext), toBitmap: &buf, rowBytes: w * 4, bounds: ext, format: .RGBA8, colorSpace: nil)

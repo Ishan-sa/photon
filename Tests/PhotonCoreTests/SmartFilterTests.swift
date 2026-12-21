@@ -18,7 +18,7 @@ struct SmartFilterTests {
 
     /// A photo layer, `left` colour for x < 100 and `right` from 100 on.
     func split(_ left: (UInt8, UInt8, UInt8), _ right: (UInt8, UInt8, UInt8), size: Int = 200) throws -> DocLayer {
-        let id = try package.addAsset(image: TestImages.cgImage(size, size) { x, _ in x < size / 2 ? left : right })
+        let id = try package.addAsset(image: TestImages.cgImage(size, size) { x, _ in x < size / 2 ? left : right }, format: .legacy)
         return DocLayer(.image(ImageContent(assetID: id, pixelWidth: size, pixelHeight: size,
                                             transform: LayerTransform(x: Double(size) / 2, y: Double(size) / 2))), name: "Photo")
     }
@@ -63,7 +63,7 @@ struct SmartFilterTests {
 
     @Test func blurFadesALayerIntoTransparencyButNotAtTheCanvasEdge() throws {
         // a small layer inside the canvas: soft edges, nothing smeared across the canvas
-        let id = try package.addAsset(image: TestImages.cgImage(20, 20) { _, _ in (0, 0, 0) })
+        let id = try package.addAsset(image: TestImages.cgImage(20, 20) { _, _ in (0, 0, 0) }, format: .legacy)
         var sq = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 20, pixelHeight: 20, transform: LayerTransform(x: 50, y: 50))))
         sq.filters = [SmartFilter(.gaussianBlur, ["radius": 3])]
         let out = renderer.render(doc([sq], 100, 100), scale: 1)

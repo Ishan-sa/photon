@@ -267,8 +267,35 @@ public enum PaintRaster {
     /// strokes, which mix with what's there (8-bit premultiplied RGBA contexts; others draw as is).
     static func preservingAlpha(_ ctx: CGContext, in rect: CGRect, _ body: () -> Void) {
         let r = rect.integral.intersection(CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height))
-        guard !r.isEmpty, ctx.bitsPerComponent == 8, ctx.bitsPerPixel == 32,
-              let base = ctx.data?.assumingMemoryBound(to: UInt8.self) else { body(); return }
+        guard !r.isEmpty, let px = WorkingPixels(ctx) else { body(); return }
+        if !px.half { preservingAlpha8(ctx, in: r, body); return }
+        let x0 = Int(r.minX), x1 = Int(r.maxX), y0 = ctx.height - Int(r.maxY), y1 = ctx.height - Int(r.minY)
+        let n = x1 - x0
+        var alpha = [Double](repeating: 0, count: n * (y1 - y0))
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                let a = px.get(x, y, 3)
+                alpha[(y - y0) * n + x - x0] = a
+                for c in 0..<3 { px.set(x, y, c, a > 0 ? px.get(x, y, c) / a : 0) }
+                px.set(x, y, 3, 1)
+            }
+        }
+        body()
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                let a = alpha[(y - y0) * n + x - x0], na = px.get(x, y, 3)
+                for c in 0..<3 {
+                    let v = na > 0 ? px.get(x, y, c) / na : 0
+                    px.set(x, y, c, v * a)
+                }
+                px.set(x, y, 3, a)
+            }
+        }
+    }
+
+    /// `preservingAlpha` on an 8-bit raster, in integers (as it always was).
+    private static func preservingAlpha8(_ ctx: CGContext, in r: CGRect, _ body: () -> Void) {
+        guard let base = ctx.data?.assumingMemoryBound(to: UInt8.self) else { body(); return }
         let x0 = Int(r.minX), x1 = Int(r.maxX), y0 = ctx.height - Int(r.maxY), y1 = ctx.height - Int(r.minY)
         let row = ctx.bytesPerRow, n = x1 - x0
         var alpha = [UInt8](repeating: 0, count: n * (y1 - y0))
@@ -317,8 +344,8 @@ public enum PaintRaster {
     static func blendStroke(_ s: PaintStroke, mode: BlendMode, dab: CGImage, box: CGRect, in ctx: CGContext, full: CGRect,
                             mask: (Mask) -> CGImage?) {
         let bw = Int(box.width), bh = Int(box.height)
-        guard bw > 0, bh > 0, ctx.bitsPerComponent == 8, ctx.bitsPerPixel == 32, let dst = ctx.data,
-              let src = LayerRaster.rgbaContext(bw, bh), let sp = src.data else { return }
+        guard bw > 0, bh > 0, let dst = WorkingPixels(ctx),
+              let src = LayerRaster.rgbaContext(bw, bh, wide: dst.half) else { return }
         src.translateBy(x: -box.minX, y: -box.minY)
         if let clip = s.clip {
             guard let cm = mask(clip) else { return }
@@ -329,9 +356,8 @@ public enum PaintRaster {
         src.fill(box)
         // rows top first in memory: the box's top row is the context's row (height − box.maxY)
         let seed = UInt32(truncatingIfNeeded: s.stroke.points.first.map { Int($0.x * 65_521 + $0.y * 7_919) } ?? 0)
-        BlendMath.composite(sp.assumingMemoryBound(to: UInt8.self), w: bw, h: bh, srcRow: src.bytesPerRow,
-                            onto: dst.assumingMemoryBound(to: UInt8.self), dstRow: ctx.bytesPerRow,
-                            x0: Int(box.minX), y0: ctx.height - Int(box.maxY), mode: mode, seed: seed)
+        guard let sp = WorkingPixels(src) else { return }
+        BlendMath.composite(sp, w: bw, h: bh, onto: dst, x0: Int(box.minX), y0: ctx.height - Int(box.maxY), mode: mode, seed: seed)
     }
 
     // MARK: Gradients
@@ -349,7 +375,8 @@ public enum PaintRaster {
 
     static func cgGradient(_ s: [(t: CGFloat, c: RGB, a: CGFloat)]) -> CGGradient {
         let comps = s.flatMap { [CGFloat($0.c.r), CGFloat($0.c.g), CGFloat($0.c.b), $0.a] }
-        return CGGradient(colorSpace: LayerRaster.srgb, colorComponents: comps, locations: s.map(\.t), count: s.count)!
+        let wide = s.contains { DocumentPixels.space(for: $0.c) !== LayerRaster.srgb }
+        return CGGradient(colorSpace: wide ? DocumentPixels.extendedSRGB : LayerRaster.srgb, colorComponents: comps, locations: s.map(\.t), count: s.count)!
     }
 
     /// Colour and opacity at `t` (0…1) along sorted stops.

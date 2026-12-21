@@ -1,0 +1,214 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+import ImageIO
+
+// Pixel layers at the document's colour space and bit depth (Photoshop's Image ▸ Mode ▸
+// 8 Bits/Channel / 16 Bits/Channel). Every bitmap a pixel layer holds is written and read here.
+//
+// - Stored bitmaps (`PaintContent.bitmapAssetID`, stroke sources, merge/stamp results, pastes…)
+//   are PNGs in the document's profile at its depth: 8- or 16-bit integers, ICC-tagged. Reading
+//   one colour-matches from its own tag, so older 8-bit sRGB assets read exactly as before, and a
+//   document converted to another profile still reads bitmaps written in the old one.
+// - Working rasters (a paint layer's pixels with its strokes drawn on, brush buffers) hold the
+//   compositor's numbers: gamma-encoded sRGB, premultiplied. An 8-bit sRGB document keeps the
+//   8-bit sRGB rasters it always had; any other document (16 bits, or a wider profile) uses
+//   16-bit half-float extended-sRGB rasters, so colours outside sRGB (negative or above 1) and
+//   fine steps survive.
+
+/// How a document's pixel layers hold their pixels.
+public struct DocPixelFormat: Equatable, Hashable, Sendable {
+    public var space: DocColorSpace
+    /// 8 or 16.
+    public var bits: Int
+    public init(space: DocColorSpace, bits: Int) { self.space = space; self.bits = DocCanvas.validDepth(bits) }
+
+    /// 8-bit sRGB: how every document worked before bit depth existed.
+    public static let legacy = DocPixelFormat(space: .sRGB, bits: 8)
+    public var isLegacy: Bool { space == .sRGB && bits == 8 }
+    /// For `DocumentPackage.addAsset(image:format:)`: keep the image as it is (image layers'
+    /// embedded files, Remove fills: read colour-managed from their own tag, any depth).
+    public static let asGiven = legacy
+    /// Working rasters are half-float extended sRGB (not 8-bit sRGB).
+    public var wide: Bool { !isLegacy }
+}
+
+extension DocCanvas {
+    public var pixelFormat: DocPixelFormat { DocPixelFormat(space: colorSpace, bits: bitDepth) }
+    /// Photoshop's status bar Document Profile: "ProPhoto RGB (16bpc)".
+    public var profileStatusLabel: String { "\(colorSpace.profileName) (\(bitDepth)bpc)" }
+}
+
+public enum DocumentPixels {
+    static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    static let extendedSRGB = CGColorSpace(name: CGColorSpace.extendedSRGB)!
+
+    // MARK: Working rasters
+
+    /// A working raster: premultiplied RGBA holding the compositor's numbers. 8-bit sRGB for
+    /// `wide == false`, else 16-bit half floats in extended sRGB.
+    public static func workingContext(_ w: Int, _ h: Int, wide: Bool) -> CGContext? {
+        let w = max(1, w), h = max(1, h)
+        guard wide else {
+            return CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: srgb,
+                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        }
+        return CGContext(data: nil, width: w, height: h, bitsPerComponent: 16, bytesPerRow: 0, space: extendedSRGB,
+                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue
+                            | CGBitmapInfo.byteOrder16Little.rawValue)
+    }
+
+    public static func workingContext(_ w: Int, _ h: Int, _ f: DocPixelFormat) -> CGContext? {
+        workingContext(w, h, wide: f.wide)
+    }
+
+    /// True for a half-float working raster (or image) rather than an 8-bit one.
+    static func isHalfFloat(_ ctx: CGContext) -> Bool { ctx.bitsPerComponent == 16 && ctx.bitmapInfo.contains(.floatComponents) }
+
+    /// The colour space a colour's numbers (sRGB, maybe outside 0…1) are drawn in: plain sRGB when
+    /// they fit, so 8-bit documents draw exactly as before; extended sRGB when they don't.
+    public static func space(for c: RGB) -> CGColorSpace {
+        let fits = [c.r, c.g, c.b].allSatisfy { $0 >= 0 && $0 <= 1 }
+        return fits ? srgb : extendedSRGB
+    }
+
+    /// A colour given as numbers in `space` (gamma-encoded, 0…1, as Photoshop's Color Picker and
+    /// Info panel show them) as the compositor's numbers (gamma-encoded extended sRGB: outside
+    /// 0…1 when sRGB can't hold it). What layers keep in their `RGB`s.
+    public static func compositorColor(_ n: RGB, from space: DocColorSpace) -> RGB {
+        guard space != .sRGB else { return n }
+        guard let c = CGColor(colorSpace: space.cgSpace, components: [CGFloat(n.r), CGFloat(n.g), CGFloat(n.b), 1])?
+                .converted(to: extendedSRGB, intent: .relativeColorimetric, options: nil)?.components, c.count >= 3 else { return n }
+        return RGB(Double(c[0]), Double(c[1]), Double(c[2]))
+    }
+
+    /// The compositor's numbers as numbers in `space`, clipped to 0…1 (its gamut).
+    public static func documentNumbers(_ c: RGB, in space: DocColorSpace) -> RGB {
+        func clip(_ v: CGFloat) -> Double { min(max(Double(v), 0), 1) }
+        guard space != .sRGB else { return RGB(clip(CGFloat(c.r)), clip(CGFloat(c.g)), clip(CGFloat(c.b))) }
+        guard let x = CGColor(colorSpace: extendedSRGB, components: [CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), 1])?
+                .converted(to: space.cgSpace, intent: .relativeColorimetric, options: nil)?.components, x.count >= 3 else {
+            return RGB(clip(CGFloat(c.r)), clip(CGFloat(c.g)), clip(CGFloat(c.b)))
+        }
+        return RGB(clip(x[0]), clip(x[1]), clip(x[2]))
+    }
+
+    // MARK: Stored bitmaps
+
+    /// `image` as the document stores it: in `f`'s profile at its depth (premultiplied RGBA).
+    /// An 8-bit sRGB document keeps the image as it is (the old behaviour). Colours outside the
+    /// profile's gamut clip, as Photoshop's pixels do.
+    public static func storable(_ image: CGImage, _ f: DocPixelFormat) -> CGImage? {
+        if f.isLegacy { return image }
+        if image.bitsPerComponent == f.bits, !image.bitmapInfo.contains(.floatComponents),
+           let cs = image.colorSpace, DocColorSpace.matching(cs) == f.space, cs.name != CGColorSpace.extendedSRGB,
+           image.alphaInfo == .premultipliedLast || image.alphaInfo == .last {
+            return image
+        }
+        let w = image.width, h = image.height
+        let info = f.bits == 16 ? CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+                                : CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: f.bits, bytesPerRow: 0, space: f.space.cgSpace,
+                                  bitmapInfo: info) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()
+    }
+
+    /// A rendered image (Core Image's linear working space) as a stored bitmap in `f`.
+    public static func cgImage(_ image: CIImage, _ f: DocPixelFormat, context: CIContext = DocumentRenderer.context) -> CGImage? {
+        context.createCGImage(image, from: image.extent.integral, format: f.bits == 16 ? .RGBA16 : .RGBA8, colorSpace: f.space.cgSpace)
+    }
+
+    /// Reads a stored bitmap (any depth, keeping its own profile).
+    public static func read(_ url: URL) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
+    }
+
+    /// Draws a stored bitmap into a working raster (colour-matched from its own profile; into a
+    /// half-float raster, colours outside sRGB stay).
+    public static func draw(_ image: CGImage, into ctx: CGContext, in rect: CGRect) {
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: rect)
+    }
+
+    // MARK: Numbers
+
+    /// A working raster's (or working image's) pixels as premultiplied floats, rows top first.
+    public static func floats(_ ctx: CGContext) -> [Float] {
+        let w = ctx.width, h = ctx.height
+        var out = [Float](repeating: 0, count: w * h * 4)
+        guard let data = ctx.data else { return out }
+        let row = ctx.bytesPerRow
+        if isHalfFloat(ctx) {
+            for y in 0..<h {
+                let p = (data + y * row).assumingMemoryBound(to: Float16.self)
+                for i in 0..<(w * 4) { out[y * w * 4 + i] = Float(p[i]) }
+            }
+        } else {
+            for y in 0..<h {
+                let p = (data + y * row).assumingMemoryBound(to: UInt8.self)
+                for i in 0..<(w * 4) { out[y * w * 4 + i] = Float(p[i]) / 255 }
+            }
+        }
+        return out
+    }
+
+    /// Writes premultiplied floats (rows top first) into a working raster: an 8-bit one clips to
+    /// 0…alpha, a half-float one keeps them.
+    public static func store(_ px: [Float], into ctx: CGContext) {
+        let w = ctx.width, h = ctx.height
+        guard let data = ctx.data, px.count >= w * h * 4 else { return }
+        let row = ctx.bytesPerRow
+        if isHalfFloat(ctx) {
+            for y in 0..<h {
+                let p = (data + y * row).assumingMemoryBound(to: Float16.self)
+                for x in 0..<w {
+                    let s = (y * w + x) * 4
+                    let a = min(max(px[s + 3], 0), 1)
+                    p[x * 4 + 3] = Float16(a)
+                    for c in 0..<3 { p[x * 4 + c] = Float16(a > 0 ? px[s + c] : 0) }
+                }
+            }
+        } else {
+            for y in 0..<h {
+                let p = (data + y * row).assumingMemoryBound(to: UInt8.self)
+                for x in 0..<w {
+                    let s = (y * w + x) * 4
+                    let a = min(max(px[s + 3], 0), 1)
+                    p[x * 4 + 3] = UInt8((a * 255).rounded())
+                    for c in 0..<3 { p[x * 4 + c] = UInt8((min(max(px[s + c], 0), a) * 255).rounded()) }
+                }
+            }
+        }
+    }
+}
+
+/// Premultiplied RGBA access to a working raster, 8-bit or half-float, for the code that works
+/// pixel by pixel (Lock Transparent Pixels, software blend modes, Fade).
+struct WorkingPixels {
+    let base: UnsafeMutableRawPointer
+    let row: Int
+    let half: Bool
+    let width: Int
+    let height: Int
+
+    init?(_ ctx: CGContext) {
+        guard let d = ctx.data else { return nil }
+        let half = DocumentPixels.isHalfFloat(ctx)
+        guard half || (ctx.bitsPerComponent == 8 && ctx.bitsPerPixel == 32) else { return nil }
+        base = d; row = ctx.bytesPerRow; self.half = half; width = ctx.width; height = ctx.height
+    }
+
+    /// Channel `c` of the pixel at (x, y), rows top first, 0…1 (or beyond, half-float).
+    @inline(__always) func get(_ x: Int, _ y: Int, _ c: Int) -> Double {
+        if half { return Double((base + y * row).assumingMemoryBound(to: Float16.self)[x * 4 + c]) }
+        return Double((base + y * row).assumingMemoryBound(to: UInt8.self)[x * 4 + c]) / 255
+    }
+
+    /// Sets channel `c`; 8-bit rasters round and clip to 0…1.
+    @inline(__always) func set(_ x: Int, _ y: Int, _ c: Int, _ v: Double) {
+        if half { (base + y * row).assumingMemoryBound(to: Float16.self)[x * 4 + c] = Float16(v); return }
+        (base + y * row).assumingMemoryBound(to: UInt8.self)[x * 4 + c] = UInt8((min(max(v, 0), 1) * 255).rounded())
+    }
+}

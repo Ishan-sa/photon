@@ -139,6 +139,7 @@ struct PSMenus: Commands {
 
     var body: some Commands {
         CommandMenu("Image") {
+            ImageModeMenu(doc: doc)                                    // Image ▸ Mode (pixels agent)
             Menu("Adjustments") {
                 PSMenuItem(id: "image.levels")
                 PSMenuItem(id: "image.curves")

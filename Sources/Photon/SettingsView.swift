@@ -5,12 +5,13 @@ import UniformTypeIdentifiers
 
 /// Photon ▸ Settings: where Select Subject and the Remove / Generative Fill engines are set up.
 struct SettingsView: View {
-    enum Tab: String { case general, engines }
+    enum Tab: String { case general, externalEditing, engines }
     @State var tab: Tab = .general
 
     var body: some View {
         TabView(selection: $tab) {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag(Tab.general)
+            ExternalEditingSettings().tabItem { Label("External Editing", systemImage: "square.and.pencil") }.tag(Tab.externalEditing)
             EnginesSettings().tabItem { Label("AI & Remove", systemImage: "wand.and.rays") }.tag(Tab.engines)
         }
         .frame(width: 580, height: 720)
@@ -28,6 +29,31 @@ private struct GeneralSettings: View {
                     .onChange(of: separateJPEGs) { _, on in LibraryPreferences.separateJPEGs = on }
             } header: { Text("Import Options") } footer: {
                 Text("Off: a JPEG with the same name as a raw file is that photo's sidecar, shown as one photo (“DSC09305.ARW + JPG”) and copied with it. On: the JPEG is a photo of its own. Applies to folders opened and photos imported from now on.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// Lightroom Classic's Preferences ▸ External Editing ▸ Edit in Adobe Photoshop, for Photos ▸
+/// Edit in Compose (⌘E): the document's Color Space and Bit Depth.
+private struct ExternalEditingSettings: View {
+    @State private var editing = ComposeEditing.current
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Color Space", selection: Binding(get: { editing.colorSpace ?? .proPhotoRGB },
+                                                         set: { editing.colorSpace = $0; ComposeEditing.current = editing })) {
+                    ForEach(ComposeEditing.spaces, id: \.self) { Text($0.profileName).tag($0) }
+                }
+                Picker("Bit Depth", selection: Binding(get: { editing.bitDepth }, set: { editing.bitDepth = $0; ComposeEditing.current = editing })) {
+                    Text("16 bits/component").tag(16)
+                    Text("8 bits/component").tag(8)
+                }
+            } header: { Text("Edit in Compose") } footer: {
+                Text("The document Photos ▸ Edit in Compose makes: the photo, developed with its edits, in this profile at this depth. ProPhoto RGB at 16 bits keeps every colour the camera caught; 8 bits/component documents are smaller. Lightroom's defaults are ProPhoto RGB and 16 bits/component.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

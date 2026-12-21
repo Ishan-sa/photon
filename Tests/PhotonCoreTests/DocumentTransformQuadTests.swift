@@ -187,7 +187,7 @@ struct DocumentTransformQuadTests {
 
     @Test func aDistortedImageFillsItsQuadAndNothingElse() throws {
         let (pkg, r) = try renderSetup()
-        let id = try pkg.addAsset(image: TestImages.cgImage(200, 100) { _, _ in (255, 0, 0) })
+        let id = try pkg.addAsset(image: TestImages.cgImage(200, 100) { _, _ in (255, 0, 0) }, format: .legacy)
         let t = try #require(LayerTransform(x: 200, y: 140).settingCorners(trapezoid, content: size))
         let doc = PhotonDocument(canvas: DocCanvas(width: 400, height: 300),
                                  layers: [DocLayer(.image(ImageContent(assetID: id, pixelWidth: 200, pixelHeight: 100, transform: t)))])
@@ -207,7 +207,7 @@ struct DocumentTransformQuadTests {
 
     @Test func aLinkedMaskFollowsTheDistortion() throws {
         let (pkg, r) = try renderSetup()
-        let id = try pkg.addAsset(image: TestImages.cgImage(200, 100) { _, _ in (0, 0, 255) })
+        let id = try pkg.addAsset(image: TestImages.cgImage(200, 100) { _, _ in (0, 0, 255) }, format: .legacy)
         let t = try #require(LayerTransform(x: 200, y: 140).settingCorners(trapezoid, content: size))
         var l = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 200, pixelHeight: 100, transform: t)))
         // hide the content's left half

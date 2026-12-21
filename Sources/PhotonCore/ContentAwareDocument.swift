@@ -39,10 +39,10 @@ public enum ContentAwareDocument {
     static func bitmapLayer(_ img: CIImage, name: String, in d: PhotonDocument, renderer: DocumentRenderer) throws -> DocLayer {
         // over a clear canvas, so the bitmap is canvas-sized whatever the result's own extent
         let full = img.composited(over: CIImage(color: .clear).cropped(to: canvasRect(d))).cropped(to: canvasRect(d))
-        guard let cg = renderer.cgImage(full, colorSpace: d.canvas.colorSpace) else {
+        guard let cg = renderer.cgImage(full, format: d.canvas.pixelFormat) else {
             throw DocumentError.unreadable(renderer.package.directory, "couldn't render the content-aware result")
         }
-        let asset = try renderer.package.addAsset(image: cg)
+        let asset = try renderer.package.addAsset(image: cg, format: d.canvas.pixelFormat)
         return DocumentLayerOps.bitmapLayer(asset: asset, name: d.uniqueName(name), canvas: d.canvas)
     }
 
@@ -87,7 +87,7 @@ public enum ContentAwareDocument {
     public static func addRetouchPatch(_ patch: ContentAwarePatch, engine: String, active: UUID?, in d: inout PhotonDocument,
                                        package: DocumentPackage, layerName: String = "Retouch") throws -> UUID {
         let W = Double(d.canvas.width), H = Double(d.canvas.height)
-        let file = try package.addAsset(image: patch.image)
+        let file = try package.addAsset(image: patch.image, format: d.canvas.pixelFormat)
         let fill = FillPatch(file: file, x: patch.box.minX / W, y: patch.box.minY / H, w: patch.box.width / W, h: patch.box.height / H, engine: engine)
         if let a = active, let l = d.layer(a), case .adjustment(.retouch) = l.content {
             d.update(a) { x in

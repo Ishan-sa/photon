@@ -162,7 +162,7 @@ struct DocumentMaskTests {
         inv.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .raster(id: id))]))
         // a Remove fill in the top right
         let red = TestImages.cgImage(10, 10) { _, _ in (255, 0, 0) }
-        let file = try pkg.addAsset(image: red)
+        let file = try pkg.addAsset(image: red, format: .legacy)
         let retouch = DocLayer(.adjustment(.retouch(Retouch(strokes: [], fills: [FillPatch(file: file, x: 0.5, y: 0, w: 0.5, h: 0.5, engine: "test")]))))
         let doc = PhotonDocument(canvas: canvas, layers: [DocLayer(.fill(FillContent(.solid(RGB(0, 0, 0))))), inv, retouch])
         let r = DocumentRenderer(package: pkg)

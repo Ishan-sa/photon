@@ -8,8 +8,8 @@ import Foundation
 extension DocumentFactory {
     /// A new document that is one artboard (File ▸ New with Artboards on).
     public static func blankArtboard(width: Int, height: Int, ppi: Double = 72, background: DocumentBackground = .white,
-                                     color: RGB = RGB(1, 1, 1), colorSpace: DocColorSpace = .sRGB) -> PhotonDocument {
-        let canvas = DocCanvas(width: width, height: height, ppi: ppi, colorSpace: colorSpace)
+                                     color: RGB = RGB(1, 1, 1), colorSpace: DocColorSpace = .sRGB, bitDepth: Int = 8) -> PhotonDocument {
+        let canvas = DocCanvas(width: width, height: height, ppi: ppi, colorSpace: colorSpace, bitDepth: bitDepth)
         var doc = PhotonDocument(canvas: canvas)
         let kind: ArtboardBackgroundKind = switch background {
         case .white: .white

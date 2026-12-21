@@ -18,7 +18,7 @@ struct LiquifyTests {
     }
 
     func split(size: Int = 200) throws -> DocLayer {
-        let id = try package.addAsset(image: TestImages.cgImage(size, size) { x, _ in x < size / 2 ? (0, 0, 0) : (255, 255, 255) })
+        let id = try package.addAsset(image: TestImages.cgImage(size, size) { x, _ in x < size / 2 ? (0, 0, 0) : (255, 255, 255) }, format: .legacy)
         return DocLayer(.image(ImageContent(assetID: id, pixelWidth: size, pixelHeight: size,
                                             transform: LayerTransform(x: Double(size) / 2, y: Double(size) / 2))), name: "Photo")
     }
@@ -196,7 +196,7 @@ struct LiquifyTests {
 
     @Test func meshFollowsTheLayer() throws {
         // a 100×100 layer at the canvas centre: the mesh spans its bounds, not the canvas
-        let id = try package.addAsset(image: TestImages.cgImage(100, 100) { x, _ in x < 50 ? (0, 0, 0) : (255, 255, 255) })
+        let id = try package.addAsset(image: TestImages.cgImage(100, 100) { x, _ in x < 50 ? (0, 0, 0) : (255, 255, 255) }, format: .legacy)
         var l = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 100, pixelHeight: 100, transform: LayerTransform(x: 100, y: 100))))
         let d0 = doc([l])
         #expect(LiquifyRender.meshRect(of: l, in: d0) == CGRect(x: 50, y: 50, width: 100, height: 100))

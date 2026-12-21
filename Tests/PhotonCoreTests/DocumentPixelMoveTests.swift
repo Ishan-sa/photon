@@ -19,7 +19,7 @@ struct DocumentPixelMoveTests {
     func sample(background: Bool = false) throws -> (PhotonDocument, UUID) {
         let asset = try package.addAsset(image: TestImages.cgImage(100, 60) { x, y in
             (10..<30).contains(x) && (10..<30).contains(y) ? (255, 0, 0) : background ? (0, 0, 255) : (0, 0, 0)
-        }.copyMaskingTransparency(keep: background))
+        }.copyMaskingTransparency(keep: background), format: .legacy)
         let canvas = DocCanvas(width: 100, height: 60)
         var l = DocumentLayerOps.bitmapLayer(asset: asset, name: "Pixels", canvas: canvas)
         l.isBackground = background

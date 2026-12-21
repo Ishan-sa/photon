@@ -21,7 +21,7 @@ struct AdvancedBlendingTests {
     }
 
     func square(_ rgb: (UInt8, UInt8, UInt8), size: Int = 10, at c: Double = 20, name: String = "Square") throws -> DocLayer {
-        let id = try package.addAsset(image: TestImages.cgImage(size, size) { _, _ in rgb })
+        let id = try package.addAsset(image: TestImages.cgImage(size, size) { _, _ in rgb }, format: .legacy)
         return DocLayer(.image(ImageContent(assetID: id, pixelWidth: size, pixelHeight: size, transform: LayerTransform(x: c, y: c))), name: name)
     }
 

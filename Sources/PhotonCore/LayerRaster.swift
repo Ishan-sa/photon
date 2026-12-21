@@ -12,9 +12,9 @@ enum LayerRaster {
     static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
     static let gray = CGColorSpaceCreateDeviceGray()
 
-    static func rgbaContext(_ w: Int, _ h: Int) -> CGContext? {
-        CGContext(data: nil, width: max(1, w), height: max(1, h), bitsPerComponent: 8, bytesPerRow: 0, space: srgb,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    /// A working raster (DocumentPixels.swift): 8-bit sRGB, or half-float extended sRGB when `wide`.
+    static func rgbaContext(_ w: Int, _ h: Int, wide: Bool = false) -> CGContext? {
+        DocumentPixels.workingContext(w, h, wide: wide)
     }
 
     static func grayContext(_ w: Int, _ h: Int) -> CGContext? {
@@ -25,8 +25,9 @@ enum LayerRaster {
         return c
     }
 
+    /// A colour's numbers (gamma-encoded sRGB; outside 0…1 for colours sRGB can't hold) as a CGColor.
     static func color(_ c: RGB, alpha: Double = 1) -> CGColor {
-        CGColor(colorSpace: srgb, components: [CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), CGFloat(alpha)])!
+        CGColor(colorSpace: DocumentPixels.space(for: c), components: [CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), CGFloat(alpha)])!
     }
 
     /// The compositor's view of a drawn bitmap: its numbers, untouched.
@@ -54,15 +55,15 @@ enum LayerRaster {
     /// (fill areas, stroke clips, gradient areas) as grey at `w`×`h`.
     /// Pattern fills read their tiles from `assets` (the document's embedded copies) or the library.
     /// History Brush strokes read their source rasters with `source` (default: from `assets`).
-    static func paint(_ p: PaintContent, w: Int, h: Int, bitmap: CGImage?, assets: URL? = nil,
+    static func paint(_ p: PaintContent, w: Int, h: Int, wide: Bool = false, bitmap: CGImage?, assets: URL? = nil,
                       source: ((String) -> CGImage?)? = nil, fillMask: (Mask) -> CGImage?) -> CIImage {
-        guard let ctx = rgbaContext(w, h) else { return CIImage.empty() }
+        guard let ctx = rgbaContext(w, h, wide: wide) else { return CIImage.empty() }
         let full = CGRect(x: 0, y: 0, width: w, height: h)
-        if let bitmap { ctx.interpolationQuality = .high; ctx.draw(bitmap, in: full) }
+        if let bitmap { DocumentPixels.draw(bitmap, into: ctx, in: full) }
         var masks: [Mask: CGImage] = [:]
         let load = source ?? { id in
-            guard let assets, let src = CGImageSourceCreateWithURL(assets.appendingPathComponent(id) as CFURL, nil) else { return nil }
-            return CGImageSourceCreateImageAtIndex(src, 0, nil)
+            guard let assets else { return nil }
+            return DocumentPixels.read(assets.appendingPathComponent(id))
         }
         PaintRaster.draw(p.items, in: ctx, w: w, h: h, pattern: { PatternTiles.tile($0, assets: assets) },
                          patternScale: CGFloat(w) / CGFloat(max(p.width, 1)), source: load) { m in
@@ -84,9 +85,9 @@ enum LayerRaster {
     /// The text drawn at `r` raster px per content px over `rect` (content px, top-left origin):
     /// the box plus room for glyphs that overhang it. Drawn as vectors at that scale, so it stays
     /// sharp however far the layer is scaled up.
-    static func text(_ t: TextContent, ppi: Double, rect: CGRect, r: CGFloat) -> CIImage {
+    static func text(_ t: TextContent, ppi: Double, rect: CGRect, r: CGFloat, wide: Bool = false) -> CIImage {
         let w = Int((rect.width * r).rounded(.up)), h = Int((rect.height * r).rounded(.up))
-        guard let ctx = rgbaContext(w, h) else { return CIImage.empty() }
+        guard let ctx = rgbaContext(w, h, wide: wide) else { return CIImage.empty() }
         ctx.scaleBy(x: r, y: r)
         ctx.translateBy(x: -rect.minX, y: 0)
         TypeLayout.cached(t, ppi: ppi).draw(in: ctx, flipHeight: rect.maxY)
@@ -133,13 +134,13 @@ enum LayerRaster {
     /// Strokes follow the outline of the combined shape: with several components (or path
     /// operations) each component's stroke is kept only near the combined edge, so overlapping
     /// and subtracted parts don't leave lines inside or outside the shape.
-    static func shape(_ s: ShapeContent, rect: CGRect, r: CGFloat) -> (fill: CGImage?, stroke: CIImage?, w: Int, h: Int) {
+    static func shape(_ s: ShapeContent, rect: CGRect, r: CGFloat, wide: Bool = false) -> (fill: CGImage?, stroke: CIImage?, w: Int, h: Int) {
         let w = max(1, Int((rect.width * r).rounded(.up))), h = max(1, Int((rect.height * r).rounded(.up)))
         let t = CGAffineTransform(translationX: -rect.minX, y: -rect.minY).concatenating(CGAffineTransform(scaleX: r, y: r))
         let area = pathMask(PathEditing.closedForFill(s.path), w: w, h: h, transform: t)
         let fill = s.fill == nil ? nil : area
         var stroke: CIImage?
-        if let st = s.stroke, st.width > 0, let ctx = rgbaContext(w, h) {
+        if let st = s.stroke, st.width > 0, let ctx = rgbaContext(w, h, wide: wide) {
             let toPx = t.concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: CGFloat(h)))
             let path = s.path.applying(toPx).cgPath
             let lw = CGFloat(st.width) * r
