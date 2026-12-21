@@ -287,7 +287,8 @@ final class LibraryModel {
         // a folder: its name (without going over its photos, which this is asked on every photo switch)
         if sessionName == nil, openedPhotos == nil { return folder?.lastPathComponent ?? "Photon" }
         let one = photoCount == 1 ? items.first { !$0.isVirtualCopy }?.master.lastPathComponent : nil
-        if let n = sessionName { return "\(n) · " + (one ?? "\(photoCount) photos") }
+        // a collection counts its virtual copies too (one can hold only copies)
+        if let n = sessionName { return "\(n) · " + (collections.active != nil ? "\(items.count) photo\(items.count == 1 ? "" : "s")" : one ?? "\(photoCount) photos") }
         if openedPhotos != nil { return one ?? "\(photoCount) photos" }
         return folder?.lastPathComponent ?? "Photon"
     }

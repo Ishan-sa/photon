@@ -48,6 +48,8 @@ final class LibraryCatalog {
     @ObservationIgnored private var xmpToken = 0
 
     func metadata(_ id: URL) -> LibraryMetadata { own[id] ?? xmp[id] ?? LibraryMetadata() }
+    /// What's been read or saved for the photo (nil: nothing yet, or its XMP is still being read).
+    func knownMetadata(_ id: URL) -> LibraryMetadata? { own[id] ?? xmp[id] }
 
     /// True when the filter is on and has something to filter by.
     var isFiltering: Bool { filtersEnabled && filter.hasCriteria }

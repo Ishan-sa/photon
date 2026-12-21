@@ -121,9 +121,15 @@ final class LibraryCollections {
             }
             let list = found, kept = facts
             await MainActor.run {
+                let t0 = CACurrentMediaTime()
                 self.active = id
                 model.openCollection(list, name: c.name, id: id)
+                let t1 = CACurrentMediaTime()
                 self.applyLiveFilter(model, facts: kept)
+                _ = model.visibleItems
+                if ProcessInfo.processInfo.environment["PHOTON_COLLECTION_TIMING"] != nil {
+                    print(String(format: "collections timing: open %.1f ms, live filter + shown %.1f ms", (t1 - t0) * 1000, (CACurrentMediaTime() - t1) * 1000))
+                }
                 self.evaluations += 1
             }
         }
@@ -155,7 +161,8 @@ final class LibraryCollections {
     /// Each open photo's metadata as the app shows it, by key (what the rules see for them).
     func liveMetadata(_ model: LibraryModel) -> [String: LibraryMetadata] {
         var out: [String: LibraryMetadata] = [:]
-        for it in model.items { out[CollectionLibrary.key(it.id)] = model.catalog.metadata(it.id) }
+        // only what the app has read (its XMP may still be on the way): the rest as read from disk
+        for it in model.items { if let m = model.catalog.knownMetadata(it.id) { out[CollectionLibrary.key(it.id)] = m } }
         return out
     }
 

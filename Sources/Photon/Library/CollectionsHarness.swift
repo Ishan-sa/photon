@@ -16,6 +16,7 @@ import PhotonCore
 ///   --lr-col-sort name|kind  --lr-col-filter text  --lr-col-collapse SetName
 ///   --lr-col-import file.lrsmcol                Import Smart Collection Settings…
 ///   --lr-col-dialog collection|smart|set|edit:Name|rename:Name|saveQuick   open a dialog (its snapshot: out.sheet.png)
+///   --lr-col-select a.jpg,b.jpg  --lr-col-rate n  --lr-col-move a.jpg>b.jpg   in what's shown (after the flags above)
 ///   --lr-col-dump                               print the panel's rows, counts, the target, what's shown
 ///   --lr-col-perf                               the main thread's longest stall while counting and showing every smart collection
 enum CollectionsHarness {
@@ -72,7 +73,7 @@ enum CollectionsHarness {
                 c.show(col.id, model: m)
                 await waitShown(before)
                 print(String(format: "collections: showing “%@”: %d photos (%@) in %.0f ms, longest main-thread stall %.0f ms", col.name, m.items.count,
-                             m.items.prefix(12).map(\.id.lastPathComponent).joined(separator: ","), (CACurrentMediaTime() - t0) * 1000 - 300, StallWatch.shared.snapshot().maxStall))
+                             m.visibleItems.prefix(12).map(\.id.lastPathComponent).joined(separator: ","), (CACurrentMediaTime() - t0) * 1000 - 300, StallWatch.shared.snapshot().maxStall))
             case "--lr-col-all":
                 c.leave(model: m)
                 try? await Task.sleep(for: .milliseconds(400))
@@ -89,6 +90,18 @@ enum CollectionsHarness {
             case "--lr-col-duplicate": if let col = find(v) { c.duplicate(col.id, model: m) }
             case "--lr-col-delete": if let col = find(v) { c.delete(col.id, model: m) }
             case "--lr-col-remove": _ = c.removeSelectedFromActive(model: m)
+            case "--lr-col-select":
+                let ids = v.split(separator: ",").compactMap { n in m.items.first { $0.id.lastPathComponent == n }?.id }
+                if let first = ids.first { m.select(first); m.selection = Set(ids) }
+            case "--lr-col-rate":
+                if let n = Int(v) { m.applyLibrary(.rating(n)) }
+                try? await Task.sleep(for: .milliseconds(300))
+                print("collections: after rating \(v): showing \(m.visibleItems.map(\.id.lastPathComponent)), current \(m.currentID?.lastPathComponent ?? "-")")
+            case "--lr-col-move":
+                let p = v.split(separator: ">", omittingEmptySubsequences: false).map(String.init)
+                func id(_ n: String) -> URL? { m.items.first { $0.id.lastPathComponent == n }?.id }
+                if p.count == 2, let from = id(p[0]) { m.moveInUserOrder(from, before: id(p[1])) }
+                print("collections: order \(m.visibleItems.map(\.id.lastPathComponent)) sort \(m.librarySort.criterion.rawValue) key \(m.sortKey ?? "-")")
             case "--lr-col-sort": c.setSortByKind(v == "kind", model: m)
             case "--lr-col-filter": c.filter = v
             case "--lr-col-collapse": if let col = find(v) { c.collapsedSets.insert(col.id) }
@@ -167,7 +180,12 @@ enum CollectionsHarness {
             print(String(format: "collections perf: show “%@”: %d photos in %.0f ms; longest main-thread stall %.0f ms",
                          col.name, m.items.count, ready, StallWatch.shared.snapshot().maxStall))
         }
+        // for comparison: All Photographs, the folder opened again (what any change of source costs)
+        StallWatch.shared.reset()
+        let t = CACurrentMediaTime()
         c.leave(model: m)
         try? await Task.sleep(for: .milliseconds(500))
+        print(String(format: "collections perf: back to All Photographs (%d photos) %.0f ms; longest main-thread stall %.0f ms",
+                     m.items.count, (CACurrentMediaTime() - t) * 1000 - 500, StallWatch.shared.snapshot().maxStall))
     }
 }
