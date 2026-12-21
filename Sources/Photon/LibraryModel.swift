@@ -378,7 +378,7 @@ final class LibraryModel {
         sessionName = nil
         folder = url
         items = found
-        settingsByURL = [:]
+        settingsByURL = settingsByURL.filter { dirty.contains($0.key) }     // edits that couldn't be saved yet are kept, and tried again
         history = [:]
         snapshotsByID = [:]
         beforeByID = [:]
@@ -1002,6 +1002,11 @@ final class LibraryModel {
     }
 
     var hasUnsavedEdits: Bool { !dirty.isEmpty }
+
+    /// Photos whose files are gone (in the Trash): nothing of theirs is written again.
+    func forgetEdits(of ids: [URL]) {
+        for id in ids { dirty.remove(id); settingsByURL[id] = nil; sidecars.forget(id) }
+    }
 
     // MARK: Snapshots and virtual copies (storage; the commands are in LibraryModel+Versions)
 
