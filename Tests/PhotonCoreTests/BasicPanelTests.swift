@@ -7,8 +7,7 @@ import Foundation
 
 /// A Sony ARW to test RAW white balance on. Set PHOTON_TEST_RAW to use another file; the RAW
 /// tests are skipped when there is none.
-private let rawPath = ProcessInfo.processInfo.environment["PHOTON_TEST_RAW"]
-    ?? "/private/tmp/claude-501/s/506435057657/scratchpad/ptest/DSC03866.ARW"
+private let rawPath = ProcessInfo.processInfo.environment["PHOTON_TEST_RAW"] ?? ""
 private let haveRAW = FileManager.default.fileExists(atPath: rawPath)
 
 private let linear = CGColorSpace(name: CGColorSpace.linearSRGB)!

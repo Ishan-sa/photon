@@ -11,6 +11,6 @@ Spec: `docs/superpowers/specs/2026-12-16-photoshop-documents-design.md` (read it
 - Stubs with fixed names live in the owner files below; implement them, keep the names/signatures (you may add parameters with defaults and add more API).
 - Non-destructive recipes, Photoshop behaviour and Photoshop shortcuts. Speed matters: a document should feel as live as Lightroom mode.
 - `swift build` and `swift test` must pass before you finish. Add tests for core logic.
-- Screenshots: the harness is `.build/debug/Photon --harness --open <folder> --mode photoshop … --snapshot out.png --quit`, ALWAYS with env `PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950`. Never take over the screen or click in the user's other apps; never run the app without that env var. Use a scratch folder of copies for photos (e.g. copy from `~/Desktop/ishaninit/pictures/*.jpg`); never write into original photo folders.
+- Screenshots: the harness is `.build/debug/Photon --harness --open <folder> --mode photoshop … --snapshot out.png --quit`, ALWAYS with env `PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950`. Never take over the screen or click in the user's other apps; never run the app without that env var. Use a scratch folder of copies for photos (copies of your own test photos); never write into original photo folders.
 - Your harness flags go in your own `extension PSHarness` (see PSHarness.swift's list).
 - Finish with a short report: what works, what you verified (and how), what is left or shaky, files you touched outside your ownership.

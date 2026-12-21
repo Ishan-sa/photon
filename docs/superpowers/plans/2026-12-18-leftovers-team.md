@@ -26,8 +26,8 @@ Photos (Lightroom Classic's, internally `.lightroom`/LR*). Each agent owns one t
   was checked "on the LG". Add harness flags for your features (see existing `PSHarness` extensions,
   `--ps-shortcut-suite`, `LayersHarness.swift`, `Debug.run`) and check them that way; `--snapshot out.png` works
   while hidden.
-- **Data:** photos only as copies in a scratch dir (e.g. `sips` copies of `~/Desktop/ishaninit/pictures/*.jpg`);
-  never write into original photo folders (the T7 drive, ptest originals). No downloads; no real API keys; tests
+- **Data:** photos only as copies in a scratch dir (e.g. `sips` copies of test photos);
+  never write into original photo folders (external drives, camera card copies). No downloads; no real API keys; tests
   never touch the Keychain service `com.ishansachdeva.photon.api-keys`. Never copy Adobe assets (cursors, .lcp).
 - **Report** at the end: branch, commits, each item done / partly done / skipped (and why), CLI/MCP additions,
   test and harness results, anything Ishan should look at in real use.
