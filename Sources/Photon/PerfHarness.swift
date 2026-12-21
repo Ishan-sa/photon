@@ -308,9 +308,18 @@ import QuartzCore
     static func editDuringLoad(_ model: LibraryModel) async {
         let before = model.currentID
         let beforeExposure = model.edit.light.exposure
-        model.step(1)
+        // two on with --perf-loading-snapshot: past the photo decoded ahead, so it shows loading
+        model.step(CommandLine.arguments.contains("--perf-loading-snapshot") ? 2 : 1)
         guard let id = model.currentID, id != before else { print("perf: edit-during-load no next photo"); return }
         let loadingAtEdit = model.source == nil
+        // --perf-loading-snapshot out.png: the photo area while it loads (the embedded preview, "Loading…")
+        let a = CommandLine.arguments
+        if let out = a.firstIndex(of: "--perf-loading-snapshot").flatMap({ $0 + 1 < a.count ? a[$0 + 1] : nil }) {
+            for _ in 0..<100 where model.loadingPreview == nil && model.source == nil { try? await Task.sleep(for: .milliseconds(2)) }
+            flush()
+            Debug.snapshot(model, to: URL(fileURLWithPath: out))
+            print("perf: loading snapshot", out, "showing the embedded preview:", model.source == nil && model.loadingPreview != nil)
+        }
         let start = model.edit.light.exposure
         var e = model.edit
         e.light.exposure = start + 0.7
