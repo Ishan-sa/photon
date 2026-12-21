@@ -289,4 +289,66 @@ struct ComposeAuditTests {
         let a = px(DocumentOps.revealAll(d)), b = px(DocumentOps.revealAll(back))
         #expect(ZooPixels.worst(a, b) < 4, "\(ZooPixels.worst(a, b))")
     }
+
+    /// A white frozen mask stays white up to the canvas's edges after the canvas changes, whatever
+    /// is above it. (Its outermost pixels faded to 60% once another layer was drawn over it.)
+    @Test func movedFrozenMasksReachTheEdges() throws {
+        let zoo = try ComposeZoo(.legacy)
+        let id = try zoo.package.freezeMask(CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 36, height: 24)))
+        var fill = DocLayer(.fill(FillContent(.solid(.white))), name: "Fill")
+        fill.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .raster(id: id))]))
+        var above = try zoo.pixels()
+        above.content.transform?.rotation = 10
+        above.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .luminance(lo: 0.3, hi: 0.8, feather: 0.1))]))
+        let d = PhotonDocument(canvas: zoo.canvas, layers: [fill, above])
+        let changes: [(String, PhotonDocument)] = [
+            ("crop", DocumentOps.crop(d, to: CGRect(x: 5, y: 11, width: 41, height: 7))),
+            ("crop to 3 rows", DocumentOps.crop(d, to: CGRect(x: 0, y: 23, width: 72, height: 3))),
+            ("crop to the corner", DocumentOps.crop(d, to: CGRect(x: 0, y: 0, width: 31, height: 23))),
+            ("crop, then turn", DocumentOps.rotateCanvas(DocumentOps.crop(d, to: CGRect(x: 5, y: 11, width: 41, height: 7)), quarterTurns: 1)),
+        ]
+        for (name, c) in changes {
+            let a = ZooPixels.shown(c, DocumentRenderer(package: zoo.package))
+            let least = stride(from: 3, to: a.count, by: 4).map { a[$0] }.min() ?? 0
+            #expect(least > 0.99, "\(name): \(least)")
+        }
+    }
+
+    /// Artboards stay at the top level: they can't be grouped, or dropped into a group.
+    @Test func artboardsNeverNest() throws {
+        let zoo = try ComposeZoo(.legacy)
+        var d = PhotonDocument(canvas: zoo.canvas, layers: [try zoo.pixels(), try zoo.pixels(name: "Two")])
+        let ab = ArtboardOps.add(CGRect(x: 0, y: 0, width: 40, height: 30), to: &d)
+        let two = d.layers[1].id
+        let group = try #require(DocumentLayerOps.group([d.layers[0].id], in: &d))
+        var g = d
+        #expect(DocumentLayerOps.group([ab], in: &g) == nil && g == d)
+        #expect(DocumentLayerOps.group([ab, two], in: &g) != nil)
+        #expect(g.artboards.map(\.id) == [ab] && g.allLayers.filter(\.isArtboard).count == 1)
+        var m = d
+        #expect(!DocumentLayerOps.move([ab], into: group, at: 0, in: &m) && m == d)
+        #expect(DocumentLayerOps.duplicate([ab], into: group, at: 0, in: &m).isEmpty && m == d)
+        // other layers still go into an artboard, and an artboard still moves among the top layers
+        #expect(DocumentLayerOps.move([two], into: ab, at: 0, in: &m))
+        #expect(DocumentLayerOps.move([ab], into: nil, at: 0, in: &m) && m.layers[0].id == ab)
+    }
+
+    /// An enlarged layer shows nothing outside itself, with inner effects or as two masked copies.
+    /// (Its edge colour ran across the whole canvas.)
+    @Test(arguments: ["two masked", "innerShadow", "innerGlow", "satin", "masked innerShadow"])
+    func enlargedLayersEndAtTheirEdge(_ how: String) throws {
+        let zoo = try ComposeZoo(.legacy)
+        for (sx, sy, turn) in [(1.5, 1.5, 0.0), (0.5, 1.5, 90), (2, 1, 0)] {
+            var l = try zoo.pixels(20, 16)
+            l.content.transform = LayerTransform(x: 36, y: 24, scaleX: sx, scaleY: sy, rotation: turn)
+            if how.contains("masked") { l.mask = LayerMask(Mask(base: 0.6), linked: false) }
+            if let k = LayerStyleKind(rawValue: String(how.split(separator: " ").last!)) { l.styles = [k.defaultStyle] }
+            var d = PhotonDocument(canvas: zoo.canvas, layers: [l])
+            if how.hasPrefix("two") { d.layers.append(DocumentLayerOps.freshCopy(l)) }
+            let box = try #require(d.bounds(of: l)).insetBy(dx: -2, dy: -2)
+            let a = ZooPixels.shown(d, DocumentRenderer(package: zoo.package)), w = d.canvas.width
+            let stray = (0..<a.count / 4).filter { a[$0 * 4 + 3] > 0.004 && !box.contains(CGPoint(x: $0 % w, y: $0 / w)) }
+            #expect(stray.isEmpty, "\(sx) × \(sy): \(stray.count) pixels outside the layer")
+        }
+    }
 }

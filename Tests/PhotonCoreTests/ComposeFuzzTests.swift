@@ -143,14 +143,6 @@ struct ComposeFuzzTests {
         return nil
     }
 
-    /// The worst difference, unless it is a pixel or two landing on the other side of a jump
-    /// (Posterize, Threshold, Hard Mix…), where rounding in the cache decides.
-    static func apart(_ a: [Float], _ b: [Float]) -> Double {
-        guard a.count == b.count else { return .infinity }
-        let off = stride(from: 0, to: a.count, by: 4).filter { i in (0..<4).contains { abs(a[i + $0] - b[i + $0]) > 0.006 } }.count
-        return off <= max(2, a.count / 4 / 300) ? 0 : ZooPixels.worst(a, b)
-    }
-
     /// Runs `seed`'s sequence (steps in `skip` left out); what went wrong, and the steps run.
     static func run(_ seed: UInt64, count: Int, skip: Set<Int> = []) throws -> (failure: String, at: Int, names: [String])? {
         var k = Dice(seed)
@@ -178,16 +170,16 @@ struct ComposeFuzzTests {
             if after.canvas.width * after.canvas.height > 1_000_000 { return nil }
             let now = shown(after, shared)
             if now.contains(where: { !$0.isFinite }) { return fail("pixels that aren't numbers", i) }
-            let w = apart(now, shown(after, DocumentRenderer(package: zoo.package)))
+            let w = ZooPixels.worst(now, shown(after, DocumentRenderer(package: zoo.package)))
             if w > 1.5 { return fail("shows \(w) from what a new window shows", i) }
-            let u = apart(shown(d, shared), picture)
+            let u = ZooPixels.worst(shown(d, shared), picture)
             if u > 1.5 { return fail("undo is \(u) off", i) }
             d = after; picture = now
         }
         let url = zoo.package.directory.deletingLastPathComponent().appendingPathComponent("Fuzz.photon")
         _ = try zoo.package.saveAs(to: url, d)
         let saved = DocumentPackage(directory: url)
-        let s = apart(picture, shown(try saved.read(), DocumentRenderer(package: saved)))
+        let s = ZooPixels.worst(picture, shown(try saved.read(), DocumentRenderer(package: saved)))
         if s > 1.5 { return fail("saved and reopened: \(s) off", count) }
         do {
             let (data, _) = try PSDExport.data(d, renderer: shared)

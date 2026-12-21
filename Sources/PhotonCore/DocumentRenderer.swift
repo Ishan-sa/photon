@@ -575,7 +575,7 @@ final class DocumentRenderPass {
         let vm = vectorMask(l, content: c, force: false)
         let shapeMask = Self.product(adv.layerMaskHidesEffects ? nil : lm, adv.vectorMaskHidesEffects ? nil : vm)
         let hideMask = Self.product(adv.layerMaskHidesEffects ? lm : nil, adv.vectorMaskHidesEffects ? vm : nil)
-        let shaped = DocKernels.scale(c.placed, by: shapeMask)
+        let shaped = DocKernels.scale(c.space != nil && (shapeMask != nil || hideMask != nil || l.hasActiveStyles) ? edged(c.placed) : c.placed, by: shapeMask)
         let masked = DocKernels.scale(shaped, by: hideMask)
         // Transparency Shapes Layer off: effects and knockout spread over the whole layer
         let fxSource = adv.transparencyShapesLayer ? shaped : DocKernels.scale(DocKernels.white(canvas), by: shapeMask)
@@ -585,6 +585,15 @@ final class DocumentRenderPass {
         let fxShape = DocKernels.scale(fxSource, by: hideMask)
         let ko = adv.knockout == .none ? nil : DocKernels.alphaToGrey(fxShape)
         return Output(masked: masked, styles: fx, fxShape: fxShape, knockoutShape: ko)
+    }
+
+    /// A placed layer with a pixel of nothing around it, for masks and effects. Without it Core
+    /// Image can lose the edge of an enlarged picture it reads more than once (an Inner Shadow, or
+    /// two masked copies in one place) and repeat its outermost pixels across the whole canvas.
+    func edged(_ img: CIImage) -> CIImage {
+        let e = img.extent
+        guard !e.isNull, !e.isEmpty, !e.isInfinite, !e.contains(canvas) else { return img }
+        return img.composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: e.insetBy(dx: -1, dy: -1).integral))
     }
 
     /// Two grey masks multiplied (nil = reveal all).
@@ -804,16 +813,20 @@ final class DocumentRenderPass {
             let wide = doc.canvas.pixelFormat.wide
             var hh = Hasher()
             hh.combine("paint"); hh.combine(p.items); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h); hh.combine(wide)
+            hh.combine(doc.canvas.pixelFormat)
             let img = drawn(hh.finalize(), cost: w * h * (wide ? 8 : 4)) {
-                LayerRaster.paint(p, w: w, h: h, wide: wide, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory,
+                let drawing = LayerRaster.paint(p, w: w, h: h, wide: wide, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory,
                                   source: { [r] in r.bitmap($0) }) { [r] m in
                     let ext = CGRect(x: 0, y: 0, width: w, height: h)
                     let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)
                     return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: r.maskLoader),
                                               context: DocumentRenderer.context)
                 }
+                // in the document's numbers for good: left as a recipe, Core Image may enlarge first and
+                // convert after, which is off along soft edges
+                return hasOwnNumbers ? DocumentRenderCache.materialize(fromDrawn(drawing), context: DocumentRenderer.context).0 : drawing
             }
-            return Raster(image: fromDrawn(img), rect: CGRect(origin: .zero, size: size), size: size, transform: p.transform, own: nil)
+            return Raster(image: img, rect: CGRect(origin: .zero, size: size), size: size, transform: p.transform, own: nil)
 
         case .text(let content):
             let t = numbers(content)

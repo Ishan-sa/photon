@@ -39,6 +39,12 @@ public enum MaskRasterPlacement {
         return file(id) + mark + n.map { "\($0)" }.joined(separator: ",")
     }
 
+    /// `r` to whole pixels: the pixels whose centres are in it.
+    private static func whole(_ r: CGRect) -> CGRect {
+        let x0 = r.minX.rounded(), y0 = r.minY.rounded()
+        return CGRect(x: x0, y: y0, width: r.maxX.rounded() - x0, height: r.maxY.rounded() - y0)
+    }
+
     /// The file's image as the mask's whole space sees it: moved by the id's map, black where the
     /// file doesn't reach, at the file's own density (up to `maxEdge`).
     static func place(_ img: CIImage, _ id: String, maxEdge: CGFloat = 8192) -> CIImage {
@@ -51,7 +57,11 @@ public enum MaskRasterPlacement {
         w = max(1, (w * k).rounded()); h = max(1, (h * k).rounded())
         let toUnit = CGAffineTransform(a: 1 / ow, b: 0, c: 0, d: -1 / oh, tx: -img.extent.minX / ow, ty: 1 + img.extent.minY / oh)
         let toCI = CGAffineTransform(a: w, b: 0, c: 0, d: -h, tx: 0, ty: h)
-        return img.transformed(by: toUnit.concatenating(t).concatenating(toCI))
+        let m = toUnit.concatenating(t).concatenating(toCI)
+        // straight: the file's own edge pixels reach its edge (they don't fade into the black past it)
+        let straight = (abs(m.b) < 1e-9 && abs(m.c) < 1e-9) || (abs(m.a) < 1e-9 && abs(m.d) < 1e-9)
+        let moved = straight ? img.clampedToExtent().transformed(by: m).cropped(to: whole(img.extent.applying(m))) : img.transformed(by: m)
+        return moved
             .composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)))
             .cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
     }

@@ -51,7 +51,8 @@ public enum MaskRenderer {
             case .raster(let id):
                 flush()
                 if let r = rasters?(id), r.extent.width > 0, r.extent.height > 0 {
-                    let fitted = r.transformed(by: CGAffineTransform(translationX: -r.extent.minX, y: -r.extent.minY)
+                    // clamped: stretching blends the outermost pixels with what is past them, which is nothing
+                    let fitted = r.clampedToExtent().transformed(by: CGAffineTransform(translationX: -r.extent.minX, y: -r.extent.minY)
                         .concatenating(CGAffineTransform(scaleX: ext.width / r.extent.width, y: ext.height / r.extent.height))
                         .concatenating(CGAffineTransform(translationX: ext.minX, y: ext.minY))).cropped(to: ext)
                     m = combine(m, fitted, subtract: item.op == .subtract)
