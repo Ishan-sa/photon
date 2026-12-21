@@ -37,15 +37,15 @@ extension DocumentLayerOps {
     /// ⌥-drag in the Layers panel: copies of the layers (groups with their contents) dropped into
     /// `parent` (nil = top level) at `index` (bottom to top), in their stacking order; the
     /// originals stay. Copies are named "<name> copy" as ⌘J names them, and a Background's copy is
-    /// an ordinary layer. Nothing lands under a Background; a drop into one of the copied groups
-    /// is refused. Returns the copies' ids, bottom to top (empty if nothing was copied).
+    /// an ordinary layer. Nothing lands under a Background; a drop into one of the copied groups,
+    /// or of an artboard into a group, is refused. Returns the copies' ids, bottom to top (empty if nothing was copied).
     @discardableResult
     public static func duplicate(_ ids: [UUID], into parent: UUID?, at index: Int, in doc: inout PhotonDocument) -> [UUID] {
         let top = topmost(ids, in: doc)
         guard !top.isEmpty else { return [] }
         if let parent {
             guard doc.layer(parent)?.isGroup == true else { return [] }
-            if top.contains(where: { isInside(parent, $0, in: doc) }) { return [] }
+            if top.contains(where: { isInside(parent, $0, in: doc) || doc.layer($0)?.isArtboard == true }) { return [] }
         }
         let at = min(max(index, floor(doc, parent: parent)), doc.children(of: parent).count)
         var out: [UUID] = []

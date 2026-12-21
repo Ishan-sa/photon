@@ -58,4 +58,19 @@ import Testing
         _ = try await cli(["doc", "duplicate-layer", url.path, "Color Fill 3"])
         #expect(try names(url).prefix(2) == ["Color Fill 3 copy 2", "Color Fill 3"])
     }
+
+    /// Artboards stay at the top level: going into a group is refused, and says so.
+    @Test func artboardsStayOutOfGroups() async throws {
+        let url = try await newDoc()
+        _ = try await cli(["doc", "group", url.path, "Color Fill 2", "--name", "G"])
+        var doc = try read(url)
+        ArtboardOps.add(CGRect(x: 0, y: 0, width: 50, height: 40), name: "Board", to: &doc)
+        try DocumentPackage(directory: url).write(doc)
+        for args: [String: JSON] in [["action": "group", "layers": ["Board", "Color Fill 1"]], ["action": "move", "layers": ["Board"], "into": "G"],
+                                     ["action": "duplicate", "layers": ["Board"], "into": "G"], ["action": "duplicate", "layers": ["Color Fill 1", "Board"], "into": "G"]] {
+            let all = args.merging(["doc": .string(url.path)]) { a, _ in a }
+            await #expect(throws: AgentError.self) { try await Sandbox.call("photon_doc_arrange", .object(all)) }
+        }
+        #expect(try read(url) == doc)
+    }
 }
