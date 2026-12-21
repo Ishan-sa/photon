@@ -115,7 +115,8 @@ public enum HDRMerge {
             acc = kernels.accumulate.apply(extent: ext, arguments: [acc, warped[i], Float(frames[i].gain), frames[i].clip,
                                                                      exposureWeight, darkest, brightest]) ?? acc
         }
-        var out = kernels.normalize.apply(extent: ext, arguments: [acc]) ?? acc
+        // where no photo counted (the reference clipped and the darker ones moved out of frame), the reference
+        var out = kernels.normalize.apply(extent: ext, arguments: [acc, warped[ref]]) ?? acc
 
         // deghost
         var ghost: CIImage?
@@ -496,8 +497,8 @@ public enum HDRMerge {
             w *= x.a;
             return float4(acc.rgb + w * gain * x.rgb, acc.a + w);
         }
-        [[stitchable]] float4 hdrNormalize(coreimage::sample_t acc) {
-            return float4(acc.a > 0.0 ? acc.rgb / acc.a : float3(0.0), 1.0);
+        [[stitchable]] float4 hdrNormalize(coreimage::sample_t acc, coreimage::sample_t ref) {
+            return float4(acc.a > 1e-9 ? acc.rgb / acc.a : ref.rgb, 1.0);
         }
         [[stitchable]] float4 hdrMix(coreimage::sample_t a, coreimage::sample_t b, coreimage::sample_t m) {
             float k = clamp(m.r, 0.0, 1.0) * step(0.5, b.a);
