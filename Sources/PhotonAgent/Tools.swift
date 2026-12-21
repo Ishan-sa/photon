@@ -234,6 +234,7 @@ public enum Tools {
                 "long_edge": prop("integer", "Resize so the longest side is this many pixels."), "max_kb": prop("integer", "Keep each file under this size."),
                 "watermark": prop("string", "PNG to place in the corner."), "strip_location": prop("boolean", "Remove GPS data."),
                 "suffix": prop("string", "Added to file names."), "out": prop("string", "Destination folder."),
+                "existing": prop("string", "When a file with that name is already there: rename (default: numbers the new one), replace (never an original or a photo with edits) or skip.", ["enum": ["rename", "replace", "skip"]]),
              ], required: [], positionals: ["paths"], aliases: [:], run: Operations.export),
     ] + DocTools.all + DocStyleTools.all
         + DocFilterTools.all   // smart filters

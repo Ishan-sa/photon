@@ -728,7 +728,12 @@ public enum Operations {
             }
         }
         let progress = exportProgress ?? { _, _ in }
-        let results = try await Exporter(options: o).run(jobs, to: dest, progress: progress) + unread
+        var existing = Exporter.Existing.rename
+        if let e = try a.optString("existing") {
+            guard let v = Exporter.Existing(rawValue: e) else { throw AgentError.badArgument("“existing” is rename, replace or skip.") }
+            existing = v
+        }
+        let results = try await Exporter(options: o).run(jobs, to: dest, existing: existing, progress: progress) + unread
         let list = results.map { r -> JSON in
             var j: [String: JSON] = ["name": .string(r.name)]
             if let err = r.error { j["error"] = .string(err) } else {

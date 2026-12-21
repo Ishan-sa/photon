@@ -32,9 +32,20 @@ public final class Exporter: @unchecked Sendable {
         watermark = try options.watermark.map(Watermark.init)
     }
 
+    /// What to do when a file with an export's name is already in the folder. Camera numbering
+    /// repeats, so it can be another shoot's photo.
+    public enum Existing: String, CaseIterable, Sendable {
+        /// Keep it, and number the new one: `a 2.jpg`.
+        case rename
+        /// Replace it (originals and photos with edits are still refused). Only after asking.
+        case replace
+        /// Keep it, and report the photo as not exported.
+        case skip
+    }
+
     /// Exports every job into `folder` (created if needed), at most 4 at a time.
-    public func run(_ jobs: [ExportJob], to folder: URL, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> [ExportResult] {
-        let names = ExportNaming.names(for: jobs.map(\.item), options: options)
+    public func run(_ jobs: [ExportJob], to folder: URL, existing: Existing = .rename, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> [ExportResult] {
+        let names = ExportNaming.names(for: jobs.map(\.item), options: options, avoiding: existing == .rename ? folder : nil)
         // Never write into a folder that holds the originals.
         if jobs.contains(where: { SafeFiles.same($0.item.master.deletingLastPathComponent(), folder) }) {
             return names.map { ExportResult(name: $0, error: "Refused: exports can't go into the folder with the original photos.") }
@@ -49,7 +60,7 @@ public final class Exporter: @unchecked Sendable {
             func add() {
                 guard next < jobs.count else { return }
                 let i = next; next += 1
-                group.addTask { (i, self.export(jobs[i], name: names[i], to: folder)) }
+                group.addTask { (i, self.export(jobs[i], name: names[i], to: folder, existing: existing)) }
             }
             for _ in 0..<min(4, jobs.count) { add() }
             for await (i, r) in group {
@@ -62,8 +73,13 @@ public final class Exporter: @unchecked Sendable {
         return results.compactMap { $0 }
     }
 
-    public func export(_ job: ExportJob, name: String, to folder: URL) -> ExportResult {
+    public func export(_ job: ExportJob, name: String, to folder: URL, existing: Existing = .replace) -> ExportResult {
         var result = ExportResult(name: name)
+        let out = folder.appendingPathComponent(name)
+        if existing == .skip, FileManager.default.fileExists(atPath: out.path) {
+            result.error = "Skipped: a file with this name is already there."
+            return result
+        }
         do {
             let src = try SourceImage(url: job.item.master, isRAW: job.item.isRAW)
             let edited = Pipeline.render(src, job.settings, maxDimension: nil)
@@ -91,7 +107,6 @@ public final class Exporter: @unchecked Sendable {
                 data = ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: meta(size))
                 result.size = size; result.quality = options.quality
             }
-            let out = folder.appendingPathComponent(name)
             try SafeFiles.checkOutput(out, madeFrom: [job.item.master])     // another folder's photos are originals too
             try FileHygiene.write(data, to: out)
             result.bytes = data.count
