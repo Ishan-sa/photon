@@ -105,9 +105,12 @@ public enum PanoMerge {
         let r1 = max(2, 0.004 * long), r2 = max(8, 0.03 * long)
         var acc = [CIImage](repeating: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext), count: 3)
         var coverage = [Float](repeating: 0, count: lw * lh)
+        // what the photos cover, pixel by pixel at full size (the low-res labels are too coarse for the edges)
+        var covered = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: ext)
         for i in 0..<n {
             if cancelled() { throw PhotoMergeError.cancelled }
             let warped = warpFrame(frames[i].image, cams[i], geo)
+            covered = kernels.cover.apply(extent: ext, arguments: [covered, warped]) ?? covered
             let g = CGFloat(gains[i])
             let W = warped.applyingFilter("CIColorMatrix", parameters: [
                 "inputRVector": CIVector(x: g, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: g, z: 0, w: 0),
@@ -122,12 +125,12 @@ public enum PanoMerge {
             let masks = [0.8, max(0.8, r1 * lowK * 0.8), max(1.6, r2 * lowK * 0.8)].map { sigma in
                 maskImage(MergeFeatures.blur(MergeFeatures.Gray(w: lw, h: lh, v: label), sigma: Float(sigma)).v, w: lw, h: lh, to: canvas)
             }
-            acc[0] = kernels.band.apply(extent: ext, arguments: [acc[0], W, B1, masks[0], Float(0)]) ?? acc[0]
-            acc[1] = kernels.band.apply(extent: ext, arguments: [acc[1], B1, B2, masks[1], Float(0)]) ?? acc[1]
-            acc[2] = kernels.band.apply(extent: ext, arguments: [acc[2], B2, B2, masks[2], Float(1)]) ?? acc[2]
+            acc[0] = kernels.band.apply(extent: ext, arguments: [acc[0], W, B1, masks[0], W, Float(0)]) ?? acc[0]
+            acc[1] = kernels.band.apply(extent: ext, arguments: [acc[1], B1, B2, masks[1], W, Float(0)]) ?? acc[1]
+            acc[2] = kernels.band.apply(extent: ext, arguments: [acc[2], B2, B2, masks[2], W, Float(1)]) ?? acc[2]
         }
-        let cov = maskImage(coverage, w: lw, h: lh, to: canvas, nearest: true)
-        var out = kernels.combine.apply(extent: ext, arguments: [acc[0], acc[1], acc[2], cov]) ?? acc[2]
+        // alpha: covered by a photo (Lightroom leaves the rest transparent)
+        var out = kernels.combine.apply(extent: ext, arguments: [acc[0], acc[1], acc[2], covered]) ?? acc[2]
 
         // Boundary Warp
         var validLow = coverage.map { $0 > 0.5 }
@@ -143,7 +146,10 @@ public enum PanoMerge {
         }
         // Auto Crop
         var crop: CropRect?
-        if options.autoCrop, validLow.contains(false), let r = largestRectangle(validLow, w: lw, h: lh) {
+        if options.autoCrop, validLow.contains(false), var r = largestRectangle(validLow, w: lw, h: lh) {
+            // a low-res pixel counts as covered by its centre: one in from each side, so no full-size
+            // pixel at the crop's edge is outside the photos
+            r = r.insetBy(dx: min(1, (r.width - 1) / 2), dy: min(1, (r.height - 1) / 2))
             crop = CropRect(x: Double(r.minX) / Double(lw), y: Double(r.minY) / Double(lh),
                             w: Double(r.width) / Double(lw), h: Double(r.height) / Double(lh))
         }
@@ -637,7 +643,7 @@ public enum PanoMerge {
         }
         let fill = upscale(MergePixels(w: lw, h: lh, px: px).ciImage(), to: canvas)
         let holeMask = maskImage(CAMask.blur(hole.map { $0 ? 1 : 0 }, width: lw, height: lh, radius: 1), w: lw, h: lh, to: canvas)
-        return HDRMerge.kernels.mix.apply(extent: ext, arguments: [img, fill, holeMask]) ?? img
+        return kernels.fill.apply(extent: ext, arguments: [img, fill, holeMask]) ?? img
     }
 
     // MARK: Auto Crop
@@ -671,7 +677,7 @@ public enum PanoMerge {
     // MARK: Kernels
 
     struct Kernels {
-        let warp: CIKernel, band: CIColorKernel, combine: CIColorKernel
+        let warp: CIKernel, band: CIColorKernel, combine: CIColorKernel, cover: CIColorKernel, fill: CIColorKernel
         let premultiply: CIColorKernel, divideAlpha: CIColorKernel, boundary: CIKernel
     }
 
@@ -698,17 +704,29 @@ public enum PanoMerge {
             float4 s = src.sample(src.transform(float2(px, cam.w - py)));
             return float4(s.rgb, 1.0);
         }
-        // one band of one photo into the accumulator: rgb Σ band·m, a Σ m
+        // one band of one photo into the accumulator: rgb Σ band·m, a Σ m; only where the photo is
+        // (`in`.a), and a photo always counts a little there, so the panorama's outer edge, where the
+        // seam labels (worked out at low resolution) may name a photo that isn't there, isn't left empty
         [[stitchable]] float4 panoBand(coreimage::sample_t acc, coreimage::sample_t a, coreimage::sample_t b,
-                                       coreimage::sample_t m, float last) {
-            float w = clamp(m.r, 0.0, 1.0);
+                                       coreimage::sample_t m, coreimage::sample_t in, float last) {
+            float w = (clamp(m.r, 0.0, 1.0) + 1e-4) * step(0.5, in.a);
             float3 band = last > 0.5 ? a.rgb : a.rgb - b.rgb;
             return float4(acc.rgb + band * w, acc.a + w);
         }
         [[stitchable]] float4 panoCombine(coreimage::sample_t a, coreimage::sample_t b, coreimage::sample_t c, coreimage::sample_t cov) {
             float3 x = (a.a > 1e-5 ? a.rgb / a.a : float3(0.0)) + (b.a > 1e-5 ? b.rgb / b.a : float3(0.0)) + (c.a > 1e-5 ? c.rgb / c.a : float3(0.0));
-            float k = step(0.5, cov.r);
+            float k = step(0.5, cov.r) * step(1e-5, a.a);
             return float4(max(x, float3(0.0)) * k, k);
+        }
+        // coverage so far (r) and one warped photo (alpha = inside it)
+        [[stitchable]] float4 panoCover(coreimage::sample_t acc, coreimage::sample_t x) {
+            float k = max(acc.r, step(0.5, x.a));
+            return float4(k, k, k, 1.0);
+        }
+        // Fill Edges: the fill where the mask says, and wherever no photo reached
+        [[stitchable]] float4 panoFill(coreimage::sample_t a, coreimage::sample_t b, coreimage::sample_t m) {
+            float k = max(clamp(m.r, 0.0, 1.0), 1.0 - step(0.5, a.a));
+            return float4(mix(a.rgb, b.rgb, k), 1.0);
         }
         [[stitchable]] float4 panoPremultiply(coreimage::sample_t s) { return float4(s.rgb * s.a, s.a); }
         [[stitchable]] float4 panoDivideAlpha(coreimage::sample_t s) { return s.a > 1e-4 ? float4(s.rgb / s.a, 1.0) : float4(0.0); }
@@ -730,6 +748,7 @@ public enum PanoMerge {
         let ks = try! CIKernel.kernels(withMetalString: src)
         func k(_ n: String) -> CIKernel { ks.first { $0.name == n }! }
         return Kernels(warp: k("panoWarp"), band: k("panoBand") as! CIColorKernel, combine: k("panoCombine") as! CIColorKernel,
+                       cover: k("panoCover") as! CIColorKernel, fill: k("panoFill") as! CIColorKernel,
                        premultiply: k("panoPremultiply") as! CIColorKernel,
                        divideAlpha: k("panoDivideAlpha") as! CIColorKernel, boundary: k("panoBoundary"))
     }()
