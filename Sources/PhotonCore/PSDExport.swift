@@ -68,6 +68,7 @@ public enum PSDExport {
             try f.write(to: url)
             var r = report
             r.bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+            MemoryRelief.soon()           // the encoded layers and composite: give their memory back
             return r
         }
     }
@@ -665,6 +666,7 @@ public enum PSDExport {
             // builders: alpha, red, green, blue; the merged image is red, green, blue (alpha)
             let order = b[0].allEqual ? [1, 2, 3] : [1, 2, 3, 0]
             var out = PSDBytes()
+            out.data.reserveCapacity(2 + order.reduce(0) { $0 + b[$1].counts.count * 2 + b[$1].packed.count })
             out.u16(1)
             for c in order { for k in b[c].counts { out.u16(k) } }
             for c in order { out.bytes(b[c].packed) }

@@ -216,8 +216,14 @@ struct PSDChannelBuilder {
 
     init(rows: Int = 0, probe: UInt8 = 255) {
         counts.reserveCapacity(rows)
+        self.rows = rows
         self.probe = probe
     }
+
+    /// Rows expected: the packed bytes are reserved for them at the first row (the most they can
+    /// take; untouched pages cost nothing) instead of growing by doubling, which for a 100 MP
+    /// layer left a trail of freed copies hundreds of megabytes each.
+    private let rows: Int
 
     private var scratch: [UInt8] = []
 
@@ -229,6 +235,7 @@ struct PSDChannelBuilder {
     /// Appends one row of `n` bytes.
     mutating func append(_ p: UnsafePointer<UInt8>, _ n: Int) {
         let need = PackBits.maxEncoded(n)
+        if packed.capacity == 0, rows > 1 { packed.reserveCapacity(need * rows) }
         if scratch.count < need { scratch = [UInt8](repeating: 0, count: need) }
         let k = scratch.withUnsafeMutableBufferPointer { PackBits.encode(p, n, into: $0.baseAddress!) }
         scratch.withUnsafeBufferPointer { packed.append(contentsOf: UnsafeBufferPointer(rebasing: $0[0..<k])) }
@@ -245,6 +252,7 @@ struct PSDChannelBuilder {
     var layerChannelData: Data {
         var b = PSDBytes()
         if counts.isEmpty { b.u16(0); return b.data }   // no rows: raw, nothing
+        b.data.reserveCapacity(2 + counts.count * 2 + packed.count)
         b.u16(1)
         for c in counts { b.u16(c) }
         b.bytes(packed)
