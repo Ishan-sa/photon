@@ -120,7 +120,7 @@ public enum FillStore {
     /// from this one that keeps its edits (Enhance). Ones that are gone are skipped.
     public static func copyFills(of settings: EditSettings, from photo: URL, to other: URL) throws {
         let from = folder(for: VirtualCopy.master(of: photo)), to = folder(for: other), fm = FileManager.default
-        let names = Set(DocumentFactory.fills(of: settings)).filter { fm.fileExists(atPath: from.appendingPathComponent($0).path) }
+        let names = Set(DocumentFactory.fills(of: settings).map(SafeFiles.plainName)).filter { fm.fileExists(atPath: from.appendingPathComponent($0).path) }
         guard !names.isEmpty else { return }
         try FileHygiene.makeDirectory(to)
         for n in names { try FileHygiene.write(Data(contentsOf: from.appendingPathComponent(n)), to: to.appendingPathComponent(n)) }

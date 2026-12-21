@@ -27,8 +27,7 @@ public struct MergeSource: @unchecked Sendable {
 
     /// A photo as the library shows it: turned as it was there.
     public static func asShown(_ url: URL) throws -> MergeSource {
-        let saved = (try? Data(contentsOf: Sidecar.url(for: url))).flatMap { try? JSONDecoder().decode(EditSettings.self, from: $0) }
-        return try MergeSource(url: url, turns: saved?.quarterTurns ?? 0)
+        try MergeSource(url: url, turns: Sidecar.peek(for: url)?.quarterTurns ?? 0)
     }
 
     public init(url: URL, turns: Int = 0) throws {

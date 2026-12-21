@@ -353,6 +353,23 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// A sidecar can come from anywhere: a fill "file" in it that's really a path stays in its folder.
+    @Test func copyingFillsNeverLeavesThePhotosFolder() throws {
+        let dir = PhotosAuditMergeTests.dir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let sub = dir.appendingPathComponent("shoot")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let a = PhotosAuditMergeTests.photo(sub, "a.jpg")
+        _ = try FillStore.save(TestImages.cgImage(8, 8) { _, _ in (255, 0, 0) }, for: a)
+        try Data("secret".utf8).write(to: dir.appendingPathComponent("secret.png"))
+        let other = dir.appendingPathComponent("else/deep/b.jpg")
+        try FileManager.default.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var e = EditSettings()
+        e.layers = [Layer(.retouch(Retouch(strokes: [], fills: [FillPatch(file: "../../secret.png", x: 0, y: 0, w: 1, h: 1, engine: "t")])))]
+        try FillStore.copyFills(of: e, from: a, to: other)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("else/secret.png").path))
+    }
+
     /// A virtual copy of a photo with Remove fills, a Before state and snapshots with others: opening
     /// the photo again cleans up only fills nothing uses.
     @Test func fillsInUseAnywhereAreKept() throws {

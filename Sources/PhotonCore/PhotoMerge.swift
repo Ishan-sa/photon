@@ -291,9 +291,12 @@ public enum PhotoMerge {
     public static func makeStack(top: URL, members: [URL]) throws {
         let id = UUID().uuidString
         for u in [top] + members {
-            var m = LibraryMetadataXMP.shown(for: u)       // a rating from Lightroom's XMP stays
-            m.stack = PhotoStack(id: id, top: u == top, collapsed: true)
-            try Sidecar.saveMetadata(m, for: u)
+            // nobody else saves marks between reading these and saving them
+            try FileLock.hold(Sidecar.url(for: u)) {
+                var m = LibraryMetadataXMP.shown(for: u)       // a rating from Lightroom's XMP stays
+                m.stack = PhotoStack(id: id, top: u == top, collapsed: true)
+                try Sidecar.saveMetadata(m, for: u)
+            }
         }
     }
 }
