@@ -1,6 +1,7 @@
 import Compression
 import ImageIO
 import CoreGraphics
+import CoreImage
 import Foundation
 
 /// Photo Merge's output file: a floating-point linear DNG, as Lightroom Classic writes its merged
@@ -26,6 +27,8 @@ public enum LinearDNG {
     /// Make written into merged files.
     public static let make = "Photon"
     public static let tile = 256
+    /// UniqueCameraModel of a merged file.
+    static let cameraModel = "Photon Photo Merge"
 
     /// What Photon stores about a merged file beyond the DNG tags (in the XMP packet).
     public struct Info: Equatable, Sendable {
@@ -52,6 +55,8 @@ public enum LinearDNG {
         public var focalLength: Double?
         public var focalLength35mm: Int?
         public var lensModel: String?
+        /// The photographer's name, copyright and position.
+        public var owner = DNGOwner()
         public init() {}
 
         /// The EXIF/TIFF properties of a photo as ImageIO reads them.
@@ -68,6 +73,7 @@ public enum LinearDNG {
             focalLength = (exif[kCGImagePropertyExifFocalLength] as? NSNumber)?.doubleValue
             focalLength35mm = (exif[kCGImagePropertyExifFocalLenIn35mmFilm] as? NSNumber)?.intValue
             lensModel = (exif[kCGImagePropertyExifLensModel] as? String) ?? (aux[kCGImagePropertyExifAuxLensModel] as? String)
+            owner = DNGOwner(properties: p)
         }
     }
 
@@ -91,6 +97,10 @@ public enum LinearDNG {
         /// The file has a transparency mask (parts of the picture are empty).
         public var hasTransparency = false
         public var info: Info?
+        /// Photo Merge wrote it (its XMP says so, or its camera model does).
+        public var isPhotoMerge = false
+        /// Its pixels are stored in a way `read` understands.
+        public var isReadable = false
     }
 
     /// Reads the IFDs of a DNG (the first 256 KB); nil when it isn't one Photon can read itself.
@@ -101,8 +111,19 @@ public enum LinearDNG {
         return t.probe()
     }
 
-    /// Whether `url` is a floating-point linear DNG (a merged HDR or panorama).
-    public static func isFloatLinear(_ url: URL) -> Bool { probe(url)?.isFloatLinear ?? false }
+    /// The header facts of a DNG Photon reads and develops itself (`HDRSource`): Photo Merge's, whose
+    /// range Core Image's RAW decoder clips. nil for any other photo. Enhance's DNGs are
+    /// floating-point linear too, but they're RAWs for the decoder like the photo they were made
+    /// from (their white balance, shadow bias and colours are described for it), and so is another
+    /// program's float DNG, unless the decoder can't open it.
+    public static func merged(_ url: URL) -> Probe? {
+        guard let p = probe(url), p.isFloatLinear, p.width > 0, p.height > 0, p.isReadable else { return nil }
+        if p.isPhotoMerge { return p }
+        return CIRAWFilter(imageURL: url)?.outputImage == nil ? p : nil
+    }
+
+    /// Whether `url` develops as a merged HDR or panorama (Exposure ±10 EV).
+    public static func isMerged(_ url: URL) -> Bool { merged(url) != nil }
 
     // MARK: Read
 
@@ -298,11 +319,14 @@ public enum LinearDNG {
             (700, .undefined([UInt8](xmp(info).utf8))),
             (34665, .long([0])),
             (50706, .byte([1, 4, 0, 0])), (50707, .byte([1, 4, 0, 0])),
-            (50708, .ascii("Photon Photo Merge")),
+            (50708, .ascii(cameraModel)),
             (50721, .srational(xyzToRec2020.map(rational))), (50728, .rational([(1, 1), (1, 1), (1, 1)])),
             (50730, .srational([rational(baseline)])), (50778, .short([21])),
         ]
         if let d = exif.dateTimeOriginal { ifd0.append((306, .ascii(d))) }
+        ifd0 += exif.owner.ifd0.map { ($0.0, TIFFValue($0.1)) }
+        let gps = exif.owner.gps.map { ($0.0, TIFFValue($0.1)) }
+        if !gps.isEmpty { ifd0.append((34853, .long([0]))) }
         let (_, p0) = appendIFD(&file, ifd0)
 
         // EXIF IFD
@@ -317,6 +341,7 @@ public enum LinearDNG {
         if ex.isEmpty { ex.append((36864, .undefined(Array("0231".utf8)))) }
         let (exifIFD, _) = appendIFD(&file, ex)
         put32(&file, p0[34665]!, UInt32(exifIFD))
+        if !gps.isEmpty { put32(&file, p0[34853]!, UInt32(appendIFD(&file, gps).0)) }
 
         // the raw image's IFD
         let raw: [(UInt16, TIFFValue)] = [
@@ -743,7 +768,10 @@ public enum LinearDNG {
             if let r = rawIFD() {
                 p.width = Int(value(r, 256) ?? 0); p.height = Int(value(r, 257) ?? 0)
                 p.isFloatLinear = value(r, 339) == 3 && value(r, 277) == 3
+                let bits = value(r, 258) ?? 16
+                p.isReadable = (bits == 16 || bits == 32) && [1, 8].contains(value(r, 259) ?? 1) && [1, 2, 3].contains(value(r, 317) ?? 1)
             }
+            p.isPhotoMerge = p.info != nil || string(ifd0, 50708) == LinearDNG.cameraModel
             p.hasTransparency = maskIFD() != nil
             return p
         }

@@ -155,7 +155,7 @@ public enum Operations {
         try checkRanges(tree)
         try checkDevelopRanges(tree)
         let e = try decodeSettings(tree, checking: leaves)
-        try validate(e, hdr: LinearDNG.isFloatLinear(ref.master))
+        try validate(e, hdr: LinearDNG.isMerged(ref.master))
         let engine = try SubjectTools.choice(a, "subject_engine")
         try ref.save(e)
         var out = ["settings": try JSON(encoding: e)]

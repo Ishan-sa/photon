@@ -171,9 +171,7 @@ final class EnhanceSession {
                 switch r {
                 case .success(let res):
                     do {
-                        try Sidecar.save(Enhance.settings(from: e, options: oo), snapshots: [], for: res.output)
-                        let (orig, new) = Enhance.metadata(original: meta, stack: oo.createStack, stackID: UUID().uuidString)
-                        try Sidecar.saveMetadata(new.isEmpty ? nil : new, for: res.output)
+                        let (orig, new) = try Enhance.finish(output: res.output, options: oo, original: item.id, settings: e, marks: meta)
                         made.append((item, res.output, orig, new))
                     } catch { failure = error.localizedDescription }
                 case .failure(let err):

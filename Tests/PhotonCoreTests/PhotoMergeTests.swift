@@ -200,7 +200,7 @@ import Testing
         let out = try PhotoMerge.mergeHDR(set.urls, options: o)
         #expect(out.url.lastPathComponent == "bracket-1-HDR.dng")
         #expect(out.width == 600 && out.height == 400)
-        #expect(LinearDNG.isFloatLinear(out.url))
+        #expect(LinearDNG.isMerged(out.url))
         #expect(try Sidecar.load(for: out.url) != nil)              // Auto Settings
         let top = try #require(Sidecar.metadata(for: out.url)?.stack)
         #expect(top.top && top.collapsed)

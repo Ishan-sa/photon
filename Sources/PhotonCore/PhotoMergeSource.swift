@@ -29,12 +29,13 @@ public struct MergeSource: @unchecked Sendable {
         isRAW = PhotoScanner.rawExtensions.contains(ext)
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw SourceError.unreadable(url) }
         properties = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]) ?? [:]
-        if isRAW, let p = LinearDNG.probe(url), p.isFloatLinear {
+        if isRAW, let p = LinearDNG.merged(url) {
             let i = p.info ?? LinearDNG.Info()
             asShot = (i.asShotKelvin, i.asShotTint)
             size = CGSize(width: p.width, height: p.height)
-            let img = try? LinearDNG.read(url)
-            exif = img?.exif ?? LinearDNG.Exif()
+            var e = (try? LinearDNG.read(url, maxDimension: 64))?.exif ?? LinearDNG.Exif()
+            e.owner = DNGOwner(properties: properties)
+            exif = e
             exposureEV = nil
             return
         }
@@ -61,7 +62,7 @@ public struct MergeSource: @unchecked Sendable {
     public func linear(maxDimension: CGFloat?, lensCorrection: Bool = true) -> CIImage {
         let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         var img: CIImage
-        if isRAW, let p = LinearDNG.probe(url), p.isFloatLinear {
+        if isRAW, let p = LinearDNG.merged(url) {
             let h = HDRSource(url: url, probe: p)
             img = h.linear(maxDimension: maxDimension)
             let g = Float(exp2(h.baselineExposure))
