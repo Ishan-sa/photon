@@ -104,6 +104,15 @@ struct PuppetWarpTests {
         #expect(d(tm.map(CGPoint(x: 160, y: 60), deformed: x)!, CGPoint(x: 160, y: 60)) < 1)
     }
 
+    @Test func densityIsMeasuredOnTheContentNotTheLayer() {
+        // the same 80 px disc alone, and small in a mostly empty 400 px layer: the same point spacing
+        let alone = PuppetWarp(width: 100, height: 100, shape: shape(100, 100) { x, y in hypot(x - 50, y - 50) <= 40 })
+        let inBig = PuppetWarp(width: 400, height: 400, shape: shape(400, 400) { x, y in hypot(x - 300, y - 300) <= 40 })
+        #expect(abs(alone.mesh.spacing - inBig.mesh.spacing) < 0.5)
+        #expect(abs(alone.mesh.vertices.count - inBig.mesh.vertices.count) <= alone.mesh.vertices.count / 10)
+        #expect(inBig.mesh.vertices.allSatisfy { $0.x > 250 && $0.y > 250 })
+    }
+
     @Test func theMeshIsCachedAndDeterministic() {
         let s = shape(120, 120) { x, y in hypot(x - 60, y - 60) <= 40 }
         let a = PuppetWarp(width: 120, height: 120, shape: s)

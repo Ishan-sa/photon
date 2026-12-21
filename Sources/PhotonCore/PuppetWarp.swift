@@ -70,6 +70,15 @@ public struct PuppetShape: Equatable, Hashable, Sendable {
     /// Everything covered (an opaque photo).
     public static func full(cols: Int = 64, rows: Int = 64) -> PuppetShape { PuppetShape(cols: cols, rows: rows, bits: Array(repeating: 1, count: cols * rows)) }
 
+    /// The covered samples' bounds in a `width` × `height` mesh rect (nil when nothing is covered).
+    public func coveredBounds(width: Double, height: Double) -> CGRect? {
+        var x0 = cols, x1 = -1, y0 = rows, y1 = -1
+        for j in 0..<rows { for i in 0..<cols where bits[j * cols + i] != 0 { x0 = min(x0, i); x1 = max(x1, i); y0 = min(y0, j); y1 = max(y1, j) } }
+        guard x1 >= 0 else { return nil }
+        let sx = width / Double(cols), sy = height / Double(rows)
+        return CGRect(x: Double(x0) * sx, y: Double(y0) * sy, width: Double(x1 - x0 + 1) * sx, height: Double(y1 - y0 + 1) * sy)
+    }
+
     public func covered(_ i: Int, _ j: Int) -> Bool {
         guard i >= 0, j >= 0, i < cols, j < rows else { return false }
         return bits[j * cols + i] != 0
@@ -167,7 +176,10 @@ public final class PuppetMesh: Sendable {
     public let pieces: Int
 
     public init(_ w: PuppetWarp) {
-        let s = max(max(w.width, w.height) / Double(w.density.cells), 4)
+        // the spacing comes from the content's extent (not the layer's, which may be mostly empty)
+        let c = w.shape.coveredBounds(width: w.width, height: w.height) ?? CGRect(x: 0, y: 0, width: w.width, height: w.height)
+        let long = max(Double(max(c.width, c.height)) + 2 * max(w.expansion, 0), 1)
+        let s = max(long / Double(w.density.cells), 4)
         let r = PuppetMeshBuilder.build(w, spacing: s)
         spacing = s; vertices = r.vertices; triangles = r.triangles; outlines = r.outlines; holes = r.holes
         // pieces: union–find over the triangles
