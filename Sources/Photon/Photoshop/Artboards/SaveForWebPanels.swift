@@ -340,7 +340,7 @@ struct SaveForWebSettings: View {
     /// Matte: None, Eyedropper Color, White, Black, Other…
     private var matte: some View {
         HStack(spacing: 2) {
-            Text("Matte:")
+            Text("Matte:").fixedSize()
             Menu {
                 Button("None") { model.current.matte = nil }
                 Button("Eyedropper Color") { model.current.matte = model.eyedropper }
@@ -418,7 +418,7 @@ struct SaveForWebBottomBar: View {
                 Divider()
                 Text("Fit on Screen").tag(-1.0)
             }
-            .labelsHidden().frame(width: 110)
+            .labelsHidden().frame(width: 130)
             Text(model.readout.isEmpty ? "R: --   G: --   B: --   Alpha: --   Hex: --   Index: --" : model.readout)
                 .font(.system(size: 10)).monospacedDigit().foregroundStyle(.secondary).frame(width: 330, alignment: .leading)
             if !model.doc.document.slices.isEmpty {

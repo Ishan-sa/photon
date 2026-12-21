@@ -261,7 +261,9 @@ import SwiftUI
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
         ctx.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         let c = PaletteColor(px[0], px[1], px[2])
-        let index = pane.flatMap { output($0)?.palette.firstIndex(of: c) }.map(String.init) ?? "--"
+        // the index in the colour table of the slice under the pointer
+        let file = pane.flatMap { results[$0]?.files.first { $0.rect.contains(p) } }
+        let index = file.flatMap { $0.output.settings.format.isIndexed ? $0.output.palette.firstIndex(of: c) : nil }.map(String.init) ?? "--"
         readout = "R: \(px[0])   G: \(px[1])   B: \(px[2])   Alpha: \(px[3])   Hex: \(c.hex)   Index: \(index)"
         lastPixel = RGB(Double(px[0]) / 255, Double(px[1]) / 255, Double(px[2]) / 255)
     }
