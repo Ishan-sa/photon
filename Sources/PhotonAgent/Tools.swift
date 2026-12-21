@@ -26,7 +26,8 @@ public struct Tool: Sendable {
             throw AgentError.badArgument("\(name) has no “\(k)” argument (it takes \(properties.keys.sorted().joined(separator: ", "))).")
         }
         for k in required where !a.has(k) { throw AgentError.badArgument("\(name) needs “\(k)”.") }
-        return try await turn(a) { try await run(a) }
+        let out = try await turn(a) { try await run(a) }
+        return out.noting(ignored: a.unread)
     }
 }
 
@@ -269,6 +270,7 @@ public enum Tools {
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
         + EnhanceTools.all      // Photo ▸ Enhance… (Denoise, Raw Details, Super Resolution)
+        + ParityTools.all       // what the app had and these didn't (docs/cli-parity.md)
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).
     public static let commandOnly: [Tool] = DocTools.commandOnly

@@ -11,6 +11,16 @@ public struct ToolOutput: Sendable {
     public init(_ json: JSON, image: Data? = nil, mimeType: String? = nil) {
         self.json = json; self.image = image; self.mimeType = mimeType
     }
+
+    /// Says which arguments did nothing in this call (a pencil flag on a gradient, say).
+    func noting(ignored: [String]) -> ToolOutput {
+        guard !ignored.isEmpty, case .object(var o) = json else { return self }
+        o["ignored"] = .array(ignored.map { .string($0) })
+        o["ignoredNote"] = "These arguments don't go with the rest of this call and did nothing."
+        var out = self
+        out.json = .object(o)
+        return out
+    }
 }
 
 /// The operations behind photon-cli and photon-mcp. Every edit is read from and written to the

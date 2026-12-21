@@ -330,7 +330,7 @@ public enum DocOperations {
     static func addLayer(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
         // with --shape, --fill is the shape's own fill
-        let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape", "pattern"]
+        let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape", "pattern", "gradient"]
             .filter { a.has($0) && (a.raw[$0]?.bool != false) && !($0 == "fill" && a.has("shape")) }
         guard kinds.count == 1 else {
             throw AgentError.badArgument(kinds.isEmpty ? "Say what to add: image <file>, adjustment <kind>, fill <#hex>, paint, group, text \"…\" or shape rect|ellipse|triangle|polygon|line:x,y,w,h."
@@ -365,6 +365,13 @@ public enum DocOperations {
             layer.content = .adjustment(try Operations.adjustment(kind.defaultAdjustment, params: a.raw["params"]))
         case "fill":
             layer = DocumentLayerOps.makeFillLayer(.solid(try color(try a.string("fill"))), in: d.doc)
+        case "gradient":
+            var g = GradientFill()
+            if a.raw["gradient"]?.bool == nil { g.stops = try DocTypeTools.gradientStops(try a.string("gradient")) }
+            layer = DocumentLayerOps.makeFillLayer(.gradient(g), in: d.doc)
+            for k in ["style", "angle", "scale", "reverse"] where a.has(k) {
+                try DocTypeTools.setFill(&layer, ["gradient", k], a.raw[k] ?? .null, rawKey: k, package: d.package)
+            }
         case "group":
             layer = DocumentLayerOps.makeGroup(in: d.doc)
         case "paint":
@@ -378,8 +385,9 @@ public enum DocOperations {
         }
         // options that belong to one kind
         let own: [String: [String]] = ["text": ["font", "size", "color", "at", "box", "align"],
-                                       "shape": ["stroke", "radius", "sides", "weight"], "pattern": ["scale", "angle"]]
-        for (kind, keys) in own where kinds[0] != kind {
+                                       "shape": ["stroke", "radius", "sides", "weight"], "pattern": ["scale", "angle"],
+                                       "gradient": ["style", "reverse", "scale", "angle"]]
+        for (kind, keys) in own where kinds[0] != kind && !(["pattern", "gradient"].contains(kinds[0]) && ["pattern", "gradient"].contains(kind)) {
             if let k = keys.first(where: { a.has($0) }) { throw AgentError.badArgument("“\(k)” goes with a \(kind) layer.") }
         }
         if kinds[0] != "adjustment", a.has("params") { throw AgentError.badArgument("“params” goes with an adjustment layer.") }
@@ -413,6 +421,27 @@ public enum DocOperations {
         var o: [String: JSON] = ["added": .string(layer.id.uuidString)]
         if !notes.isEmpty { o["notes"] = .array(notes.map { .string($0) }) }
         return try result(d, o, layer: layer.id)
+    }
+
+    /// `selection:<shape>` (a path) or any other selection (saved:<name>, subject, wand:…) as mask items.
+    static func selectionItems(_ spec: String, _ op: MaskOp, units: String, space: DocumentMaskSpace, in d: Doc) async throws -> [MaskItem] {
+        let fractions = units.hasPrefix("fraction"), kind = spec.split(separator: ":").first.map { $0.lowercased() } ?? ""
+        if ["rect", "rectangle", "ellipse", "polygon", "svg", "path"].contains(kind) || spec.first.map({ $0.isNumber || "Mm".contains($0) && !spec.hasPrefix("mask") && !spec.hasPrefix("midtones") }) == true {
+            return [MaskItem(op, space.shape(canvasPath: try PathSpec.parse(spec, canvas: d.doc.canvas, fractions: fractions, doc: d.doc)))]
+        }
+        var o = SelectionSpec.Options()
+        o.fractions = fractions
+        let made = try await SelectionSpec.make([spec], in: d, options: o)
+        if DocumentSelection.isAll(made.mask) { return [MaskItem(op, space.shape(canvasPath: .rectangle(d.doc.canvasRect)))] }
+        // drawn as pixels first, so inverses and subtractions stay inside this one item
+        var sel = made.mask
+        if !DocumentSelection.isUnion(sel) {
+            let r = DocumentSelection.rasterSize(canvas: d.doc.size)
+            sel = try DocumentSelection.frozenSelection(DocumentSelection.image(sel, width: r.width, height: r.height, rasters: DocumentSelection.rasters(d.package)), into: d.package)
+        }
+        var m = Mask(base: 0)
+        try DocumentSelection.paint(sel, op, onto: &m, space: space, canvas: d.doc.size, package: d.package)
+        return m.items
     }
 
     // MARK: doc set
@@ -495,6 +524,8 @@ public enum DocOperations {
                 var b = blending ?? l.blending
                 do { try b.set(name, text) } catch let e as AdvancedBlending.BadValue { throw AgentError.badArgument(e.description) }
                 blending = b
+            case "gradient", "pattern":
+                try DocTypeTools.setFill(&l, parts, v, rawKey: rawKey, package: d.package)
             case "color":
                 guard case .fill = l.content else { throw AgentError.badArgument("color is for fill layers.") }
                 guard let s = v.string else { throw AgentError.badArgument("color is #rrggbb.") }
@@ -690,8 +721,7 @@ public enum DocOperations {
                     let parts = body.split(separator: ":", maxSplits: 1).map(String.init)
                     guard parts.count == 2, ["selection", "select", "sel"].contains(parts[0].lowercased()) else { plain.append(w); continue }
                     try flushPlain()
-                    let path = try PathSpec.parse(parts[1], canvas: d.doc.canvas, fractions: units.hasPrefix("fraction"), doc: d.doc)
-                    items.append(MaskItem(op, space.shape(canvasPath: path)))
+                    items += try await selectionItems(parts[1], op, units: units, space: space, in: d)
                 }
                 try flushPlain()
                 m = Mask(base: items.contains { $0.op == .add } ? 0 : 1, items: items)
@@ -886,6 +916,11 @@ public enum DocOperations {
             }
             try save(d)
             return ToolOutput(["doc": .string(d.url.path), "path": describe(isWork(name) ? "Work Path" : name, p, work: isWork(name)), "paths": list()])
+        case "fill", "stroke", "rename", "duplicate":
+            let done = try DocPathTools.run(action, a, &d)
+            try save(d)
+            if let id = done.layer { return try result(d, done.fields, layer: id) }
+            return ToolOutput(.object(done.fields.merging(["doc": .string(d.url.path), "paths": list()]) { x, _ in x }))
         case "delete", "remove":
             let name = try a.string("name").trimmingCharacters(in: .whitespaces)
             if isWork(name) {
@@ -901,7 +936,7 @@ public enum DocOperations {
             try save(d)
             return ToolOutput(["doc": .string(d.url.path), "deleted": .string(name), "paths": list()])
         default:
-            throw AgentError.badArgument("“action” is add, list or delete.")
+            throw AgentError.badArgument("“action” is list, add, delete, rename, duplicate, fill or stroke.")
         }
     }
 
@@ -1076,6 +1111,8 @@ public enum DocOperations {
 
     // MARK: doc canvas: canvas size, image size, rotate
 
+    private static func checkPPI(_ v: Double) throws { try Operations.checkRange("ppi", v, 1...10000) }
+
     static func canvas(_ a: Arguments) throws -> ToolOutput {
         let action = try a.string("action")
         var d = try open(a)
@@ -1095,11 +1132,19 @@ public enum DocOperations {
                 guard p > 0 else { throw AgentError.badArgument("“percent” must be above 0.") }
                 w = Int((Double(before.width) * p / 100).rounded()); h = Int((Double(before.height) * p / 100).rounded())
             }
-            guard w != nil || h != nil else { throw AgentError.badArgument("Give width and/or height (px; one keeps the aspect ratio), or percent.") }
+            if w == nil, h == nil, let ppi = try a.optDouble("ppi") {
+                // Resample off: only the print size changes
+                try checkPPI(ppi)
+                d.doc.canvas.ppi = ppi
+                try save(d)
+                return try result(d, ["before": canvasJSON(before)])
+            }
+            guard w != nil || h != nil else { throw AgentError.badArgument("Give width and/or height (px; one keeps the aspect ratio), percent, or ppi.") }
             let ratio = Double(before.width) / Double(before.height)
             let W = w ?? Int((Double(h!) * ratio).rounded()), H = h ?? Int((Double(w!) / ratio).rounded())
             guard (1...30000).contains(W), (1...30000).contains(H) else { throw AgentError.badArgument("width and height are 1…30000 px.") }
             d.doc = DocumentOps.resizeImage(d.doc, width: W, height: H)
+            if let ppi = try a.optDouble("ppi") { try checkPPI(ppi); d.doc.canvas.ppi = ppi }
         case "rotate":
             let dir = (try a.optString("direction") ?? "").lowercased()
             switch dir {

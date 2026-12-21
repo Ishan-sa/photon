@@ -14,7 +14,7 @@ extension DocOperations {
     static func numberList(_ s: String, _ what: String, count: Int? = nil) throws -> [Double] {
         let n = s.split(whereSeparator: { $0 == "," || $0 == " " }).map { String($0) }
         let v = try n.map { p -> Double in
-            guard let d = Double(p), d.isFinite else { throw AgentError.badArgument("\(what): “\(p)” is not a number.") }
+            guard let d = Double(p), d.isFinite, abs(d) <= 1e9 else { throw AgentError.badArgument("\(what): “\(p)” is not a number.") }
             return d
         }
         if let count, v.count != count { throw AgentError.badArgument("\(what) needs \(count) numbers, got \(v.count).") }
@@ -210,7 +210,8 @@ extension DocOperations {
         case "warp":   // Warp Text (DocWarpTools)
             do { t.warp = try DocWarpTools.parse(str()) } catch let e as DocWarpTools.BadWarp { throw AgentError.badArgument(e.description) }
         default:
-            throw AgentError.badArgument("Text keys are text.content, text.size (pt), text.font, text.color, text.tracking, text.leading (pt or auto), text.warp (arc,50 · none), the paragraph settings for every paragraph (text.\(paragraphKeysHelp.replacingOccurrences(of: ", ", with: ", text.").replacingOccurrences(of: " and ", with: " and text."))) and text.paragraph.<n>.<key> for one paragraph (n from 1).")
+            if try DocTypeTools.set(&t, key: key, value: v, rawKey: rawKey) { break }
+            throw AgentError.badArgument("Text keys are text.content, the character settings (\(DocTypeTools.characterHelp)), text.orientation, text.antiAlias, text.warp (arc,50 · none), the paragraph settings for every paragraph (text.\(paragraphKeysHelp.replacingOccurrences(of: ", ", with: ", text.").replacingOccurrences(of: " and ", with: " and text."))) and text.paragraph.<n>.<key> for one paragraph (n from 1).")
         }
         l.content = .text(t)
         if l.name == oldName { l.name = l.content.defaultName }   // Photoshop names text layers after their text
@@ -316,7 +317,7 @@ extension DocOperations {
 
     // MARK: doc paint
 
-    static func paint(_ a: Arguments) throws -> ToolOutput {
+    static func paint(_ a: Arguments) async throws -> ToolOutput {
         var d = try open(a)
         let l = try resolve(d.doc, try a.string("layer"))
         guard case .paint = l.content else {
@@ -420,8 +421,7 @@ extension DocOperations {
                 if body.hasPrefix("-") { op = .subtract; body.removeFirst() }
                 let parts = body.split(separator: ":", maxSplits: 1).map(String.init)
                 if parts.count == 2, ["selection", "select", "sel"].contains(parts[0].lowercased()) {
-                    let path = try PathSpec.parse(parts[1], canvas: d.doc.canvas, fractions: units.hasPrefix("fraction"), doc: d.doc)
-                    items.append(MaskItem(op, space.shape(canvasPath: path)))
+                    items += try await selectionItems(parts[1], op, units: units, space: space, in: d)
                 } else if ["rect", "ellipse", "polygon", "svg", "path"].contains(where: { body.lowercased().hasPrefix($0 + ":") }) {
                     let path = try PathSpec.parse(body, canvas: d.doc.canvas, fractions: units.hasPrefix("fraction"), doc: d.doc)
                     items.append(MaskItem(op, space.shape(canvasPath: path)))

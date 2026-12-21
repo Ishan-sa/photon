@@ -221,6 +221,34 @@ extension RefineEdgeDocument {
     }
 }
 
+// MARK: - Combining selections
+
+extension DocumentSelection {
+    /// `a` with `b` added, subtracted, intersected or in its place (nil: nothing selected). What
+    /// geometry can't express becomes a frozen raster in the package.
+    public static func combined(_ a: Mask?, _ b: Mask?, op: SelectionOp, canvas: CGSize, package: DocumentPackage) throws -> Mask? {
+        guard let b else { return op == .replace || op == .intersect ? nil : a }
+        switch combine(a, b, op: op) {
+        case .mask(let m): return m
+        case .raster:
+            let s = rasterSize(canvas: canvas)
+            return try frozenSelection(combineImage(a, b, op: op, width: s.width, height: s.height, rasters: rasters(package)), into: package)
+        }
+    }
+
+    /// The selection moved by canvas px (a pixel selection is drawn again, shifted).
+    public static func moved(_ m: Mask, dx: Double, dy: Double, canvas: CGSize, package: DocumentPackage) throws -> Mask {
+        if let v = translated(m, dx: dx, dy: dy, canvas: canvas) { return v }
+        let r = rasterSize(canvas: canvas)
+        let kx = CGFloat(r.width) / canvas.width, ky = CGFloat(r.height) / canvas.height
+        let img = image(m, width: r.width, height: r.height, rasters: rasters(package))
+            .composited(over: CIImage(color: .black))
+            .transformed(by: CGAffineTransform(translationX: dx * kx, y: -dy * ky))
+            .cropped(to: CGRect(x: 0, y: 0, width: r.width, height: r.height))
+        return try frozenSelection(img, into: package)
+    }
+}
+
 // MARK: - Copy, Copy Merged
 
 public enum DocumentClipboard {
