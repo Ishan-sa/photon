@@ -28,8 +28,11 @@ enum DocKernels {
         return float4(float3(decC(c.r), decC(c.g), decC(c.b)) * s.a, s.a);
     }
 
+    // × the white input's alpha: Core Image evaluates a colour kernel wherever it's asked, not
+    // only inside the extent given to apply(), so a kernel that ignored its input painted the
+    // colour past its extent; the input (white cropped to the extent) is clear outside it.
     [[stitchable]] float4 docConst(coreimage::sample_t s, float4 c) {
-        return float4(c.rgb * c.a, c.a);
+        return float4(c.rgb * c.a, c.a) * s.a;
     }
 
     // Photoshop's non-separable modes (W3C formulas, Rec.601 weights as Photoshop uses).
