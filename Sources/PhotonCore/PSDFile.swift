@@ -98,6 +98,63 @@ struct PSDFile {
         return b.data
     }
 
+    /// Writes the same bytes as `write()` straight into a file, one piece at a time: a 100 MP
+    /// 16-bit document's PSD is over a gigabyte, and building it as one `Data` (each section
+    /// copied into the one around it) took four times that in memory. Atomic, as
+    /// `Data.write(to:options: .atomic)` is: a temporary file beside `url`, then renamed.
+    func write(to url: URL) throws {
+        var head = PSDBytes()
+        head.key("8BPS"); head.u16(1); head.zeros(6)
+        head.u16(UInt16(channels)); head.u32(UInt32(height)); head.u32(UInt32(width)); head.u16(UInt16(depth)); head.u16(UInt16(colorMode))
+        head.u32(0)                                      // colour mode data
+        head.section { r in
+            for res in resources {
+                r.key("8BIM"); r.u16(UInt16(res.id)); r.u16(0)
+                r.u32(UInt32(res.data.count)); r.bytes(res.data); r.align(2)
+            }
+        }
+        // the layer info: its records, then every channel's pixels, padded to 4
+        var records = PSDBytes()
+        var pixels = 0
+        if !layers.isEmpty {
+            records.i16(mergedTransparency ? -layers.count : layers.count)
+            for l in layers { l.writeRecord(&records) }
+            pixels = layers.reduce(0) { $0 + $1.channels.reduce(0) { $0 + $1.data.count } }
+        }
+        let infoRaw = records.data.count + pixels
+        let infoPad = (4 - infoRaw % 4) % 4
+        var tail = PSDBytes()
+        tail.u32(0)                                      // global layer mask info
+        for blk in globalBlocks {
+            tail.key("8BIM"); tail.key(blk.key)
+            var d = PSDBytes(); d.bytes(blk.data); d.align(4)
+            tail.u32(UInt32(d.data.count)); tail.bytes(d.data)
+        }
+        var lengths = PSDBytes()
+        lengths.u32(UInt32(4 + infoRaw + infoPad + tail.data.count))
+        lengths.u32(UInt32(infoRaw + infoPad))
+
+        let fm = FileManager.default
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        guard fm.createFile(atPath: tmp.path, contents: nil) else { throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: tmp.path]) }
+        do {
+            let h = try FileHandle(forWritingTo: tmp)
+            defer { try? h.close() }
+            try h.write(contentsOf: head.data)
+            try h.write(contentsOf: lengths.data)
+            try h.write(contentsOf: records.data)
+            for l in layers { for c in l.channels where !c.data.isEmpty { try h.write(contentsOf: c.data) } }
+            if infoPad > 0 { try h.write(contentsOf: Data(count: infoPad)) }
+            try h.write(contentsOf: tail.data)
+            try h.write(contentsOf: composite)
+            try h.synchronize()
+            guard rename(tmp.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path]) }
+        } catch {
+            try? fm.removeItem(at: tmp)
+            throw error
+        }
+    }
+
     // MARK: Reading
 
     static func parse(_ data: Data) throws -> PSDFile {

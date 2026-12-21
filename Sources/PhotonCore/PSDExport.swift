@@ -32,6 +32,15 @@ public enum PSDExport {
 
     /// The document as PSD bytes.
     public static func data(_ doc: PhotonDocument, renderer: DocumentRenderer) throws -> (Data, Report) {
+        let (f, report) = try file(doc, renderer: renderer)
+        let data = f.write()
+        var r = report
+        r.bytes = data.count
+        return (data, r)
+    }
+
+    /// The PSD's parts (each layer's channels and the composite encoded, not yet one file).
+    static func file(_ doc: PhotonDocument, renderer: DocumentRenderer) throws -> (PSDFile, Report) {
         let c = doc.canvas
         guard c.width <= PSDFile.maxSide, c.height <= PSDFile.maxSide else { throw PSDError.tooLarge(c.width, c.height) }
         let b = Builder(doc, renderer)
@@ -45,17 +54,22 @@ public enum PSDExport {
         f.composite = comp.data
         f.channels = comp.channels
         f.mergedTransparency = comp.channels == 4
-        let data = f.write()
         var r = b.report
-        r.width = c.width; r.height = c.height; r.bytes = data.count
-        return (data, r)
+        r.width = c.width; r.height = c.height
+        return (f, r)
     }
 
+    /// Writes the PSD straight into the file (see `PSDFile.write(to:)`); the autorelease pool
+    /// gives back the encoding's temporaries now rather than whenever the calling thread drains.
     @discardableResult
     public static func write(_ doc: PhotonDocument, renderer: DocumentRenderer, to url: URL) throws -> Report {
-        let (d, r) = try data(doc, renderer: renderer)
-        try d.write(to: url, options: .atomic)
-        return r
+        try autoreleasepool {
+            let (f, report) = try file(doc, renderer: renderer)
+            try f.write(to: url)
+            var r = report
+            r.bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+            return r
+        }
     }
 
     static func resources(_ doc: PhotonDocument) -> [(id: Int, data: Data)] {
