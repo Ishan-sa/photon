@@ -187,7 +187,7 @@ final class LibraryModel {
     /// Bumped for each photo opened, so a slower load of the one before never lands.
     @ObservationIgnored private let sourceGeneration = Generation()
     /// While a RAW decodes: its embedded camera preview, which the photo area shows with "Loading…".
-    private(set) var loadingPreview: CIImage?
+    private(set) var loadingPreview: LoadingPreview?
     /// RAWs next to the current photo being decoded ahead, or decoded (by their file).
     @ObservationIgnored private var prefetches: [URL: PrefetchJob] = [:]
     /// The context the current photo is drawn in (a RAW's own, with it decoded in its caches).
@@ -503,8 +503,11 @@ final class LibraryModel {
         Task.detached(priority: .userInitiated) {
             // the embedded preview unless a decode made ahead is (all but) ready
             if item.isRAW, !(pending?.finished ?? false), let preview = SourceImage.embeddedPreview(item.master, maxPixel: LibraryModel.proxyEdge) {
-                let box = PreviewBox(preview)
-                await MainActor.run { if generation.current == token, self.source == nil { self.loadingPreview = box.image } }
+                // shown at the photo's size, so the zoom reads as it will once it's decoded
+                let size = SourceImage.orientedSize(item.master)
+                    .flatMap { s in abs(s.width / s.height - preview.extent.width / preview.extent.height) < 0.05 ? s : nil }
+                let box = PreviewBox(LoadingPreview(image: preview, fullSize: size ?? preview.extent.size))
+                await MainActor.run { if generation.current == token, self.source == nil { self.loadingPreview = box.preview } }
             }
             let ready = await pending?.task.value
             guard generation.current == token else { return }       // stepped on already
@@ -1030,7 +1033,7 @@ final class LibraryModel {
 
     /// The image the preview shows, in proxy pixels, plus the full-size output it stands for.
     func previewImage() -> (image: CIImage, fullSize: CGSize)? {
-        guard let src = source else { return loadingPreview.map { ($0, $0.extent.size) } }
+        guard let src = source else { return loadingPreview.map { ($0.image, $0.fullSize) } }
         let e = showOriginal ? (currentID.flatMap(customBefore).map { beforeSettings(edit, custom: $0) } ?? EditSettings()) : (hoverPreview?.settings ?? edit)
         let cropping = mode == .normal || showOriginal
         let edge: CGFloat? = (zoom ?? 0) * max(src.size.width, src.size.height) > Self.proxyEdge ? nil : Self.proxyEdge
@@ -1147,10 +1150,16 @@ private extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
+/// A RAW's embedded preview while it decodes, and the size of the photo it stands for.
+struct LoadingPreview {
+    let image: CIImage
+    let fullSize: CGSize
+}
+
 /// A picture handed from a background task to the main actor.
 private final class PreviewBox: @unchecked Sendable {
-    let image: CIImage
-    init(_ image: CIImage) { self.image = image }
+    let preview: LoadingPreview
+    init(_ preview: LoadingPreview) { self.preview = preview }
 }
 
 /// A photo opened, and the Core Image context it's drawn in (with it decoded in its caches).

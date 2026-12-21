@@ -138,6 +138,14 @@ public final class SourceImage: @unchecked Sendable {
         return CIImage(cgImage: cg)
     }
 
+    /// The photo's upright pixel size from its file's properties, without decoding it.
+    public static func orientedSize(_ url: URL) -> CGSize? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0 else { return nil }
+        return (p[kCGImagePropertyOrientation] as? Int ?? 1) >= 5 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+    }
+
     /// Makes the proxy now, on the calling thread, as the first frame drawn from it would: a raster
     /// photo's downsized pixels; for a RAW, a small render through `context`, which makes Core
     /// Image decode the RAW at proxy size and keep it in the context's caches, so the first frame
