@@ -15,11 +15,13 @@ extension DocumentSession {
     // MARK: New / Open
 
     func newDocument(width: Int, height: Int, ppi: Double, background: DocumentBackground, color: RGB, colorSpace: DocColorSpace,
-                     name: String? = nil) {
+                     name: String? = nil, artboards: Bool = false) {
         do {
             let package = try DocumentPackage.newUntitled()
             files.noteCreatedUntitled(package)
-            let doc = DocumentFactory.blank(width: width, height: height, ppi: ppi, background: background, color: color, colorSpace: colorSpace)
+            let doc = artboards      // File ▸ New's Artboards checkbox (ArtboardDocument.swift)
+                ? DocumentFactory.blankArtboard(width: width, height: height, ppi: ppi, background: background, color: color, colorSpace: colorSpace)
+                : DocumentFactory.blank(width: width, height: height, ppi: ppi, background: background, color: color, colorSpace: colorSpace)
             let m = DocumentModel(document: doc, package: package, fileURL: nil)
             let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             m.untitledName = trimmed.isEmpty ? files.nextUntitledName() : trimmed

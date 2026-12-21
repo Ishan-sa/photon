@@ -236,7 +236,7 @@ public enum DocOperations {
         var doc: PhotonDocument
         var note: String?
         if let from {
-            for k in ["width", "height", "background", "ppi", "preset"] where a.has(k) {
+            for k in ["width", "height", "background", "ppi", "preset", "artboards"] where a.has(k) {
                 throw AgentError.badArgument("“\(k)” doesn't go with “from”: the document takes the photo's size.")
             }
             let ref = try PhotoRef.resolve(from)
@@ -271,7 +271,9 @@ public enum DocOperations {
                 }
                 return v
             } ?? .sRGB
-            doc = DocumentFactory.blank(width: w, height: h, ppi: ppi ?? 300, background: background, color: c, colorSpace: space)
+            doc = try a.bool("artboards")      // File ▸ New's Artboards checkbox: one artboard holding Layer 1
+                ? DocumentFactory.blankArtboard(width: w, height: h, ppi: ppi ?? 300, background: background, color: c, colorSpace: space)
+                : DocumentFactory.blank(width: w, height: h, ppi: ppi ?? 300, background: background, color: c, colorSpace: space)
         }
         let d = Doc(package: package, doc: doc)
         try save(d)

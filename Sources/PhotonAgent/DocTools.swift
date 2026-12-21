@@ -36,6 +36,7 @@ enum DocTools {
                 "color_space": prop("string", "sRGB (default), displayP3, adobeRGB or proPhotoRGB.", ["enum": ["sRGB", "displayP3", "adobeRGB", "proPhotoRGB"]]),
                 "from": prop("string", "A photo to open as a document (its edits apply; the photo becomes the Background)."),
                 "replace": prop("boolean", "Start over if the document exists (the old one goes to the Trash)."),
+                "artboards": prop("boolean", "Photoshop's Artboards checkbox: the document is one artboard, Artboard 1, holding an empty Layer 1; the background becomes the artboard's colour."),
              ], required: [], positionals: ["doc"], aliases: [:], run: DocOperations.new),
         Tool(name: "photon_doc_info", command: "doc info",
              summary: "A document's canvas and its layer tree as JSON, top first: id, #index, name, kind, visibility, opacity, fill, blend, clipping, locks, mask summary, transform and bounds (canvas px), Blend If and Advanced Blending (blending: channels, knockout, the checkboxes) when they differ from Photoshop's defaults, plus each kind's own details. With `layer`, one layer in full (an image layer's develop settings, mask and path data).",

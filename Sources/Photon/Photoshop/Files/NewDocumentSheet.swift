@@ -16,6 +16,8 @@ struct NewDocumentSheet: View {
     @State private var color = Color(red: 0.9, green: 0.9, blue: 0.9)
     @State private var colorSpace: DocColorSpace = .sRGB
     @State private var suggestedName = ""
+    /// Photoshop's Artboards checkbox: the document is made as one artboard.
+    @State private var artboards = false
     /// Everything as the dialog opened (⌥ Reset).
     @State private var opening: Opening?
 
@@ -61,6 +63,7 @@ struct NewDocumentSheet: View {
                             .buttonStyle(.borderless).help("Swap width and height")
                     }
                 }
+                Toggle("Artboards", isOn: $artboards)
                 LabeledContent("Resolution") {
                     HStack {
                         TextField("", value: $ppi, format: .number.precision(.fractionLength(0...2))).frame(width: 80)
@@ -103,6 +106,7 @@ struct NewDocumentSheet: View {
         name = o.name; width = o.width; height = o.height; ppi = o.ppi
         background = o.background; color = o.color; colorSpace = o.colorSpace
         presetName = o.preset
+        artboards = false
     }
 
     private func pixels(_ v: Binding<Int>) -> some View {
@@ -138,7 +142,7 @@ struct NewDocumentSheet: View {
         let c = NSColor(color).usingColorSpace(.sRGB) ?? .white
         session.newDocument(width: max(1, min(width, 30_000)), height: max(1, min(height, 30_000)), ppi: max(1, ppi),
                             background: background, color: RGB(Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent)),
-                            colorSpace: colorSpace, name: name.isEmpty ? nil : name)
+                            colorSpace: colorSpace, name: name.isEmpty ? nil : name, artboards: artboards)
         dismiss()
         session.sheet = nil
     }

@@ -22,6 +22,15 @@ import Testing
         return (img.width, img.height)
     }
 
+    @Test func newDocumentWithArtboards() async throws {
+        let url = Sandbox.dir().appendingPathComponent("artboard-new.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "300", "--height", "200", "--background", "black", "--artboards", "--replace"])
+        let d = try read(url)
+        #expect(d.layers.count == 1 && d.layers[0].isArtboard && d.layers[0].name == "Artboard 1")
+        #expect(d.layers[0].artboard?.background == .black && d.layers[0].artboardRect == CGRect(x: 0, y: 0, width: 300, height: 200))
+        #expect(d.layers[0].children.map(\.name) == ["Layer 1"])
+    }
+
     @Test func artboards() async throws {
         let url = Sandbox.dir().appendingPathComponent("artboards.photon")
         _ = try await cli(["doc", "new", url.path, "--width", "200", "--height", "100", "--replace"])
