@@ -19,6 +19,7 @@ import QuartzCore
 ///   --perf-save <dir>            save the document, close it, reopen it; PSD export into <dir>
 ///   --perf-close                 close every document and report the memory that came back
 ///   --perf-idle ms               wait at the end (memory settles) before the final line
+///   --perf-sample out.txt        a profile of the main thread (PerfSampler) during --perf-sample-phases a,b (default: all)
 @MainActor enum PerfHarness {
     static var results: [[String: Any]] = []
     /// Set by Debug.run: how long the first `--open` took on the main thread.
@@ -26,12 +27,19 @@ import QuartzCore
     static var phases: Set<String> = []
     /// --perf-reopen-times n: open the folder again n times (default 1).
     static var reopenTimes = 1
+    /// --perf-sample-phases: the phases (name prefixes) the profiler samples; nil: every one.
+    static var samplePhases: Set<String>?
 
     static func run(_ a: [String], model: LibraryModel) async {
         guard a.contains(where: { $0.hasPrefix("--perf-") }) else { return }
         func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
         StallWatch.shared.start()
         FrameClock.enabled = true
+        // --perf-sample out.txt [--perf-sample-phases a,b]: a profile of the main thread during those phases (all by default)
+        if value("--perf-sample") != nil {
+            samplePhases = value("--perf-sample-phases").map { Set($0.split(separator: ",").map(String.init)) }
+            PerfSampler.shared.start()
+        }
         record("start", ["footprintMB": Probe.footprintMB, "firstOpenMs": (firstOpen ?? 0) * 1000, "items": model.items.count])
 
         if a.contains("--perf-library") {
@@ -53,6 +61,7 @@ import QuartzCore
                             "savedDocModelAlive": PerfCompose.closedDoc.doc != nil, "savedDocRendererAlive": PerfCompose.closedDoc.renderer != nil])
         }
         record("end", ["footprintMB": Probe.footprintMB, "peakFootprintMB": Probe.peakFootprintMB, "residentMB": Probe.residentMB])
+        if let out = value("--perf-sample") { PerfSampler.shared.write(to: URL(fileURLWithPath: out)) }
         if let out = value("--perf-out"),
            let d = try? JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys]) {
             try? d.write(to: URL(fileURLWithPath: out))
@@ -78,7 +87,10 @@ import QuartzCore
         StallWatch.shared.reset()
         let before = Probe.footprintMB
         let t0 = CACurrentMediaTime()
+        let sampling = CommandLine.arguments.contains("--perf-sample") && (samplePhases?.contains { name.hasPrefix($0) } ?? true)
+        if sampling { PerfSampler.shared.active = true }
         let more = await body()
+        if sampling { PerfSampler.shared.active = false }
         let ms = (CACurrentMediaTime() - t0) * 1000
         let s = StallWatch.shared.snapshot()
         var v: [String: Any] = ["ms": ms, "maxStallMs": s.maxStall, "stalls100": s.over100,
@@ -151,10 +163,14 @@ import QuartzCore
             await phase(name) {
                 let t0 = CACurrentMediaTime()
                 model.updateFilter(f)
+                let t1 = CACurrentMediaTime()
+                _ = model.visibleItems
+                let t2 = CACurrentMediaTime()
                 flush()
                 let ms = (CACurrentMediaTime() - t0) * 1000
                 try? await Task.sleep(for: .milliseconds(150))
-                return ["updateAndDrawMs": ms, "shown": model.visibleItems.count]
+                return ["updateAndDrawMs": ms, "shown": model.visibleItems.count,
+                        "callMs": (t1 - t0) * 1000, "listMs": (t2 - t1) * 1000]
             }
         }
         }
@@ -172,17 +188,18 @@ import QuartzCore
         }
         // clicking photos in the Grid: each selection until the window has drawn it
         if phases.contains("select") {
-            var lat: [Double] = []
+            var lat: [Double] = [], calls: [Double] = []
             await phase("grid-select", extra: ["steps": 20]) {
                 let shown = model.visibleItems
                 for i in 0..<min(20, shown.count) {
                     let t0 = CACurrentMediaTime()
                     model.select(shown[(i * 7 + 3) % shown.count].id)
+                    calls.append((CACurrentMediaTime() - t0) * 1000)
                     flush()
                     lat.append((CACurrentMediaTime() - t0) * 1000)
                     try? await Task.sleep(for: .milliseconds(60))
                 }
-                return stats(lat).reduce(into: [:]) { $0["selectAndDraw_" + $1.key] = $1.value }
+                return stats(lat).reduce(into: stats(calls).reduce(into: [:]) { $0["call_" + $1.key] = $1.value }) { $0["selectAndDraw_" + $1.key] = $1.value }
             }
         }
         // the Grid toolbar's thumbnail size slider
