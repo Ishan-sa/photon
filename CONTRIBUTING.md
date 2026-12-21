@@ -54,6 +54,7 @@ GitHub sets `CI=true`. A few tests need something a runner doesn't have, so they
 | `vectorMasksAreDrawnOnceAndOnlyOverTheirBounds` | The same, for vector-mask draws |
 | `styleRendersAreCachedAndOpacityDoesntRedrawThem` | The same, for layer-style renders |
 | `presenceIsFastEnoughOnAPreview` | A speed budget (1.5 s for a 2560 px Texture/Clarity/Dehaze render) meant for a real Apple GPU; a runner's virtual GPU is far slower |
+| `createLayersSplitsTheEffectsAndLooksTheSame` | On a runner's virtual GPU the bevel split into layers renders visibly apart from the live bevel; on Apple GPUs they match (not yet explained) |
 
 To gate another test, give it a reason and add it to this table:
 

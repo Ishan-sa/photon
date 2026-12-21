@@ -206,8 +206,10 @@ struct ShapeGeometryTests {
                                    fill: FillContent(.solid(RGB(1, 0.5, 0))), stroke: nil)
         let d = PhotonDocument(canvas: DocCanvas(width: 100, height: 60), layers: [DocLayer(.shape(s))])
         let out = renderer.render(d, scale: 1)
-        #expect(px(out, 45, 30) == (255, 128, 0, 255), "\(px(out, 45, 30))")
-        #expect(px(out, 31, 21) == (255, 128, 0, 255), "just inside the top-left corner (30, 20)")
+        // 0.5 lands on 127 or 128 depending on the GPU's rounding (CI's virtual GPU gives 127)
+        func orange(_ p: (Int, Int, Int, Int)) -> Bool { p.0 == 255 && abs(p.1 - 128) <= 1 && p.2 == 0 && p.3 == 255 }
+        #expect(orange(px(out, 45, 30)), "\(px(out, 45, 30))")
+        #expect(orange(px(out, 31, 21)), "just inside the top-left corner (30, 20)")
         #expect(px(out, 29, 30).3 == 0, "left of the box")
         #expect(px(out, 45, 41).3 == 0, "below the box")
         #expect(px(out, 59, 39).3 == 255 && px(out, 60, 39).3 == 0, "right edge at 60")
