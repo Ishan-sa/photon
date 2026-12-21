@@ -357,7 +357,7 @@ public enum Enhance {
         let st = State(TileStitcher(plan: plan, scale: model.scale))
         let count = plan.origins.count
         let inN = 3 * model.tile * model.tile, outN = 3 * model.tile * model.scale * model.tile * model.scale
-        DispatchQueue.concurrentPerform(iterations: max(1, model.workers)) { w in
+        OwnThread.perform(iterations: max(1, model.workers)) { w in
             let inBuf = UnsafeMutablePointer<Float>.allocate(capacity: inN)
             let outBuf = UnsafeMutablePointer<Float>.allocate(capacity: outN)
             defer { inBuf.deallocate(); outBuf.deallocate() }
