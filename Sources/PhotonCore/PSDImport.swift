@@ -44,6 +44,7 @@ public enum PSDImport {
         }
         var doc = PhotonDocument(canvas: b.canvas, layers: b.top)
         if let gl = PSDEffects.globalLight(file) { doc.globalLightAngle = gl.angle; doc.globalLightAltitude = gl.altitude }
+        if let s = file.resource(PSDSlices.resourceID) { doc.slices = PSDSlices.read(s) }      // PSDSlices.swift
         return Result(document: doc, warnings: b.warnings)
     }
 

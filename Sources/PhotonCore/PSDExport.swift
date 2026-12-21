@@ -66,6 +66,7 @@ public enum PSDExport {
         var out: [(Int, Data)] = [(0x03ED, res.data), (0x0421, version.data)]
         if let icc = doc.canvas.colorSpace.cgSpace.copyICCData() as Data? { out.append((0x040F, icc)) }
         out.append((0x0422, exifResolution(doc.canvas.ppi)))
+        out.append((PSDSlices.resourceID, PSDSlices.resource(doc)))      // slices (PSDSlices.swift)
         return out
     }
 
