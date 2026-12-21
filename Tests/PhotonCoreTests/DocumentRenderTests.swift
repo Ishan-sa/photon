@@ -350,8 +350,7 @@ struct DocumentRenderTests {
         #expect(samePixels(two, manual) <= 1)
     }
 
-    @Test(.disabled(if: ContinuousIntegration.isRunning, "counts renders in a cache that parallel suites also use; flaky on a loaded machine, and CI runners are small shared VMs (rerun it alone locally)"))
-    func cachedRendersMatchFreshOnes() throws {
+    @Test func cachedRendersMatchFreshOnes() throws {
         // an asymmetric picture, so a flipped cache would show
         let id = try package.addAsset(image: TestImages.cgImage(30, 20) { x, y in (UInt8(x * 8), UInt8(y * 12), 40) }, format: .legacy)
         let img = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 30, pixelHeight: 20, transform: LayerTransform(x: 15, y: 10))))
@@ -378,6 +377,43 @@ struct DocumentRenderTests {
         d.layers[1].content.transform = LayerTransform(x: 10, y: 10, scaleX: 0.3, scaleY: 0.3)
         _ = renderer.render(d, scale: 1); _ = renderer.render(d, scale: 1)
         #expect(renderer.cache.developRuns == 2)
+    }
+
+    /// When memory is short macOS empties NSCache and drops whatever goes in next. A drag must
+    /// still not develop the photo again on every step.
+    @Test func lowMemoryDoesntRedevelopThePhotoOnEveryStep() throws {
+        let img = try image(30, 20, (200, 40, 40), at: LayerTransform(x: 15, y: 10))
+        var adj = DocLayer(.adjustment(.exposure(ExposureAdjust())))
+        var d = doc(30, 20, [solid(1, 1, 1), img, adj])
+        for ev in [0.0, 0.2, 0.4, 0.6, 0.8] {
+            adj.content = .adjustment(.exposure({ var e = ExposureAdjust(); e.exposure = ev; return e }()))
+            d.layers[2] = adj
+            _ = TestImages.pixels(renderer.render(d, scale: 1))
+            renderer.cache.developed.dropLikeLowMemory()
+            renderer.cache.drawn.dropLikeLowMemory()
+            renderer.cache.prefixes.dropLikeLowMemory()
+            renderer.cache.sources.dropLikeLowMemory()
+        }
+        #expect(renderer.cache.developRuns == 1)
+        #expect(renderer.cache.prefixResumes >= 2)
+    }
+
+    @Test func theWorkingSetKeepsTheNewestWithinItsLimits() {
+        let c = WorkingSetCache<NSString, NSNumber>(keepCount: 3, keepCost: 100)
+        func has(_ k: String) -> Bool { c.object(forKey: k as NSString) != nil }
+        for (k, cost) in [("a", 40), ("b", 40)] { c.setObject(1, forKey: k as NSString, cost: cost) }
+        #expect(has("a"))                                        // used last, so b is the oldest
+        c.setObject(1, forKey: "c", cost: 40)                     // 120 > 100
+        c.dropLikeLowMemory()
+        #expect(has("a") && has("c") && !has("b"))
+        c.setObject(1, forKey: "huge", cost: 5000)
+        c.dropLikeLowMemory()
+        #expect(has("huge") && !has("a") && !has("c"), "over the limit, only the newest is kept")
+        for k in ["1", "2", "3", "4"] { c.setObject(1, forKey: k as NSString) }
+        c.dropLikeLowMemory()
+        #expect(!has("huge") && !has("1") && has("2") && has("3") && has("4"))
+        c.removeAllObjects()
+        #expect(!has("4"))
     }
 
     @Test func rendersConcurrentlyOffTheMainThread() throws {

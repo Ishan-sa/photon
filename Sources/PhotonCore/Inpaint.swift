@@ -65,7 +65,7 @@ public enum FillStore {
     }
 
     private final class Box: NSObject, @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
-    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 32; return c }()
+    private static let cache = WorkingSetCache<NSString, Box>(countLimit: 32, keepCount: 16)
     nonisolated(unsafe) private static var folders: [String: URL] = [:]
     private static let lock = NSLock()
 
