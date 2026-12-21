@@ -86,6 +86,11 @@ public struct ContentAwareFrame: Sendable, Equatable {
 
 /// Edit ▸ Content-Aware Fill (and Fill ▸ Content-Aware): the selection filled from the sampling area.
 public enum ContentAwareFillOp {
+    /// The work size (long edge of the selection and its surroundings, px) of a fill at full
+    /// quality; the workspace's live preview works smaller.
+    public static let fullQualityEdge = 900
+    public static let previewEdge = 360
+
     /// What a fill will work on: the frame, the hole and the sampling area (work size).
     public struct Plan: Sendable {
         public var frame: ContentAwareFrame
