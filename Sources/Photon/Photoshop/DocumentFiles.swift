@@ -53,7 +53,7 @@ extension DocumentSession {
     func open(_ url: URL) {
         let url = url.standardizedFileURL
         if url.pathExtension.lowercased() == DocumentPackage.pathExtension {
-            if let open = documents.first(where: { $0.package.directory.standardizedFileURL == url || $0.fileURL?.standardizedFileURL == url }) {
+            if let open = documents.first(where: { SafeFiles.same($0.package.directory, url) }) {
                 activate(open)
                 showPhotoshopMode()
                 return

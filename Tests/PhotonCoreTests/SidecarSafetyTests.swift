@@ -44,6 +44,14 @@ import Testing
         #expect(files().count == n)
     }
 
+    @Test func aNewerPhotonsFileIsKeptOnce() throws {
+        try #"{"version":9,"light":{"exposure":1},"aurora":{"amount":5}}"#.write(to: sidecar, atomically: true, encoding: .utf8)
+        var e = try #require(try Sidecar.load(for: photo))
+        for c in [10.0, 20, 30] { e.light.contrast = c; try Sidecar.save(e, for: photo) }
+        #expect(kept("aurora"))
+        #expect(files() == ["a.jpg", "a.jpg.photon.json", "a.jpg.photon.json.bak"])
+    }
+
     @Test func aSidecarThatCantBeReadIsNeverOverwritten() throws {
         try Sidecar.save(edits(1), for: photo)
         let before = try Data(contentsOf: sidecar)

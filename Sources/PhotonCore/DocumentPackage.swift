@@ -122,6 +122,8 @@ public final class DocumentPackage: @unchecked Sendable {
             try LibraryFile.keep(documentURL, unless: { _ in false })
             partlyRead = false
         }
+        var doc = doc
+        doc.version = min(doc.version, PhotonDocument.currentVersion)       // what's written is this version's
         try Self.encode(doc).write(to: documentURL, options: .atomic)
         if let preview { try Self.writeJPEG(preview, to: previewURL, quality: 0.85) }
     }

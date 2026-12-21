@@ -159,6 +159,9 @@ public enum Sidecar {
             try remove(legacy)
             return
         }
+        // what's written is this version's, whatever was read (a newer one's file was just kept, once)
+        var s = s
+        s.version = min(s.version, EditSettings().version)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         do { try FileHygiene.write(try enc.encode(Document(settings: s, snapshots: snapshots, metadata: metadata, before: before)), to: u) } catch { throw SidecarError.cannotWrite(u) }

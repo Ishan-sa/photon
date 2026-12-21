@@ -82,6 +82,13 @@ import Testing
         #expect(exists(p.assetURL(asset)), "the unread layer's pixels were collected")
     }
 
+    @Test func aNewerPhotonsDocumentIsKeptOnce() throws {
+        let p = try package("a.photon")
+        try #"{"version":9,"canvas":{"width":10,"height":10},"layers":[],"aurora":1}"#.write(to: p.documentURL, atomically: true, encoding: .utf8)
+        for _ in 0..<3 { let q = DocumentPackage(directory: p.directory); try q.write(try q.read()) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: p.directory.path).filter { $0.contains(".bak") } == ["document.json.bak"])
+    }
+
     @Test func savingADocumentWhosePackageIsGoneSaysSo() throws {
         let p = try package("a.photon")
         let doc = PhotonDocument(canvas: canvas, layers: [try layer(p, 20, name: "L")])
