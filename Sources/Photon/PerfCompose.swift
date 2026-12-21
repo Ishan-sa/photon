@@ -41,7 +41,8 @@ import QuartzCore
                 var slow: [String: Double] = [:]
                 for (n, ms) in buildSteps { slow[n, default: 0] = max(slow[n, default: 0], ms) }
                 let top = slow.sorted { $0.value > $1.value }.prefix(4).map { "\($0.key):\(Int($0.value))" }.joined(separator: ",")
-                return ["buildMs": call, "renderMs": shown, "slowestStepMs": top, "layers": s.active?.document.allLayers.count ?? 0,
+                let stamps = buildSteps.filter { $0.0 == "stampVisible" }.map { String(Int($0.1)) }.joined(separator: "/")
+                return ["buildMs": call, "renderMs": shown, "slowestStepMs": top, "stampVisibleMs": stamps, "layers": s.active?.document.allLayers.count ?? 0,
                         "kinds": Set(s.active?.document.allLayers.map(\.kindLabel) ?? []).sorted().joined(separator: "/")]
             }
         }
