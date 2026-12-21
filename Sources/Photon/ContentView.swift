@@ -22,7 +22,7 @@ struct ContentView: View {
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                 .help("Photos: your photos and their develop settings, with the filmstrip. Compose: documents built from layers.")
             }
-            if photoshop { photoshopToolbar } else { lightroomToolbar }
+            if photoshop { photoshopToolbar } else { LightroomToolbar(model: model) }
         }
         .modifier(LibrarySheets(model: model))
         .onAppear {
@@ -49,8 +49,7 @@ struct ContentView: View {
             return true
         }
         .preferredColorScheme(.dark)
-        .navigationTitle(photoshop ? (DocumentSession.shared.active?.title ?? "Photon") : model.folder == nil ? "Photon" : model.title)
-        .navigationSubtitle(photoshop ? "" : model.openedPhotos?.count == 1 ? (model.folder?.lastPathComponent ?? "") : (model.current?.master.lastPathComponent ?? ""))
+        .modifier(WindowTitles(model: model, photoshop: photoshop))
     }
 
     /// Photoshop mode's title bar: the mode switch, the workspace menu and the panel toggle.
@@ -63,35 +62,6 @@ struct ContentView: View {
                 Label("Panels", systemImage: "sidebar.right")
             }
             .help("Show or hide the panels (F8). Tab hides them, ⇧Tab everything but the canvas.")
-        }
-    }
-
-    @ToolbarContentBuilder private var lightroomToolbar: some ToolbarContent {
-        ToolbarItemGroup {
-            Button { model.choose() } label: { Label("Open", systemImage: "folder") }
-                .help("Open photos or a folder (⌘O)")
-            Button { model.toggleFit() } label: {
-                Label("Zoom", systemImage: model.zoom != nil ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-            }
-            .help("Fit / 1:1 (Z or Space). Pinch, ⌥-scroll or ⌘+ / ⌘− to zoom")
-            .disabled(model.source == nil || model.mode != .normal)
-            Toggle(isOn: $model.showOriginal) { Label("Before", systemImage: "rectangle.split.2x1") }
-                .help("Show the photo before your edits (\\)")
-                .disabled(model.source == nil)
-            Button { model.exportSheet = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                .help("Export (⇧⌘E)")
-                .disabled(model.items.isEmpty)
-        }
-        ToolbarItemGroup {
-            WorkspaceMenu()
-            Toggle(isOn: Binding(get: { ws.layout.left.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.left) })) {
-                Label("Left Panel", systemImage: "sidebar.left")
-            }
-            .help("Show or hide the left panel (F7)")
-            Toggle(isOn: Binding(get: { ws.layout.right.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.right) })) {
-                Label("Right Panel", systemImage: "sidebar.right")
-            }
-            .help("Show or hide the right panel (F8). Tab hides both, ⇧Tab everything.")
         }
     }
 
@@ -346,5 +316,54 @@ extension View {
     /// L's cover over everything but the photo: none, 80% dark, black.
     func lightsOut(_ opacity: Double) -> some View {
         overlay { if opacity > 0 { Color.black.opacity(opacity).allowsHitTesting(false) } }
+    }
+}
+
+/// Photos mode's title bar. Its own content, so the photo it reads (Zoom, Before need one) only
+/// updates these buttons when the photo changes, not the whole window.
+private struct LightroomToolbar: ToolbarContent {
+    @Bindable var model: LibraryModel
+    private var ws: WorkspaceController { .shared }
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup {
+            Button { model.choose() } label: { Label("Open", systemImage: "folder") }
+                .help("Open photos or a folder (⌘O)")
+            Button { model.toggleFit() } label: {
+                Label("Zoom", systemImage: model.zoom != nil ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            }
+            .help("Fit / 1:1 (Z or Space). Pinch, ⌥-scroll or ⌘+ / ⌘− to zoom")
+            .disabled(model.source == nil || model.mode != .normal)
+            Toggle(isOn: $model.showOriginal) { Label("Before", systemImage: "rectangle.split.2x1") }
+                .help("Show the photo before your edits (\\)")
+                .disabled(model.source == nil)
+            Button { model.exportSheet = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                .help("Export (⇧⌘E)")
+                .disabled(model.items.isEmpty)
+        }
+        ToolbarItemGroup {
+            WorkspaceMenu()
+            Toggle(isOn: Binding(get: { ws.layout.left.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.left) })) {
+                Label("Left Panel", systemImage: "sidebar.left")
+            }
+            .help("Show or hide the left panel (F7)")
+            Toggle(isOn: Binding(get: { ws.layout.right.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.right) })) {
+                Label("Right Panel", systemImage: "sidebar.right")
+            }
+            .help("Show or hide the right panel (F8). Tab hides both, ⇧Tab everything.")
+        }
+    }
+}
+
+/// The window's title (the folder or the photos) and subtitle (the photo): their own view, so a
+/// photo switch updates them and not the whole window.
+private struct WindowTitles: ViewModifier {
+    let model: LibraryModel
+    let photoshop: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(photoshop ? (DocumentSession.shared.active?.title ?? "Photon") : model.folder == nil ? "Photon" : model.title)
+            .navigationSubtitle(photoshop ? "" : model.openedPhotos?.count == 1 ? (model.folder?.lastPathComponent ?? "") : (model.current?.master.lastPathComponent ?? ""))
     }
 }

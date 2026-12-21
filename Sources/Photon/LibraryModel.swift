@@ -11,7 +11,16 @@ enum EditMode: Equatable { case normal, guides, crop }
 final class LibraryModel {
     var folder: URL?
     var items: [PhotoItem] = [] { didSet { listRevision &+= 1 } }
-    var currentID: URL?
+    var currentID: URL? {
+        didSet {
+            currentIDMirror = currentID
+            if hasCurrent != (currentID != nil) { hasCurrent = currentID != nil }
+            syncCurrentEdit()
+        }
+    }
+    /// Whether a photo is current: for views that only show or hide something with it, so they
+    /// aren't drawn again for every photo switch (they'd be if they read `currentID`).
+    private(set) var hasCurrent = false
     var selection: Set<URL> = []
     var tool: Tool = .hand
     /// Overlay/gesture mode, derived from the tool.
@@ -157,8 +166,16 @@ final class LibraryModel {
     @ObservationIgnored var captureDates: [URL: Date?] = [:]
 
     /// Preview source for the current photo (proxy-backed).
-    private(set) var source: SourceImage?
-    private(set) var loadingSource = false
+    private(set) var source: SourceImage? { didSet { updatePanelsDisabled() } }
+    private(set) var loadingSource = false { didSet { updatePanelsDisabled() } }
+    /// The Develop panels are disabled while there's no photo to edit: none open, or it couldn't
+    /// be read. Not while the next one loads (edits made then apply to it, as with the keys), so
+    /// switching photos doesn't disable and enable every control in the panels each time.
+    private(set) var panelsDisabled = true
+    private func updatePanelsDisabled() {
+        let d = source == nil && !loadingSource
+        if panelsDisabled != d { panelsDisabled = d }
+    }
     private(set) var thumbnails: [URL: NSImage] = [:]
     /// Bumped when a new set of photos opens, so the old set's thumbnails stop being made.
     @ObservationIgnored let thumbnailGeneration = Generation()
@@ -170,7 +187,27 @@ final class LibraryModel {
     private(set) var editedOnDisk: [URL: Bool] = [:]
     @ObservationIgnored private var editedStamps: [URL: Date?] = [:]
 
-    private var settingsByURL: [URL: EditSettings] = [:]
+    private var settingsByURL: [URL: EditSettings] = [:] { didSet { syncCurrentEdit() } }
+    /// The current photo's settings as `edit` hands them to views. Views showing them depend on
+    /// this alone, not on which photo is current, so stepping onto a photo with the same settings
+    /// (most aren't edited) doesn't update the Develop panels, and one with other settings updates
+    /// only the controls whose values changed.
+    private var currentEdit = EditSettings()
+    /// The current photo's settings aren't read yet (`edit` reads them when first asked).
+    @ObservationIgnored private var currentEditStale = false
+    /// `currentID`, read without making the reader depend on it.
+    @ObservationIgnored private var currentIDMirror: URL?
+
+    private func syncCurrentEdit() {
+        guard let id = currentIDMirror else {
+            currentEditStale = false
+            if currentEdit != EditSettings() { currentEdit = EditSettings() }
+            return
+        }
+        guard let s = settingsByURL[id] else { currentEditStale = true; return }
+        currentEditStale = false
+        if currentEdit != s { currentEdit = s }
+    }
     /// Each photo's (and virtual copy's) undo/redo steps this session, keyed by item id.
     private(set) var history: [URL: EditHistory] = [:]
     /// Each photo's snapshots as saved in its sidecar (loaded when first asked for).
@@ -199,7 +236,17 @@ final class LibraryModel {
 
     nonisolated static let proxyEdge: CGFloat = 2560
 
-    var current: PhotoItem? { items.first { $0.id == currentID } }
+    /// The photo being edited. Many views ask on every update; the photos are only gone over when
+    /// it moved in the list (its place is remembered).
+    var current: PhotoItem? {
+        guard let id = currentID else { return nil }
+        let list = items
+        if let i = currentIndexMemo, i < list.count, list[i].id == id { return list[i] }
+        guard let i = list.firstIndex(where: { $0.id == id }) else { return nil }
+        currentIndexMemo = i
+        return list[i]
+    }
+    @ObservationIgnored private var currentIndexMemo: Int?
 
     // MARK: Folder
 
@@ -230,6 +277,8 @@ final class LibraryModel {
 
     /// What the window title shows: the folder, the photo, "Previous Import · 12 photos", "12 photos".
     var title: String {
+        // a folder: its name (without going over its photos, which this is asked on every photo switch)
+        if sessionName == nil, openedPhotos == nil { return folder?.lastPathComponent ?? "Photon" }
         let one = photoCount == 1 ? items.first { !$0.isVirtualCopy }?.master.lastPathComponent : nil
         if let n = sessionName { return "\(n) · " + (one ?? "\(photoCount) photos") }
         if openedPhotos != nil { return one ?? "\(photoCount) photos" }
@@ -461,7 +510,7 @@ final class LibraryModel {
         selectedGuide = nil
         selectedLayerID = nil
         renamingSnapshot = nil
-        hoverPreview = nil
+        if hoverPreview != nil { hoverPreview = nil }      // (not Equatable: setting nil again would update its readers)
         showMaskOverlay = false
         cloneSource = nil
         cloneOffset = nil
@@ -495,8 +544,8 @@ final class LibraryModel {
         let previous = DecodedPhoto(source: source, context: sourceContext)
         DispatchQueue.global(qos: .utility).async { previous.release() }
         sourceContext = nil
+        loadingSource = true    // (first: the panels stay enabled throughout)
         source = nil            // never let the previous photo's pixels drive the tools
-        loadingSource = true
         loadingPreview = nil
         let e = settings(for: item.id)
         let pending = prefetches.removeValue(forKey: item.master)
@@ -518,6 +567,7 @@ final class LibraryModel {
             }
             if generation.current == token {
                 src?.warm(light: e.light, lensProfile: e.lens.profile, maxDimension: LibraryModel.proxyEdge, context: context)
+                src?.prepareProxy(maxDimension: NavigatorPanel.renderEdge)     // the Navigator's, too
             }
             let decoded = DecodedPhoto(source: src, context: context)
             await MainActor.run {
@@ -723,7 +773,13 @@ final class LibraryModel {
     }
 
     var edit: EditSettings {
-        get { currentID.map { settings(for: $0) } ?? EditSettings() }
+        get {
+            let shown = currentEdit
+            guard currentEditStale, let id = currentIDMirror else { return shown }
+            // read now (that keeps them and updates `currentEdit`), or as read when they can't be
+            // kept (a single-photo session)
+            return settings(for: id)
+        }
         set {
             guard let id = currentID else { return }
             settingsByURL[id] = newValue

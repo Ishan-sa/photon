@@ -60,8 +60,12 @@ struct LRMenuContent: View {
 
 extension View {
     /// Lightroom's right-click menu, built when the menu opens.
-    func lrContextMenu(_ items: @escaping () -> [LRMenuItem]) -> some View {
-        contextMenu { LRMenuContent(items: items()) }
+    ///
+    /// AppKit's (`ContextMenuCatcher`), not SwiftUI's `contextMenu`: SwiftUI builds a context
+    /// menu's contents on every update of the view, so a menu that reads the model (the
+    /// selection, the photo's history) updated its view on every photo switch.
+    func lrContextMenu(_ items: @escaping @MainActor () -> [LRMenuItem]) -> some View {
+        overlay { ContextMenuCatcher { _ in items() } }
     }
 }
 

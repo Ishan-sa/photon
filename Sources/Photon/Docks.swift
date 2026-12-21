@@ -21,7 +21,7 @@ struct DockView: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 10) {
                 if side == .right { PhotoHeader(model: model) }
-                if model.current == nil {
+                if !model.hasCurrent {
                     if side == .right {
                         Text("No photo selected").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
@@ -31,7 +31,7 @@ struct DockView: View {
                             .environment(\.panelHost, PanelHost(id: id, floating: false))
                     }
                 }
-                if ids.isEmpty || model.current == nil, ws.drag != nil {
+                if ids.isEmpty || !model.hasCurrent, ws.drag != nil {
                     Text("Drop panels here")
                         .font(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 80)
@@ -45,13 +45,13 @@ struct DockView: View {
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
         }
         .scrollIndicators(.automatic)
-            if model.current != nil { DevelopFooter(side: side, model: model) }
+            if model.hasCurrent { DevelopFooter(side: side, model: model) }
         }
         .frame(width: width)
         .frame(maxHeight: .infinity)
         .background(Color(white: 0.15))
         .clipped()
-        .disabled(model.source == nil)
+        .disabled(model.panelsDisabled)
         .background {
             GeometryReader { g in
                 Color.clear.preference(key: DockFrameKey.self, value: [side: g.frame(in: .named(WorkspaceController.space))])
@@ -115,6 +115,9 @@ struct PhotoHeader: View {
                         // which file is edited: the RAW of a pair, with its JPEG only a partner
                         Text("\(Int(model.edit.workingSize(s.size).width)) × \(Int(model.edit.workingSize(s.size).height))\(item.isRAW ? "  ·  RAW" : "")\(item.partnerKind.map { " + \($0) partner" } ?? "")")
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    } else if model.loadingSource {
+                        // its line kept while the photo loads, so the panels under it don't move up and back
+                        Text(" ").font(.caption).lineLimit(1)
                     }
                 }
                 .help(item.editingNote)

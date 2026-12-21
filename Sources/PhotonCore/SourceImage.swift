@@ -34,7 +34,11 @@ public final class SourceImage: @unchecked Sendable {
     private var raw: CIRAWFilter?
     private var asShotTemp: Float = 6500
     private var asShotTint: Float = 0
-    private var proxyCache: (CGFloat, CIImage)?
+    /// Downsized pixels by long edge: the preview's proxy and the Navigator's little one (each
+    /// asking for its own size used to throw the other's away, and decode it again on the main
+    /// thread at the next frame).
+    private var proxyCache: [(CGFloat, CIImage)] = []
+    private static let proxyCacheLimit = 2
     private var fullCache: CIImage?
 
     public init(url: URL, isRAW: Bool) throws {
@@ -101,12 +105,7 @@ public final class SourceImage: @unchecked Sendable {
         }
         var img: CIImage
         if let maxDimension, scale < 1 {
-            if let (d, cached) = proxyCache, d == maxDimension {
-                img = cached
-            } else {
-                img = Self.thumbnail(url, maxPixel: maxDimension) ?? CIImage.empty()
-                proxyCache = (maxDimension, img)
-            }
+            img = proxy(maxDimension)
         } else {
             if fullCache == nil { fullCache = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) }
             img = fullCache ?? CIImage.empty()
@@ -120,6 +119,27 @@ public final class SourceImage: @unchecked Sendable {
             img = f.outputImage!.cropped(to: img.extent)
         }
         return img
+    }
+
+    /// A raster photo's downsized pixels for this long edge, decoded the first time.
+    private func proxy(_ maxDimension: CGFloat) -> CIImage {
+        if let i = proxyCache.firstIndex(where: { $0.0 == maxDimension }) {
+            let hit = proxyCache.remove(at: i)
+            proxyCache.append(hit)                      // the most recently used last
+            return hit.1
+        }
+        let img = Self.thumbnail(url, maxPixel: maxDimension) ?? CIImage.empty()
+        proxyCache.append((maxDimension, img))
+        if proxyCache.count > Self.proxyCacheLimit { proxyCache.removeFirst() }
+        return img
+    }
+
+    /// Decodes a raster photo's proxy for this long edge now, on the calling thread (before the
+    /// photo is handed to the main thread), so drawing it at that size there doesn't decode.
+    /// Nothing for a RAW (its decoder scales) or when the photo is no bigger than that.
+    public func prepareProxy(maxDimension: CGFloat) {
+        guard raw == nil, min(1, maxDimension / max(size.width, size.height)) < 1 else { return }
+        _ = proxy(maxDimension)
     }
 
     /// A RAW's embedded camera preview (the camera's own JPEG of it), turned upright: what shows
