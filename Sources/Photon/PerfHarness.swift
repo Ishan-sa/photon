@@ -288,12 +288,20 @@ import QuartzCore
     static func developSteps(_ model: LibraryModel, steps: Int) async {
         let a = CommandLine.arguments
         let pause = a.firstIndex(of: "--perf-develop-pause").flatMap { $0 + 1 < a.count ? Int(a[$0 + 1]) : nil } ?? 0
-        var calls: [Double] = [], ready: [Double] = [], loaded: [Double] = []
+        var calls: [Double] = [], ready: [Double] = [], loaded: [Double] = [], drawn: [Double] = [], busy: [Double] = []
+        MainBusy.shared.start()
         await phase("develop-switch", extra: ["steps": steps, "pauseMs": pause]) {
-            for _ in 0..<steps {
+            for i in 0..<steps {
+                // the main thread's busy time since the last step began (that step's whole cost
+                // when there's a pause; without one, what comes after its frame lands in the next)
+                let b = MainBusy.shared.take()
+                if i > 0 { busy.append(b) }
                 let t0 = CACurrentMediaTime()
                 model.step(1)
                 calls.append((CACurrentMediaTime() - t0) * 1000)
+                // the switch, until the window has laid out and drawn it (as a click in the Grid)
+                flush()
+                drawn.append((CACurrentMediaTime() - t0) * 1000)
                 // the new photo's source loaded, then the first frame drawn from it (a frame of the
                 // loading preview before that doesn't count)
                 while model.source == nil || model.source?.url != model.current?.master, CACurrentMediaTime() - t0 < 10 {
@@ -319,6 +327,11 @@ import QuartzCore
             for (k, v) in stats(calls) { out["call_" + k] = v }
             for (k, v) in stats(ready) { out["frame_" + k] = v }
             for (k, v) in stats(loaded) { out["source_" + k] = v }
+            for (k, v) in stats(drawn) { out["switchAndDraw_" + k] = v }
+            // the last step's: once things have settled
+            try? await Task.sleep(for: .milliseconds(max(pause, 300)))
+            busy.append(MainBusy.shared.take())
+            for (k, v) in stats(busy) { out["mainBusy_" + k] = v }
             out["rawContextsAlive"] = PreviewContext.alive
             return out
         }
@@ -520,6 +533,39 @@ enum Probe {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
         return r == 0 ? Double(ri.ri_lifetime_max_phys_footprint) / 1_048_576 : 0
+    }
+}
+
+/// How long the main thread has been busy (not waiting for events), from a run loop observer:
+/// the time from each wake to the next sleep, the last commit of the frame included.
+@MainActor final class MainBusy {
+    static let shared = MainBusy()
+    private var observer: CFRunLoopObserver?
+    private var since: Double?
+    private var total = 0.0
+
+    func start() {
+        guard observer == nil else { return }
+        let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue,
+                                                   true, CFIndex.max) { _, activity in
+            MainActor.assumeIsolated {
+                let me = MainBusy.shared
+                let now = CACurrentMediaTime()
+                if activity == .afterWaiting { me.since = now } else if let s = me.since { me.total += now - s; me.since = nil }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+        observer = o
+        since = CACurrentMediaTime()
+    }
+
+    /// The busy milliseconds since the last call (the current stretch included).
+    func take() -> Double {
+        let now = CACurrentMediaTime()
+        var t = total
+        if let s = since { t += now - s; since = now }
+        total = 0
+        return t * 1000
     }
 }
 
