@@ -9,7 +9,8 @@ import PhotonCore
 ///   --lr-merge-snap out.png                 snapshot after the options (the dialog is <out>.sheet.png)
 ///   --lr-merge-run                          press Merge and wait for the merged photo
 ///   --lr-merge-headless hdr|pano|hdr-pano   the ⇧ versions (no dialog, the last settings) and wait
-///   --lr-merge-suite <dir>                  the dialogs end to end on the open folder's bracket-*.jpg and pano-*.jpg:
+///   --lr-merge-suite <dir>                  the dialogs end to end on the open folder's bracket-*.jpg, pano-*.jpg and
+///                                           (if there) hdrpano-*.jpg:
 ///                                           snapshots in <dir>, PASS/FAIL lines
 enum PhotoMergeHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
@@ -142,7 +143,11 @@ enum PhotoMergeHarness {
         set("boundary-warp=0"); set("projection=spherical"); set("fill-edges=1")
         await waitForPreview()
         snap("pano-spherical-fill.png")
-        set("fill-edges=0"); set("projection=auto"); set("stack=0")
+        // Auto Crop and Fill Edges off: Lightroom leaves the uncovered edges transparent, shown white
+        set("fill-edges=0"); set("auto-crop=0")
+        await waitForPreview()
+        snap("pano-nocrop.png")
+        set("auto-crop=1"); set("projection=auto"); set("stack=0")
         await waitForPreview()
         merge.merge()
         await waitForMerge()
@@ -151,6 +156,20 @@ enum PhotoMergeHarness {
             check(out.lastPathComponent.hasSuffix("-Pano.dng"), "named \(out.lastPathComponent)")
             try? await Task.sleep(for: .milliseconds(1500))
             snap("pano-develop.png")
+        }
+
+        // HDR Panorama, when the folder has bracketed frames (hdrpano-*.jpg)
+        if select(prefix: "hdrpano-") >= 4 {
+            merge.open(.hdrPano, model: model)
+            await waitForPreview()
+            report()
+            check(merge.preview != nil, "HDR Panorama preview made (\(merge.previewError ?? "ok"))")
+            snap("hdrpano.png")
+            set("auto-crop=0")
+            await waitForPreview()
+            snap("hdrpano-nocrop.png")
+            set("auto-crop=1")
+            merge.cancel()
         }
 
         // headless: the last settings, no dialog
