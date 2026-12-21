@@ -101,6 +101,23 @@ public struct LibrarySort: Codable, Equatable, Sendable {
         rest.insert(contentsOf: moved, at: at)
         return rest
     }
+
+    /// The whole User Order to save after a drag: `moving` before `target` among the photos shown
+    /// (`shown`, in their order), then the photos the filter hides in their saved places (`saved`,
+    /// the order read from the library file), then any others of `all`. Photos are matched by their
+    /// standardized path, as the library file keeps them (/private/tmp/… is saved as /tmp/…), and
+    /// each is listed once.
+    public static func userOrder(moving: [URL], before target: URL?, shown: [URL], saved: [URL], all: [URL]) -> [URL] {
+        func key(_ u: URL) -> String { u.standardizedFileURL.path }
+        var seen = Set<String>()
+        var out: [URL] = []
+        for u in Self.moving(moving, before: target, in: shown) + saved + all where seen.insert(key(u)).inserted { out.append(u) }
+        return out
+    }
+
+    /// Whether two photo ids are the same photo (the library file's standardized paths may differ
+    /// from the scanned URLs).
+    public static func same(_ a: URL, _ b: URL) -> Bool { a.standardizedFileURL.path == b.standardizedFileURL.path }
 }
 
 /// Where User Order is kept: one list of photos per source (a folder, or a set of photos opened

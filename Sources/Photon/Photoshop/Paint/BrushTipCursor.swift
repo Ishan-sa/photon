@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import PhotonCore
 
 // The painting tools' pointer is the brush tip itself (Photoshop's Normal / Full Size Brush Tip),
@@ -17,6 +18,9 @@ import PhotonCore
 
     static var style: PSPaintingCursors { PSPreferences.shared.paintingCursors }
     static var crosshair: Bool { PSPreferences.shared.crosshairInBrushTip }
+    /// A painting tool's stroke is under way (the canvas sets it on mouse-down, clears it on
+    /// mouse-up): Show Only Crosshair While Painting shows the crosshair meanwhile.
+    static var painting: Bool { PaintingStroke.shared.active }
 
     /// The cursor for one tip (cached, oldest dropped past `cacheLimit`).
     static func cursor(_ s: PSBrushTipSpec) -> NSCursor {
@@ -51,7 +55,8 @@ import PhotonCore
 
     /// What a painting tool shows for a brush `diameter` view points across.
     static func choice(diameter: Double, hardness: Double, capsLock: Bool, sign: PSCursorBadge? = nil) -> PSBrushTip.Choice {
-        PSBrushTip.choose(diameter: diameter, hardness: hardness, style: style, crosshair: crosshair, capsLock: capsLock, sign: sign)
+        PSBrushTip.choose(diameter: diameter, hardness: hardness, style: style, crosshair: crosshair, capsLock: capsLock, sign: sign,
+                          painting: painting, onlyCrosshairWhilePainting: PSPreferences.shared.onlyCrosshairWhilePainting)
     }
 
     /// The canvas's cursor for a painting tool: the tool's own answer `standard` (the brush-centre
@@ -95,4 +100,11 @@ import PhotonCore
             "tip \(s.diameter.formatted(.number.precision(.fractionLength(0...1))))" + (s.crosshair ? " +crosshair" : "") + (s.sign.map { " \($0.rawValue)" } ?? "")
         }
     }
+}
+
+/// Whether a painting tool's stroke is being painted (observed: the big-tip outline over the
+/// canvas hides while it is, with Show Only Crosshair While Painting).
+@MainActor @Observable final class PaintingStroke {
+    static let shared = PaintingStroke()
+    var active = false
 }

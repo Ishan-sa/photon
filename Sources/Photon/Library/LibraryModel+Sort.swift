@@ -46,12 +46,15 @@ extension LibraryModel {
     /// in it) go just before `target` (nil: the end), and the sort becomes User Order (Lightroom).
     func moveInUserOrder(_ dragged: URL, before target: URL?) {
         let shown = visibleItems.map(\.id)
-        guard shown.contains(dragged), target != dragged else { return }
+        // ids by path: the drop's URL, and the order read back from the library file, may be
+        // spelled differently from the scanned ones (/tmp vs /private/tmp)
+        guard let dragged = shown.first(where: { LibrarySort.same($0, dragged) }) else { return }
+        let target = target.flatMap { t in shown.first { LibrarySort.same($0, t) } }
+        if target == dragged { return }
         let moving = selection.contains(dragged) ? shown.filter { selection.contains($0) } : [dragged]
         if let t = target, moving.contains(t) { return }
         // the photos the filter hides keep their places after the shown ones
-        let hidden = (userOrder.isEmpty ? items.map(\.id) : userOrder).filter { !shown.contains($0) }
-        userOrder = LibrarySort.moving(moving, before: target, in: shown) + hidden
+        userOrder = LibrarySort.userOrder(moving: moving, before: target, shown: shown, saved: userOrder, all: items.map(\.id))
         if let key = sortKey { try? orderStore.setOrder(userOrder, for: key) }
         setSort(.userOrder, ascending: true)
     }

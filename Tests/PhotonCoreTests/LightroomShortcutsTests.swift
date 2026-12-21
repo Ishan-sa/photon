@@ -61,11 +61,26 @@ import Testing
         #expect(LRShortcuts.action(for: LRKey(LRKeyCode.a), active: [.crop]) == .cropLockAspect)
     }
 
+    /// Settings ▸ Copy After's Settings to Before ⌥⇧⌘←, Copy Before's Settings to After ⌥⇧⌘→, Swap Before
+    /// and After Settings ⌥⇧⌘↑ (Ctrl+Alt+Shift on Windows). Adobe's help page refuses automated fetches;
+    /// checked against Julieanne Kost's (Adobe) Lightroom Classic Before & After tip, jkost.com.
+    @Test func beforeAndAfterSettingsKeys() {
+        func a(_ code: UInt16) -> LRAction? {
+            LRShortcuts.action(for: LRKey(code, command: true, option: true, shift: true), active: [])
+        }
+        #expect(a(LRKeyCode.left) == .copyAfterToBefore)
+        #expect(a(LRKeyCode.right) == .copyBeforeToAfter)
+        #expect(a(LRKeyCode.up) == .swapBeforeAfter)
+        // without ⌥ the arrows are something else (never the Before commands)
+        #expect(LRShortcuts.action(for: LRKey(LRKeyCode.left, command: true, shift: true), active: []) != .copyAfterToBefore)
+    }
+
     @Test func modifiersPickTheRightAction() {
         func a(_ k: LRKey) -> LRAction? { LRShortcuts.action(for: k, active: []) }
         #expect(a(LRKey(LRKeyCode.y)) == .beforeAfterLeftRight)
         #expect(a(.opt(LRKeyCode.y)) == .beforeAfterTopBottom)
         #expect(a(.shift(LRKeyCode.y)) == .beforeAfterSplit)
+        #expect(a(LRKey(LRKeyCode.backslash)) == .beforeAfter)
         #expect(a(.cmd(LRKeyCode.i)) == .toggleInfoOverlay)
         #expect(a(LRKey(LRKeyCode.i)) == .cycleInfoOverlay)
         #expect(a(LRKey(LRKeyCode.e, command: true, option: true, shift: true)) == .exportWithPrevious)

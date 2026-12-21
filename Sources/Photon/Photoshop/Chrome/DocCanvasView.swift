@@ -574,6 +574,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             return
         }
         window?.makeFirstResponder(self)
+        PaintingStroke.shared.active = false
         guard let doc, let session else { return }
         session.springNoteUse()                      // a held tool key's tool is in use: it returns on release
         borrowedHandler = nil
@@ -627,6 +628,11 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             guard let h = handler else { return }
             drag = .tool
             h.down(canvasEvent(e), doc: doc, session: session)
+            // Preferences ▸ Cursors ▸ Show Only Crosshair While Painting: the crosshair for the stroke
+            if PSPreferences.shared.onlyCrosshairWhilePainting {
+                PaintingStroke.shared.active = true
+                cursorForCurrentState().set()
+            }
         }
     }
 
@@ -741,6 +747,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     override func mouseUp(with e: NSEvent) {
         guard let doc, let session, let d = drag else { return }
         drag = nil
+        PaintingStroke.shared.active = false        // the tip is back (Show Only Crosshair While Painting)
         defer {
             borrowedHandler = nil
             session.springDragEnded()       // a tool key let go mid-drag: its tool returns now

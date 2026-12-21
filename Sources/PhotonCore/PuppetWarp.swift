@@ -4,7 +4,8 @@ import Foundation
 
 // Edit ▸ Puppet Warp (owner: track 3).
 //
-// A triangle mesh laid over the layer's content (its opaque pixels, grown by Expansion), with pins.
+// A triangle mesh over the layer's content, built from its opaque outline as Photoshop's is (grown by
+// Expansion, holes kept; PuppetMeshBuild.swift), with pins.
 // Moving pins deforms the mesh as-rigid-as-possible (Igarashi et al. 2005; the local/global
 // solver of Sorkine & Alexa 2007 / Liu et al. 2008): each triangle wants to keep its shape up to a
 // rotation (Rigid), a rotation and some of its scale change (Normal), or a rotation and any uniform
@@ -28,7 +29,7 @@ public enum PuppetDensity: String, Codable, CaseIterable, Sendable {
         case .more: "More Points"
         }
     }
-    /// Mesh cells along the content's longer side.
+    /// Mesh points along the content's longer side (the spacing is that side / this).
     var cells: Int {
         switch self {
         case .fewer: 14
@@ -68,6 +69,15 @@ public struct PuppetShape: Equatable, Hashable, Sendable {
 
     /// Everything covered (an opaque photo).
     public static func full(cols: Int = 64, rows: Int = 64) -> PuppetShape { PuppetShape(cols: cols, rows: rows, bits: Array(repeating: 1, count: cols * rows)) }
+
+    /// The covered samples' bounds in a `width` × `height` mesh rect (nil when nothing is covered).
+    public func coveredBounds(width: Double, height: Double) -> CGRect? {
+        var x0 = cols, x1 = -1, y0 = rows, y1 = -1
+        for j in 0..<rows { for i in 0..<cols where bits[j * cols + i] != 0 { x0 = min(x0, i); x1 = max(x1, i); y0 = min(y0, j); y1 = max(y1, j) } }
+        guard x1 >= 0 else { return nil }
+        let sx = width / Double(cols), sy = height / Double(rows)
+        return CGRect(x: Double(x0) * sx, y: Double(y0) * sy, width: Double(x1 - x0 + 1) * sx, height: Double(y1 - y0 + 1) * sy)
+    }
 
     public func covered(_ i: Int, _ j: Int) -> Bool {
         guard i >= 0, j >= 0, i < cols, j < rows else { return false }
@@ -134,7 +144,7 @@ public struct PuppetWarp: Codable, Equatable, Hashable, Sendable {
 
     // MARK: The mesh
 
-    public var mesh: PuppetMesh { PuppetMesh(self) }
+    public var mesh: PuppetMesh { PuppetMesh.of(self) }
 
     /// The deformed mesh vertices (mesh px), cached.
     public func solved(iterations: Int = 24) -> [CGPoint] {
@@ -150,72 +160,40 @@ public struct PuppetWarp: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// The triangle mesh over a puppet's shape: grid cells the content (grown by Expansion) touches,
-/// each cut into two triangles.
-public struct PuppetMesh: Sendable {
+/// The triangle mesh over a puppet's shape, as Photoshop's: built from the content's outline
+/// (grown by Expansion, holes kept) with points about `spacing` apart (PuppetMeshBuild.swift).
+public final class PuppetMesh: Sendable {
+    /// The Density's point spacing, mesh px.
     public let spacing: Double
-    public let cols: Int, rows: Int            // vertices across and down
     public let vertices: [CGPoint]
     public let triangles: [(Int, Int, Int)]
-    /// Vertex index per grid point (−1 where none).
-    let index: [Int]
+    /// The outline the mesh follows (mesh px): each piece's edge and each hole's, as closed loops.
+    public let outlines: [[CGPoint]]
+    /// How many of `outlines` are holes.
+    public let holes: Int
+    /// The separate piece (connected part of the mesh) each vertex belongs to, and how many there are.
+    public let piece: [Int]
+    public let pieces: Int
 
     public init(_ w: PuppetWarp) {
-        let long = max(w.width, w.height)
+        // the spacing comes from the content's extent (not the layer's, which may be mostly empty)
+        let c = w.shape.coveredBounds(width: w.width, height: w.height) ?? CGRect(x: 0, y: 0, width: w.width, height: w.height)
+        let long = max(Double(max(c.width, c.height)) + 2 * max(w.expansion, 0), 1)
         let s = max(long / Double(w.density.cells), 4)
-        let cols = Int((w.width / s).rounded(.up)) + 1, rows = Int((w.height / s).rounded(.up)) + 1
-        spacing = s; self.cols = cols; self.rows = rows
-        // the shape grown (or shrunk) by Expansion, in shape samples
-        let sh = w.shape
-        let sx = Double(sh.cols) / w.width, sy = Double(sh.rows) / w.height
-        let grow = w.expansion
-        var cover = sh.bits.map { $0 != 0 }
-        let steps = Int((abs(grow) * max(sx, sy)).rounded(.up))
-        for _ in 0..<min(steps, 64) {
-            var next = cover
-            for j in 0..<sh.rows {
-                for i in 0..<sh.cols {
-                    let k = j * sh.cols + i
-                    var any = false, all = true
-                    for (di, dj) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                        let ii = i + di, jj = j + dj
-                        let v = ii >= 0 && jj >= 0 && ii < sh.cols && jj < sh.rows ? cover[jj * sh.cols + ii] : false
-                        any = any || v; all = all && v
-                    }
-                    next[k] = grow >= 0 ? (cover[k] || any) : (cover[k] && all)
-                }
-            }
-            cover = next
-        }
-        // cells: covered if any sample inside them is
-        var cell = [Bool](repeating: false, count: (cols - 1) * (rows - 1))
-        for j in 0..<sh.rows {
-            for i in 0..<sh.cols where cover[j * sh.cols + i] {
-                // every cell the sample's square touches
-                let x0 = Double(i) / sx, x1 = Double(i + 1) / sx, y0 = Double(j) / sy, y1 = Double(j + 1) / sy
-                let ci0 = max(0, Int(x0 / s)), ci1 = min(cols - 2, Int((x1 - 1e-9) / s))
-                let cj0 = max(0, Int(y0 / s)), cj1 = min(rows - 2, Int((y1 - 1e-9) / s))
-                guard ci0 <= ci1, cj0 <= cj1 else { continue }
-                for cj in cj0...cj1 { for ci in ci0...ci1 { cell[cj * (cols - 1) + ci] = true } }
-            }
-        }
-        var idx = [Int](repeating: -1, count: cols * rows)
-        var verts: [CGPoint] = []
-        var tris: [(Int, Int, Int)] = []
-        func v(_ i: Int, _ j: Int) -> Int {
-            let k = j * cols + i
-            if idx[k] < 0 { idx[k] = verts.count; verts.append(CGPoint(x: Double(i) * s, y: Double(j) * s)) }
-            return idx[k]
-        }
-        for cj in 0..<(rows - 1) {
-            for ci in 0..<(cols - 1) where cell[cj * (cols - 1) + ci] {
-                let a = v(ci, cj), b = v(ci + 1, cj), c = v(ci + 1, cj + 1), d = v(ci, cj + 1)
-                // alternate the diagonals so the mesh has no bias
-                if (ci + cj) % 2 == 0 { tris.append((a, b, c)); tris.append((a, c, d)) } else { tris.append((a, b, d)); tris.append((b, c, d)) }
-            }
-        }
-        vertices = verts; triangles = tris; index = idx
+        let r = PuppetMeshBuilder.build(w, spacing: s)
+        spacing = s; vertices = r.vertices; triangles = r.triangles; outlines = r.outlines; holes = r.holes
+        // pieces: union–find over the triangles
+        var parent = Array(r.vertices.indices)
+        func root(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
+        for t in r.triangles { let a = root(t.0); parent[root(t.1)] = a; parent[root(t.2)] = a }
+        var ids: [Int: Int] = [:]
+        piece = r.vertices.indices.map { i in let k = root(i); if let x = ids[k] { return x }; ids[k] = ids.count; return ids.count - 1 }
+        pieces = ids.count
     }
+
+    /// The mesh for a puppet's shape and settings (cached: renders, the solver and the overlay
+    /// ask for the same one).
+    public static func of(_ w: PuppetWarp) -> PuppetMesh { PuppetMeshCache.shared.mesh(w) }
 
     /// The triangle holding `p` (rest positions) and its barycentric weights.
     public func locate(_ p: CGPoint) -> (t: Int, w: (Double, Double, Double))? {
@@ -292,15 +270,25 @@ public enum PuppetSolver {
             cons.append((m.triangles[t], b, p.at, p))
         }
         guard !cons.isEmpty else { return r }
-        // one pin: a plain move (and turn about it, if its angle is fixed)
-        if cons.count == 1 {
-            let p = cons[0].pin
-            let a = (p.angle ?? 0) * .pi / 180
-            return r.map { q in
+        // each piece on its own: no pins, it stays; one pin, it moves (and turns, if the pin's angle
+        // is fixed) with it; more, it's solved, starting from the similarity (a rotation and move,
+        // and a scale unless Rigid) that best takes its pins where they go
+        var pinsOf = [[Int]](repeating: [], count: m.pieces)
+        for (k, c) in cons.enumerated() { pinsOf[m.piece[c.tri.0]].append(k) }
+        var guess = r
+        for i in 0..<n {
+            let ps = pinsOf[m.piece[i]]
+            if ps.count == 1 {
+                let p = cons[ps[0]].pin, a = (p.angle ?? 0) * .pi / 180, q = r[i]
                 let dx = q.x - p.rest.x, dy = q.y - p.rest.y
-                return CGPoint(x: p.at.x + dx * cos(a) - dy * sin(a), y: p.at.y + dx * sin(a) + dy * cos(a))
+                guess[i] = CGPoint(x: p.at.x + dx * cos(a) - dy * sin(a), y: p.at.y + dx * sin(a) + dy * cos(a))
             }
         }
+        for ps in pinsOf where ps.count >= 2 {
+            guard let f = fit(ps.map { (cons[$0].pin.rest, cons[$0].target) }, scaled: w.mode != .rigid) else { continue }
+            for i in 0..<n where m.piece[i] == m.piece[cons[ps[0]].tri.0] { guess[i] = f(r[i]) }
+        }
+        guard pinsOf.contains(where: { $0.count >= 2 }) else { return guess }
         // scale everything to the mesh spacing so the weights are well balanced
         let unit = m.spacing
         let pinWeight = 1e4, reg = 1e-6
@@ -332,9 +320,8 @@ public enum PuppetSolver {
         guard let solver = SparseSPD(n: n, columns: A) else { return start ?? r }
 
         let rs = r.map { CGPoint(x: $0.x / unit, y: $0.y / unit) }
-        // start from the similarity (a rotation and move; and a scale unless Rigid) that best takes
-        // the pins where they go: exact for rigid motions, and a good start for the rest
-        let guess = start?.count == n ? start! : fit(cons.map { ($0.pin.rest, $0.target) }, scaled: w.mode != .rigid).map { f in r.map(f) } ?? r
+        // (the similarity start is exact for rigid motions, and a good start for the rest)
+        if let start, start.count == n { guess = start }
         var x = guess.map { CGPoint(x: $0.x / unit, y: $0.y / unit) }
         for _ in 0..<max(iterations, 1) {
             // local: each triangle's best rotation (scale by mode)
@@ -370,7 +357,8 @@ public enum PuppetSolver {
             solver.solve(&bx); solver.solve(&by)
             x = (0..<n).map { CGPoint(x: bx[$0], y: by[$0]) }
         }
-        return x.map { CGPoint(x: $0.x * unit, y: $0.y * unit) }
+        // pieces with one pin or none keep their exact pose
+        return (0..<n).map { i in pinsOf[m.piece[i]].count >= 2 ? CGPoint(x: x[i].x * unit, y: x[i].y * unit) : guess[i] }
     }
 }
 
@@ -469,6 +457,28 @@ final class SparseSPD {
             rr = nr
         }
         return x
+    }
+}
+
+/// Meshes by the puppet's shape and mesh settings (pins and mode don't change the mesh).
+final class PuppetMeshCache: @unchecked Sendable {
+    static let shared = PuppetMeshCache()
+    private struct Key: Hashable { var width, height: Double; var shape: PuppetShape; var density: PuppetDensity; var expansion: Double }
+    private let lock = NSLock()
+    private var cache: [Key: PuppetMesh] = [:]
+    private var order: [Key] = []
+
+    func mesh(_ w: PuppetWarp) -> PuppetMesh {
+        let key = Key(width: w.width, height: w.height, shape: w.shape, density: w.density, expansion: w.expansion)
+        lock.lock()
+        if let hit = cache[key] { lock.unlock(); return hit }
+        lock.unlock()
+        let m = PuppetMesh(w)
+        lock.lock()
+        cache[key] = m; order.append(key)
+        if order.count > 16 { cache[order.removeFirst()] = nil }
+        lock.unlock()
+        return m
     }
 }
 

@@ -17,8 +17,7 @@ extension DocumentRenderPass {
         let box = artboardBox(a)
         guard !box.isNull, !box.isEmpty else { return acc }
         // the background's numbers as they are (the compositor's encoded values; a linear colour
-        // space keeps Core Image from converting them). DocKernels.constant isn't bounded by its
-        // extent when cropped, so it can't be used for a part of the canvas.
+        // space keeps Core Image from converting them).
         let base: CIImage = a.fillColor.flatMap { c in
             CIColor(red: c.r, green: c.g, blue: c.b, alpha: 1, colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
                 .map { CIImage(color: $0).cropped(to: box) }

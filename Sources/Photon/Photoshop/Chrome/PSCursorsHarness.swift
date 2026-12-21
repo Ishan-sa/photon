@@ -252,6 +252,31 @@ extension PSHarness {
         await check("brush tip after ] (observed, no key event)", tipNow())
         await flags(.capsLock, in: w); await check("brush Caps Lock: precise", PSCursors.cursor(.precise))
         await flags([], in: w)
+        // Preferences ▸ Cursors ▸ Show Only Crosshair While Painting: a real press on the canvas
+        // (a stroke) shows the crosshair, the release brings the tip back; off, the tip stays
+        func press(_ type: NSEvent.EventType) async {
+            let at = view.convert(p, to: nil)
+            if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                w.sendEvent(e)
+            }
+            try? await Task.sleep(for: .milliseconds(120))
+        }
+        let prefs = PSPreferences.shared
+        let savedOnly = prefs.onlyCrosshairWhilePainting
+        prefs.onlyCrosshairWhilePainting = true
+        await check("brush, Show Only Crosshair While Painting, not painting: the tip", tipNow())
+        await press(.leftMouseDown)
+        await check("brush, Show Only Crosshair While Painting, painting: the crosshair", PSCursors.cursor(.precise))
+        await press(.leftMouseDragged)
+        await check("brush, Show Only Crosshair While Painting, mid-stroke: the crosshair", PSCursors.cursor(.precise))
+        await press(.leftMouseUp)
+        await check("brush, Show Only Crosshair While Painting, released: the tip", tipNow())
+        prefs.onlyCrosshairWhilePainting = false
+        await press(.leftMouseDown)
+        await check("brush, option off, painting: the tip", tipNow())
+        await press(.leftMouseUp)
+        prefs.onlyCrosshairWhilePainting = savedOnly
         session.tool = .mixerBrush
         try? await Task.sleep(for: .milliseconds(120))
         await flags(.option, in: w); await check("mixerBrush ⌥: load from the canvas", PSCursors.cursor(.target))

@@ -35,6 +35,7 @@ struct LibraryGrid: View {
                                      isEdited: model.isEdited(item.id), stack: stacks[item.id], size: cell,
                                      actions: GridCellActions(model: model, item: item))
                                 .id(item.id)
+                                .harnessGridFrame(item.id)
                                 .onTapGesture(count: 2) {
                                     model.select(item.id)
                                     model.goToLoupe()
