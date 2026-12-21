@@ -15,8 +15,15 @@ enum PreviewContext {
     /// waits for a fill going on, so decoding the next RAW in the background in the context the
     /// current one draws in would hold up its frames.
     nonisolated static func make() -> CIContext {
-        CIContext(mtlDevice: device, options: [.cacheIntermediates: true, .workingFormat: CIFormat.RGBAh])
+        let c = CIContext(mtlDevice: device, options: [.cacheIntermediates: true, .workingFormat: CIFormat.RGBAh])
+        if FrameClock.enabled { lock.lock(); made.add(c); lock.unlock() }        // --perf-*: how many are alive
+        return c
     }
+
+    /// The RAW contexts still alive (counted only in perf runs).
+    nonisolated static var alive: Int { lock.lock(); defer { lock.unlock() }; return made.allObjects.count }
+    nonisolated(unsafe) private static let made = NSHashTable<CIContext>.weakObjects()
+    nonisolated private static let lock = NSLock()
 }
 
 /// Draws a CIImage with Metal at a given view transform.

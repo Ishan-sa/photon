@@ -493,7 +493,7 @@ final class LibraryModel {
         let generation = sourceGeneration, token = generation.next()
         // the photo before (its decoded RAW and context) goes away off the main thread
         let previous = DecodedPhoto(source: source, context: sourceContext)
-        DispatchQueue.global(qos: .utility).async { withExtendedLifetime(previous) {} }
+        DispatchQueue.global(qos: .utility).async { previous.release() }
         sourceContext = nil
         source = nil            // never let the previous photo's pixels drive the tools
         loadingSource = true
@@ -540,7 +540,7 @@ final class LibraryModel {
         guard module == .develop || viewLayout == .single, let cur = currentID else {
             let dropped = Array(prefetches.values)
             prefetches = [:]
-            DispatchQueue.global(qos: .utility).async { withExtendedLifetime(dropped) {} }
+            DispatchQueue.global(qos: .utility).async { for j in dropped { j.release() } }
             return
         }
         let shown = visibleItems
@@ -552,7 +552,7 @@ final class LibraryModel {
         let keep = Set(near.map(\.master))
         // the ones no longer next to it go (their decoded RAWs freed off the main thread)
         let dropped = prefetches.filter { !keep.contains($0.key) }.map(\.value)
-        if !dropped.isEmpty { DispatchQueue.global(qos: .utility).async { withExtendedLifetime(dropped) {} } }
+        if !dropped.isEmpty { DispatchQueue.global(qos: .utility).async { for j in dropped { j.release() } } }
         prefetches = prefetches.filter { keep.contains($0.key) }
         for item in near where prefetches[item.master] == nil {
             let e = settings(for: item.id)
@@ -1166,6 +1166,11 @@ private final class PreviewBox: @unchecked Sendable {
 private struct DecodedPhoto: @unchecked Sendable {
     let source: SourceImage?
     let context: CIContext?
+
+    /// Frees what its context kept (a RAW's own context; never the shared one).
+    func release() {
+        if let context, context !== PreviewContext.shared { context.clearCaches() }
+    }
 }
 
 /// A RAW being decoded ahead of time (LibraryModel.prefetchNeighbours), and whether it's done.
@@ -1175,4 +1180,10 @@ private final class PrefetchJob: @unchecked Sendable {
     private var done = false
     var finished: Bool { lock.lock(); defer { lock.unlock() }; return done }
     func finish() { lock.lock(); done = true; lock.unlock() }
+
+    /// When it's no longer wanted: what it decoded is freed once it's done.
+    func release() {
+        let task = task
+        Task.detached(priority: .utility) { await task?.value?.release() }
+    }
 }

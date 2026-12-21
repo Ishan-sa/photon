@@ -298,6 +298,7 @@ import QuartzCore
             for (k, v) in stats(calls) { out["call_" + k] = v }
             for (k, v) in stats(ready) { out["frame_" + k] = v }
             for (k, v) in stats(loaded) { out["source_" + k] = v }
+            out["rawContextsAlive"] = PreviewContext.alive
             return out
         }
     }
