@@ -325,15 +325,44 @@ public enum RefineEdge {
     /// thin). `amount` 0…1. Returns the picture with new colours (alpha unchanged).
     public static func decontaminate(image: RGBABitmap, alpha: SelectionMatte, amount: Double,
                                      reach: Double = 8) -> RGBABitmap {
-        let w = image.width, h = image.height
+        var out = image
+        out.pixels.withUnsafeMutableBufferPointer { p in
+            decontaminate(width: image.width, height: image.height, alpha: alpha, amount: amount, reach: reach,
+                          colors: { Planes(image, x: $0, y: $1, w: $2, h: $3) }) { i, n in
+                let j = i * 4
+                p[j] = UInt8(min(255, max(0, (n.x * 255).rounded())))
+                p[j + 1] = UInt8(min(255, max(0, (n.y * 255).rounded())))
+                p[j + 2] = UInt8(min(255, max(0, (n.z * 255).rounded())))
+            }
+        }
+        return out
+    }
+
+    /// Decontaminate Colors on a float picture (a 16-bit or wide-gamut document's numbers, in its
+    /// profile): the same as the 8-bit one, the new colours kept as floats.
+    public static func decontaminate(colors image: CAImage, alpha: SelectionMatte, amount: Double, reach: Double = 8) -> CAImage {
+        var out = image
+        out.rgb.withUnsafeMutableBufferPointer { p in
+            decontaminate(width: image.width, height: image.height, alpha: alpha, amount: amount, reach: reach,
+                          colors: { Planes(image, x: $0, y: $1, w: $2, h: $3) }) { i, n in
+                p[i * 3] = n.x; p[i * 3 + 1] = n.y; p[i * 3 + 2] = n.z
+            }
+        }
+        return out
+    }
+
+    /// The shared work: `colors` gives a crop of the picture as planes, `write` takes each new
+    /// colour (pixel index in the full picture).
+    static func decontaminate(width w: Int, height h: Int, alpha: SelectionMatte, amount: Double, reach: Double,
+                              colors: (Int, Int, Int, Int) -> Planes, write: (Int, SIMD3<Float>) -> Void) {
         let a = alpha.width == w && alpha.height == h ? alpha : alpha.resized(width: w, height: h)
         var soft = SelectionMatte(width: w, height: h)
         for i in 0..<(w * h) where a.values[i] > 0.002 && a.values[i] < 0.998 { soft.values[i] = 1 }
-        guard amount > 0, let box = soft.bounds() else { return image }
+        guard amount > 0, let box = soft.bounds() else { return }
         let margin = Int((reach * 4 + 8).rounded(.up))
         let crop = box.insetBy(dx: -CGFloat(margin), dy: -CGFloat(margin)).intersection(CGRect(x: 0, y: 0, width: w, height: h)).integral
         let cx = Int(crop.minX), cy = Int(crop.minY), cw = Int(crop.width), ch = Int(crop.height)
-        let col = Planes(image, x: cx, y: cy, w: cw, h: ch)
+        let col = colors(cx, cy, cw, ch)
         let ap = Plane(a.values, fullWidth: w, x: cx, y: cy, w: cw, h: ch)
         var kf = Plane(w: cw, h: ch), kb = Plane(w: cw, h: ch)
         for i in 0..<(cw * ch) {
@@ -341,31 +370,23 @@ public enum RefineEdge {
         }
         let (fg, _) = estimateColors(col, known: kf, reach: reach)
         let (bg, _) = estimateColors(col, known: kb, reach: reach)
-        var out = image
         let k = Float(min(max(amount, 0), 1))
-        out.pixels.withUnsafeMutableBufferPointer { p in
-            for y in 0..<ch {
-                for x in 0..<cw {
-                    let i = y * cw + x, al = ap.v[i]
-                    guard al > 0.002, al < 0.998 else { continue }
-                    let c = col.rgb(i), fe = fg.rgb(i), be = bg.rgb(i)
-                    // C = αF + (1 − α)B, solved for F where α carries enough of it
-                    var f = fe
-                    if al > 0.08 {
-                        let solved = (c - (1 - al) * be) / al
-                        let clampedSolved = SIMD3<Float>(min(1, max(0, solved.x)), min(1, max(0, solved.y)), min(1, max(0, solved.z)))
-                        let t = min(1, max(0, (al - 0.08) / 0.5))
-                        f = fe + t * (clampedSolved - fe)
-                    }
-                    let n = c + k * (f - c)
-                    let j = ((cy + y) * w + cx + x) * 4
-                    p[j] = UInt8(min(255, max(0, (n.x * 255).rounded())))
-                    p[j + 1] = UInt8(min(255, max(0, (n.y * 255).rounded())))
-                    p[j + 2] = UInt8(min(255, max(0, (n.z * 255).rounded())))
+        for y in 0..<ch {
+            for x in 0..<cw {
+                let i = y * cw + x, al = ap.v[i]
+                guard al > 0.002, al < 0.998 else { continue }
+                let c = col.rgb(i), fe = fg.rgb(i), be = bg.rgb(i)
+                // C = αF + (1 − α)B, solved for F where α carries enough of it
+                var f = fe
+                if al > 0.08 {
+                    let solved = (c - (1 - al) * be) / al
+                    let clampedSolved = SIMD3<Float>(min(1, max(0, solved.x)), min(1, max(0, solved.y)), min(1, max(0, solved.z)))
+                    let t = min(1, max(0, (al - 0.08) / 0.5))
+                    f = fe + t * (clampedSolved - fe)
                 }
+                write((cy + y) * w + cx + x, c + k * (f - c))
             }
         }
-        return out
     }
 
     // MARK: Colour estimates
@@ -572,6 +593,20 @@ struct Planes: Sendable {
                 for xx in 0..<w {
                     let j = ((y + yy) * img.width + x + xx) * 4, i = yy * w + xx
                     R.v[i] = Float(p[j]) / 255; G.v[i] = Float(p[j + 1]) / 255; B.v[i] = Float(p[j + 2]) / 255
+                }
+            }
+        }
+        r = R; g = G; b = B
+    }
+
+    /// A crop of a float picture.
+    init(_ img: CAImage, x: Int, y: Int, w: Int, h: Int) {
+        var R = Plane(w: w, h: h), G = Plane(w: w, h: h), B = Plane(w: w, h: h)
+        img.rgb.withUnsafeBufferPointer { p in
+            for yy in 0..<h {
+                for xx in 0..<w {
+                    let j = ((y + yy) * img.width + x + xx) * 3, i = yy * w + xx
+                    R.v[i] = p[j]; G.v[i] = p[j + 1]; B.v[i] = p[j + 2]
                 }
             }
         }
