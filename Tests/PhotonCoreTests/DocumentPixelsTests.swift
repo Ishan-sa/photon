@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreImage
 import Foundation
+import ImageIO
 import Testing
 @testable import PhotonCore
 
@@ -203,5 +204,61 @@ struct DocumentPixelsTests {
         try DocumentColorProfile.convert(&d, to: .proPhotoRGB, renderer: renderer)
         let back = numbers(d, renderer: renderer, 4, 4)
         #expect(back.0 > 0.4 && back.2 > 0.2, "the green stayed clipped to sRGB: \(back)")
+    }
+
+    // MARK: PSD at 16 bits
+
+    @Test func aWideColourRoundTripsThroughA16BitPSD() throws {
+        let c = DocumentPixels.compositorColor(Self.proGreen, from: .proPhotoRGB)
+        var d = filled(c, space: .proPhotoRGB, bits: 16)
+        d.layers[0].isBackground = false
+        // a second, half-transparent pixel layer over it, and a Solid Color fill below
+        var fill = DocLayer(.fill(FillContent(.solid(DocumentPixels.compositorColor(RGB(0.2, 0.3, 0.9), from: .proPhotoRGB)))), name: "Blue")
+        fill.opacity = 1
+        d.layers.insert(fill, at: 0)
+        let renderer = DocumentRenderer(package: package)
+        let (data, _) = try PSDExport.data(d, renderer: renderer)
+        // header: depth 16 (bytes 22–23), RGB
+        #expect(data[22] == 0 && data[23] == 16)
+        let other = DocumentPackage(directory: TestImages.dir().appendingPathComponent("Psd16In.photon", isDirectory: true))
+        try other.ensureFolders()
+        let r = try PSDImport.read(data: data, into: other)
+        #expect(r.document.canvas.bitDepth == 16 && r.document.canvas.colorSpace == .proPhotoRGB)
+        let n = numbers(r.document, renderer: DocumentRenderer(package: other), 4, 4)
+        #expect(abs(n.0 - 0.1) < 0.005 && abs(n.1 - 0.9) < 0.005 && abs(n.2 - 0.1) < 0.005, "\(n)")
+        // the pixel layer came back as a 16-bit bitmap
+        let px = try #require(r.document.layers.first { $0.name == "Layer 1" })
+        guard case .paint(let p) = px.content, let a = p.bitmapAssetID else { Issue.record("pixels"); return }
+        #expect(other.bitmap(a)?.bitsPerComponent == 16)
+        // the Solid Color fill's numbers are the document's
+        let blue = try #require(r.document.layers.first { $0.name == "Blue" })
+        if case .fill(let f) = blue.content, case .solid(let col) = f.kind {
+            let back = DocumentPixels.documentNumbers(col, in: .proPhotoRGB)
+            #expect(abs(back.r - 0.2) < 0.01 && abs(back.g - 0.3) < 0.01 && abs(back.b - 0.9) < 0.01, "\(back)")
+        } else { Issue.record("fill") }
+        // and ImageIO reads the 16-bit merged image
+        let src = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        #expect(CGImageSourceCreateImageAtIndex(src, 0, nil)?.bitsPerComponent == 16)
+    }
+
+    @Test func a16BitPSDGradientKeepsItsSteps() throws {
+        let w = 1024
+        let canvas = DocCanvas(width: w, height: 4, ppi: 72, colorSpace: .proPhotoRGB, bitDepth: 16)
+        var g = GradientFill()
+        g.stops = [GradientStop(0, RGB(0, 0, 0)), GradientStop(1, RGB(0.12, 0.12, 0.12))]
+        var p = PaintContent(width: w, height: 4, transform: .centred(in: canvas))
+        p.items = [.gradient(PaintGradient(gradient: g, from: CGPoint(x: 0, y: 0.5), to: CGPoint(x: 1, y: 0.5)))]
+        let d = PhotonDocument(canvas: canvas, layers: [DocLayer(.paint(p), name: "Gradient")])
+        let (data, _) = try PSDExport.data(d, renderer: DocumentRenderer(package: package))
+        let other = DocumentPackage(directory: TestImages.dir().appendingPathComponent("Psd16Grad.photon", isDirectory: true))
+        try other.ensureFolders()
+        let r = try PSDImport.read(data: data, into: other)
+        let img = DocumentRenderer(package: other).render(r.document, scale: 1)
+        var row = [UInt16](repeating: 0, count: w * 4)
+        let rr = CGRect(x: 0, y: 1, width: w, height: 1)
+        DocumentRenderer.context.render(img.cropped(to: rr), toBitmap: &row, rowBytes: w * 8, bounds: rr, format: .RGBA16,
+                                        colorSpace: DocColorSpace.proPhotoRGB.cgSpace)
+        let steps = Set(stride(from: 0, to: w * 4, by: 4).map { row[$0 + 1] }).count
+        #expect(steps > 200, "\(steps) steps")
     }
 }

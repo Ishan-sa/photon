@@ -85,6 +85,7 @@ public enum DocumentPixels {
     /// The compositor's numbers as numbers in `space`, clipped to 0…1 (its gamut).
     public static func documentNumbers(_ c: RGB, in space: DocColorSpace) -> RGB {
         func clip(_ v: CGFloat) -> Double { min(max(Double(v), 0), 1) }
+        guard space != .sRGB else { return RGB(clip(CGFloat(c.r)), clip(CGFloat(c.g)), clip(CGFloat(c.b))) }
         guard let x = CGColor(colorSpace: extendedSRGB, components: [CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), 1])?
                 .converted(to: space.cgSpace, intent: .relativeColorimetric, options: nil)?.components, x.count >= 3 else {
             return RGB(clip(CGFloat(c.r)), clip(CGFloat(c.g)), clip(CGFloat(c.b)))
