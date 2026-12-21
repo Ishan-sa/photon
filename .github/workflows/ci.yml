@@ -17,7 +17,7 @@ jobs:
   build-and-test:
     # Apple silicon runner (Photon targets macOS 15+ on Apple silicon)
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 30
     env:
       # GitHub sets CI=true already; tests gated with ContinuousIntegration.isRunning skip on it
       CI: "true"
@@ -71,4 +71,4 @@ jobs:
         run: swift build -c release --build-tests -Xswiftc -enable-testing
 
       - name: Test
-        run: swift test -c release -Xswiftc -enable-testing --skip-build
+        run: scripts/ci-test.sh
