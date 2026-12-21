@@ -218,6 +218,7 @@ public enum LightroomSmartCollection {
         public var name: String
         public var rules: SmartRuleGroup
         public var skipped: [String]
+        public init(name: String, rules: SmartRuleGroup, skipped: [String]) { self.name = name; self.rules = rules; self.skipped = skipped }
     }
 
     // Lightroom's criteria ↔ Photon's fields
