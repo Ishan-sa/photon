@@ -199,7 +199,8 @@ extension DocumentModel {
         Task {
             let result: Result<FillPatch, Error> = await Task.detached(priority: .userInitiated) {
                 let composite = renderer.render(doc, layers: ids, scale: 1)
-                do { return .success(try await package.removeFill(engine: engine, composite: composite, strokes: strokes, prompt: prompt)) }
+                do { return .success(try await package.removeFill(engine: engine, composite: composite, strokes: strokes, prompt: prompt,
+                                                                    format: doc.canvas.pixelFormat)) }
                 catch { return .failure(error) }
             }.value
             retouchState.removing = false

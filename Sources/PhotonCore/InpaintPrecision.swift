@@ -157,3 +157,54 @@ public enum PreciseInpaint {
         return (CAMask.cgImage(hard, width: w, height: h), hard.map { $0 > 0.5 })
     }
 }
+
+// MARK: - Remove at full precision
+
+/// Remove (`Remover.fill`) for a wide document or a photo's linear pipeline.
+enum PreciseRemove {
+    static func fill(engine: InpaintEngine, composite: CIImage, selection selImage: CIImage, feather: CIImage, prompt: String?,
+                     geometry g: Remover.Geometry, precision: RemovePrecision) async throws -> CGImage {
+        let bw = Int(g.box.width), bh = Int(g.box.height)
+        let rect = CGRect(x: 0, y: 0, width: bw, height: bh)
+        let crop = g.crop(composite)
+        let full: CAImage
+        if case .document(let f) = precision {
+            full = CAImage(ciImage: crop, rect: rect, format: f)
+        } else {
+            full = PreciseInpaint.linearPicture(crop, rect: rect)
+        }
+        // the engine's hole at full size: the hard selection grown as far as the feather reaches
+        let sel = CAMask.from(ciImage: g.crop(selImage), rect: rect)
+        let hole = CAMask.dilate(sel.map { $0 > 0.02 }, width: bw, height: bh, radius: Float(max(3, g.reach) / g.k))
+        guard hole.contains(true) else { throw InpaintError.emptySelection }
+        guard hole.contains(false) else { throw InpaintError.engine("The selection covers the whole area: there's nothing to copy from.") }
+        let alpha = CAMask.from(ciImage: feather, rect: rect)
+
+        let filled: CAImage
+        if let ca = engine as? ContentAwareEngine {
+            // the built-in engine works on the floats (at its own size when the area is bigger)
+            var o = ContentAwareSynth.Options()
+            o.radius = ca.patchRadius
+            if g.outW == bw && g.outH == bh {
+                filled = ContentAwareSynth.fill(full, hole: hole, sample: hole.map { !$0 }, options: o)
+            } else {
+                let small = full.resized(g.outW, g.outH)
+                let (_, holeSmall) = PreciseInpaint.engineMask(hole, width: bw, height: bh, to: g.outW, g.outH)
+                let s = ContentAwareSynth.fill(small, hole: holeSmall, sample: holeSmall.map { !$0 }, options: o)
+                filled = PreciseInpaint.rebase(s, onto: full, hole: hole, dequantize: false)
+            }
+        } else {
+            // an AI engine: 8-bit sRGB in and out, re-based on the full-precision picture
+            let small = full.resized(g.outW, g.outH)
+            let (cgMask, _) = PreciseInpaint.engineMask(hole, width: bw, height: bh, to: g.outW, g.outH)
+            guard let cgImage = PreciseInpaint.engineInput(small), let cgMask else { throw InpaintError.badResult }
+            let result = try await engine.inpaint(image: cgImage, mask: cgMask, prompt: prompt)
+            filled = PreciseInpaint.rebase(CAImage(cgImage: result), onto: full, hole: hole, dequantize: true)
+        }
+        let patch: CGImage?
+        if case .document(let f) = precision { patch = filled.cgImage(mask: alpha, format: f) }
+        else { patch = PreciseInpaint.linearCGImage(filled, alpha: alpha) }
+        guard let patch else { throw InpaintError.badResult }
+        return patch
+    }
+}

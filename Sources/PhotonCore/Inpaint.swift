@@ -74,14 +74,19 @@ public enum FillStore {
         lock.lock(); folders[photo.path] = folder(for: photo); lock.unlock()
     }
 
+    /// Stores a fill image: a PNG, or (a float image: Remove's linear fills) a half-float OpenEXR,
+    /// which keeps the pipeline's extended-range linear numbers as they are.
     public static func save(_ cg: CGImage, for photo: URL) throws -> String {
         let dir = folder(for: photo)
         try FileHygiene.makeDirectory(dir)
-        let name = UUID().uuidString + ".png"
+        let float = cg.bitmapInfo.contains(.floatComponents)
+        let name = UUID().uuidString + (float ? ".exr" : ".png")
         let data = NSMutableData()
-        let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)!
+        guard let dest = CGImageDestinationCreateWithData(data, (float ? UTType.exr : UTType.png).identifier as CFString, 1, nil) else {
+            throw InpaintError.badResult
+        }
         CGImageDestinationAddImage(dest, cg, nil)
-        CGImageDestinationFinalize(dest)
+        guard CGImageDestinationFinalize(dest) else { throw InpaintError.badResult }
         try FileHygiene.write(data as Data, to: dir.appendingPathComponent(name))
         register(photo)
         return name
@@ -102,7 +107,7 @@ public enum FillStore {
         let dir = folder(for: photo)
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(atPath: dir.path) else { return }
-        for f in files where f.hasSuffix(".png") && !used.contains(f) {
+        for f in files where (f.hasSuffix(".png") || f.hasSuffix(".exr")) && !used.contains(f) {
             try? fm.removeItem(at: dir.appendingPathComponent(f))
             FileHygiene.dropAppleDouble(for: dir.appendingPathComponent(f))
         }
@@ -138,83 +143,128 @@ extension Retouch {
 
 // MARK: - Running a removal
 
+/// The numbers a Remove fill works in and comes back in.
+public enum RemovePrecision: Sendable, Equatable {
+    /// 8-bit sRGB in and out: an 8-bit sRGB document (exactly as Remove always worked).
+    case legacy
+    /// A document at its colour space and depth (16 bits, or a wider profile): floats in its
+    /// profile, the patch at its precision (`DocumentPackage.addAsset(image:format:)` stores it).
+    case document(DocPixelFormat)
+    /// Photos mode: the develop pipeline's linear floats (extended range: wide-gamut colours and
+    /// highlights above white survive); the patch is half-float linear (an EXR beside the photo).
+    case linear
+}
+
 public enum Remover {
     nonisolated(unsafe) static let ctx = CIContext(options: [.cacheIntermediates: false])
 
     /// Fills the area painted by `strokes` on `composite` (the photo as it looks under the new
-    /// fill, before crop) and returns the patch image plus where it goes.
+    /// fill, before crop) and returns the patch image plus where it goes. Photos work on the
+    /// pipeline's linear floats (`RemovePrecision.linear`).
     public static func run(engine: InpaintEngine, composite: CIImage, strokes: [BrushStroke], prompt: String?,
-                           photo: URL) async throws -> FillPatch {
-        let (patch, box) = try await fill(engine: engine, composite: composite, strokes: strokes, prompt: prompt)
+                           photo: URL, precision: RemovePrecision = .linear) async throws -> FillPatch {
+        let (patch, box) = try await fill(engine: engine, composite: composite, strokes: strokes, prompt: prompt, precision: precision)
         let file = try FillStore.save(patch, for: photo)
         return FillPatch(file: file, x: box.minX, y: box.minY, w: box.width, h: box.height, engine: engine.id, prompt: prompt)
     }
 
-    /// The fill image (RGBA, alpha = the feathered selection) and where it goes (normalised,
-    /// top-left origin), without storing it anywhere. Documents keep it in their package.
-    public static func fill(engine: InpaintEngine, composite: CIImage, strokes: [BrushStroke],
-                            prompt: String?) async throws -> (CGImage, CGRect) {
-        let ext = composite.extent
-        let W = ext.width, H = ext.height
-        let sel = Mask(base: 0, items: strokes.map { MaskItem(.add, .stroke($0)) })
-        // the selection's bounding box, with context around it for the engine to look at
-        var minX = CGFloat.infinity, minY = CGFloat.infinity, maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
-        for s in strokes {
-            let r = CGFloat(s.size) * W / 2
-            for p in s.points {
-                minX = min(minX, CGFloat(p.x) * W - r); maxX = max(maxX, CGFloat(p.x) * W + r)
-                minY = min(minY, CGFloat(p.y) * H - r); maxY = max(maxY, CGFloat(p.y) * H + r)
-            }
-        }
-        guard minX.isFinite else { throw InpaintError.emptySelection }
-        let selW = maxX - minX, selH = maxY - minY
-        var side = max(selW, selH) * 2.2
-        side = max(side, CGFloat(min(engine.workingSize, Int(min(W, H)))))
-        side = min(side, max(W, H))
-        let cx = (minX + maxX) / 2, cy = (minY + maxY) / 2
-        var box = CGRect(x: cx - side / 2, y: cy - side / 2, width: side, height: side)   // top-left space
-        box = box.intersection(CGRect(x: 0, y: 0, width: W, height: H)).integral
-        guard box.width >= 8, box.height >= 8 else { throw InpaintError.emptySelection }
+    /// Where a removal works: the selection's box with context around it (top-left canvas px),
+    /// the engine's scale and size, and how far the patch's edge is feathered.
+    struct Geometry {
+        let W: CGFloat, H: CGFloat
+        let box: CGRect, ciBox: CGRect
+        let k: CGFloat
+        let outW: Int, outH: Int
+        let dilate: Double, sigma: Double
+        /// How far (engine px) the engine's hole reaches past the hard selection.
+        let reach: Double
 
-        // crop (CI is y-up) and scale to the engine's size
-        let ciBox = CGRect(x: ext.minX + box.minX, y: ext.minY + H - box.maxY, width: box.width, height: box.height)
-        var k = CGFloat(engine.workingSize) / max(box.width, box.height)
-        if !engine.needsExactSize { k = min(k, 1) }
-        let outW = max(8, Int((box.width * k).rounded())), outH = max(8, Int((box.height * k).rounded()))
+        init(engine: InpaintEngine, extent ext: CGRect, strokes: [BrushStroke]) throws {
+            W = ext.width; H = ext.height
+            // the selection's bounding box, with context around it for the engine to look at
+            var minX = CGFloat.infinity, minY = CGFloat.infinity, maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
+            for s in strokes {
+                let r = CGFloat(s.size) * W / 2
+                for p in s.points {
+                    minX = min(minX, CGFloat(p.x) * W - r); maxX = max(maxX, CGFloat(p.x) * W + r)
+                    minY = min(minY, CGFloat(p.y) * H - r); maxY = max(maxY, CGFloat(p.y) * H + r)
+                }
+            }
+            guard minX.isFinite else { throw InpaintError.emptySelection }
+            let selW = maxX - minX, selH = maxY - minY
+            var side = max(selW, selH) * 2.2
+            side = max(side, CGFloat(min(engine.workingSize, Int(min(W, H)))))
+            side = min(side, max(W, H))
+            let cx = (minX + maxX) / 2, cy = (minY + maxY) / 2
+            var b = CGRect(x: cx - side / 2, y: cy - side / 2, width: side, height: side)   // top-left space
+            b = b.intersection(CGRect(x: 0, y: 0, width: W, height: H)).integral
+            guard b.width >= 8, b.height >= 8 else { throw InpaintError.emptySelection }
+            box = b
+            // crop (CI is y-up) and scale to the engine's size
+            ciBox = CGRect(x: ext.minX + b.minX, y: ext.minY + H - b.maxY, width: b.width, height: b.height)
+            var k = CGFloat(engine.workingSize) / max(b.width, b.height)
+            if !engine.needsExactSize { k = min(k, 1) }
+            self.k = k
+            outW = max(8, Int((b.width * k).rounded())); outH = max(8, Int((b.height * k).rounded()))
+            // The patch's edge is feathered outward (dilate + blur below); the engine's hole must cover
+            // everything that feather reaches, or the rim shows original pixels, shrunk and blown up.
+            dilate = max(2, Double(b.width) * 0.004); sigma = max(1.5, Double(b.width) * 0.004)
+            reach = (dilate + 2.5 * sigma) * Double(k) + 2
+        }
+
+        /// `i` cropped to the box, at the engine's size, origin (0, 0).
         func prep(_ i: CIImage) -> CIImage {
             i.cropped(to: ciBox)
                 .transformed(by: CGAffineTransform(translationX: -ciBox.minX, y: -ciBox.minY))
                 .transformed(by: CGAffineTransform(scaleX: CGFloat(outW) / box.width, y: CGFloat(outH) / box.height))
                 .cropped(to: CGRect(x: 0, y: 0, width: outW, height: outH))
         }
-        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
-        // The patch's edge is feathered outward (dilate + blur below); the engine's hole must cover
-        // everything that feather reaches, or the rim shows original pixels, shrunk and blown up.
-        let dilate = max(2, Double(box.width) * 0.004), sigma = max(1.5, Double(box.width) * 0.004)
-        let reach = (dilate + 2.5 * sigma) * Double(k) + 2
+
+        /// `i` cropped to the box at full size, origin (0, 0).
+        func crop(_ i: CIImage) -> CIImage {
+            i.cropped(to: ciBox).transformed(by: CGAffineTransform(translationX: -ciBox.minX, y: -ciBox.minY))
+        }
+
+        var normalised: CGRect { CGRect(x: box.minX / W, y: box.minY / H, width: box.width / W, height: box.height / H) }
+    }
+
+    /// The fill image (RGBA, alpha = the feathered selection) and where it goes (normalised,
+    /// top-left origin), without storing it anywhere. Documents keep it in their package.
+    /// `precision` says what numbers it works in (`RemovePrecision`): `.legacy` is 8-bit sRGB.
+    public static func fill(engine: InpaintEngine, composite: CIImage, strokes: [BrushStroke],
+                            prompt: String?, precision: RemovePrecision = .legacy) async throws -> (CGImage, CGRect) {
+        let g = try Geometry(engine: engine, extent: composite.extent, strokes: strokes)
+        let sel = Mask(base: 0, items: strokes.map { MaskItem(.add, .stroke($0)) })
         let hardSel = Mask(base: 0, items: strokes.map { var s = $0; s.hardness = 1; s.opacity = 1; s.flow = 1; return MaskItem(.add, .stroke(s)) })
         let selImage = MaskRenderer.render(hardSel, base: composite, subject: nil)
-        let maskSmall = prep(selImage).applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: max(3, reach)])
-            .cropped(to: CGRect(x: 0, y: 0, width: outW, height: outH))
-        guard let cgImage = ctx.createCGImage(prep(composite), from: CGRect(x: 0, y: 0, width: outW, height: outH), format: .RGBA8, colorSpace: srgb),
-              let cgMask = ctx.createCGImage(maskSmall, from: CGRect(x: 0, y: 0, width: outW, height: outH), format: .RGBA8, colorSpace: nil)
+        let featherSel = MaskRenderer.render(sel, base: composite, subject: nil)
+            .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: g.dilate])
+            .applyingGaussianBlur(sigma: g.sigma)
+            .cropped(to: g.ciBox)
+            .transformed(by: CGAffineTransform(translationX: -g.ciBox.minX, y: -g.ciBox.minY))
+        if precision != .legacy {
+            let patch = try await PreciseRemove.fill(engine: engine, composite: composite, selection: selImage, feather: featherSel,
+                                                     prompt: prompt, geometry: g, precision: precision)
+            return (patch, g.normalised)
+        }
+
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let maskSmall = g.prep(selImage).applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: max(3, g.reach)])
+            .cropped(to: CGRect(x: 0, y: 0, width: g.outW, height: g.outH))
+        guard let cgImage = ctx.createCGImage(g.prep(composite), from: CGRect(x: 0, y: 0, width: g.outW, height: g.outH), format: .RGBA8, colorSpace: srgb),
+              let cgMask = ctx.createCGImage(maskSmall, from: CGRect(x: 0, y: 0, width: g.outW, height: g.outH), format: .RGBA8, colorSpace: nil)
         else { throw InpaintError.badResult }
 
         let filled = try await engine.inpaint(image: cgImage, mask: cgMask, prompt: prompt)
 
         // back to full size, alpha = the feathered selection
         var result = CIImage(cgImage: filled)
-        result = result.transformed(by: CGAffineTransform(scaleX: box.width / result.extent.width, y: box.height / result.extent.height))
-        let featherSel = MaskRenderer.render(sel, base: composite, subject: nil)
-            .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: dilate])
-            .applyingGaussianBlur(sigma: sigma)
-            .cropped(to: ciBox)
-            .transformed(by: CGAffineTransform(translationX: -ciBox.minX, y: -ciBox.minY))
+        result = result.transformed(by: CGAffineTransform(scaleX: g.box.width / result.extent.width, y: g.box.height / result.extent.height))
         let rgba = result.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: result.extent),
             kCIInputMaskImageKey: featherSel,
-        ]).cropped(to: CGRect(x: 0, y: 0, width: box.width, height: box.height))
+        ]).cropped(to: CGRect(x: 0, y: 0, width: g.box.width, height: g.box.height))
         guard let patch = ctx.createCGImage(rgba, from: rgba.extent, format: .RGBA8, colorSpace: srgb) else { throw InpaintError.badResult }
-        return (patch, CGRect(x: box.minX / W, y: box.minY / H, width: box.width / W, height: box.height / H))
+        return (patch, g.normalised)
     }
 }
