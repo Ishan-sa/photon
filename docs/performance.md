@@ -142,7 +142,7 @@ building, load average 5–7). Ranges are over the runs.
 | — its preview in the package, written in the background | (inside the save) | 0.45–0.54 s after ⌘S |
 | 20 layers: PSD export | 19.0–21.8 s, +1.12–1.50 GB, peak 3.8 GB | 13.1–16.8 s, −0.20…+0.28 GB, peak 3.6–4.3 GB |
 | 20 layers: footprint once every document is closed | 1.38–1.43 GB | 0.50–0.68 GB |
-| 100 MP: PSD export (1.09 GB file) | 3.6–4.3 s, +2.40–2.42 GB, peak 2.97 GB | 3.7–4.7 s, −0.04…+0.5 GB, peak 2.62–2.80 GB |
+| 100 MP: PSD export (1.09 GB file) | 3.6–4.3 s, +2.40–2.42 GB, peak 2.97 GB | 3.5–4.7 s, −0.04…+0.62 GB, peak 2.62–2.80 GB |
 | 100 MP: footprint after the export, document still open | 2.96–2.97 GB | 1.0–1.16 GB |
 | 100 MP: footprint once every document is closed | 1.76–2.21 GB | 0.24–0.39 GB |
 
