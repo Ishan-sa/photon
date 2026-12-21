@@ -471,7 +471,9 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             .intersection(full.extent)
         let x0 = ceil(raw.minX - 0.01), y0 = ceil(raw.minY - 0.01), x1 = floor(raw.maxX + 0.01), y1 = floor(raw.maxY + 0.01)
         let ci = CGRect(x: x0, y: y0, width: max(0, x1 - x0), height: max(0, y1 - y0))
-        guard !ci.isEmpty, let cg = context.createCGImage(full.cropped(to: ci), from: ci, format: .RGBA8, colorSpace: space.cgSpace) else { return nil }
+        // 16 Bits/Channel documents show at 16 bits (no 8-bit steps before the display's own)
+        let format: CIFormat = document.canvas.bitDepth == 16 ? .RGBA16 : .RGBA8
+        guard !ci.isEmpty, let cg = context.createCGImage(full.cropped(to: ci), from: ci, format: format, colorSpace: space.cgSpace) else { return nil }
         // back to canvas px, top-left origin, from the pixel-aligned box (a whole-canvas render
         // covers the whole canvas, so no sliver of checkerboard shows at a rounded edge)
         let whole = rect == CGRect(x: 0, y: 0, width: CGFloat(document.canvas.width), height: h)
@@ -932,17 +934,21 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     // MARK: Sampling
 
-    /// The composite's colour at a canvas point (gamma-encoded, the document's colour space).
+    /// The composite's colour at a canvas point, as a colour layers keep (the compositor's numbers:
+    /// read in the document's profile, at its depth, then back, so it is what the document holds
+    /// there, outside sRGB too).
     static func sample(_ doc: DocumentModel, at p: CGPoint) -> RGB? {
         let c = doc.document.canvas
         let x = floor(p.x), y = floor(p.y)
         guard x >= 0, y >= 0, x < CGFloat(c.width), y < CGFloat(c.height) else { return nil }
         let img = doc.renderer.render(doc.document, scale: 1)
         let r = CGRect(x: x, y: CGFloat(c.height) - 1 - y, width: 1, height: 1)
-        var px = [UInt8](repeating: 0, count: 4)
-        context.render(img.cropped(to: r), toBitmap: &px, rowBytes: 4, bounds: r, format: .RGBA8, colorSpace: c.colorSpace.cgSpace)
-        let a = Double(px[3]) / 255
+        var px = [UInt16](repeating: 0, count: 4)
+        context.render(img.cropped(to: r), toBitmap: &px, rowBytes: 8, bounds: r, format: .RGBA16, colorSpace: c.colorSpace.cgSpace)
+        let a = Double(px[3]) / 65535
         guard a > 0 else { return nil }                      // transparent: Photoshop keeps the colour
-        return RGB(min(1, Double(px[0]) / 255 / a), min(1, Double(px[1]) / 255 / a), min(1, Double(px[2]) / 255 / a))
+        let k = c.bitDepth == 16 ? 65535.0 : 255.0           // an 8-bit document's numbers are 8-bit
+        func v(_ i: Int) -> Double { (min(1, Double(px[i]) / 65535 / a) * k).rounded() / k }
+        return DocumentPixels.compositorColor(RGB(v(0), v(1), v(2)), from: c.colorSpace)
     }
 }

@@ -85,9 +85,9 @@ enum LayerRaster {
     /// The text drawn at `r` raster px per content px over `rect` (content px, top-left origin):
     /// the box plus room for glyphs that overhang it. Drawn as vectors at that scale, so it stays
     /// sharp however far the layer is scaled up.
-    static func text(_ t: TextContent, ppi: Double, rect: CGRect, r: CGFloat) -> CIImage {
+    static func text(_ t: TextContent, ppi: Double, rect: CGRect, r: CGFloat, wide: Bool = false) -> CIImage {
         let w = Int((rect.width * r).rounded(.up)), h = Int((rect.height * r).rounded(.up))
-        guard let ctx = rgbaContext(w, h) else { return CIImage.empty() }
+        guard let ctx = rgbaContext(w, h, wide: wide) else { return CIImage.empty() }
         ctx.scaleBy(x: r, y: r)
         ctx.translateBy(x: -rect.minX, y: 0)
         TypeLayout.cached(t, ppi: ppi).draw(in: ctx, flipHeight: rect.maxY)
@@ -134,13 +134,13 @@ enum LayerRaster {
     /// Strokes follow the outline of the combined shape: with several components (or path
     /// operations) each component's stroke is kept only near the combined edge, so overlapping
     /// and subtracted parts don't leave lines inside or outside the shape.
-    static func shape(_ s: ShapeContent, rect: CGRect, r: CGFloat) -> (fill: CGImage?, stroke: CIImage?, w: Int, h: Int) {
+    static func shape(_ s: ShapeContent, rect: CGRect, r: CGFloat, wide: Bool = false) -> (fill: CGImage?, stroke: CIImage?, w: Int, h: Int) {
         let w = max(1, Int((rect.width * r).rounded(.up))), h = max(1, Int((rect.height * r).rounded(.up)))
         let t = CGAffineTransform(translationX: -rect.minX, y: -rect.minY).concatenating(CGAffineTransform(scaleX: r, y: r))
         let area = pathMask(PathEditing.closedForFill(s.path), w: w, h: h, transform: t)
         let fill = s.fill == nil ? nil : area
         var stroke: CIImage?
-        if let st = s.stroke, st.width > 0, let ctx = rgbaContext(w, h) {
+        if let st = s.stroke, st.width > 0, let ctx = rgbaContext(w, h, wide: wide) {
             let toPx = t.concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: CGFloat(h)))
             let path = s.path.applying(toPx).cgPath
             let lw = CGFloat(st.width) * r

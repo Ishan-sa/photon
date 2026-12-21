@@ -66,7 +66,12 @@ struct PSColorPickerSheet: View {
     @State private var hexText = ""
     @State private var loaded = false
 
+    /// The numbers the picker shows and edits: the active document's (its profile, as Photoshop's
+    /// Color Picker shows them); colours are kept as the compositor's numbers (DocumentPixels).
     private var current: RGB { PSColorMath.rgb(h: h, s: s, b: b) }
+    private var space: DocColorSpace { session.active?.document.canvas.colorSpace ?? .sRGB }
+    /// `current` as a colour layers keep.
+    private var currentColour: RGB { DocumentPixels.compositorColor(current, from: space) }
     private let field: CGFloat = 256
 
     var body: some View {
@@ -82,7 +87,7 @@ struct PSColorPickerSheet: View {
                         VStack(spacing: 8) {
                             Button("OK") { commit() }.keyboardShortcut(.defaultAction).frame(width: 128)
                             PSCancelButton(cancel: { dismiss() }, reset: reset).frame(width: 128)
-                            Button("Add to Swatches") { settings.remember(current) }.frame(width: 128)
+                            Button("Add to Swatches") { settings.remember(currentColour) }.frame(width: 128)
                         }
                         .controlSize(.regular)
                     }
@@ -143,7 +148,7 @@ struct PSColorPickerSheet: View {
         VStack(spacing: 2) {
             Text("new").font(.system(size: 10)).foregroundStyle(.secondary)
             VStack(spacing: 0) {
-                chip(current)
+                chip(currentColour)
                 chip(original).onTapGesture { set(original) }.help("The current colour: click to go back to it")
             }
             .overlay(Rectangle().stroke(Color.white.opacity(0.3), lineWidth: 1))
@@ -151,8 +156,11 @@ struct PSColorPickerSheet: View {
         }
     }
 
+    /// A colour layers keep (outside sRGB too) as a swatch.
     private func chip(_ c: RGB) -> some View {
-        Rectangle().fill(Color(.sRGB, red: c.r, green: c.g, blue: c.b)).frame(width: 64, height: 34)
+        Rectangle().fill(Color(cgColor: CGColor(colorSpace: CGColorSpace(name: CGColorSpace.extendedSRGB)!,
+                                                components: [CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), 1])!))
+            .frame(width: 64, height: 34)
     }
 
     private var fields: some View {
@@ -173,7 +181,7 @@ struct PSColorPickerSheet: View {
                 label("#")
                 TextField("", text: $hexText)
                     .textFieldStyle(.roundedBorder).font(.system(size: 12).monospaced()).frame(width: 80)
-                    .onSubmit { if let c = PSColorMath.rgb(hex: hexText) { set(c) } else { syncHex() } }
+                    .onSubmit { if let c = PSColorMath.rgb(hex: hexText) { setNumbers(c) } else { syncHex() } }
                     .gridCellColumns(3)
             }
         }
@@ -210,7 +218,7 @@ struct PSColorPickerSheet: View {
         Binding(get: { PSColorMath.byte(current[keyPath: kp]) }, set: { v in
             var c = current
             c[keyPath: kp] = Double(min(max(v, 0), 255)) / 255
-            set(c)
+            setNumbers(c)
         })
     }
 
@@ -229,8 +237,12 @@ struct PSColorPickerSheet: View {
         syncHex()
     }
 
-    private func set(_ c: RGB) {
-        let x = PSColorMath.hsb(c, keepHue: h)
+    /// Shows colour `c` (the compositor's numbers) as the document's numbers.
+    private func set(_ c: RGB) { setNumbers(DocumentPixels.documentNumbers(c, in: space)) }
+
+    /// Shows the document's numbers `n`.
+    private func setNumbers(_ n: RGB) {
+        let x = PSColorMath.hsb(n, keepHue: h)
         h = x.h; s = x.s; b = x.b
         syncHex()
     }
@@ -238,7 +250,7 @@ struct PSColorPickerSheet: View {
     private func syncHex() { hexText = PSColorMath.hex(current) }
 
     private func commit() {
-        let c = current
+        let c = currentColour
         if foreground { session.foreground = c } else { session.background = c }
         settings.remember(c)
         dismiss()

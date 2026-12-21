@@ -819,9 +819,10 @@ final class DocumentRenderPass {
             key.transform = LayerTransform(x: 0, y: 0)
             key.warp = nil   // the warp bends the drawn text afterwards
             var hh = Hasher()
-            hh.combine("text"); hh.combine(key); hh.combine(doc.canvas.ppi); hh.combine(rt)
-            let img = drawn(hh.finalize(), cost: Int(rect.width * rect.height * rt * rt * 4)) {
-                LayerRaster.text(t, ppi: doc.canvas.ppi, rect: rect, r: rt)
+            let wide = doc.canvas.pixelFormat.wide
+            hh.combine("text"); hh.combine(key); hh.combine(doc.canvas.ppi); hh.combine(rt); hh.combine(wide)
+            let img = drawn(hh.finalize(), cost: Int(rect.width * rect.height * rt * rt * (wide ? 8 : 4))) {
+                LayerRaster.text(t, ppi: doc.canvas.ppi, rect: rect, r: rt, wide: wide)
             }
             return Raster(image: img, rect: rect, size: size, transform: t.transform, own: nil)
 
@@ -835,9 +836,10 @@ final class DocumentRenderPass {
             // vectors: sharp when the placement scales them up (shapes agent)
             let rb = DocumentRenderer.vectorBucket(need, area: rect.width * rect.height)
             var hh = Hasher()
-            hh.combine("shape"); hh.combine(norm.path); hh.combine(sh.fill); hh.combine(sh.stroke); hh.combine(rb)
+            let wide = doc.canvas.pixelFormat.wide
+            hh.combine("shape"); hh.combine(norm.path); hh.combine(sh.fill); hh.combine(sh.stroke); hh.combine(rb); hh.combine(wide)
             let img = drawn(hh.finalize(), cost: Int(rect.width * rect.height * rb * rb * 8)) {
-                let out = LayerRaster.shape(norm, rect: rect, r: rb)
+                let out = LayerRaster.shape(norm, rect: rect, r: rb, wide: wide)
                 let ext = CGRect(x: 0, y: 0, width: out.w, height: out.h)
                 let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)
                 var fill = clear
