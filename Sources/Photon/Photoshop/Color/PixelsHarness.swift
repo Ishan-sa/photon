@@ -159,7 +159,7 @@ extension PSHarness {
         d.convertToProfile(.proPhotoRGB, flatten: true)
         check("convert + flatten: one Background", d.document.layers.count == 1 && d.document.layers[0].isBackground
               && d.document.canvas.colorSpace == .proPhotoRGB)
-        check("status bar label", d.document.canvas.colorSpace.label + "/8" == "ProPhoto RGB/8")
+        check("status bar label", d.document.canvas.profileStatusLabel == "ProPhoto RGB (8bpc)")
     }
 
     // MARK: 2–4 (filled in by the items that follow)

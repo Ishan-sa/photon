@@ -142,7 +142,7 @@ struct InfoPanelBody: View {
                 .task(id: "\(doc.revision)|\(pts)") { samplerReadings = pts.map { DocInfo.sample(doc.document, renderer: doc.renderer, at: $0, size: pointer.sampleSize) } }
             }
             Divider()
-            Text("Doc: \(c.width) px × \(c.height) px (\(Int(c.ppi)) ppi), \(c.colorSpace == .displayP3 ? "Display P3" : "sRGB")")
+            Text("Doc: \(c.width) px × \(c.height) px (\(Int(c.ppi)) ppi), \(c.profileStatusLabel)")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
             Text(toolHint).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {

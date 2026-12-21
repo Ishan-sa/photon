@@ -15,13 +15,15 @@ struct NewDocumentSheet: View {
     @State private var background: DocumentBackground = .white
     @State private var color = Color(red: 0.9, green: 0.9, blue: 0.9)
     @State private var colorSpace: DocColorSpace = .sRGB
+    /// Color Mode's bit depth (Photoshop's "8 bit" / "16 bit" beside RGB Color).
+    @State private var bitDepth = 8
     @State private var suggestedName = ""
     /// Everything as the dialog opened (⌥ Reset).
     @State private var opening: Opening?
 
     private struct Opening {
         var name: String, preset: String, width: Int, height: Int, ppi: Double
-        var background: DocumentBackground, color: Color, colorSpace: DocColorSpace
+        var background: DocumentBackground, color: Color, colorSpace: DocColorSpace, bitDepth: Int = 8
     }
 
     static let custom = "Custom"
@@ -68,6 +70,16 @@ struct NewDocumentSheet: View {
                         Text("pixels/inch").foregroundStyle(.secondary)
                     }
                 }
+                LabeledContent("Color Mode") {
+                    HStack {
+                        Text("RGB Color")
+                        Picker("", selection: $bitDepth) {
+                            Text("8 bit").tag(8)
+                            Text("16 bit").tag(16)
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                }
                 Picker("Background", selection: $background) {
                     ForEach(DocumentBackground.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
@@ -93,7 +105,7 @@ struct NewDocumentSheet: View {
             applyPreset(presetNames.contains(presetName) ? presetName : (photoSize != nil ? Self.photoSize : DocumentPreset.all[1].name))
             if opening == nil {
                 opening = Opening(name: name, preset: presetName, width: width, height: height, ppi: ppi,
-                                  background: background, color: color, colorSpace: colorSpace)
+                                  background: background, color: color, colorSpace: colorSpace, bitDepth: bitDepth)
             }
         }
     }
@@ -101,7 +113,7 @@ struct NewDocumentSheet: View {
     private func reset() {
         guard let o = opening else { return }
         name = o.name; width = o.width; height = o.height; ppi = o.ppi
-        background = o.background; color = o.color; colorSpace = o.colorSpace
+        background = o.background; color = o.color; colorSpace = o.colorSpace; bitDepth = o.bitDepth
         presetName = o.preset
     }
 
@@ -138,7 +150,7 @@ struct NewDocumentSheet: View {
         let c = NSColor(color).usingColorSpace(.sRGB) ?? .white
         session.newDocument(width: max(1, min(width, 30_000)), height: max(1, min(height, 30_000)), ppi: max(1, ppi),
                             background: background, color: RGB(Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent)),
-                            colorSpace: colorSpace, name: name.isEmpty ? nil : name)
+                            colorSpace: colorSpace, bitDepth: bitDepth, name: name.isEmpty ? nil : name)
         dismiss()
         session.sheet = nil
     }

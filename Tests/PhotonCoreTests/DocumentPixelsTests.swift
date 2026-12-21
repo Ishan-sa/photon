@@ -121,4 +121,87 @@ struct DocumentPixelsTests {
         let same = try package.addAsset(image: src, format: .asGiven)
         #expect(package.bitmap(same)?.bitsPerComponent == 8)
     }
+
+    // MARK: Image ▸ Mode
+
+    @Test func sixteenToEightDithersAndEightToSixteenKeepsThePixels() throws {
+        let w = 512
+        let canvas = DocCanvas(width: w, height: 8, ppi: 72, colorSpace: .proPhotoRGB, bitDepth: 16)
+        var g = GradientFill()
+        g.stops = [GradientStop(0, RGB(0.2, 0.2, 0.2)), GradientStop(1, RGB(0.23, 0.23, 0.23))]
+        var p = PaintContent(width: w, height: 8, transform: .centred(in: canvas))
+        p.items = [.gradient(PaintGradient(gradient: g, from: CGPoint(x: 0, y: 0.5), to: CGPoint(x: 1, y: 0.5)))]
+        var d = PhotonDocument(canvas: canvas, layers: [DocLayer(.paint(p), name: "Gradient")])
+        _ = try DocumentLayerOps.flatten(in: &d, renderer: DocumentRenderer(package: package))
+        var plain = d
+        try DocumentMode.setBitDepth(&d, to: 8, package: package)
+        try DocumentMode.setBitDepth(&plain, to: 8, dither: false, package: package)
+        #expect(d.canvas.bitDepth == 8 && d.canvas.modeLabel == "RGB/8")
+        func bitmap(_ doc: PhotonDocument) -> CGImage? {
+            guard case .paint(let p) = doc.layers[0].content, let a = p.bitmapAssetID else { return nil }
+            return package.bitmap(a)
+        }
+        let dithered = try #require(bitmap(d)), rounded = try #require(bitmap(plain))
+        #expect(dithered.bitsPerComponent == 8 && DocColorSpace.matching(dithered.colorSpace) == .proPhotoRGB)
+        // dithered: neighbouring columns of one row mix two levels; rounded: long flat runs
+        func runs(_ cg: CGImage) -> Int {
+            let data = cg.dataProvider!.data! as Data
+            var n = 0, last = -1
+            for x in 0..<cg.width { let v = Int(data[cg.bytesPerRow * 3 + x * 4 + 1]); if v != last { n += 1; last = v } }
+            return n
+        }
+        #expect(runs(dithered) > runs(rounded) * 4, "\(runs(dithered)) vs \(runs(rounded))")
+        // back up to 16: nothing rewritten
+        let before = d.layers
+        try DocumentMode.setBitDepth(&d, to: 16, package: package)
+        #expect(d.canvas.bitDepth == 16 && d.layers == before)
+    }
+
+    // MARK: Rendering intents
+
+    func whiteDoc(_ space: DocColorSpace) -> PhotonDocument {
+        let canvas = DocCanvas(width: 4, height: 4, ppi: 72, colorSpace: space, bitDepth: 16)
+        return PhotonDocument(canvas: canvas, layers: [DocLayer(.fill(FillContent(.solid(.white))), name: "White")])
+    }
+
+    @Test func absoluteColorimetricKeepsTheSourceWhite() throws {
+        let renderer = DocumentRenderer(package: package)
+        // Relative (and Perceptual, Saturation: matrix profiles): white stays white
+        for intent in [RenderingIntent.relativeColorimetric, .perceptual, .saturation] {
+            var d = whiteDoc(.sRGB)
+            try DocumentColorProfile.convert(&d, to: .proPhotoRGB, intent: intent, renderer: renderer)
+            let n = numbers(d, renderer: renderer, 1, 1)
+            #expect(n.0 > 0.99 && n.1 > 0.99 && n.2 > 0.99, "\(intent): \(n)")
+        }
+        // Absolute: sRGB's D65 white shown in D50 ProPhoto is blue
+        var d = whiteDoc(.sRGB)
+        try DocumentColorProfile.convert(&d, to: .proPhotoRGB, intent: .absoluteColorimetric, renderer: renderer)
+        let blue = numbers(d, renderer: renderer, 1, 1)
+        // D65 in ProPhoto is about (0.97, 1.01, 1.32) linear: red drops to ≈ 0.98, green and blue clip
+        #expect(blue.2 > 0.99 && blue.0 < 0.99 && blue.0 < blue.2, "\(blue)")
+        // ProPhoto's D50 white shown in D65 sRGB is yellow
+        var e = whiteDoc(.proPhotoRGB)
+        try DocumentColorProfile.convert(&e, to: .sRGB, intent: .absoluteColorimetric, renderer: renderer)
+        let yellow = numbers(e, renderer: renderer, 1, 1)
+        #expect(yellow.0 > 0.99 && yellow.2 < 0.9, "\(yellow)")
+        // Display P3 records D50 (ICC v4): Absolute gives the Relative result from ProPhoto
+        var f = whiteDoc(.proPhotoRGB)
+        try DocumentColorProfile.convert(&f, to: .displayP3, intent: .absoluteColorimetric, renderer: renderer)
+        let same = numbers(f, renderer: renderer, 1, 1)
+        #expect(same.0 > 0.99 && same.1 > 0.99 && same.2 > 0.99, "\(same)")
+        #expect(DocumentColorProfile.whiteShift(from: .sRGB, to: .adobeRGB) == nil)
+    }
+
+    @Test func convertingToASmallerGamutClipsPixelLayersForGood() throws {
+        let c = DocumentPixels.compositorColor(Self.proGreen, from: .proPhotoRGB)
+        var d = filled(c, space: .proPhotoRGB, bits: 16)
+        let renderer = DocumentRenderer(package: package)
+        _ = try DocumentLayerOps.flatten(in: &d, renderer: renderer)
+        try DocumentColorProfile.convert(&d, to: .sRGB, renderer: renderer)
+        guard case .paint(let p) = d.layers[0].content, let a = p.bitmapAssetID, let cg = package.bitmap(a) else { Issue.record("paint"); return }
+        #expect(DocColorSpace.matching(cg.colorSpace) == .sRGB && cg.bitsPerComponent == 16)
+        try DocumentColorProfile.convert(&d, to: .proPhotoRGB, renderer: renderer)
+        let back = numbers(d, renderer: renderer, 4, 4)
+        #expect(back.0 > 0.4 && back.2 > 0.2, "the green stayed clipped to sRGB: \(back)")
+    }
 }
