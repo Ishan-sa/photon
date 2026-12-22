@@ -627,7 +627,7 @@ public enum Operations {
         let e = try ref.settings()
         var s: EditSettings
         switch view {
-        case .edited: s = e
+        case .edited: s = Upright.resolved(e, src)
         case .original: s = EditSettings()
         case .guides: s = EditSettings(); s.light = e.light; s.lens = e.lens; s.quarterTurns = e.quarterTurns
         }

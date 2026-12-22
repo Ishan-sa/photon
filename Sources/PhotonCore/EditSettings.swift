@@ -192,6 +192,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
                 : Guide(x1: g.y1, y1: s.width - g.x1, x2: g.y2, y2: s.width - g.x2)
         }
         e.transform = TransformParams()
+        // turned because it lay on its side: its plumb lines are other ones now, found again
+        e.transform.upright = UprightCorrection(mode: transform.upright.mode)
         var c = CropRect(); c.ratio = crop.ratio
         e.crop = c
         let q = QuarterTurn(clockwise: clockwise, W: Double(s.width), H: Double(s.height))
@@ -213,6 +215,11 @@ public struct EditSettings: Codable, Equatable, Sendable {
         t.lens = lens
         t.effects = effects
         t.transform = transform
+        // Upright's mode travels, and is worked out for the target from its own lines (Lightroom's
+        // "Upright Mode"); its own correction stays when it's the same mode. Guides stay with their
+        // photo, and Guided with them.
+        let u = transform.upright.mode
+        t.transform.upright = u == target.transform.upright.mode || u == .guided ? target.transform.upright : UprightCorrection(mode: u)
         // Fill images belong to the photo they were made on, so Remove fills don't travel, and the
         // target keeps its own; its Clone and Heal strokes too, unless the source brings some.
         // A Retouch layer left with nothing on it is dropped.

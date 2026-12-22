@@ -31,6 +31,8 @@ swift test --filter LayerStyleRenderTests            # one suite
 swift test --filter 'DocumentRenderTests/cachedRendersMatchFreshOnes'   # one test
 scripts/test-exfat.sh                                # plus a check on a scratch exFAT volume
 PHOTON_TEST_RAW=/path/to/photo.ARW swift test --filter BasicPanelTests  # RAW white-balance tests on a RAW of yours
+PHOTON_TEST_ROOMS=<folder of copies> swift test --filter realRoomsTilted   # Upright on your photos, tilted by known amounts
+PHOTON_TEST_THUMBS=<folder of copies> swift test --filter proxySizes        # thumbnails against Develop, by proxy size
 PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable                # after changing PSShortcutTable or docs/shortcuts.md
 ```
 
@@ -79,7 +81,7 @@ PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harne
 
 - **`--harness`** hosts the window without taking focus and stops settings and workspaces from being saved.
 - **`PHOTON_WINDOW_SCREEN`** names the display the windows go to (any part of its name). If no connected display matches, every window is invisible and click-through, but still lays out and draws, so snapshots work and nothing appears on your screen. The project's own runs use `LG`. If you have an LG display connected, pick a name that matches none of yours, e.g. `PHOTON_WINDOW_SCREEN=offscreen`.
-- **`PHOTON_SUPPORT_DIR`** moves `~/Library/Application Support/Photon` (untitled documents, recovery, patterns, styles, actions) and **`PHOTON_LIBRARY_DIR`** the library files, so a run never touches yours. With `PHOTON_SUPPORT_DIR` set, autosave and recovery work in the harness too (`--ps-autosave`, `--ps-recover`).
+- **`PHOTON_SUPPORT_DIR`** moves `~/Library/Application Support/Photon` (untitled documents, recovery, patterns, styles, actions) and **`PHOTON_LIBRARY_DIR`** the library files (and the thumbnails kept on disk; `PHOTON_CACHE_DIR` moves just those), so a run never touches yours. With `PHOTON_SUPPORT_DIR` set, autosave and recovery work in the harness too (`--ps-autosave`, `--ps-recover`).
 - **`PHOTON_HARNESS_SIZE`** is the window size in points. Keep `1500x950` so snapshots compare.
 - **`--snapshot out.png`** saves the window as it is at the end of the run; **`--quit`** exits when done. Always pass `--quit`.
 
@@ -104,7 +106,7 @@ PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harne
   --snapshot out.png --quit
 ```
 
-`--lr-audit-suite <scratch folder>` makes its own photos there and checks Photos-mode features together (merges, Enhance, collections, filters, marks, Undo, saving, Remove), printing PASS/FAIL lines; run it with `PHOTON_LIBRARY_DIR` set to a scratch folder.
+`--lr-audit-suite <scratch folder>` makes its own photos there and checks Photos-mode features together (merges, Enhance, collections, filters, marks, Undo, saving, Remove, Auto Sync, Upright, thumbnails), printing PASS/FAIL lines; run it with `PHOTON_LIBRARY_DIR` set to a scratch folder.
 
 `--lr-listing-suite <scratch folder>` does the same for a property listing: Auto-Stack, HDR on many stacks, and Export with presets; its snapshots are in `<folder>/snapshots`.
 

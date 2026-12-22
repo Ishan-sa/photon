@@ -21,7 +21,7 @@ final class LibraryModel {
     /// Whether a photo is current: for views that only show or hide something with it, so they
     /// aren't drawn again for every photo switch (they'd be if they read `currentID`).
     private(set) var hasCurrent = false
-    var selection: Set<URL> = []
+    var selection: Set<URL> = [] { didSet { if autoSync, selection != oldValue { readSelectionAhead() } } }
     var tool: Tool = .hand
     /// Overlay/gesture mode, derived from the tool.
     var mode: EditMode {
@@ -47,6 +47,10 @@ final class LibraryModel {
     var removing = false
     /// Set while Select Subject's cloud or model engine works on the photo ("Select Subject (Cloud: fal.ai…)").
     var subjectBusy: String?
+    /// Photos whose lines Upright is looking for.
+    var uprightBusy: Set<URL> = []
+    /// Auto Sync (the switch on the Sync button): changes go to every selected photo.
+    var autoSync = false
     var removeOnRelease = true
     var removePrompt = ""
     /// Engines ready to use; refreshed off the main thread when Settings change.
@@ -187,7 +191,21 @@ final class LibraryModel {
         let d = source == nil && !loadingSource
         if panelsDisabled != d { panelsDisabled = d }
     }
+    /// Each photo's file, scaled down (virtual copies share their photo's).
     private(set) var thumbnails: [URL: NSImage] = [:]
+    /// The edited photos' thumbnails, as developed, by item id (LibraryModel+Thumbnails). Views ask `thumbnail(_:)`.
+    private(set) var developed: [URL: NSImage] = [:]
+    @ObservationIgnored private(set) lazy var developedThumbnails = DevelopedThumbnails(self)
+    func setDeveloped(_ d: [URL: NSImage]) { if !(d.isEmpty && developed.isEmpty) { developed = d } }
+    /// Several at once, one change for the views (nil: takes it out).
+    func updateDeveloped(_ new: [URL: NSImage?]) {
+        guard !new.isEmpty else { return }
+        var d = developed
+        for (id, img) in new { d[id] = img }
+        developed = d
+    }
+    /// The settings if they've been read (never reads the sidecar).
+    func settingsIfRead(_ id: URL) -> EditSettings? { settingsByURL[id] }
     /// Bumped when a new set of photos opens, so the old set's thumbnails stop being made.
     @ObservationIgnored let thumbnailGeneration = Generation()
     /// Photos whose thumbnail views drew, most recent last (see `thumbnail(_:)`).
@@ -385,6 +403,7 @@ final class LibraryModel {
         items = found
         takenOut = []
         settingsByURL = unsaved
+        saving = [:]
         history = [:]
         libraryUndo = []; libraryRedo = []
         snapshotsByID = [:]
@@ -393,6 +412,8 @@ final class LibraryModel {
         sidecars.forgetAll()
         watchFolders()
         thumbnails = [:]
+        developedThumbnails.reset()
+        for id in unsaved.keys { developedThumbnails.settingsChanged(id, edited: true) }
         selection = []
         currentID = nil
         source = nil
@@ -650,6 +671,7 @@ final class LibraryModel {
                 self.loadingSource = false
                 self.loadingPreview = nil
                 if decoded.source == nil { self.alert = "Can't read \(item.master.lastPathComponent)." }
+                else if self.edit.transform.upright.isPending { self.workOutUpright(item.id) }
                 self.prefetchNeighbours()
             }
         }
@@ -693,10 +715,16 @@ final class LibraryModel {
 
     /// Makes the thumbnails a few at a time off the main thread and shows them in batches (one
     /// redraw of the Grid and filmstrip per batch, not per photo). A new folder stops the old one's.
-    private func loadThumbnails(_ items: [PhotoItem], fresh: Bool = true) {
+    ///
+    /// An edited RAW's own picture is only seen until the developed one is drawn, which decodes the RAW
+    /// again: its embedded camera preview stands in for it (20 ms against 300), until its edits are
+    /// taken away. `own`: the file's own picture whatever its edits.
+    private func loadThumbnails(_ items: [PhotoItem], fresh: Bool = true, own: Bool = false) {
         var seen = Set<URL>()
+        let copied = Set(self.items.filter(\.isVirtualCopy).map(\.master))
         let list = items.filter { seen.insert($0.master).inserted }     // virtual copies share their photo's
-            .map { (master: $0.master, file: $0.companion ?? $0.master) }   // camera JPEG is faster to thumbnail than RAW
+            .map { (master: $0.master, file: $0.companion ?? $0.master,   // camera JPEG is faster to thumbnail than RAW
+                    standsIn: !own && $0.isRAW && $0.companion == nil && !copied.contains($0.master)) }
         if fresh { thumbnailGeneration.next(); thumbnailUse.removeAll() }
         let generation = thumbnailGeneration, token = generation.current
         // RAW files decode whole for their thumbnail (hundreds of MB each): fewer at a time, after the rest
@@ -705,6 +733,9 @@ final class LibraryModel {
         Task.detached(priority: .utility) {
             for (list, concurrency) in groups where !list.isEmpty {
             await BackgroundBatch.run(list, concurrency: concurrency, cancelled: { generation.current != token }, work: { entry -> (URL, CGImage)? in
+                if entry.standsIn, let e = Sidecar.peekOrXMP(for: entry.master), !e.isDefault, let p = SourceImage.embeddedThumbnail(entry.file, maxPixel: 320) {
+                    return (entry.master, p)
+                }
                 guard let src = CGImageSourceCreateWithURL(entry.file as CFURL, nil) else { return nil }
                 let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                              kCGImageSourceCreateThumbnailWithTransform: true,
@@ -729,6 +760,7 @@ final class LibraryModel {
     /// screen redraw when thumbnails change (LibraryCollection), and those are the ones kept.
     func noteThumbnailShown(_ item: PhotoItem) {
         thumbnailUse.touch(item.master)
+        developedThumbnails.schedule(after: 0.06)
         guard thumbnailUse.count > Self.drawnThumbnailLimit, !thumbnailTrimScheduled else { return }
         thumbnailTrimScheduled = true
         Task { @MainActor [weak self] in
@@ -747,6 +779,7 @@ final class LibraryModel {
         var seen = Set<URL>()
         let again = items.filter { old.contains($0.master) && seen.insert($0.master).inserted }
         loadThumbnails(again, fresh: false)
+        if !developed.isEmpty { developedThumbnails.relax(items.filter { old.contains($0.master) && developed[$0.id] != nil }.map(\.id)) }
     }
 
     /// One batch of thumbnails: each goes to its photo and the photo's virtual copies.
@@ -813,21 +846,50 @@ final class LibraryModel {
 
     private func readEdited(_ entries: [(URL, Date?)], onlyChanged: Bool = false) {
         let generation = thumbnailGeneration, token = generation.current
+        // the first of them with their picture, if it's kept on disk (the rest as they come on screen)
+        let pictures = Countdown(Self.drawnThumbnailLimit)
         Task.detached(priority: .utility) {
-            await BackgroundBatch.run(entries, interval: 0.25, maxBatch: 2000, cancelled: { generation.current != token }, work: { entry -> (URL, Bool, Date?)? in
+            await BackgroundBatch.run(entries, interval: 0.25, maxBatch: 2000, cancelled: { generation.current != token }, work: { entry -> EditedPhoto? in
                 let stamp = LibraryModel.sidecarDate(entry.0)
                 if onlyChanged, stamp == entry.1 { return nil }
-                let s = Sidecar.peekOrXMP(for: entry.0)     // (a damaged one is reported when its photo is opened)
-                return (entry.0, !(s ?? EditSettings()).isDefault, stamp)
+                // (a damaged one is reported when its photo is opened)
+                guard let s = Sidecar.peekOrXMP(for: entry.0), !s.isDefault else { return EditedPhoto(id: entry.0, edited: false, stamp: stamp) }
+                var p = EditedPhoto(id: entry.0, edited: true, stamp: stamp)
+                if pictures.take(), let k = DevelopedThumbnail.key(VirtualCopy.master(of: entry.0), s), let img = ThumbnailCache.shared.image(k) { p.picture = (img, k) }
+                return p
             }, deliver: { batch in
                 await MainActor.run {
                     guard generation.current == token else { return }
                     var e = self.editedOnDisk
-                    for (id, edited, stamp) in batch { e[id] = edited; self.editedStamps[id] = stamp }
+                    for p in batch {
+                        e[p.id] = p.edited; self.editedStamps[p.id] = p.stamp
+                        // changed by another program since: the picture it had is an old one
+                        if onlyChanged, self.settingsByURL[p.id] == nil {
+                            if !p.edited, let item = self.items.first(where: { $0.id == p.id }), item.isRAW, item.companion == nil { self.loadThumbnails([item], fresh: false, own: true) }
+                            self.developedThumbnails.settingsChanged(p.id, edited: p.edited)
+                        }
+                    }
                     if e != self.editedOnDisk { self.editedOnDisk = e }
+                    self.developedThumbnails.found(batch.compactMap { p in p.picture.map { (p.id, $0.0, $0.1) } })
                 }
             })
         }
+    }
+
+    private struct EditedPhoto: @unchecked Sendable {
+        var id: URL, edited: Bool, stamp: Date?
+        var picture: (CGImage, String)?
+    }
+
+    /// A photo's settings are other ones now: its thumbnail follows, and Upright pasted or synced from
+    /// another photo is worked out for this one.
+    private func settingsWereSet(_ id: URL) {
+        guard isolatedPhoto == nil, let s = settingsByURL[id] else { return }
+        let edited = !s.isDefault
+        // back to no edits: the RAW's own picture, where its camera preview stood in for it
+        if !edited, developed[id] != nil, let item = items.first(where: { $0.id == id }), item.isRAW, item.companion == nil { loadThumbnails([item], fresh: false, own: true) }
+        developedThumbnails.settingsChanged(id, edited: edited)
+        if s.transform.upright.isPending { workOutUpright(id) }
     }
 
     nonisolated static func sidecarDate(_ id: URL) -> Date? {
@@ -876,6 +938,7 @@ final class LibraryModel {
     func endChange() {
         guard let start = gestureStart else { return }
         gestureStart = nil
+        if isolatedPhoto == nil { developedThumbnails.schedule(after: 0.05) }
         let label = pendingLabel
         pendingLabel = nil
         defer {
@@ -883,7 +946,52 @@ final class LibraryModel {
             afterGesture = []
             pending.forEach { $0() }
         }
-        record(start.id, from: start.settings, to: settings(for: start.id), label: label)
+        let after = settings(for: start.id)
+        let others = start.id == currentID && start.settings != after ? autoSyncOthers : []
+        guard !others.isEmpty else {
+            record(start.id, from: start.settings, to: after, label: label)
+            return
+        }
+        // Auto Sync: the same change on every selected photo, one step
+        let change = SettingsChange(from: start.settings, to: after)
+        let name = label ?? HistoryLabel.describe(from: start.settings, to: after, presets: Preset.builtIns + PresetLibrary.shared.presets)
+        put(on: others, with: (start.id, start.settings, after), label: name) { change.apply(to: $0) }
+        if change.leavesFills { catalog.showToast("Remove's fill stays on this photo; Auto Sync doesn't make it on the others", seconds: 3) }
+        else if !change.isEmpty { catalog.showToast("\(name): \(others.count + 1) photos") }
+    }
+
+    /// One change on several photos, with the one already made on the photo being edited (Auto Sync): one
+    /// step for all of them.
+    private func put(on others: Set<URL>, with edited: (id: URL, before: EditSettings, after: EditSettings), label: String, _ body: (EditSettings) -> EditSettings) {
+        asOneStep(label) {
+            record(edited.id, from: edited.before, to: edited.after, label: label)
+            var changed: Set<URL> = [edited.id]
+            var new: [URL: EditSettings] = [:]
+            for id in others {
+                let before = settings(for: id), after = body(before).fitting(VirtualCopy.master(of: id))
+                guard before != after else { continue }
+                record(id, from: before, to: after, label: label)
+                new[id] = after
+                changed.insert(id)
+            }
+            setSettings(new)
+            return changed
+        }
+    }
+
+    /// Several photos' settings in one change (each change of the dictionary tells every view that shows settings).
+    private func setSettings(_ new: [URL: EditSettings]) {
+        guard !new.isEmpty else { return }
+        var all = settingsByURL
+        for (id, s) in new { all[id] = s }
+        settingsByURL = all
+        for id in new.keys { scheduleSave(id) }
+    }
+
+    /// Finishes a step already recorded (Upright worked out for a photo it was synced to): no step of its own.
+    func settle(_ s: EditSettings, on id: URL) {
+        settingsByURL[id] = s
+        scheduleSave(id)
     }
 
     /// A one-shot change with its own undo step.
@@ -1018,12 +1126,14 @@ final class LibraryModel {
             keepCurrentVisible(order: order)
             return true
         case .settings(let ids):
-            var any = false
+            var new: [URL: EditSettings] = [:]
             for id in ids where (back ? history[id]?.undo.last?.stamp : history[id]?.redo.last?.stamp) == step.stamp {
-                if back { stepBack(id) } else { stepForward(id) }
-                any = true
+                let now = settings(for: id)
+                if let s = back ? history[id]?.undo(from: now) : history[id]?.redo(from: now) { new[id] = s }
             }
-            return any
+            setSettings(new)
+            if let cur = currentID, let s = new[cur] { dropGoneSelections(s) }
+            return !new.isEmpty
         }
     }
 
@@ -1040,7 +1150,11 @@ final class LibraryModel {
     private func put(_ s: EditSettings, on id: URL) {
         settingsByURL[id] = s
         scheduleSave(id)
-        guard id == currentID else { return }
+        if id == currentID { dropGoneSelections(s) }
+    }
+
+    /// The selected layer or guide may not be in settings that just came back.
+    private func dropGoneSelections(_ s: EditSettings) {
         if let l = selectedLayerID, !s.layers.contains(where: { $0.id == l }) { selectedLayerID = nil }
         if let g = selectedGuide, g >= s.guides.count { selectedGuide = nil }
     }
@@ -1049,7 +1163,8 @@ final class LibraryModel {
     func dropEdits(of ids: [URL]) {
         for id in ids {
             settingsByURL[id] = nil; history[id] = nil; earlier[id] = nil; snapshotsByID[id] = nil; beforeByID[id] = nil
-            dirty.remove(id); sidecars.forget(id)
+            dirty.remove(id); saving[id] = nil; sidecars.forget(id)
+            developedThumbnails.forget(id)
         }
     }
 
@@ -1100,17 +1215,16 @@ final class LibraryModel {
     private func changeAll(_ targets: Set<URL>, label: String, _ body: (EditSettings) -> EditSettings) {
         if isChanging { endChange() }
         asOneStep(label) {
-            var changed = Set<URL>()
+            var new: [URL: EditSettings] = [:]
             for id in targets {
                 let before = settings(for: id)
-                let after = body(before)
+                let after = body(before).fitting(VirtualCopy.master(of: id))
                 guard before != after else { continue }
                 record(id, from: before, to: after, label: label)
-                settingsByURL[id] = after
-                scheduleSave(id)
-                changed.insert(id)
+                new[id] = after
             }
-            return changed
+            setSettings(new)
+            return Set(new.keys)
         }
     }
     var canPaste: Bool { clipboard != nil }
@@ -1144,17 +1258,52 @@ final class LibraryModel {
 
     private func scheduleSave(_ id: URL) {
         guard isolatedPhoto == nil else { return }               // a single-photo session keeps its edits in memory
+        settingsWereSet(id)
         dirty.insert(id)
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
-            self?.flushSaves()
+            self?.saveSoon()
+        }
+    }
+
+    /// Settings being written in the background, as they were handed over (`saveSoon`).
+    @ObservationIgnored private var saving: [URL: EditSettings] = [:]
+    @ObservationIgnored private let saved = SavedSettings()
+
+    /// A few photos are saved at once; many (Auto Sync, a paste onto a whole shoot) in the background, as
+    /// each is a file read, locked and written: 200 of them held the main thread for a quarter of a second.
+    private func saveSoon() {
+        guard dirty.count >= LibraryCatalog.backgroundSaveCount else { flushSaves(); return }
+        let list = dirty.map { ($0, settings(for: $0)) }
+        dirty = []
+        for (id, s) in list { saving[id] = s }
+        let saved = saved
+        LibraryCatalog.inOrder {
+            for (id, s) in list {
+                do { try Sidecar.save(s, for: id); saved.add(id, s, nil) } catch { saved.add(id, s, error.localizedDescription) }
+            }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.takeSaved() } }
+        }
+    }
+
+    /// Notes what the background saves wrote (their files are ours, not another program's), and keeps trying the ones that failed.
+    private func takeSaved() {
+        for (id, s, failure) in saved.take() where saving[id] == s {
+            saving[id] = nil
+            if let failure {
+                dirty.insert(id)
+                if !saveFailureShown { alert = failure; saveFailureShown = true }
+            } else {
+                sidecars.record(s, for: id)
+            }
         }
     }
 
     func flushSaves() {
         LibraryCatalog.finishWrites()           // marks still being saved go first (and at quit, they're all saved)
+        takeSaved()
         var failed: Set<URL> = []
         for id in dirty {
             do {
@@ -1170,7 +1319,7 @@ final class LibraryModel {
         if failed.isEmpty { saveFailureShown = false }
     }
 
-    var hasUnsavedEdits: Bool { !dirty.isEmpty }
+    var hasUnsavedEdits: Bool { !dirty.isEmpty || !saving.isEmpty }
 
     // MARK: Snapshots and virtual copies (storage; the commands are in LibraryModel+Versions)
 
@@ -1206,6 +1355,8 @@ final class LibraryModel {
         sidecars.record(s, for: copy.id)
         history[copy.id] = EditHistory(startLabel: "Create \(copy.copyLabel ?? "Virtual Copy")")
         thumbnails[copy.id] = thumbnails[copy.master]
+        if copy.isRAW, copy.companion == nil, s.isDefault { loadThumbnails([copy], fresh: false, own: true) }
+        if !s.isDefault, let from = items.last(where: { $0.master == copy.master && settingsByURL[$0.id] == s })?.id { developedThumbnails.copied(from: from, to: copy.id) }
         let at = (items.lastIndex { $0.master == copy.master }).map { $0 + 1 } ?? items.count
         items.insert(copy, at: at)
     }
@@ -1222,6 +1373,7 @@ final class LibraryModel {
         dirty.remove(id)
         sidecars.forget(id)
         thumbnails[id] = nil
+        developedThumbnails.forget(id)
         selection.remove(id)
         if referenceID == id { referenceID = nil }
         if compareID == id { compareID = nil }
@@ -1287,9 +1439,10 @@ final class LibraryModel {
     }
 
     func reloadChangedSidecars() {
+        takeSaved()
         for (id, disk) in sidecars.changes() {
             guard let before = settingsByURL[id] else { sidecars.forget(id); continue }
-            if dirty.contains(id) { continue }
+            if dirty.contains(id) || saving[id] != nil { continue }
             if gestureStart?.id == id {
                 afterGesture.append { [weak self] in self?.reloadChangedSidecars() }
                 continue
@@ -1297,6 +1450,7 @@ final class LibraryModel {
             record(id, from: before, to: disk)
             settingsByURL[id] = disk
             sidecars.record(disk, for: id)
+            settingsWereSet(id)
             snapshotsByID[id] = nil             // reread with the new file
             if id == currentID {
                 if let l = selectedLayerID, !disk.layers.contains(where: { $0.id == l }) { selectedLayerID = nil }
@@ -1334,21 +1488,16 @@ final class LibraryModel {
 
     func straighten() {
         guard let src = source, src.url == current?.master else { return }
-        change { e in
-            let s = e.workingSize(src.size)
-            e.transform = Upright.solve(e.transform, guides: e.guides, width: s.width, height: s.height)
-        }
+        change(label: "Upright: Guided") { straightenWithGuides(&$0) }
     }
 
     /// Turns the photo 90°. Guides follow; if there are any, Straighten runs again on the turned photo.
     func rotate(clockwise: Bool) {
         guard let src = source, src.url == current?.master else { return }
         change { e in
+            let guided = e.transform.upright.mode == .guided || (e.transform.upright.mode == .off && !e.guides.isEmpty && !e.transform.isIdentity)
             e = e.rotated(clockwise: clockwise, sourceSize: src.size)
-            if !e.guides.isEmpty {
-                let s = e.workingSize(src.size)
-                e.transform = Upright.solve(e.transform, guides: e.guides, width: s.width, height: s.height)
-            }
+            if guided, !e.guides.isEmpty { straightenWithGuides(&e) }
         }
         selectedGuide = nil
     }
@@ -1398,7 +1547,10 @@ final class LibraryModel {
         }
     }
 
-    func resetAll() { change { $0 = EditSettings() } }
+    func resetAll() {
+        // with Auto Sync every selected photo is reset, not only what this one had changed
+        if autoSyncActive { changeTargets(label: "Reset") { _ in EditSettings() } } else { change { $0 = EditSettings() } }
+    }
 
     // MARK: Single-photo session (Photoshop mode's Camera Raw Filter)
 
@@ -1420,6 +1572,14 @@ final class LibraryModel {
         selection = [item.id]
         switchTo(item.id)
     }
+}
+
+/// What the background saves have written, taken in on the main thread.
+private final class SavedSettings: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [(URL, EditSettings, String?)] = []
+    func add(_ id: URL, _ s: EditSettings, _ failure: String?) { lock.withLock { list.append((id, s, failure)) } }
+    func take() -> [(URL, EditSettings, String?)] { lock.withLock { defer { list = [] }; return list } }
 }
 
 private extension Array {

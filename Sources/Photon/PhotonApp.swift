@@ -336,6 +336,7 @@ struct StudioCommands: Commands {
                 .disabled(model.selection.count < 2)
             Button("Sync Settings") { model.syncToSelected() }.keyboardShortcut("s", modifiers: [.command, .option])
                 .disabled(model.selection.count < 2)
+            Button(model.autoSync ? "Turn Off Auto Sync" : "Enable Auto Sync") { model.toggleAutoSync() }.keyboardShortcut("a", modifiers: [.command, .option, .shift])
             Button("Create Virtual Copy") { model.createVirtualCopy() }.keyboardShortcut("'", modifiers: .command).disabled(model.source == nil)
             Button("New Snapshot") { model.newSnapshot() }.keyboardShortcut("n").disabled(model.source == nil)
             Button("New Preset…") { model.presetSheet = true }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(model.source == nil)
@@ -352,7 +353,14 @@ struct StudioCommands: Commands {
             Button("Reset All Edits") { model.resetAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
             Divider()
             Button("Guided Upright  (⇧T)") { model.goToDevelop(); model.mode = model.mode == .guides ? .normal : .guides }
-            Button("Straighten with Guides") { model.straighten() }.disabled(model.edit.guides.isEmpty)
+            Menu("Upright") {
+                ForEach(UprightMode.allCases, id: \.self) { m in
+                    Button((model.edit.transform.upright.mode == m ? "✓ " : "") + m.label) { model.goToDevelop(); model.setUpright(m) }
+                }
+                Divider()
+                Button("Update") { model.updateUpright() }.disabled(!Upright.needsUpdate(model.edit))
+            }
+            .disabled(model.source == nil)
             Button("Crop Overlay  (R)") { model.toggleCropOverlay() }
             Button("Auto Straighten  (⇧A in Crop)") { model.autoStraighten() }.disabled(model.source == nil)
             Button("Remove Tool  (Q)") { model.toggleTool(.remove) }
@@ -481,6 +489,13 @@ enum Debug {
             }
             if a.contains("--set") || a.contains("--guide") { model.edit = e }
             if a.contains("--straighten") { model.straighten() }
+            // --upright auto|level|vertical|full|guided|off : the Transform panel's button (waits for it)
+            if let m = value("--upright").flatMap(UprightMode.init(rawValue:)) {
+                model.setUpright(m)
+                for _ in 0..<200 where !model.uprightBusy.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
+                let u = model.edit.transform.upright
+                print("upright: \(u.mode.rawValue) \(u.noLines ? "no strong lines" : u.isIdentity ? "nothing to do" : "corrected")")
+            }
             if let r = value("--rotate") { model.rotate(clockwise: r != "ccw") }
             if value("--mode") == "guides" { model.mode = .guides }
             if value("--mode") == "crop" { model.mode = .crop }

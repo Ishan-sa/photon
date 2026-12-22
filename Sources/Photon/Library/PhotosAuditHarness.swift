@@ -9,12 +9,12 @@ import PhotonCore
 enum PhotosAuditHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
         guard let i = a.firstIndex(of: "--lr-audit-suite"), i + 1 < a.count else { return }
-        let suite = Suite(dir: URL(fileURLWithPath: a[i + 1], isDirectory: true), m: model)
+        let suite = PhotosAuditSuite(dir: URL(fileURLWithPath: a[i + 1], isDirectory: true), m: model)
         await suite.run()
     }
 }
 
-@MainActor private final class Suite {
+@MainActor final class PhotosAuditSuite {
     let dir: URL, m: LibraryModel
     var failures = 0
     init(dir: URL, m: LibraryModel) { self.dir = dir; self.m = m }
@@ -62,6 +62,7 @@ enum PhotosAuditHarness {
         await randomEdits()
         await removeThenSwitch()
         await exportScope()
+        await syncThumbnailsAndPlaces()       // PhotosAuditHarness+Sync.swift
         print(failures == 0 ? "audit suite: all passed" : "audit suite: \(failures) failed")
     }
 

@@ -10,8 +10,12 @@ public struct TransformParams: Codable, Equatable, Hashable, Sendable {
     public var offsetX: Double = 0       // ±30 % of width
     public var offsetY: Double = 0       // ±30 % of height
     public var constrainCrop: Bool = true
+    /// Lightroom's Upright: worked out from the photo's lines or the guides, under the sliders.
+    public var upright = UprightCorrection()
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey { case vertical, horizontal, rotate, aspect, scale, offsetX, offsetY, constrainCrop, upright }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -19,6 +23,18 @@ public struct TransformParams: Codable, Equatable, Hashable, Sendable {
         vertical = v(.vertical); horizontal = v(.horizontal); rotate = v(.rotate); aspect = v(.aspect)
         scale = v(.scale, 100); offsetX = v(.offsetX); offsetY = v(.offsetY)
         constrainCrop = (try? c.decodeIfPresent(Bool.self, forKey: .constrainCrop)) ?? true
+        upright = (try? c.decodeIfPresent(UprightCorrection.self, forKey: .upright)) ?? UprightCorrection()
+    }
+
+    /// As synthesized, except that Upright is left out while it's off: the JSON names the photo's
+    /// geometry for the subjects kept from cloud engines (`SubjectKey`), which must be found again.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(vertical, forKey: .vertical); try c.encode(horizontal, forKey: .horizontal)
+        try c.encode(rotate, forKey: .rotate); try c.encode(aspect, forKey: .aspect)
+        try c.encode(scale, forKey: .scale); try c.encode(offsetX, forKey: .offsetX); try c.encode(offsetY, forKey: .offsetY)
+        try c.encode(constrainCrop, forKey: .constrainCrop)
+        if upright != UprightCorrection() { try c.encode(upright, forKey: .upright) }
     }
 
     public static let ranges: [WritableKeyPath<TransformParams, Double>: ClosedRange<Double>] = [
@@ -28,7 +44,7 @@ public struct TransformParams: Codable, Equatable, Hashable, Sendable {
 
     /// True when the transform has no geometric effect.
     public var isIdentity: Bool {
-        vertical == 0 && horizontal == 0 && rotate == 0 && aspect == 0 && scale == 100 && offsetX == 0 && offsetY == 0
+        upright.isIdentity && vertical == 0 && horizontal == 0 && rotate == 0 && aspect == 0 && scale == 100 && offsetX == 0 && offsetY == 0
     }
 }
 
@@ -44,7 +60,7 @@ public enum Geometry {
         let t = p.rotate * .pi / 180
         let R = Matrix3([cos(t), -sin(t), 0, sin(t), cos(t), 0, 0, 0, 1])
         let off = Matrix3.translate(p.offsetX / 100 * W, p.offsetY / 100 * H)
-        return Matrix3.translate(cx, cy) * Matrix3.scale(s, s) * off * R * A * P * Matrix3.translate(-cx, -cy)
+        return Matrix3.translate(cx, cy) * Matrix3.scale(s, s) * off * R * A * P * p.upright.pixels(width: W, height: H) * Matrix3.translate(-cx, -cy)
     }
 
     /// Whether every output corner maps back inside the source (no empty corners).

@@ -75,7 +75,7 @@ To bring in photos from a memory card, a drive or any folder, use **File ▸ Imp
 
 - **Source:** choose a folder (recent ones are listed; **Include Subfolders** reaches into a card's DCIM folders) or pick individual photos.
 - **Pick the photos:** every photo has a check mark. Click to leave one out, ⇧-click for a range, ⌘A or **Check All** / **Uncheck All**. Sort by capture time or file name.
-- **Add** uses the photos where they are. **Copy** copies them into a destination folder first, optionally into `yyyy/yyyy-mm-dd` subfolders by capture date, and skips suspected duplicates (same name and size already there). Copying only reads the source: nothing on the card is moved, changed or deleted, and no file in the destination is replaced.
+- **Add** uses the photos where they are. **Copy** copies them into a destination folder first, optionally into `yyyy/yyyy-mm-dd` subfolders by capture date, and skips suspected duplicates (same name and size already there). Copying only reads the source: nothing on the card is moved, changed or deleted, and no file in the destination is replaced. Photos edited in Photon already bring their edits, virtual copies and Remove fills along.
 - **RAW + JPEG:** a RAW shot with a JPEG is one photo, marked **RAW**. The RAW is what you edit; only it is copied unless you tick **Also copy the JPEG next to each RAW**.
 - **Import** then shows just the imported photos ("Previous Import"), or adds them to the ones already open.
 
@@ -86,7 +86,7 @@ The window has four parts:
 - **Left:** the tool bar.
 - **Above the photo:** the tool's options.
 - **Right:** the Layers panel. The bottom row, **Develop**, is the photo itself: Presets, Basic, HSL / Color, Detail, Lens Corrections, Transform, Effects and Crop, under a live histogram. Click a section's title to fold it away. Every layer above it is an adjustment layer with its own blend mode, opacity and mask.
-- **Bottom:** the filmstrip.
+- **Bottom:** the filmstrip. Its thumbnails, and the Grid's, show each photo as edited, crop and turns included.
 
 ### Develop panels
 
@@ -108,6 +108,8 @@ The window has four parts:
 - **Calibration:** shadows tint and the red, green and blue primaries.
 - **Snapshots and History** (bottom of the panel): save named versions of a photo's settings, kept in its sidecar, and click any step in History to go back to it.
 - **Lens Corrections:** *Enable Profile Corrections* uses the camera's lens data for RAW files (on by default); *Remove Chromatic Aberration* removes colour fringes along edges by itself. The Manual tab has the controls for doing it by hand: *Defringe* takes purple and green fringes away, each with an *Amount* (0–20) and a range of hues, and its eyedropper sets them from a click on the fringe; *Red / Cyan* and *Blue / Yellow* line the colours up again where fringes widen towards the corners. *Distortion* fixes barrel or pincushion, filling the frame automatically; *Vignetting* and *Midpoint* brighten or darken the lens's own corners.
+- **Transform:** *Upright* straightens a photo by the lines in it. **Vertical** makes door frames, windows and wall corners upright, **Level** only turns the photo, **Full** also squares up the wall ahead, and **Auto** balances the three. Furniture, stairs and plants are ignored, and a photo with no strong lines is left alone and says so. With **Guided** (⇧T) you draw two to four lines yourself. Choosing a mode starts the crop and the Transform sliders over (⌥-click keeps them); **Update** finds the lines again after a change to Lens Corrections; **Constrain Crop** keeps empty corners out of the picture. The sliders work on top of it.
+- **Auto Sync:** with several photos selected, the switch on the **Sync** button (⌥⇧⌘A) makes every change go to all of them, as one undo step. Only what you change goes: move Exposure and only Exposure changes on the others. An orange banner and orange frames in the filmstrip show it's on; it's off again when Photon next opens.
 - **Effects:** *Post-Crop Vignetting* (Amount, Midpoint, Roundness, Feather, Highlights) shapes the final frame, and *Grain* (Amount, Size, Roughness) adds film-like grain that looks the same at 100% as in the export.
 
 ### Tools
@@ -118,7 +120,7 @@ The window has four parts:
 | Z | Zoom: click to zoom in, ⌥-click to zoom out, drag left or right to zoom smoothly |
 | R | Rotate View: drag to turn the canvas, Shift snaps to 15°. Only the view turns, not the photo |
 | C | Crop |
-| U | Upright guides: drag along edges that should be straight, then press **Straighten** |
+| U | Upright guides: drag along two to four edges that should be straight, and the photo follows |
 | Q | Remove: paint over something and let go; the chosen engine fills it |
 | J | Healing Brush: ⌥-click a source and paint, or just paint and it finds a source |
 | S | Clone Stamp: ⌥-click a source, then paint (Aligned keeps the offset) |
@@ -245,6 +247,7 @@ It should reply with the image itself, or with JSON like `{ "image": "<base64>" 
 | ⌘Z / ⇧⌘Z | Undo / redo (per photo) |
 | ⌘C / ⌘V | Copy and paste settings (Develop and layers) |
 | ⌥⌘S | Sync this photo's settings to the selected photos |
+| ⌥⇧⌘A | Auto Sync on or off |
 | ⌘E | Export |
 
 You can double-click any slider's name to reset it. The mouse works as in Lightroom Classic too: right-click menus on photos, panels, presets, history and curve points, ⌥ for "Reset Tone" and friends, ↑ / ↓ over a slider, scrubbing the numbers, the Targeted Adjustment Tool; `docs/photos-mode-interaction-audit.md` has the list.
@@ -349,6 +352,8 @@ The server describes each of its tools itself, so the client lists them once it'
 | `list_presets` / `apply_preset` | `presets [photo]` / `apply-preset <photo> <name>` | Built-in and user presets, with the groups each sets |
 | `save_preset` / `delete_preset` | `save-preset <photo> <name> [--group light …]` / `delete-preset <name>` | Save a photo's look as a preset; delete user presets (built-ins stay) |
 | `straighten` | `straighten <photo> --guide x1,y1,x2,y2 …` | Upright with guides |
+| `photon_upright` | `upright <photos…> off\|auto\|level\|vertical\|full\|guided\|update [--keep-crop] [--constrain-crop true\|false]` | Transform's Upright: straightens each photo by its own lines, or says it found none |
+| `photon_auto_sync` | `auto-sync <photos…> --set exposure=0.3` | Auto Sync: one change on several photos, everything else on each stays |
 | `rotate` | `rotate <photo> cw\|ccw` | Turn 90° |
 | `list_engines` / `remove_object` | `engines` / `remove <photo> --rect x,y,w,h [--engine id]` | Remove things with Content-Aware, LaMa or a cloud engine |
 | `list_subject_engines` | `subject-engines` | Select Subject's engines (vision, model, fal, replicate, leonardo, custom), which are ready, the Cloud / Device setting and what `auto` uses now |
@@ -360,7 +365,7 @@ The server describes each of its tools itself, so the client lists them once it'
 | `list_copies` / `create_copy` / `remove_copy` | `copies <photo>` / `create-copy <photo> [--from original]` / `remove-copy <photo.copy-N>` | Virtual copies; every tool takes a copy's id (`photo.jpg.copy-1`) as the photo |
 | `list_snapshots` / `create_snapshot` / `apply_snapshot` / `delete_snapshot` | `snapshots`, `create-snapshot <photo> [name]`, `apply-snapshot <photo> <name>`, `delete-snapshot` | Named versions of all settings, kept in the sidecar |
 | `reset` | `reset <photo>` | Remove all edits; a sidecar that holds snapshots stays, with default settings |
-| `sync_settings` | `sync-settings <from> <to…> [--group light …]` | Copy, Paste and Sync Settings: one photo's develop settings onto others, all or some groups |
+| `sync_settings` | `sync-settings <from> <to…> [--group light …]` | Copy, Paste and Sync Settings: one photo's develop settings onto others, all or some groups; Upright is worked out for each |
 | `crop_photo` | `crop <photo> [4:5] [--rect x,y,w,h] [--swap] [--reset]` | Crop to a shape, a rectangle, or portrait ↔ landscape |
 | `auto_straighten` | `auto-straighten <photo> [--line x1,y1,x2,y2]` | Level the photo from its own edges, or from a line |
 | `retouch_photo` | `retouch <photo> --stroke '{"points": [[0.4,0.5]], "size": 0.03}' [--tool clone --source x,y]` | Healing Brush and Clone Stamp strokes on a Retouch layer |
@@ -375,7 +380,7 @@ The server describes each of its tools itself, so the client lists them once it'
 | `photon_trash_photos` | `trash-photos <photos…> [--confirm]` | Move photos to the Trash with everything that's theirs. Without `--confirm`, says what would go |
 | `reset_group` | `reset-group <photo> <group>` | Reset one Develop group (tone, presence, whiteBalance, hue, saturation, luminance, bwMix, sharpening, noiseReduction, vignette, grain, region), like Lightroom's ⌥-click on its label |
 | `targeted_adjust` | `target-adjust <photo> <kind> --at x,y --amount n` | Lightroom's Targeted Adjustment Tool: the tone curve region (toneCurve) or HSL / B&W Mix bands (hue, saturation, luminance, bwMix) of what's at that point move by `amount` |
-| `photon_collection` | `collection list\|create\|add\|remove\|rename\|duplicate\|move\|delete\|set-target\|show [name] [photos…] [--set S] [--kind set] [--to N]` | Lightroom's collections and collection sets, the same ones as the app's Collections panel (kept in the library folder's `collections.json`, never in photo folders). `set-target` makes B add to it (`quick` for the Quick Collection) |
+| `photon_collection` | `collection list\|create\|add\|remove\|rename\|duplicate\|move\|delete\|set-target\|show\|locate\|remove-missing [name] [photos…] [--set S] [--kind set] [--to N]` | Lightroom's collections and collection sets, the same ones as the app's Collections panel (kept in the library folder's `collections.json`, never in photo folders). `set-target` makes B add to it (`quick` for the Quick Collection). `locate --to <file or folder>` finds photos moved in the Finder |
 | `photon_smart_collection` | `smart-collection list\|create\|edit\|show\|export\|import [name] [--rules "rating >= 4; keywords contains beach"] [--match all\|any\|none] [--folder F] [--file x.lrsmcol]` | Smart collections: rules on one line (or `--rules-json`), groups as `any(…)`; `show` lists the matching photos in every folder the library knows; `export`/`import` use Lightroom's `.lrsmcol` (or Photon's JSON) |
 | `photon_photo_merge` | `photo-merge hdr\|pano\|hdr-pano <photos…> [--deghost none\|low\|medium\|high] [--auto-align false] [--auto-settings false] [--create-stack] [--projection auto\|spherical\|cylindrical\|perspective] [--boundary-warp 0–100] [--fill-edges] [--auto-crop false] [--output file.dng] [--preview file.jpg]` | Photo ▸ Photo Merge: an HDR, panorama or HDR panorama as a 16-bit floating-point linear DNG beside the first photo (`<first>-HDR.dng`, `-Pano.dng`, `-HDR-Pano.dng`) that develops like a RAW with Exposure ±10 EV; Auto Settings (Auto Tone) and Auto Crop go in its sidecar, Create Stack stacks the sources under it |
 | `photon_photo_merge_test_set` | `photo-merge-test-set bracket\|pano <photo or synthetic> <folder> [--evs -2,0,2] [--frames 6] …` | Makes Photo Merge test sets from one photo (or a drawn scene): brackets with clipping, noise, a handheld shift and a moving ball; panorama frames from a rotating camera |
@@ -545,7 +550,7 @@ How the pieces fit:
 Photon is young and hasn't had outside testers yet. What's known to be missing or rough:
 
 - **No signed release yet.** Build it from source; `scripts/release.sh` is ready for a Developer ID but hasn't been run.
-- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. Collections and smart collections point to photos by path, so one moved or renamed in the Finder drops out of them. There's none of Lightroom's Map, Book, Slideshow, Print or Web modules or publish services.
+- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. Collections point to photos by path: one moved or renamed in the Finder is marked missing until you locate it (right-click the collection). There's none of Lightroom's Map, Book, Slideshow, Print or Web modules or publish services.
 - **Compose is RGB only** (8 or 16 bits/channel, in sRGB, Display P3, Adobe RGB or ProPhoto RGB). CMYK, Lab, Grayscale and Indexed documents, 3D, video and timelines aren't there, and PSB, CMYK and Lab files open flattened. The Perspective Crop tool is missing.
 - **RAW support is Apple's.** RAW files decode with macOS's own RAW engine, so a camera works if macOS supports it. Photon ships no lens profiles: Compose's Lens Correction reads Adobe `.lcp` profiles only where Camera Raw or Lens Profile Creator already installed them.
 - **Shortcuts follow Adobe's Mac defaults** and can't be changed yet (Compose's Edit ▸ Keyboard Shortcuts… lists them); the audits above list the few rows marked not applicable.

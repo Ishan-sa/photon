@@ -101,7 +101,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case guidedUpright, removeTool, togglePins, maskingPanel, brushMask, linearMask, radialMask, rangeMask
     case maskOverlay, maskOverlayColor, brushSmaller, brushLarger, featherSmaller, featherLarger
     case newSnapshot, newPreset, copySettings, copySettingsDialog, pasteSettings, pasteFromPrevious
-    case syncSettingsDialog, syncSettings, undo, redo
+    case syncSettingsDialog, syncSettings, autoSync, undo, redo
     case targetToneCurve, targetHue, targetSaturation, targetLuminance, targetBWMix, targetOff
     // export and other apps
     case export, exportWithPrevious, editInPhotoshop, editInOtherApp
@@ -306,6 +306,7 @@ public enum LRShortcuts {
             LRRow("⌥⌘V", "Paste from previous", .develop, [b(LRKey(K.v, command: true, option: true), .pasteFromPrevious)]),
             LRRow("⇧⌘S", "Sync settings (dialog)", .develop, [b(LRKey(K.s, command: true, shift: true), .syncSettingsDialog)]),
             LRRow("⌥⌘S", "Sync settings (no dialog)", .develop, [b(LRKey(K.s, command: true, option: true), .syncSettings)]),
+            LRRow("⌥⇧⌘A", "Auto Sync on / off", .develop, [b(LRKey(K.a, command: true, option: true, shift: true), .autoSync)]),
             LRRow("⌘Z / ⇧⌘Z", "Undo / redo", .develop, [b(.cmd(K.z), .undo), b(LRKey(K.z, command: true, shift: true), .redo)]),
 
             // Export and other apps
