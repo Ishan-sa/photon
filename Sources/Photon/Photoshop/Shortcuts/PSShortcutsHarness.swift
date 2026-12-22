@@ -117,8 +117,10 @@ extension PSHarness {
         case .up: code = 126; chars = "\u{F700}"
         }
         let types: [NSEvent.EventType] = phase == "down" ? [.keyDown] : phase == "up" ? [.keyUp] : [.keyDown, .keyUp]
-        for type in types {
-            if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+        // a tap is 80 ms by the events' own times, however busy the Mac is
+        let t0 = ProcessInfo.processInfo.systemUptime
+        for (i, type) in types.enumerated() {
+            if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: t0 + Double(i) * 0.08,
                                         windowNumber: w.windowNumber, context: nil, characters: chars,
                                         charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) {
                 NSApp.postEvent(e, atStart: false)
@@ -308,7 +310,7 @@ extension PSHarness {
         check("R (used, released at once)", "back to the Brush", session.tool == .brush)
         await PSHarness.press("l", phase: "down")
         session.springNoteUse()
-        _ = session.springKeyUp(keyCode: 37, dragging: true)  // let go mid-drag: waits for the drag
+        _ = session.springKeyUp(keyCode: 37, at: ProcessInfo.processInfo.systemUptime, dragging: true)  // let go mid-drag: waits for the drag
         check("L (released mid-drag)", "Lasso until the drag ends", session.tool == .lasso)
         session.springDragEnded()
         check("L (drag ended)", "back to the Brush", session.tool == .brush)
@@ -536,8 +538,27 @@ extension PSHarness {
 
     // MARK: Dodge / Burn / Sponge
 
+    /// One key, down and up `held` seconds apart by the events' times, with the app stalled for
+    /// `stall` seconds before it gets to the key-up.
+    func key(_ c: String, code: UInt16, held: Double, stall: Double) {
+        let t = ProcessInfo.processInfo.systemUptime
+        func event(_ type: NSEvent.EventType, _ time: Double) -> NSEvent? {
+            NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0, context: nil,
+                             characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
+        }
+        if let e = event(.keyDown, t) { _ = PSKeys.handle(e, down: true) }
+        Thread.sleep(forTimeInterval: stall)
+        if let e = event(.keyUp, t + held) { _ = PSKeys.handle(e, down: false) }
+    }
+
     func dodgeBurn(_ photo: UUID) async {
         doc.select([photo])
+        session.tool = .move
+        key("o", code: 31, held: 0.08, stall: 1)
+        check("O", "a tap while the app is busy still switches the tool", session.tool == .dodge)
+        session.tool = .move
+        key("o", code: 31, held: 1, stall: 0)
+        check("O held", "the tool comes back on release", session.tool == .move)
         await press("o")
         check("O", "Dodge Tool", session.tool == .dodge)
         await press("shift+o")

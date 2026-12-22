@@ -5,6 +5,7 @@ import SwiftUI
 
 @main
 struct PhotonApp: App {
+    private let harnessGuard: Void = HarnessGuard.check()       // first: the ones below read settings
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = LibraryModel()
 

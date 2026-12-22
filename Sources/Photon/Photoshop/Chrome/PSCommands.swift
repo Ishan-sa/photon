@@ -384,7 +384,7 @@ struct PSMenus: Commands {
     static func handle(_ e: NSEvent, down: Bool) -> Bool {
         // a held tool key coming up: back to the tool before it (spring-loaded tools), whatever
         // window or dialog has the keyboard by now
-        if !down, DocumentSession.shared.springKeyUp(keyCode: e.keyCode, dragging: DocCanvasNSView.isDragging) { return true }
+        if !down, DocumentSession.shared.springKeyUp(keyCode: e.keyCode, at: e.timestamp, dragging: DocCanvasNSView.isDragging) { return true }
         if CameraRawWindow.owns(e.window) { return false }                        // it handles its own keys
         if SmartFilterDialog.owns(e.window) { return false }                      // a filter dialog: its own fields and buttons
         if AdjustPanel.owns(e.window) { return false }                            // Replace Color, Match Color, Sky Replacement: their own fields
@@ -489,7 +489,7 @@ struct PSMenus: Commands {
                 session.spring.cancel()
                 session.selectTool(key: c, cycle: true)
             } else {
-                session.springKeyDown(key: c, keyCode: e.keyCode)    // held, it springs back on release
+                session.springKeyDown(key: c, keyCode: e.keyCode, at: e.timestamp)    // held, it springs back on release
             }
             return true
         }

@@ -44,9 +44,19 @@ final class SMCanvasNSView: NSView, PSCursorClient {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// See `AfterLayout`: the model hears of a new size once layout or drawing is over.
+    private func publishSize() {
+        guard let m = model, m.viewSize != bounds.size else { return }
+        AfterLayout.run(self) { v in
+            guard let m = v.model, m.viewSize != v.bounds.size else { return }
+            m.viewSize = v.bounds.size
+            v.needsDisplay = true
+        }
+    }
+
     override func layout() {
         super.layout()
-        if let m = model, m.viewSize != bounds.size { m.viewSize = bounds.size }
+        publishSize()
     }
 
     override func updateTrackingAreas() {
@@ -75,7 +85,8 @@ final class SMCanvasNSView: NSView, PSCursorClient {
         PSLook.pasteboard.setFill()
         bounds.fill()
         guard let m = model, m.loaded else { return }
-        if m.viewSize != bounds.size { m.viewSize = bounds.size }
+        publishSize()                                   // until the model knows it, drawn at the last size
+        guard m.viewSize.width > 0 else { return }
         let c = m.canvasSize, s = m.scale, o = m.origin
         let rect = CGRect(x: o.x, y: o.y, width: c.width * s, height: c.height * s)
         // checkerboard under transparency
