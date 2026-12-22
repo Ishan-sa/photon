@@ -12,6 +12,8 @@ import SwiftUI
 ///   --ps-adjust-select x,y,w,h         a rectangular selection first (canvas px)
 ///   --ps-replace-color x,y[:k=v,…]     the Replace Color dialog, sampled at canvas x,y (fuzziness, hue, saturation, lightness)
 ///   --ps-match-color <doc|none>[:k=v,…] the Match Color dialog, from an open document by title (luminance, intensity, fade, neutralize)
+///   --ps-apply-image k=v,…             the Apply Image dialog: source, layer, channel, invert, mode, opacity, scale, offset,
+///                                      preserve, mask (its layer, or merged), maskchannel, maskinvert (names; --ps-target-mask for the mask)
 ///   --ps-equalize                      Equalize (its dialog when there is a selection)
 ///   --ps-sky [name]                    the Sky Replacement dialog, with this sky
 ///   --ps-sky-set k=v,…                 shift, fade, brightness, temperature, scale, flip, mode, lighting, edge, color, output
@@ -23,7 +25,7 @@ import SwiftUI
 ///   --ps-adjust-history                undoes and redoes the last step and says whether the picture came back
 extension PSHarness {
     static func adjust(_ a: [String], session: DocumentSession) async {
-        let mine = ["--ps-color-lookup", "--ps-replace-color", "--ps-match-color", "--ps-equalize", "--ps-sky", "--ps-adjust-history", "--ps-adjust-select"]
+        let mine = ["--ps-color-lookup", "--ps-replace-color", "--ps-match-color", "--ps-apply-image", "--ps-equalize", "--ps-sky", "--ps-adjust-history", "--ps-adjust-select"]
         guard a.contains(where: mine.contains), let doc = session.active else { return }
         if a.contains("--ps-rasterize-yes") { PixelAdjustCommands.rasterizeAnswer = true } else { PixelAdjustCommands.rasterizeAnswer = false }
         if let n = value(a, "--ps-adjust-select")?.split(separator: ",").compactMap({ Double($0) }), n.count == 4 {
@@ -68,6 +70,35 @@ extension PSHarness {
                 print("ps-match-color: source", m.sourceDoc?.title ?? "None", m.settings.source.map { "\($0.mean)" } ?? "-")
             } else { print("ps-match-color: didn't open;", session.alert ?? "") }
         }
+        if let v = value(a, "--ps-apply-image") {
+            ApplyImageDialog.present(doc)
+            if let m = ApplyImageDialog.current {
+                let k = pairs(v)
+                func pick(_ p: ApplyImagePick, _ layer: String?, _ channel: String?, _ invert: Bool) -> ApplyImagePick {
+                    var p = p
+                    guard let d = m.document(p.doc) else { return p }
+                    p.picture.layer = layer.flatMap { n in ApplyImage.layers(in: d).first { $0.name == n }?.id }
+                    if let c = channel { p.picture.channel = ApplyImage.channels(of: p.picture.layer, in: d).first { ApplyImage.label($0, in: d).lowercased() == c.lowercased() } ?? .rgb }
+                    p.picture.invert = invert
+                    return p
+                }
+                var from = m.source
+                if let n = k["source"], let d = m.documents.first(where: { $0.title == n }) { from = ApplyImagePick(doc: d.id) }
+                m.source = pick(from, k["layer"], k["channel"], k["invert"] != nil)
+                if let l = k["mask"] { m.mask = pick(m.mask, l, k["maskchannel"], k["maskinvert"] != nil); m.useMask = true }
+                var s = ApplyImage()
+                if let b = k["mode"] { s.blending = ApplyImage.Blending.all.first { $0.label.lowercased() == b.lowercased() } ?? .mode(.multiply) }
+                if let x = k["opacity"].flatMap(Double.init) { s.opacity = x }
+                if let x = k["scale"].flatMap(Double.init) { s.scale = x }
+                if let x = k["offset"].flatMap(Double.init) { s.offset = x }
+                s.preserveTransparency = k["preserve"] != nil
+                m.settings = s
+                let want = m.shown + 1
+                for _ in 0..<200 where m.shown < want { try? await Task.sleep(for: .milliseconds(50)) }
+                try? await Task.sleep(for: .milliseconds(600))
+                print("ps-apply-image: target", m.targetLabel, "blending", m.settings.blending.label, "problem", m.problem ?? "-", "previews", m.shown)
+            } else { print("ps-apply-image: didn't open;", session.alert ?? "") }
+        }
         if a.contains("--ps-equalize") {
             PixelAdjustCommands.present(.equalize, doc)
             if PSDialog.isOpen { try? await Task.sleep(for: .milliseconds(500)); sheetSnapshot(a); PSDialog.closeCurrent(); print("ps-equalize: dialog shown (there is a selection)") } else {
@@ -84,7 +115,7 @@ extension PSHarness {
                 print("ps-adjust dialog snapshot:", u.path)
             }
             for (flag, ok) in [("--ps-adjust-ok", true), ("--ps-adjust-cancel", false)] where a.contains(flag) {
-                SkyReplacementDialog.finish(ok); ReplaceColorDialog.finish(ok); MatchColorDialog.finish(ok)
+                SkyReplacementDialog.finish(ok); ReplaceColorDialog.finish(ok); MatchColorDialog.finish(ok); ApplyImageDialog.finish(ok)
                 await SkyModel.commit?.value
                 await PixelAdjustCommands.lastTask?.value
             }

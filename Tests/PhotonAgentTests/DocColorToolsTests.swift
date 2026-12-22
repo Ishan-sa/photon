@@ -109,6 +109,49 @@ import Testing
         #expect(try pixel(url, 48, 32).0 < 0.1 && pixel(url, 90, 63).2 > 0.9)
     }
 
+    @Test func applyImageSeparatesFrequenciesAndMakesMasks() async throws {
+        let dir = Sandbox.dir(), url = try await document(Sandbox.photo(dir, "a.png", tint: (30, 0, 10)))
+        var d = try read(url)
+        let r0 = DocumentRenderer(package: DocumentPackage(directory: url))
+        try LayerRasterize.content(d.layers[0].id, in: &d, renderer: r0)
+        d.layers[0].name = "Low"; d.layers[0].isBackground = false; d.layers[0].locks = LayerLocks()
+        var high = DocumentLayerOps.freshCopy(d.layers[0]); high.name = "High"
+        d.layers[0].filters = [SmartFilter(.gaussianBlur, ["radius": 6])]
+        d.layers.append(high)
+        try DocumentPackage(directory: url).write(d)
+        let spots = [(5, 5), (48, 32), (40, 20), (90, 60), (30, 32)]
+        let before = try spots.map { try pixel(url, $0.0, $0.1) }
+
+        let r = try await cli(["doc", "apply-image", url.path, "High", "Low", "--blending", "subtract", "--scale", "2", "--offset", "128"])
+        #expect(r["source"] == "Low" && r["blending"] == "Subtract")
+        #expect(abs(try pixel(url, 5, 5).0 - 0.5) < 0.05, "the high layer alone is close to grey")
+        _ = try await cli(["doc", "set", url.path, "High", "blend=linearLight"])
+        do { _ = try await cli(["doc", "set", url.path, "High", "--blend", "linearLight"]); Issue.record("not refused") } catch { #expect("\(error)".contains("blend=<value>")) }
+        for (s, b) in zip(spots, before) {
+            let p = try pixel(url, s.0, s.1)
+            #expect(abs(p.0 - b.0) < 0.014 && abs(p.1 - b.1) < 0.014 && abs(p.2 - b.2) < 0.014, "\(s): \(p) \(b)")
+        }
+
+        // a luminosity mask on High
+        d = try read(url)
+        d.update(high.id) { $0.mask = LayerMask(Mask(base: 1)) }
+        d.savedSelections = [NamedSelection(name: "Left half", mask: DocumentSelection.rect(CGRect(x: 0, y: 0, width: 48, height: 64), canvas: d.size))]
+        try DocumentPackage(directory: url).write(d)
+        let m = try await cli(["doc", "apply-image", url.path, "High", "--channel", "red", "--blending", "normal", "--target", "mask"])
+        #expect(m["target"] == "mask" && m["source"] == "Merged / Red")
+        guard case .raster? = try read(url).layer(high.id)?.mask?.mask.items.first?.shape else { Issue.record("no mask image"); return }
+        // a saved selection as a channel, and as the Mask…
+        _ = try await cli(["doc", "apply-image", url.path, "High", "--channel", "left half", "--blending", "screen", "--mask-channel", "Left half", "--mask-invert", "--rasterize"])
+
+        for bad in [["--channel", "cyan"], ["--blending", "hue"], ["--blending", "multiply", "--scale", "2"], ["--blending", "add", "--scale", "3"], ["--target", "alpha"],
+                    ["--source", dir.appendingPathComponent("a.png").path]] {
+            let was = try read(url)
+            await #expect(throws: AgentError.self, "\(bad)") { try await cli(["doc", "apply-image", url.path, "High"] + bad) }
+            #expect(try read(url) == was, "refusals save nothing")
+        }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "apply-image", url.path, "Low", "--target", "mask"]) }       // no mask
+    }
+
     @Test func skyReplacementFromAFileAndTheLibrary() async throws {
         let dir = Sandbox.dir()
         // a pale sky over dark ground

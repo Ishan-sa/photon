@@ -79,13 +79,19 @@ struct PixelAdjustMenuItems: View {
 
     /// The command on the active layer at full size: one History step.
     static func run(_ op: PixelAdjust.Operation, _ doc: DocumentModel, rasterize: Bool) {
+        let sel = doc.selection, renderer = doc.renderer
+        run(op.label, doc) { d, id in try PixelAdjust.apply(op, to: id, selection: sel, rasterize: rasterize, in: &d, renderer: renderer) }
+    }
+
+    /// `work` on a copy of the document, off the main thread; then the active layer it made, as one History step.
+    static func run(_ label: String, _ doc: DocumentModel, _ work: @escaping @Sendable (inout PhotonDocument, UUID) throws -> Void) {
         guard let id = doc.activeLayerID else { return }
-        let start = doc.document, sel = doc.selection, renderer = doc.renderer
-        ContentAwareUI.shared.busy = op.label + "…"
+        let start = doc.document
+        ContentAwareUI.shared.busy = label + "…"
         lastTask = Task {
             let r: Result<PhotonDocument, Error> = await Task.detached(priority: .userInitiated) {
                 var d = start
-                do { try PixelAdjust.apply(op, to: id, selection: sel, rasterize: rasterize, in: &d, renderer: renderer); return .success(d) } catch { return .failure(error) }
+                do { try work(&d, id); return .success(d) } catch { return .failure(error) }
             }.value
             ContentAwareUI.shared.busy = nil
             switch r {
@@ -93,7 +99,7 @@ struct PixelAdjustMenuItems: View {
             case .success(let d):
                 // the document may have changed while it ran (an outside edit): only this layer is taken
                 guard let l = d.layer(id), doc.document.layer(id) != nil else { return }
-                doc.change(label: op.label) { $0.update(id) { $0 = l } }
+                doc.change(label: label) { $0.update(id) { $0 = l } }
             }
         }
     }

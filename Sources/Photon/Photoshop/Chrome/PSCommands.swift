@@ -176,6 +176,8 @@ struct PSMenus: Commands {
             Button("Crop") { doc?.cropToSelection() }.disabled(doc?.selection == nil)
             Button("Trim…") { doc?.trim() }
             Button("Reveal All") { doc?.revealAll() }
+            Divider()
+            ApplyImageMenuItem(doc: doc)                               // Adjust/ApplyImageDialog.swift
         }
         CommandMenu("Layer") {
             Group {

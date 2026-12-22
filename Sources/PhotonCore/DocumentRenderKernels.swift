@@ -125,6 +125,27 @@ enum DocKernels {
         return float4(co, as + ab * (1.0 - as));
     }
 
+    // Apply Image's Add and Subtract: (target ± source) / scale + offset, composited as docBlend does.
+    [[stitchable]] float4 docApplyAdd(coreimage::sample_t dst, coreimage::sample_t src, coreimage::sample_t mask, float opacity, float sgn, float divisor, float offset) {
+        float as = src.a * clamp(mask.r * opacity, 0.0, 1.0);
+        if (as <= 0.0) { return dst; }
+        float ab = dst.a;
+        float3 Cs = src.rgb / max(src.a, 1e-6);
+        float3 Cb = ab > 0.0 ? dst.rgb / ab : float3(0.0);
+        float3 B = clamp((Cb + sgn * Cs) / divisor + offset, 0.0, 1.0);
+        return float4(as * (1.0 - ab) * Cs + ab * (1.0 - as) * Cb + as * ab * B, as + ab * (1.0 - as));
+    }
+
+    // One channel as grey (which: 1 0 0 = red…; 0 0 0 1 = the alpha, opaque), keeping the alpha.
+    [[stitchable]] float4 docPick(coreimage::sample_t s, float4 which) {
+        if (which.a > 0.5) { return float4(s.a, s.a, s.a, 1.0); }
+        float v = dot(s.rgb, which.rgb);
+        return float4(v, v, v, s.a);
+    }
+
+    // Invert the colour, not the alpha.
+    [[stitchable]] float4 docInvert(coreimage::sample_t s) { return float4(s.a - s.rgb, s.a); }
+
     // Fill inside the formula for Photoshop's special eight (AdvancedBlending.swift, FillBlend):
     // the layer's colour is pulled towards the mode's neutral colour by Fill before the blend.
     static float fill1(float b, float s, int m, float f) {

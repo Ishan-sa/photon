@@ -191,7 +191,7 @@ struct MatchColorView: View {
                                     Text(model.loaded ?? "None").tag(UUID?.none)
                                     ForEach(model.documents) { Text($0.title).tag(UUID?.some($0.id)) }
                                 }
-                                .labelsHidden().frame(width: 190)
+                                .labelsHidden().frame(width: 190, alignment: .leading)
                             }
                             HStack {
                                 Text("Layer:").frame(width: 50, alignment: .trailing)
@@ -199,7 +199,7 @@ struct MatchColorView: View {
                                     Text("Merged").tag(UUID?.none)
                                     ForEach(model.layers) { Text($0.name).tag(UUID?.some($0.id)) }
                                 }
-                                .labelsHidden().frame(width: 190).disabled(model.source == nil)
+                                .labelsHidden().frame(width: 190, alignment: .leading).disabled(model.source == nil)
                             }
                             HStack {
                                 Button("Load Statistics…") { model.open() }

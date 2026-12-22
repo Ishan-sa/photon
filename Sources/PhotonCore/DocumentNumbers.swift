@@ -13,14 +13,17 @@ import Foundation
 // Done on sRGB's numbers instead, everything that clips at 0 and 1 (Curves nobody had touched,
 // Multiply, a sharpen) cut a ProPhoto, Adobe RGB or Display P3 document to sRGB.
 
-extension DocumentRenderPass {
-    var space: DocColorSpace { doc.canvas.colorSpace }
-    /// The document's numbers aren't sRGB's.
-    var hasOwnNumbers: Bool { space != .sRGB }
+/// Linear light to a document's own numbers and back.
+struct DocumentNumbers {
+    let space: DocColorSpace
+    init(_ doc: PhotonDocument) { space = doc.canvas.colorSpace }
+
+    /// They aren't sRGB's.
+    var own: Bool { space != .sRGB }
 
     /// Linear light (premultiplied) as the document's numbers.
     func encode(_ linear: CIImage) -> CIImage {
-        guard hasOwnNumbers else { return DocKernels.encode(linear) }
+        guard own else { return DocKernels.encode(linear) }
         let ext = linear.extent
         guard let m = linear.unpremultiplyingAlpha().settingAlphaOne(in: ext).matchedFromWorkingSpace(to: space.cgSpace) else { return DocKernels.encode(linear) }
         return DocKernels.withAlpha(m.cropped(to: ext), of: linear)
@@ -28,11 +31,19 @@ extension DocumentRenderPass {
 
     /// The document's numbers as linear light (premultiplied).
     func decode(_ numbers: CIImage) -> CIImage {
-        guard hasOwnNumbers else { return DocKernels.decode(numbers) }
+        guard own else { return DocKernels.decode(numbers) }
         let ext = numbers.extent
         guard let m = numbers.unpremultiplyingAlpha().settingAlphaOne(in: ext).matchedToWorkingSpace(from: space.cgSpace) else { return DocKernels.decode(numbers) }
         return DocKernels.withAlpha(m.cropped(to: ext), of: numbers)
     }
+}
+
+extension DocumentRenderPass {
+    var space: DocColorSpace { doc.canvas.colorSpace }
+    /// The document's numbers aren't sRGB's.
+    var hasOwnNumbers: Bool { space != .sRGB }
+    func encode(_ linear: CIImage) -> CIImage { DocumentNumbers(doc).encode(linear) }
+    func decode(_ numbers: CIImage) -> CIImage { DocumentNumbers(doc).decode(numbers) }
 
     /// An image holding (extended) sRGB numbers, as drawn rasters and pattern tiles do.
     func fromDrawn(_ i: CIImage) -> CIImage { hasOwnNumbers ? encode(DocKernels.decode(i)) : i }

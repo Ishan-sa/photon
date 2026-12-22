@@ -3,8 +3,8 @@ import Foundation
 import PhotonCore
 
 /// Image ▸ Adjustments and Edit ▸ Sky Replacement for agents: `doc color-lookup`,
-/// `doc shadows-highlights`, `doc replace-color`, `doc match-color`, `doc equalize`, `doc sky-replace`
-/// and `skies`. The dialogs' ranges and defaults apply.
+/// `doc shadows-highlights`, `doc replace-color`, `doc match-color`, `doc equalize`, `doc apply-image`,
+/// `doc sky-replace` and `skies`. The dialogs' ranges and defaults apply.
 enum DocColorTools {
     static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
         var o = extra
@@ -70,6 +70,26 @@ enum DocColorTools {
                 "doc": DocTools.doc, "layer": DocTools.layer, "selection": selection,
                 "whole": prop("boolean", "Equalize the entire image based on the selected area."), "rasterize": rasterize,
              ], required: ["doc", "layer"], positionals: ["doc", "layer"], aliases: [:], run: equalize),
+        Tool(name: "photon_doc_apply_image", command: "doc apply-image",
+             summary: "Image ▸ Apply Image: blends a layer, the merged image or one channel (of this document, or another .photon document with the same pixel size) into a layer's pixels, or into its layer mask (target mask: a luminosity mask is the merged image with blending normal). Layers are read with their smart filters, without their masks, styles and opacity. Frequency separation: put blurred layer Low under a sharp copy High, then apply Low to High with blending subtract, scale 2, offset 128, and set High to Linear Light.",
+             properties: [
+                "doc": DocTools.doc, "layer": prop("string", "The layer to change (name, id or number)."),
+                "source_layer": prop("string", "The layer to blend in (default: Merged)."),
+                "source": prop("string", "Another .photon document to read it from (default: this one)."),
+                "channel": prop("string", "rgb (default), red, green, blue, transparency, mask (the source layer's layer mask), or a saved selection's name."),
+                "invert": prop("boolean", "Use the source's negative."),
+                "blending": prop("string", "A blend mode, or add / subtract, which take scale and offset (default multiply).", names(ApplyImage.Blending.all.map(blendingName))),
+                "opacity": prop("number", "0…100 (default 100)."),
+                "scale": prop("number", "add and subtract: divides the result, 1…2 (default 1)."),
+                "offset": prop("number", "add and subtract: added to the result, −255…255 (default 0)."),
+                "preserve_transparency": prop("boolean", "Leave the layer's transparent areas alone."),
+                "target": prop("string", "pixels (default) or mask, the layer's own layer mask.", names(["pixels", "mask"])),
+                "mask_layer": prop("string", "The dialog's Mask…: limit it by this layer (“merged” for the whole image)."),
+                "mask_source": prop("string", "Another .photon document the mask is read from (default: this one)."),
+                "mask_channel": prop("string", "The mask's channel, as channel."),
+                "mask_invert": prop("boolean", "Use the mask's negative."),
+                "selection": selection, "rasterize": rasterize,
+             ], required: ["doc", "layer"], positionals: ["doc", "layer", "source_layer"], aliases: [:], run: applyImage),
         Tool(name: "photon_skies", command: "skies",
              summary: "Lists the skies Sky Replacement can use: Photon's presets (Blue Skies, Spectacular, Sunsets) and folders of the user's own. import copies pictures, or a folder of them, into the library (the originals are only read).",
              properties: [
@@ -287,6 +307,86 @@ enum DocColorTools {
         var d = try DocOperations.open(a)
         let l = try DocOperations.resolve(d.doc, try a.string("layer"))
         return try run(.equalize(try a.bool("whole") ? .entireImage : .selectedAreaOnly), a, &d, l)
+    }
+
+    // MARK: Apply Image
+
+    static func blendingName(_ b: ApplyImage.Blending) -> String {
+        switch b { case .mode(let m): m.rawValue; case .add: "add"; case .subtract: "subtract" }
+    }
+
+    /// A Source or Mask block: `prefix` is "" or "mask_".
+    private static func picture(_ a: Arguments, _ prefix: String, _ d: DocOperations.Doc) throws -> (ApplyImage.Picture, ApplyImage.Origin, String) {
+        var doc = d.doc, pkg = d.package, name = ""
+        if let s = try a.optString(prefix.isEmpty ? "source" : "mask_source"), s.lowercased() != "self" {
+            let u = Operations.path(s)
+            guard DocumentPackage.isDocument(u) else { throw AgentError.badArgument("“\(u.lastPathComponent)” isn't a Photon document. Make one from a photo with doc new --from.") }
+            pkg = DocumentPackage(directory: u)
+            doc = try rethrow { try pkg.read() }
+            name = u.lastPathComponent + " / "
+        }
+        var p = ApplyImage.Picture()
+        if let ref = try a.optString(prefix.isEmpty ? "source_layer" : "mask_layer"), ref.lowercased() != "merged" {
+            let l = try DocOperations.resolve(doc, ref)
+            p.layer = l.id
+            name += l.name
+        } else { name += "Merged" }
+        if let c = try a.optString(prefix + "channel") {
+            let has = ApplyImage.channels(of: p.layer, in: doc)
+            func words(_ x: ApplyImage.Channel) -> [String] { [ApplyImage.label(x, in: doc).lowercased()] + (x == .layerMask ? ["mask", "layer-mask"] : []) }
+            guard let hit = has.first(where: { words($0).contains(c.lowercased()) }) else {
+                throw AgentError.badArgument("No channel “\(c)” there. There are: " + has.map { $0 == .layerMask ? "mask" : ApplyImage.label($0, in: doc) }.joined(separator: ", ") + ".")
+            }
+            p.channel = hit
+            name += " / " + ApplyImage.label(hit, in: doc)
+        }
+        p.invert = try a.bool(prefix + "invert")
+        return (p, .init(doc, DocumentRenderer(package: pkg)), name)
+    }
+
+    static func applyImage(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        let l = try DocOperations.resolve(d.doc, try a.string("layer"))
+        var c = ApplyImage()
+        let from: ApplyImage.Origin, name: String
+        (c.source, from, name) = try picture(a, "", d)
+        var maskFrom: ApplyImage.Origin?, maskName: String?
+        if ["mask_layer", "mask_source", "mask_channel", "mask_invert"].contains(where: a.has) {
+            let m = try picture(a, "mask_", d)
+            c.mask = m.0; maskFrom = m.1; maskName = m.2
+        }
+        if let b = try a.optString("blending") {
+            switch b.lowercased() {
+            case "add": c.blending = .add
+            case "subtract": c.blending = .subtract
+            default:
+                let m = ApplyImage.Blending.mode(try DocOperations.blend(b))
+                guard ApplyImage.Blending.all.contains(m) else { throw AgentError.badArgument("Apply Image has no \(m.label). It has: " + ApplyImage.Blending.all.map(blendingName).joined(separator: ", ") + ".") }
+                c.blending = m
+            }
+        }
+        if !c.blending.hasScale, a.has("scale") || a.has("offset") { throw AgentError.badArgument("scale and offset go with blending add or subtract.") }
+        c.opacity = try number(a, "opacity", 100, 0...100)
+        c.scale = try number(a, "scale", 1, 1...2)
+        c.offset = try number(a, "offset", 0, -255...255)
+        c.preserveTransparency = try a.bool("preserve_transparency")
+        let where_ = try a.optString("target")?.lowercased() ?? "pixels"
+        guard let target = ApplyImage.Target(rawValue: where_) else { throw AgentError.badArgument("target is pixels or mask.") }
+        let sel = try area(a, "selection", d), rasterize = try a.bool("rasterize")
+        var doc = d.doc
+        do {
+            try c.apply(to: l.id, target: target, in: &doc, renderer: DocumentRenderer(package: d.package), source: from, mask: maskFrom, selection: sel, rasterize: rasterize)
+        } catch let e as PixelAdjustError {
+            switch e {
+            case .smartObject, .mustRasterize: throw AgentError.badArgument("\(e.localizedDescription) Pass rasterize to do that.")
+            default: throw AgentError.badArgument(e.localizedDescription)
+            }
+        } catch { throw AgentError.badArgument(error.localizedDescription) }
+        d.doc = doc
+        try DocOperations.save(d)
+        var o: [String: JSON] = ["done": "Apply Image", "source": .string(name), "blending": .string(c.blending.label), "target": .string(where_)]
+        if let maskName { o["mask"] = .string(maskName) }
+        return try DocOperations.result(d, o, layer: l.id)
     }
 
     // MARK: Skies

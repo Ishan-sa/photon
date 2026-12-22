@@ -25,7 +25,10 @@ public enum CLI {
             if let eq = flag.firstIndex(of: "=") { inline = String(flag[flag.index(after: eq)...]); flag = String(flag[..<eq]) }
             let key = tool.aliases[flag] ?? flag.replacingOccurrences(of: "-", with: "_")
             guard let schema = tool.properties[key] else {
-                throw AgentError.badArgument("\(cmd) has no --\(flag) option. Options: \(options(tool)).")
+                let has = options(tool)
+                // `doc set` takes key=value words, not options
+                let hint = has.isEmpty ? (tool.properties["set"] != nil ? "Write it as \(key)=<value>." : "It takes none.") : "Options: \(has)."
+                throw AgentError.badArgument("\(cmd) has no --\(flag) option. \(hint)")
             }
             let types = typeList(schema)
             if types.contains("boolean") {
