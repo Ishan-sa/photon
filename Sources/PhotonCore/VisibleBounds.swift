@@ -24,8 +24,7 @@ extension DocumentRenderer {
         guard case .paint = l.content, size.width > 0, size.height > 0 else { return full }
         guard let r = visibleContent(of: l, in: doc) else { return nil }
         guard !t.isDistorted, l.content.effectiveWarp == nil else { return full }
-        return TransformBox(center: full.point(CGPoint(x: r.midX / size.width - 0.5, y: r.midY / size.height - 0.5)),
-                            width: full.width * Double(r.width / size.width), height: full.height * Double(r.height / size.height), rotation: full.rotation)
+        return TransformBox(layer: t, content: size, part: r)
     }
 
     /// The layer's upright box on the canvas; a group's is round everything in it.

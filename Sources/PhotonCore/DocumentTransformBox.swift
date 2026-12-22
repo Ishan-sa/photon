@@ -25,6 +25,13 @@ public struct TransformBox: Equatable, Sendable {
                   height: Double(content.height) * t.scaleY, rotation: t.rotation)
     }
 
+    /// The box hugging `part` (content px) of a placed layer.
+    public init(layer t: LayerTransform, content: CGSize, part r: CGRect) {
+        let full = TransformBox(layer: t, content: content), w = max(content.width, 1e-6), h = max(content.height, 1e-6)
+        self.init(center: full.point(CGPoint(x: r.midX / w - 0.5, y: r.midY / h - 0.5)), width: full.width * Double(r.width / w),
+                  height: full.height * Double(r.height / h), rotation: full.rotation)
+    }
+
     public enum Handle: CaseIterable, Sendable {
         case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
         public var local: CGPoint {

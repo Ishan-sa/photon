@@ -34,6 +34,16 @@ struct VisibleBoundsTests {
         #expect(near(r.visibleBounds(of: d.layers[0], in: d), CGRect(x: -180, y: 170, width: 140, height: 140), 2.01))
     }
 
+    @Test func aPartsBoxFollowsScaleTurnAndFlip() {
+        let size = CGSize(width: 400, height: 200), part = CGRect(x: 300, y: 50, width: 40, height: 20)
+        var t = LayerTransform(x: 200, y: 100)
+        #expect(TransformBox(layer: t, content: size, part: part) == TransformBox(rect: part))
+        #expect(TransformBox(layer: t, content: size, part: CGRect(origin: .zero, size: size)) == TransformBox(layer: t, content: size))
+        t.scaleX = -2
+        let b = TransformBox(layer: t, content: size, part: part)
+        #expect(abs(b.center.x - (200 - 240)) < 1e-9 && b.width == -80 && b.height == 20)
+    }
+
     @Test func anEmptyLayerHasNoBoxAndAGroupGoesByWhatsInIt() {
         let r = renderer(), a = paint([CGRect(x: 10, y: 10, width: 20, height: 20)]), e = paint([], name: "Empty")
         let g = DocLayer(.group(GroupContent(children: [a, e])), name: "Group")

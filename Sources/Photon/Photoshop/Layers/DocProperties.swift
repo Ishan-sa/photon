@@ -135,11 +135,43 @@ struct TransformFields: View {
     @Bindable var doc: DocumentModel
     let layer: DocLayer
     @State private var linked = true
+    /// Where a pixel layer has pixels (content px): the box these fields are about.
+    @State private var pixels: (layer: UUID, rect: CGRect)?
+
+    /// What the pixels depend on: measured again when it changes, not when the layer moves.
+    private struct Painted: Equatable { var layer: UUID; var paint: PaintContent? }
+    private var painted: Painted {
+        guard case .paint(var p) = layer.content else { return Painted(layer: layer.id) }
+        p.transform = LayerTransform(x: 0, y: 0)
+        return Painted(layer: layer.id, paint: p)
+    }
 
     var body: some View {
+        fields.task(id: painted) {
+            guard case .paint = layer.content else { pixels = nil; return }
+            // off the main thread, and once a stroke has settled: this must never hold up the brush
+            if pixels?.layer == layer.id { try? await Task.sleep(for: .milliseconds(200)) }
+            guard !Task.isCancelled else { return }
+            let r = doc.renderer, l = layer, d = doc.document
+            let rect = await Task.detached(priority: .userInitiated) { r.visibleContent(of: l, in: d) }.value
+            if !Task.isCancelled { pixels = rect.map { (l.id, $0) } }
+        }
+    }
+
+    @ViewBuilder private var fields: some View {
         if let t = layer.content.transform {
-            let size = DocumentRenderer.contentSize(of: layer, in: doc.document)
-            let b = t.bounds(content: size)
+            let whole = DocumentRenderer.contentSize(of: layer, in: doc.document)
+            let plain = !t.isDistorted && layer.content.effectiveWarp == nil
+            let part = pixels.flatMap { $0.layer == layer.id && plain ? $0.rect : nil } ?? CGRect(origin: .zero, size: whole)
+            let size = part.size
+            let b = part.size == whole ? t.bounds(content: whole) : TransformBox(layer: t, content: whole, part: part).outerRect
+            // sized, turned and flipped about the middle of what's there
+            let steady = { (n: LayerTransform) -> LayerTransform in
+                let from = TransformBox(layer: t, content: whole, part: part).center, to = TransformBox(layer: n, content: whole, part: part).center
+                var n = n
+                n.x += from.x - to.x; n.y += from.y - to.y
+                return n
+            }
             let movable = layer.locks.canMove && !layer.isBackground
             VStack(alignment: .leading, spacing: 6) {
                 Text("TRANSFORM").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
@@ -150,7 +182,7 @@ struct TransformFields: View {
                         let ratio = s / max(abs(t.scaleX), 1e-6)
                         n.scaleX = (t.scaleX < 0 ? -1 : 1) * s
                         if linked { n.scaleY = t.scaleY * ratio }
-                        return n
+                        return steady(n)
                     }
                     Button { linked.toggle() } label: {
                         Image(systemName: linked ? "link" : "link.badge.plus").font(.system(size: 10))
@@ -163,7 +195,7 @@ struct TransformFields: View {
                         let ratio = s / max(abs(t.scaleY), 1e-6)
                         n.scaleY = (t.scaleY < 0 ? -1 : 1) * s
                         if linked { n.scaleX = t.scaleX * ratio }
-                        return n
+                        return steady(n)
                     }
                 }
                 HStack(spacing: 6) {
@@ -175,14 +207,14 @@ struct TransformFields: View {
                     ScrubbyField(label: "Angle:", value: t.rotation, range: -180...180, suffix: "°", decimals: 1, fieldWidth: 44,
                                  pointsPerUnit: 2, showsSlider: false, enabled: movable,
                                  begin: { doc.beginGesture(label: "Transform") },
-                                 set: { a in apply { var n = t; n.rotation = a; return n } },
+                                 set: { a in apply { var n = t; n.rotation = a; return steady(n) } },
                                  end: { doc.endGesture() })
                     Spacer()
-                    Button { apply { var n = t; n.scaleX = -n.scaleX; return n } } label: {
+                    Button { apply { var n = t; n.scaleX = -n.scaleX; return steady(n) } } label: {
                         Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
                     }
                     .buttonStyle(.borderless).disabled(!movable).help("Flip horizontal")
-                    Button { apply { var n = t; n.scaleY = -n.scaleY; return n } } label: {
+                    Button { apply { var n = t; n.scaleY = -n.scaleY; return steady(n) } } label: {
                         Image(systemName: "arrow.up.and.down.righttriangle.up.righttriangle.down")
                     }
                     .buttonStyle(.borderless).disabled(!movable).help("Flip vertical")
