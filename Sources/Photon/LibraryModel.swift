@@ -1271,12 +1271,18 @@ final class LibraryModel {
 
     /// One change to several photos' settings, one step on each, undone together.
     private func changeAll(_ targets: Set<URL>, label: String, _ body: (EditSettings) -> EditSettings) {
+        changeEach(targets, label: label) { _, e in body(e) }
+    }
+
+    /// The same, when the change depends on the photo. Without `targets`: the selected ones, or the current one.
+    func changeEach(_ targets: Set<URL>? = nil, label: String, _ body: (URL, EditSettings) -> EditSettings) {
+        let targets = targets ?? (selection.isEmpty ? Set([currentID].compactMap { $0 }) : selection)
         if isChanging { endChange() }
         asOneStep(label) {
             var new: [URL: EditSettings] = [:]
             for id in targets {
                 let before = settings(for: id)
-                let after = body(before).fitting(VirtualCopy.master(of: id))
+                let after = body(id, before).fitting(VirtualCopy.master(of: id))
                 guard before != after else { continue }
                 record(id, from: before, to: after, label: label)
                 new[id] = after
@@ -1285,6 +1291,8 @@ final class LibraryModel {
             return Set(new.keys)
         }
     }
+    /// Quick Develop's Auto is measuring photos (Lightroom/QuickDevelopPanel.swift).
+    var quickAutoRunning = false
     var canPaste: Bool { clipboard != nil }
 
     /// Pastes light + transform onto the selected photos (or the current one).

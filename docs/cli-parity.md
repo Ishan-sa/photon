@@ -198,7 +198,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | --- | --- | --- |
 | Copy Settings · Copy Settings… · Copy · Paste Settings · Paste Settings from Previous · Sync Settings · Sync Settings… · Synchronize | `sync_settings` | One step; `groups` for some of them |
 | Enable Auto Sync · Turn Off Auto Sync · Turn Off | `photon_auto_sync` | One change on several photos |
-| Auto Tone · Auto Settings · Auto | `auto_tone` | |
+| Auto Tone · Auto Settings · Auto | `auto_tone` `photon_quick_develop` | Quick Develop's arrows, menus and Auto: several photos, each from where it is |
 | Auto White Balance · White Balance Selector | `auto_white_balance` | |
 | Convert to Black & White · Convert to Color | `set_settings` | `monochrome` |
 | Reset · Reset All Edits · Reset All | `reset` `reset_group` | |

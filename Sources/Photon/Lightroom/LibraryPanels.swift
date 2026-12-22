@@ -21,6 +21,7 @@ struct LibraryDock: View {
                 } else {
                     PanelSection(title: "Histogram") { HistogramPanel(model: model) }
                     if let item = model.current {
+                        QuickDevelopPanel(model: model)
                         MetadataPanel(model: model, item: item)
                         KeywordingPanel(model: model)
                     } else {

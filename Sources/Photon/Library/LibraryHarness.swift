@@ -42,6 +42,16 @@ enum LibraryHarness {
             if let first = ids.first { model.select(first); model.selection = Set(ids) }
         }
         if a.contains("--lr-select-all") { model.selection = Set(model.visibleItems.map(\.id)) }
+        // --lr-grid : G, the Library's grid;  --lr-quick exposure=+1,shadows=-20 : Quick Develop's arrows;  --lr-quick-auto : its Auto
+        if a.contains("--lr-grid") { model.goToGrid() }
+        for s in list("--lr-quick") {
+            let p = s.split(separator: "=").map(String.init)
+            if p.count == 2, let c = QuickDevelop.Control(rawValue: p[0]), let v = Double(p[1]) { model.quickNudge(c, by: v) }
+        }
+        if a.contains("--lr-quick-auto") {
+            model.quickAuto(tone: true)
+            for _ in 0..<600 where model.quickAutoRunning { try? await Task.sleep(for: .milliseconds(100)) }
+        }
         if let r = value("--lr-rate").flatMap(Int.init) { model.applyLibrary(.rating(r)) }
         if let f = value("--lr-flag").flatMap(PhotoFlag.init(rawValue:)) { model.applyLibrary(.flag(f)) }
         if let l = value("--lr-label").flatMap(ColorLabel.init(rawValue:)) { model.applyLibrary(.label(l)) }

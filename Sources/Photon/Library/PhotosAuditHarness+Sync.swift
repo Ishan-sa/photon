@@ -7,6 +7,7 @@ extension PhotosAuditSuite {
     func syncThumbnailsAndPlaces() async {
         await autoSync()
         await autoSyncManyPhotos()
+        await quickDevelop()
         await developedThumbnails()
         await uprightAndSync()
         await orderUnderAFilter()
@@ -60,6 +61,29 @@ extension PhotosAuditSuite {
         m.toggleAutoSync()
         m.flushSaves()
         check(Sidecar.peek(for: item("c.jpg")!.id)?.light.shadows == 10 && Sidecar.peek(for: item("b.jpg")!.id) == nil, "what was synced is what's saved")
+    }
+
+    private func quickDevelop() async {
+        let d = folder("quick", ["a.jpg", "b.jpg", "c.jpg", "d.jpg"])
+        m.open(d)
+        m.goToGrid()
+        await settle(500)
+        pick("a.jpg"); m.change { $0.light.exposure = -0.5 }
+        pick("b.jpg"); m.change { $0.light.exposure = 1; $0.light.contrast = 10 }
+        pick("a.jpg", "b.jpg", "c.jpg")
+        m.quickNudge(.exposure, by: 1)
+        check(edit("a.jpg").light.exposure == 0.5 && edit("b.jpg").light.exposure == 2 && edit("c.jpg").light.exposure == 1 && edit("d.jpg").isDefault, "Quick Develop moves each selected photo from where it is")
+        m.undoLast()
+        check(edit("a.jpg").light.exposure == -0.5 && edit("b.jpg").light.exposure == 1 && edit("c.jpg").isDefault, "one ⌘Z takes it back from all")
+        m.quickDevelop("Crop Ratio") { item, e in self.m.photoInfo(item).pixelSize.map { QuickDevelop.crop(e, .r1x1, sourceSize: $0) } ?? e }
+        check(["a.jpg", "b.jpg", "c.jpg"].allSatisfy { edit($0).crop.ratio == .r1x1 && !edit($0).crop.isFull }, "Crop Ratio crops each by its own size")
+        m.quickAuto(tone: true)
+        await wait("Auto Tone on three photos", seconds: 60) { !self.m.quickAutoRunning }
+        check(["a.jpg", "b.jpg", "c.jpg"].allSatisfy { m.history[item($0)!.id]?.undo.last?.label == "Auto Tone" } && edit("d.jpg").isDefault, "Auto sets each selected photo by itself")
+        check(edit("b.jpg").crop.ratio == .r1x1, "and leaves the rest of it")
+        m.undoLast()
+        check(edit("a.jpg").light.exposure == -0.5 && edit("b.jpg").light.contrast == 10, "one ⌘Z takes Auto back from all")
+        m.goToDevelop()
     }
 
     private func autoSyncManyPhotos() async {

@@ -275,6 +275,24 @@ import Testing
 
     // MARK: Photos
 
+    /// Quick Develop: each photo from where it is, and nothing saved when something in the call is wrong.
+    @Test func quickDevelopMovesEachPhotoFromWhereItIs() async throws {
+        let dir = Sandbox.dir(), a = Sandbox.photo(dir, "a.png"), b = Sandbox.photo(dir, "b.png")
+        _ = try await Sandbox.call("set_settings", ["photo": .string(b.path), "set": ["exposure=1", "contrast=95"]])
+        let both: JSON = [.string(a.path), .string(b.path)]
+        let r = try await Sandbox.call("photon_quick_develop", ["photos": both, "change": ["exposure=+0.33", "contrast=+20"], "treatment": "blackAndWhite", "ratio": "1:1"])
+        #expect(r["changed"] == 2)
+        func read(_ u: URL) throws -> EditSettings { try PhotoRef.resolve(u.path).settings() }
+        let x = try read(a), y = try read(b)
+        #expect(x.light.exposure == 0.33 && y.light.exposure == 1.33 && x.light.contrast == 20 && y.light.contrast == 100)
+        #expect(x.light.isMonochrome && y.light.isMonochrome && x.crop.ratio == .r1x1)
+        #expect(await message("photon_quick_develop", ["photos": both, "change": ["exposure=+1", "glow=5"]]).contains("glow"))
+        #expect(await message("photon_quick_develop", ["photos": both]).contains("Give what to change"))
+        #expect(try read(a) == x)
+        _ = try await Sandbox.call("photon_quick_develop", ["photos": both, "auto_tone": true, "white_balance": "auto"])
+        #expect(try read(a).crop.ratio == .r1x1, "Auto leaves the crop")
+    }
+
     @Test func settingsAreSyncedAllOrInPart() async throws {
         let dir = Sandbox.dir(), a = Sandbox.photo(dir), b = Sandbox.photo(dir, "b.jpg"), c = Sandbox.photo(dir, "c.jpg")
         _ = try await Sandbox.call("set_settings", ["photo": .string(a.path), "set": ["exposure": 0.5, "saturation.blue": -20, "w": 0.5]])
