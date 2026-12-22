@@ -69,7 +69,7 @@ public enum Pipeline {
 
     /// The same for the photo file at `url` (the master: the RAW of a pair).
     public static func subjectKey(_ url: URL, _ e: EditSettings) -> String {
-        SubjectKey.photo(url: url, quarterTurns: e.quarterTurns, transform: e.transform)
+        SubjectKey.photo(url: url, quarterTurns: e.quarterTurns, transform: e.transform, lens: e.lens)
     }
 
     /// Composites adjustment layers (bottom first) over the developed photo.

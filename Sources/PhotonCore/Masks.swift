@@ -92,8 +92,10 @@ public enum MaskRenderer {
 
     /// Exposed for tests: the raw bitmap (top-left coordinates in `items`, y-up CIImage out).
     static func draw(_ items: [MaskItem], w: Int, h: Int) -> CIImage {
-        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+        // 16 bits under a gradient: in 8 its 256 steps show as bands in a smooth sky
+        let deep = items.contains { switch $0.shape { case .linear, .radial: true; default: false } }
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: deep ? 16 : 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                            bitmapInfo: CGImageAlphaInfo.none.rawValue | (deep ? CGBitmapInfo.byteOrder16Little.rawValue : 0))!
         ctx.setFillColor(gray: 0, alpha: 1)
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
         let W = CGFloat(w), H = CGFloat(h)

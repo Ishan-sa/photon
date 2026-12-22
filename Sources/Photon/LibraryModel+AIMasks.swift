@@ -6,7 +6,7 @@ import SwiftUI
 extension LibraryModel {
     private func select(_ shape: MaskShape, _ op: MaskOp?, layer id: UUID) {
         setMask(id) { m in
-            if let op { m.items.append(MaskItem(op, shape)) } else { m = Mask(base: 0, items: [MaskItem(.add, shape)]) }
+            if let op { m.paint(op, shape) } else { m = Mask(base: 0, items: [MaskItem(.add, shape)]) }
         }
     }
 

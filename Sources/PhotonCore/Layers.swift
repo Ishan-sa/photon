@@ -420,6 +420,13 @@ public struct Mask: Codable, Equatable, Hashable, Sendable {
         if invert { self = withoutInvert }
         items.append(MaskItem(op, shape))
     }
+
+    /// A range (luminance, colour) or a found area added to the mask as it shows. A mask that hides
+    /// nothing yet starts from nothing: the range is then all it shows.
+    public mutating func addRange(_ shape: MaskShape) {
+        if items.isEmpty, (invert ? 1 - base : base) >= 1 { base = 0; invert = false }
+        paint(.add, shape)
+    }
 }
 
 // MARK: - Layers

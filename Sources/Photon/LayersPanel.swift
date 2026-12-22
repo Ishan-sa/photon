@@ -69,8 +69,7 @@ struct LayersPanel: View {
                 Divider()
                 Button("Add Luminance Range") {
                     model.setMask(layer.id) { m in
-                        if m.items.isEmpty && m.base >= 1 { m.base = 0 }
-                        m.items.append(MaskItem(.add, .luminance(lo: 0.6, hi: 1, feather: 0.3)))
+                        m.addRange(.luminance(lo: 0.6, hi: 1, feather: 0.3))
                     }
                 }
                 Button("Pick Color Range…") { model.tool = .eyedropper }
