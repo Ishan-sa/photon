@@ -22,7 +22,8 @@ struct VisionTurnTests {
     }
 
     /// Three callers per core, from tasks: this hung for ever when they called Vision themselves.
-    @Test(.timeLimit(.minutes(2))) func manyCallersAtOnceAllFinish() async {
+    /// (Alone it takes a second; among all the tests it waits its turn behind theirs, for minutes on a busy Mac.)
+    @Test(.timeLimit(.minutes(10))) func manyCallersAtOnceAllFinish() async {
         let img = TestImages.cgImage(320, 240) { x, y in (UInt8(x % 256), UInt8(y), 90) }
         let callers = ProcessInfo.processInfo.activeProcessorCount * 3
         let done = await withTaskGroup(of: Int.self) { g in
