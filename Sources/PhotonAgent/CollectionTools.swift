@@ -10,6 +10,7 @@ import PhotonCore
 ///     photon-cli collection rename Portfolio --to "Portfolio 2026"
 ///     photon-cli collection set-target Portfolio            (B adds to it; "quick" for the Quick Collection)
 ///     photon-cli collection show Portfolio                  (its photos)
+///     photon-cli collection locate Portfolio --to ~/Pictures/Moved   (photos moved in the Finder)
 ///     photon-cli collection delete Portfolio
 ///     photon-cli smart-collection create "Best Beach" --rules "rating >= 4; keywords contains beach"
 ///     photon-cli smart-collection edit "Best Beach" --match any --rules "…"
@@ -27,14 +28,14 @@ enum CollectionTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_collection", command: "collection",
-             summary: "Lightroom's collections and collection sets, as the app's Collections panel has them. Actions: list (everything, with counts and the target), create (a collection, with photos; kind set for a collection set; `set` puts it inside one), add / remove photos, rename (`to`), duplicate, move (`set`: into that set, blank for the top), delete (a set with all it holds; photos aren't touched), set-target (B in the app adds to it; quick = the Quick Collection again), show (its photos).",
-             properties: ["action": prop("string", "list, create, add, remove, rename, duplicate, move, delete, set-target or show.",
-                                         ["enum": ["list", "create", "add", "remove", "rename", "duplicate", "move", "delete", "set-target", "show"]]),
+             summary: "Lightroom's collections and collection sets, as the app's Collections panel has them. Actions: list (everything, with counts and the target), create (a collection, with photos; kind set for a collection set; `set` puts it inside one), add / remove photos, rename (`to`), duplicate, move (`set`: into that set, blank for the top), delete (a set with all it holds; photos aren't touched), set-target (B in the app adds to it; quick = the Quick Collection again), show (its photos), locate (`to`: where photos moved in the Finder are now; the others that moved with them are found too), remove-missing.",
+             properties: ["action": prop("string", "list, create, add, remove, rename, duplicate, move, delete, set-target, show, locate or remove-missing.",
+                                         ["enum": ["list", "create", "add", "remove", "rename", "duplicate", "move", "delete", "set-target", "show", "locate", "remove-missing"]]),
                           "name": prop("string", "The collection: its name, Set/Name path, or id."),
                           "photos": prop(["array", "string"], "Photos (paths, or virtual copy ids like photo.ARW.copy-1).", ["items": ["type": "string"]]),
                           "kind": prop("string", "create: collection (default) or set.", ["enum": ["collection", "set"]]),
                           "set": prop("string", "create / move: the collection set it goes in."),
-                          "to": prop("string", "rename: the new name.")],
+                          "to": prop("string", "rename: the new name. locate: where the missing photos are now (one of their files, or a folder to look in).")],
              required: ["action"], positionals: ["action", "name", "photos"], aliases: [:], run: collection),
         Tool(name: "photon_smart_collection", command: "smart-collection",
              summary: "Lightroom's smart collections: photos that match rules, looked for in every folder Photon's library knows (or `folder`). Actions: list, create, edit, show (the matching photos), export (Lightroom's .lrsmcol), import (.lrsmcol or Photon's JSON). Rules are one line, `;` between them, groups as any(…), all(…), none(…): e.g. \"rating >= 4; label is red; keywords contains beach; capture inLast 2 weeks; any(camera contains sony; lens words 35mm)\". Fields: " + SmartField.allCases.map(\.rawValue).joined(separator: ", ") + ". Operators: is, isNot, >, <, >=, <=, range a b, contains, containsAll, words, !contains, startsWith, endsWith, empty, notEmpty, true, false, after, before, inLast n unit, notInLast n unit, today. Or give `rules_json`: {match, rules: [{field, operator, value, value2, unit}]}.",
@@ -75,7 +76,9 @@ enum CollectionTools {
         if let p = c.parent { o["set"] = .string(lib.path(of: p)) }
         switch c.kind {
         case .collection:
-            o["count"] = .number(Double(c.photos.count))
+            let gone = c.photos.filter(CollectionLibrary.isMissing).count
+            o["count"] = .number(Double(c.photos.count - gone))
+            if gone > 0 { o["missing"] = .number(Double(gone)) }        // moved, deleted, or on a drive that isn't connected
             o["target"] = .bool(lib.target == c.id)
         case .smart:
             o["match"] = .string(c.rules?.match.rawValue ?? "all")
@@ -166,8 +169,37 @@ enum CollectionTools {
                 o["photos"] = .array(items.map { .string($0.id.path) })
                 o["missing"] = .number(Double(c.photos.count - items.count))
                 return ToolOutput(.object(o))
+            case "locate":
+                guard let to = try a.optString("to") else { throw AgentError.badArgument("Say where the photos are now with --to: a missing photo's file, or a folder to look in.") }
+                let place = Operations.path(to)
+                guard FileManager.default.fileExists(atPath: place.path) else { throw AgentError.notFound("There's nothing at \(place.path).") }
+                let wanted = try a.strings("photos")
+                let (n, c, lib) = try s.update { lib -> (Int, PhotoCollection, CollectionLibrary) in
+                    let c = try find(lib, a)
+                    var n = 0
+                    // the photo named, or each missing one until none is found there
+                    for k in c.photos where CollectionLibrary.isMissing(k) {
+                        let name = VirtualCopy.master(of: URL(fileURLWithPath: k)).lastPathComponent
+                        guard lib[c.id]!.photos.contains(k), wanted.isEmpty || wanted.contains(k) || wanted.contains(name) else { continue }
+                        var dir: ObjCBool = false
+                        // a file stands for the photo of its name, or the one named
+                        if FileManager.default.fileExists(atPath: place.path, isDirectory: &dir), !dir.boolValue, wanted.isEmpty, place.lastPathComponent != name { continue }
+                        n += lib.locate(k, at: place)
+                    }
+                    return (n, lib[c.id]!, lib)
+                }
+                var o = json(c, lib).object ?? [:]
+                o["found"] = .number(Double(n))
+                return ToolOutput(.object(o))
+            case "remove-missing":
+                let (n, c, lib) = try s.update { lib -> (Int, PhotoCollection, CollectionLibrary) in
+                    let c = try find(lib, a); let n = lib.removeMissing(from: c.id); return (n, lib[c.id]!, lib)
+                }
+                var o = json(c, lib).object ?? [:]
+                o["removed"] = .number(Double(n))
+                return ToolOutput(.object(o))
             default:
-                throw AgentError.badArgument("The action is list, create, add, remove, rename, duplicate, move, delete, set-target or show, not “\(action)”.")
+                throw AgentError.badArgument("The action is list, create, add, remove, rename, duplicate, move, delete, set-target, show, locate or remove-missing, not “\(action)”.")
             }
         }
     }
