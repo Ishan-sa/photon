@@ -31,6 +31,8 @@ swift test --filter LayerStyleRenderTests            # one suite
 swift test --filter 'DocumentRenderTests/cachedRendersMatchFreshOnes'   # one test
 scripts/test-exfat.sh                                # plus a check on a scratch exFAT volume
 PHOTON_TEST_RAW=/path/to/photo.ARW swift test --filter BasicPanelTests  # RAW white-balance tests on a RAW of yours
+PHOTON_TEST_ROOMS=<folder of copies> swift test --filter realRoomsTilted   # Upright on your photos, tilted by known amounts
+PHOTON_TEST_THUMBS=<folder of copies> swift test --filter proxySizes        # thumbnails against Develop, by proxy size
 PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable                # after changing PSShortcutTable or docs/shortcuts.md
 ```
 
