@@ -121,7 +121,11 @@ private struct NavigatorPicture: View {
 
     /// A small render of the photo as shown (a hovered preset's look included), a moment after it settles.
     private func render() async {
-        guard let src = model.source, src.url == model.current?.master else { image = nil; return }
+        guard let src = model.source, src.url == model.current?.master else {
+            // its thumbnail (as developed) until the photo has loaded
+            image = model.currentID.flatMap(model.thumbnail)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            return
+        }
         try? await Task.sleep(for: .milliseconds(40))
         if Task.isCancelled { return }
         // the image is described here (the source is the main thread's), drawn off it: a RAW

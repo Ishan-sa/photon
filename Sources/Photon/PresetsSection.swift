@@ -125,7 +125,7 @@ struct PresetsSection: View {
         PresetRow(name: p.name, applied: p.isApplied(to: model.edit),
                   hover: { on in model.hoverPreset(on ? p : nil) }) {
             model.hoverPreset(nil)
-            model.change { $0 = p.apply(to: $0) }
+            model.applyPreset(p)
         }
     }
 

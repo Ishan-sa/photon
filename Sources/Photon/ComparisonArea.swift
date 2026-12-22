@@ -348,7 +348,7 @@ struct ComparisonArea: View {
             let full = e.crop.isFull ? e.workingSize(src.size) : Pipeline.outputSize(src, e)
             if full.width > 0, full.height > 0 { return full.width / full.height }
         }
-        if let t = model.thumbnails[id], t.size.height > 0 { return t.size.width / t.size.height }
+        if let t = model.thumbnail(id), t.size.height > 0 { return t.size.width / t.size.height }
         return 1.5
     }
 

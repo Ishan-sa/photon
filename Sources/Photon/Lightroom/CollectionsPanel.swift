@@ -104,6 +104,11 @@ private struct CollectionRow: View {
             Image(systemName: icon).font(.system(size: 10)).foregroundStyle(.secondary).frame(width: 14)
             Text(collection.name + (c.lib.target == collection.id ? " +" : "")).font(.callout).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 4)
+            if let n = c.missing[collection.id]?.count {
+                Image(systemName: "exclamationmark.circle.fill").font(.system(size: 9)).foregroundStyle(.orange)
+                    .help("\(n) photo\(n == 1 ? " isn't" : "s aren't") where \(n == 1 ? "it was" : "they were"): moved, deleted, or on a drive that isn't connected. Right-click to locate.")
+                    .accessibilityLabel("\(n) missing")
+            }
             if let n = c.count(collection) {
                 Text("\(n)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             } else if collection.kind == .smart {
@@ -163,6 +168,11 @@ struct CollectionContextMenu: View {
         Button("Rename") { c.dialog = .rename(collection.id) }
         if collection.kind != .set { Button("Duplicate Collection") { c.duplicate(collection.id, model: model) } }
         Button("Delete") { c.confirmDelete(collection.id, model: model) }
+        if let n = c.missing[collection.id]?.count {
+            Divider()
+            Button("Locate \(n) Missing Photo\(n == 1 ? "" : "s")…") { c.locateMissing(in: collection.id, model: model) }
+            Button("Remove Missing Photos from Collection") { c.removeMissing(from: collection.id, model: model) }
+        }
         if collection.kind == .smart {
             Divider()
             Button("Edit Smart Collection…") { c.dialog = .editSmart(collection.id) }

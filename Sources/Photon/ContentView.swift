@@ -90,6 +90,7 @@ struct ContentView: View {
             default: ComparisonArea(model: model)
             }
         }
+        .overlay(alignment: .top) { AutoSyncBanner(model: model) }
         .overlay { LibraryToastView(catalog: model.catalog) }
     }
 

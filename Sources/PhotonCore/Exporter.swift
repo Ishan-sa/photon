@@ -82,7 +82,7 @@ public final class Exporter: @unchecked Sendable {
         }
         do {
             let src = try SourceImage(url: job.item.master, isRAW: job.item.isRAW)
-            let edited = Pipeline.render(src, job.settings, maxDimension: nil)
+            let edited = Pipeline.render(src, Upright.resolved(job.settings, src), maxDimension: nil)
             let target = options.targetSize(for: edited.extent.size)
             let cs = options.colorProfile.space.cgSpace
             let meta = { (size: CGSize) in ImageWriter.exportMetadata(from: src.properties, size: size, stripLocation: self.options.stripLocation) }

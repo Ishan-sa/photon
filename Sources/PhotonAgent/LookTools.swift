@@ -185,8 +185,8 @@ extension Operations {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         let p = try findPreset(try a.string("preset"))
         let before = try ref.settings()
-        let e = p.apply(to: before)
-        try validate(e)
+        let e = p.apply(to: before).fitting(ref.master)
+        try validate(e, hdr: abs(e.light.exposure) > 5)         // (past ±5 only a merged HDR's is left)
         let engine = try SubjectTools.choice(a, "subject_engine")
         try ref.save(e)
         var o: [String: JSON] = ["preset": .string(p.name), "groups": .array(PresetGroup.allCases.filter(p.groups.contains).map { .string($0.rawValue) }),

@@ -8,7 +8,8 @@ import QuartzCore
 ///
 ///   --perf-library               after --open: re-open (scan), thumbnails, Grid scroll, filters, Develop switching
 ///   --perf-phases a,b            only these of thumbs, scroll, filter, sort, select, cellsize, develop (default: all);
-///                                also marks (rating/flag/label keys on 500 selected: writes sidecars, use a copy), modules
+///                                also marks (rating/flag/label keys on 500 selected: writes sidecars, use a copy), modules,
+///                                edited and autosync (PerfThumbnails.swift)
 ///   --perf-scroll-frames n       Grid scroll length in frames (default 600)   --perf-scroll-speed px (default 40)
 ///   --perf-develop-steps n       photos to step through in Develop (default 20)   --perf-develop-pause ms  between them (default 0)
 ///   --perf-edit-during-load      after them: an Exposure change while the next photo loads, checked once it's shown
@@ -254,6 +255,7 @@ import QuartzCore
         // switching modules
         if phases.contains("marks") { await marks(model) }
         if phases.contains("modules") { await modules(model) }
+        await thumbnailsAndSync(model, speed: speed)
         // Develop: step through photos
         model.goToDevelop()
         try? await Task.sleep(for: .milliseconds(800))

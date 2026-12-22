@@ -505,7 +505,14 @@ struct PreviewArea: View {
 
     private func guideEnded(_ v: DragGesture.Value, vt: ViewTransform) {
         defer { liveGuide = nil; endpointDrag = nil }
-        if endpointDrag != nil { model.endChange(); return }
+        if endpointDrag != nil {
+            // the correction follows once the end is let go
+            var e = model.edit
+            model.straightenWithGuides(&e)
+            model.edit = e
+            model.endChange()
+            return
+        }
         let moved = hypot(v.translation.width, v.translation.height)
         if moved < 6 {
             // a click: select the nearest guide, if any
@@ -518,7 +525,11 @@ struct PreviewArea: View {
             return
         }
         if let g = liveGuide {
-            model.change { $0.guides.append(g) }
+            guard model.edit.guides.count < Upright.maxGuides else {
+                model.catalog.showToast("Upright takes up to four guides: click one and press ⌫ to remove it", seconds: 3)
+                return
+            }
+            model.change { $0.guides.append(g); model.straightenWithGuides(&$0) }
             model.selectedGuide = model.edit.guides.count - 1
         }
     }

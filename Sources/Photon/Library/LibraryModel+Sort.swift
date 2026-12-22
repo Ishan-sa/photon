@@ -60,8 +60,7 @@ extension LibraryModel {
         if target == dragged { return }
         let moving = selection.contains(dragged) ? shown.filter { selection.contains($0) } : [dragged]
         if let t = target, moving.contains(t) { return }
-        // the photos the filter hides keep their places after the shown ones
-        userOrder = LibrarySort.userOrder(moving: moving, before: target, shown: shown, saved: userOrder, all: items.map(\.id))
+        userOrder = order(moving: moving, before: target, shown: shown)
         if let key = sortKey { try? orderStore.setOrder(userOrder, for: key) }
         setSort(.userOrder, ascending: true)
     }
@@ -75,8 +74,20 @@ extension LibraryModel {
         guard let dragged = shown.first(where: { LibrarySort.same($0, dragged) }) else { return }
         let moving = selection.contains(dragged) ? shown.filter { selection.contains($0) } : [dragged]
         let target = LibraryDropSpot.target(gap: gap, shown: shown, moving: moving)
-        userOrder = LibrarySort.userOrder(moving: moving, before: target, shown: shown, saved: userOrder, all: items.map(\.id))
+        userOrder = order(moving: moving, before: target, shown: shown)
         if let key = sortKey { try? orderStore.setOrder(userOrder, for: key) }
         setSort(.userOrder, ascending: true)
+    }
+
+    /// Every photo's order after the drag. What the filter hides stays where it is among the others; a
+    /// collapsed stack moves whole, with the photos folded under its top.
+    private func order(moving: [URL], before target: URL?, shown: [URL]) -> [URL] {
+        let top = Set(moving), visible = Set(shown)
+        let folded = Set(items.compactMap { top.contains($0.id) ? metadata($0.id).stack.flatMap { $0.collapsed ? $0.id : nil } : nil })
+        let now = sorted(items).map(\.id)
+        let all = folded.isEmpty ? moving : now.filter { id in
+            top.contains(id) || (!visible.contains(id) && metadata(id).stack.map { folded.contains($0.id) } ?? false)
+        }
+        return LibrarySort.userOrder(moving: all, before: target, shown: shown, order: now, all: userOrder)
     }
 }

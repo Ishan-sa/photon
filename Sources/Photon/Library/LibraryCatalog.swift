@@ -205,6 +205,9 @@ final class LibraryCatalog {
     /// last change wins, and no write reads a file another is about to replace), and at quit.
     nonisolated static func finishWrites() { writes.sync {} }
 
+    /// Other writes to sidecars (many photos' settings), in turn with the marks'.
+    nonisolated static func inOrder(_ body: @escaping @Sendable () -> Void) { writes.async(execute: body) }
+
     /// Told about a save that failed in the background (the window shows it as an alert).
     @ObservationIgnored var reportFailure: ((String) -> Void)?
     /// The latest background save of each photo: an older one finishing doesn't undo a newer change.

@@ -17,6 +17,9 @@ final class LibraryCollections {
     var filter = ""
     /// Smart collections' counts (nil until worked out).
     private(set) var smartCounts: [UUID: Int] = [:]
+    /// Collections' photos that aren't where they were (moved or deleted in the Finder, a drive not
+    /// connected), looked for in the background: not counted, and marked in the panel, as in Lightroom.
+    private(set) var missing: [UUID: [String]] = [:]
     /// The dialog that's open.
     var dialog: CollectionDialog?
     /// Read in the background: what the rules test about every photo the library knows.
@@ -52,7 +55,7 @@ final class LibraryCollections {
 
     func count(_ c: PhotoCollection) -> Int? {
         switch c.kind {
-        case .collection: c.photos.count
+        case .collection: c.photos.count - (missing[c.id]?.count ?? 0)
         case .smart: smartCounts[c.id]
         case .set: nil
         }
@@ -128,6 +131,9 @@ final class LibraryCollections {
                 let t0 = CACurrentMediaTime()
                 self.active = id
                 model.openCollection(list, name: c.name, id: id)
+                if c.kind == .collection { self.lookForMissing(model) { n in
+                    if let n = n[id]?.count { model.catalog.showToast("\(n) photo\(n == 1 ? "" : "s") of “\(c.name)” can't be found. Right-click it to locate \(n == 1 ? "it" : "them").", seconds: 4) }
+                } }
                 let t1 = CACurrentMediaTime()
                 self.applyLiveFilter(model, facts: kept)
                 _ = model.visibleItems
@@ -190,11 +196,13 @@ final class LibraryCollections {
         reload()
         let needs = lib.collections.compactMap(\.rules).reduce(extra) { $0.union($1.needs) }.union(universeNeeds.intersection(extra))
         let folders = lib.catalogFolders, membership = lib.membership, cache = cache
+        let lib = lib
         refreshing = Task { [weak self] in
-            let facts = await Task.detached(priority: .utility) {
-                SmartCatalog.facts(SmartCatalog.items(inFolders: folders), needs: needs, membership: membership, cache: cache)
+            let (facts, gone) = await Task.detached(priority: .utility) {
+                (SmartCatalog.facts(SmartCatalog.items(inFolders: folders), needs: needs, membership: membership, cache: cache), lib.missing())
             }.value
             guard let self else { return }
+            if self.missing != gone { self.missing = gone }
             self.universe = facts
             self.universeNeeds = needs
             self.refreshing = nil
@@ -387,6 +395,55 @@ final class LibraryCollections {
         if let f = model.changeMarks(quick.map { var m = model.metadata($0.id); m.quick = false; return ($0, m) }, name: "Clear Quick Collection") { model.alert = f }
         if toast { model.catalog.showToast("Cleared the Quick Collection") }
         model.keepCurrentVisible()
+    }
+
+    // MARK: Missing photos
+
+    /// Looks again which photos are missing, in the background.
+    func lookForMissing(_ model: LibraryModel, done: (@MainActor ([UUID: [String]]) -> Void)? = nil) {
+        let lib = lib
+        Task.detached(priority: .utility) {
+            let gone = lib.missing()
+            await MainActor.run {
+                if self.missing != gone { self.missing = gone }
+                done?(gone)
+            }
+        }
+    }
+
+    /// Locate Missing Photos…: asks where the first one is, finds the others that moved with it, and asks
+    /// again for what's left.
+    func locateMissing(in id: UUID, model: LibraryModel) {
+        var asked = Set<String>()
+        while let key = (lib[id]?.photos ?? []).first(where: { !asked.contains($0) && CollectionLibrary.isMissing($0) }) {
+            asked.insert(key)
+            let old = VirtualCopy.master(of: URL(fileURLWithPath: key))
+            let p = NSOpenPanel()
+            p.canChooseDirectories = true
+            p.canChooseFiles = true
+            p.prompt = "Locate"
+            p.message = "Where is “\(old.lastPathComponent)” now? It was in \((old.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath). Choose the photo, or a folder to look in."
+            guard p.runModal() == .OK, let place = p.url else { return }
+            locate(key, at: place, in: id, model: model)
+        }
+    }
+
+    /// The photo is at `place`; returns how many were found with it.
+    @discardableResult
+    func locate(_ key: String, at place: URL, in id: UUID, model: LibraryModel) -> Int {
+        let n = change(model) { $0.locate(key, at: place) } ?? 0
+        let name = VirtualCopy.master(of: URL(fileURLWithPath: key)).lastPathComponent
+        model.catalog.showToast(n == 0 ? "“\(name)” isn't there" : "Found \(n) photo\(n == 1 ? "" : "s")", seconds: 2.5)
+        guard n > 0 else { return 0 }
+        lookForMissing(model)
+        if active == id { show(id, model: model) }
+        return n
+    }
+
+    func removeMissing(from id: UUID, model: LibraryModel) {
+        let n = change(model) { $0.removeMissing(from: id) } ?? 0
+        if n > 0 { model.catalog.showToast("Took \(n) missing photo\(n == 1 ? "" : "s") out of “\(lib[id]?.name ?? "")”") }
+        lookForMissing(model)
     }
 
     func setSortByKind(_ on: Bool, model: LibraryModel) { change(model) { $0.sortByKind = on } }

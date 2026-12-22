@@ -35,7 +35,7 @@ in `Sources/Photon/PerfHarness.swift` and `PerfCompose.swift`:
 
 | Flag | Measures |
 |---|---|
-| `--perf-library` | re-open (scan), thumbnails, Grid scroll, five Library Filter changes, Sort by Capture Time, clicking photos in the Grid, the thumbnail size slider, stepping through photos in Develop (`--perf-phases` picks some of thumbs, scroll, filter, sort, select, cellsize, develop; `marks` and `modules` only when asked for) |
+| `--perf-library` | re-open (scan), thumbnails, Grid scroll, five Library Filter changes, Sort by Capture Time, clicking photos in the Grid, the thumbnail size slider, stepping through photos in Develop (`--perf-phases` picks some of thumbs, scroll, filter, sort, select, cellsize, develop; `marks`, `modules`, `edited` and `autosync` only when asked for) |
 | `--perf-develop-steps n`, `--perf-develop-pause ms` | how many photos Develop steps through, and a pause on each (as a person looks at it); each step's main-thread busy time, split into the switch until drawn, until the photo has loaded, until its frame, and after it, with the busy time of an idle step for comparison (`MainBusy`: a run loop observer, wake to sleep) |
 | `--perf-phases marks` | the rating, flag and label keys on 500 selected photos in the Grid, each until drawn, then back; once saved, ten of the sidecars are checked against the window (`diskMatches`). Writes sidecars: run it on a copy |
 | `--perf-phases modules` | Library Grid → Develop → Grid, three times, each until drawn |
@@ -541,6 +541,79 @@ The first three items are as written before the Photos round, which fixed or cha
   keep until they're built again (27). The 100 MP photo wasn't measured again.
 - **Exposure drag on the 100 MP photo: about 40 ms per change**, fitted or at 100%; fine, but it's
   the GPU re-developing at proxy size each time, with no caching of unchanged stages.
+
+## Thumbnails with the edits, Auto Sync
+
+Same machine and harness, 21 December 2026; release builds of f134cca ("before": thumbnails show the
+file) and of the branch, run alternately, two of each, other agents building (load average 11–40).
+The folder is the 5,000 JPEGs with every twelfth photo edited (417: tone, colour, Clarity, a fifth
+cropped, some turned).
+
+| 5,000 JPEGs, 417 edited | Before | After |
+|---|---|---|
+| Every file's thumbnail made: first open / open again | 1.8, 2.4 / 2.9, 2.5 s | 2.3, 1.7 / 2.8, 2.7 s |
+| Open the folder again: the call | 216, 210 ms | 216, 188 ms |
+| Grid scroll at 2,400 and 14,400 pt/s: dropped frames | 3, 3 of 600; 0, 0 of 200 | 3, 3 of 600; 0, 0 of 200 |
+| — main-thread work p95, slow / fast | 5.8, 5.6 / 5.4, 6.0 ms | 5.7, 5.4 / 6.3, 5.6 ms |
+| Filter on / off, until drawn | 61, 76 / 54, 57 ms | 72, 68 / 48, 50 ms |
+| Click a photo in the Grid, until drawn, p50 | 19, 19 ms | 20, 19 ms |
+| Thumbnail size slider, each step p50 / p95 | 47, 52 / 82, 89 ms | 54, 47 / 88, 82 ms |
+| Develop, the switch until drawn, p50 | 33, 45 ms | 35, 35 ms |
+| Footprint at the end / peak | 1.10, 1.07 / 1.10, 1.07 GB | 1.08, 1.06 / 1.10, 1.07 GB |
+
+What's new (`--perf-phases edited`): 400 edited photos in a row in the same folder, and 200 edited RAWs.
+
+| | 400 edited JPEGs in a row | 200 edited RAWs (33 MP ARW) |
+|---|---|---|
+| First time: until the edited photos on screen show their edits | with the folder | 4.6, 5.6 s (9 photos, while 200 thumbnails are made) |
+| Opened again: the same | at once, from the disk | at once, from the disk |
+| Scrolling through them at 2,400 pt/s the first time: dropped frames; longest stall | 4 of 600; 71 ms | 0 of 427; 20 ms |
+| — after it stops, until every photo on screen shows its edits | nothing left to do | 2.7, 3.2 s |
+| An edit in Develop until the filmstrip shows it: p50 / p95 | 56, 98 / 90, 106 ms | 107, 115 / 115, 126 ms |
+| Undo until it shows: p50 | 70, 92 ms | 99, 129 ms |
+
+28. **Developed thumbnails** (`PhotonCore/DevelopedThumbnail.swift`, `Library/LibraryModel+Thumbnails.swift`).
+    A photo without edits keeps the file's own thumbnail and its fast path. An edited one's is drawn by
+    the same pipeline as Develop and the export. Nothing is queued: when there's room for one more, the
+    first cell on screen that needs one is next (then a screenful ahead), so what's scrolled away is
+    never started, and one already going stops before its next slow part. They're kept as JPEGs in
+    `~/Library/Caches/Photon/Thumbnails` (named by the file, its date and size, and a hash of the
+    settings; at most 400 MB, the ones used longest ago go first) and come with the edited badges when
+    the folder opens.
+29. **The proxy.** How far a thumbnail is from Develop's own preview scaled down (mean ΔE, CIE 1976, over 8
+    photos of rooms; `PHOTON_TEST_THUMBS=<folder> swift test --filter proxySizes`), and the time for one:
+
+    | Developed at | JPEG: tone / strong edits / extreme | RAW: the same | JPEG, RAW |
+    |---|---|---|---|
+    | 320 px | 1.23 / 1.64 / 2.21 | 1.70 / 2.02 / 2.61 | 62–75, 250–410 ms |
+    | 640 px | 0.84 / 1.03 / 1.44 | 1.03 / 1.23 / 1.71 | 60–89, 260–350 ms |
+    | **960 px** | 0.49 / 0.63 / 1.00 | 0.63 / 0.76 / 1.19 | 63–106, 250–405 ms |
+    | 1280 px | 0.33 / 0.47 / 0.82 | 0.73 / 0.87 / 1.30 | 101–184, 260–380 ms |
+
+    Opening the file takes nearly all the time, so 960 px costs no more than 320 and is half as far off. A
+    tight crop, and masks found by Apple Vision, use up to Develop's own 2,560 px.
+30. **RAW thumbnails and the window's drawing.** Core Image hands out decoded RAWs through a few queues the
+    whole app shares, and the main thread, drawing the photo, can wait there for a thumbnail's RAW. At
+    background priority, with other programs compiling, that wait was 7 to 72 s. So the photo being edited
+    gets its thumbnail from Develop's preview of it (its RAW is decoded there already), other RAWs decode
+    one at a time at a priority that isn't starved, and none starts while a photo loads or a slider moves.
+    With ten processes spinning: the longest stall 6,973 → 2 ms, an edit until its thumbnail shows it
+    1,422 → 96 ms. An edited RAW's own picture isn't made any more either (it would be decoded twice): the
+    camera's embedded preview stands in for it until the developed one is there.
+
+**Auto Sync** (`--perf-phases autosync`: 200 photos selected, an Exposure drag of 30 ticks, three times):
+
+| | |
+|---|---|
+| Each tick of the drag, until drawn: p50 / p95 | 30, 27 / 34, 31 ms (only the photo being edited changes) |
+| Letting go: the change made on the other 199 and drawn, p50 / the longest | 20, 18 / 25, 19 ms |
+| Longest main-thread stall while the 200 are saved (in the background) | 13, 10 ms |
+| ⌘Z on all 200, until drawn | 40, 34 ms |
+| Turning it on: the call; the longest stall after it | 14, 12; 210 ms |
+
+31. **Saving many photos' edits** (`LibraryModel.saveSoon`). From 50 photos on they're written in the
+    background, in turn with the marks' (22), and noted as Photon's own so the folder watcher doesn't take
+    them for another program's. Opening another folder and quitting wait for them.
 
 ## Collections and smart collections (5,000 JPEGs)
 
