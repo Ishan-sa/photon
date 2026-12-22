@@ -74,6 +74,7 @@ enum DocColorTools {
              summary: "Lists the skies Sky Replacement can use: Photon's presets (Blue Skies, Spectacular, Sunsets) and folders of the user's own. import copies pictures, or a folder of them, into the library (the originals are only read).",
              properties: [
                 "import": prop(["string", "array"], "Image files or a folder to add."), "folder": prop("string", "The library folder to add them to (default: the folder's own name, or My Skies)."),
+                "remove": prop("string", "One of the user's own skies, by name or id, to move to the Trash (presets stay)."),
              ], required: [], positionals: [], aliases: [:], run: skies),
         Tool(name: "photon_doc_sky_replace", command: "doc sky-replace",
              summary: "Edit ▸ Sky Replacement: finds the sky (roof lines, branches, wires and window panes included) and puts another one in. Output new-layers adds an editable Sky Replacement Group above the layer (Sky with its mask, Sky Brightness / Temperature, Foreground Lighting, Edge Lighting, Foreground Color, and the edge colours with the old sky taken out); duplicate-layer one pixel layer. Look at the result with doc render.",
@@ -299,6 +300,12 @@ enum DocColorTools {
             let folder = try a.optString("folder")
             let added = try rethrow { try lib.add(files.map { Operations.path($0) }, into: folder) }
             o["imported"] = .array(added.map { .string("\($0.folder) / \($0.name)") })
+        }
+        if let r = try a.optString("remove") {
+            guard let i = lib.find(r) else { throw AgentError.badArgument("No sky “\(r)” in the library.") }
+            guard !i.id.hasPrefix("preset:") else { throw AgentError.badArgument("“\(i.name)” is one of Photon's presets: only your own skies can be removed.") }
+            try rethrow { try lib.remove(i) }
+            o["removed"] = .string("\(i.folder) / \(i.name)")
         }
         o["skies"] = .array(lib.folders.map { f in
             .object(["folder": .string(f.name), "presets": .bool(f.isPreset), "skies": .array(f.items.map { .object(["name": .string($0.name), "id": .string($0.id)]) })])

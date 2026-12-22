@@ -474,7 +474,7 @@ Put `-` in front of a spec to subtract it.
 | `photon_doc_replace_color` | `doc replace-color <doc> <layer> --color #hex \| --at x,y [--fuzziness 40] [--hue --saturation --lightness] [--rasterize]` | Replace Color on a pixel layer |
 | `photon_doc_match_color` | `doc match-color <doc> <layer> [source] [--source-layer l] [--luminance 100 --intensity 100 --fade 0] [--neutralize] [--save-statistics f \| --load-statistics f]` | Match Color with another document, a photo, or a layer of either (`self` for this document) |
 | `photon_doc_equalize` | `doc equalize <doc> <layer> [--selection <path> [--whole]]` | Equalize |
-| `photon_skies` | `skies [--import <files or folder>] [--folder name]` | Lists the skies, or adds your own (the originals are only read) |
+| `photon_skies` | `skies [--import <files or folder>] [--folder name] [--remove <sky>]` | Lists the skies, adds your own (the originals are only read), or moves one of them to the Trash |
 | `photon_doc_sky_replace` | `doc sky-replace <doc> <sky \| image file> [--shift-edge --fade-edge] [--brightness --temperature --scale --flip --move dx,dy] [--lighting-mode multiply\|screen --foreground-lighting --edge-lighting --color] [--output new-layers\|duplicate-layer] [--brush add:x,y,…@size] [--mask-out f.png]` | Sky Replacement |
 | `photon_doc_render` | `doc render <doc> [--size 1024] [--out file]` | An image of the composite, to look at |
 | `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q] [--size n] [--max-kb n] [--color-profile displayP3] [--existing replace]` | The flattened document, as Export As does. A file already there is kept and the new one numbered |

@@ -143,6 +143,8 @@ import Testing
         #expect(all.contains { $0["folder"] == "Blue Skies" && $0["presets"] == true } && all.contains { $0["folder"] == "Trip" })
         _ = try await cli(["doc", "sky-replace", url.path, "Evening Over Town", "--output", "duplicate-layer", "--flip", "--scale", "120", "--layer", "#1"])
         #expect(try read(url).layers.count == 3)
+        await #expect(throws: AgentError.self) { try await cli(["skies", "--remove", "Clear Blue"]) }                      // a preset
+        await #expect(throws: AgentError.self) { try await cli(["skies", "--remove", "No Such Sky"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "sky-replace", url.path, "No Such Sky"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "sky-replace", url.path, sky.path, "--brush", "smear:1,2@3"]) }
     }
