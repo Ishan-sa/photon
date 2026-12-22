@@ -81,11 +81,20 @@ itself (`LinearDNG.read`, straight to proxy size for previews) and develops them
    largest rectangle of them, then each side pushed out pixel by pixel).
 4. Blend: per pixel, a hat weight on each photo's own level (nothing near its noise floor or clipping)
    × its exposure; the darkest photo always counts a little in highlights and the brightest in shadows.
-5. Deghost (at 512 px): where a photo disagrees with the reference, or the nearest well-exposed exposure,
-   by more than 0.7 / 0.45 / 0.3 EV (Low / Medium / High) on blurred luminance, or is clipped / black where
-   the comparison says it shouldn't be; a 3 × 3 majority vote, closing, growing, small regions dropped;
-   each region takes one exposure (the reference if usable, else the nearest exposure towards the light
-   it lacks), with feathered masks.
+5. Deghost (at 1024 px, `HDRDeghost`): the reference is the moment the merge shows. Every other photo is
+   held against what the reference says it should read there, and left out of the blend only where it's
+   more than 0.7 / 0.45 / 0.3 EV off (Low / Medium / High). “What it should read” is a range: at least so
+   bright where the reference is burnt out (looked at in full size, as thin highlights average to grey), more
+   room in the shadows, the darkest to brightest reference pixel within 2 px (so edges and texture a fraction
+   of a pixel off aren't movement), and less what the two exposures differ by at that brightness everywhere
+   (a camera's tone curve). Regions run out through everything half as far off that touches them, gaps are
+   closed, and the mask's soft edge lies outside the object, where the photos agree. Where the reference is
+   burnt out or black, a photo is also held against the next one towards it.
+
+Photos two steps or more from the reference (±4 EV) are aligned through the one between when that fits
+better, and exposures are measured on pixels the *darker* photo says aren't near clipping in the brighter:
+picking by the brighter one's own level left only pixels that came out too dark, and measured a +4 EV photo
+that's mostly burnt out as +2.7 EV.
 
 ## Panorama
 
@@ -152,7 +161,21 @@ Test sets are made with `photo-merge-test-set` (there were no real brackets to t
 | Panorama, 6 × 24 MP frames → 14007 × 8063 (113 MP) | 8.5 s (render 3.6 s, DNG write 2.8 s) |
 | Gains recovered | within 0.01 EV of the EXIF / truth |
 | Alignment of a ±1.2 % shift and ±0.7° turn | corners within 1 px (test bound); residual 0.07–0.10 EV on detail (8-bit JPEG + noise) |
-| Deghost | the moving ball gone in the other exposures, the reference's kept; a still bracket marks < 1 % |
+| Deghost, before and after 2026-12-21 | next table |
 | Panorama focal length, no EXIF | 50.9 vs 50.8 mm, 44.7 vs 44.8 mm (truth) |
 | Bundle adjustment | 0.67–0.76 px RMS transfer error at 1000 px |
 | Overlap difference after gains | 2.5–2.7 % of the mean (JPEG frames with ±0.15 EV auto-exposure drift) |
+
+Deghost Medium against the truth, on brackets made from seven photos (two interiors, a skyline, cars, a street) with a red, a dark, a slow
+(overlapping itself) and, in five exposures, a blue ball moving through. Mean error in EV; “nothing moving” is what noise, 8-bit
+rounding and resampling leave anyway. `PHOTON_DEGHOST_BENCH=<folder of photos> swift test --filter DeghostTests/bench` measures it.
+
+| | Before | After | Nothing moving |
+| --- | --- | --- | --- |
+| Where the object was in the other photos (worst 1 %) | 0.095 (0.89) | 0.046 (0.44) | 0.043 (0.42) |
+| Its rim there | 0.078 | 0.046 | 0.044 |
+| The object where the reference saw it | 0.261 | 0.042 | 0.042 |
+| Everywhere else | 0.034 | 0.033 | 0.033 |
+
+A still bracket comes out the same as without deghosting at Low and Medium; at High 0.1 % of it is taken from fewer photos. The balls are
+drawn discs: people, leaves and water weren't tested, and neither was a real bracket.
