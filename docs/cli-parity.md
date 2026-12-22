@@ -56,6 +56,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Match Color… · Load Statistics… · Save Statistics… | `photon_doc_match_color` | `load_statistics`, `save_statistics` |
 | Equalize | `photon_doc_equalize` | |
 | Apply Image… | `photon_doc_apply_image` | `target` mask when the layer's mask is what's targeted |
+| Calculations… | `photon_doc_calculations` | A new channel, or `out` for New Document. Result ▸ Selection is the app's own: a saved selection does that job here |
 | `image.autoTone` · `image.autoContrast` · `image.autoColor` | `photon_doc_auto` | |
 | `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | |
 | Crop · Trim… · Reveal All | `photon_doc_crop` | Reveal All of a layer mask is `photon_doc_mask` `reveal` |

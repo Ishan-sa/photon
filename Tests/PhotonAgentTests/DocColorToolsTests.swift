@@ -152,6 +152,28 @@ import Testing
         await #expect(throws: AgentError.self) { try await cli(["doc", "apply-image", url.path, "Low", "--target", "mask"]) }       // no mask
     }
 
+    @Test func calculationsMakesAChannelOrADocument() async throws {
+        let dir = Sandbox.dir(), url = try await document(Sandbox.photo(dir, "a.png", tint: (30, 0, 10)))
+        let r = try await cli(["doc", "calculations", url.path, "gray", "gray", "--invert2", "--name", "Midtones"])
+        #expect(r["channel"] == "Midtones" && r["source1"] == "Merged / Gray" && r["blending"] == "Multiply")
+        let s = try await cli(["doc", "calculations", url.path, "Midtones", "red", "--blending", "add", "--scale", "2"])
+        #expect(s["channel"] == "Alpha 1")
+        #expect(try read(url).savedSelections.map(\.name) == ["Midtones", "Alpha 1"])
+        // the new channel is one Apply Image can read
+        _ = try await cli(["doc", "apply-image", url.path, "#1", "--channel", "midtones", "--blending", "screen", "--rasterize"])
+        let out = dir.appendingPathComponent("Grey.photon"), was = try read(url)
+        let n = try await cli(["doc", "calculations", url.path, "red", "blue", "--out", out.path])
+        #expect(n["doc"] == .string(out.path))
+        let p = try pixel(out, 20, 20)
+        #expect(abs(p.0 - p.1) < 0.01 && abs(p.1 - p.2) < 0.01, "grey: \(p)")
+        #expect(try read(url) == was, "a new document leaves this one alone")
+        for bad in [["cyan"], ["gray", "gray", "--blending", "darkerColor"], ["gray", "gray", "--scale", "2"], ["gray", "gray", "--name", "midtones"],
+                    ["gray", "gray", "--out", out.path], ["gray", "gray", "--mask-channel", "nope"]] {
+            await #expect(throws: AgentError.self, "\(bad)") { try await cli(["doc", "calculations", url.path] + bad) }
+            #expect(try read(url) == was, "refusals save nothing")
+        }
+    }
+
     @Test func skyReplacementFromAFileAndTheLibrary() async throws {
         let dir = Sandbox.dir()
         // a pale sky over dark ground

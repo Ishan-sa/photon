@@ -4,6 +4,7 @@ import PhotonCore
 
 /// Image ▸ Adjustments and Edit ▸ Sky Replacement for agents: `doc color-lookup`,
 /// `doc shadows-highlights`, `doc replace-color`, `doc match-color`, `doc equalize`, `doc apply-image`,
+/// `doc calculations`,
 /// `doc sky-replace` and `skies`. The dialogs' ranges and defaults apply.
 enum DocColorTools {
     static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
@@ -90,6 +91,25 @@ enum DocColorTools {
                 "mask_invert": prop("boolean", "Use the mask's negative."),
                 "selection": selection, "rasterize": rasterize,
              ], required: ["doc", "layer"], positionals: ["doc", "layer", "source_layer"], aliases: [:], run: applyImage),
+        Tool(name: "photon_doc_calculations", command: "doc calculations",
+             summary: "Image ▸ Calculations: blends two channels, Source 1 over Source 2, into a grey result, saved as a new channel (a saved selection that doc mask, selection and apply-image can use) or, with out, as a new document. Midtones mask: source 1 and 2 both gray, invert2, blending multiply. Sources are this document's merged image unless layer1/2 or source1/2 say otherwise.",
+             properties: [
+                "doc": DocTools.doc,
+                "channel1": prop("string", "Source 1's channel: gray (default), red, green, blue, transparency, mask (the layer's layer mask), or a saved selection's name."),
+                "channel2": prop("string", "Source 2's channel, as channel1."),
+                "layer1": prop("string", "Source 1's layer (default: Merged)."), "layer2": prop("string", "Source 2's layer (default: Merged)."),
+                "source1": prop("string", "Another .photon document with the same pixel size for Source 1."), "source2": prop("string", "The same for Source 2."),
+                "invert1": prop("boolean", "Use Source 1's negative."), "invert2": prop("boolean", "Use Source 2's negative."),
+                "blending": prop("string", "A blend mode, or add / subtract, which take scale and offset (default multiply).", names(Calculations.blendings.flatMap { $0 }.map(blendingName))),
+                "opacity": prop("number", "0…100 (default 100)."),
+                "scale": prop("number", "add and subtract: divides the result, 1…2 (default 1)."),
+                "offset": prop("number", "add and subtract: added to the result, −255…255 (default 0)."),
+                "mask_layer": prop("string", "The dialog's Mask…: limit Source 1 by this layer (“merged” for the whole image)."),
+                "mask_source": prop("string", "Another .photon document the mask is read from (default: this one)."),
+                "mask_channel": prop("string", "The mask's channel, as channel1."), "mask_invert": prop("boolean", "Use the mask's negative."),
+                "name": prop("string", "The new channel's name (default Alpha 1, Alpha 2…)."),
+                "out": prop("string", "Make a new .photon document of the result here instead of a channel."),
+             ], required: ["doc"], positionals: ["doc", "channel1", "channel2"], aliases: [:], run: calculations),
         Tool(name: "photon_skies", command: "skies",
              summary: "Lists the skies Sky Replacement can use: Photon's presets (Blue Skies, Spectacular, Sunsets) and folders of the user's own. import copies pictures, or a folder of them, into the library (the originals are only read).",
              properties: [
@@ -315,10 +335,20 @@ enum DocColorTools {
         switch b { case .mode(let m): m.rawValue; case .add: "add"; case .subtract: "subtract" }
     }
 
-    /// A Source or Mask block: `prefix` is "" or "mask_".
-    private static func picture(_ a: Arguments, _ prefix: String, _ d: DocOperations.Doc) throws -> (ApplyImage.Picture, ApplyImage.Origin, String) {
+    /// The arguments of a Source or Mask block.
+    private struct Keys {
+        var source, layer, channel, invert: String
+        static let source = Keys(source: "source", layer: "source_layer", channel: "channel", invert: "invert")
+        static let mask = Keys(source: "mask_source", layer: "mask_layer", channel: "mask_channel", invert: "mask_invert")
+        static func number(_ n: Int) -> Keys { Keys(source: "source\(n)", layer: "layer\(n)", channel: "channel\(n)", invert: "invert\(n)") }
+        func given(_ a: Arguments) -> Bool { [source, layer, channel, invert].contains(where: a.has) }
+    }
+
+    /// `gray`: Calculations, whose first channel is Gray.
+    private static func picture(_ a: Arguments, _ keys: Keys, _ d: DocOperations.Doc, gray: Bool = false) throws -> (ApplyImage.Picture, ApplyImage.Origin, String) {
+        let label = gray ? Calculations.label : ApplyImage.label
         var doc = d.doc, pkg = d.package, name = ""
-        if let s = try a.optString(prefix.isEmpty ? "source" : "mask_source"), s.lowercased() != "self" {
+        if let s = try a.optString(keys.source), s.lowercased() != "self" {
             let u = Operations.path(s)
             guard DocumentPackage.isDocument(u) else { throw AgentError.badArgument("“\(u.lastPathComponent)” isn't a Photon document. Make one from a photo with doc new --from.") }
             pkg = DocumentPackage(directory: u)
@@ -326,22 +356,79 @@ enum DocColorTools {
             name = u.lastPathComponent + " / "
         }
         var p = ApplyImage.Picture()
-        if let ref = try a.optString(prefix.isEmpty ? "source_layer" : "mask_layer"), ref.lowercased() != "merged" {
+        if let ref = try a.optString(keys.layer), ref.lowercased() != "merged" {
             let l = try DocOperations.resolve(doc, ref)
             p.layer = l.id
             name += l.name
         } else { name += "Merged" }
-        if let c = try a.optString(prefix + "channel") {
+        if let c = try a.optString(keys.channel) {
             let has = ApplyImage.channels(of: p.layer, in: doc)
-            func words(_ x: ApplyImage.Channel) -> [String] { [ApplyImage.label(x, in: doc).lowercased()] + (x == .layerMask ? ["mask", "layer-mask"] : []) }
+            func words(_ x: ApplyImage.Channel) -> [String] { [label(x, doc).lowercased()] + (x == .layerMask ? ["mask", "layer-mask"] : []) }
             guard let hit = has.first(where: { words($0).contains(c.lowercased()) }) else {
-                throw AgentError.badArgument("No channel “\(c)” there. There are: " + has.map { $0 == .layerMask ? "mask" : ApplyImage.label($0, in: doc) }.joined(separator: ", ") + ".")
+                throw AgentError.badArgument("No channel “\(c)” there. There are: " + has.map { $0 == .layerMask ? "mask" : label($0, doc) }.joined(separator: ", ") + ".")
             }
             p.channel = hit
-            name += " / " + ApplyImage.label(hit, in: doc)
+            name += " / " + label(hit, doc)
         }
-        p.invert = try a.bool(prefix + "invert")
+        p.invert = try a.bool(keys.invert)
         return (p, .init(doc, DocumentRenderer(package: pkg)), name)
+    }
+
+    private static func blending(_ a: Arguments, _ command: String, _ has: [ApplyImage.Blending]) throws -> ApplyImage.Blending {
+        var out = ApplyImage.Blending.mode(.multiply)
+        if let b = try a.optString("blending") {
+            switch b.lowercased() {
+            case "add": out = .add
+            case "subtract": out = .subtract
+            default: out = .mode(try DocOperations.blend(b))
+            }
+            guard has.contains(out) else { throw AgentError.badArgument("\(command) has no \(out.label). It has: " + has.map(blendingName).joined(separator: ", ") + ".") }
+        }
+        if !out.hasScale, a.has("scale") || a.has("offset") { throw AgentError.badArgument("scale and offset go with blending add or subtract.") }
+        return out
+    }
+
+    static func calculations(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        var c = Calculations()
+        let one: ApplyImage.Origin, two: ApplyImage.Origin, name1: String, name2: String
+        (c.source1, one, name1) = try picture(a, .number(1), d, gray: true)
+        (c.source2, two, name2) = try picture(a, .number(2), d, gray: true)
+        var maskFrom: ApplyImage.Origin?, maskName: String?
+        if Keys.mask.given(a) {
+            let m = try picture(a, .mask, d, gray: true)
+            c.mask = m.0; maskFrom = m.1; maskName = m.2
+        }
+        c.blending = try blending(a, "Calculations", Calculations.blendings.flatMap { $0 })
+        c.opacity = try number(a, "opacity", 100, 0...100)
+        c.scale = try number(a, "scale", 1, 1...2)
+        c.offset = try number(a, "offset", 0, -255...255)
+        var o: [String: JSON] = ["done": "Calculations", "source1": .string(name1), "source2": .string(name2), "blending": .string(c.blending.label)]
+        if let maskName { o["mask"] = .string(maskName) }
+        let here = ApplyImage.Origin(d.doc, DocumentRenderer(package: d.package))
+        guard ApplyImage.fits(one.doc, d.doc) else {
+            throw AgentError.badArgument("Calculations needs sources with this document's pixel dimensions, \(d.doc.canvas.width) × \(d.doc.canvas.height).")
+        }
+        let i = try rethrow { try c.inputs(one, two, mask: maskFrom ?? here) }
+        if let p = try a.optString("out") {
+            guard !a.has("name") else { throw AgentError.badArgument("name is for a new channel; out makes a document.") }
+            var u = Operations.path(p)
+            if u.pathExtension.lowercased() != DocumentPackage.pathExtension { u = u.appendingPathExtension(DocumentPackage.pathExtension) }
+            guard !FileManager.default.fileExists(atPath: u.path) else { throw AgentError.badArgument("\(u.path) already exists.") }
+            let pkg = DocumentPackage(directory: u)
+            let new = DocOperations.Doc(package: pkg, doc: try rethrow { try c.document(i, like: d.doc, into: pkg) })
+            try DocOperations.save(new)
+            return try DocOperations.result(new, o)
+        }
+        let name = (try a.optString("name") ?? "").trimmingCharacters(in: .whitespaces)
+        guard !d.doc.savedSelections.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { throw AgentError.badArgument("There is a channel “\(name)” already.") }
+        let sel = try rethrow { try c.selection(i, into: d.package) }
+        let channel = NamedSelection(name: name.isEmpty ? Calculations.channelName(in: d.doc) : name, mask: sel)
+        d.doc.savedSelections.append(channel)
+        try DocOperations.save(d)
+        o["channel"] = .string(channel.name)
+        o["savedSelections"] = .array(d.doc.savedSelections.map { .string($0.name) })
+        return try DocOperations.result(d, o)
     }
 
     static func applyImage(_ a: Arguments) throws -> ToolOutput {
@@ -349,23 +436,13 @@ enum DocColorTools {
         let l = try DocOperations.resolve(d.doc, try a.string("layer"))
         var c = ApplyImage()
         let from: ApplyImage.Origin, name: String
-        (c.source, from, name) = try picture(a, "", d)
+        (c.source, from, name) = try picture(a, .source, d)
         var maskFrom: ApplyImage.Origin?, maskName: String?
-        if ["mask_layer", "mask_source", "mask_channel", "mask_invert"].contains(where: a.has) {
-            let m = try picture(a, "mask_", d)
+        if Keys.mask.given(a) {
+            let m = try picture(a, .mask, d)
             c.mask = m.0; maskFrom = m.1; maskName = m.2
         }
-        if let b = try a.optString("blending") {
-            switch b.lowercased() {
-            case "add": c.blending = .add
-            case "subtract": c.blending = .subtract
-            default:
-                let m = ApplyImage.Blending.mode(try DocOperations.blend(b))
-                guard ApplyImage.Blending.all.contains(m) else { throw AgentError.badArgument("Apply Image has no \(m.label). It has: " + ApplyImage.Blending.all.map(blendingName).joined(separator: ", ") + ".") }
-                c.blending = m
-            }
-        }
-        if !c.blending.hasScale, a.has("scale") || a.has("offset") { throw AgentError.badArgument("scale and offset go with blending add or subtract.") }
+        c.blending = try blending(a, "Apply Image", ApplyImage.Blending.all)
         c.opacity = try number(a, "opacity", 100, 0...100)
         c.scale = try number(a, "scale", 1, 1...2)
         c.offset = try number(a, "offset", 0, -255...255)

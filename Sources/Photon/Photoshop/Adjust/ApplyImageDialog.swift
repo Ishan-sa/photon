@@ -203,39 +203,54 @@ struct ApplyImageView: View {
         }
     }
 
-    private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+    private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View { ApplyImagePicker.row(title, label, content) }
+
+    private func pick(_ title: String, _ p: Binding<ApplyImagePick>) -> some View {
+        ApplyImagePicker(title: title, pick: p, documents: model.documents, document: model.document, labelWidth: label, channelLabel: ApplyImage.label)
+    }
+}
+
+/// Source (or Image), Layer, Channel and Invert: a block of the Apply Image and Calculations dialogs.
+struct ApplyImagePicker: View {
+    let title: String
+    @Binding var pick: ApplyImagePick
+    let documents: [DocumentModel]
+    let document: (UUID) -> PhotonDocument?
+    let labelWidth: CGFloat
+    let channelLabel: (ApplyImage.Channel, PhotonDocument) -> String
+
+    static func row(_ title: String, _ label: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: 8) { Text(title + ":").frame(width: label, alignment: .trailing); content(); Spacer(minLength: 0) }
     }
 
-    /// Source (or Image), Layer, Channel and Invert.
-    private func pick(_ title: String, _ p: Binding<ApplyImagePick>) -> some View {
-        let d = model.document(p.wrappedValue.doc)
-        return VStack(alignment: .leading, spacing: 8) {
-            row(title) {
-                Picker("", selection: Binding(get: { p.wrappedValue.doc }, set: { p.wrappedValue = ApplyImagePick(doc: $0) })) {
-                    ForEach(model.documents) { Text($0.title).tag($0.id) }
+    var body: some View {
+        let d = document(pick.doc)
+        VStack(alignment: .leading, spacing: 8) {
+            Self.row(title, labelWidth) {
+                Picker("", selection: Binding(get: { pick.doc }, set: { pick = ApplyImagePick(doc: $0) })) {
+                    ForEach(documents) { Text($0.title).tag($0.id) }
                 }
                 .labelsHidden().frame(width: 230, alignment: .leading)
             }
-            row("Layer") {
-                Picker("", selection: Binding(get: { p.wrappedValue.picture.layer }, set: { l in
-                    var v = p.wrappedValue
+            Self.row("Layer", labelWidth) {
+                Picker("", selection: Binding(get: { pick.picture.layer }, set: { l in
+                    var v = pick
                     v.picture.layer = l
                     // a channel the new layer doesn't have
                     if let d, !ApplyImage.channels(of: l, in: d).contains(v.picture.channel) { v.picture.channel = .rgb }
-                    p.wrappedValue = v
+                    pick = v
                 })) {
                     Text("Merged").tag(UUID?.none)
                     if let d { ForEach(ApplyImage.layers(in: d)) { Text($0.name).tag(UUID?.some($0.id)) } }
                 }
                 .labelsHidden().frame(width: 230, alignment: .leading)
             }
-            row("Channel") {
-                Picker("", selection: p.picture.channel) {
-                    if let d { ForEach(ApplyImage.channels(of: p.wrappedValue.picture.layer, in: d), id: \.self) { Text(ApplyImage.label($0, in: d)).tag($0) } }
+            Self.row("Channel", labelWidth) {
+                Picker("", selection: $pick.picture.channel) {
+                    if let d { ForEach(ApplyImage.channels(of: pick.picture.layer, in: d), id: \.self) { Text(channelLabel($0, d)).tag($0) } }
                 }
                 .labelsHidden().frame(width: 150, alignment: .leading)
-                Toggle("Invert", isOn: p.picture.invert).toggleStyle(.checkbox)
+                Toggle("Invert", isOn: $pick.picture.invert).toggleStyle(.checkbox)
             }
         }
     }

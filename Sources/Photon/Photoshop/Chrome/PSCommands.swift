@@ -178,6 +178,7 @@ struct PSMenus: Commands {
             Button("Reveal All") { doc?.revealAll() }
             Divider()
             ApplyImageMenuItem(doc: doc)                               // Adjust/ApplyImageDialog.swift
+            CalculationsMenuItem(doc: doc)                             // Adjust/CalculationsDialog.swift
         }
         CommandMenu("Layer") {
             Group {

@@ -136,6 +136,7 @@ struct DocCanvasView: View {
                     proof: PSViewOptions.shared.proof, tempZoom: PSViewOptions.shared.tempZoom != nil))
                 // \ shows the active layer's mask in red whatever the tool, like Photoshop's rubylith
                 if doc.maskToolState.viewMaskOnly { DocMaskViewOverlay(doc: doc, mapping: m) }   // ⌥-click a mask thumbnail: the mask alone
+                CalculationsOverlay(doc: doc, mapping: m)                 // the open Calculations dialog's result
                 if doc.maskToolState.showOverlay { DocMaskRedOverlay(doc: doc, mapping: m).allowsHitTesting(false) }
                 // marching ants / Quick Mask, whatever the tool (View ▸ Extras hides the edges)
                 if PSViewOptions.shared.showsSelectionEdges || doc.quickMask { SelectionOverlay(doc: doc, mapping: m).allowsHitTesting(false) }

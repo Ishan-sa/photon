@@ -164,7 +164,7 @@ public struct ApplyImage: Equatable, Sendable {
     }
 
     private static func pick(_ i: CIImage, _ k: CIVector) -> CIImage { DocKernels.color("docPick").apply(extent: i.extent, arguments: [i, k]) ?? i }
-    private static func inverted(_ i: CIImage) -> CIImage { DocKernels.color("docInvert").apply(extent: i.extent, arguments: [i]) ?? i }
+    static func inverted(_ i: CIImage) -> CIImage { DocKernels.color("docInvert").apply(extent: i.extent, arguments: [i]) ?? i }
 
     /// For a layer: the target document's numbers, premultiplied (what its layers blend in).
     static func colour(_ p: Picture, _ o: Origin, frame: CGRect, into numbers: DocumentNumbers) throws -> CIImage {
@@ -209,15 +209,7 @@ public struct ApplyImage: Equatable, Sendable {
         }
         let frame = target == .mask ? o.doc.canvasRect : PixelAdjust.frame(l, in: o.doc)
         let k = min(1, maxEdge / max(frame.width, frame.height, 1))
-        func small(_ i: CIImage) -> CIImage {
-            var i = i
-            if k < 1 {
-                let w = (frame.width * k).rounded(.down), h = (frame.height * k).rounded(.down)
-                i = i.clampedToExtent().applyingFilter("CIBoxBlur", parameters: [kCIInputRadiusKey: 1 / k]).cropped(to: i.extent)
-                    .transformed(by: CGAffineTransform(scaleX: k, y: k)).cropped(to: CGRect(x: 0, y: 0, width: max(1, w), height: max(1, h)))
-            }
-            return DocumentRenderCache.materialize(i, context: DocumentRenderer.context).0
-        }
+        func small(_ i: CIImage) -> CIImage { Self.kept(i, frame: frame, scale: k) }
         var limit = try mask.map { try Self.grey($0, own!, frame: frame) }
         if let selection {
             let s = DocumentPixelMove.selectionImage(selection, frame: frame, in: o.doc, package: o.renderer.package)
@@ -234,6 +226,25 @@ public struct ApplyImage: Equatable, Sendable {
             src = try Self.colour(source, from, frame: frame, into: DocumentNumbers(o.doc))
         }
         return Inputs(base: small(base), source: small(src), limit: limit.map(small), scale: k, frame: frame, target: target)
+    }
+
+    /// `i` in memory at `k` px per canvas px (below 1, a preview).
+    static func kept(_ i: CIImage, frame: CGRect, scale k: CGFloat) -> CIImage {
+        var i = i
+        if k < 1 {
+            let w = (frame.width * k).rounded(.down), h = (frame.height * k).rounded(.down)
+            i = i.clampedToExtent().applyingFilter("CIBoxBlur", parameters: [kCIInputRadiusKey: 1 / k]).cropped(to: i.extent)
+                .transformed(by: CGAffineTransform(scaleX: k, y: k)).cropped(to: CGRect(x: 0, y: 0, width: max(1, w), height: max(1, h)))
+        }
+        return DocumentRenderCache.materialize(i, context: DocumentRenderer.context).0
+    }
+
+    /// Grey numbers as a mask's 8-bit values, rounded.
+    static func bits(_ g: CIImage) -> SelectionBitmap {
+        let w = Int(g.extent.width), h = Int(g.extent.height)
+        var v = [Float](repeating: 0, count: w * h)
+        DocumentRenderer.context.render(g, toBitmap: &v, rowBytes: w * 4, bounds: g.extent, format: .Rf, colorSpace: nil)
+        return SelectionBitmap(width: w, height: h, pixels: v.map { UInt8(min(max($0, 0), 1) * 255 + 0.5) })
     }
 
     /// The blended picture: the document's numbers for pixels, grey for a mask.
@@ -258,13 +269,8 @@ public struct ApplyImage: Equatable, Sendable {
         guard let l = doc.layer(id) else { throw Failure.missing("No such layer.") }
         let package = renderer.package
         if i.target == .mask {
-            let g = blend(i, preserve: false)
-            let w = Int(g.extent.width), h = Int(g.extent.height)
-            var v = [Float](repeating: 0, count: w * h)
-            DocumentRenderer.context.render(g, toBitmap: &v, rowBytes: w * 4, bounds: g.extent, format: .Rf, colorSpace: nil)
             var d = doc
-            let bits = SelectionBitmap(width: w, height: h, pixels: v.map { UInt8(min(max($0, 0), 1) * 255 + 0.5) })
-            let sel = Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(bits, into: package)))])
+            let sel = Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(Self.bits(blend(i, preserve: false)), into: package)))])
             let linked = l.mask?.linked ?? true
             let items = try DocumentMasks.maskItems(fromSelection: sel, layer: l, linked: linked, in: doc, package: package)
             d.update(id) { x in
