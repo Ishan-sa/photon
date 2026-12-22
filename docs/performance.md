@@ -42,6 +42,8 @@ in `Sources/Photon/PerfHarness.swift` and `PerfCompose.swift`:
 | `--perf-edit-during-load` | an Exposure change while the next photo loads: checks it lands on that photo and shows (`--perf-loading-snapshot out.png`: the photo area while a RAW loads) |
 | `--perf-sample out.txt` | a profile of the main thread during `--perf-sample-phases a,b` (`PerfSampler`): return addresses by samples, for `atos`, and `out.txt.folded`, every stack with its samples (flame-graph input); `--perf-sample-part switch\|load\|after` profiles only that part of each Develop step |
 | `--perf-slider` | an Exposure drag on the current photo, fitted and at 100%: each change until the GPU finished the frame showing it |
+| `--perf-brush WxH` | Compose at 120 pointer moves a second, through the canvas's own mouse events: painting tools, selections, Move, Free Transform, sliders, zoom, scroll (`--perf-brush-only a,b` runs some of them) |
+| `--perf-photos-smooth` | Develop at 120 steps a second: sliders, a mask stroke, panning (`--perf-photos-only a,b`) |
 | `--perf-export <dir>` | the current photo at full size (JPEG 90), and the folder's first 50 |
 | `--perf-edit-in-compose`, `--perf-compose-open <file>` | Edit in Compose / File ▸ Open of a photo, until the canvas shows it |
 | `--perf-layers20 WxH` | builds the 20-layer document above, step by step |
@@ -637,3 +639,45 @@ Grid, the old ones let go), the same as opening a folder, and below it. In the C
 photos against three rules with a nested group take about 60 ms in a debug build
 (`evaluatingFiveThousandPhotosIsQuick`). The facts are cached by modification time, so the
 background refresh every 10 s (while the Collections panel shows) only reads what changed.
+
+## Smooth drags and strokes
+
+A mouse or pen reports up to 120 positions a second. A drag looks smooth when the app is done with
+each before the next comes (8.3 ms) and the canvas is redrawn many times a second. `PerfBrush` sends
+real mouse events to the canvas view of a 6000 × 4000 document for two seconds a phase and counts
+both. Events that come while the app is busy are joined into one, as the system does, so a slow tool
+shows as fewer events a second. The harness window is hidden, so it holds off App Nap: without that
+the timings are of a napping app.
+
+Debug build, per move (p50) and moves handled a second, of 120:
+
+| | Before | After |
+|---|---|---|
+| Brush, fitted | 12 ms, 69 | 0.7 ms, 120 |
+| Brush, 1,000 px tip | 12 ms, 73 | 1.7 ms, 120 |
+| Brush at 100% | 36 ms, 32 | 1.0 ms, 120 |
+| — until the canvas settles after letting go | 528 ms | 78 ms |
+| Eraser | 9.7 ms, 63; 5 repaints a second | 0.3 ms, 120; 55–62 repaints a second |
+| Painting on a mask | 13 ms, 41 | 0.3 ms, 120 |
+| Move a photo layer | 28 ms, 29 | 1.7 ms, 120 |
+| Free Transform drag | 2.2 ms, 99 | 1.8 ms, 120 |
+| Opacity slider | 13 ms, 57 | 1.2 ms, 120 |
+| Adjustment slider (Properties) | 19 ms, 40 | 1.3 ms, 120 |
+| Hand | 0.9 ms, 104 | 0.7 ms, 120 |
+
+What was fixed:
+
+- **Every move told the whole window that the document had changed.** Layers, Character, Paragraph,
+  Properties, the options bar and the menus were rebuilt and laid out for each. Now a drag on the
+  canvas, or of a slider that shows its own value (`PanelsWait`), changes the document quietly
+  (`DocumentModel.live`): the canvas and what's drawn over it (`followLive`) keep up with every move,
+  and the panels catch up when the pointer pauses for 90 ms or lets go.
+- **A stroke was drawn again from its first point for every move.** It's now built up in tiles
+  (`StrokeTiles`, `StrokeCoverage`): a move draws only the new piece. The curve through the points no
+  longer changes behind the pointer (`StrokeCurve`).
+- **Pressing the button drew every earlier stroke of the layer again.** A paint layer's drawn picture
+  is kept, and one more stroke is added to it (`DocumentRenderer.paintPicture`).
+- **Smudge started with a clean finger at every move,** so the live picture wasn't the final one. The
+  finger's paint is kept through the stroke (`PixelBrush.Finger`).
+- **Reading and writing a layer's pixels** (blur, sharpen, smudge, clone on letting go) went through
+  generic vector code on one core; it's plain loops on all of them now.

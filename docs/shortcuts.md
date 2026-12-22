@@ -186,6 +186,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌥-scroll / ⌥⇧-scroll | Zoom (⌥⇧ finer) |
 | ⌘-scroll | Scroll left or right |
 | X (Crop tool) | Swap the crop box portrait / landscape |
+| O / ⇧O / H / P / / (Crop tool) | While cropping: step the overlay / turn it / hide what's cropped / Classic Mode / the shield |
 | Space while dragging | Move a marquee or shape while drawing it |
 | ⇧-drag (painting tools) | Paint a horizontal or vertical line |
 | ⌘-click / ⌥-click (Hand tool) | Zoom in / out |

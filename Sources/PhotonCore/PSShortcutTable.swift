@@ -220,6 +220,8 @@ public enum PSShortcutTable {
           "⇧ with a mouse wheel too."),
         e("tool.cropSwap", "Tools", "Crop: swap portrait / landscape", [], row: "X (Crop tool)", dispatched: false, .new,
           "With a crop box up; otherwise X swaps the colours."),
+        e("tool.cropKeys", "Tools", "Crop: overlay, orientation, cropped area, Classic Mode, shield", [], row: "O / ⇧O / H / P / / (Crop tool)", dispatched: false, .new,
+          "With a crop box up. ⌘-drag straightens, ⌘Z takes back the box's last change, Return commits, Esc cancels."),
         e("tool.spaceReposition", "Tools", "Move a marquee or shape while drawing it", [], row: "Space while dragging", dispatched: false, .new),
         e("tool.shiftAxisPaint", "Tools", "Paint a horizontal or vertical line", [], row: "⇧-drag (painting tools)", dispatched: false, .new,
           "The axis the drag sets off along; ⇧-click still draws a straight line from the last point."),

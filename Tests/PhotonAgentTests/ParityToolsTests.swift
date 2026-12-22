@@ -127,6 +127,62 @@ import Testing
         #expect(try read(copy) == before)                                    // the copy is its own document
     }
 
+    /// The Crop tool's options bar, from the command line.
+    @Test func cropRatiosSizesPresetsAndStraighten() async throws {
+        let (u, d) = try await document()                                    // 200 × 120
+        func undo(_ doc: PhotonDocument) throws { try DocumentPackage(directory: u).write(doc) }
+        let first = try read(u)
+        func crop(_ args: [String: JSON]) async throws -> DocCanvas {
+            _ = try await Sandbox.call("photon_doc_crop", .object(args.merging(["doc": d]) { a, _ in a }))
+            let c = try read(u).canvas
+            try undo(first)
+            return c
+        }
+        var c = try await crop(["ratio": "1:1"])
+        #expect(c.width == 120 && c.height == 120)
+        c = try await crop(["ratio": "4:5", "swap": true])
+        #expect(c.width == 150 && c.height == 120)
+        c = try await crop(["preset": "2:3"])
+        #expect(c.width == 80 && c.height == 120)
+        c = try await crop(["size": "4x5in", "resolution": 300])
+        #expect(c.width == 1200 && c.height == 1500 && c.ppi == 300)
+        c = try await crop(["size": "100x"])
+        #expect(c.width == 100 && c.height == 60)
+        c = try await crop(["rect": [0, 0, 100, 100], "ratio": "2:1"])
+        #expect(c.width == 100 && c.height == 50)
+        c = try await crop(["straighten": [0, 0, 100, 10]])
+        #expect(c.width < 200 && c.width > 150 && abs(Double(c.width) / Double(c.height) - 5.0 / 3) < 0.03)
+        c = try await crop(["angle": 5, "fill": "content-aware"])
+        #expect(c.width == 200 && c.height == 120)
+
+        _ = try await Sandbox.call("photon_doc_crop", ["doc": d, "rect": [60, 40, 20, 20], "delete_pixels": true])
+        #expect(try read(u).canvas.width == 20)
+        let o = try await Sandbox.call("photon_doc_crop", ["doc": d, "reveal_all": true])
+        #expect(o["changed"]?.bool == false)                                 // nothing left outside
+        try undo(first)
+
+        for (args, says) in [(["ratio": "16"], "16:9"), (["size": "big"], "1200x800"), (["preset": "nope"], "no crop preset"), (["ratio": "1:1", "size": "9x9"], "Give one of"),
+                             (["trim": "color", "ratio": "1:1"], "doesn't go"), (["angle": 5, "straighten": [0, 0, 9, 9]], "not both"), (["ratio": "1:1", "resolution": 9], "goes with size"),
+                             (["swap": true, "angle": 1], "needs a ratio"), (["straighten": [5, 5, 5, 5]], "different points"), (["ratio": "1:1", "fill": "sky"], "content-aware")] as [([String: JSON], String)] {
+            let m = await message("photon_doc_crop", .object(args.merging(["doc": d]) { a, _ in a }))
+            #expect(m.contains(says), "\(args) → \(m)")
+        }
+        #expect(try read(u).canvas == first.canvas)
+    }
+
+    @Test func cropPresetsAreSavedAndDeleted() async throws {
+        let (u, d) = try await document(), name = "Test \(UUID().uuidString)"
+        let before = try read(u)
+        let o = try await Sandbox.call("photon_doc_crop", ["doc": d, "save_preset": .string(name), "size": "50x40"])
+        #expect(o["saved"]?.array?.contains { $0["name"]?.string == name && $0["width"]?.string == "50 px" } == true)
+        #expect(try read(u) == before)                                       // nothing cropped
+        _ = try await Sandbox.call("photon_doc_crop", ["doc": d, "preset": .string(name)])
+        #expect(try read(u).canvas.width == 50 && read(u).canvas.height == 40)
+        let gone = try await Sandbox.call("photon_doc_crop", ["doc": d, "delete_preset": .string(name)])
+        #expect(gone["saved"]?.array?.contains { $0["name"]?.string == name } == false)
+        #expect(await message("photon_doc_crop", ["doc": d, "delete_preset": .string(name)]).contains("no saved"))
+    }
+
     @Test func pixelsAreCopiedBetweenDocuments() async throws {
         let (_, a) = try await document(), (u, b) = try await document()
         let r = try await Sandbox.call("photon_doc_copy", ["doc": a, "layer": "Px", "selection": ["rect:50,30,40,40"], "to": b, "into": ["rect:140,80,20,20"]])

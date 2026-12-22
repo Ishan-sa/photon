@@ -50,6 +50,7 @@ import PhotonCore
         await undoSuite(a, session: s)                 // every command undone and redone (History/UndoSuiteHarness.swift)
         await newTools(a, session: s)                  // Magnetic Lasso, Single Row/Column, brush tips… (NewToolsHarness.swift)
         await artboardsAndSlices(a, session: s)        // artboards, slices, Save for Web (Artboards/ArtboardsHarness.swift)
+        await crop(a, session: s)                      // the Crop tool and its options bar (Crop/CropHarness.swift)
         await adjust(a, session: s)                    // Color Lookup, Replace / Match Color, Equalize, Sky Replacement (Adjust/AdjustHarness.swift)
         if let d = s.active {
             print("ps-doc:", d.title, "\(d.document.canvas.width)x\(d.document.canvas.height)",

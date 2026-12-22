@@ -849,7 +849,10 @@ extension PSHarness {
             }
         }
         if doc.viewScale <= 0 || doc.viewScale == 1 { doc.viewScale = 0.5 }
-        func ev(_ x: Double, _ y: Double) -> CanvasEvent { CanvasEvent(point: CGPoint(x: x, y: y), viewPoint: .zero, modifiers: mods) }
+        let m = doc.mapping                                     // as the drag starts: the view may turn under it (Crop)
+        func ev(_ x: Double, _ y: Double) -> CanvasEvent {
+            CanvasEvent(point: CGPoint(x: x, y: y), viewPoint: m.toView(CGPoint(x: x, y: y)), modifiers: mods)
+        }
         func handler() -> CanvasToolHandler? { CanvasTools.handler(for: session.tool, doc: doc) }
         guard let h = handler() else { return }
         h.down(ev(n[0], n[1]), doc: doc, session: session)

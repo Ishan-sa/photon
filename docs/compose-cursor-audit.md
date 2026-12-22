@@ -72,7 +72,7 @@ Status: **new** (Photon showed the system crosshair/arrow or an SF Symbol before
 | Object Selection | Arrow with a dotted box; badges; on a mask only ⌥ (−) | Same | new |
 | Quick Selection | Brush ring with + in the centre (−: ⌥ or Subtract mode); Caps Lock precise | Ring (overlay) + centre sign as the cursor, so it follows ⌥ live (the overlay used to draw only the options-bar sign) | fixed |
 | Magic Wand | Wand with sparkle, hot spot at the sparkle; badges | Same (was an SF Symbol with the hot spot on the wrong end of the wand art) | fixed |
-| Crop | Crop icon (hot spot at the inner corner); handles: resize arrows; inside an active box: arrow (drag moves); outside: curved rotate arrow; Caps Lock precise | Same | new |
+| Crop | Crop icon (hot spot at the inner corner); handles: resize arrows; inside an active box: arrow (drag moves); outside: curved rotate arrow, before anything is dragged too; Straighten and ⌘: crosshair; Caps Lock precise | Same | new |
 | Slice | Knife (hot spot at the blade tip); Caps Lock precise; ⌘: Slice Select's cursor | Same | new |
 | Slice Select | Arrow with a small knife; over the selected slice's handles: resize arrows | Same | new |
 | Perspective Crop | — | — | gap: not in Photon |

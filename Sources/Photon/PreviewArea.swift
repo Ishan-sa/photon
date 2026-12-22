@@ -210,10 +210,12 @@ struct PreviewArea: View {
                 ctx.stroke(Path(cr), with: .color(.white), lineWidth: 1)
                 // O cycles the guide overlay, ⇧O turns it (Lightroom's crop overlays)
                 var guides = Path()
-                for (a, b) in model.cropGuide.lines(orientation: model.cropGuideOrientation) {
-                    guides.move(to: CGPoint(x: cr.minX + a.x * cr.width, y: cr.minY + a.y * cr.height))
-                    guides.addLine(to: CGPoint(x: cr.minX + b.x * cr.width, y: cr.minY + b.y * cr.height))
+                func inBox(_ p: CGPoint) -> CGPoint { CGPoint(x: cr.minX + p.x * cr.width, y: cr.minY + p.y * cr.height) }
+                for (a, b) in model.cropGuide.lines(orientation: model.cropGuideOrientation, aspect: Double(cr.width / max(cr.height, 1))) {
+                    guides.move(to: inBox(a))
+                    guides.addLine(to: inBox(b))
                 }
+                if let s = model.cropGuide.spiral(orientation: model.cropGuideOrientation) { guides.addLines(s.map(inBox)) }
                 ctx.stroke(guides, with: .color(.white.opacity(0.45)), lineWidth: 0.6)
                 for p in [CGPoint(x: cr.minX, y: cr.minY), CGPoint(x: cr.maxX, y: cr.minY), CGPoint(x: cr.minX, y: cr.maxY), CGPoint(x: cr.maxX, y: cr.maxY)] {
                     ctx.fill(Path(CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.white))

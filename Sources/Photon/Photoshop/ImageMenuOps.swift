@@ -2,116 +2,8 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
-// Owner: transform agent. Image menu (Image Size, Canvas Size, Image Rotation, Trim, Reveal All)
-// and the Crop tool on the canvas.
-
-/// The Crop tool's box (nil until the user starts cropping; the overlay shows the whole canvas then).
-struct PSCropState {
-    var box: TransformBox?
-    var drag: Drag?
-    var isActive: Bool { box != nil }
-
-    enum Drag {
-        case draw(from: CGPoint)
-        case move(from: CGPoint, box: TransformBox)
-        case scale(TransformBox.Handle, box: TransformBox)
-        case rotate(from: CGPoint, box: TransformBox)
-    }
-}
-
-final class PSCropToolHandler: CanvasToolHandler {
-    static let shared = PSCropToolHandler()
-
-    func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        if e.clickCount >= 2, let b = doc.cropState.box, b.contains(e.point) { doc.commitCrop(); return }
-        let box = doc.cropState.box ?? TransformBox(rect: doc.document.canvasRect)
-        let r = 8 / Double(max(doc.viewScale, 0.0001))
-        if let h = box.handle(at: e.point, radius: r) {
-            doc.cropState.box = box
-            doc.cropState.drag = .scale(h, box: box)
-        } else if doc.cropState.box != nil, box.contains(e.point) {
-            doc.cropState.drag = .move(from: e.point, box: box)
-        } else if doc.cropState.box != nil {
-            doc.cropState.drag = .rotate(from: e.point, box: box)
-        } else {
-            doc.cropState.drag = .draw(from: PSSnap.point(e.point, doc: doc))
-        }
-    }
-
-    func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        guard let drag = doc.cropState.drag else { return }
-        let shift = e.modifiers.contains(.shift), option = e.modifiers.contains(.option)
-        let sp = PSSnap.point(e.point, doc: doc)                  // View ▸ Snap (shortcuts agent)
-        switch drag {
-        case .draw(let from):
-            var w = sp.x - from.x, h = sp.y - from.y
-            if shift { let s = max(abs(w), abs(h)); w = s * (w < 0 ? -1 : 1); h = s * (h < 0 ? -1 : 1) }
-            let rect = option ? CGRect(x: from.x - abs(w), y: from.y - abs(h), width: abs(w) * 2, height: abs(h) * 2)
-                              : CGRect(x: from.x, y: from.y, width: w, height: h).standardized
-            if rect.width >= 1, rect.height >= 1 { doc.cropState.box = TransformBox(rect: rect) }
-        case .move(let from, let box):
-            var d = CGPoint(x: e.point.x - from.x, y: e.point.y - from.y)
-            if shift { d = constrainTo45(d) }
-            doc.cropState.box = box.moved(by: d)
-        case .scale(let h, let box):
-            // Crop is free by default; ⇧ keeps the aspect.
-            doc.cropState.box = box.resized(h, to: sp, proportional: shift, fromCenter: option)
-        case .rotate(let from, let box):
-            doc.cropState.box = box.rotated(from: from, to: e.point, snap: shift)
-        }
-    }
-
-    func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        doc.cropState.drag = nil
-        // a box flipped by dragging past its edge is the same crop, unflipped
-        if var b = doc.cropState.box { b.width = abs(b.width); b.height = abs(b.height); doc.cropState.box = b }
-    }
-
-    func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
-        switch event.keyCode {
-        case 36, 76: guard doc.cropState.isActive else { return false }; doc.commitCrop(); return true
-        case 53: guard doc.cropState.isActive else { return false }; doc.cancelCrop(); return true
-        case 7 where event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty:
-            // X: Photoshop swaps the crop box between landscape and portrait, about its centre
-            guard var b = doc.cropState.box else { return false }
-            swap(&b.width, &b.height)
-            doc.cropState.box = b
-            return true
-        default:
-            guard var b = doc.cropState.box, let (dx, dy) = arrowDelta(event) else { return false }
-            b = b.moved(by: CGPoint(x: dx, y: dy))
-            doc.cropState.box = b
-            return true
-        }
-    }
-
-    func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
-        let box = doc.cropState.box ?? TransformBox(rect: doc.document.canvasRect)
-        var label: String?
-        switch doc.cropState.drag {
-        case .rotate: label = String(format: "%.1f°", box.rotation)
-        case .some: label = "W: \(Int(abs(box.width).rounded())) px  H: \(Int(abs(box.height).rounded())) px"
-        case nil: break
-        }
-        return AnyView(box.overlay(mapping, reference: false, dim: doc.cropState.isActive, thirds: doc.cropState.isActive, label: label))
-    }
-
-    var cursor: NSCursor { PSCursors.cursor(.crop) }
-
-    /// The crop icon (Caps Lock: precise) where a drag draws a box; on the box's handles the
-    /// resize arrow, inside the black arrowhead (move), outside the curved arrow (rotate).
-    func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
-        guard let p = c.point else { return c.standard(.crop) }
-        let box = doc.cropState.box ?? TransformBox(rect: doc.document.canvasRect)
-        let r = 8 / Double(max(doc.viewScale, 0.0001))
-        if let h = box.handle(at: p, radius: r) {
-            return PSCursors.cursor(.scale(angle: handleViewAngle(box.corners, h, c.mapping) % 180))
-        }
-        guard doc.cropState.box != nil else { return c.standard(.crop) }
-        if box.contains(p) { return PSCursors.cursor(.blackArrow) }
-        return PSCursors.cursor(.rotate(angle: PSCursorLogic.handleAngle(from: c.mapping.toView(box.center), to: c.viewPoint ?? .zero)))
-    }
-}
+// Owner: transform agent. Image menu (Image Size, Canvas Size, Image Rotation, Trim, Reveal All);
+// (the Crop tool is in Crop/).
 
 extension DocumentModel {
     /// Runs a canvas change as one History step, converting the selection the same way.
@@ -121,6 +13,7 @@ extension DocumentModel {
         NudgeBurst.finish(self)
         cropState = PSCropState()
         change(label: label) { $0 = remap.apply(to: $0) }
+        canvasMoved(by: remap)
         selection = selection.map { remap.apply(to: $0) }
     }
 
@@ -165,16 +58,6 @@ extension DocumentModel {
         }
         // the selection is canvas-normalised, so it already fits the new size
     }
-
-    /// Enter with the Crop tool.
-    func commitCrop() {
-        guard let b = cropState.box else { return }
-        let rect = b.uprightRect, angle = b.rotation
-        cropState = PSCropState()
-        crop(to: rect, angle: angle)
-    }
-
-    func cancelCrop() { cropState = PSCropState() }
 }
 
 // MARK: - Sheets

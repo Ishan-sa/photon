@@ -235,7 +235,7 @@ final class DocumentModel: Identifiable {
         redoStack.removeAll()
     }
 
-    var canUndo: Bool { !undoStack.isEmpty || transformState.isActive }
+    var canUndo: Bool { !undoStack.isEmpty || transformState.isActive || cropState.canStepBack }
     var canRedo: Bool { !redoStack.isEmpty }
     var undoLabel: String? { undoStack.last?.label }
     var redoLabel: String? { redoStack.last?.label }
@@ -254,6 +254,7 @@ final class DocumentModel: Identifiable {
     }
 
     func undo() {
+        if cropState.stepBack() { return }                      // while cropping: the box's last change
         guard settle(undoing: true), let s = undoStack.popLast() else { return }
         redoStack.append(Step(label: s.label, document: document, selection: selection))
         document = s.document
@@ -278,6 +279,7 @@ final class DocumentModel: Identifiable {
     func goToHistory(_ index: Int) {
         if transformState.isActive { commitTransform() }
         guard settle() else { return }
+        cropState = PSCropState()
         while historyPosition > index, canUndo { undo() }
         while historyPosition < index, canRedo { redo() }
     }

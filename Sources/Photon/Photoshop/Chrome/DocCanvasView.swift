@@ -42,6 +42,7 @@ extension DocumentModel {
     func mapping(view: CGSize, backing: CGFloat? = nil) -> CanvasMapping {
         let backing = backing ?? PSView.backing
         let scale = zoom.map { $0 / backing } ?? fitScale(in: view)
+        if let m = cropMapping(view: view, scale: scale) { return m }             // the picture turning under the crop box (Crop/)
         let lim = ViewTransform.panLimit(canvasSize, in: view, scale: scale, rotation: viewRotation)
         let p = CGSize(width: min(lim.width, max(-lim.width, pan.width)), height: min(lim.height, max(-lim.height, pan.height)))
         return CanvasMapping(scale: scale, center: CGPoint(x: view.width / 2 + p.width, y: view.height / 2 + p.height),
@@ -62,7 +63,7 @@ extension DocumentModel {
         let fit = fitScale() * PSView.backing
         let nz = min(Self.maxZoom, max(min(fit, 1) / 4, z))
         let s = nz / PSView.backing
-        let q = ViewTransform.rotate(CGPoint(x: (p.x - canvasSize.width / 2) * s, y: (p.y - canvasSize.height / 2) * s), viewRotation)
+        let q = ViewTransform.rotate(CGPoint(x: (p.x - canvasSize.width / 2) * s, y: (p.y - canvasSize.height / 2) * s), m.rotation)
         zoom = nz
         setPan(CGSize(width: a.x - viewSize.width / 2 - q.x, height: a.y - viewSize.height / 2 - q.y))
     }
@@ -79,13 +80,14 @@ extension DocumentModel {
     }
 
     /// ⌘0
-    func fitOnScreen() { zoom = nil; pan = .zero }
+    func fitOnScreen() { zoom = nil; pan = .zero; cropState.centreView() }
     /// ⌘1
     func actualPixels(anchor: CGPoint? = nil) { setZoom(1, anchor: anchor) }
 
     /// Stores a pan, clamped so the canvas keeps covering the view where it can.
     func setPan(_ p: CGSize) {
         let scale = zoom.map { $0 / PSView.backing } ?? fitScale()
+        if panCropView(p, scale: scale) { return }
         let lim = ViewTransform.panLimit(canvasSize, in: viewSize, scale: scale, rotation: viewRotation)
         pan = CGSize(width: min(lim.width, max(-lim.width, p.width)), height: min(lim.height, max(-lim.height, p.height)))
     }
@@ -129,7 +131,7 @@ struct DocCanvasView: View {
             let m = doc.mapping(view: g.size)
             ZStack(alignment: .topLeading) {
                 DocCanvasRepresentable(doc: doc, session: session, state: CanvasViewState(
-                    revision: doc.revision, zoom: doc.zoom, pan: doc.pan, rotation: doc.viewRotation,
+                    revision: doc.revision, zoom: doc.zoom, pan: doc.pan, rotation: doc.viewRotation, crop: doc.cropState.placement,
                     tool: session.tool, spaceHand: session.spaceHand, transforming: doc.transformState.isActive,
                     proof: PSViewOptions.shared.proof, tempZoom: PSViewOptions.shared.tempZoom != nil))
                 // \ shows the active layer's mask in red whatever the tool, like Photoshop's rubylith
@@ -137,7 +139,7 @@ struct DocCanvasView: View {
                 if doc.maskToolState.showOverlay { DocMaskRedOverlay(doc: doc, mapping: m).allowsHitTesting(false) }
                 // marching ants / Quick Mask, whatever the tool (View ▸ Extras hides the edges)
                 if PSViewOptions.shared.showsSelectionEdges || doc.quickMask { SelectionOverlay(doc: doc, mapping: m).allowsHitTesting(false) }
-                if let h = CanvasTools.handler(for: session.tool, doc: doc), let overlay = h.overlay(doc: doc, session: session, mapping: m) {
+                if let h = CanvasTools.handler(for: PSCropToolHandler.overlayTool(session.tool, doc: doc), doc: doc), let overlay = h.overlay(doc: doc, session: session, mapping: m) {
                     // Caps Lock (precise cursor) hides the brush outlines: redrawn when it flips
                     overlay.allowsHitTesting(false).id(PSCursorState.shared.capsLock)
                 }
@@ -162,6 +164,8 @@ struct CanvasViewState: Equatable {
     var zoom: CGFloat?
     var pan: CGSize
     var rotation: CGFloat
+    /// The crop box the picture moves and turns under (Crop/).
+    var crop: PSCropState.Placement? = nil
     var tool: PSTool
     var spaceHand: Bool
     var transforming: Bool
@@ -319,7 +323,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     func attach(doc: DocumentModel, session: DocumentSession) {
         if self.doc !== doc {
-            shown = nil; lastFrame = nil; imageLayer.contents = nil
+            shown = nil; lastFrame = nil; imageLayer.contents = nil; carried = nil
             strokeLayer.reset()
             if PaintPreview.shared.docID == doc.id { strokeLayer.touch(PaintPreview.shared.allTiles) }
         }
@@ -454,8 +458,24 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
 
     private func placeImage(rect r: CGRect) {
-        let s = mapping.scale
-        imageLayer.frame = CGRect(x: r.minX * s, y: r.minY * s, width: r.width * s, height: r.height * s)
+        let s = mapping.scale, t = carried?.map ?? .identity
+        let c = CGPoint(x: r.midX, y: r.midY).applying(t)
+        imageLayer.setAffineTransform(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0))
+        imageLayer.bounds = CGRect(x: 0, y: 0, width: r.width * s, height: r.height * s)
+        imageLayer.position = CGPoint(x: c.x * s, y: c.y * s)
+    }
+
+    /// The canvas was cropped, turned or resized: until the new picture is drawn, the one on screen
+    /// goes where the change puts it, so nothing jumps. `map`: old canvas px → new canvas px.
+    private var carried: (map: CGAffineTransform, revision: Int)?
+
+    func canvasMoved(by map: CGAffineTransform) {
+        guard let doc, let s = shown, s.docID == doc.id, s.revision != doc.revision else { return }
+        carried = ((carried?.map ?? .identity).concatenating(map), doc.revision)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        placeImage(rect: s.rect)
+        CATransaction.commit()
     }
 
     // MARK: The stroke being painted
@@ -548,6 +568,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             imageLayer.contents = f.surface
             shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: f.rect, proof: key.proof)
             lastFrame = f
+            if let c = carried, key.revision >= c.revision { carried = nil }
             placeImage(rect: f.rect)
             CATransaction.commit()
             NotificationCenter.default.post(name: .psCanvasShowedRevision, object: nil, userInfo: ["doc": key.docID, "revision": key.revision])
@@ -593,6 +614,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         if let img = lastFrame?.image, let s = shown {
             let r = CGRect(x: s.rect.minX * m.scale, y: s.rect.minY * m.scale, width: s.rect.width * m.scale, height: s.rect.height * m.scale)
             ctx.saveGState()
+            if let t = carried?.map { ctx.concatenate(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx * m.scale, ty: t.ty * m.scale)) }
             ctx.translateBy(x: r.minX, y: r.maxY); ctx.scaleBy(x: 1, y: -1)
             ctx.interpolationQuality = .high
             ctx.draw(img, in: CGRect(origin: .zero, size: r.size))

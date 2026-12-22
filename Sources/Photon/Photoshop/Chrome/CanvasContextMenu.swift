@@ -112,8 +112,11 @@ import SwiftUI
         if let r = CanvasMenuModel.cropRatios.first(where: { $0.id == id }) {
             let canvas = doc.document.canvasRect
             let ratio = r.ratio ?? Double(canvas.width / max(canvas.height, 1))
-            // the largest box of that ratio on the image, as Photoshop's presets make it
-            doc.cropState.box = TransformBox(rect: CanvasMenuModel.fit(ratio: ratio, in: canvas))
+            // in the picture's orientation, and the options bar's fields follow
+            let f = CanvasMenuModel.fit(ratio: ratio, in: canvas)
+            let flipped = r.ratio != nil && abs(Double(f.width / max(f.height, 1)) - ratio) > 1e-6
+            let spec = CropPreset.ratios.first { $0.name == r.title }?.spec ?? CropPreset.original(doc.document.canvas)
+            doc.setCropSpec(flipped ? spec.swapped : spec, showBox: true)
             return true
         }
         switch id {
@@ -166,7 +169,7 @@ import SwiftUI
         case "path.vectorMask": doc.vectorMaskFromCurrentPath()
         case "path.freeTransform": doc.beginFreeTransform()
         // crop, zoom
-        case "crop.reset": doc.cancelCrop()
+        case "crop.reset": doc.resetCrop()
         case "view.200": doc.setZoom(2)
         default:
             // the rest are the menu bar's own commands (Deselect, Layer via Copy, Fill…, Last Filter…)

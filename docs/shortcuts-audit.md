@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 200 — works 98, fixed 13, new feature 88, not applicable 1
+Rows: 201 — works 98, fixed 13, new feature 89, not applicable 1
 
 ## Tools
 
@@ -51,6 +51,7 @@ Rows: 200 — works 98, fixed 13, new feature 88, not applicable 1
 | ⌥-scroll / ⌥⇧-scroll | Zoom with the scroll wheel | new feature | ⌥⇧ zooms in finer steps. |
 | ⌘-scroll | Scroll left or right | new feature | ⇧ with a mouse wheel too. |
 | X (Crop tool) | Crop: swap portrait / landscape | new feature | With a crop box up; otherwise X swaps the colours. |
+| O / ⇧O / H / P / / (Crop tool) | Crop: overlay, orientation, cropped area, Classic Mode, shield | new feature | With a crop box up. ⌘-drag straightens, ⌘Z takes back the box's last change, Return commits, Esc cancels. |
 | Space while dragging | Move a marquee or shape while drawing it | new feature |  |
 | ⇧-drag (painting tools) | Paint a horizontal or vertical line | new feature | The axis the drag sets off along; ⇧-click still draws a straight line from the last point. |
 | ⌘-click / ⌥-click (Hand tool) | Zoom from the Hand tool | new feature | Zoom in / out; drag to scrub. |

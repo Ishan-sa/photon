@@ -29,12 +29,23 @@ enum DocAreaTools {
                 "sample_all": prop("boolean", "bucket: compare all layers, not just this one."),
              ], required: ["doc", "layer", "action"], positionals: ["doc", "layer", "action", "selection"], aliases: [:], run: area),
         Tool(name: "photon_doc_crop", command: "doc crop",
-             summary: "Crops the canvas (layers keep what's outside, as with Delete Cropped Pixels off): to rect x,y,w,h, turned by angle degrees clockwise (to straighten), or to a selection's bounds (Image ▸ Crop). trim: takes off the empty edges (Image ▸ Trim). reveal_all: grows the canvas to show everything (Image ▸ Reveal All). Give one.",
+             summary: "Crops the canvas, as the Crop tool does. Where: rect x,y,w,h (turned by angle), a selection's bounds (Image ▸ Crop), or neither: the whole canvas, or the largest box of the ratio, size or preset, centred. angle or straighten turns it; without a rect it stays on the picture, so there are no empty corners. size with resolution resamples the result. trim takes off empty edges (Image ▸ Trim), reveal_all grows the canvas to show everything. Layers keep what's outside unless delete_pixels.",
              properties: [
                 "doc": DocTools.doc, "rect": prop(["array", "string"], "x,y,w,h in canvas px; may go past the canvas to make it larger.", ["items": ["type": "number"]]),
-                "angle": prop("number", "With rect: the crop box turned about its centre, degrees clockwise (−180…180)."), "selection": SelectionSpec.prop("Crop to this area's bounds."),
+                "angle": prop("number", "The crop box turned about its centre, degrees clockwise (−180…180)."), "selection": SelectionSpec.prop("Crop to this area's bounds."),
+                "straighten": prop(["array", "string"], "x1,y1,x2,y2 along something that should be level or upright: sets the angle.", ["items": ["type": "number"]]),
+                "ratio": prop("string", "w:h, such as 16:9 or 4:5. With rect or selection: the largest box of it inside."),
+                "size": prop("string", "The finished size, such as 1200x800, 8.5x11in or 1200x (the other side follows); px, in, cm, mm or pt."),
+                "resolution": prop("number", "Pixels per inch, 1–30000: with size the crop is resampled to it."),
+                "preset": prop("string", "A preset from the options bar: Original Ratio, 1:1, 4:5, 5:7, 2:3, 16:9, Front Image, 4x5in300ppi, 8.5x11in300ppi, … or a saved one."),
+                "swap": prop("boolean", "Swap the width and height of the ratio, size or preset."),
+                "delete_pixels": prop("boolean", "Delete Cropped Pixels: pixel layers lose what's outside for good."),
+                "fill": prop("string", "Where the crop reaches past the picture: background (default: left empty) or content-aware (filled, on a new layer).", ["enum": ["background", "content-aware"]]),
                 "trim": prop("string", "transparent (edges with nothing on them) or color (edges the colour of the top-left pixel).", ["enum": ["transparent", "color"]]),
                 "reveal_all": prop("boolean", "Reveal All."),
+                "presets": prop("boolean", "Only list the crop presets."),
+                "save_preset": prop("string", "Save the ratio or size given as a crop preset with this name; nothing is cropped."),
+                "delete_preset": prop("string", "Delete the saved crop preset with this name; nothing is cropped."),
              ], required: ["doc"], positionals: ["doc"], aliases: [:], run: crop),
         Tool(name: "photon_doc_merge", command: "doc merge",
              summary: "Merges layers into pixels. down (⌘E): the layer into the one below; a group into one layer; several `layers` together. visible (⇧⌘E): everything visible into one layer. stamp (⌥⇧⌘E): a merged copy of everything visible on a new layer above `layers` (or the top); nothing else changes. flatten: Flatten Image, one Background (hidden layers go). Can't be undone from here: duplicate the document first with doc save-as if the layers matter.",
@@ -136,28 +147,58 @@ enum DocAreaTools {
     static func crop(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
         let before = d.doc.canvas
-        let ways = ["rect", "selection", "trim"].filter { a.has($0) } + (try a.bool("reveal_all") ? ["reveal_all"] : [])
+        if try a.bool("presets") || a.has("save_preset") || a.has("delete_preset") { return try cropPresets(a, d) }
+        var ways = ["rect", "selection", "trim"].filter { a.has($0) } + (try a.bool("reveal_all") ? ["reveal_all"] : [])
+        let shape = ["ratio", "size", "resolution", "preset", "angle", "straighten"].filter { a.has($0) }
+        if ways.isEmpty, !shape.isEmpty { ways = ["canvas"] }
         guard ways.count == 1 else {
-            throw AgentError.badArgument(ways.isEmpty ? "Say how to crop: rect x,y,w,h, a selection, trim or reveal_all." : "Give one of \(ways.joined(separator: ", ")).")
+            throw AgentError.badArgument(ways.isEmpty ? "Say how to crop: rect x,y,w,h, a selection, ratio, size, preset, angle, straighten, trim or reveal_all." : "Give one of \(ways.joined(separator: ", ")).")
         }
-        if a.has("angle"), ways[0] != "rect" { throw AgentError.badArgument("“angle” goes with rect.") }
+        if ["trim", "reveal_all"].contains(ways[0]), let extra = (shape + ["swap", "delete_pixels", "fill"].filter { a.has($0) }).first {
+            throw AgentError.badArgument("“\(extra)” doesn't go with \(ways[0]).")
+        }
         var o: [String: JSON] = [:]
         switch ways[0] {
-        case "rect", "selection":
-            var rect: CGRect, angle = 0.0
-            if ways[0] == "rect" {
+        case "rect", "selection", "canvas":
+            let spec = try cropSpec(a, canvas: before), fill = try cropFill(a)
+            guard !(a.has("angle") && a.has("straighten")) else { throw AgentError.badArgument("Give angle or straighten, not both.") }
+            var angle = try a.optDouble("angle") ?? 0
+            try Operations.checkRange("angle", angle, -180...180)
+            if a.has("straighten") {
+                let n = try DocPixelsTools.numbers(a, "straighten", count: 4)
+                guard let x = CropBoxGeometry.straightenAngle(from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3])) else {
+                    throw AgentError.badArgument("“straighten” needs two different points.")
+                }
+                angle = x
+            }
+            var rect: CGRect
+            switch ways[0] {
+            case "rect":
                 let n = try DocPixelsTools.numbers(a, "rect", count: 4)
                 rect = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
-                angle = try a.optDouble("angle") ?? 0
-                try Operations.checkRange("angle", angle, -180...180)
-            } else {
+            case "selection":
                 let sel = try await SelectionSpec.make(try a.strings("selection"), in: d)
                 rect = DocumentSelection.bounds(sel.mask, canvas: d.doc.size, rasters: DocumentSelection.rasters(d.package))?.integral ?? .null
+            default:
+                // as the tool does it: the box stays on the picture as it turns, unless the corners get filled
+                rect = CropBoxGeometry.turned(CropBoxGeometry.start(spec, canvas: before), to: angle, canvas: d.doc.canvasRect,
+                                           keepSize: fill == .contentAware).uprightRect
             }
             guard rect.width >= 1, rect.height >= 1, rect.width <= 30000, rect.height <= 30000 else { throw AgentError.badArgument("The crop is 1…30000 px a side, got \(Int(max(0, rect.width))) × \(Int(max(0, rect.height))).") }
             guard angle != 0 || rect.intersects(d.doc.canvasRect) else { throw AgentError.badArgument("That's off the canvas (\(before.width) × \(before.height) px): nothing would be left.") }
-            d.doc = DocumentOps.crop(d.doc, to: rect, angle: angle)
+            if ways[0] != "canvas", let k = spec.aspect(ppi: before.ppi) { rect = CropBoxGeometry.largest(aspect: k, in: rect) }
+            let out = spec.output(boxWidth: rect.width, boxHeight: rect.height, ppi: before.ppi)
+            guard out.width <= 30000, out.height <= 30000 else { throw AgentError.badArgument("That would be \(out.width) × \(out.height) px; the most is 30000 a side.") }
+            let c = CropCommit(rect: rect, angle: angle, spec: spec, deletePixels: try a.bool("delete_pixels"), fill: fill)
+            let r: CropCommit.Result
+            do { r = c.isSlow ? try await c.apply(to: d.doc, renderer: DocumentRenderer(package: d.package)) : c.geometry(d.doc) } catch {
+                throw AgentError.badArgument("Couldn't crop: \(error.localizedDescription)")
+            }
+            d.doc = r.doc
             o["cropped"] = DocOperations.rect(rect)
+            if angle != 0 { o["angle"] = DocOperations.r2(angle) }
+            if c.deletePixels { o["trimmedLayers"] = .array(r.trimmed.map { .string($0.uuidString) }) }
+            if fill == .contentAware { o["fillLayer"] = r.fillLayer.map { .string($0.uuidString) } ?? .null }
         case "trim":
             let t = try a.string("trim").lowercased()
             guard let basis: TrimBasis = ["transparent": .transparent, "color": .topLeftColor, "colour": .topLeftColor][t] else { throw AgentError.badArgument("“trim” is transparent or color.") }
@@ -173,6 +214,82 @@ enum DocAreaTools {
         try DocOperations.save(d)
         o["before"] = DocOperations.canvasJSON(before)
         return try DocOperations.result(d, o)
+    }
+
+    /// The options bar's preset and fields: ratio, size + resolution, or a preset, then ⇄.
+    private static func cropSpec(_ a: Arguments, canvas: DocCanvas) throws -> CropSpec {
+        let given = ["ratio", "size", "preset"].filter { a.has($0) }
+        guard given.count <= 1 else { throw AgentError.badArgument("Give one of \(given.joined(separator: ", ")).") }
+        var spec = CropSpec()
+        func sides(_ k: String, _ t: String, by: Set<Character>) throws -> [String] {
+            let p = t.lowercased().replacingOccurrences(of: "×", with: "x").split(omittingEmptySubsequences: false) { by.contains($0) }.map(String.init)
+            guard p.count == 2 else { throw AgentError.badArgument(k == "ratio" ? "“ratio” is w:h, such as 16:9." : "“size” is WxH, such as 1200x800 or 8.5x11in.") }
+            return p
+        }
+        if let t = try a.optString("ratio") {
+            let p = try sides("ratio", t, by: [":", "x", "/"])
+            guard let w = CropLength.parse(p[0]), let h = CropLength.parse(p[1]), w.unit == .px, h.unit == .px, (0.001...1000).contains(w.value / h.value) else {
+                throw AgentError.badArgument("“ratio” is w:h, such as 16:9, got “\(t)”.")
+            }
+            spec = CropSpec(.ratio, width: w, height: h)
+        } else if let t = try a.optString("size") {
+            let p = try sides("size", t, by: ["x"]).map { $0.trimmingCharacters(in: .whitespaces) }
+            let h = p[1].isEmpty ? nil : CropLength.parse(p[1])
+            // "8.5x11in": the unit at the end is for both
+            let w = p[0].isEmpty ? nil : CropLength.parse(p[0], unit: h?.unit ?? .px)
+            guard w != nil || h != nil, p[0].isEmpty || w != nil, p[1].isEmpty || h != nil else {
+                throw AgentError.badArgument("“size” is WxH, such as 1200x800 or 8.5x11in, got “\(t)”.")
+            }
+            spec = CropSpec(.size, width: w, height: h)
+        } else if let t = try a.optString("preset") {
+            guard let p = CropPreset.named(t, canvas: canvas, saved: CropPresetLibrary.shared.saved) else {
+                throw AgentError.badArgument("There's no crop preset “\(t)”. presets=true lists them.")
+            }
+            spec = p.spec
+        }
+        if let r = try a.optDouble("resolution") {
+            try Operations.checkRange("resolution", r, 1...30000)
+            guard spec.mode == .size || spec.isEmpty else { throw AgentError.badArgument("“resolution” goes with size, not with a ratio.") }
+            spec.mode = .size; spec.resolution = r
+        }
+        if try a.bool("swap") {
+            guard spec.width != nil || spec.height != nil else { throw AgentError.badArgument("“swap” needs a ratio, size or preset.") }
+            spec = spec.swapped
+        }
+        return spec
+    }
+
+    private static func cropFill(_ a: Arguments) throws -> CropFill {
+        guard let t = try a.optString("fill") else { return .background }
+        guard let f = CropFill(rawValue: t.lowercased()) else { throw AgentError.badArgument("“fill” is background or content-aware.") }
+        return f
+    }
+
+    private static func cropPresets(_ a: Arguments, _ d: DocOperations.Doc) throws -> ToolOutput {
+        let lib = CropPresetLibrary.shared
+        if let n = try a.optString("save_preset")?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            guard !n.isEmpty else { throw AgentError.badArgument("The preset needs a name.") }
+            let s = try cropSpec(a, canvas: d.doc.canvas)
+            guard !s.isEmpty else { throw AgentError.badArgument("Give the ratio, or the size (and resolution), to save.") }
+            try lib.add(CropPreset(n, s))
+        } else if let n = try a.optString("delete_preset") {
+            guard lib.saved.contains(where: { $0.name == n }) else { throw AgentError.badArgument("There's no saved crop preset “\(n)”.") }
+            try lib.remove(n)
+        }
+        func list(_ p: [CropPreset]) -> JSON {
+            .array(p.map { p in
+                var o: [String: JSON] = ["name": .string(p.name), "kind": .string(p.spec.mode.rawValue)]
+                if let w = p.spec.width { o["width"] = .string(p.spec.mode == .size ? w.text : w.numberText) }
+                if let h = p.spec.height { o["height"] = .string(p.spec.mode == .size ? h.text : h.numberText) }
+                if let r = p.spec.resolution { o["resolution"] = .number(r) }
+                return .object(o)
+            })
+        }
+        let c = d.doc.canvas
+        return ToolOutput(.object([
+            "builtIn": list([CropPreset("Original Ratio", CropPreset.original(c))] + CropPreset.ratios + [CropPreset("Front Image", CropPreset.frontImage(c))] + CropPreset.sizes),
+            "saved": list(lib.saved),
+        ]))
     }
 
     static func merge(_ a: Arguments) throws -> ToolOutput {

@@ -160,7 +160,7 @@ struct PSOptionsBar: View {
             }
             hint("Drag on the canvas to fade the active layer's mask. ⇧ keeps it straight.")
         case .crop:
-            hint("Drag the box or its handles to crop the canvas. Return commits, Esc cancels.")
+            if let doc { CropOptionsView(doc: doc) }
         case .eyedropper:
             Text("Sample:").foregroundStyle(.secondary)
             Text("Point · All Layers")

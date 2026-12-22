@@ -84,6 +84,20 @@ import QuartzCore
             PanelsWait.isOn = false; d.endGesture()
         }
         let middle = CGPoint(x: v.bounds.midX, y: v.bounds.midY)
+        // Crop: turned from outside a corner, then the picture moved under the box
+        if wanted("crop-rotate") || wanted("crop-move") {
+            s.tool = .crop; PerfHarness.flush()
+            let c = d.mapping.toView(CGPoint(x: Double(d.document.canvas.width), y: 0))
+            let r = hypot(c.x - middle.x, c.y - middle.y) + 25, a0 = atan2(c.y - middle.y, c.x - middle.x)
+            await stroke("crop-rotate", v, d, s) { t in
+                let a = a0 + sin(t * 4 * .pi) * 0.4
+                return CGPoint(x: middle.x + cos(a) * r, y: middle.y + sin(a) * r)
+            }
+            if !d.isCropping { d.setCropAngle(8) }
+            await stroke("crop-move", v, d, s) { t in CGPoint(x: middle.x + sin(t * 4 * .pi) * 60, y: middle.y + sin(t * 6 * .pi) * 40) }
+            d.cancelCrop()
+            s.tool = .move
+        }
         await steps("zoom-pinch", d) { t in d.zoom(by: t < 0.5 ? 1.02 : 1 / 1.02, anchor: middle) }
         d.setZoom(1); PerfHarness.flush()
         _ = await CanvasClock.shared.waitForRender(of: d, since: CACurrentMediaTime(), settle: true)
@@ -133,14 +147,15 @@ import QuartzCore
         _ = await CanvasClock.shared.waitForRender(of: d, since: CACurrentMediaTime(), settle: true)
     }
 
-    /// Two loops round the middle of the view in two seconds.
-    private static func stroke(_ name: String, _ v: DocCanvasNSView, _ d: DocumentModel, _ s: DocumentSession, press: Bool = true) async {
+    /// Two loops round the middle of the view in two seconds, or along `path` (0…1).
+    private static func stroke(_ name: String, _ v: DocCanvasNSView, _ d: DocumentModel, _ s: DocumentSession, press: Bool = true,
+                               path: ((Double) -> CGPoint)? = nil) async {
         guard let w = v.window else { return }
         guard wanted(name) else { return }
         let n = 240, b = v.bounds
         func event(_ type: NSEvent.EventType, _ i: Int) -> NSEvent? {
             let a = Double(i) / Double(n) * 4 * .pi
-            let p = CGPoint(x: b.midX + cos(a) * b.width * 0.3, y: b.midY + sin(a * 1.5) * b.height * 0.3)
+            let p = path?(Double(i) / Double(n)) ?? CGPoint(x: b.midX + cos(a) * b.width * 0.3, y: b.midY + sin(a * 1.5) * b.height * 0.3)
             return NSEvent.mouseEvent(with: type, location: v.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                       windowNumber: w.windowNumber, context: nil, eventNumber: i, clickCount: 1, pressure: 1)
         }

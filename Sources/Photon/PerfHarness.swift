@@ -14,6 +14,7 @@ import QuartzCore
 ///   --perf-develop-steps n       photos to step through in Develop (default 20)   --perf-develop-pause ms  between them (default 0)
 ///   --perf-edit-during-load      after them: an Exposure change while the next photo loads, checked once it's shown
 ///   --perf-slider                on the current photo: an Exposure drag, change → frame on screen
+///   --perf-photos-smooth         sliders, a mask stroke, panning in Develop at 120 steps a second (PerfPhotos.swift)
 ///   --perf-export <dir>          export the current photo at full size (JPEG 90), and the first 50 photos
 ///   --perf-compose-open <file>   open a photo as a Compose document (as File ▸ Open)
 ///   --perf-edit-in-compose       Edit in Compose on the current photo
@@ -57,6 +58,7 @@ import QuartzCore
                           steps: value("--perf-develop-steps").flatMap(Int.init) ?? 20)
         }
         if a.contains("--perf-slider") { await slider(model) }
+        if a.contains("--perf-photos-smooth") { await PerfPhotos.run(model) }
         if let dir = value("--perf-export") { await export(model, to: URL(fileURLWithPath: dir)) }
         await PerfCompose.run(a, model: model)
         if let ms = value("--perf-idle").flatMap(Double.init) {

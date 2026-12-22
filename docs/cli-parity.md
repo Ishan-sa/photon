@@ -58,7 +58,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `image.autoTone` · `image.autoContrast` · `image.autoColor` | `photon_doc_auto` | |
 | `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | |
 | Crop · Trim… · Reveal All | `photon_doc_crop` | Reveal All of a layer mask is `photon_doc_mask` `reveal` |
-| `tool:crop` | `photon_doc_crop` | |
+| `tool:crop` | `photon_doc_crop` | The options bar: `ratio`, `size`, `resolution`, `preset`, `swap`, `angle`, `straighten`, `delete_pixels`, `fill` |
+| New Crop Preset… · Delete Crop Preset… | `photon_doc_crop` | `save_preset` / `delete_preset`; `presets` lists them |
 
 ### Layer
 
@@ -151,7 +152,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `layer.selectAll` · `layer.selectNext` · `layer.selectPrevious` · `layer.addNext` · `layer.addPrevious` · `layer.selectTop` · `layer.selectBottom` · `mask.target` · `mask.targetComposite` · `path.freeTransform` | — | What's highlighted in the panel: each command names its layer |
 | `tool:magneticLasso` | — | Follows a hand-drawn line; `quick:`, `object:` and `polygon:` select the same things |
 | `filter.vanishingPoint` | — | Not in the app either: the item is there for Photoshop's menu, off |
-| `crop.reset` | — | Drops a crop box being drawn |
+| `crop.reset` · Clear · Cycle Overlay · Cycle Orientation | — | Drops a crop box being drawn, empties its fields; the lines over the box |
 | `edit.preferences` · `edit.keyboardShortcuts` · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · `view.lockGuides` · Reset View Rotation · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
 | `view.proofColors` · `view.gamutWarning` | — | Compose's proof is on screen only; for a photo, `render_preview` and `histogram` take `proof` |
 | `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Character Panel · Paragraph Panel · `paint.previousPreset` · `paint.nextPreset` · Add to Swatches · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |

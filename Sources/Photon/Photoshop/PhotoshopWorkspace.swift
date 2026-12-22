@@ -33,6 +33,7 @@ struct PhotoshopWorkspace: View {
             if let gi = PSTool.groups.firstIndex(of: t.group) { session.groupChoice[gi] = t }
             // picking another tool applies Free Transform, as in Photoshop
             if let d = session.active, d.transformState.isActive { d.commitTransform() }
+            PSCropToolHandler.toolChanged(to: t, session: session)
         }
     }
 
