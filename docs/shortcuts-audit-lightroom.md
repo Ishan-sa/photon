@@ -130,6 +130,7 @@ action has a key.
 | ⌥⌘V | Paste from previous | wrong (Create Virtual Copy) | fixed: the previously active photo's settings |
 | ⇧⌘S | Sync settings (dialog) | wrong (Straighten with Guides) | fixed: asks which groups go to the other selected photos |
 | ⌥⌘S | Sync settings (no dialog) | works | works |
+| ⌥⇧⌘A | Auto Sync on / off | nothing | new feature (2026-12-21); the key is from Adobe's shortcut list as quoted by a web search and by Julieanne Kost |
 | ⌘Z / ⇧⌘Z | Undo / redo | works | works |
 
 The Before/After keys above (\, Y, ⌥Y, ⇧Y and the three ⌥⇧⌘-arrow Settings commands) were checked on

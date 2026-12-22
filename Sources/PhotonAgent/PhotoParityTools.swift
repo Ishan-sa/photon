@@ -18,7 +18,7 @@ enum PhotoParityTools {
 
     static let all: [Tool] = [
         Tool(name: "sync_settings", command: "sync-settings",
-             summary: "Copies one photo's develop settings to others: Sync Settings, Copy / Paste Settings and Paste Settings from Previous. All of them, except what belongs to one photo (crop, guides, 90° turns, Remove fills), or only some `groups`. Each photo's result is reported; ones that already match are left alone.",
+             summary: "Copies one photo's develop settings to others: Sync Settings, Copy / Paste Settings and Paste Settings from Previous. All of them, except what belongs to one photo (crop, guides, 90° turns, Remove fills), or only some `groups`. Upright's mode is worked out for each photo from its own lines. Each photo's result is reported; ones that already match are left alone.",
              properties: [
                 "from": prop("string", "The photo to copy from (or a virtual copy's id)."), "to": prop(["array", "string"], "The photos to change.", ["items": ["type": "string"]]),
                 "groups": prop(["array", "string"], "Only these: \(groups).", ["items": ["type": "string"]]),
@@ -92,7 +92,12 @@ enum PhotoParityTools {
             do {
                 try FileLock.hold(t.master.deletingPathExtension(), kind: "tool", wait: 120) {
                     let before = try t.settings()
-                    let after = preset.map { $0.apply(to: before) } ?? source.pasting(onto: before)
+                    // a merged HDR's Exposure stops at ±5 on other photos; Upright's mode is worked out from each photo's own lines
+                    var after = (preset.map { $0.apply(to: before) } ?? source.pasting(onto: before)).fitting(t.master)
+                    if after.transform.upright.isPending {
+                        after = Upright.resolved(after, try t.source())
+                        if after.transform.upright.noLines { o["upright"] = "no strong lines found" }
+                    }
                     // layers are pasted with new ids each time, so compare them without
                     let same = same(before, after)
                     if !same { try t.save(after); changed += 1 }
@@ -158,7 +163,7 @@ enum PhotoParityTools {
             guard hypot(q.x - p.x, q.y - p.y) > 8 else { throw AgentError.badArgument("The line is too short: draw it along the whole edge.") }
             e.transform.rotate = AutoStraighten.rotation(leveling: p, q, from: before)
         } else {
-            guard let tilt = AutoStraighten.estimate(src.image(light: LightParams(), maxDimension: 900)) else {
+            guard let tilt = AutoStraighten.estimate(Upright.toLevel(src, e)) else {
                 return ToolOutput(Operations.result(ref, ["straightened": false, "rotate": .number(before), "reason": "No clear horizon or verticals to level: give a line."]))
             }
             e.transform.rotate = max(-45, min(45, -tilt))

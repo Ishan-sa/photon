@@ -434,7 +434,7 @@ extension LibraryModel {
     /// ⇧A: levels the photo from its strongest near-horizontal and near-vertical edges.
     func autoStraighten() {
         guard let s = source, s.url == current?.master else { return }
-        guard let tilt = AutoStraighten.estimate(s.image(light: LightParams(), maxDimension: 900)) else {
+        guard let tilt = AutoStraighten.estimate(Upright.toLevel(s, edit)) else {
             catalog.showToast("No clear horizon or verticals to level")
             return
         }

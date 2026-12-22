@@ -210,6 +210,46 @@ import UniformTypeIdentifiers
         #expect(LibraryMetadataXMP.read(dest.appendingPathComponent("DSC1-2.ARW"))?.rating == 3)
     }
 
+    /// Photos edited in Photon where they are: the copies have the edits, the virtual copies and the fills.
+    @Test func editsMadeInPhotonGoAlong() throws {
+        let from = dir(), to = dir()
+        defer { for d in [from, to] { try? FileManager.default.removeItem(at: d) } }
+        let a = jpeg(from, "IMG_1.jpg", shade: 90)
+        var e = EditSettings(); e.light.exposure = 1
+        try Sidecar.save(e, snapshots: [Snapshot(name: "One", settings: e)], for: a)
+        try Sidecar.saveMetadata({ var m = LibraryMetadata(); m.rating = 4; return m }(), for: a)
+        var c = e; c.light.contrast = 20
+        try Sidecar.save(c, for: VirtualCopy.id(for: a, index: 2))
+        let fills = FillStore.folder(for: a)
+        try FileManager.default.createDirectory(at: fills, withIntermediateDirectories: true)
+        try Data([1, 2]).write(to: fills.appendingPathComponent("fill.png"))
+        jpeg(from, "IMG_10.jpg", shade: 30)                     // its name starts alike: nothing of IMG_1's is its
+        let before = fingerprint(from)
+        // one of that name is there already
+        jpeg(to, "IMG_1.jpg", shade: 200)
+        var o = ImportOptions(); o.destination = to; o.byDate = false; o.skipDuplicates = false
+        let r = PhotoImporter.copy(try PhotoImporter.candidates(in: [from]), options: o)
+        #expect(r.failures.isEmpty && r.imported.count == 2, "\(r.failures)")
+        let copy = to.appendingPathComponent("IMG_1-2.jpg")
+        #expect(Sidecar.peek(for: copy) == e && Sidecar.snapshots(for: copy).count == 1 && Sidecar.metadata(for: copy)?.rating == 4)
+        #expect(VirtualCopy.indices(of: copy) == [2] && Sidecar.peek(for: VirtualCopy.id(for: copy, index: 2)) == c)
+        #expect(FileManager.default.fileExists(atPath: FillStore.folder(for: copy).appendingPathComponent("fill.png").path))
+        #expect(Sidecar.peek(for: to.appendingPathComponent("IMG_1.jpg")) == nil && Sidecar.peek(for: to.appendingPathComponent("IMG_10.jpg")) == nil)
+        #expect(fingerprint(from) == before, "the source is only read")
+    }
+
+    /// Edits left behind by a photo that's gone are never taken for the copy's.
+    @Test func aCopyDoesntFindAnotherPhotosEdits() throws {
+        let from = dir(), to = dir()
+        defer { for d in [from, to] { try? FileManager.default.removeItem(at: d) } }
+        jpeg(from, "IMG_1.jpg")
+        var e = EditSettings(); e.light.exposure = -2
+        try Sidecar.save(e, for: to.appendingPathComponent("IMG_1.jpg"))
+        var o = ImportOptions(); o.destination = to; o.byDate = false
+        let r = PhotoImporter.copy(try PhotoImporter.candidates(in: [from]), options: o)
+        #expect(r.imported.map(\.lastPathComponent) == ["IMG_1-2.jpg"])
+    }
+
     @Test func treatingJPEGsAsSeparatePhotos() throws {
         let c = dir("-card")
         raw(c, "DSC1.ARW"); jpeg(c, "DSC1.JPG"); xmp(c, "DSC1.xmp", "xmp:Rating=\"2\"")

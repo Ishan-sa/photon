@@ -134,6 +134,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌥⌘V | Paste from previous |
 | ⇧⌘S | Sync settings (dialog) |
 | ⌥⌘S | Sync settings (no dialog) |
+| ⌥⇧⌘A | Auto Sync on / off |
 | ⌘Z / ⇧⌘Z | Undo / redo |
 
 ### Export and other apps

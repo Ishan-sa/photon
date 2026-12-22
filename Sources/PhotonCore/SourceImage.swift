@@ -177,6 +177,15 @@ public final class SourceImage: @unchecked Sendable {
         return CIImage(cgImage: cg)
     }
 
+    /// The embedded preview scaled down for a thumbnail (the RAW data isn't decoded); nil without one.
+    public static func embeddedThumbnail(_ url: URL, maxPixel: Int) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageIfAbsent: false, kCGImageSourceCreateThumbnailFromImageAlways: false,
+                                     kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: maxPixel]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary), max(cg.width, cg.height) >= maxPixel / 2 else { return nil }
+        return cg
+    }
+
     /// The photo's upright pixel size from its file's properties, without decoding it.
     public static func orientedSize(_ url: URL) -> CGSize? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),

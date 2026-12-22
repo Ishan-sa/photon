@@ -60,6 +60,9 @@ public struct ImportStep: Sendable, Equatable {
     public let existing: URL?
     /// Where each of the candidate's `sidecars` goes, in the same order.
     public var sidecarTargets: [URL] = []
+    /// Edits made in Photon where the photo is now: its `.photon.json`, its virtual copies', and the
+    /// folder of its Remove fills. They go along, next to the copy.
+    public var editFiles: [URL] = []
 }
 
 /// What a copy will do before it does it.
@@ -278,6 +281,13 @@ public enum PhotoImporter {
             listings[folder] = l
             return l
         }
+        var sourceNames: [URL: PhotonEdits.Listing] = [:]
+        func sources(_ folder: URL) -> PhotonEdits.Listing {
+            if let n = sourceNames[folder] { return n }
+            let n = PhotonEdits.Listing((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+            sourceNames[folder] = n
+            return n
+        }
         for c in list {
             guard let folder = folder(for: c, o) else { continue }
             let there = listing(folder)
@@ -290,6 +300,8 @@ public enum PhotoImporter {
             let stem = c.master.deletingPathExtension().lastPathComponent
             let exts = [c.master.pathExtension] + (partner.map { [$0.pathExtension] } ?? [])
                 + c.sidecars.map { String(sidecarName($0, of: c.master, newStem: "").dropFirst()) }
+                // nor may the copy find edits there that some other photo of the name left behind
+                + [c.master.pathExtension + Sidecar.suffix]
             var n = 1
             var name = stem
             func free(_ s: String) -> Bool {
@@ -303,6 +315,7 @@ public enum PhotoImporter {
             var step = ImportStep(candidate: c, target: folder.appendingPathComponent(name + "." + c.master.pathExtension),
                                   partnerTarget: partner.map { folder.appendingPathComponent(name + "." + $0.pathExtension) },
                                   existing: nil)
+            step.editFiles = PhotonEdits.files(of: c.master, partner: partner, in: sources(c.master.deletingLastPathComponent()))
             step.sidecarTargets = c.sidecars.map { folder.appendingPathComponent(sidecarName($0, of: c.master, newStem: name)) }
             plan.copies.append(step)
         }
@@ -326,6 +339,15 @@ public enum PhotoImporter {
                     do {
                         try copy(src, to: p, size: size(of: src))
                         r.partners.append(p)
+                    } catch {
+                        r.failures.append(.init(source: src, reason: error.localizedDescription))
+                    }
+                }
+                for src in step.editFiles {
+                    do {
+                        let dst = PhotonEdits.target(src, from: step.candidate.master, to: step.target)
+                        try copy(src, to: dst, size: 0)
+                        r.sidecars.append(dst)
                     } catch {
                         r.failures.append(.init(source: src, reason: error.localizedDescription))
                     }

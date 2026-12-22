@@ -77,8 +77,8 @@ private struct FilmstripCellHost: View {
     let showsName: Bool
 
     var body: some View {
-        Thumb(item: item, image: model.thumbnails[item.id], isCurrent: item.id == model.currentID && docs.selected == nil,
-              isSelected: model.selection.contains(item.id), isEdited: model.isEdited(item.id),
+        Thumb(item: item, image: model.thumbnail(item.id), isCurrent: item.id == model.currentID && docs.selected == nil,
+              isSelected: model.selection.contains(item.id), syncs: model.autoSync && model.autoSyncActive, isEdited: model.isEdited(item.id),
               metadata: model.metadata(item.id), size: size, showsName: showsName,
               stack: model.stackPositions[item.id])
             .draggable(item.id)          // drop on the Reference View pane, or between photos to reorder (the strip takes it)
@@ -154,6 +154,8 @@ private struct Thumb: View {
     let image: NSImage?
     let isCurrent: Bool
     let isSelected: Bool
+    /// Auto Sync is on: a change goes to the selected photos (orange frames instead of blue).
+    var syncs = false
     let isEdited: Bool
     /// Rating, flag and colour label (Library/LibraryViews.swift draws them).
     let metadata: LibraryMetadata
@@ -208,7 +210,7 @@ private struct Thumb: View {
                 .padding(.top, item.badge == nil ? 3 : 18).padding(.trailing, 3)
             }
             .overlay(RoundedRectangle(cornerRadius: 3)
-                .stroke(isCurrent ? Color.white : (isSelected ? Color.accentColor : .clear), lineWidth: isCurrent ? 2 : 1.5))
+                .stroke(isCurrent ? Color.white : (isSelected ? (syncs ? Color.orange : Color.accentColor) : .clear), lineWidth: isCurrent || (isSelected && syncs) ? 2 : 1.5))
             if showsName {
                 HStack(spacing: 4) {
                     if isEdited { Circle().fill(Color.orange).frame(width: 5, height: 5) }
