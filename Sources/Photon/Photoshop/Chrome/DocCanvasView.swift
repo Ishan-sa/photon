@@ -145,6 +145,7 @@ struct DocCanvasView: View {
                     overlay.allowsHitTesting(false).id(PSCursorState.shared.capsLock)
                 }
                 PSViewExtrasOverlay(doc: doc, mapping: m)                 // shortcuts agent: grid, guides, rulers
+                SmartGuidesOverlay(doc: doc, mapping: m)
                 ArtboardSliceOverlay(doc: doc, session: session, mapping: m)   // artboard names, slices (Artboards/)
                 if let r = session.brushResizeRing, r.docID == doc.id {
                     Circle().stroke(Color.white, lineWidth: 1.5)
@@ -862,8 +863,10 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             session.brushSize = min(5000, max(1, r.startSize + 2 * (p.x - r.anchor.x) / scale))
             session.brushHardness = min(100, max(0, r.startHardness - (p.y - r.anchor.y) * 0.5))
         case .guide:
+            PSSnap.paused = e.modifierFlags.contains(.control)
             PSViewOptions.shared.guideDrag?.move(to: p)
         case .tool:
+            PSSnap.paused = e.modifierFlags.contains(.control)                   // ⌃ held: no snapping
             (borrowedHandler ?? handler)?.drag(toolEvent(e), doc: doc, session: session)
         case .birdsEye:
             moveBirdsEyeFrame(to: p)
@@ -878,6 +881,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         PaintingStroke.shared.active = false        // the tip is back (Show Only Crosshair While Painting)
         defer {
             borrowedHandler = nil
+            PSSnap.paused = false
+            PSSnap.hide(doc)
             session.springDragEnded()       // a tool key let go mid-drag: its tool returns now
             updateCursor()                  // the keys may have changed during the drag
         }

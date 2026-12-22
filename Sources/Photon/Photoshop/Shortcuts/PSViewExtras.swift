@@ -12,7 +12,15 @@ import SwiftUI
     var extras = true
     var guides = true
     var grid = false
+    /// Lines and distances while a layer moves or a shape is drawn (SmartGuidesOverlay.swift).
+    var smartGuides = true
     var snap = true
+    // View ▸ Snap To: what Snap lands on (guides, grid and slices only while they show)
+    var snapToGuides = true
+    var snapToGrid = true
+    var snapToLayers = true
+    var snapToSlices = true
+    var snapToBounds = true
     var lockGuides = false
     var proofColors = false
     var gamutWarning = false
@@ -25,6 +33,13 @@ import SwiftUI
     var showsGuides: Bool { extras && guides }
     var showsGrid: Bool { extras && grid }
     var showsSelectionEdges: Bool { extras }
+    var showsSmartGuides: Bool { extras && smartGuides }
+
+    /// Snap To ▸ All and None. All turns Snap itself on, as in Photoshop.
+    func snapToAll(_ on: Bool) {
+        snapToGuides = on; snapToGrid = on; snapToLayers = on; snapToSlices = on; snapToBounds = on
+        if on { snap = true }
+    }
 
     /// The canvas's soft proof (nil = off): Lightroom mode's proof profile when it has one.
     var proof: SoftProofSettings? {
@@ -32,37 +47,6 @@ import SwiftUI
         var s = DocumentSession.shared.library?.softProof ?? SoftProofSettings()
         s.gamutWarning = gamutWarning
         return s
-    }
-}
-
-// MARK: - Snapping
-
-/// View ▸ Snap: canvas points and dragged boxes land on guides and the canvas edges and centre
-/// when within 8 screen points.
-@MainActor enum PSSnap {
-    static var active: Bool { PSViewOptions.shared.snap }
-
-    static func candidates(_ doc: DocumentModel) -> (xs: [Double], ys: [Double]) {
-        let w = Double(doc.document.canvas.width), h = Double(doc.document.canvas.height)
-        var xs = [0, w / 2, w], ys = [0, h / 2, h]
-        if PSViewOptions.shared.showsGuides {
-            for g in doc.document.guides { if g.vertical { xs.append(g.position) } else { ys.append(g.position) } }
-        }
-        return (xs, ys)
-    }
-
-    static func threshold(_ doc: DocumentModel) -> Double { 8 / Double(max(doc.viewScale, 0.0001)) }
-
-    static func point(_ p: CGPoint, doc: DocumentModel) -> CGPoint {
-        guard active else { return p }
-        let c = candidates(doc), t = threshold(doc)
-        return CGPoint(x: PSSnapMath.snap(Double(p.x), to: c.xs, threshold: t), y: PSSnapMath.snap(Double(p.y), to: c.ys, threshold: t))
-    }
-
-    static func delta(_ d: CGPoint, box: CGRect?, doc: DocumentModel) -> CGPoint {
-        guard active, let box else { return d }
-        let c = candidates(doc)
-        return PSSnapMath.snapDelta(d, box: box, xs: c.xs, ys: c.ys, threshold: threshold(doc))
     }
 }
 
@@ -101,8 +85,7 @@ struct PSViewExtrasOverlay: View {
     private var grid: some View {
         Canvas { ctx, size in
             let c = doc.document.canvas
-            let unit = prefs.rulerUnits == .percent ? PSPreferences.Unit.pixels : prefs.rulerUnits
-            let stepPx = prefs.gridSpacing / unit.perPixel(ppi: c.ppi, extent: Double(c.width))
+            let stepPx = prefs.gridStep(c)
             guard stepPx > 0 else { return }
             let sub = stepPx / Double(max(prefs.gridSubdivisions, 1))
             let scale = Double(mapping.scale)
@@ -244,7 +227,7 @@ struct PSGuideDrag: Equatable {
 
     mutating func move(to p: CGPoint) { viewPos = vertical ? p.x : p.y }
 
-    /// Drops it: adds/moves the guide (snapped to the canvas edges and centre when Snap is on), or
+    /// Drops it: adds/moves the guide (snapped to layers and the canvas edges and centre when Snap is on), or
     /// deletes it when dropped back on the ruler or off the canvas view.
     @MainActor func end(at p: CGPoint, doc: DocumentModel, mapping m: CanvasMapping, viewSize: CGSize) {
         let r = PSViewExtrasOverlay.rulerSize * (PSViewOptions.shared.rulers ? 1 : 0)
@@ -253,9 +236,10 @@ struct PSGuideDrag: Equatable {
         let cp = m.toCanvas(vertical ? CGPoint(x: v, y: m.center.y) : CGPoint(x: m.center.x, y: v))
         var pos = Double(vertical ? cp.x : cp.y).rounded()
         if PSSnap.active {
-            let c = PSSnap.candidates(doc)
-            pos = PSSnapMath.snap(pos, to: (vertical ? c.xs : c.ys).enumerated().filter { index == nil || $0.offset < 3 }.map(\.element),
-                                  threshold: PSSnap.threshold(doc))
+            let c = PSSnap.candidates(doc, guides: index == nil)
+            let layers = PSViewOptions.shared.snapToLayers ? PSSnap.boxes(doc) : []
+            let edges = layers.flatMap { b in vertical ? [b.minX, b.midX, b.maxX] : [b.minY, b.midY, b.maxY] }.map(Double.init)
+            pos = PSSnapMath.snap(pos, to: (vertical ? c.xs : c.ys) + edges, threshold: PSSnap.threshold(doc))
         }
         if let i = index {
             if outside { doc.change(label: "Delete Guide") { d in if i < d.guides.count { d.guides.remove(at: i) } } }

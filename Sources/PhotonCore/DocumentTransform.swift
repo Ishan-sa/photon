@@ -381,11 +381,11 @@ public enum AlignEdge: String, CaseIterable, Sendable {
 }
 
 public enum LayerArrange {
-    /// Photoshop's Align: each item's edge to the selection's (or, alone, the canvas's) edge.
-    /// Returns a px offset per item.
-    public static func align(_ items: [(id: UUID, bounds: CGRect)], to edge: AlignEdge, canvas: CGRect) -> [UUID: CGPoint] {
+    /// Photoshop's Align: each item's edge to the selection's (or, alone or with `toCanvas`, the
+    /// canvas's) edge. Returns a px offset per item.
+    public static func align(_ items: [(id: UUID, bounds: CGRect)], to edge: AlignEdge, canvas: CGRect, toCanvas: Bool = false) -> [UUID: CGPoint] {
         guard !items.isEmpty else { return [:] }
-        let target = items.count == 1 ? canvas : items.map(\.bounds).reduce(items[0].bounds) { $0.union($1) }
+        let target = items.count == 1 || toCanvas ? canvas : items.map(\.bounds).reduce(items[0].bounds) { $0.union($1) }
         let goal = edge.value(target)
         var out: [UUID: CGPoint] = [:]
         for it in items {
@@ -406,6 +406,26 @@ public enum LayerArrange {
             let d = first + step * CGFloat(i) - edge.value(it.bounds)
             out[it.id] = edge.isHorizontal ? CGPoint(x: d, y: 0) : CGPoint(x: 0, y: d)
         }
+        return out
+    }
+
+    /// Photoshop's Distribute ▸ Horizontally and Vertically: the outermost two stay, the space
+    /// between neighbours comes out the same (they overlap evenly when there isn't room).
+    public static func distributeSpacing(_ items: [(id: UUID, bounds: CGRect)], horizontal: Bool) -> [UUID: CGPoint] {
+        guard items.count >= 3 else { return [:] }
+        func lo(_ r: CGRect) -> CGFloat { horizontal ? r.minX : r.minY }
+        func hi(_ r: CGRect) -> CGFloat { horizontal ? r.maxX : r.maxY }
+        func mid(_ r: CGRect) -> CGFloat { horizontal ? r.midX : r.midY }
+        let sorted = items.sorted { mid($0.bounds) < mid($1.bounds) }
+        let room = hi(sorted.last!.bounds) - lo(sorted.first!.bounds)
+        let gap = (room - sorted.reduce(0) { $0 + hi($1.bounds) - lo($1.bounds) }) / CGFloat(sorted.count - 1)
+        var out: [UUID: CGPoint] = [:], at = lo(sorted.first!.bounds)
+        for it in sorted {
+            let d = at - lo(it.bounds)
+            out[it.id] = horizontal ? CGPoint(x: d, y: 0) : CGPoint(x: 0, y: d)
+            at += hi(it.bounds) - lo(it.bounds) + gap
+        }
+        out[sorted.last!.id] = .zero                      // it stays: no rounding left over
         return out
     }
 }

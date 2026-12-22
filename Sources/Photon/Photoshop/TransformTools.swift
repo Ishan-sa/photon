@@ -7,7 +7,10 @@ import SwiftUI
 // The session model is in Transform/FreeTransformSession.swift.
 
 /// The Move tool's own settings (the options bar shows them).
-@MainActor enum MoveToolSettings {
+@MainActor @Observable final class MoveToolSettings {
+    static let shared = MoveToolSettings()
+    /// Align To: the canvas instead of the selected layers' own box.
+    var alignToCanvas = false
     /// Photoshop's "Show Transform Controls": the selected layers' box with handles; dragging a
     /// handle starts Free Transform.
     static var showTransformControls: Bool {
@@ -28,6 +31,10 @@ final class MoveToolHandler: CanvasToolHandler {
     private var startArtboards: [UUID: CGRect] = [:]
     /// The moved layers' box at mouse-down, for View ▸ Snap (shortcuts agent).
     private var snapBox: CGRect?
+    /// The layers that stay where they are, for Smart Guides and Snap To ▸ Layers.
+    private var others: [CGRect] = []
+    /// ⌥-drag: how far the copy is from the original shows.
+    private var copying = false
     /// The drag went to a transform handle: Free Transform handles it.
     private var forwarding = false
     /// The drag moves selected pixels (Pixels/SelectedPixels.swift).
@@ -63,7 +70,8 @@ final class MoveToolHandler: CanvasToolHandler {
                 doc.activeLayerID = hit
             }
         }
-        if e.modifiers.contains(.option) { doc.duplicateSelected() }   // ⌥-drag copies, then moves the copies
+        copying = e.modifiers.contains(.option)
+        if copying { doc.duplicateSelected() }   // ⌥-drag copies, then moves the copies
         startPoint = e.point
         let ids = doc.document.movableLayers(for: doc.selectedLayerIDs)
         startTransforms = Dictionary(uniqueKeysWithValues: ids.compactMap { id in
@@ -73,10 +81,8 @@ final class MoveToolHandler: CanvasToolHandler {
             doc.document.layer(id)?.artboardRect.map { (id, $0) }
         })
         if !startTransforms.isEmpty || !startArtboards.isEmpty { doc.beginGesture(label: "Move") }
-        snapBox = doc.transformBoxForSelection().map { b in
-            let xs = b.corners.map(\.x), ys = b.corners.map(\.y)
-            return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
-        }
+        snapBox = doc.movingBox
+        others = doc.document.smartGuideBoxes(moving: doc.movingLayers)
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
@@ -84,7 +90,9 @@ final class MoveToolHandler: CanvasToolHandler {
         if movingPixels { SelectedPixels.shared.drag(to: e.point, shift: e.modifiers.contains(.shift), doc: doc); return }
         guard !startTransforms.isEmpty || !startArtboards.isEmpty else { return }
         var d = CGPoint(x: e.point.x - startPoint.x, y: e.point.y - startPoint.y)
-        if e.modifiers.contains(.shift) { d = constrainTo45(d) } else { d = PSSnap.delta(d, box: snapBox, doc: doc) }
+        let shift = e.modifiers.contains(.shift)
+        if shift { d = constrainTo45(d) }
+        d = PSSnap.delta(d, box: snapBox, doc: doc, boxes: others, shift: shift)
         let starts = startTransforms, boards = startArtboards
         if !boards.isEmpty { d = CGPoint(x: d.x.rounded(), y: d.y.rounded()) }        // artboards stay on whole pixels
         doc.live { doc in
@@ -94,6 +102,9 @@ final class MoveToolHandler: CanvasToolHandler {
             }
             for (id, r) in boards { doc.update(id) { $0.artboard?.rect = r.offsetBy(dx: d.x, dy: d.y) } }
         }
+        let now = snapBox?.offsetBy(dx: d.x, dy: d.y)
+        PSSnap.show(now, doc: doc, boxes: others,
+                    extra: copying ? snapBox.map { SmartGuides.distances(from: $0, to: $0.offsetBy(dx: d.x, dy: d.y), insides: false) } ?? [] : [])
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
@@ -121,6 +132,12 @@ final class MoveToolHandler: CanvasToolHandler {
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
         guard MoveToolSettings.showTransformControls, let q = controlsQuad(doc) else { return nil }
         return AnyView(quadOverlay(q, mapping))
+    }
+
+    /// ⌘ held over a layer: how far the selected layers are from it, or from the canvas's edges.
+    func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) {
+        guard let e, e.modifiers.contains(.command) else { PSSnap.hide(doc); return }
+        PSSnap.showDistances(from: doc.movingBox, at: e.point, moving: doc.movingLayers, doc: doc)
     }
 
     var cursor: NSCursor { PSCursors.cursor(.move) }
@@ -164,6 +181,8 @@ func arrowDelta(_ event: NSEvent) -> (Double, Double)? {
 
 final class TransformToolHandler: CanvasToolHandler {
     static let shared = TransformToolHandler()
+    /// The layers that stay where they are, for Smart Guides and Snap To ▸ Layers.
+    private var others: [CGRect] = []
 
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard var s = doc.transformState.session else { return }
@@ -199,6 +218,7 @@ final class TransformToolHandler: CanvasToolHandler {
         } else if s.mode == .free || s.mode == .rotate {
             s.drag = .rotate(from: e.point, box: s.box, pivot: ref)
         }
+        others = doc.document.smartGuideBoxes(moving: doc.movingLayers.union(s.layerIDs))
         doc.transformState.session = s
     }
 
@@ -214,14 +234,19 @@ final class TransformToolHandler: CanvasToolHandler {
         case .move(let from, let box):
             var d = CGPoint(x: e.point.x - from.x, y: e.point.y - from.y)
             if shift { d = constrainTo45(d) }
+            let r = s.isDistorted ? CGRect.around(s.local.map(box.point)) : box.outerRect
+            d = PSSnap.delta(d, box: r, doc: doc, boxes: others, shift: shift)
             s.box = box.moved(by: d)
+            PSSnap.show(r.offsetBy(dx: d.x, dy: d.y), doc: doc, boxes: others)
         case .scale(let h, let from, let box):
             // Photoshop 2019+: proportional by default, ⇧ frees it; ⌥ about the reference point.
             // The pointer moves the handle by as much as it moved (the quad's handle may sit off the box).
             let at = box.position(of: h)
-            let p = CGPoint(x: at.x + e.point.x - from.x, y: at.y + e.point.y - from.y)
-            s.box = box.resized(h, to: p, proportional: !shift,
-                                about: option ? s.reference : nil)
+            var p = CGPoint(x: at.x + e.point.x - from.x, y: at.y + e.point.y - from.y)
+            let about = option ? s.reference : nil
+            if !s.isDistorted { p = PSSnap.handle(h, p, box: box, proportional: !shift, about: about, doc: doc, boxes: others) }
+            s.box = box.resized(h, to: p, proportional: !shift, about: about)
+            if !s.isDistorted, box.rotation == 0 { PSSnap.show(s.box.outerRect, doc: doc, boxes: others, spacing: false) } else { PSSnap.hide(doc) }
         case .rotate(let from, let box, let pivot):
             s.box = box.rotated(from: from, to: e.point, pivot: pivot, snap: shift)
         case .distort(let h, let from, let local):
@@ -487,12 +512,17 @@ extension DocumentModel {
 
     /// Align edges of the selected layers (one layer: to the canvas).
     func align(_ edge: AlignEdge) {
-        move(LayerArrange.align(arrangeItems, to: edge, canvas: document.canvasRect), label: "Align")
+        move(LayerArrange.align(arrangeItems, to: edge, canvas: document.canvasRect, toCanvas: MoveToolSettings.shared.alignToCanvas), label: "Align")
     }
 
     /// Distribute 3 or more layers.
     func distribute(_ edge: AlignEdge) {
         move(LayerArrange.distribute(arrangeItems, by: edge), label: "Distribute")
+    }
+
+    /// Distribute ▸ Horizontally and Vertically: the same space between neighbours.
+    func distributeSpacing(horizontal: Bool) {
+        move(LayerArrange.distributeSpacing(arrangeItems, horizontal: horizontal), label: "Distribute")
     }
 
     var canAlign: Bool { !arrangeItems.isEmpty }
@@ -558,6 +588,7 @@ struct MoveOptionsView: View {
 
 struct AlignButtons: View {
     @Bindable var doc: DocumentModel
+    @Bindable var settings = MoveToolSettings.shared
 
     var body: some View {
         HStack(spacing: 2) {
@@ -572,6 +603,17 @@ struct AlignButtons: View {
                     .help("Distribute \(edge.title)")
                     .disabled(!doc.canDistribute)
             }
+            Divider().frame(height: 16).padding(.horizontal, 4)
+            Button { doc.distributeSpacing(horizontal: true) } label: { Image(systemName: "distribute.horizontal") }
+                .help("Distribute Horizontally: the same space between them").disabled(!doc.canDistribute)
+            Button { doc.distributeSpacing(horizontal: false) } label: { Image(systemName: "distribute.vertical") }
+                .help("Distribute Vertically: the same space between them").disabled(!doc.canDistribute)
+            Picker("Align To:", selection: $settings.alignToCanvas) {
+                Text("Selection").tag(false)
+                Text("Canvas").tag(true)
+            }
+            .fixedSize().padding(.leading, 6)
+            .help("What Align lines the layers up with. One layer on its own always goes by the canvas.")
         }
         .buttonStyle(.borderless)
     }
@@ -892,5 +934,13 @@ extension PSHarness {
         let model = DocumentModel(document: PhotonDocument(canvas: canvas, layers: [bg, a, b]), package: pkg, fileURL: nil)
         model.activeLayerID = b.id
         session.add(model)
+    }
+}
+
+extension CGRect {
+    /// The upright rectangle round `points`.
+    static func around(_ points: [CGPoint]) -> CGRect {
+        guard let x0 = points.map(\.x).min(), let x1 = points.map(\.x).max(), let y0 = points.map(\.y).min(), let y1 = points.map(\.y).max() else { return .null }
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
 }

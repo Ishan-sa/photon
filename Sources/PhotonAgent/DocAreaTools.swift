@@ -78,7 +78,19 @@ enum DocAreaTools {
                 "doc": DocTools.doc, "line": prop(["array", "string"], "x1,y1,x2,y2 canvas px; with x3,y3 a second line from x1,y1, and the angle is the one between them.", ["items": ["type": "number"]]),
                 "straighten": prop(["array", "string"], "Straighten Layer: the layer or layers to turn.", ["items": ["type": "string"]]),
              ], required: ["doc", "line"], positionals: ["doc", "line"], aliases: [:], run: measure),
+        Tool(name: "photon_doc_align", command: "doc align",
+             summary: "Layer ▸ Align and Distribute: lines layers up by an edge or their centres (one layer alone: with the canvas), or spaces three or more evenly between the outermost two. A group moves as one. Locked layers and the Background stay put.",
+             properties: [
+                "doc": DocTools.doc, "layers": prop(["array", "string"], "The layers: names, ids or #rows.", ["items": ["type": "string"]]),
+                "align": prop("string", "Line up: \(alignEdges.map(\.0).joined(separator: ", ")).", ["enum": .array(alignEdges.map { .string($0.0) })]),
+                "distribute": prop("string", "Space evenly by: \(alignEdges.map(\.0).joined(separator: ", ")); or horizontally / vertically, the same gap between neighbours.",
+                                   ["enum": .array((alignEdges.map(\.0) + ["horizontally", "vertically"]).map { .string($0) })]),
+                "to": prop("string", "Align To: selection (default, the box round the layers) or canvas.", ["enum": ["selection", "canvas"]]),
+             ], required: ["doc", "layers"], positionals: ["doc", "layers"], aliases: [:], run: align),
     ]
+
+    private static let alignEdges: [(String, AlignEdge)] = [("left", .left), ("horizontal-centers", .horizontalCenter), ("right", .right),
+                                                            ("top", .top), ("vertical-centers", .verticalCenter), ("bottom", .bottom)]
 
     private static func refuse(_ a: Arguments, _ keys: [String], _ action: String) throws {
         if let k = keys.first(where: { a.has($0) }) { throw AgentError.badArgument("“\(k)” doesn't go with \(action).") }
@@ -169,6 +181,48 @@ enum DocAreaTools {
         try DocOperations.save(d)
         o["straightened"] = .array(turned.compactMap { d.doc.layer($0).map { .string($0.name) } })
         return try DocOperations.result(d, o)
+    }
+
+    static func align(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        let how = try a.optString("align"), spread = try a.optString("distribute"), to = try a.optString("to") ?? "selection"
+        guard (how == nil) != (spread == nil) else { throw AgentError.badArgument("Give “align” or “distribute”, one of them.") }
+        guard ["selection", "canvas"].contains(to) else { throw AgentError.badArgument("“to” is selection or canvas.") }
+        if spread != nil { try refuse(a, ["to"], "distribute") }
+        func edge(_ s: String, _ key: String, _ more: String = "") throws -> AlignEdge {
+            guard let e = alignEdges.first(where: { $0.0 == s.lowercased() })?.1 else {
+                throw AgentError.badArgument("“\(key)” is \(alignEdges.map(\.0).joined(separator: ", "))\(more); got “\(s)”.")
+            }
+            return e
+        }
+        var items: [(id: UUID, bounds: CGRect)] = []
+        for ref in try a.strings("layers") {
+            let l = try DocOperations.resolve(d.doc, ref)
+            guard !items.contains(where: { $0.id == l.id }) else { continue }
+            guard !l.isBackground, l.locks.canMove else { throw AgentError.badArgument("“\(l.name)” can't move: it's \(l.isBackground ? "the Background" : "locked").") }
+            guard let b = d.doc.bounds(of: l) else { throw AgentError.badArgument("“\(l.name)” covers the whole canvas: there's nothing to line up.") }
+            items.append((l.id, b))
+        }
+        guard !items.isEmpty else { throw AgentError.badArgument("“layers” is empty.") }
+        let offsets: [UUID: CGPoint]
+        if let how {
+            offsets = LayerArrange.align(items, to: try edge(how, "align"), canvas: d.doc.canvasRect, toCanvas: to == "canvas")
+        } else {
+            let by = (spread ?? "").lowercased()
+            let even = by == "horizontally" || by == "vertically" ? nil : try edge(by, "distribute", ", horizontally or vertically")
+            guard items.count >= 3 else { throw AgentError.badArgument("Distribute needs three layers or more; got \(items.count).") }
+            offsets = even.map { LayerArrange.distribute(items, by: $0) } ?? LayerArrange.distributeSpacing(items, horizontal: by == "horizontally")
+        }
+        for (id, o) in offsets where o != .zero {
+            d.doc.transformLayers(d.doc.movableLayers(for: [id]), by: CGAffineTransform(translationX: o.x, y: o.y))
+        }
+        if offsets.values.contains(where: { $0 != .zero }) { try DocOperations.save(d) }
+        func round2(_ v: CGFloat) -> JSON { .number((Double(v) * 100).rounded() / 100) }
+        let rows: [JSON] = items.map { it in
+            let b = d.doc.layer(it.id).flatMap { d.doc.bounds(of: $0) } ?? it.bounds, o = offsets[it.id] ?? .zero
+            return ["layer": .string(d.doc.layer(it.id)?.name ?? ""), "moved": [round2(o.x), round2(o.y)], "box": [round2(b.minX), round2(b.minY), round2(b.width), round2(b.height)]]
+        }
+        return try DocOperations.result(d, ["layers": .array(rows)])
     }
 
     static func crop(_ a: Arguments) async throws -> ToolOutput {

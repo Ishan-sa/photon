@@ -423,7 +423,7 @@ public enum PSShortcutTable {
           "Shows/hides guides, grid and the selection edges together. Hide Photon moves to ⌃⌘H, as in Photoshop."),
         e("view.grid", "View", "Grid", ["cmd+'"], row: "⌘'", .new),
         e("view.guides", "View", "Guides", ["cmd+;"], row: "⌘;", .new),
-        e("view.snap", "View", "Snap", ["shift+cmd+;"], row: "⇧⌘;", .new, "Move, Marquee and Crop snap to guides and the canvas edges and centre."),
+        e("view.snap", "View", "Snap", ["shift+cmd+;"], row: "⇧⌘;", .new, "Moving, transforming, shapes, Marquee and Crop land on guides, the grid, other layers, slices and the canvas edges and centre: View ▸ Snap To picks which. ⌃ held during a drag turns it off."),
         e("view.lockGuides", "View", "Lock Guides", ["opt+cmd+;"], row: "⌥⌘;", .new),
     ]
 

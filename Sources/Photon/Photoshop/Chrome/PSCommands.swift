@@ -259,6 +259,7 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "layer.backward")
                 PSMenuItem(id: "layer.back")
             }
+            AlignMenus(doc: doc)
             }
             Group {
             PSMenuItem(id: "layer.lock")
@@ -348,6 +349,7 @@ struct PSMenus: Commands {
             Menu("Show") {
                 PSMenuItem(id: "view.guides", title: (v.guides ? "✓ " : "") + "Guides")
                 PSMenuItem(id: "view.grid", title: (v.grid ? "✓ " : "") + "Grid")
+                Button((v.smartGuides ? "✓ " : "") + "Smart Guides") { v.smartGuides.toggle(); if v.smartGuides { v.extras = true } }
                 ArtboardSliceShowMenuItems()                                         // artboards & slices (Artboards/)
                 Button(doc?.maskToolState.showOverlay == true ? "Hide Mask Overlay  (\\)" : "Show Mask Overlay  (\\)") {
                     doc?.maskToolState.showOverlay.toggle()
@@ -356,6 +358,7 @@ struct PSMenus: Commands {
             }
             PSMenuItem(id: "view.rulers", title: (v.rulers ? "✓ " : "") + "Rulers")
             PSMenuItem(id: "view.snap", title: (v.snap ? "✓ " : "") + "Snap")
+            Menu("Snap To") { SnapToMenuItems() }
             PSMenuItem(id: "view.lockGuides", title: (v.lockGuides ? "✓ " : "") + "Lock Guides")
             Button("Clear Guides") { doc?.change(label: "Clear Guides") { $0.guides.removeAll() } }
                 .disabled(doc?.document.guides.isEmpty != false)

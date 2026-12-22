@@ -35,7 +35,7 @@ final class ShapeToolHandler: CanvasToolHandler {
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         let o = ShapeOptions.shared
         tool = session.tool
-        start = e.point; downView = e.viewPoint; spaceFrom = nil
+        start = PSSnap.point(e.point, doc: doc); downView = e.viewPoint; spaceFrom = nil
         pressed = true; started = false; layerID = nil; base = nil; before = nil
         switch o.mode {
         case .path: target = .path
@@ -64,9 +64,16 @@ final class ShapeToolHandler: CanvasToolHandler {
         } else {
             spaceFrom = nil
         }
-        let g = Self.geometry(tool, from: start, to: e.point, shift: e.modifiers.contains(.shift),
-                              option: e.modifiers.contains(.option), options: .shared)
+        // View ▸ Snap (⇧ has its own places) and Smart Guides; not by the shape being drawn
+        let shift = e.modifiers.contains(.shift), option = e.modifiers.contains(.option), own = Set([layerID].compactMap { $0 })
+        let p = shift || session.spaceHand || tool == .polygon ? e.point : PSSnap.point(e.point, doc: doc, moving: own)
+        let g = Self.geometry(tool, from: start, to: p, shift: shift, option: option, options: .shared)
         apply(g, doc: doc, session: session)
+        if tool != .polygon, tool != .line, !shift {
+            let w = abs(p.x - start.x), h = abs(p.y - start.y)
+            PSSnap.show(option ? CGRect(x: start.x - w, y: start.y - h, width: 2 * w, height: 2 * h) : .around([start, p]),
+                        doc: doc, boxes: PSSnap.boxes(doc, moving: Set([layerID].compactMap { $0 })), spacing: false)
+        } else { PSSnap.hide(doc) }
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {

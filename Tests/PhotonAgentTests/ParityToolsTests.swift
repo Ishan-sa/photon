@@ -52,6 +52,30 @@ import Testing
         #expect(await message("photon_doc_measure", ["doc": d, "line": [20, 20, 30]]).contains("3 numbers"))
     }
 
+    // MARK: Align and distribute
+
+    @Test func layersAlignAndDistribute() async throws {
+        let (u, d) = try await document()
+        var p = try read(u)
+        for (n, r) in [("A", CGRect(x: 10, y: 10, width: 20, height: 20)), ("B", CGRect(x: 40, y: 50, width: 40, height: 10)), ("C", CGRect(x: 150, y: 90, width: 20, height: 20))] {
+            p.layers.append(DocLayer(.paint(PaintContent(width: Int(r.width), height: Int(r.height), transform: LayerTransform(x: r.midX, y: r.midY))), name: n))
+        }
+        try DocumentPackage(directory: u).write(p)
+        func box(_ n: String) throws -> CGRect { let q = try read(u); return q.bounds(of: q.allLayers.first { $0.name == n }!)! }
+        let r = try await Sandbox.call("photon_doc_align", ["doc": d, "layers": ["A", "B", "C"], "distribute": "horizontally"])
+        #expect(try box("B").minX == 70 && box("A").minX == 10 && box("C").minX == 150)                   // 40 on both sides
+        #expect(numbers(r["layers"]?.array?[1]["moved"]) == [30, 0] && numbers(r["layers"]?.array?[1]["box"]) == [70, 50, 40, 10])
+        _ = try await Sandbox.call("photon_doc_align", ["doc": d, "layers": ["A", "B"], "align": "top"])
+        #expect(try box("B").minY == 10 && box("C").minY == 90)
+        _ = try await Sandbox.call("photon_doc_align", ["doc": d, "layers": ["A", "B"], "align": "right", "to": "canvas"])
+        #expect(try box("A").maxX == 200 && box("B").maxX == 200)
+        _ = try await Sandbox.call("photon_doc_align", ["doc": d, "layers": "C", "align": "horizontal-centers"])
+        #expect(try box("C").midX == 100)
+        #expect(await message("photon_doc_align", ["doc": d, "layers": ["A", "B"], "distribute": "left"]).contains("three layers"))
+        #expect(await message("photon_doc_align", ["doc": d, "layers": ["A"], "align": "middle"]).contains("vertical-centers"))
+        #expect(await message("photon_doc_align", ["doc": d, "layers": ["A"]]).contains("one of them"))
+    }
+
     // MARK: Selections
 
     @Test func selectionsAreMadeCombinedAndChanged() async throws {

@@ -16,6 +16,7 @@ extension PSHarness {
             await suite.run()
             await suite.perspective()
             await suite.ruler()
+            await suite.smartGuides()
             print("ps-crop-suite: \(suite.passed) passed, \(suite.failed) failed")
         }
         if a.contains("--ps-crop-demo") { await suite.demo() }
@@ -57,11 +58,16 @@ extension PSHarness {
 
     /// Presses at `a`, drags to `b` in steps and lets go; view points.
     private func drag(_ v: DocCanvasNSView, _ a: CGPoint, _ b: CGPoint, _ mods: NSEvent.ModifierFlags = [], clicks: Int = 1, during: (() async -> Void)? = nil) async {
+        var mods = mods
         func e(_ t: NSEvent.EventType, _ p: CGPoint) -> NSEvent? {
             NSEvent.mouseEvent(with: t, location: v.convert(p, to: nil), modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
                                windowNumber: v.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)
         }
+        // ⌃ goes down once the drag is on: before it, it's a right-click
+        let held = mods
+        mods.remove(.control)
         if let x = e(.leftMouseDown, a) { v.mouseDown(with: x) }
+        mods = held
         if a != b {
             for i in 1...12 {
                 let t = CGFloat(i) / 12
@@ -466,6 +472,128 @@ extension PSHarness {
         await shot("ruler-dialog", d, v)
         session.sheet = nil; d.ruler = nil; await settle()
         session.tool = .crop
+    }
+
+    // MARK: Smart Guides and Snap To
+
+    func smartGuides() async {
+        guard let (d, v) = await document() else { check("smart guides: a canvas", false); return }
+        let o = PSViewOptions.shared
+        func px(_ r: CGRect, _ n: String) -> DocLayer {
+            DocLayer(.shape(ShapeGeometry.make(.rectangle(width: r.width, height: r.height, radii: [0, 0, 0, 0]), centre: CGPoint(x: r.midX, y: r.midY), fill: ShapeOptions.shared.fill.fill, stroke: nil)), name: n)
+        }
+        let a = px(CGRect(x: 100, y: 100, width: 200, height: 120), "A"), b = px(CGRect(x: 700, y: 120, width: 160, height: 100), "B")
+        let m = px(CGRect(x: 420, y: 480, width: 100, height: 80), "M")
+        d.document.layers += [a, b, m]
+        session.tool = .move
+        let controls = MoveToolSettings.showTransformControls, auto = session.autoSelect
+        MoveToolSettings.showTransformControls = false; session.autoSelect = false
+        defer { MoveToolSettings.showTransformControls = controls; session.autoSelect = auto; session.tool = .crop }
+        d.activeLayerID = m.id
+        await settle()
+        let was = d.document
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { d.mapping.toView(CGPoint(x: x, y: y)) }
+        func box(_ id: UUID = m.id) -> CGRect { d.document.layer(id).flatMap { d.document.bounds(of: $0) } ?? .null }
+        /// Drags M's middle by (dx, dy) and looks while the button is down.
+        func move(_ dx: CGFloat, _ dy: CGFloat, _ mods: NSEvent.ModifierFlags = [], shot name: String? = nil) async -> SmartGuides? {
+            var g: SmartGuides?
+            await drag(v, at(470, 520), at(470 + dx, 520 + dy), mods) { g = d.smartGuides; if let name { await self.shot(name, d, v) } }
+            return g
+        }
+        func back() async { while d.document != was, d.canUndo { d.undo() }; d.activeLayerID = m.id; await settle() }
+        check("Smart Guides: nothing to start with", d.smartGuides == nil && o.showsSmartGuides)
+
+        var g = await move(-317, 0, shot: "smart-guides-left")
+        check("a drag lands on another layer's left edge", near(box().minX, 100, 0.01), "\(box())")
+        check("… with a line down both", g?.lines.contains { $0.vertical && near($0.position, 100, 0.01) && near($0.from, 100, 0.01) && near($0.to, 560, 0.01) } == true, "\(String(describing: g))")
+        check("… gone when the button is up", d.smartGuides == nil)
+        await back()
+
+        g = await move(27, -360, shot: "smart-guides-spacing")
+        check("evenly between two layers", near(box().minX - 300, 700 - box().maxX, 0.01), "\(box())")
+        check("… with both distances", g?.gaps.filter { !$0.vertical }.map { Int($0.length.rounded()) } == [150, 150], "\(String(describing: g?.gaps))")
+        await back()
+
+        _ = await move(-317, 0, .control)
+        check("⌃ held: no snapping", near(box().minX, 103, 1.2) && !near(box().minX, 100, 0.2), "\(box())")
+        await back()
+        o.snapToLayers = false
+        g = await move(-317, 0)
+        check("Snap To ▸ Layers off: no snapping", !near(box().minX, 100, 0.2), "\(box())")
+        o.snapToLayers = true
+        await back()
+        o.smartGuides = false
+        g = await move(-317, 0)
+        check("Smart Guides off: it still snaps, without lines", g == nil && near(box().minX, 100, 0.01), "\(box())")
+        o.smartGuides = true
+        await back()
+        _ = await move(-317, 4, .shift)
+        check("⇧ keeps it level and it still lands", near(box().minX, 100, 0.01) && near(box().minY, 480, 0.01), "\(box())")
+        await back()
+
+        g = await move(200, 0, .option, shot: "smart-guides-copy")
+        check("⌥-drag: how far the copy is", g?.gaps.contains { !$0.vertical && near($0.length, Double(box(d.activeLayerID ?? m.id).minX) - 520, 0.6) } == true, "\(String(describing: g?.gaps))")
+        await back()
+
+        // ⌘ over a layer, and over the empty canvas
+        func hover(_ p: CGPoint, _ mods: NSEvent.ModifierFlags) { MoveToolHandler.shared.hover(CanvasEvent(point: p, viewPoint: d.mapping.toView(p), modifiers: mods), doc: d, session: session) }
+        d.activeLayerID = a.id
+        hover(CGPoint(x: 780, y: 170), .command)
+        check("⌘ over a layer: the distance to it", d.smartGuides?.gaps.first.map { near($0.length, 400, 0.01) } == true, "\(String(describing: d.smartGuides))")
+        await shot("smart-guides-distance", d, v)
+        hover(CGPoint(x: 600, y: 700), .command)
+        check("… over the canvas: to its edges", d.smartGuides?.gaps.map { Int($0.length) } == [100, 900, 100, 580], "\(String(describing: d.smartGuides?.gaps))")
+        hover(CGPoint(x: 780, y: 170), [])
+        check("… gone without ⌘", d.smartGuides == nil)
+
+        // Free Transform: moving, a side, a corner in proportion
+        d.activeLayerID = m.id
+        func transform(_ from: CGPoint, _ to: CGPoint, _ mods: NSEvent.ModifierFlags = [], _ name: String? = nil) async -> SmartGuides? {
+            var g: SmartGuides?
+            d.beginFreeTransform(); await settle()
+            await drag(v, at(from.x, from.y), at(to.x, to.y), mods) { g = d.smartGuides; if let name { await self.shot(name, d, v) } }
+            d.commitTransform(); await settle()
+            return g
+        }
+        g = await transform(CGPoint(x: 480, y: 530), CGPoint(x: 163, y: 530))
+        check("Free Transform: a move snaps", near(box().minX, 100, 0.05) && g != nil, "\(box())")
+        await back()
+        g = await transform(CGPoint(x: 520, y: 520), CGPoint(x: 697, y: 520), .shift, "smart-guides-side")
+        check("… a side lands on a layer's edge", near(box().maxX, 700, 0.05) && near(box().minX, 420, 0.05) && near(box().height, 80, 0.05) && g != nil, "\(box())")
+        await back()
+        g = await transform(CGPoint(x: 520, y: 480), CGPoint(x: 696, y: 339))
+        check("… a corner too, in proportion", near(box().maxX, 700, 0.05) && near(box().width / box().height, 1.25, 0.001), "\(box())")
+        await back()
+
+        // the marquee and a new shape
+        session.tool = .rectMarquee; await settle()
+        await drag(v, at(97, 300), at(303, 400))
+        let sel = d.selection.flatMap { s in DocumentRenderer.context.createCGImage(MaskRenderer.render(s, base: CIImage(color: .white).cropped(to: d.document.canvasRect), subject: nil), from: CGRect(x: 90, y: 440, width: 220, height: 1)) }
+        check("the marquee lands on layer edges", sel.map { Self.white($0) } == [10, 210], "\(String(describing: sel.map { Self.white($0) }))")
+        d.setSelection(nil); await settle()
+        session.tool = .rectangle; ShapeOptions.shared.mode = .shape; await settle()
+        await drag(v, at(97, 300), at(303, 400)) { g = d.smartGuides }
+        check("… and so does a new rectangle", d.activeLayer.flatMap { d.document.bounds(of: $0) }.map { near($0.minX, 100, 1.1) && near($0.maxX, 300, 1.1) } == true && g?.lines.isEmpty == false, "\(String(describing: d.activeLayer.flatMap { d.document.bounds(of: $0) }))")
+        await back()
+
+        // Distribute ▸ Horizontally, Align To: Canvas
+        session.tool = .move
+        d.selectedLayerIDs = [a.id, m.id, b.id]
+        d.distributeSpacing(horizontal: true); await settle()
+        check("Distribute Horizontally evens the gaps", near(box(m.id).minX - 300, 700 - box(m.id).maxX, 0.01) && d.undoLabel == "Distribute", "\(box())")
+        MoveToolSettings.shared.alignToCanvas = true
+        d.align(.left); await settle()
+        check("Align To Canvas", [a.id, m.id, b.id].allSatisfy { near(box($0).minX, 0, 0.01) })
+        MoveToolSettings.shared.alignToCanvas = false
+        await shot("align-options", d, v)
+        await back()
+    }
+
+    /// The first and last-plus-one white pixels of a one-line picture.
+    private static func white(_ img: CGImage) -> [Int] {
+        let rep = NSBitmapImageRep(cgImage: img)
+        let on = (0..<img.width).filter { (rep.colorAt(x: $0, y: 0)?.redComponent ?? 0) > 0.5 }
+        return on.first.map { [$0, on.last! + 1] } ?? []
     }
 
     func demo() async {

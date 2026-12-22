@@ -213,7 +213,7 @@ Rows: 201 — works 98, fixed 13, new feature 89, not applicable 1
 | ⌘H | Extras | new feature | Shows/hides guides, grid and the selection edges together. Hide Photon moves to ⌃⌘H, as in Photoshop. |
 | ⌘' | Grid | new feature |  |
 | ⌘; | Guides | new feature |  |
-| ⇧⌘; | Snap | new feature | Move, Marquee and Crop snap to guides and the canvas edges and centre. |
+| ⇧⌘; | Snap | new feature | Moving, transforming, shapes, Marquee and Crop land on guides, the grid, other layers, slices and the canvas edges and centre: View ▸ Snap To picks which. ⌃ held during a drag turns it off. |
 | ⌥⌘; | Lock Guides | new feature |  |
 
 ## Panels and screen

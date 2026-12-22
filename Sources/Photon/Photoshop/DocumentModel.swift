@@ -66,6 +66,8 @@ final class DocumentModel: Identifiable {
     var perspectiveCrop = PSPerspectiveCrop()
     /// The Ruler tool's line (Info/RulerTool.swift).
     var ruler: RulerMeasure?
+    /// Smart Guides showing now (Shortcuts/SmartGuidesOverlay.swift).
+    var smartGuides: SmartGuides?
     var maskToolState = MaskToolState()
     /// Where the brush is. On its own, so moving the pointer only redraws the brush's outline.
     @ObservationIgnored let brushSpot = BrushSpot()

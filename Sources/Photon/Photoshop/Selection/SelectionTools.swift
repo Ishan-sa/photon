@@ -208,6 +208,7 @@ final class MarqueeToolHandler: CanvasToolHandler {
             ? CGRect(x: start.x - abs(dx), y: start.y - abs(dy), width: 2 * abs(dx), height: 2 * abs(dy))
             : CGRect(x: min(start.x, start.x + dx), y: min(start.y, start.y + dy), width: abs(dx), height: abs(dy))
         doc.selectionTool.marquee = r
+        PSSnap.show(r, doc: doc, boxes: PSSnap.boxes(doc), spacing: false)
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {

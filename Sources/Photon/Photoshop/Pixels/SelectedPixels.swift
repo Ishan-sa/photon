@@ -38,6 +38,9 @@ import PhotonCore
         var start: CGPoint
         var base: CGPoint
         var floatLayer: UUID
+        /// The piece's box at mouse-down, and the layers, for snapping and Smart Guides.
+        var box: CGRect
+        var others: [CGRect]
     }
     private var drag: Drag?
     var isDragging: Bool { drag != nil }
@@ -128,7 +131,8 @@ import PhotonCore
         doc.live { d in fid = DocumentPixelMove.place(f.lift, target: f.target, offset: f.offset, in: &d, package: doc.package) }
         guard let fid else { doc.endGesture(); return true }
         float = f
-        drag = Drag(start: p, base: f.offset, floatLayer: fid)
+        drag = Drag(start: p, base: f.offset, floatLayer: fid, box: f.lift.pieceRect.offsetBy(dx: f.offset.x, dy: f.offset.y),
+                    others: doc.document.smartGuideBoxes(moving: [fid, f.target]))
         return true
     }
 
@@ -136,7 +140,9 @@ import PhotonCore
         guard let g = drag, var f = float else { return }
         var d = CGPoint(x: p.x - g.start.x, y: p.y - g.start.y)
         if shift { d = constrainTo45(d) }
+        d = PSSnap.delta(d, box: g.box, doc: doc, boxes: g.others, shift: shift)
         let o = CGPoint(x: (g.base.x + d.x).rounded(), y: (g.base.y + d.y).rounded())     // whole pixels, as Photoshop
+        PSSnap.show(g.box.offsetBy(dx: o.x - g.base.x, dy: o.y - g.base.y), doc: doc, boxes: g.others)
         guard o != f.offset else { return }
         f.offset = o
         float = f

@@ -58,6 +58,8 @@ import SwiftUI
             case .gray: "Gray"
             }
         }
+        /// Black writing reads better on it than white.
+        var isLight: Bool { self == .cyan || self == .yellow || self == .green }
         var color: Color {
             switch self {
             case .cyan: Color(red: 0, green: 1, blue: 1)
@@ -77,6 +79,7 @@ import SwiftUI
     var rulerUnits: Unit = .pixels { didSet { save("rulerUnits", rulerUnits.rawValue) } }
     var historyStates = 50 { didSet { save("historyStates", historyStates) } }
     var guideColor: GuideColor = .cyan { didSet { save("guideColor", guideColor.rawValue) } }
+    var smartGuideColor: GuideColor = .magenta { didSet { save("smartGuideColor", smartGuideColor.rawValue) } }
     var gridColor: GuideColor = .gray { didSet { save("gridColor", gridColor.rawValue) } }
     /// Gridline every … (in the ruler units; pixels when the units are percent).
     var gridSpacing: Double = 100 { didSet { save("gridSpacing", gridSpacing) } }
@@ -94,6 +97,7 @@ import SwiftUI
         if let s = defaults.string(forKey: "ps.pref.rulerUnits").flatMap(Unit.init(rawValue:)) { rulerUnits = s }
         if defaults.object(forKey: "ps.pref.historyStates") != nil { historyStates = min(1000, max(1, defaults.integer(forKey: "ps.pref.historyStates"))) }
         if let s = defaults.string(forKey: "ps.pref.guideColor").flatMap(GuideColor.init(rawValue:)) { guideColor = s }
+        if let s = defaults.string(forKey: "ps.pref.smartGuideColor").flatMap(GuideColor.init(rawValue:)) { smartGuideColor = s }
         if let s = defaults.string(forKey: "ps.pref.gridColor").flatMap(GuideColor.init(rawValue:)) { gridColor = s }
         if defaults.object(forKey: "ps.pref.gridSpacing") != nil { gridSpacing = max(1, defaults.double(forKey: "ps.pref.gridSpacing")) }
         if defaults.object(forKey: "ps.pref.gridSubdivisions") != nil { gridSubdivisions = min(32, max(1, defaults.integer(forKey: "ps.pref.gridSubdivisions"))) }
@@ -163,6 +167,7 @@ struct PSPreferencesView: View {
             }
             Section("Guides, Grid") {
                 Picker("Guides", selection: $prefs.guideColor) { ForEach(PSPreferences.GuideColor.allCases) { Text($0.label).tag($0) } }
+                Picker("Smart Guides", selection: $prefs.smartGuideColor) { ForEach(PSPreferences.GuideColor.allCases) { Text($0.label).tag($0) } }
                 Picker("Grid", selection: $prefs.gridColor) { ForEach(PSPreferences.GuideColor.allCases) { Text($0.label).tag($0) } }
                 LabeledContent("Gridline Every") {
                     HStack {

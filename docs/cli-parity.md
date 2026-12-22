@@ -131,6 +131,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `tool:rectMarquee` · `tool:ellipseMarquee` · `tool:singleRowMarquee` · `tool:singleColumnMarquee` · `tool:lasso` · `tool:polygonLasso` · `tool:objectSelection` · `tool:quickSelection` · `tool:magicWand` | `photon_doc_selection` | |
 | `tool:slice` · `tool:sliceSelect` | `photon_doc_slice` | |
 | `tool:eyedropper` · `tool:colorSampler` · Eyedropper Color | `photon_doc_sample_color` | |
+| Top Edges · Vertical Centers · Bottom Edges · Left Edges · Horizontal Centers · Right Edges · Horizontally · Vertically | `photon_doc_align` | Layer ▸ Align and Distribute; `to` is Align To |
 | `tool:ruler` | `photon_doc_measure` | `straighten` is Straighten Layer |
 | `tool:spotHealing` · `tool:healing` · `tool:remove` · `tool:cloneStamp` · `tool:redEye` | `photon_doc_retouch` | |
 | `tool:patch` | `photon_doc_patch` | |
@@ -158,7 +159,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `tool:magneticLasso` | — | Follows a hand-drawn line; `quick:`, `object:` and `polygon:` select the same things |
 | `filter.vanishingPoint` | — | Not in the app either: the item is there for Photoshop's menu, off |
 | `crop.reset` · Clear · Cycle Overlay · Cycle Orientation | — | Drops a crop box being drawn, empties its fields; the lines over the box |
-| `edit.preferences` · `edit.keyboardShortcuts` · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · `view.lockGuides` · Reset View Rotation · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
+| `edit.preferences` · `edit.keyboardShortcuts` · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · Smart Guides · Guides · Grid · Layers · Document Bounds · `view.lockGuides` · Reset View Rotation · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
 | `view.proofColors` · `view.gamutWarning` | — | Compose's proof is on screen only; for a photo, `render_preview` and `histogram` take `proof` |
 | `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Character Panel · Paragraph Panel · `paint.previousPreset` · `paint.nextPreset` · Add to Swatches · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
 | Show My Skies in Finder | — | `photon_skies` lists them |
