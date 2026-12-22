@@ -189,10 +189,14 @@ How it chooses and what it sends:
 | Group | Layers |
 | --- | --- |
 | Tone | Brightness/Contrast, Levels, Curves, Exposure |
-| Colour | Vibrance, Hue/Saturation (with colour ranges and Colorize), Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color |
+| Colour | Vibrance, Hue/Saturation (with colour ranges and Colorize), Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Color Lookup (in Compose: `.cube` and `.3dl` files, kept in the document) |
 | Special | Invert, Posterize, Threshold, Gradient Map |
 | Local develop | Light & Color: the Basic sliders as a layer |
 | Fill | Solid Color |
+
+Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter, so it can be changed later), Replace Color, Match Color and Equalize.
+
+**Edit ▸ Sky Replacement…** in Compose finds the sky, also between branches and wires and through a room's windows, and puts in one of 13 skies drawn by Photon or your own: the gear in the sky picker adds a folder of photos. New Layers gives an editable group. A white wall close to the colour of a blown-out sky, seen through leaves, can be mistaken for it; the Sky Brush in the dialog takes it out again.
 
 Mask sources:
 - brush strokes
@@ -474,6 +478,13 @@ Put `-` in front of a spec to subtract it.
 | `photon_doc_mode` / `photon_doc_convert_profile` / `photon_doc_assign_profile` / `photon_doc_sample_color` | `doc mode`, `doc convert-profile`, `doc assign-profile`, `doc sample-color <doc> x,y` | Bit depth and profiles; the colour at a point |
 | `photon_doc_export_psd` / `photon_doc_import_psd` / `photon_doc_action` | `doc export-psd`, `doc import-psd`, `doc action` | Layered Photoshop files; Actions and batches |
 | `photon_doc_canvas` | `doc canvas-size <doc> --width --height [--anchor]`, `doc image-size <doc> --width \| --height \| --percent`, `doc rotate <doc> cw\|ccw\|180\|flip-h\|flip-v` | Canvas Size, Image Size and Image Rotation |
+| `photon_doc_color_lookup` | `doc color-lookup <doc> <file.cube\|.3dl> [--layer l] [--data-order rgb\|bgr] [--table-order rgb\|bgr] [--dither false]` | A Color Lookup layer from a LUT file (copied into the document), or changes one |
+| `photon_doc_shadows_highlights` | `doc shadows-highlights <doc> <layer> [--shadows 35 --shadow-tone 50 --shadow-radius 30] [--highlights …] [--color 20] [--midtone 0] [--black-clip --white-clip]` | Shadows/Highlights as a smart filter; again on the same layer changes it |
+| `photon_doc_replace_color` | `doc replace-color <doc> <layer> --color #hex \| --at x,y [--fuzziness 40] [--hue --saturation --lightness] [--rasterize]` | Replace Color on a pixel layer |
+| `photon_doc_match_color` | `doc match-color <doc> <layer> [source] [--source-layer l] [--luminance 100 --intensity 100 --fade 0] [--neutralize] [--save-statistics f \| --load-statistics f]` | Match Color with another document, a photo, or a layer of either (`self` for this document) |
+| `photon_doc_equalize` | `doc equalize <doc> <layer> [--selection <path> [--whole]]` | Equalize |
+| `photon_skies` | `skies [--import <files or folder>] [--folder name] [--remove <sky>]` | Lists the skies, adds your own (the originals are only read), or moves one of them to the Trash |
+| `photon_doc_sky_replace` | `doc sky-replace <doc> <sky \| image file> [--shift-edge --fade-edge] [--brightness --temperature --scale --flip --move dx,dy] [--lighting-mode multiply\|screen --foreground-lighting --edge-lighting --color] [--output new-layers\|duplicate-layer] [--brush add:x,y,…@size] [--mask-out f.png]` | Sky Replacement |
 | `photon_doc_render` | `doc render <doc> [--size 1024] [--out file]` | An image of the composite, to look at |
 | `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q] [--size n] [--max-kb n] [--color-profile displayP3] [--existing replace]` | The flattened document, as Export As does. A file already there is kept and the new one numbered |
 

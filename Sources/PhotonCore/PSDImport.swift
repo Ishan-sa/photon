@@ -237,6 +237,17 @@ public enum PSDImport {
 
         mutating func layerWithoutEffects(_ rec: PSDLayerRecord, bottom: Bool) throws -> DocLayer? {
             let name = rec.displayName
+            if let d = rec.block(PSDColorLookup.key) {                          // Color Lookup (ColorLookup.swift)
+                switch PSDColorLookup.read(d, into: package) {
+                case .lookup(let p):
+                    var l = DocLayer(.adjustment(.colorLookup(p)), name: name)
+                    try common(rec, &l, content: nil)
+                    return l
+                case .unreadable(let why):
+                    skipped.append("\(name) (\(why))")
+                    return nil
+                }
+            }
             if let a = PSDAdjustments.adjustment(rec) {
                 if PSDAdjustments.hasCustomHueRanges(rec) { customRanges.append(name) }
                 let space = canvas.colorSpace

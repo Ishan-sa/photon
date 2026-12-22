@@ -373,8 +373,11 @@ public enum Operations {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         var e = try ref.settings()
         let kindName = try a.string("kind")
+        if let k = Adjustment.Kind(rawValue: kindName), Adjustment.Kind.documentOnly.contains(k) {
+            throw AgentError.badArgument("\(k.label) layers go in Compose documents (doc color-lookup), not on a photo.")
+        }
         guard let kind = Adjustment.Kind(rawValue: kindName), kind != .retouch else {
-            throw AgentError.badArgument("Unknown layer kind “\(kindName)”. Use one of \(Adjustment.Kind.allCases.filter { $0 != .retouch }.map(\.rawValue).joined(separator: ", ")).")
+            throw AgentError.badArgument("Unknown layer kind “\(kindName)”. Use one of \(Adjustment.Kind.allCases.filter { $0 != .retouch && !Adjustment.Kind.documentOnly.contains($0) }.map(\.rawValue).joined(separator: ", ")).")
         }
         let count = e.layers.filter { $0.adjustment.kind == kind }.count
         var layer = Layer(try adjustment(kind.defaultAdjustment, params: a.raw["params"]),

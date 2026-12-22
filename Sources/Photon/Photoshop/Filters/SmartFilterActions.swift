@@ -56,14 +56,17 @@ extension DocumentModel {
     /// A filter on top of `layerID`'s stack (one History step named after the filter).
     func addSmartFilter(_ f: SmartFilter, to layerID: UUID? = nil) {
         guard let id = layerID ?? activeLayerID, let l = document.layer(id), l.canHaveSmartFilters else { NSSound.beep(); return }
-        change(label: f.kind.label) { Self.append(f, to: id, in: &$0) }
+        let sel = selection
+        change(label: f.kind.label) { Self.append(f, to: id, in: &$0, selection: sel) }
         SmartFilterUI.shared.last = f
     }
 
-    static func append(_ f: SmartFilter, to id: UUID, in d: inout PhotonDocument) {
+    /// The first filter brings Photoshop's white filter mask, or with a selection one that shows
+    /// the filter inside it.
+    static func append(_ f: SmartFilter, to id: UUID, in d: inout PhotonDocument, selection: Mask? = nil) {
         d.update(id) { l in
             l.filters.append(f)
-            if l.filterMask == nil { l.filterMask = LayerMask(Mask(base: 1)) }   // Photoshop's white filter mask
+            if l.filterMask == nil { l.filterMask = selection.map { LayerMask($0, linked: false) } ?? LayerMask(Mask(base: 1)) }
         }
     }
 

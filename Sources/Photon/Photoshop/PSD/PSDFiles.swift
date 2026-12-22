@@ -113,8 +113,10 @@ extension DocumentSession {
     /// What Photoshop gets differently, in a sentence or two.
     static func describe(_ r: PSDExport.Report) -> String {
         var parts: [String] = []
-        if !r.rasterized.isEmpty {
-            parts.append("Photoshop has no \(r.rasterized.count == 1 ? "layer like" : "layers like") \(r.rasterized.map { "“\($0)”" }.joined(separator: ", ")), so \(r.rasterized.count == 1 ? "it was" : "they were") saved as pixels.")
+        // (a Color Lookup layer became pixels too, for another reason: its note says which)
+        let unknown = r.rasterized.filter { name in !r.notes.contains { $0.contains("“\(name)”") } }
+        if !unknown.isEmpty {
+            parts.append("Photoshop has no \(unknown.count == 1 ? "layer like" : "layers like") \(unknown.map { "“\($0)”" }.joined(separator: ", ")), so \(unknown.count == 1 ? "it was" : "they were") saved as pixels.")
         }
         if !r.bakedStyles.isEmpty {
             parts.append("Layer styles on \(r.bakedStyles.map { "“\($0)”" }.joined(separator: ", ")) are part of the pixels.")

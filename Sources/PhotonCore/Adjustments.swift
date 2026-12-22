@@ -411,6 +411,8 @@ extension Adjustment {
             return Presence.localContrast(out, p.light)
         case .retouch(let r):
             return r.apply(to: img)
+        case .colorLookup:
+            return img                  // the LUT is in the document's package: ColorLookupRender draws it
         case .solidColor(let c):
             func lin(_ v: Double) -> CGFloat { CGFloat(pow(max(v, 0), 2.2)) }
             let cs = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
