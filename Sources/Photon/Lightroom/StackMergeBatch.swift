@@ -45,7 +45,7 @@ import SwiftUI
         merge.running += 1
         let activity = ActivityCenter.shared.start("Merging \(jobs.count) stack\(jobs.count == 1 ? "" : "s") to HDR")
         activity.detail = "1 of \(jobs.count)"
-        let flag = activity.flag, touched = Set(jobs.flatMap(\.members))
+        let flag = activity.flag
         Task.detached(priority: .userInitiated) {
             let results = StackMerge.run(jobs, options: options, again: again, cancelled: { flag.isSet }, started: { n, job in
                 Task { @MainActor in activity.detail = "\(n + 1) of \(jobs.count): \(job.name)"; activity.fraction = Double(n) / Double(jobs.count) }
@@ -56,14 +56,17 @@ import SwiftUI
                 merge.running -= 1
                 self.busy.subtract(jobs.map(\.id))
                 ActivityCenter.shared.end(activity)
-                self.ended(results, of: jobs.count, cancelled: flag.isSet, touched: touched, model: model)
+                self.ended(results, of: jobs.count, cancelled: flag.isSet, model: model)
             }
         }
     }
 
-    /// A merged photo joins the photos open, on top of its stack; what's selected stays.
+    /// A merged photo joins the photos open, on top of its stack; what's selected stays. Not in the
+    /// middle of a slider's drag: the photo under it would change, and the drag go on on the merge (and,
+    /// with Auto Sync on, on everything selected with it).
     private func show(_ r: StackMerge.Result, model: LibraryModel) {
         guard let out = r.output else { return }
+        if model.isChanging { model.afterGesture.append { [weak self, weak model] in if let model { self?.show(r, model: model) } }; return }
         PhotoMergeController.shared.lastOutput = out
         guard model.join([(PhotoItem(master: out), r.job.sources[0])], select: false) else { return }
         let below = model.items.compactMap { item -> (PhotoItem, LibraryMetadata)? in
@@ -73,25 +76,19 @@ import SwiftUI
             return (item, m)
         }
         if let f = model.catalog.set(below) { model.alert = f }
-        // where a photo of the stack was selected or being looked at, the merge takes its place
+        // where a photo of the stack was selected or being looked at, the merge takes its place. With Auto
+        // Sync on it's selected alone: nobody chose to change the merges together with the photos selected
         let under = Set(r.job.members), id = model.items.first { $0.master == out }?.id ?? out
         if model.visibleItems.contains(where: { $0.id == id }), !model.selection.isDisjoint(with: under) {
-            let now = model.selection.subtracting(under).union([id])
-            if model.currentID.map(under.contains) == true { model.select(id) }
-            model.selection = now
+            let now = model.selection.subtracting(under), isCurrent = model.currentID.map(under.contains) == true
+            if isCurrent { model.select(id) }
+            if !model.autoSync { model.selection = now.union([id]) } else if !isCurrent { model.selection = now }
         }
         model.keepCurrentVisible()
     }
 
-    private func ended(_ results: [StackMerge.Result], of total: Int, cancelled: Bool, touched: Set<URL>, model: LibraryModel) {
+    private func ended(_ results: [StackMerge.Result], of total: Int, cancelled: Bool, model: LibraryModel) {
         last = results
-        let made = Set(results.compactMap(\.output))
-        // the new photos are selected, unless something else was chosen meanwhile
-        let ids = model.visibleItems.map(\.id).filter(made.contains)
-        if let first = ids.first, model.selection.allSatisfy({ touched.contains($0) || made.contains($0) }) {
-            model.select(first)
-            model.selection = Set(ids)
-        }
         let text = (cancelled ? "Cancelled: " : "") + StackMerge.summary(results, of: total)
         if LRSystem.harness { print("stack merge:", text, results.compactMap { r in r.reason.map { "\(r.job.name): \($0)" } }) }
         let missing = results.filter { $0.output == nil }

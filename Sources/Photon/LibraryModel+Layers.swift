@@ -99,7 +99,7 @@ extension LibraryModel {
     func selectSubject(_ op: MaskOp?, layer id: UUID) {
         withSubject("Select Subject") { [weak self] in
             self?.setMask(id) { m in
-                if let op { m.items.append(MaskItem(op, .subject)) } else { m = Mask(base: 0, items: [MaskItem(.add, .subject)]) }
+                if let op { m.paint(op, .subject) } else { m = Mask(base: 0, items: [MaskItem(.add, .subject)]) }
             }
         }
     }
@@ -127,7 +127,7 @@ extension LibraryModel {
         let op: MaskOp = effectivePaintReveals != erase ? .add : .subtract
         updateLayerLive(id) { l in
             var m = l.mask ?? Mask()
-            m.items.append(MaskItem(op, shape))
+            m.paint(op, shape)              // white reveals and black hides, after an Invert too
             l.mask = m
         }
     }
@@ -154,8 +154,7 @@ extension LibraryModel {
         if let layer = selectedLayer {
             let c = AutoWhiteBalance.sampleColor(src, e, at: p)
             setMask(layer.id) { m in
-                if m.items.isEmpty && m.base >= 1 { m.base = 0 }
-                m.items.append(MaskItem(.add, .colorRange(color: c, range: 0.3)))
+                m.addRange(.colorRange(color: c, range: 0.3))
             }
         } else {
             let wb = AutoWhiteBalance.estimate(src, e, at: p)

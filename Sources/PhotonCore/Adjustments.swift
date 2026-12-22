@@ -201,7 +201,8 @@ enum AdjustKernels {
     [[stitchable]] float4 healCombine(coreimage::sample_t src, coreimage::sample_t bt, coreimage::sample_t bs, coreimage::sample_t w) {
         float k = max(w.r, 1e-4);
         float3 c = src.rgb + (bt.rgb - bs.rgb) / k;
-        return float4(max(c, 0.0), src.a);
+        // no darker than black, unless the colour here or there is outside sRGB
+        return float4(max(c, min(min(src.rgb, bt.rgb / k), 0.0)), src.a);
     }
 
     [[stitchable]] float4 weightBy(coreimage::sample_t s, coreimage::sample_t w) {
@@ -325,6 +326,37 @@ public enum LUT {
 // MARK: - Applying an adjustment
 
 extension Adjustment {
+    /// The adjusted photo of a Photos-mode layer: `apply`, on the photo's sRGB numbers where
+    /// Photoshop's maths works on numbers, keeping the colours outside sRGB and, when the adjustment
+    /// leaves white where it is, the light above white for the layers over it.
+    func applied(toPhoto img: CIImage) -> CIImage {
+        switch self {
+        case .develop, .exposure, .retouch, .colorLookup:
+            return apply(to: img)                              // these work on light (Color Lookup is Compose's only)
+        case .solidColor, .threshold, .gradientMap, .blackWhite, .posterize:
+            return WideColour.onNumbers(img, apply)            // the photo's own colours are gone
+        default:
+            return WideColour.keeping(img, headroom: keepsWhite) { WideColour.onNumbers($0, apply) }
+        }
+    }
+
+    /// Whether white comes out white.
+    var keepsWhite: Bool {
+        func white(_ f: (Double) -> Double...) -> Bool { f.allSatisfy { $0(1) > 0.9995 } }
+        switch self {
+        case .brightnessContrast(let p): return white(LUT.brightnessContrast(p))
+        case .levels(let p): return white(LUT.levels(p.rgb), LUT.levels(p.red), LUT.levels(p.green), LUT.levels(p.blue))
+        case .curves(let p): return white(LUT.curve(p.rgb), LUT.curve(p.red), LUT.curve(p.green), LUT.curve(p.blue))
+        case .exposure, .vibrance, .develop, .retouch, .colorLookup: return true
+        case .hueSaturation(let p): return !p.colorize && p.master.lightness == 0
+        case .colorBalance(let p): return p.highlights.allSatisfy { $0 == 0 }
+        case .photoFilter(let p): return p.density == 0
+        case .channelMixer(let p): return (p.monochrome ? [p.red] : [p.red, p.green, p.blue]).allSatisfy { abs($0.reduce(0, +) - 100) < 1e-6 && ($0.last ?? 0) == 0 }
+        case .selectiveColor(let p): return p.cmyk.count < 7 || p.cmyk[6].allSatisfy { $0 == 0 }
+        case .blackWhite, .invert, .posterize, .threshold, .gradientMap, .solidColor: return false
+        }
+    }
+
     /// The adjusted image (before blending), same extent as `img`.
     public func apply(to img: CIImage) -> CIImage {
         let ext = img.extent

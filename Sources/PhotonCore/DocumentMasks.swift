@@ -303,7 +303,7 @@ public enum DocumentMasks {
             }
             let src: CIImage
             if let base {
-                src = base.transformed(by: toCanvas.inverted()).cropped(to: maskRect)
+                src = TurnedPicture.place(base, toCanvas.inverted(), extent: maskRect)
             } else {
                 src = CIImage(color: .black).cropped(to: maskRect)
             }
@@ -312,7 +312,7 @@ public enum DocumentMasks {
             // kernels are opaque everywhere once Core Image moves the transform into them, so
             // the content's outline is its own plain image, used as the blend mask.
             let region = CIImage(color: .white).cropped(to: maskRect).transformed(by: toCanvas)
-            out = m.transformed(by: toCanvas).applyingFilter("CIBlendWithMask", parameters: [
+            out = TurnedPicture.place(m, toCanvas, extent: canvasRect).applyingFilter("CIBlendWithMask", parameters: [
                 kCIInputBackgroundImageKey: CIImage(color: .white),
                 kCIInputMaskImageKey: region.composited(over: CIImage(color: .black)),
             ]).cropped(to: canvasRect)

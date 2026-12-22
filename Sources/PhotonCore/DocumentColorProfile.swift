@@ -5,13 +5,15 @@ import ImageIO
 
 // Edit ▸ Convert to Profile… and Edit ▸ Assign Profile… for Compose documents.
 //
-// The compositor keeps colours absolute (Core Image's linear working space); the document's
-// profile (`DocCanvas.colorSpace`) is the space its numbers are written in. So:
-// - Convert to Profile changes the profile and keeps the look: only the label changes, and colours
-//   outside the new gamut clip wherever the numbers are written (screen, export, PSD, Info).
-//   Image layers (smart objects) keep their own colours, so converting back to a wider profile
-//   brings them back, as Photoshop's smart objects do. Flatten Image to Preserve Appearance
-//   flattens first.
+// Layers hold absolute colours (Core Image's linear working space); the document's profile
+// (`DocCanvas.colorSpace`) is the space its numbers are written in and composited in. So:
+// - Convert to Profile changes the profile and keeps each layer's own colours, except the ones
+//   outside the new gamut, which clip. Compositing works on the document's numbers, so what is
+//   worked out from them changes with the profile, as in Photoshop: blend modes other than Normal,
+//   layers and masks that are partly see-through, soft edges, adjustment layers, filters. A flat
+//   picture keeps its look; Flatten Image to Preserve Appearance flattens first to keep a layered
+//   one's. Image layers (smart objects) keep their own colours, so converting back to a wider
+//   profile brings them back, as Photoshop's smart objects do.
 // - Assign Profile keeps the numbers and changes the look: every colour the document holds is
 //   re-read in the new profile (pixel layers' bitmaps are re-tagged, colours of text, shapes,
 //   fills, paint and layer styles are recomputed, image layers carry the re-reading as a step).
@@ -140,8 +142,9 @@ extension DocColorSpace {
 }
 
 public enum DocumentColorProfile {
-    /// Edit ▸ Convert to Profile: the document's profile becomes `profile`, its look stays (with
-    /// Absolute Colorimetric, its white shifts; see the note at the top of the file). Pixel
+    /// Edit ▸ Convert to Profile: the document's profile becomes `profile` and its layers' colours
+    /// stay (with Absolute Colorimetric, white shifts); blending and adjustments then work on the
+    /// new numbers, so a layered picture's look can change (see the note at the top of the file). Pixel
     /// layers' bitmaps are rewritten in `profile` (clipping to its gamut); `dither` applies to
     /// 8-bit documents (Use Dither). `flatten` (Flatten Image to Preserve Appearance) flattens it
     /// first. Black Point Compensation is accepted for the dialog's sake: it changes nothing here.

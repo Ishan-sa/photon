@@ -141,7 +141,7 @@ public final class Exporter: @unchecked Sendable {
                 result.error = "\(Int(target.width)) × \(Int(target.height)) is too large: \(Int(Self.longestEdge)) px is the longest edge."
                 return Made(result: result)
             }
-            let cs = CGColorSpace(name: options.colorProfile == .sRGB ? CGColorSpace.sRGB : CGColorSpace.displayP3)!
+            let cs = options.colorProfile.space.cgSpace
             let o = options
             let meta = { (size: CGSize) in
                 o.metadata.filtered(ImageWriter.exportMetadata(from: src.properties, size: size, stripLocation: o.stripLocation, resolution: o.resolution),
@@ -189,7 +189,7 @@ public final class Exporter: @unchecked Sendable {
         }
         if let s = options.sharpening { img = s.apply(img, resolution: options.resolution) }
         if let watermark { img = watermark.place(on: img) }
-        let format: CIFormat = options.format == .tiff || options.format == .png ? .RGBA16 : .RGBA8
+        let format: CIFormat = !options.format.isLossy && options.bitDepth != 8 ? .RGBA16 : .RGBA8
         return Self.context.createCGImage(img, from: img.extent, format: format, colorSpace: colorSpace)
     }
 }

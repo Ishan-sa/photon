@@ -77,7 +77,7 @@ enum ExportPresetTools {
     /// The settings with the ones that are off named too, so `set` can turn them on.
     private static func full_(_ o: ExportOptions) throws -> JSON {
         var j = try JSON(encoding: o).object ?? [:]
-        for k in ["maxKB", "sharpening", "watermark", "naming"] where j[k] == nil { j[k] = .null }
+        for k in Mirror(reflecting: o).children.compactMap(\.label) where j[k] == nil { j[k] = .null }
         return .object(j)
     }
 

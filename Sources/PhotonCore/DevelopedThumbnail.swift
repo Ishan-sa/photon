@@ -18,7 +18,7 @@ public enum DevelopedThumbnail {
     /// of the time whatever the size, so this one costs nothing (docs/performance.md has it measured).
     public static let proxy: CGFloat = 960
     /// Part of every cached picture's key: bump it when the pipeline draws the same settings differently.
-    static let renderVersion = 1
+    static let renderVersion = 2
 
     static let context = CIContext(options: [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAh])
     /// Wide enough for a P3 photo's colours; the display converts it, as it does Develop's.

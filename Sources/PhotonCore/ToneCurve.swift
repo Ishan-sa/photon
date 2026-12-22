@@ -53,17 +53,19 @@ public struct ToneCurveParams: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Runs after Basic tone and presence. Works on gamma-2.2 display values, like the Curves layer.
+/// Runs after Basic tone and presence. Works on the picture's sRGB numbers, like the Curves layer.
 public enum ToneCurve {
     /// The tone curve on `img`; the input itself when the curve changes nothing.
     public static func apply(_ img: CIImage, _ p: ToneCurveParams) -> CIImage {
         guard !p.isDefault, !p.isIdentity else { return img }
         let ext = img.extent
         let t = tables(p)
-        return ToneCurveKernels.general("toneCurveLUT").apply(
-            extent: ext,
-            roiCallback: { i, r in i == 0 ? r : t.lut.extent },
-            arguments: [img, t.lut, t.lo, t.loSlope, t.hi, t.hiSlope])?.cropped(to: ext) ?? img
+        return WideColour.keeping(img) { img in
+            ToneCurveKernels.general("toneCurveLUT").apply(
+                extent: ext,
+                roiCallback: { i, r in i == 0 ? r : t.lut.extent },
+                arguments: [img, t.lut, t.lo, t.loSlope, t.hi, t.hiSlope])?.cropped(to: ext) ?? img
+        }
     }
 
     /// True when these points draw the diagonal from black to white.
@@ -167,9 +169,10 @@ enum ToneCurveKernels {
     #include <CoreImage/CoreImage.h>
     using namespace metal;
 
-    // Signed gamma 2.2, so out-of-gamut (negative) channels survive the trip.
-    static float3 encS(float3 c) { return sign(c) * pow(abs(c), float3(1.0 / 2.2)); }
-    static float3 decS(float3 p) { return sign(p) * pow(abs(p), float3(2.2)); }
+    // The sRGB curve, signed: the curve's points are the picture's numbers, as the histogram and
+    // Lightroom's curve have them (on gamma 2.2 a point at 20 moved what is 13).
+    static float3 encS(float3 c) { float3 a = abs(c); return sign(c) * select(1.055 * pow(a, float3(1.0 / 2.4)) - 0.055, a * 12.92, a <= 0.0031308); }
+    static float3 decS(float3 p) { float3 a = abs(p); return sign(p) * select(pow((a + 0.055) / 1.055, float3(2.4)), a / 12.92, a <= 0.04045); }
 
     static float3 lutAt(coreimage::sampler lut, float3 v) {
         float n = lut.size().x;

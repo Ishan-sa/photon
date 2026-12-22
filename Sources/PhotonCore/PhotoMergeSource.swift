@@ -98,9 +98,13 @@ public struct MergeSource: @unchecked Sendable {
             } else {
                 base = CIImage(contentsOf: url, options: [.applyOrientationProperty: true])
             }
-            // 8-bit pictures end at white (YCbCr rounding can overshoot it a little)
-            let clamped = (base ?? CIImage.empty()).applyingFilter("CIColorClamp", parameters: [
-                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0), "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)])
+            // a file's picture ends at white (YCbCr rounding can overshoot it a little): in its own
+            // profile's numbers, where a Display P3 or ProPhoto file's saturated colours are inside
+            let picture = base ?? CIImage.empty()
+            let limits = ["inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0), "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)]
+            let space = picture.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+            let clamped = picture.matchedFromWorkingSpace(to: space)?.applyingFilter("CIColorClamp", parameters: limits).matchedToWorkingSpace(from: space)
+                ?? picture.applyingFilter("CIColorClamp", parameters: limits)
             img = BaseCurve.inverse(clamped)
         }
         return Pipeline.turn(img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY)), turns)

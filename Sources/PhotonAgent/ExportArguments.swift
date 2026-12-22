@@ -16,7 +16,8 @@ enum ExportArguments {
         "short_edge": prop("integer", "Or resize so the shortest side is this many pixels."),
         "width": prop("integer", "Or resize to this width, px."), "height": prop("integer", "Or resize to this height, px. Exports never enlarge."),
         "max_kb": prop("integer", "JPEG and HEIC: keep the file under this size (quality drops first, then pixels). 50 or more."),
-        "color_profile": prop("string", "sRGB (default) or displayP3.", ["enum": .array(ExportOptions.ColorProfile.allCases.map { .string($0.rawValue) })]),
+        "color_profile": prop("string", "sRGB (default), displayP3, adobeRGB or proPhotoRGB.", ["enum": .array(ExportOptions.ColorProfile.allCases.map { .string($0.rawValue) })]),
+        "bit_depth": prop("integer", "PNG and TIFF: 8 or 16 bits per component (photos: 16 by default; documents: 8)."),
         "existing": prop("string", "When a file with that name is already there: rename (default: numbers the new one), replace (never an original or a photo with edits) or skip.", ["enum": ["rename", "replace", "skip"]]),
     ]
 
@@ -101,8 +102,13 @@ enum ExportArguments {
             o.maxKB = kb
         }
         if let c = try a.optString("color_profile") {
-            guard let v = ExportOptions.ColorProfile.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(c) == .orderedSame }) else { throw AgentError.badArgument("“color_profile” is sRGB or displayP3.") }
+            guard let v = ExportOptions.ColorProfile.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(c) == .orderedSame }) else { throw AgentError.badArgument("“color_profile” is sRGB, displayP3, adobeRGB or proPhotoRGB.") }
             o.colorProfile = v
+        }
+        if let b = try a.optInt("bit_depth") {
+            guard b == 8 || b == 16 else { throw AgentError.badArgument("“bit_depth” is 8 or 16.") }
+            guard !o.format.isLossy || b == 8 else { throw AgentError.badArgument("“bit_depth” 16 goes with PNG or TIFF: \(o.format.label) files have 8.") }
+            o.bitDepth = b
         }
     }
 

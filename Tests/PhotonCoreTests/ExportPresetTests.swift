@@ -33,6 +33,39 @@ import Testing
         #expect(later.format == .jpeg && later.quality == 70 && later.metadata == .all)
     }
 
+    /// Every setting there is, each other than it starts as.
+    static func everySetting() -> ExportOptions {
+        var o = ExportOptions()
+        o.format = .tiff; o.quality = 61; o.resize = .dimensions; o.resizeValue = 1234; o.resizeHeight = 987; o.megapixels = 3.5; o.percentage = 42; o.enlarge = true
+        o.resolution = 240; o.sharpening = OutputSharpening(.matte, .low); o.maxKB = 777; o.colorProfile = .proPhotoRGB; o.bitDepth = 8
+        o.metadata = .copyrightAndContact; o.stripLocation = true; o.removePeople = true
+        var w = WatermarkStyle(imagePath: "/w.png"); w.size = 0.3; w.margin = 0.05; w.opacity = 0.4; w.corner = .center
+        o.watermark = w; o.suffix = "-x"; o.naming = FileNameTemplate("{text}-{seq:2}", text: "T", start: 5); o.uppercaseExtension = true; o.existing = .skip
+        return o
+    }
+
+    /// A setting added to ExportOptions later fails this until it's in `everySetting`, and then until
+    /// it's read back (`init(from:)` names each one).
+    @Test func everySettingSurvivesAPreset() throws {
+        let o = Self.everySetting(), start = ExportOptions()
+        for (a, b) in zip(Mirror(reflecting: o).children, Mirror(reflecting: start).children) {
+            #expect("\(a.value)" != "\(b.value)", "ExportOptions.\(a.label ?? "?") is new: give it a value in everySetting(), and read it in init(from:)")
+        }
+        let same = { (x: ExportOptions, how: String) in
+            for (a, b) in zip(Mirror(reflecting: x).children, Mirror(reflecting: o).children) { #expect("\(a.value)" == "\(b.value)", "\(how) lost \(a.label ?? "?")") }
+            #expect(x == o)
+        }
+        let dest = ExportDestination(.folder, path: "/d", subfolder: "s"), dir = TestImages.dir()
+        try ExportPresetStore(folder: dir.appendingPathComponent("a")).save(ExportPreset(name: "All", options: o, destination: dest))
+        let saved = try #require(ExportPresetStore(folder: dir.appendingPathComponent("a")).named("All"))           // a new store: from the file
+        same(saved.options, "saving")
+        let file = dir.appendingPathComponent("all.photonexport"), other = ExportPresetStore(folder: dir.appendingPathComponent("b"))
+        try other.export(saved, to: file)
+        same(try other.add(from: file).options, "exporting and importing")
+        same(try #require(ExportPresetStore(folder: other.folder).named("All")).options, "importing")
+        #expect(other.list()[0].destination == dest)
+    }
+
     // MARK: Names
 
     @Test func templates() {

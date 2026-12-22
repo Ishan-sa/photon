@@ -143,19 +143,17 @@ struct ComposeFuzzTests {
         return nil
     }
 
-    /// The worst difference between two renders of `d`, but for two things a render can't promise:
+    /// The worst difference between two renders of `d`, but for one thing a render can't promise:
     /// - under 1% of the pixels where a small difference is made a big one: after Threshold, Posterize
     ///   or Darker Color, where a quarter of a level below decides the side (measured: 1 to 13
     ///   pixels), and in a Color Range or Luminance mask on a turned layer, which reads slightly other
-    ///   values along steep edges when what is below comes from the cache (1 to 24 pixels);
-    /// - the canvas's outermost pixels: Core Image sometimes reads an enlarged picture that runs past
-    ///   the canvas differently there while other documents render at the same time.
+    ///   values along steep edges when what is below comes from the cache (1 to 24 pixels).
     static func apart(_ a: [Float], _ b: [Float], _ d: PhotonDocument) -> Double {
         let w = d.canvas.width, h = d.canvas.height
         guard a.count == b.count, a.count == w * h * 4 else { return .infinity }
         var off = 0, worst: Float = 0
-        for y in 0..<h where h < 3 || (y > 0 && y < h - 1) {
-            for x in 0..<w where w < 3 || (x > 0 && x < w - 1) {
+        for y in 0..<h {
+            for x in 0..<w {
                 let i = (y * w + x) * 4
                 let m = (0..<4).map { abs(a[i + $0] - b[i + $0]) }.max()!
                 if m * 255 > 1.5 { off += 1 }

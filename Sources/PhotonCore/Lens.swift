@@ -169,8 +169,9 @@ enum LensKernels {
     using namespace metal;
 
     constant float3 LUM = float3(0.2126, 0.7152, 0.0722);
-    static float3 enc(float3 c) { return pow(max(c, 0.0), float3(1.0 / 2.2)); }
-    static float3 dec(float3 p) { return pow(max(p, 0.0), float3(2.2)); }
+    // sign-preserving, so colours outside sRGB (negative channels) survive
+    static float3 enc(float3 c) { return sign(c) * pow(abs(c), float3(1.0 / 2.2)); }
+    static float3 dec(float3 p) { return sign(p) * pow(abs(p), float3(2.2)); }
 
     static float4 catmull(float t) {
         float t2 = t * t, t3 = t2 * t;

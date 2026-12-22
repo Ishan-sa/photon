@@ -62,6 +62,7 @@ enum PhotosAuditHarness {
         await randomEdits()
         await removeThenSwitch()
         await exportScope()
+        await paintAnInvertedMask()
         await syncThumbnailsAndPlaces()       // PhotosAuditHarness+Sync.swift
         print(failures == 0 ? "audit suite: all passed" : "audit suite: \(failures) failed")
     }
@@ -463,5 +464,33 @@ enum PhotosAuditHarness {
         m.updateFilter { $0.flags = [.pick, .none] }
         check(names(m.exportAll) == ["b.jpg", "c.jpg"], "Export's “All” is what the filter shows, not the rejects it hides: \(names(m.exportAll))")
         m.clearFilter()
+    }
+
+    // MARK: Masks
+
+    /// The brush, a gradient and a range on a mask after Invert: white shows, black hides.
+    func paintAnInvertedMask() async {
+        m.open(folder("masks", ["a.jpg"]))
+        await wait("the photo") { self.m.source != nil }
+        guard let src = m.source else { return check(false, "masks: no photo") }
+        func dab(_ x: Double) -> MaskShape { .stroke(BrushStroke(points: [CurvePoint(x, 0.5)], size: 0.1, hardness: 1)) }
+        func shown(_ x: Double) -> Int {
+            guard let id = m.selectedLayerID, let g = Pipeline.layerMask(src, m.edit, layerID: id, maxDimension: nil) else { return -1 }
+            var px: [Float] = [0, 0, 0, 0]
+            HistogramWorker.context.render(g, toBitmap: &px, rowBytes: 16, bounds: CGRect(x: (x * g.extent.width).rounded(), y: (g.extent.height / 2).rounded(), width: 1, height: 1), format: .RGBAf, colorSpace: nil)
+            return Int((px[0] * 100).rounded())
+        }
+        m.selectedLayerID = nil
+        m.beginMaskItem(dab(0.2)); m.endChange()                      // a new local adjustment, painted on the left
+        guard let id = m.selectedLayerID else { return check(false, "masks: painting made no layer") }
+        check(shown(0.2) == 100 && shown(0.8) == 0, "a brushed mask shows where it was painted: \(shown(0.2)), \(shown(0.8))")
+        m.setMask(id) { $0.invert.toggle() }
+        check(shown(0.2) == 0 && shown(0.8) == 100, "Invert turns it over: \(shown(0.2)), \(shown(0.8))")
+        m.beginMaskItem(dab(0.8), erase: true); m.endChange()
+        check(shown(0.8) == 0 && shown(0.5) == 100, "then erasing hides: \(shown(0.8)), \(shown(0.5))")
+        m.beginMaskItem(dab(0.2)); m.endChange()
+        check(shown(0.2) == 100 && shown(0.8) == 0, "and painting shows: \(shown(0.2)), \(shown(0.8))")
+        m.undoLast()
+        check(shown(0.2) == 0 && shown(0.8) == 0, "⌘Z takes the last stroke back: \(shown(0.2)), \(shown(0.8))")
     }
 }

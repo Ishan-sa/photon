@@ -37,8 +37,11 @@ public struct ExportOptions: Codable, Equatable, Sendable {
     }
 
     public enum ColorProfile: String, Codable, CaseIterable, Sendable {
-        case sRGB, displayP3
-        public var label: String { self == .sRGB ? "sRGB" : "Display P3" }
+        case sRGB, displayP3, adobeRGB, proPhotoRGB
+        public var space: DocColorSpace {
+            switch self { case .sRGB: .sRGB; case .displayP3: .displayP3; case .adobeRGB: .adobeRGB; case .proPhotoRGB: .proPhotoRGB }
+        }
+        public var label: String { space.label }
     }
 
     public var format: Format = .jpeg
@@ -61,6 +64,8 @@ public struct ExportOptions: Codable, Equatable, Sendable {
     /// Optional file-size cap in KB (JPEG/HEIC): quality drops, then size, until it fits.
     public var maxKB: Int?
     public var colorProfile: ColorProfile = .sRGB
+    /// PNG and TIFF: 8 or 16 bits per component (nil: 16). JPEG and HEIC have 8.
+    public var bitDepth: Int?
     public var metadata: ExportMetadata = .all
     public var stripLocation = false
     public var removePeople = false
@@ -85,7 +90,7 @@ public struct ExportOptions: Codable, Equatable, Sendable {
         resize = get(.resize, resize); resizeValue = get(.resizeValue, resizeValue); resizeHeight = get(.resizeHeight, resizeHeight)
         megapixels = get(.megapixels, megapixels); percentage = get(.percentage, percentage); enlarge = get(.enlarge, enlarge)
         resolution = get(.resolution, resolution); sharpening = get(.sharpening, sharpening)
-        maxKB = get(.maxKB, maxKB); colorProfile = get(.colorProfile, colorProfile)
+        maxKB = get(.maxKB, maxKB); colorProfile = get(.colorProfile, colorProfile); bitDepth = get(.bitDepth, bitDepth)
         metadata = get(.metadata, metadata); stripLocation = get(.stripLocation, stripLocation); removePeople = get(.removePeople, removePeople)
         watermark = get(.watermark, watermark); suffix = get(.suffix, suffix); naming = get(.naming, naming)
         uppercaseExtension = get(.uppercaseExtension, uppercaseExtension); existing = get(.existing, existing)

@@ -338,7 +338,7 @@ struct ComposeAuditTests {
     @Test(arguments: ["two masked", "innerShadow", "innerGlow", "satin", "masked innerShadow"])
     func enlargedLayersEndAtTheirEdge(_ how: String) throws {
         let zoo = try ComposeZoo(.legacy)
-        for (sx, sy, turn) in [(1.5, 1.5, 0.0), (0.5, 1.5, 90), (2, 1, 0)] {
+        for (sx, sy, turn) in [(1.5, 1.5, 0.0), (0.5, 1.5, 90), (2, 1, 0), (1.5, 1.5, 30), (3, 1, 45)] {
             var l = try zoo.pixels(20, 16)
             l.content.transform = LayerTransform(x: 36, y: 24, scaleX: sx, scaleY: sy, rotation: turn)
             if how.contains("masked") { l.mask = LayerMask(Mask(base: 0.6), linked: false) }

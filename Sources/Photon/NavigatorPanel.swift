@@ -131,7 +131,7 @@ private struct NavigatorPicture: View {
         // the image is described here (the source is the main thread's), drawn off it: a RAW
         // decodes again at this size
         let ci = ImageBox(Pipeline.render(src, model.shownSettings, maxDimension: NavigatorPanel.renderEdge, crop: true))
-        let cg = await Task.detached(priority: .userInitiated) { CGImageBox(Self.context.createCGImage(ci.image, from: ci.image.extent)) }.value
+        let cg = await Task.detached(priority: .userInitiated) { CGImageBox(Self.context.createCGImage(ci.image, from: ci.image.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.displayP3))) }.value
         if Task.isCancelled { return }
         image = cg.image
     }

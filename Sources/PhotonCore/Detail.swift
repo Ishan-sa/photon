@@ -63,11 +63,10 @@ public enum Detail {
         func vec(_ a: [Double], _ k: Double, _ from: Int) -> CIVector {
             CIVector(x: a[from] * k, y: a[from + 1] * k, z: a[from + 2] * k, w: a[from + 3] * k)
         }
-        let args: [Any] = [img,
-                           vec(p.hue, 0.3, 0), vec(p.hue, 0.3, 4),             // ±30°
+        let args: [Any] = [vec(p.hue, 0.3, 0), vec(p.hue, 0.3, 4),             // ±30°
                            vec(p.saturation, 0.01, 0), vec(p.saturation, 0.01, 4),
                            vec(p.luminance, 0.01, 0), vec(p.luminance, 0.01, 4)]
-        return DetailKernels.color("hslMixer").apply(extent: img.extent, arguments: args) ?? img
+        return WideColour.keeping(img, headroom: true) { DetailKernels.color("hslMixer").apply(extent: $0.extent, arguments: [$0] + args) ?? $0 }
     }
 
     /// Noise reduction. `scale` = this image's pixels per full-resolution pixel (proxies are < 1),

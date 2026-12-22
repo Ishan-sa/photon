@@ -62,6 +62,7 @@ enum ExportHarness {
         m.viewLayout = .grid
         await autoStack()
         await mergeAll(d)
+        await whileAutoSyncIsOn()
         await cancelAndFailures(d)
         await export(d)
         print(failures == 0 ? "listing suite: all passed" : "listing suite: \(failures) failed")
@@ -127,6 +128,54 @@ enum ExportHarness {
         batch.report = nil
         await settle(400)
         snap("merged-grid")
+    }
+
+    /// The average red of a picture (0…255).
+    func red(_ cg: CGImage?) -> Double {
+        guard let cg else { return -1 }
+        var px = [UInt8](repeating: 0, count: 4)
+        CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+            .draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Double(px[0])
+    }
+
+    /// The merges' thumbnails show them as Develop does; Auto Sync never reaches a merge, or from one.
+    func whileAutoSyncIsOn() async {
+        let merges = m.items.filter { $0.master.pathExtension == "dng" }
+        check(merges.allSatisfy { !m.settings(for: $0.id).isDefault }, "the merges have their Auto Settings")
+        await wait("the merges' thumbnails") { merges.allSatisfy { self.m.developed[$0.id] != nil } }
+        for i in merges.prefix(2) {
+            let got = red(m.developed[i.id].flatMap { $0.cgImage(forProposedRect: nil, context: nil, hints: nil) }), want = red(DevelopedThumbnail.render(i.master, isRAW: true, m.settings(for: i.id)))
+            check(want > 0 && abs(got - want) < 4, "\(i.master.lastPathComponent)'s thumbnail is the merge developed (\(Int(got)), \(Int(want)))")
+        }
+        // two stacks merged again with Auto Sync on, one of them under a slider's drag
+        let tops = m.visibleItems.prefix(3).map(\.id)
+        let before = Dictionary(uniqueKeysWithValues: m.items.map { ($0.id, m.settings(for: $0.id)) })
+        m.select(tops[0]); m.selection = Set(tops)
+        await wait("the photo") { self.m.source?.url == self.m.current?.master }
+        m.autoSync = true
+        let jobs = StackMergeBatch.stacks(selectedIn: m), merge = PhotoMergeController.shared
+        m.beginChange()
+        var e = m.edit; e.light.shadows = 11; m.edit = e
+        StackMergeBatch.shared.start(Array(jobs.prefix(2)), model: m, options: HDRMergeOptions(), again: true)
+        await wait("the merges") { merge.running == 0 }
+        await settle()
+        check(m.currentID == tops[0] && m.isChanging, "the photo under a slider's drag stays while its stack is merged")
+        e = m.edit; e.light.shadows = 12; m.edit = e
+        m.endChange()
+        await settle()
+        let new = m.items.filter { before[$0.id] == nil }
+        check(new.count == 2 && new.allSatisfy { m.metadata($0.id).stack?.top == true }, "the new merges are in when it's let go (\(new.count))")
+        check(tops.allSatisfy { m.settings(for: $0).light.shadows == 12 }, "the drag went to the three photos selected")
+        let made = new.map { ($0, Sidecar.peek(for: $0.id) ?? EditSettings()) }
+        check(made.allSatisfy { m.settings(for: $0.0.id) == $0.1 && $0.1.light.shadows != 12 }, "and not to the merges")
+        check(before.allSatisfy { id, s in tops.contains(id) || m.settings(for: id) == s }, "no other photo got settings, a merge's or the drag's")
+        check(!m.autoSyncActive, "the merges aren't selected for Auto Sync with the rest")
+        await wait("the photo") { self.m.source?.url == self.m.current?.master }
+        let now = Dictionary(uniqueKeysWithValues: m.items.map { ($0.id, m.settings(for: $0.id)) })
+        m.change { $0.light.blacks = -7 }
+        check(now.allSatisfy { id, s in id == m.currentID || m.settings(for: id) == s }, "a change to the merge that's shown stays on it")
+        m.autoSync = false
     }
 
     func cancelAndFailures(_ d: URL) async {

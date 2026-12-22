@@ -260,7 +260,7 @@ You can double-click any slider's name to reset it. The mouse works as in Lightr
 - resize: long edge, short edge, width, height, both, megapixels or percentage, with Don't Enlarge and resolution
 - an optional file-size limit
 - an optional watermark from any image you pick
-- sRGB or Display P3
+- sRGB, Display P3, Adobe RGB (1998) or ProPhoto RGB, the profile embedded; PNG and TIFF in 8 or 16 bits
 - file names from a template (sequence, date, custom text, dimensions…)
 - output sharpening for screen, matte or glossy paper
 - which metadata goes along, and removing location and people
@@ -491,7 +491,7 @@ Put `-` in front of a spec to subtract it.
 | `photon_skies` | `skies [--import <files or folder>] [--folder name] [--remove <sky>]` | Lists the skies, adds your own (the originals are only read), or moves one of them to the Trash |
 | `photon_doc_sky_replace` | `doc sky-replace <doc> <sky \| image file> [--shift-edge --fade-edge] [--brightness --temperature --scale --flip --move dx,dy] [--lighting-mode multiply\|screen --foreground-lighting --edge-lighting --color] [--output new-layers\|duplicate-layer] [--brush add:x,y,…@size] [--mask-out f.png]` | Sky Replacement |
 | `photon_doc_render` | `doc render <doc> [--size 1024] [--out file]` | An image of the composite, to look at |
-| `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q] [--size n] [--max-kb n] [--color-profile displayP3] [--existing replace]` | The flattened document, as Export As does. A file already there is kept and the new one numbered |
+| `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q] [--size n] [--max-kb n] [--color-profile displayP3] [--bit-depth 16] [--existing replace]` | The flattened document, as Export As does. A file already there is kept and the new one numbered |
 
 ```bash
 photon-cli doc new poster.photon --width 1080 --height 1350 --background "#101418"

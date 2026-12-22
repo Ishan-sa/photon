@@ -259,6 +259,12 @@ private struct ExportForm: View {
                 }
             }
             Picker("Colour space", selection: $session.options.colorProfile) { ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) } }
+            if !session.options.format.isLossy {
+                Picker("Bit depth", selection: Binding(get: { session.options.bitDepth ?? 16 }, set: { session.options.bitDepth = $0 })) {
+                    Text("8 bits/component").tag(8)
+                    Text("16 bits/component").tag(16)
+                }
+            }
         }
     }
 
