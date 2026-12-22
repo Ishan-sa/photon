@@ -245,7 +245,8 @@ enum ExportHarness {
         check(s.problem != nil && s.presets.count == 1, "a second of the same name is refused: \(s.problem ?? "-")")
         s.problem = nil
         s.ticked = [s.presets[0].id, insta.id]
-        await settle(400)
+        check(s.options.stripLocation && s.options.removePeople && s.options.metadata == .allExceptCamera, "Photon's property presets leave out camera data, location and people")
+        await settle(1500)                                          // the switches slide
         snap("export-presets")
         s.begin(m.items.filter { m.selection.contains($0.id) }, model: m)
         await wait("the export") { s.outcomes != nil }
