@@ -82,18 +82,19 @@ final class DocumentSession {
     // MARK: Spring-loaded tools
 
     /// A tool key went down (no modifiers, not a repeat): switch, and remember the tool to come
-    /// back to should the key be held.
-    func springKeyDown(key: Character, keyCode: UInt16) {
+    /// back to should the key be held. `at` is the event's own time: when the app is busy, the key-up
+    /// of a quick tap is handled late, and by the clock on the wall it would look like a hold.
+    func springKeyDown(key: Character, keyCode: UInt16, at time: TimeInterval) {
         let before = tool
         selectTool(key: key, cycle: false)
-        spring.keyDown(keyCode: keyCode, from: before, to: tool, at: ProcessInfo.processInfo.systemUptime)
+        spring.keyDown(keyCode: keyCode, from: before, to: tool, at: time)
         if spring.isHolding { Self.watchForLostKeyboard() }
     }
 
     /// A key came up; true if it was the held tool key (the tool returns if it was a hold).
-    func springKeyUp(keyCode: UInt16, dragging: Bool) -> Bool {
+    func springKeyUp(keyCode: UInt16, at time: TimeInterval, dragging: Bool) -> Bool {
         guard spring.hold?.keyCode == keyCode else { return false }
-        if let back = spring.keyUp(keyCode: keyCode, at: ProcessInfo.processInfo.systemUptime, current: tool, dragging: dragging) {
+        if let back = spring.keyUp(keyCode: keyCode, at: time, current: tool, dragging: dragging) {
             tool = back
         }
         return true

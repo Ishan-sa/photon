@@ -37,6 +37,7 @@ import PhotonCore
         await patterns(a, session: s)
         await cameraRaw(a, session: s)
         await layoutStress(a, session: s)
+        await twoWindows(a)
         await selectAndMask(a, session: s)
         await contentAware(a, session: s)              // content-aware agent
         await psdExport(a, session: s)
