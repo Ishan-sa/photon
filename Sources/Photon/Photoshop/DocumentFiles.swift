@@ -201,6 +201,7 @@ extension DocumentSession {
                 try? FileManager.default.removeItem(at: old.directory)
             }
             doc.didSave(to: package, url: url)
+            moveOpenContents(from: old, to: package)
             files.noteWritten(doc)
             files.noteRecent(url)
             files.watch(self)
@@ -209,6 +210,18 @@ extension DocumentSession {
         } catch {
             alert = "Couldn't save “\(url.lastPathComponent)”: \(error.localizedDescription)"
             return false
+        }
+    }
+
+    /// Smart objects of a document just saved elsewhere whose contents are open in tabs: they belong
+    /// to the new package now (an untitled document's old one is gone).
+    private func moveOpenContents(from old: DocumentPackage, to new: DocumentPackage) {
+        let was = old.directory.standardizedFileURL.path + "/"
+        for d in documents {
+            let path = d.package.directory.standardizedFileURL.path
+            guard path.hasPrefix(was) else { continue }
+            let here = new.directory.appendingPathComponent(String(path.dropFirst(was.count)), isDirectory: true)
+            if FileManager.default.fileExists(atPath: here.path) { d.moved(to: DocumentPackage(directory: here)) }
         }
     }
 
@@ -245,7 +258,8 @@ extension DocumentSession {
     /// off the main thread (a second for a big layered document); quitting waits for it
     /// (`PackagePreviews.waitForPending`), so the preview on disk is never an older state's.
     private func refreshPreview(_ m: DocumentModel, package: DocumentPackage? = nil) {
-        let d = m.document, renderer = m.renderer
+        // from the package it's written into (Save As removes an untitled document's old one)
+        let d = m.document, renderer = package.map { DocumentRenderer(package: $0) } ?? m.renderer
         PackagePreviews.shared.refresh(package ?? m.package, render: { DocumentSession.previewImage(d, renderer: renderer) },
                                        written: { DispatchQueue.main.async { FolderDocuments.shared.refresh() } })
     }

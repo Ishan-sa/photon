@@ -58,4 +58,41 @@ import Testing
         _ = try await cli(["doc", "duplicate-layer", url.path, "Color Fill 3"])
         #expect(try names(url).prefix(2) == ["Color Fill 3 copy 2", "Color Fill 3"])
     }
+
+    /// Artboards stay at the top level: going into a group is refused, and says so.
+    @Test func artboardsStayOutOfGroups() async throws {
+        let url = try await newDoc()
+        _ = try await cli(["doc", "group", url.path, "Color Fill 2", "--name", "G"])
+        var doc = try read(url)
+        ArtboardOps.add(CGRect(x: 0, y: 0, width: 50, height: 40), name: "Board", to: &doc)
+        try DocumentPackage(directory: url).write(doc)
+        for args: [String: JSON] in [["action": "group", "layers": ["Board", "Color Fill 1"]], ["action": "move", "layers": ["Board"], "into": "G"],
+                                     ["action": "duplicate", "layers": ["Board"], "into": "G"], ["action": "duplicate", "layers": ["Color Fill 1", "Board"], "into": "G"]] {
+            let all = args.merging(["doc": .string(url.path)]) { a, _ in a }
+            await #expect(throws: AgentError.self) { try await Sandbox.call("photon_doc_arrange", .object(all)) }
+        }
+        #expect(try read(url) == doc)
+    }
+
+    /// Convert to Shape leaves a linked mask where it is on the canvas (the shape's box is smaller than the text's).
+    @Test func typeToShapeKeepsTheMaskInPlace() async throws {
+        let url = try await newDoc()
+        var doc = try read(url)
+        var run = TextRun("Photon"); run.size = 40
+        var l = DocLayer(.text(TextContent(runs: [run], transform: LayerTransform(x: 100, y: 50))), name: "Type")
+        l.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .path(.rectangle(CGRect(x: 0, y: 0.3, width: 1, height: 0.7))))]), linked: true)
+        doc.layers = [l]
+        try DocumentPackage(directory: url).write(doc)
+        func covered(_ d: PhotonDocument) throws -> CGRect {
+            let m = try #require(DocumentRenderer(package: DocumentPackage(directory: url)).maskImage(l.id, in: d, scale: 1))
+            return try #require(DocumentSelection.bounds(DocumentSelection.frozenSelection(m, into: DocumentPackage(directory: url)), canvas: d.size,
+                                                         rasters: DocumentSelection.rasters(DocumentPackage(directory: url))))
+        }
+        let before = try covered(doc)
+        _ = try await Sandbox.call("photon_doc_type", ["doc": .string(url.path), "layer": "Type", "action": "to-shape"])
+        let after = try read(url)
+        guard case .shape = try #require(after.layers.first).content else { Issue.record("not a shape"); return }
+        let now = try covered(after)
+        #expect(abs(now.minY - before.minY) < 2.5, "\(before) → \(now)")
+    }
 }

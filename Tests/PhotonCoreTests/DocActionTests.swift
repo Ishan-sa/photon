@@ -71,8 +71,8 @@ struct DocActionTests {
         try DocActionPlayer.play(loaded, &ctx)
         #expect(DocActionRecorder.equivalent(ctx.doc, doc))
         #expect(ctx.doc.canvas.width == 30 && ctx.doc.canvas.height == 40)
-        // the same pixels too
-        let a = renderer.render(ctx.doc, scale: 1), b = renderer.render(doc, scale: 1)
+        // the same pixels too, each drawn from scratch (one on the other's cached layers rounds differently)
+        let a = DocumentRenderer(package: package).render(ctx.doc, scale: 1), b = DocumentRenderer(package: package).render(doc, scale: 1)
         #expect(TestImages.pixels(a).p == TestImages.pixels(b).p)
     }
 

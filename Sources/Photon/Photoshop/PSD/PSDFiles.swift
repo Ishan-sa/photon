@@ -94,7 +94,7 @@ extension DocumentSession {
         Task {
             switch await Self.writePSD(document, renderer: renderer, to: url) {
             case .success(let r):
-                if !r.rasterized.isEmpty || !r.bakedStyles.isEmpty || !r.notes.isEmpty {
+                if !Self.describe(r).isEmpty {
                     alert = "Saved “\(url.lastPathComponent)”. " + Self.describe(r)
                 }
             case .failure(let e):
@@ -118,6 +118,10 @@ extension DocumentSession {
         }
         if !r.bakedStyles.isEmpty {
             parts.append("Layer styles on \(r.bakedStyles.map { "“\($0)”" }.joined(separator: ", ")) are part of the pixels.")
+        }
+        if !r.pixels.isEmpty {
+            let names = r.pixels.prefix(6).map { "“\($0)”" }.joined(separator: ", ") + (r.pixels.count > 6 ? " and \(r.pixels.count - 6) more" : "")
+            parts.append("\(names) \(r.pixels.count == 1 ? "is" : "are") pixels in the PSD (type, smart objects, smart filters and gradient or pattern fills stay editable only in the Photon document).")
         }
         parts.append(contentsOf: r.notes)
         return parts.joined(separator: " ")

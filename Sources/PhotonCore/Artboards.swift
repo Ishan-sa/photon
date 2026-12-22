@@ -355,7 +355,7 @@ public enum ArtboardOps {
         let rects = doc.artboards.compactMap(\.artboardRect)
         guard let all = rects.reduce(nil, { (u: CGRect?, r: CGRect) in u.map { $0.union(r) } ?? r }) else { return nil }
         let canvas = doc.canvasRect
-        let grown = canvas.union(all).integral
+        let grown = DocumentOps.largest(canvas.union(all).integral, keeping: canvas)
         guard grown != canvas else { return nil }
         return CanvasRemap(map: CGAffineTransform(translationX: -grown.minX, y: -grown.minY), oldSize: doc.size, newSize: grown.size)
     }

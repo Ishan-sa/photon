@@ -168,16 +168,17 @@ public enum DocumentLayerOps {
         let before = order[..<lastIdx].last { !gone.contains($0) }
         for id in top { doc.remove(id) }
         normalizeClipping(in: &doc)
+        doc.pruneLinks()
         return after ?? before
     }
 
     // MARK: - Groups
 
     /// ⌘G: wraps the selected layers into a new "Group N" where the topmost of them was, keeping
-    /// their stacking order. A Background can't join a group. Returns the group's id.
+    /// their stacking order. A Background or an artboard can't join a group. Returns the group's id.
     @discardableResult
     public static func group(_ ids: [UUID], in doc: inout PhotonDocument) -> UUID? {
-        let top = topmost(ids, in: doc).filter { doc.layer($0)?.isBackground == false }
+        let top = topmost(ids, in: doc).filter { doc.layer($0).map { !$0.isBackground && !$0.isArtboard } ?? false }
         guard let anchor = top.first else { return nil }
         // Members bottom → top (display order is top → bottom).
         let members = top.reversed().compactMap { doc.layer($0) }
@@ -204,6 +205,8 @@ public enum DocumentLayerOps {
             doc.setChildren(of: loc.parent, sibs)
             out += g.children.map(\.id)
         }
+        normalizeClipping(in: &doc)
+        doc.pruneLinks()
         return out
     }
 
@@ -247,7 +250,8 @@ public enum DocumentLayerOps {
 
     /// Drag and drop in the Layers panel: moves the layers into `parent` (nil = top level) at
     /// `index` (bottom-to-top, counted before the move), keeping their stacking order. Refuses
-    /// to put a group inside itself, a Background anywhere, or anything below a Background.
+    /// to put a group inside itself, an artboard inside anything, a Background anywhere, or
+    /// anything below a Background.
     /// Returns false if nothing moved.
     @discardableResult
     public static func move(_ ids: [UUID], into parent: UUID?, at index: Int, in doc: inout PhotonDocument) -> Bool {
@@ -255,7 +259,7 @@ public enum DocumentLayerOps {
         guard !top.isEmpty else { return false }
         if let parent {
             guard doc.layer(parent)?.isGroup == true else { return false }
-            if top.contains(where: { isInside(parent, $0, in: doc) }) { return false }
+            if top.contains(where: { isInside(parent, $0, in: doc) || doc.layer($0)?.isArtboard == true }) { return false }
         }
         let before = doc
         // How many moving layers sit below the drop point in the target list: they shift it down.
@@ -488,8 +492,10 @@ public enum DocumentLayerOps {
         var src = doc
         let base = plan.base.flatMap { doc.layer($0) }
         if let base { src.update(base.id) { $0.opacity = 1; $0.blend = .normal } }
-        let asset = try renderAsset(src, ids: withDescendants(plan.members, in: doc), renderer: renderer)
-        var result = bitmapLayer(asset: asset, name: plan.name, canvas: doc.canvas)
+        // pixels past the canvas stay, unless the result is the Background
+        let frame = base?.isBackground == true ? doc.canvasRect : LayerBaking.frame(of: plan.members.compactMap { doc.layer($0) }, in: doc)
+        let asset = try LayerBaking.asset(src, ids: withDescendants(plan.members, in: doc), frame: frame, renderer: renderer)
+        var result = DocLayer(LayerBaking.content(asset, frame), name: plan.name)
         if let base {
             // A pass-through group rendered on its own is a Normal layer.
             result.opacity = base.opacity
@@ -502,6 +508,8 @@ public enum DocumentLayerOps {
         let anchor = plan.base ?? plan.members.last!
         doc.insert(result, above: anchor)
         for id in plan.members { doc.remove(id) }
+        normalizeClipping(in: &doc)
+        doc.pruneLinks()
         return result.id
     }
 
@@ -523,6 +531,8 @@ public enum DocumentLayerOps {
         let at = doc.layers.firstIndex { $0.visible } ?? 0
         doc.layers.removeAll { $0.visible }
         doc.layers.insert(result, at: min(at, doc.layers.count))
+        normalizeClipping(in: &doc)
+        doc.pruneLinks()
         return result.id
     }
 

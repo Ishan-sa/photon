@@ -76,6 +76,14 @@ public struct CanvasRemap: Equatable, Sendable {
     /// Length scale of the map (1 for moves, turns, flips and crops).
     var lengthScale: Double { Double(abs(map.a * map.d - map.b * map.c)).squareRoot() }
 
+    /// Only moves (Canvas Size, an upright crop).
+    var isTranslation: Bool { map.a == 1 && map.b == 0 && map.c == 0 && map.d == 1 }
+    /// Keeps shapes (moves, turns, flips, even scales): every placement maps exactly.
+    var isSimilarity: Bool {
+        let x = map.a * map.a + map.b * map.b, y = map.c * map.c + map.d * map.d
+        return abs(x - y) <= 1e-9 * max(x, y) && abs(map.a * map.c + map.b * map.d) <= 1e-9 * max(x, y)
+    }
+
     public func point(_ p: CGPoint) -> CGPoint { p.applying(map) }
 
     func normPoint(_ x: Double, _ y: Double) -> (Double, Double) {
@@ -125,10 +133,20 @@ extension CanvasRemap {
             return .object(x: Double(r.minX), y: Double(r.minY), w: Double(r.width), h: Double(r.height))
         case .path(let v):
             return .path(v.applying(normalised))
-        case .subject, .luminance, .colorRange, .sky, .background, .people, .raster:
-            // Read from pixels (or a frozen raster): not re-mappable here.
-            return shape
+        case .raster(let id):
+            return .raster(id: MaskRasterPlacement.moved(id, by: normalised))
+        case .subject, .luminance, .colorRange, .sky, .background, .people:
+            return shape                                   // read from the pixels, which move themselves
         }
+    }
+
+    /// A layer mask in canvas space (its recipes follow its frozen rasters).
+    public func apply(to m: LayerMask) -> LayerMask {
+        var out = m
+        out.mask = apply(to: m.mask)
+        out.recipes = [:]
+        for (id, r) in m.recipes { out.recipes[MaskRasterPlacement.moved(id, by: normalised)] = apply(to: r) }
+        return out
     }
 
     public func apply(to s: BrushStroke) -> BrushStroke {
@@ -177,25 +195,35 @@ extension CanvasRemap {
 
     // Layers
 
-    /// One layer (and its children) after the canvas changes.
-    public func apply(to layer: DocLayer) -> DocLayer {
+    /// One layer (and its children) after the canvas changes. `size` measures a placed layer's
+    /// content: a stretch (an uneven Image Size) skews a turned layer, which needs it.
+    public func apply(to layer: DocLayer, size: ((DocLayer) -> CGSize)? = nil) -> DocLayer {
         var l = layer
         let hasPlacement = layer.content.transform != nil
-        if let t = layer.content.transform { l.content.transform = t.applying(map) }
+        if let t = layer.content.transform {
+            if let size, !isSimilarity, t.isDistorted || abs(t.linear.a * t.linear.b) + abs(t.linear.c * t.linear.d) > 1e-9 {
+                l.content.transform = t.applying(map, content: size(layer))
+            } else {
+                l.content.transform = t.applying(map)
+            }
+        }
         switch layer.content {
         case .group(var g):
-            g.children = g.children.map { apply(to: $0) }
+            g.children = g.children.map { apply(to: $0, size: size) }
             if var a = g.artboard { a.rect = a.rect.applying(map); g.artboard = a }     // artboards (Artboards.swift)
             l.content = .group(g)
         case .adjustment(.retouch(let r)):
             l.content = .adjustment(.retouch(apply(to: r)))
         case .fill(var f):
             if case .gradient(var gr) = f.kind { gr.angle = apply(gradientAngle: gr.angle); f.kind = .gradient(gr) }
+            // a pattern keeps its place under the picture when the canvas grows or is cropped
+            if case .pattern(var p) = f.kind, isTranslation { p.offsetX += Double(map.tx); p.offsetY += Double(map.ty); f.kind = .pattern(p) }
             l.content = .fill(f)
         default: break
         }
         // Linked masks of placed layers live in the layer's space; the rest are canvas space.
-        if var m = l.mask, !(hasPlacement && m.linked) { m.mask = apply(to: m.mask); l.mask = m }
+        if let m = l.mask, !(hasPlacement && m.linked) { l.mask = apply(to: m) }
+        if let m = l.filterMask, !(hasPlacement && m.linked) { l.filterMask = apply(to: m) }
         if var v = l.vectorMask, !(hasPlacement && v.linked) { v.path = v.path.applying(map); l.vectorMask = v }
         return l
     }
@@ -204,10 +232,13 @@ extension CanvasRemap {
         var d = doc
         d.canvas.width = max(1, Int(newSize.width.rounded()))
         d.canvas.height = max(1, Int(newSize.height.rounded()))
-        d.layers = doc.layers.map { apply(to: $0) }
+        let size: (DocLayer) -> CGSize = { DocumentRenderer.contentSize(of: $0, in: doc) }
+        d.layers = doc.layers.map { apply(to: $0, size: size) }
         d.guides = doc.guides.compactMap { apply(to: $0) }
         d.savedSelections = doc.savedSelections.map { var s = $0; s.mask = apply(to: s.mask); return s }
         d.slices = doc.slices.map { var s = $0; s.rect = s.rect.applying(map); return s }   // slices (Slices.swift)
+        d.paths = doc.paths.map { var p = $0; p.path = p.path.applying(map); return p }
+        d.workPath = doc.workPath?.applying(map)
         return d
     }
 }

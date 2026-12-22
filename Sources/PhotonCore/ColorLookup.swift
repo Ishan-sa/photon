@@ -276,27 +276,26 @@ public enum ColorLookupRender {
     /// The table a layer uses, for the Properties panel ("33³"); nil when it's missing.
     public static func lut(_ p: ColorLookup, package: DocumentPackage?) -> ColorLUT? { prepared(p, package: package)?.lut }
 
-    /// `img` (linear, unpremultiplied, the compositor's working space) through the layer's LUT, in
-    /// `canvas`'s profile and for its depth. No LUT (or a missing one): `img` as it is.
+    /// `img` (the document's own numbers, unpremultiplied: what the compositor works on, see
+    /// DocumentNumbers.swift) through the layer's LUT, for `canvas`'s depth. No LUT (or a missing
+    /// one): `img` as it is.
     static func apply(_ p: ColorLookup, to img: CIImage, canvas: DocCanvas, package: DocumentPackage?) -> CIImage {
         guard let t = prepared(p, package: package) else { return img }
-        return apply(t, to: img, space: canvas.colorSpace, dither: p.dither && canvas.bitDepth == 8)
+        return apply(t, to: img, dither: p.dither && canvas.bitDepth == 8)
     }
 
-    static func apply(_ t: Prepared, to img: CIImage, space: DocColorSpace, dither: Bool) -> CIImage {
+    static func apply(_ t: Prepared, to img: CIImage, dither: Bool) -> CIImage {
         let ext = img.extent
         func v(_ s: SIMD3<Float>?) -> CIVector { CIVector(x: CGFloat(s?.x ?? 0), y: CGFloat(s?.y ?? 0), z: CGFloat(s?.z ?? 0)) }
         let one = SIMD3<Float>(repeating: 1)
-        guard let opaque = (kernel("clOpaque") as? CIColorKernel)?.apply(extent: ext, arguments: [img]),
-              let numbers = opaque.matchedFromWorkingSpace(to: space.cgSpace) else { return img }
+        guard let numbers = (kernel("clOpaque") as? CIColorKernel)?.apply(extent: ext, arguments: [img]) else { return img }
         let a = t.lut.table1D, b = t.lut.table3D
         let args: [Any] = [numbers, t.t1, t.t3, t.mesh,
                            CIVector(x: CGFloat(a?.count ?? 0), y: CGFloat(t.w1), z: CGFloat(b?.size ?? 0), w: CGFloat(t.w3)),
                            v(a?.lo), v(a?.hi ?? one), v(b?.lo), v(b?.hi ?? one), b?.mesh == nil ? 0.0 : 1.0, dither ? 1.0 / 255 : 0.0]
         let sizes = [CGRect.null, t.t1.extent, t.t3.extent, t.mesh.extent]
-        guard let out = kernel("clLookup").apply(extent: ext, roiCallback: { i, r in i == 0 ? r : sizes[Int(i)] }, arguments: args),
-              let back = out.matchedToWorkingSpace(from: space.cgSpace) else { return img }
-        return (kernel("clAlpha") as? CIColorKernel)?.apply(extent: ext, arguments: [back, img]) ?? img
+        guard let out = kernel("clLookup").apply(extent: ext, roiCallback: { i, r in i == 0 ? r : sizes[Int(i)] }, arguments: args) else { return img }
+        return (kernel("clAlpha") as? CIColorKernel)?.apply(extent: ext, arguments: [out, img]) ?? img
     }
 }
 

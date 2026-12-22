@@ -45,6 +45,7 @@ import PhotonCore
         await contextMenus(a, session: s)              // canvas right-click menus (Chrome/CanvasContextMenuHarness.swift)
         await cursors(a, session: s)                   // canvas cursors (Chrome/PSCursorsHarness.swift)
         await pixels(a, session: s)                    // profiles, moving selected pixels, Transform Selection, Fade (Color/PixelsHarness.swift)
+        await undoSuite(a, session: s)                 // every command undone and redone (History/UndoSuiteHarness.swift)
         await newTools(a, session: s)                  // Magnetic Lasso, Single Row/Column, brush tips… (NewToolsHarness.swift)
         await artboardsAndSlices(a, session: s)        // artboards, slices, Save for Web (Artboards/ArtboardsHarness.swift)
         await adjust(a, session: s)                    // Color Lookup, Replace / Match Color, Equalize, Sky Replacement (Adjust/AdjustHarness.swift)

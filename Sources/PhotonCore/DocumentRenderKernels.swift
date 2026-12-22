@@ -22,6 +22,18 @@ enum DocKernels {
         return float4(float3(encC(c.r), encC(c.g), encC(c.b)) * s.a, s.a);
     }
 
+    [[stitchable]] float4 docWithAlpha(coreimage::sample_t c, coreimage::sample_t a) { return float4(c.rgb * a.a, a.a); }
+
+    // Numbers (premultiplied) ↔ what the adjustment kernels read (number^2.2, not premultiplied).
+    [[stitchable]] float4 docToWork(coreimage::sample_t s) {
+        if (s.a <= 0.0) { return float4(0.0); }
+        float3 c = s.rgb / s.a;
+        return float4(sign(c) * pow(abs(c), float3(2.2)), s.a);
+    }
+    [[stitchable]] float4 docFromWork(coreimage::sample_t s) {
+        return float4(sign(s.rgb) * pow(abs(s.rgb), float3(1.0 / 2.2)) * s.a, s.a);
+    }
+
     [[stitchable]] float4 docDecode(coreimage::sample_t s) {
         if (s.a <= 0.0) { return float4(0.0); }
         float3 c = s.rgb / s.a;

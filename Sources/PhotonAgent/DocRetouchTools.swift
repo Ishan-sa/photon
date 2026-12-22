@@ -188,7 +188,7 @@ enum DocRetouchTools {
                 let sp = DocumentMaskSpace(layer: l, in: d.doc)
                 d.doc.update(id) { x in
                     guard var m = x.mask else { return }
-                    m.mask.items.append(MaskItem(restore ? .subtract : .add, .stroke(sp.stroke(pts, diameter: size, hardness: hard, flow: 1, opacity: exposure))))
+                    m.mask.paint(restore ? .subtract : .add, .stroke(sp.stroke(pts, diameter: size, hardness: hard, flow: 1, opacity: exposure)))
                     x.mask = m
                 }
             } else {

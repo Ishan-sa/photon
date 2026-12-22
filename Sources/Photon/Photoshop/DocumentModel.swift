@@ -107,6 +107,9 @@ final class DocumentModel: Identifiable {
     func change(label: String, _ body: (inout PhotonDocument) -> Void) {
         // Photoshop applies an open Free Transform before any other edit, so each stays its own step
         if transformState.isActive { commitTransform() }
+        // and what a burst was gathering is a step of its own, not part of this one
+        NudgeBurst.finish(self)
+        CoalescedEdits.finish(self)
         let act = activeLayerID
         var d = document
         body(&d)
@@ -121,6 +124,9 @@ final class DocumentModel: Identifiable {
     func beginGesture(label: String? = nil) {
         if gestureStart == nil { gestureStart = document; gestureLabel = label; gestureSelection = selection; gestureActive = activeLayerID }
     }
+
+    /// A drag, a slider or a burst is under way: its changes aren't a History step yet.
+    var isInGesture: Bool { gestureStart != nil }
 
     /// Live edit inside a gesture (no history entry of its own).
     func live(_ body: (inout PhotonDocument) -> Void) {
@@ -156,13 +162,26 @@ final class DocumentModel: Identifiable {
         redoStack.removeAll()
     }
 
-    var canUndo: Bool { !undoStack.isEmpty }
+    var canUndo: Bool { !undoStack.isEmpty || transformState.isActive }
     var canRedo: Bool { !redoStack.isEmpty }
     var undoLabel: String? { undoStack.last?.label }
     var redoLabel: String? { redoStack.last?.label }
 
+    /// Before History moves: changes still being gathered (a burst of nudges, a colour being picked)
+    /// become their step now, so Undo takes back what was just done. False when History can't
+    /// move: Free Transform's box was up (Undo takes the transform back instead) or a drag is under way.
+    private func settle(undoing: Bool = false) -> Bool {
+        NudgeBurst.finish(self)
+        CoalescedEdits.finish(self)
+        if transformState.isActive {
+            if undoing { cancelTransform() }
+            return false
+        }
+        return gestureStart == nil
+    }
+
     func undo() {
-        guard let s = undoStack.popLast() else { return }
+        guard settle(undoing: true), let s = undoStack.popLast() else { return }
         redoStack.append(Step(label: s.label, document: document, selection: selection))
         document = s.document
         if s.selection != selection { selection = s.selection }
@@ -170,7 +189,7 @@ final class DocumentModel: Identifiable {
     }
 
     func redo() {
-        guard let s = redoStack.popLast() else { return }
+        guard settle(), let s = redoStack.popLast() else { return }
         undoStack.append(Step(label: s.label, document: document, selection: selection))
         document = s.document
         if s.selection != selection { selection = s.selection }
@@ -184,6 +203,8 @@ final class DocumentModel: Identifiable {
 
     /// Jumps to a History row (0 = the opening state).
     func goToHistory(_ index: Int) {
+        if transformState.isActive { commitTransform() }
+        guard settle() else { return }
         while historyPosition > index, canUndo { undo() }
         while historyPosition < index, canRedo { redo() }
     }
@@ -196,7 +217,20 @@ final class DocumentModel: Identifiable {
     /// Every other state History can go back to: their images stay in the package while it's open.
     var historyStates: [PhotonDocument] {
         undoStack.map(\.document) + redoStack.map(\.document) + snapshots.map(\.document) + [openingState]
-            + (historyBrushSource.map { [$0.document] } ?? []) + (gestureStart.map { [$0] } ?? [])
+            + (historyBrushSource.map { [$0.document] } ?? []) + (gestureStart.map { [$0] } ?? []) + [workingFiles]
+    }
+
+    /// Files the open document needs that no state of it names, as a document that does: the masks
+    /// of selections (now, in History, for Reselect) and the pixels of a floating selection.
+    private var workingFiles: PhotonDocument {
+        var d = PhotonDocument(canvas: document.canvas)
+        let selections = [selection, previousSelection, gestureSelection] + (undoStack + redoStack).map(\.selection) + snapshots.map(\.selection)
+        d.savedSelections = selections.compactMap { $0 }.map { NamedSelection(name: "", mask: $0) }
+        if let f = SelectedPixels.shared.float, f.docID == id {
+            d.savedSelections.append(NamedSelection(name: "", mask: f.startSelection))
+            d.layers = [f.lift.restAsset, f.lift.pieceAsset].map { DocumentLayerOps.bitmapLayer(asset: $0, name: "", canvas: document.canvas) }
+        }
+        return d
     }
 
     // MARK: File state (the files agent drives these)
@@ -208,6 +242,22 @@ final class DocumentModel: Identifiable {
         self.fileURL = url
         isDirty = false
         DocumentPackage.clearRecovery(documentID: id)
+    }
+
+    /// Its package moved with the document that holds it (a smart object's contents, open in their own
+    /// tab when that document is saved elsewhere).
+    func moved(to package: DocumentPackage) {
+        self.package = package
+        renderer = DocumentRenderer(package: package)
+        fileURL = package.directory
+    }
+
+    /// Brings the document up to date with a file it shows, without a History step: Undo and Redo
+    /// stay as they are.
+    func refresh(_ body: (inout PhotonDocument) -> Void) {
+        var d = document
+        body(&d)
+        if d != document { document = d }
     }
 
     /// Replaces the document from disk (reload after an outside change); not an undo step.

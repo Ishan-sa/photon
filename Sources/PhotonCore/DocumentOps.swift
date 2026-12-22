@@ -31,7 +31,7 @@ public enum DocumentOps {
 
     public static func canvasSizeRemap(_ doc: PhotonDocument, width: Int, height: Int, anchor: CanvasAnchor) -> CanvasRemap {
         let W = Double(doc.canvas.width), H = Double(doc.canvas.height)
-        let w = Double(max(1, width)), h = Double(max(1, height))
+        let w = Double(width.asPixelSize), h = Double(height.asPixelSize)
         let f = anchor.fraction
         // Fractional offsets would blur nothing (layers re-render), but whole pixels match Photoshop.
         let dx = ((w - W) * f.x).rounded(.down), dy = ((h - H) * f.y).rounded(.down)
@@ -57,7 +57,7 @@ public enum DocumentOps {
     /// centre. The result is the inside of the turned box, made upright.
     public static func cropRemap(_ doc: PhotonDocument, to rect: CGRect, angle: Double = 0) -> CanvasRemap {
         let r = rect.standardized
-        let newSize = CGSize(width: max(1, r.width.rounded()), height: max(1, r.height.rounded()))
+        let newSize = CGSize(width: min(max(1, r.width.rounded()), 300_000), height: min(max(1, r.height.rounded()), 300_000))
         let m: CGAffineTransform
         if abs(angle) < 1e-9 {
             m = CGAffineTransform(translationX: -r.minX.rounded(), y: -r.minY.rounded())
@@ -75,10 +75,21 @@ public enum DocumentOps {
         guard let all = doc.layers.compactMap({ doc.bounds(of: $0) }).reduce(nil, { (r: CGRect?, b: CGRect) in r.map { $0.union(b) } ?? b })
         else { return nil }
         // a hair of slack so float noise on an exactly-fitting layer doesn't add a pixel
-        let grown = canvasRect.union(all.insetBy(dx: 0.001, dy: 0.001)).integral
+        let grown = largest(canvasRect.union(all.insetBy(dx: 0.001, dy: 0.001)).integral, keeping: canvasRect)
         guard grown != canvasRect else { return nil }
         return CanvasRemap(map: CGAffineTransform(translationX: -grown.minX, y: -grown.minY),
                            oldSize: doc.size, newSize: grown.size)
+    }
+
+    /// `r` within the largest document's sides (300,000 px), keeping all of `canvas`.
+    static func largest(_ r: CGRect, keeping canvas: CGRect) -> CGRect {
+        func side(_ lo: CGFloat, _ hi: CGFloat, _ c0: CGFloat, _ c1: CGFloat) -> (CGFloat, CGFloat) {
+            guard hi - lo > 300_000 else { return (lo, hi) }
+            let a = max(lo, c1 - 300_000)
+            return (a, min(hi, a + 300_000))
+        }
+        let x = side(r.minX, r.maxX, canvas.minX, canvas.maxX), y = side(r.minY, r.maxY, canvas.minY, canvas.maxY)
+        return CGRect(x: x.0, y: y.0, width: x.1 - x.0, height: y.1 - y.0)
     }
 
     // MARK: Operations
@@ -86,7 +97,7 @@ public enum DocumentOps {
     /// Image Size: scales the canvas and every layer (transforms, unlinked masks, paths, text size).
     /// Layers re-render from their sources, so nothing is lost; ppi is unchanged.
     public static func resizeImage(_ doc: PhotonDocument, width: Int, height: Int) -> PhotonDocument {
-        let w = max(1, width), h = max(1, height)
+        let w = width.asPixelSize, h = height.asPixelSize
         guard w != doc.canvas.width || h != doc.canvas.height else { return doc }
         let sx = Double(w) / Double(doc.canvas.width), sy = Double(h) / Double(doc.canvas.height)
         let remap = CanvasRemap(map: CGAffineTransform(scaleX: sx, y: sy), oldSize: doc.size,
@@ -122,6 +133,11 @@ public enum DocumentOps {
                 return r
             }
             t.boxWidth = t.boxWidth.map { $0 * sy }; t.boxHeight = t.boxHeight.map { $0 * sy }
+            t.paragraphs = t.paragraphs.map { p in
+                var p = p
+                p.indentLeft *= sy; p.indentRight *= sy; p.indentFirst *= sy; p.spaceBefore *= sy; p.spaceAfter *= sy
+                return p
+            }
             t.transform.scaleX /= sy; t.transform.scaleY /= sy
             t.transform.distortion = grown(t.transform.distortion, sy, sy)
             l.content = .text(t)
@@ -140,6 +156,7 @@ public enum DocumentOps {
             l.vectorMask = v
         }
         if var m = l.mask { m.feather *= s; l.mask = m }
+        if var m = l.filterMask { m.feather *= s; l.filterMask = m }
         if var v = l.vectorMask { v.feather *= s; l.vectorMask = v }
         l.styles = l.styles.map { scaled($0, by: s) }
         return l

@@ -23,7 +23,7 @@ extension DocumentSelection {
             let r = rasterSize(canvas: space.size)
             s = try frozenSelection(image(s, width: r.width, height: r.height, rasters: rasters(package)), into: package)
         }
-        m.items += s.items.map { MaskItem(op, $0.shape) }
+        for i in s.items { m.paint(op, i.shape) }
     }
 
     /// The space a new linked mask on `layer` would use (its content for placed layers, else the canvas).
@@ -54,6 +54,7 @@ extension DocumentSelection {
                                 package: DocumentPackage) throws -> UUID? {
         guard let layer = d.layer(id) else { return nil }
         let canvas = d.size
+        guard !isEmpty(sel, canvas: canvas, package: package) else { throw DocumentError.nothingSelected }
         var copyMask: LayerMask
         switch layer.content {
         case .adjustment, .fill, .group:
@@ -87,9 +88,15 @@ extension DocumentSelection {
         return c.id
     }
 
+    /// True when no pixel of the canvas is selected at all, not even faintly.
+    static func isEmpty(_ sel: Mask, canvas: CGSize, package: DocumentPackage) -> Bool {
+        let s = rasterSize(canvas: canvas)
+        return bitmap(sel, width: s.width, height: s.height, rasters: rasters(package)).bounds() == nil
+    }
+
     /// Delete with a selection: the area hidden on `id` through its mask (made if needed).
     public static func clear(_ sel: Mask, layer id: UUID, in d: inout PhotonDocument, package: DocumentPackage) throws {
-        guard let layer = d.layer(id) else { return }
+        guard let layer = d.layer(id), !isEmpty(sel, canvas: d.size, package: package) else { return }
         var lm = layer.mask ?? LayerMask(Mask(base: 1), linked: true)
         try paint(sel, .subtract, onto: &lm.mask, space: maskSpace(layer, in: d), canvas: d.size, package: package)
         makeMaskable(&d, id)
@@ -115,8 +122,8 @@ extension DocumentSelection {
                     "inputBVector": CIVector(x: k, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
                 ]).cropped(to: s.extent)
             }
-            lm.mask.items.append(MaskItem(.subtract, .raster(id: try freeze(scaled(o), into: package))))
-            if g > 0.001 { lm.mask.items.append(MaskItem(.add, .raster(id: try freeze(scaled(o * g), into: package)))) }
+            lm.mask.paint(.subtract, .raster(id: try freeze(scaled(o), into: package)))
+            if g > 0.001 { lm.mask.paint(.add, .raster(id: try freeze(scaled(o * g), into: package))) }
         }
         makeMaskable(&d, id)
         d.update(id) { $0.mask = lm }
