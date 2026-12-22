@@ -346,7 +346,7 @@ The server describes each of its tools itself, so the client lists them once it'
 | `save_preset` / `delete_preset` | `save-preset <photo> <name> [--group light …]` / `delete-preset <name>` | Save a photo's look as a preset; delete user presets (built-ins stay) |
 | `straighten` | `straighten <photo> --guide x1,y1,x2,y2 …` | Upright with guides |
 | `photon_upright` | `upright <photos…> off\|auto\|level\|vertical\|full\|guided\|update [--keep-crop] [--constrain-crop true\|false]` | Transform's Upright: straightens each photo by its own lines, or says it found none |
-| `photon_sync_settings` | `sync <photos…> --from <photo> [--groups light,detail,transform,crop…]`, or `sync <photos…> --set exposure=0.3` | Sync Settings: one photo's settings onto others; or one change on all of them, as Auto Sync |
+| `photon_auto_sync` | `auto-sync <photos…> --set exposure=0.3` | Auto Sync: one change on several photos, everything else on each stays |
 | `rotate` | `rotate <photo> cw\|ccw` | Turn 90° |
 | `list_engines` / `remove_object` | `engines` / `remove <photo> --rect x,y,w,h [--engine id]` | Remove things with Content-Aware, LaMa or a cloud engine |
 | `list_subject_engines` | `subject-engines` | Select Subject's engines (vision, model, fal, replicate, leonardo, custom), which are ready, the Cloud / Device setting and what `auto` uses now |
@@ -358,7 +358,7 @@ The server describes each of its tools itself, so the client lists them once it'
 | `list_copies` / `create_copy` / `remove_copy` | `copies <photo>` / `create-copy <photo> [--from original]` / `remove-copy <photo.copy-N>` | Virtual copies; every tool takes a copy's id (`photo.jpg.copy-1`) as the photo |
 | `list_snapshots` / `create_snapshot` / `apply_snapshot` / `delete_snapshot` | `snapshots`, `create-snapshot <photo> [name]`, `apply-snapshot <photo> <name>`, `delete-snapshot` | Named versions of all settings, kept in the sidecar |
 | `reset` | `reset <photo>` | Remove all edits; a sidecar that holds snapshots stays, with default settings |
-| `sync_settings` | `sync-settings <from> <to…> [--group light …]` | Copy, Paste and Sync Settings: one photo's develop settings onto others, all or some groups |
+| `sync_settings` | `sync-settings <from> <to…> [--group light …]` | Copy, Paste and Sync Settings: one photo's develop settings onto others, all or some groups; Upright is worked out for each |
 | `crop_photo` | `crop <photo> [4:5] [--rect x,y,w,h] [--swap] [--reset]` | Crop to a shape, a rectangle, or portrait ↔ landscape |
 | `auto_straighten` | `auto-straighten <photo> [--line x1,y1,x2,y2]` | Level the photo from its own edges, or from a line |
 | `retouch_photo` | `retouch <photo> --stroke '{"points": [[0.4,0.5]], "size": 0.03}' [--tool clone --source x,y]` | Healing Brush and Clone Stamp strokes on a Retouch layer |

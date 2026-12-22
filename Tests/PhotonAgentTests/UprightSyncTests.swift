@@ -80,7 +80,7 @@ import UniformTypeIdentifiers
         _ = try await Sandbox.call("photon_upright", ["photos": [.string(a.path)], "mode": "vertical"])
         _ = try await Sandbox.call("set_settings", ["photo": .string(a.path), "set": ["exposure=1.5", "contrast=20"]])
         _ = try await Sandbox.call("set_settings", ["photo": .string(b.path), "set": ["shadows=12"]])
-        let r = try await Sandbox.call("photon_sync_settings", ["photos": [.string(a.path), .string(b.path), .string(c.path)], "from": .string(a.path)])
+        let r = try await Sandbox.call("sync_settings", ["to": [.string(a.path), .string(b.path), .string(c.path)], "from": .string(a.path)])
         #expect(r["changed"]?.number == 2)
         let sa = try #require(Sidecar.peek(for: a)), sb = try #require(Sidecar.peek(for: b)), sc = try #require(Sidecar.peek(for: c))
         #expect(sb.light == sa.light && sc.light == sa.light)
@@ -88,19 +88,19 @@ import UniformTypeIdentifiers
         #expect(sc.transform.upright.noLines)
         // only some groups
         _ = try await Sandbox.call("set_settings", ["photo": .string(a.path), "set": ["contrast=-9", "exposure=0.2"]])
-        _ = try await Sandbox.call("photon_sync_settings", ["photos": [.string(b.path)], "from": .string(a.path), "groups": "light"])
+        _ = try await Sandbox.call("sync_settings", ["to": [.string(b.path)], "from": .string(a.path), "groups": "light"])
         #expect(Sidecar.peek(for: b)?.light.contrast == -9 && Sidecar.peek(for: b)?.light.exposure == 1.5)
-        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("photon_sync_settings", ["photos": [.string(b.path)], "from": .string(a.path), "groups": "nonsense"]) }
+        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("sync_settings", ["to": [.string(b.path)], "from": .string(a.path), "groups": "nonsense"]) }
     }
 
     @Test func oneChangeOnAllAndNoneWhenItsWrong() async throws {
         let d = Sandbox.dir(), a = Sandbox.photo(d, "a.jpg"), b = Sandbox.photo(d, "b.jpg")
         _ = try await Sandbox.call("set_settings", ["photo": .string(b.path), "set": ["contrast=33"]])
-        _ = try await Sandbox.call("photon_sync_settings", ["photos": [.string(a.path), .string(b.path)], "set": ["exposure=0.4"]])
+        _ = try await Sandbox.call("photon_auto_sync", ["photos": [.string(a.path), .string(b.path)], "set": ["exposure=0.4"]])
         #expect(Sidecar.peek(for: a)?.light.exposure == 0.4)
         #expect(Sidecar.peek(for: b)?.light.exposure == 0.4 && Sidecar.peek(for: b)?.light.contrast == 33)
-        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("photon_sync_settings", ["photos": [.string(a.path), .string(b.path)], "set": ["exposure=9"]]) }
-        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("photon_sync_settings", ["photos": [.string(a.path)]]) }
+        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("photon_auto_sync", ["photos": [.string(a.path), .string(b.path)], "set": ["exposure=9"]]) }
+        await #expect(throws: AgentError.self) { _ = try await Sandbox.call("photon_auto_sync", ["photos": [.string(a.path)]]) }
         #expect(Sidecar.peek(for: a)?.light.exposure == 0.4)
     }
 
@@ -108,7 +108,7 @@ import UniformTypeIdentifiers
         let d = Sandbox.dir(), a = Sandbox.photo(d, "a.jpg"), b = Sandbox.photo(d, "b.jpg")
         var e = EditSettings(); e.light.exposure = 8          // as a merged HDR's slider can be
         try Sidecar.save(e, for: a)
-        _ = try await Sandbox.call("photon_sync_settings", ["photos": [.string(b.path)], "from": .string(a.path)])
+        _ = try await Sandbox.call("sync_settings", ["to": [.string(b.path)], "from": .string(a.path)])
         #expect(Sidecar.peek(for: b)?.light.exposure == 5)
     }
 

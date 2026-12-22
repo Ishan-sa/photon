@@ -167,7 +167,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Group into Stack · Unstack · Collapse / Expand Stack | `photon_stack` | |
 | Add to Quick Collection · Remove from Quick Collection | `photon_quick_collection` | |
 | Save Quick Collection… · Clear Quick Collection · Show Quick Collection | `photon_quick_collection_all` | |
-| Create Collection… · Create Collection Set… · New Collection… · New Collection Set… · Rename · Duplicate Collection · Delete · Add to Target Collection “ · Remove from Target Collection “ · Remove from Collection · Set Quick Collection as Target · Show Photos in Collection | `photon_collection` | |
+| Create Collection… · Create Collection Set… · New Collection… · New Collection Set… · Rename · Duplicate Collection · Delete · Add to Target Collection “ · Remove from Target Collection “ · Remove from Collection · Set Quick Collection as Target · Show Photos in Collection · Locate % Missing Photo%… · Remove Missing Photos from Collection | `photon_collection` | |
 | Create Smart Collection… · New Smart Collection… · Edit Smart Collection… · Export Smart Collection Settings… · Import Smart Collection Settings… | `photon_smart_collection` | |
 | Ascending · Descending | `photon_sort` | |
 | Create Virtual Copy | `create_copy` | `list_copies`, `remove_copy` |
@@ -180,12 +180,14 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | App | Tool | Notes |
 | --- | --- | --- |
 | Copy Settings · Copy Settings… · Copy · Paste Settings · Paste Settings from Previous · Sync Settings · Sync Settings… · Synchronize | `sync_settings` | One step; `groups` for some of them |
+| Enable Auto Sync · Turn Off Auto Sync · Turn Off | `photon_auto_sync` | One change on several photos |
 | Auto Tone · Auto Settings · Auto | `auto_tone` | |
 | Auto White Balance · White Balance Selector | `auto_white_balance` | |
 | Convert to Black & White · Convert to Color | `set_settings` | `monochrome` |
 | Reset · Reset All Edits · Reset All | `reset` `reset_group` | |
 | Rotate Left · Rotate Right · Rotate Left (CCW) · Rotate Right (CW) | `rotate` | |
-| Guided Upright · Straighten with Guides · Straighten | `straighten` | |
+| Guided Upright | `straighten` | `photon_upright` with `guided` solves the guides as the app does |
+| Update | `photon_upright` | Upright: Off, Auto, Guided, Level, Vertical, Full, Update |
 | Auto Straighten | `auto_straighten` | |
 | Crop Overlay | `crop_photo` | |
 | Tone Curve · Hue · Saturation · Luminance · Black & White Mix | `targeted_adjust` | |

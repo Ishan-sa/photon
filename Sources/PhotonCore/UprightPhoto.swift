@@ -5,6 +5,13 @@ import ImageIO
 
 /// Upright on a photo: finds its lines, and works out the settings' correction.
 extension Upright {
+    /// The photo for the crop's Auto to level: turned, and corrected by Upright already (what's left to level).
+    public static func toLevel(_ src: SourceImage, _ e: EditSettings) -> CIImage {
+        var t = TransformParams()
+        t.upright = e.transform.upright
+        return Pipeline.warp(Pipeline.turn(src.image(light: LightParams(), maxDimension: 900), e.quarterTurns), t)
+    }
+
     // MARK: On a photo
 
     /// The long side lines are looked for at.

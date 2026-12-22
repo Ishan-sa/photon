@@ -37,24 +37,26 @@ enum UprightTools {
         let keep = try a.bool("keep_crop")
         var out: [JSON] = []
         for ref in refs {
-            let src = try ref.source()
-            var e = try ref.settings()
-            let mode = word == "update" ? e.transform.upright.mode : UprightMode(rawValue: word)!
-            if word == "update", mode == .off { throw AgentError.badArgument("\(ref.id.lastPathComponent) has no Upright to update.") }
-            if mode == .guided, e.guides.count < 2 {
-                throw AgentError.badArgument("Guided needs two or more guides on \(ref.id.lastPathComponent): straighten adds them.")
+            try FileLock.hold(ref.master.deletingPathExtension(), kind: "tool", wait: 120) {
+                let src = try ref.source()
+                var e = try ref.settings()
+                let mode = word == "update" ? e.transform.upright.mode : UprightMode(rawValue: word)!
+                if word == "update", mode == .off { throw AgentError.badArgument("\(ref.id.lastPathComponent) has no Upright to update.") }
+                if mode == .guided, e.guides.count < 2 {
+                    throw AgentError.badArgument("Guided needs two or more guides on \(ref.id.lastPathComponent): straighten adds them.")
+                }
+                if a.has("constrain_crop") { e.transform.constrainCrop = try a.bool("constrain_crop") }
+                e = Upright.choose(mode, e, src, keepingCrop: keep || word == "update")
+                try ref.save(e)
+                var o: [String: JSON] = ["photo": .string(ref.id.path), "mode": .string(mode.rawValue), "noLines": .bool(e.transform.upright.noLines)]
+                if let t = Upright.turned(e, width: Double(e.workingSize(src.size).width), height: Double(e.workingSize(src.size).height)) {
+                    o["rotatedBy"] = .number((t.rotation * 100).rounded() / 100)
+                    o["keepsShare"] = .number((t.kept * 1000).rounded() / 1000)
+                }
+                if e.transform.upright.noLines { o["note"] = "No strong lines found: the photo is as it was. Draw guides with straighten instead." }
+                if let n = ref.note { o["note"] = .string(n) }
+                out.append(.object(o))
             }
-            if a.has("constrain_crop") { e.transform.constrainCrop = try a.bool("constrain_crop") }
-            e = Upright.choose(mode, e, src, keepingCrop: keep || word == "update")
-            try ref.save(e)
-            var o: [String: JSON] = ["photo": .string(ref.id.path), "mode": .string(mode.rawValue), "noLines": .bool(e.transform.upright.noLines)]
-            if let t = Upright.turned(e, width: Double(e.workingSize(src.size).width), height: Double(e.workingSize(src.size).height)) {
-                o["rotatedBy"] = .number((t.rotation * 100).rounded() / 100)
-                o["keepsShare"] = .number((t.kept * 1000).rounded() / 1000)
-            }
-            if e.transform.upright.noLines { o["note"] = "No strong lines found: the photo is as it was. Draw guides with straighten instead." }
-            if let n = ref.note { o["note"] = .string(n) }
-            out.append(.object(o))
         }
         return ToolOutput(["photos": .array(out)])
     }
