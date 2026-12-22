@@ -120,7 +120,7 @@ struct ComposeOperationTests {
     func undoAndRedoGiveTheSamePictures(_ format: DocPixelFormat) throws {
         let zoo = try ComposeZoo(format)
         var bad: [String] = []
-        let apart = ComposeFuzzTests.apart         // but for the canvas's outermost pixels and jumps (see there)
+        let apart = ComposeFuzzTests.apart         // but for jumps (see there)
         for (n, c) in try (zoo.kinds() + zoo.trees() + zoo.masks().prefix(16) + zoo.filters().prefix(3) + zoo.styles().prefix(4)).enumerated() {
             let original = ZooPixels.shown(c.doc, DocumentRenderer(package: zoo.package))
             let shared = DocumentRenderer(package: zoo.package)

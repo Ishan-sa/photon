@@ -87,29 +87,6 @@ public enum BlendMode: String, Codable, CaseIterable, Sendable {
         if k == "add" { return .linearDodge }
         return allCases.first { norm($0.rawValue) == k || norm($0.label) == k }
     }
-
-    /// Core Image filter that puts input over background in this mode (Lightroom-mode layers);
-    /// nil for Normal and for the modes Core Image lacks, which use the compositor's kernel.
-    var filterName: String? {
-        switch self {
-        case .multiply: "CIMultiplyBlendMode"
-        case .screen: "CIScreenBlendMode"
-        case .overlay: "CIOverlayBlendMode"
-        case .softLight: "CISoftLightBlendMode"
-        case .hardLight: "CIHardLightBlendMode"
-        case .colorDodge: "CIColorDodgeBlendMode"
-        case .colorBurn: "CIColorBurnBlendMode"
-        case .darken: "CIDarkenBlendMode"
-        case .lighten: "CILightenBlendMode"
-        case .difference: "CIDifferenceBlendMode"
-        case .exclusion: "CIExclusionBlendMode"
-        case .hue: "CIHueBlendMode"
-        case .saturation: "CISaturationBlendMode"
-        case .color: "CIColorBlendMode"
-        case .luminosity: "CILuminosityBlendMode"
-        default: nil
-        }
-    }
 }
 
 // MARK: - Adjustment parameters
@@ -459,6 +436,13 @@ public struct Mask: Codable, Equatable, Hashable, Sendable {
     public mutating func paint(_ op: MaskOp, _ shape: MaskShape) {
         if invert { self = withoutInvert }
         items.append(MaskItem(op, shape))
+    }
+
+    /// A range (luminance, colour) or a found area added to the mask as it shows. A mask that hides
+    /// nothing yet starts from nothing: the range is then all it shows.
+    public mutating func addRange(_ shape: MaskShape) {
+        if items.isEmpty, (invert ? 1 - base : base) >= 1 { base = 0; invert = false }
+        paint(.add, shape)
     }
 }
 

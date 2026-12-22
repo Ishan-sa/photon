@@ -143,7 +143,7 @@ struct ProfileBrowser: View {
                 var img = Pipeline.develop(src, s, maxDimension: 260)
                 if !s.crop.isFull { img = Pipeline.applyCrop(img, s.crop) }
                 if let cg = Self.context.createCGImage(img, from: img.extent, format: .RGBA8,
-                                                       colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) {
+                                                       colorSpace: CGColorSpace(name: CGColorSpace.displayP3)) {
                     result[look.id] = cg
                 }
             }

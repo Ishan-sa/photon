@@ -434,7 +434,7 @@ extension LibraryModel {
     /// ⇧A: levels the photo from its strongest near-horizontal and near-vertical edges.
     func autoStraighten() {
         guard let s = source, s.url == current?.master else { return }
-        guard let tilt = AutoStraighten.estimate(s.image(light: LightParams(), maxDimension: 900)) else {
+        guard let tilt = AutoStraighten.estimate(Upright.toLevel(s, edit)) else {
             catalog.showToast("No clear horizon or verticals to level")
             return
         }
@@ -479,8 +479,7 @@ extension LibraryModel {
     func addRangeMask() {
         guard let layer = selectedLayer else { NSSound.beep(); catalog.showToast("Select a mask first"); return }
         setMask(layer.id) { m in
-            if m.items.isEmpty && m.base >= 1 { m.base = 0 }
-            m.items.append(MaskItem(.add, .luminance(lo: 0.6, hi: 1, feather: 0.3)))
+            m.addRange(.luminance(lo: 0.6, hi: 1, feather: 0.3))
         }
         catalog.showToast("Luminance range added")
     }

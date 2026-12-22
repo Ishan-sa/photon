@@ -72,6 +72,7 @@ struct LibraryCollection: NSViewRepresentable {
         c.layout = layout
         c.place = place
         GridCellFrames.lookups[place.rawValue] = { [weak c] id in c?.windowFrame(of: id) }
+        Self.live.add(c)
         return sv
     }
 

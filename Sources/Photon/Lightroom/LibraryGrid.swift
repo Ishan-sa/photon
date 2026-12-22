@@ -56,7 +56,7 @@ private struct GridCellHost: View {
     let size: CGFloat
 
     var body: some View {
-        GridCell(item: item, index: index, image: model.thumbnails[item.id], metadata: model.metadata(item.id),
+        GridCell(item: item, index: index, image: model.thumbnail(item.id), metadata: model.metadata(item.id),
                  isCurrent: item.id == model.currentID, isSelected: model.selection.contains(item.id),
                  isEdited: model.isEdited(item.id), stack: model.stackPositions[item.id], size: size,
                  actions: GridCellActions(model: model, item: item))

@@ -152,7 +152,7 @@ public enum Profiles {
         }
         let c = min(1, max(-1, look.contrast * a)), s = mono ? 0 : min(1, max(-1, look.saturation * a))
         if c != 0 || s != 0 {
-            out = ProfileKernels.color("profileTone").apply(extent: ext, arguments: [out, c, s]) ?? out
+            out = WideColour.keeping(out) { ProfileKernels.color("profileTone").apply(extent: ext, arguments: [$0, c, s]) ?? $0 }
         }
         return out.cropped(to: ext)
     }
@@ -223,7 +223,7 @@ enum ProfileKernels {
     // value (−1…1), in proportion to how colourful the pixel is. Each hue blends the two
     // nearest bands smoothly, like the HSL mixer, so neighbouring colours never break apart.
     [[stitchable]] float4 bwMix(coreimage::sample_t s, float4 m0, float4 m1) {
-        float Y = max(dot(max(s.rgb, 0.0), LUM), 0.0);
+        float Y = max(dot(s.rgb, LUM), 0.0);
         float3 hsv = rgb2hsv(clamp(enc(s.rgb), 0.0, 1.0));
         const float C[9] = { 0.0, 30.0, 60.0, 120.0, 180.0, 225.0, 270.0, 315.0, 360.0 };
         float M[8] = { m0.x, m0.y, m0.z, m0.w, m1.x, m1.y, m1.z, m1.w };

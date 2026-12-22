@@ -466,12 +466,16 @@ extension CGImage {
 /// Identifies a photo and its geometry for Select Subject: stable across launches, so a subject
 /// computed by a cloud or model engine can be kept on disk and found again.
 public enum SubjectKey {
-    public static func photo(url: URL, quarterTurns: Int, transform: TransformParams) -> String {
+    /// `lens`: what of it moves the picture (Distortion; for a RAW, its profile switched off). The
+    /// defaults add nothing, so subjects stored before it was part of the key are still found.
+    public static func photo(url: URL, quarterTurns: Int, transform: TransformParams, lens: LensParams = LensParams()) -> String {
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]
         var d = Data(url.standardizedFileURL.path.utf8)
         d.append(Data("|\(quarterTurns)|".utf8))
         d.append((try? enc.encode(transform)) ?? Data())
+        if lens.distortion != 0 { d.append(Data("|distortion \(lens.distortion)".utf8)) }
+        if !lens.profile, PhotoScanner.rawExtensions.contains(url.pathExtension.lowercased()) { d.append(Data("|no lens profile".utf8)) }
         return "photo-" + SHA256.hash(data: d).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 }

@@ -65,16 +65,19 @@ enum Kernels {
         float2 f = fract(p);
         float2 base = floor(p) + 0.5;
         float4 wx = catmull(f.x), wy = catmull(f.y);
-        float4 acc = float4(0.0);
+        float4 acc = float4(0.0), least = float4(0.0);
         for (int j = 0; j < 4; j++) {
             float4 row = float4(0.0);
             for (int i = 0; i < 4; i++) {
                 float2 c = clamp(base + float2(float(i - 1), float(j - 1)), lo + 0.5, hi - 0.5);
-                row += src.sample(src.transform(c)) * wx[i];
+                float4 t = src.sample(src.transform(c));
+                least = min(least, t);
+                row += t * wx[i];
             }
             acc += row * wy[j];
         }
-        return max(acc, float4(0.0));
+        // the filter may not ring below black; a colour outside sRGB really has a channel there
+        return max(acc, least);
     }
     """
 

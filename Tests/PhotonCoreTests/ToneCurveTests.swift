@@ -5,9 +5,11 @@ import Foundation
 
 private let linear = CGColorSpace(name: CGColorSpace.linearSRGB)!
 
-/// A flat patch whose gamma-2.2 value is (r, g, b).
+private func light(_ n: Double) -> Double { Double(PreciseInpaint.decode(Float(n))) }
+
+/// A flat patch whose sRGB numbers are (r, g, b).
 private func patch(_ r: Double, _ g: Double, _ b: Double, size: CGFloat = 8) -> CIImage {
-    CIImage(color: CIColor(red: pow(r, 2.2), green: pow(g, 2.2), blue: pow(b, 2.2), alpha: 1, colorSpace: linear)!)
+    CIImage(color: CIColor(red: light(r), green: light(g), blue: light(b), alpha: 1, colorSpace: linear)!)
         .cropped(to: CGRect(x: 0, y: 0, width: size, height: size))
 }
 
@@ -17,10 +19,10 @@ private func linearPatch(_ r: Double, _ g: Double, _ b: Double) -> CIImage {
         .cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))
 }
 
-/// Gamma-2.2 RGB of the first pixel.
+/// The first pixel's sRGB numbers.
 private func value(_ img: CIImage) -> (Double, Double, Double) {
     let px = TestImages.pixels(img)
-    func e(_ v: Float) -> Double { pow(max(Double(v), 0), 1 / 2.2) }
+    func e(_ v: Float) -> Double { Double(PreciseInpaint.encode(max(v, 0))) }
     return (e(px.p[0]), e(px.p[1]), e(px.p[2]))
 }
 

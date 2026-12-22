@@ -109,17 +109,27 @@ public struct LibrarySort: Codable, Equatable, Sendable {
         return rest
     }
 
-    /// The whole User Order to save after a drag: `moving` before `target` among the photos shown
-    /// (`shown`, in their order), then the photos the filter hides in their saved places (`saved`,
-    /// the order read from the library file), then any others of `all`. Photos are matched by their
-    /// standardized path, as the library file keeps them (/private/tmp/… is saved as /tmp/…), and
-    /// each is listed once.
-    public static func userOrder(moving: [URL], before target: URL?, shown: [URL], saved: [URL], all: [URL]) -> [URL] {
+    /// The whole User Order to save after a drag: `moving` before `target` (nil: after the last photo
+    /// shown) among the photos shown (`shown`, in their order). `order` is every photo's order now, those
+    /// a filter hides included: they stay where they are, next to the same photos. `all` adds any it
+    /// leaves out. Photos are matched by their standardized path, as the library file keeps them
+    /// (/private/tmp/… is saved as /tmp/…), and each is listed once.
+    public static func userOrder(moving: [URL], before target: URL?, shown: [URL], order: [URL], all: [URL]) -> [URL] {
         func key(_ u: URL) -> String { u.standardizedFileURL.path }
         var seen = Set<String>()
-        var out: [URL] = []
-        for u in Self.moving(moving, before: target, in: shown) + saved + all where seen.insert(key(u)).inserted { out.append(u) }
-        return out
+        var list = (order + all).filter { seen.insert(key($0)).inserted }
+        // the shown ones as they're shown, in the places they take between the hidden ones
+        let showing = Set(shown.map(key))
+        var next = shown.filter { seen.contains(key($0)) }.makeIterator()
+        for i in list.indices where showing.contains(key(list[i])) { if let u = next.next() { list[i] = u } }
+        let set = Set(moving.map(key))
+        let moved = list.filter { set.contains(key($0)) }
+        list.removeAll { set.contains(key($0)) }
+        let at: Int
+        if let t = target.map(key), let i = list.firstIndex(where: { key($0) == t }) { at = i }
+        else { at = list.lastIndex { showing.contains(key($0)) }.map { $0 + 1 } ?? list.endIndex }
+        list.insert(contentsOf: moved, at: at)
+        return list
     }
 
     /// Whether two photo ids are the same photo (the library file's standardized paths may differ

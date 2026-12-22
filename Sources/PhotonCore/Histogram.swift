@@ -39,6 +39,11 @@ public struct Histogram: Equatable, Sendable {
         var buf = [UInt8](repeating: 0, count: w * ht * 4)
         context.render(small, toBitmap: &buf, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: ht),
                        format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        // which pixels are blown, as the clipping overlay says it
+        var blown = [UInt8](repeating: 0, count: w * ht * 4)
+        if let flags = HistogramKernels.color("blownFlag").apply(extent: small.extent, arguments: [small]) {
+            context.render(flags, toBitmap: &blown, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: ht), format: .RGBA8, colorSpace: nil)
+        }
 
         var r = [Int](repeating: 0, count: 256), g = r, b = r, y = r
         var low = 0, high = 0, crushed = 0, counted = 0
@@ -56,7 +61,7 @@ public struct Histogram: Equatable, Sendable {
                     // Rec. 709 luma of the display values
                     y[(R * 54 + G * 183 + B * 19 + 128) >> 8] += 1
                     if R == 0 || G == 0 || B == 0 { low += 1 }
-                    if R == 255 || G == 255 || B == 255 { high += 1 }
+                    if (R == 255 || G == 255 || B == 255) && blown[i] > 127 { high += 1 }
                     if max(R, G, B) <= 6 { crushed += 1 }
                     counted += 1
                 }
@@ -80,7 +85,9 @@ public struct Histogram: Equatable, Sendable {
 /// Lightroom's clipping warning: blown highlights in red, crushed shadows in blue.
 public enum ClippingOverlay {
     /// Pixels with any channel at or above 1.0 (linear) turn solid red; pixels with every channel
-    /// at or below ~0.002 turn solid blue; the rest are untouched.
+    /// at or below ~0.002 turn solid blue; the rest are untouched. A colour outside sRGB always has
+    /// a channel past its end; it is blown only when ProPhoto RGB, which Lightroom's warnings go
+    /// by, can't hold it either.
     public static func apply(_ img: CIImage) -> CIImage {
         let ext = img.extent
         guard !ext.isEmpty else { return img }
@@ -93,12 +100,24 @@ enum HistogramKernels {
     #include <CoreImage/CoreImage.h>
     using namespace metal;
 
+    static bool blown(float3 c) {
+        float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+        if (mx < 0.9999) return false;
+        if (mn > -0.002) return true;
+        float3 p = float3(dot(c, float3(0.5293, 0.3300, 0.1407)), dot(c, float3(0.0983, 0.8734, 0.0282)), dot(c, float3(0.0169, 0.1177, 0.8654)));
+        return max(p.r, max(p.g, p.b)) >= 0.9999;
+    }
+    [[stitchable]] float4 blownFlag(coreimage::sample_t s) {
+        float v = s.a > 0.0 && blown(s.rgb / s.a) ? 1.0 : 0.0;
+        return float4(v, v, v, 1.0);
+    }
+
     // Highlights: any channel at 1.0 or above (half floats put the next value below 1 at 0.9995).
     // Shadows: every channel at or below 0.002 (about 6/255 in display values).
     [[stitchable]] float4 clipWarning(coreimage::sample_t s) {
         if (s.a <= 0.0) return s;
         float3 c = s.rgb / s.a;
-        if (max(c.r, max(c.g, c.b)) >= 0.9999) return float4(s.a, 0.0, 0.0, s.a);
+        if (blown(c)) return float4(s.a, 0.0, 0.0, s.a);
         if (max(c.r, max(c.g, c.b)) <= 0.002) return float4(0.0, 0.0, s.a, s.a);
         return s;
     }

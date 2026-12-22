@@ -24,6 +24,10 @@ public struct Matrix3: Equatable, Sendable {
         return Matrix3(r)
     }
 
+    public var determinant: Double {
+        m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6])
+    }
+
     public func inverse() -> Matrix3 {
         let a = m
         let A = a[4] * a[8] - a[5] * a[7]

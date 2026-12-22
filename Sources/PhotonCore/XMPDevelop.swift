@@ -48,6 +48,8 @@ public enum XMPDevelop {
 
     /// Maps Camera Raw property values onto Photon's settings. nil when none of them is one Photon maps.
     static func settings(_ v: [String: String], isRAW: Bool) -> EditSettings? {
+        // an export: they're how the picture was made, and are in its pixels
+        if v["AlreadyApplied"]?.lowercased() == "true" { return nil }
         var e = EditSettings()
         var used = false
         func num(_ k: String) -> Double? {

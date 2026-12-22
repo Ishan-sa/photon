@@ -78,7 +78,7 @@ import PhotonCore
             return nil
         case LRKeyCode.delete, LRKeyCode.forwardDelete:
             if model.mode == .guides, let i = model.selectedGuide, i < model.edit.guides.count {
-                model.change { $0.guides.remove(at: i) }
+                model.change { $0.guides.remove(at: i); model.straightenWithGuides(&$0) }
                 model.selectedGuide = nil
                 return true
             }
@@ -204,6 +204,7 @@ import PhotonCore
             if m.selection.subtracting([m.currentID].compactMap { $0 }).isEmpty { NSSound.beep(); m.catalog.showToast("Select the photos to sync to") }
             else { m.settingsSheet = .sync }
         case .syncSettings: m.syncToSelected()
+        case .autoSync: m.toggleAutoSync()
         case .undo: m.undoLast()
         case .redo: m.redoLast()
         // export and other apps

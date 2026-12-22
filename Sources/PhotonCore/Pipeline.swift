@@ -69,7 +69,7 @@ public enum Pipeline {
 
     /// The same for the photo file at `url` (the master: the RAW of a pair).
     public static func subjectKey(_ url: URL, _ e: EditSettings) -> String {
-        SubjectKey.photo(url: url, quarterTurns: e.quarterTurns, transform: e.transform)
+        SubjectKey.photo(url: url, quarterTurns: e.quarterTurns, transform: e.transform, lens: e.lens)
     }
 
     /// Composites adjustment layers (bottom first) over the developed photo.
@@ -83,7 +83,7 @@ public enum Pipeline {
             if case .retouch(let r) = layer.adjustment {
                 top = r.apply(to: out, photoPath: photoPath).cropped(to: ext)
             } else {
-                top = layer.adjustment.apply(to: out).cropped(to: ext)
+                top = layer.adjustment.applied(toPhoto: out).cropped(to: ext)
             }
             let m = layer.mask.flatMap { $0.isTrivial ? nil : MaskRenderer.render($0, base: base, subject: subject, key: subjectKey) }
             out = mixLayer(layer, top, over: out, mask: m, extent: ext)
@@ -92,22 +92,16 @@ public enum Pipeline {
     }
 
     /// One layer's adjusted photo `top` put over `below` in its blend mode, through its mask at its
-    /// opacity. Core Image's blend filters where it has the mode, the compositor's kernel for the
-    /// rest; Dissolve picks pixels of `top` by the mask × opacity.
+    /// opacity, by Photoshop's formulas on the picture's numbers; Dissolve picks pixels of `top` by
+    /// the mask × opacity.
     static func mixLayer(_ layer: Layer, _ top: CIImage, over below: CIImage, mask m: CIImage?, extent ext: CGRect) -> CIImage {
         if layer.blend == .dissolve {
             return DocKernels.adjustMix(below, top, mask: m, opacity: layer.opacity, mode: .dissolve,
                                         seed: DocKernels.seed(for: layer.id), extent: ext)
         }
-        var top = top
-        if let name = layer.blend.filterName {
-            top = top.applyingFilter(name, parameters: [kCIInputBackgroundImageKey: below]).cropped(to: ext)
-        } else if layer.blend != .normal {
-            top = DocKernels.blend(top, onto: below, mode: layer.blend, opacity: 1, extent: ext)
-        }
-        if m == nil && layer.opacity >= 1 { return top }
+        if layer.blend == .normal, m == nil, layer.opacity >= 1 { return top }
         let one = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: ext)
-        return AdjustKernels.color("layerMix").apply(extent: ext, arguments: [below, top, m ?? one, layer.opacity]) ?? below
+        return WideColour.mix(top, over: below, mode: layer.blend, mask: m ?? one, opacity: layer.opacity, extent: ext)
     }
 
     /// The mask of one layer as it renders on this photo (for the red overlay), before crop.
@@ -138,8 +132,12 @@ public enum Pipeline {
         let ev = exposureInKernel ? l.exposure : 0
         if ev == 0 && l.contrast == 0 && l.highlights == 0 && l.shadows == 0 && l.whites == 0 && l.blacks == 0
             && l.saturation == 0 && l.vibrance == 0 { return img }
-        let args: [Any] = [img, ev, l.contrast, l.highlights, l.shadows, l.whites, l.blacks, l.saturation, l.vibrance]
-        return Kernels.tone.apply(extent: img.extent, arguments: args) ?? img
+        // the sliders move a pixel's lightness, which a colour outside sRGB hides: its negative channel
+        // cancels most of it, so Blacks −10 took a saturated red almost to black
+        return WideColour.keeping(img) { img in
+            let args: [Any] = [img, ev, l.contrast, l.highlights, l.shadows, l.whites, l.blacks, l.saturation, l.vibrance]
+            return Kernels.tone.apply(extent: img.extent, arguments: args) ?? img
+        }
     }
 
     /// Applies the Transform homography (computed in this image's own pixel size).

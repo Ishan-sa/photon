@@ -150,22 +150,24 @@ struct BlendModeTests {
     }
 
     @Test func lightroomLayersBlendTheNewModes() {
-        let below = lin(0.8, 0.4, 0.2), top = lin(0.5, 0.5, 0.5)
+        // on the picture's numbers, as Photoshop blends: 0.8 and 0.5 are 204 and 128 of 255
+        func light(_ n: Double) -> Double { Double(PreciseInpaint.decode(Float(n))) }
+        func number(_ l: Float) -> Float { PreciseInpaint.encode(l) }
+        let below = lin(light(0.8), light(0.4), light(0.2)), top = lin(light(0.5), light(0.5), light(0.5))
         var l = Layer(.exposure(ExposureAdjust())); l.blend = .linearBurn
         let ext = below.extent
         let p = TestImages.pixels(Pipeline.mixLayer(l, top, over: below, mask: nil, extent: ext)).p
-        #expect(abs(p[0] - 0.3) < 0.003 && p[1] < 0.003 && p[2] < 0.003, "\(Array(p[0..<3]))")
+        #expect(abs(number(p[0]) - 0.3) < 0.003 && p[1] < 0.003 && p[2] < 0.003, "\(Array(p[0..<3]))")
         l.blend = .subtract
         let q = TestImages.pixels(Pipeline.mixLayer(l, top, over: below, mask: nil, extent: ext)).p
-        #expect(abs(q[0] - 0.3) < 0.003 && q[1] < 0.003 && q[2] < 0.003, "\(Array(q[0..<3]))")
-        // a filter Core Image has keeps using it (Multiply)
+        #expect(abs(number(q[0]) - 0.3) < 0.003 && q[1] < 0.003 && q[2] < 0.003, "\(Array(q[0..<3]))")
         l.blend = .multiply
         let m = TestImages.pixels(Pipeline.mixLayer(l, top, over: below, mask: nil, extent: ext)).p
-        #expect(abs(m[0] - 0.4) < 0.003 && abs(m[1] - 0.2) < 0.003, "\(Array(m[0..<3]))")
+        #expect(abs(number(m[0]) - 0.4) < 0.003 && abs(number(m[1]) - 0.2) < 0.003, "\(Array(m[0..<3]))")
         // Dissolve at 100% shows the adjusted photo everywhere
         l.blend = .dissolve
         let d = TestImages.pixels(Pipeline.mixLayer(l, top, over: below, mask: nil, extent: ext)).p
-        #expect(abs(d[0] - 0.5) < 0.003 && abs(d[2] - 0.5) < 0.003, "\(Array(d[0..<3]))")
+        #expect(abs(number(d[0]) - 0.5) < 0.003 && abs(number(d[2]) - 0.5) < 0.003, "\(Array(d[0..<3]))")
     }
 
     // MARK: PSD

@@ -64,6 +64,7 @@ public enum PSDExport {
         f.channels = comp.channels
         f.mergedTransparency = comp.channels == 4
         var r = b.report
+        r.notes += b.lostSettings
         if !doc.savedSelections.isEmpty { r.notes.append("Saved selections (\(doc.savedSelections.map(\.name).joined(separator: ", "))) aren't saved in the PSD.") }
         r.width = c.width; r.height = c.height
         return (f, r)
@@ -197,9 +198,11 @@ public enum PSDExport {
         /// `frame`: the canvas px the layer's pixels were drawn over (the canvas, and more when it
         /// sticks out).
         func addMasks(_ l: DocLayer, to r: inout PSDLayerRecord, frame: CGRect? = nil) {
-            if l.mask != nil, let (md, ch) = maskChannel(l, frame: frame ?? doc.canvasRect) {
+            if let lm = l.mask, let (md, ch) = maskChannel(l, frame: frame ?? doc.canvasRect) {
                 r.mask = md
                 r.channels.append(ch)
+                if !lm.linked { unlinkedMasks.append(l.name) }
+                if lm.mask.items.contains(where: { if case .raster = $0.shape { false } else { true } }) { pixelMasks.append(l.name) }
             }
             if let vm = l.vectorMask, let blk = vectorMaskBlock(vm, l) {
                 r.blocks.append(blk)
@@ -371,6 +374,7 @@ public enum PSDExport {
         func shapeBlocks(_ l: DocLayer) -> [PSDFile.Block]? {
             guard case .shape(let s) = l.content, s.stroke == nil, case .solid(let c)? = s.fill?.kind,
                   l.vectorMask == nil, l.filters.isEmpty, !s.transform.isDistorted, !s.transform.isWarped, !s.path.isEmpty else { return nil }
+            if s.live != nil { liveShapes.append(l.name) }
             let b = s.path.bounds
             let path = s.path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))
                 .applying(s.transform.affine(content: DocumentRenderer.shapeContentSize(s)))
@@ -618,6 +622,22 @@ public enum PSDExport {
                 for c in 0..<4 { b[c].append(planes + c * w, w) }
                 y &+= 1
             }
+        }
+
+        // MARK: What the file can't say
+
+        private var unlinkedMasks: [String] = [], pixelMasks: [String] = [], liveShapes: [String] = []
+
+        /// What a mask or a shape was and isn't in the PSD. Adobe's file format has no documented
+        /// place for a layer mask's link or for a mask's gradients and ranges; what Photoshop keeps of
+        /// a live shape ('vogk') isn't in the specification either, so nothing is guessed.
+        var lostSettings: [String] {
+            func names(_ n: [String]) -> String { n.map { "“\($0)”" }.joined(separator: ", ") }
+            var out: [String] = []
+            if !unlinkedMasks.isEmpty { out.append("\(names(unlinkedMasks)): the layer mask isn't linked to its layer here; the PSD opens with it linked.") }
+            if !pixelMasks.isEmpty { out.append("\(names(pixelMasks)): the layer mask is saved as pixels, so its strokes, gradients and ranges can't be edited in the PSD.") }
+            if !liveShapes.isEmpty { out.append("\(names(liveShapes)): saved as a path, without the live shape's settings (corner radii, sides, line weight).") }
+            return out
         }
 
         // MARK: Masks

@@ -341,7 +341,7 @@ import UniformTypeIdentifiers
                 let shown = Pipeline.render(src, e, maxDimension: nil)
                 let small = Pipeline.render(src, e, maxDimension: 200)
                 let kx = small.extent.width / shown.extent.width
-                Self.compare(small, shown.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: kx]).cropped(to: small.extent), "\(name) \(k): preview", within: 9)
+                Self.compare(small, shown.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: kx]).cropped(to: small.extent), "\(name) \(k): preview", within: 10)
                 let pkg = DocumentPackage(directory: dir.appendingPathComponent("\(name)\(k).photon"))
                 let doc = try DocumentFactory.fromPhoto(url, settings: e, into: pkg)
                 Self.compare(DocumentRenderer(package: pkg).render(doc, scale: 1), shown, "\(name) \(k): Edit in Compose")

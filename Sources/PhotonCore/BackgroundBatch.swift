@@ -80,3 +80,12 @@ public struct RecentKeys<Key: Hashable> {
         return old
     }
 }
+
+/// A number of goes to share out between workers.
+public final class Countdown: @unchecked Sendable {
+    private let lock = NSLock()
+    private var left: Int
+    public init(_ n: Int) { left = n }
+    /// True while there are any left, taking one.
+    public func take() -> Bool { lock.withLock { guard left > 0 else { return false }; left -= 1; return true } }
+}

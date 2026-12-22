@@ -211,7 +211,7 @@ private func fails(_ tool: String, _ args: JSON, _ fragment: String, sourceLocat
     }
 
     @Test func softProofCountsOutOfGamutPixels() async throws {
-        let d = Sandbox.dir(), p = Sandbox.photo(d, tint: (-80, -60, 150))
+        let d = Sandbox.dir(), p = Sandbox.photo(d, tint: (-60, 60, -60))          // a green that Saturation takes out of sRGB
         _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["saturation=100", "vibrance=100"]])
         let s = try await Sandbox.call("histogram", ["photo": .string(p.path), "proof": "srgb"])
         let a = try await Sandbox.call("histogram", ["photo": .string(p.path), "proof": "adobe", "intent": "perceptual"])
