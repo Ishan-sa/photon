@@ -65,6 +65,16 @@ struct ShadowsHighlightsTests {
         #expect(s.pixel(40, 2).0 < 0.01 && s.pixel(200, 2).0 > 0.99)
     }
 
+    /// A hazy picture without a true black or white: its darkest part opens as much as anywhere
+    /// else, and the rest isn't pulled along by the clips.
+    @Test func aPictureWithoutBlackOpensToo() throws {
+        let d = try document(240, 90) { x, _ in let v: Float = x < 40 ? 0.12 : x < 160 ? 0.55 : 0.85; return (v, v, v) }
+        let s = numbers(apply(["shadows": 60], to: d))
+        #expect(s.pixel(15, 60).0 > 0.2 && abs(s.pixel(100, 60).0 - 0.55) < 0.01 && abs(s.pixel(220, 60).0 - 0.85) < 0.01, "\(s.pixel(15, 60)) \(s.pixel(100, 60)) \(s.pixel(220, 60))")
+        let h = numbers(apply(["shadows": 0, "highlights": 60], to: d))
+        #expect(h.pixel(220, 60).0 < 0.78 && abs(h.pixel(100, 60).0 - 0.55) < 0.01, "\(h.pixel(220, 60)) \(h.pixel(100, 60))")
+    }
+
     /// The point of Radius's edge-stopping blur: along a hard edge between dark and light neither
     /// side gets a rim. A Gaussian of the same radius would leave one of 0.05 or more.
     @Test(arguments: [10.0, 30, 120]) func noHalosAlongAHardEdge(_ radius: Double) throws {

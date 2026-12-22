@@ -153,9 +153,10 @@ public enum ShadowsHighlights {
     }
 
     /// Black Clip and White Clip: the share of the result's pixels that goes to pure black and
-    /// white. At the default 0.01 % the picture keeps the end points it came with (lifting the
-    /// shadows mustn't grey the blacks, and a misty picture stays misty); from 0.1 % on the ends
-    /// go all the way. Measured on a small copy, so a preview and the export agree.
+    /// white. At the default 0.01 % a picture that reaches black or white still does (lifting the
+    /// shadows mustn't grey the blacks), and one that doesn't is left alone: holding its darkest
+    /// tone would undo the change and darken everything above it. From 0.1 % on the ends go all
+    /// the way. Measured on a small copy, so a preview and the export agree.
     static func ends(_ f: SmartFilter, _ img: CIImage, _ ctx: SmartFilterContext) -> Ends {
         let b = ctx.bounds.intersection(ctx.extent)
         let k = min(1, 384 / max(b.width, b.height, 1))
@@ -169,8 +170,11 @@ public enum ShadowsHighlights {
         func share(_ p: Double) -> Double { let t = min(max((p - 0.0001) / 0.0009, 0), 1); return t * t * (3 - 2 * t) }
         var e = Ends()
         e.black = after.level(pb); e.white = after.level(1 - pw)
-        e.blackTo = min(before.level(min(pb, 0.0001)), e.black) * (1 - share(pb))
-        let top = max(before.level(1 - min(pw, 0.0001)), e.white)
+        func smooth(_ x: Double) -> Double { let t = min(max(x, 0), 1); return t * t * (3 - 2 * t) }
+        let low = before.level(min(pb, 0.0001)), high = before.level(1 - min(pw, 0.0001))
+        let bottom = min(low, e.black) + (e.black - min(low, e.black)) * smooth(low / 0.08)
+        let top = max(high, e.white) + (e.white - max(high, e.white)) * smooth((1 - high) / 0.08)
+        e.blackTo = bottom * (1 - share(pb))
         e.whiteTo = top + (1 - top) * share(pw)
         if e.white - e.black < 0.02 { return Ends() }                  // a flat picture has no ends to anchor
         return e
