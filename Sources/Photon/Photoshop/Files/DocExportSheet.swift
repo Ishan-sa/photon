@@ -89,7 +89,7 @@ struct DocExportSheet: View {
                 } else {
                 Section {
                     Picker("Size", selection: $options.resize) {
-                        ForEach(ExportOptions.Resize.allCases, id: \.self) { Text($0.label).tag($0) }
+                        ForEach(ExportOptions.Resize.lengths, id: \.self) { Text($0.label).tag($0) }
                     }
                     if options.resize != .original {
                         LabeledContent("Pixels") {

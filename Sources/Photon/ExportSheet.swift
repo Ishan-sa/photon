@@ -2,166 +2,329 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
-/// Export dialog: format, size, quality, optional size cap and watermark, destination.
+/// File ▸ Export… (⇧⌘E), as Lightroom Classic's: presets on the left, their settings on the right.
+/// Clicking a preset shows its settings; ticking some exports all of them in one go, each into its
+/// own folder.
 struct ExportSheet: View {
     @Bindable var model: LibraryModel
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("exportOptions") private var optionsData = Data()
-    @AppStorage("exportCustomFolder") private var customFolder = ""
-    @State private var options = ExportOptions()
+    @State private var session = ExportSession()
     @State private var onlySelected = false
-    @State private var confirmReplace = false
-    @State private var running = false
-    @State private var progress = (done: 0, total: 0)
-    @State private var results: [ExportResult]?
-    @State private var problem: String?
+    @State private var naming: NameSheet?
 
-    private var scope: [PhotoItem] {
-        onlySelected ? model.items.filter { model.selection.contains($0.id) } : model.exportAll
-    }
-    private var destination: URL? {
-        if !customFolder.isEmpty { return URL(fileURLWithPath: customFolder, isDirectory: true) }
-        return model.folder.map(ExportNaming.defaultFolder)
-    }
+    private struct NameSheet: Identifiable { let id = UUID(); var preset: ExportPreset?; var name: String }
+
+    private var scope: [PhotoItem] { onlySelected ? model.items.filter { model.selection.contains($0.id) } : model.exportAll }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("Export").font(.title2.bold())
-            if let results { summary(results) } else { form }
+            if let o = session.outcomes { summary(o) } else {
+                HStack(alignment: .top, spacing: 16) {
+                    ExportPresetList(session: session, add: { naming = NameSheet(name: "") }, rename: { naming = NameSheet(preset: $0, name: $0.name) })
+                        .frame(width: 250)
+                    ExportForm(session: session, model: model, onlySelected: $onlySelected, scope: scope, editTemplate: { session.editingTemplate = true })
+                }
+                .frame(height: 560)
+                .disabled(session.running)
+                footer
+            }
         }
         .padding(22)
-        .frame(width: 520)
-        .onAppear {
-            if let o = try? JSONDecoder().decode(ExportOptions.self, from: optionsData) { options = o }
-            onlySelected = model.selection.count > 1 || model.catalog.takeExportSelected()   // Export Picks
-        }
-        .confirmationDialog("Some files in “\(destination?.lastPathComponent ?? "")” have the same names", isPresented: $confirmReplace) {
-            Button("Replace Them") { start(replace: true) }
+        .frame(width: session.outcomes == nil ? 860 : 560)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear { onlySelected = model.selection.count > 1 || model.catalog.takeExportSelected(); ExportHarness.session = session }   // Export Picks
+        .confirmationDialog("Some of these files are there already", isPresented: Binding(get: { session.asking != nil }, set: { if !$0 { session.asking = nil } }), presenting: session.asking) { list in
+            Button("Use Unique Names") { session.run(list, scope, model: model) }
+            Button("Replace Them") { session.run(list, scope, existing: .replace, model: model) }
+            Button("Skip") { session.run(list, scope, existing: .skip, model: model) }
             Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Files with the same names will be replaced. Original photos, and photos with edits of their own, are never replaced.")
+        } message: { _ in
+            Text("Unique names number the new files. Original photos, and photos with edits of their own, are never replaced.")
+        }
+        .sheet(item: $naming) { n in
+            PresetNameSheet(title: n.preset == nil ? "New Preset" : "Rename Preset", name: n.name) { name in
+                if let p = n.preset { session.rename(p, to: name) } else { session.add(name) }
+            }
+        }
+        .sheet(isPresented: $session.editingTemplate) {
+            FileNameTemplateSheet(template: session.options.naming ?? FileNameTemplate(), example: { t in
+                var o = session.options
+                o.naming = t
+                guard let i = scope.first else { return "" }
+                return t.render(ExportNaming.facts(i, options: o, total: scope.count))
+            }) { session.options.naming = $0 }
         }
     }
 
-    private var form: some View {
-        Form {
-            Section {
-                Picker("Format", selection: $options.format) {
-                    ForEach(ExportOptions.Format.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                if options.format.isLossy {
-                    LabeledContent("Quality") {
-                        HStack {
-                            Slider(value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0) }), in: 40...100, step: 1)
-                            Text("\(options.quality)").monospacedDigit().frame(width: 30)
-                        }
+    private var footer: some View {
+        let n = session.ticked.count
+        return HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let p = session.problem { Text(p).foregroundStyle(.red).font(.caption).fixedSize(horizontal: false, vertical: true) }
+                if session.running {
+                    ProgressView(value: Double(session.progress.done), total: Double(max(session.progress.total, 1))) {
+                        Text("Exporting \(session.progress.done) of \(session.progress.total)…").font(.caption)
                     }
-                    Toggle("Limit file size", isOn: Binding(get: { options.maxKB != nil }, set: { options.maxKB = $0 ? 2000 : nil }))
-                    if let kb = options.maxKB {
-                        LabeledContent("Max size") {
-                            HStack {
-                                TextField("", value: Binding(get: { kb }, set: { options.maxKB = max(50, $0) }), format: .number).frame(width: 70)
-                                Text("KB").foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                Picker("Colour", selection: $options.colorProfile) {
-                    ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) }
+                    .frame(width: 420)
                 }
             }
-            Section {
-                Picker("Size", selection: $options.resize) {
-                    ForEach(ExportOptions.Resize.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                if options.resize != .original {
-                    LabeledContent("Pixels") {
-                        TextField("", value: $options.resizeValue, format: .number).frame(width: 80)
-                    }
-                }
-            }
-            Section {
-                Toggle("Watermark", isOn: Binding(get: { options.watermark != nil }, set: { on in
-                    if on { chooseWatermark() } else { options.watermark = nil }
-                }))
-                if let wm = options.watermark {
-                    LabeledContent("Image") {
-                        HStack {
-                            Text(URL(fileURLWithPath: wm.imagePath).lastPathComponent).lineLimit(1).foregroundStyle(.secondary)
-                            Button("Change…") { chooseWatermark() }
-                        }
-                    }
-                    Picker("Position", selection: Binding(get: { wm.corner }, set: { options.watermark?.corner = $0 })) {
-                        ForEach(WatermarkStyle.Corner.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    LabeledContent("Size") {
-                        Slider(value: Binding(get: { wm.size * 100 }, set: { options.watermark?.size = $0 / 100 }), in: 2...50)
-                    }
-                    LabeledContent("Opacity") {
-                        Slider(value: Binding(get: { wm.opacity * 100 }, set: { options.watermark?.opacity = $0 / 100 }), in: 10...100)
-                    }
-                }
-                Toggle("Remove location info", isOn: $options.stripLocation)
-                LabeledContent("Add to file names") {
-                    TextField("e.g. -edit", text: $options.suffix).frame(width: 120)
-                }
-            }
-            Section {
-                Picker("Photos", selection: $onlySelected) {
-                    Text(model.exportAll.count == model.items.count ? "All \(model.items.count) in this folder" : "All \(model.exportAll.count) the filter shows").tag(false)
-                    Text("Selected (\(model.selection.count))").tag(true)
-                }
-                LabeledContent("Save to") {
-                    HStack {
-                        Text(destination?.path(percentEncoded: false) ?? "").lineLimit(1).truncationMode(.head).foregroundStyle(.secondary)
-                        Button("Choose…", action: chooseFolder)
-                        if !customFolder.isEmpty { Button("Reset") { customFolder = "" }.help("Back to an Exports folder next to the photos") }
-                    }
-                }
-            }
+            Spacer()
+            Button("Cancel") { if session.running { session.cancel() } else { dismiss() } }.keyboardShortcut(.cancelAction)
+            Button("Export \(scope.count) Photo\(scope.count == 1 ? "" : "s")" + (n > 1 ? " × \(n) Presets" : "")) { session.begin(scope, model: model) }
+                .keyboardShortcut(.defaultAction)
+                .disabled(session.running || scope.isEmpty)
         }
-        .formStyle(.grouped)
-        .frame(height: 470)
-        .overlay(alignment: .bottom) { EmptyView() }
-        .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 8) {
-                if let problem { Text(problem).foregroundStyle(.red).font(.caption) }
-                if running {
-                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1))) {
-                        Text("Exporting \(progress.done) of \(progress.total)…").font(.caption)
-                    }
-                }
-                HStack {
-                    Spacer()
-                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(running)
-                    Button("Export \(scope.count) Photo\(scope.count == 1 ? "" : "s")") { begin() }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(running || scope.isEmpty)
-                }
-            }
-            .padding(.top, 8)
-        }
+        .frame(minHeight: 34)
     }
 
-    private func summary(_ r: [ExportResult]) -> some View {
-        let ok = r.filter { $0.error == nil }
-        let failed = r.filter { $0.error != nil }
-        let shrunk = ok.filter(\.shrunk)
+    private func summary(_ list: [ExportRun.Outcome]) -> some View {
+        let failed = list.reduce(0) { $0 + $1.results.count - $1.exported }
         return VStack(alignment: .leading, spacing: 10) {
-            Label("\(ok.count) photo\(ok.count == 1 ? "" : "s") exported to “\(destination?.lastPathComponent ?? "")”.", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-            if !shrunk.isEmpty, let kb = options.maxKB {
-                Text("\(shrunk.count) made smaller to stay under \(kb) KB: " +
-                     shrunk.map { "\($0.name) (\(Int($0.size.width)) px)" }.joined(separator: ", "))
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(list) { o in
+                let shrunk = o.results.filter { $0.error == nil && $0.shrunk }
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: o.exported == 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill").foregroundStyle(o.exported == 0 ? Color.orange : .green)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(o.exported) photo\(o.exported == 1 ? "" : "s") exported to “\(o.item.folder.lastPathComponent)”" + (list.count > 1 ? " · \(o.item.name)" : ""))
+                        if !shrunk.isEmpty, let kb = o.item.options.maxKB {
+                            Text("\(shrunk.count) made smaller to stay under \(kb) KB: " + shrunk.prefix(8).map { "\($0.name) (\(Int($0.size.width)) px)" }.joined(separator: ", ") + (shrunk.count > 8 ? "…" : ""))
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
             }
-            ForEach(failed) { f in Text("\(f.name): \(f.error ?? "")").font(.caption).foregroundStyle(.red) }
+            if session.progress.done < session.progress.total { Text("Cancelled: \(session.progress.total - session.progress.done) not exported.").foregroundStyle(.secondary) }
+            if failed > 0 {
+                Text("\(failed) not exported:").font(.callout)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(list.flatMap { o in o.results.filter { $0.error != nil } }.enumerated()), id: \.offset) { _, f in
+                            Text("\(f.name): \(f.error ?? "")").font(.caption).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .frame(maxHeight: 160)
+            }
             HStack {
                 Spacer()
-                Button("Show in Finder") { if let d = destination { NSWorkspace.shared.activateFileViewerSelecting([d]) } }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(list.map(\.item.folder)) }
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
+        }
+    }
+}
+
+/// The preset list: a tick to export with it, a click to see its settings.
+private struct ExportPresetList: View {
+    @Bindable var session: ExportSession
+    let add: () -> Void
+    let rename: (ExportPreset) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(ExportPreset.groups, id: \.name) { g in group(g.name, g.presets) }
+                    group("User Presets", session.presets)
+                    if session.presets.isEmpty { Text("Add keeps the settings on the right as a preset.").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 8).fixedSize(horizontal: false, vertical: true) }
+                }
+                .padding(6)
+            }
+            Divider()
+            HStack(spacing: 8) {
+                Button("Add…", action: add)
+                Button("Remove") { if let p = session.shown.flatMap(session.preset) { session.remove(p) } }
+                    .disabled(session.shown.flatMap(session.preset)?.isBuiltIn ?? true)
+                Spacer()
+                Button("Import…") { session.importPresets() }
+            }
+            .controlSize(.small).padding(8)
+        }
+        .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder private func group(_ name: String, _ list: [ExportPreset]) -> some View {
+        Text(name).font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 8)
+        ForEach(list) { p in
+            let on = session.shown == p.id
+            HStack(spacing: 6) {
+                Toggle("Export with \(p.name)", isOn: Binding(get: { session.ticked.contains(p.id) }, set: { if $0 { session.ticked.insert(p.id) } else { session.ticked.remove(p.id) } }))
+                    .toggleStyle(.checkbox).labelsHidden()
+                Text(p.name + (on && session.edited ? " (edited)" : "")).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(on ? Color.accentColor.opacity(0.35) : .clear, in: RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+            .onTapGesture { session.show(p) }
+            .help(p.destination.url(photos: URL(fileURLWithPath: "/…"))?.path.replacingOccurrences(of: "/…/", with: "") ?? p.destination.base.label)
+            .contextMenu {
+                if !p.isBuiltIn {
+                    Button("Rename…") { rename(p) }
+                    Button("Update with Current Settings") { session.update(p) }
+                }
+                Button("Export…") { session.export(p) }
+                Button("Import…") { session.importPresets() }
+                if !p.isBuiltIn {
+                    Divider()
+                    Button("Remove") { session.remove(p) }
+                }
+            }
+        }
+    }
+}
+
+/// The settings, section by section in Lightroom's order.
+private struct ExportForm: View {
+    @Bindable var session: ExportSession
+    let model: LibraryModel
+    @Binding var onlySelected: Bool
+    let scope: [PhotoItem]
+    let editTemplate: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Photos", selection: $onlySelected) {
+                Text(model.exportAll.count == model.items.count ? "All \(model.items.count) in this folder" : "All \(model.exportAll.count) the filter shows").tag(false)
+                Text("Selected (\(model.selection.count))").tag(true)
+            }
+            .padding(.horizontal, 10)
+            if !session.ticked.isEmpty {
+                Label("\(session.ticked.count) preset\(session.ticked.count == 1 ? " is" : "s are") ticked and \(session.ticked.count == 1 ? "exports with its" : "export with their") own settings. Untick to change these.", systemImage: "checkmark.square")
+                    .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 10)
+            }
+            Form {
+                location; fileNaming; fileSettings; sizing; sharpening; metadata; watermark
+            }
+            .formStyle(.grouped)
+            .disabled(!session.ticked.isEmpty)
+        }
+    }
+
+    private var location: some View {
+        Section("Export Location") {
+            Picker("Export to", selection: $session.destination.base) { ForEach(ExportDestination.Base.allCases, id: \.self) { Text($0.label).tag($0) } }
+            if session.destination.base == .folder {
+                LabeledContent("Folder") {
+                    HStack {
+                        Text(session.destination.path.isEmpty ? "None chosen" : session.destination.path).lineLimit(1).truncationMode(.head).foregroundStyle(.secondary)
+                        Button("Choose…", action: chooseFolder)
+                    }
+                }
+            }
+            LabeledContent("Put in subfolder") { TextField("", text: $session.destination.subfolder, prompt: Text("none")).frame(width: 200) }
+            if session.destination.base == .photos, session.destination.url(photos: URL(fileURLWithPath: "/a")) == URL(fileURLWithPath: "/a") {
+                Text("Give a subfolder: exports never go in among the originals.").font(.caption).foregroundStyle(.orange)
+            }
+            Picker("Existing files", selection: $session.options.existing) { ForEach(ExportOptions.ExistingFiles.allCases, id: \.self) { Text($0.label).tag($0) } }
+        }
+    }
+
+    private var fileNaming: some View {
+        Section("File Naming") {
+            Toggle("Rename to", isOn: Binding(get: { session.options.naming != nil }, set: { session.options.naming = $0 ? FileNameTemplate("{text}-{seq:3}") : nil }))
+            if let t = session.options.naming {
+                Picker("Template", selection: Binding(get: { t.pattern }, set: { if $0.isEmpty { editTemplate() } else { session.options.naming?.pattern = $0 } })) {
+                    ForEach(FileNameTemplate.builtIns, id: \.pattern) { Text($0.name).tag($0.pattern) }
+                    if !FileNameTemplate.builtIns.contains(where: { $0.pattern == t.pattern }) { Text("Custom: \(t.pattern)").tag(t.pattern) }
+                    Divider()
+                    Text("Edit…").tag("")
+                }
+                if t.usesText { LabeledContent("Custom text") { TextField("", text: Binding(get: { t.text }, set: { session.options.naming?.text = $0 }), prompt: Text("12-Maple-Street")).frame(width: 200) } }
+                if t.usesSequence { LabeledContent("Start number") { TextField("", value: Binding(get: { t.start }, set: { session.options.naming?.start = max(0, $0) }), format: .number.grouping(.never)).frame(width: 70) } }
+            }
+            LabeledContent("Add to file names") { TextField("", text: $session.options.suffix, prompt: Text("e.g. -edit")).frame(width: 120) }
+            Picker("Extensions", selection: $session.options.uppercaseExtension) { Text("Lowercase").tag(false); Text("Uppercase").tag(true) }
+            LabeledContent("Example") {
+                Text(session.options.naming?.problem ?? session.example(scope.first, of: scope.count)).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(session.options.naming?.problem == nil ? Color.primary : .orange)
+            }
+        }
+    }
+
+    private var fileSettings: some View {
+        Section("File Settings") {
+            Picker("Format", selection: $session.options.format) { ForEach(ExportOptions.Format.allCases, id: \.self) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+            if session.options.format.isLossy {
+                LabeledContent("Quality") {
+                    HStack {
+                        Slider(value: Binding(get: { Double(session.options.quality) }, set: { session.options.quality = Int($0) }), in: 40...100, step: 1)
+                        Text("\(session.options.quality)").monospacedDigit().frame(width: 30)
+                    }
+                }
+                Toggle("Limit file size", isOn: Binding(get: { session.options.maxKB != nil }, set: { session.options.maxKB = $0 ? 2000 : nil }))
+                if let kb = session.options.maxKB {
+                    LabeledContent("Max size") { number(Binding(get: { Double(kb) }, set: { session.options.maxKB = max(50, Int($0)) }), "KB") }
+                }
+            }
+            Picker("Colour space", selection: $session.options.colorProfile) { ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) } }
+        }
+    }
+
+    private var sizing: some View {
+        Section("Image Sizing") {
+            Picker("Resize to fit", selection: $session.options.resize) { ForEach(ExportOptions.Resize.allCases, id: \.self) { Text($0.label).tag($0) } }
+            switch session.options.resize {
+            case .original: EmptyView()
+            case .megapixels: LabeledContent("Megapixels") { number($session.options.megapixels, "MP") }
+            case .percentage: LabeledContent("Percentage") { number($session.options.percentage, "%") }
+            case .widthHeight, .dimensions:
+                LabeledContent("Pixels") {
+                    HStack(spacing: 6) {
+                        number(pixels(\.resizeValue)); Text("×").foregroundStyle(.secondary); number(pixels(\.resizeHeight), "px")
+                    }
+                }
+            default: LabeledContent("Pixels") { number(pixels(\.resizeValue), "px") }
+            }
+            if session.options.resize != .original { Toggle("Don't enlarge", isOn: Binding(get: { !session.options.enlarge }, set: { session.options.enlarge = !$0 })) }
+            LabeledContent("Resolution") { number(Binding(get: { session.options.resolution }, set: { session.options.resolution = min(4800, max(1, $0)) }), "pixels per inch") }
+        }
+    }
+
+    private var sharpening: some View {
+        Section("Output Sharpening") {
+            Toggle("Sharpen", isOn: Binding(get: { session.options.sharpening != nil }, set: { session.options.sharpening = $0 ? OutputSharpening() : nil }))
+            if let s = session.options.sharpening {
+                Picker("Sharpen for", selection: Binding(get: { s.medium }, set: { session.options.sharpening?.medium = $0 })) { ForEach(OutputSharpening.Medium.allCases, id: \.self) { Text($0.label).tag($0) } }
+                Picker("Amount", selection: Binding(get: { s.amount }, set: { session.options.sharpening?.amount = $0 })) { ForEach(OutputSharpening.Amount.allCases, id: \.self) { Text($0.label).tag($0) } }
+            }
+        }
+    }
+
+    private var metadata: some View {
+        Section("Metadata") {
+            Picker("Include", selection: $session.options.metadata) { ForEach(ExportMetadata.allCases, id: \.self) { Text($0.label).tag($0) } }
+            Toggle("Remove person info", isOn: $session.options.removePeople)
+            Toggle("Remove location info", isOn: $session.options.stripLocation)
+        }
+    }
+
+    private var watermark: some View {
+        Section("Watermarking") {
+            Toggle("Watermark", isOn: Binding(get: { session.options.watermark != nil }, set: { if $0 { chooseWatermark() } else { session.options.watermark = nil } }))
+            if let wm = session.options.watermark {
+                LabeledContent("Image") {
+                    HStack {
+                        Text(URL(fileURLWithPath: wm.imagePath).lastPathComponent).lineLimit(1).foregroundStyle(.secondary)
+                        Button("Change…") { chooseWatermark() }
+                    }
+                }
+                Picker("Position", selection: Binding(get: { wm.corner }, set: { session.options.watermark?.corner = $0 })) { ForEach(WatermarkStyle.Corner.allCases, id: \.self) { Text($0.label).tag($0) } }
+                LabeledContent("Size") { Slider(value: Binding(get: { wm.size * 100 }, set: { session.options.watermark?.size = $0 / 100 }), in: 2...50) }
+                LabeledContent("Opacity") { Slider(value: Binding(get: { wm.opacity * 100 }, set: { session.options.watermark?.opacity = $0 / 100 }), in: 10...100) }
+            }
+        }
+    }
+
+    private func pixels(_ k: WritableKeyPath<ExportOptions, Int>) -> Binding<Double> {
+        Binding(get: { Double(session.options[keyPath: k]) }, set: { session.options[keyPath: k] = Int(min(65000, max(16, $0))) })
+    }
+
+    private func number(_ v: Binding<Double>, _ unit: String = "") -> some View {
+        HStack(spacing: 5) {
+            TextField("", value: v, format: .number.grouping(.never).precision(.fractionLength(0...1))).frame(width: 70).multilineTextAlignment(.trailing)
+            if !unit.isEmpty { Text(unit).foregroundStyle(.secondary) }
         }
     }
 
@@ -172,11 +335,11 @@ struct ExportSheet: View {
         guard p.runModal() == .OK, let u = p.url else { return }
         do {
             let copy = try WatermarkStore.install(from: u)
-            var style = options.watermark ?? WatermarkStyle(imagePath: copy.path)
+            var style = session.options.watermark ?? WatermarkStyle(imagePath: copy.path)
             style.imagePath = copy.path
-            options.watermark = style
-            problem = nil
-        } catch { problem = error.localizedDescription }
+            session.options.watermark = style
+            session.problem = nil
+        } catch { session.problem = error.localizedDescription }
     }
 
     private func chooseFolder() {
@@ -185,36 +348,65 @@ struct ExportSheet: View {
         p.canChooseFiles = false
         p.canCreateDirectories = true
         p.prompt = "Export Here"
-        if p.runModal() == .OK, let u = p.url { customFolder = u.path }
+        if p.runModal() == .OK, let u = p.url { session.destination.path = u.path }
     }
+}
 
-    private func begin() {
-        model.flushSaves()
-        optionsData = (try? JSONEncoder().encode(options)) ?? Data()
-        guard let d = destination else { return }
-        let names = ExportNaming.names(for: scope, options: options)
-        if names.contains(where: { FileManager.default.fileExists(atPath: d.appendingPathComponent($0).path) }) {
-            confirmReplace = true
-        } else { start() }
-    }
+private struct PresetNameSheet: View {
+    let title: String
+    @State var name: String
+    let done: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
 
-    /// `replace`: the person said so in the question.
-    private func start(replace: Bool = false) {
-        guard let dest = destination else { return }
-        let jobs = scope.map { ExportJob(item: $0, settings: model.settings(for: $0.id)) }
-        let options = options
-        problem = nil
-        running = true
-        progress = (0, jobs.count)
-        Task {
-            do {
-                let ex = try Exporter(options: options)
-                let r = await ex.run(jobs, to: dest, existing: replace ? .replace : .rename) { done, total in Task { @MainActor in progress = (done, total) } }
-                results = r
-            } catch {
-                problem = error.localizedDescription
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline)
+            TextField("Preset name", text: $name).frame(width: 300)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") { dismiss(); done(name) }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            running = false
         }
+        .padding(18)
+    }
+}
+
+/// Filename Template Editor: the pattern with its tokens, and what it makes of the first photo.
+struct FileNameTemplateSheet: View {
+    @State var template: FileNameTemplate
+    let example: (FileNameTemplate) -> String
+    let done: (FileNameTemplate) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private static let menus: [(String, [(String, String)])] = [
+        ("Image Name", [("Original Name", "{name}"), ("Original File Number", "{number}"), ("Copy Name", "{copy}"), ("Folder Name", "{folder}")]),
+        ("Numbering", [("Sequence # (1)", "{seq}"), ("Sequence # (01)", "{seq:2}"), ("Sequence # (001)", "{seq:3}"), ("Sequence # (0001)", "{seq:4}"), ("Total #", "{total}")]),
+        ("Date", [("Date (YYYYMMDD)", "{date}"), ("Date (YYYY-MM-DD)", "{date:yyyy-MM-dd}"), ("Date (YYMMDD)", "{date:yyMMdd}"), ("Year (YYYY)", "{date:yyyy}"),
+                  ("Month (MM)", "{date:MM}"), ("Day (DD)", "{date:dd}"), ("Time (HHMMSS)", "{date:HHmmss}")]),
+        ("Image", [("Dimensions (W x H)", "{size}"), ("Width", "{width}"), ("Height", "{height}"), ("Rating", "{rating}")]),
+        ("Custom", [("Custom Text", "{text}")]),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Filename Template Editor").font(.headline)
+            LabeledContent("Example:") { Text(template.problem ?? example(template)).foregroundStyle(template.problem == nil ? Color.primary : .orange).lineLimit(1).truncationMode(.middle) }
+            TextField("Template", text: $template.pattern).font(.system(.body, design: .monospaced))
+            HStack {
+                ForEach(Self.menus, id: \.0) { m in
+                    Menu(m.0) { ForEach(m.1, id: \.1) { t in Button(t.0) { template.pattern += t.1 } } }
+                }
+            }
+            if template.usesText { LabeledContent("Custom text") { TextField("", text: $template.text).frame(width: 240) } }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Done") { done(template); dismiss() }.keyboardShortcut(.defaultAction).disabled(template.problem != nil)
+            }
+        }
+        .padding(18)
+        .frame(width: 560)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }

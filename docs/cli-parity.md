@@ -159,7 +159,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | --- | --- | --- |
 | Open Folder… · Open Photo… · Find… · Enable Filters · ✓ Enable Filters · Clear Filter · Any Flag · Any Label · Any Rating · All Kinds · Picks Only · Picks and Unflagged · Rating % · Unrated · Unrated Only · Rejected · Flagged · Unflagged | `list_photos` | The filters are arguments |
 | Import Photos… · Import… | `photon_import` | |
-| Export… · Export Picks… · Export with Previous · Export % Photo% · Replace Them | `export` | Picks: `list_photos` with `flag` first |
+| Export… · Export Picks… · Export with Previous · Export % Photo% · × % Presets · Replace Them · Use Unique Names · Skip | `export` | Picks: `list_photos` with `flag` first. `preset` takes several; `existing` answers the question |
+| Add… · Rename… · Update with Current Settings · Remove · Import… · Export… | `photon_export_presets` | The Export dialog's presets; the filename template is `name_template` in `export` |
 | Remove Photo… · Remove Photos… | `photon_trash_photos` | Move to Trash. Remove from View only changes the window |
 | Toggle Flagged Status · Increase Flag Status · Decrease Flag Status | `photon_flag` | |
 | None · Increase Rating · Decrease Rating | `photon_rate` `photon_label` | |

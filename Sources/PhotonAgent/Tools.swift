@@ -234,9 +234,10 @@ public enum Tools {
                 "folder": prop("string", "A folder to export (same as listing it in paths)."),
                 "format": prop("string", "jpeg (default), heic, png or tiff."), "quality": prop("integer", "1–100 (default 90)."),
                 "long_edge": prop("integer", "Resize so the longest side is this many pixels."),
+                "preset": prop(["array", "string"], "Export presets by name, several at once: each exports with its own settings into its own folder (list them with export-presets). Other settings given here go over theirs.", ["items": ["type": "string"]]),
                 "watermark": prop("string", "PNG to place in the corner."), "strip_location": prop("boolean", "Remove GPS data."),
                 "suffix": prop("string", "Added to file names."), "out": prop("string", "Destination folder."),
-             ].merging(ExportArguments.common) { x, _ in x }.merging(ExportArguments.watermark) { x, _ in x }, required: [], positionals: ["paths"], aliases: [:], run: Operations.export),
+             ].merging(ExportArguments.photos) { x, _ in x }.merging(ExportArguments.common) { x, _ in x }.merging(ExportArguments.watermark) { x, _ in x }, required: [], positionals: ["paths"], aliases: [:], run: Operations.export),
     ] + DocTools.all + DocStyleTools.all
         + DocFilterTools.all   // smart filters
         + DocLensProfileTools.all   // lens correction profiles
@@ -245,6 +246,7 @@ public enum Tools {
         + RatingTools.all      // ratings, flags, colour labels
         + PhotoMergeTools.all  // Photo Merge: HDR, Panorama, HDR Panorama
         + StackTools.all       // auto-stack, HDR on many stacks
+        + ExportPresetTools.all    // export presets
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
         + ImportTools.all      // import: list a card's photos, copy them (RAW only by default)
         + DocPatternTools.all   // patterns and smart objects

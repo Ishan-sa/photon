@@ -1,4 +1,5 @@
 import CoreImage
+import CryptoKit
 import Foundation
 
 public struct ExportJob: Sendable {
@@ -9,7 +10,7 @@ public struct ExportJob: Sendable {
 
 public struct ExportResult: Sendable, Identifiable {
     public var id: String { name }
-    public let name: String
+    public internal(set) var name: String
     public var size: CGSize = .zero
     public var quality: Int = 0
     public var bytes: Int = 0
@@ -44,8 +45,13 @@ public final class Exporter: @unchecked Sendable {
     }
 
     /// Exports every job into `folder` (created if needed), at most 4 at a time.
-    public func run(_ jobs: [ExportJob], to folder: URL, existing: Existing = .rename, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> [ExportResult] {
-        let names = ExportNaming.names(for: jobs.map(\.item), options: options, avoiding: existing == .rename ? folder : nil)
+    /// `reserved`: names (lowercased) this export has written there already, never to be written again.
+    public func run(_ jobs: [ExportJob], to folder: URL, existing: Existing = .rename, reserved: Set<String> = [], cancelled: @escaping @Sendable () -> Bool = { false },
+                    progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> [ExportResult] {
+        // a name with the finished file's size in it is made once that's known
+        let late = options.naming?.needsSize == true
+        let names = late ? jobs.map(\.item.displayName) : ExportNaming.names(for: jobs.map(\.item), options: options, avoiding: existing == .rename ? folder : nil, reserved: reserved)
+        if let p = options.naming?.problem { return names.map { ExportResult(name: $0, error: p) } }
         // Never write into a folder that holds the originals.
         if jobs.contains(where: { SafeFiles.same($0.item.master.deletingLastPathComponent(), folder) }) {
             return names.map { ExportResult(name: $0, error: "Refused: exports can't go into the folder with the original photos.") }
@@ -53,18 +59,35 @@ public final class Exporter: @unchecked Sendable {
         do { try FileHygiene.makeDirectory(folder) } catch {
             return names.map { ExportResult(name: $0, error: "Can't create \(folder.lastPathComponent): \(error.localizedDescription)") }
         }
+        var used = late ? (existing == .rename ? ExportNaming.taken(in: folder) : []).union(reserved) : []
         var results = [ExportResult?](repeating: nil, count: jobs.count)
+        var waiting: [Int: Made] = [:], named = 0
         var done = 0
-        await withTaskGroup(of: (Int, ExportResult).self) { group in
+        await withTaskGroup(of: (Int, Made?, ExportResult?).self) { group in
             var next = 0
             func add() {
-                guard next < jobs.count else { return }
-                let i = next; next += 1
-                group.addTask { (i, self.export(jobs[i], name: names[i], to: folder, existing: existing)) }
+                // finished files waiting for an earlier one's name are few
+                while next < jobs.count, next - done < 4, !late || next - named < 8, !cancelled() {
+                    let i = next; next += 1
+                    group.addTask { () -> (Int, Made?, ExportResult?) in
+                        if late { return (i, autoreleasepool { self.make(jobs[i]) }, nil) }
+                        return (i, nil, autoreleasepool { self.export(jobs[i], name: names[i], to: folder, existing: existing) })
+                    }
+                }
             }
-            for _ in 0..<min(4, jobs.count) { add() }
-            for await (i, r) in group {
-                results[i] = r
+            add()
+            for await (i, made, r) in group {
+                if let made {
+                    waiting[i] = made
+                    // in the photos' order, so the same export always numbers the same way
+                    while let m = waiting.removeValue(forKey: named) {
+                        let f = ExportNaming.facts(jobs[named].item, options: options, index: named, total: jobs.count, size: m.result.size)
+                        var r = m
+                        r.result.name = m.data == nil ? names[named] : ExportNaming.free(ExportNaming.stem(f, options: options), options: options, used: &used)
+                        results[named] = write(r, jobs[named], to: folder, existing: existing)
+                        named += 1
+                    }
+                } else { results[i] = r }
                 done += 1
                 progress(done, jobs.count)
                 add()
@@ -73,20 +96,57 @@ public final class Exporter: @unchecked Sendable {
         return results.compactMap { $0 }
     }
 
+    /// A finished file that isn't written yet.
+    struct Made: Sendable { var result: ExportResult; var data: Data? }
+
     public func export(_ job: ExportJob, name: String, to folder: URL, existing: Existing = .replace) -> ExportResult {
-        var result = ExportResult(name: name)
-        let out = folder.appendingPathComponent(name)
-        if existing == .skip, FileManager.default.fileExists(atPath: out.path) {
-            result.error = "Skipped: a file with this name is already there."
-            return result
+        if existing == .skip, FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) { return Self.skipped(name) }     // before the work
+        var made = make(job)
+        made.result.name = name
+        return write(made, job, to: folder, existing: existing)
+    }
+
+    private static func skipped(_ name: String) -> ExportResult { ExportResult(name: name, error: "Skipped: a file with this name is already there.") }
+
+    private func write(_ made: Made, _ job: ExportJob, to folder: URL, existing: Existing) -> ExportResult {
+        guard let data = made.data else { return made.result }
+        var result = made.result
+        var out = folder.appendingPathComponent(result.name)
+        if FileManager.default.fileExists(atPath: out.path) {
+            if existing == .skip { return Self.skipped(result.name) }
+            if existing == .rename {                                                // someone else put it there since the names were made
+                var used = ExportNaming.taken(in: folder)
+                result.name = ExportNaming.free(out.deletingPathExtension().lastPathComponent, options: options, used: &used)
+                out = folder.appendingPathComponent(result.name)
+            }
         }
+        do {
+            try SafeFiles.checkOutput(out, madeFrom: [job.item.master])     // another folder's photos are originals too
+            try FileHygiene.write(data, to: out)
+            result.bytes = data.count
+        } catch {
+            result.error = error.localizedDescription
+        }
+        return result
+    }
+
+    /// The photo with its edits, at its size and in its format.
+    func make(_ job: ExportJob) -> Made {
+        var result = ExportResult(name: job.item.displayName)
         do {
             let src = try SourceImage(url: job.item.master, isRAW: job.item.isRAW)
             let edited = Pipeline.render(src, job.settings, maxDimension: nil)
             let target = options.targetSize(for: edited.extent.size)
+            guard max(target.width, target.height) <= Self.longestEdge else {
+                result.error = "\(Int(target.width)) × \(Int(target.height)) is too large: \(Int(Self.longestEdge)) px is the longest edge."
+                return Made(result: result)
+            }
             let cs = CGColorSpace(name: options.colorProfile == .sRGB ? CGColorSpace.sRGB : CGColorSpace.displayP3)!
-            let meta = { (size: CGSize) in ImageWriter.exportMetadata(from: src.properties, size: size, stripLocation: self.options.stripLocation) }
-            let data: Data
+            let o = options
+            let meta = { (size: CGSize) in
+                o.metadata.filtered(ImageWriter.exportMetadata(from: src.properties, size: size, stripLocation: o.stripLocation, resolution: o.resolution),
+                                    removePeople: o.removePeople, removeLocation: o.stripLocation)
+            }
             if let kb = options.maxKB, options.format.isLossy {
                 guard let fit = ImageWriter.fitUnderCap(
                     fullWidth: Int(target.width), maxBytes: kb * 1000, format: options.format, quality: options.quality,
@@ -97,24 +157,22 @@ public final class Exporter: @unchecked Sendable {
                     })
                 else {
                     result.error = "Too detailed to fit under \(kb) KB even at a quarter of its size."
-                    return result
+                    return Made(result: result)
                 }
-                data = fit.data
                 result.size = fit.size; result.quality = fit.quality; result.shrunk = Int(fit.size.width) < Int(target.width)
-            } else {
-                guard let cg = finish(edited, width: Int(target.width), height: Int(target.height), colorSpace: cs) else { throw SourceError.unreadable(job.item.master) }
-                let size = CGSize(width: cg.width, height: cg.height)
-                data = ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: meta(size))
-                result.size = size; result.quality = options.quality
+                return Made(result: result, data: fit.data)
             }
-            try SafeFiles.checkOutput(out, madeFrom: [job.item.master])     // another folder's photos are originals too
-            try FileHygiene.write(data, to: out)
-            result.bytes = data.count
+            guard let cg = finish(edited, width: Int(target.width), height: Int(target.height), colorSpace: cs) else { throw SourceError.unreadable(job.item.master) }
+            result.size = CGSize(width: cg.width, height: cg.height); result.quality = options.quality
+            return Made(result: result, data: ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: meta(result.size)))
         } catch {
             result.error = error.localizedDescription
+            return Made(result: result)
         }
-        return result
     }
+
+    /// What JPEG can hold (65,535), rounded as Lightroom does.
+    static let longestEdge: CGFloat = 65000
 
     /// Scales the edited photo to `width` × `height` (Lanczos), adds the watermark and renders it.
     /// Both sides are given: working one out from the other, already rounded, put a "Long edge 2048"
@@ -122,13 +180,14 @@ public final class Exporter: @unchecked Sendable {
     func finish(_ edited: CIImage, width: Int, height: Int, colorSpace: CGColorSpace) -> CGImage? {
         var img = edited
         let sx = Double(width) / Double(edited.extent.width), sy = Double(height) / Double(edited.extent.height)
-        if sx < 1 || sy < 1 {
+        if sx < 1 || sy < 1 || options.enlarge && (sx > 1 || sy > 1) {
             let f = CIFilter(name: "CILanczosScaleTransform")!
             f.setValue(edited.clampedToExtent(), forKey: kCIInputImageKey)   // no dark fringe at the edges
             f.setValue(sy, forKey: kCIInputScaleKey)
             f.setValue(sx / sy, forKey: kCIInputAspectRatioKey)
             img = f.outputImage!.cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
         }
+        if let s = options.sharpening { img = s.apply(img, resolution: options.resolution) }
         if let watermark { img = watermark.place(on: img) }
         let format: CIFormat = options.format == .tiff || options.format == .png ? .RGBA16 : .RGBA8
         return Self.context.createCGImage(img, from: img.extent, format: format, colorSpace: colorSpace)
@@ -142,16 +201,14 @@ public enum WatermarkStore {
     }
 
     /// Copies `url` into Application Support (so it survives drives being unplugged) and returns the copy.
-    public static func install(from url: URL) throws -> URL {
+    public static func install(from url: URL, in folder: URL = WatermarkStore.folder) throws -> URL {
         let fm = FileManager.default
         _ = try Watermark(WatermarkStyle(imagePath: url.path))       // validate it's an image
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        let dest = folder.appendingPathComponent("watermark." + (url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased()))
-        try SafeFiles.replacing(dest) { try fm.copyItem(at: url, to: $0) }
-        for old in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        where old.lastPathComponent.hasPrefix("watermark.") && old.lastPathComponent != dest.lastPathComponent {
-            try? fm.removeItem(at: old)
-        }
+        // named after what's in it: a preset keeps the picture it was made with when another is chosen
+        let hash = SHA256.hash(data: try Data(contentsOf: url)).prefix(6).map { String(format: "%02x", $0) }.joined()
+        let dest = folder.appendingPathComponent("watermark-\(hash)." + (url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased()))
+        if !fm.fileExists(atPath: dest.path) { try SafeFiles.replacing(dest) { try fm.copyItem(at: url, to: $0) } }
         return dest
     }
 }

@@ -106,6 +106,8 @@ PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harne
 
 `--lr-audit-suite <scratch folder>` makes its own photos there and checks Photos-mode features together (merges, Enhance, collections, filters, marks, Undo, saving, Remove), printing PASS/FAIL lines; run it with `PHOTON_LIBRARY_DIR` set to a scratch folder.
 
+`--lr-listing-suite <scratch folder>` does the same for a property listing: Auto-Stack, HDR on many stacks, and Export with presets; its snapshots are in `<folder>/snapshots`.
+
 `--open <folder>` is always needed (it starts the flow); the harness writes sidecars next to the photos it opens, so point it at **copies** in a scratch folder, never at your originals. `photon-cli doc …` is the quickest way to build a test document (see the README).
 
 Look at every snapshot you rely on: a passing run only means nothing crashed.

@@ -250,14 +250,17 @@ You can double-click any slider's name to reset it. The mouse works as in Lightr
 **Export** options:
 - format: JPEG, HEIC, PNG or TIFF
 - quality
-- resize: long edge, short edge, width or height
+- resize: long edge, short edge, width, height, both, megapixels or percentage, with Don't Enlarge and resolution
 - an optional file-size limit
 - an optional watermark from any image you pick
 - sRGB or Display P3
-- removing location info
-- adding a suffix to file names
+- file names from a template (sequence, date, custom text, dimensions…)
+- output sharpening for screen, matte or glossy paper
+- which metadata goes along, and removing location and people
 
-Exports go to an `Exports` folder inside the photo folder, or to any folder you choose.
+Save them as presets, and tick several to export all of them at once, each into its own folder. Photon comes with presets for property listings (MLS, website, brochure, print) and social media; `docs/export.md` says where their sizes come from. Exports go to an `Exports` folder inside the photo folder, or to any folder you choose.
+
+**Brackets:** Photo ▸ Stacking ▸ Auto-Stack by Capture Time… stacks a folder by the time between photos, or one stack per exposure bracket. With several stacks selected, Photo ▸ Photo Merge ▸ HDR… (⌃H) merges each of them with the last settings, in the background.
 
 **RAW:** camera RAW files open directly. A RAW and JPEG with the same name show as one photo, and you edit the RAW. The starting look matches the camera's own JPEG.
 
@@ -360,6 +363,9 @@ The server describes each of its tools itself, so the client lists them once it'
 | `arrange_layer` | `arrange-layer <photo> <layer> up\|down\|top\|bottom\|duplicate\|duplicate-inverted` | Reorder or copy adjustment layers |
 | `update_snapshot` / `update_preset` | `update-snapshot <photo> <snapshot> [name] [--current-settings]` / `update-preset <preset> [name] [--from-photo p] [--export-to file]` | Rename or update a snapshot or preset; export a preset |
 | `photon_rate` / `photon_flag` / `photon_label` / `photon_keywords` | `rate`, `flag`, `label`, `keywords <photos…> <value>` | Stars, flags, colour labels and keywords; `list` filters by them |
+| `photon_auto_stack` | `auto-stack <folder> [--by time\|bracket] [--seconds 60] [--keep-stacks] [--dry-run]` | Photo ▸ Stacking ▸ Auto-Stack by Capture Time: by the time between photos, or one stack per exposure bracket |
+| `photon_merge_stacks` | `merge-stacks <folder or photos…> [--deghost low] [--again]` | Photo Merge ▸ HDR on many stacks, one after another, each result on top of its stack; what's merged already is skipped |
+| `photon_export_presets` | `export-presets [list\|show\|save\|rename\|remove\|import\|export] [name] [--from preset] [--set '{…}'] [--subfolder MLS]` | The Export dialog's presets; `export --preset` uses them, several at once |
 | `photon_stack` / `photon_quick_collection` / `photon_quick_collection_all` | `stack`, `quick-collection`, `quick-collection-all <folder> list\|save\|clear` | Stacks and the Quick Collection |
 | `photon_sort` / `photon_before` / `preset_group` | `sort <folder>`, `before <photo>`, `preset-group` | The folder's order, the Before state, preset folders |
 | `photon_trash_photos` | `trash-photos <photos…> [--confirm]` | Move photos to the Trash with everything that's theirs. Without `--confirm`, says what would go |
@@ -396,6 +402,9 @@ photon-cli import /Volumes/Untitled/DCIM --subfolders                       # wh
 photon-cli import /Volumes/Untitled/DCIM --subfolders --to ~/Pictures/Shoots --by-date
 photon-cli import /Volumes/Untitled/DCIM/100MSDCF --only DSC09305 --to ~/Pictures/Picks --with-jpeg
 photon-cli photo-merge hdr DSC0101.ARW DSC0102.ARW DSC0103.ARW --deghost low --create-stack
+photon-cli auto-stack ~/Pictures/Listing --by bracket                       # a listing: brackets to stacks,
+photon-cli merge-stacks ~/Pictures/Listing                                  # each merged to HDR,
+photon-cli export ~/Pictures/Listing --preset "MLS and Portals (2048 px)" --preset "Print, Full Size" --name-template "{text}-{seq:2}" --name-text 12-Maple-St
 photon-cli photo-merge pano DSC0201.ARW DSC0202.ARW DSC0203.ARW --projection cylindrical --boundary-warp 50
 ```
 

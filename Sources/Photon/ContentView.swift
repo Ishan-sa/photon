@@ -91,7 +91,6 @@ struct ContentView: View {
             }
         }
         .overlay { LibraryToastView(catalog: model.catalog) }
-        .overlay { ActivityRows() }
     }
 
     private func panels(size: CGSize) -> some View {
@@ -120,6 +119,7 @@ struct ContentView: View {
                     Divider()
                 }
                 if model.softProof != nil { SoftProofBar(model: model).frame(minWidth: 0, maxWidth: .infinity).clipped(); Divider() }
+                ActivityRows()
                 centre
                 if ws.showsFilmstrip {
                     Group {

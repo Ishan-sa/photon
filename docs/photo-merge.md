@@ -110,8 +110,37 @@ itself (`LinearDNG.read`, straight to proxy size for previews) and develops them
    (`ContentAwareSynth`, PatchMatch) at up to 800 px, laid into the full-size picture (and into every pixel
    no photo reached). Auto Crop: the largest rectangle of picture, one 1600 px-canvas pixel in from each side.
 
-HDR Panorama groups the photos in capture order (then name): a new bracket starts when an exposure
-repeats or more than 30 s pass.
+HDR Panorama groups the photos into brackets as Auto-Stack does (below), without looking at the pictures.
+
+## Many brackets
+
+**Photo ▸ Stacking ▸ Auto-Stack by Capture Time…** has Lightroom's slider (0 seconds to 1 hour: photos less
+than that apart are one stack) and its count, plus Photon's own *Exposure brackets*. Time alone joins two
+brackets shot back to back and splits one with long exposures, so a bracket is found from what the camera
+wrote (`ExposureBrackets`): one body, lens and orientation; no exposure (or exposure compensation) twice;
+even steps in an order cameras use; no pause out of line with its others, not counting the exposures
+themselves, and none over 30 s; flash frames apart. Every way to cut a run of photos into brackets has a
+cost and the cheapest wins; the number of frames most brackets have breaks ties. Photos that fit by those
+rules must also show the same view (`FramingCheck`: 96 px pictures compared block by block where neither is
+black or burnt out, within a handheld shift), so rooms metered differently, one shot each, stay apart.
+Stacks that hold a merge or an Enhance result are left as they are; the rest are replaced, or kept with
+*Keep the stacks there now*. One Undo takes it all back.
+
+**HDR… (⌃H) with several stacks selected** merges each with the last settings, no dialog, as Lightroom does
+([Adobe community](https://community.adobe.com/t5/lightroom-classic-discussions/braketed-processing/m-p/12096532);
+Adobe's help page doesn't mention it). One after another in the background, with a row that shows progress
+and cancels; each result goes on top of its stack. A stack that has a merge already is skipped, and listed
+with those that failed and why; *Merge Again* makes a second one on purpose. A lock per bracket keeps the
+app and `photon-cli` from both merging one.
+
+| 40 brackets of 5 × 24 MP (M3 Pro, 18 GB, release, other builds running) | Time | Peak memory |
+| --- | --- | --- |
+| Auto-Stack by exposure bracket, 200 JPEGs | 6 s (0.2 s without looking at the pictures) | 20 MB |
+| HDR on 1 / 9 / 40 stacks of JPEGs | 2 / 17 / 62 s | 2.3 / 3.5 / 3.7 GB |
+| HDR on 1 / 5 stacks of Sony A7 III RAWs | 10 / 48 s | 3.4 / 3.6 GB |
+
+The JPEGs are drawn scenes. The RAWs are copies of one real file with the exposure rewritten: right for time
+and memory, not for looks.
 
 ## Measured (Apple silicon, 18 GB, release build, other builds running)
 

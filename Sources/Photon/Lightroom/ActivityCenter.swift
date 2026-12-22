@@ -2,7 +2,7 @@ import PhotonCore
 import SwiftUI
 
 /// Long work going on in the background (merging many stacks, exporting several presets): a row
-/// each over the photos with its progress and a cancel button, as Lightroom's activity at the top left.
+/// each above the photos with its progress and a cancel button, as Lightroom's activity at the top left.
 @MainActor @Observable final class ActivityCenter {
     static let shared = ActivityCenter()
 
@@ -33,29 +33,19 @@ struct ActivityRows: View {
     private var center: ActivityCenter { .shared }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(center.running) { a in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(a.title).font(.system(size: 12, weight: .semibold))
-                            Spacer(minLength: 12)
-                            Text(a.cancelling ? "Cancelling…" : a.detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.75)).monospacedDigit().lineLimit(1)
-                        }
-                        ProgressView(value: min(1, max(0, a.fraction))).progressViewStyle(.linear).controlSize(.small)
-                    }
-                    Button { a.cancel() } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 15)) }
-                        .buttonStyle(.plain).disabled(a.cancelling)
-                        .help("Cancel. What's finished stays").accessibilityLabel("Cancel \(a.title)")
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .frame(width: 340)
-                .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.14), lineWidth: 1))
+        ForEach(center.running) { a in
+            HStack(spacing: 12) {
+                Text(a.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).layoutPriority(1)
+                ProgressView(value: min(1, max(0, a.fraction))).progressViewStyle(.linear).controlSize(.small).frame(minWidth: 60, maxWidth: 260)
+                Text(a.cancelling ? "Cancelling…" : a.detail).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                Button { a.cancel() } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 14)) }
+                    .buttonStyle(.plain).disabled(a.cancelling)
+                    .help("Cancel. What's finished stays").accessibilityLabel("Cancel \(a.title)")
             }
+            .padding(.horizontal, 14).frame(height: 30)
+            .background(Color.accentColor.opacity(0.16)).background(Color(nsColor: .windowBackgroundColor))
+            Divider()
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

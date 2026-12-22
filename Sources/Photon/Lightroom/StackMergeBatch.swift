@@ -3,7 +3,7 @@ import PhotonCore
 import SwiftUI
 
 /// Photo Merge ▸ HDR with several stacks selected: every stack is merged with the last settings, in
-/// the background, as Lightroom Classic does. A row over the photos shows how far it is.
+/// the background, as Lightroom Classic does. A row above the photos shows how far it is.
 @MainActor @Observable final class StackMergeBatch {
     static let shared = StackMergeBatch()
 
@@ -73,6 +73,13 @@ import SwiftUI
             return (item, m)
         }
         if let f = model.catalog.set(below) { model.alert = f }
+        // where a photo of the stack was selected or being looked at, the merge takes its place
+        let under = Set(r.job.members), id = model.items.first { $0.master == out }?.id ?? out
+        if model.visibleItems.contains(where: { $0.id == id }), !model.selection.isDisjoint(with: under) {
+            let now = model.selection.subtracting(under).union([id])
+            if model.currentID.map(under.contains) == true { model.select(id) }
+            model.selection = now
+        }
         model.keepCurrentVisible()
     }
 
@@ -136,5 +143,6 @@ struct StackMergeReportSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
