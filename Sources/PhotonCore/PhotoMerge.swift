@@ -136,7 +136,12 @@ public enum PhotoMerge {
                 var o = hdrOptions
                 o.autoAlign = true
                 let r = try HDRMerge.merge(g.map { sources[$0] }, options: o, maxDimension: maxDimension, whiteBalance: ref.asShot, cancelled: cancelled)
-                frames.append(PanoMerge.Frame(image: r.image, exif: sources[g[r.referenceIndex]].exif))
+                // worked out once, into memory: the stitching looks at each frame many times, and would merge
+                // its bracket again each time (Core Image also came back empty on that long a chain once
+                // another panorama had been made: no seams, no exposure match, no Auto Crop)
+                let (d, w, h) = halfPixels(r.image)
+                let once = CIImage(bitmapData: d, bytesPerRow: w * 8, size: CGSize(width: w, height: h), format: .RGBAh, colorSpace: HDRSource.space)
+                frames.append(PanoMerge.Frame(image: once, exif: sources[g[r.referenceIndex]].exif))
             }
         } else {
             for s in sources {

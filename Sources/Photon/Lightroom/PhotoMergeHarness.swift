@@ -164,6 +164,7 @@ enum PhotoMergeHarness {
             await waitForPreview()
             report()
             check(merge.preview != nil, "HDR Panorama preview made (\(merge.previewError ?? "ok"))")
+            check(merge.report["seams"] != "0" && merge.report["overlapDifference"] != "0.0000", "with its seams and exposure match, after a panorama in the same run")
             snap("hdrpano.png")
             set("auto-crop=0")
             await waitForPreview()
