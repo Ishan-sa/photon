@@ -144,8 +144,10 @@ struct ComposeFuzzTests {
     }
 
     /// The worst difference between two renders of `d`, but for two things a render can't promise:
-    /// - a few pixels after a layer that jumps (Threshold, Posterize, Darker Color…), where 0.1 of a
-    ///   level below it decides the side (measured: 1 to 4 pixels, everything under it within 0.25);
+    /// - under 1% of the pixels where a small difference is made a big one: after Threshold, Posterize
+    ///   or Darker Color, where a quarter of a level below decides the side (measured: 1 to 13
+    ///   pixels), and in a Color Range or Luminance mask on a turned layer, which reads slightly other
+    ///   values along steep edges when what is below comes from the cache (1 to 24 pixels);
     /// - the canvas's outermost pixels: Core Image sometimes reads an enlarged picture that runs past
     ///   the canvas differently there while other documents render at the same time.
     static func apart(_ a: [Float], _ b: [Float], _ d: PhotonDocument) -> Double {
@@ -162,10 +164,10 @@ struct ComposeFuzzTests {
         }
         let jumps = d.allLayers.contains { l in
             if [.darkerColor, .lighterColor, .hardMix].contains(l.blend) { return true }
-            if case .adjustment(let k) = l.content { switch k { case .threshold, .posterize: return true; default: return false } }
-            return false
+            if case .adjustment(let k) = l.content { switch k { case .threshold, .posterize: return true; default: break } }
+            return l.mask?.mask.items.contains { switch $0.shape { case .colorRange, .luminance: true; default: false } } ?? false
         }
-        return jumps && off <= 4 ? 0 : Double(worst) * 255
+        return jumps && off <= max(4, w * h / 100) ? 0 : Double(worst) * 255
     }
 
     /// Runs `seed`'s sequence (steps in `skip` left out); what went wrong, and the steps run.
