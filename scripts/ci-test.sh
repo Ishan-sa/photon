@@ -1,18 +1,41 @@
 #!/bin/bash
-# Runs the already-built release tests with a watchdog. If they haven't finished after
-# PHOTON_TEST_LIMIT seconds (default 360; they take well under a minute), it prints where every
-# thread is stuck and fails, instead of sitting there until the job's own time limit.
+# Runs the already-built release tests with a watchdog. The tests are taken to hang when none has
+# started or finished for PHOTON_TEST_QUIET seconds (default 330: a test's own process ends itself
+# after 300), or when they're still going after PHOTON_TEST_LIMIT seconds (default 1500). It then
+# prints the failures so far, the tests that haven't finished, every process and where every thread
+# is, and fails, instead of sitting there until the job's own time limit.
 set -uo pipefail
-limit="${PHOTON_TEST_LIMIT:-360}"
+limit="${PHOTON_TEST_LIMIT:-1500}"
+quiet="${PHOTON_TEST_QUIET:-330}"
 log="$(mktemp)"
+
+# Names of the tests that started and never passed, failed or were skipped.
+unfinished() {
+  comm -23 \
+    <(grep -aoE 'Test .* started\.$' "$log" | sed -E 's/^Test (.*) started\.$/\1/' | sort -u) \
+    <(grep -aoE 'Test .* (passed|failed) after' "$log" | sed -E 's/^Test (.*) (passed|failed) after$/\1/' | sort -u) \
+    | grep -v '^run$'
+}
 
 swift test -c release -Xswiftc -enable-testing --skip-build >"$log" 2>&1 &
 runner=$!
-waited=0
+start=$SECONDS
+size=0
+moved=$SECONDS
 while kill -0 "$runner" 2>/dev/null; do
-  if (( waited >= limit )); then
-    echo "::error::The tests hung: still running after ${limit} s"
+  now="$(stat -f %z "$log")"
+  if [[ "$now" != "$size" ]]; then size="$now"; moved=$SECONDS; fi
+  why=""
+  if (( SECONDS - moved >= quiet )); then why="The tests hung: none started or finished for ${quiet} s"
+  elif (( SECONDS - start >= limit )); then why="The tests took too long: still running after ${limit} s"; fi
+  if [[ -n "$why" ]]; then
+    echo "::error::$why"
     echo "Finished tests: $(grep -acE 'Test .* (passed|failed) after' "$log")"
+    grep -aE 'recorded an issue|failed after' "$log"
+    echo "===== not finished"
+    unfinished
+    echo "===== processes"
+    ps -axo pid,ppid,stat,etime,time,command -r | cut -c1-160 | head -40
     vm_stat | head -5
     for pid in $(pgrep -f 'swiftpm-testing-helper|PhotonPackageTests'); do
       echo "===== threads of $pid: $(ps -o command= -p "$pid" | cut -c1-120)"
@@ -24,7 +47,6 @@ while kill -0 "$runner" 2>/dev/null; do
     exit 1
   fi
   sleep 5
-  waited=$((waited + 5))
 done
 wait "$runner"
 status=$?
