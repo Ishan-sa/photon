@@ -1,7 +1,7 @@
 import CoreGraphics
 import CoreImage
 
-/// A turned (or skewed) picture placed by an affine transform, bilinear, as Core Image's own.
+/// A turned, skewed or enlarged picture placed by an affine transform, bilinear, as Core Image's own.
 ///
 /// Core Image works out which part of a picture a render needs, and for a turned one leaves out
 /// the neighbours that bilinear sampling reads at the region's edge. Nothing shows while it has
@@ -9,11 +9,14 @@ import CoreImage
 /// hundred uploads, when its pool of surfaces is used up) the edge repeats instead, and the
 /// canvas's outermost pixels came out up to 59 levels off, on one run and not on the next. This
 /// kernel samples the four neighbours itself and asks for them.
+///
+/// An upright picture made larger changed at the same moment: its samples fell on slightly different
+/// steps of the GPU's own filter, and all over it pixels moved by up to 2 levels under an Overlay.
 enum TurnedPicture {
     static func place(_ img: CIImage, _ m: CGAffineTransform, extent: CGRect) -> CIImage {
         let plain = img.transformed(by: m)
         let e = img.extent, det = m.a * m.d - m.b * m.c
-        guard m.b != 0 || m.c != 0, abs(det) > 1e-9, !e.isInfinite, !e.isEmpty else { return plain.cropped(to: extent) }
+        guard m.b != 0 || m.c != 0 || abs(m.a) > 1.0001 || abs(m.d) > 1.0001, abs(det) > 1e-9, !e.isInfinite, !e.isEmpty else { return plain.cropped(to: extent) }
         // With a pixel of nothing round it: read again past its extent, Core Image repeats a kernel's outermost pixels.
         let n = m.inverted(), out = plain.extent.insetBy(dx: -1, dy: -1).integral.intersection(extent)
         guard !out.isEmpty else { return plain.cropped(to: extent) }

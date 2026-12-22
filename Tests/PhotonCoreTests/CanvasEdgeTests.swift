@@ -59,8 +59,8 @@ struct CanvasEdgeTests {
         return "\(off.count) px, x \(xs.min() ?? -1)…\(xs.max() ?? -1), y \(ys.min() ?? -1)…\(ys.max() ?? -1)"
     }
 
-    /// A turned, enlarged picture of noise is what bilinear sampling by hand makes of it, to its last pixel.
-    @Test func aTurnedPictureIsExactToTheEdge() {
+    /// An enlarged picture of noise, turned or upright, is what bilinear sampling by hand makes of it, to its last pixel.
+    @Test(arguments: [0.21, 0]) func aTurnedPictureIsExactToTheEdge(_ angle: Double) {
         let W = 400, H = 300, canvas = CGRect(x: 0, y: 0, width: 72, height: 48)
         var seed: UInt64 = 9
         func next() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(seed >> 40) / Float(1 << 24) }
@@ -68,7 +68,7 @@ struct CanvasEdgeTests {
             let red = (0..<(W * H)).map { _ in Float16(next()) }
             let px: [Float16] = red.flatMap { v -> [Float16] in [v, 0, 0, 1] }
             let img = CIImage(bitmapData: px.withUnsafeBytes { Data($0) }, bytesPerRow: W * 8, size: CGSize(width: W, height: H), format: .RGBAh, colorSpace: nil)
-            let m = CGAffineTransform(translationX: -200, y: -150).concatenating(CGAffineTransform(rotationAngle: 0.21 + Double(next()) * 0.1))
+            let m = CGAffineTransform(translationX: -200, y: -150).concatenating(CGAffineTransform(rotationAngle: angle == 0 ? 0 : angle + Double(next()) * 0.1))
                 .concatenating(CGAffineTransform(scaleX: 3.3, y: 3.1)).concatenating(CGAffineTransform(translationX: 35.3 + Double(next()), y: 26.3))
             var b = [Float](repeating: 0, count: 72 * 48 * 4)
             DocumentRenderer.context.render(TurnedPicture.place(img, m, extent: canvas), toBitmap: &b, rowBytes: 72 * 16, bounds: canvas, format: .RGBAf, colorSpace: nil)
