@@ -354,13 +354,21 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
 
     /// Lays the canvas out for the document's current view and asks for a fresh render if needed.
+    /// How often the canvas put itself in place, and how often that changed something other views
+    /// watch. AppKit and SwiftUI ask for it in the middle of laying out the window, where that's a
+    /// crash waiting to happen (`AfterLayout`), so the second must stay 0 (`--ps-layout-stress`).
+    static var placed = 0, changedWhilePlacing = 0
+
     func refresh() {
         guard let doc, bounds.width > 0 else { return }
-        if doc.viewSize != bounds.size { doc.viewSize = bounds.size }
-        if PSView.lastViewSize != bounds.size { PSView.lastViewSize = bounds.size }
+        let before = (doc.viewSize, doc.viewScale, PSView.lastViewSize)
+        defer {
+            Self.placed += 1
+            if before != (doc.viewSize, doc.viewScale, PSView.lastViewSize) { Self.changedWhilePlacing += 1 }
+        }
         let m = doc.mapping(view: bounds.size)
         mapping = m
-        if doc.viewScale != m.scale { doc.viewScale = m.scale }
+        publishSize()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let size = CGSize(width: m.canvasSize.width * m.scale, height: m.canvasSize.height * m.scale)
@@ -373,6 +381,20 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         CATransaction.commit()
         requestRender()
         window?.invalidateCursorRects(for: self)
+    }
+
+    /// Tells the rest of the app the canvas's size and scale, once the window has finished laying
+    /// out. `refresh` runs inside AppKit's layout pass; changing data other views show from there
+    /// asks for another pass in the middle of this one, and AppKit stops the app for it.
+    private func publishSize() {
+        guard let doc, doc.viewSize != bounds.size || PSView.lastViewSize != bounds.size || doc.viewScale != mapping.scale else { return }
+        AfterLayout.run(self) { v in
+            guard let doc = v.doc, v.bounds.width > 0 else { return }
+            if doc.viewSize != v.bounds.size { doc.viewSize = v.bounds.size }
+            if PSView.lastViewSize != v.bounds.size { PSView.lastViewSize = v.bounds.size }
+            let scale = doc.mapping(view: v.bounds.size).scale
+            if doc.viewScale != scale { doc.viewScale = scale }
+        }
     }
 
     private func updateChecker() {

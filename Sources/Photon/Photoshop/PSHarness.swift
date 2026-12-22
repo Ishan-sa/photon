@@ -36,6 +36,7 @@ import PhotonCore
         await track3(a, session: s)                    // track 3: puppet/split warp, custom shapes, links, rasterize (Track3Harness.swift)
         await patterns(a, session: s)
         await cameraRaw(a, session: s)
+        await layoutStress(a, session: s)
         await selectAndMask(a, session: s)
         await contentAware(a, session: s)              // content-aware agent
         await psdExport(a, session: s)
