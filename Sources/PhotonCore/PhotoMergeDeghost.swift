@@ -29,7 +29,7 @@ enum HDRDeghost {
     static func masks(_ px: [MergePixels], burnt: [Int: [Float]], _ frames: [HDRMerge.Frame], order: [Int], ref: Int, amount: HDRMergeOptions.Deghost) -> [Int: [Float]] {
         let w = px[ref].w, h = px[ref].h, n = w * h, unit = Float(max(w, h)) / 1024
         let refRank = order.firstIndex(of: ref)!
-        let photos = px.indices.map { Photo(px[$0], gain: Float(frames[$0].gain), raw: frames[$0].source.isRAW, clip: frames[$0].clip, burnt: burnt[$0]) }
+        let photos = px.indices.map { Photo(px[$0], gain: Float(frames[$0].gain), clip: frames[$0].clip, burnt: burnt[$0]) }
         var out: [Int: [Float]] = [:]
         // outwards from the reference, so the neighbour's own ghosts are known
         for rank in order.indices.sorted(by: { abs($0 - refRank) < abs($1 - refRank) }) where rank != refRank {
@@ -59,18 +59,14 @@ enum HDRDeghost {
         /// The brightest channel against its clipping level; all of it where some of the pixel is burnt out.
         let peak: [Float]
 
-        init(_ p: MergePixels, gain: Float, raw: Bool, clip: Float, burnt: [Float]?) {
+        init(_ p: MergePixels, gain: Float, clip: SIMD3<Float>, burnt: [Float]?) {
             let n = p.w * p.h
             self.gain = gain
             covered = (0..<n).map { p.px[$0 * 4 + 3] > 0.99 }
-            var c: [[Float]] = [], clips: [Float] = []
+            var c: [[Float]] = []
+            let clips = [clip.x, clip.y, clip.z]
             for ch in 0..<3 {
                 let v = (0..<n).map { max(0, p.px[$0 * 4 + ch]) }
-                // a RAW's channels burn out at different levels once white-balanced
-                if raw {
-                    let s = stride(from: 0, to: n, by: 3).map { v[$0] }.sorted()
-                    clips.append(min(clip, max(1e-4, s[Int(Double(s.count - 1) * 0.9995)])))
-                } else { clips.append(clip) }
                 c.append(CAMask.blur(v, width: p.w, height: p.h, radius: 1, passes: 1))
             }
             self.c = c

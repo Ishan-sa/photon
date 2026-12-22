@@ -44,7 +44,7 @@ A DNG 1.4 file:
 - **IFD0**: an 8-bit RGB preview (up to 1024 px, made with the result's Auto Settings), the camera's
   Make/Model, `ColorMatrix1` = XYZ (D65) → linear Rec. 2020, `AsShotNeutral` 1,1,1, `BaselineExposure`,
   Artist, Copyright and GPS, an EXIF IFD copied from the reference photo and an XMP packet (`photon:MergeKind`,
-  `photon:AsShotTemperature`, `photon:AsShotTint`, `photon:SourceEVRange`).
+  `photon:AsShotTemperature`, `photon:AsShotTint`, `photon:SourceEVRange`, `photon:BlackOffset`).
 - **SubIFD**: the picture, `PhotometricInterpretation` LinearRaw, 3 samples of **16-bit floating point**
   (half), 256 × 256 tiles, Deflate with the floating-point predictor (TIFF predictor 3), `WhiteLevel` 1.
   Values are scene-referred linear light, white-balanced, normalised so the brightest is 1.0;
@@ -61,6 +61,7 @@ itself (`LinearDNG.read`, straight to proxy size for previews) and develops them
 - white balance relative to the reference photo's as-shot Kelvin/tint (the Temp/Tint sliders work as on
   a RAW),
 - Exposure as a linear gain, with the slider running **±10 EV** (Lightroom's range for merged DNGs),
+- the camera decoder's black offset (below), which isn't in the merged pixels,
 - Highlights below 0 also bring in the range above white (an extended Reinhard curve on luminance whose
   white point reaches 8 stops above white at −100),
 - then Core Image's RAW look (its "boost" tone curve, measured from the decoder on a linear DNG ramp,
@@ -69,18 +70,19 @@ itself (`LinearDNG.read`, straight to proxy size for previews) and develops them
 
 ## HDR
 
-1. Each photo as linear light: RAWs through Core Image's decoder with boost 0 (linear) and lens
-   correction on where it has a profile; JPEG/TIFF clamped and taken through the inverse base curve.
+1. Each photo as linear light: RAWs through Core Image's decoder with boost 0 (linear), no shadow bias, no
+   gamut mapping, and lens correction on where it has a profile; JPEG/TIFF clamped and taken through the inverse base curve.
 2. Reference: the middle exposure. Gains from EXIF (shutter × ISO ÷ f-number²), checked against the
    pixels (median ratio of pixels well exposed in both neighbouring exposures); the pixels win when EXIF
-   is missing, for JPEGs, or when the two disagree by more than ⅓ EV.
+   is missing and for JPEGs. A RAW is linear and its EXIF stands, unless they disagree by more than ⅓ EV
+   and shadows, mid-tones and highlights all give the same step within 0.1 EV (the light itself changed).
 3. Auto Align: Vision's homographic registration and Harris/BRIEF/RANSAC homographies on
    exposure-matched grey pictures (1024 px); whichever leaves the smaller difference. The result is
    cropped to the largest rectangle whose every pixel centre lies inside every aligned photo (the
    covered area is convex, so a rectangle is in it when its corners are: cells of a coarse grid, the
    largest rectangle of them, then each side pushed out pixel by pixel).
-4. Blend: per pixel, a hat weight on each photo's own level (nothing near its noise floor or clipping)
-   × its exposure; the darkest photo always counts a little in highlights and the brightest in shadows.
+4. Blend: per pixel, a hat weight on each photo's own level (nothing near its noise floor or
+   where the first of its channels burns out) × its exposure; the darkest photo always counts a little in highlights and the brightest in shadows.
 5. Deghost (at 1024 px, `HDRDeghost`): the reference is the moment the merge shows. Every other photo is
    held against what the reference says it should read there, and left out of the blend only where it's
    more than 0.7 / 0.45 / 0.3 EV off (Low / Medium / High). “What it should read” is a range: at least so
@@ -95,6 +97,21 @@ Photos two steps or more from the reference (±4 EV) are aligned through the one
 better, and exposures are measured on pixels the *darker* photo says aren't near clipping in the brighter:
 picking by the brighter one's own level left only pixels that came out too dark, and measured a +4 EV photo
 that's mostly burnt out as +2.7 EV.
+
+What a real RAW decoder does at both ends (measured on eight Sony A7-series brackets, 1/100, 1/25, 1/6 s):
+
+- **White.** A burnt out sky read a flat 1.01 red and 0.93 green (green *falling* as the light grew), with
+  rebuilt pixels up to 1.15 along edges. The clipping level used to be the picture's own 99.95th percentile:
+  1.11 for that photo, so its burnt out sky still counted, and 0.62 for the middle one, which wasn't clipped
+  at all, so its good sky didn't. The sky came out up to 1.5 EV too dark in hard-edged patches. Now the level
+  is the decoder's white, whatever is in the picture; a RAW's pixel counts fully up to 0.6 of it and not at
+  all from 0.9. Where the next darker photo shows a channel reading low from further down (channels that clip
+  at different levels, a shoulder), that channel's level is lowered to there (`HDRMerge.burnOut`).
+- **Black.** Core Image takes a fixed amount off the blacks of every photo (`shadowBias`; 0.001 × bias ×
+  2^baseline exposure × (1 − value), 0.0037 on these), whatever its exposure. In the scene's light that's four
+  times as much for a −2 EV photo, so its shadows measured as +2.4 EV and overrode the EXIF's +2.0. The merge
+  leaves it out and notes it in the file, and `HDRSource` takes it off when the file is developed, so the
+  merge has its reference's blacks. Files merged before have it in their pixels, and render as they did.
 
 ## Panorama
 

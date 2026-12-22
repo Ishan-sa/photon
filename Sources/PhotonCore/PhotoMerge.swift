@@ -35,7 +35,7 @@ public enum PhotoMerge {
         let r = try HDRMerge.merge(sources, options: options, maxDimension: edge, cancelled: cancelled)
         if cancelled() { throw PhotoMergeError.cancelled }
         let ref = sources[r.referenceIndex]
-        let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange)
+        let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange, blackOffset: ref.blackOffset)
         var (settings, cg) = try develop(r.image, info: info, exif: ref.exif, autoSettings: options.autoSettings, crop: nil, edge: edge)
         if options.showDeghostOverlay, let m = r.ghostMask, let base = CIImage(cgImage: cg) as CIImage? {
             let k = base.extent.width / r.image.extent.width
@@ -53,7 +53,7 @@ public enum PhotoMerge {
         let r = try HDRMerge.merge(sources, options: options, maxDimension: nil, cancelled: cancelled)
         if cancelled() { throw PhotoMergeError.cancelled }
         let ref = sources[r.referenceIndex]
-        let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange)
+        let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange, blackOffset: ref.blackOffset)
         let url = output ?? PhotoMergeNaming.outputURL(for: urls, kind: .hdr)
         try SafeFiles.checkOutput(url, madeFrom: urls)
         let (settings, w, h) = try finish(r.image, to: url, info: info, exif: ref.exif, autoSettings: options.autoSettings,
@@ -149,7 +149,7 @@ public enum PhotoMerge {
                 frames.append(PanoMerge.Frame(image: s.linear(maxDimension: maxDimension, whiteBalance: ref.asShot), exif: s.exif))
             }
         }
-        return (frames, LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: hdr ? "hdr-pano" : "pano"))
+        return (frames, LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: hdr ? "hdr-pano" : "pano", blackOffset: ref.blackOffset))
     }
 
     /// Splits photos into brackets, as Auto-Stack by exposure bracket does (`ExposureBrackets`).

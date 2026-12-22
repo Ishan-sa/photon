@@ -22,6 +22,14 @@ public struct MergeSource: @unchecked Sendable {
     public let asShot: (kelvin: Double, tint: Double)
     /// log2 of the light the exposure let in (shutter × ISO ÷ f-number²), nil without EXIF.
     public let exposureEV: Double?
+    /// The level a camera RAW's channels can burn out from, in `linear`'s units: the sensor's white.
+    /// The decoder's highlight recovery reads anything from there up. nil: a merged file, which has no such level.
+    public let white: Float?
+    /// What the decoder takes off the blacks when the photo is developed, in `linear`'s units. It's a
+    /// fixed amount whatever the exposure (Core Image's shadow bias: 0.001 × bias × 2^baseline exposure),
+    /// so it stays out of the merge: left in, a −2 EV photo's shadows lost four times as much light as the
+    /// middle one's, and the exposures no longer fitted together. The merged file's look has it again.
+    public let blackOffset: Double
     /// 90° clockwise turns the photo has in Photon (Rotate Left / Right).
     public let turns: Int
 
@@ -46,16 +54,25 @@ public struct MergeSource: @unchecked Sendable {
             e.owner = DNGOwner(properties: properties)
             exif = e
             exposureEV = nil
+            white = nil
+            blackOffset = i.blackOffset
             return
         }
         var e = LinearDNG.Exif(properties: properties)
         if isRAW, let f = CIRAWFilter(imageURL: url) {
             asShot = (Double(f.neutralTemperature), Double(f.neutralTint))
             size = turned(f.outputImage?.extent.size ?? .zero)
+            let baseline = exp2(Double(f.baselineExposure))
+            white = Float(min(1, baseline))
+            // a DNG Enhance made says what its original's was
+            let note = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFImageDescription] as? String
+            blackOffset = min(0.1, max(0, 0.001 * (EnhanceDNGWriter.note(inDescription: note)?.shadowBias ?? Double(f.shadowBias)) * baseline))
             // RAW EXIF sometimes lacks what the decoder knows
             if e.cameraMake == nil { e.cameraMake = f.properties[kCGImagePropertyTIFFMake as String] as? String }
         } else {
             asShot = (6500, 0)
+            white = 1
+            blackOffset = 0
             size = turned(SourceImage.orientedSize(url) ?? .zero)
         }
         guard size.width > 0, size.height > 0 else { throw SourceError.unreadable(url) }
@@ -87,6 +104,8 @@ public struct MergeSource: @unchecked Sendable {
             f.isDraftModeEnabled = scale <= 0.5
             f.boostAmount = 0
             f.exposure = 0
+            f.shadowBias = 0                       // see `blackOffset`
+            f.isGamutMappingEnabled = false        // it folds everything over about 0.9 down to white
             if f.isLocalToneMapSupported { f.localToneMapAmount = 0 }
             if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensCorrection }
             if let wb { f.neutralTemperature = Float(wb.kelvin); f.neutralTint = Float(wb.tint) }
