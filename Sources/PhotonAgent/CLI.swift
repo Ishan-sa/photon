@@ -102,10 +102,28 @@ public enum CLI {
         return ["doc \(argv[1])"] + argv.dropFirst(2)
     }
 
+    /// `--help` anywhere after the command shows its help and does nothing else, so it can be added to
+    /// one already typed. `-h` does too, unless it's an option's value (`--text=--help` writes that one).
+    static func asksForHelp(_ argv: [String], _ t: Tool) -> Bool {
+        for (i, a) in argv.enumerated().dropFirst() {
+            if a == "--help" { return true }
+            guard a == "-h" else { continue }
+            let before = argv[i - 1]
+            guard i > 1, before.hasPrefix("--"), !before.contains("=") else { return true }
+            let flag = String(before.dropFirst(2))
+            let schema = t.properties[t.aliases[flag] ?? flag.replacingOccurrences(of: "-", with: "_")]
+            if schema.map({ typeList($0).contains("boolean") }) ?? true { return true }
+        }
+        return false
+    }
+
     /// Runs one command. Returns the process exit code; JSON goes to stdout, errors to stderr.
     public static func run(_ argv: [String], print out: (String) -> Void = { print($0) },
                            error err: (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) async -> Int32 {
         var argv = argv
+        // `help <command>` and `doc help <command>`
+        if argv.first == "help", argv.count > 1 { argv = argv.dropFirst() + ["--help"] }
+        if argv.first == "doc", argv.count > 2, argv[1] == "help" { argv = ["doc"] + argv.dropFirst(2) + ["--help"] }
         if argv.first == "doc", argv.count < 2 || ["-h", "--help", "help"].contains(argv[1]) {
             out(docHelp)
             return 0
@@ -113,7 +131,7 @@ public enum CLI {
         argv = normalized(argv)
         let human = argv.first == "export" && !argv.contains("--json")
         if argv.first == "export" { argv.removeAll { $0 == "--json" } }
-        if argv.count == 2, ["-h", "--help"].contains(argv[1]), let t = Tools.command(argv[0]) {
+        if let cmd = argv.first, let t = Tools.command(cmd), asksForHelp(argv, t) {
             out(usage(t) + "\n\n" + t.summary)
             return 0
         }

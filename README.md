@@ -387,7 +387,7 @@ The server describes each of its tools itself, so the client lists them once it'
 | `photon_photo_merge` | `photo-merge hdr\|pano\|hdr-pano <photos…> [--deghost none\|low\|medium\|high] [--auto-align false] [--auto-settings false] [--create-stack] [--projection auto\|spherical\|cylindrical\|perspective] [--boundary-warp 0–100] [--fill-edges] [--auto-crop false] [--output file.dng] [--preview file.jpg]` | Photo ▸ Photo Merge: an HDR, panorama or HDR panorama as a 16-bit floating-point linear DNG beside the first photo (`<first>-HDR.dng`, `-Pano.dng`, `-HDR-Pano.dng`) that develops like a RAW with Exposure ±10 EV; Auto Settings (Auto Tone) and Auto Crop go in its sidecar, Create Stack stacks the sources under it |
 | `photon_photo_merge_test_set` | `photo-merge-test-set bracket\|pano <photo or synthetic> <folder> [--evs -2,0,2] [--frames 6] …` | Makes Photo Merge test sets from one photo (or a drawn scene): brackets with clipping, noise, a handheld shift and a moving ball; panorama frames from a rotating camera |
 
-`photon-cli <command> --help` shows each command's options.
+`photon-cli <command> --help` shows each command's options; it can go at the end of a command already typed, and then only the help is shown.
 
 Coordinates are fractions from 0 to 1, measured from the top-left corner:
 

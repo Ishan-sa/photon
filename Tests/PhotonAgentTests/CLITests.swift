@@ -60,4 +60,33 @@ import Testing
         }
         #expect(CLI.help.contains("photon-cli remove <photo>"))
     }
+
+    /// `--help` can be added to a command already typed: it shows the help and changes nothing.
+    @Test func helpAnywhereInACommand() async throws {
+        final class Box: @unchecked Sendable { var out: [String] = [], err: [String] = [] }
+        func run(_ argv: String...) async -> (Int32, String) {
+            let box = Box()
+            let code = await CLI.run(argv, print: { box.out.append($0) }, error: { box.err.append($0) })
+            return (code, (box.out + box.err).joined(separator: "\n"))
+        }
+        let doc = Sandbox.dir().appendingPathComponent("new.photon")
+        let crop = await run("doc", "crop", "--help"), add = await run("add-layer", "--help")
+        #expect(crop.0 == 0 && crop.1.hasPrefix("photon-cli doc crop <doc>"))
+        #expect(add.0 == 0 && add.1.hasPrefix("photon-cli add-layer"))
+        #expect(await run("doc", "crop", "x.photon", "--help") == crop)
+        #expect(await run("doc", "crop", "x.photon", "--rect", "0,0,5,5", "--help") == crop)
+        #expect(await run("doc", "crop", "x.photon", "--rect", "--help") == crop)
+        #expect(await run("doc", "crop", "x.photon", "-h") == crop)
+        #expect(await run("doc", "help", "crop") == crop)
+        #expect(await run("help", "doc", "crop") == crop)
+        #expect(await run("help", "add-layer") == add)
+        #expect(await run("add-layer", "p.jpg", "develop", "--params", "{}", "--help") == add)
+        let made = await run("doc", "new", doc.path, "--width", "40", "--height", "30", "--help")
+        #expect(made.0 == 0 && !FileManager.default.fileExists(atPath: doc.path), "asking for help makes nothing")
+        // still a value after an option that takes one, and still an error for a command there isn't
+        #expect(!CLI.asksForHelp(["add-layer", "p.jpg", "develop", "--name", "-h"], try #require(Tools.command("add-layer"))))
+        #expect(!CLI.asksForHelp(["add-layer", "p.jpg", "develop", "--name=--help"], try #require(Tools.command("add-layer"))))
+        #expect(await run("doc", "nope", "--help").0 == 1)
+        #expect(await run("help", "nope").0 == 1)
+    }
 }
