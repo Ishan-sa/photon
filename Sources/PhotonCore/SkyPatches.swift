@@ -229,12 +229,12 @@ extension SkyMatte.Fields {
             }
             queue = next
         }
-        // through what has the blue of the air in it, as far as it goes
+        // through what has the blue of the air in it, as far as it goes (in a window only what is clear blue)
         queue = (0..<n).compactMap { reached[$0] ? Int32($0) : nil }
         var turn = 0
-        while !room, turn < queue.count {
+        while turn < queue.count {
             let i = Int(queue[turn]), x = i % w; turn += 1
-            for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && !reached[j] && cand[j] && !cut(j) && step(i, j) < 0.025 && soft.b.v[j] - soft.r.v[j] > 0.1 && L.v[j] > dim { reached[j] = true; queue.append(Int32(j)) }
+            for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && !reached[j] && cand[j] && !cut(j) && step(i, j) < 0.025 && (room ? azure[i] && azure[j] : soft.b.v[j] - soft.r.v[j] > 0.1 && L.v[j] > dim) { reached[j] = true; queue.append(Int32(j)) }
         }
         // What lies wholly inside it belongs to it: a cloud's hard edge, a bird. So does a piece beside
         // it that has the blue of the air in it and is as light: a bank of cloud over the horizon (hills
