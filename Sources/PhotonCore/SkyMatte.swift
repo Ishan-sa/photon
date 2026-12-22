@@ -184,13 +184,15 @@ public struct SkyMatte: Sendable {
             let reach = max(3, Int((4 * k).rounded()))
             let built = Self.straightness(col.luma, radius: max(4, Int(Float(max(w, h)) * 0.012)))
             // in a tree the sky between the branches counts, subject or not
+            var claimed = [Bool](repeating: false, count: w * h)              // sky-coloured, but the subject's
             if let open {
                 let o = open.resized(w, h)
                 for i in 0..<(w * h) where o.v[i] > fit.v[i] {
+                    claimed[i] = o.v[i] > 0.5 && fit.v[i] < 0.5
                     fit.v[i] += (o.v[i] - fit.v[i]) * (1 - aiSmooth(0.35, 0.5, built.line.v[i])) * aiSmooth(0.01, 0.03, built.amount.v[i])
                 }
             }
-            let judged = room ? (sky: fit, doubt: MaskPlane(w: w, h: h), allow: Plane(w: w, h: h, fill: 1), alike: Float(0.05), leafy: Plane(w: w, h: h), base: nil) : Self.settle(fit, col, built, reach: reach, blue: blue)
+            let judged = room ? (sky: fit, doubt: MaskPlane(w: w, h: h), allow: Plane(w: w, h: h, fill: 1), alike: Float(0.05), leafy: Plane(w: w, h: h), base: nil) : Self.settle(fit, col, built, claimed: claimed, reach: reach, blue: blue)
             fit = judged.sky
             guess = plane(fit)
             allow = judged.allow
@@ -256,7 +258,7 @@ public struct SkyMatte: Sendable {
         /// the top of it without crossing an edge (clouds have soft ones), and any other patch has
         /// to be the colour the sky is there; one that isn't is dropped. `doubt`: single pixels to
         /// look at again at full size.
-        static func settle(_ fit: MaskPlane, _ col: Planes, _ built: (line: Plane, amount: Plane), reach: Int, blue: Bool) -> (sky: MaskPlane, doubt: MaskPlane, allow: Plane, alike: Float, leafy: Plane, base: Planes?) {
+        static func settle(_ fit: MaskPlane, _ col: Planes, _ built: (line: Plane, amount: Plane), claimed: [Bool], reach: Int, blue: Bool) -> (sky: MaskPlane, doubt: MaskPlane, allow: Plane, alike: Float, leafy: Plane, base: Planes?) {
             let w = fit.w, h = fit.h, n = w * h
             let soft = Planes(r: col.r.boxed(1), g: col.g.boxed(1), b: col.b.boxed(1))
             let cand = fit.v.map { $0 > 0.5 }
@@ -369,7 +371,26 @@ public struct SkyMatte: Sendable {
                 for i in 0..<n where cand[i] && c.label[i] >= 0 { yes[Int(c.label[i])] += 1 }
                 for k in 0..<nc { likely[k] = yes[k] * 2 > c.size[k] }
             }
-            let gaps = Self.across(c.label, c.size, L, known: reached, likely: likely, line: built.line, reach: max(4, Int(edge * 0.008)), share: share, take: &take)
+            // What Select Subject took is only given back in a tree, and there only where known sky is
+            // just across a branch: a blown-out porch, or a white wall behind a shrub, is that bright too.
+            var theirs = [Bool](repeating: false, count: nc)
+            do {
+                var yes = [Int](repeating: 0, count: nc)
+                for i in 0..<n where claimed[i] && c.label[i] >= 0 { yes[Int(c.label[i])] += 1 }
+                for k in 0..<nc where yes[k] * 3 > c.size[k] { take[k] = false; theirs[k] = rimLine[k] >= rimCount[k] * 0.4 }
+                // and nothing that starts below the open sky's lowest row is sky
+                var first = [Int](repeating: h, count: nc), rows = [Int](repeating: 0, count: h), all = 0
+                for i in 0..<n {
+                    if reached[i] { rows[i / w] += 1; all += 1 }
+                    guard c.label[i] >= 0 else { continue }
+                    let k = Int(c.label[i])
+                    first[k] = min(first[k], i / w)
+                }
+                var low = 0, sum = 0
+                while low < h - 1, sum < all * 998 / 1000 { sum += rows[low]; low += 1 }
+                for k in 0..<nc where first[k] > low { take[k] = false; theirs[k] = true }
+            }
+            let gaps = Self.across(c.label, c.size, L, known: reached, likely: likely, line: built.line, reach: max(4, Int(edge * 0.008)), share: share.indices.map { theirs[$0] ? 101 : share[$0] }, take: &take)
             for i in 0..<n where c.label[i] >= 0 && take[Int(c.label[i])] { out.v[i] = 1 }
             // such a gap may get brighter towards the sun than the sky it was compared with
             queue = []; head = 0
@@ -428,7 +449,7 @@ public struct SkyMatte: Sendable {
             }
             for _ in 0..<12 {
                 var found: [Int] = []
-                for k in size.indices where !take[k] && !rims[k].isEmpty {
+                for k in size.indices where !take[k] && !rims[k].isEmpty && share[k] <= 100 {
                     var over = 0, all = 0, thin = 0
                     let roomy = size[k] > w * h / 8000                                  // open sky under a crown, not a spot on a wall
                     for p in rims[k] {
