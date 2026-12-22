@@ -138,8 +138,12 @@ public enum Pipeline {
         let ev = exposureInKernel ? l.exposure : 0
         if ev == 0 && l.contrast == 0 && l.highlights == 0 && l.shadows == 0 && l.whites == 0 && l.blacks == 0
             && l.saturation == 0 && l.vibrance == 0 { return img }
-        let args: [Any] = [img, ev, l.contrast, l.highlights, l.shadows, l.whites, l.blacks, l.saturation, l.vibrance]
-        return Kernels.tone.apply(extent: img.extent, arguments: args) ?? img
+        // the sliders move a pixel's lightness, which a colour outside sRGB hides: its negative channel
+        // cancels most of it, so Blacks −10 took a saturated red almost to black
+        return WideColour.keeping(img) { img in
+            let args: [Any] = [img, ev, l.contrast, l.highlights, l.shadows, l.whites, l.blacks, l.saturation, l.vibrance]
+            return Kernels.tone.apply(extent: img.extent, arguments: args) ?? img
+        }
     }
 
     /// Applies the Transform homography (computed in this image's own pixel size).

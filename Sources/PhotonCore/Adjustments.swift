@@ -201,7 +201,8 @@ enum AdjustKernels {
     [[stitchable]] float4 healCombine(coreimage::sample_t src, coreimage::sample_t bt, coreimage::sample_t bs, coreimage::sample_t w) {
         float k = max(w.r, 1e-4);
         float3 c = src.rgb + (bt.rgb - bs.rgb) / k;
-        return float4(max(c, 0.0), src.a);
+        // no darker than black, unless the colour here or there is outside sRGB
+        return float4(max(c, min(min(src.rgb, bt.rgb / k), 0.0)), src.a);
     }
 
     [[stitchable]] float4 weightBy(coreimage::sample_t s, coreimage::sample_t w) {

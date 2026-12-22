@@ -104,8 +104,9 @@ enum EffectsKernels {
 
     constant float3 LUM = float3(0.2126, 0.7152, 0.0722);
     constant float NOISE_NORM = 1.9;
-    static float3 enc(float3 c) { return pow(max(c, 0.0), float3(1.0 / 2.2)); }
-    static float3 dec(float3 p) { return pow(max(p, 0.0), float3(2.2)); }
+    // sign-preserving, so colours outside sRGB (negative channels) survive
+    static float3 enc(float3 c) { return sign(c) * pow(abs(c), float3(1.0 / 2.2)); }
+    static float3 dec(float3 p) { return sign(p) * pow(abs(p), float3(2.2)); }
 
     // centre.xy = frame centre, centre.zw = half-axes; shape = (power, corner distance, inner, outer)
     // in units of the corner distance. amount −1…1, highlights 0…1.

@@ -27,8 +27,12 @@ public enum Presence {
     /// the map follows the photo's own edges (no halos at skylines). Negative values add haze.
     public static func dehaze(_ img: CIImage, _ l: LightParams) -> CIImage {
         let amount = max(-1, min(1, l.dehaze / 100))
+        guard amount != 0, usable(img.extent) else { return img }
+        return WideColour.keeping(img) { dehaze($0, amount) }
+    }
+
+    private static func dehaze(_ img: CIImage, _ amount: Double) -> CIImage {
         let ext = img.extent
-        guard amount != 0, usable(ext) else { return img }
         let (small, s) = downsample(img, to: hazeWorkSize)
         let se = small.extent
         let L = Double(max(se.width, se.height))
@@ -68,6 +72,11 @@ public enum Presence {
     /// Texture and Clarity run after tone.
     public static func localContrast(_ img: CIImage, _ l: LightParams) -> CIImage {
         guard usable(img.extent) else { return img }
+        guard l.clarity != 0 || l.texture != 0 else { return img }
+        return WideColour.keeping(img) { contrast($0, l) }
+    }
+
+    private static func contrast(_ img: CIImage, _ l: LightParams) -> CIImage {
         var out = img
         if l.clarity != 0 { out = clarity(out, max(-1, min(1, l.clarity / 100))) }
         if l.texture != 0 { out = texture(out, max(-1, min(1, l.texture / 100))) }
