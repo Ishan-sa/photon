@@ -24,6 +24,8 @@ import SwiftUI
     var stroke: SkyStroke?
     private(set) var busy: String? = "Finding the sky…"
     private(set) var found: Bool?
+    /// Areas that may be sky and were left alone, said in the dialog.
+    private(set) var leftOut: String?
     private(set) var fullSize = false
     var error: String?
 
@@ -64,6 +66,7 @@ import SwiftUI
             guard !closed else { return }
             quick = q
             found = q.hasSky
+            leftOut = q.found.leftOutNote
             busy = nil
             changed()
             let t = Task.detached(priority: .utility) { SkyScene.read(d, active: a, renderer: r) }

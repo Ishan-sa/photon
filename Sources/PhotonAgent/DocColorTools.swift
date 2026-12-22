@@ -355,8 +355,10 @@ enum DocColorTools {
             try rethrow { try DocumentPackage.writePNG(cg, to: Operations.path(m)) }
         }
         try DocOperations.save(d)
-        return try DocOperations.result(d, ["added": .string(id.uuidString), "sky": .string(file?.lastPathComponent ?? s.sky),
-                                            "skyShare": .number((scene.found.coverage * 1000).rounded() / 1000)], layer: id)
+        var o: [String: JSON] = ["added": .string(id.uuidString), "sky": .string(file?.lastPathComponent ?? s.sky),
+                                 "skyShare": .number((scene.found.coverage * 1000).rounded() / 1000)]
+        if let n = scene.found.leftOutNote { o["leftOut"] = .string(n.replacingOccurrences(of: "the Sky Brush", with: "brush add:…")) }
+        return try DocOperations.result(d, o, layer: id)
     }
 
     /// "add:x1,y1,x2,y2@80" / "remove:…@80".

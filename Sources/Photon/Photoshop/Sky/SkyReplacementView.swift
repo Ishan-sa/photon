@@ -94,6 +94,8 @@ struct SkyReplacementView: View {
             Label(e, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         } else if let b = model.busy {
             HStack(spacing: 6) { ProgressView().controlSize(.mini); Text(b).font(.caption).foregroundStyle(.secondary) }
+        } else if let n = model.leftOut, model.strokes.isEmpty {
+            Label(n, systemImage: "info.circle").font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         } else if model.found == false, model.strokes.isEmpty {
             Label("No sky found. Paint it in with the Sky Brush.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
         }
