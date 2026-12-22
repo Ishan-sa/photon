@@ -1,5 +1,6 @@
 import AppKit
 import PhotonCore
+import SwiftUI
 
 /// Harness flags for Color Lookup, Shadows/Highlights, Replace Color, Match Color, Equalize and Sky
 /// Replacement, applied to the active layer in this order:
@@ -15,6 +16,7 @@ import PhotonCore
 ///   --ps-sky [name]                    the Sky Replacement dialog, with this sky
 ///   --ps-sky-set k=v,…                 shift, fade, brightness, temperature, scale, flip, mode, lighting, edge, color, output
 ///   --ps-sky-move dx,dy                a Sky Move tool drag (canvas px) · --ps-sky-brush add|remove:x1,y1,x2,y2@size a Sky Brush stroke
+///   --ps-sky-picker                    also writes the sky picker to out.picker.png
 ///   --ps-sky-wait-full                 waits for the full-size preview
 ///   --ps-adjust-ok | --ps-adjust-cancel   closes the open dialog; with --snapshot out.png the dialog is
 ///                                      written to out.dialog.png before that
@@ -96,7 +98,9 @@ extension PSHarness {
             doc.undo()
             let before = picture()
             doc.redo()
-            print("ps-adjust-history:", label, "steps", steps, "undo changes the picture:", before != after, "redo brings it back:", picture() == after)
+            let again = picture(), off = zip(again, after).map { abs(Int($0) - Int($1)) }
+            print("ps-adjust-history:", label, "steps", steps, "undo changes the picture:", before != after,
+                  "redo brings it back:", again == after, "largest difference", off.max() ?? -1, "of 255 in", off.filter { $0 > 0 }.count, "of", off.count)
         }
         print("ps-adjust:", "history", doc.historyLabels.suffix(3), "layers", doc.document.allLayers.map(\.name), "alert:", session.alert ?? "-")
     }
@@ -155,6 +159,16 @@ extension PSHarness {
             if q.count > 1, let s = Double(q[1]) { session.brushSize = s }
             drag(q[0].split(separator: ",").compactMap { Double($0) })
             print("ps-sky-brush: strokes", m.strokes.count)
+        }
+        if a.contains("--ps-sky-picker"), let out = value(a, "--snapshot") {
+            let v = NSHostingView(rootView: SkyPicker(selection: .constant(m.settings.sky)).background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, .dark))
+            let w = NSWindow(contentRect: CGRect(origin: CGPoint(x: -9000, y: -9000), size: v.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+            w.appearance = NSAppearance(named: .darkAqua); w.contentView = v
+            try? await Task.sleep(for: .seconds(4))                     // thumbnails
+            if let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out).deletingPathExtension().appendingPathExtension("picker.png"))
+            }
         }
         let want = m.shown + 1
         for _ in 0..<400 where m.shown < want { try? await Task.sleep(for: .milliseconds(50)) }

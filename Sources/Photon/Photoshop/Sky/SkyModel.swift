@@ -195,7 +195,7 @@ import SwiftUI
             case .failure(let e): DocumentSession.shared.alert = e.localizedDescription
             case .success(let (x, id)):
                 guard let l = x.layer(id) else { return }
-                doc.change(label: "Sky Replacement") { DocumentLayerOps.insertNew(l, active: a, in: &$0) }
+                doc.change(label: "Sky Replacement") { SkyReplacement.insert(l, active: a, in: &$0) }
                 doc.select([id])
             }
         }

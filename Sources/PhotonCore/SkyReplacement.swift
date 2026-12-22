@@ -453,15 +453,20 @@ public enum SkyReplacement {
         var g = group(p, scene: scene, s)
         g.name = doc.uniqueName(groupName)
         let before = doc
-        DocumentLayerOps.insertNew(g, active: active, in: &doc)
+        insert(g, active: active, in: &doc)
         guard s.output == .duplicateLayer else { return g.id }
         let ids = ContentAwareDocument.visibleIDs(upTo: g.id, in: doc).union(DocumentLayerOps.withDescendants([g.id], in: doc))
         let asset = try DocumentLayerOps.renderAsset(doc, ids: ids, renderer: renderer)
         doc = before
         let name = active.flatMap { before.layer($0)?.name } ?? "Sky"
         let l = DocumentLayerOps.bitmapLayer(asset: asset, name: DocumentLayerOps.copyName(name, in: before), canvas: doc.canvas)
-        DocumentLayerOps.insertNew(l, active: active, in: &doc)
+        insert(l, active: active, in: &doc)
         return l.id
+    }
+
+    /// Above the active layer; above a group that's active, not in it (the last Sky Replacement Group is one).
+    public static func insert(_ l: DocLayer, active: UUID?, in doc: inout PhotonDocument) {
+        if let a = active, doc.layer(a)?.isGroup == true { doc.insert(l, above: a) } else { DocumentLayerOps.insertNew(l, active: active, in: &doc) }
     }
 
     /// The whole command at full size (agents, the app's OK): finds the sky, makes the parts and
