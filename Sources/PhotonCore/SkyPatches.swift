@@ -250,7 +250,9 @@ extension SkyMatte.Fields {
             return (MaskPlane(w: w, h: h, v: reached.map { $0 ? 1 : 0 }), MaskPlane(w: w, h: h), Plane(w: w, h: h, fill: 1), 0.05, Plane(w: w, h: h), nil, 0)
         }
         var known = Plane(w: w, h: h)
-        for i in 0..<n where reached[i] && (fit.v[i] > 0.95 || azure[i]) { known.v[i] = 1 }
+        // (not a wire or a twig the first guess took along: they'd darken the sky's colour round them)
+        let around = L.maxFilter(3)
+        for i in 0..<n where reached[i] && (fit.v[i] > 0.95 || azure[i]) && L.v[i] > around.v[i] - 0.08 { known.v[i] = 1 }
         guard known.v.reduce(0, +) > 50 else { return nothing }
         let B = spread(col, known, reach: Double(reach) * 12)
         // how much the open sky strays from its own smooth average: what still counts as its colour
@@ -397,7 +399,7 @@ extension SkyMatte.Fields {
         var take = [Bool](repeating: false, count: nc), gap = take, sky = reached
         for k in 0..<nc where c.size[k] >= 3 && c.size[k] < n / 12000 {
             // among branches there are many small ones, close by
-            take[k] = p[k].line < 0.40 && p[k].busy > 0.02 && (p[k].close || p[k].inReach) && p[k].taken * 3 <= c.size[k] && p[k].first <= low && !p[k].roofed
+            take[k] = p[k].line < 0.40 && p[k].busy > 0.02 && (p[k].close || p[k].inReach) && (p[k].taken * 3 <= c.size[k] || exact(k)) && p[k].first <= low && !p[k].roofed
         }
         for i in 0..<n where c.label[i] >= 0 && take[Int(c.label[i])] { sky[i] = true }
         var reachable = [Bool](repeating: false, count: nc)
@@ -440,7 +442,7 @@ extension SkyMatte.Fields {
             have = have.maxFilter(Int(edge * 0.02))
             reachable = [Bool](repeating: false, count: nc)
             for i in 0..<n where c.label[i] >= 0 && have.v[i] > 0 { reachable[Int(c.label[i])] = true }
-            for k in 0..<nc where !take[k] && reachable[k] && !p[k].roofed && p[k].light < 0.985 && c.size[k] >= 3 && c.size[k] < n / 12000 && p[k].line < 0.40 && p[k].busy > 0.02 && p[k].taken * 3 <= c.size[k] && p[k].away < alike * 0.7 { take[k] = true; next = true }
+            for k in 0..<nc where !take[k] && reachable[k] && !p[k].roofed && p[k].light < 0.985 && c.size[k] >= 3 && c.size[k] < n / 12000 && p[k].line < 0.40 && p[k].busy > 0.02 && (p[k].taken * 3 <= c.size[k] || exact(k)) && p[k].away < alike * 0.7 { take[k] = true; next = true }
             if next { for i in 0..<n where c.label[i] >= 0 && take[Int(c.label[i])] { sky[i] = true } }
             guard next || !found.isEmpty else { break }
         }
