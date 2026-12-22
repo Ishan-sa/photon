@@ -146,7 +146,9 @@ app and `photon-cli` from both merging one.
 | --- | --- | --- |
 | Auto-Stack by exposure bracket, 200 JPEGs | 6 s (0.2 s without looking at the pictures) | 20 MB |
 | HDR on 1 / 9 / 40 stacks of JPEGs | 2 / 17 / 62 s | 2.3 / 3.5 / 3.7 GB |
+| The same 40 with Deghost Medium | 109 s | 4.6 GB |
 | HDR on 1 / 5 stacks of Sony A7 III RAWs | 10 / 48 s | 3.4 / 3.6 GB |
+| 1 stack of RAWs with Deghost Medium | 12 s | 3.4 GB |
 
 The JPEGs are drawn scenes. The RAWs are copies of one real file with the exposure rewritten: right for time
 and memory, not for looks.
