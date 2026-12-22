@@ -28,7 +28,8 @@ public enum DocExporter {
         let scale = CGFloat(width) / CGFloat(doc.canvas.width)
         var img = renderer.render(doc, scale: scale)
         if options.format.isLossy { img = img.composited(over: CIImage(color: .white).cropped(to: img.extent)) }
-        let space: DocColorSpace = options.colorProfile == .displayP3 ? .displayP3 : .sRGB
+        let space = options.colorProfile.space
+        if options.bitDepth == 16, !options.format.isLossy { return renderer.cgImage(img, format: DocPixelFormat(space: space, bits: 16)) }
         return renderer.cgImage(img, colorSpace: space)
     }
 

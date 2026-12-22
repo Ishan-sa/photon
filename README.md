@@ -253,7 +253,7 @@ You can double-click any slider's name to reset it. The mouse works as in Lightr
 - resize: long edge, short edge, width or height
 - an optional file-size limit
 - an optional watermark from any image you pick
-- sRGB or Display P3
+- sRGB, Display P3, Adobe RGB (1998) or ProPhoto RGB, the profile embedded; PNG and TIFF in 8 or 16 bits
 - removing location info
 - adding a suffix to file names
 
@@ -466,7 +466,7 @@ Put `-` in front of a spec to subtract it.
 | `photon_doc_export_psd` / `photon_doc_import_psd` / `photon_doc_action` | `doc export-psd`, `doc import-psd`, `doc action` | Layered Photoshop files; Actions and batches |
 | `photon_doc_canvas` | `doc canvas-size <doc> --width --height [--anchor]`, `doc image-size <doc> --width \| --height \| --percent`, `doc rotate <doc> cw\|ccw\|180\|flip-h\|flip-v` | Canvas Size, Image Size and Image Rotation |
 | `photon_doc_render` | `doc render <doc> [--size 1024] [--out file]` | An image of the composite, to look at |
-| `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q] [--size n] [--max-kb n] [--color-profile displayP3] [--existing replace]` | The flattened document, as Export As does. A file already there is kept and the new one numbered |
+| `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q] [--size n] [--max-kb n] [--color-profile displayP3] [--bit-depth 16] [--existing replace]` | The flattened document, as Export As does. A file already there is kept and the new one numbered |
 
 ```bash
 photon-cli doc new poster.photon --width 1080 --height 1350 --background "#101418"

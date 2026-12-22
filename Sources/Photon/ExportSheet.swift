@@ -70,6 +70,12 @@ struct ExportSheet: View {
                 Picker("Colour", selection: $options.colorProfile) {
                     ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
+                if !options.format.isLossy {
+                    Picker("Bit Depth", selection: Binding(get: { options.bitDepth ?? 16 }, set: { options.bitDepth = $0 })) {
+                        Text("8 bits/component").tag(8)
+                        Text("16 bits/component").tag(16)
+                    }
+                }
             }
             Section {
                 Picker("Size", selection: $options.resize) {

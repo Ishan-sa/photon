@@ -84,7 +84,7 @@ public final class Exporter: @unchecked Sendable {
             let src = try SourceImage(url: job.item.master, isRAW: job.item.isRAW)
             let edited = Pipeline.render(src, job.settings, maxDimension: nil)
             let target = options.targetSize(for: edited.extent.size)
-            let cs = CGColorSpace(name: options.colorProfile == .sRGB ? CGColorSpace.sRGB : CGColorSpace.displayP3)!
+            let cs = options.colorProfile.space.cgSpace
             let meta = { (size: CGSize) in ImageWriter.exportMetadata(from: src.properties, size: size, stripLocation: self.options.stripLocation) }
             let data: Data
             if let kb = options.maxKB, options.format.isLossy {
@@ -130,7 +130,7 @@ public final class Exporter: @unchecked Sendable {
             img = f.outputImage!.cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
         }
         if let watermark { img = watermark.place(on: img) }
-        let format: CIFormat = options.format == .tiff || options.format == .png ? .RGBA16 : .RGBA8
+        let format: CIFormat = !options.format.isLossy && options.bitDepth != 8 ? .RGBA16 : .RGBA8
         return Self.context.createCGImage(img, from: img.extent, format: format, colorSpace: colorSpace)
     }
 }
