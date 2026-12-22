@@ -196,7 +196,7 @@ How it chooses and what it sends:
 
 Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter, so it can be changed later), Replace Color, Match Color and Equalize.
 
-**Edit ▸ Sky Replacement…** in Compose finds the sky, also between branches and wires and through a room's windows, and puts in one of 13 skies drawn by Photon or your own: the gear in the sky picker adds a folder of photos. New Layers gives an editable group. A white wall close to the colour of a blown-out sky, seen through leaves, can be mistaken for it; the Sky Brush in the dialog takes it out again.
+**Edit ▸ Sky Replacement…** in Compose finds the sky, also between branches and wires and through a room's windows, and puts in one of 13 skies drawn by Photon or your own: the gear in the sky picker adds a folder of photos. New Layers gives an editable group. Clear Blue, Wispy Blue and Soft Overcast, the first three, pass for photographs; the clouds in the others look drawn next to a real house, so use a photo of your own for those. A large pale area that could be sky or a wall is left as it is, and the dialog says so (“1 area left out: paint it with the Sky Brush if it's sky”). In a burnt-out exposure, where a white house and the sky are both pure white, check the edges: part of a wall can still be taken for sky, and the Sky Brush takes it out again.
 
 Mask sources:
 - brush strokes
