@@ -22,6 +22,17 @@ public struct MergeSource: @unchecked Sendable {
     public let asShot: (kelvin: Double, tint: Double)
     /// log2 of the light the exposure let in (shutter × ISO ÷ f-number²), nil without EXIF.
     public let exposureEV: Double?
+    /// What the exposure can really have been. Cameras write a shutter time's name, and names are rounded:
+    /// 1/15 stands for 1/16 s and 1/6 for 1/6.35 s, so a bracket's two stops read 1.91 or 2.06. As
+    /// written, then as the ⅓- and the ½-stop time the name stands for (as written when it's neither).
+    var exposureReadings: [Double]? {
+        guard let ev = exposureEV, let t = exif.exposureTime, t > 0 else { return nil }
+        let l = log2(t)
+        return [ev] + [3.0, 2.0].map { n in
+            let whole = (l * n).rounded() / n
+            return abs(whole - l) < 0.1 ? ev + whole - l : ev
+        }
+    }
     /// The level a camera RAW's channels can burn out from, in `linear`'s units: the sensor's white.
     /// The decoder's highlight recovery reads anything from there up. nil: a merged file, which has no such level.
     public let white: Float?

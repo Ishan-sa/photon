@@ -11,7 +11,8 @@ import Vision
 ///    × ISO ÷ f-number²), checked against the pixels (median ratio of well-exposed pixels between
 ///    neighbouring exposures, after alignment); the pixels win when EXIF is missing or the photos are
 ///    JPEGs (camera processing). Over a RAW's EXIF they win only when they disagree by more than
-///    ⅓ EV and shadows, mid-tones and highlights all say the same.
+///    ⅓ EV and shadows, mid-tones and highlights all say the same; closer than that they only
+///    tell which times the EXIF's rounded shutter names stand for.
 /// 3. Auto Align: a homography per photo onto the reference, from Vision's homographic
 ///    registration on exposure-matched grey pictures, checked against (and replaced by, when
 ///    better) Harris/BRIEF matches with RANSAC.
@@ -337,6 +338,20 @@ public enum HDRMerge {
         }
     }
 
+    /// The part of the source a projective map (row-major, output → source) reads for `r`. Asking for the
+    /// whole photo for every tile made Core Image decode a RAW again and again once memory ran short
+    /// (minutes for a merge that takes ten seconds).
+    static func sourceArea(of r: CGRect, _ m: [Double]) -> CGRect {
+        var x0 = Double.infinity, y0 = Double.infinity, x1 = -Double.infinity, y1 = -Double.infinity
+        for (x, y) in [(r.minX, r.minY), (r.maxX, r.minY), (r.minX, r.maxY), (r.maxX, r.maxY)] {
+            let X = Double(x), Y = Double(y), w = m[6] * X + m[7] * Y + m[8]
+            guard w > 1e-6 else { return .infinite }           // the horizon crosses it
+            let sx = (m[0] * X + m[1] * Y + m[2]) / w, sy = (m[3] * X + m[4] * Y + m[5]) / w
+            x0 = min(x0, sx); x1 = max(x1, sx); y0 = min(y0, sy); y1 = max(y1, sy)
+        }
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+    }
+
     /// Warps `img` by H (its top-left pixels → output top-left pixels) onto a canvas of `size`.
     public static func warp(_ img: CIImage, _ H: Matrix3, size: CGSize) -> CIImage {
         let W = Double(size.width), Hh = Double(size.height)
@@ -345,7 +360,10 @@ public enum HDRMerge {
         let inv = (Fsrc * H.inverse() * Fout).m              // output (y-up) → source (y-up)
         let ext = img.extent
         let out = kernels.warp.apply(extent: CGRect(x: 0, y: 0, width: W, height: Hh),
-                                     roiCallback: { _, _ in ext.insetBy(dx: -2, dy: -2) },
+                                     roiCallback: { _, r in
+                                         let part = sourceArea(of: r, inv).insetBy(dx: -2, dy: -2).intersection(ext.insetBy(dx: -2, dy: -2))
+                                         return part.isEmpty ? CGRect(origin: ext.origin, size: CGSize(width: 1, height: 1)) : part
+                                     },
                                      arguments: [img.clampedToExtent(), CIVector(x: inv[0], y: inv[1], z: inv[2]),
                                                  CIVector(x: inv[3], y: inv[4], z: inv[5]), CIVector(x: inv[6], y: inv[7], z: inv[8]),
                                                  CIVector(cgRect: ext)])
@@ -373,7 +391,14 @@ public enum HDRMerge {
             let exif = frames[i].source.exposureEV != nil && frames[ref].source.exposureEV != nil
             // a RAW is linear and its EXIF exact: only another amount of light (a flash, a cloud, a lamp
             // switched on) makes them differ, and then at every brightness alike
-            if !exif || !frames[i].source.isRAW || (e.steady && abs(log2(e.gain) - log2(frames[i].gain)) > 1.0 / 3) { frames[i].gain = e.gain }
+            guard exif, frames[i].source.isRAW else { frames[i].gain = e.gain; continue }
+            guard e.steady else { continue }
+            if abs(log2(e.gain) - log2(frames[i].gain)) > 1.0 / 3 { frames[i].gain = e.gain; continue }
+            // closer than that, the pixels only tell which times the EXIF's rounded ones stand for
+            if let a = frames[i].source.exposureReadings, let r = frames[ref].source.exposureReadings {
+                let said = zip(a, r).map { $1 - $0 }
+                frames[i].gain = exp2(said.min { abs($0 - log2(e.gain)) < abs($1 - log2(e.gain)) }!)
+            }
         }
     }
 

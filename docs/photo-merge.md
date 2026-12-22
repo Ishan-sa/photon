@@ -75,7 +75,9 @@ itself (`LinearDNG.read`, straight to proxy size for previews) and develops them
 2. Reference: the middle exposure. Gains from EXIF (shutter × ISO ÷ f-number²), checked against the
    pixels (median ratio of pixels well exposed in both neighbouring exposures); the pixels win when EXIF
    is missing and for JPEGs. A RAW is linear and its EXIF stands, unless they disagree by more than ⅓ EV
-   and shadows, mid-tones and highlights all give the same step within 0.1 EV (the light itself changed).
+   and shadows, mid-tones and highlights all give the same step within 0.1 EV (the light itself changed). Closer
+   than that, the pixels only choose how to read the shutter times, whose names are rounded: 1/15 stands
+   for 1/16 s and 1/6 for 1/6.35 s, so two real stops are written as 1.91 or 2.06.
 3. Auto Align: Vision's homographic registration and Harris/BRIEF/RANSAC homographies on
    exposure-matched grey pictures (1024 px); whichever leaves the smaller difference. The result is
    cropped to the largest rectangle whose every pixel centre lies inside every aligned photo (the

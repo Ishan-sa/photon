@@ -50,7 +50,7 @@ import Testing
     }
 
     /// Writes the bracket as RAWs. `said`: the exposures the EXIF gives when they aren't the real ones.
-    static func shoot(_ dir: URL, _ white: White, evs: [Double] = evs, said: [Double]? = nil, black: Float = 0, sky: Double = 1, from second: Int = 0, name: String = "raw") throws -> [URL] {
+    static func shoot(_ dir: URL, _ white: White, evs: [Double] = evs, said: [Double]? = nil, times: [Double]? = nil, black: Float = 0, sky: Double = 1, from second: Int = 0, name: String = "raw") throws -> [URL] {
         try evs.enumerated().map { k, ev in
             var img = PlanarImage(width: w, height: h)
             let n = w * h, g = Float(exp2(ev))
@@ -59,7 +59,7 @@ import Testing
                 for c in 0..<3 { img.data[c * n + y * w + x] = max(0, v[c]) }
             } }
             let e = EnhanceDNGWriter.EXIF(dateTimeOriginal: String(format: "2026:12:21 10:00:%02d", second + k), iso: 100,
-                                          exposureTime: 1.0 / 32 * exp2((said ?? evs)[k]), fNumber: 8, focalLength: 24)
+                                          exposureTime: times?[k] ?? 1.0 / 32 * exp2((said ?? evs)[k]), fNumber: 8, focalLength: 24)
             let url = dir.appendingPathComponent("\(name)-\(second + k).dng")
             try EnhanceDNGWriter.write(img, metadata: .init(make: "Synth", model: "RAW", exif: e), to: url)
             return url
@@ -111,6 +111,18 @@ import Testing
         let changed = try Self.merge(try Self.shoot(dir, .plain, evs: [-3, 0, 2], said: [-2, 0, 2], sky: 0, name: "changed"))
         #expect(abs(log2(changed.frames[0].gain) - 3) < 0.05, "\(log2(changed.frames[0].gain))")
         #expect(abs(log2(changed.frames[2].gain) + 2) < 0.01)
+    }
+
+    /// Cameras write a shutter's name: 1/15 is 1/16 s, 1/6 is 1/6.35 s. Two real stops read 1.91 and 2.06.
+    @Test(arguments: ["60 15 4", "100 25 6"])
+    func roundedShutterNamesAreReadAsTheTimesTheyStandFor(_ names: String) throws {
+        let times: [Double] = names.split(separator: " ").map { 1 / Double($0)! }
+        let dir = TestImages.dir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let r = try Self.merge(try Self.shoot(dir, .plain, times: times, sky: 0))
+        for (f, ev) in zip(r.frames, Self.evs) { #expect(abs(log2(f.gain) + ev) < 0.01, "\(ev): \(log2(f.gain))") }
+        // a step the names can't explain stays the EXIF's, small as it is
+        let odd = try Self.merge(try Self.shoot(dir, .plain, evs: [-2.25, 0, 2], said: [-2, 0, 2], sky: 0, name: "odd"))
+        #expect(abs(log2(odd.frames[0].gain) - 2) < 0.01, "\(log2(odd.frames[0].gain))")
     }
 
     /// The merged file developed as shot has the reference photo's blacks and mid-tones.
