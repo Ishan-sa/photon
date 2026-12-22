@@ -323,7 +323,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     func attach(doc: DocumentModel, session: DocumentSession) {
         if self.doc !== doc {
-            shown = nil; lastFrame = nil; imageLayer.contents = nil; carried = nil
+            shown = nil; lastFrame = nil; imageLayer.contents = nil; moves = []
             strokeLayer.reset()
             if PaintPreview.shared.docID == doc.id { strokeLayer.touch(PaintPreview.shared.allTiles) }
         }
@@ -458,20 +458,38 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
 
     private func placeImage(rect r: CGRect) {
-        let s = mapping.scale, t = carried?.map ?? .identity
-        let c = CGPoint(x: r.midX, y: r.midY).applying(t)
-        imageLayer.setAffineTransform(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: 0, ty: 0))
+        let s = mapping.scale
         imageLayer.bounds = CGRect(x: 0, y: 0, width: r.width * s, height: r.height * s)
+        guard let map = carried else {
+            imageLayer.transform = CATransform3DIdentity
+            imageLayer.position = CGPoint(x: r.midX * s, y: r.midY * s)
+            return
+        }
+        // the layer's own points, from its middle → old canvas px → new canvas px → points, from where its middle is put
+        let c = map.map(CGPoint(x: r.midX, y: r.midY)) ?? CGPoint(x: r.midX, y: r.midY), k = Double(max(s, 1e-9))
+        let m = (.scale(k, k) * .translate(-Double(c.x), -Double(c.y)) * map * .translate(Double(r.midX), Double(r.midY)) * .scale(1 / k, 1 / k) as Matrix3).normalized.m
+        imageLayer.transform = CATransform3D(m11: m[0], m12: m[3], m13: 0, m14: m[6], m21: m[1], m22: m[4], m23: 0, m24: m[7],
+                                             m31: 0, m32: 0, m33: 1, m34: 0, m41: m[2], m42: m[5], m43: 0, m44: 1)
         imageLayer.position = CGPoint(x: c.x * s, y: c.y * s)
     }
 
     /// The canvas was cropped, turned or resized: until the new picture is drawn, the one on screen
     /// goes where the change puts it, so nothing jumps. `map`: old canvas px → new canvas px.
-    private var carried: (map: CGAffineTransform, revision: Int)?
+    private var moves: [(map: Matrix3, revision: Int)] = []
+    private var carried: Matrix3? { moves.isEmpty ? nil : moves.reduce(.identity) { $1.map * $0 } }
 
-    func canvasMoved(by map: CGAffineTransform) {
+    /// Where the picture on screen shows the canvas point `p` it was drawn with (view-layer points; for checks).
+    func shownAt(_ p: CGPoint) -> CGPoint? {
+        guard let r = shown?.rect else { return nil }
+        let t = imageLayer.transform, s = mapping.scale, x = (p.x - r.midX) * s, y = (p.y - r.midY) * s
+        let w = t.m14 * x + t.m24 * y + t.m44
+        guard w > 1e-9 else { return nil }
+        return CGPoint(x: imageLayer.position.x + (t.m11 * x + t.m21 * y + t.m41) / w, y: imageLayer.position.y + (t.m12 * x + t.m22 * y + t.m42) / w)
+    }
+
+    func canvasMoved(by map: Matrix3) {
         guard let doc, let s = shown, s.docID == doc.id, s.revision != doc.revision else { return }
-        carried = ((carried?.map ?? .identity).concatenating(map), doc.revision)
+        moves.append((map, doc.revision))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         placeImage(rect: s.rect)
@@ -568,7 +586,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             imageLayer.contents = f.surface
             shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: f.rect, proof: key.proof)
             lastFrame = f
-            if let c = carried, key.revision >= c.revision { carried = nil }
+            moves.removeAll { $0.revision <= key.revision }
             placeImage(rect: f.rect)
             CATransaction.commit()
             NotificationCenter.default.post(name: .psCanvasShowedRevision, object: nil, userInfo: ["doc": key.docID, "revision": key.revision])
@@ -614,7 +632,11 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         if let img = lastFrame?.image, let s = shown {
             let r = CGRect(x: s.rect.minX * m.scale, y: s.rect.minY * m.scale, width: s.rect.width * m.scale, height: s.rect.height * m.scale)
             ctx.saveGState()
-            if let t = carried?.map { ctx.concatenate(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx * m.scale, ty: t.ty * m.scale)) }
+            if let map = carried {
+                // a perspective crop's picture is only near enough here (this is for snapshots; the screen has it exactly)
+                let t = map.affine ?? map.tangent(at: CGPoint(x: s.rect.midX, y: s.rect.midY))
+                ctx.concatenate(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx * m.scale, ty: t.ty * m.scale))
+            }
             ctx.translateBy(x: r.minX, y: r.maxY); ctx.scaleBy(x: 1, y: -1)
             ctx.interpolationQuality = .high
             ctx.draw(img, in: CGRect(origin: .zero, size: r.size))

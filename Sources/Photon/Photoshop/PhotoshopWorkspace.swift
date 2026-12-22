@@ -34,6 +34,7 @@ struct PhotoshopWorkspace: View {
             // picking another tool applies Free Transform, as in Photoshop
             if let d = session.active, d.transformState.isActive { d.commitTransform() }
             PSCropToolHandler.toolChanged(to: t, session: session)
+            PerspectiveCropToolHandler.toolChanged(to: t, session: session)
         }
     }
 

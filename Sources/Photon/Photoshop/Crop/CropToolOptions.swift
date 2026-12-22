@@ -84,16 +84,18 @@ struct PSCropState {
     }
 
     mutating func remember() {
+        shown = true
         steps.append(Step(box: box, wanted: wanted, viewOffset: viewOffset))
         if steps.count > 100 { steps.removeFirst() }
     }
     /// Forgets the last step: the drag changed nothing.
     mutating func forgetUnchanged() { if let s = steps.last, s.box == box { steps.removeLast() } }
 
-    var canStepBack: Bool { !steps.isEmpty && drag == nil }
+    /// While the box is on screen; with another tool ⌘Z is the document's.
+    var canStepBack: Bool { shown && !steps.isEmpty && drag == nil }
 
     mutating func stepBack() -> Bool {
-        guard drag == nil, let s = steps.popLast() else { return false }
+        guard canStepBack, let s = steps.popLast() else { return false }
         box = s.box; wanted = s.wanted; viewOffset = s.viewOffset
         return true
     }
@@ -239,18 +241,18 @@ extension DocumentModel {
         }
     }
 
-    /// The canvases showing this document carry their picture along (see `DocCanvasNSView.canvasMoved`).
-    func canvasMoved(by r: CanvasRemap) {
-        let k = CGAffineTransform(scaleX: document.size.width / max(r.newSize.width, 1), y: document.size.height / max(r.newSize.height, 1))
-        for v in DocCanvasNSView.live.allObjects where v.doc === self { v.canvasMoved(by: r.map.concatenating(k)) }
+    /// A canvas change as one History step: `r` took `document` to `new`, which may be resampled too.
+    func changeCanvas(label: String, to new: PhotonDocument, _ r: CanvasRemap) {
+        let k = CGAffineTransform(scaleX: new.size.width / max(r.newSize.width, 1), y: new.size.height / max(r.newSize.height, 1))
+        changeCanvas(label: label, to: new, moved: Matrix3(r.map.concatenating(k)))
     }
 
     private func land(_ r: CropCommit.Result) {
         if transformState.isActive { commitTransform() }
         NudgeBurst.finish(self)
         cropState = PSCropState()
-        change(label: "Crop") { $0 = r.doc }
-        canvasMoved(by: r.remap)
+        perspectiveCrop = PSPerspectiveCrop()
+        changeCanvas(label: "Crop", to: r.doc, r.remap)
         selection = selection.map { r.remap.apply(to: $0) }
         fitOnScreen()
     }

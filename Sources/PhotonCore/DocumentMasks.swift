@@ -58,6 +58,12 @@ public struct DocumentMaskSpace: Equatable, Sendable {
         self.size = size; self.toCanvas = toCanvas; self.isCanvas = isCanvas
     }
 
+    /// A canvas that `H` puts in perspective on another one (Perspective Crop); `near` is the affine map closest to it.
+    init(size: CGSize, projective H: Matrix3, near: CGAffineTransform) {
+        self.init(size: size, toCanvas: near, isCanvas: false)
+        projective = H
+    }
+
     public var fromCanvas: CGAffineTransform { toCanvas.inverted() }
 
     /// Canvas px per mask px (the geometric mean of the layer's scale).

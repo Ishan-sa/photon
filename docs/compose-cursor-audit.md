@@ -75,7 +75,7 @@ Status: **new** (Photon showed the system crosshair/arrow or an SF Symbol before
 | Crop | Crop icon (hot spot at the inner corner); handles: resize arrows; inside an active box: arrow (drag moves); outside: curved rotate arrow, before anything is dragged too; Straighten and ⌘: crosshair; Caps Lock precise | Same | new |
 | Slice | Knife (hot spot at the blade tip); Caps Lock precise; ⌘: Slice Select's cursor | Same | new |
 | Slice Select | Arrow with a small knife; over the selected slice's handles: resize arrows | Same | new |
-| Perspective Crop | — | — | gap: not in Photon |
+| Perspective Crop | A ruled sheet seen from the side (hot spot at its near corner); on a corner: white arrowhead, on a side: resize arrow, inside: arrow (drag moves), outside: curved rotate arrow; Caps Lock precise | Same | new |
 | Eyedropper | Eyedropper, tip hot spot (bottom left); Caps Lock precise | Same | fixed (art, Caps Lock) |
 | Color Sampler | Eyedropper with a target; over a sampler: arrow to move it, ⌥ scissors to delete it | Same | new |
 | Spot Healing / Healing Brush / Remove | Brush tip; Healing ⌥: target cursor for the source | Brush ring + centre cross; Healing and Clone ⌥: target | new |
@@ -125,4 +125,3 @@ Status: **new** (Photon showed the system crosshair/arrow or an SF Symbol before
   (cursor included). Photon has no temporary Move tool, so the cursor doesn't change either.
 - **Move ⌘** (Auto-Select toggle): Photoshop shows no cursor change; neither does Photon.
 - **Liquify**: the brush tools show the brush ring as the cursor (precise crosshair with the outline on the canvas when it's too big), Hand and Zoom theirs; the Face tool (A) is the arrow, and the double arrow along the drag over a feature's handle (Photoshop's diagonal double arrow).
-- Perspective Crop: no tool.

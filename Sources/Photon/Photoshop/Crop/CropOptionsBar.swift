@@ -123,7 +123,7 @@ struct CropOptionsView: View {
 // MARK: - Fields
 
 /// A width or height: a number, or in W x H x Resolution a number with its unit ("4 in").
-private struct CropField: View {
+struct CropField: View {
     let value: CropLength?
     let mode: CropSpec.Mode
     let name: String
@@ -166,7 +166,7 @@ private struct CropField: View {
 }
 
 /// The resolution, in pixels per inch or per centimetre.
-private struct CropResolutionField: View {
+struct CropResolutionField: View {
     let value: Double?
     let set: (Double?) -> Void
     @AppStorage("ps.crop.perCm") private var perCm = false

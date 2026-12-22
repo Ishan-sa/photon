@@ -107,6 +107,16 @@ struct CanvasMenuModelTests {
         #expect(titles(CanvasMenuModel.menu(s)).first == "Delete Path")
     }
 
+    @Test func perspectiveCropMenu() {
+        var s = CanvasMenuState(tool: .perspectiveCrop)
+        #expect(titles(CanvasMenuModel.menu(s)) == ["Crop", "Cancel", "—", "Show Grid"])
+        #expect(item(CanvasMenuModel.menu(s), "crop.perspective.commit")?.enabled == false && item(CanvasMenuModel.menu(s), "crop.perspective.cancel")?.enabled == false)
+        s.cropActive = true
+        #expect(item(CanvasMenuModel.menu(s), "crop.perspective.commit")?.enabled == false && item(CanvasMenuModel.menu(s), "crop.perspective.cancel")?.enabled == true)
+        s.canCommitCrop = true; s.cropGrid = false
+        #expect(item(CanvasMenuModel.menu(s), "crop.perspective.commit")?.enabled == true && item(CanvasMenuModel.menu(s), "crop.perspective.grid")?.checked == false)
+    }
+
     @Test func cropMenuAndRatios() {
         var s = CanvasMenuState(tool: .crop)
         let m = CanvasMenuModel.menu(s)

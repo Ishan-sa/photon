@@ -63,6 +63,7 @@ final class DocumentModel: Identifiable {
     // Per-tool state, each type owned by the feature that implements the tool.
     var transformState = TransformToolState()
     var cropState = PSCropState()
+    var perspectiveCrop = PSPerspectiveCrop()
     var maskToolState = MaskToolState()
     /// Where the brush is. On its own, so moving the pointer only redraws the brush's outline.
     @ObservationIgnored let brushSpot = BrushSpot()
@@ -86,6 +87,9 @@ final class DocumentModel: Identifiable {
         let document: PhotonDocument
         /// The selection in this state (selections aren't in the file, but undo restores them).
         var selection: Mask? = nil
+        /// A step that changed the canvas (a crop, a turn): where it put the picture, canvas px before →
+        /// after, so Undo and Redo carry what's on screen along instead of showing it in the wrong place.
+        var moved: Matrix3? = nil
     }
     /// States before each step, oldest first; `steps[i].label` names the change that followed it.
     private(set) var undoStack: [Step] = []
@@ -235,7 +239,7 @@ final class DocumentModel: Identifiable {
         redoStack.removeAll()
     }
 
-    var canUndo: Bool { !undoStack.isEmpty || transformState.isActive || cropState.canStepBack }
+    var canUndo: Bool { !undoStack.isEmpty || transformState.isActive || cropState.canStepBack || perspectiveCrop.canStepBack }
     var canRedo: Bool { !redoStack.isEmpty }
     var undoLabel: String? { undoStack.last?.label }
     var redoLabel: String? { redoStack.last?.label }
@@ -253,19 +257,35 @@ final class DocumentModel: Identifiable {
         return gestureStart == nil
     }
 
+    /// A step that changes the canvas: `map` is where it puts the picture (canvas px before → after).
+    /// What's on screen is carried along until the new picture is drawn (`DocCanvasNSView.canvasMoved`).
+    func changeCanvas(label: String, to new: PhotonDocument, moved map: Matrix3) {
+        let last = undoStack.last?.id
+        change(label: label) { $0 = new }
+        guard let step = undoStack.last, step.id != last else { return }      // nothing changed: no step
+        undoStack[undoStack.count - 1].moved = map
+        carryPicture(by: map)
+    }
+
+    private func carryPicture(by map: Matrix3) {
+        for v in DocCanvasNSView.live.allObjects where v.doc === self { v.canvasMoved(by: map) }
+    }
+
     func undo() {
-        if cropState.stepBack() { return }                      // while cropping: the box's last change
+        if cropState.stepBack() || perspectiveCrop.stepBack() { return }                      // while cropping: the box's last change
         guard settle(undoing: true), let s = undoStack.popLast() else { return }
-        redoStack.append(Step(label: s.label, document: document, selection: selection))
+        redoStack.append(Step(label: s.label, document: document, selection: selection, moved: s.moved))
         document = s.document
+        if let m = s.moved { carryPicture(by: m.inverse()) }
         if s.selection != selection { selection = s.selection }
         dropMissingSelection()
     }
 
     func redo() {
         guard settle(), let s = redoStack.popLast() else { return }
-        undoStack.append(Step(label: s.label, document: document, selection: selection))
+        undoStack.append(Step(label: s.label, document: document, selection: selection, moved: s.moved))
         document = s.document
+        if let m = s.moved { carryPicture(by: m) }
         if s.selection != selection { selection = s.selection }
         dropMissingSelection()
     }
@@ -280,6 +300,7 @@ final class DocumentModel: Identifiable {
         if transformState.isActive { commitTransform() }
         guard settle() else { return }
         cropState = PSCropState()
+        perspectiveCrop = PSPerspectiveCrop()
         while historyPosition > index, canUndo { undo() }
         while historyPosition < index, canRedo { redo() }
     }

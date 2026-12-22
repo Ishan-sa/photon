@@ -59,7 +59,7 @@ public enum PSCursorGlyph: Hashable, Sendable {
     /// ⇧⌘ on a side handle: the white arrowhead with a small double arrow along the side.
     case skew(angle: Int)
     case pen, freeformPen, convertPoint
-    case crop
+    case crop, perspectiveCrop
     /// The Artboard tool: the arrow with a small artboard; the Slice tool's knife; Slice
     /// Select's arrow with the knife (Artboards & Slice, Photoshop/Artboards/).
     case artboard, slice, sliceSelect
@@ -159,6 +159,7 @@ public enum PSCursorLogic {
             return PSCursorSpec(i.tool == "patch" ? .patch : .contentAwareMove, badge: selBadge)
         case "redEye": return PSCursorSpec(caps ? .precise : .redEye)
         case "crop": return PSCursorSpec(caps ? .precise : .crop)
+        case "perspectiveCrop": return PSCursorSpec(caps ? .precise : .perspectiveCrop)
         case "eyedropper": return PSCursorSpec(caps ? .precise : .eyedropper)
         case "colorSampler": return PSCursorSpec(caps ? .precise : .colorSampler)
         case "paintBucket":
@@ -497,6 +498,15 @@ public enum PSCursorArt {
             a.addLines(between: [CGPoint(x: 9, y: 2), CGPoint(x: 9, y: 23), CGPoint(x: 30, y: 23)])
             b.addLines(between: [CGPoint(x: 2, y: 9), CGPoint(x: 23, y: 9), CGPoint(x: 23, y: 30)])
             return Drawing(elements: [line(a, 1.6), line(b, 1.6)], hotSpot: CGPoint(x: 9, y: 9), badgeCenter: CGPoint(x: 16, y: 16))
+        case .perspectiveCrop:
+            // a sheet seen from the side, ruled like the tool's grid; its near corner is the hot spot
+            let q = [CGPoint(x: 6, y: 9), CGPoint(x: 27, y: 4), CGPoint(x: 27, y: 28), CGPoint(x: 6, y: 23)]
+            func at(_ t: CGFloat, _ a: Int, _ b: Int) -> CGPoint { CGPoint(x: q[a].x + (q[b].x - q[a].x) * t, y: q[a].y + (q[b].y - q[a].y) * t) }
+            let sheet = CGMutablePath(), rules = CGMutablePath()
+            sheet.addLines(between: q); sheet.closeSubpath()
+            for t in [0.36, 0.7] as [CGFloat] { rules.addLines(between: [at(t, 0, 1), at(t, 3, 2)]) }
+            for t in [1.0 / 3, 2.0 / 3] as [CGFloat] { rules.addLines(between: [at(t, 0, 3), at(t, 1, 2)]) }
+            return Drawing(elements: [line(sheet, 1.6), line(rules, 0.9)], hotSpot: q[0], badgeCenter: CGPoint(x: 16, y: 16))
         case .artboard:
             // the arrow, and a small artboard: a box with its corners poking out
             let box = CGMutablePath()

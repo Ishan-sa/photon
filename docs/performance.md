@@ -682,8 +682,8 @@ What was fixed:
 - **Reading and writing a layer's pixels** (blur, sharpen, smudge, clone on letting go) went through
   generic vector code on one core; it's plain loops on all of them now.
 - **After a crop, a turn or a canvas resize the old picture sat in the wrong place** until the new
-  one was drawn. It's moved with the canvas now (`DocCanvasNSView.canvasMoved`). Undoing one still
-  jumps for a moment.
+  one was drawn. It's moved with the canvas now (`DocCanvasNSView.canvasMoved`), and
+  again when the step is undone or redone (`DocumentModel.changeCanvas`).
 
 ### Photos
 

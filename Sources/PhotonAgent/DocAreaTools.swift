@@ -29,11 +29,12 @@ enum DocAreaTools {
                 "sample_all": prop("boolean", "bucket: compare all layers, not just this one."),
              ], required: ["doc", "layer", "action"], positionals: ["doc", "layer", "action", "selection"], aliases: [:], run: area),
         Tool(name: "photon_doc_crop", command: "doc crop",
-             summary: "Crops the canvas, as the Crop tool does. Where: rect x,y,w,h (turned by angle), a selection's bounds (Image ▸ Crop), or neither: the whole canvas, or the largest box of the ratio, size or preset, centred. angle or straighten turns it; without a rect it stays on the picture, so there are no empty corners. size with resolution resamples the result. trim takes off empty edges (Image ▸ Trim), reveal_all grows the canvas to show everything. Layers keep what's outside unless delete_pixels.",
+             summary: "Crops the canvas, as the Crop tool does. Where: rect x,y,w,h (turned by angle), a selection's bounds (Image ▸ Crop), or neither: the whole canvas, or the largest box of the ratio, size or preset, centred. angle or straighten turns it; without a rect it stays on the picture, so there are no empty corners. size with resolution resamples the result. trim takes off empty edges (Image ▸ Trim), reveal_all grows the canvas to show everything. corners squares up something seen at an angle (the Perspective Crop tool). Layers keep what's outside unless delete_pixels.",
              properties: [
                 "doc": DocTools.doc, "rect": prop(["array", "string"], "x,y,w,h in canvas px; may go past the canvas to make it larger.", ["items": ["type": "number"]]),
                 "angle": prop("number", "The crop box turned about its centre, degrees clockwise (−180…180)."), "selection": SelectionSpec.prop("Crop to this area's bounds."),
                 "straighten": prop(["array", "string"], "x1,y1,x2,y2 along something that should be level or upright: sets the angle.", ["items": ["type": "number"]]),
+                "corners": prop(["array", "string"], "Perspective Crop: x1,y1,…,x4,y4, the four corners (canvas px, any order) of something that's really a rectangle, such as a painting or a screen. It becomes the whole canvas; size, resolution or preset set the finished size.", ["items": ["type": "number"]]),
                 "ratio": prop("string", "w:h, such as 16:9 or 4:5. With rect or selection: the largest box of it inside."),
                 "size": prop("string", "The finished size, such as 1200x800, 8.5x11in or 1200x (the other side follows); px, in, cm, mm or pt."),
                 "resolution": prop("number", "Pixels per inch, 1–30000: with size the crop is resampled to it."),
@@ -148,17 +149,34 @@ enum DocAreaTools {
         var d = try DocOperations.open(a)
         let before = d.doc.canvas
         if try a.bool("presets") || a.has("save_preset") || a.has("delete_preset") { return try cropPresets(a, d) }
-        var ways = ["rect", "selection", "trim"].filter { a.has($0) } + (try a.bool("reveal_all") ? ["reveal_all"] : [])
+        var ways = ["rect", "selection", "trim", "corners"].filter { a.has($0) } + (try a.bool("reveal_all") ? ["reveal_all"] : [])
         let shape = ["ratio", "size", "resolution", "preset", "angle", "straighten"].filter { a.has($0) }
         if ways.isEmpty, !shape.isEmpty { ways = ["canvas"] }
         guard ways.count == 1 else {
-            throw AgentError.badArgument(ways.isEmpty ? "Say how to crop: rect x,y,w,h, a selection, ratio, size, preset, angle, straighten, trim or reveal_all." : "Give one of \(ways.joined(separator: ", ")).")
+            throw AgentError.badArgument(ways.isEmpty ? "Say how to crop: rect x,y,w,h, a selection, corners, ratio, size, preset, angle, straighten, trim or reveal_all." : "Give one of \(ways.joined(separator: ", ")).")
         }
         if ["trim", "reveal_all"].contains(ways[0]), let extra = (shape + ["swap", "delete_pixels", "fill"].filter { a.has($0) }).first {
             throw AgentError.badArgument("“\(extra)” doesn't go with \(ways[0]).")
         }
+        if ways[0] == "corners", let extra = ["ratio", "angle", "straighten", "delete_pixels", "fill"].first(where: { a.has($0) }) {
+            throw AgentError.badArgument("“\(extra)” doesn't go with corners.")
+        }
         var o: [String: JSON] = [:]
         switch ways[0] {
+        case "corners":
+            let n = try DocPixelsTools.numbers(a, "corners", count: 8)
+            guard let quad = PerspectiveCrop.ordered((0..<4).map { CGPoint(x: n[$0 * 2], y: n[$0 * 2 + 1]) }) else {
+                throw AgentError.badArgument(PerspectiveCrop.Failure.shape.localizedDescription)
+            }
+            let spec = try cropSpec(a, canvas: before)
+            guard spec.isEmpty || spec.mode == .size else { throw AgentError.badArgument("That preset is a ratio; corners takes a size, a resolution or a size preset.") }
+            let c = PerspectiveCrop(quad, spec: spec.isEmpty ? CropSpec(.size) : spec), natural = PerspectiveCrop.naturalSize(quad), out = c.output(ppi: before.ppi)
+            guard max(natural.width, natural.height) <= 30000, out.width <= 30000, out.height <= 30000 else { throw AgentError.badArgument("That would be \(out.width) × \(out.height) px; the most is 30000 a side.") }
+            let r: PerspectiveCrop.Result
+            do { r = try c.apply(to: d.doc, renderer: DocumentRenderer(package: d.package)) } catch { throw AgentError.badArgument("Couldn't crop: \(error.localizedDescription)") }
+            d.doc = r.doc
+            o["corners"] = .array(quad.map { .array([.number(DocOperations.r2(Double($0.x)).number ?? 0), .number(DocOperations.r2(Double($0.y)).number ?? 0)]) })
+            if !r.rasterized.isEmpty { o["rasterizedLayers"] = .array(r.rasterized.map { .string($0.uuidString) }) }
         case "rect", "selection", "canvas":
             let spec = try cropSpec(a, canvas: before), fill = try cropFill(a)
             guard !(a.has("angle") && a.has("straighten")) else { throw AgentError.badArgument("Give angle or straighten, not both.") }

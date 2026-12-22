@@ -269,7 +269,9 @@ extension PSHarness {
     func slices() async {
         session.tool = .crop
         session.selectTool(key: "c", cycle: true)
-        check("tools: ⇧C goes to Slice", session.tool == .slice, session.tool.rawValue)
+        check("tools: ⇧C goes to Perspective Crop", session.tool == .perspectiveCrop, session.tool.rawValue)
+        session.selectTool(key: "c", cycle: true)
+        check("tools: ⇧C goes on to Slice", session.tool == .slice, session.tool.rawValue)
         session.selectTool(key: "c", cycle: true)
         check("tools: ⇧C again to Slice Select", session.tool == .sliceSelect, session.tool.rawValue)
         session.selectTool(key: "c", cycle: true)

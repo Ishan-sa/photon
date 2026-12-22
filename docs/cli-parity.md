@@ -59,6 +59,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | |
 | Crop · Trim… · Reveal All | `photon_doc_crop` | Reveal All of a layer mask is `photon_doc_mask` `reveal` |
 | `tool:crop` | `photon_doc_crop` | The options bar: `ratio`, `size`, `resolution`, `preset`, `swap`, `angle`, `straighten`, `delete_pixels`, `fill` |
+| `tool:perspectiveCrop` | `photon_doc_crop` | `corners` (four points, any order) with `size`, `resolution` or a size `preset` |
 | New Crop Preset… · Delete Crop Preset… | `photon_doc_crop` | `save_preset` / `delete_preset`; `presets` lists them |
 
 ### Layer

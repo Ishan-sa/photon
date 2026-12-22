@@ -104,6 +104,7 @@ extension CanvasToolHandler {
         switch tool {
         case .move: return MoveToolHandler.shared
         case .crop: return PSCropToolHandler.shared
+        case .perspectiveCrop: return PerspectiveCropToolHandler.shared
         // Brush/Pencil/Eraser/Gradient decide per target: paint layer pixels, or a mask (painting agent)
         case .brush, .pencil, .eraser, .gradient: return PaintToolHandler.shared
         case .paintBucket: return PaintBucketToolHandler.shared

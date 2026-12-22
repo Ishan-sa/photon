@@ -161,7 +161,15 @@ import Testing
         #expect(o["changed"]?.bool == false)                                 // nothing left outside
         try undo(first)
 
-        for (args, says) in [(["ratio": "16"], "16:9"), (["size": "big"], "1200x800"), (["preset": "nope"], "no crop preset"), (["ratio": "1:1", "size": "9x9"], "Give one of"),
+        // Perspective Crop: four corners in any order
+        c = try await crop(["corners": [40, 20, 160, 30, 150, 100, 50, 110]])
+        #expect(c.width == 120 && c.height == 91)
+        c = try await crop(["corners": "150,100,40,20,50,110,160,30", "size": "2x1in", "resolution": 100])
+        #expect(c.width == 200 && c.height == 100 && c.ppi == 100)
+
+        for (args, says) in [(["corners": [0, 0, 9, 0, 3, 3, 0, 9]], "dent"), (["corners": [0, 0, 9, 0]], "corners"), (["corners": [40, 20, 160, 30, 150, 100, 50, 110], "angle": 5], "doesn't go"),
+                             (["corners": [40, 20, 160, 30, 150, 100, 50, 110], "preset": "16:9"], "is a ratio"), (["corners": [40, 20, 160, 30, 150, 100, 50, 110], "rect": [0, 0, 9, 9]], "one"),
+                             (["ratio": "16"], "16:9"), (["size": "big"], "1200x800"), (["preset": "nope"], "no crop preset"), (["ratio": "1:1", "size": "9x9"], "Give one of"),
                              (["trim": "color", "ratio": "1:1"], "doesn't go"), (["angle": 5, "straighten": [0, 0, 9, 9]], "not both"), (["ratio": "1:1", "resolution": 9], "goes with size"),
                              (["swap": true, "angle": 1], "needs a ratio"), (["straighten": [5, 5, 5, 5]], "different points"), (["ratio": "1:1", "fill": "sky"], "content-aware")] as [([String: JSON], String)] {
             let m = await message("photon_doc_crop", .object(args.merging(["doc": d]) { a, _ in a }))

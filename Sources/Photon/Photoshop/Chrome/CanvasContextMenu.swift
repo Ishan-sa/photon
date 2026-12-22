@@ -22,6 +22,7 @@ import SwiftUI
         case .pathSelection, .directSelection: .pathSelection
         case .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: .shape
         case .crop: .crop
+        case .perspectiveCrop: .perspectiveCrop
         case .zoom: .zoom
         case .hand: .hand
         default: .other
@@ -82,7 +83,9 @@ import SwiftUI
             if doc.activeLayer == nil || doc.activeLayer?.isBackground == true || doc.activeLayer?.vectorMask != nil { p.canMakeVectorMask = false }
             s.path = p
         }
-        s.cropActive = doc.cropState.isActive
+        s.cropActive = s.tool == .perspectiveCrop ? doc.perspectiveCrop.isActive : doc.cropState.isActive
+        s.canCommitCrop = doc.perspectiveCrop.quad != nil
+        s.cropGrid = PerspectiveCropOptions.shared.settings.showGrid
         return s
     }
 
@@ -170,6 +173,9 @@ import SwiftUI
         case "path.freeTransform": doc.beginFreeTransform()
         // crop, zoom
         case "crop.reset": doc.resetCrop()
+        case "crop.perspective.commit": doc.commitPerspectiveCrop()
+        case "crop.perspective.cancel": doc.cancelPerspectiveCrop()
+        case "crop.perspective.grid": PerspectiveCropOptions.shared.settings.showGrid.toggle()
         case "view.200": doc.setZoom(2)
         default:
             // the rest are the menu bar's own commands (Deselect, Layer via Copy, Fill…, Last Filter…)

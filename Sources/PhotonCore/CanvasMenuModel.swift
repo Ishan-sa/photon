@@ -63,6 +63,7 @@ public struct CanvasMenuState: Sendable {
         /// Rectangle, Ellipse, Polygon, Line.
         case shape
         case crop
+        case perspectiveCrop
         case zoom
         case hand
         case other
@@ -145,6 +146,9 @@ public struct CanvasMenuState: Sendable {
     public var path: PathState?
     /// The Crop tool's box is out.
     public var cropActive = false
+    /// Perspective Crop has its four corners; its grid shows.
+    public var canCommitCrop = false
+    public var cropGrid = true
 
     public init(tool: Tool) { self.tool = tool }
 }
@@ -165,6 +169,9 @@ public enum CanvasMenuModel {
             guard let p = s.path, p.hasPath else { return .none }
             return .items(path(p, tool: s.tool))
         case .crop: return .items(crop(s))
+        case .perspectiveCrop:
+            return .items([item("crop.perspective.commit", "Crop", enabled: s.canCommitCrop), item("crop.perspective.cancel", "Cancel", enabled: s.cropActive),
+                           sep, item("crop.perspective.grid", "Show Grid", checked: s.cropGrid)])
         case .zoom: return .items(zoom(hand: false))
         case .hand: return .items(zoom(hand: true))
         case .other: return .none

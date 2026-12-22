@@ -14,6 +14,7 @@ extension PSHarness {
         let suite = CropSuite(session: session, shots: value(a, "--ps-crop-shots").map { URL(fileURLWithPath: $0) })
         if a.contains("--ps-crop-suite") {
             await suite.run()
+            await suite.perspective()
             print("ps-crop-suite: \(suite.passed) passed, \(suite.failed) failed")
         }
         if a.contains("--ps-crop-demo") { await suite.demo() }
@@ -91,10 +92,15 @@ extension PSHarness {
 
     /// The canvas's colours on screen near the top, in the middle and near the bottom.
     private func colours(_ v: DocCanvasNSView, _ d: DocumentModel) -> [Int] {
+        let c = d.document.canvasRect
+        return colours(v, d, at: [0.1, 0.5, 0.9].map { CGPoint(x: c.midX, y: c.height * $0) })
+    }
+
+    private func colours(_ v: DocCanvasNSView, _ d: DocumentModel, at points: [CGPoint]) -> [Int] {
         guard let img = v.snapshotImage() else { return [] }
-        let rep = NSBitmapImageRep(cgImage: img), k = CGFloat(img.width) / v.bounds.width, c = d.document.canvasRect
-        return [0.1, 0.5, 0.9].flatMap { t -> [Int] in
-            let p = d.mapping.toView(CGPoint(x: c.midX, y: c.height * t))
+        let rep = NSBitmapImageRep(cgImage: img), k = CGFloat(img.width) / v.bounds.width
+        return points.flatMap { q -> [Int] in
+            let p = d.mapping.toView(q)
             guard let x = rep.colorAt(x: Int(p.x * k), y: Int(p.y * k)) else { return [] }
             return [x.redComponent, x.greenComponent, x.blueComponent].map { Int($0 * 255) }
         }
@@ -161,6 +167,17 @@ extension PSHarness {
             _ = await CanvasClock.shared.waitForRender(of: d, since: CACurrentMediaTime(), settle: true)
             let then = colours(v, d), off = zip(now, then).map { abs($0 - $1) }.max() ?? 999
             check("\(name) doesn't jump while it's being drawn", waiting && now.count == 9 && off <= 6, "drawing \(waiting), off by \(off): \(now) \(then)")
+            // the same for Undo (what was cropped away isn't on screen until it's drawn) and Redo
+            let kept = [CGPoint(x: 700, y: 470), CGPoint(x: 700, y: 560), CGPoint(x: 700, y: 650)]
+            for (step, go, at) in [("undone", { d.undo() }, kept), ("redone", { d.redo() }, [0.1, 0.5, 0.9].map { CGPoint(x: 250, y: 300 * $0) })] as [(String, () -> Void, [CGPoint])] {
+                go()
+                PerfHarness.flush()
+                let waiting = v.isRendering, now = colours(v, d, at: at)
+                await settle()
+                _ = await CanvasClock.shared.waitForRender(of: d, since: CACurrentMediaTime(), settle: true)
+                let then = colours(v, d, at: at), off = zip(now, then).map { abs($0 - $1) }.max() ?? 999
+                check("\(name) \(step) doesn't jump either", waiting && now.count == 9 && off <= 6, "drawing \(waiting), off by \(off): \(now) \(then)")
+            }
             d.undo()
             _ = await CanvasClock.shared.waitForRender(of: d, since: CACurrentMediaTime(), settle: true)
         }
@@ -240,16 +257,16 @@ extension PSHarness {
         options.settings = CropSettings()
 
         // pixels: Delete Cropped Pixels, Content-Aware Fill (a picture that ends, not fill layers)
-        guard let (d, v) = await document(600, 400) else { check("a second document", false); return }
+        guard let (d, v) = await document(300, 200) else { check("a second document", false); return }
         d.flatten()
         let flat = d.document
         check("the picture is flattened", flat.layers.count == 1)
         await settle()
         options.settings.fill = .contentAware
-        let wide = d.mapping, tl = wide.toView(.zero), left = wide.toView(CGPoint(x: 0, y: 200))
+        let wide = d.mapping, tl = wide.toView(.zero), left = wide.toView(CGPoint(x: 0, y: 100))
         await drag(v, left, CGPoint(x: max(4, tl.x - 20), y: left.y))
         let grown = d.cropBox.width
-        check("the box reaches past the picture", grown > 601, "\(grown)")
+        check("the box reaches past the picture", grown > 301, "\(grown)")
         d.commitCrop()
         for _ in 0..<400 where options.working { try? await Task.sleep(for: .milliseconds(100)) }
         check("Content-Aware Fill adds a layer", !options.working && d.document.layers.count == flat.layers.count + 1 && Double(d.document.canvas.width) >= grown - 1,
@@ -262,7 +279,7 @@ extension PSHarness {
         d.setCropSpec(.ratio(1, 1), showBox: true)
         d.commitCrop()
         for _ in 0..<400 where options.working { try? await Task.sleep(for: .milliseconds(100)) }
-        check("Delete Cropped Pixels", size(d) == "400×400" && !options.working, session.alert ?? size(d))
+        check("Delete Cropped Pixels", size(d) == "200×200" && !options.working, session.alert ?? size(d))
         options.settings = CropSettings()
 
         // a preset of one's own
@@ -270,6 +287,120 @@ extension PSHarness {
         check("a saved preset is in the menu", options.saved.contains { $0.name == "Suite" })
         options.delete("Suite")
         check("… and deleted", !options.saved.contains { $0.name == "Suite" })
+    }
+
+    // MARK: Perspective Crop
+
+    func perspective() async {
+        guard let (d, v) = await document() else { check("perspective: a document", false); return }
+        let o = PerspectiveCropOptions.shared
+        o.settings = .init()
+        session.tool = .crop
+        await PSHarness.press("shift+c")
+        check("⇧C: the Perspective Crop tool", session.tool == .perspectiveCrop, "\(session.tool)")
+        await settle()
+        let was = d.document, tool = PerspectiveCropToolHandler.shared
+        let want = [CGPoint(x: 300, y: 150), CGPoint(x: 900, y: 250), CGPoint(x: 860, y: 640), CGPoint(x: 340, y: 700)]
+        func at(_ p: CGPoint) -> CGPoint { d.mapping.toView(p) }
+        func quadIs(_ q: [CGPoint], _ e: CGFloat = 2) -> Bool { d.perspectiveCrop.quad.map { zip($0, q).allSatisfy { hypot($0.x - $1.x, $0.y - $1.y) <= e } } ?? false }
+        func click(_ p: CGPoint) async { await drag(v, at(p), at(p)) }
+        func done() async { for _ in 0..<400 where o.working { try? await Task.sleep(for: .milliseconds(25)) }; await settle() }
+
+        // clicking the corners, starting anywhere
+        for i in [2, 3, 0] { await click(want[i]) }
+        check("three clicks: three corners, nothing to commit", d.perspectiveCrop.marks.count == 3 && d.perspectiveCrop.quad == nil)
+        await shot("persp-marks", d, v)
+        d.undo()
+        check("⌘Z takes back the last corner", d.perspectiveCrop.marks.count == 2 && d.document == was)
+        await click(want[0]); await click(want[1])
+        check("the fourth makes the area", quadIs(want) && d.perspectiveCrop.marks.isEmpty, "\(d.perspectiveCrop)")
+        await shot("persp-clicked", d, v)
+        await PSHarness.press("esc")
+        check("Esc drops it", !d.perspectiveCrop.isActive && d.document == was)
+
+        // dragging a box, then its corners and sides
+        await drag(v, at(CGPoint(x: 350, y: 200)), at(CGPoint(x: 800, y: 600)))
+        check("a drag draws a box", quadIs([CGPoint(x: 350, y: 200), CGPoint(x: 800, y: 200), CGPoint(x: 800, y: 600), CGPoint(x: 350, y: 600)]), "\(d.perspectiveCrop)")
+        for i in 0..<4 { if let q = d.perspectiveCrop.quad { await drag(v, at(q[i]), at(want[i])) } }
+        check("its corners go where they're dragged", quadIs(want), "\(d.perspectiveCrop)")
+        if let q = d.perspectiveCrop.quad {
+            await drag(v, at(q[0]), at(CGPoint(x: 1000, y: 690)))
+            check("a corner can't cross the shape", d.perspectiveCrop.quad.map(PerspectiveCrop.isUsable) == true)
+            while d.perspectiveCrop.quad != q, d.perspectiveCrop.canStepBack { d.undo() }
+            let mid = PerspectiveCropToolHandler.middle(q, 1)
+            await drag(v, at(mid), at(CGPoint(x: mid.x + 60, y: mid.y)))
+            let n = d.perspectiveCrop.quad ?? q
+            check("a side moves along the ones beside it", n[0] == q[0] && n[3] == q[3] && n[1].x > q[1].x + 40 && n[2].x > q[2].x + 40, "\(n)")
+            d.undo()
+            let c = CGPoint(x: 600, y: 430)
+            await drag(v, at(c), at(CGPoint(x: 640, y: 450)))
+            check("a drag inside moves it", quadIs(q.map { CGPoint(x: $0.x + 40, y: $0.y + 20) }), "\(d.perspectiveCrop)")
+            d.undo()
+            check("⌘Z puts it back", d.perspectiveCrop.quad == q)
+            await drag(v, at(CGPoint(x: 1050, y: 200)), at(CGPoint(x: 1080, y: 300)))
+            let turned = d.perspectiveCrop.quad ?? q
+            check("a drag outside turns it", turned != q && near(PerspectiveCrop.naturalSize(turned).width, PerspectiveCrop.naturalSize(q).width, 1), "\(turned)")
+            d.undo()
+            func pointer(_ p: CGPoint) -> NSCursor { tool.cursor(CanvasCursorContext(modifiers: [], point: p, viewPoint: at(p), mapping: d.mapping), doc: d, session: session) }
+            check("the pointer says which", pointer(q[0]) === PSCursors.cursor(.whiteArrow) && pointer(c) === PSCursors.cursor(.blackArrow)
+                  && pointer(mid) !== pointer(c) && pointer(CGPoint(x: 1050, y: 200)) !== pointer(c))
+        }
+
+        // tools that only move the view keep it up
+        session.tool = .hand; await settle()
+        check("it stays up under the Hand", PSCropToolHandler.overlayTool(.hand, doc: d) == .perspectiveCrop)
+        session.tool = .brush; await settle()
+        check("… not under the Brush, and ⌘Z is the document's again", PSCropToolHandler.overlayTool(.brush, doc: d) == .brush && !d.perspectiveCrop.canStepBack)
+        session.tool = .perspectiveCrop; await settle()
+        check("… and it's there again", d.perspectiveCrop.shown && quadIs(want))
+        o.settings.showGrid = false
+        await shot("persp-nogrid", d, v)
+        o.settings.showGrid = true
+
+        // Return, with the selection along
+        d.selection = DocumentSelection.rect(CGRect(x: 500, y: 350, width: 150, height: 150), canvas: d.document.size)
+        _ = await CanvasClock.shared.waitForRender(of: d, since: CACurrentMediaTime(), settle: true)
+        guard let q = d.perspectiveCrop.quad else { return }
+        let n = PerspectiveCrop.naturalSize(q)
+        await PSHarness.press("return")
+        await done()
+        check("Return squares it up", size(d) == "\(Int(n.width))×\(Int(n.height))" && !d.perspectiveCrop.isActive, size(d) + (session.alert ?? ""))
+        check("… as one step", d.undoLabel == "Perspective Crop", d.undoLabel ?? "")
+        let sel = d.selection.flatMap { DocumentSelection.bounds($0, canvas: d.document.size, rasters: DocumentSelection.rasters(d.renderer.package)) }
+        check("… the selection went along", sel.map { $0.width > 100 && $0.width < 300 && $0.minX > 50 } == true, "\(String(describing: sel))")
+        await shot("persp-done", d, v)
+        let cropped = d.document, corners = [CGPoint(x: 0, y: 0), CGPoint(x: n.width, y: 0), CGPoint(x: n.width, y: n.height), CGPoint(x: 0, y: n.height)]
+        // until it's drawn, the picture that was there is held where the other one will be
+        for (name, go, doc, from, to) in [("undone", { d.undo() }, was, corners, q), ("redone", { d.redo() }, cropped, q, corners)] as [(String, () -> Void, PhotonDocument, [CGPoint], [CGPoint])] {
+            _ = await CanvasClock.shared.waitForRender(of: d, since: CACurrentMediaTime(), settle: true)
+            await settle()
+            go()
+            PerfHarness.flush()
+            let waiting = v.isRendering, s = d.mapping.scale, held = from.compactMap { v.shownAt($0) }
+            let off = held.count == 4 ? zip(held, to).map { hypot($0.x - $1.x * s, $0.y - $1.y * s) }.max() ?? 999 : 999
+            check(name, d.document == doc)
+            check("… without a jump while it's being drawn", waiting && off < 1, "drawing \(waiting), off by \(off): \(held)")
+        }
+        d.undo(); await settle()
+        d.selection = nil
+
+        // a size of its own; a double-click commits
+        o.settings.spec = .size(CropLength(6, .inch), CropLength(4, .inch), ppi: 150)
+        for p in want { await click(p) }
+        let c = at(CGPoint(x: 600, y: 430))
+        await drag(v, c, c, clicks: 2)
+        await done()
+        check("W, H and Resolution set the size; a double-click crops", size(d) == "900×600" && d.document.canvas.ppi == 150, size(d))
+        d.undo()
+        o.settings = .init()
+
+        // the right-click menu
+        for p in want { await click(p) }
+        let menu = CanvasMenuModel.menu(CanvasContextMenu.state(doc: d, session: session, point: CGPoint(x: 600, y: 430), viewPoint: c))
+        if case .items(let items) = menu { check("right-click: Crop, Cancel, Show Grid", items.filter(\.enabled).map(\.title).filter { !$0.isEmpty && $0 != "—" } == ["Crop", "Cancel", "Show Grid"], "\(items.map(\.title))") } else { check("right-click menu", false) }
+        d.cancelPerspectiveCrop()
+        check("cancelled", !d.perspectiveCrop.isActive && d.document == was)
+        session.tool = .crop
     }
 
     func demo() async {

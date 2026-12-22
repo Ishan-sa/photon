@@ -14,6 +14,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     case magneticLasso
     case objectSelection, quickSelection, magicWand
     case crop
+    /// Four corners made square (Crop/PerspectiveCropTool.swift).
+    case perspectiveCrop
     /// Photoshop's Slice and Slice Select (C group; Artboards/SliceTools.swift).
     case slice, sliceSelect
     case eyedropper
@@ -51,7 +53,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         [.rectMarquee, .ellipseMarquee, .singleRowMarquee, .singleColumnMarquee],
         [.lasso, .polygonLasso, .magneticLasso],
         [.objectSelection, .quickSelection, .magicWand],
-        [.crop, .slice, .sliceSelect],
+        [.crop, .perspectiveCrop, .slice, .sliceSelect],
         [.eyedropper, .colorSampler],
         [.spotHealing, .healing, .patch, .contentAwareMove, .redEye, .remove],
         [.brush, .pencil, .mixerBrush],
@@ -86,6 +88,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .quickSelection: "Quick Selection Tool"
         case .magicWand: "Magic Wand Tool"
         case .crop: "Crop Tool"
+        case .perspectiveCrop: "Perspective Crop Tool"
         case .slice: "Slice Tool"
         case .sliceSelect: "Slice Select Tool"
         case .eyedropper: "Eyedropper Tool"
@@ -139,7 +142,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .singleRowMarquee, .singleColumnMarquee: nil
         case .lasso, .polygonLasso, .magneticLasso: "l"
         case .objectSelection, .quickSelection, .magicWand: "w"
-        case .crop, .slice, .sliceSelect: "c"
+        case .crop, .perspectiveCrop, .slice, .sliceSelect: "c"
         case .eyedropper, .colorSampler: "i"
         case .historyBrush: "y"
         case .spotHealing, .healing, .remove, .patch, .contentAwareMove, .redEye: "j"
@@ -175,6 +178,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .quickSelection: "paintbrush.pointed"
         case .magicWand: "wand.and.stars"
         case .crop: "crop"
+        case .perspectiveCrop: "trapezoid.and.line.vertical"
         case .slice: "square.split.diagonal"
         case .sliceSelect: "square.split.diagonal.fill"
         case .eyedropper: "eyedropper"
@@ -227,7 +231,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .gradient, .hand, .rotateView, .zoom, .objectSelection: 1
         case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .quickSelection, .magicWand,
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
-        case .artboard, .slice, .sliceSelect: 3
+        case .artboard, .perspectiveCrop, .slice, .sliceSelect: 3
         case .singleRowMarquee, .singleColumnMarquee, .magneticLasso, .mixerBrush, .blur, .sharpen, .smudge: 3
         case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .type, .verticalType, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
         }

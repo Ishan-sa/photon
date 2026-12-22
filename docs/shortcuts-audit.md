@@ -23,7 +23,7 @@ Rows: 201 — works 98, fixed 13, new feature 89, not applicable 1
 | M | Rectangular / Elliptical Marquee | works | ⇧M cycles the two; Single Row / Single Column Marquee share the group without a key, as in Photoshop. |
 | L | Lasso / Polygonal Lasso / Magnetic Lasso | new feature | The Magnetic Lasso is new: it snaps to the composite's edges (Width, Contrast, Frequency, tablet pressure). ⇧L cycles all three. |
 | W | Object Selection / Quick Selection / Magic Wand | works |  |
-| C | Crop / Slice / Slice Select | new feature | Slice and Slice Select are new (Save for Web exports the slices); ⇧C cycles the three. Perspective Crop doesn't exist in Photon. |
+| C | Crop / Perspective Crop / Slice / Slice Select | new feature | Slice and Slice Select are new (Save for Web exports the slices); Perspective Crop squares up something seen at an angle. ⇧C cycles the four. |
 | I | Eyedropper / Color Sampler | works | ⇧I cycles to the Color Sampler (up to 10 samplers, read out in the Info panel). Ruler and Note don't exist in Photon. |
 | J | Spot Healing / Healing / Patch / Content-Aware Move / Red Eye / Remove | new feature | Patch, Content-Aware Move and Red Eye are new (Patch and Red Eye land on the Retouch layer, Content-Aware Move on a new layer); ⇧J cycles all six. |
 | B | Brush / Pencil / Mixer Brush | new feature | The Mixer Brush is new (Wet, Load, Mix, Flow, load / clean after each stroke). Color Replacement doesn't exist. |

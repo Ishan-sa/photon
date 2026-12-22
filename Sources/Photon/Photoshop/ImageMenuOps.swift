@@ -12,8 +12,8 @@ extension DocumentModel {
         if transformState.isActive { commitTransform() }
         NudgeBurst.finish(self)
         cropState = PSCropState()
-        change(label: label) { $0 = remap.apply(to: $0) }
-        canvasMoved(by: remap)
+        perspectiveCrop = PSPerspectiveCrop()
+        changeCanvas(label: label, to: remap.apply(to: document), remap)
         selection = selection.map { remap.apply(to: $0) }
     }
 
@@ -52,10 +52,10 @@ extension DocumentModel {
         if transformState.isActive { commitTransform() }
         NudgeBurst.finish(self)
         cropState = PSCropState()
-        change(label: "Image Size") { d in
-            d = DocumentOps.resizeImage(d, width: width, height: height)
-            if let ppi { d.canvas.ppi = ppi }
-        }
+        perspectiveCrop = PSPerspectiveCrop()
+        var d = DocumentOps.resizeImage(document, width: width, height: height)
+        if let ppi { d.canvas.ppi = ppi }
+        changeCanvas(label: "Image Size", to: d, moved: .scale(Double(d.size.width / max(document.size.width, 1)), Double(d.size.height / max(document.size.height, 1))))
         // the selection is canvas-normalised, so it already fits the new size
     }
 }

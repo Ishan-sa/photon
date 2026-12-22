@@ -18,6 +18,7 @@ extension PSTool {
         case .quickSelection: "Paint over an area to select it."
         case .magicWand: "Click to select similar colours."
         case .crop: "Drag the box to crop the canvas. Return applies, Esc cancels."
+        case .perspectiveCrop: "Click the four corners of something seen at an angle: Return squares it up into the canvas."
         case .eyedropper: "Click to pick the foreground colour from the image."
         case .colorSampler: "Click to place a colour sampler (up to 10): the Info panel (F8) reads them out. Drag one to move it, ⌥-click to delete."
         case .historyBrush: "Paint a History state or snapshot back. Set the source in the History panel's brush column."

@@ -15,7 +15,8 @@ final class PSCropToolHandler: CanvasToolHandler {
     private static let viewTools: Set<PSTool> = [.crop, .hand, .zoom, .rotateView]
 
     static func overlayTool(_ t: PSTool, doc: DocumentModel) -> PSTool {
-        doc.cropState.isActive && viewTools.contains(t) && doc.cropState.shown ? .crop : t
+        if [.hand, .zoom, .rotateView].contains(t), doc.perspectiveCrop.isActive, doc.perspectiveCrop.shown { return .perspectiveCrop }
+        return doc.cropState.isActive && viewTools.contains(t) && doc.cropState.shown ? .crop : t
     }
 
     /// Another tool: the picture goes back to its own place, the box waits for the Crop tool.

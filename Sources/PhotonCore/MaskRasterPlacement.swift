@@ -80,6 +80,14 @@ extension DocumentMaskSpace {
         return isCanvas ? p : p.applying(fromCanvas)
     }
 
+    /// Whether all of a path (normalised to this space) is on the near side of the horizon.
+    func reaches(_ v: VectorPath) -> Bool {
+        guard let H = projective else { return true }
+        return v.subpaths.allSatisfy { $0.nodes.allSatisfy { n in
+            [n.anchor, n.inHandle, n.outHandle].allSatisfy { H.map(CGPoint(x: $0.x * size.width, y: $0.y * size.height)) != nil }
+        } }
+    }
+
     /// A path in this space's px on the canvas, as the compositor draws it.
     public func path(toCanvas p: VectorPath) -> VectorPath {
         if warp != nil { return p.mapped { canvasPoint(CGPoint(x: $0.x / max(size.width, 1e-9), y: $0.y / max(size.height, 1e-9))) } }
@@ -141,7 +149,7 @@ extension DocumentMaskOps {
             switch item.shape {
             case .subject, .luminance, .colorRange, .sky, .background, .people, .object:
                 continue
-            case .path(let v) where to.warp == nil && from.warp == nil:
+            case .path(let v) where to.warp == nil && from.warp == nil && from.reaches(v):
                 let px = v.applying(CGAffineTransform(scaleX: from.size.width, y: from.size.height))
                 let there = to.path(fromCanvas: from.path(toCanvas: px))
                 out.mask.items[i].shape = .path(there.applying(CGAffineTransform(scaleX: 1 / max(to.size.width, 1e-9), y: 1 / max(to.size.height, 1e-9))))
