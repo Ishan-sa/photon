@@ -82,7 +82,7 @@ extension PSHarness {
     /// Posts a key press through the app's event queue (so local monitors and the menus see it, as
     /// with a real keyboard). `spec`: "cmd+shift+n", "f5", "shift+tab", "opt+[", "space"…
     /// `phase`: both (down then up), or only "down" / "up".
-    static func press(_ spec: String, phase: String = "both") async {
+    static func press(_ spec: String, phase: String = "both", at: TimeInterval? = nil) async {
         guard let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) && $0.contentView?.className.contains("Hosting") == true })
             ?? NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) else { return }
         let combo = PSKeyCombo(spec)
@@ -118,7 +118,7 @@ extension PSHarness {
         }
         let types: [NSEvent.EventType] = phase == "down" ? [.keyDown] : phase == "up" ? [.keyUp] : [.keyDown, .keyUp]
         // a tap is 80 ms by the events' own times, however busy the Mac is
-        let t0 = ProcessInfo.processInfo.systemUptime
+        let t0 = at ?? ProcessInfo.processInfo.systemUptime
         for (i, type) in types.enumerated() {
             if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: t0 + Double(i) * 0.08,
                                         windowNumber: w.windowNumber, context: nil, characters: chars,
@@ -197,7 +197,11 @@ extension PSHarness {
         if ok { passed += 1; print("PASS \(keys) — \(what)") } else { failed.append("\(keys) — \(what)"); print("FAIL \(keys) — \(what) \(detail()) | \(PSHarness.state(session))") }
     }
 
-    func press(_ keys: String) async { for k in keys.split(separator: " ").map(String.init) { await PSHarness.press(k) } }
+    /// Several keys are typed 0.2 s apart by their own times, however busy the Mac is.
+    func press(_ keys: String) async {
+        let t0 = ProcessInfo.processInfo.systemUptime
+        for (i, k) in keys.split(separator: " ").enumerated() { await PSHarness.press(String(k), at: t0 + Double(i) * 0.2) }
+    }
 
     func run() async {
         print("suite: start")
@@ -432,6 +436,15 @@ extension PSHarness {
         await press("4 5")
         try? await Task.sleep(for: .seconds(1))
         check("4 5", "layer opacity 45% (two digits)", abs((active?.opacity ?? 0) - 0.45) < 0.001)
+        // the app busy for a second between them: still 62, by when the keys went down
+        let steps = doc.historyLabels.count
+        let t = ProcessInfo.processInfo.systemUptime
+        PaintKeys.digit(6, shift: false, at: t, doc: doc, session: session)
+        try? await Task.sleep(for: .seconds(1))
+        PaintKeys.digit(2, shift: false, at: t + 0.2, doc: doc, session: session)
+        check("6 2, handled late", "layer opacity 62%, and undo takes it back", abs((active?.opacity ?? 0) - 0.62) < 0.001 && doc.historyLabels.count > steps && doc.undoLabel == "Opacity Change")
+        while doc.historyLabels.count > steps, doc.canUndo { doc.undo(); if abs((active?.opacity ?? 0) - 0.45) < 0.001 { break } }
+        check("… undone", "45% again", abs((active?.opacity ?? 0) - 0.45) < 0.001)
         await press("shift+3")
         try? await Task.sleep(for: .seconds(1))
         check("⇧3", "layer fill 30%", abs((active?.fill ?? 0) - 0.3) < 0.001)
@@ -792,7 +805,8 @@ extension PSHarness {
         check("Esc", "transform cancelled", !d.transformState.isActive)
         // outside the box: the layers under the pointer
         let outside = CGPoint(x: 3, y: 3)
-        let under = d.document.hitTestAll(outside).compactMap { d.document.layer($0)?.name }
+        // a painted layer with nothing there isn't one of them
+        let under = d.layerHits(outside).compactMap { d.document.layer($0)?.name }
         if !box.contains(outside) {
             check("right-click (Move, outside)", "layer picker lists the layers under the pointer", titles(outside) == under && under.contains("Background"), "\(titles(outside))")
             check("… ▸ Background", "selects it", pick("Background", outside) && active?.name == "Background")

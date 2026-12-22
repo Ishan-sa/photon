@@ -12,26 +12,29 @@ import PhotonCore
     /// How long a first digit waits for a second one.
     static let window: TimeInterval = 0.8
 
-    private struct Pending { var time: Date; var digit: Int; var shift: Bool; var tool: PSTool; var doc: UUID }
+    private struct Pending { var time: TimeInterval; var digit: Int; var shift: Bool; var tool: PSTool; var doc: UUID }
     private static var pending: Pending?
     private static var gestureToken = 0
+    /// The first digit's History step is still open for a second one.
+    private static var stepOpen = false
 
     /// Handles a number key (no ⌘/⌥/⌃; ⇧ allowed). True if it was one.
     static func handle(_ e: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
         let digits: [UInt16: Int] = [29: 0, 18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9,
                                      82: 0, 83: 1, 84: 2, 85: 3, 86: 4, 87: 5, 88: 6, 89: 7, 91: 8, 92: 9]
         guard let d = digits[e.keyCode] else { return false }
-        digit(d, shift: e.modifierFlags.contains(.shift), doc: doc, session: session)
+        digit(d, shift: e.modifierFlags.contains(.shift), at: e.timestamp, doc: doc, session: session)
         return true
     }
 
-    /// One digit, as if typed now.
-    static func digit(_ d: Int, shift: Bool, doc: DocumentModel, session: DocumentSession) {
-        let now = Date()
+    /// One digit. `at`: when the key went down (system uptime), not when the app got to it: while a big
+    /// document redraws after the 4, a quick 5 waits in line and still makes 45.
+    static func digit(_ d: Int, shift: Bool, at time: TimeInterval? = nil, doc: DocumentModel, session: DocumentSession) {
+        let now = time ?? ProcessInfo.processInfo.systemUptime
         let tool = session.tool
         var value: Double
         var second = false
-        if let p = pending, now.timeIntervalSince(p.time) < window, p.shift == shift, p.tool == tool, p.doc == doc.id {
+        if let p = pending, now - p.time < window, p.shift == shift, p.tool == tool, p.doc == doc.id {
             value = Double(p.digit * 10 + d)
             pending = nil
             second = true
@@ -59,7 +62,8 @@ import PhotonCore
         let ids = doc.selectedLayers.filter { !$0.isBackground }.map(\.id)
         guard !ids.isEmpty else { NSSound.beep(); return }
         let label = fill ? "Fill Opacity" : "Opacity Change"
-        if !second { doc.beginGesture(label: label) }
+        if !second || !stepOpen { doc.beginGesture(label: label) }
+        stepOpen = !second
         doc.live { d in for id in ids { d.update(id) { l in if fill { l.fill = v } else { l.opacity = v } } } }
         gestureToken += 1
         let token = gestureToken
@@ -68,7 +72,7 @@ import PhotonCore
         } else {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(window))
-                if gestureToken == token { doc.endGesture(label: label) }
+                if gestureToken == token { stepOpen = false; doc.endGesture(label: label) }
             }
         }
     }
