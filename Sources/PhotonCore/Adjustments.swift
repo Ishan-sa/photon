@@ -331,8 +331,8 @@ extension Adjustment {
     /// leaves white where it is, the light above white for the layers over it.
     func applied(toPhoto img: CIImage) -> CIImage {
         switch self {
-        case .develop, .exposure, .retouch:
-            return apply(to: img)                              // these work on light
+        case .develop, .exposure, .retouch, .colorLookup:
+            return apply(to: img)                              // these work on light (Color Lookup is Compose's only)
         case .solidColor, .threshold, .gradientMap, .blackWhite, .posterize:
             return WideColour.onNumbers(img, apply)            // the photo's own colours are gone
         default:
@@ -347,7 +347,7 @@ extension Adjustment {
         case .brightnessContrast(let p): return white(LUT.brightnessContrast(p))
         case .levels(let p): return white(LUT.levels(p.rgb), LUT.levels(p.red), LUT.levels(p.green), LUT.levels(p.blue))
         case .curves(let p): return white(LUT.curve(p.rgb), LUT.curve(p.red), LUT.curve(p.green), LUT.curve(p.blue))
-        case .exposure, .vibrance, .develop, .retouch: return true
+        case .exposure, .vibrance, .develop, .retouch, .colorLookup: return true
         case .hueSaturation(let p): return !p.colorize && p.master.lightness == 0
         case .colorBalance(let p): return p.highlights.allSatisfy { $0 == 0 }
         case .photoFilter(let p): return p.density == 0
