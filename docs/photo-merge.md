@@ -98,7 +98,7 @@ better, and exposures are measured on pixels the *darker* photo says aren't near
 picking by the brighter one's own level left only pixels that came out too dark, and measured a +4 EV photo
 that's mostly burnt out as +2.7 EV.
 
-What a real RAW decoder does at both ends (measured on eight Sony A7-series brackets, 1/100, 1/25, 1/6 s):
+What a real RAW decoder does at both ends (measured on real Sony brackets, 33 MP, 1/100, 1/25, 1/6 s: white on four of them, black on eight):
 
 - **White.** A burnt out sky read a flat 1.01 red and 0.93 green (green *falling* as the light grew), with
   rebuilt pixels up to 1.15 along edges. The clipping level used to be the picture's own 99.95th percentile:
