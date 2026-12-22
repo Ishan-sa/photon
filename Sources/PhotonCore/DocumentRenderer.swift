@@ -56,24 +56,25 @@ public final class DocumentRenderer: @unchecked Sendable {
     public func thumbnail(_ layerID: UUID, in doc: PhotonDocument, maxEdge: CGFloat) -> CGImage? {
         guard let l = doc.layer(layerID), maxEdge > 0 else { return nil }
         var img: CIImage
+        let pass: DocumentRenderPass
         switch l.content {
         case .adjustment:
             return nil
         case .fill, .group:
             let k = min(1, maxEdge / CGFloat(max(doc.canvas.width, doc.canvas.height)))
-            let pass = DocumentRenderPass(self, doc, scale: k, prefixCache: false)
+            pass = DocumentRenderPass(self, doc, scale: k, prefixCache: false)
             guard let c = pass.content(l) else { return nil }
             img = c.placed
         default:
             let size = Self.contentSize(of: l, in: doc)
-            let pass = DocumentRenderPass(self, doc, scale: 1, prefixCache: false)
+            pass = DocumentRenderPass(self, doc, scale: 1, prefixCache: false)
             guard let r = pass.raster(l, need: maxEdge / max(size.width, size.height, 1)) else { return nil }
             img = r.image
         }
         let ext = img.extent
         guard ext.width > 0, ext.height > 0, !ext.isInfinite else { return nil }
         let f = min(1, maxEdge / max(ext.width, ext.height))
-        img = DocKernels.decode(img)
+        img = pass.decode(img)
             .transformed(by: CGAffineTransform(translationX: -ext.minX, y: -ext.minY).concatenating(CGAffineTransform(scaleX: f, y: f)))
         return cgImage(img.cropped(to: CGRect(x: 0, y: 0, width: (ext.width * f).rounded(), height: (ext.height * f).rounded())),
                        colorSpace: doc.canvas.colorSpace)
@@ -222,7 +223,11 @@ public final class DocumentRenderer: @unchecked Sendable {
         return cg
     }
 
-    var maskLoader: (String) -> CIImage? { { [unowned self] id in self.fileImage(self.package.maskURL(id), raw: true) } }
+    var maskLoader: (String) -> CIImage? {
+        { [unowned self] id in
+            self.fileImage(self.package.maskURL(MaskRasterPlacement.file(id)), raw: true).map { MaskRasterPlacement.place($0, id) }
+        }
+    }
     var fillLoader: (String) -> CIImage? { { [unowned self] f in self.fileImage(self.package.assetURL(f), raw: false) } }
 
     /// An image layer's developed photo (linear, origin 0,0) at `bucket` raster px per content px.
@@ -394,7 +399,7 @@ final class DocumentRenderPass {
     var clear: CIImage { CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: canvas) }
 
     func run() -> CIImage {
-        DocKernels.decode(compositeTop(doc.layers)).cropped(to: canvas)
+        decode(compositeTop(doc.layers)).cropped(to: canvas)
     }
 
     // MARK: Layer lists
@@ -603,7 +608,7 @@ final class DocumentRenderPass {
         let vm = vectorMask(l, content: c, force: false)
         let shapeMask = Self.product(adv.layerMaskHidesEffects ? nil : lm, adv.vectorMaskHidesEffects ? nil : vm)
         let hideMask = Self.product(adv.layerMaskHidesEffects ? lm : nil, adv.vectorMaskHidesEffects ? vm : nil)
-        let shaped = DocKernels.scale(c.placed, by: shapeMask)
+        let shaped = DocKernels.scale(c.space != nil && (shapeMask != nil || hideMask != nil || l.hasActiveStyles) ? edged(c.placed) : c.placed, by: shapeMask)
         let masked = DocKernels.scale(shaped, by: hideMask)
         // Transparency Shapes Layer off: effects and knockout spread over the whole layer
         let fxSource = adv.transparencyShapesLayer ? shaped : DocKernels.scale(DocKernels.white(canvas), by: shapeMask)
@@ -613,6 +618,15 @@ final class DocumentRenderPass {
         let fxShape = DocKernels.scale(fxSource, by: hideMask)
         let ko = adv.knockout == .none ? nil : DocKernels.alphaToGrey(fxShape)
         return Output(masked: masked, styles: fx, fxShape: fxShape, knockoutShape: ko)
+    }
+
+    /// A placed layer with a pixel of nothing around it, for masks and effects. Without it Core
+    /// Image can lose the edge of an enlarged picture it reads more than once (an Inner Shadow, or
+    /// two masked copies in one place) and repeat its outermost pixels across the whole canvas.
+    func edged(_ img: CIImage) -> CIImage {
+        let e = img.extent
+        guard !e.isNull, !e.isEmpty, !e.isInfinite, !e.contains(canvas) else { return img }
+        return img.composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: e.insetBy(dx: -1, dy: -1).integral))
     }
 
     /// Two grey masks multiplied (nil = reveal all).
@@ -661,15 +675,7 @@ final class DocumentRenderPass {
     func adjust(_ l: DocLayer, _ a: Adjustment, onto acc: CIImage) -> CIImage {
         let k = l.opacity * l.fill
         guard k > 0 else { return acc }
-        let lin = DocKernels.decode(acc).unpremultiplyingAlpha()
-        var out: CIImage
-        if case .retouch(let rt) = a {
-            out = DocumentRenderer.placeFills(Retouch(strokes: rt.strokes).apply(to: lin), rt.fills, load: r.fillLoader)
-        } else {
-            out = a.apply(to: lin)
-        }
-        let adjusted = DocKernels.encode(out.cropped(to: canvas).premultiplyingAlpha())
-        return DocKernels.adjustMix(acc, adjusted, mask: masks(l, below: acc, content: nil), opacity: k, mode: l.blend,
+        return DocKernels.adjustMix(acc, adjusted(a, acc), mask: masks(l, below: acc, content: nil), opacity: k, mode: l.blend,
                                     seed: DocKernels.seed(for: l.id), extent: canvas)
     }
 
@@ -719,8 +725,10 @@ final class DocumentRenderPass {
             if let w = warp {
                 return DocPatchWarp.pull(img, mesh: w.patch, destToUV: w.uvToRaster.inverted(), contentToSource: w.P, extent: box)
             }
-            guard let P = projective else { return img.transformed(by: toCanvas.inverted()).cropped(to: box) }
-            return DocWarp.apply(img, P.inverse(), extent: box)
+            // all of `box`, however little of it is on the canvas: a mask is fitted to this image's extent
+            let whole = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: box)
+            let seen = projective.map { DocWarp.apply(img, $0.inverse(), extent: box) } ?? img.transformed(by: toCanvas.inverted())
+            return seen.composited(over: whole).cropped(to: box)
         }
 
         /// Covers only part of the canvas in a non-affine way (a mask there is black elsewhere).
@@ -827,7 +835,7 @@ final class DocumentRenderPass {
         case .image(let i):
             guard let developed = r.developed(l.id, i, bucket: rb) else { return nil }
             let dev = ColorReinterpretation.apply(developed, i.reinterpret)     // Assign Profile
-            var enc = DocKernels.encode(dev)
+            var enc = encode(dev)
             if !i.erase.isEmpty {
                 enc = DocKernels.erase(enc, MaskRenderer.vector(i.erase.map { MaskItem(.add, .stroke($0)) }, extent: dev.extent))
             }
@@ -840,18 +848,23 @@ final class DocumentRenderPass {
             let wide = doc.canvas.pixelFormat.wide
             var hh = Hasher()
             hh.combine("paint"); hh.combine(p.items); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h); hh.combine(wide)
+            hh.combine(doc.canvas.pixelFormat)
             let img = drawn(hh.finalize(), cost: w * h * (wide ? 8 : 4)) {
-                LayerRaster.paint(p, w: w, h: h, wide: wide, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory,
+                let drawing = LayerRaster.paint(p, w: w, h: h, wide: wide, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory,
                                   source: { [r] in r.bitmap($0) }) { [r] m in
                     let ext = CGRect(x: 0, y: 0, width: w, height: h)
                     let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)
                     return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: r.maskLoader),
                                               context: DocumentRenderer.context)
                 }
+                // in the document's numbers for good: left as a recipe, Core Image may enlarge first and
+                // convert after, which is off along soft edges
+                return hasOwnNumbers ? DocumentRenderCache.materialize(fromDrawn(drawing), context: DocumentRenderer.context).0 : drawing
             }
             return Raster(image: img, rect: CGRect(origin: .zero, size: size), size: size, transform: p.transform, own: nil)
 
-        case .text(let t):
+        case .text(let content):
+            let t = numbers(content)
             // vector type: drawn at the scale it is shown at (above 100% too), never resampled up
             let lay = TypeLayout.cached(t, ppi: doc.canvas.ppi)
             let size = lay.size, rect = lay.rasterRect
@@ -871,6 +884,7 @@ final class DocumentRenderPass {
             let size = DocumentRenderer.shapeContentSize(sh)
             let b = sh.path.bounds
             var norm = sh
+            if hasOwnNumbers, let st = sh.stroke { norm.stroke?.color = numbers(st.color) }
             norm.path = sh.path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))   // content box at (0,0)
             let pad = LayerRaster.shapePad(sh)
             let rect = CGRect(x: -pad, y: -pad, width: size.width + 2 * pad, height: size.height + 2 * pad)
@@ -878,7 +892,7 @@ final class DocumentRenderPass {
             let rb = DocumentRenderer.vectorBucket(need, area: rect.width * rect.height)
             var hh = Hasher()
             let wide = doc.canvas.pixelFormat.wide
-            hh.combine("shape"); hh.combine(norm.path); hh.combine(sh.fill); hh.combine(sh.stroke); hh.combine(rb); hh.combine(wide)
+            hh.combine("shape"); hh.combine(norm.path); hh.combine(sh.fill); hh.combine(norm.stroke); hh.combine(rb); hh.combine(doc.canvas.pixelFormat)
             let img = drawn(hh.finalize(), cost: Int(rect.width * rect.height * rb * rb * 8)) {
                 let out = LayerRaster.shape(norm, rect: rect, r: rb, wide: wide)
                 let ext = CGRect(x: 0, y: 0, width: out.w, height: out.h)
@@ -912,11 +926,12 @@ final class DocumentRenderPass {
     /// top-left at `k` image px per canvas/content px), encoded, over `box`.
     func fillImage(_ kind: FillContent.Kind, box: CGRect, k: CGFloat = 1) -> CIImage {
         switch kind {
-        case .solid(let c): DocKernels.constant(c.r, c.g, c.b, extent: box)
-        case .gradient(let g): LayerRaster.gradient(g, box: box, extent: box)
+        case .solid(let own):
+            { c in DocKernels.constant(c.r, c.g, c.b, extent: box) }(numbers(own))
+        case .gradient(let g): LayerRaster.gradient(numbers(g), box: box, extent: box)
         case .pattern(let p):
             if let tile = PatternTiles.tile(p, assets: r.package.assetsDirectory) {
-                PatternTiles.image(p, tile: tile, box: box, k: k)
+                fromDrawn(PatternTiles.image(p, tile: tile, box: box, k: k))
             } else {
                 DocKernels.constant(0, 0, 0, 0, extent: box)
             }
@@ -950,14 +965,14 @@ final class DocumentRenderPass {
         if readsAI { var h = Hasher(); h.combine(l.id); cache.hashContent(l, into: &h); key = "doc-\(h.finalize())" }
         var m: CIImage
         if lm.linked, let sp = c?.space {
-            let base = (sp.own ?? sp.fromCanvas(DocKernels.decode(acc))).cropped(to: sp.box)
+            let base = (sp.own ?? sp.fromCanvas(decode(acc))).cropped(to: sp.box)
             m = sp.toCanvas(MaskRenderer.render(lm.mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) }, key: key, rasters: r.maskLoader)
                 .clampedToExtent(), extent: canvas)
             // a distorted or warped layer's mask covers only its quad (the layer has no pixels elsewhere)
             if sp.isBent { m = m.composited(over: CIImage(color: .black)).cropped(to: canvas) }
         } else {
             // the whole canvas (a placed layer's own extent is only its footprint): the mask's space
-            let base = DocKernels.decode(c?.space?.own != nil ? c!.placed : acc).composited(over: clear).cropped(to: canvas)
+            let base = decode(c?.space?.own != nil ? c!.placed : acc).composited(over: clear).cropped(to: canvas)
             m = MaskRenderer.render(lm.mask, base: base, subject: { SubjectMasker.mask(for: base, key: key) }, key: key, rasters: r.maskLoader)
         }
         if lm.feather > 0 {

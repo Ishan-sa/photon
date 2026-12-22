@@ -965,6 +965,7 @@ public enum DocOperations {
             focus = layers[0].id
         case "group":
             if let b = layers.first(where: \.isBackground) { throw AgentError.badArgument("“\(b.name)” is the Background layer; it can't go into a group.") }
+            if let b = layers.first(where: \.isArtboard) { throw AgentError.badArgument("“\(b.name)” is an artboard; artboards can't go into a group.") }
             guard let g = DocumentLayerOps.group(ids, in: &d.doc) else { throw AgentError.badArgument("Nothing to group.") }
             if let n = try a.optString("name") { d.doc.update(g) { $0.name = n } }
             o["group"] = .string(g.uuidString)
@@ -985,6 +986,7 @@ public enum DocOperations {
             // without, just above each original (⌘J)
             let made: [UUID]
             if let (parent, index) = try placement(d.doc, layers[0], a, copying: true) {
+                if parent != nil, let b = layers.first(where: \.isArtboard) { throw AgentError.badArgument("“\(b.name)” is an artboard; artboards can't go into a group.") }
                 made = DocumentLayerOps.duplicate(ids, into: parent, at: index, in: &d.doc)
                 guard !made.isEmpty else { throw AgentError.badArgument("A group can't be copied into itself.") }
             } else {
@@ -1058,6 +1060,7 @@ public enum DocOperations {
             parent = into.map { $0?.id } ?? from.parent
             index = bottom ? 0 : doc.children(of: parent).count
         }
+        if l.isArtboard, parent != nil { throw AgentError.badArgument("“\(l.name)” is an artboard; artboards can't go into a group.") }
         return (parent, index)
     }
 

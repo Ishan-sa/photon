@@ -415,7 +415,7 @@ final class LassoToolHandler: CanvasToolHandler {
         points = [e.point]
         let colour = session.tool == .eraser ? session.background : session.foreground
         let (op, strength) = DocumentMasks.paint(colour)
-        m.items.append(MaskItem(op, .stroke(MaskPaintToolHandler.stroke(points, space, session, strength: strength))))
+        m.paint(op, .stroke(MaskPaintToolHandler.stroke(points, space, session, strength: strength)))
         doc.selection = m
     }
 

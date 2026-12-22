@@ -12,12 +12,19 @@ extension DocumentModel {
     /// group into one History step until they pause.
     func coalescedChange(_ label: String, _ body: (inout PhotonDocument) -> Void) {
         CoalescedEdits.touch(self, label: label)
-        change(label: label, body)
+        live(body)
     }
 }
 
 @MainActor enum CoalescedEdits {
     private static var timers: [UUID: Timer] = [:]
+
+    /// Ends the group now (before Undo, or another edit).
+    static func finish(_ doc: DocumentModel) {
+        guard let t = timers.removeValue(forKey: doc.id) else { return }
+        t.invalidate()
+        doc.endGesture()
+    }
 
     static func touch(_ doc: DocumentModel, label: String) {
         if timers[doc.id] == nil { doc.beginGesture(label: label) }

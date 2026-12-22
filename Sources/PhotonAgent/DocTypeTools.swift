@@ -60,7 +60,7 @@ enum DocTypeTools {
             o["workPath"] = ["bounds": DocOperations.rect(p.bounds)]
         case "to-shape":
             guard let s = TypeConvert.shape(t, ppi: ppi) else { throw AgentError.badArgument("“\(l.name)” draws nothing to convert.") }
-            d.doc.update(l.id) { $0.content = .shape(s) }
+            ShapeGeometry.replaceContent(of: l.id, with: .shape(s), in: &d.doc, package: d.package)
         default: throw AgentError.badArgument("“action” is style, to-paragraph, to-point, work-path or to-shape.")
         }
         o["done"] = .string(action)

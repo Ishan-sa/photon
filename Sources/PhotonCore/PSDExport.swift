@@ -25,6 +25,9 @@ public enum PSDExport {
         public var bakedStyles: [String] = []
         /// Layers whose styles went as Photoshop layer effects ('lfx2').
         public var effects: [String] = []
+        /// Layers written as pixels that stay editable in Photon: type, smart objects, smart filters,
+        /// gradient and pattern fills, stroked shapes (the Background isn't listed).
+        public var pixels: [String] = []
         /// Other things Photoshop won't get (group styles…).
         public var notes: [String] = []
         public var bytes = 0
@@ -33,6 +36,8 @@ public enum PSDExport {
     /// The document as PSD bytes.
     public static func data(_ doc: PhotonDocument, renderer: DocumentRenderer) throws -> (Data, Report) {
         let (f, report) = try file(doc, renderer: renderer)
+        let raw = f.layers.reduce(f.composite.count) { $0 + $1.channels.reduce(0) { $0 + $1.data.count } }
+        guard raw < PSDFile.maxBytes else { throw PSDError.tooManyBytes(raw) }
         let data = f.write()
         var r = report
         r.bytes = data.count
@@ -48,13 +53,18 @@ public enum PSDExport {
         var f = PSDFile(width: c.width, height: c.height)
         f.depth = b.bits
         f.layers = b.records
-        f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources()
+        f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc)
+        for p in PSDExtras.paths(doc) {
+            f.resources.append((p.id, p.data))
+            if !p.name.isEmpty { f.resourceNames[p.id] = p.name }
+        }
         if let patt = PSDEffects.pattBlock(b.effectPatterns, assets: renderer.package.assetsDirectory) { f.globalBlocks.append(patt) }
         let comp = b.composite()
         f.composite = comp.data
         f.channels = comp.channels
         f.mergedTransparency = comp.channels == 4
         var r = b.report
+        if !doc.savedSelections.isEmpty { r.notes.append("Saved selections (\(doc.savedSelections.map(\.name).joined(separator: ", "))) aren't saved in the PSD.") }
         r.width = c.width; r.height = c.height
         return (f, r)
     }
@@ -167,6 +177,8 @@ public enum PSDExport {
             // Blending Options: Blend If as the blending ranges, Advanced Blending as its blocks
             if l.blendIf != nil { r.blendingRanges = PSDBlending.ranges(l.blendIf) }
             r.blocks += PSDBlending.blocks(l.advancedBlending)
+            r.blocks += PSDExtras.blocks(l)
+            if l.locks.transparency { r.flags |= 0x01 }
             return r
         }
 
@@ -182,12 +194,30 @@ public enum PSDExport {
         }
 
         /// Adds the layer's mask (channel -2) and vector mask to a record.
-        func addMasks(_ l: DocLayer, to r: inout PSDLayerRecord) {
-            if l.mask != nil, let (md, ch) = maskChannel(l) {
+        /// `frame`: the canvas px the layer's pixels were drawn over (the canvas, and more when it
+        /// sticks out).
+        func addMasks(_ l: DocLayer, to r: inout PSDLayerRecord, frame: CGRect? = nil) {
+            if l.mask != nil, let (md, ch) = maskChannel(l, frame: frame ?? doc.canvasRect) {
                 r.mask = md
                 r.channels.append(ch)
             }
-            if let vm = l.vectorMask, let blk = vectorMaskBlock(vm, l) { r.blocks.append(blk) }
+            if let vm = l.vectorMask, let blk = vectorMaskBlock(vm, l) {
+                r.blocks.append(blk)
+                if vm.feather > 0 || vm.density < 1 {
+                    if r.mask == nil { r.mask = PSDFile.MaskData() }
+                    if vm.density < 1 { r.mask!.vectorDensity = vm.density }
+                    if vm.feather > 0 { r.mask!.vectorFeather = vm.feather }
+                }
+            }
+        }
+
+        /// What Photon keeps editable in a layer whose pixels go into the PSD.
+        static func editable(_ l: DocLayer) -> Bool {
+            if l.hasActiveSmartFilters { return true }
+            switch l.content {
+            case .text, .image, .shape, .fill: return true
+            default: return false
+            }
         }
 
         func emitLayer(_ l: DocLayer, background: Bool) {
@@ -203,17 +233,17 @@ public enum PSDExport {
                 records.append(div)
                 emit(g.children, topLevel: false)
                 var r = base(l)
-                r.flags = 0x18 | (l.visible ? 0 : 0x02)
+                r.flags = 0x18 | (l.visible ? 0 : 0x02) | (l.locks.transparency ? 0x01 : 0)
                 // Pass Through lives in the section divider; the record says Normal, as Photoshop writes it
                 if g.passThrough { r.blendKey = "norm" }
                 r.channels = emptyChannels()
                 var s = PSDBytes(); s.u32(g.collapsed ? 2 : 1); s.key("8BIM"); s.key(g.passThrough ? "pass" : r.blendKey); s.u32(0)
                 r.blocks.append(PSDFile.Block(key: "lsct", data: s.data))
-                if let a = g.artboard { r.blocks.append(PSDArtboard.block(a)) }        // artboards (PSDArtboards.swift)
+                if let a = g.artboard { r.blocks.append(PSDArtboard.block(PSDExtras.numbers(a, doc.canvas.colorSpace))) }        // artboards (PSDArtboards.swift)
                 r.blocks.append(fillBlock(l.fill))
                 addMasks(l, to: &r)
                 if !l.styles.isEmpty, PSDEffects.representable(l.styles) {
-                    r.blocks += PSDEffects.blocks(l.styles, patterns: &effectPatterns)      // layer effects (PSDEffects.swift)
+                    r.blocks += PSDEffects.blocks(PSDExtras.numbers(l.styles, doc.canvas.colorSpace), patterns: &effectPatterns)      // layer effects (PSDEffects.swift)
                     report.effects.append(l.name)
                 } else if l.hasActiveStyles {
                     report.notes.append("“\(l.name)”: a group's layer styles aren't saved in the PSD.")
@@ -224,9 +254,9 @@ public enum PSDExport {
             case .adjustment(let a):
                 if case .solidColor(let c) = a {
                     solidFill(l, c)
-                } else if let blocks = PSDAdjustments.blocks(a) {
+                } else if let blocks = PSDAdjustments.blocks(a.recoloured { DocumentPixels.documentNumbers($0, in: self.doc.canvas.colorSpace) }) {
                     var r = base(l)
-                    r.flags = 0x18 | (l.visible ? 0 : 0x02)
+                    r.flags = 0x18 | (l.visible ? 0 : 0x02) | (l.locks.transparency ? 0x01 : 0)
                     r.channels = emptyChannels()
                     r.blocks.insert(contentsOf: blocks, at: 0)
                     r.blocks.append(fillBlock(l.fill))
@@ -252,7 +282,7 @@ public enum PSDExport {
         /// A Solid Color fill layer ('SoCo') with its colour as full-canvas pixels.
         func solidFill(_ l: DocLayer, _ c: RGB) {
             var r = base(l)
-            r.flags = 0x18 | (l.visible ? 0 : 0x02)
+            r.flags = 0x18 | (l.visible ? 0 : 0x02) | (l.locks.transparency ? 0x01 : 0)
             r.rect = canvasRect
             let n = DocumentPixels.documentNumbers(c, in: doc.canvas.colorSpace)
             r.channels = [(-1, 1.0), (0, n.r), (1, n.g), (2, n.b)].map { id, v in
@@ -262,7 +292,7 @@ public enum PSDExport {
             r.blocks.insert(PSDAdjustments.soco(DocumentPixels.documentNumbers(c, in: doc.canvas.colorSpace)), at: 0)
             r.blocks.append(fillBlock(l.fill))
             addMasks(l, to: &r)
-            r.blocks += PSDEffects.blocks(l.styles, patterns: &effectPatterns)
+            r.blocks += PSDEffects.blocks(PSDExtras.numbers(l.styles, doc.canvas.colorSpace), patterns: &effectPatterns)
             if !l.styles.isEmpty { report.effects.append(l.name) }
             records.append(r)
             report.layers += 1
@@ -303,10 +333,16 @@ public enum PSDExport {
             if !bake { m.mask = nil; m.vectorMask = nil; m.fill = 1; m.styles = [] }
             var d = doc
             d.update(l.id) { $0 = m }
-            let img = renderer.render(d, layers: [l.id], scale: 1)
-            let region = bake || background ? canvasRect : self.region(of: l)
+            // over the canvas and whatever the layer has past it, which Photoshop keeps too
+            let frame = bake || background ? doc.canvasRect : LayerBaking.frame(of: [m], in: doc)
+            let img = renderer.render(d.canvas(on: frame), layers: [l.id], scale: 1)
+            // a Background that leaves canvas uncovered can't be Photoshop's Background (it has no transparency)
+            let background = background && covers(img)
+            let region = bake || background ? canvasRect : self.region(of: l, in: frame)
             var r = base(l)
+            window = frame
             let px = encodePixels(img, region: region, trim: !background, alpha: !background)
+            window = doc.canvasRect
             r.rect = px.rect
             r.channels = px.channels
             if background {
@@ -316,14 +352,15 @@ public enum PSDExport {
                 if bake {
                     report.bakedStyles.append(l.name)
                 } else {
-                    r.blocks += PSDEffects.blocks(l.styles, patterns: &effectPatterns)
+                    r.blocks += PSDEffects.blocks(PSDExtras.numbers(l.styles, doc.canvas.colorSpace), patterns: &effectPatterns)
                     if !l.styles.isEmpty { report.effects.append(l.name) }
-                    addMasks(l, to: &r)
+                    addMasks(l, to: &r, frame: frame)
                     if let shape = shapeBlocks(l) {
                         r.blocks.insert(contentsOf: shape, at: 0)
                         r.flags |= 0x10
                     }
                 }
+                if Self.editable(l), !r.blocks.contains(where: { $0.key == "SoCo" }) { report.pixels.append(l.name) }
             }
             records.append(r)
             report.layers += 1
@@ -365,7 +402,7 @@ public enum PSDExport {
 
         /// Where a layer's pixels can be: its content's bounds (with room for strokes, glyph
         /// overhangs and antialiasing) on the canvas.
-        func region(of l: DocLayer) -> PSDFile.Rect {
+        func region(of l: DocLayer, in frame: CGRect) -> PSDFile.Rect {
             // smart filters (blurs…) and warped type reach past the content's box: render the canvas, then trim
             if !l.filters.isEmpty { return canvasRect }
             if case .text(let t) = l.content, t.warp != nil { return canvasRect }
@@ -378,17 +415,36 @@ public enum PSDExport {
             case .text: pad += max(b.width, b.height) * 0.15 + 8
             default: break
             }
-            let r = b.insetBy(dx: -pad, dy: -pad).intersection(CGRect(x: 0, y: 0, width: W, height: H))
+            let r = b.insetBy(dx: -pad, dy: -pad).intersection(frame)
             guard !r.isNull, !r.isEmpty else { return PSDFile.Rect() }
             let i = r.integral
             return PSDFile.Rect(top: Int(i.minY), left: Int(i.minX), bottom: Int(i.maxY), right: Int(i.maxX))
+        }
+
+        /// True when `img` (canvas extent) is opaque all over.
+        func covers(_ img: CIImage) -> Bool {
+            let full = CGRect(x: 0, y: 0, width: W, height: H)
+            let over = img.composited(over: CIImage(color: .clear)).cropped(to: full)
+            guard let f = CIFilter(name: "CIAreaMinimumAlpha", parameters: [kCIInputImageKey: over, kCIInputExtentKey: CIVector(cgRect: full)])?.outputImage
+            else { return true }
+            var px = [Float](repeating: 0, count: 4)
+            DocumentRenderer.context.render(f, toBitmap: &px, rowBytes: 16, bounds: CGRect(origin: f.extent.origin, size: CGSize(width: 1, height: 1)),
+                                            format: .RGBAf, colorSpace: nil)
+            return px[3] > 0.997
+        }
+
+        /// The canvas px the image being encoded was rendered over (its origin and size).
+        lazy var window: CGRect = doc.canvasRect
+        /// A canvas rect in that image (Core Image's y-up).
+        func inWindow(_ r: PSDFile.Rect) -> CGRect {
+            CGRect(x: CGFloat(r.left) - window.minX, y: window.maxY - CGFloat(r.bottom), width: CGFloat(r.width), height: CGFloat(r.height))
         }
 
         /// Renders `region` (canvas px, top-left) of `img` as 8-bit RGBA, premultiplied, rows top first.
         func renderRows(_ img: CIImage, _ rect: PSDFile.Rect) -> MappedRows<UInt8> {
             let w = rect.width, h = rect.height
             let buf = MappedRows<UInt8>(count: w * h * 4)
-            let ci = CGRect(x: rect.left, y: H - rect.bottom, width: w, height: h)
+            let ci = inWindow(rect)
             DocumentRenderer.context.render(img, toBitmap: buf.raw, rowBytes: w * 4, bounds: ci, format: .RGBA8, colorSpace: space)
             return buf
         }
@@ -433,7 +489,7 @@ public enum PSDExport {
         func renderRows16(_ img: CIImage, _ rect: PSDFile.Rect) -> MappedRows<UInt16> {
             let w = rect.width, h = rect.height
             let buf = MappedRows<UInt16>(count: w * h * 4)
-            let ci = CGRect(x: rect.left, y: H - rect.bottom, width: w, height: h)
+            let ci = inWindow(rect)
             DocumentRenderer.context.render(img, toBitmap: buf.raw, rowBytes: w * 8, bounds: ci, format: .RGBA16, colorSpace: space)
             return buf
         }
@@ -565,8 +621,9 @@ public enum PSDExport {
         // MARK: Masks
 
         /// The rendered layer mask as channel -2, cropped to where it differs from its default colour.
-        func maskChannel(_ l: DocLayer) -> (PSDFile.MaskData, PSDFile.Channel)? {
-            guard let lm = l.mask, let img = renderer.maskImage(l.id, in: doc, scale: 1) else { return nil }
+        func maskChannel(_ l: DocLayer, frame: CGRect) -> (PSDFile.MaskData, PSDFile.Channel)? {
+            guard let lm = l.mask, let img = renderer.maskImage(l.id, in: doc.canvas(on: frame), scale: 1) else { return nil }
+            let W = Int(frame.width), H = Int(frame.height), left = Int(frame.minX), top = Int(frame.minY)
             var grey = [UInt8](repeating: 0, count: W * H)
             var y = 0
             while y < H {
@@ -611,7 +668,7 @@ public enum PSDExport {
                 if w.width * w.height <= b.width * b.height { def = 255; rect = w } else { def = 0; rect = b }
             }
             var md = PSDFile.MaskData()
-            md.rect = rect
+            md.rect = rect.isEmpty ? rect : PSDFile.Rect(top: rect.top + top, left: rect.left + left, bottom: rect.bottom + top, right: rect.right + left)
             md.defaultColor = def
             md.flags = lm.enabled ? 0 : 0x02
             var bld = PSDChannelBuilder(rows: rect.height)
@@ -630,17 +687,11 @@ public enum PSDExport {
         /// 'vmsk': the vector mask's path in canvas coordinates, normalised (Photoshop's path records).
         func vectorMaskBlock(_ vm: VectorMask, _ l: DocLayer) -> PSDFile.Block? {
             var path = vm.path
-            if vm.linked, let t = l.content.transform {
-                let size = DocumentRenderer.contentSize(of: l, in: doc)
-                path = t.isDistorted ? path.applying(t.homography(content: size)) : path.applying(t.affine(content: size))
-            }
+            if let p = PathEditing.canvasPath(ofVectorMaskOf: l, in: doc) { path = p }       // through the layer's placement, bends too
             var b = PSDBytes()
             b.u32(3)
             b.u32((vm.invert ? 1 : 0) | (vm.linked ? 0 : 2) | (vm.enabled ? 0 : 4))
             b.data.append(PSDVectorPath.records(path, width: W, height: H))
-            if vm.feather > 0 || vm.density < 1 {
-                report.notes.append("“\(l.name)”: the vector mask's feather and density aren't saved in the PSD.")
-            }
             return PSDFile.Block(key: "vmsk", data: b.data)
         }
 

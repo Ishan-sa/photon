@@ -18,7 +18,7 @@ extension DocumentRenderPass {
         guard !box.isNull, !box.isEmpty else { return acc }
         // the background's numbers as they are (the compositor's encoded values; a linear colour
         // space keeps Core Image from converting them).
-        let base: CIImage = a.fillColor.flatMap { c in
+        let base: CIImage = a.fillColor.map(numbers).flatMap { c in
             CIColor(red: c.r, green: c.g, blue: c.b, alpha: 1, colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
                 .map { CIImage(color: $0).cropped(to: box) }
         } ?? clear

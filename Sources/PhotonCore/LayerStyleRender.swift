@@ -255,7 +255,7 @@ extension DocumentRenderPass {
 
         let box = styleBox(l)
         let strokeReach = active.filter { $0.kind == .stroke }.map(\.reach).max() ?? 0
-        for st in active.sorted(by: { $0.kind.stackOrder < $1.kind.stackOrder }) {
+        for st in active.sorted(by: { $0.kind.stackOrder < $1.kind.stackOrder }).map(numbers) {
             var reach = st.reach
             if case .bevel(let b) = st, b.style == .strokeEmboss { reach += strokeReach + b.size + b.soften }
             let roi = fp.insetBy(dx: -CGFloat(reach) * s - 2, dy: -CGFloat(reach) * s - 2).intersection(canvas).integral
@@ -455,8 +455,8 @@ extension DocumentRenderPass {
             .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: origin.minX, ty: origin.maxY))
         let t = NSAffineTransform()
         t.transformStruct = NSAffineTransformStruct(m11: M.a, m12: M.b, m21: M.c, m22: M.d, tX: M.tx, tY: M.ty)
-        return CIImage(cgImage: tile, options: [.colorSpace: NSNull()])
-            .applyingFilter("CIAffineTile", parameters: [kCIInputTransformKey: t]).cropped(to: roi)
+        return fromDrawn(CIImage(cgImage: tile, options: [.colorSpace: NSNull()])
+            .applyingFilter("CIAffineTile", parameters: [kCIInputTransformKey: t]).cropped(to: roi))
     }
 
     /// `m` through a contour (unchanged for Linear).

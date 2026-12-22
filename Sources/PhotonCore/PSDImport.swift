@@ -45,6 +45,8 @@ public enum PSDImport {
         }
         var doc = PhotonDocument(canvas: b.canvas, layers: b.top)
         if let gl = PSDEffects.globalLight(file) { doc.globalLightAngle = gl.angle; doc.globalLightAltitude = gl.altitude }
+        if let g = file.resource(PSDExtras.guidesResource) { doc.guides = PSDExtras.guides(g) }
+        PSDExtras.readPaths(file, into: &doc)
         if let s = file.resource(PSDSlices.resourceID) { doc.slices = PSDSlices.read(s) }      // PSDSlices.swift
         return Result(document: doc, warnings: b.warnings)
     }
@@ -147,7 +149,7 @@ public enum PSDImport {
                     if key != "pass" { l.blend = blend(key, rec.displayName) }
                     if let a = PSDArtboard.read(rec) {
                         // an artboard (PSDArtboards.swift): rectangle and background come across
-                        l.artboard = a
+                        l.artboard = PSDExtras.colours(a, canvas.colorSpace)
                         artboards += 1
                     }
                     stack[stack.count - 1].append(linked(l, i))
@@ -220,7 +222,7 @@ public enum PSDImport {
             let read = PSDEffects.read(rec) { n, id in me.effectPattern(name: n, id: id) }
             self = me
             if let read {
-                l.styles = read.styles
+                l.styles = PSDExtras.colours(read.styles, canvas.colorSpace)
                 for n in read.notes { effectNotes[n, default: []].insert(name) }
             } else if rec.block("lfx2") != nil || rec.block("lrFX") != nil || rec.block("lmfx") != nil {
                 withEffects.append(name)
@@ -237,7 +239,8 @@ public enum PSDImport {
             let name = rec.displayName
             if let a = PSDAdjustments.adjustment(rec) {
                 if PSDAdjustments.hasCustomHueRanges(rec) { customRanges.append(name) }
-                var l = DocLayer(.adjustment(a), name: name)
+                let space = canvas.colorSpace
+                var l = DocLayer(.adjustment(a.recoloured { DocumentPixels.compositorColor($0, from: space) }), name: name)
                 try common(rec, &l, content: nil)
                 return l
             }
@@ -376,6 +379,7 @@ public enum PSDImport {
             l.clipped = rec.clipping != 0
             l.blendIf = PSDBlending.blendIf(rec.blendingRanges)           // Blend If
             l.advancedBlending = PSDBlending.read(rec)                    // knockout, channels, the checkboxes
+            PSDExtras.read(rec, into: &l)                                 // locks, colour label
             let region = content ?? canvasRect
             if let m = try layerMask(rec, region: region) { l.mask = m }
             if vectorMask, let d = rec.block("vmsk") ?? rec.block("vsms"), d.count >= 8 {

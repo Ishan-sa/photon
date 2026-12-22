@@ -19,7 +19,9 @@ public enum MaskRenderer {
     public static func render(_ mask: Mask, base: CIImage, subject: (() -> CIImage?)?, key: String = "",
                               rasters: ((String) -> CIImage?)? = nil) -> CIImage {
         let ext = base.extent
-        var m = CIImage(color: CIColor(red: mask.base, green: mask.base, blue: mask.base)).cropped(to: ext)
+        // a grey base (a gradient from or to a grey) is that number, not a colour to convert
+        var m = mask.base <= 0 || mask.base >= 1 ? CIImage(color: CIColor(red: mask.base, green: mask.base, blue: mask.base)).cropped(to: ext)
+            : DocKernels.constant(mask.base, mask.base, mask.base, extent: ext)
         var batch: [MaskItem] = []
         func flush() {
             guard let op = batch.first?.op else { return }
@@ -49,7 +51,8 @@ public enum MaskRenderer {
             case .raster(let id):
                 flush()
                 if let r = rasters?(id), r.extent.width > 0, r.extent.height > 0 {
-                    let fitted = r.transformed(by: CGAffineTransform(translationX: -r.extent.minX, y: -r.extent.minY)
+                    // clamped: stretching blends the outermost pixels with what is past them, which is nothing
+                    let fitted = r.clampedToExtent().transformed(by: CGAffineTransform(translationX: -r.extent.minX, y: -r.extent.minY)
                         .concatenating(CGAffineTransform(scaleX: ext.width / r.extent.width, y: ext.height / r.extent.height))
                         .concatenating(CGAffineTransform(translationX: ext.minX, y: ext.minY))).cropped(to: ext)
                     m = combine(m, fitted, subtract: item.op == .subtract)
@@ -131,7 +134,7 @@ public enum MaskRenderer {
     }
 
     static func drawStroke(_ s: BrushStroke, in ctx: CGContext, W: CGFloat, H: CGFloat) {
-        guard let first = s.points.first else { return }
+        guard !s.points.isEmpty else { return }
         let r = max(CGFloat(s.size) * W / 2, 0.5)
         let hard = CGFloat(min(max(s.hardness, 0), 1))
         let flow = CGFloat(min(max(s.flow, 0.01), 1))
@@ -147,20 +150,9 @@ public enum MaskRenderer {
         func stamp(_ c: CGPoint) {
             ctx.drawRadialGradient(dab, startCenter: c, startRadius: 0, endCenter: c, endRadius: r, options: [])
         }
-        var last = p(first)
-        stamp(last)
-        var carry: CGFloat = 0
-        for q in s.points.dropFirst().map(p) {
-            let dx = q.x - last.x, dy = q.y - last.y, len = (dx * dx + dy * dy).squareRoot()
-            if len == 0 { continue }
-            var t = spacing - carry
-            while t <= len {
-                stamp(CGPoint(x: last.x + dx * t / len, y: last.y + dy * t / len))
-                t += spacing
-            }
-            carry = len - (t - spacing)
-            last = q
-        }
+        // only the dabs that reach the picture
+        var dabs = PaintRaster.Dabber(spacing: spacing, within: CGRect(x: 0, y: 0, width: W, height: H).insetBy(dx: -r - 2, dy: -r - 2))
+        for q in s.points { for (c, _) in dabs.add(p(q)) { stamp(c) } }
         ctx.endTransparencyLayer()
         ctx.restoreGState()
     }

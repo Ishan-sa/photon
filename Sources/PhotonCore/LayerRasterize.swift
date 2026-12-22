@@ -129,17 +129,15 @@ public enum LayerRasterize {
         }
     }
 
-    /// The layer's content (with its smart filters and filter mask) as a canvas-sized pixel layer;
-    /// everything else about the layer stays.
+    /// The layer's content (with its smart filters and filter mask) as pixels: a bitmap covering the
+    /// canvas and what the layer has past it. Everything else about the layer stays.
     public static func content(_ id: UUID, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         guard let l = doc.layer(id), hasContentToRasterize(l) || !l.filters.isEmpty else { return }
-        var solo = l
-        solo.mask = nil; solo.vectorMask = nil; solo.styles = []; solo.blendIf = nil; solo.advancedBlending = nil
-        solo.opacity = 1; solo.fill = 1; solo.blend = .normal; solo.visible = true; solo.clipped = false
-        solo.link = nil
-        let asset = try DocumentLayerOps.renderAsset(PhotonDocument(canvas: doc.canvas, layers: [solo]), ids: nil, renderer: renderer)
+        let solo = l.ownPixels(filters: true)
+        let frame = LayerBaking.frame(of: [solo], in: doc)
+        let asset = try LayerBaking.asset(doc.holding([solo]), frame: frame, renderer: renderer)
         var out = l
-        out.content = DocumentLayerOps.bitmapLayer(asset: asset, name: l.name, canvas: doc.canvas).content
+        out.content = LayerBaking.content(asset, frame)
         out.filters = []; out.filterMask = nil
         ShapeGeometry.keepMasks(from: l, to: &out, in: doc, package: renderer.package)
         doc.update(id) { $0 = out }
@@ -154,7 +152,7 @@ public enum LayerRasterize {
         solo.blendIf = nil; solo.advancedBlending = nil
         solo.opacity = 1; solo.blend = .normal; solo.visible = true; solo.clipped = false
         solo.link = nil
-        let asset = try DocumentLayerOps.renderAsset(PhotonDocument(canvas: doc.canvas, layers: [solo]), ids: nil, renderer: renderer)
+        let asset = try DocumentLayerOps.renderAsset(doc.holding([solo]), ids: nil, renderer: renderer)
         var out = l
         out.content = DocumentLayerOps.bitmapLayer(asset: asset, name: l.name, canvas: doc.canvas).content
         out.styles = []; out.fill = 1; out.mask = nil; out.vectorMask = nil; out.filters = []; out.filterMask = nil

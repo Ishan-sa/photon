@@ -14,7 +14,7 @@ enum DocPSDTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_export_psd", command: "doc export-psd",
              summary: """
-             Saves a copy of a document as a layered Photoshop file (.psd, 8-bit RGB, at most 30000 px a side): every layer with its name, visibility, opacity, fill, blend mode, clipping, layer mask, vector mask and groups; image, paint, text, shape and gradient layers as pixels; adjustment layers Photoshop has (Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Invert, Posterize, Threshold, Gradient Map, Solid Color) as real adjustment layers; Light & Color and Retouch layers baked into a "(rasterized)" pixel layer; layer styles baked into their layer's pixels. The merged image is included, so Preview and Quick Look show it. The document is not changed.
+             Saves a copy of a document as a layered Photoshop file (.psd, RGB at the document's 8 or 16 bits, at most 30000 px a side and 2 GB): every layer with its name, visibility, opacity, fill, blend mode, clipping, layer mask, vector mask and groups; image, paint, text, shape and gradient layers as pixels; adjustment layers Photoshop has (Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Invert, Posterize, Threshold, Gradient Map, Solid Color) as real adjustment layers; Light & Color and Retouch layers baked into a "(rasterized)" pixel layer; layer styles as Photoshop layer effects where it has them, else baked into their layer's pixels; layer locks, colour labels, links, guides, slices, artboards, saved paths and the Work Path. The result lists what became pixels (pixels), what was baked, and what a PSD can't hold (notes: saved selections). The merged image is included, so Preview and Quick Look show it. The document is not changed.
              """,
              properties: [
                 "doc": DocTools.doc,
@@ -23,7 +23,7 @@ enum DocPSDTools {
              ], required: ["doc"], positionals: ["doc"], aliases: [:], run: exportPSD),
         Tool(name: "photon_doc_import_psd", command: "doc import-psd",
              summary: """
-             Makes a Photon document from a Photoshop file (.psd; the .psd is only read): pixel layers (text, smart objects and shapes come in as pixels, keeping their names), groups, blend modes, opacity, fill, visibility, clipping, layer masks (frozen), vector masks, Solid Color fill layers and the adjustment layers Photon has (the same kinds export-psd writes). 16-bit files come in as 8-bit; files Photon can't take apart (PSB, CMYK…) open flattened. Layer effects and unknown layer kinds are skipped, with warnings.
+             Makes a Photon document from a Photoshop file (.psd; the .psd is only read): pixel layers (text, smart objects and shapes come in as pixels, keeping their names), groups, blend modes, opacity, fill, visibility, clipping, layer masks (frozen), vector masks, Solid Color fill layers and the adjustment layers Photon has (the same kinds export-psd writes). 16-bit files stay 16-bit; layer effects become layer styles; locks, colour labels, links, guides, slices, artboards and paths come along; files Photon can't take apart (PSB, CMYK…) open flattened. What can't come across is listed in the warnings.
              """,
              properties: [
                 "psd": prop("string", "The Photoshop file to read."),
@@ -63,6 +63,7 @@ enum DocPSDTools {
         ]
         if !report.rasterized.isEmpty { o["rasterized"] = .array(report.rasterized.map { .string($0) }) }
         if !report.bakedStyles.isEmpty { o["bakedStyles"] = .array(report.bakedStyles.map { .string($0) }) }
+        if !report.pixels.isEmpty { o["pixels"] = .array(report.pixels.map { .string($0) }) }
         if !report.notes.isEmpty { o["notes"] = .array(report.notes.map { .string($0) }) }
         return ToolOutput(.object(o))
     }
