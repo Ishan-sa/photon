@@ -287,22 +287,8 @@ struct LayerStyleExtrasTests {
         }
     }
 
-    // Skipped on CI: on GitHub's paravirtual GPU the composite after Create Layers came out up to
-    // 0.54 (linear) from the live one; on an M3 Pro it is 0.0026. Ruled out on the Mac (Dec 2026):
-    // - Core Image settings: working format RGBA8 or RGBAf, low priority: 0.0023–0.0026.
-    //   (`.useSoftwareRenderer` is ignored on macOS 27: the context still says Metal, so the
-    //   CPU path can't stand in for another GPU.)
-    // - The caches: with style images and prefix composites left as lazy recipes (rendered inside
-    //   the final graph instead of materialised): 0.0026.
-    // - Reading outside a kernel's region (uninitialised texture edges): both composites rendered
-    //   in 3 × 3 and 7 × 7 px tiles are identical to the whole render.
-    // - Storing the parts as 8-bit assets: `layerStyleBakesEffectsAndFill` goes through the same
-    //   render → 8-bit CGImage → PNG → raster path with semi-transparent colour and passes on CI.
-    // - The bevel's shading: the live-bevel tests pass on CI.
-    // - Shared state between parallel tests: kernel caches are locked, every test has its own
-    //   package and renderer; repeated parallel runs give the same 0.0026.
-    // Not known: which of the five new layers differs on the runner (its log has only the max).
-    @Test(.disabled(if: ContinuousIntegration.isRunning, "on CI's virtual GPU the split bevel layers render up to 0.54 apart from the live bevel; on Apple GPUs they match within 0.03 (not yet explained: see the comment above)"))
+    // This one found the misplaced blur on macOS 26 (LayerStyleRender's `blur`): 0.87 apart there, 0.003 here.
+    @Test
     func createLayersSplitsTheEffectsAndLooksTheSame() throws {
         var sq = try square((0, 0, 255), size: 16)
         sq.name = "Box"
@@ -322,5 +308,35 @@ struct LayerStyleExtrasTests {
         let after = TestImages.pixels(renderer.render(doc, scale: 1)).p
         let diff = zip(before, after).map { abs($0 - $1) }
         #expect(diff.max()! < 0.03, "max \(diff.max()!)")
+    }
+
+    /// The effects macOS 26 put a few pixels off, at a small size on a half-filled layer: colour and opacity
+    /// added up down each column and along each row, as macOS 27 draws them.
+    @Test func smallEffectsSitWhereTheyShould() throws {
+        var d = StyleShadow(); d.distance = 4; d.size = 3; d.spread = 0; d.opacity = 1; d.blend = .normal
+        var g = StyleGlow(); g.size = 3; g.spread = 0; g.technique = .softer; g.opacity = 1; g.blend = .normal
+        var b = StyleBevel(); b.style = .outerBevel; b.technique = .smooth; b.size = 3; b.soften = 1
+        let cases: [(String, LayerStyle, [Float], [Float])] = [
+            ("Drop Shadow", .dropShadow(d),
+             [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.02, 0.16, 0.76, 16.55, 17.28, 18.19, 18.93, 19.31, 19.44, 19.47, 19.48, 19.48, 19.48, 19.48, 19.48, 19.48, 19.47, 19.44, 19.31, 13.46, 10.08, 5.91, 2.53, 0.76, 0.16, 0.02, 0, 0, 0, 0, 0],
+             [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.01, 0.09, 16.06, 16.23, 16.57, 17.08, 17.57, 17.91, 18.06, 18.11, 18.12, 18.12, 18.12, 18.12, 18.12, 18.12, 18.12, 18.1, 15.51, 14.28, 11.65, 7.85, 4.1, 1.58, 0.44, 0.08, 0.01, 0, 0, 0]),
+            ("Outer Glow, Softer", .outerGlow(g),
+             [0, 0, 0, 0, 0, 0, 0, 0.14, 1.1, 5.37, 17.79, 41.53, 21.2, 22.93, 23.84, 24.16, 24.23, 24.25, 24.25, 24.25, 24.25, 24.25, 24.25, 24.23, 24.16, 23.84, 22.93, 21.2, 41.53, 17.79, 5.37, 1.1, 0.14, 0, 0, 0, 0, 0, 0, 0],
+             [0, 0, 0, 0, 0, 0, 0, 0.14, 1.1, 5.37, 17.79, 41.54, 21.2, 22.93, 23.84, 24.16, 24.23, 24.25, 24.25, 24.25, 24.25, 24.25, 24.25, 24.23, 24.16, 23.84, 22.93, 21.2, 41.54, 17.79, 5.37, 1.1, 0.14, 0, 0, 0, 0, 0, 0, 0]),
+            ("Outer Bevel, Smooth", .bevel(b),
+             [0, 0, 0, 0, 0, 0.03, 0.31, 1.71, 5.97, 12.92, 18.13, 21.52, 24.28, 25.19, 25.22, 25.07, 24.97, 24.95, 24.94, 24.94, 24.94, 24.94, 24.93, 24.9, 24.73, 24.27, 23.21, 21.41, 12.76, 10.73, 5.68, 1.96, 0.47, 0.08, 0.01, 0, 0, 0, 0, 0],
+             [0, 0, 0, 0, 0, 0.04, 0.52, 3.01, 10.96, 25.42, 37.43, 38.77, 21.78, 21.76, 21.35, 21.03, 20.89, 20.84, 20.83, 20.83, 20.83, 20.83, 20.82, 20.77, 20.57, 20.01, 19.12, 18.52, 13.32, 12.55, 8.22, 3.19, 0.79, 0.13, 0.01, 0, 0, 0, 0, 0]),
+        ]
+        for (name, style, columns, rows) in cases {
+            var l = try square((0, 0, 255), size: 16, at: 20)
+            l.styles = [style]; l.fill = 0.5
+            var px = [Float](repeating: 0, count: 6400)
+            DocumentRenderer.context.render(renderer.render(PhotonDocument(canvas: DocCanvas(width: 40, height: 40), layers: [l]), scale: 1), toBitmap: &px,
+                                            rowBytes: 640, bounds: CGRect(x: 0, y: 0, width: 40, height: 40), format: .RGBAf, colorSpace: nil)
+            var c = [Float](repeating: 0, count: 40), r = c
+            for y in 0..<40 { for x in 0..<40 { let i = (y * 40 + x) * 4, v = px[i] + px[i + 1] + px[i + 2] + px[i + 3]; c[x] += v; r[y] += v } }
+            let off = zip(c + r, columns + rows).map { abs($0 - $1) }.max()!
+            #expect(off < 0.3, "\(name): \(off)")
+        }
     }
 }

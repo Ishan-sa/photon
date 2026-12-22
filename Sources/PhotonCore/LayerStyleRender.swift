@@ -469,13 +469,21 @@ extension DocumentRenderPass {
 
     // MARK: Building blocks
 
+    /// A shape's blur, in place on every macOS. On macOS 26 a small blur that meets its own unblurred
+    /// shape in one kernel (a shadow cut out by its layer, a Softer glow, a Smooth outer bevel) came out
+    /// a few pixels off while the shape ended at its region; over endless transparency it doesn't.
+    private func blur(_ m: CIImage, _ sigma: Double, roi: CGRect) -> CIImage {
+        m.cropped(to: roi).composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)))
+            .applyingGaussianBlur(sigma: sigma).cropped(to: roi)
+    }
+
     /// Photoshop's Spread/Choke + Size: a hard grow of size × spread, then a blur over the rest.
     private func spreadBlur(_ m: CIImage, size: Double, spread: Double, roi: CGRect) -> CIImage {
         let sp = min(max(spread, 0), 100) / 100
         var out = m.cropped(to: roi)
         if size * sp > 0.01 { out = morph(out, size * sp, max: true, roi: roi) }
         let sigma = size * (1 - sp) / 2
-        if sigma > 0.01 { out = out.applyingGaussianBlur(sigma: sigma).cropped(to: roi) }
+        if sigma > 0.01 { out = blur(out, sigma, roi: roi) }
         return out
     }
 
@@ -560,14 +568,14 @@ extension DocumentRenderPass {
         var g: CIImage
         switch b.technique {
         case .smooth:
-            g = A.applyingGaussianBlur(sigma: size / 2).cropped(to: roi)
+            g = blur(A, size / 2, roi: roi)
         case .chiselHard, .chiselSoft:
             let inner = ramp(A, length: size, outward: false, roi: roi)
             let outer = ramp(A, length: size, outward: true, roi: roi)
             // inner shrink average: 0 at the edge rising to 1 at `size` inside; outer grow
             // average: 1 at the edge falling to 0 at `size` outside. Their mean is g.
             g = FXKernels.apply("fxRemap", roi, [FXKernels.apply("fxAdd", roi, [inner, outer]), 0.5, 0.0, 0.0])
-            if b.technique == .chiselSoft { g = g.applyingGaussianBlur(sigma: max(size / 8, 0.5)).cropped(to: roi) }
+            if b.technique == .chiselSoft { g = blur(g, max(size / 8, 0.5), roi: roi) }
         }
         // height map 0…1 per style
         var h: CIImage
