@@ -248,6 +248,92 @@ struct SkyReplacementTests {
         for (x, y) in [(590, 400), (500, 460), (200, 700)] { #expect(abs(a.pixel(x, y).0 - b.pixel(x, y).0) < 0.006) }
     }
 
+    // MARK: Walls the colour of the sky
+
+    /// A pale house behind a tree, under a sky of just its colour: siding above, garden below.
+    static func paleHouse(sky: CGFloat, wall: CGFloat) -> CGImage {
+        let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.translateBy(x: 0, y: CGFloat(H)); ctx.scaleBy(x: 1, y: -1)
+        func g(_ v: CGFloat) -> CGColor { CGColor(srgbRed: v, green: v + 0.005, blue: v + 0.01, alpha: 1) }
+        ctx.setFillColor(g(sky)); ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+        ctx.setFillColor(CGColor(srgbRed: 0.32, green: 0.42, blue: 0.22, alpha: 1)); ctx.fill(CGRect(x: 0, y: 620, width: W, height: 180))
+        ctx.setFillColor(g(wall)); ctx.fill(CGRect(x: 500, y: 250, width: 700, height: 400))
+        // a corner board and siding you can hardly see, a grey eave, two windows
+        ctx.setFillColor(g(wall - 0.05)); ctx.fill(CGRect(x: 500, y: 250, width: 6, height: 400))
+        ctx.setStrokeColor(g(wall - 0.03)); ctx.setLineWidth(1)
+        for y in stride(from: 285, to: 650, by: 22) { ctx.move(to: CGPoint(x: 500, y: y)); ctx.addLine(to: CGPoint(x: 1200, y: y)) }
+        ctx.strokePath()
+        ctx.setFillColor(g(0.35)); ctx.fill(CGRect(x: 470, y: 232, width: 730, height: 22))
+        for x in [600, 960] { ctx.fill(CGRect(x: x, y: 340, width: 110, height: 90)) }
+        // the crown of a tree in front of the eave, sky and wall between its leaves
+        var seed: UInt64 = 3
+        func random() -> CGFloat { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return CGFloat(seed >> 40) / CGFloat(1 << 24) }
+        ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.32, blue: 0.12, alpha: 1))
+        for _ in 0..<900 { let a = random() * 6.283, r = random().squareRoot() * 150; ctx.fillEllipse(in: CGRect(x: 820 + cos(a) * r, y: 300 + sin(a) * r, width: 12 + random() * 10, height: 9 + random() * 8)) }
+        ctx.fill(CGRect(x: 818, y: 420, width: 16, height: 240))
+        return ctx.makeImage()!
+    }
+
+    /// The error nobody notices in time: a new sky on somebody's wall.
+    @Test(arguments: [(0.93, 0.922), (0.93, 0.915), (0.90, 0.925), (0.985, 0.985)]) func aPaleWallIsNotSky(_ sky: Double, _ wall: Double) throws {
+        let m = try #require(SkyMatte.find(in: CIImage(cgImage: Self.paleHouse(sky: sky, wall: wall))))
+        func share(_ r: CGRect) -> Double {
+            var s = 0.0, n = 0.0
+            for y in Int(r.minY)..<Int(r.maxY) { for x in Int(r.minX)..<Int(r.maxX) { s += Double(m.sky[y * Self.W + x]) / 255; n += 1 } }
+            return s / n
+        }
+        #expect(share(CGRect(x: 20, y: 20, width: 1160, height: 120)) > 0.99, "the open sky")
+        #expect(share(CGRect(x: 20, y: 200, width: 420, height: 400)) > 0.99, "beside the house")
+        #expect(share(CGRect(x: 510, y: 262, width: 85, height: 350)) < 0.005, "the wall clear of the tree")
+        #expect(share(CGRect(x: 720, y: 460, width: 90, height: 150)) < 0.005, "the wall under the tree")
+        #expect(share(CGRect(x: 1080, y: 262, width: 115, height: 350)) < 0.005, "the wall right of it")
+        #expect(m.leftOut >= 1)                                                      // and the dialog says there is something to look at
+    }
+
+    /// Sky that can't be told from a wall is left alone, and said.
+    @Test func whatIsLeftOutIsSaid() throws {
+        var m = SkyMatte(width: 1, height: 1, sky: [0], color: [1, 1, 1], bottom: 0, coverage: 0, edges: nil)
+        #expect(m.leftOutNote == nil)
+        m.leftOut = 1; #expect(m.leftOutNote == "1 area left out: paint it with the Sky Brush if it's sky.")
+        m.leftOut = 3; #expect(m.leftOutNote == "3 areas left out: paint them with the Sky Brush if they're sky.")
+        // a white bank beside a blue sky, cut off by a dark beam: cloud or wall
+        let img = TestImages.cgImage(900, 600) { x, y in
+            if y > 480 { return (70, 90, 50) }
+            if (440..<475).contains(x) { return (40, 36, 34) }
+            return x < 440 ? (UInt8(70 + y / 8), UInt8(130 + y / 10), 225) : (236, 238, 240)
+        }
+        let found = try #require(SkyMatte.find(in: CIImage(cgImage: img)))
+        #expect(found.sky[200 * 900 + 200] > 250 && found.sky[200 * 900 + 700] < 5)
+    }
+
+    /// A window with the blue sky in it, in a wall that goes up out of the picture: no sky over it to give it away.
+    @Test func aWindowWithTheSkyInItIsNotSky() throws {
+        let img = TestImages.cgImage(1200, 800) { x, y in
+            if y > 620 { return (70, 105, 50) }
+            if x < 640 { return (UInt8(70 + y / 8), UInt8(130 + y / 10), 225) }
+            if (640..<655).contains(x) { return (200, 198, 192) }                                                // the corner board
+            if (860..<1000).contains(x), (90..<230).contains(y) {                                                // the window
+                if x < 868 || x >= 992 || y < 98 || y >= 222 { return (60, 60, 62) }
+                return (UInt8(78 + y / 8), UInt8(134 + y / 10), 218)
+            }
+            return y % 24 < 2 ? (222, 220, 212) : (240, 238, 230)                                                // siding
+        }
+        let m = try #require(SkyMatte.find(in: CIImage(cgImage: img)))
+        #expect(m.sky[200 * 1200 + 300] > 250)
+        #expect(m.sky[160 * 1200 + 930] < 5, "the window")
+    }
+
+    /// A picture without any sky in it has none.
+    @Test func aLawnFromAboveHasNoSky() {
+        var seed: UInt64 = 5
+        let img = TestImages.cgImage(900, 600) { x, y in
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            let n = UInt8(seed >> 58)
+            return (x / 60 + y / 45) % 3 == 0 ? (180 + n, 178 + n, 174 + n) : (60 + n, 90 + n, 40 + n)
+        }
+        #expect(SkyMatte.find(in: CIImage(cgImage: img)) == nil)
+    }
+
     // MARK: The library
 
     @Test func presetsAreDrawnOnceAndAlikeEverywhere() throws {
@@ -261,6 +347,9 @@ struct SkyReplacementTests {
         }
         let blue = TestImages.srgb8(try #require(SkyPreset.named("Clear Blue")).image(width: 64, height: 40)).p
         #expect(blue[2] > blue[0] + 40)
+        // the ones that pass for photographs come first, and are what the dialog starts with
+        #expect(SkyPreset.all.prefix(3).map(\.name) == ["Clear Blue", "Wispy Blue", "Soft Overcast"])
+        #expect(SkySettings().sky == "preset:clear-blue")
         let u = folder.appendingPathComponent("small.heic")
         try #require(SkyPreset.named("fair-weather")).write(to: u, width: 300, height: 188)
         #expect(CIImage(contentsOf: u)?.extent.size == CGSize(width: 300, height: 188))

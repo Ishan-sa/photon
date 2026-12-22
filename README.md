@@ -198,7 +198,7 @@ How it chooses and what it sends:
 
 Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter, so it can be changed later), Replace Color, Match Color and Equalize.
 
-**Edit ▸ Sky Replacement…** in Compose finds the sky, also between branches and wires and through a room's windows, and puts in one of 13 skies drawn by Photon or your own: the gear in the sky picker adds a folder of photos. New Layers gives an editable group. A white wall close to the colour of a blown-out sky, seen through leaves, can be mistaken for it; the Sky Brush in the dialog takes it out again.
+**Edit ▸ Sky Replacement…** in Compose finds the sky, also between branches and wires and through a room's windows, and puts in one of 13 skies drawn by Photon or your own: the gear in the sky picker adds a folder of photos. New Layers gives an editable group. Clear Blue, Wispy Blue and Soft Overcast, the first three, pass for photographs; the clouds in the others look drawn next to a real house, so use a photo of your own for those. A large pale area that could be sky or a wall is left as it is, and the dialog says so (“1 area left out: paint it with the Sky Brush if it's sky”). In a burnt-out exposure, where a white house and the sky are both pure white, check the edges: part of a wall can still be taken for sky, and the Sky Brush takes it out again.
 
 Mask sources:
 - brush strokes
@@ -471,7 +471,7 @@ Put `-` in front of a spec to subtract it.
 | `photon_doc_retouch` / `photon_doc_dodge_burn` | `doc retouch <doc> spot-healing\|healing\|clone\|remove\|red-eye <points>`, `doc dodge-burn <doc> dodge\|burn\|sponge <points>` | The healing tools and Remove, Dodge, Burn and Sponge, on layers of their own |
 | `photon_doc_patch` / `photon_doc_content_aware_move` / `photon_doc_content_aware_scale` / `photon_doc_content_aware_fill` | `doc patch`, `doc content-aware-move <doc> --selection s --by dx,dy`, `doc content-aware-scale <doc> <layer> --width-percent 70`, `doc content-aware-fill` | Patch, Content-Aware Move and Extend, Scale and Fill |
 | `photon_doc_crop` / `photon_doc_merge` / `photon_doc_auto` | `doc crop <doc> --rect x,y,w,h [--angle n]`, `doc merge <doc> down\|visible\|stamp\|flatten`, `doc auto <doc> tone\|contrast\|color` | Crop, Trim, Reveal All; the merges; Auto Tone, Contrast and Color |
-| `photon_doc_style` / `photon_doc_filter` / `photon_doc_liquify` / `photon_doc_lens_profiles` | `doc style`, `doc filter`, `doc liquify`, `doc lens-profiles` | Layer styles, smart filters, Liquify, lens profiles |
+| `photon_doc_style` / `photon_doc_filter` / `photon_doc_liquify` / `photon_doc_lens_profiles` | `doc style`, `doc filter`, `doc liquify`, `doc lens-profiles` | Layer styles, smart filters, Liquify, lens profiles. Box Blur, Motion Blur and Mosaic saved by earlier versions keep the look they had; `set <n> exact=on` gives them today's exact measure |
 | `photon_doc_warp` / `photon_doc_puppet_warp` | `doc warp`, `doc puppet-warp` | Warp, Warp Text, Split Warp, Puppet Warp |
 | `photon_doc_type` | `doc type <doc> <layer> style\|to-paragraph\|to-point\|work-path\|to-shape` | Style part of a text, and the Type menu's conversions |
 | `photon_doc_pixel_brush` / `photon_doc_move_pixels` / `photon_doc_fade` | `doc pixel-brush`, `doc move-pixels`, `doc fade` | Blur, Sharpen, Smudge and Mixer Brush; moving selected pixels; Edit ▸ Fade |

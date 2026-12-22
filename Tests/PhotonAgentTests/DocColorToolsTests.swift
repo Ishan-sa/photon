@@ -128,6 +128,7 @@ import Testing
 
         let r = try await cli(["doc", "sky-replace", url.path, sky.path, "--mask-out", mask.path, "--foreground-lighting", "0", "--edge-lighting", "0", "--color", "0"])
         #expect((r["skyShare"]?.number ?? 0) > 0.5 && FileManager.default.fileExists(atPath: mask.path))
+        #expect(r["leftOut"] == nil)                                                    // nothing doubtful in this one
         let d = try read(url)
         #expect(d.layers.count == 2 && d.layers.last?.name == "Sky Replacement Group")
         let top = try pixel(url, 20, 20), ground = try pixel(url, 20, 180)

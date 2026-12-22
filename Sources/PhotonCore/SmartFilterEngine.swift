@@ -268,12 +268,14 @@ public enum SmartFilterEngine {
 
         case .boxBlur:
             let r = px("radius")
-            guard r >= 0.5 else { return img }
-            return clamped.applyingFilter("CIBoxBlur", parameters: [kCIInputRadiusKey: r])
+            guard r >= 0.5 || !f.hasOldLook else { return img }
+            if f.hasOldLook { return clamped.applyingFilter("CIBoxBlur", parameters: [kCIInputRadiusKey: r]) }
+            return ExactBlurs.box(clamped, radius: CGFloat(f.value("radius")), scale: s, extent: ext)
 
         case .motionBlur:
             let d = px("distance")
             guard d >= 1 else { return img }
+            guard f.hasOldLook else { return ExactBlurs.motion(clamped, distance: d, angle: CGFloat(f.value("angle") * .pi / 180), extent: ext) }
             return clamped.applyingFilter("CIMotionBlur", parameters: [kCIInputRadiusKey: d / 2,
                                                                      kCIInputAngleKey: f.value("angle") * .pi / 180])
 
@@ -418,7 +420,8 @@ public enum SmartFilterEngine {
             let cell = px("cell")
             guard cell >= 1.5 else { return img }
             let b = ctx.bounds
-            // Photoshop averages each cell: a box blur the size of a cell, then one sample per cell
+            // each cell is its pixels' mean
+            guard f.hasOldLook else { return ExactBlurs.mosaic(img, cell: cell, corner: CGPoint(x: b.minX, y: b.maxY), extent: ext) }
             let avg = clamped.applyingFilter("CIBoxBlur", parameters: [kCIInputRadiusKey: cell / 2])
             return avg.applyingFilter("CIPixellate", parameters: [kCIInputCenterKey: CIVector(x: b.minX, y: b.maxY),
                                                                   kCIInputScaleKey: cell])

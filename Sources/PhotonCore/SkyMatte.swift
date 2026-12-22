@@ -34,6 +34,13 @@ public struct SkyMatte: Sendable {
     public var bottom: Double
     /// The share of the picture that is sky.
     public var coverage: Double
+    /// Large areas the colour of the sky that weren't taken for it, because they may be a wall.
+    public var leftOut = 0
+
+    /// What to tell the person about them; nil when there are none.
+    public var leftOutNote: String? {
+        leftOut == 0 ? nil : leftOut == 1 ? "1 area left out: paint it with the Sky Brush if it's sky." : "\(leftOut) areas left out: paint them with the Sky Brush if they're sky."
+    }
 
     /// The foreground colours along the edge: RGBA half floats, extended sRGB numbers,
     /// premultiplied (clear away from the edge); nil unless asked for.
@@ -58,8 +65,10 @@ public struct SkyMatte: Sendable {
         }
         let field = Fields(picture, guess.sky, open: guess.open, room: guess.room, blue: guess.blue)
         progress?(0.4)
+        guard field.guess.v.contains(where: { $0 > 0.5 }) else { return nil }
         var out = SkyMatte(width: W, height: H, sky: [UInt8](repeating: 0, count: W * H), color: field.mean, bottom: field.bottom, coverage: 0,
                            edges: wantsEdges ? [Float16](repeating: 0, count: W * H * 4) : nil)
+        out.leftOut = field.leftOut
         solve(img, field, into: &out, progress: progress)
         return out
     }
@@ -72,10 +81,10 @@ public struct SkyMatte: Sendable {
         let (w, h) = MaskRGB.size(for: picture.extent, edge: AIMasks.skyEdge)
         guard w >= 8, h >= 8, let img = MaskRGB(picture, w: w, h: h) else { return nil }
         let s = AIMasks.skyClassification(img.cg)
-        var room = s.indoor >= 0.3 || (s.furniture >= 0.55 && s.outdoor < 0.7)
+        var room = s.indoor >= 0.3 || (s.furniture >= 0.55 && s.outdoor < 0.7) || (s.outdoor < 0.12 && s.sky < 0.12 && s.window > 0.3)
         var open: MaskPlane?
         let sky = room ? nil : AIMasks.skyMask(picture, key: "", gate: false) { open = $0 }
-        if !room, let sky, s.blue >= 0.25, s.window >= 0.4, s.outdoor < 0.75 {
+        if !room, let sky, (s.blue >= 0.25 && s.window >= 0.4 && s.outdoor < 0.75) || (s.window >= 0.6 && s.furniture >= 0.4 && s.outdoor < 0.5) {
             // Vision sees blue sky and a window, and what was found isn't blue: a ceiling, in a room
             // it didn't recognise as one
             var c = SIMD3<Float>(), n: Float = 0
@@ -84,7 +93,7 @@ public struct SkyMatte: Sendable {
             room = c.z - c.x < 0.06 && n > Float(w * h) * 0.05
         }
         guard room else { return sky.map { ($0, open, false, s.blue >= 0.4) } }
-        return windows(img).map { ($0, nil, true, false) }
+        return (windows(img) ?? MaskPlane(w: w, h: h), nil, true, false)
     }
 
     /// The sky through a room's windows: the brightest plain areas, or blue ones, that are cut off
@@ -132,9 +141,11 @@ public struct SkyMatte: Sendable {
             let size = comps.size[c], m = Float(size)
             // bright blue with a frame somewhere: a pane, though its clouds and haze have soft edges
             if tint[c] > m * 0.08, light[c] > m * 0.74, hard[c] > rim[c] * 0.15, size > n / 2500 { sky[c] = true; box.append((x0[c], top[c], x1[c], min(h - 1, 2 * below[c] - top[c]))); continue }
-            // else plain white: a pane's worth, framed all round by straight edges (a lamp in the ceiling is round)
+            // else plain white: a pane's worth, framed all round by straight edges (a lamp in the ceiling
+            // is round, or small and high up)
+            if size < n / 250, below[c] < h * 3 / 10 { continue }
             let line = ways[c].sorted(by: >).prefix(4).reduce(0, +) / max(ways[c].reduce(0, +), 1)
-            if size > n / 1200, hard[c] > rim[c] * 0.55, line > 0.7 { sky[c] = true }
+            if size > n / 1200, size < n / 8, hard[c] > rim[c] * 0.55, line > 0.7 { sky[c] = true }
         }
         for i in 0..<n where comps.label[i] >= 0 && sky[Int(comps.label[i])] { out.v[i] = 1; found += 1; queue.append(Int32(i)) }
         // the clouds in a blue pane, and the paler sky lower down in it
@@ -168,6 +179,8 @@ public struct SkyMatte: Sendable {
         /// How far a pixel may be from the sky's local colour and still be plain sky: a blown-out
         /// overcast has next to no leeway (so a white window frame isn't sky), clouds have more.
         var alike: Float = 0.05
+        /// Large areas that could be sky and weren't taken for it.
+        var leftOut = 0
         /// How much a clear sky pixel's brightness wavers (grain).
         var grain: Float = 0.004
 
@@ -192,12 +205,13 @@ public struct SkyMatte: Sendable {
                     fit.v[i] += (o.v[i] - fit.v[i]) * (1 - aiSmooth(0.35, 0.5, built.line.v[i])) * aiSmooth(0.01, 0.03, built.amount.v[i])
                 }
             }
-            let judged = room ? (sky: fit, doubt: MaskPlane(w: w, h: h), allow: Plane(w: w, h: h, fill: 1), alike: Float(0.05), leafy: Plane(w: w, h: h), base: nil) : Self.settle(fit, col, built, claimed: claimed, reach: reach, blue: blue)
+            let judged = Self.settle(fit, col, built, claimed: claimed, reach: reach, blue: blue, room: room)
             fit = judged.sky
             guess = plane(fit)
             allow = judged.allow
             alike = judged.alike
             leafy = judged.leafy
+            leftOut = judged.leftOut
             // the edge, and everything the first guess was unsure of, a few pixels wide
             var edge = judged.doubt
             for i in 0..<(w * h) where fit.v[i] > 0.03 && fit.v[i] < 0.97 { edge.v[i] = 1 }
@@ -251,230 +265,6 @@ public struct SkyMatte: Sendable {
                 out = RefineEdge.estimateColors(filled, known: known, reach: reach).0
             }
             return out!
-        }
-
-        /// Select Sky fills holes and joins separate patches that look about right, which on a house
-        /// takes in pale siding, wet paving or a window. Here the sky is what can be reached from
-        /// the top of it without crossing an edge (clouds have soft ones), and any other patch has
-        /// to be the colour the sky is there; one that isn't is dropped. `doubt`: single pixels to
-        /// look at again at full size.
-        static func settle(_ fit: MaskPlane, _ col: Planes, _ built: (line: Plane, amount: Plane), claimed: [Bool], reach: Int, blue: Bool) -> (sky: MaskPlane, doubt: MaskPlane, allow: Plane, alike: Float, leafy: Plane, base: Planes?) {
-            let w = fit.w, h = fit.h, n = w * h
-            let soft = Planes(r: col.r.boxed(1), g: col.g.boxed(1), b: col.b.boxed(1))
-            let cand = fit.v.map { $0 > 0.5 }
-            let comps = MaskPlane.components(cand, w, h)
-            guard !comps.size.isEmpty else { return (fit, MaskPlane(w: w, h: h), Plane(w: w, h: h, fill: 1), 0.05, Plane(w: w, h: h), nil) }
-            // the patch to start from: the biggest, preferring ones that reach the top and, when
-            // Vision says the sky is blue, blue ones (a balcony's ceiling reaches the top too)
-            var tint = [Float](repeating: 0, count: comps.size.count)
-            for i in 0..<n where comps.label[i] >= 0 { tint[Int(comps.label[i])] += col.b.v[i] - col.r.v[i] }
-            func worth(_ c: Int) -> Float { Float(comps.size[c]) * (comps.touchesTop[c] ? 3 : 1) * (blue && tint[c] / Float(comps.size[c]) > 0.08 ? 5 : 1) }
-            let main = Int32(comps.size.indices.max { worth($0) < worth($1) }!)
-            var reached = [Bool](repeating: false, count: n), queue: [Int32] = []
-            for x in 0..<w where comps.label[x] == main { reached[x] = true; queue.append(Int32(x)) }
-            if queue.isEmpty {
-                // from its middle: the pixel furthest in along its rows
-                var best = -1, run = 0, at = 0
-                for i in 0..<n { if comps.label[i] == main { run += 1; if run > best { best = run; at = i - run / 2 } } else { run = 0 }; if i % w == w - 1 { run = 0 } }
-                reached[at] = true; queue.append(Int32(at))
-            }
-            var head = 0
-            while head < queue.count {
-                let i = Int(queue[head]); head += 1
-                let x = i % w, a = soft.rgb(i)
-                for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && cand[j] && !reached[j] {
-                    let d = a - soft.rgb(j)
-                    if max(abs(d.x), abs(d.y), abs(d.z)) < 0.03 { reached[j] = true; queue.append(Int32(j)) }
-                }
-            }
-            var known = Plane(w: w, h: h)
-            for i in 0..<n where reached[i] && fit.v[i] > 0.95 { known.v[i] = 1 }
-            guard known.v.reduce(0, +) > 50 else { return (fit, MaskPlane(w: w, h: h), Plane(w: w, h: h, fill: 1), 0.05, Plane(w: w, h: h), nil) }
-            var B = Self.spread(col, known, reach: Double(reach) * 12)
-            let L = col.luma
-            // sky cut off from that by a pole, a tower or a tree still runs out of the picture: plain
-            // patches along the top or the upper sides, about the same colour, count too
-            do {
-                let more = MaskPlane.components(cand.indices.map { cand[$0] && !reached[$0] }, w, h), k = more.size.count
-                var side = [Bool](repeating: false, count: k), off = [Float](repeating: 0, count: k), rough = off, inner = off
-                for y in 0..<(h - 1) { for x in 0..<w {
-                    let i = y * w + x
-                    guard more.label[i] >= 0 else { continue }
-                    let c = Int(more.label[i])
-                    if (x < 3 || x > w - 4 || y < 3) && y < h / 2 { side[c] = true }
-                    off[c] += SkyMatte.distance(col.rgb(i), B.rgb(i))
-                    guard x > 0, y > 0, x < w - 1, fit.v[i - 1] > 0.9, fit.v[i + 1] > 0.9, fit.v[i - w] > 0.9, fit.v[i + w] > 0.9 else { continue }
-                    rough[c] += abs(4 * L.v[i] - L.v[i - 1] - L.v[i + 1] - L.v[i - w] - L.v[i + w]); inner[c] += 1
-                } }
-                var added = false
-                for i in 0..<n where more.label[i] >= 0 {
-                    let c = Int(more.label[i]), m = Float(more.size[c])
-                    guard side[c], m > Float(n) / 5000, off[c] / m < 0.1, inner[c] > m * 0.2, rough[c] / inner[c] < 0.035 else { continue }
-                    reached[i] = true; added = true
-                    if fit.v[i] > 0.95 { known.v[i] = 1 }
-                }
-                if added { B = Self.spread(col, known, reach: Double(reach) * 12) }
-            }
-            // how much the open sky strays from its own smooth average: what still counts as its colour
-            var stray: [Float] = []
-            for i in stride(from: 0, to: n, by: 13) where known.v[i] > 0 { stray.append(SkyMatte.distance(col.rgb(i), B.rgb(i))) }
-            stray.sort()
-            let alike = min(max(0.016 + 3 * (stray.isEmpty ? 0 : stray[stray.count / 2]), 0.022), 0.05)
-            // Every other patch of the sky's colour. Between branches there are many, and they are
-            // sky; on a building (a window, a frame, white siding) they aren't. What tells the two
-            // apart is what's round them: a building's edges run in a couple of directions, and a
-            // tree's in every one.
-            let edge = Float(max(w, h))
-            let near = known.maxFilter(Int(edge * 0.045)), far = known.maxFilter(Int(edge * 0.14)), wide = known.maxFilter(Int(edge * 0.35))
-            var out = fit, doubt = MaskPlane(w: w, h: h)
-            var on = [Bool](repeating: false, count: n)
-            for i in 0..<n where !reached[i] && (wide.v[i] > 0 || cand[i]) {
-                if cand[i] { out.v[i] = 0 }
-                on[i] = SkyMatte.away(col.rgb(i), B.rgb(i)) < alike * 1.3
-            }
-            let c = MaskPlane.components(on, w, h), nc = c.size.count
-            var straight = [Float](repeating: 0, count: nc), busy = straight, light = straight, rim = straight
-            var close = [Bool](repeating: false, count: nc), inReach = close
-            let r = max(3, Int(edge * 0.003))
-            for y in 1..<(h - 1) { for x in 1..<(w - 1) {
-                let i = y * w + x
-                guard c.label[i] >= 0 else { continue }
-                let k = Int(c.label[i])
-                straight[k] += built.line.v[i]; busy[k] += built.amount.v[i]
-                if near.v[i] > 0 { close[k] = true }
-                if far.v[i] > 0 { inReach[k] = true }
-                for (dx, dy) in [(2 * r, 0), (-2 * r, 0), (0, 2 * r), (0, -2 * r)] {
-                    let xx = x + dx, yy = y + dy
-                    guard xx >= 0, yy >= 0, xx < w, yy < h, c.label[yy * w + xx] != c.label[i], !reached[yy * w + xx] else { continue }
-                    light[k] += L.v[yy * w + xx] / max(L.v[i], 0.05); rim[k] += 1
-                }
-            } }
-            // the same along each patch's rim (the middle of a wide one is plain)
-            var rimLine = [Float](repeating: 0, count: nc), rimCount = rimLine
-            for y in 1..<(h - 1) { for x in 1..<(w - 1) {
-                let i = y * w + x
-                guard c.label[i] >= 0, c.label[i - 1] != c.label[i] || c.label[i + 1] != c.label[i] || c.label[i - w] != c.label[i] || c.label[i + w] != c.label[i] else { continue }
-                rimLine[Int(c.label[i])] += built.line.v[i]; rimCount[Int(c.label[i])] += 1
-            } }
-            var take = [Bool](repeating: false, count: nc)
-            for k in 0..<nc where c.size[k] >= 3 {
-                let m = Float(c.size[k]), line = straight[k] / m, dense = busy[k] / m, around = light[k] / max(rim[k], 1)
-                // (a strip of white wall seen beside a tree is wide, with its own straight edges)
-                let branches = line < 0.40 && dense > 0.02 && c.size[k] < n / 30 && (c.size[k] < n / 12000 || rimLine[k] < rimCount[k] * 0.3)
-                take[k] = branches && (close[k] || (inReach[k] && around < 0.6))
-            }
-            // in a tree a gap may have known sky on one side only; elsewhere a bit more of the way round
-            let share = (0..<nc).map { rimLine[$0] < rimCount[$0] * 0.3 ? 7 : rimLine[$0] < rimCount[$0] * 0.4 ? 20 : 25 }
-            var likely = [Bool](repeating: false, count: nc)                 // Select Sky thought so too
-            do {
-                var yes = [Int](repeating: 0, count: nc)
-                for i in 0..<n where cand[i] && c.label[i] >= 0 { yes[Int(c.label[i])] += 1 }
-                for k in 0..<nc { likely[k] = yes[k] * 2 > c.size[k] }
-            }
-            // What Select Subject took is only given back in a tree, and there only where known sky is
-            // just across a branch: a blown-out porch, or a white wall behind a shrub, is that bright too.
-            var theirs = [Bool](repeating: false, count: nc)
-            do {
-                var yes = [Int](repeating: 0, count: nc)
-                for i in 0..<n where claimed[i] && c.label[i] >= 0 { yes[Int(c.label[i])] += 1 }
-                for k in 0..<nc where yes[k] * 3 > c.size[k] { take[k] = false; theirs[k] = rimLine[k] >= rimCount[k] * 0.25 }
-                // and nothing that starts below the open sky's lowest row is sky
-                var first = [Int](repeating: h, count: nc), rows = [Int](repeating: 0, count: h), all = 0
-                for i in 0..<n {
-                    if reached[i] { rows[i / w] += 1; all += 1 }
-                    guard c.label[i] >= 0 else { continue }
-                    let k = Int(c.label[i])
-                    first[k] = min(first[k], i / w)
-                }
-                var low = 0, sum = 0
-                while low < h - 1, sum < all * 998 / 1000 { sum += rows[low]; low += 1 }
-                for k in 0..<nc where first[k] > low { take[k] = false; theirs[k] = true }
-            }
-            let gaps = Self.across(c.label, c.size, L, known: reached, likely: likely, line: built.line, reach: max(4, Int(edge * 0.008)), share: share.indices.map { theirs[$0] ? 101 : share[$0] }, take: &take)
-            for i in 0..<n where c.label[i] >= 0 && take[Int(c.label[i])] { out.v[i] = 1 }
-            // such a gap may get brighter towards the sun than the sky it was compared with
-            queue = []; head = 0
-            for i in 0..<n where reached[i] || (c.label[i] >= 0 && gaps[Int(c.label[i])]) { queue.append(Int32(i)) }
-            while head < queue.count {
-                let i = Int(queue[head]); head += 1
-                let x = i % w, a = soft.rgb(i)
-                for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && out.v[j] < 0.5 && c.label[j] < 0 && !claimed[j] {
-                    let d = a - soft.rgb(j)
-                    if reached[i], (col.rgb(j) - B.rgb(j)).sum() < 0 { continue }          // from the open sky, only a glow in it
-                    if max(abs(d.x), abs(d.y), abs(d.z)) < 0.012, SkyMatte.distance(col.rgb(j), B.rgb(j)) < 0.12 { out.v[j] = 1; queue.append(Int32(j)) }
-                }
-            }
-            // the soft fringe of a patch that was dropped goes with it
-            var kept = Plane(w: w, h: h)
-            for i in 0..<n where out.v[i] > 0.5 { kept.v[i] = 1 }
-            // what lies between accepted gaps is worth another look at full size
-            let round = kept.maxFilter(reach * 2)
-            for i in 0..<n where cand[i] && !reached[i] && out.v[i] < 0.5 && round.v[i] > 0 && built.line.v[i] < 0.40
-                && (c.label[i] < 0 || c.size[Int(c.label[i])] < 40) { doubt.v[i] = 1 }
-            let beside = kept.maxFilter(reach), tight = kept.maxFilter(2).boxed(1)
-            var allow = Plane(w: w, h: h, fill: 1), refused = Plane(w: w, h: h)
-            for i in 0..<n {
-                if beside.v[i] == 0 { out.v[i] = 0 }
-                // on a building, only right beside the sky can anything be part sky
-                let k = aiSmooth(0.38, 0.48, built.line.v[i])
-                allow.v[i] = 1 - k * (1 - tight.v[i])
-                // nor can a patch of the sky's colour that was looked at and refused
-                if c.label[i] >= 0, out.v[i] < 0.5 {
-                    let p = Int(c.label[i])
-                    if !take[p], c.size[p] >= (straight[p] / Float(c.size[p]) < 0.4 ? 40 : 8) { refused.v[i] = 1 }
-                }
-            }
-            refused = refused.maxFilter(2).boxed(1)
-            for i in 0..<n { allow.v[i] = min(allow.v[i], max(1 - refused.v[i], tight.v[i])) }
-            var leafy = built.line
-            for i in 0..<n { leafy.v[i] = (1 - aiSmooth(0.25, 0.4, built.line.v[i])) * aiSmooth(0.01, 0.03, built.amount.v[i]) }
-            return (out, doubt, allow, alike, leafy, B)
-        }
-
-        /// Accepts patches that are only cut off by something thin and darker (a wire, a pole, a
-        /// bough): from most of their rim, known sky lies just across it. Goes on from patch to
-        /// patch into a tree. `share`: how much of the rim, in percent;
-        /// a little is enough across a mere line. A window's frame or a roof's edge has the wall on one side of it.
-        static func across(_ label: [Int32], _ size: [Int], _ L: Plane, known: [Bool], likely: [Bool], line built: Plane, reach r: Int, share: [Int], take: inout [Bool]) -> [Bool] {
-            let w = L.w, h = L.h
-            var mine = [Bool](repeating: false, count: size.count)
-            let line = max(3, r * 3 / 8 + 1)                                  // a wire's or a twig's width
-            let ways = [(1, 0), (-1, 0), (0, -1), (-1, -1), (1, -1), (0, 1), (1, 1), (-1, 1)]
-            var sky = known, rims = [[Int32]](repeating: [], count: size.count)
-            for i in 0..<(w * h) where label[i] >= 0 {
-                let k = Int(label[i]), x = i % w, y = i / w
-                if take[k] { sky[i] = true; continue }
-                guard size[k] >= 3, x > 0, y > 0, x < w - 1, y < h - 1 else { continue }
-                if label[i - 1] != label[i] || label[i + 1] != label[i] || label[i - w] != label[i] || label[i + w] != label[i] { rims[k].append(Int32(i)) }
-            }
-            for _ in 0..<12 {
-                var found: [Int] = []
-                for k in size.indices where !take[k] && !rims[k].isEmpty && share[k] <= 100 {
-                    var over = 0, all = 0, thin = 0
-                    let roomy = size[k] > w * h / 8000                                  // open sky under a crown, not a spot on a wall
-                    for p in rims[k] {
-                        let i = Int(p), x = i % w, y = i / w, far = share[k] <= 20 || (roomy && built.v[i] < 0.4) ? r * 2 : r     // a trunk is wider than a wire
-                        // (what lies under a wide one is the ground, sky or not)
-                        for (dx, dy) in roomy ? ways.prefix(5) : ways[...] where label[(y + dy) * w + x + dx] != label[i] {
-                            var low = L.v[i], hit = false, back = false, wide = 0
-                            for d in 1...far {
-                                let xx = x + dx * d, yy = y + dy * d
-                                guard xx >= 0, yy >= 0, xx < w, yy < h else { back = true; break }      // the picture's edge says nothing
-                                let j = yy * w + xx
-                                if label[j] == label[i] { back = true; break }
-                                if sky[j] { hit = low < L.v[i] - 0.06; wide = d; break }
-                                low = min(low, L.v[j])
-                            }
-                            if !back { all += 1; if hit { over += 1; if wide <= line { thin += 1 } } }
-                        }
-                    }
-                    if over * 100 > all * share[k] || (likely[k] && thin * 100 > all * 12) { found.append(k) }
-                }
-                guard !found.isEmpty else { break }
-                for k in found { take[k] = true; mine[k] = true }
-                for i in 0..<(w * h) where label[i] >= 0 && take[Int(label[i])] { sky[i] = true }
-            }
-            return mine
         }
 
         /// Round each pixel: how far its edges keep to a few directions (0: every way alike, as in

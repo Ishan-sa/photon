@@ -79,7 +79,7 @@ enum DocColorTools {
         Tool(name: "photon_doc_sky_replace", command: "doc sky-replace",
              summary: "Edit ▸ Sky Replacement: finds the sky (roof lines, branches, wires and window panes included) and puts another one in. Output new-layers adds an editable Sky Replacement Group above the layer (Sky with its mask, Sky Brightness / Temperature, Foreground Lighting, Edge Lighting, Foreground Color, and the edge colours with the old sky taken out); duplicate-layer one pixel layer. Look at the result with doc render.",
              properties: [
-                "doc": DocTools.doc, "sky": prop("string", "A sky's name or id from skies (e.g. “Fair Weather”), or an image file (used without adding it to the library)."),
+                "doc": DocTools.doc, "sky": prop("string", "A sky's name or id from skies (e.g. “Clear Blue”), or an image file (used without adding it to the library)."),
                 "layer": prop("string", "Work on what is visible up to this layer (default: the top one)."),
                 "shift_edge": prop("number", "−100…100 (default 0): + moves the sky into the foreground."), "fade_edge": prop("number", "0…100 (default 0)."),
                 "brightness": prop("number", "The sky's, −100…100."), "temperature": prop("number", "The sky's, −100…100."),
@@ -355,8 +355,10 @@ enum DocColorTools {
             try rethrow { try DocumentPackage.writePNG(cg, to: Operations.path(m)) }
         }
         try DocOperations.save(d)
-        return try DocOperations.result(d, ["added": .string(id.uuidString), "sky": .string(file?.lastPathComponent ?? s.sky),
-                                            "skyShare": .number((scene.found.coverage * 1000).rounded() / 1000)], layer: id)
+        var o: [String: JSON] = ["added": .string(id.uuidString), "sky": .string(file?.lastPathComponent ?? s.sky),
+                                 "skyShare": .number((scene.found.coverage * 1000).rounded() / 1000)]
+        if let n = scene.found.leftOutNote { o["leftOut"] = .string(n.replacingOccurrences(of: "the Sky Brush", with: "brush add:…")) }
+        return try DocOperations.result(d, o, layer: id)
     }
 
     /// "add:x1,y1,x2,y2@80" / "remove:…@80".

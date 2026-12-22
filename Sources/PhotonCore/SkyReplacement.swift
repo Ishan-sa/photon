@@ -44,7 +44,7 @@ public struct SkyStroke: Codable, Equatable, Hashable, Sendable {
 /// The Sky Replacement dialog.
 public struct SkySettings: Codable, Equatable, Hashable, Sendable {
     /// `SkyItem.id`.
-    public var sky = "preset:fair-weather"
+    public var sky = "preset:clear-blue"
     /// −100…100: the edge moves into the foreground (+) or back into the sky (−).
     public var shiftEdge: Double = 0
     /// 0…100: how soft it is.

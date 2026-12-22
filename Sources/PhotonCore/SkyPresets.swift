@@ -43,11 +43,15 @@ public struct SkyPreset: Identifiable, Equatable, Sendable {
 
     public static let size = CGSize(width: 6000, height: 3750)
 
+    /// The first three are the ones that pass for photographs; the drawn cumulus further on look drawn
+    /// next to a real house at full size.
     public static let all: [SkyPreset] = [
         SkyPreset(id: "clear-blue", name: "Clear Blue", folder: .blue, zenith: [0.075, 0.21, 0.56], horizon: [0.46, 0.64, 0.86], glow: [0.5, 0.45, 0.35],
                   veil: 0.12, seed: 3),
         SkyPreset(id: "wispy-blue", name: "Wispy Blue", folder: .blue, zenith: [0.065, 0.2, 0.55], horizon: [0.45, 0.62, 0.84], glow: [0.5, 0.45, 0.35],
-                  veil: 0.75, streak: 4.5, seed: 11),
+                  veil: 0.6, streak: 3.2, seed: 11),
+        SkyPreset(id: "bright-overcast", name: "Soft Overcast", folder: .blue, zenith: [0.33, 0.43, 0.58], horizon: [0.7, 0.74, 0.79], glow: [0.4, 0.38, 0.34],
+                  sunHeight: 45, cover: 0.78, size: 1.5, density: 0.55, tall: 0.7, shade: [0.58, 0.62, 0.68], veil: 0.4, seed: 71),
         SkyPreset(id: "fair-weather", name: "Fair Weather", folder: .blue, zenith: [0.07, 0.205, 0.55], horizon: [0.47, 0.64, 0.85], glow: [0.5, 0.45, 0.35],
                   cover: 0.42, size: 0.55, tall: 0.9, veil: 0.18, seed: 5),
         SkyPreset(id: "scattered-clouds", name: "Scattered Clouds", folder: .blue, zenith: [0.062, 0.19, 0.53], horizon: [0.46, 0.63, 0.84], glow: [0.5, 0.45, 0.35],
@@ -60,8 +64,6 @@ public struct SkyPreset: Identifiable, Equatable, Sendable {
                   sunHeight: 38, sunSide: 65, cover: 0.55, size: 1.9, density: 1.4, tall: 2.1, veil: 0.05, seed: 41),
         SkyPreset(id: "breaking-storm", name: "Breaking Storm", folder: .spectacular, zenith: [0.1, 0.19, 0.38], horizon: [0.5, 0.56, 0.62], glow: [0.8, 0.65, 0.4],
                   sunHeight: 26, sunSide: -48, sunColor: [1, 0.88, 0.7], cover: 0.69, size: 1.7, density: 1.7, tall: 1.6, shade: [0.24, 0.28, 0.35], seed: 57),
-        SkyPreset(id: "bright-overcast", name: "Bright Overcast", folder: .spectacular, zenith: [0.33, 0.43, 0.58], horizon: [0.7, 0.74, 0.79], glow: [0.4, 0.38, 0.34],
-                  sunHeight: 45, cover: 0.78, size: 1.5, density: 0.55, tall: 0.7, shade: [0.58, 0.62, 0.68], veil: 0.4, seed: 71),
         SkyPreset(id: "golden-hour", name: "Golden Hour", folder: .sunsets, zenith: [0.11, 0.2, 0.42], horizon: [0.95, 0.56, 0.26], glow: [1.5, 0.75, 0.25],
                   falloff: 3.4, sunHeight: 5, sunSide: 30, sunColor: [1.25, 0.72, 0.36], cover: 0.4, size: 1.2, density: 0.9, tall: 0.7,
                   shade: [0.3, 0.27, 0.33], veil: 0.75, streak: 4, seed: 83),
@@ -82,7 +84,7 @@ public struct SkyPreset: Identifiable, Equatable, Sendable {
     }
 
     /// Bumped when a preset would draw differently, so cached files aren't mistaken for it.
-    static let version = 1
+    static let version = 2
 
     // MARK: Drawing
 
@@ -126,15 +128,22 @@ public struct SkyPreset: Identifiable, Equatable, Sendable {
         float h = (p.y - BASE) / (top - BASE);
         if (h <= 0.0 || h >= 1.0) { return 0.0; }
         float3 q = float3(p.x, p.y * 1.25, p.z) / a.y + seed * 13.7;
-        float where_ = fbm(q * 0.33, 3);                                  // where clouds are at all
+        // where clouds are at all: gatherings, and heaps of different sizes in them
+        float where_ = fbm(q * 0.27, 3) * 0.72 + fbm(q * 0.8 + 50.0, 2) * 0.28;
         float body = fbm(q * 0.95 + 5.0, 3) * 0.55 + billow(q * 1.7, detail) * 0.45;
         float n = where_ * 0.62 + body * 0.38;
         // wisps and curls eat into the edges (only the eye's own rays need them)
-        if (detail > 4) { n -= (1.0 - billow(q * 6.5 + 2.0, 4)) * 0.07 * (0.5 + h); }
+        if (detail > 4) {
+            float3 e = q * 5.2 + (float3(noise3(q * 3.0), noise3(q * 3.0 + 19.0), noise3(q * 3.0 + 41.0)) - 0.5) * 1.6;
+            n -= (1.0 - billow(e + 2.0, 5)) * 0.085 * (0.55 + 0.6 * h) + (fbm(e * 2.6, 4) - 0.5) * 0.045;
+        }
         // flat bases, rounded tops
         float shape = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.25, 1.0, h) * 0.34);
         float need = 0.76 - a.x * 0.42;
-        return clamp((n * shape - need) * (detail > 4 ? 19.0 : 13.0), 0.0, 1.0) * a.z;
+        // some rims are crisp (a growing top), others fray out softly
+        float crisp = mix(4.5, 17.0, smoothstep(0.36, 0.62, noise3(q * 0.7 + 77.0)) * smoothstep(0.05, 0.6, h));
+        float k = clamp((n * shape - need) * (detail > 4 ? crisp : min(crisp, 12.0)), 0.0, 1.0);
+        return k * k * (3.0 - 2.0 * k) * a.z;
     }
 
     static float phase(float mu, float g) { float d = 1.0 + g * g - 2.0 * g * mu; return (1.0 - g * g) / (d * sqrt(d)); }
@@ -192,7 +201,7 @@ public struct SkyPreset: Identifiable, Equatable, Sendable {
                 float h = clamp((p.y - BASE) / (top - BASE), 0.0, 1.0);
                 float beer = exp(-o * 9.0) * 0.75 + exp(-o * 2.2) * 0.25;     // light that has bounced gets deeper
                 float powder = 1.0 - 0.55 * exp(-k * 5.0 - o * 7.0);
-                float3 light = sunColor * beer * powder * ph * 1.35 + shade * mix(0.5, 1.0, h);
+                float3 light = sunColor * beer * powder * ph * 1.3 + shade * mix(0.72, 1.12, h);
                 float a = 1.0 - exp(-k * step * 15.0 / cum.y);
                 L += T * a * light;
                 dist += T * a * t; seen += T * a;
@@ -200,9 +209,9 @@ public struct SkyPreset: Identifiable, Equatable, Sendable {
             }
             // far clouds sink into the haze
             float far = seen > 0.0 ? dist / seen : 0.0;
-            float haze = 1.0 - exp(-max(far - 4.0, 0.0) * 0.042);
-            float3 mixIn = mix(horizon, air, 0.35);
-            col = col * T + mix(L, mixIn * seen, haze);
+            float haze = 1.0 - exp(-max(far - 2.5, 0.0) * 0.085);
+            float3 mixIn = mix(horizon, air, 0.5) * 1.05;
+            col = mix(col * T + mix(L, mixIn * seen, haze), air, smoothstep(0.12, 0.02, d.y) * 0.9);
         }
 
         col *= exposure;
