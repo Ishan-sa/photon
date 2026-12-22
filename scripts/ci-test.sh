@@ -31,7 +31,7 @@ while kill -0 "$runner" 2>/dev/null; do
   if [[ -n "$why" ]]; then
     echo "::error::$why"
     echo "Finished tests: $(grep -acE 'Test .* (passed|failed) after' "$log")"
-    grep -aE 'recorded an issue|failed after' "$log"
+    grep -aE 'recorded an issue|failed after|↳' "$log"
     echo "===== not finished"
     unfinished
     echo "===== processes"
@@ -50,5 +50,5 @@ while kill -0 "$runner" 2>/dev/null; do
 done
 wait "$runner"
 status=$?
-grep -aE 'recorded an issue|failed after|skipped|Test run with|error:' "$log" || tail -50 "$log"
+grep -aE 'recorded an issue|failed after|↳|skipped|Test run with|error:' "$log" || tail -50 "$log"
 exit $status
