@@ -4,7 +4,7 @@ import AppKit
 ///
 /// Changing observable data from `layout()`, `updateNSView` or `draw(_:)` makes SwiftUI ask for
 /// another layout pass in the middle of the current one. AppKit allows only so many, then stops the
-/// app: opening a document did that. Asks from one view before the next turn of the run loop become one.
+/// app: a document shown in two windows did that. Asks from one view before the next turn of the run loop become one.
 @MainActor enum AfterLayout {
     private static var waiting: Set<ObjectIdentifier> = []
 
