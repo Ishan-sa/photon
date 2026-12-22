@@ -250,8 +250,14 @@ enum BlurGalleryRender {
         let src = SmartFilterEngine.edge(img, ext), m = map(g, frame: frame, extent: ext)
         // only the softened copies this blur reads (0.08 of its radius apart, see bgDisc)
         func discs(_ src: CIImage) -> CIImage? {
+            // On macOS 26 a blur of the endless `src`, read by one kernel beside `src` itself, lands up to
+            // 30 px off. Cut to a finite piece over endless transparency first, it sits where it should
+            // (as in LayerStyleRender.blur). Cropping or caching the blurred copy doesn't help.
+            let near = ext.insetBy(dx: -most - 4, dy: -most - 4)
             let soft: [CIImage] = [(1.2, 0.0), (4.0, 1.2), (13.0, 4.0), (40.0, 13.0)].map { sigma, from in
-                0.08 * most >= from ? src.applyingGaussianBlur(sigma: sigma) : src
+                guard 0.08 * most >= from else { return src }
+                return src.cropped(to: near.insetBy(dx: -sigma * 4, dy: -sigma * 4)).composited(over: CIImage(color: .clear))
+                    .applyingGaussianBlur(sigma: sigma).cropped(to: near)
             }
             return kernel("bgDisc").apply(extent: ext, roiCallback: { i, r in i == 5 ? r.insetBy(dx: -1, dy: -1) : r.insetBy(dx: -most - 2, dy: -most - 2) },
                                           arguments: [src] + soft + [m, most])
