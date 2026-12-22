@@ -2,7 +2,8 @@ import CoreGraphics
 import CoreImage
 import Foundation
 
-// Filter ▸ Blur Gallery: Field Blur, Iris Blur and Tilt-Shift, as one smart filter with pins.
+// Filter ▸ Blur Gallery: Field Blur, Iris Blur, Tilt-Shift, Spin Blur and Path Blur, as one smart
+// filter with pins (the last two are in BlurGalleryMotion.swift).
 //
 // The pins make a map of how far each pixel blurs; a disc of that radius is then averaged round
 // each pixel, as a lens draws what is out of focus. Field pins set the blur where they stand and
@@ -53,21 +54,34 @@ public struct BlurGallery: Codable, Equatable, Hashable, Sendable {
     public var fields: [FieldPin] = []
     public var irises: [IrisPin] = []
     public var tilts: [TiltPin] = []
+    public var spins: [SpinPin] = []
+    public var paths: [Path] = []
 
     public static let maxBlur = 500.0
     static func clampBlur(_ b: Double) -> Double { b.isFinite ? min(max(b, 0), maxBlur) : 0 }
 
-    public init(fields: [FieldPin] = [], irises: [IrisPin] = [], tilts: [TiltPin] = []) {
-        self.fields = fields; self.irises = irises; self.tilts = tilts
+    public init(fields: [FieldPin] = [], irises: [IrisPin] = [], tilts: [TiltPin] = [], spins: [SpinPin] = [], paths: [Path] = []) {
+        self.fields = fields; self.irises = irises; self.tilts = tilts; self.spins = spins; self.paths = paths
     }
 
-    /// The most any pin blurs.
+    /// Documents saved before a kind of pin existed don't have it.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fields = try c.decodeIfPresent([FieldPin].self, forKey: .fields) ?? []
+        irises = try c.decodeIfPresent([IrisPin].self, forKey: .irises) ?? []
+        tilts = try c.decodeIfPresent([TiltPin].self, forKey: .tilts) ?? []
+        spins = try c.decodeIfPresent([SpinPin].self, forKey: .spins) ?? []
+        paths = try c.decodeIfPresent([Path].self, forKey: .paths) ?? []
+    }
+
+    /// The most any Field, Iris or Tilt-Shift pin blurs.
     public var strongest: Double { (fields.map(\.blur) + irises.map(\.blur) + tilts.map(\.blur)).max() ?? 0 }
-    public var isIdentity: Bool { strongest <= 0 }
+    public var isIdentity: Bool { strongest <= 0 && !turns && fastest <= 0 }
 
     public var summary: String {
         func n(_ c: Int, _ s: String) -> String? { c == 0 ? nil : "\(c) \(s) pin\(c == 1 ? "" : "s")" }
-        let s = [n(fields.count, "Field Blur"), n(irises.count, "Iris Blur"), n(tilts.count, "Tilt-Shift")].compactMap { $0 }
+        let s = [n(fields.count, "Field Blur"), n(irises.count, "Iris Blur"), n(tilts.count, "Tilt-Shift"), n(spins.count, "Spin Blur"),
+                 paths.isEmpty ? nil : "\(paths.count) Path Blur path\(paths.count == 1 ? "" : "s")"].compactMap { $0 }
         return s.isEmpty ? "no pins" : s.joined(separator: ", ")
     }
 
@@ -178,7 +192,8 @@ enum BlurGalleryRender {
         float4 o = float4(clamp(disc.rgb, 0.0, disc.a), disc.a);
         return mix(own, o, clamp((map.r * most - 0.25) / 0.75, 0.0, 1.0));
     }
-    """
+
+    """ + BlurGalleryMotion.source
 
     nonisolated(unsafe) private static var compiled: [String: CIKernel] = [:]
     private static let lock = NSLock()
@@ -194,7 +209,7 @@ enum BlurGalleryRender {
         } catch { fatalError("Blur Gallery kernels failed to compile: \(error)") }
     }
 
-    private static func color(_ name: String, _ e: CGRect, _ a: [Any]) -> CIImage { (kernel(name) as? CIColorKernel)?.apply(extent: e, arguments: a) ?? CIImage.empty() }
+    static func color(_ name: String, _ e: CGRect, _ a: [Any]) -> CIImage { (kernel(name) as? CIColorKernel)?.apply(extent: e, arguments: a) ?? CIImage.empty() }
 
     /// How much each pixel blurs, 0 … 1 of the strongest pin (grey). `frame` is the layer's, y up.
     static func map(_ g: BlurGallery, frame: CGRect, extent: CGRect) -> CIImage {
@@ -221,8 +236,17 @@ enum BlurGalleryRender {
 
     static func apply(_ f: SmartFilter, _ img: CIImage, _ ctx: SmartFilterContext) -> CIImage {
         guard let g = f.blurGallery, !g.isIdentity else { return img }
-        let most = CGFloat(g.strongest) * ctx.scale, ext = ctx.extent, frame = ctx.layerFrame ?? ctx.bounds
-        guard most >= 0.25, frame.width >= 1, frame.height >= 1 else { return img }
+        let ext = ctx.extent, frame = ctx.layerFrame ?? ctx.bounds
+        guard frame.width >= 1, frame.height >= 1 else { return img }
+        var out = focus(f, g, img, frame: frame, extent: ext, scale: ctx.scale)
+        for p in g.spins { out = BlurGalleryMotion.spin(f, p, out, frame: frame, extent: ext) }
+        return BlurGalleryMotion.path(f, g, out, frame: frame, extent: ext, scale: ctx.scale)
+    }
+
+    /// Field Blur, Iris Blur and Tilt-Shift.
+    private static func focus(_ f: SmartFilter, _ g: BlurGallery, _ img: CIImage, frame: CGRect, extent ext: CGRect, scale: CGFloat) -> CIImage {
+        let most = CGFloat(g.strongest) * scale
+        guard most >= 0.25 else { return img }
         let src = SmartFilterEngine.edge(img, ext), m = map(g, frame: frame, extent: ext)
         // only the softened copies this blur reads (0.08 of its radius apart, see bgDisc)
         func discs(_ src: CIImage) -> CIImage? {
@@ -250,19 +274,24 @@ extension BlurGallery {
         let k = command.lowercased().replacingOccurrences(of: "_", with: "-").replacingOccurrences(of: " ", with: "-")
         if k.hasPrefix("iris") { return BlurGallery(irises: [IrisPin()]) }
         if k.hasPrefix("tilt") { return BlurGallery(tilts: [TiltPin()]) }
+        if k.hasPrefix("spin") { return BlurGallery(spins: [SpinPin()]) }
+        if k.hasPrefix("path") { return BlurGallery(paths: [Path()]) }
         return BlurGallery(fields: [FieldPin()])
     }
 
     /// One more pin: field=x:y:blur, iris=x:y:blur:width:height:angle:roundness:inner,
-    /// tilt=x:y:blur:angle:sharp:fade; pins=none takes them all away. Places and lengths are % of
+    /// tilt=x:y:blur:angle:sharp:fade, spin=x:y:angle:width:height:turn:inner:centre x:centre y,
+    /// path=x:y:x:y…@start speed:end speed (a “c” after a point makes it a corner); pins=none takes
+    /// them all away. Places and lengths are % of
     /// the layer (lengths of its width), blur px; what's left out keeps its default.
     mutating func add(_ kind: String, _ value: String) throws {
         if kind == "pins" {
-            guard ["none", "clear"].contains(value.lowercased()) else { throw SmartFilterParams.BadValue("“\(value)”: pins=none removes every pin; field=, iris= and tilt= add one") }
+            guard ["none", "clear"].contains(value.lowercased()) else { throw SmartFilterParams.BadValue("“\(value)”: pins=none removes every pin; field=, iris=, tilt=, spin= and path= add one") }
             self = BlurGallery(); return
         }
+        if kind == "path" { paths.append(try Self.path(value)); return }
         let v = try value.split(separator: ":", omittingEmptySubsequences: false).map { $0.isEmpty ? nil : try SmartFilterParams.number(String($0)) }
-        let most = ["field": 3, "iris": 8, "tilt": 6][kind] ?? 0
+        let most = ["field": 3, "iris": 8, "tilt": 6, "spin": 9][kind] ?? 0
         guard v.count <= most else { throw SmartFilterParams.BadValue("“\(value)”: \(kind) takes at most \(most) numbers between colons") }
         func n(_ i: Int, _ d: Double, _ k: Double = 1) -> Double { i < v.count ? v[i].map { $0 / k } ?? d : d }
         switch kind {
@@ -270,8 +299,26 @@ extension BlurGallery {
         case "iris":
             irises.append(IrisPin(x: n(0, 0.5, 100), y: n(1, 0.5, 100), blur: n(2, 15), rx: n(3, 0.6, 100) / 2, ry: n(4, 0.4, 100) / 2,
                                   angle: n(5, 0), roundness: n(6, 0, 100), inner: n(7, 0.5, 100)))
+        case "spin":
+            spins.append(SpinPin(x: n(0, 0.5, 100), y: n(1, 0.5, 100), spin: n(2, 15), rx: n(3, 0.4, 100) / 2, ry: n(4, n(3, 0.4, 100), 100) / 2, angle: n(5, 0),
+                                 inner: n(6, 0.75, 100), cx: n(7, 0, 100), cy: n(8, 0, 100)))
         default: tilts.append(TiltPin(x: n(0, 0.5, 100), y: n(1, 0.5, 100), blur: n(2, 15), angle: n(3, 0), sharp: n(4, 0.08, 100), fade: n(5, 0.2, 100)))
         }
+    }
+
+    private static func path(_ value: String) throws -> Path {
+        let parts = value.split(separator: "@", omittingEmptySubsequences: false).map(String.init)
+        func bad() -> SmartFilterParams.BadValue { SmartFilterParams.BadValue("“\(value)”: path=x:y:x:y… (two points or more, % of the layer), then @start:end for the speeds in px") }
+        let w = parts[0].split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count <= 2, w.count >= 4, w.count % 2 == 0, w.count <= 64 else { throw bad() }
+        let points = try stride(from: 0, to: w.count, by: 2).map { i in
+            let corner = w[i + 1].hasSuffix("c")
+            return Path.Point(try SmartFilterParams.number(w[i]) / 100, try SmartFilterParams.number(corner ? String(w[i + 1].dropLast()) : w[i + 1]) / 100, corner: corner)
+        }
+        guard parts.count == 2 else { return Path(points: points) }
+        let s = try parts[1].split(separator: ":", omittingEmptySubsequences: false).map { try SmartFilterParams.number(String($0)) }
+        guard (1...2).contains(s.count) else { throw bad() }
+        return Path(points: points, start: s[0], end: s.last!)
     }
 
     /// The pins as `add` reads them.
@@ -281,6 +328,8 @@ extension BlurGallery {
         if !fields.isEmpty { o["field"] = fields.map { t([$0.x * 100, $0.y * 100, $0.blur]) }.joined(separator: " ") }
         if !irises.isEmpty { o["iris"] = irises.map { t([$0.x * 100, $0.y * 100, $0.blur, $0.rx * 200, $0.ry * 200, $0.angle, $0.roundness * 100, $0.inner * 100]) }.joined(separator: " ") }
         if !tilts.isEmpty { o["tilt"] = tilts.map { t([$0.x * 100, $0.y * 100, $0.blur, $0.angle, $0.sharp * 100, $0.fade * 100]) }.joined(separator: " ") }
+        if !spins.isEmpty { o["spin"] = spins.map { t([$0.x * 100, $0.y * 100, $0.spin, $0.rx * 200, $0.ry * 200, $0.angle, $0.inner * 100, $0.cx * 100, $0.cy * 100]) }.joined(separator: " ") }
+        if !paths.isEmpty { o["path"] = paths.map { p in p.points.map { t([$0.x * 100, $0.y * 100]) + ($0.corner ? "c" : "") }.joined(separator: ":") + "@" + t([p.start, p.end]) }.joined(separator: " ") }
         return o
     }
 }

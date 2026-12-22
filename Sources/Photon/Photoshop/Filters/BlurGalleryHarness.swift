@@ -1,8 +1,8 @@
 import AppKit
 import PhotonCore
 
-/// --ps-blur field|iris|tilt|edit, then in order: --ps-blur-click x,y · --ps-blur-drag x0,y0,x1,y1 · --ps-blur-ring degrees ·
-/// --ps-blur-part irisLine|irisDot0…3|irisSquare|irisInner|tiltSharp|tiltFade|tiltTurn,x1,y1 (from where the handle is) ·
+/// --ps-blur field|iris|tilt|spin|path|edit, then in order: --ps-blur-click x,y · --ps-blur-drag x0,y0,x1,y1 · --ps-blur-ring degrees ·
+/// --ps-blur-part irisLine|irisDot0…3|irisSquare|irisInner|tiltSharp|tiltFade|tiltTurn|spinCentre,x1,y1 (from where the handle is) · --ps-blur-opt x,y (⌥-click) · --ps-blur-cmd x0,y0,x1,y1 (⌘-drag) · --ps-blur-double x,y ·
 /// --ps-blur-key return|esc|delete|h · --ps-blur-set key=value. Commits at the end unless --ps-blur-keep.
 @MainActor enum BlurGalleryHarness {
     static func run(_ a: [String], session: DocumentSession) {
@@ -13,9 +13,9 @@ import PhotonCore
         } else if let k = BlurGallerySession.Kind(rawValue: a[i + 1]) { BlurGalleryWorkspace.begin(k, doc) }
         guard let s = BlurGalleryWorkspace.session(doc) else { print("ps-blur: can't start on", doc.activeLayer?.name ?? "-"); return }
         let h = BlurGalleryToolHandler.shared
-        func ev(_ p: CGPoint) -> CanvasEvent { CanvasEvent(point: p, viewPoint: p, modifiers: []) }
-        func drag(_ p: [CGPoint]) {
-            h.down(ev(p[0]), doc: doc, session: session)
+        func ev(_ p: CGPoint, _ m: NSEvent.ModifierFlags = [], clicks: Int = 1) -> CanvasEvent { CanvasEvent(point: p, viewPoint: p, modifiers: m, clickCount: clicks) }
+        func drag(_ p: [CGPoint], _ m: NSEvent.ModifierFlags = [], clicks: Int = 1) {
+            h.down(ev(p[0], m, clicks: clicks), doc: doc, session: session)
             print("ps-blur: grabbed", s.drag.map { "\($0.part)" } ?? "nothing")
             for q in p.dropFirst() { h.drag(ev(q), doc: doc, session: session) }
             h.up(ev(p.last!), doc: doc, session: session)
@@ -25,6 +25,9 @@ import PhotonCore
             switch arg {
             case "--ps-blur-click" where n.count == 2: drag([CGPoint(x: n[0], y: n[1])])
             case "--ps-blur-drag" where n.count == 4: drag((0...6).map { let t = Double($0) / 6; return CGPoint(x: n[0] + (n[2] - n[0]) * t, y: n[1] + (n[3] - n[1]) * t) })
+            case "--ps-blur-opt" where n.count == 2: drag([CGPoint(x: n[0], y: n[1])], .option)
+            case "--ps-blur-double" where n.count == 2: drag([CGPoint(x: n[0], y: n[1])], clicks: 2)
+            case "--ps-blur-cmd" where n.count == 4: drag([CGPoint(x: n[0], y: n[1]), CGPoint(x: n[2], y: n[3])], .command)
             case "--ps-blur-ring" where n.count == 1:
                 guard let c = s.pins.first(where: { $0.id == s.selected })?.at else { continue }
                 let r = BlurGallerySession.ring * handleRadius(doc) / 8
@@ -32,7 +35,10 @@ import PhotonCore
             case "--ps-blur-part" where n.count == 2:
                 let name = String(a[j + 1].prefix { $0 != "," })
                 var from: CGPoint?
-                if let i = s.iris {
+                if name == "spinCentre", let k = s.spin {
+                    drag([s.canvas(k.x, k.y), CGPoint(x: n[0], y: n[1])], .option); continue
+                }
+                if let i = s.ellipse {
                     switch name {
                     case "irisLine": from = s.irisPoint(i, 0.35)
                     case "irisSquare": from = s.irisPoint(i, BlurGallerySession.square)

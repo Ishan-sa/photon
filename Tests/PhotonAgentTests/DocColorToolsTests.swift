@@ -160,6 +160,13 @@ import Testing
         _ = try await cli(["doc", "filter", url.path, "#1", "set", "1", "pins=none", "field=20:80:0", "field=80:10:40", "bokeh=30"])
         let g = try #require(read(url).layers[0].filters.first?.blurGallery)
         #expect(g.irises.isEmpty && g.fields.map(\.blur) == [0, 40] && g.fields[1].x == 0.8)
+        for (name, n) in [("spin-blur", 1), ("path-blur", 0)] {
+            _ = try await cli(["doc", "filter", url.path, "#1", "add", name])
+            #expect(try read(url).layers[0].filters.last?.blurGallery?.spins.count == n && read(url).layers[0].filters.last?.blurGallery?.paths.count == 1 - n)
+        }
+        _ = try await cli(["doc", "filter", url.path, "#1", "set", "3", "pins=none", "path=10:20:50:40c:90:20@30:200", "speed=120"])
+        #expect(try read(url).layers[0].filters[2].blurGallery?.paths.first?.points.count == 3)
+        await #expect(throws: (any Error).self) { try await cli(["doc", "filter", url.path, "#1", "set", "3", "path=10:20"]) }
         for (word, shown) in [("visible=off", false), ("visible=on", true), ("hidden=on", false), ("hidden=off", true)] {
             _ = try await cli(["doc", "set", url.path, "#1", word])
             #expect(try read(url).layers[0].visible == shown, "\(word)")

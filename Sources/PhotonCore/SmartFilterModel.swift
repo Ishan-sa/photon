@@ -120,6 +120,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             "high-pass": .highPass, "highpass": .highPass, "min": .minimum, "max": .maximum, "edges": .findEdges,
             "halftone": .colorHalftone, "pixelate": .mosaic, "denoise": .reduceNoise,
             "field-blur": .blurGallery, "iris-blur": .blurGallery, "tilt-shift": .blurGallery, "tilt-shift-blur": .blurGallery,
+            "spin-blur": .blurGallery, "path-blur": .blurGallery,
             "shadows/highlights": .shadowsHighlights, "shadow-highlight": .shadowsHighlights,
         ]
         if let a = aliases[k] { return a }
@@ -200,7 +201,15 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             return [P("bokeh", "Light Bokeh", 0, 100, 0, unit: "%", section: "Bokeh"),
                     P("bokehcolor", "Bokeh Color", 0, 100, 0, unit: "%", section: "Bokeh"),
                     P("lightlow", "Light Range From", 0, 255, 191, section: "Bokeh"),
-                    P("lighthigh", "Light Range To", 0, 255, 255, section: "Bokeh")]
+                    P("lighthigh", "Light Range To", 0, 255, 255, section: "Bokeh"),
+                    // Path Blur's own, and the Motion Effects tab (Spin Blur and Path Blur)
+                    P("flash", "Path Blur", 0, 1, 0, choices: ["Basic Blur", "Rear Sync Flash"], section: "Path Blur"),
+                    P("speed", "Speed", 0, 500, 50, unit: "%", section: "Path Blur"),
+                    P("taper", "Taper", 0, 100, 0, unit: "%", section: "Path Blur"),
+                    P("centered", "Centered Blur", 0, 1, 1, toggle: true, section: "Path Blur"),
+                    P("strobe", "Strobe Strength", 0, 100, 0, unit: "%", section: "Motion Effects"),
+                    P("flashes", "Strobe Flashes", 1, 100, 1, section: "Motion Effects"),
+                    P("flashduration", "Strobe Flash Duration", 0, 360, 0, unit: "°", section: "Motion Effects")]
         case .lensCorrection:
             // Photoshop's Custom tab, in its order; Edge is the Auto Correction tab's
             return [P("distortion", "Remove Distortion", -100, 100, 0, decimals: 2, section: "Geometric Distortion"),
@@ -404,7 +413,7 @@ public enum SmartFilterParams {
                 let d = try number(v)
                 f.opacity = min(max(v.hasSuffix("%") || d > 1 ? d / 100 : d, 0), 1)
                 continue
-            case "field", "iris", "tilt", "pins":
+            case "field", "iris", "tilt", "spin", "path", "pins":
                 guard f.kind == .blurGallery else { break }
                 var g = f.blurGallery ?? BlurGallery()
                 try g.add(key, v)
