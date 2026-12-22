@@ -136,6 +136,10 @@ extension LibraryModel {
     /// Something changed on disk (photon-cli, an agent, another app).
     func reloadLibraryMetadata() {
         guard isolatedPhoto == nil else { return }
-        catalog.refresh(items) { [weak self] changed in if changed { self?.keepCurrentVisible() } }
+        catalog.refresh(items) { [weak self] changed in
+            guard changed, let self else { return }
+            // the photo under a slider being dragged stays until it's let go
+            if self.isChanging { self.afterGesture.append { [weak self] in self?.keepCurrentVisible() } } else { self.keepCurrentVisible() }
+        }
     }
 }

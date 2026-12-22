@@ -23,10 +23,18 @@ public enum PhotoMergeSynth {
         public var ball: [(Double, Double)]
         public var ballRadius: Double
         public var evs: [Double]
+        /// The scene as the reference (middle) frame sees it, linear, before clipping: what a deghosted merge should be.
+        public var truth: CIImage?
+    }
+
+    /// What moves through a bracket: a ball of one linear colour, by a share of the width per frame.
+    public struct Mover: Sendable {
+        public var color: SIMD3<Float>, radius: Double, step: Double
+        public init(color: SIMD3<Float> = [0.30, 0.03, 0.02], radius: Double = 0.06, step: Double = 0.2) { self.color = color; self.radius = radius; self.step = step }
     }
 
     public static func bracket(from source: URL, to dir: URL, name: String = "bracket", evs: [Double] = [-2, 0, 2],
-                               maxEdge: CGFloat? = 2048, shift: Bool = true, movingObject: Bool = true,
+                               maxEdge: CGFloat? = 2048, shift: Bool = true, movingObject: Bool = true, mover: Mover = Mover(),
                                noise: Float = 0.003, seed: UInt64 = 1, startSecond: Int = 0) throws -> Bracket {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let src = try MergeSource(url: source)
@@ -37,13 +45,15 @@ public enum PhotoMergeSynth {
         func rnd() -> Double { state = state &* 6364136223846793005 &+ 1442695040888963407; return Double(state >> 11) / Double(1 << 53) * 2 - 1 }
         let mid = evs.count / 2
         var urls: [URL] = [], transforms: [Matrix3] = [], balls: [(Double, Double)] = []
-        let r = 0.06 * W
+        let r = mover.radius * W
+        var truth: CIImage?
         for (k, ev) in evs.enumerated() {
             // scene: stretched highlights plus the ball where it is in this frame
-            let bx = W * (0.3 + 0.2 * Double(k)), by = H * 0.6
+            let bx = W * (evs.count == 3 || mover.step != 0.2 ? 0.5 + mover.step * Double(k - mid) : 0.3 + 0.2 * Double(k)), by = H * 0.6
             balls.append((bx, by))
             let ballOn: Float = movingObject ? 1 : 0
-            var scene = kernels.scene.apply(extent: ext, arguments: [L, CIVector(x: bx, y: H - by), Float(r), ballOn]) ?? L
+            var scene = kernels.scene.apply(extent: ext, arguments: [L, CIVector(x: bx, y: H - by), Float(r), ballOn, CIVector(x: CGFloat(mover.color.x), y: CGFloat(mover.color.y), z: CGFloat(mover.color.z))]) ?? L
+            if k == mid { truth = scene }
             // handheld: frame → scene
             var T = Matrix3.identity
             if shift && k != mid {
@@ -65,7 +75,7 @@ public enum PhotoMergeSynth {
             ], model: "Bracket")
             urls.append(url)
         }
-        return Bracket(urls: urls, transforms: transforms, ball: balls, ballRadius: r, evs: evs)
+        return Bracket(urls: urls, transforms: transforms, ball: balls, ballRadius: r, evs: evs, truth: truth)
     }
 
     public struct Panorama: Sendable {
@@ -215,7 +225,7 @@ public enum PhotoMergeSynth {
         using namespace metal;
         \(BaseCurve.metalFunction)
         // highlights stretched to ~4 stops over white, plus a red ball (centre in y-up pixels)
-        [[stitchable]] float4 synthScene(coreimage::sample_t s, float2 c, float r, float ballOn, coreimage::destination d) {
+        [[stitchable]] float4 synthScene(coreimage::sample_t s, float2 c, float r, float ballOn, float3 color, coreimage::destination d) {
             float3 v = max(s.rgb, float3(0.0));
             float Y = dot(v, float3(0.2126, 0.7152, 0.0722));
             float t = smoothstep(0.35, 1.0, Y);
@@ -223,7 +233,7 @@ public enum PhotoMergeSynth {
             if (ballOn > 0.5) {
                 float dd = distance(d.coord(), c);
                 float a = 1.0 - smoothstep(r - 1.5, r + 1.5, dd);
-                v = mix(v, float3(0.30, 0.03, 0.02), a);
+                v = mix(v, color, a);
             }
             return float4(v, 1.0);
         }

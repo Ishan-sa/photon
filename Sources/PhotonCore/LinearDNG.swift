@@ -39,8 +39,13 @@ public enum LinearDNG {
         public var kind: String = "hdr"
         /// Exposure range of the sources in EV (for the report; 0 for a panorama).
         public var sourceEVRange: Double = 0
-        public init(asShotKelvin: Double = 6500, asShotTint: Double = 0, kind: String = "hdr", sourceEVRange: Double = 0) {
+        /// What the camera's decoder takes off the blacks (`MergeSource.blackOffset`): not in the
+        /// pixels, taken off when the file is developed. 0 for JPEG sources and for files merged
+        /// before this was kept, whose pixels had it taken off already.
+        public var blackOffset: Double = 0
+        public init(asShotKelvin: Double = 6500, asShotTint: Double = 0, kind: String = "hdr", sourceEVRange: Double = 0, blackOffset: Double = 0) {
             self.asShotKelvin = asShotKelvin; self.asShotTint = asShotTint; self.kind = kind; self.sourceEVRange = sourceEVRange
+            self.blackOffset = blackOffset
         }
     }
 
@@ -405,7 +410,7 @@ public enum LinearDNG {
         <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
         <rdf:Description rdf:about="" xmlns:photon="http://ns.photon.app/merge/1.0/" photon:MergeKind="\(info.kind)" \
         photon:AsShotTemperature="\(Int(info.asShotKelvin.rounded()))" photon:AsShotTint="\(Int(info.asShotTint.rounded()))" \
-        photon:SourceEVRange="\(String(format: "%.2f", info.sourceEVRange))"/>
+        photon:SourceEVRange="\(String(format: "%.2f", info.sourceEVRange))" photon:BlackOffset="\(String(format: "%.6f", info.blackOffset))"/>
         </rdf:RDF></x:xmpmeta>
         <?xpacket end="w"?>
         """
@@ -423,7 +428,7 @@ public enum LinearDNG {
             attr(name).flatMap(Double.init).flatMap { $0.isFinite ? min(max($0, range.lowerBound), range.upperBound) : nil } ?? def
         }
         return Info(asShotKelvin: number("AsShotTemperature", 1000...100_000, 6500), asShotTint: number("AsShotTint", -500...500, 0),
-                    kind: kind, sourceEVRange: number("SourceEVRange", 0...100, 0))
+                    kind: kind, sourceEVRange: number("SourceEVRange", 0...100, 0), blackOffset: number("BlackOffset", 0...0.1, 0))
     }
 
     static func brightest(_ rgba: Data, count: Int) -> Float {

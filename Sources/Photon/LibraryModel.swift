@@ -90,6 +90,8 @@ final class LibraryModel {
     var canvas = CanvasGeometry()
     var selectedGuide: Int?
     var alert: String?
+    /// Photo ▸ Stacking ▸ Auto-Stack by Capture Time…, while its dialog is up.
+    var autoStack: AutoStackSession?
     var exportSheet = false
     /// Ratings, flags, colour labels and the Library Filter (Library/LibraryCatalog.swift).
     let catalog = LibraryCatalog()
@@ -447,7 +449,7 @@ final class LibraryModel {
     /// title, sort and User Order), and a collection being shown takes them in, as in Lightroom.
     /// False, and nothing changes, when the photos they were made from aren't open any more.
     @discardableResult
-    func join(_ made: [(photo: PhotoItem, source: URL)]) -> Bool {
+    func join(_ made: [(photo: PhotoItem, source: URL)], select: Bool = true) -> Bool {
         func key(_ u: URL) -> String { u.resolvingSymlinksInPath().path }
         let open = Set(items.map { key($0.master) })
         guard !made.isEmpty, made.contains(where: { open.contains(key($0.source)) }) else { return false }
@@ -455,12 +457,12 @@ final class LibraryModel {
             if c.kind == .collection { collections.change(self) { try $0.add(made.map(\.photo.id), to: c.id) } }
             else { collections.include(made.map(\.photo), model: self) }
         }
-        add(made.map(\.photo), besides: Dictionary(made.map { (key($0.photo.id), key($0.source)) }, uniquingKeysWith: { a, _ in a }))
+        add(made.map(\.photo), besides: Dictionary(made.map { (key($0.photo.id), key($0.source)) }, uniquingKeysWith: { a, _ in a }), select: select)
         return true
     }
 
     /// `besides`: see `join` (new photo → source, by path); empty for an import.
-    private func add(_ new: [PhotoItem], besides: [String: String]) {
+    private func add(_ new: [PhotoItem], besides: [String: String], select: Bool = true) {
         guard folder != nil else {
             if let first = new.first {
                 load(folder: first.master.deletingLastPathComponent(), items: new, photos: new.filter { !$0.isVirtualCopy }.map(\.master))
@@ -509,7 +511,7 @@ final class LibraryModel {
             scanEdited(fresh)
             prefetchCaptureDates(fresh)
         }
-        if let firstNew = new.first?.id, let first = visibleItems.first(where: { key($0.id) == key(firstNew) })?.id {
+        if select, let firstNew = new.first?.id, let first = visibleItems.first(where: { key($0.id) == key(firstNew) })?.id {
             selection = [first]
             if currentID != first { switchTo(first) }
         }

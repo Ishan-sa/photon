@@ -7,8 +7,8 @@ public enum ImageWriter {
     /// Lowest quality a size cap may drop to before the photo is made smaller instead.
     public static let capQualityFloor = 60
 
-    /// Source metadata to carry into an export: EXIF/TIFF/GPS/IPTC, orientation 1, 300 dpi.
-    public static func exportMetadata(from props: [CFString: Any], size: CGSize, stripLocation: Bool = false) -> [CFString: Any] {
+    /// Source metadata to carry into an export: EXIF/TIFF/GPS/IPTC, orientation 1, and the resolution.
+    public static func exportMetadata(from props: [CFString: Any], size: CGSize, stripLocation: Bool = false, resolution: Double = 300) -> [CFString: Any] {
         var out: [CFString: Any] = [:]
         if var exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] {
             exif[kCGImagePropertyExifPixelXDimension] = Int(size.width)
@@ -22,8 +22,8 @@ public enum ImageWriter {
         // how the source's own pixels were stored
         for k in [kCGImagePropertyTIFFPhotometricInterpretation, kCGImagePropertyTIFFCompression, kCGImagePropertyTIFFTileWidth, kCGImagePropertyTIFFTileLength] { tiff[k] = nil }
         tiff[kCGImagePropertyTIFFOrientation] = 1
-        tiff[kCGImagePropertyTIFFXResolution] = 300
-        tiff[kCGImagePropertyTIFFYResolution] = 300
+        tiff[kCGImagePropertyTIFFXResolution] = resolution
+        tiff[kCGImagePropertyTIFFYResolution] = resolution
         tiff[kCGImagePropertyTIFFResolutionUnit] = 2
         out[kCGImagePropertyTIFFDictionary] = tiff
         if var iptc = props[kCGImagePropertyIPTCDictionary] as? [CFString: Any] {
@@ -32,8 +32,8 @@ public enum ImageWriter {
         }
         if !stripLocation, let v = props[kCGImagePropertyGPSDictionary] { out[kCGImagePropertyGPSDictionary] = v }
         out[kCGImagePropertyOrientation] = 1
-        out[kCGImagePropertyDPIWidth] = 300
-        out[kCGImagePropertyDPIHeight] = 300
+        out[kCGImagePropertyDPIWidth] = resolution
+        out[kCGImagePropertyDPIHeight] = resolution
         return out
     }
 

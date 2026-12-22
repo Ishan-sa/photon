@@ -129,7 +129,7 @@ public enum CLI {
             }
             let result = try await tool.call(a)
             out(human ? exportSummary(result.json) : result.json.serialized(pretty: true))
-            if tool.name == "export", (result.json["failed"]?.number ?? 0) > 0 { return 1 }
+            if ["export", "photon_merge_stacks"].contains(tool.name), (result.json["failed"]?.number ?? 0) > 0 { return 1 }
             return 0
         } catch {
             err(JSON.object(["error": .string(error.localizedDescription)]).serialized())
@@ -138,6 +138,8 @@ public enum CLI {
     }
 
     static func exportSummary(_ j: JSON) -> String {
+        // several presets: each by its name
+        if let p = j["presets"]?.array { return p.map { "\n" + ($0["preset"]?.string ?? "") + exportSummary($0) }.joined(separator: "\n") }
         var lines = [""]
         for r in j["results"]?.array ?? [] {
             let name = r["name"]?.string ?? ""

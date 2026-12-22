@@ -35,7 +35,7 @@ public enum PhotoMerge {
         let r = try HDRMerge.merge(sources, options: options, maxDimension: edge, cancelled: cancelled)
         if cancelled() { throw PhotoMergeError.cancelled }
         let ref = sources[r.referenceIndex]
-        let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange)
+        let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange, blackOffset: ref.blackOffset)
         var (settings, cg) = try develop(r.image, info: info, exif: ref.exif, autoSettings: options.autoSettings, crop: nil, edge: edge)
         if options.showDeghostOverlay, let m = r.ghostMask, let base = CIImage(cgImage: cg) as CIImage? {
             let k = base.extent.width / r.image.extent.width
@@ -51,8 +51,9 @@ public enum PhotoMerge {
         let start = Date()
         let sources = try urls.map(MergeSource.asShown)
         let r = try HDRMerge.merge(sources, options: options, maxDimension: nil, cancelled: cancelled)
+        if cancelled() { throw PhotoMergeError.cancelled }
         let ref = sources[r.referenceIndex]
-        let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange)
+        let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange, blackOffset: ref.blackOffset)
         let url = output ?? PhotoMergeNaming.outputURL(for: urls, kind: .hdr)
         try SafeFiles.checkOutput(url, madeFrom: urls)
         let (settings, w, h) = try finish(r.image, to: url, info: info, exif: ref.exif, autoSettings: options.autoSettings,
@@ -135,7 +136,12 @@ public enum PhotoMerge {
                 var o = hdrOptions
                 o.autoAlign = true
                 let r = try HDRMerge.merge(g.map { sources[$0] }, options: o, maxDimension: maxDimension, whiteBalance: ref.asShot, cancelled: cancelled)
-                frames.append(PanoMerge.Frame(image: r.image, exif: sources[g[r.referenceIndex]].exif))
+                // worked out once, into memory: the stitching looks at each frame many times, and would merge
+                // its bracket again each time (Core Image also came back empty on that long a chain once
+                // another panorama had been made: no seams, no exposure match, no Auto Crop)
+                let (d, w, h) = halfPixels(r.image)
+                let once = CIImage(bitmapData: d, bytesPerRow: w * 8, size: CGSize(width: w, height: h), format: .RGBAh, colorSpace: HDRSource.space)
+                frames.append(PanoMerge.Frame(image: once, exif: sources[g[r.referenceIndex]].exif))
             }
         } else {
             for s in sources {
@@ -143,39 +149,17 @@ public enum PhotoMerge {
                 frames.append(PanoMerge.Frame(image: s.linear(maxDimension: maxDimension, whiteBalance: ref.asShot), exif: s.exif))
             }
         }
-        return (frames, LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: hdr ? "hdr-pano" : "pano"))
+        return (frames, LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: hdr ? "hdr-pano" : "pano", blackOffset: ref.blackOffset))
     }
 
-    /// Splits photos into brackets: in capture order (then name), a new set starts when an exposure
-    /// repeats within the set or more than 30 s pass.
+    /// Splits photos into brackets, as Auto-Stack by exposure bracket does (`ExposureBrackets`).
     public static func groupBrackets(_ sources: [MergeSource]) -> [[Int]] {
-        func date(_ s: MergeSource) -> Date? {
-            guard let d = s.exif.dateTimeOriginal else { return nil }
-            let f = DateFormatter(); f.dateFormat = "yyyy:MM:dd HH:mm:ss"; f.locale = Locale(identifier: "en_US_POSIX")
-            return f.date(from: d)
-        }
-        let order = sources.indices.sorted {
-            let a = date(sources[$0]), b = date(sources[$1])
-            if let a, let b, a != b { return a < b }
-            return sources[$0].url.lastPathComponent.localizedStandardCompare(sources[$1].url.lastPathComponent) == .orderedAscending
-        }
-        var groups: [[Int]] = []
-        var current: [Int] = []
-        for i in order {
-            let ev = sources[i].exposureEV
-            let repeats = current.contains { j in
-                guard let a = sources[j].exposureEV, let ev else { return false }
-                return abs(a - ev) < 0.15
-            }
-            let gap: Bool = {
-                guard let last = current.last, let a = date(sources[last]), let b = date(sources[i]) else { return false }
-                return b.timeIntervalSince(a) > 30
-            }()
-            if !current.isEmpty && (repeats || gap) { groups.append(current); current = [] }
-            current.append(i)
-        }
-        if !current.isEmpty { groups.append(current) }
-        return groups
+        ExposureBrackets.groups(sources.map { s in
+            var shot = ExposureBrackets.Shot(id: s.url, properties: s.properties)
+            shot.size = s.size
+            shot.exposureEV = s.exposureEV
+            return shot
+        })
     }
 
     // MARK: Shared

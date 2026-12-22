@@ -323,6 +323,10 @@ struct StudioCommands: Commands {
                 Button("Group into Stack") { model.groupIntoStack() }.keyboardShortcut("g").disabled(model.selection.count < 2)
                 Button("Unstack") { model.unstack() }.keyboardShortcut("g", modifiers: [.command, .shift])
                 Button("Collapse / Expand Stack  (S)") { model.toggleStackCollapsed() }
+                Button("Collapse All Stacks") { model.foldAllStacks(true) }
+                Button("Expand All Stacks") { model.foldAllStacks(false) }
+                Divider()
+                Button("Auto-Stack by Capture Time…") { model.openAutoStack() }.disabled(model.items.count < 2)
             }
             Button("Remove Photo…  (Delete)") { model.confirmRemovePhotos() }.disabled(model.current == nil)
             Divider()
@@ -623,6 +627,7 @@ enum Debug {
             await CollectionsHarness.run(a, model: model)       // --lr-col-* (Library/CollectionsHarness.swift)
             await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)
             await PhotosAuditHarness.run(a, model: model)  // --lr-audit-suite: Photos features together
+            await ListingHarness.run(a, model: model)      // --lr-listing-suite: Auto-Stack, HDR on many stacks, Export presets
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             await PerfHarness.run(a, model: model)             // --perf-* measurements (PerfHarness.swift)

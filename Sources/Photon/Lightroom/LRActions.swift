@@ -502,40 +502,6 @@ extension LibraryModel {
 
     // MARK: Sheets and other apps
 
-    /// ⌥⇧⌘E: exports the selected photos with the last export's settings, no dialog. Opens the
-    /// dialog when there were none, or when files of the same names are already there.
-    func exportWithPrevious() {
-        let d = UserDefaults.standard
-        guard let data = d.data(forKey: "exportOptions"), let options = try? JSONDecoder().decode(ExportOptions.self, from: data) else {
-            exportSheet = true; return
-        }
-        let custom = d.string(forKey: "exportCustomFolder") ?? ""
-        guard let dest = custom.isEmpty ? folder.map(ExportNaming.defaultFolder) : URL(fileURLWithPath: custom, isDirectory: true) else { return }
-        let scope = items.filter { selection.contains($0.id) }.isEmpty ? [current].compactMap { $0 } : items.filter { selection.contains($0.id) }
-        guard !scope.isEmpty else { return }
-        let names = ExportNaming.names(for: scope, options: options)
-        if names.contains(where: { FileManager.default.fileExists(atPath: dest.appendingPathComponent($0).path) }) {
-            catalog.showToast("Files with those names are there already")
-            exportSheet = true
-            return
-        }
-        flushSaves()
-        let jobs = scope.map { ExportJob(item: $0, settings: settings(for: $0.id)) }
-        catalog.showToast("Exporting \(jobs.count) photo\(jobs.count == 1 ? "" : "s")…")
-        Task {
-            do {
-                let ex = try Exporter(options: options)
-                let r = await ex.run(jobs, to: dest) { _, _ in }
-                let failed = r.filter { $0.error != nil }.count
-                catalog.showToast(failed == 0 ? "Exported \(r.count) photo\(r.count == 1 ? "" : "s") to \(dest.lastPathComponent)"
-                                             : "Exported \(r.count - failed), \(failed) failed")
-                if LRSystem.harness { print("export with previous:", r.count, "to", dest.path) }
-            } catch {
-                alert = error.localizedDescription
-            }
-        }
-    }
-
     /// ⌥⌘E: opens the photo in another app (chosen once, remembered), like Lightroom's Edit In ▸
     /// Edit in Other Application with "Edit Original".
     func editInOtherApplication() {

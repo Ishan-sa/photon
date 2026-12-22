@@ -36,14 +36,27 @@ import SwiftUI
     /// The preview wanted now, read off the main thread by the preview being made (a newer one stops it).
     nonisolated(unsafe) static var wanted = 0
 
-    /// The selected photos, in filmstrip order (virtual copies use their photo).
-    static func selectedPhotos(_ model: LibraryModel) -> [URL] {
+    /// The settings the next HDR merge without a dialog uses.
+    var lastHDR: HDRMergeOptions { loadMemory().hdr }
+
+    /// The selected photos, in filmstrip order (virtual copies use their photo). For HDR and HDR
+    /// Panorama a folded stack is the photos in it, without a merge made of them before.
+    static func selectedPhotos(_ model: LibraryModel, _ kind: PhotoMergeKind) -> [URL] {
         var seen = Set<URL>()
+        if kind != .pano {
+            let folded = model.items.filter { model.selection.contains($0.id) && model.metadata($0.id).stack?.collapsed == true }
+            let jobs = StackMerge.jobs(selected: Set(folded.map(\.id)), photos: StackMergeBatch.photos(model))
+            if !jobs.isEmpty {
+                let of = Dictionary(jobs.flatMap { j in j.members.map { ($0, j) } }, uniquingKeysWith: { a, _ in a })
+                return model.items.filter { model.selection.contains($0.id) }.flatMap { i in of[i.id].map(\.sources) ?? [i.master] }.filter { seen.insert($0).inserted }
+            }
+        }
         return model.items.filter { model.selection.contains($0.id) }.map(\.master).filter { seen.insert($0).inserted }
     }
 
     func open(_ kind: PhotoMergeKind, model: LibraryModel) {
-        let photos = Self.selectedPhotos(model)
+        if kind == .hdr, StackMergeBatch.shared.take(model, options: lastHDR) { return }     // several stacks: each, with the last settings
+        let photos = Self.selectedPhotos(model, kind)
         guard photos.count >= 2 else {
             NSSound.beep(); model.catalog.showToast("Select two or more photos to merge"); return
         }
@@ -59,7 +72,8 @@ import SwiftUI
 
     /// The ⇧ versions: no dialog, the last settings.
     func headless(_ kind: PhotoMergeKind, model: LibraryModel) {
-        let photos = Self.selectedPhotos(model)
+        if kind == .hdr, StackMergeBatch.shared.take(model, options: lastHDR, one: true) { return }
+        let photos = Self.selectedPhotos(model, kind)
         guard photos.count >= 2 else {
             NSSound.beep(); model.catalog.showToast("Select two or more photos to merge"); return
         }
@@ -270,7 +284,7 @@ struct PhotoMergeSheet: View {
 struct PhotoMergeMenu: View {
     let model: LibraryModel
     var body: some View {
-        let enough = model.selection.count >= 2
+        let enough = model.selection.count >= 2 || model.selection.first.flatMap { model.metadata($0).stack?.collapsed } == true
         Button("HDR…") { PhotoMergeController.shared.open(.hdr, model: model) }
             .keyboardShortcut("h", modifiers: .control).disabled(!enough)
         Button("Panorama…") { PhotoMergeController.shared.open(.pano, model: model) }

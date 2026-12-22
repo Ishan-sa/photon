@@ -21,6 +21,60 @@ enum ExportArguments {
         "existing": prop("string", "When a file with that name is already there: rename (default: numbers the new one), replace (never an original or a photo with edits) or skip.", ["enum": ["rename", "replace", "skip"]]),
     ]
 
+    /// The Export dialog's other settings, for photos.
+    static let photos: [String: JSON] = [
+        "megapixels": prop("number", "Or resize to this many megapixels."), "percent": prop("number", "Or resize to this percentage of the photo's size."),
+        "fit": prop("string", "Or resize to fit a box, WIDTHxHEIGHT px (1080x1920)."),
+        "enlarge": prop("boolean", "Lets a size make photos larger (default: Don't Enlarge)."),
+        "resolution": prop("number", "Pixels per inch written in the file (default 300)."),
+        "name_template": prop("string", "File name without extension, with tokens: \(FileNameTemplate.Token.allCases.map { "{\($0.rawValue)}" }.joined(separator: " ")). {seq:3} pads to 001, {date:yyyy-MM-dd} sets the date's form."),
+        "name_text": prop("string", "Custom text, for {text}."), "start_number": prop("integer", "The first {seq} (default 1)."),
+        "sharpen_for": prop("string", "Output sharpening: none (default), screen, matte or glossy.", ["enum": ["none", "screen", "matte", "glossy"]]),
+        "sharpen_amount": prop("string", "low, standard (default) or high.", ["enum": ["low", "standard", "high"]]),
+        "metadata": prop("string", "What goes along: all (default), allExceptCamera, copyrightAndContact or copyrightOnly.", ["enum": .array(ExportMetadata.allCases.map { .string($0.rawValue) })]),
+        "remove_people": prop("boolean", "Remove the names of people shown."),
+    ]
+
+    static func applyPhotos(_ a: Arguments, to o: inout ExportOptions) throws {
+        let sizes = ["long_edge", "short_edge", "width", "height", "megapixels", "percent", "fit"].filter { a.has($0) }
+        guard sizes.count <= 1 else { throw AgentError.badArgument("Give one size: \(sizes.joined(separator: " or ")).") }
+        if let m = try a.optDouble("megapixels") { try Operations.checkRange("megapixels", m, 0.01...512); o.resize = .megapixels; o.megapixels = m }
+        if let p = try a.optDouble("percent") { try Operations.checkRange("percent", p, 1...1000); o.resize = .percentage; o.percentage = p }
+        if let f = try a.optString("fit") {
+            let n = f.lowercased().split(separator: "x").map { Int($0.trimmingCharacters(in: .whitespaces)) ?? 0 }
+            guard n.count == 2, n.allSatisfy({ (16...30000).contains($0) }) else { throw AgentError.badArgument("“fit” is WIDTHxHEIGHT in pixels, as 1080x1920.") }
+            o.resize = .widthHeight; o.resizeValue = n[0]; o.resizeHeight = n[1]
+        }
+        if a.has("enlarge") { o.enlarge = try a.bool("enlarge") }
+        if let r = try a.optDouble("resolution") { try Operations.checkRange("resolution", r, 1...4800); o.resolution = r }
+        if let t = try a.optString("name_template") { o.naming = FileNameTemplate(t, text: o.naming?.text ?? "", start: o.naming?.start ?? 1) }
+        for k in ["name_text", "start_number"] where a.has(k) && o.naming == nil { throw AgentError.badArgument("“\(k)” goes with name_template.") }
+        if let t = try a.optString("name_text") { o.naming?.text = t }
+        if let n = try a.optInt("start_number") {
+            guard n >= 0 else { throw AgentError.badArgument("“start_number” is 0 or more.") }
+            o.naming?.start = n
+        }
+        if let p = o.naming?.problem { throw AgentError.badArgument(p) }
+        if let s = try a.optString("sharpen_for")?.lowercased() {
+            if s == "none" { o.sharpening = nil } else {
+                guard let m = OutputSharpening.Medium(rawValue: s) else { throw AgentError.badArgument("“sharpen_for” is none, screen, matte or glossy.") }
+                o.sharpening = OutputSharpening(m, o.sharpening?.amount ?? .standard)
+            }
+        }
+        if let s = try a.optString("sharpen_amount")?.lowercased() {
+            guard let v = OutputSharpening.Amount(rawValue: s) else { throw AgentError.badArgument("“sharpen_amount” is low, standard or high.") }
+            guard o.sharpening != nil else { throw AgentError.badArgument("“sharpen_amount” goes with sharpen_for.") }
+            o.sharpening?.amount = v
+        }
+        if let m = try a.optString("metadata") {
+            guard let v = ExportMetadata.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(m) == .orderedSame }) else {
+                throw AgentError.badArgument("“metadata” is \(ExportMetadata.allCases.map(\.rawValue).joined(separator: ", ")).")
+            }
+            o.metadata = v
+        }
+        if a.has("remove_people") { o.removePeople = try a.bool("remove_people") }
+    }
+
     static let watermark: [String: JSON] = [
         "watermark_corner": prop("string", "bottomRight (default), bottomLeft, topRight, topLeft or center.", ["enum": .array(WatermarkStyle.Corner.allCases.map { .string($0.rawValue) })]),
         "watermark_size": prop("number", "Its width, % of the photo's: 2–50 (default 12)."), "watermark_opacity": prop("number", "10–100 % (default 100)."),

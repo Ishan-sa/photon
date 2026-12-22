@@ -722,20 +722,36 @@ public enum Operations {
         items = items.filter { seen.insert($0.id).inserted }
         guard !items.isEmpty, let folder = firstFolder else { throw AgentError.notFound("No photos found in \(paths.joined(separator: ", ")).") }
 
-        var o = ExportOptions()
-        if let f = try a.optString("format") {
-            guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f) else { throw AgentError.badArgument("“format” is jpeg, heic, png or tiff.") }
-            o.format = v
+        // the presets, or the arguments by themselves
+        let presets = try ExportPresetTools.named(try a.strings("preset"))
+        let out = try a.optString("out").map(path)
+        let existing = a.has("existing") ? try ExportArguments.existing(a) : nil
+        let runs = try (presets.isEmpty ? [ExportPreset(name: "", options: ExportOptions(), destination: ExportDestination())] : presets).map { p -> ExportRun.Item in
+            var o = p.options
+            if let f = try a.optString("format") {
+                guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f) else { throw AgentError.badArgument("“format” is jpeg, heic, png or tiff.") }
+                o.format = v
+            }
+            if a.has("max_kb") || o.format.isLossy == false { o.maxKB = nil }
+            try ExportArguments.apply(a, longEdge: "long_edge", to: &o)
+            try ExportArguments.applyPhotos(a, to: &o)
+            if let w = try ExportArguments.watermark(a) { o.watermark = w }
+            if let v = try a.optString("suffix") {
+                guard !v.contains("/"), !v.contains(":") else { throw AgentError.badArgument("“suffix” is added to file names, so it can't have / or : in it. Use out for the folder.") }
+                o.suffix = v
+            }
+            if a.has("strip_location") { o.stripLocation = try a.bool("strip_location") }
+            if let existing { o.existing = ExportOptions.ExistingFiles(rawValue: existing.rawValue)! }
+            // out: the folder; with presets, the one theirs go in
+            let dest: URL
+            if presets.isEmpty { dest = out ?? ExportNaming.defaultFolder(for: folder) } else {
+                var d = p.destination
+                if out != nil { d.base = .later }
+                guard let u = d.url(photos: folder, chosen: out) else { throw AgentError.badArgument("“\(p.name)” has no folder of its own. Give one with out.") }
+                dest = u
+            }
+            return ExportRun.Item(name: p.name, options: o, folder: dest)
         }
-        try ExportArguments.apply(a, longEdge: "long_edge", to: &o)
-        o.watermark = try ExportArguments.watermark(a)
-        let existing = try ExportArguments.existing(a)
-        if let v = try a.optString("suffix") {
-            guard !v.contains("/"), !v.contains(":") else { throw AgentError.badArgument("“suffix” is added to file names, so it can't have / or : in it. Use out for the folder.") }
-            o.suffix = v
-        }
-        o.stripLocation = try a.bool("strip_location")
-        let dest = try a.optString("out").map(path) ?? ExportNaming.defaultFolder(for: folder)
 
         // a photo whose edits can't be read isn't exported as if it had none
         var unread: [ExportResult] = []
@@ -746,17 +762,24 @@ public enum Operations {
             }
         }
         let progress = exportProgress ?? { _, _ in }
-        let results = try await Exporter(options: o).run(jobs, to: dest, existing: existing, progress: progress) + unread
-        let list = results.map { r -> JSON in
-            var j: [String: JSON] = ["name": .string(r.name)]
-            if let err = r.error { j["error"] = .string(err) } else {
-                j["path"] = .string(dest.appendingPathComponent(r.name).path)
-                j["width"] = .number(Double(Int(r.size.width))); j["height"] = .number(Double(Int(r.size.height)))
-                j["quality"] = .number(Double(r.quality)); j["bytes"] = .number(Double(r.bytes)); j["shrunk"] = .bool(r.shrunk)
-            }
-            return .object(j)
+        // a watermark or folder that can't be used is an error, not a list of failures
+        for r in runs { _ = try Exporter(options: r.options) }
+        let outcomes = await ExportRun.run(jobs, runs, progress: progress)
+        func json(_ o: ExportRun.Outcome) -> [String: JSON] {
+            let results = o.results + unread
+            return ["folder": .string(o.item.folder.path), "count": .number(Double(results.count)), "failed": .number(Double(results.filter { $0.error != nil }.count)),
+                    "results": .array(results.map { r in
+                        var j: [String: JSON] = ["name": .string(r.name)]
+                        if let err = r.error { j["error"] = .string(err) } else {
+                            j["path"] = .string(o.item.folder.appendingPathComponent(r.name).path)
+                            j["width"] = .number(Double(Int(r.size.width))); j["height"] = .number(Double(Int(r.size.height)))
+                            j["quality"] = .number(Double(r.quality)); j["bytes"] = .number(Double(r.bytes)); j["shrunk"] = .bool(r.shrunk)
+                        }
+                        return .object(j)
+                    })]
         }
-        return ToolOutput(["folder": .string(dest.path), "count": .number(Double(results.count)),
-                           "failed": .number(Double(results.filter { $0.error != nil }.count)), "results": .array(list)])
+        if presets.isEmpty { return ToolOutput(.object(json(outcomes[0]))) }
+        let each = outcomes.map { o -> JSON in .object(json(o).merging(["preset": .string(o.item.name)]) { $1 }) }
+        return ToolOutput(["count": .number(each.reduce(0) { $0 + ($1["count"]?.number ?? 0) }), "failed": .number(each.reduce(0) { $0 + ($1["failed"]?.number ?? 0) }), "presets": .array(each)])
     }
 }

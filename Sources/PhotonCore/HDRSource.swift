@@ -11,7 +11,7 @@ import Foundation
 /// decoder), so the merge of a bracket looks like its middle exposure. Before the curve:
 ///
 /// - White balance relative to the reference photo's as-shot one (Kelvin and tint as a RAW's).
-/// - Exposure as a linear gain.
+/// - Exposure as a linear gain, then the camera decoder's black offset (`LinearDNG.Info.blackOffset`).
 /// - Highlights below 0 also compress the range above white (an extended Reinhard curve on
 ///   luminance whose white point grows to 8 stops above white at −100), which is how a merged
 ///   file's extra range is brought in; the tone sliders then work on the result as on any RAW.
@@ -106,7 +106,9 @@ public final class HDRSource: @unchecked Sendable {
         }
         let gain = Float(exp2(baselineExposure + light.exposure))
         let hi = Float(max(0, -light.highlights / 100))
-        return Self.kernel.apply(extent: ext, arguments: [img, gain, hi]) ?? img
+        // the decoder takes it off before its exposure
+        let black = Float(info.blackOffset * exp2(light.exposure))
+        return Self.kernel.apply(extent: ext, arguments: [img, gain, black, hi]) ?? img
     }
 
     /// A linear picture balanced for `a` as it is balanced for `b` (Kelvin and tint, a RAW's).
@@ -129,8 +131,9 @@ public final class HDRSource: @unchecked Sendable {
         #include <CoreImage/CoreImage.h>
         using namespace metal;
         \(BaseCurve.metalFunction)
-        [[stitchable]] float4 hdrDevelop(coreimage::sample_t s, float gain, float hi) {
+        [[stitchable]] float4 hdrDevelop(coreimage::sample_t s, float gain, float black, float hi) {
             float3 c = s.rgb * gain;
+            c -= black * (1.0 - clamp(c, 0.0, 1.0));
             if (hi > 0.0) {
                 const float3 lum = float3(0.2627, 0.6780, 0.0593);
                 float Y = dot(max(c, float3(0.0)), lum);

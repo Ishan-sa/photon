@@ -20,6 +20,7 @@ enum Sandbox {
         setenv("PHOTON_LUTS_DIR", tmp.appendingPathComponent("luts").path, 1)         // nor their LUTs
         Operations.presetStore = PresetStore(folder: FileManager.default.temporaryDirectory
             .appendingPathComponent("photon-agent-presets-\(UUID().uuidString)", isDirectory: true))   // never the user's presets
+        ExportPresetTools.store = ExportPresetStore(folder: tmp.appendingPathComponent("export-presets"))      // nor their export presets
         CustomShapeLibrary.shared = CustomShapeLibrary(folder: tmp.appendingPathComponent("shapes"))   // never the user's custom shapes
         StylePresetLibrary.shared = StylePresetLibrary(file: tmp.appendingPathComponent("Styles.json"))        // nor their styles
         GradientPresetLibrary.shared = GradientPresetLibrary(file: tmp.appendingPathComponent("Gradients.json"))   // nor their gradients

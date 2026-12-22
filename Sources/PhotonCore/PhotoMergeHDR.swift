@@ -9,18 +9,18 @@ import Vision
 ///    keeps its brightness (BaselineExposure in the DNG brings it back).
 /// 2. Exposure normalisation: the gain that takes each photo to the reference, from EXIF (shutter
 ///    × ISO ÷ f-number²), checked against the pixels (median ratio of well-exposed pixels between
-///    neighbouring exposures, after alignment); the pixels win when EXIF is missing, the photos are
-///    JPEGs (camera processing), or the two disagree by more than ⅓ EV.
+///    neighbouring exposures, after alignment); the pixels win when EXIF is missing or the photos are
+///    JPEGs (camera processing). Over a RAW's EXIF they win only when they disagree by more than
+///    ⅓ EV and shadows, mid-tones and highlights all say the same; closer than that they only
+///    tell which times the EXIF's rounded shutter names stand for.
 /// 3. Auto Align: a homography per photo onto the reference, from Vision's homographic
 ///    registration on exposure-matched grey pictures, checked against (and replaced by, when
 ///    better) Harris/BRIEF matches with RANSAC.
 /// 4. Weighting: each photo's pixel counts by a hat on its own level (nothing near the noise floor
-///    or near clipping) times its exposure (more light, less noise); the darkest photo always
+///    or near where the first of its channels burns out: `burnOut`) times its exposure (more light, less noise); the darkest photo always
 ///    counts a little in highlights and the brightest in deep shadows, so nothing is left empty.
-/// 5. Deghost (Low / Medium / High): where a photo disagrees with the reference (or, where the
-///    reference is clipped or black, with its neighbour) by more than 0.7 / 0.45 / 0.3 EV, the
-///    region (grown and cleaned) takes a single exposure: per connected region the best-exposed
-///    photo, the reference when it's good enough. The masks are feathered.
+/// 5. Deghost (Low / Medium / High): a photo is left out of the blend where it's more than 0.7 /
+///    0.45 / 0.3 EV off what the reference says it should show (`HDRDeghost`).
 public enum HDRMerge {
     public struct Frame: @unchecked Sendable {
         public let source: MergeSource
@@ -28,8 +28,13 @@ public enum HDRMerge {
         public var gain: Double
         /// Frame pixels (top-left origin, working scale) → reference pixels.
         public var homography: Matrix3 = .identity
-        /// The photo's clipping level (its own linear units).
-        public var clip: Float = 1
+        /// Where each channel burns out (the photo's own linear units).
+        public var clip = SIMD3<Float>(repeating: 1)
+        /// The shares of `clip` from which a pixel counts less, and not at all. A RAW's highlights near
+        /// white are partly rebuilt by the decoder, and may be off before any channel reaches it.
+        var fade: (from: Float, to: Float) { source.isRAW ? (0.6, 0.9) : (0.75, 0.97) }
+        /// The channel nearest to burning out, as a share of its level.
+        func level(_ p: MergePixels, _ i: Int) -> Float { max(p.px[i * 4] / clip.x, p.px[i * 4 + 1] / clip.y, p.px[i * 4 + 2] / clip.z) }
     }
 
     public struct Result: @unchecked Sendable {
@@ -88,24 +93,36 @@ public enum HDRMerge {
             if let e = evs[i], let r = evs[ref] { g = exp2(r - e) } else if means[i] > 0 { g = Double(means[ref] / means[i]) }
             return Frame(source: sources[i], gain: g)
         }
-        // a RAW clips where its brightest channel piles up; a JPEG at white
-        for i in frames.indices { frames[i].clip = sources[i].isRAW ? small[i].peakQuantile(0.9995) : 1 }
+        // where a photo burns out is its decoder's white, whatever's in the picture (taken from its
+        // brightest pixels, a photo that doesn't reach white had its own highlights thrown out, and one
+        // whose burnt out parts had rebuilt pixels above them kept those parts). A merged file has no
+        // such level: well over anything in it.
+        for i in frames.indices { frames[i].clip = SIMD3(repeating: sources[i].white ?? max(1, 2 * small[i].peakQuantile(1))) }
 
         // Auto Align on exposure-matched grey pictures
         var smallH = [Matrix3](repeating: .identity, count: sources.count)
         if options.autoAlign {
             let refGray = MergeFeatures.Gray(small[ref], gain: 1)
             let refFeatures = MergeFeatures.features(refGray, maxPoints: 1500)
-            for i in sources.indices where i != ref {
+            let refRank = order.firstIndex(of: ref)!
+            for rank in order.indices.sorted(by: { abs($0 - refRank) < abs($1 - refRank) }) where rank != refRank {
                 if cancelled() { throw PhotoMergeError.cancelled }
+                let i = order[rank], near = order[rank < refRank ? rank + 1 : rank - 1]
                 let g = MergeFeatures.Gray(small[i], gain: Float(frames[i].gain))
                 smallH[i] = align(g, onto: refGray, referenceFeatures: refFeatures) ?? .identity
+                guard near != ref else { continue }
+                // two steps away, the reference shares little with it that isn't burnt out or black in
+                // one of them: also through the photo between, and whichever fits that one better
+                let a = MergeFeatures.Gray(small[i], gain: Float(frames[i].gain / frames[near].gain)), b = MergeFeatures.Gray(small[near], gain: 1)
+                let step = align(a, onto: b) ?? .identity, direct = smallH[near].inverse() * smallH[i]
+                if grayDifference(a, b, step) < grayDifference(a, b, direct) { smallH[i] = smallH[near] * step }
             }
         }
         // warped analysis pictures, then gains from the pixels
         let warpedSmall = small.indices.map { i in smallH[i].isApproximatelyIdentity() ? small[i] : MergePixels(warp(small[i].ciImage(), smallH[i], size: CGSize(width: small[ref].w, height: small[ref].h))) }
         PhotoMerge.timing("hdr: align", &t)
         refineGains(&frames, warpedSmall, order: order, ref: ref)
+        burnOut(&frames, warpedSmall, order: order)
         let alignErr = alignmentError(warpedSmall, frames, ref: ref)
 
         // full-size warps
@@ -117,42 +134,42 @@ public enum HDRMerge {
         }
         if cancelled() { throw PhotoMergeError.cancelled }
 
-        // weighted blend
+        // deghost: where each photo shows something else than the reference, and is left out
         let ext = CGRect(origin: .zero, size: work)
+        var without: [Int: CIImage] = [:]
+        var ghost: CIImage?
+        if options.deghost != .none {
+            let w = warpedSmall[ref].w, h = warpedSmall[ref].h
+            var burnt: [Int: [Float]] = [:]
+            for i in HDRDeghost.bases(order: order, ref: ref) {
+                guard let b = kernels.burnt.apply(extent: images[i].extent, arguments: [images[i], vector(frames[i].clip * 0.9)]) else { continue }
+                var p = downscaled(b, aScale)
+                if !smallH[i].isApproximatelyIdentity() { p = warp(p, smallH[i], size: CGSize(width: w, height: h)) }
+                let m = MergePixels(p)
+                if m.w == w, m.h == h { burnt[i] = (0..<(w * h)).map { m.px[$0 * 4] } }
+            }
+            let masks = HDRDeghost.masks(warpedSmall, burnt: burnt, frames, order: order, ref: ref, amount: options.deghost)
+            if cancelled() { throw PhotoMergeError.cancelled }
+            without = masks.mapValues { maskImage($0, w: w, h: h, to: work) }
+            if !masks.isEmpty { ghost = maskImage(masks.values.reduce([Float](repeating: 0, count: w * h)) { zip($0, $1).map(max) }, w: w, h: h, to: work) }
+            PhotoMerge.timing("hdr: deghost", &t)
+        }
+
+        // weighted blend
         var acc = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)
         let refBright = 1.0
         for (rank, i) in order.enumerated() {
             let darkest: Float = rank == 0 ? 1 : 0, brightest: Float = rank == order.count - 1 ? 1 : 0
             let exposureWeight = Float(refBright / frames[i].gain)
-            acc = kernels.accumulate.apply(extent: ext, arguments: [acc, warped[i], Float(frames[i].gain), frames[i].clip,
+            var photo = warped[i]
+            if let m = without[i] { photo = kernels.without.apply(extent: ext, arguments: [photo, m]) ?? photo }
+            acc = kernels.accumulate.apply(extent: ext, arguments: [acc, photo, Float(frames[i].gain), vector(frames[i].clip),
+                                                                     CIVector(x: CGFloat(frames[i].fade.from), y: CGFloat(frames[i].fade.to)),
                                                                      exposureWeight, darkest, brightest]) ?? acc
         }
         // where no photo counted (the reference clipped and the darker ones moved out of frame), the reference
-        var out = kernels.normalize.apply(extent: ext, arguments: [acc, warped[ref]]) ?? acc
-
-        // deghost
-        var ghost: CIImage?
+        let out = kernels.normalize.apply(extent: ext, arguments: [acc, warped[ref]]) ?? acc
         PhotoMerge.timing("hdr: gains + blend graph", &t)
-        if options.deghost != .none {
-            defer { PhotoMerge.timing("hdr: deghost", &t) }
-            if cancelled() { throw PhotoMergeError.cancelled }
-            // worked out at half the analysis size (moving things are big; it's 4× quicker)
-            let half = warpedSmall.map { $0.halved() }
-            let mw = half[ref].w, mh = half[ref].h
-            let masks = deghostMasks(half, frames, order: order, ref: ref, amount: options.deghost)
-            if !masks.isEmpty {
-                var union = [Float](repeating: 0, count: mw * mh)
-                for (i, m) in masks {
-                    let mi = maskImage(m, w: mw, h: mh, to: work)
-                    let frame = warped[i].applyingFilter("CIColorMatrix", parameters: [
-                        "inputRVector": CIVector(x: frames[i].gain, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: frames[i].gain, z: 0, w: 0),
-                        "inputBVector": CIVector(x: 0, y: 0, z: frames[i].gain, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)])
-                    out = kernels.mix.apply(extent: ext, arguments: [out, frame, mi]) ?? out
-                    for k in union.indices { union[k] = max(union[k], m[k]) }
-                }
-                ghost = maskImage(union, w: mw, h: mh, to: work)
-            }
-        }
         let evRange: Double = {
             let gs = frames.map { log2($0.gain) }
             return (gs.max() ?? 0) - (gs.min() ?? 0)
@@ -213,6 +230,8 @@ public enum HDRMerge {
     }
 
     // MARK: Pieces
+
+    static func vector(_ v: SIMD3<Float>) -> CIVector { CIVector(x: CGFloat(v.x), y: CGFloat(v.y), z: CGFloat(v.z)) }
 
     static func downscaled(_ img: CIImage, _ k: CGFloat) -> CIImage {
         guard k < 1 else { return img }
@@ -319,6 +338,20 @@ public enum HDRMerge {
         }
     }
 
+    /// The part of the source a projective map (row-major, output → source) reads for `r`. Asking for the
+    /// whole photo for every tile made Core Image decode a RAW again and again once memory ran short
+    /// (minutes for a merge that takes ten seconds).
+    static func sourceArea(of r: CGRect, _ m: [Double]) -> CGRect {
+        var x0 = Double.infinity, y0 = Double.infinity, x1 = -Double.infinity, y1 = -Double.infinity
+        for (x, y) in [(r.minX, r.minY), (r.maxX, r.minY), (r.minX, r.maxY), (r.maxX, r.maxY)] {
+            let X = Double(x), Y = Double(y), w = m[6] * X + m[7] * Y + m[8]
+            guard w > 1e-6 else { return .infinite }           // the horizon crosses it
+            let sx = (m[0] * X + m[1] * Y + m[2]) / w, sy = (m[3] * X + m[4] * Y + m[5]) / w
+            x0 = min(x0, sx); x1 = max(x1, sx); y0 = min(y0, sy); y1 = max(y1, sy)
+        }
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+    }
+
     /// Warps `img` by H (its top-left pixels → output top-left pixels) onto a canvas of `size`.
     public static func warp(_ img: CIImage, _ H: Matrix3, size: CGSize) -> CIImage {
         let W = Double(size.width), Hh = Double(size.height)
@@ -327,7 +360,10 @@ public enum HDRMerge {
         let inv = (Fsrc * H.inverse() * Fout).m              // output (y-up) → source (y-up)
         let ext = img.extent
         let out = kernels.warp.apply(extent: CGRect(x: 0, y: 0, width: W, height: Hh),
-                                     roiCallback: { _, _ in ext.insetBy(dx: -2, dy: -2) },
+                                     roiCallback: { _, r in
+                                         let part = sourceArea(of: r, inv).insetBy(dx: -2, dy: -2).intersection(ext.insetBy(dx: -2, dy: -2))
+                                         return part.isEmpty ? CGRect(origin: ext.origin, size: CGSize(width: 1, height: 1)) : part
+                                     },
                                      arguments: [img.clampedToExtent(), CIVector(x: inv[0], y: inv[1], z: inv[2]),
                                                  CIVector(x: inv[3], y: inv[4], z: inv[5]), CIVector(x: inv[6], y: inv[7], z: inv[8]),
                                                  CIVector(cgRect: ext)])
@@ -336,41 +372,94 @@ public enum HDRMerge {
 
     /// Gains from the pixels: neighbouring exposures compared where both are well exposed.
     static func refineGains(_ frames: inout [Frame], _ px: [MergePixels], order: [Int], ref: Int) {
-        // ratio between consecutive exposures (brighter ÷ darker), in their own units
-        var stepRatio: [Double?] = []
-        for k in 1..<order.count {
-            let d = order[k - 1], b = order[k]
-            var r: [Float] = []
-            let n = px[d].w * px[d].h
-            var i = 0
-            while i < n {
-                defer { i += 2 }
-                guard px[d].px[i * 4 + 3] > 0.5, px[b].px[i * 4 + 3] > 0.5 else { continue }
-                let vd = px[d].peak(i) / frames[d].clip, vb = px[b].peak(i) / frames[b].clip
-                guard vd > 0.01, vb < 0.8, vb > 0.02 else { continue }
-                let ld = px[d].lum(i), lb = px[b].lum(i)
-                if ld > 1e-5 { r.append(lb / ld) }
-            }
-            stepRatio.append(r.count > 200 ? Double(median(r)) : nil)
-        }
+        let steps = (1..<order.count).map { step(order[$0 - 1], order[$0], frames, px) }
         // pixel-based gains relative to the reference
-        var est = [Double?](repeating: nil, count: frames.count)
-        est[ref] = 1
         let refRank = order.firstIndex(of: ref)!
-        var g = 1.0
+        var est = [(gain: Double, steady: Bool)?](repeating: nil, count: frames.count)
+        var g = 1.0, steady = true
         for k in stride(from: refRank - 1, through: 0, by: -1) {      // darker: gain = product of ratios
-            guard let s = stepRatio[k] else { break }
-            g *= s; est[order[k]] = g
+            guard let s = steps[k] else { break }
+            g *= s.ratio; steady = steady && s.steady; est[order[k]] = (g, steady)
         }
-        g = 1
+        g = 1; steady = true
         for k in (refRank + 1)..<order.count {                          // brighter
-            guard let s = stepRatio[k - 1] else { break }
-            g /= s; est[order[k]] = g
+            guard let s = steps[k - 1] else { break }
+            g /= s.ratio; steady = steady && s.steady; est[order[k]] = (g, steady)
         }
         for i in frames.indices where i != ref {
-            guard let e = est[i], e > 0 else { continue }
+            guard let e = est[i], e.gain > 0 else { continue }
             let exif = frames[i].source.exposureEV != nil && frames[ref].source.exposureEV != nil
-            if !exif || !frames[i].source.isRAW || abs(log2(e) - log2(frames[i].gain)) > 1.0 / 3 { frames[i].gain = e }
+            // a RAW is linear and its EXIF exact: only another amount of light (a flash, a cloud, a lamp
+            // switched on) makes them differ, and then at every brightness alike
+            guard exif, frames[i].source.isRAW else { frames[i].gain = e.gain; continue }
+            guard e.steady else { continue }
+            if abs(log2(e.gain) - log2(frames[i].gain)) > 1.0 / 3 { frames[i].gain = e.gain; continue }
+            // closer than that, the pixels only tell which times the EXIF's rounded ones stand for
+            if let a = frames[i].source.exposureReadings, let r = frames[ref].source.exposureReadings {
+                let said = zip(a, r).map { $1 - $0 }
+                frames[i].gain = exp2(said.min { abs($0 - log2(e.gain)) < abs($1 - log2(e.gain)) }!)
+            }
+        }
+    }
+
+    /// How many times brighter `b` came out than `d`, the next darker photo, in their own units; `steady`
+    /// when that's the same at every brightness (one that changes with it is an offset in the blacks, a
+    /// curve, something moving or burnt out, and no exposure step).
+    static func step(_ d: Int, _ b: Int, _ frames: [Frame], _ px: [MergePixels]) -> (ratio: Double, steady: Bool)? {
+        let n = px[d].w * px[d].h
+        let edges: [Float] = [0.03, 0.08, 0.2, 0.5]
+        // only pixels the darker photo says aren't near clipping in the brighter one, whatever that
+        // one shows: picking by the brighter one's own level keeps just the pixels that came out too
+        // dark once most of it is burnt out, and a +4 EV photo measured as +2.7
+        func ratios(_ expected: Float) -> [[Float]] {
+            var r = [[Float]](repeating: [], count: 3)
+            for i in stride(from: 0, to: n, by: 2) where px[d].px[i * 4 + 3] > 0.5 && px[b].px[i * 4 + 3] > 0.5 {
+                let vd = frames[d].level(px[d], i), would = vd * expected
+                guard would > edges[0], would < edges[3], vd > 0.004 else { continue }
+                let ld = px[d].lum(i)
+                if ld > 1e-5 { r[would < edges[1] ? 0 : would < edges[2] ? 1 : 2].append(px[b].lum(i) / ld) }
+            }
+            return r
+        }
+        let scale = frames[d].clip.max() / frames[b].clip.max(), exif = frames[d].source.exposureEV != nil && frames[b].source.exposureEV != nil
+        let said = Float(frames[d].gain / frames[b].gain)
+        var r = ratios(said * scale), all = r.flatMap { $0 }
+        // no EXIF, or it's well off: from the median, then again among the pixels that one picks
+        if all.count > 200, !exif || abs(log2(median(all) / said)) > 1.0 / 3 {
+            let again = ratios(median(all) * scale), a = again.flatMap { $0 }
+            if a.count > 200, !exif || frames[b].source.isRAW { r = again; all = a }
+        }
+        guard all.count > 200 else { return nil }
+        let m = median(all), parts = r.filter { $0.count > max(200, all.count / 20) }.map { log2(median($0) / m) }
+        return (Double(m), parts.count > 1 && parts.max()! - parts.min()! < 0.1)
+    }
+
+    /// Where each channel of a RAW really burns out, judged by the next darker photo: from the level at
+    /// which it reads lower than that one says, and does so all the way up. White balance makes the
+    /// channels clip at different levels, and some decoders have a shoulder below white. Only ever
+    /// lowers `clip` (to where the pixel no longer counts at that level).
+    static func burnOut(_ frames: inout [Frame], _ px: [MergePixels], order: [Int]) {
+        let start: Float = -3, width: Float = 1.0 / 6, bins = 30          // EV of what it should read, against white
+        for k in 1..<order.count {
+            let d = order[k - 1], b = order[k]
+            guard frames[b].source.isRAW, let white = frames[b].source.white, frames[d].source.isRAW else { continue }
+            let s = Float(frames[d].gain / frames[b].gain), n = px[b].w * px[b].h
+            for c in 0..<3 {
+                var off = [[Float]](repeating: [], count: bins), reads = off
+                for i in stride(from: 0, to: n, by: 2) where px[d].px[i * 4 + 3] > 0.99 && px[b].px[i * 4 + 3] > 0.99 {
+                    let should = px[d].px[i * 4 + c] * s, v = px[b].px[i * 4 + c]
+                    guard should > 0.1 * white, v > 0, frames[d].level(px[d], i) < frames[d].fade.from else { continue }
+                    let j = Int((log2(should / white) - start) / width)
+                    guard j >= 0, j < bins else { continue }
+                    off[j].append(log2(v / should)); reads[j].append(v)
+                }
+                let m = off.map { $0.count < 150 ? nil : median($0) }
+                // what they differ by where neither is near white (light that changed a little)
+                let usual = median(m[..<Int((log2(0.4) - start) / width)].compactMap { $0 })
+                var low: Int?
+                for j in m.indices.reversed() { if let v = m[j] { if v < usual - 0.07 { low = j } else { break } } }
+                if let low { frames[b].clip[c] = min(frames[b].clip[c], max(0.4 * white, median(reads[low]) / frames[b].fade.to)) }
+            }
         }
     }
 
@@ -384,145 +473,12 @@ public enum HDRMerge {
                 defer { k += 3 }
                 guard px[i].px[k * 4 + 3] > 0.99 else { continue }
                 let a = px[i].lum(k) * Float(frames[i].gain), b = r.lum(k)
-                let va = px[i].peak(k) / frames[i].clip, vb = r.peak(k) / frames[ref].clip
+                let va = frames[i].level(px[i], k), vb = frames[ref].level(r, k)
                 guard va > 0.03, va < 0.8, vb > 0.03, vb < 0.8, a > 1e-5, b > 1e-5 else { continue }
                 sum += Double(abs(log2(a / b))); n += 1
             }
         }
         return n > 0 ? sum / Double(n) : 0
-    }
-
-    /// Per photo, where it alone should be used (0…1, analysis size).
-    static func deghostMasks(_ px: [MergePixels], _ frames: [Frame], order: [Int], ref: Int,
-                             amount: HDRMergeOptions.Deghost) -> [(Int, [Float])] {
-        let w = px[ref].w, h = px[ref].h, n = w * h
-        let threshold: Float = amount == .low ? 0.7 : amount == .medium ? 0.45 : 0.3
-        // per photo: its level against its clipping, covered or not, blurred normalised luminance
-        let unitR = max(1, Int((Float(max(w, h)) / 1024 * 2).rounded()))
-        var level = [[Float]](), covered = [[Bool]]()
-        for i in frames.indices {
-            var v = [Float](repeating: 0, count: n), c = [Bool](repeating: false, count: n)
-            let clip = frames[i].clip
-            px[i].px.withUnsafeBufferPointer { pb in
-                let p = pb.baseAddress!
-                for k in 0..<n {
-                    let q = p + k * 4
-                    v[k] = max(q[0], q[1], q[2]) / clip
-                    c[k] = q[3] > 0.99
-                }
-            }
-            level.append(v); covered.append(c)
-        }
-        func goodPixel(_ i: Int, _ k: Int) -> Bool { covered[i][k] && level[i][k] > 0.04 && level[i][k] < 0.9 }
-        // compared on blurred luminance: fine detail a resampled, sub-pixel-aligned frame renders
-        // a little differently doesn't count as movement; a pixel counts for a photo only when its
-        // whole neighbourhood is well exposed there (so clipped or black neighbours don't mix in)
-        let goodMask = frames.indices.map { i in
-            CAMask.erode((0..<n).map { goodPixel(i, $0) }, width: w, height: h, radius: Float(unitR * 2 + 1))
-        }
-        // usable as the comparison for clipping: above the noise floor
-        let usableMask = frames.indices.map { i in
-            CAMask.erode((0..<n).map { covered[i][$0] && level[i][$0] > 0.004 && level[i][$0] < 0.9 }, width: w, height: h, radius: Float(unitR * 2 + 1))
-        }
-        let blurred = frames.indices.map { i in
-            CAMask.blur((0..<n).map { px[i].lum($0) * Float(frames[i].gain) }, width: w, height: h, radius: unitR, passes: 2)
-        }
-        let logs = blurred.map { b in b.map { log2(max($0, 1e-6)) } }
-        let refRank = order.firstIndex(of: ref)!
-        // the order of preference for the comparison picture: the reference, then outwards from it
-        let byDistance = order.indices.sorted { abs($0 - refRank) < abs($1 - refRank) }.map { order[$0] }
-        var ghost = [Bool](repeating: false, count: n)
-        let gains = frames.map { Float($0.gain) }, clips = frames.map(\.clip)
-        for k in 0..<n {
-            var local = -1
-            for j in byDistance where goodMask[j][k] { local = j; break }
-            if local < 0 { for j in byDistance where usableMask[j][k] { local = j; break } }
-            guard local >= 0 else { continue }
-            let base = logs[local][k], localGood = goodMask[local][k]
-            for i in frames.indices where i != local {
-                if goodMask[i][k] && localGood {
-                    if abs(logs[i][k] - base) > threshold { ghost[k] = true; break }
-                } else if covered[i][k] {
-                    // clipped where the comparison says it shouldn't be (or black where it should be bright)
-                    let v = level[i][k]
-                    // what this photo would read here, from the comparison photo's brightest channel
-                    let expected = level[local][k] * clips[local] * gains[local] / gains[i] / clips[i]
-                    if (v >= 0.97 && expected < 0.5 * exp2(-threshold)) || (v < 0.004 && expected > 0.05 * exp2(threshold)) {
-                        ghost[k] = true; break
-                    }
-                }
-            }
-        }
-        // grow over the moving thing's edges, then drop specks (regions with few disagreeing pixels)
-        let unit = Float(max(w, h)) / 1024
-        // a majority of the 3 × 3 neighbourhood must disagree (noise and JPEG steps don't)
-        let votes = CAMask.blur(ghost.map { $0 ? Float(1) : 0 }, width: w, height: h, radius: 1, passes: 1)
-        ghost = votes.map { $0 > 0.55 }
-        let seeds = ghost
-        if let path = ProcessInfo.processInfo.environment["PHOTON_MERGE_GHOSTS"] {     // debugging: where photos disagree
-            let img = MergePixels(w: w, h: h, px: ghost.flatMap { $0 ? [Float(1), 0, 0, 1] : [Float(0), 0, 0, 1] }).ciImage()
-            if let cg = PhotoMerge.context.createCGImage(img, from: img.extent),
-               let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) {
-                CGImageDestinationAddImage(d, cg, nil); CGImageDestinationFinalize(d)
-            }
-        }
-        // close the gaps inside a moving thing (where no photo could be compared), then grow over its edges
-        let grow = (amount == .high ? 14 : amount == .medium ? 11 : 8) * unit
-        ghost = CAMask.dilate(ghost, width: w, height: h, radius: grow + 8 * unit)
-        ghost = CAMask.erode(ghost, width: w, height: h, radius: 8 * unit)
-        guard ghost.contains(true) else { return [] }
-        // connected regions → one photo each
-        var label = [Int](repeating: -1, count: n)
-        var regions: [[Int]] = []
-        for s in 0..<n where ghost[s] && label[s] < 0 {
-            var stack = [s], members: [Int] = []
-            label[s] = regions.count
-            while let p = stack.popLast() {
-                members.append(p)
-                let x = p % w, y = p / w
-                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                    let X = x + dx, Y = y + dy
-                    guard X >= 0, Y >= 0, X < w, Y < h else { continue }
-                    let q = Y * w + X
-                    if ghost[q] && label[q] < 0 { label[q] = regions.count; stack.append(q) }
-                }
-            }
-            regions.append(members)
-        }
-        let minSeeds = max(24, Int(Float(n) * 0.0001))
-        let keep = regions.map { m in m.reduce(0) { $0 + (seeds[$1] ? 1 : 0) } >= minSeeds }
-        var chosen = [Int](repeating: ref, count: regions.count)
-        for (r, members) in regions.enumerated() where keep[r] {
-            var scores = [Double](repeating: 0, count: frames.count)
-            var refLevel = 0.0
-            for k in members {
-                for i in frames.indices where covered[i][k] && level[i][k] > 0.004 && level[i][k] < 0.9 { scores[i] += 1 }
-                refLevel += Double(level[ref][k])
-            }
-            refLevel /= Double(max(1, members.count))
-            let top = scores.max() ?? 0
-            if scores[ref] >= 0.8 * top { continue }
-            // the reference can't be used: the nearest exposure that can, towards the light the
-            // reference lacks (brighter where it's dark, darker where it's clipped)
-            let refRank = order.firstIndex(of: ref)!
-            let towards = refLevel < 0.5 ? 1 : -1
-            let ranks = order.indices.sorted {
-                let a = ($0 - refRank) * towards, b = ($1 - refRank) * towards
-                let ka = a > 0 ? a : 100 - a, kb = b > 0 ? b : 100 - b
-                return ka < kb
-            }
-            chosen[r] = ranks.map { order[$0] }.first { scores[$0] >= 0.6 * top } ?? ref
-        }
-        var out: [(Int, [Float])] = []
-        let feather = max(2, Int((3 * unit).rounded()))
-        for i in frames.indices {
-            var m = [Float](repeating: 0, count: n)
-            var any = false
-            for (r, members) in regions.enumerated() where keep[r] && chosen[r] == i { for k in members { m[k] = 1 }; any = true }
-            guard any else { continue }
-            out.append((i, CAMask.blur(m, width: w, height: h, radius: feather)))
-        }
-        return out
     }
 
     /// A mask (top row first) as a CIImage stretched to `size`.
@@ -542,7 +498,7 @@ public enum HDRMerge {
     // MARK: Kernels
 
     struct Kernels {
-        let accumulate: CIColorKernel, normalize: CIColorKernel, mix: CIColorKernel, overlay: CIColorKernel, warp: CIKernel
+        let accumulate: CIColorKernel, normalize: CIColorKernel, without: CIColorKernel, burnt: CIColorKernel, overlay: CIColorKernel, warp: CIKernel
     }
 
     static let kernels: Kernels = {
@@ -550,11 +506,12 @@ public enum HDRMerge {
         #include <CoreImage/CoreImage.h>
         using namespace metal;
         // acc.rgb = Σ w·gain·x, acc.a = Σ w
-        [[stitchable]] float4 hdrAccumulate(coreimage::sample_t acc, coreimage::sample_t x, float gain, float clip,
+        [[stitchable]] float4 hdrAccumulate(coreimage::sample_t acc, coreimage::sample_t x, float gain, float3 clip, float2 fade,
                                             float exposureWeight, float darkest, float brightest) {
-            if (x.a < 0.5) { return acc; }
-            float v = max(x.r, max(x.g, x.b)) / clip;
-            float w = smoothstep(0.002, 0.03, v) * (1.0 - smoothstep(0.75, 0.97, v)) * exposureWeight;
+            if (x.a <= 0.0) { return acc; }
+            float3 c = x.rgb / clip;
+            float v = max(c.r, max(c.g, c.b));
+            float w = smoothstep(0.002, 0.03, v) * (1.0 - smoothstep(fade.x, fade.y, v)) * exposureWeight;
             if (darkest > 0.5) { w = max(w, v > 0.3 ? 1e-3 : 1e-7); }
             if (brightest > 0.5 && v < 0.3) { w = max(w, 1e-4 * exposureWeight); }
             w *= x.a;
@@ -563,9 +520,13 @@ public enum HDRMerge {
         [[stitchable]] float4 hdrNormalize(coreimage::sample_t acc, coreimage::sample_t ref) {
             return float4(acc.a > 1e-9 ? acc.rgb / acc.a : ref.rgb, 1.0);
         }
-        [[stitchable]] float4 hdrMix(coreimage::sample_t a, coreimage::sample_t b, coreimage::sample_t m) {
-            float k = clamp(m.r, 0.0, 1.0) * step(0.5, b.a);
-            return float4(mix(a.rgb, b.rgb, k), 1.0);
+        // a photo's say, in its alpha, taken back where the mask is set
+        [[stitchable]] float4 hdrWithout(coreimage::sample_t x, coreimage::sample_t m) {
+            return float4(x.rgb, x.a < 0.5 ? 0.0 : 1.0 - clamp(m.r, 0.0, 1.0));
+        }
+        [[stitchable]] float4 hdrBurnt(coreimage::sample_t x, float3 level) {
+            float b = any(x.rgb >= level) ? 1.0 : 0.0;
+            return float4(b, b, b, 1.0);
         }
         [[stitchable]] float4 hdrOverlay(coreimage::sample_t a, coreimage::sample_t m) {
             float k = clamp(m.r, 0.0, 1.0) * 0.55;
@@ -586,6 +547,6 @@ public enum HDRMerge {
         let ks = try! CIKernel.kernels(withMetalString: src)
         func k(_ n: String) -> CIKernel { ks.first { $0.name == n }! }
         return Kernels(accumulate: k("hdrAccumulate") as! CIColorKernel, normalize: k("hdrNormalize") as! CIColorKernel,
-                       mix: k("hdrMix") as! CIColorKernel, overlay: k("hdrOverlay") as! CIColorKernel, warp: k("mergeWarp"))
+                       without: k("hdrWithout") as! CIColorKernel, burnt: k("hdrBurnt") as! CIColorKernel, overlay: k("hdrOverlay") as! CIColorKernel, warp: k("mergeWarp"))
     }()
 }
