@@ -190,7 +190,7 @@ public enum DocumentPixelMove {
     }
 
     /// `l` with new content; its linked masks re-expressed so they stay put on the canvas.
-    static func replacingContent(_ l: DocLayer, with content: LayerContent, in doc: PhotonDocument,
+    public static func replacingContent(_ l: DocLayer, with content: LayerContent, in doc: PhotonDocument,
                                  package: DocumentPackage?) throws -> DocLayer {
         var n = l
         n.content = content

@@ -100,6 +100,7 @@ struct PSCommands: Commands {
             let _ = ContentAwareToolOptions.install()
             Button("Content-Aware Fill…") { ContentAwareFillWorkspace.open(doc) }.disabled(doc?.selection == nil || ContentAwareFillWorkspace.isOpen)
             PSMenuItem(id: "edit.contentAwareScale")
+            Button("Sky Replacement…") { SkyReplacementDialog.present(doc) }.disabled(!SkyReplacementDialog.canOpen(doc))   // Sky/
             Button("Puppet Warp") { PuppetWarpWorkspace.begin(doc) }.disabled(!PuppetWarpWorkspace.canOpen(doc))   // track 3
             Button("Define Pattern…") { DefinePatternDialog.run(doc) }.disabled(doc == nil)         // patterns agent
             Button("Define Custom Shape…") { DefineCustomShapeDialog.run(doc) }.disabled(doc?.canDefineCustomShape != true)   // track 3
@@ -146,9 +147,14 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "image.hueSaturation")
                 PSMenuItem(id: "image.colorBalance")
                 PSMenuItem(id: "image.blackWhite")
+                Button("Color Lookup…") { doc?.addClippedAdjustment(.colorLookup(ColorLookup()), kind: .colorLookup) }.disabled(doc?.activeLayer == nil)
                 Divider()
                 PSMenuItem(id: "image.invert")
+                Divider()
+                ShadowsHighlightsMenuItem(doc: doc)                    // Adjust/AdjustMenu.swift
+                Divider()
                 PSMenuItem(id: "image.desaturate")
+                PixelAdjustMenuItems(doc: doc)
             }
             .help("Photon adds these as adjustment layers clipped to the active layer")
             Divider()
@@ -193,7 +199,7 @@ struct PSMenus: Commands {
                 Button("Pattern…") { if let d = doc { PatternFillDialog.newLayer(in: d) } }   // patterns agent
             }
             Menu("New Adjustment Layer") {
-                ForEach(Array(Adjustment.Kind.groups.enumerated()), id: \.offset) { i, group in
+                ForEach(Array(Adjustment.Kind.documentGroups.enumerated()), id: \.offset) { i, group in
                     if i > 0 { Divider() }
                     ForEach(group, id: \.self) { k in Button(k.label + "…") { doc?.newAdjustmentLayer(k) } }
                 }
@@ -381,6 +387,8 @@ struct PSMenus: Commands {
         if !down, DocumentSession.shared.springKeyUp(keyCode: e.keyCode, dragging: DocCanvasNSView.isDragging) { return true }
         if CameraRawWindow.owns(e.window) { return false }                        // it handles its own keys
         if SmartFilterDialog.owns(e.window) { return false }                      // a filter dialog: its own fields and buttons
+        if AdjustPanel.owns(e.window) { return false }                            // Replace Color, Match Color, Sky Replacement: their own fields
+        if SkyReplacementDialog.current != nil, SkyReplacementDialog.handleKey(e, down: down) { return true }
         if let lq = LiquifyWorkspace.current { return lq.handleKey(e) }            // Liquify is modal: its keys while open
         if SelectAndMask.isOpen { return SelectAndMask.handleKey(e, down: down) }  // the workspace owns the keys while open
         if ContentAwareFillWorkspace.isOpen { return ContentAwareFillWorkspace.handleKey(e, down: down) }   // content-aware agent

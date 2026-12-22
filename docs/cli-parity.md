@@ -42,12 +42,19 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Warp · `transform.warp` · `transform.splitHorizontal` · `transform.splitVertical` · `transform.splitCrosswise` · `transform.removeWarpSplit` · Default · 3 x 3 · 4 x 4 · 5 x 5 · Custom… · Warp Text… · `type.warp` | `photon_doc_warp` | |
 | Assign Profile… | `photon_doc_assign_profile` | |
 | Convert to Profile… | `photon_doc_convert_profile` | |
+| Sky Replacement… | `photon_doc_sky_replace` | `brush`, `move` and `mask_out` are the dialog's tools and its mask |
+| Import Folder… · Import Images… · Remove Selected Sky | `photon_skies` | `import`, `remove` |
 
 ### Image
 
 | App | Tool | Notes |
 | --- | --- | --- |
 | `image.levels` · `image.curves` · `image.hueSaturation` · `image.colorBalance` · `image.blackWhite` · `image.invert` · `image.desaturate` | `photon_doc_add_layer` | `adjustment` with `above` and `clipped` (Desaturate: hueSaturation, saturation −100) |
+| Color Lookup… · Load 3D LUT… | `photon_doc_color_lookup` | |
+| Shadows/Highlights… | `photon_doc_shadows_highlights` | `photon_doc_filter` changes it later |
+| Replace Color… | `photon_doc_replace_color` | |
+| Match Color… · Load Statistics… · Save Statistics… | `photon_doc_match_color` | `load_statistics`, `save_statistics` |
+| Equalize | `photon_doc_equalize` | |
 | `image.autoTone` · `image.autoContrast` · `image.autoColor` | `photon_doc_auto` | |
 | `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | |
 | Crop · Trim… · Reveal All | `photon_doc_crop` | Reveal All of a layer mask is `photon_doc_mask` `reveal` |
@@ -148,6 +155,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `edit.preferences` · `edit.keyboardShortcuts` · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · `view.lockGuides` · Reset View Rotation · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
 | `view.proofColors` · `view.gamutWarning` | — | Compose's proof is on screen only; for a photo, `render_preview` and `histogram` take `proof` |
 | `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Character Panel · Paragraph Panel · `paint.previousPreset` · `paint.nextPreset` · Add to Swatches · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
+| Show My Skies in Finder | — | `photon_skies` lists them |
+| Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |
 | Reveal in Finder · Show in Finder | — | Tools return the path |
 | Browse… · Choose… · Create · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
 

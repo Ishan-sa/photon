@@ -269,6 +269,7 @@ public enum Tools {
         + DocArtboardTools.all  // artboards and slices
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
+        + DocColorTools.all     // Color Lookup, Shadows/Highlights, Replace / Match Color, Equalize, Sky Replacement
         + EnhanceTools.all      // Photo ▸ Enhance… (Denoise, Raw Details, Super Resolution)
         + ParityTools.all       // what the app had and these didn't (docs/cli-parity.md)
 

@@ -16,7 +16,9 @@ extension AIMasks {
     /// Tests turn this off to check the heuristic on synthetic pictures the classifier doesn't take for sky.
     nonisolated(unsafe) static var skyClassifierGate = true
 
-    static func skyMask(_ base: CIImage, key: String) -> MaskPlane? {
+    /// `gate`: whether Vision's classifier may say there is no sky (Sky Replacement asks for one outright).
+    /// `beforeSubject`: is given the mask as it was before the subject was taken out of it.
+    static func skyMask(_ base: CIImage, key: String, gate: Bool = skyClassifierGate, beforeSubject: ((MaskPlane) -> Void)? = nil) -> MaskPlane? {
         let (w, h) = MaskRGB.size(for: base.extent, edge: skyEdge)
         guard w >= 8, h >= 8, let img = MaskRGB(base, w: w, h: h) else { return nil }
         let n = w * h
@@ -138,7 +140,7 @@ extension AIMasks {
         let coreFraction = Float(coreCount) / Float(n)
         // no sky: Vision's classifier is clear about photos without one (indoors, a wall, a backdrop),
         // where pale ceilings and coloured backdrops would otherwise pass for sky
-        if skyClassifierGate && scores.sky < 0.03 {
+        if gate && scores.sky < 0.03 {
             // the classifier misses blown-out white skies: let those through outdoors only
             let blownOut = scores.outdoor >= 0.1 && scores.indoor < 0.1 && stats.l >= 0.8
             if !blownOut { return nil }
@@ -198,6 +200,7 @@ extension AIMasks {
         }
 
         // 3b. take out the subject (a person or building standing against the sky)
+        beforeSubject?(sky)
         if let subject = subjectPlane(base, key: key, w: w, h: h) {
             var overlap: Float = 0
             for i in 0..<n { overlap += subject.v[i] * core.v[i] }
@@ -214,7 +217,7 @@ extension AIMasks {
         return out.map { aiSmooth(0.08, 0.92, $0) }
     }
 
-    struct SkyScores { var sky: Float = 1, night: Float = 0, outdoor: Float = 1, indoor: Float = 0 }
+    struct SkyScores { var sky: Float = 1, night: Float = 0, outdoor: Float = 1, indoor: Float = 0, blue: Float = 0, window: Float = 0, furniture: Float = 0 }
 
     /// Vision's classifier: how sure it is of a sky (and a night sky), and of being outdoors or in a room.
     static func skyClassification(_ cg: CGImage) -> SkyScores {
@@ -228,7 +231,13 @@ extension AIMasks {
         for o in obs {
             if skyLabels.contains(o.identifier) { s.sky = max(s.sky, o.confidence) }
             if o.identifier == "night_sky" || o.identifier == "aurora" { s.night = max(s.night, o.confidence) }
-            if o.identifier == "outdoor" { s.outdoor = o.confidence }
+            switch o.identifier {
+            case "outdoor": s.outdoor = o.confidence
+            case "blue_sky": s.blue = o.confidence
+            case "window": s.window = o.confidence
+            case "furniture": s.furniture = o.confidence
+            default: break
+            }
             if indoorLabels.contains(o.identifier) { s.indoor = max(s.indoor, o.confidence) }
         }
         return s

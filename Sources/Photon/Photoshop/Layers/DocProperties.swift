@@ -48,6 +48,8 @@ struct DocLayerProperties: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             switch layer.content {
+            case .adjustment(.colorLookup(let p)):
+                ColorLookupEditor(doc: doc, layer: layer, lookup: p)          // Adjust/ColorLookupEditor.swift
             case .adjustment(let a):
                 adjustment(a)
             case .image(let i):

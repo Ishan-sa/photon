@@ -218,10 +218,17 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
     case solidColor(RGB)
     /// Clone Stamp / Healing Brush strokes (and filled areas from Remove).
     case retouch(Retouch)
+    /// Compose's Color Lookup: a 3D LUT kept in the document's package (ColorLookup.swift).
+    case colorLookup(ColorLookup)
 
     public enum Kind: String, CaseIterable, Sendable {
         case brightnessContrast, levels, curves, exposure, vibrance, hueSaturation, colorBalance, blackWhite
         case photoFilter, channelMixer, selectiveColor, invert, posterize, threshold, gradientMap, develop, solidColor, retouch
+        case colorLookup
+
+        /// Kinds a photo's own layers can't have (Photos mode): Color Lookup keeps its LUT in a
+        /// document's package.
+        public static let documentOnly: Set<Kind> = [.colorLookup]
 
         public var label: String {
             switch self {
@@ -243,6 +250,7 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
             case .develop: "Light & Color"
             case .solidColor: "Solid Color"
             case .retouch: "Retouch"
+            case .colorLookup: "Color Lookup"
             }
         }
 
@@ -266,6 +274,7 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
             case .develop: "camera.aperture"
             case .solidColor: "square.fill"
             case .retouch: "bandage"
+            case .colorLookup: "square.grid.3x3"
             }
         }
 
@@ -276,6 +285,12 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
             [.vibrance, .hueSaturation, .colorBalance, .blackWhite, .photoFilter, .channelMixer, .selectiveColor],
             [.invert, .posterize, .threshold, .gradientMap],
         ]
+
+        /// `groups` for a document (Compose's New Adjustment Layer menu): Color Lookup after
+        /// Channel Mixer, as in Photoshop.
+        public static let documentGroups: [[Kind]] = groups.map { g in
+            g.flatMap { $0 == .channelMixer ? [$0, .colorLookup] : [$0] }
+        }
 
         public var defaultAdjustment: Adjustment {
             switch self {
@@ -297,6 +312,7 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
             case .develop: .develop(.init())
             case .solidColor: .solidColor(RGB(0.5, 0.5, 0.5))
             case .retouch: .retouch(Retouch())
+            case .colorLookup: .colorLookup(ColorLookup())
             }
         }
     }
@@ -321,6 +337,7 @@ public enum Adjustment: Codable, Equatable, Hashable, Sendable {
         case .develop: .develop
         case .solidColor: .solidColor
         case .retouch: .retouch
+        case .colorLookup: .colorLookup
         }
     }
 }
