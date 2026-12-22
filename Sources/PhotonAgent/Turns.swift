@@ -29,18 +29,22 @@ extension Tool {
         "photon_doc_info", "photon_doc_render", "photon_doc_export", "photon_doc_export_psd", "photon_doc_sample_color",
     ]
 
+    /// How long a command waits for the ones before it. One that crashed holds nobody up (the system lets
+    /// go of its lock), so this is only for one that hangs; a queue of slow ones needs its time.
+    private static let turnWait: Double = 600
+
     /// Runs `body` when no other program's command is changing the same photo or document.
     func turn(_ a: Arguments, _ body: () async throws -> ToolOutput) async throws -> ToolOutput {
         func work() async throws -> ToolOutput { try await Seen.$current.withValue(Seen()) { try await body() } }
         guard !Self.looking.contains(name) else { return try await work() }
-        if let d = (try? a.optString("doc")) ?? nil { return try await FileLock.hold(Operations.path(d), kind: "tool", wait: 120, work) }
+        if let d = (try? a.optString("doc")) ?? nil { return try await FileLock.hold(Operations.path(d), kind: "tool", wait: Self.turnWait, work) }
         if let p = (try? a.optString("photo")) ?? nil {
             // a RAW and its JPEG are one photo
-            return try await FileLock.hold(Operations.path(p).deletingPathExtension(), kind: "tool", wait: 120, work)
+            return try await FileLock.hold(Operations.path(p).deletingPathExtension(), kind: "tool", wait: Self.turnWait, work)
         }
         // ratings, flags, labels, keywords, stacks: a command reads the marks of all its photos, then saves each
         if ["photon_rate", "photon_flag", "photon_label", "photon_keywords", "photon_quick_collection", "photon_stack"].contains(name) {
-            return try await FileLock.hold(URL(fileURLWithPath: "/marks"), kind: "tool", wait: 120, work)
+            return try await FileLock.hold(URL(fileURLWithPath: "/marks"), kind: "tool", wait: Self.turnWait, work)
         }
         return try await work()
     }

@@ -308,6 +308,6 @@ struct PatternLinkedTests {
         #expect(abs(grey.0 - grey.1) < 0.02)
         d.applyCameraRaw(EditSettings(), size: nil, to: id)
         let back = at(20, 20)
-        #expect(abs(back.0 - before.0) < 0.003 && abs(back.1 - before.1) < 0.003, "the default settings change nothing")
+        #expect(abs(back.0 - before.0) < 0.003 && abs(back.1 - before.1) < 0.003, "the default settings change nothing: \(before) \(back)")
     }
 }
