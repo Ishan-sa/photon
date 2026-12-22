@@ -247,6 +247,7 @@ public enum Tools {
         + PhotoMergeTools.all  // Photo Merge: HDR, Panorama, HDR Panorama
         + StackTools.all       // auto-stack, HDR on many stacks
         + ExportPresetTools.all    // export presets
+        + KeywordTools.all         // Lightroom's Keyword List
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
         + ImportTools.all      // import: list a card's photos, copy them (RAW only by default)
         + DocPatternTools.all   // patterns and smart objects

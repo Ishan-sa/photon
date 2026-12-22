@@ -20,13 +20,15 @@ struct LibraryDock: View {
                     CollectionsPanel(model: model)
                 } else {
                     PanelSection(title: "Histogram") { HistogramPanel(model: model) }
-                    if let item = model.current {
+                    // Lightroom's order
+                    if model.current != nil {
                         QuickDevelopPanel(model: model)
-                        MetadataPanel(model: model, item: item)
                         KeywordingPanel(model: model)
                     } else {
-                        Text("No photo selected").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+                        Text("No photo selected").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 40)
                     }
+                    KeywordListPanel(model: model)
+                    if let item = model.current { MetadataPanel(model: model, item: item) }
                 }
             }
             .padding(10)
@@ -176,7 +178,7 @@ struct KeywordingPanel: View {
             TextField("Add keywords (⌘K)", text: $text)
                 .textFieldStyle(.roundedBorder).controlSize(.small)
                 .onSubmit {
-                    let k = LibraryMetadata.parseKeywords(text)
+                    let k = model.keywords.take(text, model: model)
                     if !k.isEmpty { model.applyLibrary(.addKeywords(k)) }
                     text = ""
                 }

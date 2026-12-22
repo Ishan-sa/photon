@@ -180,7 +180,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Remove Photo… · Remove Photos… | `photon_trash_photos` | Move to Trash. Remove from View only changes the window |
 | Toggle Flagged Status · Increase Flag Status · Decrease Flag Status | `photon_flag` | |
 | None · Increase Rating · Decrease Rating | `photon_rate` `photon_label` | |
-| Add Keywords… · Edit Keywords… | `photon_keywords` | |
+| Add Keywords… · Edit Keywords… · Add this Keyword to Selected Photos · Remove this Keyword from Selected Photos | `photon_keywords` | |
+| Create Keyword Tag… · Create Keyword Tag Inside “%”… · Edit Keyword Tag… · Move to Top of List · Delete… · Show Photos with this Keyword · Purge Unused Keywords · Import Keywords… · Export Keywords… | `photon_keyword_list` | |
 | Group into Stack · Unstack · Collapse / Expand Stack · Collapse All Stacks · Expand All Stacks | `photon_stack` | `collapse` and `expand` take the photos: all of a folder's for the last two |
 | Auto-Stack by Capture Time… · Stack | `photon_auto_stack` | `by`: time or bracket; `dry_run` gives the counts the dialog shows |
 | Add to Quick Collection · Remove from Quick Collection | `photon_quick_collection` | |

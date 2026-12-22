@@ -49,16 +49,55 @@ public enum ImageWriter {
         return 0.95
     }
 
+    /// In an export's metadata: the colour label ("Red"), and the keywords with what they're inside
+    /// ("Places|Dubai"). XMP only, which ImageIO's own properties have no place for.
+    static let labelKey = "PhotonLabel" as CFString, hierarchyKey = "PhotonHierarchy" as CFString
+
+    /// Adds the library's marks to an export's metadata, as Lightroom does: stars, colour label and
+    /// keywords (with the ones they're inside and their synonyms) in place of the original's.
+    /// `keepsKeywords`: a photo with no keywords here keeps the ones in the original.
+    static func mark(_ props: [CFString: Any], _ m: LibraryMetadata, keywords list: KeywordList, keepsKeywords: Bool) -> [CFString: Any] {
+        var out = props
+        var iptc = props[kCGImagePropertyIPTCDictionary] as? [CFString: Any] ?? [:]
+        iptc[kCGImagePropertyIPTCStarRating] = m.rating > 0 ? m.rating : nil
+        if !(keepsKeywords && m.keywords.isEmpty) {
+            let k = list.exported(m.keywords)
+            iptc[kCGImagePropertyIPTCKeywords] = k.flat.isEmpty ? nil : k.flat
+            out[hierarchyKey] = k.hierarchy.isEmpty ? nil : k.hierarchy
+        }
+        out[kCGImagePropertyIPTCDictionary] = iptc.isEmpty ? nil : iptc
+        out[labelKey] = m.label.xmpValue
+        return out
+    }
+
+    /// The file with the colour label and keyword hierarchy in its XMP; its pixels aren't touched.
+    private static func addingXMP(_ data: Data, format: ExportOptions.Format, label: String?, hierarchy: [String]) -> Data {
+        let xmp = CGImageMetadataCreateMutable(), lr = "http://ns.adobe.com/lightroom/1.0/" as CFString
+        if let label { CGImageMetadataSetValueWithPath(xmp, nil, "xmp:Label" as CFString, label as CFString) }
+        if !hierarchy.isEmpty, CGImageMetadataRegisterNamespaceForPrefix(xmp, lr, "lr" as CFString, nil),
+           let tag = CGImageMetadataTagCreate(lr, "lr" as CFString, "hierarchicalSubject" as CFString, .arrayUnordered, hierarchy as CFArray) {
+            CGImageMetadataSetTagWithPath(xmp, nil, "lr:hierarchicalSubject" as CFString, tag)
+        }
+        let out = NSMutableData()
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let dest = CGImageDestinationCreateWithData(out, format.utType.identifier as CFString, 1, nil),
+              CGImageDestinationCopyImageSource(dest, src, [kCGImageDestinationMetadata: xmp, kCGImageDestinationMergeMetadata: true] as CFDictionary, nil),
+              out.length > 0 else { return data }
+        return out as Data
+    }
+
     /// `quality` is on the familiar libjpeg/Lightroom scale (0–100); PNG/TIFF ignore it.
     public static func encode(_ cg: CGImage, format: ExportOptions.Format = .jpeg, quality: Int, metadata: [CFString: Any]) -> Data {
         let data = NSMutableData()
         let dest = CGImageDestinationCreateWithData(data, format.utType.identifier as CFString, 1, nil)!
         var props = metadata
+        let label = props.removeValue(forKey: labelKey) as? String, hierarchy = props.removeValue(forKey: hierarchyKey) as? [String] ?? []
         if format.isLossy { props[kCGImageDestinationLossyCompressionQuality] = appleQuality(forLibjpeg: quality) }
         if format == .tiff { props[kCGImagePropertyTIFFDictionary] = (props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]).merging([kCGImagePropertyTIFFCompression: 5]) { $1 } }
         CGImageDestinationAddImage(dest, cg, props as CFDictionary)
         CGImageDestinationFinalize(dest)
         var out = data as Data
+        if label != nil || !hierarchy.isEmpty { out = addingXMP(out, format: format, label: label, hierarchy: hierarchy) }
         if format == .jpeg, let icc = cg.colorSpace?.copyICCData() as Data?, !hasICC(out) { out = insertICC(icc, into: out) }
         return out
     }

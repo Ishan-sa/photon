@@ -41,14 +41,13 @@ struct CollectionsPanel: View {
             }
         }
         .task {
-            // the counts follow edits and other programs' changes too: the library's photos are
-            // looked at again now and then (in the background; unchanged files come from the cache)
+            // the counts follow edits and other programs' changes too
             while !Task.isCancelled {
-                c.refresh(model)
+                c.keepFresh(model)
                 try? await Task.sleep(for: .seconds(10))
             }
         }
-        .onChange(of: model.catalog.marksChanged) { c.scheduleCount(model) }
+        .onChange(of: model.catalog.marksChanged) { c.marksChanged(model) }
     }
 
     func plusMenu(parent: UUID?) -> some View {

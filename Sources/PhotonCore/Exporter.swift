@@ -26,10 +26,13 @@ public struct ExportResult: Sendable, Identifiable {
 public final class Exporter: @unchecked Sendable {
     public let options: ExportOptions
     let watermark: Watermark?
+    /// How the library's keywords nest, and which are exported.
+    let keywords: KeywordList
     static let context = CIContext(options: [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAh])
 
-    public init(options: ExportOptions) throws {
+    public init(options: ExportOptions, keywords: KeywordList = KeywordStore().load()) throws {
         self.options = options
+        self.keywords = keywords
         watermark = try options.watermark.map(Watermark.init)
     }
 
@@ -142,10 +145,14 @@ public final class Exporter: @unchecked Sendable {
                 return Made(result: result)
             }
             let cs = options.colorProfile.space.cgSpace
-            let o = options
+            let o = options, list = keywords, item = job.item
+            // the stars, label and keywords the library shows, not what the original has in it
+            let own = Sidecar.metadata(for: item.id)
+            let marks = own ?? (item.isVirtualCopy ? nil : LibraryMetadataXMP.read(item.master, companion: item.companion))
             let meta = { (size: CGSize) in
-                o.metadata.filtered(ImageWriter.exportMetadata(from: src.properties, size: size, stripLocation: o.stripLocation, resolution: o.resolution),
-                                    removePeople: o.removePeople, removeLocation: o.stripLocation)
+                var props = ImageWriter.exportMetadata(from: src.properties, size: size, stripLocation: o.stripLocation, resolution: o.resolution)
+                if let marks { props = ImageWriter.mark(props, marks, keywords: list, keepsKeywords: item.isVirtualCopy) }
+                return o.metadata.filtered(props, removePeople: o.removePeople, removeLocation: o.stripLocation)
             }
             if let kb = options.maxKB, options.format.isLossy {
                 guard let fit = ImageWriter.fitUnderCap(

@@ -102,6 +102,7 @@ final class LibraryModel {
     let catalog = LibraryCatalog()
     /// The Collections panel: collections, smart collections, sets, the target (Library/LibraryCollections.swift).
     let collections = LibraryCollections()
+    let keywords = LibraryKeywords()
 
     // Lightroom's view keys (Lightroom/LRKeys.swift has the keys, Lightroom/LRActions.swift what they do).
     /// Library (G, E, C, N; ⌥⌘1) or Develop (D; ⌥⌘2).
@@ -1103,7 +1104,7 @@ final class LibraryModel {
     /// Changes that aren't just the current photo's develop settings: ratings, flags, labels,
     /// keywords and stacks, and settings put on several photos at once.
     private struct LibraryStep {
-        enum Change { case marks([(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)]); case settings([URL]) }
+        enum Change { case marks([(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)]); case settings([URL]); case keywords(KeywordStep) }
         let stamp: Int, name: String, change: Change
     }
     private var libraryUndo: [LibraryStep] = []
@@ -1143,6 +1144,13 @@ final class LibraryModel {
         libraryRedo = []
         libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .marks(made)))
         return failure
+    }
+
+    /// A change to the Keyword List (and to the photos with those keywords) as one step.
+    func addKeywordStep(_ step: KeywordStep) {
+        stepCount += 1
+        libraryRedo = []
+        libraryUndo.append(LibraryStep(stamp: stepCount, name: step.name, change: .keywords(step)))
     }
 
     /// ⌘Z: the last change, whichever it was: the current photo's last step, or a later one on the
@@ -1192,6 +1200,11 @@ final class LibraryModel {
             setSettings(new)
             if let cur = currentID, let s = new[cur] { dropGoneSelections(s) }
             return !new.isEmpty
+        case .keywords(let k):
+            let order = visibleItems.map(\.id)
+            keywords.put(k, back: back, model: self)
+            keepCurrentVisible(order: order)
+            return true
         }
     }
 

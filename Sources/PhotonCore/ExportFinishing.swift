@@ -73,6 +73,7 @@ public enum ExportMetadata: String, Codable, CaseIterable, Sendable {
     /// orientation and resolution always do.
     func filtered(_ props: [CFString: Any], removePeople: Bool, removeLocation: Bool) -> [CFString: Any] {
         var out = props
+        if self == .copyrightOnly || self == .copyrightAndContact { out[ImageWriter.labelKey] = nil; out[ImageWriter.hierarchyKey] = nil }
         var exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
         var tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
         var iptc = props[kCGImagePropertyIPTCDictionary] as? [CFString: Any] ?? [:]
@@ -102,6 +103,10 @@ public enum ExportMetadata: String, Codable, CaseIterable, Sendable {
             if let k = iptc[kCGImagePropertyIPTCKeywords] as? [String], !names.isEmpty {
                 let left = k.filter { !names.contains($0.lowercased()) }
                 iptc[kCGImagePropertyIPTCKeywords] = left.isEmpty ? nil : left
+            }
+            if let h = out[ImageWriter.hierarchyKey] as? [String], !names.isEmpty {
+                let left = h.filter { path in !path.split(separator: "|").contains { names.contains($0.lowercased()) } }
+                out[ImageWriter.hierarchyKey] = left.isEmpty ? nil : left
             }
         }
         if removeLocation {

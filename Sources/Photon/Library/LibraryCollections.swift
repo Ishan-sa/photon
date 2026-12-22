@@ -39,7 +39,31 @@ final class LibraryCollections {
     /// Bumped when a smart collection's photos were worked out (harness and tests wait on it).
     private(set) var evaluations = 0
 
+    /// The keyword whose photos are shown (the arrow beside it in the Keyword List): its name, and
+    /// the lowercased names of it and those inside it. `active` is then an id of its own.
+    private(set) var keyword: (id: UUID, name: String, names: Set<String>)?
+    /// The Keyword List panel's counts are worked out with the smart collections'.
+    @ObservationIgnored weak var keywords: LibraryKeywords?
+    @ObservationIgnored private var refreshed = Date.distantPast
+    @ObservationIgnored private var marksSeen = -1
+
     init() { lib = CollectionStore().load() }
+
+    /// The name of the keyword being shown, if one is.
+    var shownKeyword: String? { active != nil && active == keyword?.id ? keyword?.name : nil }
+
+    /// Both panels that count photos ask for this now and then: the photos are looked at again
+    /// (in the background; unchanged files come from the cache) at most every ten seconds.
+    func keepFresh(_ model: LibraryModel) {
+        if Date().timeIntervalSince(refreshed) > 9 { refresh(model) }
+    }
+
+    /// The open photos' marks changed: counts again, once however many panels say so.
+    func marksChanged(_ model: LibraryModel) {
+        guard marksSeen != model.catalog.marksChanged else { return }
+        marksSeen = model.catalog.marksChanged
+        scheduleCount(model)
+    }
 
     var activeCollection: PhotoCollection? { active.flatMap { lib[$0] } }
     var target: PhotoCollection? { lib.targetCollection }
@@ -86,7 +110,7 @@ final class LibraryCollections {
     func reload() {
         let l = store.load()
         if l != lib { lib = l }
-        if let a = active, lib[a] == nil { active = nil }
+        if let a = active, lib[a] == nil, a != keyword?.id { active = nil }
     }
 
     // MARK: The source
@@ -145,6 +169,29 @@ final class LibraryCollections {
         }
     }
 
+    /// Shows every photo in the library with a keyword, or one inside it (Lightroom: the arrow
+    /// beside its count). One that loses the keyword leaves at once.
+    func show(keyword name: String, inside: [String], model: LibraryModel) {
+        if active == nil { base = (model.folder, model.openedPhotos, model.sessionName); baseCount = model.items.count }
+        let names = Set(([name] + inside).map { $0.lowercased() }), folders = lib.catalogFolders, cache = cache
+        let overlay = liveMetadata(model)
+        Task.detached(priority: .userInitiated) {
+            let found = SmartCatalog.items(inFolders: folders).filter { it in
+                let m = overlay[CollectionLibrary.key(it.id)] ?? SmartCatalog.fact(it, needs: [], membership: [:], cache: cache).metadata
+                return m.keywords.contains { names.contains($0.lowercased()) }
+            }
+            await MainActor.run {
+                let id = UUID()
+                self.keyword = (id, name, names)
+                self.active = id
+                model.openCollection(found, name: "Keyword: \(name)", id: id)
+                model.catalog.collectionFilter = { _, m in m.keywords.contains { names.contains($0.lowercased()) } }
+                _ = model.visibleItems
+                self.evaluations += 1
+            }
+        }
+    }
+
     /// The photos in a smart collection stay as they are while it's shown, but one that stops
     /// matching (its rating changed) leaves at once, as in Lightroom.
     private func applyLiveFilter(_ model: LibraryModel, facts: [URL: SmartPhotoFacts]) {
@@ -194,6 +241,7 @@ final class LibraryCollections {
     func refresh(_ model: LibraryModel, needs extra: SmartNeeds = []) {
         if refreshing != nil { refreshAgain = true; return }
         reload()
+        refreshed = Date()
         let needs = lib.collections.compactMap(\.rules).reduce(extra) { $0.union($1.needs) }.union(universeNeeds.intersection(extra))
         let folders = lib.catalogFolders, membership = lib.membership, cache = cache
         let lib = lib
@@ -228,16 +276,17 @@ final class LibraryCollections {
         countToken += 1
         let token = countToken
         let smart = lib.collections.filter { $0.kind == .smart }.map { ($0.id, $0.rules ?? SmartRuleGroup()) }
-        let facts = universe, overlay = liveMetadata(model)
+        let facts = universe, overlay = liveMetadata(model), list = keywords?.list ?? KeywordList()
         Task.detached(priority: .utility) {
             var all = facts
             for i in all.indices { if let m = overlay[CollectionLibrary.key(all[i].id)] { all[i].metadata = m } }
             let ctx = SmartContext()
             var counts: [UUID: Int] = [:]
             for (id, rules) in smart { counts[id] = all.reduce(0) { $0 + (rules.matches($1, ctx) ? 1 : 0) } }
-            let result = counts
+            let result = counts, tally = KeywordTally(all.map(\.metadata.keywords), in: list)
             await MainActor.run {
                 guard token == self.countToken else { return }
+                self.keywords?.counted(tally)
                 if result != self.smartCounts { self.smartCounts = result }
             }
         }

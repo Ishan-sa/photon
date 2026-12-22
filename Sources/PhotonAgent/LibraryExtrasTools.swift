@@ -21,7 +21,7 @@ enum LibraryExtrasTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_keywords", command: "keywords",
-             summary: "Adds keywords to photos (Lightroom's ⌘K), sets them (⇧⌘K), or removes some. Comma-separated; each is kept once. Saved in the photo's sidecar; Find (--text in list) also matches them.",
+             summary: "Adds keywords to photos (Lightroom's ⌘K), sets them (⇧⌘K), or removes some. Comma-separated; each is kept once. \"Places > Dubai\" puts Dubai inside Places in the Keyword List and gives the photos Dubai. Saved in the photo's sidecar; Find (--text in list) also matches them.",
              properties: ["photos": photos, "keywords": prop("string", "Comma-separated keywords."),
                           "mode": prop("string", "add (default), set or remove.", ["enum": ["add", "set", "remove"]])],
              required: ["photos"], positionals: ["photos"], aliases: [:], run: keywords),
@@ -38,8 +38,9 @@ enum LibraryExtrasTools {
 
     static func keywords(_ a: Arguments) throws -> ToolOutput {
         let (refs, value) = try RatingTools.targets(a, key: "keywords") { _ in true }
-        let k = LibraryMetadata.parseKeywords(value)
         let mode = try a.optString("mode")?.lowercased() ?? "add"
+        // typed as in the app: "Places > Dubai" puts one inside another in the Keyword List
+        let k = mode == "remove" ? LibraryMetadata.parseKeywords(value) : try KeywordStore().update { $0.take(value) }
         switch mode {
         case "add":
             guard !k.isEmpty else { throw AgentError.badArgument("Give the keywords to add, comma-separated.") }

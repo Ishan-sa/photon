@@ -136,7 +136,7 @@ struct KeywordSheet: View {
     }
 
     private func save() {
-        let k = LibraryMetadata.parseKeywords(text)
+        let k = model.keywords.take(text, model: model)
         if kind == .add {
             if !k.isEmpty { model.applyLibrary(.addKeywords(k)) }
         } else if let item = model.current {

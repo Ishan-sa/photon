@@ -327,6 +327,7 @@ struct StudioCommands: Commands {
             QuickCollectionMenuItems(model: model)
             Button("Add Keywords…") { model.keywordSheet = .add }.keyboardShortcut("k").disabled(model.current == nil)
             Button("Edit Keywords…") { model.keywordSheet = .edit }.keyboardShortcut("k", modifiers: [.command, .shift]).disabled(model.current == nil)
+            Menu("Keyword List") { KeywordListMenu(model: model) }
             Menu("Stacking") {
                 Button("Group into Stack") { model.groupIntoStack() }.keyboardShortcut("g").disabled(model.selection.count < 2)
                 Button("Unstack") { model.unstack() }.keyboardShortcut("g", modifiers: [.command, .shift])
@@ -634,6 +635,7 @@ enum Debug {
             }
             await ImportHarness.run(a, model: model)
             await LibraryHarness.run(a, model: model)
+            await KeywordsHarness.run(a, model: model)          // --lr-kw-* (Library/KeywordsHarness.swift)
             await CollectionsHarness.run(a, model: model)       // --lr-col-* (Library/CollectionsHarness.swift)
             await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)
             await PhotosAuditHarness.run(a, model: model)  // --lr-audit-suite: Photos features together

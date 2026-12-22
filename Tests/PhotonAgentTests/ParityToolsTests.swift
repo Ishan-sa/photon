@@ -26,6 +26,38 @@ import Testing
         do { _ = try await Sandbox.call(tool, args); return "" } catch { return error.localizedDescription }
     }
 
+    // MARK: Keyword List
+
+    @Test func theKeywordListReachesThePhotos() async throws {
+        let dir = Sandbox.dir(), f = JSON.string(dir.path)
+        for n in ["a.png", "b.png"] {
+            let c = CGContext(data: nil, width: 20, height: 20, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            try ImageWriter.encode(c.makeImage()!, format: .png, quality: 90, metadata: [:]).write(to: dir.appendingPathComponent(n))
+        }
+        func path(_ n: String) -> JSON { .string(dir.appendingPathComponent(n).path) }
+        func words(_ n: String) -> [String] { Sidecar.metadata(for: dir.appendingPathComponent(n))?.keywords ?? [] }
+        // (names of this test's own: the tests share a library folder)
+        _ = try await Sandbox.call("photon_keywords", ["photos": [path("a.png")], "keywords": "kwPlaces > kwDubai, kwSun"])
+        _ = try await Sandbox.call("photon_keywords", ["photos": [path("b.png")], "keywords": "kwSun"])
+        #expect(words("a.png") == ["kwDubai", "kwSun"])
+        let l = try await Sandbox.call("photon_keyword_list", ["action": "list", "folder": f])["keywords"]?.array ?? []
+        func row(_ n: String) -> JSON? { l.first { $0["name"]?.string == n } }
+        #expect(row("kwPlaces")?["photos"]?.number == 1 && row("kwDubai")?["path"]?.string == "kwPlaces|kwDubai" && row("kwSun")?["photos"]?.number == 2)
+        #expect(try await Sandbox.call("photon_keyword_list", ["action": "show", "name": "kwPlaces", "folder": f])["count"]?.number == 1)
+        #expect(try await Sandbox.call("photon_keyword_list", ["action": "edit", "name": "kwSun", "to": "kwGold", "synonyms": "kwDusk", "folder": f])["photosChanged"]?.number == 2)
+        #expect(words("a.png") == ["kwDubai", "kwGold"] && words("b.png") == ["kwGold"])
+        #expect(await message("photon_keyword_list", ["action": "edit", "name": "kwGold", "to": "kwDubai", "folder": f]).contains("already"))
+        #expect(await message("photon_keyword_list", ["action": "move", "name": "kwPlaces", "inside": "kwDubai", "folder": f]).contains("inside itself"))
+        #expect(await message("photon_keyword_list", ["action": "delete", "name": "kwNone", "folder": f]).contains("No keyword"))
+        #expect(try await Sandbox.call("photon_keyword_list", ["action": "delete", "name": "kwPlaces", "folder": f])["photosChanged"]?.number == 1)
+        #expect(words("a.png") == ["kwGold"])
+        let file = dir.appendingPathComponent("k.txt")
+        _ = try await Sandbox.call("photon_keyword_list", ["action": "export", "file": .string(file.path)])
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("kwGold\n\t{kwDusk}\n"))
+        #expect(await message("photon_keyword_list", ["action": "export", "file": .string(file.path)]).contains("there already"))
+        #expect(try await Sandbox.call("photon_keyword_list", ["action": "import", "file": .string(file.path)])["added"]?.number == 0)
+    }
+
     // MARK: Ruler
 
     @Test func theRulerMeasuresStraightensAndRotates() async throws {
