@@ -58,7 +58,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Apply Image… | `photon_doc_apply_image` | `target` mask when the layer's mask is what's targeted |
 | Calculations… | `photon_doc_calculations` | A new channel, or `out` for New Document. Result ▸ Selection is the app's own: a saved selection does that job here |
 | `image.autoTone` · `image.autoContrast` · `image.autoColor` | `photon_doc_auto` | |
-| `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | |
+| `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Arbitrary… · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | Arbitrary: `direction` in degrees |
 | Crop · Trim… · Reveal All | `photon_doc_crop` | Reveal All of a layer mask is `photon_doc_mask` `reveal` |
 | `tool:crop` | `photon_doc_crop` | The options bar: `ratio`, `size`, `resolution`, `preset`, `swap`, `angle`, `straighten`, `delete_pixels`, `fill` |
 | `tool:perspectiveCrop` | `photon_doc_crop` | `corners` (four points, any order) with `size`, `resolution` or a size `preset` |
@@ -131,6 +131,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `tool:rectMarquee` · `tool:ellipseMarquee` · `tool:singleRowMarquee` · `tool:singleColumnMarquee` · `tool:lasso` · `tool:polygonLasso` · `tool:objectSelection` · `tool:quickSelection` · `tool:magicWand` | `photon_doc_selection` | |
 | `tool:slice` · `tool:sliceSelect` | `photon_doc_slice` | |
 | `tool:eyedropper` · `tool:colorSampler` · Eyedropper Color | `photon_doc_sample_color` | |
+| `tool:ruler` | `photon_doc_measure` | `straighten` is Straighten Layer |
 | `tool:spotHealing` · `tool:healing` · `tool:remove` · `tool:cloneStamp` · `tool:redEye` | `photon_doc_retouch` | |
 | `tool:patch` | `photon_doc_patch` | |
 | `tool:contentAwareMove` | `photon_doc_content_aware_move` | |

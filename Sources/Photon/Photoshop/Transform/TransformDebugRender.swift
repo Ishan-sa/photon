@@ -33,11 +33,19 @@ extension TransformDebugRender {
     static func writeSheet(_ spec: String, doc: DocumentModel) {
         let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return }
-        let view: AnyView = parts[0] == "canvasSize" ? AnyView(CanvasSizeSheet(doc: doc)) : AnyView(ImageSizeSheet(doc: doc))
+        let view: AnyView
+        switch parts[0] {
+        case "canvasSize": view = AnyView(CanvasSizeSheet(doc: doc))
+        case "rotateCanvas":                                         // as it opens with a line that falls to the right
+            doc.ruler = RulerMeasure(.zero, CGPoint(x: 700, y: 60))
+            view = AnyView(RotateCanvasSheet(doc: doc))
+        default: view = AnyView(ImageSizeSheet(doc: doc))
+        }
         let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark).background(Color(white: 0.18)))
         host.appearance = NSAppearance(named: .darkAqua)
         host.frame = CGRect(origin: .zero, size: host.fittingSize)
         host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))      // its fields fill in as it appears
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))

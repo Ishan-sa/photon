@@ -64,6 +64,8 @@ final class DocumentModel: Identifiable {
     var transformState = TransformToolState()
     var cropState = PSCropState()
     var perspectiveCrop = PSPerspectiveCrop()
+    /// The Ruler tool's line (Info/RulerTool.swift).
+    var ruler: RulerMeasure?
     var maskToolState = MaskToolState()
     /// Where the brush is. On its own, so moving the pointer only redraws the brush's outline.
     @ObservationIgnored let brushSpot = BrushSpot()
@@ -268,6 +270,9 @@ final class DocumentModel: Identifiable {
     }
 
     private func carryPicture(by map: Matrix3) {
+        func at(_ p: CGPoint) -> CGPoint { let q = map.apply(Double(p.x), Double(p.y)); return CGPoint(x: q.x, y: q.y) }
+        ruler = ruler?.mapped(at)
+        ColorSamplers.shared.map(self, at)
         for v in DocCanvasNSView.live.allObjects where v.doc === self { v.canvasMoved(by: map) }
     }
 

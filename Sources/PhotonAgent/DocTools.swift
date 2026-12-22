@@ -133,7 +133,7 @@ enum DocTools {
                 "width": prop("integer", "px."), "height": prop("integer", "px."), "percent": prop("number", "image_size: scale, percent."),
                 "ppi": prop("number", "image_size: the resolution, 1–10000."),
                 "anchor": prop("string", "canvas_size: \(CanvasAnchor.allCases.map(\.rawValue).joined(separator: ", ")).", ["enum": .array(CanvasAnchor.allCases.map { .string($0.rawValue) })]),
-                "direction": prop("string", "rotate: cw, ccw, 180, flip-h or flip-v."),
+                "direction": prop(["string", "number"], "rotate: cw, ccw, 180, flip-h, flip-v, or degrees clockwise (−360…360): the canvas grows to hold the picture."),
              ], required: ["doc", "action"], positionals: ["doc", "action"], aliases: [:], run: DocOperations.canvas),
         Tool(name: "photon_doc_paint", command: "doc paint",
              summary: "Paints on a pixel layer (doc add-layer --paint), like Photoshop's Brush, Pencil, Eraser, Gradient and Paint Bucket. stroke x1,y1,x2,y2,… (canvas px) with color, size (brush diameter, px, default 20), hardness (0–100, default 100), opacity, flow, pencil (hard aliased edge) and mode (the brush's blend mode against the layer's pixels, or behind). erase (or erase: true) takes paint away, with eraser_mode brush (default), pencil or block (a hard square, size its side, default 16; no opacity, flow or pressure). pressure: pen pressure per point (0–1, or start,end for a ramp) and pressure_controls: size (default), opacity and/or flow. gradient x1,y1,x2,y2: color → background (style linear, radial, angle, reflected, diamond; reverse). fill <area> fills with color: all, selection:<path> or a path (\(PathSpec.help), canvas px), or mask specs as fractions of the layer (\(MaskSpec.help)); prefix - to leave an area out; preserve_transparency fills only where the layer has pixels. A layer with Lock Transparent Pixels (doc set <layer> locks.transparency=true) is honoured as in Photoshop: everything paints only where the layer already has pixels, keeping its alpha, and erasing paints the background colour instead (the result reports transparencyLocked). Layers with locked pixels or Lock All refuse.",
@@ -217,8 +217,8 @@ enum DocTools {
              properties: ["doc": doc, "width": prop("integer", "px."), "height": prop("integer", "px."), "percent": prop("number", "Scale, percent."), "ppi": prop("number", "Resolution.")],
              required: ["doc"], positionals: ["doc"], aliases: [:], run: { try DocOperations.canvas(action("image_size", $0)) }),
         Tool(name: "doc_rotate", command: "doc rotate",
-             summary: "Image Rotation: cw, ccw, 180, flip-h or flip-v.",
-             properties: ["doc": doc, "direction": prop("string", "cw, ccw, 180, flip-h or flip-v.")],
+             summary: "Image Rotation: cw, ccw, 180, flip-h, flip-v, or degrees clockwise (Arbitrary: the canvas grows to hold the picture).",
+             properties: ["doc": doc, "direction": prop(["string", "number"], "cw, ccw, 180, flip-h, flip-v or degrees, such as -2.5.")],
              required: ["doc", "direction"], positionals: ["doc", "direction"], aliases: [:], run: { try DocOperations.canvas(action("rotate", $0)) }),
     ]
 

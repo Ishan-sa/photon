@@ -23,6 +23,12 @@ extension DocumentModel {
         remapCanvas(label: "Rotate Canvas", DocumentOps.rotateRemap(document, quarterTurns: q))
     }
 
+    /// Image Rotation ▸ Arbitrary: `degrees` clockwise; the canvas grows to hold the picture.
+    func rotateCanvas(degrees: Double) {
+        guard degrees.truncatingRemainder(dividingBy: 360) != 0 else { return }
+        remapCanvas(label: "Rotate Canvas", DocumentOps.arbitraryRotateRemap(document, degrees: degrees))
+    }
+
     func flipCanvas(horizontal: Bool) {
         remapCanvas(label: horizontal ? "Flip Canvas Horizontal" : "Flip Canvas Vertical",
                     DocumentOps.rotateRemap(document, quarterTurns: 0, flipHorizontal: horizontal, flipVertical: !horizontal))

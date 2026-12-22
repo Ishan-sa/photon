@@ -127,6 +127,7 @@ extension CanvasToolHandler {
         case .pathSelection, .directSelection: return PathSelectionToolHandler.shared
         case .historyBrush: return HistoryBrushToolHandler.shared                  // history agent
         case .colorSampler: return ColorSamplerToolHandler.shared                  // info agent
+        case .ruler: return RulerToolHandler.shared                                // Info/RulerTool.swift
         case .artboard: return ArtboardToolHandler.shared                          // artboards & slice (Artboards/)
         case .slice, .sliceSelect: return SliceToolHandler.shared
         default: return nil

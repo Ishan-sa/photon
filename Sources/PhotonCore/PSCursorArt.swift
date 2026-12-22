@@ -43,7 +43,7 @@ public enum PSCursorGlyph: Hashable, Sendable {
     case move, moveDuplicate
     /// Path Selection (black) and Direct Selection (white) arrows.
     case blackArrow, whiteArrow
-    case eyedropper, colorSampler, scissors, paintBucket
+    case eyedropper, colorSampler, ruler, scissors, paintBucket
     /// ⌥ with Clone Stamp / Healing Brush: define the source.
     case target
     case patch, contentAwareMove, redEye
@@ -162,6 +162,7 @@ public enum PSCursorLogic {
         case "perspectiveCrop": return PSCursorSpec(caps ? .precise : .perspectiveCrop)
         case "eyedropper": return PSCursorSpec(caps ? .precise : .eyedropper)
         case "colorSampler": return PSCursorSpec(caps ? .precise : .colorSampler)
+        case "ruler": return PSCursorSpec(caps ? .precise : .ruler)
         case "paintBucket":
             if k.contains(.option) { return PSCursorSpec(.eyedropper) }      // ⌥ samples the foreground
             return PSCursorSpec(caps ? .precise : .paintBucket)
@@ -364,6 +365,17 @@ public enum PSCursorArt {
                                                     line(seg(CGPoint(x: t.x - 5.5, y: t.y), CGPoint(x: t.x + 5.5, y: t.y)), 1),
                                                     line(seg(CGPoint(x: t.x, y: t.y - 5.5), CGPoint(x: t.x, y: t.y + 5.5)), 1)],
                            hotSpot: CGPoint(x: 3.5, y: 28.5), badgeCenter: CGPoint(x: 25, y: 26))
+        case .ruler:
+            // a crosshair to measure from, and a small ruler beside it
+            let o = CGPoint(x: 9, y: 9), cross = CGMutablePath(), body = CGMutablePath(), ticks = CGMutablePath()
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] as [(CGFloat, CGFloat)] {
+                cross.move(to: CGPoint(x: o.x + dx * 2, y: o.y + dy * 2)); cross.addLine(to: CGPoint(x: o.x + dx * 7, y: o.y + dy * 7))
+            }
+            body.addRect(CGRect(x: 13, y: 20, width: 17, height: 7))
+            for (i, x) in stride(from: 16.0, through: 27.0, by: 2.75).enumerated() {
+                ticks.move(to: CGPoint(x: x, y: 20)); ticks.addLine(to: CGPoint(x: x, y: i % 2 == 0 ? 23.5 : 22.2))
+            }
+            return Drawing(elements: [line(cross, 1), line(body, 1.2), line(ticks, 0.9)], hotSpot: o, badgeCenter: CGPoint(x: 24, y: 9))
         case .scissors:
             let pivot = CGPoint(x: 12, y: 12)
             return Drawing(elements: [line(seg(pivot, CGPoint(x: 3, y: 5)), 1.6), line(seg(pivot, CGPoint(x: 5, y: 3)), 1.6),

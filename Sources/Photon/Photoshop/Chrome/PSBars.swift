@@ -165,6 +165,8 @@ struct PSOptionsBar: View {
             if let doc { CropOptionsView(doc: doc) }
         case .perspectiveCrop:
             if let doc { PerspectiveCropOptionsView(doc: doc) }
+        case .ruler:
+            if let doc { RulerOptionsView(doc: doc) }
         case .eyedropper:
             Text("Sample:").foregroundStyle(.secondary)
             Text("Point · All Layers")

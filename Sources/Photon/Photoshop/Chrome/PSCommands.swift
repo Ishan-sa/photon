@@ -168,6 +168,7 @@ struct PSMenus: Commands {
                 Button("180°") { doc?.rotateCanvas(quarterTurns: 2) }
                 Button("90° Clockwise") { doc?.rotateCanvas(quarterTurns: 1) }
                 Button("90° Counter Clockwise") { doc?.rotateCanvas(quarterTurns: -1) }
+                Button("Arbitrary…") { session.sheet = .rotateArbitrary }.disabled(doc == nil)
                 Divider()
                 Button("Flip Canvas Horizontal") { doc?.flipCanvas(horizontal: true) }
                 Button("Flip Canvas Vertical") { doc?.flipCanvas(horizontal: false) }

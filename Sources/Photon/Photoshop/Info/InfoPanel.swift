@@ -74,6 +74,9 @@ import SwiftUI
     }
 
     func clear(_ doc: DocumentModel) { points[doc.id] = [] }
+
+    /// The canvas changed: they stay on what they were placed on.
+    func map(_ doc: DocumentModel, _ f: (CGPoint) -> CGPoint) { if let a = points[doc.id], !a.isEmpty { points[doc.id] = a.map(f) } }
 }
 
 struct DocInfoPanel: View {
@@ -121,7 +124,7 @@ struct InfoPanelBody: View {
                 InfoBlock(symbol: "square.dashed", rows: [
                     ("W", wh.map { len($0.width, axis: Double(c.width)) } ?? ""),
                     ("H", wh.map { len($0.height, axis: Double(c.height)) } ?? ""),
-                ], footer: doc.transformState.isActive ? "transform" : (doc.selection != nil ? "selection" : ""))
+                ], footer: sizeFooter)
             }
             let pts = samplers.of(doc)
             if !pts.isEmpty {
@@ -164,11 +167,18 @@ struct InfoPanelBody: View {
         return DocInfo.format(Double(v), perPixel: u.perPixel(ppi: doc.document.canvas.ppi, extent: axis), unit: u.short)
     }
 
-    /// W/H: Free Transform's box while it's open, else the selection's bounds.
+    /// W/H: Free Transform's box while it's open, the Ruler's line, else the selection's bounds.
     private var sizeReadout: CGSize? {
         if let t = doc.transformState.session { return CGSize(width: abs(t.box.width), height: abs(t.box.height)) }
+        if session.tool == .ruler, let r = doc.ruler { return r.size }
         guard doc.selection != nil else { return nil }
         return InfoSelectionBounds.bounds(doc)?.size
+    }
+
+    private var sizeFooter: String {
+        if doc.transformState.isActive { return "transform" }
+        if session.tool == .ruler, let r = doc.ruler { return RulerText.angleAndLengths(r, doc) }
+        return doc.selection != nil ? "selection" : ""
     }
 
     private func rgbRows(_ s: DocInfo.Sample?) -> [(String, String)] {

@@ -143,6 +143,8 @@ enum PSSheet: Identifiable, Equatable {
     case newDocument
     case imageSize
     case canvasSize
+    /// Image ▸ Image Rotation ▸ Arbitrary…
+    case rotateArbitrary
     case exportAs
     case layerStyle(UUID)
     case colorRange
@@ -158,6 +160,7 @@ enum PSSheet: Identifiable, Equatable {
         case .newDocument: "new"
         case .imageSize: "imageSize"
         case .canvasSize: "canvasSize"
+        case .rotateArbitrary: "rotateArbitrary"
         case .exportAs: "export"
         case .layerStyle(let id): "style-\(id)"
         }

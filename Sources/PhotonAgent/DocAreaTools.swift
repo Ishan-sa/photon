@@ -72,6 +72,12 @@ enum DocAreaTools {
                 "doc": DocTools.doc, "at": prop(["array", "string"], "x,y or x1,y1,x2,y2,… canvas px (up to 100 points).", ["items": ["type": "number"]]),
                 "size": prop("integer", "Sample Size: 1 (default, one pixel), 3, 5, 11, 31, 51 or 101 px square, averaged.", ["enum": [1, 3, 5, 11, 31, 51, 101]]),
              ], required: ["doc", "at"], positionals: ["doc", "at"], aliases: [:], run: sampleColor),
+        Tool(name: "photon_doc_measure", command: "doc measure",
+             summary: "The Ruler tool: a line's start, size, length and angle, and level_by, the turn in degrees clockwise that makes it level (or upright, if that's nearer); doc rotate takes it. straighten turns those layers by it (Straighten Layer), leaving the canvas as it is; a Background becomes Layer 0.",
+             properties: [
+                "doc": DocTools.doc, "line": prop(["array", "string"], "x1,y1,x2,y2 canvas px; with x3,y3 a second line from x1,y1, and the angle is the one between them.", ["items": ["type": "number"]]),
+                "straighten": prop(["array", "string"], "Straighten Layer: the layer or layers to turn.", ["items": ["type": "string"]]),
+             ], required: ["doc", "line"], positionals: ["doc", "line"], aliases: [:], run: measure),
     ]
 
     private static func refuse(_ a: Arguments, _ keys: [String], _ action: String) throws {
@@ -143,6 +149,26 @@ enum DocAreaTools {
         o["newLayer"] = .bool(target != l.id)
         try DocOperations.save(d)
         return try DocOperations.result(d, o, layer: target)
+    }
+
+    static func measure(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        guard let v = a.raw["line"] else { throw AgentError.badArgument("Missing “line”.") }
+        let n = try a.numbers(v, "line")
+        guard n.count == 4 || n.count == 6 else { throw AgentError.badArgument("“line” is x1,y1,x2,y2 or, for a protractor, x1,y1,x2,y2,x3,y3; got \(n.count) numbers.") }
+        let r = RulerMeasure(CGPoint(x: n[0], y: n[1]), CGPoint(x: n[2], y: n[3]), arm: n.count == 6 ? CGPoint(x: n[4], y: n[5]) : nil)
+        guard r.start != r.end, r.arm != r.start else { throw AgentError.badArgument("The line starts and ends at the same point.") }
+        func round3(_ v: Double) -> JSON { .number((v * 1000).rounded() / 1000) }
+        var o: [String: JSON] = ["x": round3(r.start.x), "y": round3(r.start.y), "angle": round3(r.angle), "length": round3(r.length), "level_by": round3(r.leveling)]
+        if let s = r.size { o["width"] = round3(s.width); o["height"] = round3(s.height) }
+        if let l = r.armLength { o["length2"] = round3(l) }
+        guard a.has("straighten") else { return try DocOperations.result(d, o) }
+        let ids = try a.strings("straighten").map { try DocOperations.resolve(d.doc, $0).id }
+        let turned = DocumentOps.turnLayers(ids, degrees: r.leveling, in: &d.doc)
+        guard !turned.isEmpty else { throw AgentError.badArgument("Nothing there can turn: the layer is locked, or is an adjustment or a fill.") }
+        try DocOperations.save(d)
+        o["straightened"] = .array(turned.compactMap { d.doc.layer($0).map { .string($0.name) } })
+        return try DocOperations.result(d, o)
     }
 
     static func crop(_ a: Arguments) async throws -> ToolOutput {

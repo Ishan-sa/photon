@@ -1175,7 +1175,11 @@ public enum DocOperations {
             case "180": d.doc = DocumentOps.rotateCanvas(d.doc, quarterTurns: 2)
             case "flip-h", "fliph", "horizontal", "flip_h": d.doc = DocumentOps.rotateCanvas(d.doc, quarterTurns: 0, flipHorizontal: true)
             case "flip-v", "flipv", "vertical", "flip_v": d.doc = DocumentOps.rotateCanvas(d.doc, quarterTurns: 0, flipVertical: true)
-            default: throw AgentError.badArgument("“direction” is cw, ccw, 180, flip-h or flip-v.")
+            default:
+                // Image Rotation ▸ Arbitrary
+                guard let deg = Double(dir), deg.isFinite else { throw AgentError.badArgument("“direction” is cw, ccw, 180, flip-h, flip-v or degrees clockwise, such as -2.5.") }
+                try Operations.checkRange("direction", deg, -360...360)
+                d.doc = DocumentOps.arbitraryRotateRemap(d.doc, degrees: deg).apply(to: d.doc)
             }
         default:
             throw AgentError.badArgument("“action” is canvas_size, image_size or rotate.")

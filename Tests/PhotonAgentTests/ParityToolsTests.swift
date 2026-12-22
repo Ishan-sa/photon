@@ -26,6 +26,32 @@ import Testing
         do { _ = try await Sandbox.call(tool, args); return "" } catch { return error.localizedDescription }
     }
 
+    // MARK: Ruler
+
+    @Test func theRulerMeasuresStraightensAndRotates() async throws {
+        let (u, d) = try await document()
+        let was = try read(u)
+        let m = try await Sandbox.call("photon_doc_measure", ["doc": d, "line": [20, 20, 120, 30]])
+        #expect(m["width"]?.number == 100 && m["height"]?.number == 10 && m["length"]?.number == 100.499)
+        #expect(m["angle"]?.number == -5.711 && m["level_by"]?.number == -5.711)
+        let p = try await Sandbox.call("photon_doc_measure", ["doc": d, "line": "50,50,150,50,50,10"])
+        #expect(p["angle"]?.number == 90 && p["length2"]?.number == 40 && p["width"] == nil)
+        #expect(try read(u) == was)                                            // measuring changes nothing
+
+        let s = try await Sandbox.call("photon_doc_measure", ["doc": d, "line": [20, 20, 120, 30], "straighten": "Px"])
+        #expect(s["straightened"]?.array?.first?.string == "Px")
+        let after = try read(u)
+        #expect(after.canvas == was.canvas)
+        #expect(abs((after.allLayers.first { $0.name == "Px" }?.content.transform?.rotation ?? 0) + 5.7106) < 0.001)
+
+        _ = try await Sandbox.call("photon_doc_canvas", ["doc": d, "action": "rotate", "direction": -10])
+        let c = try read(u).canvas
+        #expect(c.width == 218 && c.height == 153)
+        #expect(await message("photon_doc_canvas", ["doc": d, "action": "rotate", "direction": "sideways"]).contains("degrees"))
+        #expect(await message("photon_doc_measure", ["doc": d, "line": [20, 20, 20, 20]]).contains("same point"))
+        #expect(await message("photon_doc_measure", ["doc": d, "line": [20, 20, 30]]).contains("3 numbers"))
+    }
+
     // MARK: Selections
 
     @Test func selectionsAreMadeCombinedAndChanged() async throws {

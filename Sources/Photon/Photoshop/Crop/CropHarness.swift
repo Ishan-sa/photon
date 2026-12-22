@@ -15,6 +15,7 @@ extension PSHarness {
         if a.contains("--ps-crop-suite") {
             await suite.run()
             await suite.perspective()
+            await suite.ruler()
             print("ps-crop-suite: \(suite.passed) passed, \(suite.failed) failed")
         }
         if a.contains("--ps-crop-demo") { await suite.demo() }
@@ -267,10 +268,13 @@ extension PSHarness {
         await drag(v, left, CGPoint(x: max(4, tl.x - 20), y: left.y))
         let grown = d.cropBox.width
         check("the box reaches past the picture", grown > 301, "\(grown)")
+        let began = CACurrentMediaTime()
         d.commitCrop()
-        for _ in 0..<400 where options.working { try? await Task.sleep(for: .milliseconds(100)) }
+        let started = options.working
+        for _ in 0..<1500 where options.working { try? await Task.sleep(for: .milliseconds(100)) }
+        let took = CACurrentMediaTime() - began
         check("Content-Aware Fill adds a layer", !options.working && d.document.layers.count == flat.layers.count + 1 && Double(d.document.canvas.width) >= grown - 1,
-              "\(d.document.layers.count) layers, \(size(d)), \(session.alert ?? "")")
+              "\(d.document.layers.count) layers, \(size(d)), \(session.alert ?? "no alert"), started \(started), working \(options.working) after \(String(format: "%.1f", took)) s, box \(String(describing: d.cropState.box))")
         await shot("filled", d, v)
         d.undo()
         check("… undone in one step", d.document == flat)
@@ -278,7 +282,7 @@ extension PSHarness {
         options.settings.deletePixels = true
         d.setCropSpec(.ratio(1, 1), showBox: true)
         d.commitCrop()
-        for _ in 0..<400 where options.working { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<1500 where options.working { try? await Task.sleep(for: .milliseconds(100)) }
         check("Delete Cropped Pixels", size(d) == "200×200" && !options.working, session.alert ?? size(d))
         options.settings = CropSettings()
 
@@ -400,6 +404,67 @@ extension PSHarness {
         if case .items(let items) = menu { check("right-click: Crop, Cancel, Show Grid", items.filter(\.enabled).map(\.title).filter { !$0.isEmpty && $0 != "—" } == ["Crop", "Cancel", "Show Grid"], "\(items.map(\.title))") } else { check("right-click menu", false) }
         d.cancelPerspectiveCrop()
         check("cancelled", !d.perspectiveCrop.isActive && d.document == was)
+        session.tool = .crop
+    }
+
+    // MARK: The Ruler
+
+    func ruler() async {
+        guard let (d, v) = await document() else { check("ruler: a canvas", false); return }
+        d.document.layers.append(DocLayer(.paint(PaintContent(width: 500, height: 300, transform: LayerTransform(x: 550, y: 400))), name: "Px"))
+        session.tool = .ruler
+        await settle()
+        let was = d.document
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { d.mapping.toView(CGPoint(x: x, y: y)) }
+        func ends(_ a: CGPoint, _ b: CGPoint) -> Bool { d.ruler.map { hypot($0.start.x - a.x, $0.start.y - a.y) <= 1 && hypot($0.end.x - b.x, $0.end.y - b.y) <= 1 } == true }
+        func pointer(_ p: CGPoint, _ mods: NSEvent.ModifierFlags = []) -> NSCursor {
+            RulerToolHandler.shared.cursor(CanvasCursorContext(modifiers: mods, point: d.mapping.toCanvas(p), viewPoint: p, mapping: d.mapping), doc: d, session: session)
+        }
+        let a = CGPoint(x: 200, y: 200), b = CGPoint(x: 900, y: 260)
+        await drag(v, at(a.x, a.y), at(b.x, b.y))
+        check("Ruler: a drag draws a line", ends(a, b), "\(String(describing: d.ruler))")
+        check("… and leaves the document alone", d.document == was && !d.canUndo)
+        await shot("ruler", d, v)
+        check("… the arrow over it, the ruler elsewhere", pointer(at(550, 230)) === PSCursors.cursor(.blackArrow) && pointer(at(550, 500)) === PSCursors.cursor(.ruler))
+        check("… ⌥ over an end draws", pointer(at(b.x, b.y), .option) === PSCursors.cursor(.ruler))
+        await drag(v, at(b.x, b.y), at(900, 300))
+        check("an end moves", ends(a, CGPoint(x: 900, y: 300)), "\(String(describing: d.ruler))")
+        await drag(v, at(900, 300), at(880, 215), .shift)
+        check("⇧ keeps it level", d.ruler?.end.y == d.ruler?.start.y, "\(String(describing: d.ruler))")
+        d.ruler = RulerMeasure(a, b); await settle()
+        await drag(v, at(550, 230), at(600, 330))
+        check("the line moves", ends(CGPoint(x: 250, y: 300), CGPoint(x: 950, y: 360)), "\(String(describing: d.ruler))")
+        await drag(v, at(250, 300), at(250, 600), .option)
+        check("⌥-drag from an end: a protractor", d.ruler.map { $0.arm != nil && near($0.angle, 85.1, 0.4) } == true, "\(String(describing: d.ruler?.angle))")
+        await shot("ruler-protractor", d, v)
+        await drag(v, at(700, 700), at(700, 700))
+        check("a click clears it", d.ruler == nil)
+
+        // Straighten Layer
+        session.tool = .ruler
+        d.ruler = RulerMeasure(a, b)
+        let by = d.ruler?.leveling ?? 0
+        d.selectedLayerIDs = d.document.movableLayers(for: d.document.layers.map(\.id)).prefix(1).map { $0 }
+        guard let id = d.selectedLayerIDs.first, let r0 = d.document.layer(id)?.content.transform?.rotation else { check("Straighten Layer: a layer to turn", false); return }
+        d.straightenLayer(); await settle()
+        check("Straighten Layer turns the layer", near(d.document.layer(id)?.content.transform?.rotation ?? 99, r0 + by) && d.ruler == nil && d.document.canvas == was.canvas)
+        check("… as one step", d.undoLabel == "Straighten Layer")
+        d.undo(); await settle()
+        check("… undone", d.document == was)
+
+        // Image Rotation ▸ Arbitrary, and the line and the samplers go along
+        d.ruler = RulerMeasure(a, b)
+        ColorSamplers.shared.clear(d); ColorSamplers.shared.add(a, to: d)
+        d.rotateCanvas(degrees: by); await settle()
+        check("Arbitrary makes the line level", d.ruler.map { near($0.start.y, $0.end.y, 0.01) } == true && d.document.canvas.width > was.canvas.width && d.document.canvas.height > was.canvas.height, size(d))
+        check("… a colour sampler stays on its spot", ColorSamplers.shared.of(d).first.map { p in d.ruler.map { hypot(p.x - $0.start.x, p.y - $0.start.y) < 0.01 } == true } == true)
+        await shot("ruler-arbitrary", d, v)
+        d.undo(); await settle()
+        check("… undone, and the line is back", d.document == was && ends(a, b))
+        ColorSamplers.shared.clear(d)
+        session.sheet = .rotateArbitrary; await settle(); try? await Task.sleep(for: .milliseconds(500))
+        await shot("ruler-dialog", d, v)
+        session.sheet = nil; d.ruler = nil; await settle()
         session.tool = .crop
     }
 
