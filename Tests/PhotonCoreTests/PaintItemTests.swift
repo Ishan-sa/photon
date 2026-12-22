@@ -108,6 +108,81 @@ struct PaintItemTests {
         #expect(px(out, 2, 2) == (0, 255, 0, 255))
     }
 
+    /// Adding a stroke starts from the picture without it: the same pixels as drawing them all.
+    @Test(arguments: [8, 16], ["srgb", "p3"]) func addingAStrokeEqualsDrawingThemAll(bits: Int, space: String) throws {
+        var c = canvas
+        c.bitDepth = bits
+        if space == "p3" { c.colorSpace = .displayP3 }
+        func soft(_ y: Double, _ col: RGB, erase: Bool = false, opacity: Double = 0.6) -> PaintItem {
+            var b = BrushStroke(points: [CurvePoint(0.1, y), CurvePoint(0.6, 0.4), CurvePoint(0.9, 1 - y)], size: 0.3, hardness: 0.2)
+            b.opacity = opacity; b.flow = 0.4
+            return .stroke(PaintStroke(stroke: b, color: col, erase: erase))
+        }
+        let items = [soft(0.2, RGB(0.9, 0.3, 0.1)), .fill(PaintFill(color: RGB(0.1, 0.4, 0.8), area: Mask(), opacity: 0.3)),
+                     soft(0.7, .black, erase: true), soft(0.5, RGB(0.2, 0.8, 0.4))]
+        func pixels(_ r: DocumentRenderer, _ n: Int) -> [Float] {
+            TestImages.pixels(r.render(PhotonDocument(canvas: c, layers: [paint(Array(items.prefix(n)))]), scale: 1)).p
+        }
+        for n in 1...items.count { _ = pixels(renderer, n) }
+        #expect(renderer.cache.paintResumes == items.count - 1)
+        for n in 1...items.count {
+            let fresh = DocumentRenderer(package: package)
+            let off = zip(pixels(renderer, n), pixels(fresh, n)).map { abs($0 - $1) }.max() ?? 1
+            #expect(off == 0, "\(n) items, \(bits)-bit \(space): out by \(off)")
+        }
+    }
+
+    @Test func addingAMaskStrokeEqualsDrawingThemAll() {
+        let ext = CGRect(x: 0, y: 0, width: 60, height: 40)
+        func stroke(_ y: Double) -> MaskItem {
+            MaskItem(.add, .stroke(BrushStroke(points: [CurvePoint(0.1, y), CurvePoint(0.9, 1 - y)], size: 0.3, hardness: 0.1, flow: 0.5, opacity: 0.7)))
+        }
+        for first in [stroke(0.13), MaskItem(.add, .linear(x1: 0.5, y1: 0.1, x2: 0.5, y2: 0.93))] {
+            let items = [first, stroke(0.31), stroke(0.77)]
+            for n in 1...3 { _ = MaskRenderer.vector(Array(items.prefix(n)), extent: ext) }
+            let a = TestImages.pixels(MaskRenderer.vector(items, extent: ext)).p, b = TestImages.pixels(MaskRenderer.draw(items, w: 60, h: 40)).p
+            #expect(a == b)
+            let two = MaskRenderer.bitmap(Array(items.prefix(2)), w: 60, h: 40)
+            let c = TestImages.pixels(CIImage(cgImage: MaskRenderer.bitmap(items, w: 60, h: 40, after: two), options: [.colorSpace: NSNull()])).p
+            #expect(c == b)
+            // and right, not only alike: m + a − ma, piece by piece
+            let alone = items.map { TestImages.pixels(MaskRenderer.draw([$0], w: 60, h: 40)).p }
+            let worst = b.indices.filter { $0 % 4 == 0 }.map { i in abs(b[i] - alone.reduce(0) { $0 + $1[i] - $0 * $1[i] }) }.max() ?? 1
+            #expect(worst < 0.012, "\(worst)")
+        }
+    }
+
+    /// A stroke drawn as it grows (each refresh stamps only the new dabs) ends as the same pixels
+    /// as the finished stroke drawn at once.
+    @Test func aStrokeDrawnAsItGrowsEqualsTheFinishedOne() throws {
+        let W: CGFloat = 200, H: CGFloat = 120
+        let pts = (0..<40).map { CurvePoint(0.1 + 0.02 * Double($0), 0.5 + 0.4 * sin(Double($0) / 5)) }, press = pts.indices.map { 0.2 + 0.8 * abs(sin(Double($0) / 7)) }
+        func bytes(_ i: CGImage?) -> [UInt8] {
+            guard let i, let c = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width, space: LayerRaster.gray, bitmapInfo: 0) else { return [] }
+            c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+            return Array(UnsafeRawBufferPointer(start: c.data!, count: i.width * i.height))
+        }
+        typealias L = StrokeCoverage.Look
+        let looks = [L(size: 0.13, hardness: 0.3, flow: 0.35, opacity: 0.61, W: W, H: H), L(size: 0.1, hardness: 1, flow: 1, opacity: 1, W: W, H: H),
+                     L(size: 0.13, hardness: 0.3, flow: 0.35, opacity: 0.61, deep: true, W: W, H: H),
+                     L(size: 0.12, hardness: 0.5, flow: 0.5, opacity: 0.8, pressureSize: true, pressureOpacity: true, pressureFlow: true, W: W, H: H),
+                     L(size: 0.1, hardness: 1, flow: 0.7, opacity: 0.5, aliased: true, square: true, W: W, H: H)]
+        for look in looks {
+            let pr = look.pressureSize ? press : nil
+            var s = PaintStroke(stroke: BrushStroke(points: pts, size: look.size), color: .black)
+            let box = PaintRaster.box(s, W: W, H: H).intersection(CGRect(x: 0, y: 0, width: W, height: H))
+            let once = bytes(StrokeCoverage.image(points: pts, pressures: pr, look: look, box: box))
+            var grown: [UInt8] = []
+            for n in stride(from: 1, through: 40, by: 3) {
+                s.stroke.points = Array(pts.prefix(n))
+                let b = PaintRaster.box(s, W: W, H: H).intersection(CGRect(x: 0, y: 0, width: W, height: H))
+                grown = bytes(StrokeCoverage.image(points: s.stroke.points, pressures: pr.map { Array($0.prefix(n)) }, look: look, box: b))
+            }
+            #expect(once.contains { $0 > 100 })
+            #expect(grown == once, "\(look)")
+        }
+    }
+
     // MARK: Pencil, selection
 
     @Test func pencilIsAliased() {

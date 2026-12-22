@@ -93,7 +93,7 @@ final class PaintToolHandler: CanvasToolHandler {
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        doc.maskToolState.hover = e.point
+        doc.brushSpot.point = e.point
         switch mode {
         case .idle: return
         case .delegate(let h): h.drag(e, doc: doc, session: session)
@@ -114,7 +114,7 @@ final class PaintToolHandler: CanvasToolHandler {
     }
 
     func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) {
-        doc.maskToolState.hover = e?.point
+        doc.brushSpot.point = e?.point
     }
 
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
@@ -123,11 +123,10 @@ final class PaintToolHandler: CanvasToolHandler {
 
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
         AnyView(ZStack {
-            PaintPreviewOverlay(doc: doc, mapping: mapping)
             if session.tool == .eraser, PaintSettings.shared.eraserMode == .block {
                 // the Block eraser's cursor: its fixed-size square
                 Canvas { ctx, _ in
-                    guard let h = doc.maskToolState.hover else { return }
+                    guard let h = doc.brushSpot.point else { return }
                     let c = mapping.toView(h), k = PaintOps.EraserMode.blockScreenSize / 2
                     let r = CGRect(x: c.x - k, y: c.y - k, width: 2 * k, height: 2 * k)
                     ctx.stroke(Path(r), with: .color(.black.opacity(0.8)), lineWidth: 1)
@@ -220,7 +219,10 @@ final class PaintToolHandler: CanvasToolHandler {
         let s = PaintSettings.shared
         if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
         pressures = points.map { _ in pressureOn ? e.pressure : 1 }
+        curve = StrokeCurve(tolerance: 0.25 / min(1, max(doc.viewScale, 0.01)))
+        _ = curve.add(e.point, pressure: pressures.last ?? 1)
         brush = e.point
+        lastFed = e.point
         strokeStart = e.point; axis = nil
         let locked = doc.document.layer(id)?.locks.transparency == true
         // the preview overlay can't show these exactly: paint the real stroke, live
@@ -279,6 +281,9 @@ final class PaintToolHandler: CanvasToolHandler {
     /// Where the stroke began, and the axis ⇧ locked it to (Photoshop: ⇧-drag paints a
     /// horizontal or vertical line, whichever way the drag set off).
     private var strokeStart: CGPoint = .zero
+    private var curve = StrokeCurve()
+    /// The last position the curve was given.
+    private var lastFed: CGPoint = .zero
     private var axis: Axis?
     private enum Axis { case horizontal, vertical }
 
@@ -301,15 +306,20 @@ final class PaintToolHandler: CanvasToolHandler {
         guard d > string else { return }
         let k = (d - string) / d
         brush = CGPoint(x: brush.x + dx * k, y: brush.y + dy * k)
-        guard let last = points.last, hypot(brush.x - last.x, brush.y - last.y) >= max(1, session.brushSize * 0.03) else { return }
+        guard hypot(brush.x - lastFed.x, brush.y - lastFed.y) >= max(1, session.brushSize * 0.03) else { return }
         add(brush, pressure: pressureOn ? e.pressure : 1, doc: doc, session: session)
     }
 
     private func add(_ p: CGPoint, pressure: Double, doc: DocumentModel, session: DocumentSession) {
-        points.append(p)
-        pressures.append(pressure)
+        lastFed = p
+        extend(curve.add(p, pressure: pressure), doc: doc, session: session)
+    }
+
+    private func extend(_ new: [(CGPoint, Double)], doc: DocumentModel, session: DocumentSession) {
+        guard !new.isEmpty else { return }
+        for (p, pressure) in new { points.append(p); pressures.append(pressure) }
         if case .erase = mode, let id = layerID, let s = stroke(doc: doc, session: session) {
-            doc.live { d in
+            doc.paintLive { d in
                 d.update(id) { l in
                     guard case .paint(var pc) = l.content, let i = pc.items.indices.last, case .stroke = pc.items[i] else { return }
                     pc.items[i] = .stroke(s)
@@ -317,15 +327,15 @@ final class PaintToolHandler: CanvasToolHandler {
                 }
             }
         } else {
-            PaintPreview.shared.add(p, pressure: pressure)
+            for (p, pressure) in new { PaintPreview.shared.add(p, pressure: pressure) }
         }
     }
 
     private func commitStroke(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         // catch up: the stroke ends where the pointer is
-        if let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= 0.5, points.count > 1 || hypot(e.point.x - last.x, e.point.y - last.y) > 1 {
-            add(e.point, pressure: pressures.last ?? 1, doc: doc, session: session)
-        }
+        let far = hypot(e.point.x - lastFed.x, e.point.y - lastFed.y)
+        if far >= 0.5, points.count > 1 || far > 1 { add(e.point, pressure: pressures.last ?? 1, doc: doc, session: session) }
+        extend(curve.finish(), doc: doc, session: session)
         if case .stroke = mode, let id = layerID, let s = stroke(doc: doc, session: session) {
             doc.live { d in PaintOps.append(.stroke(s), to: id, in: &d) }
         }

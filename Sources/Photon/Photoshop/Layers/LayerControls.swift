@@ -22,6 +22,8 @@ struct ScrubbyField: View {
     let end: () -> Void
 
     @State private var dragStart: Double?
+    /// The value while it's dragged (`PanelsWait`).
+    @State private var dragged: Double?
     /// Where the current stretch of the drag began (it restarts when ⌥ or ⇧ changes, so the value
     /// doesn't jump) and which of the two were down.
     @State private var dragOrigin: CGFloat = 0
@@ -48,7 +50,10 @@ struct ScrubbyField: View {
                     .onChanged { g in scrub(g.translation.width) }
                     .onEnded { _ in
                         guard dragStart != nil else { return }
-                        dragStart = nil; end()
+                        dragStart = nil
+                        PanelsWait.isOn = false
+                        end()
+                        dragged = nil
                     })
                 .help("Drag to change (⌥ finer, ⇧ by 10)")
             TextField("", text: $text)
@@ -69,8 +74,13 @@ struct ScrubbyField: View {
                 }
                 .buttonStyle(.borderless)
                 .popover(isPresented: $showSlider, arrowEdge: .bottom) {
-                    Slider(value: Binding(get: { value }, set: { set(clamp($0.rounded())) }), in: range) { editing in
-                        editing ? begin() : end()
+                    Slider(value: Binding(get: { dragged ?? value }, set: { v in
+                        let n = clamp(v.rounded())
+                        if PanelsWait.isOn { dragged = n; text = format(n) }
+                        set(n)
+                    }), in: range) { editing in
+                        PanelsWait.isOn = editing
+                        if editing { begin() } else { end(); dragged = nil }
                     }
                     .controlSize(.small)
                     .frame(width: 160)
@@ -81,6 +91,7 @@ struct ScrubbyField: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.45)
         .onAppear { text = format(value) }
+        .onDisappear { if dragged != nil { PanelsWait.isOn = false } }
         .onChange(of: value) { _, v in if !focused || dragStart != nil { text = format(v) } }
     }
 
@@ -91,12 +102,16 @@ struct ScrubbyField: View {
         let keys = (fine: f.contains(.option) && !f.contains(.shift), coarse: f.contains(.shift))
         if dragStart == nil {
             dragStart = value; dragOrigin = 0; dragKeys = keys
+            PanelsWait.isOn = true
             begin()
         } else if keys != dragKeys {
-            dragStart = value; dragOrigin = dx; dragKeys = keys
+            dragStart = dragged ?? value; dragOrigin = dx; dragKeys = keys
         }
-        set(FieldStepping.scrub(start: dragStart!, points: Double(dx - dragOrigin), pointsPerUnit: pointsPerUnit, step: step,
-                                fine: keys.fine, coarse: keys.coarse, in: range))
+        let v = FieldStepping.scrub(start: dragStart!, points: Double(dx - dragOrigin), pointsPerUnit: pointsPerUnit, step: step,
+                                    fine: keys.fine, coarse: keys.coarse, in: range)
+        dragged = v
+        text = format(v)
+        set(v)
     }
 
     /// ↑ / ↓ in the field: from what it shows (typed or not), one History step per press.

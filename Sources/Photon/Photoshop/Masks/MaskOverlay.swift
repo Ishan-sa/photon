@@ -9,13 +9,10 @@ struct MaskToolOverlay: View {
     let mapping: CanvasMapping
 
     var body: some View {
+        let _ = doc.followLive()
         ZStack {
             Canvas { ctx, _ in
                 let st = doc.maskToolState
-                if [.brush, .pencil, .eraser].contains(session.tool), let h = st.hover {
-                    BrushOutline.draw(in: &ctx, at: mapping.toView(h), diameter: session.brushSize * mapping.scale,
-                                      hardness: session.brushHardness)
-                }
                 if session.tool == .gradient, let a = st.gradientStart, let b = st.gradientEnd, a != b {
                     let va = mapping.toView(a), vb = mapping.toView(b)
                     if st.gradientRadial {
@@ -41,6 +38,7 @@ struct MaskToolOverlay: View {
                     ctx.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
                 }
             }
+            if [.brush, .pencil, .eraser].contains(session.tool) { BrushRing(doc: doc, session: session, mapping: mapping) }
             if let busy = doc.maskToolState.busy { BusyBadge(text: busy + "…") }
             if doc.maskToolState.pickingColorRange { BusyBadge(text: "Click the colour to select", spinner: false) }
         }
@@ -48,22 +46,36 @@ struct MaskToolOverlay: View {
     }
 }
 
-enum BrushOutline {
-    /// Photoshop's brush tip, for a tip too big to be the pointer (the pointer is the tip
-    /// otherwise: Paint/BrushTipCursor.swift, and the precise crosshair marks the centre here).
-    /// Normal Brush Tip rings where the brush is half strength, Full Size Brush Tip at its size.
-    static func draw(in ctx: inout GraphicsContext, at c: CGPoint, diameter: CGFloat, hardness: Double) {
-        guard !PSCursorState.precise else { return }       // Caps Lock: Photoshop's precise cursor, no outline
-        // (SwiftUI's Canvas draws on the main thread)
-        let outline: CGFloat? = MainActor.assumeIsolated {
-            guard BrushTipCursors.outlineOverCanvas(diameter: diameter, hardness: hardness) else { return nil }
-            return PSBrushTip.outline(diameter: diameter, hardness: hardness, style: BrushTipCursors.style)
+/// Photoshop's brush tip, for a tip too big to be the pointer (the pointer is the tip otherwise:
+/// Paint/BrushTipCursor.swift, and the precise crosshair marks the centre here). Normal Brush Tip
+/// rings where the brush is half strength, Full Size Brush Tip at its size. Following the pointer
+/// moves the ring; nothing is drawn again.
+struct BrushRing: View {
+    let doc: DocumentModel
+    let session: DocumentSession
+    let mapping: CanvasMapping
+    /// The tool's own, when it isn't the options bar's.
+    var hardness: Double?
+    /// Where, for a tool that keeps the pointer itself.
+    var at: CGPoint?
+
+    private var diameter: CGFloat? {
+        let d = session.brushSize * mapping.scale, h = hardness ?? session.brushHardness
+        // Caps Lock: Photoshop's precise cursor, no outline
+        guard !PSCursorState.precise, BrushTipCursors.outlineOverCanvas(diameter: d, hardness: h) else { return nil }
+        return max(PSBrushTip.outline(diameter: d, hardness: h, style: BrushTipCursors.style), 2)
+    }
+
+    var body: some View {
+        if let d = diameter, let p = at ?? doc.brushSpot.point {
+            ZStack {
+                Circle().stroke(.white.opacity(0.85), lineWidth: 3)
+                Circle().stroke(.black, lineWidth: 1)
+            }
+            .frame(width: d, height: d)
+            .position(mapping.toView(p))
+            .allowsHitTesting(false)
         }
-        guard let d = outline else { return }
-        let r = max(d / 2, 1)
-        let ring = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
-        ctx.stroke(ring, with: .color(.white.opacity(0.85)), lineWidth: 3)
-        ctx.stroke(ring, with: .color(.black), lineWidth: 1)
     }
 }
 
@@ -101,6 +113,7 @@ struct DocMaskRedOverlay: View {
     }
 
     var body: some View {
+        let _ = doc.followLive()
         let c = doc.document.canvas
         ZStack {
             if let image {

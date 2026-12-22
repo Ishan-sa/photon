@@ -251,6 +251,7 @@ struct DocMaskViewOverlay: View {
     }
 
     var body: some View {
+        let _ = doc.followLive()
         let c = doc.document.canvas
         ZStack {
             if let image, doc.activeLayer?.mask != nil {

@@ -56,8 +56,8 @@ enum LayerRaster {
     /// Pattern fills read their tiles from `assets` (the document's embedded copies) or the library.
     /// History Brush strokes read their source rasters with `source` (default: from `assets`).
     static func paint(_ p: PaintContent, w: Int, h: Int, wide: Bool = false, bitmap: CGImage?, assets: URL? = nil,
-                      source: ((String) -> CGImage?)? = nil, fillMask: (Mask) -> CGImage?) -> CIImage {
-        guard let ctx = rgbaContext(w, h, wide: wide) else { return CIImage.empty() }
+                      source: ((String) -> CGImage?)? = nil, fillMask: (Mask) -> CGImage?) -> CGImage? {
+        guard let ctx = rgbaContext(w, h, wide: wide) else { return nil }
         let full = CGRect(x: 0, y: 0, width: w, height: h)
         if let bitmap { DocumentPixels.draw(bitmap, into: ctx, in: full) }
         var masks: [Mask: CGImage] = [:]
@@ -72,8 +72,7 @@ enum LayerRaster {
             masks[m] = img
             return img
         }
-        guard let cg = ctx.makeImage() else { return CIImage.empty() }
-        return encoded(cg)
+        return ctx.makeImage()
     }
 
     // MARK: Text

@@ -80,6 +80,7 @@ struct PSViewExtrasOverlay: View {
     static let rulerSize: CGFloat = 16
 
     var body: some View {
+        let _ = doc.followLive()
         GeometryReader { g in
             ZStack(alignment: .topLeading) {
                 if options.showsGrid { grid }

@@ -8,8 +8,13 @@ public enum MaskRenderer {
     /// Longest edge of the bitmap vector items are drawn at.
     public static var maxBitmapEdge: CGFloat = 4096
 
-    private final class Box: NSObject, @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
+    /// (Core Image doesn't give the bitmap back.)
+    private final class Box: NSObject, @unchecked Sendable {
+        let image: CIImage, bitmap: CGImage
+        init(_ b: CGImage) { bitmap = b; image = CIImage(cgImage: b, options: [.colorSpace: NSNull()]) }
+    }
     private static let cache = WorkingSetCache<NSString, Box>(countLimit: 64, keepCount: 16)
+    private static let wanted = WantedTwice()
 
     /// - Parameters:
     ///   - base: the developed photo the mask lives on (used by luminance and colour-range items).
@@ -74,15 +79,30 @@ public enum MaskRenderer {
     static func vector(_ items: [MaskItem], extent: CGRect) -> CIImage {
         let k = min(1, maxBitmapEdge / max(extent.width, extent.height))
         let w = max(1, Int((extent.width * k).rounded())), h = max(1, Int((extent.height * k).rounded()))
-        var hasher = Hasher()
-        hasher.combine(items); hasher.combine(w); hasher.combine(h)
-        let key = "\(hasher.finalize())" as NSString
+        func key(_ items: ArraySlice<MaskItem>) -> NSString {
+            var hasher = Hasher()
+            hasher.combine(items); hasher.combine(w); hasher.combine(h)
+            return "\(hasher.finalize())" as NSString
+        }
+        let k0 = key(items[...])
         let img: CIImage
-        if let hit = cache.object(forKey: key) {
+        if let hit = cache.object(forKey: k0) {
             img = hit.image
         } else {
-            img = draw(items, w: w, h: h)
-            cache.setObject(Box(img), forKey: key)
+            // a stroke on top of what was drawn already (being painted, or just added): start there
+            var before: CGImage?
+            if items.count > 1, case .stroke? = items.last?.shape {
+                let k = key(items.dropLast())
+                before = cache.object(forKey: k)?.bitmap
+                if before == nil, wanted.again(k.hash) {
+                    let b = bitmap(Array(items.dropLast()), w: w, h: h)
+                    cache.setObject(Box(b), forKey: k)
+                    before = b
+                }
+            }
+            let b = Box(bitmap(items, w: w, h: h, after: before))
+            img = b.image
+            cache.setObject(b, forKey: k0)
         }
         let sx = extent.width / CGFloat(w), sy = extent.height / CGFloat(h)
         return img.transformed(by: CGAffineTransform(scaleX: sx, y: sy)
@@ -92,6 +112,11 @@ public enum MaskRenderer {
 
     /// Exposed for tests: the raw bitmap (top-left coordinates in `items`, y-up CIImage out).
     static func draw(_ items: [MaskItem], w: Int, h: Int) -> CIImage {
+        CIImage(cgImage: bitmap(items, w: w, h: h), options: [.colorSpace: NSNull()])
+    }
+
+    /// `after`: the same items without the last, already drawn.
+    static func bitmap(_ items: [MaskItem], w: Int, h: Int, after: CGImage? = nil) -> CGImage {
         // 16 bits under a gradient: in 8 its 256 steps show as bands in a smooth sky
         let deep = items.contains { switch $0.shape { case .linear, .radial: true; default: false } }
         let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: deep ? 16 : 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
@@ -103,7 +128,8 @@ public enum MaskRenderer {
         let gray = CGColorSpaceCreateDeviceGray()
         let on = CGColor(gray: 1, alpha: 1), off = CGColor(gray: 1, alpha: 0)
 
-        for item in items {
+        if let after { ctx.interpolationQuality = .none; ctx.draw(after, in: CGRect(x: 0, y: 0, width: w, height: h)) }
+        for item in after == nil ? items[...] : items.suffix(1) {
             switch item.shape {
             case .sky, .background, .people, .object, .subject, .luminance, .colorRange, .raster:
                 continue                                                // rendered from the photo, not drawn
@@ -114,7 +140,7 @@ public enum MaskRenderer {
                 if v.evenOdd { ctx.fillPath(using: .evenOdd) } else { ctx.fillPath() }
                 ctx.restoreGState()
             case .stroke(let s):
-                drawStroke(s, in: ctx, W: W, H: H)
+                drawStroke(s, in: ctx, W: W, H: H, deep: deep)
             case .linear(let x1, let y1, let x2, let y2):
                 let g = CGGradient(colorsSpace: gray, colors: [on, off] as CFArray, locations: [0, 1])!
                 ctx.drawLinearGradient(g, start: pt(x1, y1), end: pt(x2, y2), options: [.drawsBeforeStartLocation])
@@ -131,31 +157,19 @@ public enum MaskRenderer {
                 break
             }
         }
-        let cg = ctx.makeImage()!
-        return CIImage(cgImage: cg, options: [.colorSpace: NSNull()])
+        return ctx.makeImage()!
     }
 
-    static func drawStroke(_ s: BrushStroke, in ctx: CGContext, W: CGFloat, H: CGFloat) {
-        guard !s.points.isEmpty else { return }
-        let r = max(CGFloat(s.size) * W / 2, 0.5)
-        let hard = CGFloat(min(max(s.hardness, 0), 1))
-        let flow = CGFloat(min(max(s.flow, 0.01), 1))
-        let gray = CGColorSpaceCreateDeviceGray()
-        let dab = CGGradient(colorsSpace: gray,
-                             colors: [CGColor(gray: 1, alpha: flow), CGColor(gray: 1, alpha: flow), CGColor(gray: 1, alpha: 0)] as CFArray,
-                             locations: [0, min(hard, 0.99), 1])!
-        let spacing = max(r * (hard > 0.9 ? 0.15 : 0.25), 0.5)
+    static func drawStroke(_ s: BrushStroke, in ctx: CGContext, W: CGFloat, H: CGFloat, deep: Bool = false) {
+        let box = PaintRaster.box(PaintStroke(stroke: s, color: .black), W: W, H: H).intersection(CGRect(x: 0, y: 0, width: W, height: H))
+        let look = StrokeCoverage.Look(size: s.size, hardness: s.hardness, flow: s.flow, opacity: s.opacity, deep: deep, W: W, H: H)
+        guard let c = StrokeCoverage.image(points: s.points, pressures: nil, look: look, box: box) else { return }
         ctx.saveGState()
-        ctx.setAlpha(CGFloat(min(max(s.opacity, 0), 1)))
-        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-        func p(_ c: CurvePoint) -> CGPoint { CGPoint(x: CGFloat(c.x) * W, y: (1 - CGFloat(c.y)) * H) }
-        func stamp(_ c: CGPoint) {
-            ctx.drawRadialGradient(dab, startCenter: c, startRadius: 0, endCenter: c, endRadius: r, options: [])
-        }
-        // only the dabs that reach the picture
-        var dabs = PaintRaster.Dabber(spacing: spacing, within: CGRect(x: 0, y: 0, width: W, height: H).insetBy(dx: -r - 2, dy: -r - 2))
-        for q in s.points { for (c, _) in dabs.add(p(q)) { stamp(c) } }
-        ctx.endTransparencyLayer()
+        ctx.interpolationQuality = .none
+        // white over the mask by the coverage: 1 − (1 − mask)(1 − coverage). (Not a clip: Core
+        // Graphics misreads a 16-bit picture as one.)
+        ctx.setBlendMode(.screen)
+        ctx.draw(c, in: box)
         ctx.restoreGState()
     }
 }

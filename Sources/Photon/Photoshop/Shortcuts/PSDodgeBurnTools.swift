@@ -46,7 +46,7 @@ final class DodgeBurnToolHandler: CanvasToolHandler {
         MaskPaintToolHandler.shared.up(e, doc: doc, session: session)
     }
 
-    func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) { doc.maskToolState.hover = e?.point }
+    func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) { doc.brushSpot.point = e?.point }
 
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
         AnyView(MaskToolOverlay(doc: doc, session: session, mapping: mapping))

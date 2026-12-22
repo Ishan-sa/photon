@@ -58,17 +58,7 @@ public enum DocHistoryBrush {
     /// now): the embedded bitmap and every item, nothing else (no mask, styles or opacity).
     public static func layerRaster(_ id: UUID, in source: PhotonDocument, width: Int, height: Int, renderer: DocumentRenderer) -> CGImage? {
         guard let l = source.layer(id), case .paint(let p) = l.content else { return nil }
-        let w = max(1, width), h = max(1, height)
-        guard let ctx = LayerRaster.rgbaContext(w, h, wide: source.canvas.pixelFormat.wide) else { return nil }
-        let full = CGRect(x: 0, y: 0, width: w, height: h)
-        if let b = renderer.bitmap(p.bitmapAssetID) { DocumentPixels.draw(b, into: ctx, in: full) }
-        PaintRaster.draw(p.items, in: ctx, w: w, h: h, pattern: { PatternTiles.tile($0, assets: renderer.package.assetsDirectory) },
-                         patternScale: CGFloat(w) / CGFloat(max(p.width, 1)), source: { renderer.bitmap($0) }) { m in
-            let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: full)
-            return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: renderer.maskLoader),
-                                      context: DocumentRenderer.context)
-        }
-        return ctx.makeImage()
+        return renderer.paintPicture(p, w: max(1, width), h: max(1, height), format: source.canvas.pixelFormat)
     }
 
     /// The raster a History Brush stroke on `target` samples, frozen into the package; its asset id.

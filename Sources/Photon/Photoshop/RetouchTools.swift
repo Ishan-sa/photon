@@ -15,8 +15,6 @@ struct RetouchToolState {
     var aligned = true
     /// Aligned: the offset (canvas px) from stroke to source, kept between strokes.
     var offset: CGPoint?
-    /// Pointer over the canvas (canvas px), for the brush outline and the source preview.
-    var hover: CGPoint?
     /// Remove: strokes painted so far (canvas-normalised), filled when the mouse comes up.
     var removeStrokes: [BrushStroke] = []
     /// Remove: a prompt for engines that take one.
@@ -80,7 +78,7 @@ final class RetouchToolHandler: CanvasToolHandler {
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        doc.retouchState.hover = e.point
+        doc.brushSpot.point = e.point
         guard painting, let last = points.last,
               hypot(e.point.x - last.x, e.point.y - last.y) >= max(1.5, session.brushSize * 0.05) else { return }
         points.append(e.point)
@@ -92,7 +90,7 @@ final class RetouchToolHandler: CanvasToolHandler {
             return
         }
         guard let id = retouchLayer else { return }
-        doc.live { d in
+        doc.paintLive { d in
             d.update(id) { l in
                 guard case .adjustment(.retouch(var r)) = l.content, !r.strokes.isEmpty else { return }
                 r.strokes[r.strokes.count - 1].stroke.points = pts
@@ -115,7 +113,7 @@ final class RetouchToolHandler: CanvasToolHandler {
     }
 
     func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) {
-        doc.retouchState.hover = e?.point
+        doc.brushSpot.point = e?.point
     }
 
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
@@ -217,12 +215,12 @@ struct RetouchOverlay: View {
     let mapping: CanvasMapping
 
     var body: some View {
+        let _ = doc.followLive()
         ZStack {
-            Canvas { ctx, _ in
-                let st = doc.retouchState
-                let c = doc.document.canvas
-                if session.tool == .remove {
-                    for s in st.removeStrokes {
+            if session.tool == .remove {
+                Canvas { ctx, _ in
+                    let c = doc.document.canvas
+                    for s in doc.retouchState.removeStrokes {
                         var path = Path()
                         let vs = s.points.map { mapping.toView(CGPoint(x: $0.x * Double(c.width), y: $0.y * Double(c.height))) }
                         path.addLines(vs)
@@ -231,27 +229,35 @@ struct RetouchOverlay: View {
                                    style: StrokeStyle(lineWidth: s.size * Double(c.width) * mapping.scale, lineCap: .round, lineJoin: .round))
                     }
                 }
-                guard let h = st.hover else { return }
-                let v = mapping.toView(h)
-                BrushOutline.draw(in: &ctx, at: v, diameter: session.brushSize * mapping.scale,
-                                  hardness: session.tool == .remove ? 85 : session.brushHardness)
-                // where this stroke would copy from
-                guard session.tool == .cloneStamp || session.tool == .healing else { return }
-                let off = (st.aligned ? st.offset : nil) ?? st.source.map { CGPoint(x: $0.x - h.x, y: $0.y - h.y) }
-                if let off {
-                    let sp = mapping.toView(CGPoint(x: h.x + off.x, y: h.y + off.y))
-                    let r = session.brushSize * mapping.scale / 2
-                    ctx.stroke(Path(ellipseIn: CGRect(x: sp.x - r, y: sp.y - r, width: 2 * r, height: 2 * r)),
-                               with: .color(.white.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                    var plus = Path()
-                    plus.move(to: CGPoint(x: sp.x - 6, y: sp.y)); plus.addLine(to: CGPoint(x: sp.x + 6, y: sp.y))
-                    plus.move(to: CGPoint(x: sp.x, y: sp.y - 6)); plus.addLine(to: CGPoint(x: sp.x, y: sp.y + 6))
-                    ctx.stroke(plus, with: .color(.white), lineWidth: 1)
-                }
             }
+            BrushRing(doc: doc, session: session, mapping: mapping, hardness: session.tool == .remove ? 85 : nil)
+            if session.tool == .cloneStamp || session.tool == .healing { CloneSourceMark(doc: doc, session: session, mapping: mapping) }
             if doc.retouchState.removing { BusyBadge(text: "Removing…") }
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// Where the stroke would copy from.
+private struct CloneSourceMark: View {
+    let doc: DocumentModel
+    let session: DocumentSession
+    let mapping: CanvasMapping
+
+    var body: some View {
+        let st = doc.retouchState
+        if let h = doc.brushSpot.point, let off = (st.aligned ? st.offset : nil) ?? st.source.map({ CGPoint(x: $0.x - h.x, y: $0.y - h.y) }) {
+            let d = max(session.brushSize * mapping.scale, 1)
+            ZStack {
+                Circle().stroke(.white.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(width: d, height: d)
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: 6)); p.addLine(to: CGPoint(x: 12, y: 6))
+                    p.move(to: CGPoint(x: 6, y: 0)); p.addLine(to: CGPoint(x: 6, y: 12))
+                }
+                .stroke(.white, lineWidth: 1).frame(width: 12, height: 12)
+            }
+            .position(mapping.toView(CGPoint(x: h.x + off.x, y: h.y + off.y)))
+        }
     }
 }
 

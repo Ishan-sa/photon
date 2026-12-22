@@ -86,62 +86,14 @@ public enum PaintRaster {
         }
     }
 
-    /// A stroke's dabs (white = paint) into `ctx`, whose space is the layer at `W`×`H` px, y up.
-    /// Dabs build up at the flow to the stroke's opacity; with pen pressure on opacity, each dab's
-    /// cap is the opacity × its pressure (the coverage is the build-up × the largest cap under it).
-    static func drawCoverage(_ s: PaintStroke, in ctx: CGContext, W: CGFloat, H: CGFloat) {
-        let b = s.stroke
-        guard !b.points.isEmpty else { return }
-        let r = max(CGFloat(b.size) * W / 2, 0.5)
-        let square = s.square == true, aliased = s.aliased || square
-        let spacing = dabSpacing(radius: r, hardness: aliased ? 1 : b.hardness, spacing: square ? min(s.spacing ?? 0.25, 1) : s.spacing)
-        let pressure = s.pressureControls
-        let opacity = CGFloat(min(max(b.opacity, 0), 1))
-        var gradients: [Int: CGGradient] = [:]
-        func gradient(_ flow: Double) -> CGGradient? {
-            guard !aliased else { return nil }
-            let k = Int((min(max(flow, 0.01), 1) * 128).rounded())
-            if let g = gradients[k] { return g }
-            let g = dabGradient(b.hardness, flow: Double(k) / 128)
-            gradients[k] = g
-            return g
-        }
-        // the opacity caps (grey, lightened dab by dab), when pressure varies them
-        var cap: CGContext?
-        if pressure.contains(.opacity), let c = LayerRaster.grayContext(ctx.width, ctx.height) {
-            c.concatenate(ctx.ctm)
-            c.setShouldAntialias(!aliased)
-            c.setBlendMode(.lighten)
-            cap = c
-        }
-        ctx.saveGState()
-        ctx.setShouldAntialias(!aliased)
-        if cap == nil { ctx.setAlpha(opacity) }
-        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-        var dabber = Dabber(spacing: spacing, within: CGRect(x: 0, y: 0, width: W, height: H).insetBy(dx: -1.5 * r - 2, dy: -1.5 * r - 2))
-        for (i, p) in b.points.enumerated() {
-            let q = CGPoint(x: CGFloat(p.x) * W, y: (1 - CGFloat(p.y)) * H)
-            let pr = s.pressures.flatMap { i < $0.count ? CGFloat(min(max($0[i], 0.05), 1)) : nil } ?? 1
-            for (c, k) in dabber.add(q, pressure: pr) {
-                let rad = pressure.contains(.size) ? max(r * k, 0.5) : r
-                let flow = pressure.contains(.flow) ? b.flow * Double(k) : b.flow
-                stamp(c, radius: rad, aliased: aliased, gradient: gradient(flow), flow: flow, square: square, in: ctx)
-                if let cap {
-                    cap.setFillColor(gray: opacity * k, alpha: 1)
-                    let box = CGRect(x: c.x - rad, y: c.y - rad, width: 2 * rad, height: 2 * rad)
-                    if square { cap.fill(box) } else { cap.fillEllipse(in: box) }
-                }
-            }
-        }
-        ctx.endTransparencyLayer()
-        ctx.restoreGState()
-        if let cap, let img = cap.makeImage() {
-            ctx.saveGState()
-            ctx.concatenate(ctx.ctm.inverted())
-            ctx.setBlendMode(.multiply)
-            ctx.draw(img, in: CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height))
-            ctx.restoreGState()
-        }
+    /// A stroke's coverage (white = paint) over `box`, in a layer of `W`×`H` px, y up. Dabs build up
+    /// at the flow to the stroke's opacity; with pen pressure on opacity, each dab's cap is the
+    /// opacity × its pressure (the coverage is the build-up × the largest cap under it).
+    static func coverage(_ s: PaintStroke, box: CGRect, W: CGFloat, H: CGFloat) -> CGImage? {
+        let b = s.stroke, square = s.square == true, pressure = s.pressureControls
+        return StrokeCoverage.image(points: b.points, pressures: s.pressures, look: StrokeCoverage.Look(
+            size: b.size, hardness: b.hardness, flow: b.flow, opacity: b.opacity, spacing: s.spacing, aliased: s.aliased || square, square: square,
+            pressureSize: pressure.contains(.size), pressureOpacity: pressure.contains(.opacity), pressureFlow: pressure.contains(.flow), W: W, H: H), box: box)
     }
 
     /// The stroke's bounding box in layer px (y up), padded for the brush.
@@ -186,10 +138,7 @@ public enum PaintRaster {
 
             case .stroke(let s):
                 let box = Self.box(s, W: W, H: H).intersection(full)
-                guard !box.isEmpty, let g = LayerRaster.grayContext(Int(box.width), Int(box.height)) else { continue }
-                g.translateBy(x: -box.minX, y: -box.minY)
-                drawCoverage(s, in: g, W: W, H: H)
-                guard let dab = g.makeImage() else { continue }
+                guard let dab = coverage(s, box: box, W: W, H: H) else { continue }
                 let atop = s.preserveAlpha == true
                 // locked transparency: nothing to do for Behind (only paints transparent pixels) or erasing
                 if atop, s.erase || s.behind == true { continue }

@@ -3,6 +3,12 @@ import CoreImage
 import Observation
 import PhotonCore
 
+/// The pointer, while a brush tool is picked.
+@MainActor @Observable final class BrushSpot {
+    /// Canvas px, top-left origin; nil when the pointer isn't over the canvas.
+    var point: CGPoint?
+}
+
 /// One open Photoshop-mode document: its data, file, selection, view and history.
 /// Every edit goes through `change(label:_:)` (or begin/endGesture for drags) so it becomes
 /// one History step, like Photoshop.
@@ -17,10 +23,21 @@ final class DocumentModel: Identifiable {
     private(set) var fileURL: URL?
 
     var document: PhotonDocument {
-        didSet { if document != oldValue { isDirty = true; revision &+= 1 } }
+        get { access(keyPath: \.document); return storedDocument }
+        set {
+            let changed = newValue != storedDocument
+            withMutation(keyPath: \.document) { storedDocument = newValue }
+            guard changed else { return }
+            if !isDirty { isDirty = true }
+            withMutation(keyPath: \.revision) { storedRevision &+= 1 }
+        }
     }
+    @ObservationIgnored private var storedDocument: PhotonDocument
     /// Bumped on every change, so views/caches can key on it cheaply.
-    private(set) var revision = 0
+    var revision: Int { access(keyPath: \.revision); return storedRevision }
+    @ObservationIgnored private var storedRevision = 0
+    /// Changes only the canvas has been told about (`paintLive`).
+    @ObservationIgnored private var quietChanges = false
     private(set) var isDirty = false
 
     // Layers panel selection. `activeLayerID` is the one Properties shows and tools act on.
@@ -47,6 +64,8 @@ final class DocumentModel: Identifiable {
     var transformState = TransformToolState()
     var cropState = PSCropState()
     var maskToolState = MaskToolState()
+    /// Where the brush is. On its own, so moving the pointer only redraws the brush's outline.
+    @ObservationIgnored let brushSpot = BrushSpot()
     var retouchState = RetouchToolState()
 
     // View (per document, like Photoshop's tabs).
@@ -82,7 +101,7 @@ final class DocumentModel: Identifiable {
     @ObservationIgnored private var gestureActive: UUID?
 
     init(document: PhotonDocument, package: DocumentPackage, fileURL: URL?) {
-        self.document = document
+        self.storedDocument = document
         self.package = package
         self.fileURL = fileURL
         self.renderer = DocumentRenderer(package: package)
@@ -128,15 +147,69 @@ final class DocumentModel: Identifiable {
     /// A drag, a slider or a burst is under way: its changes aren't a History step yet.
     var isInGesture: Bool { gestureStart != nil }
 
-    /// Live edit inside a gesture (no history entry of its own).
+    /// Live edit inside a gesture (no history entry of its own). During a drag on the canvas or of
+    /// a slider (`PanelsWait`) only the canvas and what's drawn over it (`followLive`) keep up with
+    /// every move: rebuilding the panels each time makes the drag jerk, so they catch up when the
+    /// pointer pauses or lets go.
     func live(_ body: (inout PhotonDocument) -> Void) {
         if gestureStart == nil { beginGesture() }
-        var d = document
+        guard canvasDrag || PanelsWait.isOn else {
+            var d = document
+            body(&d)
+            if d != document { document = d }
+            return
+        }
+        guard liveQuietly(body) else { return }
+        withMutation(keyPath: \.liveTick) { storedLiveTick &+= 1 }
+        lastQuiet = .now
+        guard !tellPending else { return }
+        tellPending = true
+        Task { @MainActor [weak self] in
+            while let self, self.quietChanges, self.lastQuiet.duration(to: .now) < .milliseconds(90) { try? await Task.sleep(for: .milliseconds(45)) }
+            self?.tellPending = false
+            self?.tellQuietChanges()
+        }
+    }
+
+    /// A live change while a brush paints: only the canvas follows it. The panels and menus,
+    /// which show nothing of a stroke before it's done, hear about it when the gesture ends.
+    func paintLive(_ body: (inout PhotonDocument) -> Void) {
+        guard gestureStart != nil else { live(body); return }
+        // a mask shown in red or on its own is a view of the document too
+        if liveQuietly(body), maskToolState.showOverlay || maskToolState.viewMaskOnly { withMutation(keyPath: \.liveTick) { storedLiveTick &+= 1 } }
+    }
+
+    private func liveQuietly(_ body: (inout PhotonDocument) -> Void) -> Bool {
+        var d = storedDocument
         body(&d)
-        if d != document { document = d }
+        guard d != storedDocument else { return false }
+        storedDocument = d
+        storedRevision &+= 1
+        quietChanges = true
+        for v in DocCanvasNSView.live.allObjects where v.doc === self { v.documentChanged() }
+        return true
+    }
+
+    /// The mouse button is down on the canvas.
+    @ObservationIgnored var canvasDrag = false
+    @ObservationIgnored private var lastQuiet = ContinuousClock.now
+    @ObservationIgnored private var tellPending = false
+    @ObservationIgnored private var storedLiveTick = 0
+    private var liveTick: Int { access(keyPath: \.liveTick); return storedLiveTick }
+
+    /// For a view over the canvas that draws from the document: its body follows a drag's every move.
+    func followLive() { _ = liveTick }
+
+    private func tellQuietChanges() {
+        guard quietChanges else { return }
+        quietChanges = false
+        if !isDirty { isDirty = true }
+        withMutation(keyPath: \.document) {}
+        withMutation(keyPath: \.revision) {}
     }
 
     func endGesture(label: String? = nil) {
+        tellQuietChanges()
         guard let start = gestureStart else { return }
         gestureStart = nil
         let l = label ?? gestureLabel ?? "Edit"

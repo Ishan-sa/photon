@@ -192,6 +192,7 @@ struct SmartSelectionOverlay: View {
     let mapping: CanvasMapping
 
     var body: some View {
+        let _ = doc.followLive()
         let st = SmartSelectionState.shared
         let c = doc.document.canvas
         ZStack {
@@ -204,10 +205,8 @@ struct SmartSelectionOverlay: View {
                     .position(mapping.center)
             }
             if session.tool == .quickSelection, let h = st.hover {
-                Canvas { ctx, _ in
-                    // the + / − in the ring is the cursor (it follows ⌥ live)
-                    BrushOutline.draw(in: &ctx, at: mapping.toView(h), diameter: session.brushSize * mapping.scale, hardness: 100)
-                }
+                // the + / − in the ring is the cursor (it follows ⌥ live)
+                BrushRing(doc: doc, session: session, mapping: mapping, hardness: 100, at: h)
             }
             if let busy = st.busy { BusyBadge(text: busy + "…") }
         }

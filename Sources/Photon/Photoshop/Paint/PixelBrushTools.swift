@@ -110,64 +110,69 @@ extension PSTool {
     var isPixelBrush: Bool { [.blur, .sharpen, .smudge, .mixerBrush].contains(self) }
 }
 
-/// The stroke being worked out over the canvas (screen resolution), drawn by the tool's overlay.
-@MainActor @Observable final class PixelBrushPreview {
+/// The stroke being worked out, about screen resolution, shown over the canvas by `PaintPreview`.
+@MainActor final class PixelBrushPreview {
     static let shared = PixelBrushPreview()
-    private(set) var docID: UUID?
-    /// Blur / Sharpen: the whole picture filtered, shown through `coverage`.
-    private(set) var filtered: CGImage?
-    private(set) var coverage: CGImage?
-    /// Smudge / Mixer: the changed pixels (transparent elsewhere).
-    private(set) var painted: CGImage?
+    /// Blur / Sharpen: the whole picture filtered, shown through `cov`.
+    private var filtered: CGImage?
+    private var cov: CGContext?
+    /// Smudge / Mixer: the picture, worked on.
+    var patch: PixelPatch?
+    private(set) var k: CGFloat = 1
+    private var gradient: CGGradient?
+    private var shown: PaintPreview { .shared }
 
-    @ObservationIgnored var k: CGFloat = 1
-    @ObservationIgnored private var cov: CGContext?
-    @ObservationIgnored private var out: CGContext?
-    @ObservationIgnored var patch: PixelPatch?
-    @ObservationIgnored private var gradient: CGGradient?
-
-    func begin(doc: UUID, k: CGFloat, filtered: CGImage?, patch: PixelPatch?, size: CGSize, hardness: Double) {
-        clear()
-        docID = doc
+    func begin(doc: DocumentModel, k: CGFloat, filtered: CGImage?, patch: PixelPatch?, size: CGSize, hardness: Double, selection: Mask?) {
+        end()
         self.k = k
         self.filtered = filtered
         self.patch = patch
-        let w = max(1, Int(size.width)), h = max(1, Int(size.height))
+        shown.begin(doc: doc, k: k, size: size, selection: selection)
         if filtered != nil {
-            cov = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+            cov = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                             bitmapInfo: CGImageAlphaInfo.none.rawValue)
             let hard = CGFloat(min(max(hardness / 100, 0), 0.99))
             gradient = CGGradient(colorSpace: CGColorSpaceCreateDeviceGray(), colorComponents: [1, 1, 1, 1, 0, 1], locations: [0, hard, 1], count: 3)
-        } else {
-            out = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         }
     }
 
     /// Blur / Sharpen: more of the filtered picture shows (dabs in preview px, y down).
     func stamp(_ dabs: [CGPoint], radius: CGFloat) {
-        guard let cov, let gradient else { return }
-        let H = CGFloat(cov.height)
+        guard let cov, let gradient, let filtered, let data = cov.data else { return }
+        let H = CGFloat(cov.height), full = CGRect(x: 0, y: 0, width: cov.width, height: cov.height)
         for c in dabs {
             let q = CGPoint(x: c.x, y: H - c.y)
             cov.drawRadialGradient(gradient, startCenter: q, startRadius: 0, endCenter: q, endRadius: max(radius, 0.5), options: [])
         }
-        coverage = cov.makeImage()
+        shown.replace(PixelBrush.box(dabs, radius: radius, within: full)) { ctx, a in
+            let here = CGRect(origin: .zero, size: a.size)
+            // only this part of the coverage is copied
+            guard let part = filtered.cropping(to: a),
+                  let m = CGContext(data: data + Int(a.minY) * cov.bytesPerRow + Int(a.minX), width: Int(a.width), height: Int(a.height), bitsPerComponent: 8,
+                                    bytesPerRow: cov.bytesPerRow, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?.makeImage()
+            else { return }
+            ctx.clip(to: here, mask: m)
+            ctx.draw(part, in: here)
+        }
     }
 
-    /// Smudge / Mixer: the patch's pixels in `rect` (preview px, top-left) go into the overlay.
+    /// Smudge / Mixer: the patch's pixels in `rect` (preview px, top-left) show.
     func show(_ rect: CGRect) {
-        guard let out, let patch, let img = patch.cgImage(rect) else { return }
-        let r = rect.integral.intersection(CGRect(x: 0, y: 0, width: patch.width, height: patch.height))
-        let y = CGFloat(out.height) - r.maxY
-        out.clear(CGRect(x: r.minX, y: y, width: r.width, height: r.height))
-        out.draw(img, in: CGRect(x: r.minX, y: y, width: r.width, height: r.height))
-        painted = out.makeImage()
+        guard let patch else { return }
+        shown.replace(rect) { ctx, a in
+            if let img = patch.cgImage(a) { ctx.draw(img, in: CGRect(origin: .zero, size: a.size)) }
+        }
     }
 
-    func clear() {
-        docID = nil; filtered = nil; coverage = nil; painted = nil; cov = nil; out = nil; patch = nil; gradient = nil
+    /// The stroke is in the document (`revision`): it stays up until the canvas shows it.
+    func finish(revision: Int) {
+        shown.finish(revision: revision)
+        end()
     }
+
+    func clear() { shown.clear(); end() }
+
+    private func end() { filtered = nil; cov = nil; patch = nil; gradient = nil }
 }
 
 final class PixelBrushToolHandler: CanvasToolHandler {
@@ -186,12 +191,15 @@ final class PixelBrushToolHandler: CanvasToolHandler {
     /// What the stroke reads, full canvas, canvas px.
     private var source: CGImage?
     private var points: [CGPoint] = []
+    private var curve = StrokeCurve()
+    private var lastFed: CGPoint = .zero
     private var radius: CGFloat = 1
     private var hardness: Double = 50
     private var previewDabber = PaintRaster.Dabber(spacing: 1)
     private var mixerStart = PixelBrush.MixerBrushLoad()
     private var previewLoad = PixelBrush.MixerBrushLoad()
     private var finger: RGB?
+    private var previewFinger: PixelBrush.Finger?
     private var label = ""
     private var clipCache: (key: String, clip: Mask?)?
 
@@ -215,46 +223,49 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         radius = max(0.5, session.brushSize / 2)
         hardness = session.brushHardness
         points = [e.point]
+        curve = StrokeCurve(tolerance: 0.25 / min(1, max(doc.viewScale, 0.01)))
+        _ = curve.add(e.point)
+        lastFed = e.point
         finger = nil
         if tool == .smudge, settings.fingerPainting != e.modifiers.contains(.option) { finger = session.foreground }
         if tool == .mixerBrush { prepareMixer(session: session) }
         active = true
         beginPreview(doc: doc)
-        addPreview(e.point)
+        addPreview([e.point])
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        doc.maskToolState.hover = e.point
-        guard active, let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= 0.5 else { return }
-        points.append(e.point)
-        addPreview(e.point)
+        doc.brushSpot.point = e.point
+        guard active, hypot(e.point.x - lastFed.x, e.point.y - lastFed.y) >= 0.5 else { return }
+        lastFed = e.point
+        extend(curve.add(e.point))
+    }
+
+    private func extend(_ new: [(CGPoint, Double)]) {
+        guard !new.isEmpty else { return }
+        points += new.map(\.0)
+        addPreview(new.map(\.0))
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard active else { return }
         active = false
         defer { source = nil; points = [] }
-        if let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= 0.5 { points.append(e.point) }
+        extend(hypot(e.point.x - lastFed.x, e.point.y - lastFed.y) >= 0.5 ? curve.add(e.point) : [])
+        extend(curve.finish())
+        let before = doc.revision
         commit(doc: doc, session: session)
-        preview.clear()
+        if doc.revision != before { preview.finish(revision: doc.revision) } else { preview.clear() }
     }
 
-    func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) { doc.maskToolState.hover = e?.point }
+    func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) { doc.brushSpot.point = e?.point }
 
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
         BrushKeys.handle(event, doc: doc, session: session)
     }
 
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
-        AnyView(ZStack {
-            PixelBrushPreviewOverlay(doc: doc, mapping: mapping)
-            Canvas { ctx, _ in                       // a tip too big to be the pointer
-                if let h = doc.maskToolState.hover {
-                    BrushOutline.draw(in: &ctx, at: mapping.toView(h), diameter: session.brushSize * mapping.scale, hardness: session.brushHardness)
-                }
-            }
-            .allowsHitTesting(false)
-        })
+        AnyView(BrushRing(doc: doc, session: session, mapping: mapping))     // a tip too big to be the pointer
     }
 
     var cursor: NSCursor { PSCursors.cursor(.brushCentre) }
@@ -349,10 +360,11 @@ final class PixelBrushToolHandler: CanvasToolHandler {
             var f = PixelBrush.focus(small, tool == .blur ? .blur : .sharpen, strength: settings.strength(tool),
                                      protectDetail: settings.protectDetail, scale: Double(k))
             if let fi = f { f = PixelBrush.apply(settings.mode(tool), result: fi, over: small) }
-            preview.begin(doc: doc.id, k: k, filtered: f, patch: nil, size: CGSize(width: w, height: h), hardness: hardness)
+            preview.begin(doc: doc, k: k, filtered: f, patch: nil, size: CGSize(width: w, height: h), hardness: hardness, selection: doc.selection)
         default:
             previewLoad = mixerStart
-            preview.begin(doc: doc.id, k: k, filtered: nil, patch: PixelPatch(cgImage: small), size: CGSize(width: w, height: h), hardness: hardness)
+            previewFinger = tool == .smudge ? .init(radius: rk, hardness: hardness, strength: settings.smudgeStrength / 100, color: finger) : nil
+            preview.begin(doc: doc, k: k, filtered: nil, patch: PixelPatch(cgImage: small), size: CGSize(width: w, height: h), hardness: hardness, selection: doc.selection)
         }
     }
 
@@ -363,9 +375,9 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         return j.spacing(r)
     }
 
-    private func addPreview(_ p: CGPoint) {
+    private func addPreview(_ new: [CGPoint]) {
         let k = preview.k
-        let dabs = previewDabber.add(CGPoint(x: p.x * k, y: p.y * k))
+        let dabs = new.flatMap { previewDabber.add(CGPoint(x: $0.x * k, y: $0.y * k)) }
         guard !dabs.isEmpty else { return }
         let rk = radius * k, centres = dabs.map(\.0)
         switch tool {
@@ -373,11 +385,13 @@ final class PixelBrushToolHandler: CanvasToolHandler {
             preview.stamp(centres, radius: rk)
         case .smudge:
             guard var patch = preview.patch else { return }
-            PixelBrush.smudge(&patch, dabs: centres, radius: rk, hardness: hardness, strength: settings.smudgeStrength / 100, finger: finger)
+            preview.patch = nil                       // worked on in place, not copied
+            previewFinger?.smudge(&patch, dabs: centres)
             preview.patch = patch
             preview.show(PixelBrush.box(centres, radius: rk, within: CGRect(x: 0, y: 0, width: patch.width, height: patch.height)))
         default:
             guard var patch = preview.patch else { return }
+            preview.patch = nil
             PixelBrush.mix(&patch, dabs: centres, radius: rk, hardness: hardness, settings: settings.mixer, brush: &previewLoad, spacing: spacing(rk))
             preview.patch = patch
             preview.show(PixelBrush.box(centres, radius: rk, within: CGRect(x: 0, y: 0, width: patch.width, height: patch.height)))
@@ -427,32 +441,6 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         }
         if let painted { doc.selectedLayerIDs = [painted]; doc.targetsMask = false }
         doc.maskToolState.lastPoint = points.last
-    }
-}
-
-/// The stroke so far over the canvas.
-struct PixelBrushPreviewOverlay: View {
-    let doc: DocumentModel
-    let mapping: CanvasMapping
-    var preview = PixelBrushPreview.shared
-
-    var body: some View {
-        if preview.docID == doc.id {
-            let size = mapping.canvasSize
-            ZStack {
-                if let f = preview.filtered, let cov = preview.coverage {
-                    Image(decorative: f, scale: 1).resizable().interpolation(.medium)
-                        .mask(Image(decorative: cov, scale: 1).resizable().interpolation(.medium).luminanceToAlpha())
-                }
-                if let p = preview.painted {
-                    Image(decorative: p, scale: 1).resizable().interpolation(.medium)
-                }
-            }
-            .frame(width: size.width * mapping.scale, height: size.height * mapping.scale)
-            .rotationEffect(.radians(mapping.rotation))
-            .position(mapping.center)
-            .allowsHitTesting(false)
-        }
     }
 }
 

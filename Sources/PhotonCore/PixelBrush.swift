@@ -50,11 +50,10 @@ public struct PixelPatch: Equatable, Sendable {
         let rr = r.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
         guard !rr.isEmpty, let ctx = LayerRaster.rgbaContext(Int(rr.width), Int(rr.height), wide: wide) else { return nil }
         let w = Int(rr.width), h = Int(rr.height), x0 = Int(rr.minX), y0 = Int(rr.minY)
-        var part = [Float](repeating: 0, count: w * h * 4)
-        for y in 0..<h {
-            let s = ((y + y0) * width + x0) * 4
-            for i in 0..<(w * 4) { part[y * w * 4 + i] = px[s + i] }
-        }
+        if w == width, h == height { DocumentPixels.store(px, into: ctx); return ctx.makeImage() }
+        var part: [Float] = []
+        part.reserveCapacity(w * h * 4)
+        for y in y0..<(y0 + h) { part += px[((y * width + x0) * 4)..<((y * width + x0 + w) * 4)] }
         DocumentPixels.store(part, into: ctx)
         return ctx.makeImage()
     }
@@ -162,43 +161,82 @@ public enum PixelBrush {
     /// `dabs` and `radius` in patch px.
     public static func smudge(_ p: inout PixelPatch, dabs: [CGPoint], radius: CGFloat, hardness: Double, strength: Double,
                               finger: RGB?) {
-        guard let first = dabs.first else { return }
-        let r = max(1, Int(ceil(radius))), side = 2 * r + 1
-        let h = Float(min(max(hardness / 100, 0), 1)), s = Float(min(max(strength, 0), 1))
-        // the brush's load, brush-local
-        var b = [Float](repeating: 0, count: side * side * 4)
-        let cx0 = Int(first.x.rounded()), cy0 = Int(first.y.rounded())
-        for j in 0..<side {
-            for i in 0..<side {
-                let d = (j * side + i) * 4
-                if let f = finger {
-                    b[d] = Float(f.r); b[d + 1] = Float(f.g); b[d + 2] = Float(f.b); b[d + 3] = 1
-                } else {
-                    let x = min(max(cx0 + i - r, 0), p.width - 1), y = min(max(cy0 + j - r, 0), p.height - 1)
-                    let q = p.index(x, y)
-                    for c in 0..<4 { b[d + c] = p.px[q + c] }
-                }
+        var f = Finger(radius: radius, hardness: hardness, strength: strength, color: finger)
+        f.smudge(&p, dabs: dabs)
+    }
+
+    /// How strong a dab is at each pixel of a brush of `radius`, brush-local rows of `side`.
+    static func weights(radius: CGFloat, hardness: Double) -> [Float] {
+        let r = max(1, Int(ceil(radius))), side = 2 * r + 1, h = Float(min(max(hardness / 100, 0), 1))
+        var out = [Float](repeating: 0, count: side * side)
+        out.withUnsafeMutableBufferPointer { o in
+            for j in 0..<side {
+                for i in 0..<side { o[j * side + i] = falloff((Float((i - r) * (i - r) + (j - r) * (j - r))).squareRoot() / Float(radius), hardness: h) }
             }
         }
-        for c in dabs.dropFirst(finger == nil ? 1 : 0) {
-            let cx = Int(c.x.rounded()), cy = Int(c.y.rounded())
-            for j in 0..<side {
-                let y = cy + j - r
-                guard y >= 0, y < p.height else { continue }
-                for i in 0..<side {
-                    let x = cx + i - r
-                    guard x >= 0, x < p.width else { continue }
-                    let w = falloff((Float((i - r) * (i - r) + (j - r) * (j - r))).squareRoot() / Float(radius), hardness: h)
-                    guard w > 0 else { continue }
-                    let q = p.index(x, y), d = (j * side + i) * 4
-                    let dep = w * s, pick = w * (1 - s)
-                    for k in 0..<4 {
-                        let cv = p.px[q + k] + (b[d + k] - p.px[q + k]) * dep
-                        p.px[q + k] = cv
-                        b[d + k] += (cv - b[d + k]) * pick
+        return out
+    }
+
+    /// The Smudge tool's finger: what it carries lasts from one call to the next, so a stroke
+    /// shown as it's drawn is the one worked out in the end.
+    public struct Finger: Sendable {
+        let r: Int, side: Int, strength: Float, color: RGB?
+        let weights: [Float]
+        /// What it carries, brush-local; nil until it touches down.
+        private var load: [SIMD4<Float>]?
+
+        /// `radius` in patch px, `strength` 0…1; with `color` it starts out dipped in it.
+        public init(radius: CGFloat, hardness: Double, strength: Double, color: RGB?) {
+            r = max(1, Int(ceil(radius))); side = 2 * r + 1
+            self.strength = Float(min(max(strength, 0), 1)); self.color = color
+            weights = PixelBrush.weights(radius: radius, hardness: hardness)
+        }
+
+        public mutating func smudge(_ p: inout PixelPatch, dabs: [CGPoint]) {
+            guard let first = dabs.first else { return }
+            let W = p.width, H = p.height, r = r, side = side, s = strength
+            var rest = dabs[...]
+            var b = load ?? []
+            load = nil                                          // changed in place, not copied
+            if b.isEmpty {
+                b = [SIMD4<Float>](repeating: color.map { SIMD4(Float($0.r), Float($0.g), Float($0.b), 1) } ?? .zero, count: side * side)
+                if color == nil {
+                    // it picks up what's under it
+                    let cx = Int(first.x.rounded()), cy = Int(first.y.rounded())
+                    p.px.withUnsafeBufferPointer { px in
+                        for j in 0..<side {
+                            for i in 0..<side {
+                                let q = (min(max(cy + j - r, 0), H - 1) * W + min(max(cx + i - r, 0), W - 1)) * 4
+                                b[j * side + i] = SIMD4(px[q], px[q + 1], px[q + 2], px[q + 3])
+                            }
+                        }
+                    }
+                    rest = rest.dropFirst()
+                }
+            }
+            p.px.withUnsafeMutableBytes { raw in
+                let px = raw.bindMemory(to: SIMD4<Float>.self)
+                b.withUnsafeMutableBufferPointer { b in
+                    weights.withUnsafeBufferPointer { ws in
+                        for c in rest {
+                            let cx = Int(c.x.rounded()) - r, cy = Int(c.y.rounded()) - r
+                            let i0 = max(0, -cx), i1 = min(side, W - cx)
+                            guard i0 < i1 else { continue }
+                            for j in max(0, -cy)..<max(max(0, -cy), min(side, H - cy)) {
+                                let row = (cy + j) * W + cx, br = j * side
+                                for i in i0..<i1 {
+                                    let w = ws[br + i]
+                                    guard w > 0 else { continue }
+                                    let old = px[row + i], cv = old + (b[br + i] - old) * (w * s)
+                                    px[row + i] = cv
+                                    b[br + i] += (cv - b[br + i]) * (w * (1 - s))
+                                }
+                            }
+                        }
                     }
                 }
             }
+            load = b
         }
     }
 
@@ -290,16 +328,15 @@ public enum PixelBrush {
                            brush: inout MixerBrushLoad, spacing: CGFloat) {
         guard !dabs.isEmpty else { return }
         let r = max(1, Int(ceil(radius))), side = 2 * r + 1
-        let h = Float(min(max(hardness / 100, 0), 1))
         let wet = Float(min(max(m.wet, 0), 1)), mixK = Float(min(max(m.mix, 0), 1)), flow = Float(min(max(m.flow, 0), 1))
         let reservoir = brush.reservoir
         // the bristles: the colour of the canvas paint they carry and how much, brush-local at this size
-        var pick = [Float](repeating: 0, count: side * side * 4)
+        var pick = [SIMD4<Float>](repeating: .zero, count: side * side)
         var held = [Float](repeating: 0, count: side * side)
         if let old = brush.pickup {
             for j in 0..<side {
                 for i in 0..<side {
-                    for k in 0..<4 { pick[(j * side + i) * 4 + k] = read(old, i, j, side: side, k) }
+                    for k in 0..<4 { pick[j * side + i][k] = read(old, i, j, side: side, k) }
                     if let q = brush.pickupQuantity, q.count == old.width * old.height {
                         let x = min(old.width - 1, i * old.width / side), y = min(old.height - 1, j * old.height / side)
                         held[j * side + i] = q[y * old.width + x]
@@ -312,44 +349,49 @@ public enum PixelBrush {
         let shed: Float = 0.35                          // bristle paint laid down per dab
         let thin = 1 - 0.5 * wet                        // a wet brush lays pigment thinner
         var amount = Float(brush.amount)
+        let ws = weights(radius: radius, hardness: hardness), W = p.width, H = p.height
+        // the loaded paint at this brush size
+        var paint = [SIMD4<Float>](repeating: .zero, count: reservoir == nil ? 0 : side * side)
+        if let reservoir {
+            for j in 0..<side { for i in 0..<side { for k in 0..<4 { paint[j * side + i][k] = read(reservoir, i, j, side: side, k) } } }
+        }
         for c in dabs {
-            let cx = Int(c.x.rounded()), cy = Int(c.y.rounded())
+            let cx = Int(c.x.rounded()) - r, cy = Int(c.y.rounded()) - r
             let res: Float = reservoir != nil ? amount : 0                        // reservoir paint left
-            for j in 0..<side {
-                let y = cy + j - r
-                guard y >= 0, y < p.height else { continue }
-                for i in 0..<side {
-                    let x = cx + i - r
-                    guard x >= 0, x < p.width else { continue }
-                    let w = falloff((Float((i - r) * (i - r) + (j - r) * (j - r))).squareRoot() / Float(radius), hardness: h)
-                    guard w > 0 else { continue }
-                    let q = p.index(x, y), b = j * side + i, d = b * 4
-                    // what goes on: the reservoir's and the bristles' paint, and how much of it
-                    let cs = mixK * held[b]                                      // the bristles' share
-                    let rw = res * (1 - cs), total = rw + cs
-                    let dep = w * flow * total * thin
-                    var old = SIMD4<Float>(repeating: 0)
-                    for k in 0..<4 {
-                        old[k] = p.px[q + k]
-                        guard dep > 0 else { continue }
-                        let rv = reservoir.map { read($0, i, j, side: side, k) } ?? 0
-                        let paint = (rv * rw + pick[d + k] * cs) / total
-                        p.px[q + k] = old[k] + (paint - old[k]) * dep
+            let i0 = max(0, -cx), i1 = min(side, W - cx), j0 = max(0, -cy), j1 = min(side, H - cy)
+            if i0 < i1, j0 < j1 {
+                p.px.withUnsafeMutableBytes { raw in pick.withUnsafeMutableBufferPointer { pick in held.withUnsafeMutableBufferPointer { held in
+                ws.withUnsafeBufferPointer { ws in paint.withUnsafeBufferPointer { paint in
+                    let px = raw.bindMemory(to: SIMD4<Float>.self)
+                    for j in j0..<j1 {
+                        let row = (cy + j) * W + cx
+                        for i in i0..<i1 {
+                            let b = j * side + i, w = ws[b]
+                            guard w > 0 else { continue }
+                            // what goes on: the reservoir's and the bristles' paint, and how much of it
+                            let cs = mixK * held[b]                              // the bristles' share
+                            let rw = res * (1 - cs), total = rw + cs
+                            let dep = w * flow * total * thin
+                            let old = px[row + i]
+                            if dep > 0 {
+                                let rv = paint.isEmpty ? SIMD4<Float>.zero : paint[b]
+                                px[row + i] = old + ((rv * rw + pick[b] * cs) / total - old) * dep
+                            }
+                            // the bristles shed some paint and take up the canvas as it was
+                            let a = w * absorb
+                            guard a > 0 else { continue }
+                            let kept = held[b] * (1 - w * shed)
+                            pick[b] += (old - pick[b]) * (a / (kept + a))
+                            held[b] = min(1, kept + a)
+                        }
                     }
-                    // the bristles shed some paint and take up the canvas as it was
-                    let a = w * absorb
-                    guard a > 0 else { continue }
-                    let kept = held[b] * (1 - w * shed)
-                    let t = a / (kept + a)
-                    for k in 0..<4 { pick[d + k] += (old[k] - pick[d + k]) * t }
-                    held[b] = min(1, kept + a)
-                }
+                } } } } }
             }
             if reach.isFinite, reservoir != nil { amount = max(0, amount - Float(Double(spacing) * Double(flow) / reach)) }
         }
         brush.amount = Double(amount)
         if wet > 0 || brush.pickup != nil {
-            brush.pickup = PixelPatch(width: side, height: side, px: pick)
+            brush.pickup = PixelPatch(width: side, height: side, px: pick.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) })
             brush.pickupQuantity = held
         }
     }

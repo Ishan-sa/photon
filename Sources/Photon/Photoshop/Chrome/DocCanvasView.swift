@@ -125,6 +125,7 @@ struct DocCanvasView: View {
 
     var body: some View {
         GeometryReader { g in
+            let _ = doc.followLive()
             let m = doc.mapping(view: g.size)
             ZStack(alignment: .topLeading) {
                 DocCanvasRepresentable(doc: doc, session: session, state: CanvasViewState(
@@ -225,6 +226,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     private let canvasLayer = CALayer()
     private let imageLayer = CALayer()
+    /// The brush stroke being painted (Paint/StrokeTiles.swift).
+    private let strokeLayer = StrokeTileLayer()
     /// The checkerboard; with artboards it shows inside them only (the rest is pasteboard).
     private let checkerLayer = CALayer()
     private let checkerMask = CAShapeLayer()
@@ -244,7 +247,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     /// A render is running or waiting (the perf harness waits for the view to be up to date).
     var isRendering: Bool { inFlight != nil || pending != nil }
     private var pending: (key: RenderKey, job: () -> Void)?
-    private(set) var lastImage: CGImage?
+    private var lastFrame: CanvasFrame?
+    private let pool = CanvasFramePool()
     private static let queue = DispatchQueue(label: "photon.ps.canvas", qos: .userInteractive)
     static let context: CIContext = {
         if let d = MTLCreateSystemDefaultDevice() {
@@ -297,9 +301,10 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         canvasLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         imageLayer.contentsGravity = .resize
         imageLayer.magnificationFilter = .nearest           // pixels stay sharp past 100%, as in Photoshop
-        imageLayer.minificationFilter = .trilinear
+        imageLayer.minificationFilter = .linear              // it is drawn at the zoom it shows at
         canvasLayer.addSublayer(checkerLayer)
         canvasLayer.addSublayer(imageLayer)
+        canvasLayer.addSublayer(strokeLayer)
         layer?.addSublayer(canvasLayer)
         layer?.addSublayer(birdsEyeFrame)
         Self.live.add(self)
@@ -313,7 +318,11 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func attach(doc: DocumentModel, session: DocumentSession) {
-        if self.doc !== doc { shown = nil; lastImage = nil; imageLayer.contents = nil }
+        if self.doc !== doc {
+            shown = nil; lastFrame = nil; imageLayer.contents = nil
+            strokeLayer.reset()
+            if PaintPreview.shared.docID == doc.id { strokeLayer.touch(PaintPreview.shared.allTiles) }
+        }
         self.doc = doc
         self.session = session
     }
@@ -380,6 +389,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         updateChecker()
         layoutChecker(doc, m)
         if let s = shown { placeImage(rect: s.rect) }
+        if PaintPreview.shared.docID == doc.id { strokeLayer.place(scale: m.scale) }
         CATransaction.commit()
         requestRender()
         window?.invalidateCursorRects(for: self)
@@ -448,6 +458,19 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         imageLayer.frame = CGRect(x: r.minX * s, y: r.minY * s, width: r.width * s, height: r.height * s)
     }
 
+    // MARK: The stroke being painted
+
+    func strokeChanged(_ tiles: Set<StrokeTileIndex>) {
+        guard let doc, PaintPreview.shared.docID == doc.id else { return }
+        strokeLayer.place(scale: mapping.scale)
+        strokeLayer.touch(tiles)
+    }
+
+    func strokeCleared() { strokeLayer.reset() }
+
+    /// The document changed without telling anyone else (`DocumentModel.paintLive`).
+    func documentChanged() { requestRender() }
+
     // MARK: Rendering
 
     /// The canvas part on screen (canvas px, top-left origin).
@@ -487,11 +510,11 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.proof == proof, s.rect.contains(visible) { return }
         if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.proof == proof, f.rect.contains(visible) { return }
         let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect, proof: proof)
-        let renderer = doc.renderer, document = doc.document, space = doc.document.canvas.colorSpace
+        let renderer = doc.renderer, document = doc.document, space = doc.document.canvas.colorSpace, pool = pool
         let job: () -> Void = { [weak self] in
             self?.inFlight = key
             Self.queue.async {
-                let image = Self.render(renderer: renderer, document: document, scale: scale, rect: rect, space: space, proof: proof)
+                let image = Self.render(pool, renderer: renderer, document: document, scale: scale, rect: rect, space: space, proof: proof)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { self?.finished(key, image: image) }
                 }
@@ -500,8 +523,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         if inFlight == nil { job() } else { pending = (key, job) }
     }
 
-    nonisolated private static func render(renderer: DocumentRenderer, document: PhotonDocument, scale: CGFloat,
-                                           rect: CGRect, space: DocColorSpace, proof: SoftProofSettings? = nil) -> (CGImage, CGRect)? {
+    nonisolated private static func render(_ pool: CanvasFramePool, renderer: DocumentRenderer, document: PhotonDocument, scale: CGFloat,
+                                           rect: CGRect, space: DocColorSpace, proof: SoftProofSettings? = nil) -> CanvasFrame? {
         let h = CGFloat(document.canvas.height)
         var full = renderer.render(document, scale: scale)
         if let proof { full = SoftProof.apply(full, proof).cropped(to: full.extent) }
@@ -510,26 +533,22 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             .intersection(full.extent)
         let x0 = ceil(raw.minX - 0.01), y0 = ceil(raw.minY - 0.01), x1 = floor(raw.maxX + 0.01), y1 = floor(raw.maxY + 0.01)
         let ci = CGRect(x: x0, y: y0, width: max(0, x1 - x0), height: max(0, y1 - y0))
-        // 16 Bits/Channel documents show at 16 bits (no 8-bit steps before the display's own)
-        let format: CIFormat = document.canvas.bitDepth == 16 ? .RGBA16 : .RGBA8
-        guard !ci.isEmpty, let cg = context.createCGImage(full.cropped(to: ci), from: ci, format: format, colorSpace: space.cgSpace) else { return nil }
         // back to canvas px, top-left origin, from the pixel-aligned box (a whole-canvas render
         // covers the whole canvas, so no sliver of checkerboard shows at a rounded edge)
         let whole = rect == CGRect(x: 0, y: 0, width: CGFloat(document.canvas.width), height: h)
-        if whole { return (cg, rect) }
-        let r = CGRect(x: ci.minX / scale, y: h - ci.maxY / scale, width: ci.width / scale, height: ci.height / scale)
-        return (cg, r)
+        let r = whole ? rect : CGRect(x: ci.minX / scale, y: h - ci.maxY / scale, width: ci.width / scale, height: ci.height / scale)
+        return pool.render(full, area: ci, rect: r, deep: document.canvas.bitDepth == 16, colorSpace: space.cgSpace, context: context)
     }
 
-    private func finished(_ key: RenderKey, image: (CGImage, CGRect)?) {
+    private func finished(_ key: RenderKey, image: CanvasFrame?) {
         inFlight = nil
-        if let doc, key.docID == doc.id, let (cg, r) = image {
+        if let doc, key.docID == doc.id, let f = image {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            imageLayer.contents = cg
-            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: r, proof: key.proof)
-            lastImage = cg
-            placeImage(rect: r)
+            imageLayer.contents = f.surface
+            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: f.rect, proof: key.proof)
+            lastFrame = f
+            placeImage(rect: f.rect)
             CATransaction.commit()
             NotificationCenter.default.post(name: .psCanvasShowedRevision, object: nil, userInfo: ["doc": key.docID, "revision": key.revision])
         }
@@ -571,12 +590,29 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             y += n; row += 1
         }
         ctx.restoreGState()
-        if let img = lastImage, let s = shown {
+        if let img = lastFrame?.image, let s = shown {
             let r = CGRect(x: s.rect.minX * m.scale, y: s.rect.minY * m.scale, width: s.rect.width * m.scale, height: s.rect.height * m.scale)
             ctx.saveGState()
             ctx.translateBy(x: r.minX, y: r.maxY); ctx.scaleBy(x: 1, y: -1)
             ctx.interpolationQuality = .high
             ctx.draw(img, in: CGRect(origin: .zero, size: r.size))
+            ctx.restoreGState()
+        }
+        let p = PaintPreview.shared
+        if p.docID == doc?.id, !p.allTiles.isEmpty {
+            ctx.saveGState()
+            ctx.scaleBy(x: m.scale / p.k, y: m.scale / p.k)
+            ctx.setAlpha(p.opacity)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            for t in p.allTiles {
+                guard let img = p.tile(t) else { continue }
+                let r = p.frame(of: t)
+                ctx.saveGState()
+                ctx.translateBy(x: r.minX, y: r.maxY); ctx.scaleBy(x: 1, y: -1)
+                ctx.draw(img, in: CGRect(origin: .zero, size: r.size))
+                ctx.restoreGState()
+            }
+            ctx.endTransparencyLayer()
             ctx.restoreGState()
         }
         ctx.restoreGState()
@@ -604,6 +640,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         return [.hand, .zoom, .rotateView].contains(session.tool) ? session.tool : nil
     }
 
+    /// Tools that paint along the pointer's path.
+    private static let strokeTools: Set<PSTool> = brushTools.union([.historyBrush, .dodge, .burn, .sponge, .blur, .sharpen, .smudge, .mixerBrush])
     private static let brushTools: Set<PSTool> = [.brush, .pencil, .eraser, .spotHealing, .healing, .remove, .cloneStamp]
 
     override func mouseDown(with e: NSEvent) {
@@ -661,11 +699,15 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             if Self.commandBorrowsMove(doc: doc, session: session, flags: f) {
                 borrowedHandler = MoveToolHandler.shared         // ⌘: the Move tool for this drag
                 drag = .tool
+                doc.canvasDrag = true
                 MoveToolHandler.shared.down(toolEvent(e), doc: doc, session: session)
                 return
             }
             guard let h = handler else { return }
             drag = .tool
+            doc.canvasDrag = true
+            // a brush gets every position the mouse or pen reports, not one per frame
+            if Self.strokeTools.contains(session.tool) { NSEvent.isMouseCoalescingEnabled = false }
             h.down(canvasEvent(e), doc: doc, session: session)
             // Preferences ▸ Cursors ▸ Show Only Crosshair While Painting: the crosshair for the stroke
             if PSPreferences.shared.onlyCrosshairWhilePainting {
@@ -784,6 +826,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
 
     override func mouseUp(with e: NSEvent) {
+        NSEvent.isMouseCoalescingEnabled = true
+        doc?.canvasDrag = false
         guard let doc, let session, let d = drag else { return }
         drag = nil
         PaintingStroke.shared.active = false        // the tip is back (Show Only Crosshair While Painting)
@@ -810,6 +854,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
 
     override func mouseMoved(with e: NSEvent) {
+        doc?.canvasDrag = false                 // the button is up, even if its release went to a dialog
         if let doc { InfoPointer.shared.move(doc, to: mapping.toCanvas(point(e))) }   // Info panel
         defer { updateCursor() }            // hover-dependent cursors: inside the selection, handles, guides
         guard let doc, let session, navTool == nil, !session.spaceHand else { return }

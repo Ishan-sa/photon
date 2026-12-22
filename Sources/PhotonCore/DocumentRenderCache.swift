@@ -12,7 +12,11 @@ import Foundation
 ///   a top adjustment layer only re-runs that layer.
 /// Thread-safe: `WorkingSetCache` (what's in use survives low memory) plus a lock for the bookkeeping, and one lock per decoded source.
 final class DocumentRenderCache: @unchecked Sendable {
-    final class Box: NSObject, @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
+    /// `bitmap`: what the image was made from, for paint (Core Image doesn't give it back).
+    final class Box: NSObject, @unchecked Sendable {
+        let image: CIImage, bitmap: CGImage?
+        init(_ i: CIImage, bitmap: CGImage? = nil) { image = i; self.bitmap = bitmap }
+    }
     final class CGBox: NSObject, @unchecked Sendable { let image: CGImage; init(_ i: CGImage) { image = i } }
     /// A decoded asset. `SourceImage` isn't thread-safe, so its users hold `lock`.
     final class Source: NSObject, @unchecked Sendable {
@@ -37,9 +41,14 @@ final class DocumentRenderCache: @unchecked Sendable {
     private(set) var developRuns = 0
     private(set) var prefixResumes = 0
     func count(develop: Bool) { lock.lock(); if develop { developRuns += 1 } else { prefixResumes += 1 }; lock.unlock() }
+    /// Paint layers without their last item, looked for in `drawn`.
+    let wanted = WantedTwice()
     /// How often a paint, text, shape or vector-mask raster was drawn (cache misses, for tests).
     private(set) var drawRuns = 0
     func countDraw() { lock.lock(); drawRuns += 1; lock.unlock() }
+    /// How often a paint layer was drawn from the picture without its last item (for tests).
+    private(set) var paintResumes = 0
+    func countPaintResume() { lock.lock(); paintResumes += 1; lock.unlock() }
     private var settingsMemo: [UUID: (EditSettings, Int)] = [:]
     private var lastPrefixHashes: [Int] = []
 

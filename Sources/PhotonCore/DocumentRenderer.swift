@@ -362,6 +362,41 @@ public final class DocumentRenderer: @unchecked Sendable {
 
 // MARK: - One render
 
+extension DocumentRenderer {
+    static func paintKey(_ kind: String, _ p: PaintContent, _ items: ArraySlice<PaintItem>, _ w: Int, _ h: Int, _ format: DocPixelFormat) -> Int {
+        var hh = Hasher()
+        hh.combine(kind); hh.combine(items); hh.combine(p.bitmapAssetID); hh.combine(p.width); hh.combine(w); hh.combine(h); hh.combine(format)
+        return hh.finalize()
+    }
+
+    /// A pixel layer's own pixels (its bitmap and everything painted on it) at `w` × `h`, kept from
+    /// one call to the next. With a stroke on top of what was drawn already (being painted, or just
+    /// added), it starts from that picture instead of every stroke the layer has had.
+    func paintPicture(_ p: PaintContent, w: Int, h: Int, format: DocPixelFormat) -> CGImage? { paintPicture(p, p.items[...], w, h, format) }
+
+    private func paintPicture(_ p: PaintContent, _ items: ArraySlice<PaintItem>, _ w: Int, _ h: Int, _ format: DocPixelFormat) -> CGImage? {
+        let k = "\(Self.paintKey("paint", p, items, w, h, format))" as NSString
+        if let hit = cache.drawn.object(forKey: k)?.bitmap { return hit }
+        var before: CGImage?
+        if items.count > 1 || p.bitmapAssetID != nil, !items.isEmpty {
+            let under = Self.paintKey("paint", p, items.dropLast(), w, h, format)
+            before = cache.drawn.object(forKey: "\(under)" as NSString)?.bitmap
+            if before == nil, cache.wanted.again(under) { before = paintPicture(p, items.dropLast(), w, h, format) }
+            if before != nil { cache.countPaintResume() }
+        }
+        var part = p
+        part.items = Array(before != nil ? items.suffix(1) : items)
+        let cg = LayerRaster.paint(part, w: w, h: h, wide: format.wide, bitmap: before ?? bitmap(p.bitmapAssetID), assets: package.assetsDirectory,
+                                   source: { self.bitmap($0) }) { m in
+            let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
+            return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: self.maskLoader), context: Self.context)
+        }
+        cache.countDraw()
+        if let cg { cache.drawn.setObject(.init(LayerRaster.encoded(cg), bitmap: cg), forKey: k, cost: max(w * h * (format.wide ? 8 : 4), 1)) }
+        return cg
+    }
+}
+
 /// One composite of one document at one scale. Images are encoded premultiplied until `run`
 /// decodes the finished canvas.
 final class DocumentRenderPass {
@@ -846,20 +881,12 @@ final class DocumentRenderPass {
             let size = CGSize(width: max(p.width, 1), height: max(p.height, 1))
             let w = max(1, Int((size.width * rb).rounded(.up))), h = max(1, Int((size.height * rb).rounded(.up)))
             let wide = doc.canvas.pixelFormat.wide
-            var hh = Hasher()
-            hh.combine("paint"); hh.combine(p.items); hh.combine(p.bitmapAssetID); hh.combine(w); hh.combine(h); hh.combine(wide)
-            hh.combine(doc.canvas.pixelFormat)
-            let img = drawn(hh.finalize(), cost: w * h * (wide ? 8 : 4)) {
-                let drawing = LayerRaster.paint(p, w: w, h: h, wide: wide, bitmap: r.bitmap(p.bitmapAssetID), assets: r.package.assetsDirectory,
-                                  source: { [r] in r.bitmap($0) }) { [r] m in
-                    let ext = CGRect(x: 0, y: 0, width: w, height: h)
-                    let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ext)
-                    return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: r.maskLoader),
-                                              context: DocumentRenderer.context)
-                }
-                // in the document's numbers for good: left as a recipe, Core Image may enlarge first and
-                // convert after, which is off along soft edges
-                return hasOwnNumbers ? DocumentRenderCache.materialize(fromDrawn(drawing), context: DocumentRenderer.context).0 : drawing
+            let cost = w * h * (wide ? 8 : 4)
+            func drawnPaint() -> CIImage { r.paintPicture(p, w: w, h: h, format: doc.canvas.pixelFormat).map(LayerRaster.encoded) ?? CIImage.empty() }
+            // in the document's numbers for good: left as a recipe, Core Image may enlarge first and
+            // convert after, which is off along soft edges
+            let img = !hasOwnNumbers ? drawnPaint() : drawn(DocumentRenderer.paintKey("paint-own", p, p.items[...], w, h, doc.canvas.pixelFormat), cost: cost) {
+                DocumentRenderCache.materialize(fromDrawn(drawnPaint()), context: DocumentRenderer.context).0
             }
             return Raster(image: img, rect: CGRect(origin: .zero, size: size), size: size, transform: p.transform, own: nil)
 

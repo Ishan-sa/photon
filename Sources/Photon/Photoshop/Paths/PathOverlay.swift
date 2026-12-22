@@ -15,6 +15,7 @@ struct PathOverlay: View {
     static let anchorSize: CGFloat = 7
 
     var body: some View {
+        let _ = doc.followLive()
         let st = doc.pathState
         let tool = session.tool
         let path = doc.displayedPath

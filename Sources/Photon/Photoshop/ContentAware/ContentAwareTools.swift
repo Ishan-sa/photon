@@ -190,6 +190,7 @@ struct ContentAwareToolOverlay: View {
     private var ui: ContentAwareUI { .shared }
 
     var body: some View {
+        let _ = doc.followLive()
         ZStack {
             Canvas { ctx, _ in
                 if ui.lasso.count > 1 {

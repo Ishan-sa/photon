@@ -46,6 +46,9 @@ import QuartzCore
                         "kinds": Set(s.active?.document.allLayers.map(\.kindLabel) ?? []).sorted().joined(separator: "/")]
             }
         }
+        if a.contains("--perf-brush") {
+            await PerfBrush.run(s, spec: value("--perf-brush").flatMap { $0.hasPrefix("--") ? nil : $0 }, photos: model.items.prefix(1).map(\.master))
+        }
         if a.contains("--perf-zoom"), let d = s.active { await zoomPan(d) }
         if let dir = value("--perf-save"), let d = s.active { await saveReopen(s, d, dir: URL(fileURLWithPath: dir)) }
         if a.contains("--perf-close") {
@@ -198,6 +201,8 @@ import QuartzCore
     static let shared = CanvasClock()
     private var shownAt: [UUID: Double] = [:]
     private var watching = false
+    /// Renders shown since it was last set to 0.
+    var shows = 0
 
     func watch() {
         guard !watching else { return }
@@ -205,7 +210,7 @@ import QuartzCore
         NotificationCenter.default.addObserver(forName: .psCanvasShowedRevision, object: nil, queue: .main) { n in
             guard let id = n.userInfo?["doc"] as? UUID else { return }
             let t = CACurrentMediaTime()
-            MainActor.assumeIsolated { CanvasClock.shared.shownAt[id] = t }
+            MainActor.assumeIsolated { CanvasClock.shared.shownAt[id] = t; CanvasClock.shared.shows += 1 }
         }
     }
 

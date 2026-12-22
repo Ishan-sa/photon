@@ -43,6 +43,10 @@ struct EditGesture {
     }
 }
 
+/// A slider is being dragged and shows its own value: the document's other views needn't be
+/// rebuilt at every step (`DocumentModel.live`), which made the drag jerk.
+@MainActor enum PanelsWait { static var isOn = false }
+
 /// `ParamSlider` for any `EditGesture`: a value row (double-click the title to reset, type a
 /// value) over a slider, one undo step per drag.
 struct GestureSlider: View {
@@ -54,6 +58,10 @@ struct GestureSlider: View {
     var decimals = 0
     var defaultValue: Double = 0
     var suffix = ""
+    /// The value while it's dragged (`PanelsWait`).
+    @State private var dragged: Double?
+
+    private var shown: Double { dragged ?? value.wrappedValue }
 
     var body: some View {
         VStack(spacing: 1) {
@@ -62,24 +70,30 @@ struct GestureSlider: View {
                     .onTapGesture(count: 2) { gesture.begin(); value.wrappedValue = defaultValue; gesture.end() }
                     .help("Double-click the name or the slider to reset")
                 Spacer()
-                TextField("", value: Binding(get: { value.wrappedValue }, set: { v in
+                TextField("", value: Binding(get: { shown }, set: { v in
                     gesture.begin(); value.wrappedValue = min(max(v, range.lowerBound), range.upperBound); gesture.end()
                 }), format: .number.precision(.fractionLength(decimals)))
                 .multilineTextAlignment(.trailing)
                 .textFieldStyle(.plain)
                 .font(.callout.monospacedDigit())
                 .frame(width: 52)
-                .foregroundStyle(value.wrappedValue == defaultValue ? .secondary : .primary)
+                .foregroundStyle(shown == defaultValue ? .secondary : .primary)
                 if !suffix.isEmpty { Text(suffix).font(.caption).foregroundStyle(.secondary) }
             }
-            Slider(value: Binding(get: { value.wrappedValue }, set: { v in
-                guard abs(v - value.wrappedValue) > 1e-9 else { return }   // a layout echo, not a move
-                value.wrappedValue = (v / step).rounded() * step
+            Slider(value: Binding(get: { shown }, set: { v in
+                guard abs(v - shown) > 1e-9 else { return }   // a layout echo, not a move
+                let n = (v / step).rounded() * step
+                if PanelsWait.isOn { dragged = n }
+                value.wrappedValue = n
             }),
-                   in: range) { editing in editing ? gesture.begin() : gesture.end() }
+                   in: range) { editing in
+                PanelsWait.isOn = editing
+                if editing { gesture.begin() } else { gesture.end(); dragged = nil }
+            }
                 .controlSize(.small)
                 .resetsOnDoubleClick { gesture.begin(); value.wrappedValue = defaultValue; gesture.end() }
         }
+        .onDisappear { if dragged != nil { PanelsWait.isOn = false } }
     }
 }
 

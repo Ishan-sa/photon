@@ -26,8 +26,6 @@ struct MaskToolState {
     var showOverlay = false
     /// The Gradient tool's style (options bar); ⌥ when starting a drag makes it radial too.
     var gradientStyle: MaskGradientStyle = .linear
-    /// Pointer over the canvas (canvas px), for the brush outline.
-    var hover: CGPoint?
     /// The gradient being dragged (canvas px), for its guide line.
     var gradientStart: CGPoint?
     var gradientEnd: CGPoint?
@@ -78,6 +76,8 @@ final class MaskPaintToolHandler: CanvasToolHandler {
     private var target: Target?
     private var space: DocumentMaskSpace?
     private var points: [CGPoint] = []
+    private var curve = StrokeCurve()
+    private var lastFed: CGPoint = .zero
     private var label = ""
     private var startView: CGPoint = .zero
     private var gradientLayer: UUID?
@@ -105,13 +105,14 @@ final class MaskPaintToolHandler: CanvasToolHandler {
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        doc.maskToolState.hover = e.point
+        doc.brushSpot.point = e.point
         if QuickMaskPainter.shared.painting { QuickMaskPainter.shared.drag(e, doc: doc, session: session); return }
         if session.tool == .gradient { dragGradient(e, doc: doc, session: session); return }
-        guard target != nil, let last = points.last else { return }
+        guard target != nil else { return }
         // a new point once the pointer has moved a few canvas px
-        guard hypot(e.point.x - last.x, e.point.y - last.y) >= max(1.5, session.brushSize * 0.04) else { return }
-        points.append(e.point)
+        guard hypot(e.point.x - lastFed.x, e.point.y - lastFed.y) >= max(1.5, session.brushSize * 0.04) else { return }
+        lastFed = e.point
+        points += curve.add(e.point).map(\.0)
         updateStroke(doc: doc, session: session)
     }
 
@@ -125,13 +126,15 @@ final class MaskPaintToolHandler: CanvasToolHandler {
             return
         }
         guard target != nil else { return }
+        let rest = curve.finish()
+        if !rest.isEmpty { points += rest.map(\.0); updateStroke(doc: doc, session: session) }
         doc.endGesture(label: label)
         doc.maskToolState.lastPoint = points.last
         target = nil; points = []
     }
 
     func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) {
-        doc.maskToolState.hover = e?.point
+        doc.brushSpot.point = e?.point
     }
 
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
@@ -173,6 +176,9 @@ final class MaskPaintToolHandler: CanvasToolHandler {
         label = session.tool.label
         // ⇧-click: a straight line from where the last stroke ended
         if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
+        curve = StrokeCurve(tolerance: 0.25 / min(1, max(doc.viewScale, 0.01)))
+        _ = curve.add(e.point)
+        lastFed = e.point
         doc.beginGesture(label: label)
         switch t {
         case .mask(let id):
@@ -233,7 +239,7 @@ final class MaskPaintToolHandler: CanvasToolHandler {
     private func updateStroke(doc: DocumentModel, session: DocumentSession) {
         guard let target, let sp = space else { return }
         let pts = points
-        doc.live { d in
+        doc.paintLive { d in
             switch target {
             case .mask(let id):
                 d.update(id) { l in
@@ -668,7 +674,7 @@ extension PSHarness {
         }
         if let t = value(a, "--ps-mask-tool").flatMap(PSTool.init(rawValue:)) { session.tool = t }
         if let v = value(a, "--ps-mask-hover"), let n = numbers(v), n.count == 2 {
-            doc.maskToolState.hover = CGPoint(x: n[0], y: n[1]); doc.retouchState.hover = CGPoint(x: n[0], y: n[1])
+            doc.brushSpot.point = CGPoint(x: n[0], y: n[1])
         }
         if let out = value(a, "--ps-mask-png") { MaskDebugRender.write(doc: doc, session: session, to: URL(fileURLWithPath: out)) }
         if let out = value(a, "--ps-mask-dump"), let id = doc.activeLayerID {

@@ -155,15 +155,18 @@ public enum DocumentPixels {
         var out = [Float](repeating: 0, count: w * h * 4)
         guard let data = ctx.data else { return out }
         let row = ctx.bytesPerRow
-        if isHalfFloat(ctx) {
-            for y in 0..<h {
-                let p = (data + y * row).assumingMemoryBound(to: Float16.self)
-                for i in 0..<(w * 4) { out[y * w * 4 + i] = Float(p[i]) }
-            }
-        } else {
-            for y in 0..<h {
-                let p = (data + y * row).assumingMemoryBound(to: UInt8.self)
-                for i in 0..<(w * 4) { out[y * w * 4 + i] = Float(p[i]) / 255 }
+        let half = isHalfFloat(ctx)
+        out.withUnsafeMutableBufferPointer { o in
+            let all = o.baseAddress!
+            rows(h, width: w) { y in
+                let to = all + y * w * 4
+                if half {
+                    let p = (data + y * row).assumingMemoryBound(to: Float16.self)
+                    for i in 0..<(w * 4) { to[i] = Float(p[i]) }
+                } else {
+                    let p = (data + y * row).assumingMemoryBound(to: UInt8.self)
+                    for i in 0..<(w * 4) { to[i] = Float(p[i]) / 255 }
+                }
             }
         }
         return out
@@ -174,26 +177,38 @@ public enum DocumentPixels {
     public static func store(_ px: [Float], into ctx: CGContext) {
         let w = ctx.width, h = ctx.height
         guard let data = ctx.data, px.count >= w * h * 4 else { return }
-        let row = ctx.bytesPerRow
-        if isHalfFloat(ctx) {
-            for y in 0..<h {
-                let p = (data + y * row).assumingMemoryBound(to: Float16.self)
-                for x in 0..<w {
-                    let s = (y * w + x) * 4
-                    let a = min(max(px[s + 3], 0), 1)
-                    p[x * 4 + 3] = Float16(a)
-                    for c in 0..<3 { p[x * 4 + c] = Float16(a > 0 ? px[s + c] : 0) }
+        let row = ctx.bytesPerRow, half = isHalfFloat(ctx)
+        px.withUnsafeBufferPointer { px in
+            rows(h, width: w) { y in
+                let from = px.baseAddress! + y * w * 4
+                if half {
+                    let p = (data + y * row).assumingMemoryBound(to: Float16.self)
+                    for x in stride(from: 0, to: w * 4, by: 4) {
+                        let a = min(max(from[x + 3], 0), 1)
+                        p[x + 3] = Float16(a)
+                        for c in x..<(x + 3) { p[c] = Float16(a > 0 ? from[c] : 0) }
+                    }
+                } else {
+                    let p = (data + y * row).assumingMemoryBound(to: UInt8.self)
+                    for x in stride(from: 0, to: w * 4, by: 4) {
+                        let a = min(max(from[x + 3], 0), 1)
+                        p[x + 3] = UInt8(a * 255 + 0.5)
+                        for c in x..<(x + 3) { p[c] = UInt8(min(max(from[c], 0), a) * 255 + 0.5) }
+                    }
                 }
             }
-        } else {
-            for y in 0..<h {
-                let p = (data + y * row).assumingMemoryBound(to: UInt8.self)
-                for x in 0..<w {
-                    let s = (y * w + x) * 4
-                    let a = min(max(px[s + 3], 0), 1)
-                    p[x * 4 + 3] = UInt8((a * 255).rounded())
-                    for c in 0..<3 { p[x * 4 + c] = UInt8((min(max(px[s + c], 0), a) * 255).rounded()) }
-                }
+        }
+    }
+
+    /// Runs `body` for each row, on every core when there are enough pixels to share out.
+    private static func rows(_ h: Int, width: Int, _ body: (Int) -> Void) {
+        guard h * width > 250_000 else { for y in 0..<h { body(y) }; return }
+        let band = 64
+        withoutActuallyEscaping(body) { body in
+            struct Job: @unchecked Sendable { let run: (Int) -> Void }
+            let job = Job(run: body)
+            DispatchQueue.concurrentPerform(iterations: (h + band - 1) / band) { b in
+                for y in (b * band)..<min(h, (b + 1) * band) { job.run(y) }
             }
         }
     }

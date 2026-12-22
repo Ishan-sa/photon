@@ -287,6 +287,7 @@ struct ShapeOverlay: View {
     let mapping: CanvasMapping
 
     var body: some View {
+        let _ = doc.followLive()
         let preview = doc.shapeState.preview
         let active = doc.activeShape.map { ShapeGeometry.canvasPath($0.shape) }
         Canvas { ctx, _ in

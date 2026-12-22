@@ -20,6 +20,7 @@ struct ArtboardSliceOverlay: View {
     @State private var labelDrag: (id: UUID, rect: CGRect, transforms: [UUID: LayerTransform], moved: Bool)?
 
     var body: some View {
+        let _ = doc.followLive()
         let _ = ArtboardToolHandler.installOptionsBar()
         let _ = SliceToolHandler.installOptionsBars()
         ZStack(alignment: .topLeading) {

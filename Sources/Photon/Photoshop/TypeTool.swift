@@ -159,6 +159,7 @@ struct TypeOverlay: View {
     let mapping: CanvasMapping
 
     var body: some View {
+        let _ = doc.followLive()
         let _ = doc.revision
         ZStack(alignment: .topLeading) {
             if let r = editor.pendingBox {

@@ -27,7 +27,7 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
 
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         layerID = nil
-        doc.maskToolState.hover = e.point
+        doc.brushSpot.point = e.point
         if doc.quickMask { session.alert = "Could not use the history brush because Quick Mask is on."; return }
         let src = Self.sourceDocument(doc)
         let target: DocHistoryBrush.Target
@@ -64,7 +64,7 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        doc.maskToolState.hover = e.point
+        doc.brushSpot.point = e.point
         guard layerID != nil, let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= max(1, session.brushSize * 0.05) else { return }
         points.append(e.point)
         pressures.append(PaintSettings.shared.pressure.isEmpty ? 1 : e.pressure)
@@ -84,7 +84,7 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
     }
 
     func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) {
-        doc.maskToolState.hover = e?.point
+        doc.brushSpot.point = e?.point
     }
 
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
@@ -92,12 +92,7 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
     }
 
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
-        AnyView(Canvas { ctx, _ in
-            if let h = doc.maskToolState.hover {
-                BrushOutline.draw(in: &ctx, at: mapping.toView(h), diameter: session.brushSize * mapping.scale, hardness: session.brushHardness)
-            }
-        }
-        .allowsHitTesting(false))
+        AnyView(BrushRing(doc: doc, session: session, mapping: mapping))
     }
 
     var cursor: NSCursor { PSCursors.cursor(.brushCentre) }
@@ -149,7 +144,7 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
     /// Replaces the stroke being painted (the last item) with the longer one.
     private func update(doc: DocumentModel, session: DocumentSession) {
         guard let id = layerID, let s = stroke(doc: doc, session: session) else { return }
-        doc.live { d in
+        doc.paintLive { d in
             d.update(id) { l in
                 guard case .paint(var pc) = l.content, let i = pc.items.indices.last, case .stroke = pc.items[i] else { return }
                 pc.items[i] = .stroke(s)
