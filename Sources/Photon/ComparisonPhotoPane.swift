@@ -125,7 +125,7 @@ struct PhotoPane: View {
             EmptyView()
         case .loading:
             ZStack {
-                if let id, let thumb = model.thumbnails[id] {
+                if let id, let thumb = model.thumbnail(id) {
                     Image(nsImage: thumb).resizable().aspectRatio(contentMode: .fit)
                         .padding(fitPadding).opacity(0.55)
                 }

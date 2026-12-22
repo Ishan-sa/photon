@@ -121,9 +121,7 @@ struct DevelopFooter: View {
                     .disabled(!model.canPaste)
             } else {
                 if model.selection.count > 1 {
-                    button(option ? "Sync" : "Sync…", help: "Sync settings to the selected photos (⇧⌘S); ⌥-click syncs without the dialog (⌥⌘S)") {
-                        if option { model.syncToSelected() } else { model.settingsSheet = .sync }
-                    }
+                    SyncButton(model: model, option: option)
                 } else {
                     button("Previous", help: "The previous photo's settings (⌥⌘V)") { model.pasteFromPrevious() }
                         .disabled(model.previousID == nil)

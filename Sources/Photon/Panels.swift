@@ -322,28 +322,18 @@ struct TransformSection: View {
 
     var body: some View {
         PanelSection(title: "Transform", reset: { model.change { $0.transform = TransformParams(); $0.guides = [] } }) {
+            UprightControls(model: model)
             HStack(spacing: 6) {
-                Toggle(isOn: Binding(get: { model.mode == .guides }, set: { model.mode = $0 ? .guides : .normal })) {
-                    Label("Draw Guides", systemImage: "line.diagonal")
-                }
-                .toggleStyle(.button).controlSize(.small)
-                Button("Straighten") { model.straighten() }
-                    .controlSize(.small)
-                    .disabled(model.edit.guides.isEmpty)
                 Button { model.rotate(clockwise: false) } label: { Image(systemName: "rotate.left") }
                     .controlSize(.small).help("Rotate left 90°  (⌘[)")
                 Button { model.rotate(clockwise: true) } label: { Image(systemName: "rotate.right") }
                     .controlSize(.small).help("Rotate right 90°  (⌘])")
                 Spacer()
                 Button {
-                    model.change { $0.guides = [] }
+                    model.change { $0.guides = []; model.straightenWithGuides(&$0) }
                     model.selectedGuide = nil
-                } label: { Image(systemName: "trash") }
+                } label: { Label("Clear Guides", systemImage: "trash") }
                 .controlSize(.small).disabled(model.edit.guides.isEmpty).help("Remove all guides")
-            }
-            if model.mode == .guides {
-                Text("Drag along edges that should be straight (2 verticals fixes leaning walls). Click a guide and press ⌫ to remove it.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             SliderRow(model: model, title: "Vertical", key: \.transform.vertical, range: -100...100, step: 0.1, decimals: 1)
             SliderRow(model: model, title: "Horizontal", key: \.transform.horizontal, range: -100...100, step: 0.1, decimals: 1)
@@ -352,9 +342,10 @@ struct TransformSection: View {
             SliderRow(model: model, title: "Scale", key: \.transform.scale, range: 50...150, defaultValue: 100)
             SliderRow(model: model, title: "Offset X", key: \.transform.offsetX, range: -30...30, step: 0.1, decimals: 1)
             SliderRow(model: model, title: "Offset Y", key: \.transform.offsetY, range: -30...30, step: 0.1, decimals: 1)
-            Toggle("Constrain crop", isOn: Binding(get: { model.edit.transform.constrainCrop },
+            Toggle("Constrain Crop", isOn: Binding(get: { model.edit.transform.constrainCrop },
                                                    set: { v in model.change { $0.transform.constrainCrop = v } }))
                 .controlSize(.small)
+                .help("Keep the empty corners a correction leaves out of the picture")
             HStack {
                 Toggle("Grid", isOn: $model.showGrid).controlSize(.small)
                 Spacer()

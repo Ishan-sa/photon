@@ -65,7 +65,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .zoom: "Click to zoom in, ⌥-click to zoom out, drag left or right to zoom smoothly."
         case .rotateView: "Drag to turn the canvas for easier painting. Shift snaps to 15°. Your photo isn't rotated."
         case .crop: "Drag the corners or edges to crop. Return applies, Esc leaves."
-        case .guides: "Draw lines along edges that should be straight, then Straighten."
+        case .guides: "Draw two to four lines along edges that should be straight: the photo follows."
         case .remove: "Paint over something to make it disappear. Uses the engine picked in the options bar."
         case .heal: "Paint over spots and blemishes. Blends in texture from nearby, or from where you ⌥-click."
         case .clone: "⌥-click a source, then paint to copy it exactly."
@@ -244,7 +244,7 @@ struct OptionsBar: View {
             case .crop:
                 Text("Drag the corners or the box. Return applies, Esc leaves.").font(.caption).foregroundStyle(.secondary)
             case .guides:
-                Text("Drag along edges that should be straight, then press Straighten in Transform.").font(.caption).foregroundStyle(.secondary)
+                Text("Drag along two to four edges that should be straight: the photo follows.").font(.caption).foregroundStyle(.secondary)
             case .eyedropper:
                 Text(model.selectedLayer?.mask != nil || model.selectedLayer != nil
                      ? "Click to pick a colour range for the selected layer's mask."

@@ -209,7 +209,7 @@ enum LRContextMenu {
     static func preset(_ m: LibraryModel, _ preset: Preset, rename: @escaping @MainActor () -> Void,
                        delete: @escaping @MainActor () -> Void) -> [LRMenuItem] {
         var items: [LRMenuItem] = [
-            .action("Apply") { m.change { preset.apply(to: $0) } },
+            .action("Apply") { m.applyPreset(preset) },
             .action("Apply to Selected Photos", enabled: m.selection.count > 1) {
                 m.changeTargets(label: preset.name) { preset.apply(to: $0) }
             },
