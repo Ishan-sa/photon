@@ -372,10 +372,8 @@ extension LibraryModel {
     func toggleBlackAndWhite() {
         guard source != nil else { return }
         let bw = !edit.light.isMonochrome
-        change(label: bw ? "Black & White" : "Color") { e in
-            e.light.treatment.monochrome = bw
-            if !bw, Profiles.look(e.light.profile.name).isMonochrome { e.light.profile = ProfileSetting() }
-        }
+        // the same as Treatment's buttons in Basic: the monochrome profile and the automatic mix with it
+        change(label: bw ? "Black & White" : "Color") { $0.light.setTreatment(monochrome: bw) }
         catalog.showToast(bw ? "Black & White" : "Color")
     }
 
