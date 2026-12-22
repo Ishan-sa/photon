@@ -195,6 +195,18 @@ struct ParamSlider: View {
     var decimals = 0
     var defaultValue: Double = 0
     var suffix = ""
+    /// The value while it's dragged: the view that made `value` waits (`PanelsWait`).
+    @State private var dragged: Double?
+    private var shown: Double { dragged ?? value.wrappedValue }
+
+    private func drag(_ on: Bool) {
+        PanelsWait.isOn = on
+        if on { model.beginChange() } else { model.endChange(); dragged = nil }
+    }
+    private func live(_ v: Double) {
+        if PanelsWait.isOn { dragged = v }
+        value.wrappedValue = v
+    }
 
     var body: some View {
         VStack(spacing: 1) {
@@ -203,17 +215,17 @@ struct ParamSlider: View {
                     .onTapGesture(count: 2) { model.beginChange(); value.wrappedValue = defaultValue; model.endChange() }
                     .help("Double-click the name or the slider to reset")
                 Spacer()
-                ScrubbyValue(value: value.wrappedValue, range: range, step: step, format: .number.precision(.fractionLength(decimals)),
-                             dimmed: value.wrappedValue == defaultValue,
-                             begin: { model.beginChange() }, live: { value.wrappedValue = $0 }, end: { model.endChange() },
+                ScrubbyValue(value: shown, range: range, step: step, format: .number.precision(.fractionLength(decimals)),
+                             dimmed: shown == defaultValue,
+                             begin: { drag(true) }, live: { live($0) }, end: { drag(false) },
                              commit: { v in model.beginChange(); value.wrappedValue = v; model.endChange() })
                 if !suffix.isEmpty { Text(suffix).font(.caption).foregroundStyle(.secondary) }
             }
-            Slider(value: Binding(get: { value.wrappedValue }, set: { v in
-                guard abs(v - value.wrappedValue) > 1e-9 else { return }   // a layout echo, not a move
-                value.wrappedValue = (v / step).rounded() * step
+            Slider(value: Binding(get: { shown }, set: { v in
+                guard abs(v - shown) > 1e-9 else { return }   // a layout echo, not a move
+                live((v / step).rounded() * step)
             }),
-                   in: range) { editing in editing ? model.beginChange() : model.endChange() }
+                   in: range) { drag($0) }
                 .controlSize(.small)
                 .resetsOnDoubleClick { model.beginChange(); value.wrappedValue = defaultValue; model.endChange() }
         }
@@ -221,5 +233,6 @@ struct ParamSlider: View {
             let v = SliderNudge.value(value.wrappedValue, range: range, step: step, up: up, large: large)
             if v != value.wrappedValue { model.beginChange(); value.wrappedValue = v; model.endChange() }
         }
+        .onDisappear { if dragged != nil { PanelsWait.isOn = false } }
     }
 }

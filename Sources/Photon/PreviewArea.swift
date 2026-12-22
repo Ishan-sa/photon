@@ -34,6 +34,7 @@ struct PreviewArea: View {
 
     var body: some View {
         GeometryReader { geo in
+            let _ = model.followLive()
             let preview = model.previewImage()
             let full = preview?.fullSize ?? .zero
             let vt = model.viewTransform(full: full, view: geo.size, backing: backing)
@@ -323,6 +324,7 @@ struct PreviewArea: View {
                     rightClick = true
                     return
                 }
+                PanelsWait.isOn = true          // the photo keeps up with the pointer; the panels wait
                 if case .rect? = model.pendingPick {
                     pickBox = (v.startLocation, v.location)
                     return
@@ -397,6 +399,7 @@ struct PreviewArea: View {
             }
             .onEnded { v in
                 if ProcessInfo.processInfo.environment["PHOTON_TRACE_MOUSE"] != nil { print("loupe gesture end", v.translation, "right", rightClick, "panStart", panStart as Any, "held", heldZoom) }
+                PanelsWait.isOn = false
                 if rightClick { rightClick = false; return }
                 if pinDrag != nil { pinDrag = nil; model.endChange(); return }
                 if tatDrag != nil { tatDrag = nil; model.endChange(); return }

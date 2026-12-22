@@ -76,11 +76,11 @@ The app has a test harness: launch flags that open photos or documents, change s
 Run it only like this:
 
 ```bash
-PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness <flags…> --snapshot out.png --quit
+PHOTON_WINDOW_SCREEN=HIDDEN PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness <flags…> --snapshot out.png --quit
 ```
 
 - **`--harness`** hosts the window without taking focus and stops settings and workspaces from being saved.
-- **`PHOTON_WINDOW_SCREEN`** names the display the windows go to (any part of its name). If no connected display matches, every window is invisible and click-through, but still lays out and draws, so snapshots work and nothing appears on your screen. The project's own runs use `LG`. If you have an LG display connected, pick a name that matches none of yours, e.g. `PHOTON_WINDOW_SCREEN=offscreen`.
+- **`PHOTON_WINDOW_SCREEN`** names the display the windows go to (any part of its name). If no connected display matches, every window is invisible and click-through, but still lays out and draws, so snapshots work and nothing appears on your screen. Use a name that matches none of yours, like `HIDDEN` here.
 - **`PHOTON_SUPPORT_DIR`** moves `~/Library/Application Support/Photon` (untitled documents, recovery, patterns, styles, actions) and **`PHOTON_LIBRARY_DIR`** the library files (and the thumbnails kept on disk; `PHOTON_CACHE_DIR` moves just those), so a run never touches yours. With `PHOTON_SUPPORT_DIR` set, autosave and recovery work in the harness too (`--ps-autosave`, `--ps-recover`).
 - **`PHOTON_HARNESS_SIZE`** is the window size in points. Keep `1500x950` so snapshots compare.
 - **`--snapshot out.png`** saves the window as it is at the end of the run; **`--quit`** exits when done. Always pass `--quit`.
@@ -91,28 +91,30 @@ Examples:
 
 ```bash
 # Photos: Develop with some settings, in the Before / After split
-PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness -beforeAfterSplit YES \
+PHOTON_WINDOW_SCREEN=HIDDEN PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness -beforeAfterSplit YES \
   --mode lightroom --open ~/scratch/photos --select a.jpg --set exposure=0.3 --set shadows=35 \
   --layout beforeAfter --snapshot out.png --quit
 
 # Photos: Library grid, rate the selection, then real key presses
-PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness \
+PHOTON_WINDOW_SCREEN=HIDDEN PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness \
   --mode lightroom --open ~/scratch/photos --lr-select a.jpg,b.jpg --lr-rate 4 --lr-keys "g cmd+=" \
   --snapshot out.png --quit
 
 # Compose: open a document and select a layer
-PHOTON_WINDOW_SCREEN=LG PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness \
+PHOTON_WINDOW_SCREEN=HIDDEN PHOTON_HARNESS_SIZE=1500x950 .build/debug/Photon --harness \
   --mode photoshop --open ~/scratch/photos --doc ~/scratch/poster.photon --ps-select-layer "Curves 1" \
   --snapshot out.png --quit
 ```
 
-`--lr-audit-suite <scratch folder>` makes its own photos there and checks Photos-mode features together (merges, Enhance, collections, filters, marks, Undo, saving, Remove, Auto Sync, Upright, thumbnails), printing PASS/FAIL lines; run it with `PHOTON_LIBRARY_DIR` set to a scratch folder.
+`--lr-audit-suite <scratch folder>` makes its own photos there and checks Photos-mode features together (merges, Enhance, collections, filters, marks, Undo, saving, Remove, Auto Sync, Upright, thumbnails, drags), printing PASS/FAIL lines; run it with `PHOTON_LIBRARY_DIR` set to a scratch folder.
 
 `--lr-listing-suite <scratch folder>` does the same for a property listing: Auto-Stack, HDR on many stacks, and Export with presets; its snapshots are in `<folder>/snapshots`.
 
 `--open <folder>` is always needed (it starts the flow); the harness writes sidecars next to the photos it opens, so point it at **copies** in a scratch folder, never at your originals. `photon-cli doc …` is the quickest way to build a test document (see the README).
 
 Look at every snapshot you rely on: a passing run only means nothing crashed.
+
+A brush stroke still being painted (`--ps-paint-live`) shows thin lines in a snapshot where its tiles meet. Only the snapshot has them: Core Animation, which draws the screen, joins the tiles exactly.
 
 ## Commits and pull requests
 

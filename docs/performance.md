@@ -681,3 +681,36 @@ What was fixed:
   finger's paint is kept through the stroke (`PixelBrush.Finger`).
 - **Reading and writing a layer's pixels** (blur, sharpen, smudge, clone on letting go) went through
   generic vector code on one core; it's plain loops on all of them now.
+- **After a crop, a turn or a canvas resize the old picture sat in the wrong place** until the new
+  one was drawn. It's moved with the canvas now (`DocCanvasNSView.canvasMoved`). Undoing one still
+  jumps for a moment.
+
+### Photos
+
+`--perf-photos-smooth` does the same in Develop, on a 900 × 1600 photo. Debug build:
+
+| | Before | After |
+|---|---|---|
+| Exposure | 29 ms, 25 | 6.5 ms, 91 |
+| Texture | 27 ms, 26 | 4.7 ms, 117 |
+| Brush on a mask | 11 ms, 48 | 3.4 ms, 120 |
+| Exposure at 100% | 6.3 ms, 59 | 2.5 ms, 116 |
+
+A release build, on a Mac busy with other work (load 37–64), handles 115–120 a second for all of these, also on
+a 4000 × 7000 photo; at 100% on that one, panning and Exposure run at 60–67. In Compose the brush, Blur, Smudge
+and Clone Stamp handle 119–120 a second. Smudge takes about 0.2 s to start and to finish; in a debug build that's
+over 20 s, as it's a plain loop over pixels.
+
+- **Every step rebuilt all of Develop's panels,** as they all read the photo's settings. During a drag
+  the settings change quietly (`LibraryModel.editQuietly`): the photo, what's drawn over it, the
+  histogram and the slider being dragged follow every step (`followLive`), the other panels when the
+  pointer pauses for 90 ms or lets go. Undo, saving and Auto Sync work as before
+  (`PhotosAuditHarness+Drags.swift`).
+- **Each frame was drawn twice,** by the direct draw in `MetalPreview.updateNSView` and again by
+  MTKView's own turn, so a drag got half the screen's frames at best. The second is skipped.
+- **The first move of a slider after an update stopped the app** while its kernels were compiled: about
+  0.4 s each, 3.1 s for Dehaze. `PipelineWarmUp` draws a tiny picture with each section in the
+  background as the app starts (8 s after an update, 0.2 s after that).
+
+The system keeps compiled kernels per bundle identifier, so a second run of the same app doesn't show
+those pauses. To see them, put the binary in an app with a new identifier.

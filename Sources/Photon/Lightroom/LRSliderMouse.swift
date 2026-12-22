@@ -201,6 +201,8 @@ final class ValueFieldChain {
     var orderNames: [String] { ordered.compactMap { fields[$0].map { "\($0.name)@\(Int($0.frame.minY))" } } }
     /// The name of the field being typed into, for the harness.
     var editingName: String? { editing.flatMap { fields[$0]?.name } }
+    /// Where the first field called `name` is in the window (the harness).
+    func frame(_ name: String) -> CGRect? { ordered.first { fields[$0]?.name == name }.flatMap { fields[$0]?.frame } }
     /// Starts typing into the first field called `name` (the harness).
     func edit(named name: String) { editing = ordered.first { fields[$0]?.name == name } }
 }

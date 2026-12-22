@@ -122,6 +122,8 @@ final class PaneNSView: NSView, MTKViewDelegate {
     var onScroll: ((NSEvent, CGPoint) -> Void)?
     var onMagnify: ((NSEvent, CGPoint) -> Void)?
     private var drawQueued = false
+    /// The last update has been drawn: MTKView's own turn would draw it again.
+    private var drawn = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -156,6 +158,7 @@ final class PaneNSView: NSView, MTKViewDelegate {
     }
 
     func redraw() {
+        drawn = false
         mtk.needsDisplay = true
         // like MetalPreview: a view updated before it reached a window can miss needsDisplay
         guard !drawQueued else { return }
@@ -163,17 +166,18 @@ final class PaneNSView: NSView, MTKViewDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.drawQueued = false
-            if self.mtk.window != nil, self.mtk.drawableSize.width > 0 { self.mtk.draw() }
+            if !self.drawn, self.mtk.window != nil, self.mtk.drawableSize.width > 0 { self.mtk.draw() }
         }
     }
 
     nonisolated func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-        MainActor.assumeIsolated { view.needsDisplay = true }
+        MainActor.assumeIsolated { drawn = false; view.needsDisplay = true }
     }
 
     nonisolated func draw(in view: MTKView) {
         MainActor.assumeIsolated {
-            guard let drawable = view.currentDrawable, let cb = PaneGPU.queue.makeCommandBuffer() else { return }
+            guard !drawn, let drawable = view.currentDrawable, let cb = PaneGPU.queue.makeCommandBuffer() else { return }
+            drawn = true
             let ds = view.drawableSize
             let backing = view.bounds.width > 0 ? ds.width / view.bounds.width : 2
             let out = PaneGPU.compose(frameData, drawableSize: ds, backing: backing)

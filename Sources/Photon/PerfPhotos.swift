@@ -12,20 +12,42 @@ import QuartzCore
         model.goToDevelop()
         for _ in 0..<600 where model.source == nil { try? await Task.sleep(for: .milliseconds(50)) }
         guard let src = model.source else { return }
-        try? await Task.sleep(for: .milliseconds(1500))
+        await PerfHarness.phase("photos-shown") {
+            PerfHarness.flush()
+            try? await Task.sleep(for: .milliseconds(1500))
+            return [:]
+        }
 
-        model.beginChange()
+        // the first move of each slider, drawn: a kernel used for the first time is compiled then
+        let firsts: [(String, (inout EditSettings) -> Void)] = [
+            ("exposure", { $0.light.exposure = 0.1 }), ("shadows", { $0.light.shadows = 10 }), ("temperature", { $0.light.temperature = 5 }),
+            ("vibrance", { $0.light.vibrance = 10 }), ("texture", { $0.light.texture = 10 }), ("clarity", { $0.light.clarity = 10 }),
+            ("dehaze", { $0.light.dehaze = 10 }), ("curve", { $0.toneCurve.lights = 5 }), ("hsl", { $0.hsl.saturation[0] = 5 }),
+            ("grading", { $0.colorGrading.shadows.saturation = 10 }), ("sharpen", { $0.detail.sharpenAmount = 20 }),
+            ("noise", { $0.detail.noiseLuminance = 10 }), ("calibration", { $0.calibration.redHue = 5 }),
+            ("vignette", { $0.effects.vignetteAmount = -10 }), ("grain", { $0.effects.grainAmount = 10 })]
+        for (name, set) in firsts where wanted("photos-first") {
+            await PerfHarness.phase("photos-first-" + name) {
+                var e = model.edit; set(&e); model.edit = e
+                try? await Task.sleep(for: .milliseconds(700))
+                return [:]
+            }
+        }
+        model.edit = EditSettings()
+        try? await Task.sleep(for: .milliseconds(1500))
+        model.beginChange(); PanelsWait.isOn = true          // as the sliders do
         await steps("photos-exposure") { t in model.edit.light.exposure = -1 + 2 * t }
-        model.endChange()
-        model.beginChange()
+        PanelsWait.isOn = false; model.endChange()
+        model.beginChange(); PanelsWait.isOn = true          // as the sliders do
         await steps("photos-texture") { t in model.edit.light.texture = 60 * t }
-        model.endChange()
+        PanelsWait.isOn = false; model.endChange()
 
         model.brushSize = 200; model.brushHardness = 40
         let ws = model.edit.workingSize(src.size)
         var stroke = BrushStroke(points: [CurvePoint(0.3, 0.5)], size: 200 / ws.width, hardness: 0.4, flow: 1, opacity: 1)
         if wanted("photos-brush") {
             model.addLayer(.exposure)
+            PanelsWait.isOn = true
             model.beginMaskItem(.stroke(stroke))
             var i = 0.0
             await steps("photos-brush") { _ in
@@ -34,14 +56,14 @@ import QuartzCore
                 stroke.points.append(CurvePoint(0.5 - cos(a) * 0.2, 0.5 + sin(a * 1.5) * 0.2))
                 model.updateLastMaskItem(.stroke(stroke))
             }
-            model.endChange()
+            PanelsWait.isOn = false; model.endChange()
         }
         model.setZoom(1, anchor: nil)
         try? await Task.sleep(for: .milliseconds(1500))
         await steps("photos-pan-100pct") { t in model.panBy(t < 0.5 ? 10 : -10, t < 0.5 ? 6 : -6) }
-        model.beginChange()
+        model.beginChange(); PanelsWait.isOn = true          // as the sliders do
         await steps("photos-exposure-100pct") { t in model.edit.light.exposure = -1 + 2 * t }
-        model.endChange()
+        PanelsWait.isOn = false; model.endChange()
         model.zoom = nil
     }
 

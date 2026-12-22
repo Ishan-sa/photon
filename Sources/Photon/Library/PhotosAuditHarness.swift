@@ -64,6 +64,7 @@ enum PhotosAuditHarness {
         await exportScope()
         await paintAnInvertedMask()
         await syncThumbnailsAndPlaces()       // PhotosAuditHarness+Sync.swift
+        await smoothDrags()                   // PhotosAuditHarness+Drags.swift
         print(failures == 0 ? "audit suite: all passed" : "audit suite: \(failures) failed")
     }
 

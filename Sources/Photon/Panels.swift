@@ -214,8 +214,21 @@ struct SliderRowContent: View, Equatable {
     /// ⇧-double-click: Lightroom's auto value (Whites and Blacks).
     private var autoKey: Bool { key == \EditSettings.light.whites || key == \EditSettings.light.blacks }
 
+    /// It's being dragged: it shows the settings themselves, as the rest of the panel waits
+    /// (`LibraryModel.followLive`).
+    @State private var dragging = false
+    private var shown: Double { dragging ? model.edit[keyPath: key] : value }
+
+    private func drag(_ on: Bool) {
+        PanelsWait.isOn = on
+        if on { model.beginChange() } else { model.endChange() }
+        dragging = on
+    }
+
     var body: some View {
         let model = model, key = key, title = title
+        let _ = dragging ? model.followLive() : ()
+        let value = shown
         VStack(spacing: 1) {
             HStack(spacing: 6) {
                 if let dot { Circle().fill(dot).frame(width: 9, height: 9) }
@@ -225,24 +238,21 @@ struct SliderRowContent: View, Equatable {
                 Spacer()
                 ScrubbyValue(value: value + 0, range: range, step: step, format: .number.precision(.fractionLength(decimals)),
                              dimmed: value == defaultValue,
-                             begin: { model.beginChange() },
+                             begin: { drag(true) },
                              live: { v in var e = model.edit; e[keyPath: key] = v; model.edit = e },
-                             end: { model.endChange() },
+                             end: { drag(false) },
                              commit: { v in model.change { $0[keyPath: key] = v } }, name: title)
             }
             if let track {
-                GradientSlider(value: binding, range: range, colors: track) { editing in
-                    editing ? model.beginChange() : model.endChange()
-                }
+                GradientSlider(value: binding, range: range, colors: track) { drag($0) }
                 .resetsOnDoubleClick(resetValue)
             } else {
                 let clipKind = clipKind
                 Slider(value: binding, in: range) { editing in
+                    drag(editing)
                     if editing {
-                        model.beginChange()
                         if let clipKind, NSEvent.modifierFlags.contains(.option) { model.clippingPreview = clipKind }
                     } else {
-                        model.endChange()
                         if model.clippingPreview != nil { model.clippingPreview = nil }
                     }
                 }
@@ -257,6 +267,7 @@ struct SliderRowContent: View, Equatable {
         }
         .padding(.horizontal, focused ? -4 : 0)
         .padding(.vertical, focused ? -2 : 0)
+        .onDisappear { if dragging { PanelsWait.isOn = false } }
         // Lightroom: ↑ / ↓ move the slider under the pointer (⇧ for a bigger step)
         .nudgesWithArrows { [range, step] up, large in
             let v = SliderNudge.value(model.edit[keyPath: key], range: range, step: step, up: up, large: large)
@@ -270,7 +281,7 @@ struct SliderRowContent: View, Equatable {
     }
 
     private var binding: Binding<Double> {
-        let model = model, key = key, step = step, value = value
+        let model = model, key = key, step = step, value = shown
         return Binding(get: { value }, set: { v in
             guard abs(v - model.edit[keyPath: key]) > 1e-9 else { return }       // a layout echo, not a move
             var e = model.edit

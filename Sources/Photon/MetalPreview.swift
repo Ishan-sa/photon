@@ -68,16 +68,18 @@ struct MetalPreview: NSViewRepresentable {
         context.coordinator.transform = transform
         context.coordinator.checkerboard = checkerboard
         context.coordinator.background = CIImage(color: CIColor(red: background.r, green: background.g, blue: background.b))
+        context.coordinator.drawn = false
         v.needsDisplay = true
         // A view that got its first update before it was in a window can stop answering
         // needsDisplay (a photo opened from Finder stayed blank), so also draw directly,
-        // at most once per run-loop pass.
+        // at most once per run-loop pass, and
+        // not when it was drawn already (that made every frame twice).
         let c = context.coordinator
         if !c.drawQueued {
             c.drawQueued = true
             DispatchQueue.main.async {
                 c.drawQueued = false
-                if v.window != nil, v.drawableSize.width > 0 { v.draw() }
+                if !c.drawn, v.window != nil, v.drawableSize.width > 0 { v.draw() }
             }
         }
     }
@@ -90,10 +92,12 @@ struct MetalPreview: NSViewRepresentable {
         var fullSize: CGSize = .zero
         var transform = ViewTransform(center: .zero, scale: 1, rotation: 0, size: .zero)
         var drawQueued = false
+        /// The last update has been drawn.
+        var drawn = false
         var checkerboard = false
         var background = CIImage(color: CIColor(red: 0.09, green: 0.09, blue: 0.1))
 
-        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { view.needsDisplay = true }
+        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { drawn = false; view.needsDisplay = true }
 
         /// The frame in Core Image space (bottom-up), `ds` = drawable size in pixels.
         func compose(drawableSize ds: CGSize, backing: CGFloat) -> CIImage {
@@ -121,7 +125,11 @@ struct MetalPreview: NSViewRepresentable {
         }
 
         func draw(in view: MTKView) {
+            // MTKView's own turn comes after the direct draw: nothing new to show (each frame was
+            // drawn twice, and a drag kept up with only half the screen's frames)
+            guard !drawn else { return }
             guard let drawable = view.currentDrawable, let cb = queue.makeCommandBuffer() else { return }
+            drawn = true
             let ds = view.drawableSize
             let backing = view.bounds.width > 0 ? ds.width / view.bounds.width : 2
             // CIContext handles the y-up → texture orientation itself; flipping here drew photos upside down.

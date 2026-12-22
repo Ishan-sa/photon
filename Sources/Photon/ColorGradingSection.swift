@@ -173,8 +173,10 @@ private struct LuminanceSlider: View {
     let key: WritableKeyPath<EditSettings, Double>
 
     private var value: Double { model.edit[keyPath: key] }
+    @State private var dragging = false
 
     var body: some View {
+        let _ = dragging ? model.followLive() : ()
         HStack(spacing: 3) {
             Image(systemName: "sun.min").font(.system(size: 8)).foregroundStyle(.secondary)
             Slider(value: Binding(get: { value }, set: { v in
@@ -182,7 +184,11 @@ private struct LuminanceSlider: View {
                 var e = model.edit
                 e[keyPath: key] = v.rounded()
                 model.edit = e
-            }), in: -100...100) { editing in editing ? model.beginChange() : model.endChange() }
+            }), in: -100...100) { editing in
+                PanelsWait.isOn = editing
+                if editing { model.beginChange() } else { model.endChange() }
+                dragging = editing
+            }
             .controlSize(.mini)
             .tint(Color(white: 0.62))
             .resetsOnDoubleClick { model.change { $0[keyPath: key] = 0 } }
@@ -207,6 +213,7 @@ struct ColorWheel: View {
     private var wheel: GradeWheel { model.edit[keyPath: key] }
 
     var body: some View {
+        let _ = dragStart != nil ? model.followLive() : ()
         let r = size / 2
         let w = wheel
         let handle = Self.point(w, radius: r)
@@ -262,6 +269,7 @@ struct ColorWheel: View {
                     // grabbing the handle moves it relatively; a click elsewhere jumps there
                     let onHandle = hypot(g.startLocation.x - h.x, g.startLocation.y - h.y) < 9
                     dragStart = (h, onHandle)
+                    PanelsWait.isOn = true
                     model.beginChange()
                 }
                 guard let s = dragStart else { return }
@@ -272,8 +280,9 @@ struct ColorWheel: View {
                 set(p, radius: r)
             }
             .onEnded { _ in
-                dragStart = nil
+                PanelsWait.isOn = false
                 model.endChange()
+                dragStart = nil
             }
     }
 

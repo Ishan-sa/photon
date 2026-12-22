@@ -79,8 +79,11 @@ struct WhiteBalanceControls: View {
 private struct WBSliderRow: View {
     @Bindable var model: LibraryModel
     let title: String
+    let value: Double
+    /// The value while it's dragged: the section that made the row waits (`PanelsWait`).
+    @State private var dragged: Double?
     /// The value shown.
-    let current: Double
+    private var current: Double { dragged ?? value }
     let range: ClosedRange<Double>
     /// Value → slider position 0…1, and back.
     let position: (Double) -> Double
@@ -96,7 +99,7 @@ private struct WBSliderRow: View {
          position: @escaping (Double) -> Double, value valueAt: @escaping (Double) -> Double, step: Double,
          format: FloatingPointFormatStyle<Double>, colors: [Color], help: String,
          set: @escaping (inout LightParams, Double) -> Void, reset: @escaping (inout LightParams) -> Void) {
-        self.model = model; self.title = title; self.current = value; self.range = range
+        self.model = model; self.title = title; self.value = value; self.range = range
         self.position = position; self.valueAt = valueAt; self.step = step; self.format = format
         self.colors = colors; self.help = help; self.set = set; self.reset = reset
     }
@@ -124,9 +127,14 @@ private struct WBSliderRow: View {
                 // the slider echoes its own position on layout; only a real move may write (and round)
                 guard abs(p - position(clamp(current))) > 1e-6 else { return }
                 var e = model.edit
-                set(&e.light, clamp((valueAt(p) / step).rounded() * step))
+                let v = clamp((valueAt(p) / step).rounded() * step)
+                if PanelsWait.isOn { dragged = v }
+                set(&e.light, v)
                 model.edit = e
-            }), range: 0...1, colors: colors) { editing in editing ? model.beginChange() : model.endChange() }
+            }), range: 0...1, colors: colors) { editing in
+                PanelsWait.isOn = editing
+                if editing { model.beginChange() } else { model.endChange(); dragged = nil }
+            }
             .resetsOnDoubleClick { model.change { reset(&$0.light) } }
         }
     }

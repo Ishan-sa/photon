@@ -65,6 +65,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { if CommandLine.arguments.contains("--harness") { print("kept:", s) }; AppDelegate.model?.alert = s }
         }
         if !quiet { NSApp.activate(ignoringOtherApps: true) }
+        if !quiet || (args.contains("--perf-photos-smooth") && !args.contains("--no-warm-up")) {
+            Task.detached(priority: .userInitiated) {
+                let t = ContinuousClock.now
+                let timing = CommandLine.arguments.contains("--perf-photos-smooth")
+                PipelineWarmUp.run { if timing { print("perf: photos-warmup-\($0) seconds=\($1)") } }
+                if timing { print("perf: photos-warmup seconds=\(t.duration(to: .now))") }
+            }
+        }
         if Self.screenMissing {
             // The named screen isn't connected (a laptop on its own): the run happens with every
             // window invisible and click-through, so nothing shows up on the person's screen.

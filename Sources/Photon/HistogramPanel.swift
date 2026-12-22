@@ -28,6 +28,7 @@ struct HistogramPanel: View {
     }
 
     var body: some View {
+        let _ = model.followLive()
         let info = Self.cameraInfo(model.source?.properties)
         VStack(spacing: 5) {
             ZStack(alignment: .top) {

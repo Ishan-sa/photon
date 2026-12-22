@@ -216,12 +216,24 @@ final class LibraryModel {
     private(set) var editedOnDisk: [URL: Bool] = [:]
     @ObservationIgnored private var editedStamps: [URL: Date?] = [:]
 
-    private var settingsByURL: [URL: EditSettings] = [:] { didSet { syncCurrentEdit() } }
+    @ObservationIgnored private var storedSettings: [URL: EditSettings] = [:]
+    private var settingsByURL: [URL: EditSettings] {
+        get { access(keyPath: \.settingsByURL); return storedSettings }
+        _modify {
+            _$observationRegistrar.willSet(self, keyPath: \.settingsByURL)
+            defer { syncCurrentEdit(); _$observationRegistrar.didSet(self, keyPath: \.settingsByURL) }
+            yield &storedSettings
+        }
+    }
     /// The current photo's settings as `edit` hands them to views. Views showing them depend on
     /// this alone, not on which photo is current, so stepping onto a photo with the same settings
     /// (most aren't edited) doesn't update the Develop panels, and one with other settings updates
     /// only the controls whose values changed.
-    private var currentEdit = EditSettings()
+    private var currentEdit: EditSettings {
+        get { access(keyPath: \.currentEdit); return storedCurrentEdit }
+        set { withMutation(keyPath: \.currentEdit) { storedCurrentEdit = newValue } }
+    }
+    @ObservationIgnored private var storedCurrentEdit = EditSettings()
     /// The current photo's settings aren't read yet (`edit` reads them when first asked).
     @ObservationIgnored private var currentEditStale = false
     /// `currentID`, read without making the reader depend on it.
@@ -920,9 +932,49 @@ final class LibraryModel {
         }
         set {
             guard let id = currentID else { return }
-            settingsByURL[id] = newValue
+            if PanelsWait.isOn, gestureStart?.id == id, currentIDMirror == id { editQuietly(id, newValue) } else { settingsByURL[id] = newValue }
             scheduleSave(id)
         }
+    }
+
+    // MARK: Drags
+
+    // A drag of a slider, or on the photo, changes the settings many times a second, and every
+    // view that reads them (all of Develop's panels) was rebuilt each time, which made it jerk.
+    // While `PanelsWait` is on only what must keep up does (`followLive`): the photo and what's
+    // drawn over it, the histogram and the slider itself. The rest hears of it when the pointer
+    // rests for a moment or lets go.
+
+    @ObservationIgnored private var quietChanges = false
+    @ObservationIgnored private var tellPending = false
+    @ObservationIgnored private var lastQuiet = ContinuousClock.now
+    private var liveTick = 0
+
+    /// For a view that shows the settings as they're dragged: its body follows every step.
+    func followLive() { _ = liveTick }
+
+    private func editQuietly(_ id: URL, _ s: EditSettings) {
+        guard storedCurrentEdit != s || currentEditStale else { return }
+        storedSettings[id] = s
+        currentEditStale = false
+        storedCurrentEdit = s
+        quietChanges = true
+        lastQuiet = .now
+        liveTick &+= 1
+        guard !tellPending else { return }
+        tellPending = true
+        Task { @MainActor [weak self] in
+            while let self, self.quietChanges, self.lastQuiet.duration(to: .now) < .milliseconds(90) { try? await Task.sleep(for: .milliseconds(45)) }
+            self?.tellPending = false
+            self?.tellQuietChanges()
+        }
+    }
+
+    private func tellQuietChanges() {
+        guard quietChanges else { return }
+        quietChanges = false
+        withMutation(keyPath: \.settingsByURL) {}
+        withMutation(keyPath: \.currentEdit) {}
     }
 
     /// True between beginChange() and endChange().
@@ -936,6 +988,7 @@ final class LibraryModel {
 
     /// Call when a gesture ends: records one undo step on the photo the gesture started on.
     func endChange() {
+        tellQuietChanges()
         guard let start = gestureStart else { return }
         gestureStart = nil
         if isolatedPhoto == nil { developedThumbnails.schedule(after: 0.05) }
