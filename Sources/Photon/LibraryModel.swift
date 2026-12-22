@@ -204,6 +204,8 @@ final class LibraryModel {
     }
     /// The settings if they've been read (never reads the sidecar).
     func settingsIfRead(_ id: URL) -> EditSettings? { settingsByURL[id] }
+    /// RAWs whose thumbnails are being made (each decodes whole).
+    @ObservationIgnored private(set) var rawThumbnailsWaiting = 0
     /// Bumped when a new set of photos opens, so the old set's thumbnails stop being made.
     @ObservationIgnored let thumbnailGeneration = Generation()
     /// Photos whose thumbnail views drew, most recent last (see `thumbnail(_:)`).
@@ -713,18 +715,30 @@ final class LibraryModel {
 
     /// Makes the thumbnails a few at a time off the main thread and shows them in batches (one
     /// redraw of the Grid and filmstrip per batch, not per photo). A new folder stops the old one's.
-    private func loadThumbnails(_ items: [PhotoItem], fresh: Bool = true) {
+    ///
+    /// An edited RAW's own picture is only seen until the developed one is drawn, which decodes the RAW
+    /// again: its embedded camera preview stands in for it (20 ms against 300), until its edits are
+    /// taken away. `own`: the file's own picture whatever its edits.
+    private func loadThumbnails(_ items: [PhotoItem], fresh: Bool = true, own: Bool = false) {
         var seen = Set<URL>()
+        let copied = Set(self.items.filter(\.isVirtualCopy).map(\.master))
         let list = items.filter { seen.insert($0.master).inserted }     // virtual copies share their photo's
-            .map { (master: $0.master, file: $0.companion ?? $0.master) }   // camera JPEG is faster to thumbnail than RAW
+            .map { (master: $0.master, file: $0.companion ?? $0.master,   // camera JPEG is faster to thumbnail than RAW
+                    standsIn: !own && $0.isRAW && $0.companion == nil && !copied.contains($0.master)) }
         if fresh { thumbnailGeneration.next(); thumbnailUse.removeAll() }
         let generation = thumbnailGeneration, token = generation.current
         // RAW files decode whole for their thumbnail (hundreds of MB each): fewer at a time, after the rest
         let isRAW = { (u: URL) in PhotoScanner.rawExtensions.contains(u.pathExtension.lowercased()) }
         let groups = [(list.filter { !isRAW($0.file) }, BackgroundBatch.defaultConcurrency), (list.filter { isRAW($0.file) }, 3)]
+        let raws = groups[1].0.count
+        rawThumbnailsWaiting += raws
         Task.detached(priority: .utility) {
+            defer { if raws > 0 { Task { @MainActor in self.rawThumbnailsWaiting -= raws } } }
             for (list, concurrency) in groups where !list.isEmpty {
             await BackgroundBatch.run(list, concurrency: concurrency, cancelled: { generation.current != token }, work: { entry -> (URL, CGImage)? in
+                if entry.standsIn, let e = Sidecar.peekOrXMP(for: entry.master), !e.isDefault, let p = SourceImage.embeddedThumbnail(entry.file, maxPixel: 320) {
+                    return (entry.master, p)
+                }
                 guard let src = CGImageSourceCreateWithURL(entry.file as CFURL, nil) else { return nil }
                 let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                              kCGImageSourceCreateThumbnailWithTransform: true,
@@ -853,7 +867,10 @@ final class LibraryModel {
                     for p in batch {
                         e[p.id] = p.edited; self.editedStamps[p.id] = p.stamp
                         // changed by another program since: the picture it had is an old one
-                        if onlyChanged, self.settingsByURL[p.id] == nil { self.developedThumbnails.settingsChanged(p.id, edited: p.edited) }
+                        if onlyChanged, self.settingsByURL[p.id] == nil {
+                            if !p.edited, let item = self.items.first(where: { $0.id == p.id }), item.isRAW, item.companion == nil { self.loadThumbnails([item], fresh: false, own: true) }
+                            self.developedThumbnails.settingsChanged(p.id, edited: p.edited)
+                        }
                     }
                     if e != self.editedOnDisk { self.editedOnDisk = e }
                     self.developedThumbnails.found(batch.compactMap { p in p.picture.map { (p.id, $0.0, $0.1) } })
@@ -871,7 +888,10 @@ final class LibraryModel {
     /// another photo is worked out for this one.
     private func settingsWereSet(_ id: URL) {
         guard isolatedPhoto == nil, let s = settingsByURL[id] else { return }
-        developedThumbnails.settingsChanged(id, edited: !s.isDefault)
+        let edited = !s.isDefault
+        // back to no edits: the RAW's own picture, where its camera preview stood in for it
+        if !edited, developed[id] != nil, let item = items.first(where: { $0.id == id }), item.isRAW, item.companion == nil { loadThumbnails([item], fresh: false, own: true) }
+        developedThumbnails.settingsChanged(id, edited: edited)
         if s.transform.upright.isPending { workOutUpright(id) }
     }
 
@@ -1146,7 +1166,7 @@ final class LibraryModel {
     func dropEdits(of ids: [URL]) {
         for id in ids {
             settingsByURL[id] = nil; history[id] = nil; earlier[id] = nil; snapshotsByID[id] = nil; beforeByID[id] = nil
-            dirty.remove(id); sidecars.forget(id)
+            dirty.remove(id); saving[id] = nil; sidecars.forget(id)
             developedThumbnails.forget(id)
         }
     }
@@ -1251,7 +1271,7 @@ final class LibraryModel {
         }
     }
 
-    /// Settings being written in the background, as they were handed over (`saveInBackground`).
+    /// Settings being written in the background, as they were handed over (`saveSoon`).
     @ObservationIgnored private var saving: [URL: EditSettings] = [:]
     @ObservationIgnored private let saved = SavedSettings()
 
@@ -1338,6 +1358,7 @@ final class LibraryModel {
         sidecars.record(s, for: copy.id)
         history[copy.id] = EditHistory(startLabel: "Create \(copy.copyLabel ?? "Virtual Copy")")
         thumbnails[copy.id] = thumbnails[copy.master]
+        if copy.isRAW, copy.companion == nil, s.isDefault { loadThumbnails([copy], fresh: false, own: true) }
         if !s.isDefault, let from = items.last(where: { $0.master == copy.master && settingsByURL[$0.id] == s })?.id { developedThumbnails.copied(from: from, to: copy.id) }
         let at = (items.lastIndex { $0.master == copy.master }).map { $0 + 1 } ?? items.count
         items.insert(copy, at: at)

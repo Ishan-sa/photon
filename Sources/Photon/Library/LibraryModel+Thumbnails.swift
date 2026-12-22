@@ -120,11 +120,13 @@ import PhotonCore
         let wanted = Set(shown.map(\.id)).union(ahead.map(\.id))
         for (id, j) in running where !wanted.contains(id) { j.cancel() }
         var heavy = running.values.filter(\.isRAW).count
+        // while the RAWs' own thumbnails are being made (three at a time), one more decode is all there's memory for
+        let most = model.rawThumbnailsWaiting > 0 ? 1 : Self.heavy
         for item in shown + ahead {
             guard running.count < Self.light else { break }
             guard running[item.id] == nil, needs(item) else { continue }
             if model.isChanging, item.id == model.currentID { continue }       // once the drag ends
-            if item.isRAW { if heavy >= Self.heavy { continue }; heavy += 1 }
+            if item.isRAW { if heavy >= most { continue }; heavy += 1 }
             start(item)
         }
     }
