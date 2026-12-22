@@ -145,7 +145,13 @@ extension Operations {
     // MARK: Presets
 
     /// The user's presets, where the app keeps them (PHOTON_PRESETS_DIR overrides it, as in the app).
-    nonisolated(unsafe) public static var presetStore = PresetStore(
+    /// Another store for one task only (tests, which run side by side).
+    @TaskLocal static var presetStoreHere: PresetStore?
+    public static var presetStore: PresetStore {
+        get { presetStoreHere ?? sharedPresetStore }
+        set { sharedPresetStore = newValue }
+    }
+    nonisolated(unsafe) private static var sharedPresetStore = PresetStore(
         folder: ProcessInfo.processInfo.environment["PHOTON_PRESETS_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? PresetStore.defaultFolder)
 

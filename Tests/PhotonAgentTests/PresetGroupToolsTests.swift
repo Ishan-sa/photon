@@ -7,10 +7,12 @@ import Testing
     init() { _ = Sandbox.ready }
 
     @Test func groupsArePresetFolders() async throws {
-        let saved = Operations.presetStore
-        defer { Operations.presetStore = saved }
+        // its own store, for this test alone: others are saving presets at the same time
         let store = PresetStore(folder: Sandbox.dir().appendingPathComponent("Presets"))
-        Operations.presetStore = store
+        try await Operations.$presetStoreHere.withValue(store) { try await groups(in: store) }
+    }
+
+    private func groups(in store: PresetStore) async throws {
         let photo = Sandbox.photo(Sandbox.dir(), "a.jpg")
         var e = EditSettings(); e.light.contrast = 20
         try Sidecar.save(e, for: photo)
