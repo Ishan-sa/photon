@@ -272,6 +272,7 @@ public enum Tools {
         + DocPixelsTools.all    // moving selected pixels, Fade
         + DocArtboardTools.all  // artboards and slices
         + DocContactSheetTools.all
+        + DocLayerCompTools.all
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
         + DocColorTools.all     // Color Lookup, Shadows/Highlights, Replace / Match Color, Equalize, Sky Replacement

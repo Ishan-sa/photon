@@ -142,6 +142,7 @@ final class DocumentModel: Identifiable {
         body(&d)
         guard d != document else { return }
         let before = document
+        d.followComps(from: before)                     // LayerComps.swift
         if gestureStart == nil { push(label: label, before: document, selection: selection) } else if gestureLabel == nil { gestureLabel = label }
         document = d
         if gestureStart == nil { Self.stepObserver?(self, label, before, d, act) }
@@ -223,6 +224,7 @@ final class DocumentModel: Identifiable {
         let l = label ?? gestureLabel ?? "Edit"
         gestureLabel = nil
         if start != document {
+            if !document.comps.isEmpty { var d = document; d.followComps(from: start); if d != document { document = d } }
             push(label: l, before: start, selection: gestureSelection)
             Self.stepObserver?(self, l, start, document, gestureActive)
         }

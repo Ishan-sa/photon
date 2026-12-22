@@ -20,6 +20,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Artboards to Files… · Run | `photon_doc_artboard` | `export` |
 | Place Embedded… | `photon_doc_add_layer` | `image` |
 | Place Linked… | `photon_doc_place_linked` | |
+| Layer Comps to Files… · Layer Comps to PDF… · Apply Layer Comp · Update Layer Comp · Duplicate Layer Comp · Delete Layer Comp · Layer Comp Options… | `photon_doc_layer_comp` | `export` with a format, or `pdf` for one PDF; Last Document State is `restore` |
 | Contact Sheet II… | `photon_doc_contact_sheet` | Every setting of the dialog; photos, folders or saved documents |
 | Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
 | Insert Stop… · Delete Action · Delete Step · Duplicate · Rename… · Move Up · Move Down · Reset Actions | `photon_doc_action` | `show`, then `save` the changed steps, or `delete` |

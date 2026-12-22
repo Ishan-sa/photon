@@ -27,6 +27,14 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     public var globalLightAltitude: Double = 30
     /// User slices (the Slice tool; Artboards.swift's neighbour Slices.swift). Auto slices aren't stored.
     public var slices: [DocSlice] = []
+    /// Layer comps (LayerComps.swift), in the panel's order; the one applied last; and the layers as
+    /// they were before it (Last Document State).
+    public var comps: [LayerComp] = []
+    public var appliedComp: UUID?
+    public var lastState: LayerComp?
+    /// Every layer as the comp applied last left it (what it doesn't cover too): when the layers are
+    /// no longer so, applying another keeps them as Last Document State.
+    var compLook: LayerComp?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -45,6 +53,10 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         globalLightAngle = (try? c.decodeIfPresent(Double.self, forKey: .globalLightAngle)) ?? 120
         globalLightAltitude = (try? c.decodeIfPresent(Double.self, forKey: .globalLightAltitude)) ?? 30
         slices = (try? c.decodeIfPresent(LossyArray<DocSlice>.self, forKey: .slices))?.values ?? []
+        comps = (try? c.decodeIfPresent(LossyArray<LayerComp>.self, forKey: .comps))?.values ?? []
+        appliedComp = try? c.decodeIfPresent(UUID.self, forKey: .appliedComp)
+        lastState = try? c.decodeIfPresent(LayerComp.self, forKey: .lastState)
+        compLook = try? c.decodeIfPresent(LayerComp.self, forKey: .compLook)
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }

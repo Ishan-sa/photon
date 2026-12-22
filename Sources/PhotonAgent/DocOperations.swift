@@ -19,6 +19,8 @@ public enum DocOperations {
     struct Doc {
         let package: DocumentPackage
         var doc: PhotonDocument
+        /// As it was read, so its layer comps can follow what changed.
+        var opened: PhotonDocument?
         var url: URL { package.directory }
     }
 
@@ -30,11 +32,13 @@ public enum DocOperations {
         }
         let p = DocumentPackage(directory: url)
         Seen.current?[document: url] = SafeFiles.stamp(p.documentURL)
-        do { return Doc(package: p, doc: try p.read()) } catch { throw AgentError.badArgument(error.localizedDescription) }
+        do { let doc = try p.read(); return Doc(package: p, doc: doc, opened: doc) } catch { throw AgentError.badArgument(error.localizedDescription) }
     }
 
     /// Writes document.json and refreshes preview.jpg.
     static func save(_ d: Doc) throws {
+        var d = d
+        if let o = d.opened { d.doc.followComps(from: o) }
         let preview = preview(d.package, d.doc, maxEdge: previewEdge, flatten: true)
         try FileLock.hold(d.package.documentURL) {
             // saved in the app (or by another program) since it was opened here: that work stays

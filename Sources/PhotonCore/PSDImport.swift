@@ -48,6 +48,10 @@ public enum PSDImport {
         if let g = file.resource(PSDExtras.guidesResource) { doc.guides = PSDExtras.guides(g) }
         PSDExtras.readPaths(file, into: &doc)
         if let s = file.resource(PSDSlices.resourceID) { doc.slices = PSDSlices.read(s) }      // PSDSlices.swift
+        if let c = file.resource(PSDLayerComps.resourceID) {
+            let lost = PSDLayerComps.read(c, layers: b.compSettings, into: &doc)
+            if lost > 0 { b.warnings.append("\(lost == 1 ? "A layer comp" : "\(lost) layer comps") came in without the appearance; what shows and where it is came in.") }
+        }
         return Result(document: doc, warnings: b.warnings)
     }
 
@@ -73,6 +77,8 @@ public enum PSDImport {
         let file: PSDFile
         let package: DocumentPackage
         let canvas: DocCanvas
+        /// Each layer's part in the file's layer comps (PSDLayerComps.swift).
+        var compSettings: [UUID: [PSDDescriptor]] = [:]
         let space: CGColorSpace
         var top: [DocLayer] = []
         var warnings: [String] = []
@@ -129,6 +135,7 @@ public enum PSDImport {
                                       records: file.layers.count)
             func linked(_ l: DocLayer, _ i: Int) -> DocLayer {
                 var l = l
+                if let s = PSDLayerComps.settings(file.layers[i]) { compSettings[l.id] = s }
                 l.link = links[i].link; l.linkDisabled = links[i].link != nil && !links[i].enabled
                 return l
             }

@@ -358,6 +358,7 @@ extension PhotonDocument {
             }
             out += l.styles.flatMap(\.patterns)        // Pattern Overlay, pattern Stroke, Bevel texture
         }
+        for c in comps + [lastState].compactMap({ $0 }) { out += c.layers.flatMap { $0.styles.flatMap(\.patterns) } }
         return out
     }
 

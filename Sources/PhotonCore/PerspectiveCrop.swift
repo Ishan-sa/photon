@@ -153,6 +153,9 @@ public struct PerspectiveCrop: Sendable {
             }
             d.paths = old.paths.map { var p = $0; p.path = path(p.path); return p }
             d.workPath = old.workPath.map(path)
+            // where the comps had the layers was on the picture before it was tilted
+            d.comps = old.comps.map { var c = $0; c.capture(d, .position); c.position = false; return c }
+            d.lastState = nil; d.compLook = nil
             return d
         }
 

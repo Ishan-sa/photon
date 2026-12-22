@@ -386,6 +386,7 @@ public enum ArtboardOps {
         d.update(id) { $0.visible = true }
         d = DocumentOps.crop(d, to: a.rect)
         d.slices = []
+        d.comps = []; d.appliedComp = nil; d.lastState = nil; d.compLook = nil
         return d
     }
 

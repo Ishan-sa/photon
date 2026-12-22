@@ -53,7 +53,11 @@ public struct CropCommit: Sendable {
             r.fillLayer = try ContentAwareDocument.applyFill(patch, selection: hole, output: .newLayer, active: r.doc.layers.last?.id,
                                                              in: &r.doc, renderer: renderer)
         }
-        if deletePixels { r.trimmed = try Self.trimLayers(in: &r.doc, renderer: renderer) }
+        if deletePixels {
+            let whole = r.doc
+            r.trimmed = try Self.trimLayers(in: &r.doc, renderer: renderer)
+            r.doc.followComps(from: whole)
+        }
         return r
     }
 

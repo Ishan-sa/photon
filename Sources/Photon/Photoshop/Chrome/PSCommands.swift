@@ -55,6 +55,7 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.exportAs")
                 PSMenuItem(id: "file.saveForWeb")
                 ArtboardExportMenuItems(doc: doc)                                    // artboards (Artboards/)
+                LayerCompsExportMenuItems(doc: doc)                                  // LayerComps/
             }
             .disabled(doc == nil)
             Menu("Automate") {                                                          // actions agent
