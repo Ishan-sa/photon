@@ -100,7 +100,7 @@ better, and exposures are measured on pixels the *darker* photo says aren't near
 picking by the brighter one's own level left only pixels that came out too dark, and measured a +4 EV photo
 that's mostly burnt out as +2.7 EV.
 
-What a real RAW decoder does at both ends (measured on real Sony brackets, 33 MP, 1/100, 1/25, 1/6 s: white on four of them, black on eight):
+What a real RAW decoder does at both ends (measured on eight real Sony brackets of 3 × 33 MP, two stops apart):
 
 - **White.** A burnt out sky read a flat 1.01 red and 0.93 green (green *falling* as the light grew), with
   rebuilt pixels up to 1.15 along edges. The clipping level used to be the picture's own 99.95th percentile:
@@ -111,7 +111,7 @@ What a real RAW decoder does at both ends (measured on real Sony brackets, 33 MP
   at different levels, a shoulder), that channel's level is lowered to there (`HDRMerge.burnOut`).
 - **Black.** Core Image takes a fixed amount off the blacks of every photo (`shadowBias`; 0.001 × bias ×
   2^baseline exposure × (1 − value), 0.0037 on these), whatever its exposure. In the scene's light that's four
-  times as much for a −2 EV photo, so its shadows measured as +2.4 EV and overrode the EXIF's +2.0. The merge
+  times as much for a −2 EV photo, so its shadows measured as up to +2.4 EV and overrode the EXIF's +2.0. The merge
   leaves it out and notes it in the file, and `HDRSource` takes it off when the file is developed, so the
   merge has its reference's blacks. Files merged before have it in their pixels, and render as they did.
 
@@ -176,7 +176,7 @@ and memory, not for looks.
 
 ## Measured (Apple silicon, 18 GB, release build, other builds running)
 
-Test sets are made with `photo-merge-test-set` (there were no real brackets to test on).
+Test sets are made with `photo-merge-test-set`; the real brackets have their own table at the end.
 
 | What | Result |
 | --- | --- |
@@ -201,4 +201,17 @@ rounding and resampling leave anyway. `PHOTON_DEGHOST_BENCH=<folder of photos> s
 | Everywhere else | 0.034 | 0.033 | 0.033 |
 
 A still bracket comes out the same as without deghosting at Low and Medium; at High 0.1 % of it is taken from fewer photos. The balls are
-drawn discs: people, leaves and water weren't tested, and neither was a real bracket.
+drawn discs: people, leaves and water weren't tested.
+
+Eight real brackets (Sony, 3 × 33 MP RAW, two stops apart, tripod: six outdoors under an overcast sky, two rooms with
+a window), each merge against the photo best exposed at each spot, smooth areas only (17–69 % of the picture):
+
+| Largest local error, EV | Before | After |
+| --- | --- | --- |
+| Outdoors, smooth sky and walls | 1.50–1.56 (two measured) | 0.03–0.04 (one 0.14, 3 blocks beside an edge) |
+| Median, outdoors | 0.12–0.22 | 0.003–0.007 |
+| Rooms, median / 99.9 % | not measured | 0.023 / 0.128 and 0.004 / 0.027 |
+| Exposure steps | up to +2.40 | +2.00 and −2.00 on all |
+
+In the first room the photos themselves differ by up to 0.1 EV. Nothing moved in these brackets, so Deghost
+found nothing and None, Low and Medium gave the same file.

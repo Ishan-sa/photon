@@ -50,12 +50,14 @@ import Testing
     }
 
     /// Writes the bracket as RAWs. `said`: the exposures the EXIF gives when they aren't the real ones.
-    static func shoot(_ dir: URL, _ white: White, evs: [Double] = evs, said: [Double]? = nil, times: [Double]? = nil, black: Float = 0, sky: Double = 1, from second: Int = 0, name: String = "raw") throws -> [URL] {
+    static func shoot(_ dir: URL, _ white: White, evs: [Double] = evs, said: [Double]? = nil, times: [Double]? = nil, black: Float = 0, sky: Double = 1, from second: Int = 0, thing: [Int]? = nil, name: String = "raw") throws -> [URL] {
         try evs.enumerated().map { k, ev in
             var img = PlanarImage(width: w, height: h)
             let n = w * h, g = Float(exp2(ev))
             for y in 0..<h { for x in 0..<w {
-                let v = decoded(scene(x, y, sky: sky) * g, white, x, y) - black
+                var light = scene(x, y, sky: sky)
+                if let t = thing?[k], thingAt(t, x, y) { light = thingLight }
+                let v = decoded(light * g, white, x, y) - black
                 for c in 0..<3 { img.data[c * n + y * w + x] = max(0, v[c]) }
             } }
             let e = EnhanceDNGWriter.EXIF(dateTimeOriginal: String(format: "2026:12:21 10:00:%02d", second + k), iso: 100,
@@ -65,6 +67,10 @@ import Testing
             return url
         }
     }
+
+    /// Something that moves: a square half against the sky, half against the ground.
+    static let thingLight = SIMD3<Float>(0.05, 0.03, 0.02)
+    static func thingAt(_ left: Int, _ x: Int, _ y: Int) -> Bool { x >= left && x < left + 60 && y >= h / 2 - 40 && y < h / 2 + 40 }
 
     static func merge(_ urls: [URL], _ amount: HDRMergeOptions.Deghost = .none) throws -> HDRMerge.Result {
         var o = HDRMergeOptions(); o.deghost = amount; o.autoAlign = false
@@ -87,6 +93,27 @@ import Testing
         let r = try Self.merge(try Self.shoot(dir, white), amount)
         let e = Self.skyError(MergePixels(r.image))
         #expect(e < 0.06, "\(white), deghost \(amount): the sky is up to \(e) EV off")
+    }
+
+    /// Against a sky that's burnt out in the brightest frame too, only the reference's moment is left.
+    @Test(arguments: White.allCases, [HDRMergeOptions.Deghost.low, .medium])
+    func somethingThatMovesIsFoundInRAWs(_ white: White, _ amount: HDRMergeOptions.Deghost) throws {
+        let dir = TestImages.dir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let urls = try Self.shoot(dir, white, thing: [360, 460, 560])
+        let ref = MergePixels(try MergeSource(url: urls[1]).linear(maxDimension: nil))
+        /// Mean difference from the reference photo (EV, green) over a thing's place, away from its edges.
+        func off(_ p: MergePixels, _ left: Int) -> Double {
+            var sum = 0.0, n = 0.0
+            for y in (Self.h / 2 - 34)..<(Self.h / 2 - 6) { for x in (left + 6)..<(left + 54) {
+                let i = (y * p.w + x) * 4 + 1
+                sum += Double(abs(log2(max(p.px[i], 1e-6) / ref.px[i]))); n += 1
+            } }
+            return sum / n
+        }
+        let still = MergePixels(try Self.merge(urls).image), r = try Self.merge(urls, amount), p = MergePixels(r.image)
+        #expect(r.ghostMask != nil)
+        #expect(off(still, 560) > 1 && off(still, 460) > 1, "nothing to remove")
+        for left in [360, 460, 560] { #expect(off(p, left) < 0.02, "\(white), \(amount), at \(left): \(off(p, left)) EV off") }
     }
 
     @Test func theDecodersBlackOffsetIsNotAnExposureStep() throws {
