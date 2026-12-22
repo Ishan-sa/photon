@@ -87,29 +87,6 @@ public enum BlendMode: String, Codable, CaseIterable, Sendable {
         if k == "add" { return .linearDodge }
         return allCases.first { norm($0.rawValue) == k || norm($0.label) == k }
     }
-
-    /// Core Image filter that puts input over background in this mode (Lightroom-mode layers);
-    /// nil for Normal and for the modes Core Image lacks, which use the compositor's kernel.
-    var filterName: String? {
-        switch self {
-        case .multiply: "CIMultiplyBlendMode"
-        case .screen: "CIScreenBlendMode"
-        case .overlay: "CIOverlayBlendMode"
-        case .softLight: "CISoftLightBlendMode"
-        case .hardLight: "CIHardLightBlendMode"
-        case .colorDodge: "CIColorDodgeBlendMode"
-        case .colorBurn: "CIColorBurnBlendMode"
-        case .darken: "CIDarkenBlendMode"
-        case .lighten: "CILightenBlendMode"
-        case .difference: "CIDifferenceBlendMode"
-        case .exclusion: "CIExclusionBlendMode"
-        case .hue: "CIHueBlendMode"
-        case .saturation: "CISaturationBlendMode"
-        case .color: "CIColorBlendMode"
-        case .luminosity: "CILuminosityBlendMode"
-        default: nil
-        }
-    }
 }
 
 // MARK: - Adjustment parameters

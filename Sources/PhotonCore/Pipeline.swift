@@ -83,7 +83,7 @@ public enum Pipeline {
             if case .retouch(let r) = layer.adjustment {
                 top = r.apply(to: out, photoPath: photoPath).cropped(to: ext)
             } else {
-                top = layer.adjustment.apply(to: out).cropped(to: ext)
+                top = layer.adjustment.applied(toPhoto: out).cropped(to: ext)
             }
             let m = layer.mask.flatMap { $0.isTrivial ? nil : MaskRenderer.render($0, base: base, subject: subject, key: subjectKey) }
             out = mixLayer(layer, top, over: out, mask: m, extent: ext)
@@ -92,22 +92,16 @@ public enum Pipeline {
     }
 
     /// One layer's adjusted photo `top` put over `below` in its blend mode, through its mask at its
-    /// opacity. Core Image's blend filters where it has the mode, the compositor's kernel for the
-    /// rest; Dissolve picks pixels of `top` by the mask × opacity.
+    /// opacity, by Photoshop's formulas on the picture's numbers; Dissolve picks pixels of `top` by
+    /// the mask × opacity.
     static func mixLayer(_ layer: Layer, _ top: CIImage, over below: CIImage, mask m: CIImage?, extent ext: CGRect) -> CIImage {
         if layer.blend == .dissolve {
             return DocKernels.adjustMix(below, top, mask: m, opacity: layer.opacity, mode: .dissolve,
                                         seed: DocKernels.seed(for: layer.id), extent: ext)
         }
-        var top = top
-        if let name = layer.blend.filterName {
-            top = top.applyingFilter(name, parameters: [kCIInputBackgroundImageKey: below]).cropped(to: ext)
-        } else if layer.blend != .normal {
-            top = DocKernels.blend(top, onto: below, mode: layer.blend, opacity: 1, extent: ext)
-        }
-        if m == nil && layer.opacity >= 1 { return top }
+        if layer.blend == .normal, m == nil, layer.opacity >= 1 { return top }
         let one = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: ext)
-        return AdjustKernels.color("layerMix").apply(extent: ext, arguments: [below, top, m ?? one, layer.opacity]) ?? below
+        return WideColour.mix(top, over: below, mode: layer.blend, mask: m ?? one, opacity: layer.opacity, extent: ext)
     }
 
     /// The mask of one layer as it renders on this photo (for the red overlay), before crop.

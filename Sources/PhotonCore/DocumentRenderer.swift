@@ -334,7 +334,7 @@ public final class DocumentRenderer: @unchecked Sendable {
             if case .retouch(let r) = layer.adjustment {
                 top = placeFills(Retouch(strokes: r.strokes).apply(to: out), r.fills, load: fill).cropped(to: ext)
             } else {
-                top = layer.adjustment.apply(to: out).cropped(to: ext)
+                top = layer.adjustment.applied(toPhoto: out).cropped(to: ext)
             }
             let m = layer.mask.flatMap { $0.isTrivial ? nil : MaskRenderer.render($0, base: base, subject: subject, key: subjectKey) }
             out = Pipeline.mixLayer(layer, top, over: out, mask: m, extent: ext)
