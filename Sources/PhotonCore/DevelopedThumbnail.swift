@@ -53,8 +53,14 @@ public enum DevelopedThumbnail {
         guard !cancelled(), let src = try? SourceImage(url: url, isRAW: isRAW), !cancelled() else { return nil }
         let settings = Upright.resolved(settings, src)
         let img = Pipeline.render(src, settings, maxDimension: proxyEdge(settings, size: src.size, base: proxy))
+        return cancelled() ? nil : draw(img, context: context)
+    }
+
+    /// The thumbnail of a photo already developed (Develop's preview of the one being edited, whose RAW
+    /// is decoded in the context it's drawn in).
+    public static func draw(_ img: CIImage, context: CIContext) -> CGImage? {
         let ext = img.extent
-        guard ext.width >= 1, ext.height >= 1, !ext.isInfinite, !cancelled() else { return nil }
+        guard ext.width >= 1, ext.height >= 1, !ext.isInfinite else { return nil }
         let k = min(1, edge / max(ext.width, ext.height))
         let w = max(1, (ext.width * k).rounded()), h = max(1, (ext.height * k).rounded())
         var out = img.transformed(by: CGAffineTransform(translationX: -ext.minX, y: -ext.minY))

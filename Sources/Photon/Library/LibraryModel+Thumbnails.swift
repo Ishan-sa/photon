@@ -25,13 +25,16 @@ import PhotonCore
     /// The harness's counts: drawn, found on disk, stopped because they went off screen.
     private(set) var perf = (drawn: 0, fromDisk: 0, stopped: 0)
 
-    /// Own threads, few and low: drawing waits for the GPU, and must never hold up the workers the
-    /// rest of the app runs on. A RAW decodes whole, half a GB each: two at a time.
-    nonisolated private static let light = 3, heavy = 2
+    /// Own threads, few: drawing waits for the GPU, and must never hold up the workers the rest of the
+    /// app runs on. RAWs one at a time: each decodes whole, half a GB.
+    nonisolated private static let light = 3
     nonisolated private static let queue: OperationQueue = {
         let q = OperationQueue()
         q.maxConcurrentOperationCount = light
-        q.qualityOfService = .utility
+        // Core Image hands out decoded RAWs through queues the whole app shares: the window's own drawing
+        // can wait for a thumbnail's RAW there. So it mustn't be at a priority where a busy Mac leaves it
+        // waiting (measured: the main thread held for up to 72 s with other programs compiling).
+        q.qualityOfService = .userInitiated
         return q
     }()
 
@@ -119,16 +122,52 @@ import PhotonCore
         // off screen by now: stops before its next slow part
         let wanted = Set(shown.map(\.id)).union(ahead.map(\.id))
         for (id, j) in running where !wanted.contains(id) { j.cancel() }
-        var heavy = running.values.filter(\.isRAW).count
-        // while the RAWs' own thumbnails are being made (three at a time), one more decode is all there's memory for
-        let most = model.rawThumbnailsWaiting > 0 ? 1 : Self.heavy
+        // another RAW isn't started while the window draws one: a photo loading, a slider moving
+        var rawBusy = running.values.contains(where: \.isRAW) || model.loadingSource || model.isChanging
+        var waiting = false
         for item in shown + ahead {
             guard running.count < Self.light else { break }
             guard running[item.id] == nil, needs(item) else { continue }
             if model.isChanging, item.id == model.currentID { continue }       // once the drag ends
-            if item.isRAW { if heavy >= most { continue }; heavy += 1 }
+            if item.id == model.currentID, startFromPreview(item) { continue }
+            if item.isRAW { if rawBusy { waiting = true; continue }; rawBusy = true }
             start(item)
         }
+        if waiting, running.isEmpty { schedule(after: 0.2) }                  // (a job's end looks again by itself)
+    }
+
+    /// The photo being edited: from Develop's preview of it, in the context that has it decoded. False
+    /// when it isn't loaded.
+    private func startFromPreview(_ item: PhotoItem) -> Bool {
+        guard let model, let src = model.source, src.url == item.master, !model.loadingSource else { return false }
+        let e = model.settings(for: item.id)
+        guard !e.transform.upright.isPending else { return true }              // comes back when it's worked out
+        let job = Job(isRAW: false, change: changes[item.id] ?? 0)
+        running[item.id] = job
+        // (described here, as the source is the main thread's; drawn off it)
+        let picture = Picture(image: Pipeline.render(src, e, maxDimension: LibraryModel.proxyEdge), context: model.previewContext)
+        let id = item.id, master = item.master, generation = generation
+        Self.queue.addOperation { [weak self] in
+            var image: CGImage?, key: String?
+            autoreleasepool {
+                key = DevelopedThumbnail.key(master, e)
+                if let cg = DevelopedThumbnail.draw(picture.image, context: picture.context) { image = key.map { ThumbnailCache.shared.store(cg, $0) } ?? cg }
+            }
+            let box = Box(image: image, key: key, stored: false)
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.finished(id, job, box, generation) } }
+        }
+        return true
+    }
+
+    private struct Picture: @unchecked Sendable { let image: CIImage, context: CIContext }
+
+    private func finished(_ id: URL, _ job: Job, _ box: Box, _ generation: Int) {
+        guard self.generation == generation else { return }
+        if box.image == nil { perf.stopped += job.stopped ? 1 : 0 } else if box.stored { perf.fromDisk += 1 } else { perf.drawn += 1 }
+        done.append((id, job, box.image, box.key))
+        if running[id] === job { running[id] = nil }
+        // the next one starts now; the pictures go up together with others finished by then
+        schedule(after: 0.03)
     }
 
     private func start(_ item: PhotoItem) {
@@ -149,16 +188,7 @@ import PhotonCore
                 }
             }
             let box = Box(image: image, key: key, stored: stored)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let self, self.generation == generation else { return }
-                    if box.image == nil { self.perf.stopped += job.stopped ? 1 : 0 } else if box.stored { self.perf.fromDisk += 1 } else { self.perf.drawn += 1 }
-                    self.done.append((id, job, box.image, box.key))
-                    if self.running[id] === job { self.running[id] = nil }
-                    // the next one starts now; the pictures go up together with others finished by then
-                    self.schedule(after: 0.03)
-                }
-            }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.finished(id, job, box, generation) } }
         }
     }
 

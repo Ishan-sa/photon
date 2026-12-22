@@ -116,6 +116,7 @@ extension PhotosAuditSuite {
         }
         m.select(a)
         await ready()
+        await wait("the files' own thumbnails") { self.m.items.allSatisfy { self.m.thumbnails[$0.id] != nil } }
         await follows("an edit", a, brighter: true) { m.change { $0.light.exposure = 1.2 } }
         await follows("an undo", a, brighter: false) { m.undoLast() }
         check(m.developed[a] == nil, "back to no edits, back to the file's own")

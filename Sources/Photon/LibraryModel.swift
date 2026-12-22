@@ -204,8 +204,6 @@ final class LibraryModel {
     }
     /// The settings if they've been read (never reads the sidecar).
     func settingsIfRead(_ id: URL) -> EditSettings? { settingsByURL[id] }
-    /// RAWs whose thumbnails are being made (each decodes whole).
-    @ObservationIgnored private(set) var rawThumbnailsWaiting = 0
     /// Bumped when a new set of photos opens, so the old set's thumbnails stop being made.
     @ObservationIgnored let thumbnailGeneration = Generation()
     /// Photos whose thumbnail views drew, most recent last (see `thumbnail(_:)`).
@@ -730,10 +728,7 @@ final class LibraryModel {
         // RAW files decode whole for their thumbnail (hundreds of MB each): fewer at a time, after the rest
         let isRAW = { (u: URL) in PhotoScanner.rawExtensions.contains(u.pathExtension.lowercased()) }
         let groups = [(list.filter { !isRAW($0.file) }, BackgroundBatch.defaultConcurrency), (list.filter { isRAW($0.file) }, 3)]
-        let raws = groups[1].0.count
-        rawThumbnailsWaiting += raws
         Task.detached(priority: .utility) {
-            defer { if raws > 0 { Task { @MainActor in self.rawThumbnailsWaiting -= raws } } }
             for (list, concurrency) in groups where !list.isEmpty {
             await BackgroundBatch.run(list, concurrency: concurrency, cancelled: { generation.current != token }, work: { entry -> (URL, CGImage)? in
                 if entry.standsIn, let e = Sidecar.peekOrXMP(for: entry.master), !e.isDefault, let p = SourceImage.embeddedThumbnail(entry.file, maxPixel: 320) {
