@@ -405,7 +405,7 @@ extension SkyMatte.Fields {
             var found: [Int] = []
             for k in 0..<nc where !take[k] && c.size[k] >= 3 && !p[k].rim.isEmpty {
                 guard p[k].first <= low else { continue }
-                let big = c.size[k] > n / 6000, mine = p[k].taken * 3 > c.size[k]
+                let big = c.size[k] > n / 6000, mine = p[k].taken * 3 > c.size[k] && !exact(k)      // (what Select Subject took)
                 let o = across(k, sky)
                 // (a wire is a long edge too: the same sky a hair's breadth over it, and plenty of it)
                 if p[k].roofed, !(o.clear > Int(edge * 0.04) && o.clear * 10 > o.same * 6) { continue }
