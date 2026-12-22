@@ -204,6 +204,19 @@ extension SkyMatte.Fields {
                 guard more else { break }
             }
         }
+        // A window with the sky in it: nothing in the first guess, and a straight edge right over it and down both sides.
+        if !room {
+            let near = 3 * space + 6
+            for k in parts.size.indices where keep[k] && k != m && parts.size[k] > n / 12000 && guessed[k] * 10 < parts.size[k] {
+                var x0 = w, x1 = 0, y0 = h, y1 = 0
+                for i in 0..<n where parts.label[i] == Int32(k) { x0 = min(x0, i % w); x1 = max(x1, i % w); y0 = min(y0, i / w); y1 = max(y1, i / w) }
+                func edged(_ along: ClosedRange<Int>, _ at: (Int, Int) -> (x: Int, y: Int)) -> Bool {
+                    let hits = along.count { a in (0...near).contains { let q = at(a, $0); return q.x >= 0 && q.y >= 0 && q.x < w && q.y < h && cut(q.y * w + q.x) } }
+                    return hits * 5 >= along.count * 4
+                }
+                if edged(x0...x1, { ($0, y0 - $1) }), edged(y0...y1, { (x0 - $1, $0) }), edged(y0...y1, { (x1 + $1, $0) }) { keep[k] = false }
+            }
+        }
         var reached = (0..<n).map { parts.label[$0] >= 0 && keep[Int(parts.label[$0])] }
         // back out to its edges
         var queue: [Int32] = [], next: [Int32] = []

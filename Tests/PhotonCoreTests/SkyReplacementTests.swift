@@ -306,6 +306,23 @@ struct SkyReplacementTests {
         #expect(found.sky[200 * 900 + 200] > 250 && found.sky[200 * 900 + 700] < 5)
     }
 
+    /// A window with the blue sky in it, in a wall that goes up out of the picture: no sky over it to give it away.
+    @Test func aWindowWithTheSkyInItIsNotSky() throws {
+        let img = TestImages.cgImage(1200, 800) { x, y in
+            if y > 620 { return (70, 105, 50) }
+            if x < 640 { return (UInt8(70 + y / 8), UInt8(130 + y / 10), 225) }
+            if (640..<655).contains(x) { return (200, 198, 192) }                                                // the corner board
+            if (860..<1000).contains(x), (90..<230).contains(y) {                                                // the window
+                if x < 868 || x >= 992 || y < 98 || y >= 222 { return (60, 60, 62) }
+                return (UInt8(78 + y / 8), UInt8(134 + y / 10), 218)
+            }
+            return y % 24 < 2 ? (222, 220, 212) : (240, 238, 230)                                                // siding
+        }
+        let m = try #require(SkyMatte.find(in: CIImage(cgImage: img)))
+        #expect(m.sky[200 * 1200 + 300] > 250)
+        #expect(m.sky[160 * 1200 + 930] < 5, "the window")
+    }
+
     /// A picture without any sky in it has none.
     @Test func aLawnFromAboveHasNoSky() {
         var seed: UInt64 = 5
