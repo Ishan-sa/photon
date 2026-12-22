@@ -59,6 +59,7 @@ struct PSCommands: Commands {
             .disabled(doc == nil)
             Menu("Automate") {                                                          // actions agent
                 Button("Batch…") { ActionsBatchDialog.present(action: nil) }
+                Button("Contact Sheet II…") { ContactSheetDialog.present() }
             }
         }
         CommandGroup(replacing: .printItem) {
