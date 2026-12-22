@@ -5,6 +5,8 @@ import PhotonCore
 /// A change to the Keyword List and to the photos that had those keywords, for ⌘Z.
 struct KeywordStep {
     var name: String
+    /// A keyword's old and new name.
+    var renamed: (old: String, new: String)?
     var before: KeywordList, after: KeywordList
     /// The photos open when it was made, and the rest of the library's.
     var open: [(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)] = []
@@ -95,8 +97,8 @@ final class LibraryKeywords {
         }
         guard change(model, { try $0.edit(name, to: tag) }) != nil else { return false }
         if selected?.lowercased() == name.lowercased() { selected = new }
-        let step = KeywordStep(name: new == name ? "Edit Keyword" : "Rename Keyword", before: before, after: list)
-        if new == name { finish(step, model) } else { onEveryPhoto(KeywordPhotos.renaming(name, to: new), step, model) }
+        let step = KeywordStep(name: new == name ? "Edit Keyword" : "Rename Keyword", renamed: new == name ? nil : (name, new), before: before, after: list)
+        if new == name { finish(step, model) } else { model.collections.renamed(keyword: name, to: new, model: model); onEveryPhoto(KeywordPhotos.renaming(name, to: new), step, model) }
         return true
     }
 
@@ -228,10 +230,11 @@ final class LibraryKeywords {
         }
     }
 
-    /// Takes a step back, or makes it again. A list changed since by photon-cli stays as it is.
+    /// Takes a step back, or makes it again; what's been changed in the list since stays.
     func put(_ step: KeywordStep, back: Bool, model: LibraryModel) {
         let from = back ? step.after : step.before, to = back ? step.before : step.after
-        change(model) { if $0.tags == from.tags { $0 = to } }
+        change(model) { $0 = $0.changed(from: from, to: to) }
+        if let r = step.renamed { model.collections.renamed(keyword: back ? r.new : r.old, to: back ? r.old : r.new, model: model) }
         let shown = Set(model.items.map(\.id))
         var others = step.others
         var marks: [(PhotoItem, LibraryMetadata)] = []

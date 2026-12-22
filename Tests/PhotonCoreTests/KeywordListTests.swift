@@ -37,6 +37,22 @@ import Testing
         #expect(r.ancestors(of: "a").count + r.ancestors(of: "b").count == 1)
     }
 
+    @Test func undoingAChangeKeepsWhatCameAfter() throws {
+        var a = KeywordList()
+        _ = a.take("Places > Dubai > Marina, sunset")
+        var b = a
+        try b.edit("Dubai", to: KeywordTag("UAE", parent: "Places"))
+        var now = b
+        _ = now.take("Beach, UAE > Pool")
+        let undone = now.changed(from: b, to: a)
+        #expect(undone.path(of: "Marina") == "Places|Dubai|Marina" && undone["UAE"] == nil && undone["Beach"] != nil && undone["Pool"] != nil)
+        #expect(b.changed(from: b, to: a).tags.map(\.name).sorted() == a.tags.map(\.name).sorted())
+        var c = a
+        c.delete(["Places"])
+        let back = c.changed(from: c, to: a)
+        #expect(back.path(of: "Marina") == "Places|Dubai|Marina" && back.tags.count == a.tags.count)
+    }
+
     @Test func countsTakeInWhatsInside() {
         var l = KeywordList()
         _ = l.take("Places > Dubai > Marina, Places > Pool")

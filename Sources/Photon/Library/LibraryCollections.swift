@@ -185,11 +185,25 @@ final class LibraryCollections {
                 self.keyword = (id, name, names)
                 self.active = id
                 model.openCollection(found, name: "Keyword: \(name)", id: id)
-                model.catalog.collectionFilter = { _, m in m.keywords.contains { names.contains($0.lowercased()) } }
+                self.applyKeywordFilter(model)
                 _ = model.visibleItems
                 self.evaluations += 1
             }
         }
+    }
+
+    private func applyKeywordFilter(_ model: LibraryModel) {
+        let names = keyword?.names ?? []
+        model.catalog.collectionFilter = { _, m in m.keywords.contains { names.contains($0.lowercased()) } }
+    }
+
+    /// A keyword got a new name: photos shown for it, or for one it's inside, stay.
+    func renamed(keyword old: String, to new: String, model: LibraryModel) {
+        guard shownKeyword != nil, var k = keyword, k.names.remove(old.lowercased()) != nil else { return }
+        k.names.insert(new.lowercased())
+        if k.name.lowercased() == old.lowercased() { k.name = new; model.sessionName = "Keyword: \(new)" }
+        keyword = k
+        applyKeywordFilter(model)
     }
 
     /// The photos in a smart collection stay as they are while it's shown, but one that stops

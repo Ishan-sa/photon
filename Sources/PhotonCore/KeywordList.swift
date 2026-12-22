@@ -193,6 +193,20 @@ public struct KeywordList: Codable, Equatable, Sendable {
         return gone
     }
 
+    /// This with the change from `old` to `new` made again (or, the two swapped, taken back): only
+    /// the keywords that change touched, so what's been added or changed since stays.
+    public func changed(from old: KeywordList, to new: KeywordList) -> KeywordList {
+        var out = self
+        let gone = Set(old.places.keys).subtracting(new.places.keys)
+        out.tags.removeAll { gone.contains(Self.key($0.name)) }
+        out.reindex()
+        for t in new.tags where old[t.name] != t {
+            if let i = out.index(t.name) { out.tags[i] = t } else { out.append(t) }
+        }
+        out.repair()
+        return out
+    }
+
     // MARK: Typing
 
     /// Keywords as they're typed: separated by commas, and "Places > Dubai", "Dubai < Places" or

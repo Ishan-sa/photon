@@ -423,7 +423,9 @@ final class LibraryModel {
         settingsByURL = unsaved
         saving = [:]
         history = [:]
-        libraryUndo = []; libraryRedo = []
+        // a rating is undone on the photos open then; a keyword's change is the whole library's
+        func whole(_ s: LibraryStep) -> Bool { if case .keywords = s.change { true } else { false } }
+        libraryUndo = libraryUndo.filter(whole); libraryRedo = libraryRedo.filter(whole)
         snapshotsByID = [:]
         beforeByID = [:]
         renamingSnapshot = nil
