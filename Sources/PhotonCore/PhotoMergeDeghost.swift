@@ -1,3 +1,4 @@
+import Accelerate
 import CoreImage
 import Foundation
 
@@ -90,21 +91,27 @@ enum HDRDeghost {
         let n = w * h, s = b.gain / a.gain                       // b's units → a's
         var out = [Float](repeating: 0, count: n)
         // near a burnt out pixel the rest of the 5 × 5 is only “at least” too
-        let peak = extreme(b.peak, w, h, radius: 2, max)
+        let peak = extreme(b.peak, w, h, radius: 2, greatest: true)
         for ch in 0..<3 {
             let va = a.c[ch], vb = b.c[ch], top = a.clip[ch]
-            let lo = extreme(vb, w, h, radius: 2, min), hi = extreme(vb, w, h, radius: 2, max)
+            let lo = extreme(vb, w, h, radius: 2, greatest: false), hi = extreme(vb, w, h, radius: 2, greatest: true)
             let noise = floor * (1 + s) * (ch == 1 ? 1 : 1.5)
             let usual = curve(va, vb, s, noise, top: top) { a.covered[$0] && b.covered[$0] && peak[$0] < burnt }
-            for k in 0..<n where a.covered[k] && b.covered[k] {
-                let bias = usual(log2(vb[k] * s + noise)), f = va[k] * exp2(-bias)
-                // near white a JPEG's levels say little: burnt out is “at least 0.8”, whatever it reads
-                let low = min(min(lo[k], burnt * b.clip[ch]) * s, burnt * top), high = peak[k] >= burnt ? Float.infinity : hi[k] * s
-                // a darker photo's shadows are rounding and noise, and hardly count in the blend
-                if a.gain > b.gain, max(f, low) < 0.02 * top { continue }
-                let d: Float = f > high ? log2((f + noise) / (high + noise)) : f < low ? log2((low + noise) / (f + noise)) : 0
-                if d > out[k] { out[k] = d }
-            }
+            let clipB = b.clip[ch], darker = a.gain > b.gain
+            // (pointers: this runs for every pixel, channel and pair of photos)
+            va.withUnsafeBufferPointer { va in vb.withUnsafeBufferPointer { vb in lo.withUnsafeBufferPointer { lo in hi.withUnsafeBufferPointer { hi in
+                peak.withUnsafeBufferPointer { peak in a.covered.withUnsafeBufferPointer { ca in b.covered.withUnsafeBufferPointer { cb in out.withUnsafeMutableBufferPointer { out in
+                    for k in 0..<n where ca[k] && cb[k] {
+                        let f = va[k] * exp2(-usual(log2(vb[k] * s + noise)))
+                        // near white a JPEG's levels say little: burnt out is “at least 0.8”, whatever it reads
+                        let low = min(min(lo[k], burnt * clipB) * s, burnt * top), high = peak[k] >= burnt ? Float.infinity : hi[k] * s
+                        // a darker photo's shadows are rounding and noise, and hardly count in the blend
+                        if darker, max(f, low) < 0.02 * top { continue }
+                        let d: Float = f > high ? log2((f + noise) / (high + noise)) : f < low ? log2((low + noise) / (f + noise)) : 0
+                        if d > out[k] { out[k] = d }
+                    }
+                } } } }
+            } } } }
         }
         return out
     }
@@ -131,21 +138,13 @@ enum HDRDeghost {
     }
 
     /// The least or greatest value within `radius` pixels (a square).
-    private static func extreme(_ v: [Float], _ w: Int, _ h: Int, radius r: Int, _ f: (Float, Float) -> Float) -> [Float] {
-        var t = v, out = v
-        v.withUnsafeBufferPointer { p in t.withUnsafeMutableBufferPointer { q in
-            for y in 0..<h { for x in 0..<w {
-                var m = p[y * w + x]
-                for i in max(0, x - r)...min(w - 1, x + r) { m = f(m, p[y * w + i]) }
-                q[y * w + x] = m
-            } }
-        } }
-        t.withUnsafeBufferPointer { p in out.withUnsafeMutableBufferPointer { q in
-            for y in 0..<h { for x in 0..<w {
-                var m = p[y * w + x]
-                for j in max(0, y - r)...min(h - 1, y + r) { m = f(m, p[j * w + x]) }
-                q[y * w + x] = m
-            } }
+    private static func extreme(_ v: [Float], _ w: Int, _ h: Int, radius r: Int, greatest: Bool) -> [Float] {
+        var out = v
+        v.withUnsafeBufferPointer { p in out.withUnsafeMutableBufferPointer { q in
+            var src = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: p.baseAddress!), height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+            var dst = vImage_Buffer(data: q.baseAddress!, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+            let k = vImagePixelCount(2 * r + 1), f = vImage_Flags(kvImageNoFlags)
+            _ = greatest ? vImageMax_PlanarF(&src, &dst, nil, 0, 0, k, k, f) : vImageMin_PlanarF(&src, &dst, nil, 0, 0, k, k, f)
         } }
         return out
     }

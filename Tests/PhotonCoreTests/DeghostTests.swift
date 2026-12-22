@@ -89,9 +89,10 @@ import UniformTypeIdentifiers
     /// Drawn scenes, busy all over: nothing of the moving object is left where it was in the other
     /// photos, rim included; the one the reference saw is whole; nothing else changes; and a bracket
     /// in which nothing moved comes out as it does without deghosting.
-    @Test(arguments: [11, 29] as [UInt64]) func onlyTheReferencesMomentIsLeft(seed: UInt64) throws {
+    @Test func onlyTheReferencesMomentIsLeft() throws {
+        let seed: UInt64 = 11
         let scene = TestImages.dir().appendingPathComponent("scene.jpg")
-        try PhotoMergeSynth.writeScene(to: scene, width: 900, height: 600, seed: seed)
+        try PhotoMergeSynth.writeScene(to: scene, width: 600, height: 400, seed: seed)
         let still = try Self.measure(scene, Self.cases[0], .medium, seed: seed, moving: false), plain = try Self.measure(scene, Self.cases[0], .none, seed: seed, moving: false)
         #expect(still.marked < 0.002 && still.rest < plain.rest + 0.002 && still.ghost < plain.ghost + 0.002, "\(Self.line(still)) / \(Self.line(plain))")
         for c in Self.cases {

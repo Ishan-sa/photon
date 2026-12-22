@@ -166,7 +166,7 @@ Test sets are made with `photo-merge-test-set` (there were no real brackets to t
 | Bundle adjustment | 0.67–0.76 px RMS transfer error at 1000 px |
 | Overlap difference after gains | 2.5–2.7 % of the mean (JPEG frames with ±0.15 EV auto-exposure drift) |
 
-Deghost Medium against the truth, on brackets made from seven photos (two interiors, a skyline, cars, a street) with a red, a dark, a slow
+Deghost Medium against the truth, on brackets made from seven photos (two interiors, two skylines, three with cars) with a red, a dark, a slow
 (overlapping itself) and, in five exposures, a blue ball moving through. Mean error in EV; “nothing moving” is what noise, 8-bit
 rounding and resampling leave anyway. `PHOTON_DEGHOST_BENCH=<folder of photos> swift test --filter DeghostTests/bench` measures it.
 
