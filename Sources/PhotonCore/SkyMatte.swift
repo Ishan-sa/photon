@@ -377,7 +377,7 @@ public struct SkyMatte: Sendable {
             do {
                 var yes = [Int](repeating: 0, count: nc)
                 for i in 0..<n where claimed[i] && c.label[i] >= 0 { yes[Int(c.label[i])] += 1 }
-                for k in 0..<nc where yes[k] * 3 > c.size[k] { take[k] = false; theirs[k] = rimLine[k] >= rimCount[k] * 0.4 }
+                for k in 0..<nc where yes[k] * 3 > c.size[k] { take[k] = false; theirs[k] = rimLine[k] >= rimCount[k] * 0.25 }
                 // and nothing that starts below the open sky's lowest row is sky
                 var first = [Int](repeating: h, count: nc), rows = [Int](repeating: 0, count: h), all = 0
                 for i in 0..<n {
@@ -398,7 +398,7 @@ public struct SkyMatte: Sendable {
             while head < queue.count {
                 let i = Int(queue[head]); head += 1
                 let x = i % w, a = soft.rgb(i)
-                for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && out.v[j] < 0.5 && c.label[j] < 0 {
+                for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w] where j >= 0 && j < n && out.v[j] < 0.5 && c.label[j] < 0 && !claimed[j] {
                     let d = a - soft.rgb(j)
                     if reached[i], (col.rgb(j) - B.rgb(j)).sum() < 0 { continue }          // from the open sky, only a glow in it
                     if max(abs(d.x), abs(d.y), abs(d.z)) < 0.012, SkyMatte.distance(col.rgb(j), B.rgb(j)) < 0.12 { out.v[j] = 1; queue.append(Int32(j)) }
