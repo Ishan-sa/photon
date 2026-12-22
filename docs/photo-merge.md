@@ -139,7 +139,9 @@ Stacks that hold a merge or an Enhance result are left as they are; the rest are
 ([Adobe community](https://community.adobe.com/t5/lightroom-classic-discussions/braketed-processing/m-p/12096532);
 Adobe's help page doesn't mention it). One after another in the background, with a row that shows progress
 and cancels; each result goes on top of its stack. A stack that has a merge already is skipped, and listed
-with those that failed and why; *Merge Again* makes a second one on purpose. A lock per bracket keeps the
+with those that failed and why; *Merge Again* makes a second one on purpose. A merge takes the place of its stack's photo in the selection; with Auto Sync
+on it's selected alone, and while a slider is being dragged it waits until that's let go, so no change meant for other
+photos lands on it. A lock per bracket keeps the
 app and `photon-cli` from both merging one.
 
 | 40 brackets of 5 × 24 MP (M3 Pro, 18 GB, release, other builds running) | Time | Peak memory |

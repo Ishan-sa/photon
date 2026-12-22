@@ -27,6 +27,8 @@ File ▸ Export… (⇧⌘E) follows Lightroom Classic's dialog: presets on the 
 
 All but Print leave out camera data, location and people. Check your own board's limits: they aren't the same everywhere.
 
+A preset keeps every setting of the dialog, the colour space (sRGB, Display P3, Adobe RGB, ProPhoto RGB) and the 8 or 16 bits of TIFF and PNG included. Photon's own are all sRGB, the space sites and most printers expect.
+
 ## File names
 
 Rename to a template: text with tokens in braces.
