@@ -211,6 +211,9 @@ struct ComposeZoo {
             case .gradientMap(var x): x.stops = [GradientStop(0, vivid), GradientStop(1, RGB(1, 0.9, 0.7))]; a = .gradientMap(x)
             case .develop(var x): x.light.exposure = 0.4; x.light.contrast = 25; a = .develop(x)
             case .solidColor: a = .solidColor(vivid)
+            case .colorLookup:
+                let swap = "LUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n"          // red and blue change places
+                a = .colorLookup(try ColorLookup.load(Data(swap.utf8), format: .cube, name: "Swap", into: package))
             case .retouch:
                 let file = try package.addAsset(image: Self.picture(10, 10), format: .asGiven)
                 a = .retouch(Retouch(strokes: [RetouchStroke(heal: false, stroke: Self.dab([(0.3, 0.4)], 0.2), dx: 0.3, dy: 0.1)],

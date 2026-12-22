@@ -286,7 +286,7 @@ struct ColorLookupTests {
         var d = try document(Self.ramp)
         d.layers.append(DocLayer(.adjustment(.colorLookup(try ColorLookup.load(write(Self.cubeText(9) { r, g, b in (g, b, r) }, "r.cube"), into: package))), name: "Look"))
         let (data, report) = try PSDExport.data(d, renderer: renderer)
-        #expect(report.notes.contains { $0.contains("“Look”") && $0.contains("rasterized") })
+        #expect(report.notes.contains { $0.contains("“Look”") && $0.contains("rasterized") } && report.rasterized == ["Look"])
         #expect(!data.contains("clrL"))
         let target = DocumentPackage(directory: folder.appendingPathComponent("Back.photon", isDirectory: true))
         try target.ensureFolders()
