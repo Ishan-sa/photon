@@ -405,7 +405,58 @@ public enum MaskShape: Codable, Equatable, Hashable, Sendable {
 public struct MaskItem: Codable, Equatable, Hashable, Sendable {
     public var op: MaskOp
     public var shape: MaskShape
-    public init(_ op: MaskOp, _ shape: MaskShape) { self.op = op; self.shape = shape }
+    /// Everything but the shape (Lightroom's Invert on one part of a mask). Subtracting what a shape
+    /// isn't leaves what's in both: that's Intersect.
+    ///
+    /// Inverted brush strokes that follow each other are one brush: the inverse of all of them together.
+    /// (One by one, a second stroke would only leave where the two cross.)
+    public var inverted = false
+    /// In a brush of inverted strokes: this one takes away from the brush (⌥, the eraser).
+    public var erases = false
+
+    public init(_ op: MaskOp, _ shape: MaskShape, inverted: Bool = false, erases: Bool = false) {
+        self.op = op; self.shape = shape; self.inverted = inverted; self.erases = erases
+    }
+
+    private enum CodingKeys: String, CodingKey { case op, shape, inverted, erases }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        op = try c.decode(MaskOp.self, forKey: .op)
+        shape = try c.decode(MaskShape.self, forKey: .shape)
+        inverted = try c.decodeIfPresent(Bool.self, forKey: .inverted) ?? false
+        erases = try c.decodeIfPresent(Bool.self, forKey: .erases) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(op, forKey: .op)
+        try c.encode(shape, forKey: .shape)
+        if inverted { try c.encode(true, forKey: .inverted) }
+        if erases { try c.encode(true, forKey: .erases) }
+    }
+
+    /// The same part of the mask, drawn differently (moved, turned…).
+    public func with(_ shape: MaskShape) -> MaskItem { var i = self; i.shape = shape; return i }
+
+    /// What it does to the inverse of the mask.
+    public var flipped: MaskItem { var i = self; i.op = op == .add ? .subtract : .add; return i }
+
+    /// Keeps only what's in the shape too.
+    public var intersects: Bool { op == .subtract && inverted }
+
+    /// How it joins the parts before it.
+    public var join: SelectionOp {
+        get { op == .add ? .add : inverted ? .intersect : .subtract }
+        set { op = newValue == .subtract || newValue == .intersect ? .subtract : .add; inverted = newValue == .intersect; erases = false }
+    }
+
+    var isStroke: Bool { if case .stroke = shape { return true }; return false }
+
+    /// Whether this and the item before it are strokes of one inverted brush.
+    func continuesBrush(of before: MaskItem) -> Bool {
+        inverted && before.inverted && op == before.op && isStroke && before.isStroke
+    }
 }
 
 public struct Mask: Codable, Equatable, Hashable, Sendable {
@@ -417,6 +468,11 @@ public struct Mask: Codable, Equatable, Hashable, Sendable {
     public var density: Double = 1
     public init() {}
     public init(base: Double, items: [MaskItem] = []) { self.base = base; self.items = items }
+    /// Parts in order: from nothing when one adds (Photoshop's Reveal Selection), from everything when
+    /// they only take away, or when the first is what the mask is kept within.
+    public init(_ items: [MaskItem]) {
+        self.init(base: items.first?.intersects != true && items.contains { $0.op == .add } ? 0 : 1, items: items)
+    }
     /// A mask that changes nothing.
     public var isTrivial: Bool { items.isEmpty && !invert && base >= 1 }
 
@@ -427,7 +483,7 @@ public struct Mask: Codable, Equatable, Hashable, Sendable {
         var m = self
         m.invert = false
         m.base = 1 - base
-        m.items = items.map { MaskItem($0.op == .add ? .subtract : .add, $0.shape) }
+        m.items = items.map(\.flipped)
         return m
     }
 
@@ -436,6 +492,31 @@ public struct Mask: Codable, Equatable, Hashable, Sendable {
     public mutating func paint(_ op: MaskOp, _ shape: MaskShape) {
         if invert { self = withoutInvert }
         items.append(MaskItem(op, shape))
+    }
+
+    /// Lightroom's Add, Subtract and Intersect Mask With (or a new mask of the shape alone), on the mask
+    /// as it shows.
+    public mutating func combine(_ join: SelectionOp, _ shape: MaskShape) {
+        switch join {
+        case .replace: self = Mask(base: 0, items: [MaskItem(.add, shape)])
+        case .add: paint(.add, shape)
+        case .subtract: paint(.subtract, shape)
+        case .intersect:
+            if invert { self = withoutInvert }
+            items.append(MaskItem(.subtract, shape, inverted: true))
+        }
+    }
+
+    /// A stroke of the brush the mask is being intersected with. The strokes of one brush belong
+    /// together; `erase` takes away from what the brush has painted so far.
+    public mutating func intersectBrush(_ stroke: BrushStroke, erase: Bool) {
+        if invert { self = withoutInvert }
+        guard let last = items.last, last.intersects, last.isStroke else {
+            // nothing painted yet: there's only the mask itself to erase from
+            if erase { paint(.subtract, .stroke(stroke)) } else { combine(.intersect, .stroke(stroke)) }
+            return
+        }
+        items.append(MaskItem(.subtract, .stroke(stroke), inverted: true, erases: erase))
     }
 
     /// A range (luminance, colour) or a found area added to the mask as it shows. A mask that hides
@@ -544,7 +625,7 @@ extension Layer {
     /// The layer as it should be after the photo turns 90°.
     func turned(_ q: QuarterTurn) -> Layer {
         var l = self
-        if var m = mask { m.items = m.items.map { MaskItem($0.op, $0.shape.turned(q)) }; l.mask = m }
+        if var m = mask { m.items = m.items.map { $0.with($0.shape.turned(q)) }; l.mask = m }
         if case .retouch(var r) = adjustment {
             r.strokes = r.strokes.map { s in
                 var t = s; t.stroke = s.stroke.turned(q)

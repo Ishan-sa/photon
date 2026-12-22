@@ -66,6 +66,7 @@ struct LayersPanel: View {
                 Button("Select Subject") { model.selectSubject(nil, layer: layer.id) }
                 Button("Add Subject") { model.selectSubject(.add, layer: layer.id) }
                 Button("Subtract Subject") { model.selectSubject(.subtract, layer: layer.id) }
+                Menu("Intersect Mask With") { IntersectMaskItems(model: model, layerID: layer.id) }.disabled(layer.mask == nil)
                 Divider()
                 Button("Add Luminance Range") {
                     model.setMask(layer.id) { m in

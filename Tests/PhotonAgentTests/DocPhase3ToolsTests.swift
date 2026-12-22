@@ -149,6 +149,9 @@ import Testing
         _ = try await cli(["doc", "paint", url.path, "P", "fill", "selection:rect:0,0,200,100", "--color", "#00ff00"])
         guard case .paint(let p) = try layer(url, "P").content else { Issue.record("not paint"); return }
         #expect(p.strokes.count == 1 && p.fills.count == 1)
+        _ = try await cli(["doc", "add-layer", url.path, "--paint", "--name", "Q"])
+        _ = try await cli(["doc", "paint", url.path, "Q", "fill", "linear:0,0,1,0", "&rect:0,0,200,100", "--color", "#00ff00"])
+        if case .paint(let q) = try layer(url, "Q").content { #expect(q.fills.first?.area.items.map(\.join) == [.add, .intersect]) } else { Issue.record("not paint") }
         let s = p.strokes[0].stroke
         // canvas px → the layer's own normalised space (here the canvas)
         #expect(abs(s.points[0].x - 0.1) < 1e-9 && abs(s.points[0].y - 0.5) < 1e-9 && abs(s.size - 0.05) < 1e-9 && s.hardness == 0.5)

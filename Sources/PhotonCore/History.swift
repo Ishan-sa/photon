@@ -289,11 +289,12 @@ public enum HistoryLabel {
         guard let b else { return "Delete Mask: \(layer)" }
         let before = a?.items ?? []
         if b.items.count > before.count, let last = b.items.last, Array(b.items.prefix(before.count)) == before || before.isEmpty {
-            return "Mask: \(shapeName(last.shape))"
+            return "\(last.intersects ? "Intersect Mask" : "Mask"): \(shapeName(last.shape))"
         }
         if b.items.count < before.count { return b.items.isEmpty ? "Clear Mask: \(layer)" : "Delete Mask Item" }
         if b.items.count == before.count, let i = before.indices.first(where: { before[$0] != b.items[$0] }) {
-            return before[i].op != b.items[i].op ? "Mask: \(shapeName(b.items[i].shape)) \(b.items[i].op == .add ? "Add" : "Subtract")"
+            return before[i].join != b.items[i].join ? "Mask: \(shapeName(b.items[i].shape)) \(b.items[i].join.rawValue.capitalized)"
+                : before[i].inverted != b.items[i].inverted ? "Invert Mask: \(shapeName(b.items[i].shape))"
                 : "Mask: \(shapeName(b.items[i].shape))"
         }
         if (a?.invert ?? false) != b.invert { return "Invert Mask: \(layer)" }

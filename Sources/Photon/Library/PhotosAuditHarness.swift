@@ -493,5 +493,35 @@ enum PhotosAuditHarness {
         check(shown(0.2) == 100 && shown(0.8) == 0, "and painting shows: \(shown(0.2)), \(shown(0.8))")
         m.undoLast()
         check(shown(0.2) == 0 && shown(0.8) == 0, "⌘Z takes the last stroke back: \(shown(0.2)), \(shown(0.8))")
+
+        // Intersect Mask With
+        func has(_ menu: [LRMenuItem]) -> Bool { menu.contains { $0.title == "Intersect Mask With" } }
+        if let l = m.selectedLayer {
+            check(has(LRContextMenu.maskPin(m, l)) && has(LRContextMenu.layer(m, l, rename: {})), "a mask's right-click menus have Intersect Mask With")
+        }
+        m.setMask(id) { $0 = Mask(base: 1) }
+        func pick(_ title: String) { MaskIntersections.groups(m, id).joined().first { $0.title == title }?.run() }
+        pick("Brush")
+        check(m.tool == .brush && m.isIntersecting, "Intersect Mask With ▸ Brush takes the brush")
+        m.beginMaskItem(dab(0.2)); m.endChange()
+        m.beginMaskItem(dab(0.8)); m.endChange()
+        check(shown(0.2) == 100 && shown(0.8) == 100 && shown(0.5) == 0, "its strokes together are what stays: \(shown(0.2)), \(shown(0.8)), \(shown(0.5))")
+        m.tool = .eraser
+        check(m.isIntersecting, "its eraser is still the intersection's")
+        m.beginMaskItem(dab(0.8)); m.endChange()
+        check(shown(0.2) == 100 && shown(0.8) == 0, "and takes away from it: \(shown(0.2)), \(shown(0.8))")
+        m.tool = .brush; m.tool = .hand; m.tool = .brush
+        check(!m.isIntersecting, "picking the brush again paints as usual")
+        m.paintReveals = true
+        m.beginMaskItem(dab(0.8)); m.endChange()
+        check(shown(0.8) == 100, "so it shows more: \(shown(0.8))")
+        pick("Linear Gradient")
+        m.beginMaskItem(.linear(x1: 0.4, y1: 0.5, x2: 0.41, y2: 0.5)); m.updateLastMaskItem(.linear(x1: 0.5, y1: 0.5, x2: 0.6, y2: 0.5)); m.endChange()
+        check(shown(0.2) == 100 && shown(0.8) == 0 && !m.isIntersecting, "a gradient keeps its side, once: \(shown(0.2)), \(shown(0.8))")
+        m.setMask(id) { $0.invert.toggle() }
+        check(shown(0.2) == 0 && shown(0.8) == 100, "Invert turns an intersection over: \(shown(0.2)), \(shown(0.8))")
+        m.undoLast(); m.undoLast()
+        check(shown(0.8) == 100, "⌘Z takes the intersection back: \(shown(0.8))")
+        m.tool = .hand
     }
 }

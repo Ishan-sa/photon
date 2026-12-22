@@ -96,10 +96,10 @@ extension LibraryModel {
     /// Select Subject: replaces the mask with the subject (or adds/subtracts it). The subject
     /// comes from the engine chosen in Settings (Cloud or Device), worked out first when it isn't
     /// Apple Vision.
-    func selectSubject(_ op: MaskOp?, layer id: UUID) {
+    func selectSubject(_ op: SelectionOp?, layer id: UUID) {
         withSubject("Select Subject") { [weak self] in
             self?.setMask(id) { m in
-                if let op { m.paint(op, .subject) } else { m = Mask(base: 0, items: [MaskItem(.add, .subject)]) }
+                m.combine(op ?? .replace, .subject)
             }
         }
     }
@@ -119,15 +119,42 @@ extension LibraryModel {
         return layer.id
     }
 
+    /// Intersect Mask With: the tool's next drag (with the Brush: its strokes, until another tool) keeps the
+    /// mask within what it draws.
+    func intersectMask(_ id: UUID, with t: Tool) {
+        goToDevelop()
+        selectedLayerID = id
+        tool = t
+        intersecting = MaskIntersect(layer: id, tool: t)
+    }
+
+    /// Whether the tool draws what the selected mask is kept within.
+    var isIntersecting: Bool {
+        guard let i = intersecting, i.layer == selectedLayerID else { return false }
+        return i.tool == tool || i.tool == .brush && tool == .eraser
+    }
+
+    /// Picking a mask tool ends an Intersect, except between the brush and its eraser. The hand and the
+    /// zoom don't.
+    func toolChanged(from old: Tool) {
+        guard let i = intersecting, tool.paintsMask || tool == .eyedropper else { return }
+        if i.tool == .brush, tool == .eraser || tool == .brush && old == .eraser { return }
+        intersecting = nil
+    }
+
     /// Starts a mask item from a tool gesture (inside beginChange/endChange).
     /// `erase` (⌥ held, Lightroom's erase) paints the other way.
     func beginMaskItem(_ shape: MaskShape, erase: Bool = false) {
         beginChange()
         let id = paintTarget()
         let op: MaskOp = effectivePaintReveals != erase ? .add : .subtract
+        let intersects = isIntersecting, rubs = erase || tool == .eraser
+        if intersects, intersecting?.tool != .brush { intersecting = nil }           // one gradient, then as before
         updateLayerLive(id) { l in
             var m = l.mask ?? Mask()
-            m.paint(op, shape)              // white reveals and black hides, after an Invert too
+            if intersects, case .stroke(let s) = shape { m.intersectBrush(s, erase: rubs) }
+            else if intersects { m.combine(.intersect, shape) }
+            else { m.paint(op, shape) }              // white reveals and black hides, after an Invert too
             l.mask = m
         }
     }
@@ -145,6 +172,12 @@ extension LibraryModel {
     var lastMaskShape: MaskShape? { selectedLayer?.mask?.items.last?.shape }
 }
 
+/// A mask being intersected with what a tool draws.
+struct MaskIntersect: Equatable {
+    var layer: UUID
+    var tool: Tool
+}
+
 extension LibraryModel {
     /// Eyedropper click at a normalised point: picks a colour range for the selected layer's
     /// mask, or (on Develop) sets white balance so that spot becomes neutral.
@@ -153,8 +186,10 @@ extension LibraryModel {
         let e = edit
         if let layer = selectedLayer {
             let c = AutoWhiteBalance.sampleColor(src, e, at: p)
+            let intersects = isIntersecting
+            intersecting = nil
             setMask(layer.id) { m in
-                m.addRange(.colorRange(color: c, range: 0.3))
+                if intersects { m.combine(.intersect, .colorRange(color: c, range: 0.3)) } else { m.addRange(.colorRange(color: c, range: 0.3)) }
             }
         } else {
             let wb = AutoWhiteBalance.estimate(src, e, at: p)

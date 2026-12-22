@@ -66,7 +66,7 @@ struct ToolStripPanel: View {
             Button("Select Subject") { newMask { model.selectSubject(nil, layer: $0) } }
             Button("Select Sky") { newMask { model.selectSky(nil, layer: $0) } }
             Button("Select Background") { newMask { model.selectBackground(nil, layer: $0) } }
-            Button("Select People…") { newMask { model.peopleSheetLayer = $0 } }
+            Button("Select People…") { newMask { model.peopleSheetJoin = .replace; model.peopleSheetLayer = $0 } }
             Button("Select Object…") { newMask { model.beginSelectObject(nil, layer: $0) } }
         } label: {
             cell("circle.dashed.rectangle", active: active)

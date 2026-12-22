@@ -244,7 +244,7 @@ public enum DocumentPixelMove {
                 * Hc * Matrix3.scale(Double(canvas.width), Double(canvas.height))
             var o = sel
             o.items = sel.items.map { item in
-                if case .path(let v) = item.shape { return MaskItem(item.op, .path(v.applying(n))) }
+                if case .path(let v) = item.shape { return item.with(.path(v.applying(n))) }
                 return item
             }
             return o

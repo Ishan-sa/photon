@@ -206,7 +206,7 @@ struct OptionsBar: View {
     private var bar: some View {
         HStack(spacing: 14) {
             Image(systemName: model.tool.symbol).foregroundStyle(.secondary)
-            Text(model.tool.label).font(.callout.weight(.medium))
+            Text(model.isIntersecting ? "\(model.tool.label): Intersect" : model.tool.label).font(.callout.weight(.medium))
             Divider().frame(height: 16)
             switch model.tool {
             case .brush, .eraser:
@@ -282,6 +282,7 @@ struct OptionsBar: View {
     private var paintNote: some View {
         Text(model.selectedLayer == nil
              ? "Paints a new Light & Color layer."
+             : model.isIntersecting ? "Intersecting \(model.selectedLayer!.name): only what you \(model.tool == .brush || model.tool == .eraser ? "paint" : "drag") stays"
              : (model.effectivePaintReveals ? "Revealing \(model.selectedLayer!.name)" : "Hiding \(model.selectedLayer!.name)"))
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
     }

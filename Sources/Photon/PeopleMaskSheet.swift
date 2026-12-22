@@ -21,7 +21,7 @@ struct PeopleMaskSheet: View {
     @State private var chosen: Set<Int> = []
     @State private var entire = true
     @State private var parts: Set<PersonPart> = [.face, .skin]
-    @State private var op = 0                       // 0 replace, 1 add, 2 subtract
+    @State private var join = SelectionOp.replace
 
     private static let partOrder: [PersonPart] = [.face, .skin, .hair, .eyebrows, .eyes, .lips, .teeth, .clothes]
 
@@ -53,8 +53,8 @@ struct PeopleMaskSheet: View {
                 Divider()
                 partsPicker
                 if hasMask {
-                    Picker("Mask", selection: $op) {
-                        Text("Replace").tag(0); Text("Add").tag(1); Text("Subtract").tag(2)
+                    Picker("Mask", selection: $join) {
+                        ForEach(SelectionOp.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                     }
                     .pickerStyle(.segmented)
                 }
@@ -63,6 +63,7 @@ struct PeopleMaskSheet: View {
         }
         .padding(22)
         .frame(width: 460)
+        .onAppear { join = model.peopleSheetJoin }
         .task { await find() }
     }
 
@@ -148,7 +149,7 @@ struct PeopleMaskSheet: View {
     private func create() {
         let sel = PeopleSelection(people: everyone ? nil : chosen.sorted(),
                                   parts: entire ? [.body] : Self.partOrder.filter(parts.contains))
-        model.selectPeople(sel, [nil, MaskOp.add, MaskOp.subtract][hasMask ? op : 0], layer: layerID)
+        model.selectPeople(sel, hasMask ? join : .replace, layer: layerID)
         dismiss()
     }
 

@@ -122,6 +122,11 @@ import Testing
         r = try await cli(["doc", "mask", url.path, "Layer 1", "selection:ellipse:100,75,200,150", "-selection:path:Hole", "feather=2"])
         m = try #require(try layer(url, "Layer 1").mask)
         #expect(m.mask.items.map(\.op) == [.add, .subtract] && m.feather == 2)
+        // & keeps what's in both; a selection of several shapes is one item
+        r = try await cli(["doc", "mask", url.path, "Layer 1", "selection:rect:100,75,100,150", "&selection:rect:150,75,150,150", "&linear:0,0.5,1,0.5"])
+        m = try #require(try layer(url, "Layer 1").mask)
+        #expect(m.mask.items.map(\.join) == [.add, .intersect, .intersect] && m.mask.base == 0)
+        #expect(r["layer"]?["mask"]?["spec"] == "path:4 points &path:4 points &linear:0,0.5,1,0.5")
 
         await #expect(throws: AgentError.self) { try await cli(["doc", "mask", url.path, "Layer 1", "link", "unlink"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "mask", url.path, "Layer 1", "density=lots"]) }

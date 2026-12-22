@@ -572,6 +572,8 @@ enum Debug {
             }
             // --select-layer <index> (0 = bottom) / --develop selects Develop again
             if let i = value("--select-layer").flatMap(Int.init), i < model.edit.layers.count { model.selectedLayerID = model.edit.layers[i].id }
+            // --intersect brush|gradient|radial : Intersect Mask With, on the selected layer
+            if let t = value("--intersect").flatMap(Tool.init(rawValue:)), let l = model.selectedLayer { model.intersectMask(l.id, with: t) }
             try? await Task.sleep(for: .milliseconds(500))
             if let d = value("--view-rotate").flatMap(Double.init) { model.setViewRotation(d * .pi / 180) }
             // --zoom <percent>[@x,y] : zoom anchored at a preview point

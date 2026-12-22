@@ -212,7 +212,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Undo Last Stroke · Clear | `remove_layer` | A Retouch layer's strokes go with it |
 | Delete Layer · Delete… | `remove_layer` `delete_preset` `delete_snapshot` | |
 | Duplicate Layer · Duplicate · Duplicate and Invert · Move Layer Up · Move Layer Down | `arrange_layer` | |
-| Rename… · Hide · Show · Invert · Invert Mask · Delete Mask · Reveal All · Hide All · Brush · Linear Gradient · Radial Gradient · Range Mask · Add Luminance Range · Pick Color Range… · Select Subject · Add Subject · Subtract Subject · Select Sky · Select Background · Select People… · Select Object… · Subject · Sky · Background · People… · Object… · Create Mask · Warming (81) · Warming (85) · Cooling (80) · Cooling (82) · Sepia | `add_layer` `update_layer` | A mask's specs; `detect_people` numbers the people |
+| Rename… · Hide · Show · Invert · Invert Mask · Delete Mask · Reveal All · Hide All · Brush · Linear Gradient · Radial Gradient · Range Mask · Add Luminance Range · Pick Color Range… · Select Subject · Add Subject · Subtract Subject · Select Sky · Select Background · Select People… · Select Object… · Subject · Sky · Background · People… · Object… · Create Mask · Warming (81) · Warming (85) · Cooling (80) · Cooling (82) · Sepia | `add_layer` `update_layer` | A mask's specs (`-` subtracts, `&` is Intersect Mask With, `!` inverts one); `detect_people` numbers the people |
 | Copy After's Settings to Before · Copy Before's Settings to After · Swap Before and After Settings | `photon_before` | |
 | New Snapshot | `create_snapshot` | `apply_snapshot` puts it back |
 | Update with Current Settings | `update_snapshot` `update_preset` | |

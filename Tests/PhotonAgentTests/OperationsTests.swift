@@ -198,6 +198,11 @@ import Testing
         #expect(throws: AgentError.self) { try MaskSpec.parse(["linear:1,2"]) }
         #expect(throws: AgentError.self) { try MaskSpec.parse(["blob"]) }
         #expect(MaskSpec.describe(m) == "subject -luminance:0.8,1,0.1 radial:0.5,0.5,0.2,0.3,0.5 (inverted)")
+        // & keeps what's in both, ! is everything but the shape
+        let both = try MaskSpec.parse(["subject", "&linear:0,0,0,0.5", "!sky", "-!sky", "&!sky"])
+        #expect(both.base == 0 && both.items.map(\.join) == [.add, .intersect, .add, .intersect, .subtract])
+        #expect(MaskSpec.describe(both) == "subject &linear:0,0,0,0.5 !sky &sky -sky")
+        #expect(try MaskSpec.parse(["&sky"]).base == 1 && MaskSpec.parse(["&sky", "subject"]).base == 1)
     }
 }
 

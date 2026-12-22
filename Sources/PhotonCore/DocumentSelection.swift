@@ -8,7 +8,8 @@ import Foundation
 // Quick Selection / Color Range and the Select menu.
 //
 // Mask algebra (the `maskCombine` kernel): add = m + a(1 − m), subtract = m(1 − a). With it the
-// complement of a mask is exactly the same items with the base and every op flipped.
+// complement of a mask is exactly the same items with the base and every op flipped. An inverted item
+// is 1 − a: subtracting it is m·a, an intersection.
 
 /// How a new selection combines with the current one (⇧ add, ⌥ subtract, ⇧⌥ intersect).
 public enum SelectionOp: String, CaseIterable, Codable, Sendable {
@@ -129,12 +130,12 @@ public enum DocumentSelection {
 
     /// Only filled outlines: the marching ants can be drawn straight from the paths.
     public static func isPathOnly(_ m: Mask) -> Bool {
-        m.items.allSatisfy { if case .path = $0.shape { return true }; return false }
+        m.items.allSatisfy { if case .path = $0.shape { return !$0.inverted }; return false }
     }
 
     /// Base 0, no invert, every item adds: a plain union of shapes that can join another mask item by item.
     public static func isUnion(_ m: Mask) -> Bool {
-        m.base <= 0 && !m.invert && m.density >= 1 && m.items.allSatisfy { $0.op == .add }
+        m.base <= 0 && !m.invert && m.density >= 1 && m.items.allSatisfy { $0.op == .add && !$0.inverted }
     }
 
     /// The everything-selected mask.
@@ -152,7 +153,7 @@ public enum DocumentSelection {
         if m.invert { var o = m; o.invert = false; return o }
         var o = m
         o.base = 1 - m.base
-        o.items = m.items.map { MaskItem($0.op == .add ? .subtract : .add, $0.shape) }
+        o.items = m.items.map(\.flipped)
         return o
     }
 
@@ -197,14 +198,14 @@ public enum DocumentSelection {
         var o = m
         o.items = m.items.map { item in
             switch item.shape {
-            case .path(let v): return MaskItem(item.op, .path(v.applying(CGAffineTransform(translationX: tx, y: ty))))
+            case .path(let v): return item.with(.path(v.applying(CGAffineTransform(translationX: tx, y: ty))))
             case .stroke(var s):
                 s.points = s.points.map { CurvePoint($0.x + tx, $0.y + ty) }
-                return MaskItem(item.op, .stroke(s))
+                return item.with(.stroke(s))
             case .linear(let x1, let y1, let x2, let y2):
-                return MaskItem(item.op, .linear(x1: x1 + tx, y1: y1 + ty, x2: x2 + tx, y2: y2 + ty))
+                return item.with(.linear(x1: x1 + tx, y1: y1 + ty, x2: x2 + tx, y2: y2 + ty))
             case .radial(let cx, let cy, let rx, let ry, let f):
-                return MaskItem(item.op, .radial(cx: cx + tx, cy: cy + ty, rx: rx, ry: ry, feather: f))
+                return item.with(.radial(cx: cx + tx, cy: cy + ty, rx: rx, ry: ry, feather: f))
             default: return item
             }
         }
@@ -222,7 +223,7 @@ public enum DocumentSelection {
             var o = m
             o.items = m.items.map { item in
                 guard case .path(let v) = item.shape else { return item }
-                return MaskItem(item.op, space.shape(canvasPath: v.applying(CGAffineTransform(scaleX: canvas.width, y: canvas.height))))
+                return item.with(space.shape(canvasPath: v.applying(CGAffineTransform(scaleX: canvas.width, y: canvas.height))))
             }
             return o
         }
@@ -237,17 +238,17 @@ public enum DocumentSelection {
         var o = m
         o.items = m.items.map { item in
             switch item.shape {
-            case .path(let v): return MaskItem(item.op, .path(v.applying(t)))
+            case .path(let v): return item.with(.path(v.applying(t)))
             case .stroke(var s):
                 s.points = s.points.map { let p = pt($0.x, $0.y); return CurvePoint(p.x, p.y) }
                 s.size *= lx
-                return MaskItem(item.op, .stroke(s))
+                return item.with(.stroke(s))
             case .linear(let x1, let y1, let x2, let y2):
                 let a = pt(x1, y1), b = pt(x2, y2)
-                return MaskItem(item.op, .linear(x1: a.x, y1: a.y, x2: b.x, y2: b.y))
+                return item.with(.linear(x1: a.x, y1: a.y, x2: b.x, y2: b.y))
             case .radial(let cx, let cy, let rx, let ry, let f):
                 let c = pt(cx, cy)
-                return MaskItem(item.op, .radial(cx: c.x, cy: c.y, rx: rx * lx, ry: ry * ly, feather: f))
+                return item.with(.radial(cx: c.x, cy: c.y, rx: rx * lx, ry: ry * ly, feather: f))
             default: return item
             }
         }

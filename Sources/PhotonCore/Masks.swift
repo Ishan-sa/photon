@@ -28,31 +28,41 @@ public enum MaskRenderer {
         var m = mask.base <= 0 || mask.base >= 1 ? CIImage(color: CIColor(red: mask.base, green: mask.base, blue: mask.base)).cropped(to: ext)
             : DocKernels.constant(mask.base, mask.base, mask.base, extent: ext)
         var batch: [MaskItem] = []
+        /// `a` joins the mask the way `item` says.
+        func join(_ a: CIImage, _ item: MaskItem) {
+            m = combine(m, item.inverted ? inverse(a) : a, subtract: item.op == .subtract)
+        }
         func flush() {
-            guard let op = batch.first?.op else { return }
-            m = combine(m, vector(batch, extent: ext), subtract: op == .subtract)
+            guard let first = batch.first else { return }
+            if first.inverted { brush(batch, extent: ext).map { join($0, first) } } else { join(vector(batch, extent: ext), first) }
             batch = []
+        }
+        /// Whether a drawn item can go with those before it: they add, or they subtract; inverted
+        /// strokes are one brush, and other inverted shapes stand alone.
+        func continues(_ item: MaskItem) -> Bool {
+            guard let last = batch.last else { return true }
+            return item.inverted ? item.continuesBrush(of: last) : last.op == item.op && !last.inverted
         }
         for item in mask.items {
             switch item.shape {
             case .stroke, .linear, .radial, .path:
-                if let op = batch.first?.op, op != item.op { flush() }
+                if !continues(item) { flush() }
                 batch.append(item)
             case .subject:
                 flush()
-                if let s = subject?() { m = combine(m, s, subtract: item.op == .subtract) }
+                if let s = subject?() { join(s, item) }
             case .luminance(let lo, let hi, let feather):
                 flush()
                 let a = AdjustKernels.color("lumaMask").apply(extent: ext, arguments: [base, lo, hi, feather]) ?? m
-                m = combine(m, a, subtract: item.op == .subtract)
+                join(a, item)
             case .colorRange(let c, let range):
                 flush()
                 let a = AdjustKernels.color("colorRangeMask").apply(
                     extent: ext, arguments: [base, CIVector(x: c.r, y: c.g, z: c.b), range]) ?? m
-                m = combine(m, a, subtract: item.op == .subtract)
+                join(a, item)
             case .sky, .background, .people, .object:
                 flush()
-                m = combine(m, AIMasks.render(item.shape, base: base, key: key), subtract: item.op == .subtract)
+                join(AIMasks.render(item.shape, base: base, key: key), item)
             case .raster(let id):
                 flush()
                 if let r = rasters?(id), r.extent.width > 0, r.extent.height > 0 {
@@ -60,7 +70,7 @@ public enum MaskRenderer {
                     let fitted = r.clampedToExtent().transformed(by: CGAffineTransform(translationX: -r.extent.minX, y: -r.extent.minY)
                         .concatenating(CGAffineTransform(scaleX: ext.width / r.extent.width, y: ext.height / r.extent.height))
                         .concatenating(CGAffineTransform(translationX: ext.minX, y: ext.minY))).cropped(to: ext)
-                    m = combine(m, fitted, subtract: item.op == .subtract)
+                    join(fitted, item)
                 }
             }
         }
@@ -73,6 +83,24 @@ public enum MaskRenderer {
 
     static func combine(_ m: CIImage, _ a: CIImage, subtract: Bool) -> CIImage {
         AdjustKernels.color("maskCombine").apply(extent: m.extent, arguments: [m, a, subtract ? 1.0 : 0.0]) ?? m
+    }
+
+    static func inverse(_ a: CIImage) -> CIImage {
+        AdjustKernels.color("maskFinish").apply(extent: a.extent, arguments: [a, 1.0, 1.0]) ?? a
+    }
+
+    /// Inverted items drawn together: one shape, or a brush's strokes with what its eraser took away
+    /// (nil: only erasing, which is no brush at all).
+    static func brush(_ items: [MaskItem], extent: CGRect) -> CIImage? {
+        guard let start = items.firstIndex(where: { !$0.erases }) else { return nil }
+        var out: CIImage?, rest = items[start...]
+        while let first = rest.first {
+            let run = rest.prefix { $0.erases == first.erases }
+            let v = vector(Array(run), extent: extent)
+            out = out.map { combine($0, v, subtract: first.erases) } ?? v
+            rest = rest.dropFirst(run.count)
+        }
+        return out
     }
 
     /// Draws strokes and gradients (white with alpha over black) at bitmap resolution, scaled to `extent`.

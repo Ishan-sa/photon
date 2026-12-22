@@ -445,6 +445,17 @@ public enum DocOperations {
         return m.items
     }
 
+    /// Items that add, as the one item a mask is intersected with.
+    static func intersecting(_ items: [MaskItem], space: DocumentMaskSpace, in d: Doc) throws -> [MaskItem] {
+        var one = items
+        if items.count > 1 {
+            let r = DocumentSelection.rasterSize(canvas: space.size)
+            one = try DocumentSelection.frozenSelection(DocumentSelection.image(Mask(base: 0, items: items), width: r.width, height: r.height,
+                                                                                rasters: DocumentSelection.rasters(d.package)), into: d.package).items
+        }
+        return one.map { var i = $0; i.join = .intersect; return i }
+    }
+
     // MARK: doc set
 
     /// Keys of DocLayer that `set` may reach by path (content has its own keys).
@@ -718,14 +729,16 @@ public enum DocOperations {
                 }
                 for w in shapes {
                     var body = w, op = MaskOp.add
-                    if body.hasPrefix("-") { op = .subtract; body.removeFirst() } else if body.hasPrefix("+") { body.removeFirst() }
+                    let within = body.hasPrefix("&")
+                    if body.hasPrefix("-") { op = .subtract; body.removeFirst() } else if within || body.hasPrefix("+") { body.removeFirst() }
                     let parts = body.split(separator: ":", maxSplits: 1).map(String.init)
                     guard parts.count == 2, ["selection", "select", "sel"].contains(parts[0].lowercased()) else { plain.append(w); continue }
                     try flushPlain()
-                    items += try await selectionItems(parts[1], op, units: units, space: space, in: d)
+                    let made = try await selectionItems(parts[1], op, units: units, space: space, in: d)
+                    items += within ? try intersecting(made, space: space, in: d) : made
                 }
                 try flushPlain()
-                m = Mask(base: items.contains { $0.op == .add } ? 0 : 1, items: items)
+                m = Mask(items)
             }
             var lm = LayerMask(m, linked: linked)
             if let old { lm.feather = old.feather; lm.enabled = old.enabled }

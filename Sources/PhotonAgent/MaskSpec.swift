@@ -16,9 +16,11 @@ import PhotonCore
 ///     brush:x1,y1,…;size[;hardness] a brush stroke, its diameter a fraction of the width, hardness 0…1 (1)
 ///
 /// Coordinates are fractions (0…1) of the photo before crop, top-left origin. A leading `-`
-/// subtracts the shape instead of adding it. Several specs combine in order.
+/// subtracts the shape instead of adding it, `&` keeps only what's in it too (Lightroom's Intersect
+/// Mask With), and `!` takes everything but the shape (`!sky`, `-!sky`). Several specs combine in order;
+/// `&brush` specs that follow each other are one brush.
 public enum MaskSpec {
-    public static let help = "subject | sky | background | people[:i,j][:face+hair…] | object:x,y,w,h | linear:x1,y1,x2,y2 | radial:cx,cy,rx,ry[,feather] | luminance:lo,hi[,feather] | color:r,g,b[,range] | brush:x1,y1,x2,y2,…;size[;hardness] (painted; size as a fraction of the width, hardness 0–1); prefix - to subtract"
+    public static let help = "subject | sky | background | people[:i,j][:face+hair…] | object:x,y,w,h | linear:x1,y1,x2,y2 | radial:cx,cy,rx,ry[,feather] | luminance:lo,hi[,feather] | color:r,g,b[,range] | brush:x1,y1,x2,y2,…;size[;hardness] (painted; size as a fraction of the width, hardness 0–1); prefix - to subtract, & to intersect (keep only what's in it too), ! for everything but it"
 
     /// `people`, `people:0,2`, `people:face+hair`, `people:1:face+eyes`.
     static func people(_ raw: String, _ rest: String) throws -> PeopleSelection {
@@ -45,12 +47,15 @@ public enum MaskSpec {
         var items: [MaskItem] = []
         for raw in specs {
             var s = raw.trimmingCharacters(in: .whitespaces)
-            var op = MaskOp.add
-            if s.hasPrefix("-") { op = .subtract; s.removeFirst() } else if s.hasPrefix("+") { s.removeFirst() }
+            var item = MaskItem(.add, .subject)
+            if s.hasPrefix("-") { item.join = .subtract; s.removeFirst() }
+            else if s.hasPrefix("&") { item.join = .intersect; s.removeFirst() }
+            else if s.hasPrefix("+") { s.removeFirst() }
+            if s.hasPrefix("!") { item.inverted.toggle(); s.removeFirst() }
             let parts = s.split(separator: ":", maxSplits: 1).map(String.init)
             let name = parts.first?.lowercased() ?? ""
             if name == "people" || name == "person" {
-                items.append(MaskItem(op, .people(try people(raw, parts.count > 1 ? parts[1] : ""))))
+                items.append(item.with(.people(try people(raw, parts.count > 1 ? parts[1] : ""))))
                 continue
             }
             if name == "brush" {
@@ -66,7 +71,7 @@ public enum MaskSpec {
                     throw AgentError.badArgument("Mask “\(raw)”: write brush:x1,y1,x2,y2,…;size[;hardness], everything as fractions (size 0.05 is 5% of the width).")
                 }
                 let line = stride(from: 0, to: pts.count, by: 2).map { CurvePoint(pts[$0], pts[$0 + 1]) }
-                items.append(MaskItem(op, .stroke(BrushStroke(points: line, size: size[0], hardness: hard.first ?? 1))))
+                items.append(item.with(.stroke(BrushStroke(points: line, size: size[0], hardness: hard.first ?? 1))))
                 continue
             }
             let n: [Double] = try parts.count > 1 ? parts[1].split(separator: ",").map { p in
@@ -93,10 +98,9 @@ public enum MaskSpec {
                 shape = .object(x: n[0], y: n[1], w: n[2], h: n[3])
             default: throw AgentError.badArgument("Unknown mask “\(raw)”. Use \(help).")
             }
-            items.append(MaskItem(op, shape))
+            items.append(item.with(shape))
         }
-        // starting from black when anything adds (Photoshop's "reveal selection"), white otherwise
-        var m = Mask(base: items.contains { $0.op == .add } ? 0 : 1, items: items)
+        var m = Mask(items)
         m.invert = invert
         return m
     }
@@ -123,9 +127,9 @@ public enum MaskSpec {
     /// `recipes`: a document mask's frozen items and what made them (shown as `subject (frozen)`).
     public static func describe(_ m: Mask, recipes: [String: MaskShape] = [:]) -> String {
         let parts = m.items.map { i -> String in
-            let sign = i.op == .add ? "" : "-"
+            let sign = i.intersects ? (i.erases ? "& erasing " : "&") : (i.op == .add ? "" : "-") + (i.inverted ? "!" : "")
             if case .raster(let id) = i.shape, let r = recipes[id] {
-                return describe(Mask(base: 0, items: [MaskItem(i.op, r)])) + " (frozen)"
+                return describe(Mask(base: 0, items: [i.with(r)])) + " (frozen)"
             }
             func f(_ v: Double) -> String { String(format: "%g", (v * 1000).rounded() / 1000) }
             switch i.shape {

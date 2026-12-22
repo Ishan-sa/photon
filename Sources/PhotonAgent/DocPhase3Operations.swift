@@ -416,22 +416,31 @@ extension DocOperations {
             let units = try a.optString("units") ?? "px"
             var items: [MaskItem] = [], plain: [String] = []
             var all = false
+            func flushPlain() throws {
+                guard !plain.isEmpty else { return }
+                items += try MaskSpec.parse(plain).items
+                plain = []
+            }
             for w in words {
                 if ["all", "everything", "canvas"].contains(w.lowercased()) { all = true; continue }
                 var body = w, op = MaskOp.add
-                if body.hasPrefix("-") { op = .subtract; body.removeFirst() }
+                let within = body.hasPrefix("&")
+                if body.hasPrefix("-") { op = .subtract; body.removeFirst() } else if within { body.removeFirst() }
                 let parts = body.split(separator: ":", maxSplits: 1).map(String.init)
                 if parts.count == 2, ["selection", "select", "sel"].contains(parts[0].lowercased()) {
-                    items += try await selectionItems(parts[1], op, units: units, space: space, in: d)
+                    try flushPlain()
+                    let made = try await selectionItems(parts[1], op, units: units, space: space, in: d)
+                    items += within ? try intersecting(made, space: space, in: d) : made
                 } else if ["rect", "ellipse", "polygon", "svg", "path"].contains(where: { body.lowercased().hasPrefix($0 + ":") }) {
                     let path = try PathSpec.parse(body, canvas: d.doc.canvas, fractions: units.hasPrefix("fraction"), doc: d.doc)
-                    items.append(MaskItem(op, space.shape(canvasPath: path)))
+                    try flushPlain()
+                    items.append(MaskItem(within ? .subtract : op, space.shape(canvasPath: path), inverted: within))
                 } else {
                     plain.append(w)
                 }
             }
-            if !plain.isEmpty { items += try MaskSpec.parse(plain).items }
-            let area = all ? Mask(base: 1, items: items.filter { $0.op == .subtract }) : Mask(base: items.contains { $0.op == .add } ? 0 : 1, items: items)
+            try flushPlain()
+            let area = all ? Mask(base: 1, items: items.filter { $0.op == .subtract }) : Mask(items)
             let keep = try a.bool("preserve_transparency")
             item = .fill(PaintFill(color: c, area: area, opacity: try unit("opacity", 1), preserveAlpha: locked || keep))
         default:

@@ -139,7 +139,7 @@ Hover over any tool to see its name, key and what it does.
 
 ### AI masks
 
-On any layer's mask, **Select ▾** offers *Subject*, *Sky*, *Background*, *People…* (pick people and parts: face, skin, hair, eyebrows, eyes, lips, teeth, clothes) and *Object…* (drag a box around it). On a layer that already has a mask, the same choices can add to it or subtract from it. Sky, People and Object run on your Mac with Apple's Vision framework; Subject and Background use the Select Subject engine below.
+On any layer's mask, **Select ▾** offers *Subject*, *Sky*, *Background*, *People…* (pick people and parts: face, skin, hair, eyebrows, eyes, lips, teeth, clothes) and *Object…* (drag a box around it). On a layer that already has a mask, the same choices can add to it, subtract from it or intersect it. Sky, People and Object run on your Mac with Apple's Vision framework; Subject and Background use the Select Subject engine below.
 
 ### Select Subject: Cloud or Device
 
@@ -207,7 +207,9 @@ Mask sources:
 - luminance range
 - colour range
 
-Each mask can be inverted and has a density setting.
+Each mask can be inverted and has a density setting. The **±** beside each part of a mask sets whether it adds, subtracts or intersects, or inverts that part.
+
+**Intersect Mask With** (right-click a mask or its pin, or **Select ▾**) keeps a mask only where a second one is too, as in Lightroom: the subject, but only on the left side of a gradient. It offers Select Subject, Sky, Background, People and Object, Brush, Linear and Radial Gradient, Color Range and Luminance Range. With the brush, all your strokes together are what the mask is kept within, until you pick a mask tool again.
 
 ### Remove and Generative Fill
 
@@ -446,7 +448,7 @@ Mask specs are written like this:
 - `luminance:lo,hi[,feather]`
 - `color:r,g,b[,range]`
 
-Put `-` in front of a spec to subtract it.
+Put `-` in front of a spec to subtract it, `&` to intersect (keep only what's in it too) or `!` for everything but it. Quote them for the shell: `--mask subject --mask '&linear:0,0,0.6,0'`. `&brush` specs one after the other are one brush.
 
 ### Compose documents
 

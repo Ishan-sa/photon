@@ -112,7 +112,7 @@ extension CanvasRemap {
 
     public func apply(to mask: Mask) -> Mask {
         var m = mask
-        m.items = mask.items.map { MaskItem($0.op, apply(to: $0.shape)) }
+        m.items = mask.items.map { $0.with(apply(to: $0.shape)) }
         return m
     }
 

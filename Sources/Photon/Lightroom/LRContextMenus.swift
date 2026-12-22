@@ -310,10 +310,17 @@ enum LRContextMenu {
                 if let copy = m.selectedLayer { m.setMask(copy.id) { $0.invert.toggle() } }
             },
             .action("Invert Mask", enabled: layer.mask != nil) { m.setMask(id) { $0.invert.toggle() } },
+        ] + (layer.mask == nil ? [] : [intersect(m, id)]) + [
             .action(layer.visible ? "Hide" : "Show") { m.updateLayer(id) { $0.visible.toggle() } },
             .divider,
             .action("Delete", destructive: true) { m.selectedLayerID = id; m.deleteSelectedLayer() },
         ]
+    }
+
+    /// Intersect Mask With ▸ Lightroom's list.
+    private static func intersect(_ m: LibraryModel, _ id: UUID) -> LRMenuItem {
+        let groups = MaskIntersections.groups(m, id).map { $0.map { pick in LRMenuItem.action(pick.title) { pick.run() } } }
+        return .menu("Intersect Mask With", Array(groups.joined(separator: [.divider])))
     }
 
     /// Right-click a mask pin (Lightroom): the mask's own commands, and Show Pins.
@@ -327,6 +334,7 @@ enum LRContextMenu {
                 if let copy = m.selectedLayer { m.setMask(copy.id) { $0.invert.toggle() } }
             },
             .action("Invert") { m.selectedLayerID = id; m.setMask(id) { $0.invert.toggle() } },
+            intersect(m, id),
             .action(layer.visible ? "Hide" : "Show") { m.updateLayer(id) { $0.visible.toggle() } },
             .divider,
             .menu("Show Pins", PinVisibility.allCases.map { v in .action(v.label, checked: m.pinVisibility == v) { m.pinVisibility = v } }),

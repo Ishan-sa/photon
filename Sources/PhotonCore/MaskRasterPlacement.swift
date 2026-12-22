@@ -145,21 +145,30 @@ extension DocumentMaskOps {
         }
         let c = min(1, DocumentMasks.frozenMaxEdge / max(canvas.width, canvas.height, 1))
         let canvasRect = CGRect(x: 0, y: 0, width: max(1, (canvas.width * c).rounded()), height: max(1, (canvas.height * c).rounded()))
-        for (i, item) in mask.mask.items.enumerated() {
+        let items = mask.mask.items
+        out.mask.items = []
+        var next = 0
+        while next < items.count {
+            let item = items[next], start = next
+            next += 1
+            while next < items.count, items[next].continuesBrush(of: items[next - 1]) { next += 1 }
             switch item.shape {
             case .subject, .luminance, .colorRange, .sky, .background, .people, .object:
-                continue
+                out.mask.items.append(item)
             case .path(let v) where to.warp == nil && from.warp == nil && from.reaches(v):
                 let px = v.applying(CGAffineTransform(scaleX: from.size.width, y: from.size.height))
                 let there = to.path(fromCanvas: from.path(toCanvas: px))
-                out.mask.items[i].shape = .path(there.applying(CGAffineTransform(scaleX: 1 / max(to.size.width, 1e-9), y: 1 / max(to.size.height, 1e-9))))
+                out.mask.items.append(item.with(.path(there.applying(CGAffineTransform(scaleX: 1 / max(to.size.width, 1e-9), y: 1 / max(to.size.height, 1e-9))))))
             default:
                 let (fr, fk) = rect(from), (tr, tk) = rect(to)
-                let one = MaskRenderer.render(Mask(base: 0, items: [MaskItem(.add, item.shape)]), base: CIImage(color: .black).cropped(to: fr),
-                                              subject: nil, rasters: rasters)
+                // an inverted brush is all of its strokes at once
+                let brush = next - start > 1 || item.erases
+                guard let one = brush ? MaskRenderer.brush(Array(items[start..<next]), extent: fr)
+                    : MaskRenderer.render(Mask(base: 0, items: [MaskItem(.add, item.shape)]), base: CIImage(color: .black).cropped(to: fr),
+                                          subject: nil, rasters: rasters) else { continue }
                 let onCanvas = from.push(one, canvasHeight: canvas.height, scale: c, k: fk, extent: canvasRect)
                 let id = try package.freezeMask(to.pull(onCanvas, canvasHeight: canvas.height, scale: c, k: tk, rect: tr))
-                out.mask.items[i].shape = .raster(id: id)
+                out.mask.items.append(MaskItem(item.op, .raster(id: id), inverted: item.inverted))
                 if case .raster(let old) = item.shape, let r = mask.recipes[old] { out.recipes[id] = r }
             }
         }

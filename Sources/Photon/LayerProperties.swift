@@ -536,6 +536,10 @@ private struct MaskItemRow: View {
     let item: MaskItem
 
     private var title: String {
+        item.erases ? "Eraser stroke" : item.op == .add && item.inverted ? "\(name), inverted" : name
+    }
+
+    private var name: String {
         switch item.shape {
         case .stroke: "Brush stroke"
         case .linear: "Linear gradient"
@@ -555,14 +559,23 @@ private struct MaskItemRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Circle().fill(item.op == .add ? Color.white : .black)
-                    .overlay(Circle().stroke(.gray, lineWidth: 1)).frame(width: 10, height: 10)
-                    .help(item.op == .add ? "Reveals" : "Hides")
+                Group {
+                    if item.intersects { Image(systemName: "circle.lefthalf.filled").resizable() }
+                    else { Circle().fill(item.op == .add ? Color.white : .black).overlay(Circle().stroke(.gray, lineWidth: 1)) }
+                }
+                .frame(width: 10, height: 10)
+                .help(item.intersects ? "Intersects: only what's in it too stays" : item.op == .add ? "Reveals" : "Hides")
                 Text(title).font(.callout)
                 Spacer()
-                Button { mask.wrappedValue.items[index].op = item.op == .add ? .subtract : .add } label: {
-                    Image(systemName: "plusminus")
-                }.buttonStyle(.borderless).help("Switch reveal / hide")
+                Menu {
+                    ForEach([SelectionOp.add, .subtract, .intersect], id: \.self) { j in
+                        Toggle(j.rawValue.capitalized, isOn: Binding(get: { item.join == j }, set: { _ in mask.wrappedValue.items[index].join = j }))
+                    }
+                    Divider()
+                    Button("Invert") { mask.wrappedValue.items[index].inverted.toggle() }
+                } label: { Image(systemName: "plusminus") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(item.erases)
+                    .help("Add, subtract, intersect or invert this part of the mask")
                 Button { mask.wrappedValue.items.remove(at: index) } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless).help("Remove")
             }
@@ -586,7 +599,7 @@ private struct MaskItemRow: View {
 }
 
 /// Select ▾: Subject, Sky, Background, People…, Object. On a layer that already has a mask the
-/// menu offers Add and Subtract versions too; otherwise a pick starts a fresh mask.
+/// menu offers Add, Subtract and Intersect versions too; otherwise a pick starts a fresh mask.
 struct AIMaskMenu: View {
     @Bindable var model: LibraryModel
     let layerID: UUID
@@ -594,22 +607,62 @@ struct AIMaskMenu: View {
 
     var body: some View {
         Menu("Select") {
-            items(nil)
+            AIMaskItems(model: model, layerID: layerID, join: nil)
             if adds {
                 Divider()
-                Menu("Add to Mask") { items(.add) }
-                Menu("Subtract from Mask") { items(.subtract) }
+                Menu("Add to Mask") { AIMaskItems(model: model, layerID: layerID, join: .add) }
+                Menu("Subtract from Mask") { AIMaskItems(model: model, layerID: layerID, join: .subtract) }
+                Menu("Intersect Mask With") { IntersectMaskItems(model: model, layerID: layerID) }
             }
         }
         .fixedSize()
         .help("Start the mask from an AI selection")
     }
+}
 
-    @ViewBuilder private func items(_ op: MaskOp?) -> some View {
-        Button("Subject") { model.selectSubject(op, layer: layerID) }
-        Button("Sky") { model.selectSky(op, layer: layerID) }
-        Button("Background") { model.selectBackground(op, layer: layerID) }
-        Button("People…") { model.peopleSheetLayer = layerID }
-        Button("Object…") { model.beginSelectObject(op, layer: layerID) }
+/// What Select, Add to Mask and Subtract from Mask offer.
+private struct AIMaskItems: View {
+    let model: LibraryModel
+    let layerID: UUID
+    /// nil: a fresh mask.
+    let join: SelectionOp?
+
+    var body: some View {
+        Button("Subject") { model.selectSubject(join, layer: layerID) }
+        Button("Sky") { model.selectSky(join, layer: layerID) }
+        Button("Background") { model.selectBackground(join, layer: layerID) }
+        Button("People…") { model.peopleSheetJoin = join ?? .replace; model.peopleSheetLayer = layerID }
+        Button("Object…") { model.beginSelectObject(join, layer: layerID) }
+    }
+}
+
+/// Lightroom's Intersect Mask With: the mask stays only where the pick is too.
+struct IntersectMaskItems: View {
+    let model: LibraryModel
+    let layerID: UUID
+
+    var body: some View {
+        ForEach(Array(MaskIntersections.groups(model, layerID).enumerated()), id: \.offset) { i, group in
+            if i > 0 { Divider() }
+            ForEach(group, id: \.title) { pick in Button(pick.title, action: pick.run) }
+        }
+    }
+}
+
+/// The picks, for the panels' menus and the right-click ones.
+@MainActor enum MaskIntersections {
+    static func groups(_ m: LibraryModel, _ id: UUID) -> [[(title: String, run: @MainActor () -> Void)]] {
+        [
+            [("Select Subject", { m.selectSubject(.intersect, layer: id) }),
+             ("Select Sky", { m.selectSky(.intersect, layer: id) }),
+             ("Select Background", { m.selectBackground(.intersect, layer: id) }),
+             ("Select People…", { m.peopleSheetJoin = .intersect; m.peopleSheetLayer = id }),
+             ("Select Object…", { m.beginSelectObject(.intersect, layer: id) })],
+            [("Brush", { m.intersectMask(id, with: .brush) }),
+             ("Linear Gradient", { m.intersectMask(id, with: .gradient) }),
+             ("Radial Gradient", { m.intersectMask(id, with: .radial) })],
+            [("Color Range", { m.intersectMask(id, with: .eyedropper) }),
+             ("Luminance Range", { m.selectedLayerID = id; m.setMask(id) { $0.combine(.intersect, .luminance(lo: 0.6, hi: 1, feather: 0.3)) } })],
+        ]
     }
 }

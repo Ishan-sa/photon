@@ -22,7 +22,10 @@ final class LibraryModel {
     /// aren't drawn again for every photo switch (they'd be if they read `currentID`).
     private(set) var hasCurrent = false
     var selection: Set<URL> = [] { didSet { if autoSync, selection != oldValue { readSelectionAhead() } } }
-    var tool: Tool = .hand
+    var tool: Tool = .hand { didSet { toolChanged(from: oldValue) } }
+    /// Intersect Mask With ▸ Brush, a gradient or Color Range: what the tool then draws is what the mask
+    /// is kept within (`isIntersecting`).
+    var intersecting: MaskIntersect?
     /// Overlay/gesture mode, derived from the tool.
     var mode: EditMode {
         get { tool == .crop ? .crop : tool == .guides ? .guides : .normal }
@@ -76,6 +79,8 @@ final class LibraryModel {
     var pendingPick: CanvasPick?
     /// Select People's sheet is open for this layer.
     var peopleSheetLayer: UUID?
+    /// What the sheet's mask does to the one that's there, as its menu said.
+    var peopleSheetJoin: SelectionOp = .replace
     /// View zoom: nil = fit on screen, 1 = 100% (one photo pixel per screen pixel).
     var zoom: CGFloat?
     /// Offset of the photo's centre from the view's centre, in view points.
