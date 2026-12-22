@@ -280,6 +280,19 @@ struct PatternLinkedTests {
         return m
     }
 
+    /// Settings that differ in one digit anywhere have fingerprints of their own (on macOS 26 only
+    /// the first 80 bytes counted, and a layer's picture stayed when its Exposure changed).
+    @Test func everySettingCountsInTheRenderCache() {
+        let cache = DocumentRenderCache(), id = UUID()
+        var all: [EditSettings] = [EditSettings()]
+        for v in 1...3 {
+            var e = EditSettings(); e.light.exposure = Double(v); all.append(e)
+            e = EditSettings(); e.light.saturation = Double(v); all.append(e)
+            e = EditSettings(); e.light.contrast = Double(v); all.append(e)
+        }
+        #expect(Set(all.map { cache.settingsHash(id, $0) }).count == all.count)
+    }
+
     /// Camera Raw on a smart object made of layers: its settings develop the flattened picture, keep
     /// its transparency, and leave the layers inside as they are.
     @Test func cameraRawSettingsDevelopASmartObjectMadeOfLayers() throws {

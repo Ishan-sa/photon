@@ -100,7 +100,9 @@ final class DocumentRenderCache: @unchecked Sendable {
         lock.unlock()
         let enc = JSONEncoder(); enc.outputFormatting = .sortedKeys
         var hasher = Hasher()
-        hasher.combine((try? enc.encode(e)) ?? Data())
+        // every byte: on macOS 26 and earlier `Data` hashes only its first 80, so Exposure 1 and 2
+        // were the same settings and the picture stayed as it was
+        ((try? enc.encode(e)) ?? Data()).withUnsafeBytes { hasher.combine(bytes: $0) }
         let h = hasher.finalize()
         lock.lock(); settingsMemo[id] = (e, h); lock.unlock()
         return h
