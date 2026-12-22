@@ -716,7 +716,7 @@ final class DocumentRenderPass {
                 return DocPatchWarp.apply(img, mesh: w.patch, uvToSource: w.uvToRaster, contentToOutput: w.P,
                                           domain: CGRect(x: 0, y: 0, width: 1, height: 1), extent: extent, sourceRect: box)
             }
-            guard let P = projective else { return img.transformed(by: toCanvas).cropped(to: extent) }
+            guard let P = projective else { return TurnedPicture.place(img, toCanvas, extent: extent) }
             return DocWarp.apply(img, P, extent: extent, sourceRect: box)
         }
 
@@ -727,7 +727,7 @@ final class DocumentRenderPass {
             }
             // all of `box`, however little of it is on the canvas: a mask is fitted to this image's extent
             let whole = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: box)
-            let seen = projective.map { DocWarp.apply(img, $0.inverse(), extent: box) } ?? img.transformed(by: toCanvas.inverted())
+            let seen = projective.map { DocWarp.apply(img, $0.inverse(), extent: box) } ?? TurnedPicture.place(img, toCanvas.inverted(), extent: box)
             return seen.composited(over: whole).cropped(to: box)
         }
 
@@ -808,7 +808,7 @@ final class DocumentRenderPass {
             return Content(placed: img, space: Space(box: box, toCanvas: M, contentToCanvas: A, own: ras.own,
                                                       projective: P, contentProjective: Hc))
         }
-        let img = ras.image.transformed(by: M).cropped(to: canvas)
+        let img = TurnedPicture.place(ras.image, M, extent: canvas)
         return Content(placed: img, space: Space(box: box, toCanvas: M, contentToCanvas: A, own: ras.own))
     }
 

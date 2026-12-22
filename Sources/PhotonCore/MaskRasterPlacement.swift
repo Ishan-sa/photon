@@ -60,7 +60,7 @@ public enum MaskRasterPlacement {
         let m = toUnit.concatenating(t).concatenating(toCI)
         // straight: the file's own edge pixels reach its edge (they don't fade into the black past it)
         let straight = (abs(m.b) < 1e-9 && abs(m.c) < 1e-9) || (abs(m.a) < 1e-9 && abs(m.d) < 1e-9)
-        let moved = straight ? img.clampedToExtent().transformed(by: m).cropped(to: whole(img.extent.applying(m))) : img.transformed(by: m)
+        let moved = straight ? img.clampedToExtent().transformed(by: m).cropped(to: whole(img.extent.applying(m))) : TurnedPicture.place(img, m, extent: CGRect(x: 0, y: 0, width: w, height: h))
         return moved
             .composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)))
             .cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
