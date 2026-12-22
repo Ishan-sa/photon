@@ -482,8 +482,10 @@ extension DocOperations {
         var notes: [String] = []
         if !l.locks.canMove { notes.append("“\(l.name)” has its position locked in the app; the agent transformed it anyway.") }
         // the layer's own (undistorted) frame, for skew and perspective
-        let box = TransformBox(layer: t, content: size)
-        let local = t.corners(content: size).map(box.local)
+        // (a pixel layer's: round its pixels, as Free Transform's box)
+        let seen = DocumentRenderer(package: d.package), whole = TransformBox(layer: t, content: size)
+        let box = seen.transformBox(of: l, in: d.doc) ?? whole
+        let local = box == whole ? t.corners(content: size).map(box.local) : QuadGesture.square
         var corners: [CGPoint]?
         func fold() -> AgentError { .badArgument("That would fold the layer over itself; Photoshop allows only convex shapes.") }
         switch action {
@@ -529,14 +531,16 @@ extension DocOperations {
             case "flip-v", "flip-vertical": CGAffineTransform(scaleX: 1, y: -1)
             default: CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0)
             }
-            guard let b = d.doc.bounds(of: [l.id]) else { throw AgentError.badArgument("“\(l.name)” has no bounds to turn about.") }
+            guard let b = seen.visibleBounds(of: l, in: d.doc) ?? d.doc.bounds(of: l) else { throw AgentError.badArgument("“\(l.name)” has no bounds to turn about.") }
             let m = CGAffineTransform(translationX: -b.midX, y: -b.midY).concatenating(linear).concatenating(CGAffineTransform(translationX: b.midX, y: b.midY))
             d.doc.transformLayers(d.doc.withLinked([l.id]), by: m)   // linked layers turn with it (LayerLinks.swift)
         default:
             throw AgentError.badArgument("transform does distort x1,y1,…,x4,y4 (top-left, top-right, bottom-right, bottom-left, canvas px), skew h[,v] (degrees), perspective side,px, rotate-180, rotate-cw, rotate-ccw, flip-h, flip-v or none.")
         }
         if let corners {
-            guard let u = t.settingCorners(corners, content: size) else { throw fold() }
+            // the whole layer goes where its box went
+            let to = box == whole ? corners : Matrix3.quad(box.corners, to: corners).map { H in t.corners(content: size).compactMap { H.map($0) } } ?? []
+            guard to.count == 4, let u = t.settingCorners(to, content: size) else { throw fold() }
             d.doc.update(l.id) { $0.content.transform = u }
         }
         try save(d)

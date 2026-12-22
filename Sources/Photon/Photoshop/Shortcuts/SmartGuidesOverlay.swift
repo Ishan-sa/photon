@@ -42,7 +42,7 @@ import SwiftUI
     /// The other layers' boxes; measured once per change to the document.
     static func boxes(_ doc: DocumentModel, moving: Set<UUID> = []) -> [CGRect] {
         if let b = measured, b.doc == doc.id, b.revision == doc.revision, b.moving == moving { return b.boxes }
-        let r = doc.document.smartGuideBoxes(moving: moving)
+        let r = doc.smartGuideBoxes(moving: moving)
         measured = (doc.id, doc.revision, moving, r)
         return r
     }
@@ -113,7 +113,7 @@ import SwiftUI
     static func showDistances(from box: CGRect?, at p: CGPoint, moving: Set<UUID>, doc: DocumentModel) {
         guard PSViewOptions.shared.showsSmartGuides, let box else { hide(doc); return }
         let d = doc.document
-        let other = d.hitTest(p).flatMap { id in moving.contains(id) ? nil : d.layer(id) }.flatMap { l in l.artboardRect ?? d.bounds(of: l) } ?? d.canvasRect
+        let other = doc.layerHit(p).flatMap { id in moving.contains(id) ? nil : d.layer(id) }.flatMap { l in l.artboardRect ?? doc.renderer.visibleBounds(of: l, in: d) } ?? d.canvasRect
         let g = SmartGuides(gaps: SmartGuides.distances(from: box, to: other))
         let shown = g.isEmpty ? nil : g
         if doc.smartGuides != shown { doc.smartGuides = shown }
@@ -125,6 +125,13 @@ extension DocumentModel {
     var movingBox: CGRect? {
         transformBoxForSelection().map(\.outerRect)
     }
+    func smartGuideBoxes(moving: Set<UUID> = []) -> [CGRect] {
+        document.smartGuideBoxes(moving: moving) { [renderer, document] in renderer.visibleBounds(of: $0, in: document) }
+    }
+    /// The top layer with something to see at a point of the canvas (Auto-Select), and all of them.
+    func layerHit(_ p: CGPoint) -> UUID? { document.hitTest(p) { [renderer, document] in renderer.isVisible($0, at: $1, in: document) } }
+    func layerHits(_ p: CGPoint) -> [UUID] { document.hitTestAll(p) { [renderer, document] in renderer.isVisible($0, at: $1, in: document) } }
+
     /// The layers a drag of the selected ones takes along.
     var movingLayers: Set<UUID> {
         Set(selectedLayerIDs + document.movableLayers(for: selectedLayerIDs) + document.movableArtboards(for: selectedLayerIDs))

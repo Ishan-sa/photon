@@ -132,7 +132,7 @@ import PhotonCore
         guard let fid else { doc.endGesture(); return true }
         float = f
         drag = Drag(start: p, base: f.offset, floatLayer: fid, box: f.lift.pieceRect.offsetBy(dx: f.offset.x, dy: f.offset.y),
-                    others: doc.document.smartGuideBoxes(moving: [fid, f.target]))
+                    others: doc.smartGuideBoxes(moving: [fid, f.target]))
         return true
     }
 

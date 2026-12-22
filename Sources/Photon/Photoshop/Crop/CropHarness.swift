@@ -576,6 +576,35 @@ extension PSHarness {
         check("… and so does a new rectangle", d.activeLayer.flatMap { d.document.bounds(of: $0) }.map { near($0.minX, 100, 1.1) && near($0.maxX, 300, 1.1) } == true && g?.lines.isEmpty == false, "\(String(describing: d.activeLayer.flatMap { d.document.bounds(of: $0) }))")
         await back()
 
+        // a painted layer goes by its pixels, not by its canvas-sized sheet
+        do {
+            var c = PaintContent(width: 1200, height: 800, transform: LayerTransform(x: 600, y: 400))
+            c.items = [.fill(PaintFill(color: RGB(0.1, 0.5, 0.9), area: DocumentSelection.rect(CGRect(x: 420, y: 480, width: 100, height: 80), canvas: d.document.size)))]
+            let p = DocLayer(.paint(c), name: "Painted")
+            d.change(label: "Paint") { $0.layers.removeAll { $0.id == m.id }; $0.layers.append(p) }
+            session.tool = .move; d.activeLayerID = p.id; await settle()
+            func seen() -> CGRect { d.document.layer(p.id).flatMap { d.renderer.visibleBounds(of: $0, in: d.document) } ?? .null }
+            check("a painted layer's box is round its pixels", near(seen().minX, 420, 1) && near(seen().width, 100, 1) && d.transformBoxForSelection().map { near($0.width, 100, 1) } == true, "\(seen())")
+            var g: SmartGuides?
+            await drag(v, at(470, 520), at(153, 520)) { g = d.smartGuides }
+            check("… and it lands on another layer's edge", near(seen().minX, 100, 0.05) && g?.lines.isEmpty == false, "\(seen())")
+            d.undo(); await settle()
+            check("Auto-Select: its empty part lets the click through", d.layerHit(CGPoint(x: 470, y: 520)) == p.id && d.layerHit(CGPoint(x: 200, y: 150)) == a.id)
+            d.beginFreeTransform(); await settle()
+            await shot("transform-painted", d, v)
+            await drag(v, at(520, 560), at(620, 640)) {}
+            d.commitTransform(); await settle()
+            check("Free Transform scales it from its own corner", near(seen().minX, 420, 1) && near(seen().minY, 480, 1) && near(seen().width, 200, 2), "\(seen())")
+            let scaled = seen()
+            d.beginFreeTransform(); await settle()
+            await drag(v, at(500, 540), at(540, 560), .control) {}
+            d.beginWarp()                                    // from Free Transform to Warp: nothing jumps
+            d.applyTransformBox(); await settle()
+            check("… and nothing jumps going on to Warp", near(seen().minX, scaled.minX + 40, 1.5) && near(seen().width, scaled.width, 1.5), "\(seen()) from \(scaled)")
+            d.cancelTransform(); await settle()
+        }
+        await back()
+
         // Distribute ▸ Horizontally, Align To: Canvas
         session.tool = .move
         d.selectedLayerIDs = [a.id, m.id, b.id]

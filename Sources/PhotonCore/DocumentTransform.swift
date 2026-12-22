@@ -284,7 +284,8 @@ extension PhotonDocument {
     /// Auto-Select: the topmost visible layer under `p` (canvas px), going into groups.
     /// Placed layers hit inside their (rotated) box; fill layers cover the canvas; adjustment
     /// layers are never picked.
-    public func hitTest(_ p: CGPoint) -> UUID? {
+    /// `sees`: whether a layer shows anything at a point of its content (DocumentRenderer.isVisible).
+    public func hitTest(_ p: CGPoint, sees: ((DocLayer, CGPoint) -> Bool)? = nil) -> UUID? {
         func hit(_ ls: [DocLayer]) -> UUID? {
             for l in ls.reversed() where l.visible {
                 if let r = l.artboardRect {
@@ -298,7 +299,7 @@ extension PhotonDocument {
                     let size = DocumentRenderer.contentSize(of: l, in: self)
                     if t.isDistorted && !t.isWarped {
                         if Quad.contains(t.corners(content: size), p) { return l.id }
-                    } else if let q = t.toContent(p, content: size), q.x >= 0, q.y >= 0, q.x <= size.width, q.y <= size.height {
+                    } else if let q = t.toContent(p, content: size), q.x >= 0, q.y >= 0, q.x <= size.width, q.y <= size.height, sees?(l, q) ?? true {
                         return l.id
                     }
                 } else if case .fill = l.content, canvasRect.contains(p) {
@@ -312,7 +313,7 @@ extension PhotonDocument {
 
     /// Every visible layer under `p`, top first (the Move tool's right-click layer picker); the
     /// same test as `hitTest`, which returns the first of these.
-    public func hitTestAll(_ p: CGPoint) -> [UUID] {
+    public func hitTestAll(_ p: CGPoint, sees: ((DocLayer, CGPoint) -> Bool)? = nil) -> [UUID] {
         var out: [UUID] = []
         func hit(_ ls: [DocLayer]) {
             for l in ls.reversed() where l.visible {
@@ -325,7 +326,7 @@ extension PhotonDocument {
                     let size = DocumentRenderer.contentSize(of: l, in: self)
                     if t.isDistorted && !t.isWarped {
                         if Quad.contains(t.corners(content: size), p) { out.append(l.id) }
-                    } else if let q = t.toContent(p, content: size), q.x >= 0, q.y >= 0, q.x <= size.width, q.y <= size.height {
+                    } else if let q = t.toContent(p, content: size), q.x >= 0, q.y >= 0, q.x <= size.width, q.y <= size.height, sees?(l, q) ?? true {
                         out.append(l.id)
                     }
                 } else if case .fill = l.content, canvasRect.contains(p) {

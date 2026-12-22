@@ -52,7 +52,7 @@ import SwiftUI
             s.insideTransformControls = Quad.contains(q, point)
         }
         if s.tool == .move {
-            s.layersUnderPointer = doc.document.hitTestAll(point).compactMap { id in
+            s.layersUnderPointer = doc.layerHits(point).compactMap { id in
                 doc.document.layer(id).map { .init(id: id.uuidString, name: $0.name) }
             }
         }

@@ -170,13 +170,14 @@ public struct SmartGuides: Equatable, Sendable {
 extension PhotonDocument {
     /// The boxes Smart Guides and Snap To ▸ Layers go by: visible placed layers and artboards that
     /// touch the canvas, without the ones in `moving` (or inside a group or artboard in it).
-    public func smartGuideBoxes(moving: Set<UUID> = []) -> [CGRect] {
+    /// `bounds` measures a layer (the app: by its pixels, VisibleBounds.swift).
+    public func smartGuideBoxes(moving: Set<UUID> = [], bounds: ((DocLayer) -> CGRect?)? = nil) -> [CGRect] {
         var out: [CGRect] = []
         func add(_ r: CGRect) { if r.width > 0, r.height > 0, r.intersects(canvasRect), !out.contains(r) { out.append(r) } }
         func visit(_ ls: [DocLayer]) {
             for l in ls where l.visible && !moving.contains(l.id) {
                 if let r = l.artboardRect { add(r) }
-                if l.isGroup { visit(l.children) } else if let b = bounds(of: l) { add(b) }
+                if l.isGroup { visit(l.children) } else if let b = bounds.map({ $0(l) }) ?? self.bounds(of: l) { add(b) }
             }
         }
         visit(layers)

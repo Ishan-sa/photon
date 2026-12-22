@@ -220,6 +220,18 @@ extension DocumentModel {
             if s.mode == .warp { s.mode = .free; transformState.session = s }
             return
         }
+        // the warp's grid is over the whole layer: so is the box from here on
+        if let t = s.startTransforms[l.id], let H = s.homography {
+            let size = s.contentSizes[l.id] ?? DocumentRenderer.contentSize(of: l, in: document)
+            let start = TransformBox(layer: t, content: size), now = TransformBox(layer: t.applying(s.map), content: size)
+            if start != s.startBox {
+                let to = t.corners(content: size).compactMap { H.map($0) }
+                if to.count == 4 {
+                    s.startLocal = t.corners(content: size).map(start.local)
+                    s.startBox = start; s.box = now; s.local = to.map(now.local); s.reference = .zero
+                }
+            }
+        }
         s.mode = .warp
         if s.warp == nil { s.warp = l.content.effectiveWarp ?? LayerWarp(style: .custom) }
         transformState.session = s

@@ -63,7 +63,7 @@ final class MoveToolHandler: CanvasToolHandler {
         }
         // Auto-Select (⌘ flips it for this drag): pick the layer under the pointer.
         if session.autoSelect != e.modifiers.contains(.command) {
-            guard let hit = doc.document.hitTest(e.point) else { startTransforms = [:]; startArtboards = [:]; return }
+            guard let hit = doc.layerHit(e.point) else { startTransforms = [:]; startArtboards = [:]; return }
             if e.modifiers.contains(.shift) {
                 if !doc.selectedLayerIDs.contains(hit) { doc.selectedLayerIDs.append(hit) }
             } else if !doc.selectedLayerIDs.contains(hit) {
@@ -82,7 +82,7 @@ final class MoveToolHandler: CanvasToolHandler {
         })
         if !startTransforms.isEmpty || !startArtboards.isEmpty { doc.beginGesture(label: "Move") }
         snapBox = doc.movingBox
-        others = doc.document.smartGuideBoxes(moving: doc.movingLayers)
+        others = doc.smartGuideBoxes(moving: doc.movingLayers)
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
@@ -218,7 +218,7 @@ final class TransformToolHandler: CanvasToolHandler {
         } else if s.mode == .free || s.mode == .rotate {
             s.drag = .rotate(from: e.point, box: s.box, pivot: ref)
         }
-        others = doc.document.smartGuideBoxes(moving: doc.movingLayers.union(s.layerIDs))
+        others = doc.smartGuideBoxes(moving: doc.movingLayers.union(s.layerIDs))
         doc.transformState.session = s
     }
 
@@ -394,7 +394,7 @@ extension DocumentModel {
             return
         }
         let ids = document.movableLayers(for: selectedLayerIDs)
-        guard !ids.isEmpty, let box = transformBox(for: ids) else { NSSound.beep(); return }
+        guard !ids.isEmpty, let box = transformBox(for: ids, whole: mode == .warp) else { NSSound.beep(); return }
         let starts = Dictionary(uniqueKeysWithValues: ids.compactMap { id in document.layer(id)?.content.transform.map { (id, $0) } })
         var s = FreeTransformSession(layerIDs: ids, startTransforms: starts, startBox: box, box: box, before: document)
         s.mode = mode
@@ -463,12 +463,13 @@ extension DocumentModel {
         SelectionTransform.follow(self)       // Transform Selection: the outline follows the box
     }
 
-    /// One layer: its own turned box; several: the box around them all.
-    func transformBox(for ids: [UUID]) -> TransformBox? {
+    /// One layer: its own turned box; several: the box around them all. Pixel layers go by their
+    /// pixels (nil when there are none); `whole`: by all of their content, as Warp does.
+    func transformBox(for ids: [UUID], whole: Bool = false) -> TransformBox? {
         if ids.count == 1, let l = document.layer(ids[0]), let t = l.content.transform {
-            return TransformBox(layer: t, content: DocumentRenderer.contentSize(of: l, in: document))
+            return whole ? TransformBox(layer: t, content: DocumentRenderer.contentSize(of: l, in: document)) : renderer.transformBox(of: l, in: document)
         }
-        return document.bounds(of: ids).map { TransformBox(rect: $0) }
+        return renderer.visibleBounds(of: ids, in: document).map { TransformBox(rect: $0) }
     }
 
     /// The transform controls' box for what's selected (nil if nothing placed is selected).
@@ -495,7 +496,7 @@ extension DocumentModel {
     /// The selected layers (or groups) with bounds, for align/distribute.
     private var arrangeItems: [(id: UUID, bounds: CGRect)] {
         selectedLayerIDs.compactMap { id in
-            guard let l = document.layer(id), l.locks.canMove, !l.isBackground, let b = document.bounds(of: l) else { return nil }
+            guard let l = document.layer(id), l.locks.canMove, !l.isBackground, let b = renderer.visibleBounds(of: l, in: document) else { return nil }
             return (id, b)
         }
     }
@@ -557,7 +558,7 @@ extension DocumentModel {
             return
         }
         let ids = document.movableLayers(for: selectedLayerIDs)
-        guard let b = document.bounds(of: ids) else { return }
+        guard let b = renderer.visibleBounds(of: ids, in: document) else { return }
         NudgeBurst.finish(self)
         let m = CGAffineTransform(translationX: -b.midX, y: -b.midY).concatenating(linear)
             .concatenating(CGAffineTransform(translationX: b.midX, y: b.midY))

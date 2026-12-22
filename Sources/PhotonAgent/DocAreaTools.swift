@@ -195,12 +195,15 @@ enum DocAreaTools {
             }
             return e
         }
+        let seen = DocumentRenderer(package: d.package)
         var items: [(id: UUID, bounds: CGRect)] = []
         for ref in try a.strings("layers") {
             let l = try DocOperations.resolve(d.doc, ref)
             guard !items.contains(where: { $0.id == l.id }) else { continue }
             guard !l.isBackground, l.locks.canMove else { throw AgentError.badArgument("“\(l.name)” can't move: it's \(l.isBackground ? "the Background" : "locked").") }
-            guard let b = d.doc.bounds(of: l) else { throw AgentError.badArgument("“\(l.name)” covers the whole canvas: there's nothing to line up.") }
+            guard let b = seen.visibleBounds(of: l, in: d.doc) else {
+                throw AgentError.badArgument("“\(l.name)” \(l.content.transform == nil && !l.isGroup ? "covers the whole canvas" : "is empty"): there's nothing to line up.")
+            }
             items.append((l.id, b))
         }
         guard !items.isEmpty else { throw AgentError.badArgument("“layers” is empty.") }
@@ -219,7 +222,7 @@ enum DocAreaTools {
         if offsets.values.contains(where: { $0 != .zero }) { try DocOperations.save(d) }
         func round2(_ v: CGFloat) -> JSON { .number((Double(v) * 100).rounded() / 100) }
         let rows: [JSON] = items.map { it in
-            let b = d.doc.layer(it.id).flatMap { d.doc.bounds(of: $0) } ?? it.bounds, o = offsets[it.id] ?? .zero
+            let b = d.doc.layer(it.id).flatMap { seen.visibleBounds(of: $0, in: d.doc) } ?? it.bounds, o = offsets[it.id] ?? .zero
             return ["layer": .string(d.doc.layer(it.id)?.name ?? ""), "moved": [round2(o.x), round2(o.y)], "box": [round2(b.minX), round2(b.minY), round2(b.width), round2(b.height)]]
         }
         return try DocOperations.result(d, ["layers": .array(rows)])

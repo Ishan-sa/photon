@@ -58,10 +58,13 @@ import Testing
         let (u, d) = try await document()
         var p = try read(u)
         for (n, r) in [("A", CGRect(x: 10, y: 10, width: 20, height: 20)), ("B", CGRect(x: 40, y: 50, width: 40, height: 10)), ("C", CGRect(x: 150, y: 90, width: 20, height: 20))] {
-            p.layers.append(DocLayer(.paint(PaintContent(width: Int(r.width), height: Int(r.height), transform: LayerTransform(x: r.midX, y: r.midY))), name: n))
+            // painted on a sheet as big as the canvas: what's painted counts
+            var c = PaintContent(width: 200, height: 200, transform: LayerTransform(x: 100, y: 100))
+            c.items = [.fill(PaintFill(color: RGB(1, 0, 0), area: DocumentSelection.rect(r, canvas: CGSize(width: 200, height: 200))))]
+            p.layers.append(DocLayer(.paint(c), name: n))
         }
         try DocumentPackage(directory: u).write(p)
-        func box(_ n: String) throws -> CGRect { let q = try read(u); return q.bounds(of: q.allLayers.first { $0.name == n }!)! }
+        func box(_ n: String) throws -> CGRect { let q = try read(u); return DocumentRenderer(package: DocumentPackage(directory: u)).visibleBounds(of: q.allLayers.first { $0.name == n }!, in: q)! }
         let r = try await Sandbox.call("photon_doc_align", ["doc": d, "layers": ["A", "B", "C"], "distribute": "horizontally"])
         #expect(try box("B").minX == 70 && box("A").minX == 10 && box("C").minX == 150)                   // 40 on both sides
         #expect(numbers(r["layers"]?.array?[1]["moved"]) == [30, 0] && numbers(r["layers"]?.array?[1]["box"]) == [70, 50, 40, 10])

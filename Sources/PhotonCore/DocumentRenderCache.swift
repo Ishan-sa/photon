@@ -55,7 +55,16 @@ final class DocumentRenderCache: @unchecked Sendable {
     func removeAll() {
         developed.removeAllObjects(); drawn.removeAllObjects(); files.removeAllObjects()
         bitmaps.removeAllObjects(); sources.removeAllObjects(); prefixes.removeAllObjects()
-        lock.lock(); settingsMemo = [:]; lastPrefixHashes = []; lock.unlock()
+        lock.lock(); settingsMemo = [:]; lastPrefixHashes = []; visibleRects = [:]; lock.unlock()
+    }
+
+    /// Where pixel layers have pixels (VisibleBounds.swift), by what's on them; .null = nowhere.
+    private var visibleRects: [Int: CGRect] = [:]
+    func visible(_ key: Int) -> CGRect? { lock.lock(); defer { lock.unlock() }; return visibleRects[key] }
+    func setVisible(_ r: CGRect, _ key: Int) {
+        lock.lock(); defer { lock.unlock() }
+        if visibleRects.count > 500 { visibleRects = [:] }
+        visibleRects[key] = r
     }
 
     // MARK: Materialising
