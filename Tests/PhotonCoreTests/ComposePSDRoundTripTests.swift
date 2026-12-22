@@ -53,6 +53,29 @@ struct ComposePSDRoundTripTests {
         }
     }
 
+    /// A mask's link, a mask made of shapes and a live shape's settings aren't in the file, and the report says whose.
+    @Test func whatAPSDCantHoldIsInTheNotes() throws {
+        let zoo = try ComposeZoo(.legacy)
+        func notes(_ l: DocLayer) throws -> [String] { try PSDExport.data(zoo.document([l]), renderer: DocumentRenderer(package: zoo.package)).1.notes }
+        var l = try zoo.pixels(); l.name = "Sea"
+        #expect(try notes(l).isEmpty)
+        l.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .linear(x1: 0, y1: 0, x2: 1, y2: 1))]))
+        var n = try notes(l)
+        #expect(n.count == 1 && n[0].contains("“Sea”") && n[0].contains("saved as pixels"), "\(n)")
+        l.mask?.linked = false
+        n = try notes(l)
+        #expect(n.count == 2 && n.contains { $0.contains("“Sea”") && $0.contains("linked") }, "\(n)")
+        l.mask = LayerMask(Mask(base: 0)); l.mask?.linked = false
+        n = try notes(l)
+        #expect(n.count == 1 && n[0].contains("linked"), "\(n)")
+        let path = VectorPath.rectangle(CGRect(x: 0, y: 0, width: 30, height: 20))
+        var s = DocLayer(.shape(ShapeContent(path: path, live: .rectangle(width: 30, height: 20, radii: [4, 4, 4, 4]), transform: LayerTransform(x: 30, y: 20))), name: "Button")
+        n = try notes(s)
+        #expect(n.count == 1 && n[0].contains("“Button”") && n[0].contains("live shape"), "\(n)")
+        s = DocLayer(.shape(ShapeContent(path: path, transform: LayerTransform(x: 30, y: 20))), name: "Button")
+        #expect(try notes(s).isEmpty)
+    }
+
     /// Colours in effects, adjustments and artboards are written as the document's numbers.
     @Test func coloursAreTheDocumentsNumbers() throws {
         let zoo = try ComposeZoo(ComposeZoo.formats[3])
