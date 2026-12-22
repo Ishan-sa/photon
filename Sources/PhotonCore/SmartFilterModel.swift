@@ -285,6 +285,14 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     /// Lens Correction's lens profile (Auto Correction tab): its identity and resolved
     /// coefficients (nil for other kinds and for no profile). See LensProfileCorrection.swift.
     public var lensProfile: LensProfileCorrection?
+    /// Which way of working the filter was made with. Box Blur, Motion Blur and Mosaic measured
+    /// their settings wrongly in version 1 (see ExactBlurs.swift); one saved then says nothing, and
+    /// keeps looking as it did until it's updated.
+    public var version = Self.currentVersion
+    public static let currentVersion = 2
+
+    /// It keeps the look it was saved with, which today's filter at the same settings doesn't have.
+    public var hasOldLook: Bool { version < 2 && [.boxBlur, .motionBlur, .mosaic].contains(kind) }
 
     public init(_ kind: SmartFilterKind, _ values: [String: Double] = [:]) {
         self.kind = kind
@@ -302,6 +310,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         opacity = min(max((try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1, 0), 1)
         liquify = kind == .liquify ? (try? c.decodeIfPresent(LiquifyMesh.self, forKey: .liquify)) ?? nil : nil
         puppet = kind == .puppetWarp ? (try? c.decodeIfPresent(PuppetWarp.self, forKey: .puppet)) ?? nil : nil
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
         lensProfile = kind == .lensCorrection ? (try? c.decodeIfPresent(LensProfileCorrection.self, forKey: .lensProfile)) ?? nil : nil
     }
 
@@ -373,6 +382,9 @@ public enum SmartFilterParams {
                 else { throw BadValue("“\(v)”: blend is one of \(BlendMode.allCases.map(\.rawValue).joined(separator: ", "))") }
                 f.blend = m
                 continue
+            case "exact":                                     // off: the look of a filter saved before the sizes were right
+                f.version = try bool(v) ? SmartFilter.currentVersion : 1
+                continue
             case "opacity":
                 let d = try number(v)
                 f.opacity = min(max(v.hasSuffix("%") || d > 1 ? d / 100 : d, 0), 1)
@@ -427,6 +439,7 @@ public enum SmartFilterParams {
     public static func describe(_ f: SmartFilter) -> [String: String] {
         var o: [String: String] = [:]
         for p in f.kind.params { o[p.key] = p.format(f.value(p.key)) }
+        if f.hasOldLook { o["exact"] = "off (keeps the look it was saved with; exact=on updates it)" }
         return o
     }
 }

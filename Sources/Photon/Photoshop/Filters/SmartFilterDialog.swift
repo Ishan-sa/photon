@@ -383,6 +383,13 @@ struct SmartFilterDialogView: View {
                 }
                 SmartFilterParamRow(param: p, value: Binding(get: { state.filter.value(p.key) }, set: { state.filter[p.key] = $0 }), compact: wide)
             }
+            if state.filter.hasOldLook {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Keeps the look it was saved with: earlier versions of Photon measured this filter wrongly.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Update") { state.filter.version = SmartFilter.currentVersion }.controlSize(.small)
+                }
+            }
         }
     }
 

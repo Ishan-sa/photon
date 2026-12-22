@@ -106,7 +106,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `filter.cameraRaw` · Edit in Camera Raw… | `photon_doc_set` | `develop.<setting>` on image layers |
 | `filter.lensCorrection` · Load Profile… | `photon_doc_filter` `photon_doc_lens_profiles` | |
 | `filter.liquify` · Load Mesh… · Load Last Mesh · Save Mesh… · Mask All · Invert All · Reconstruct… · Restore All | `photon_doc_liquify` | |
-| Last Filter · `filter.last` · Edit Smart Filter… · Edit Smart Filter Blending Options… · Delete Smart Filter · Disable Smart Filter · Enable Smart Filter · Disable Smart Filters · Enable Smart Filters · Clear Smart Filters · Add Filter Mask · Delete Filter Mask · Disable Filter Mask · Enable Filter Mask · Invert Filter Mask | `photon_doc_filter` | |
+| Last Filter · `filter.last` · Edit Smart Filter… · Edit Smart Filter Blending Options… · Delete Smart Filter · Disable Smart Filter · Enable Smart Filter · Disable Smart Filters · Enable Smart Filters · Clear Smart Filters · Add Filter Mask · Delete Filter Mask · Disable Filter Mask · Enable Filter Mask · Invert Filter Mask · Update | `photon_doc_filter` | Update (a filter saved by an older Photon): `exact=on` |
 
 ### Paths, guides, artboards, slices
 
