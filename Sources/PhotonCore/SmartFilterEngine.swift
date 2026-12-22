@@ -446,6 +446,9 @@ public enum SmartFilterEngine {
 
         case .shadowsHighlights:
             return ShadowsHighlights.apply(f, img, ctx)
+
+        case .blurGallery:
+            return BlurGalleryRender.apply(f, img, ctx)
         }
     }
 

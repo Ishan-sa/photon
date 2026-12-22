@@ -34,6 +34,7 @@ struct SmartFilterMenuItems: View {
                 }
             }
             .disabled(!ok)
+            if title == "Blur" { BlurGalleryMenu(doc: doc) }                  // Filters/BlurGalleryWorkspace.swift
         }
     }
 }

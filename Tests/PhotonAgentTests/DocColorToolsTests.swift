@@ -152,6 +152,20 @@ import Testing
         await #expect(throws: AgentError.self) { try await cli(["doc", "apply-image", url.path, "Low", "--target", "mask"]) }       // no mask
     }
 
+    /// Filter ▸ Blur Gallery from the command line, and on / off for a layer's switches.
+    @Test func blurGalleryPinsAndOnOff() async throws {
+        let dir = Sandbox.dir(), url = try await document(Sandbox.photo(dir, "a.png", tint: (30, 0, 10)))
+        _ = try await cli(["doc", "filter", url.path, "#1", "add", "iris-blur"])
+        #expect(try read(url).layers[0].filters.first?.blurGallery?.irises.count == 1, "opens with its pin")
+        _ = try await cli(["doc", "filter", url.path, "#1", "set", "1", "pins=none", "field=20:80:0", "field=80:10:40", "bokeh=30"])
+        let g = try #require(read(url).layers[0].filters.first?.blurGallery)
+        #expect(g.irises.isEmpty && g.fields.map(\.blur) == [0, 40] && g.fields[1].x == 0.8)
+        for (word, shown) in [("visible=off", false), ("visible=on", true), ("hidden=on", false), ("hidden=off", true)] {
+            _ = try await cli(["doc", "set", url.path, "#1", word])
+            #expect(try read(url).layers[0].visible == shown, "\(word)")
+        }
+    }
+
     @Test func calculationsMakesAChannelOrADocument() async throws {
         let dir = Sandbox.dir(), url = try await document(Sandbox.photo(dir, "a.png", tint: (30, 0, 10)))
         let r = try await cli(["doc", "calculations", url.path, "gray", "gray", "--invert2", "--name", "Midtones"])

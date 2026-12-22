@@ -108,6 +108,8 @@ struct PSOptionsBar: View {
                 TransformOptionsView(doc: doc)
             } else if let doc, PuppetWarpWorkspace.isActive(doc) {                // track 3: Edit ▸ Puppet Warp
                 PuppetWarpOptionsView(doc: doc)
+            } else if let doc, BlurGalleryWorkspace.isActive(doc) {               // Filter ▸ Blur Gallery
+                BlurGalleryOptionsView(doc: doc)
             } else if let custom = Self.registered[t] {
                 custom(session, doc)
             } else {

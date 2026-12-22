@@ -545,7 +545,7 @@ public enum DocOperations {
             default:
                 if let alias = keyAliases[head] {
                     parts[0] = alias
-                    if head == "hidden", let b = v.bool { v = .bool(!b) }
+                    if head == "hidden", let b = v.bool ?? ["on": true, "off": false][v.string?.lowercased() ?? ""] { v = .bool(!b) }
                 }
                 let key = parts[0]
                 guard layerKeys.contains(key) else {
@@ -583,6 +583,8 @@ public enum DocOperations {
                 if key == "mask" || key == "vectorMask", parts.count == 1 {
                     throw AgentError.badArgument("Change masks with doc mask / doc vector-mask, or a field such as mask.enabled=false.")
                 }
+                // a switch also takes on / off, as the filter and style commands do
+                if let word = v.string?.lowercased(), ["on", "off"].contains(word), Operations.value(tree, at: parts)?.bool != nil { v = .bool(word == "on") }
                 tree = try tree.setting(parts, to: v, shown: rawKey)
                 if v.object == nil && v.array == nil { leaves.append(parts) }
             }

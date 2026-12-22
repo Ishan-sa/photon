@@ -62,6 +62,7 @@ final class SmartFilterPanel: NSPanel {
         guard let doc, doc.canAddSmartFilter, let id = doc.activeLayerID else { NSSound.beep(); return }
         guard current == nil else { current?.bringForward(); return }
         if kind == .liquify { LiquifyWorkspace.open(in: doc); return }
+        if kind == .blurGallery { BlurGalleryWorkspace.begin(.field, doc); return }
         // the values used last time for this kind, as Photoshop remembers them
         let last = SmartFilterUI.shared.last
         var f = SmartFilter(kind, values ?? (last?.kind == kind ? last!.values : [:]))
@@ -79,6 +80,7 @@ final class SmartFilterPanel: NSPanel {
         guard l.filters[i].kind.hasDialog else { return }
         if l.filters[i].kind == .liquify { LiquifyWorkspace.edit(layer: id, index: i, in: doc); return }   // its own workspace
         if l.filters[i].kind == .puppetWarp { PuppetWarpWorkspace.edit(layer: id, index: i, in: doc); return }   // track 3: on the canvas
+        if l.filters[i].kind == .blurGallery { BlurGalleryWorkspace.edit(layer: id, index: i, in: doc); return }
         if doc.selectedLayerIDs != [id] { doc.select([id]) }
         let d = SmartFilterDialog(doc: doc, layer: id, index: i, filter: l.filters[i], isNew: false, kind: .settings)
         current = d

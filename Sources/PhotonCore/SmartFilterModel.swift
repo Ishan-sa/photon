@@ -35,6 +35,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case lensCorrection
     // Image ▸ Adjustments ▸ Shadows/Highlights (ShadowsHighlights.swift)
     case shadowsHighlights
+    // Filter ▸ Blur Gallery (the pins are in `SmartFilter.blurGallery`; BlurGallery.swift)
+    case blurGallery
 
     public var label: String {
         switch self {
@@ -67,6 +69,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .puppetWarp: "Puppet Warp"
         case .lensCorrection: "Lens Correction"
         case .shadowsHighlights: "Shadows/Highlights"
+        case .blurGallery: "Blur Gallery"
         }
     }
 
@@ -84,6 +87,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .puppetWarp: "Puppet Warp"
         case .lensCorrection: "Lens Correction"
         case .shadowsHighlights: "Adjustments"
+        case .blurGallery: "Blur Gallery"
         }
     }
 
@@ -115,6 +119,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             "smart": .smartSharpen, "noise": .addNoise, "dust": .dustAndScratches, "dust-scratches": .dustAndScratches,
             "high-pass": .highPass, "highpass": .highPass, "min": .minimum, "max": .maximum, "edges": .findEdges,
             "halftone": .colorHalftone, "pixelate": .mosaic, "denoise": .reduceNoise,
+            "field-blur": .blurGallery, "iris-blur": .blurGallery, "tilt-shift": .blurGallery, "tilt-shift-blur": .blurGallery,
             "shadows/highlights": .shadowsHighlights, "shadow-highlight": .shadowsHighlights,
         ]
         if let a = aliases[k] { return a }
@@ -190,6 +195,12 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             return []
         case .shadowsHighlights:
             return ShadowsHighlights.params
+        case .blurGallery:
+            // the Effects panel's Bokeh tab
+            return [P("bokeh", "Light Bokeh", 0, 100, 0, unit: "%", section: "Bokeh"),
+                    P("bokehcolor", "Bokeh Color", 0, 100, 0, unit: "%", section: "Bokeh"),
+                    P("lightlow", "Light Range From", 0, 255, 191, section: "Bokeh"),
+                    P("lighthigh", "Light Range To", 0, 255, 255, section: "Bokeh")]
         case .lensCorrection:
             // Photoshop's Custom tab, in its order; Edge is the Auto Correction tab's
             return [P("distortion", "Remove Distortion", -100, 100, 0, decimals: 2, section: "Geometric Distortion"),
@@ -285,6 +296,8 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     /// Lens Correction's lens profile (Auto Correction tab): its identity and resolved
     /// coefficients (nil for other kinds and for no profile). See LensProfileCorrection.swift.
     public var lensProfile: LensProfileCorrection?
+    /// The Blur Gallery's pins (nil for other kinds). See BlurGallery.swift.
+    public var blurGallery: BlurGallery?
     /// Which way of working the filter was made with. Box Blur, Motion Blur and Mosaic measured
     /// their settings wrongly in version 1 (see ExactBlurs.swift); one saved then says nothing, and
     /// keeps looking as it did until it's updated.
@@ -310,6 +323,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         opacity = min(max((try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1, 0), 1)
         liquify = kind == .liquify ? (try? c.decodeIfPresent(LiquifyMesh.self, forKey: .liquify)) ?? nil : nil
         puppet = kind == .puppetWarp ? (try? c.decodeIfPresent(PuppetWarp.self, forKey: .puppet)) ?? nil : nil
+        blurGallery = kind == .blurGallery ? (try? c.decodeIfPresent(BlurGallery.self, forKey: .blurGallery)) ?? nil : nil
         version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
         lensProfile = kind == .lensCorrection ? (try? c.decodeIfPresent(LensProfileCorrection.self, forKey: .lensProfile)) ?? nil : nil
     }
@@ -330,6 +344,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         if kind == .liquify { return liquify?.summary ?? "no distortion" }
         if kind == .puppetWarp { return puppet?.summary ?? "no pins" }
         let s = kind.params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
+        if kind == .blurGallery { return (blurGallery?.summary ?? "no pins") + ", " + s }
         if let p = lensProfile { return "Profile: \(p.displayName), " + s }
         return s
     }
@@ -389,6 +404,12 @@ public enum SmartFilterParams {
                 let d = try number(v)
                 f.opacity = min(max(v.hasSuffix("%") || d > 1 ? d / 100 : d, 0), 1)
                 continue
+            case "field", "iris", "tilt", "pins":
+                guard f.kind == .blurGallery else { break }
+                var g = f.blurGallery ?? BlurGallery()
+                try g.add(key, v)
+                f.blurGallery = g
+                continue
             default: break
             }
             guard let p = f.kind.params.first(where: {
@@ -439,6 +460,7 @@ public enum SmartFilterParams {
     public static func describe(_ f: SmartFilter) -> [String: String] {
         var o: [String: String] = [:]
         for p in f.kind.params { o[p.key] = p.format(f.value(p.key)) }
+        if f.kind == .blurGallery { for (k, v) in f.blurGallery?.words ?? [:] { o[k] = v } }
         if f.hasOldLook { o["exact"] = "off (keeps the look it was saved with; exact=on updates it)" }
         return o
     }
