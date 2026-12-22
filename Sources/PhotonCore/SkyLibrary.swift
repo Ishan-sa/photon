@@ -201,7 +201,7 @@ public final class SkyLibrary: @unchecked Sendable {
     public func remove(_ item: SkyItem) throws {
         guard !item.isPreset else { return }
         let u = try file(for: item)
-        do { try FileManager.default.trashItem(at: u, resultingItemURL: nil) } catch { try FileManager.default.removeItem(at: u) }
+        try FileManager.default.trashItem(at: u, resultingItemURL: nil)          // no Trash there: it stays, and says so
         let d = u.deletingLastPathComponent()
         if (try? FileManager.default.contentsOfDirectory(atPath: d.path))?.filter({ !$0.hasPrefix(".") }).isEmpty == true { try? FileManager.default.removeItem(at: d) }
     }
