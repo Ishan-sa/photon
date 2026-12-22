@@ -29,7 +29,7 @@ enum DocArtboardTools {
                 "background": prop("string", "white, black, transparent, or a colour #rrggbb."),
                 "layers": prop(["array", "string"], "add: layers to move into the new artboard.", ["items": ["type": "string"]]),
                 "group": prop("string", "add: a group to turn into the artboard."),
-                "folder": prop("string", "export: where the files go."),
+                "folder": prop("string", "export: where the files go."), "existing": ExportArguments.existingProp,
                 "format": prop("string", "export: png (default), jpg, tif or psd."),
                 "quality": prop("number", "export: JPEG quality 0–100 (default 90)."),
                 "prefix": prop("string", "export: put before each artboard's name."),
@@ -37,15 +37,19 @@ enum DocArtboardTools {
                 "includeBackground": prop("boolean", "export: the artboard's background colour (default true)."),
              ], required: ["action", "doc"], positionals: ["action", "doc"], aliases: [:], run: artboard),
         Tool(name: "photon_doc_slice", command: "doc slice",
-             summary: "Slices (Photoshop's Slice tool): rectangles exported as separate images. User slices are stored in the document; auto slices fill the rest and are numbered with them left to right, top to bottom. action add: a user slice at rect (name, url optional; guides: true replaces every slice with the cells between the guides, as Slices From Guides). list: every slice with its number (user and auto). export: Save for Web (Legacy): the user slices (all: true for every slice) as JPEG (quality 0–100) or PNG into folder, named <document>_<NN> or by the slice's name. clear: remove every slice.",
+             summary: "Slices (Photoshop's Slice tool): rectangles exported as separate images. User slices are stored in the document; auto slices fill the rest and are numbered with them left to right, top to bottom. action add: a user slice at rect (name, url optional; guides: true replaces every slice with the cells between the guides, as Slices From Guides). list: every slice with its number (user and auto). export: Save for Web (Legacy): the user slices (all: true for every slice) as JPEG (quality 0–100) or PNG into folder, named <document>_<NN> or by the slice's name. set / delete / divide / combine / arrange: change the user slices given in `slices`: set a rect, name, url or type (Slice Options); divide one into rows × columns; combine several into one; arrange front, forward, backward or back. An auto slice named there becomes a user slice first (Promote). clear: remove every slice.",
              properties: [
-                "action": prop("string", "add, list, export or clear.", ["enum": ["add", "list", "export", "clear"]]),
+                "action": prop("string", "add, list, export, set, delete, divide, combine, arrange or clear.", ["enum": ["add", "list", "export", "set", "delete", "divide", "combine", "arrange", "clear"]]),
+                "slices": prop(["array", "string"], "set, delete, divide, combine, arrange: slices by number (as list shows them) or name.", ["items": ["type": ["integer", "string"]]]),
+                "rows": prop("integer", "divide: rows (default 1)."), "columns": prop("integer", "divide: columns (default 1)."),
+                "type": prop("string", "set: image or noImage (left out of exports).", ["enum": ["image", "noImage"]]),
+                "to": prop("string", "arrange: front, forward, backward or back.", ["enum": .array(SliceOps.Arrange.allCases.map { .string($0.rawValue) })]),
                 "doc": DocTools.doc,
-                "rect": prop(["array", "string"], "add: x,y,w,h in canvas px.", ["items": ["type": "number"]]),
-                "name": prop("string", "add: the slice's name (the exported file's name)."),
-                "url": prop("string", "add: the slice's URL (Slice Options)."),
+                "rect": prop(["array", "string"], "add, set: x,y,w,h in canvas px.", ["items": ["type": "number"]]),
+                "name": prop("string", "add, set: the slice's name (the exported file's name)."),
+                "url": prop("string", "add, set: the slice's URL (Slice Options)."),
                 "guides": prop("boolean", "add: Slices From Guides instead."),
-                "folder": prop("string", "export: where the images go."),
+                "folder": prop("string", "export: where the images go."), "existing": ExportArguments.existingProp,
                 "format": prop("string", "export: jpg (default) or png."),
                 "quality": prop("number", "export: JPEG quality 0–100 (default 60, Save for Web's High)."),
                 "all": prop("boolean", "export: auto slices too (All Slices)."),
@@ -170,12 +174,16 @@ enum DocArtboardTools {
             try Operations.checkRange("quality", Double(q), 0...100)
             let scope = ArtboardOps.ExportScope(includeOverlapping: try a.bool("overlapping"),
                                                 includeBackground: a.has("includeBackground") ? try a.bool("includeBackground") : true)
-            let files: [URL]
+            let prefix = try a.optString("prefix") ?? "", existing = try ExportArguments.existing(a)
+            let sent: (files: [URL?], skipped: [URL])
             do {
-                files = try ArtboardOps.exportFiles(d.doc, ids: ids, renderer: DocumentRenderer(package: d.package), to: folder,
-                                                    prefix: try a.optString("prefix") ?? "", type: type, quality: q, options: scope)
+                sent = try ExportArguments.deliver(existing, to: folder, madeFrom: d.doc.sourceFiles) {
+                    try ArtboardOps.exportFiles(d.doc, ids: ids, renderer: DocumentRenderer(package: d.package), to: $0, prefix: prefix, type: type, quality: q, options: scope)
+                }
             } catch { throw AgentError.badArgument(error.localizedDescription) }
-            return ToolOutput(["doc": .string(d.url.path), "folder": .string(folder.path), "files": .array(files.map { .string($0.path) })])
+            var o: [String: JSON] = ["doc": .string(d.url.path), "folder": .string(folder.path), "files": .array(sent.files.compactMap { $0 }.map { .string($0.path) })]
+            if !sent.skipped.isEmpty { o["skipped"] = .array(sent.skipped.map { .string($0.path) }) }
+            return ToolOutput(.object(o))
         default:
             throw AgentError.badArgument("action is add, resize, move, list or export, not “\(action)”.")
         }
@@ -193,6 +201,20 @@ enum DocArtboardTools {
             if let w = u.web { o["web"] = DocSaveForWebTools.describe(w) }
         }
         return .object(o)
+    }
+
+    /// The slices named in `slices`, auto ones made user slices.
+    private static func sliceRefs(_ a: Arguments, _ doc: inout PhotonDocument, docName: String) throws -> [UUID] {
+        guard let v = a.raw["slices"], !v.isNull else { throw AgentError.badArgument("Name the slices: their numbers or names, as list shows them.") }
+        let words = (v.array ?? [v]).flatMap { j in j.number.map { [String(Int($0))] } ?? (j.string ?? "?").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
+        let now = SliceOps.numbered(doc), before = doc
+        let hits = try words.map { w -> NumberedSlice in
+            guard let s = now.first(where: { "\($0.number)" == w }) ?? now.first(where: { SliceOps.name(of: $0, in: before, documentName: docName) == w }) else {
+                throw AgentError.notFound("No slice “\(w)” (list shows them, 1 to \(now.count)).")
+            }
+            return s
+        }
+        return hits.map { s in s.userID ?? SliceOps.promote(s.rect, in: &doc) }
     }
 
     static func slice(_ a: Arguments) throws -> ToolOutput {
@@ -215,6 +237,37 @@ enum DocArtboardTools {
             }
             try DocOperations.save(d)
             return try DocOperations.result(d, ["slices": list()])
+        case "set", "delete", "divide", "combine", "arrange":
+            let ids = try sliceRefs(a, &d.doc, docName: docName)
+            switch action {
+            case "set":
+                guard ids.count == 1, let i = d.doc.slices.firstIndex(where: { $0.id == ids[0] }) else { throw AgentError.badArgument("set changes one slice at a time.") }
+                guard ["rect", "name", "url", "type"].contains(where: { a.has($0) }) else { throw AgentError.badArgument("set needs a rect, name, url or type.") }
+                if let r = try rect(a) {
+                    guard d.doc.canvasRect.intersects(r) else { throw AgentError.badArgument("rect is outside the canvas.") }
+                    let n = DocSlice(rect: r.intersection(d.doc.canvasRect), name: nil)
+                    d.doc.slices[i].x = n.x; d.doc.slices[i].y = n.y; d.doc.slices[i].width = n.width; d.doc.slices[i].height = n.height
+                }
+                if let n = try a.optString("name") { d.doc.slices[i].name = n.isEmpty ? nil : n }
+                if let u = try a.optString("url") { d.doc.slices[i].url = u }
+                if let t = try a.optString("type") {
+                    guard let k = SliceKind(rawValue: t) else { throw AgentError.badArgument("type is image or noImage.") }
+                    d.doc.slices[i].kind = k
+                }
+            case "delete": d.doc.slices.removeAll { ids.contains($0.id) }
+            case "divide":
+                guard ids.count == 1 else { throw AgentError.badArgument("divide works on one slice.") }
+                let rows = try a.optInt("rows") ?? 1, columns = try a.optInt("columns") ?? 1
+                guard (1...100).contains(rows), (1...100).contains(columns), rows * columns > 1 else { throw AgentError.badArgument("divide needs rows and/or columns, 1–100, more than one piece.") }
+                guard !SliceOps.divide(ids[0], rows: rows, columns: columns, in: &d.doc).isEmpty else { throw AgentError.badArgument("That slice is too small to divide so.") }
+            case "combine":
+                guard ids.count > 1, SliceOps.combine(ids, in: &d.doc) != nil else { throw AgentError.badArgument("combine needs two or more slices.") }
+            default:
+                guard let how = SliceOps.Arrange(rawValue: (try a.optString("to") ?? "").lowercased()) else { throw AgentError.badArgument("arrange needs “to”: front, forward, backward or back.") }
+                SliceOps.arrange(ids, how, in: &d.doc)
+            }
+            try DocOperations.save(d)
+            return try DocOperations.result(d, ["slices": list()])
         case "clear":
             d.doc.slices.removeAll()
             try DocOperations.save(d)
@@ -234,15 +287,21 @@ enum DocArtboardTools {
             guard !picked.isEmpty else { throw AgentError.badArgument("The document has no user slices (all: true exports the auto slice).") }
             let r = DocumentRenderer(package: d.package)
             guard let cg = r.cgImage(r.render(d.doc, scale: 1), colorSpace: .sRGB) else { throw AgentError.badArgument("The document couldn't be rendered.") }
-            let res: SliceOps.ExportResult
+            let existing = try ExportArguments.existing(a)
+            var skipped = 0
+            let sent: (files: [URL?], skipped: [URL])
             do {
-                res = try SliceOps.export(picked, of: cg, doc: d.doc, documentName: docName, format: format, quality: q, to: folder,
-                                          colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+                sent = try ExportArguments.deliver(existing, to: folder, madeFrom: d.doc.sourceFiles) {
+                    let res = try SliceOps.export(picked, of: cg, doc: d.doc, documentName: docName, format: format, quality: q, to: $0,
+                                                  colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+                    skipped = res.skipped
+                    return res.files
+                }
             } catch { throw AgentError.badArgument(error.localizedDescription) }
-            return ToolOutput(["doc": .string(d.url.path), "folder": .string(folder.path), "files": .array(res.files.map { .string($0.path) }),
-                               "skipped": .number(Double(res.skipped))])
+            return ToolOutput(["doc": .string(d.url.path), "folder": .string(folder.path), "files": .array(sent.files.compactMap { $0 }.map { .string($0.path) }),
+                               "skipped": .number(Double(skipped + sent.skipped.count))])
         default:
-            throw AgentError.badArgument("action is add, list, export or clear, not “\(action)”.")
+            throw AgentError.badArgument("action is add, list, export, set, delete, divide, combine, arrange or clear, not “\(action)”.")
         }
     }
 }

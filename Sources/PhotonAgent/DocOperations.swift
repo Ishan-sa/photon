@@ -330,7 +330,8 @@ public enum DocOperations {
     static func addLayer(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
         // with --shape, --fill is the shape's own fill
-        let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape", "pattern"]
+        for k in ["paint", "group"] { _ = try a.bool(k) }         // true or false, not some other word
+        let kinds = ["image", "adjustment", "fill", "group", "paint", "text", "shape", "pattern", "gradient"]
             .filter { a.has($0) && (a.raw[$0]?.bool != false) && !($0 == "fill" && a.has("shape")) }
         guard kinds.count == 1 else {
             throw AgentError.badArgument(kinds.isEmpty ? "Say what to add: image <file>, adjustment <kind>, fill <#hex>, paint, group, text \"…\" or shape rect|ellipse|triangle|polygon|line:x,y,w,h."
@@ -365,6 +366,13 @@ public enum DocOperations {
             layer.content = .adjustment(try Operations.adjustment(kind.defaultAdjustment, params: a.raw["params"]))
         case "fill":
             layer = DocumentLayerOps.makeFillLayer(.solid(try color(try a.string("fill"))), in: d.doc)
+        case "gradient":
+            var g = GradientFill()
+            if a.raw["gradient"]?.bool == nil { g.stops = try DocTypeTools.gradientStops(try a.string("gradient")) }
+            layer = DocumentLayerOps.makeFillLayer(.gradient(g), in: d.doc)
+            for k in ["style", "angle", "scale", "reverse"] where a.has(k) {
+                try DocTypeTools.setFill(&layer, ["gradient", k], a.raw[k] ?? .null, rawKey: k, package: d.package)
+            }
         case "group":
             layer = DocumentLayerOps.makeGroup(in: d.doc)
         case "paint":
@@ -378,8 +386,9 @@ public enum DocOperations {
         }
         // options that belong to one kind
         let own: [String: [String]] = ["text": ["font", "size", "color", "at", "box", "align"],
-                                       "shape": ["stroke", "radius", "sides", "weight"], "pattern": ["scale", "angle"]]
-        for (kind, keys) in own where kinds[0] != kind {
+                                       "shape": ["stroke", "radius", "sides", "weight"], "pattern": ["scale", "angle"],
+                                       "gradient": ["style", "reverse", "scale", "angle"]]
+        for (kind, keys) in own where kinds[0] != kind && !(["pattern", "gradient"].contains(kinds[0]) && ["pattern", "gradient"].contains(kind)) {
             if let k = keys.first(where: { a.has($0) }) { throw AgentError.badArgument("“\(k)” goes with a \(kind) layer.") }
         }
         if kinds[0] != "adjustment", a.has("params") { throw AgentError.badArgument("“params” goes with an adjustment layer.") }
@@ -413,6 +422,27 @@ public enum DocOperations {
         var o: [String: JSON] = ["added": .string(layer.id.uuidString)]
         if !notes.isEmpty { o["notes"] = .array(notes.map { .string($0) }) }
         return try result(d, o, layer: layer.id)
+    }
+
+    /// `selection:<shape>` (a path) or any other selection (saved:<name>, subject, wand:…) as mask items.
+    static func selectionItems(_ spec: String, _ op: MaskOp, units: String, space: DocumentMaskSpace, in d: Doc) async throws -> [MaskItem] {
+        let fractions = units.hasPrefix("fraction"), kind = spec.split(separator: ":").first.map { $0.lowercased() } ?? ""
+        if ["rect", "rectangle", "ellipse", "polygon", "svg", "path"].contains(kind) || spec.first.map({ $0.isNumber || "Mm".contains($0) && !spec.hasPrefix("mask") && !spec.hasPrefix("midtones") }) == true {
+            return [MaskItem(op, space.shape(canvasPath: try PathSpec.parse(spec, canvas: d.doc.canvas, fractions: fractions, doc: d.doc)))]
+        }
+        var o = SelectionSpec.Options()
+        o.fractions = fractions
+        let made = try await SelectionSpec.make([spec], in: d, options: o)
+        if DocumentSelection.isAll(made.mask) { return [MaskItem(op, space.shape(canvasPath: .rectangle(d.doc.canvasRect)))] }
+        // drawn as pixels first, so inverses and subtractions stay inside this one item
+        var sel = made.mask
+        if !DocumentSelection.isUnion(sel) {
+            let r = DocumentSelection.rasterSize(canvas: d.doc.size)
+            sel = try DocumentSelection.frozenSelection(DocumentSelection.image(sel, width: r.width, height: r.height, rasters: DocumentSelection.rasters(d.package)), into: d.package)
+        }
+        var m = Mask(base: 0)
+        try DocumentSelection.paint(sel, op, onto: &m, space: space, canvas: d.doc.size, package: d.package)
+        return m.items
     }
 
     // MARK: doc set
@@ -495,6 +525,8 @@ public enum DocOperations {
                 var b = blending ?? l.blending
                 do { try b.set(name, text) } catch let e as AdvancedBlending.BadValue { throw AgentError.badArgument(e.description) }
                 blending = b
+            case "gradient", "pattern":
+                try DocTypeTools.setFill(&l, parts, v, rawKey: rawKey, package: d.package)
             case "color":
                 guard case .fill = l.content else { throw AgentError.badArgument("color is for fill layers.") }
                 guard let s = v.string else { throw AgentError.badArgument("color is #rrggbb.") }
@@ -690,8 +722,7 @@ public enum DocOperations {
                     let parts = body.split(separator: ":", maxSplits: 1).map(String.init)
                     guard parts.count == 2, ["selection", "select", "sel"].contains(parts[0].lowercased()) else { plain.append(w); continue }
                     try flushPlain()
-                    let path = try PathSpec.parse(parts[1], canvas: d.doc.canvas, fractions: units.hasPrefix("fraction"), doc: d.doc)
-                    items.append(MaskItem(op, space.shape(canvasPath: path)))
+                    items += try await selectionItems(parts[1], op, units: units, space: space, in: d)
                 }
                 try flushPlain()
                 m = Mask(base: items.contains { $0.op == .add } ? 0 : 1, items: items)
@@ -848,11 +879,14 @@ public enum DocOperations {
     static func path(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
         let action = (try a.optString("action") ?? "list").lowercased()
+        // a path's outline can run to thousands of points: short ones, or the one asked for by name
+        let asked = (try a.optString("name") ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         func describe(_ name: String, _ p: VectorPath, work: Bool = false) -> JSON {
             var o: [String: JSON] = ["name": .string(name), "bounds": rect(p.bounds),
                                      "subpaths": .number(Double(p.subpaths.count)),
-                                     "points": .number(Double(p.subpaths.map(\.nodes.count).reduce(0, +))),
-                                     "svg": .string(PathSpec.svgData(p))]
+                                     "points": .number(Double(p.subpaths.map(\.nodes.count).reduce(0, +)))]
+            let svg = PathSpec.svgData(p)
+            if svg.count <= 600 || (action == "list" && (name.lowercased() == asked || (work && asked == "work"))) { o["svg"] = .string(svg) }
             if work { o["work"] = true }
             return .object(o)
         }
@@ -865,7 +899,7 @@ public enum DocOperations {
         switch action {
         case "list", "info":
             return ToolOutput(["doc": .string(d.url.path), "paths": list(), "canvas": canvasJSON(d.doc.canvas),
-                               "note": "Paths are canvas px, top-left origin. svg is the path as SVG path data."])
+                               "note": "Paths are canvas px, top-left origin. svg is the path as SVG path data; a long one shows when you name it (list <name>)."])
         case "add", "set", "save":
             let name = try a.string("name").trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty else { throw AgentError.badArgument("Name the path.") }
@@ -886,6 +920,11 @@ public enum DocOperations {
             }
             try save(d)
             return ToolOutput(["doc": .string(d.url.path), "path": describe(isWork(name) ? "Work Path" : name, p, work: isWork(name)), "paths": list()])
+        case "fill", "stroke", "rename", "duplicate":
+            let done = try DocPathTools.run(action, a, &d)
+            try save(d)
+            if let id = done.layer { return try result(d, done.fields, layer: id) }
+            return ToolOutput(.object(done.fields.merging(["doc": .string(d.url.path), "paths": list()]) { x, _ in x }))
         case "delete", "remove":
             let name = try a.string("name").trimmingCharacters(in: .whitespaces)
             if isWork(name) {
@@ -901,7 +940,7 @@ public enum DocOperations {
             try save(d)
             return ToolOutput(["doc": .string(d.url.path), "deleted": .string(name), "paths": list()])
         default:
-            throw AgentError.badArgument("“action” is add, list or delete.")
+            throw AgentError.badArgument("“action” is list, add, delete, rename, duplicate, fill or stroke.")
         }
     }
 
@@ -926,6 +965,7 @@ public enum DocOperations {
             focus = layers[0].id
         case "group":
             if let b = layers.first(where: \.isBackground) { throw AgentError.badArgument("“\(b.name)” is the Background layer; it can't go into a group.") }
+            if let b = layers.first(where: \.isArtboard) { throw AgentError.badArgument("“\(b.name)” is an artboard; artboards can't go into a group.") }
             guard let g = DocumentLayerOps.group(ids, in: &d.doc) else { throw AgentError.badArgument("Nothing to group.") }
             if let n = try a.optString("name") { d.doc.update(g) { $0.name = n } }
             o["group"] = .string(g.uuidString)
@@ -946,6 +986,7 @@ public enum DocOperations {
             // without, just above each original (⌘J)
             let made: [UUID]
             if let (parent, index) = try placement(d.doc, layers[0], a, copying: true) {
+                if parent != nil, let b = layers.first(where: \.isArtboard) { throw AgentError.badArgument("“\(b.name)” is an artboard; artboards can't go into a group.") }
                 made = DocumentLayerOps.duplicate(ids, into: parent, at: index, in: &d.doc)
                 guard !made.isEmpty else { throw AgentError.badArgument("A group can't be copied into itself.") }
             } else {
@@ -1019,6 +1060,7 @@ public enum DocOperations {
             parent = into.map { $0?.id } ?? from.parent
             index = bottom ? 0 : doc.children(of: parent).count
         }
+        if l.isArtboard, parent != nil { throw AgentError.badArgument("“\(l.name)” is an artboard; artboards can't go into a group.") }
         return (parent, index)
     }
 
@@ -1076,6 +1118,8 @@ public enum DocOperations {
 
     // MARK: doc canvas: canvas size, image size, rotate
 
+    private static func checkPPI(_ v: Double) throws { try Operations.checkRange("ppi", v, 1...10000) }
+
     static func canvas(_ a: Arguments) throws -> ToolOutput {
         let action = try a.string("action")
         var d = try open(a)
@@ -1095,11 +1139,19 @@ public enum DocOperations {
                 guard p > 0 else { throw AgentError.badArgument("“percent” must be above 0.") }
                 w = Int((Double(before.width) * p / 100).rounded()); h = Int((Double(before.height) * p / 100).rounded())
             }
-            guard w != nil || h != nil else { throw AgentError.badArgument("Give width and/or height (px; one keeps the aspect ratio), or percent.") }
+            if w == nil, h == nil, let ppi = try a.optDouble("ppi") {
+                // Resample off: only the print size changes
+                try checkPPI(ppi)
+                d.doc.canvas.ppi = ppi
+                try save(d)
+                return try result(d, ["before": canvasJSON(before)])
+            }
+            guard w != nil || h != nil else { throw AgentError.badArgument("Give width and/or height (px; one keeps the aspect ratio), percent, or ppi.") }
             let ratio = Double(before.width) / Double(before.height)
             let W = w ?? Int((Double(h!) * ratio).rounded()), H = h ?? Int((Double(w!) / ratio).rounded())
             guard (1...30000).contains(W), (1...30000).contains(H) else { throw AgentError.badArgument("width and height are 1…30000 px.") }
             d.doc = DocumentOps.resizeImage(d.doc, width: W, height: H)
+            if let ppi = try a.optDouble("ppi") { try checkPPI(ppi); d.doc.canvas.ppi = ppi }
         case "rotate":
             let dir = (try a.optString("direction") ?? "").lowercased()
             switch dir {
@@ -1161,24 +1213,28 @@ public enum DocOperations {
         let (data, w, h) = try encode(d, size: try a.optInt("size") ?? 1024, format: fmt, quality: try a.optInt("quality") ?? 85)
         var o: [String: JSON] = ["doc": .string(d.url.path), "width": .number(Double(w)), "height": .number(Double(h)),
                                  "bytes": .number(Double(data.count)), "canvas": canvasJSON(d.doc.canvas), "stack": stack(d.doc)]
-        if let out { try write(data, to: out, madeFrom: d.doc.sourceFiles); o["path"] = .string(out.path) }
+        if let out { try ExportArguments.checkPreview(out, madeFrom: d.doc.sourceFiles); try write(data, to: out, madeFrom: d.doc.sourceFiles); o["path"] = .string(out.path) }
         return ToolOutput(.object(o), image: data, mimeType: mimeTypes[fmt.rawValue])
     }
 
     static func export(_ a: Arguments) throws -> ToolOutput {
         let d = try open(a)
-        var out = try a.optString("out").map(Operations.path)
-        let fmt = try format(a, out: out, default: .jpeg)
-        if out == nil {
-            let dir = d.url.deletingLastPathComponent(), base = d.url.deletingPathExtension().lastPathComponent
-            var u = dir.appendingPathComponent("\(base).\(fmt.fileExtension)")
-            var n = 2
-            while FileManager.default.fileExists(atPath: u.path) { u = dir.appendingPathComponent("\(base)-\(n).\(fmt.fileExtension)"); n += 1 }
-            out = u
+        let out = try a.optString("out").map(Operations.path)
+        var o = ExportOptions()
+        o.format = try format(a, out: out, default: .jpeg)
+        try ExportArguments.apply(a, longEdge: "size", to: &o)
+        let wanted = out ?? d.url.deletingPathExtension().appendingPathExtension(o.format.fileExtension)
+        let existing = try ExportArguments.existing(a)
+        try SafeFiles.checkOutput(wanted, madeFrom: d.doc.sourceFiles)      // naming an original is a mistake, not a name to number
+        guard let url = ExportArguments.place(wanted, existing, separator: out == nil ? "-" : " ") else {
+            return ToolOutput(["doc": .string(d.url.path), "skipped": true, "path": .string(wanted.path), "note": "A file with this name is already there, so nothing was exported."])
         }
-        let (data, w, h) = try encode(d, size: try a.optInt("size"), format: fmt, quality: try a.optInt("quality") ?? 90)
-        try write(data, to: out!, madeFrom: d.doc.sourceFiles)
-        return ToolOutput(["doc": .string(d.url.path), "path": .string(out!.path), "format": .string(fmt.rawValue),
-                           "width": .number(Double(w)), "height": .number(Double(h)), "bytes": .number(Double(data.count))])
+        let data: Data, size: CGSize
+        do { (data, size) = try DocExporter.encoded(d.doc, renderer: DocumentRenderer(package: d.package), options: o) } catch { throw AgentError.badArgument(error.localizedDescription) }
+        try write(data, to: url, madeFrom: d.doc.sourceFiles)
+        var r: [String: JSON] = ["doc": .string(d.url.path), "path": .string(url.path), "format": .string(o.format.rawValue), "colorProfile": .string(o.colorProfile.rawValue),
+                                 "width": .number(Double(size.width)), "height": .number(Double(size.height)), "bytes": .number(Double(data.count))]
+        if url != wanted { r["note"] = .string("\(wanted.lastPathComponent) was already there and is kept; this export is \(url.lastPathComponent).") }
+        return ToolOutput(.object(r))
     }
 }

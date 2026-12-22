@@ -138,7 +138,7 @@ public final class Exporter: @unchecked Sendable {
 /// Where the app keeps a copy of the watermark image the user chose.
 public enum WatermarkStore {
     public static var folder: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Photon", isDirectory: true)
+        DocumentPackage.supportDirectory
     }
 
     /// Copies `url` into Application Support (so it survives drives being unplugged) and returns the copy.

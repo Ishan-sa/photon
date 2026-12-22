@@ -60,19 +60,28 @@ public enum ContentAwareDocument {
             // Current Layer bakes into a pixel layer; anything else (a smart object…) gets a duplicate
             var intoCurrent = false
             if output == .currentLayer, case .paint = l.content, l.locks.canPaint { intoCurrent = true }
-            let alone = renderer.render(d, layers: [a], scale: 1).cropped(to: canvasRect(d))
-            let grey = selectionImage(sel, doc: d, package: pkg)
-            let mixed = placedFill.composited(over: alone)
-                .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: alone, kCIInputMaskImageKey: grey])
-            var baked = try bitmapLayer(mixed, name: intoCurrent ? l.name : l.name + " copy", in: d, renderer: renderer)
+            // the layer's own pixels with the fill in them; its masks, styles, opacity… stay on it
+            let frame = LayerBaking.frame(of: [l.ownPixels(filters: false)], in: d)
+            let ext = CGRect(origin: .zero, size: frame.size)
+            let own = DocumentPixelMove.layerPixels([l], frame: frame, in: d, renderer: renderer)
+            let grey = DocumentPixelMove.selectionImage(sel, frame: frame, in: d, package: pkg)
+            let shift = CGAffineTransform(translationX: -frame.minX, y: frame.maxY - CGFloat(d.canvas.height))   // canvas → frame, y up
+            let mixed = placedFill.transformed(by: shift).composited(over: own).cropped(to: ext)
+                .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: own, kCIInputMaskImageKey: grey]).cropped(to: ext)
+            guard let cg = renderer.cgImage(mixed.composited(over: CIImage(color: .clear).cropped(to: ext)), format: d.canvas.pixelFormat) else {
+                throw DocumentError.unreadable(pkg.directory, "couldn't render the content-aware result")
+            }
+            let content = LayerBaking.content(try pkg.addAsset(image: cg, format: d.canvas.pixelFormat), frame)
+            let filled = try DocumentPixelMove.replacingContent(l, with: content, in: d, package: pkg)
             if intoCurrent {
-                let content = baked.content
-                d.update(a) { $0.content = content }
+                d.update(a) { $0 = filled }
                 return a
             }
-            baked.opacity = l.opacity; baked.blend = l.blend
-            d.insert(baked, above: a)
-            return baked.id
+            var copy = DocumentLayerOps.freshCopy(filled)
+            copy.name = d.uniqueName(l.name + " copy")
+            if copy.isBackground { copy.isBackground = false; copy.locks = LayerLocks() }
+            d.insert(copy, above: a)
+            return copy.id
         }
         let layer = try bitmapLayer(placedFill, name: name, in: d, renderer: renderer)
         d.insert(layer, above: active)
@@ -120,9 +129,12 @@ public enum ContentAwareDocument {
         case selection(Mask)
     }
 
-    /// The active layer's own pixels (on transparency) and their bounds on the canvas.
+    /// The active layer as it looks at full opacity (its masks, styles and filters included), on
+    /// transparency, and its bounds on the canvas.
     public static func layerPixels(_ id: UUID, in d: PhotonDocument, renderer: DocumentRenderer) -> (image: CIImage, bounds: CGRect)? {
-        let img = renderer.render(d, layers: [id], scale: 1).cropped(to: canvasRect(d))
+        var solid = d
+        solid.update(id) { $0.visible = true; $0.opacity = 1; $0.blend = .normal; $0.clipped = false }     // these go on the result
+        let img = renderer.render(solid, layers: [id], scale: 1).cropped(to: canvasRect(d))
         let k = min(1, 512 / CGFloat(max(d.canvas.width, d.canvas.height)))
         let w = max(1, Int((CGFloat(d.canvas.width) * k).rounded())), h = max(1, Int((CGFloat(d.canvas.height) * k).rounded()))
         let small = img.transformed(by: CGAffineTransform(scaleX: CGFloat(w) / CGFloat(d.canvas.width), y: CGFloat(h) / CGFloat(d.canvas.height)))
@@ -138,7 +150,7 @@ public enum ContentAwareDocument {
     public static func scaleLayer(_ id: UUID, to target: CGRect, protect: Protect = .none, in d: inout PhotonDocument,
                                   renderer: DocumentRenderer, workEdge: Int = 640) throws -> UUID {
         guard let l = d.layer(id) else { throw ContentAwareError.badLayer("No such layer.") }
-        if case .adjustment = l.content { throw ContentAwareError.badLayer("“\(l.name)” is an adjustment layer: Content-Aware Scale works on pixels.") }
+        if case .adjustment = l.content { throw ContentAwareError.badLayer("“\(l.name)” has no pixels of its own, it changes the layers below it: Content-Aware Scale needs an image or pixel layer.") }
         guard let (img, src) = layerPixels(id, in: d, renderer: renderer) else { throw ContentAwareError.badLayer("“\(l.name)” has no pixels to scale.") }
         let t = target.standardized.integral
         guard t.width >= 1, t.height >= 1 else { throw ContentAwareError.badLayer("The target size is empty.") }
@@ -146,7 +158,7 @@ public enum ContentAwareDocument {
         guard let cg = scaled.cgImage(format: d.canvas.pixelFormat) else { throw InpaintError.badResult }
         let p = ContentAwarePatch(image: cg, box: t)
         var layer = try bitmapLayer(placed(p, canvas: d.canvas), name: l.name + " (Content-Aware Scale)", in: d, renderer: renderer)
-        layer.opacity = l.opacity; layer.blend = l.blend
+        layer.opacity = l.opacity; layer.blend = l.blend; layer.clipped = l.clipped
         d.insert(layer, above: id)
         d.update(id) { $0.visible = false }
         return layer.id

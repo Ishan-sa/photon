@@ -15,15 +15,6 @@ extension DocumentMaskSpace {
 
 extension DocumentMasks {
 
-    // MARK: - Spaces (link/unlink itself is `DocumentMaskOps.setMaskLinked`)
-
-    /// A vector mask's path px (content px when linked on a placed layer, else canvas px) → canvas px.
-    public static func vectorToCanvas(_ vm: VectorMask, layer: DocLayer, in doc: PhotonDocument) -> CGAffineTransform {
-        guard vm.linked, layer.content.transform != nil else { return .identity }
-        let sp = DocumentMaskSpace(layer: layer, in: doc, linked: true)
-        return sp.isCanvas ? .identity : sp.toCanvas
-    }
-
     // MARK: - Dragging a mask to another layer
 
     /// Drag (move) or ⌥-drag (copy) a layer mask or vector mask onto another layer. The mask keeps
@@ -35,9 +26,9 @@ extension DocumentMasks {
         guard src != dst, let s = doc.layer(src), let d = doc.layer(dst), !d.isBackground else { return false }
         if vector {
             guard let vm = s.vectorMask else { return false }
-            var out = vm
-            let onCanvas = vm.path.applying(vectorToCanvas(vm, layer: s, in: doc))
-            out.path = onCanvas.applying(vectorToCanvas(out, layer: d, in: doc).inverted())
+            var to = d
+            to.vectorMask = vm                       // its switches, density and feather
+            let out = PathEditing.vectorMask(canvasPath: PathEditing.canvasPath(ofVectorMaskOf: s, in: doc) ?? vm.path, for: to, in: doc)
             doc.update(dst) { $0.vectorMask = out }
             if !copy { doc.update(src) { $0.vectorMask = nil } }
         } else {
@@ -45,7 +36,7 @@ extension DocumentMasks {
             let from = DocumentMaskSpace(layer: s, in: doc, linked: lm.linked)
             let to = DocumentMaskSpace(layer: d, in: doc, linked: lm.linked)
             // frozen rasters are never rewritten in place, so a copy may share them
-            let out = try DocumentMaskOps.convert(lm, from: from, to: to, package: package)
+            let out = try DocumentMaskOps.convert(lm, from: from, to: to, canvas: doc.size, package: package)
             doc.update(dst) { $0.mask = out }
             if !copy { doc.update(src) { $0.mask = nil } }
         }
@@ -59,7 +50,7 @@ extension DocumentMasks {
                                  in doc: PhotonDocument, package: DocumentPackage?) throws -> Mask {
         let to = DocumentMaskSpace(layer: layer, in: doc, linked: linked)
         var lm = LayerMask(sel)
-        lm = try DocumentMaskOps.convert(lm, from: DocumentMaskSpace(canvas: doc.canvas), to: to, package: package)
+        lm = try DocumentMaskOps.convert(lm, from: DocumentMaskSpace(canvas: doc.canvas), to: to, canvas: doc.size, package: package)
         return lm.mask
     }
 
@@ -81,6 +72,8 @@ extension DocumentMasks {
     /// on the layer. Returns false when the layer can't take it.
     @discardableResult
     public static func apply(_ id: UUID, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws -> Bool {
+        // smart filters act on the canvas: they go into the pixels first, so they don't act again on the result
+        if let l = doc.layer(id), canApply(l), l.hasActiveSmartFilters { try LayerRasterize.content(id, in: &doc, renderer: renderer) }
         guard let l = doc.layer(id), canApply(l), var lm = l.mask, let t = l.content.transform else { return false }
         let content = DocumentRenderer.contentSize(of: l, in: doc)
         guard content.width >= 1, content.height >= 1 else { return false }
@@ -93,7 +86,7 @@ extension DocumentMasks {
             let rid = try reraster(fromCanvas: m, canvas: doc.canvas, to: own, package: renderer.package)
             lm = LayerMask(Mask(base: 0, items: [MaskItem(.add, .raster(id: rid))]), linked: true)
         } else {
-            lm = try DocumentMaskOps.convert(lm, from: current, to: own, package: renderer.package)
+            lm = try DocumentMaskOps.convert(lm, from: current, to: own, canvas: doc.size, package: renderer.package)
             lm.linked = true
         }
         lm.enabled = true
@@ -102,14 +95,11 @@ extension DocumentMasks {
         let W = max(1, Int((content.width * k).rounded())), H = max(1, Int((content.height * k).rounded()))
         let kx = CGFloat(W) / content.width, ky = CGFloat(H) / content.height
         lm.feather *= Double(min(kx, ky) / own.scale)
-        var solo = l
+        var solo = l.ownPixels(filters: false)
         solo.mask = lm
-        solo.vectorMask = nil
-        solo.opacity = 1; solo.fill = 1; solo.blend = .normal; solo.styles = []
-        solo.clipped = false; solo.visible = true; solo.isBackground = false
         solo.content.transform = LayerTransform(x: Double(W) / 2, y: Double(H) / 2, scaleX: Double(kx), scaleY: Double(ky))
-        let tmp = PhotonDocument(canvas: DocCanvas(width: W, height: H, ppi: doc.canvas.ppi, colorSpace: doc.canvas.colorSpace),
-                                 layers: [solo])
+        var tmp = doc.holding([solo])
+        tmp.canvas.width = W; tmp.canvas.height = H
         let img = renderer.render(tmp, scale: 1).cropped(to: CGRect(x: 0, y: 0, width: W, height: H))
         guard let cg = renderer.cgImage(img, format: doc.canvas.pixelFormat) else {
             throw DocumentError.unreadable(renderer.package.directory, "couldn't render the masked layer")

@@ -6,6 +6,16 @@ import Foundation
 /// Edges are found with a Sobel filter on a small grey copy; each edge pixel votes, by its
 /// strength, for its lean from the nearest axis (within ±`maxTilt`°). The winning lean is the tilt.
 public enum AutoStraighten {
+    /// The Rotate that makes a line drawn on the photo (y down) level, or plumb if that's closer,
+    /// from the Rotate it has. ±45°.
+    public static func rotation(leveling a: CGPoint, _ b: CGPoint, from now: Double) -> Double {
+        var deg = atan2(b.y - a.y, b.x - a.x) * 180 / .pi
+        // the nearest of 0°, ±90°, 180°
+        while deg > 45 { deg -= 90 }
+        while deg < -45 { deg += 90 }
+        return max(-45, min(45, now - deg))
+    }
+
     /// The tilt in degrees of the photo's dominant horizontals/verticals, as drawn with y pointing
     /// down (positive: lines fall to the right). Setting `transform.rotate` to minus this levels
     /// them. nil when there are no clear straight edges.

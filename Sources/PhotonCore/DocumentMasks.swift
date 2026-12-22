@@ -184,7 +184,10 @@ public enum MaskRaster {
 
 extension DocumentPackage {
     /// A frozen mask from `masks/`, or nil if it's missing.
-    public func maskImage(_ id: String) -> CIImage? { MaskRaster.load(maskURL(id)) }
+    /// (in its place, when it moved with its space: MaskRasterPlacement.swift).
+    public func maskImage(_ id: String) -> CIImage? {
+        MaskRaster.load(maskURL(MaskRasterPlacement.file(id))).map { MaskRasterPlacement.place($0, id) }
+    }
 
     /// Freezes a grey mask image into `masks/` and returns its id for `MaskShape.raster`.
     public func freezeMask(_ grey: CIImage) throws -> String {
@@ -335,7 +338,7 @@ public enum DocumentMasks {
     /// Photoshop's gradient (foreground at the start, background at the end).
     public static func appendGradient(_ shape: MaskShape, foreground: RGB, background: RGB, to m: inout Mask) {
         let f = grey(foreground), b = grey(background)
-        if m.items.isEmpty { m.base = b; m.invert = false }
+        if m.items.isEmpty { m.base = b; m.invert = false } else { m = m.withoutInvert }
         // the item is on at the start: paint toward the foreground there
         let op: MaskOp = f > b ? .add : f < b ? .subtract : paint(foreground).op
         m.items.append(MaskItem(op, shape))

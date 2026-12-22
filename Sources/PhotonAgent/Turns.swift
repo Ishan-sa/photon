@@ -26,7 +26,7 @@ extension Tool {
     /// Commands that only look: they don't wait for each other.
     private static let looking: Set<String> = [
         "photo_info", "get_settings", "histogram", "detect_people", "list_copies", "list_snapshots", "render_preview",
-        "photon_doc_info", "photon_doc_render", "photon_doc_export", "photon_doc_export_psd",
+        "photon_doc_info", "photon_doc_render", "photon_doc_export", "photon_doc_export_psd", "photon_doc_sample_color",
     ]
 
     /// Runs `body` when no other program's command is changing the same photo or document.

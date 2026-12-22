@@ -14,14 +14,15 @@ enum DocPixelsTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_move_pixels", command: "doc move-pixels",
-             summary: "Moves the pixels inside a rectangle of a pixel layer, as Photoshop's Move tool does with a selection: they are cut out (transparency behind them; on a Background pixel layer the background colour) and moved by dx,dy canvas px; duplicate leaves the originals (⌥-drag). Photon's Background photo or colour fill isn't pixels: there a new pixel layer above it takes the moved pixels and the hole. Smart objects, type and shape layers refuse, as in Photoshop. Pixels moved past the canvas edge are kept.",
+             summary: "Moves the pixels inside a selection (or a rectangle) of a pixel layer, as Photoshop's Move tool does with a selection: they are cut out (transparency behind them; on a Background pixel layer the background colour) and moved by dx,dy canvas px; duplicate leaves the originals (⌥-drag). Photon's Background photo or colour fill isn't pixels: there a new pixel layer above it takes the moved pixels and the hole. Smart objects, type and shape layers refuse, as in Photoshop. Pixels moved past the canvas edge are kept.",
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
                 "rect": prop(["array", "string"], "The selection: x,y,w,h in canvas px.", ["items": ["type": "number"]]),
+                "selection": SelectionSpec.prop("Or any other selection."),
                 "by": prop(["array", "string"], "dx,dy in canvas px (whole pixels).", ["items": ["type": "number"]]),
                 "duplicate": prop("boolean", "Copy the pixels instead of cutting them (⌥)."),
                 "background": prop("string", "The background colour the hole takes on a Background (#rrggbb, default white)."),
-             ], required: ["doc", "layer", "rect", "by"], positionals: ["doc", "layer"], aliases: [:], run: movePixels),
+             ], required: ["doc", "layer", "by"], positionals: ["doc", "layer"], aliases: [:], run: movePixels),
         Tool(name: "photon_doc_fade", command: "doc fade",
              summary: "Edit ▸ Fade on a layer's last edit: its last stroke, fill or gradient (a pixel layer) or its last smart filter (what=filter), blended over what was there before at opacity (0–100 %) in mode (a blend mode, as doc blend-modes lists). Fading a filter sets its Blending Options. opacity 100 in Normal removes the fade.",
              properties: [
@@ -39,14 +40,22 @@ enum DocPixelsTools {
         return n
     }
 
-    static func movePixels(_ a: Arguments) throws -> ToolOutput {
+    static func movePixels(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
         let l = try DocOperations.resolve(d.doc, try a.string("layer"))
-        let r = try numbers(a, "rect", count: 4), by = try numbers(a, "by", count: 2)
+        let by = try numbers(a, "by", count: 2)
         let duplicate = try a.bool("duplicate")
         let bg = try a.optString("background").map { try DocOperations.color($0) } ?? .white
-        let rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
-        let sel = DocumentSelection.rect(rect, canvas: d.doc.size)
+        guard a.has("rect") != a.has("selection") else { throw AgentError.badArgument("Give the pixels to move: rect x,y,w,h or a selection\(a.has("rect") ? ", not both" : "").") }
+        let sel: Mask, rect: CGRect
+        if let s = try await SelectionSpec.from(a, in: d) {
+            sel = s.mask
+            rect = DocumentSelection.bounds(sel, canvas: d.doc.size, rasters: DocumentSelection.rasters(d.package)) ?? .zero
+        } else {
+            let r = try numbers(a, "rect", count: 4)
+            rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
+            sel = DocumentSelection.rect(rect, canvas: d.doc.size)
+        }
         let renderer = DocumentRenderer(package: d.package)
         var target = l.id
         let rest: DocumentPixelMove.Rest
@@ -85,6 +94,7 @@ enum DocPixelsTools {
             return m
         } ?? .normal
         let what = (try a.optString("what") ?? "").lowercased()
+        guard ["", "paint", "filter"].contains(what) else { throw AgentError.badArgument("“what” is paint or filter.") }
         let target: DocumentFade.Target
         if case .paint(let p) = l.content, !p.items.isEmpty, what != "filter" {
             target = .paint(layer: l.id, item: p.items.count - 1)

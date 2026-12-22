@@ -117,7 +117,7 @@ struct ContentAwareDepthTests {
         try await fill(&d, r, hole: CGRect(x: 100, y: 30, width: 30, height: 30), format: .legacy)
         try await fill(&d, r, hole: CGRect(x: 100, y: 140, width: 30, height: 30), format: .legacy)
         let l = levels(numbers(d, r, CGRect(x: 104, y: 34, width: 22, height: 22)))
-        #expect(l.fine < 2 * l.eight, "8-bit: \(l.fine) fine levels for \(l.eight) 8-bit ones")
+        #expect(l.fine <= 3 * l.eight, "8-bit (the test above asks for more than 3): \(l.fine) fine levels for \(l.eight) 8-bit ones")
         #expect(!near(numbers(d, r, CGRect(x: 115, y: 155, width: 1, height: 1))[0], ref, 0.02), "8-bit sRGB clips ProPhoto green")
     }
 
@@ -206,7 +206,7 @@ struct ContentAwareDepthTests {
         let src = RefineEdgeDocument.source(layer: d.layers[0].id, in: d, renderer: r, maxEdge: 4096)
         try RefineEdgeDocument.newPixelLayer(.legacy(src), matte: m, asMask: false, name: "old", above: d.layers[0].id, in: &d, package: p)
         let l = levels(numbers(d, r, CGRect(x: 40, y: 50, width: 160, height: 1)))
-        #expect(l.fine < 2 * l.eight, "8-bit: \(l.fine) fine levels for \(l.eight) 8-bit ones")
+        #expect(l.fine <= 3 * l.eight, "8-bit (the test above asks for more than 3): \(l.fine) fine levels for \(l.eight) 8-bit ones")
         #expect(!near(numbers(d, r, CGRect(x: 100, y: 140, width: 1, height: 1))[0], ref, 0.02), "8-bit sRGB clips ProPhoto green")
     }
 

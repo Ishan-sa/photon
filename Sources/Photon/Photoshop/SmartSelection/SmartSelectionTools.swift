@@ -118,19 +118,7 @@ final class QuickSelectionToolHandler: CanvasToolHandler {
     private func feed(_ doc: DocumentModel, force: Bool) {
         guard let eng = engine, engineKey == key(doc) else { return }
         if needsReset { eng.reset(); needsReset = false }
-        let k = Double(engineK), r = radius * k
-        let step = max(1, radius * 0.35)
-        for p in pending {
-            guard let l = lastDab else { eng.addDab(x: p.x * k, y: p.y * k, radius: r); lastDab = p; continue }
-            let d = hypot(p.x - l.x, p.y - l.y)
-            guard d >= step else { continue }
-            let n = Int((d / step).rounded(.up))
-            for i in 1...n {
-                let t = Double(i) / Double(n)
-                eng.addDab(x: (l.x + (p.x - l.x) * t) * k, y: (l.y + (p.y - l.y) * t) * k, radius: r)
-            }
-            lastDab = p
-        }
+        eng.brush(pending, radius: radius, k: Double(engineK), from: &lastDab)
         pending = []
         guard force || Date().timeIntervalSince(lastGrow) > 0.05 else { return }
         let st = SmartSelectionState.shared

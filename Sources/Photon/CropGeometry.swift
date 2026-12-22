@@ -47,16 +47,6 @@ enum CropGeometry {
 
     /// Largest rect of the given ratio inside the image, centred on the current crop.
     static func applyRatio(_ c: CropRect, ratio: CropRatio, imageSize: CGSize) -> CropRect {
-        var out = c
-        out.ratio = ratio
-        guard let r = ratio.value(imageAspect: Double(imageSize.width / imageSize.height)) else { return out }
-        let k = Double(imageSize.width) / (r * Double(imageSize.height))   // h = w * k
-        var w = 1.0, h = k
-        if h > 1 { h = 1; w = 1 / k }
-        let cx = c.x + c.w / 2, cy = c.y + c.h / 2
-        out.w = w; out.h = h
-        out.x = min(max(cx - w / 2, 0), 1 - w)
-        out.y = min(max(cy - h / 2, 0), 1 - h)
-        return out
+        CropKeys.applyRatio(c, ratio: ratio, imageSize: imageSize)
     }
 }

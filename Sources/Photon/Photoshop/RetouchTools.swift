@@ -153,14 +153,7 @@ extension DocumentModel {
 
     /// Spot Healing: picks where the last heal stroke copies from, from the texture around it.
     func autoHealLastStroke(layer id: UUID) {
-        guard let l = document.layer(id), case .adjustment(.retouch(let r)) = l.content,
-              let s = r.strokes.last, s.heal, s.dx == 0, s.dy == 0 else { return }
-        let c = document.canvas
-        let k = min(1, 1024 / CGFloat(max(c.width, c.height)))
-        let below = renderer.render(document, layers: DocMaskEngine.idsBelow(id, in: document), scale: k)
-        // the strokes already on this layer are part of what this one samples
-        let under = Retouch(strokes: Array(r.strokes.dropLast())).apply(to: below)
-        let off = SpotHeal.bestOffset(for: s.stroke, in: under)
+        guard let off = RetouchTools.spotHealOffset(layer: id, in: document, renderer: renderer) else { return }
         live { d in
             d.update(id) { l in
                 guard case .adjustment(.retouch(var r)) = l.content, !r.strokes.isEmpty else { return }
@@ -187,13 +180,7 @@ extension DocumentModel {
         let newLayer = DocLayer(.adjustment(.retouch(Retouch())), name: document.uniqueName("Retouch"))
         let targetID = existing ?? newLayer.id
         let above = activeLayerID
-        var ids = existing.map { DocMaskEngine.idsBelow($0, in: document) } ?? Set(document.allLayers.map(\.id))
-        if let e = existing { ids.insert(e) }
-        if existing == nil, let a = above {
-            // a new layer goes right above the active one: it sees what's up to there
-            let all = document.allLayers
-            if let i = all.firstIndex(where: { $0.id == a }) { ids = Set(all[...i].map(\.id)) }
-        }
+        let ids = RetouchTools.removeReads(active: above, in: document)
         let doc = document, renderer = renderer, package = package
         retouchState.removing = true
         Task {

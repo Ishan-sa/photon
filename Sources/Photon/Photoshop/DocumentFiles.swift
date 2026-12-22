@@ -201,6 +201,7 @@ extension DocumentSession {
                 try? FileManager.default.removeItem(at: old.directory)
             }
             doc.didSave(to: package, url: url)
+            moveOpenContents(from: old, to: package)
             files.noteWritten(doc)
             files.noteRecent(url)
             files.watch(self)
@@ -209,6 +210,18 @@ extension DocumentSession {
         } catch {
             alert = "Couldn't save “\(url.lastPathComponent)”: \(error.localizedDescription)"
             return false
+        }
+    }
+
+    /// Smart objects of a document just saved elsewhere whose contents are open in tabs: they belong
+    /// to the new package now (an untitled document's old one is gone).
+    private func moveOpenContents(from old: DocumentPackage, to new: DocumentPackage) {
+        let was = old.directory.standardizedFileURL.path + "/"
+        for d in documents {
+            let path = d.package.directory.standardizedFileURL.path
+            guard path.hasPrefix(was) else { continue }
+            let here = new.directory.appendingPathComponent(String(path.dropFirst(was.count)), isDirectory: true)
+            if FileManager.default.fileExists(atPath: here.path) { d.moved(to: DocumentPackage(directory: here)) }
         }
     }
 
@@ -245,7 +258,8 @@ extension DocumentSession {
     /// off the main thread (a second for a big layered document); quitting waits for it
     /// (`PackagePreviews.waitForPending`), so the preview on disk is never an older state's.
     private func refreshPreview(_ m: DocumentModel, package: DocumentPackage? = nil) {
-        let d = m.document, renderer = m.renderer
+        // from the package it's written into (Save As removes an untitled document's old one)
+        let d = m.document, renderer = package.map { DocumentRenderer(package: $0) } ?? m.renderer
         PackagePreviews.shared.refresh(package ?? m.package, render: { DocumentSession.previewImage(d, renderer: renderer) },
                                        written: { DispatchQueue.main.async { FolderDocuments.shared.refresh() } })
     }
@@ -422,60 +436,4 @@ extension DocumentSession {
 
     /// Recently opened or saved documents, newest first (the start screen's list).
     var recentDocuments: [URL] { files.recentDocuments }
-}
-
-/// Renders a document flattened and writes it (Export As, Quick Export), off the main thread.
-enum DocExporter {
-    struct Failure: LocalizedError {
-        var errorDescription: String?
-        init(_ s: String) { errorDescription = s }
-    }
-
-    static func export(_ doc: PhotonDocument, renderer: DocumentRenderer, options: ExportOptions, to url: URL) async -> Result<CGSize, Error> {
-        await Task.detached(priority: .userInitiated) {
-            do {
-                let size = try write(doc, renderer: renderer, options: options, to: url)
-                return .success(size)
-            } catch {
-                return .failure(error)
-            }
-        }.value
-    }
-
-    /// The flattened canvas at `width` px (aspect kept), in the export's colour space. Formats
-    /// without transparency (JPEG, HEIC) get a white matte, as in Photoshop's Export As.
-    static func render(_ doc: PhotonDocument, renderer: DocumentRenderer, width: Int, options: ExportOptions) -> CGImage? {
-        let scale = CGFloat(width) / CGFloat(doc.canvas.width)
-        var img = renderer.render(doc, scale: scale)
-        if options.format.isLossy { img = img.composited(over: CIImage(color: .white).cropped(to: img.extent)) }
-        let space: DocColorSpace = options.colorProfile == .displayP3 ? .displayP3 : .sRGB
-        return renderer.cgImage(img, colorSpace: space)
-    }
-
-    static func metadata(_ doc: PhotonDocument, size: CGSize) -> [CFString: Any] {
-        [kCGImagePropertyDPIWidth: doc.canvas.ppi, kCGImagePropertyDPIHeight: doc.canvas.ppi, kCGImagePropertyOrientation: 1]
-    }
-
-    @discardableResult
-    static func write(_ doc: PhotonDocument, renderer: DocumentRenderer, options: ExportOptions, to url: URL) throws -> CGSize {
-        let target = options.targetSize(for: doc.size)
-        let width = max(1, Int(target.width))
-        let data: Data
-        let size: CGSize
-        if let kb = options.maxKB, options.format.isLossy {
-            guard let r = ImageWriter.fitUnderCap(fullWidth: width, maxBytes: kb * 1024, format: options.format, quality: options.quality,
-                                                  metadata: { metadata(doc, size: $0) },
-                                                  render: { render(doc, renderer: renderer, width: $0, options: options) }) else {
-                throw Failure("It can't be made smaller than \(kb) KB.")
-            }
-            data = r.data; size = r.size
-        } else {
-            guard let cg = render(doc, renderer: renderer, width: width, options: options) else { throw Failure("The document couldn't be rendered.") }
-            size = CGSize(width: cg.width, height: cg.height)
-            data = ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: metadata(doc, size: size))
-        }
-        try SafeFiles.checkOutput(url, madeFrom: doc.sourceFiles)       // the photo it was made from, above all
-        try data.write(to: url, options: .atomic)
-        return size
-    }
 }

@@ -194,13 +194,11 @@ public enum PuppetRender {
     /// Photoshop does; masks, styles and the rest of the layer stay.
     public static func applyDestructively(_ w: PuppetWarp, to id: UUID, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         guard let l = doc.layer(id) else { return }
-        var solo = l
-        solo.mask = nil; solo.vectorMask = nil; solo.styles = []; solo.blendIf = nil; solo.advancedBlending = nil
-        solo.opacity = 1; solo.fill = 1; solo.blend = .normal; solo.visible = true; solo.clipped = false; solo.link = nil
+        var solo = l.ownPixels(filters: true)
         var f = SmartFilter(.puppetWarp)
         f.puppet = w
         solo.filters.append(f)
-        let asset = try DocumentLayerOps.renderAsset(PhotonDocument(canvas: doc.canvas, layers: [solo]), ids: nil, renderer: renderer)
+        let asset = try DocumentLayerOps.renderAsset(doc.holding([solo]), ids: nil, renderer: renderer)
         var out = l
         out.content = DocumentLayerOps.bitmapLayer(asset: asset, name: l.name, canvas: doc.canvas).content
         out.filters = []; out.filterMask = nil

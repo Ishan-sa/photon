@@ -105,7 +105,7 @@ struct DocumentRenderMaskLinkTests {
         #expect(throws: DocumentMaskOps.MaskError.self) { var x = white(); try DocumentMaskOps.setMaskLinked(false, layer: &x, in: doc, package: nil) }
     }
 
-    @Test func frozenRastersAreResampledIntoTheNewSpace() throws {
+    @Test func frozenRastersKeepTheirPlaceInTheNewSpace() throws {
         // a 40×20 raster in content space: left half white
         let w = 40, h = 20
         var g = [UInt8](repeating: 0, count: w * h)
@@ -124,7 +124,12 @@ struct DocumentRenderMaskLinkTests {
         try DocumentMaskOps.setMaskLinked(false, layer: &u, in: doc, package: package)
         guard case .raster(let newID) = u.mask?.mask.items.first?.shape else { Issue.record("no raster"); return }
         #expect(newID != id)
-        #expect(FileManager.default.fileExists(atPath: package.maskURL(newID).path))
+        // the same file, placed where the layer had it: nothing is redrawn, and linking again gives the mask back
+        #expect(MaskRasterPlacement.file(newID) == id)
+        #expect(FileManager.default.fileExists(atPath: package.maskURL(MaskRasterPlacement.file(newID)).path))
+        var again = u
+        try DocumentMaskOps.setMaskLinked(true, layer: &again, in: PhotonDocument(canvas: canvas, layers: [white(), u]), package: package)
+        #expect(again.mask?.mask == lm.mask)
         // the recipe followed: x 0.1 of the content (40 wide at x 0) is canvas x 4 → 4/80
         if case .object(let x, _, let ww, _)? = u.mask?.recipes[newID] {
             #expect(abs(x - 0.05) < 1e-6 && abs(ww - 0.25) < 1e-6)
@@ -158,7 +163,7 @@ struct DocumentRenderMaskLinkTests {
         let a = try #require(doc.layer(l.id))
         #expect(a.mask == nil && a.opacity == 0.5)
         guard case .paint(let p) = a.content else { Issue.record("not paint"); return }
-        #expect(p.bitmapAssetID != nil && p.width == 80 && p.height == 40)
+        #expect(p.bitmapAssetID != nil && p.width == 40 && p.height == 20 && p.transform == l.content.transform)     // the layer's own pixels, where they were
         #expect(maxDiff(before, renderer.render(doc, scale: 1)) <= 2)
 
         // Photoshop's refusals

@@ -37,9 +37,13 @@ import SwiftUI
         var next: [UUID: [UUID: LinkedAssets.State]] = [:]
         for d in session.documents {
             var s = LinkedAssets.states(d.document, package: d.package)
-            if s.values.contains(.modified), !d.transformState.isActive {
+            if s.values.contains(.modified), !d.transformState.isActive, !d.isInGesture {
                 let pkg = d.package
-                d.change(label: "Update Modified Content") { doc in LinkedAssets.update(&doc, package: pkg) }
+                // after an Undo the older state shows the newer file too (it is the file on disk), and what
+                // can be redone must stay: brought up to date without a step of its own
+                if d.canRedo { d.refresh { doc in LinkedAssets.update(&doc, package: pkg) } } else {
+                    d.change(label: "Update Modified Content") { doc in LinkedAssets.update(&doc, package: pkg) }
+                }
                 s = LinkedAssets.states(d.document, package: d.package)
             }
             if !s.isEmpty { next[d.id] = s }

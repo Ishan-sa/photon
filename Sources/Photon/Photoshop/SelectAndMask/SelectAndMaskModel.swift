@@ -714,7 +714,7 @@ final class SelectAndMaskModel {
         let base = self.base, initial = self.initial, zone = self.zone
         let edited = base != initial, hasZone = !zone.isEmpty
         let sourceLayer: UUID? = if case .mask(let id) = target { id } else { nil }
-        let needsPixels = s.output == .newLayer || s.output == .newDocument || (s.decontaminate && s.output.allowsDecontaminate)
+        let needsPixels = RefineEdgeDocument.needsPixels(s)
         let report: @Sendable (Double) -> Void = { p in Task { @MainActor in SelectAndMask.shared.model?.progress = p } }
         Task {
             let (matte, pixels) = await Task.detached(priority: .userInitiated) { () -> (SelectionMatte, RefineEdgeDocument.OutputPixels?) in
@@ -756,40 +756,15 @@ final class SelectAndMaskModel {
     private func apply(_ m: SelectionMatte, pixels: RefineEdgeDocument.OutputPixels?, settings s: RefineEdgeSettings) {
         let doc = self.doc, pkg = doc.package
         var failure: Error?
-        let layer = layerID.flatMap { doc.document.layer($0) }
         switch s.output {
         case .selection:
             do { doc.setSelection(try RefineEdgeDocument.selection(m, into: pkg), op: .replace, label: "Select and Mask") } catch { failure = error }
-        case .layerMask:
-            guard let l = layer else { failure = SMError.needsLayer; break }
+        case .layerMask, .newLayer, .newLayerWithMask:
+            var made: UUID?
             doc.change(label: "Select and Mask") { d in
-                do { try RefineEdgeDocument.setMask(m, layer: l.id, in: &d, package: pkg) } catch { failure = error }
+                do { made = try RefineEdgeDocument.apply(m, pixels: pixels, output: s.output, layer: layerID, in: &d, package: pkg) } catch { failure = error }
             }
-            doc.select([l.id])
-            doc.targetsMask = true
-        case .newLayerWithMask:
-            guard let l = layer else { failure = SMError.needsLayer; break }
-            var newID: UUID?
-            doc.change(label: "Select and Mask") { d in
-                do {
-                    if let px = pixels {
-                        newID = try RefineEdgeDocument.newPixelLayer(px, matte: m, asMask: true, name: DocumentLayerOps.copyName(l.name, in: d),
-                                                                     above: l.id, in: &d, package: pkg)
-                    } else {
-                        newID = try RefineEdgeDocument.newLayerWithMask(m, layer: l.id, in: &d, package: pkg)
-                    }
-                } catch { failure = error }
-            }
-            if let newID { doc.select([newID]); doc.targetsMask = true }
-        case .newLayer:
-            guard let px = pixels else { break }
-            var newID: UUID?
-            doc.change(label: "Select and Mask") { d in
-                let name = layer.map { DocumentLayerOps.copyName($0.name, in: d) } ?? d.nextLayerName()
-                do { newID = try RefineEdgeDocument.newPixelLayer(px, matte: m, asMask: false, name: name, above: layer?.id, in: &d, package: pkg) }
-                catch { failure = error }
-            }
-            if let newID { doc.select([newID]) }
+            if let made { doc.select([made]); if s.output != .newLayer { doc.targetsMask = true } }
         case .newDocument:
             if let px = pixels { failure = newDocument(px, matte: m, mask: s.decontaminate) }
         }
@@ -810,17 +785,11 @@ final class SelectAndMaskModel {
         do {
             let pkg = try DocumentPackage.newUntitled()
             DocumentFileState.shared.noteCreatedUntitled(pkg)
-            var d = PhotonDocument(canvas: doc.document.canvas)
-            try RefineEdgeDocument.newPixelLayer(px, matte: m, asMask: mask, name: "Layer 1", above: nil, in: &d, package: pkg)
+            let d = try RefineEdgeDocument.newDocument(m, pixels: px, asMask: mask, canvas: doc.document.canvas, package: pkg)
             let model = DocumentModel(document: d, package: pkg, fileURL: nil)
             model.untitledName = DocumentFileState.shared.nextUntitledName()
             DocumentSession.shared.add(model)
             return nil
         } catch { return error }
-    }
-
-    enum SMError: Error, LocalizedError {
-        case needsLayer
-        var errorDescription: String? { "Select and Mask: this output needs a layer. Select one in the Layers panel." }
     }
 }
