@@ -17,18 +17,18 @@ enum DocStyleTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_style", command: "doc style",
              summary: """
-             A layer's layer styles (Photoshop's fx), composited in Photoshop's order (drop shadow and outer glow under the layer; overlays, inner glow and inner shadow over it; then stroke and bevel), from the layer's pixels and masks; Fill fades the content but not the styles, Opacity fades both. action add <kind> [key=value…]: a new style with Photoshop's defaults (kinds: \(kinds)). set <kind or n> key=value…: change one (n = its number in list, from 1). remove <kind or n>. clear: every style, Blend If and the Advanced Blending options. copy-to <other layer> / move-to <other layer>: the layer's effects onto another, as dragging the fx icon in the Layers panel does (move; ⌥-drag copies): they replace the other layer's effects; with effect=<kind or n> just that one effect goes, added to the other layer's (replacing one of the same kind where only one is allowed). list (default): the styles and their settings. Blending options (channels, knockout, blend-interior, blend-clipped, transparency-shapes, mask-hides-effects, vector-mask-hides-effects) are set with doc set. Keys: \(LayerStyleParams.keysHelp). Colours #rrggbb, opacities 0–1 or 75%, sizes px at 100%, angles degrees (120 = light from the top left). angle on a shadow or bevel turns off its Use Global Light; global_angle / global_altitude set the document's Global Light. Add, set and remove also take enabled=off to hide a style without deleting it.
+             A layer's layer styles (Photoshop's fx), composited in Photoshop's order (drop shadow and outer glow under the layer; overlays, inner glow and inner shadow over it; then stroke and bevel), from the layer's pixels and masks; Fill fades the content but not the styles, Opacity fades both. action add <kind> [key=value…]: a new style with Photoshop's defaults (kinds: \(kinds)). set <kind or n> key=value…: change one (n = its number in list, from 1). remove <kind or n>. clear: every style, Blend If and the Advanced Blending options. copy-to <other layer> / move-to <other layer>: the layer's effects onto another, as dragging the fx icon in the Layers panel does (move; ⌥-drag copies): they replace the other layer's effects; with effect=<kind or n> just that one effect goes, added to the other layer's (replacing one of the same kind where only one is allowed). create-layers: Create Layers, each effect as a pixel layer of its own. Saved styles: doc library. list (default): the styles and their settings. Blending options (channels, knockout, blend-interior, blend-clipped, transparency-shapes, mask-hides-effects, vector-mask-hides-effects) are set with doc set. Keys: \(LayerStyleParams.keysHelp). Colours #rrggbb, opacities 0–1 or 75%, sizes px at 100%, angles degrees (120 = light from the top left). angle on a shadow or bevel turns off its Use Global Light; global_angle / global_altitude set the document's Global Light. Add, set and remove also take enabled=off to hide a style without deleting it.
              """,
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
-                "action": prop("string", "list (default), add, set, remove, clear, copy-to or move-to.",
-                               ["enum": ["list", "add", "set", "remove", "clear", "copy-to", "move-to"]]),
+                "action": prop("string", "list (default), add, set, remove, clear, copy-to, move-to or create-layers.",
+                               ["enum": ["list", "add", "set", "remove", "clear", "copy-to", "move-to", "create-layers"]]),
                 "kind": prop("string", "add: the style (\(kinds)); set/remove: a kind or its number in list; copy-to/move-to: the other layer."),
                 "to": prop("string", "copy-to/move-to: the layer that gets the effects (name, #index or id; or give it as kind)."),
                 "effect": prop("string", "copy-to/move-to: only this effect (a kind or its number in list)."),
                 "set": prop(["array", "object", "string"], "key=value strings, or an object {key: value}.", ["items": ["type": "string"]]),
                 "global_angle": prop("number", "The document's Global Light angle, degrees."),
-                "global_altitude": prop("number", "The document's Global Light altitude, degrees."),
+                "global_altitude": prop("number", "The document's Global Light altitude, 0–90 degrees."),
              ], required: ["doc", "layer"], positionals: ["doc", "layer", "action", "kind", "set"], aliases: [:], run: run),
     ]
 
@@ -91,6 +91,12 @@ enum DocStyleTools {
             styles = []; blendIf = nil
             d.doc.update(l.id) { $0.advancedBlending = nil }
             changed = true
+        case "create-layers":
+            // Layer ▸ Layer Style ▸ Create Layers
+            let made: [UUID]
+            do { made = try LayerStyleLayers.createLayers(l.id, in: &d.doc, renderer: DocumentRenderer(package: d.package)) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            try DocOperations.save(d)
+            return try DocOperations.result(d, ["created": .array(made.compactMap { d.doc.layer($0).map { .string($0.name) } })], layer: l.id)
         case "copy-to", "move-to", "copyto", "moveto":
             guard let ref = try a.optString("to") ?? a.optString("kind") else { throw AgentError.badArgument("\(action) needs the other layer: \(action) <layer>.") }
             let target = try DocOperations.resolve(d.doc, ref)
@@ -106,10 +112,10 @@ enum DocStyleTools {
                                                 "targetStyles": describe(d.doc.layer(target.id) ?? target),
                                                 "did": .string(StyleTransfer.label(copy: copy, one: one != nil))], layer: l.id)
         default:
-            throw AgentError.badArgument("“\(action)”: say list, add, set, remove, clear, copy-to or move-to.")
+            throw AgentError.badArgument("“\(action)”: say list, add, set, remove, clear, copy-to, move-to or create-layers.")
         }
-        if let ang = try a.optDouble("global_angle") { d.doc.globalLightAngle = ang; changed = true }
-        if let alt = try a.optDouble("global_altitude") { d.doc.globalLightAltitude = min(max(alt, 0), 90); changed = true }
+        if let ang = try a.optDouble("global_angle") { try Operations.checkRange("global_angle", ang, -360...360); d.doc.globalLightAngle = ang; changed = true }
+        if let alt = try a.optDouble("global_altitude") { try Operations.checkRange("global_altitude", alt, 0...90); d.doc.globalLightAltitude = alt; changed = true }
         if changed {
             d.doc.update(l.id) { $0.styles = styles; $0.blendIf = blendIf }
             try DocOperations.save(d)

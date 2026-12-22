@@ -26,21 +26,9 @@ extension DocumentModel {
 
     /// The result of combining (`.some(nil)` = nothing selected), or nil if that failed (alerted).
     private func combined(_ a: Mask?, _ b: Mask?, op: SelectionOp) -> Mask?? {
-        guard let b else {
-            switch op {
-            case .replace, .intersect: return .some(nil)
-            case .add, .subtract: return .some(a)
-            }
-        }
-        switch DocumentSelection.combine(a, b, op: op) {
-        case .mask(let m): return .some(m)
-        case .raster:
-            let s = DocumentSelection.rasterSize(canvas: document.size)
-            let img = DocumentSelection.combineImage(a, b, op: op, width: s.width, height: s.height, rasters: selectionRasters)
-            do { return .some(try DocumentSelection.frozenSelection(img, into: package)) } catch {
-                DocumentSession.shared.alert = error.localizedDescription
-                return nil
-            }
+        do { return .some(try DocumentSelection.combined(a, b, op: op, canvas: document.size, package: package)) } catch {
+            DocumentSession.shared.alert = error.localizedDescription
+            return nil
         }
     }
 
@@ -81,21 +69,9 @@ extension DocumentModel {
     /// Moves the selection outline by canvas px (marquee drag, arrow nudges).
     func moveSelection(dx: Double, dy: Double, label: String = "Move Selection") {
         guard let s = selection, dx != 0 || dy != 0 else { return }
-        let size = document.size
-        if let m = DocumentSelection.translated(s, dx: dx, dy: dy, canvas: size) {
-            applySelection(m, label: label, before: s)
-            return
-        }
-        // frozen rasters: re-render the selection shifted
-        let r = DocumentSelection.rasterSize(canvas: size)
-        let kx = CGFloat(r.width) / size.width, ky = CGFloat(r.height) / size.height
-        let img = DocumentSelection.image(s, width: r.width, height: r.height, rasters: selectionRasters)
-            .composited(over: CIImage(color: .black))
-            .transformed(by: CGAffineTransform(translationX: dx * kx, y: -dy * ky))
-            .cropped(to: CGRect(x: 0, y: 0, width: r.width, height: r.height))
-        do { applySelection(try DocumentSelection.frozenSelection(img, into: package), label: label, before: s) } catch {
-            DocumentSession.shared.alert = error.localizedDescription
-        }
+        do {
+            applySelection(try DocumentSelection.moved(s, dx: dx, dy: dy, canvas: document.size, package: package), label: label, before: s)
+        } catch { DocumentSession.shared.alert = error.localizedDescription }
     }
 
     /// Arrows with a selection tool: 1 px (⇧ 10 px).
@@ -266,23 +242,8 @@ extension DocumentModel {
     /// ⌘-click a layer/mask thumbnail: its pixels' transparency (`mask`: its layer mask; `vector`:
     /// its vector mask) as a selection, combined by `op`.
     func loadLayerAsSelection(_ id: UUID, mask: Bool, op: SelectionOp, vector: Bool = false) {
-        guard let layer = document.layer(id) else { return }
-        let size = document.size
-        let r = DocumentSelection.rasterSize(canvas: size)
-        let k = CGFloat(r.width) / size.width
-        let d = document
-        var grey: CIImage?
-        if vector {
-            grey = renderer.vectorMaskImage(id, in: d, scale: k)
-        } else if mask || layer.content.transform == nil {
-            if let m = renderer.maskImage(id, in: d, scale: k) { grey = m }
-            else if !mask { grey = DocumentSelection.image(DocumentSelection.all, width: r.width, height: r.height, rasters: nil) }
-        } else {
-            grey = DocumentSelection.alphaAsGrey(renderer.render(d, layers: [id], scale: k))
-        }
-        guard let g = grey else { NSSound.beep(); return }
-        let ext = CGRect(x: 0, y: 0, width: r.width, height: r.height)
-        let img = g.composited(over: CIImage(color: .black)).cropped(to: ext)
+        guard document.layer(id) != nil else { return }
+        guard let img = SmartSelectionEngine.layer(id, part: vector ? .vectorMask : mask ? .mask : .pixels, doc: document, renderer: renderer) else { NSSound.beep(); return }
         do { setSelection(try DocumentSelection.frozenSelection(img, into: package), op: op, label: "Load Selection") } catch { fail(error) }
     }
 }

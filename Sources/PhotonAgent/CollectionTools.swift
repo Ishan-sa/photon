@@ -46,7 +46,7 @@ enum CollectionTools {
                           "set": prop("string", "create / import: the collection set it goes in."),
                           "to": prop("string", "edit: a new name."),
                           "folder": prop("string", "show: look in this folder only (default: every folder the library knows)."),
-                          "file": prop("string", "export / import: the .lrsmcol (or .json) file.")],
+                          "replace": prop("boolean", "export: replace the file if it's there."), "file": prop("string", "export / import: the .lrsmcol (or .json) file.")],
              required: ["action"], positionals: ["action", "name"], aliases: ["rules-json": "rules_json"], run: smart),
     ]
 
@@ -66,7 +66,10 @@ enum CollectionTools {
     }
 
     private static func photos(_ a: Arguments) throws -> [URL] {
-        try a.strings("photos").flatMap { $0.split(separator: ",").map(String.init) }.map { try PhotoRef.resolve($0).id }
+        // a comma can separate photos, or be part of a name
+        try a.strings("photos").flatMap { s in
+            s.contains(",") && (try? PhotoRef.resolve(s)) == nil ? s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } : [s]
+        }.map { try PhotoRef.resolve($0).id }
     }
 
     static func json(_ c: PhotoCollection, _ lib: CollectionLibrary) -> JSON {
@@ -230,6 +233,7 @@ enum CollectionTools {
                 guard let f = try a.optString("file") else { throw AgentError.badArgument("Give the file to write with --file.") }
                 let url = URL(fileURLWithPath: (f as NSString).expandingTildeInPath)
                 try SafeFiles.checkOutput(url)
+                if FileManager.default.fileExists(atPath: url.path), !(try a.bool("replace")) { throw AgentError.badArgument("\(url.path) already exists; choose another name, or pass replace.") }
                 let text: String
                 if url.pathExtension.lowercased() == "json" {
                     let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]

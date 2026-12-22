@@ -31,7 +31,7 @@ public enum PhotoMerge {
 
     public static func previewHDR(_ urls: [URL], options: HDRMergeOptions, edge: CGFloat = 1200,
                                   cancelled: () -> Bool = { false }) throws -> Preview {
-        let sources = try urls.map { try MergeSource(url: $0) }
+        let sources = try urls.map(MergeSource.asShown)
         let r = try HDRMerge.merge(sources, options: options, maxDimension: edge, cancelled: cancelled)
         if cancelled() { throw PhotoMergeError.cancelled }
         let ref = sources[r.referenceIndex]
@@ -49,7 +49,7 @@ public enum PhotoMerge {
     public static func mergeHDR(_ urls: [URL], options: HDRMergeOptions, output: URL? = nil,
                                 cancelled: () -> Bool = { false }) throws -> Output {
         let start = Date()
-        let sources = try urls.map { try MergeSource(url: $0) }
+        let sources = try urls.map(MergeSource.asShown)
         let r = try HDRMerge.merge(sources, options: options, maxDimension: nil, cancelled: cancelled)
         let ref = sources[r.referenceIndex]
         let info = LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: "hdr", sourceEVRange: r.evRange)
@@ -121,9 +121,10 @@ public enum PhotoMerge {
     /// The panorama's photos as linear pictures (HDR Panorama: one HDR merge per bracket).
     static func panoFrames(_ urls: [URL], hdr: Bool, hdrOptions: HDRMergeOptions, maxDimension: CGFloat?,
                            cancelled: () -> Bool = { false }) throws -> ([PanoMerge.Frame], LinearDNG.Info) {
-        let sources = try urls.map { try MergeSource(url: $0) }
+        let sources = try urls.map(MergeSource.asShown)
         guard sources.count >= 2 else { throw PhotoMergeError.needTwo }
         var frames: [PanoMerge.Frame] = []
+        let ref = sources[sources.count / 2]                    // its white balance is the panorama's
         if hdr {
             let groups = groupBrackets(sources)
             guard groups.count >= 2, groups.allSatisfy({ $0.count >= 2 }) else {
@@ -133,16 +134,15 @@ public enum PhotoMerge {
                 if cancelled() { throw PhotoMergeError.cancelled }
                 var o = hdrOptions
                 o.autoAlign = true
-                let r = try HDRMerge.merge(g.map { sources[$0] }, options: o, maxDimension: maxDimension, cancelled: cancelled)
+                let r = try HDRMerge.merge(g.map { sources[$0] }, options: o, maxDimension: maxDimension, whiteBalance: ref.asShot, cancelled: cancelled)
                 frames.append(PanoMerge.Frame(image: r.image, exif: sources[g[r.referenceIndex]].exif))
             }
         } else {
             for s in sources {
                 if cancelled() { throw PhotoMergeError.cancelled }
-                frames.append(PanoMerge.Frame(image: s.linear(maxDimension: maxDimension), exif: s.exif))
+                frames.append(PanoMerge.Frame(image: s.linear(maxDimension: maxDimension, whiteBalance: ref.asShot), exif: s.exif))
             }
         }
-        let ref = sources[sources.count / 2]
         return (frames, LinearDNG.Info(asShotKelvin: ref.asShot.kelvin, asShotTint: ref.asShot.tint, kind: hdr ? "hdr-pano" : "pano"))
     }
 
@@ -207,7 +207,7 @@ public enum PhotoMerge {
     /// The develop settings and an sRGB picture of a merged result: written small to a temporary
     /// DNG and opened as Photon opens the real one, so the preview is what the merge will be.
     static func develop(_ linear: CIImage, info: LinearDNG.Info, exif: LinearDNG.Exif, autoSettings: Bool,
-                        crop: CropRect?, edge: CGFloat) throws -> (EditSettings, CGImage) {
+                        crop: CropRect?, edge: CGFloat, look: EditSettings = EditSettings()) throws -> (EditSettings, CGImage) {
         let k = min(1, edge / max(linear.extent.width, linear.extent.height))
         let small = HDRMerge.downscaled(linear, k)
         let (d, w, h) = halfPixels(small)
@@ -217,7 +217,7 @@ public enum PhotoMerge {
         let tmp = dir.appendingPathComponent("preview.dng")
         try LinearDNG.write(rgba: d, width: w, height: h, to: tmp, info: info, exif: exif, preview: nil)
         let src = try SourceImage(url: tmp, isRAW: true)
-        var s = EditSettings()
+        var s = look
         if let crop { s.crop = crop }
         if autoSettings { s.light = AutoTone.estimate(src, s) }
         let img = Pipeline.render(src, s, maxDimension: nil)
@@ -291,9 +291,12 @@ public enum PhotoMerge {
     public static func makeStack(top: URL, members: [URL]) throws {
         let id = UUID().uuidString
         for u in [top] + members {
-            var m = Sidecar.metadata(for: u) ?? LibraryMetadata()
-            m.stack = PhotoStack(id: id, top: u == top, collapsed: true)
-            try Sidecar.saveMetadata(m, for: u)
+            // nobody else saves marks between reading these and saving them
+            try FileLock.hold(Sidecar.url(for: u)) {
+                var m = LibraryMetadataXMP.shown(for: u)       // a rating from Lightroom's XMP stays
+                m.stack = PhotoStack(id: id, top: u == top, collapsed: true)
+                try Sidecar.saveMetadata(m, for: u)
+            }
         }
     }
 }

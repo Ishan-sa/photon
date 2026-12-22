@@ -38,7 +38,7 @@ import Testing
         #expect(w < 480 && w > 440 && h < 320 && h > 290, "\(w)×\(h)")
         #expect(out["report"]?["croppedFrom"]?.string == "480×320")
         #expect(out["report"]?["evRange"]?.string.flatMap(Double.init).map { abs($0 - 4) < 0.2 } == true)
-        #expect(LinearDNG.isFloatLinear(URL(fileURLWithPath: file)))
+        #expect(LinearDNG.isMerged(URL(fileURLWithPath: file)))
         #expect(Sidecar.metadata(for: URL(fileURLWithPath: file))?.stack?.top == true)
         #expect(FileManager.default.fileExists(atPath: d.appendingPathComponent("p.jpg").path))
         // its Exposure runs ±10 EV, a JPEG's ±5

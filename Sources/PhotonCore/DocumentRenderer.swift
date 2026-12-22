@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import CoreImage
 import Foundation
 import ImageIO
@@ -29,6 +30,8 @@ public final class DocumentRenderer: @unchecked Sendable {
     /// Nested `.photon` smart objects: their renderer and document, by package path.
     private var nested: [String: (modified: Date?, doc: PhotonDocument, renderer: DocumentRenderer)] = [:]
     private let nestedLock = NSLock()
+    private let flattenLock = NSLock()
+    private var flattenedFiles: [String: URL] = [:]
     static let maxNesting = 4
 
     public init(package: DocumentPackage) { self.package = package; depth = 0 }
@@ -225,9 +228,15 @@ public final class DocumentRenderer: @unchecked Sendable {
     /// An image layer's developed photo (linear, origin 0,0) at `bucket` raster px per content px.
     func developed(_ layerID: UUID, _ i: ImageContent, bucket rb: CGFloat) -> CIImage? {
         // linked and nested smart objects (LinkedAssets.swift): keyed by the file's date too
-        let url = LinkedAssets.url(i, package: package)
-        if LinkedAssets.isDocument(url) { return nestedDocument(url, i, bucket: rb) }
-        let srcKey = i.linkedPath.map { "\($0)@\(i.linkedModified?.timeIntervalSinceReferenceDate ?? 0)" } ?? i.assetID
+        var url = LinkedAssets.url(i, package: package)
+        var srcKey = i.linkedPath.map { "\($0)@\(i.linkedModified?.timeIntervalSinceReferenceDate ?? 0)" } ?? i.assetID
+        if LinkedAssets.isDocument(url) {
+            // Camera Raw settings on a smart object made of layers work on its flattened picture
+            guard i.settings != EditSettings() else { return nestedDocument(url, i, bucket: rb) }
+            guard let flat = flattened(url) else { return nil }
+            srcKey = flat.path
+            url = flat
+        }
         let sh = cache.settingsHash(layerID, i.settings)
         let key = "\(srcKey)|\(sh)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)" as NSString
         if let hit = cache.developed.object(forKey: key) { return hit.image }
@@ -255,22 +264,46 @@ public final class DocumentRenderer: @unchecked Sendable {
         let modified = LinkedAssets.modified(url)
         let key = "doc|\(url.path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)" as NSString
         if let hit = cache.developed.object(forKey: key) { return hit.image }
-        nestedLock.lock()
-        var entry = nested[url.path]
-        if entry == nil || !LinkedAssets.same(entry?.modified, modified) {
-            guard let d = try? DocumentPackage(directory: url).read() else { nestedLock.unlock(); return nil }
-            entry = (modified, d, entry?.renderer ?? DocumentRenderer(package: DocumentPackage(directory: url), depth: depth + 1))
-            entry?.renderer.invalidate()
-            nested[url.path] = entry
-        }
-        nestedLock.unlock()
-        guard let (_, d, child) = entry else { return nil }
+        guard let (d, child) = nestedEntry(url, modified) else { return nil }
         let k = rb * CGFloat(max(i.pixelWidth, 1)) / CGFloat(max(d.canvas.width, 1))
         let img = child.render(d, scale: k)
         cache.count(develop: true)
         let (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
         guard out.extent.width >= 1, out.extent.height >= 1 else { return nil }
         cache.developed.setObject(.init(out), forKey: key, cost: max(cost, 1))
+        return out
+    }
+
+    /// The nested document at `url` and its renderer, read again when the file changed.
+    private func nestedEntry(_ url: URL, _ modified: Date?) -> (PhotonDocument, DocumentRenderer)? {
+        nestedLock.lock(); defer { nestedLock.unlock() }
+        if let e = nested[url.path], LinkedAssets.same(e.modified, modified) { return (e.1, e.renderer) }
+        guard let d = try? DocumentPackage(directory: url).read() else { return nil }
+        let r = nested[url.path]?.renderer ?? DocumentRenderer(package: DocumentPackage(directory: url), depth: depth + 1)
+        r.invalidate()
+        nested[url.path] = (modified, d, r)
+        return (d, r)
+    }
+
+    /// A nested (or linked) `.photon` smart object flattened at full size into a temporary PNG, in
+    /// its own profile and depth: the "photo" Camera Raw develops. Made again when it changes.
+    public func flattened(_ url: URL) -> URL? {
+        guard depth < Self.maxNesting else { return nil }
+        let modified = LinkedAssets.modified(url)
+        let stamp = "\(url.standardizedFileURL.path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)"
+        let name = SHA256.hash(data: Data(stamp.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("photon-smart-objects", isDirectory: true)
+        let out = dir.appendingPathComponent(name + ".png")
+        flattenLock.lock(); defer { flattenLock.unlock() }
+        if FileManager.default.fileExists(atPath: out.path) { return out }
+        guard let (d, child) = nestedEntry(url, modified),
+              let cg = child.cgImage(child.render(d, scale: 1), format: d.canvas.pixelFormat) else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try SafeFiles.replacing(out) { try DocumentPackage.writePNG(cg, to: $0) }
+        } catch { return nil }
+        if let old = flattenedFiles[url.path], old != out { try? FileManager.default.removeItem(at: old) }
+        flattenedFiles[url.path] = out
         return out
     }
 

@@ -1,0 +1,291 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+import Testing
+@testable import PhotonAgent
+@testable import PhotonCore
+
+/// The Compose and Photos tools added for docs/cli-parity.md.
+@Suite struct ParityToolsTests {
+    init() { _ = Sandbox.ready }
+
+    /// A white 200 × 120 document with a red square (50,30 40×40) on a pixel layer “Px”.
+    func document() async throws -> (URL, JSON) {
+        let u = Sandbox.dir().appendingPathComponent("d.photon"), d = JSON.string(u.path)
+        _ = try await Sandbox.call("photon_doc_new", ["doc": d, "width": 200, "height": 120])
+        _ = try await Sandbox.call("photon_doc_add_layer", ["doc": d, "paint": true, "name": "Px"])
+        _ = try await Sandbox.call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "fill", "data": ["rect:50,30,40,40"], "color": "#ff0000"])
+        return (u, d)
+    }
+    func read(_ u: URL) throws -> PhotonDocument { try DocumentPackage(directory: u).read() }
+    func hex(_ d: JSON, _ x: Int, _ y: Int) async throws -> String {
+        try await Sandbox.call("photon_doc_sample_color", ["doc": d, "at": [.number(Double(x)), .number(Double(y))]])["samples"]?.array?.first?["hex"]?.string ?? ""
+    }
+    func numbers(_ j: JSON?) -> [Double] { j?.array?.compactMap(\.number) ?? [] }
+    func message(_ tool: String, _ args: JSON) async -> String {
+        do { _ = try await Sandbox.call(tool, args); return "" } catch { return error.localizedDescription }
+    }
+
+    // MARK: Selections
+
+    @Test func selectionsAreMadeCombinedAndChanged() async throws {
+        let (u, d) = try await document()
+        let wand = try await Sandbox.call("photon_doc_selection", ["doc": d, "action": "save", "name": "Red", "selection": ["wand:60,40"]])
+        let b = numbers(wand["bounds"])
+        #expect(abs(b[0] - 50) <= 1 && abs(b[1] - 30) <= 1 && abs(b[2] - 40) <= 2 && abs(b[3] - 40) <= 2)
+        let cut = try await Sandbox.call("photon_doc_selection", ["doc": d, "action": "save", "name": "Half", "selection": ["saved:red", "&rect:0,0,70,120"]])
+        #expect(abs(numbers(cut["bounds"])[2] - 20) <= 1)
+        let grown = try await Sandbox.call("photon_doc_selection", ["doc": d, "action": "save", "name": "Red", "modify": ["expand=5", "move=10,0"]])
+        #expect(abs(numbers(grown["bounds"])[0] - 55) <= 2 && grown["replaced"] == true)
+        let rest = try await Sandbox.call("photon_doc_selection", ["doc": d, "action": "save", "name": "Rest", "selection": ["-rect:0,0,100,120"]])
+        #expect(numbers(rest["bounds"])[0] == 100)                          // a first spec that subtracts starts from everything
+        #expect(try read(u).savedSelections.map(\.name) == ["Red", "Half", "Rest"])
+        #expect(await message("photon_doc_selection", ["doc": d, "action": "save", "selection": ["rect:900,0,5,5"]]).contains("selects nothing"))
+        #expect(await message("photon_doc_selection", ["doc": d, "action": "save", "selection": ["saved:Nope"]]).contains("Red, Half, Rest"))
+        #expect(await message("photon_doc_selection", ["doc": d, "action": "save", "selection": ["blob"]]).contains("wand:x,y"))
+        // and as a mask
+        _ = try await Sandbox.call("photon_doc_mask", ["doc": d, "layer": "Px", "spec": ["selection:saved:Half"]])
+        #expect(try await hex(d, 60, 50) == "#FF0000")
+        #expect(try await hex(d, 80, 50) == "#FFFFFF")
+    }
+
+    @Test func areasAreCopiedClearedFilledStrokedAndMasked() async throws {
+        let (u, d) = try await document()
+        func area(_ action: String, _ sel: [String], _ more: [String: JSON] = [:]) async throws -> JSON {
+            try await Sandbox.call("photon_doc_area", .object(["doc": d, "layer": "Px", "action": .string(action), "selection": .array(sel.map { .string($0) })].merging(more) { $1 }))
+        }
+        _ = try await area("fill", ["rect:100,30,20,20"], ["color": "#0000ff"])
+        #expect(try await hex(d, 110, 40) == "#0000FF")
+        _ = try await area("stroke", ["rect:140,30,30,30"], ["color": "#00ff00", "width": 4, "location": "inside"])
+        #expect(try await hex(d, 142, 45) == "#00FF00")
+        #expect(try await hex(d, 155, 45) == "#FFFFFF")
+        _ = try await area("mask-hide", ["brush:60,50,60,50;10;100"])
+        #expect(try await hex(d, 60, 50) == "#FFFFFF")
+        #expect(try await hex(d, 80, 50) == "#FF0000")
+        _ = try await area("clear", ["rect:100,30,20,20"])
+        #expect(try await hex(d, 110, 40) == "#FFFFFF")
+        let count = try read(u).layers.count
+        #expect(try await area("copy-to-layer", ["rect:70,30,20,40"])["newLayer"] == true)
+        #expect(try read(u).layers.count == count + 1)
+        #expect(await message("photon_doc_area", ["doc": d, "layer": "Px", "action": "clear"]).contains("needs a selection"))
+        #expect(await message("photon_doc_area", ["doc": d, "layer": "Px", "action": "fill", "width": 3]).contains("width"))
+    }
+
+    // MARK: Content-aware, retouch
+
+    @Test func patchMoveAndScale() async throws {
+        let (u, d) = try await document()
+        let sel: JSON = ["rect:46,26,48,48"]
+        _ = try await Sandbox.call("photon_doc_content_aware_move", ["doc": d, "selection": sel, "by": [60, 0]])
+        #expect(try read(u).layers.last?.name == "Content-Aware Move")
+        #expect(try await hex(d, 130, 50) == "#FF0000")
+        #expect(try await hex(d, 70, 50) != "#FF0000")                       // the hole is filled
+        _ = try await Sandbox.call("photon_doc_arrange", ["doc": d, "action": "delete", "layers": ["#1"]])
+        _ = try await Sandbox.call("photon_doc_patch", ["doc": d, "selection": sel, "by": [70, 0]])
+        #expect(try await hex(d, 70, 50) != "#FF0000")                       // patched with the white beside it
+        _ = try await Sandbox.call("photon_doc_arrange", ["doc": d, "action": "delete", "layers": ["#1"]])
+        let s = try await Sandbox.call("photon_doc_content_aware_scale", ["doc": d, "layer": "Px", "width_percent": 200])
+        #expect(numbers(s["to"])[2] == numbers(s["from"])[2] * 2)
+        #expect(try read(u).layers.first { $0.name == "Px" }?.visible == false)
+        #expect(await message("photon_doc_content_aware_scale", ["doc": d, "layer": "Px", "width_percent": 50]).contains("hidden"))
+        #expect(await message("photon_doc_patch", ["doc": d, "selection": sel, "by": [70, 0], "structure": 3]).contains("content_aware"))
+        #expect(await message("photon_doc_content_aware_move", ["doc": d, "selection": sel, "by": [70, 0], "structure": 9]).contains("1–7"))
+    }
+
+    @Test func retouchingAndDodging() async throws {
+        let (u, d) = try await document()
+        _ = try await Sandbox.call("photon_doc_retouch", ["doc": d, "tool": "clone", "points": "150,50", "source": [70, 50], "size": 20, "hardness": 100])
+        #expect(try await hex(d, 150, 50) == "#FF0000")
+        _ = try await Sandbox.call("photon_doc_retouch", ["doc": d, "tool": "remove", "selection": ["rect:46,26,48,48"]])
+        #expect(try await hex(d, 70, 50) != "#FF0000")
+        #expect(try read(u).layers.filter { $0.name.hasPrefix("Retouch") }.count == 1)       // both on one Retouch layer
+        #expect(await message("photon_doc_retouch", ["doc": d, "tool": "clone", "points": "1,1"]).contains("source"))
+        for tool in ["dodge", "burn", "sponge", "burn"] { _ = try await Sandbox.call("photon_doc_dodge_burn", ["doc": d, "tool": .string(tool), "points": "10,10,40,10"]) }
+        let names = try read(u).layers.map(\.name)
+        #expect(names.filter { $0 == "Dodge & Burn" }.count == 1 && names.filter { $0 == "Sponge" }.count == 1)
+    }
+
+    // MARK: Crop, merge, guides, auto, copies
+
+    @Test func cropMergeGuidesAndSaveAs() async throws {
+        let (u, d) = try await document()
+        let copy = u.deletingLastPathComponent().appendingPathComponent("copy.photon")
+        _ = try await Sandbox.call("photon_doc_save_as", ["doc": d, "out": .string(copy.path)])
+        #expect(await message("photon_doc_save_as", ["doc": d, "out": .string(copy.path)]).contains("already exists"))
+        let before = try read(copy)
+        _ = try await Sandbox.call("photon_doc_guides", ["doc": d, "action": "add", "vertical": [20, "50%"]])
+        #expect(try read(u).guides.map(\.position) == [20, 100])
+        _ = try await Sandbox.call("photon_doc_crop", ["doc": d, "selection": ["rect:50,30,40,40"]])
+        #expect(try read(u).canvas.width == 40 && read(u).canvas.height == 40)
+        _ = try await Sandbox.call("photon_doc_crop", ["doc": d, "reveal_all": true])
+        #expect(try read(u).canvas.width >= 200)
+        #expect(await message("photon_doc_crop", ["doc": d]).contains("reveal_all"))
+        _ = try await Sandbox.call("photon_doc_auto", ["doc": d, "kind": "contrast", "layer": "Px"])
+        #expect(try read(u).layers.last?.name == "Auto Contrast" && read(u).layers.last?.clipped == true)
+        _ = try await Sandbox.call("photon_doc_merge", ["doc": d, "action": "flatten"])
+        #expect(try read(u).layers.count == 1)
+        #expect(try read(copy) == before)                                    // the copy is its own document
+    }
+
+    @Test func pixelsAreCopiedBetweenDocuments() async throws {
+        let (_, a) = try await document(), (u, b) = try await document()
+        let r = try await Sandbox.call("photon_doc_copy", ["doc": a, "layer": "Px", "selection": ["rect:50,30,40,40"], "to": b, "into": ["rect:140,80,20,20"]])
+        #expect(numbers(r["copiedArea"]) == [50, 30, 40, 40])
+        #expect(try await hex(b, 150, 90) == "#FF0000")
+        #expect(try await hex(b, 135, 90) == "#FFFFFF")                      // outside the area it was pasted into
+        #expect(try read(u).layers.count == 3)
+    }
+
+    @Test func selectAndMaskPutsItsResultWhereAsked() async throws {
+        let (u, d) = try await document()
+        let sel: JSON = ["rect:50,30,40,40"]
+        _ = try await Sandbox.call("photon_doc_refine_mask", ["doc": d, "layer": "Px", "selection": sel, "feather": 2, "name": "Soft"])
+        #expect(try read(u).savedSelections.map(\.name) == ["Soft"])
+        _ = try await Sandbox.call("photon_doc_refine_mask", ["doc": d, "layer": "Px", "selection": sel, "output": "new-layer"])
+        #expect(try read(u).layers.count == 3 && read(u).layers.first { $0.name == "Px" }?.visible == false)
+        let out = u.deletingLastPathComponent().appendingPathComponent("cut.photon")
+        _ = try await Sandbox.call("photon_doc_refine_mask", ["doc": d, "layer": "Px", "selection": sel, "output": "new-document", "out": .string(out.path)])
+        #expect(try read(out).layers.map(\.name) == ["Layer 1"])
+        #expect(await message("photon_doc_refine_mask", ["doc": d, "layer": "Px", "selection": sel, "decontaminate": 30]).contains("new-layer"))
+        // brought into range, and said so
+        let r = try await Sandbox.call("photon_doc_refine_mask", ["doc": d, "layer": "Px", "selection": sel, "radius": -4])
+        #expect(r["settings"]?["radius"] == 0 && r["notes"]?.array?.first?.string?.contains("radius") == true)
+    }
+
+    // MARK: Type, presets, slices
+
+    @Test func typeIsStyledInPartAndWarpedTextKeepsItsShape() async throws {
+        let (u, d) = try await document()
+        _ = try await Sandbox.call("photon_doc_add_layer", ["doc": d, "text": "Hi there", "size": 8, "name": "T", "at": "10,10"])
+        _ = try await Sandbox.call("photon_doc_type", ["doc": d, "layer": "T", "action": "style", "text": "there", "set": ["color=#00ff00", "fauxBold=on"]])
+        guard case .text(let t)? = try read(u).layers.last?.content else { Issue.record("no text"); return }
+        #expect(t.runs.map(\.text) == ["Hi ", "there"] && t.runs.map(\.fauxBold) == [false, true])
+        #expect(await message("photon_doc_type", ["doc": d, "layer": "T", "action": "style", "text": "zebra", "set": ["size=9"]]).contains("isn't in the text"))
+        // Convert to Shape and Create Work Path follow Warp Text (they gave the straight letters)
+        let flat = try #require(TypeConvert.shape(t, ppi: 300)).path.bounds
+        var bent = t
+        bent.warp = LayerWarp(style: .arc, bend: 60)
+        let arc = try #require(TypeConvert.shape(bent, ppi: 300)).path.bounds
+        #expect(arc.height > flat.height * 1.2)
+        #expect(TypeConvert.outline(bent, ppi: 300).bounds != TypeConvert.outline(t, ppi: 300).bounds)
+    }
+
+    @Test func gradientLayersAndSavedPresets() async throws {
+        let (u, d) = try await document()
+        _ = try await Sandbox.call("photon_doc_add_layer", ["doc": d, "gradient": "#ff0000,#00ff00@25%,#0000ff", "style": "radial", "name": "G"])
+        guard case .fill(let f)? = try read(u).layers.last?.content, case .gradient(let g) = f.kind else { Issue.record("no gradient"); return }
+        #expect(g.stops.map(\.location) == [0, 0.25, 1] && g.style == .radial)
+        let name = "Mine \(UUID().uuidString.prefix(6))"
+        _ = try await Sandbox.call("photon_doc_library", ["kind": "gradient", "action": "save", "name": .string(name), "doc": d, "layer": "G"])
+        let list = try await Sandbox.call("photon_doc_library", ["kind": "gradient"])
+        #expect(list["yours"]?.array?.contains(.string(name)) == true)
+        _ = try await Sandbox.call("photon_doc_library", ["kind": "gradient", "action": "delete", "name": .string(name)])
+        #expect(await message("photon_doc_library", ["kind": "gradient", "action": "delete", "name": "Copper"]).contains("built into"))
+    }
+
+    @Test func slicesAreDividedNamedAndExportedWithoutReplacing() async throws {
+        let (u, d) = try await document(), dir = u.deletingLastPathComponent().appendingPathComponent("web")
+        _ = try await Sandbox.call("photon_doc_slice", ["doc": d, "action": "add", "rect": [0, 0, 100, 60]])
+        _ = try await Sandbox.call("photon_doc_slice", ["doc": d, "action": "divide", "slices": [1], "columns": 2])
+        #expect(try read(u).slices.count == 2)
+        _ = try await Sandbox.call("photon_doc_slice", ["doc": d, "action": "set", "slices": [1], "name": "logo"])
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let mine = dir.appendingPathComponent("logo.jpg")
+        try Data("someone's".utf8).write(to: mine)
+        let r = try await Sandbox.call("photon_doc_slice", ["doc": d, "action": "export", "folder": .string(dir.path)])
+        #expect(try Data(contentsOf: mine) == Data("someone's".utf8))
+        #expect(r["files"]?.array?.contains { $0.string?.hasSuffix("logo 2.jpg") == true } == true)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).allSatisfy { !$0.hasPrefix(".") })       // nothing left behind
+    }
+
+    @Test func documentExportsKeepAFileThatsThere() async throws {
+        let (u, d) = try await document(), dir = u.deletingLastPathComponent()
+        let other = Sandbox.photo(dir, "shoot.jpg"), bytes = try Data(contentsOf: other)
+        let r = try await Sandbox.call("photon_doc_export", ["doc": d, "out": .string(other.path)])
+        #expect(try Data(contentsOf: other) == bytes)
+        #expect(r["path"]?.string?.hasSuffix("shoot 2.jpg") == true && r["note"] != nil)
+        #expect(try await Sandbox.call("photon_doc_export", ["doc": d, "out": .string(other.path), "existing": "skip"])["skipped"] == true)
+        _ = try await Sandbox.call("photon_doc_export", ["doc": d, "out": .string(other.path), "existing": "replace", "width": 50])
+        #expect(try Data(contentsOf: other) != bytes)
+    }
+
+    // MARK: Photos
+
+    @Test func settingsAreSyncedAllOrInPart() async throws {
+        let dir = Sandbox.dir(), a = Sandbox.photo(dir), b = Sandbox.photo(dir, "b.jpg"), c = Sandbox.photo(dir, "c.jpg")
+        _ = try await Sandbox.call("set_settings", ["photo": .string(a.path), "set": ["exposure": 0.5, "saturation.blue": -20, "w": 0.5]])
+        let r = try await Sandbox.call("sync_settings", ["from": .string(a.path), "to": [.string(b.path), .string(a.path)]])
+        #expect(r["changed"] == 1)
+        let e = try #require(try Sidecar.load(for: b))
+        #expect(e.light.exposure == 0.5 && e.crop.isFull)                    // the crop stays the photo's own
+        #expect(try await Sandbox.call("sync_settings", ["from": .string(a.path), "to": [.string(b.path)]])["changed"] == 0)
+        _ = try await Sandbox.call("sync_settings", ["from": .string(a.path), "to": [.string(c.path)], "groups": ["hsl"]])
+        #expect(try Sidecar.load(for: c)?.light.exposure == 0)
+        #expect(await message("sync_settings", ["from": .string(a.path), "to": [.string(c.path)], "groups": ["tone"]]).contains("toneCurve"))
+    }
+
+    @Test func cropStraightenAndLayers() async throws {
+        let p = Sandbox.photo(Sandbox.dir(), w: 300, h: 200), f = JSON.string(p.path)
+        let c = try await Sandbox.call("crop_photo", ["photo": f, "ratio": "4:5"])
+        #expect(c["outputWidth"] == 160 && c["outputHeight"] == 200)
+        #expect(await message("crop_photo", ["photo": f, "rect": [0.6, 0, 0.6, 1]]).contains("inside"))
+        _ = try await Sandbox.call("crop_photo", ["photo": f, "reset": true])
+        // 45° at most, and the photo can still be edited after more than the slider's 10°
+        let s = try await Sandbox.call("auto_straighten", ["photo": f, "line": [0.1, 0.1, 0.9, 0.7]])
+        #expect((s["rotate"]?.number ?? 0) < -10)
+        _ = try await Sandbox.call("set_settings", ["photo": f, "set": ["contrast": 5]])
+        _ = try await Sandbox.call("add_layer", ["photo": f, "kind": "curves", "name": "A", "mask": ["brush:0.2,0.2,0.4,0.2;0.1"]])
+        _ = try await Sandbox.call("add_layer", ["photo": f, "kind": "levels", "name": "B"])
+        _ = try await Sandbox.call("arrange_layer", ["photo": f, "layer": "A", "action": "top"])
+        _ = try await Sandbox.call("arrange_layer", ["photo": f, "layer": "A", "action": "duplicate-inverted"])
+        let layers = try #require(try Sidecar.load(for: p)).layers
+        #expect(layers.map(\.name) == ["B", "A", "A copy"] && layers[2].mask?.invert == true)
+        #expect(await message("arrange_layer", ["photo": f, "layer": "B", "action": "down"]).contains("bottom already"))
+    }
+
+    @Test func retouchSnapshotsAndPresets() async throws {
+        let dir = Sandbox.dir(), p = Sandbox.photo(dir, w: 300, h: 200), f = JSON.string(p.path)
+        _ = try await Sandbox.call("retouch_photo", ["photo": f, "tool": "clone", "source": [0.1, 0.1], "strokes": [["points": [[0.5, 0.5]], "size": 0.1]]])
+        guard case .retouch(let r)? = try Sidecar.load(for: p)?.layers.last?.adjustment else { Issue.record("no Retouch layer"); return }
+        #expect(r.strokes.count == 1 && abs(r.strokes[0].dx + 0.4) < 1e-9)
+        #expect(await message("retouch_photo", ["photo": f, "tool": "clone", "strokes": [["points": [[0.5, 0.5]], "size": 0.1]]]).contains("source"))
+        _ = try await Sandbox.call("create_snapshot", ["photo": f, "name": "one"])
+        _ = try await Sandbox.call("set_settings", ["photo": f, "set": ["exposure": 1]])
+        _ = try await Sandbox.call("update_snapshot", ["photo": f, "snapshot": "one", "name": "two", "current_settings": true])
+        #expect(Sidecar.snapshots(for: p).map(\.name) == ["two"] && Sidecar.snapshots(for: p)[0].settings.light.exposure == 1)
+        let name = "P \(UUID().uuidString.prefix(6))"
+        _ = try await Sandbox.call("save_preset", ["photo": f, "name": .string(name)])
+        // another photo's edits are .json as well: a preset never goes over them
+        #expect(await message("update_preset", ["preset": .string(name), "export_to": .string(Sidecar.url(for: p).path), "replace": true]).contains("isn't a preset"))
+        _ = try await Sandbox.call("update_preset", ["preset": .string(name), "export_to": .string(dir.path)])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).contains("\(name).json"))
+    }
+
+    @Test func trashAsksFirst() async throws {
+        let dir = Sandbox.dir(), p = Sandbox.photo(dir)
+        _ = try await Sandbox.call("set_settings", ["photo": .string(p.path), "set": ["exposure": 1]])
+        let r = try await Sandbox.call("photon_trash_photos", ["photos": [.string(p.path)]])
+        #expect(r["trashed"] == 0 && r["photos"]?.array?.first?["files"]?.array?.count == 2)
+        #expect(FileManager.default.fileExists(atPath: p.path) && FileManager.default.fileExists(atPath: Sidecar.url(for: p).path))
+    }
+
+    // MARK: Arguments
+
+    /// A number too large to be a pixel count ended the server (and with it the agent's session).
+    @Test func hugeNumbersAreRefusedNotACrash() async throws {
+        let p = Sandbox.photo(Sandbox.dir()), (_, d) = try await document()
+        #expect(await message("render_preview", ["photo": .string(p.path), "long_edge": 1e300]).contains("out of range"))
+        #expect(await message("photon_doc_render", ["doc": d, "size": 1e19]).contains("out of range"))
+        #expect(await message("remove_color_swatch", ["photo": .string(p.path), "swatch": 1e300]) != "")
+        #expect(await message("photon_doc_crop", ["doc": d, "rect": [1e300, 0, 1e300, 5]]).contains("out of range"))
+        #expect(await message("export", ["paths": [.string(p.path)], "quality": 500]).contains("1…100"))
+        #expect(await message("export", ["paths": [.string(p.path)], "suffix": "/../x"]).contains("file names"))
+    }
+
+    @Test func argumentsThatDidNothingAreNamed() async throws {
+        let (_, d) = try await document()
+        let r = try await Sandbox.call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "gradient", "data": "0,0,50,0", "pencil": true])
+        #expect(r["ignored"] == ["pencil"])
+        #expect(try await Sandbox.call("photon_doc_canvas", ["doc": d, "action": "rotate", "direction": "180"])["ignored"] == nil)
+    }
+}

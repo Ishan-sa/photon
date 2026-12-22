@@ -73,6 +73,19 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
         cleanKeywords(text.components(separatedBy: CharacterSet(charactersIn: ",;\n")))
     }
 
+    /// This with a change from `old` to `new` made again (or, the two swapped, taken back): only
+    /// what that change touched, so anything set since stays.
+    public func changed(from old: LibraryMetadata, to new: LibraryMetadata) -> LibraryMetadata {
+        var m = self
+        if old.rating != new.rating { m.rating = new.rating }
+        if old.flag != new.flag { m.flag = new.flag }
+        if old.label != new.label { m.label = new.label }
+        if old.keywords != new.keywords { m.keywords = new.keywords }
+        if old.quick != new.quick { m.quick = new.quick }
+        if old.stack != new.stack { m.stack = new.stack }
+        return m
+    }
+
     /// No rating, flag, label, keywords, Quick Collection or stack.
     public var isEmpty: Bool { rating == 0 && flag == .none && label == .none && keywords.isEmpty && !quick && stack == nil }
 
@@ -188,6 +201,17 @@ public enum LibraryEdit: Equatable, Sendable {
         case .setKeywords(let k): m.keywords = k
         }
         return m
+    }
+
+    /// What it's called when it's undone ("Undo Rating").
+    public var name: String {
+        switch self {
+        case .rating, .raiseRating, .lowerRating: "Rating"
+        case .flag, .raiseFlag, .lowerFlag, .togglePick: "Flag"
+        case .label, .toggleLabel: "Color Label"
+        case .toggleQuickCollection: "Quick Collection"
+        case .addKeywords, .setKeywords: "Keywords"
+        }
     }
 
     /// The change on every target at once (the selected photos): toggles look at all of them.

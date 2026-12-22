@@ -15,13 +15,13 @@ enum DocTools {
     static let layers = prop(["array", "string"], "Layers by id, exact name or #n (top = #1).", ["items": ["type": "string"]])
 
     static let addLayerSummary = """
-    Adds a layer to a document, on top (or above a layer, below a layer as Photoshop's ⌘-click on New Layer does, or at the top of a group). One of: image (a photo or image file, embedded as a smart object fitted inside the canvas, with its Photon edits), adjustment (a kind from list_layer_kinds, with params), fill (a solid colour #rrggbb), pattern (a Pattern fill layer: a pattern name from doc patterns or an image file, with scale % and angle), paint (an empty pixel layer), group, text (point text with font, size in pt, color and at = its top-left corner, centred by default; or paragraph text in box x,y,w,h with align) or shape (rect|ellipse|triangle|polygon|line:x,y,w,h in canvas px, a live shape: fill #rrggbb or none (default black), stroke #rrggbb,width[,inside|center|outside], radius for rounded rectangles and triangles, sides for polygons, weight for lines; a line runs from x,y to x+w,y+h).
+    Adds a layer to a document, on top (or above a layer, below a layer as Photoshop's ⌘-click on New Layer does, or at the top of a group). One of: image (a photo or image file, embedded as a smart object fitted inside the canvas, with its Photon edits), adjustment (a kind from list_layer_kinds, with params), fill (a solid colour #rrggbb), gradient (a Gradient fill layer: colours, with style, angle, scale % and reverse), pattern (a Pattern fill layer: a pattern name from doc patterns or an image file, with scale % and angle), paint (an empty pixel layer), group, text (point text with font, size in pt, color and at = its top-left corner, centred by default; or paragraph text in box x,y,w,h with align) or shape (rect|ellipse|triangle|polygon|line:x,y,w,h in canvas px, a live shape: fill #rrggbb or none (default black), stroke #rrggbb,width[,inside|center|outside], radius for rounded rectangles and triangles, sides for polygons, weight for lines; a line runs from x,y to x+w,y+h).
     """
     static let setSummary = """
-    Changes a document layer with key=value pairs: text.content / text.size (pt) / text.font / text.color / text.tracking / text.leading, the Paragraph panel settings text.align (left, center, right, justify, justifyCenter, justifyRight, justifyAll) / text.indentLeft / text.indentRight / text.indentFirst / text.spaceBefore / text.spaceAfter (pt) / text.hyphenate for every paragraph, or text.paragraph.<n>.<key> for one paragraph (n from 1; each return starts a paragraph, as in Photoshop; doc info lists them) (text layers), shape.fill / shape.stroke / shape.radius (shape layers), name, visible (or hidden), opacity and fill (0–1 or 50%; in Color Burn, Linear Burn, Color Dodge, Linear Dodge, Vivid Light, Linear Light, Hard Mix and Difference Fill works inside the blend formula, as in Photoshop), Blending Options ▸ Advanced Blending: channels (letters of rgb, e.g. channels=rg leaves blue out), knockout (none, shallow, deep), blend-interior, blend-clipped, transparency-shapes, mask-hides-effects and vector-mask-hides-effects (on/off; also as blending.<option>), blend (\(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")); passThrough for groups), clipped (clipping mask to the layer below), transform.x / transform.y (centre, canvas px), transform.scaleX / scaleY (1 = 100%, negative flips), transform.rotation (degrees clockwise), locks.position / transparency / pixels / all, colorLabel, isBackground, mask.enabled / linked / feather (px) / density / invert, vectorMask.enabled / invert / feather / density, passThrough and collapsed (groups), color (fill layers, #rrggbb), params.<field> (adjustment layers, as in list_layer_kinds) and develop.<setting> for image layers: the photo's own Camera Raw settings with the same keys as set_settings (develop.exposure, develop.light.contrast, develop.saturation.blue, develop.crop.w…).
+    Changes a document layer with key=value pairs: text.content, text.<character setting> for the whole text: \(DocTypeTools.characterHelp) (doc type style does part of it), text.orientation (horizontal, vertical), text.antiAlias (none, sharp, crisp, strong, smooth), the Paragraph panel settings text.align (left, center, right, justify, justifyCenter, justifyRight, justifyAll) / text.indentLeft / text.indentRight / text.indentFirst / text.spaceBefore / text.spaceAfter (pt) / text.hyphenate for every paragraph, or text.paragraph.<n>.<key> for one paragraph (n from 1; each return starts a paragraph, as in Photoshop; doc info lists them) (text layers), shape.fill / shape.stroke / shape.radius (shape layers), name, visible (or hidden), opacity and fill (0–1 or 50%; in Color Burn, Linear Burn, Color Dodge, Linear Dodge, Vivid Light, Linear Light, Hard Mix and Difference Fill works inside the blend formula, as in Photoshop), Blending Options ▸ Advanced Blending: channels (letters of rgb, e.g. channels=rg leaves blue out), knockout (none, shallow, deep), blend-interior, blend-clipped, transparency-shapes, mask-hides-effects and vector-mask-hides-effects (on/off; also as blending.<option>), blend (\(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")); passThrough for groups), clipped (clipping mask to the layer below), transform.x / transform.y (centre, canvas px), transform.scaleX / scaleY (1 = 100%, negative flips), transform.rotation (degrees clockwise), locks.position / transparency / pixels / all, colorLabel, isBackground, mask.enabled / linked / feather (px) / density / invert, vectorMask.enabled / invert / feather / density, passThrough and collapsed (groups), color (fill layers, #rrggbb), \(DocTypeTools.gradientHelp), pattern=<name> / pattern.scale / pattern.angle (fill layers), params.<field> (adjustment layers, as in list_layer_kinds) and develop.<setting> for image layers: the photo's own Camera Raw settings with the same keys as set_settings (develop.exposure, develop.light.contrast, develop.saturation.blue, develop.crop.w…).
     """
     static let maskSummary = """
-    A layer's mask. A new mask: reveal (white), hide (black), selection:<shape> (reveal inside a canvas-px shape, like Add Mask with a selection: \(PathSpec.help); prefix - to subtract), or specs combined in order: \(MaskSpec.help). Spec coordinates are fractions (0–1) of the layer's own content before its transform (linked, the default: the mask moves with the layer), or of the canvas when unlinked. Subject and background run Select Subject's engine (subject_engine, default Photon's setting: Cloud or Device, with the same fallback to the device and Apple Vision as the app, and a subjectNote saying why); a cloud or model result is frozen into the document with its recipe (the app's Recompute runs it again), while Apple Vision's and the other AI masks (sky, people, object) stay recipes Vision works out when the document renders. subject_engine with no new spec runs the mask's subject items again with that engine. Then, or on the existing mask: enable / disable (Photoshop's shift-click), link / unlink (the mask stays where it is on the canvas and from then on moves with the layer, or stays put), invert, density=0.5, feather=4 (px), apply (bakes it into a pixel layer, as Apply Layer Mask) or delete.
+    A layer's mask. A new mask: reveal (white), hide (black), selection:<shape> (reveal inside a canvas-px shape, like Add Mask with a selection: \(PathSpec.help), or any other selection doc selection takes, e.g. selection:saved:Sky; prefix - to subtract), or specs combined in order: \(MaskSpec.help). Spec coordinates are fractions (0–1) of the layer's own content before its transform (linked, the default: the mask moves with the layer), or of the canvas when unlinked. Subject and background run Select Subject's engine (subject_engine, default Photon's setting: Cloud or Device, with the same fallback to the device and Apple Vision as the app, and a subjectNote saying why); a cloud or model result is frozen into the document with its recipe (the app's Recompute runs it again), while Apple Vision's and the other AI masks (sky, people, object) stay recipes Vision works out when the document renders. subject_engine with no new spec runs the mask's subject items again with that engine. Then, or on the existing mask: enable / disable (Photoshop's shift-click), link / unlink (the mask stays where it is on the canvas and from then on moves with the layer, or stays put), invert, density=0.5, feather=4 (px), apply (bakes it into a pixel layer, as Apply Layer Mask) or delete.
     """
 
     /// Listed in MCP's tools/list (and photon-cli doc <command>).
@@ -52,7 +52,9 @@ enum DocTools {
                 "fill": prop("string", "A solid colour fill layer: #rrggbb (with shape: the shape's fill, or none)."),
                 "paint": prop("boolean", "An empty pixel layer (Photoshop's New Layer)."),
                 "pattern": prop("string", "A Pattern fill layer: a pattern's name (checker, stripes, dots, noise, paper, or one from doc patterns) or an image file to tile."),
-                "scale": prop("number", "Pattern: scale, % (default 100)."), "angle": prop("number", "Pattern: angle, degrees counter-clockwise."),
+                "gradient": prop(["string", "boolean"], "A Gradient fill layer: #rrggbb,#rrggbb[,…] evenly spread, or placed like #rrggbb@25%; true = black to white."),
+                "style": prop("string", "Gradient: linear (default), radial, angle, reflected or diamond."), "reverse": prop("boolean", "Gradient: the colours the other way round."),
+                "scale": prop("number", "Pattern, gradient: scale, % (default 100)."), "angle": prop("number", "Pattern, gradient: angle, degrees counter-clockwise (a gradient's default 90 runs bottom to top)."),
                 "group": prop("boolean", "An empty group."),
                 "text": prop("string", "A text layer with these characters."),
                 "font": prop("string", "Text: PostScript or full font name (default HelveticaNeue)."),
@@ -103,13 +105,17 @@ enum DocTools {
                 "state": prop(["string", "boolean"], "on, off or toggle (default)."),
              ], required: ["doc", "layer"], positionals: ["doc", "layer", "state"], aliases: [:], run: DocOperations.clipCommand),
         Tool(name: "photon_doc_path", command: "doc path",
-             summary: "The Paths panel. list: saved paths and the Work Path, with bounds and SVG path data. add <name> <path>: saves a path in canvas px (or fractions with units fraction): \(PathSpec.help), SVG path data, or points like 10,10 90,10 50,80; name work for the Work Path; replace to overwrite. delete <name>. Use saved paths with doc vector-mask path:<name> and doc mask selection:path:<name>.",
+             summary: "The Paths panel. list: saved paths and the Work Path, with bounds and SVG path data. add <name> <path>: saves a path in canvas px (or fractions with units fraction): \(PathSpec.help), SVG path data, or points like 10,10 90,10 50,80; name work for the Work Path; replace to overwrite. delete <name>; rename <name> with to; duplicate <name>. fill / stroke <name>: Fill Path with color, or Stroke Path with a brush (color, size, hardness, opacity), on the pixel layer `layer` or a new one. Use saved paths with doc vector-mask path:<name> and doc mask selection:path:<name>.",
              properties: [
-                "doc": doc, "action": prop("string", "list (default), add or delete.", ["enum": ["list", "add", "delete"]]),
+                "doc": doc, "action": prop("string", "list (default), add, delete, rename, duplicate, fill or stroke.", ["enum": ["list", "add", "delete", "rename", "duplicate", "fill", "stroke"]]),
                 "name": prop("string", "The path's name (work = the Work Path)."),
                 "data": prop(["array", "string"], "add: the path (several words are joined, so SVG data needn't be quoted).", ["items": ["type": "string"]]),
                 "units": prop("string", "px (default) or fraction.", ["enum": ["px", "fraction"]]),
                 "replace": prop("boolean", "add: overwrite a path with that name."),
+                "to": prop("string", "rename: the new name (naming the Work Path saves it)."),
+                "layer": prop("string", "fill, stroke: the active layer (default the top one); a pixel layer is painted, above any other a new one is made."),
+                "color": prop("string", "fill, stroke: #rrggbb (default black)."), "opacity": prop("number", "fill, stroke: 0–1 or % (default 1)."),
+                "size": prop("number", "stroke: brush diameter, px (default 60)."), "hardness": prop("number", "stroke: 0–100 (default 50)."),
              ], required: ["doc"], positionals: ["doc", "action", "name", "data"], aliases: [:], run: DocOperations.path),
         Tool(name: "photon_doc_arrange", command: "doc arrange",
              summary: "Arranges layers, with the Layers panel's rules. action move: one layer above or below another, to the top or bottom of its group, or into a group (into root = the top level). forward / backward / front / back: ⌘] ⌘[ ⇧⌘] ⇧⌘[ within each layer's group. group: puts the layers in a new group where the topmost was (⌘G). ungroup: frees a group's layers (⇧⌘G). delete (a document keeps one layer at least). duplicate: a copy just above (⌘J), or with above / below / top / bottom / into the copies land there (Photoshop's ⌥-drag in the Layers panel).",
@@ -121,10 +127,11 @@ enum DocTools {
                 "name": prop("string", "group / duplicate: the new layer's name."),
              ], required: ["doc", "action", "layers"], positionals: ["doc", "action", "layers"], aliases: ["layer": "layers"], run: DocOperations.arrange),
         Tool(name: "photon_doc_canvas", command: "doc canvas",
-             summary: "Whole-document changes from the Image menu. action canvas_size: new width/height in px, layers stay put relative to `anchor` (default center). image_size: scales the canvas and every layer to width and/or height (one keeps the aspect ratio) or a percent. rotate: direction cw, ccw, 180, flip-h or flip-v.",
+             summary: "Whole-document changes from the Image menu. action canvas_size: new width/height in px, layers stay put relative to `anchor` (default center). image_size: scales the canvas and every layer to width and/or height (one keeps the aspect ratio) or a percent; ppi alone changes only the print size (and point sizes of text). rotate: direction cw, ccw, 180, flip-h or flip-v.",
              properties: [
                 "doc": doc, "action": prop("string", "canvas_size, image_size or rotate.", ["enum": ["canvas_size", "image_size", "rotate"]]),
                 "width": prop("integer", "px."), "height": prop("integer", "px."), "percent": prop("number", "image_size: scale, percent."),
+                "ppi": prop("number", "image_size: the resolution, 1–10000."),
                 "anchor": prop("string", "canvas_size: \(CanvasAnchor.allCases.map(\.rawValue).joined(separator: ", ")).", ["enum": .array(CanvasAnchor.allCases.map { .string($0.rawValue) })]),
                 "direction": prop("string", "rotate: cw, ccw, 180, flip-h or flip-v."),
              ], required: ["doc", "action"], positionals: ["doc", "action"], aliases: [:], run: DocOperations.canvas),
@@ -166,12 +173,12 @@ enum DocTools {
                 "out": prop("string", "Also save the image to this path."),
              ], required: ["doc"], positionals: ["doc"], aliases: [:], run: DocOperations.render),
         Tool(name: "photon_doc_export", command: "doc export",
-             summary: "Exports the flattened document at full size (or a long edge) like File ▸ Export: JPEG and HEIC on white, PNG and TIFF keep transparency. Default: <document>.jpg beside the document.",
+             summary: "Exports the flattened document like File ▸ Export As: at full size unless a size is given, in sRGB (or displayP3); JPEG and HEIC on white, PNG and TIFF keep transparency. Default: <document>.jpg beside the document. A file already there is kept and the new one numbered, unless existing is replace. Returns the path written.",
              properties: [
                 "doc": doc, "out": prop("string", "Output file (its extension picks the format unless `format` is given)."),
                 "format": prop("string", "jpeg (default), png, tiff or heic."), "quality": prop("integer", "1–100 (default 90)."),
                 "size": prop("integer", "Long edge, px (default: full size)."),
-             ], required: ["doc"], positionals: ["doc"], aliases: [:], run: DocOperations.export),
+             ].merging(ExportArguments.common) { x, _ in x }, required: ["doc"], positionals: ["doc"], aliases: ["long-edge": "size"], run: DocOperations.export),
     ]
 
     /// Command-line spellings of arrange and canvas actions (not listed in MCP: photon_doc_arrange
@@ -207,7 +214,7 @@ enum DocTools {
              required: ["doc"], positionals: ["doc"], aliases: [:], run: { try DocOperations.canvas(action("canvas_size", $0)) }),
         Tool(name: "doc_image_size", command: "doc image-size",
              summary: "Image Size: scales the canvas and every layer to --width and/or --height (one keeps the aspect ratio) or --percent.",
-             properties: ["doc": doc, "width": prop("integer", "px."), "height": prop("integer", "px."), "percent": prop("number", "Scale, percent.")],
+             properties: ["doc": doc, "width": prop("integer", "px."), "height": prop("integer", "px."), "percent": prop("number", "Scale, percent."), "ppi": prop("number", "Resolution.")],
              required: ["doc"], positionals: ["doc"], aliases: [:], run: { try DocOperations.canvas(action("image_size", $0)) }),
         Tool(name: "doc_rotate", command: "doc rotate",
              summary: "Image Rotation: cw, ccw, 180, flip-h or flip-v.",
@@ -217,7 +224,7 @@ enum DocTools {
 
     /// The arguments with `action` added (and a single `layer` as `layers`).
     static func action(_ name: String, _ a: Arguments) throws -> Arguments {
-        var o = a.raw
+        var o = a.raw.all
         o["action"] = .string(name)
         if let l = o.removeValue(forKey: "layer") { o["layers"] = .array([l]) }
         return try Arguments(.object(o))

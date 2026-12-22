@@ -108,18 +108,9 @@ extension DocumentModel {
     /// Image ▸ Adjustments), with its mask targeted and Properties open.
     func addClippedAdjustment(_ adjustment: Adjustment, kind: Adjustment.Kind, name: String? = nil) {
         guard let active = activeLayer else { NSSound.beep(); return }
-        let clip: Bool = {
-            if active.isBackground || active.isGroup { return false }
-            if case .adjustment = active.content { return active.clipped }   // joins a clipping group, never clips to an adjustment
-            return true
-        }()
         var newID: UUID?
         change(label: "New \(name ?? kind.label) Layer") { d in
-            var l = DocumentLayerOps.makeAdjustmentLayer(kind, in: d)
-            l.content = .adjustment(adjustment)
-            if let name { l.name = name }
-            l.clipped = clip
-            newID = DocumentLayerOps.insertNew(l, active: active.id, in: &d)
+            newID = DocumentLayerOps.insertClippedAdjustment(adjustment, kind: kind, name: name, active: active.id, in: &d)
         }
         guard let newID else { return }
         FadeCommand.imageAdjustments[id] = newID          // Edit ▸ Fade can fade it, as Photoshop fades an adjustment
@@ -130,27 +121,8 @@ extension DocumentModel {
 
     /// ⇧⌘L / ⌥⇧⌘L / ⇧⌘B: a clipped Levels layer with values measured on the composite.
     func addAutoLevels(_ kind: PSAutoLevels.Kind) {
-        guard let h = compositeHistograms() else { NSSound.beep(); return }
-        let name = switch kind {
-        case .tone: "Auto Tone"
-        case .contrast: "Auto Contrast"
-        case .color: "Auto Color"
-        }
-        addClippedAdjustment(.levels(PSAutoLevels.levels(kind, h)), kind: .levels, name: name)
-    }
-
-    /// Histograms of the visible composite, rendered with a 512 px long edge.
-    func compositeHistograms() -> PSAutoLevels.Histograms? {
-        let c = document.canvas
-        let scale = min(1, 512 / CGFloat(max(c.width, c.height)))
-        let img = renderer.render(document, scale: scale)
-        let ext = CGRect(x: 0, y: 0, width: (CGFloat(c.width) * scale).rounded(.down), height: (CGFloat(c.height) * scale).rounded(.down))
-        guard ext.width >= 1, ext.height >= 1 else { return nil }
-        let w = Int(ext.width), h = Int(ext.height)
-        var px = [UInt8](repeating: 0, count: w * h * 4)
-        DocCanvasNSView.context.render(img.cropped(to: ext), toBitmap: &px, rowBytes: w * 4, bounds: ext, format: .RGBA8,
-                                       colorSpace: c.colorSpace.cgSpace)
-        return PSAutoLevels.Histograms(rgba: px)
+        guard let h = PSAutoLevels.histograms(of: document, renderer: renderer) else { NSSound.beep(); return }
+        addClippedAdjustment(.levels(PSAutoLevels.levels(kind, h)), kind: .levels, name: kind.label)
     }
 }
 

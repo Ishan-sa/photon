@@ -229,6 +229,27 @@ public enum CropGuide: String, CaseIterable, Sendable {
 
 /// Crop keys on a crop rectangle in normalised output coordinates.
 public enum CropKeys {
+    /// A crop of the given aspect, as large as fits in the photo, centred where the crop was.
+    public static func applyRatio(_ c: CropRect, ratio: CropRatio, imageSize: CGSize) -> CropRect {
+        var out = c
+        out.ratio = ratio
+        guard let r = ratio.value(imageAspect: Double(imageSize.width / imageSize.height)) else { return out }
+        return fitted(out, aspect: r, imageSize: imageSize)
+    }
+
+    /// The same for any width / height.
+    public static func fitted(_ c: CropRect, aspect r: Double, imageSize: CGSize) -> CropRect {
+        var out = c
+        let k = Double(imageSize.width) / (r * Double(imageSize.height))   // h = w * k
+        var w = 1.0, h = k
+        if h > 1 { h = 1; w = 1 / k }
+        let cx = c.x + c.w / 2, cy = c.y + c.h / 2
+        out.w = w; out.h = h
+        out.x = min(max(cx - w / 2, 0), 1 - w)
+        out.y = min(max(cy - h / 2, 0), 1 - h)
+        return out
+    }
+
     /// X: the crop turns between landscape and portrait about its centre, keeping its area and the
     /// aspect it had, shrunk to fit the photo. `imageSize` is the output size the crop is on.
     public static func swapOrientation(_ c: CropRect, imageSize: CGSize) -> CropRect {

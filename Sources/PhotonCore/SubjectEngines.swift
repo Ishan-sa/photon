@@ -484,8 +484,7 @@ public enum SubjectMaskStore {
         get { EngineScope.current?.subjectMasks ?? stored }
         set { stored = newValue }
     }
-    nonisolated(unsafe) private static var stored: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/Photon/SubjectMasks", isDirectory: true)
+    nonisolated(unsafe) private static var stored: URL = DocumentPackage.supportDirectory.appendingPathComponent("SubjectMasks", isDirectory: true)
 
     static func files(_ key: String) -> [URL] {
         let all = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []

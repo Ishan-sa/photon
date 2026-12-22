@@ -12,7 +12,21 @@ extension Operations {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         let src = try ref.source()
         var e = try ref.settings()
-        e.light = AutoTone.estimate(src, e)
+        let only = try a.strings("only").flatMap { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() } }
+        if let k = only.first(where: { !toneKeys.contains($0) }) { throw AgentError.badArgument("“only” takes \(toneKeys.joined(separator: ", ")), not “\(k)”.") }
+        let auto = AutoTone.estimate(src, e)
+        if only.isEmpty { e.light = auto } else {
+            for k in only {
+                switch k {
+                case "exposure": e.light.exposure = auto.exposure
+                case "contrast": e.light.contrast = auto.contrast
+                case "highlights": e.light.highlights = auto.highlights
+                case "shadows": e.light.shadows = auto.shadows
+                case "whites": e.light.whites = auto.whites
+                default: e.light.blacks = auto.blacks
+                }
+            }
+        }
         try validate(e)
         try ref.save(e)
         let light = try JSON(encoding: e.light)

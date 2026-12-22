@@ -553,14 +553,14 @@ extension PSHarness {
             for p in pts.dropFirst() { h.drag(CanvasEvent(point: p, viewPoint: .zero, modifiers: mods), doc: doc, session: session) }
             h.up(CanvasEvent(point: pts.last!, viewPoint: .zero, modifiers: mods), doc: doc, session: session)
         }
-        let before = doc.compositeHistograms()
+        let before = PSAutoLevels.histograms(of: doc.document, renderer: doc.renderer)
         let fg = session.foreground
         stroke(400)
         let db = active
         let strokes: [PaintItem] = { if case .paint(let p) = db?.content { return p.items }; return [] }()
         check("O + drag", "Dodge paints white on a 50% grey Overlay layer",
               db?.name == DodgeBurnToolHandler.dodgeBurnName && db?.blend == .overlay && strokes.count == 2 && session.foreground == fg)
-        let after = doc.compositeHistograms()
+        let after = PSAutoLevels.histograms(of: doc.document, renderer: doc.renderer)
         func mean(_ h: PSAutoLevels.Histograms?) -> Double {
             guard let h else { return 0 }
             let n = h.red.reduce(0, +)

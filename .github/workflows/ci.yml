@@ -66,7 +66,7 @@ jobs:
           swift "$RUNNER_TEMP/metal.swift"
 
       # Release with testing enabled: the image-processing tests (content-aware fill, photo merge,
-      # enhance) run ~50x slower in a debug build, which overran the runner's time limit.
+      # enhance) run ~50x slower in a debug build.
       - name: Build
         run: swift build -c release --build-tests -Xswiftc -enable-testing
 

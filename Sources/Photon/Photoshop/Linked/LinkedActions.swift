@@ -118,6 +118,39 @@ extension DocumentModel {
         LinkedWatch.shared.check()
     }
 
+    /// One layer is selected and it's already a smart object (a photo is one from the start).
+    var activeIsSmartObject: Bool { selectedLayerIDs.count == 1 && smartObject != nil }
+
+    /// Filter ▸ Convert for Smart Filters: any layers Convert to Smart Object takes, but for one
+    /// that is a smart object, or an adjustment or fill layer on its own.
+    var canConvertForSmartFilters: Bool {
+        guard canConvertToSmartObject, !activeIsSmartObject, SmartFilterDialog.current == nil else { return false }
+        if selectedLayerIDs.count == 1, let l = activeLayer {
+            if case .group = l.content { return true }
+            return l.canHaveSmartFilters
+        }
+        return true
+    }
+
+    /// Asks as Photoshop does (with Don't show again), then converts. False if cancelled.
+    @discardableResult
+    func convertForSmartFilters() -> Bool {
+        guard canConvertForSmartFilters else { NSSound.beep(); return false }
+        let key = "ps.smartFilters.convertWithoutAsking"
+        if !UserDefaults.standard.bool(forKey: key), !CommandLine.arguments.contains("--harness") {
+            let a = NSAlert()
+            a.messageText = "To enable re-editable smart filters, the selected layer will be converted into a smart object."
+            a.addButton(withTitle: "OK")
+            a.addButton(withTitle: "Cancel")
+            a.showsSuppressionButton = true
+            a.suppressionButton?.title = "Don't show again"
+            guard a.runModal() == .alertFirstButtonReturn else { return false }
+            if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: key) }
+        }
+        convertToSmartObject()
+        return activeIsSmartObject
+    }
+
     /// Embed Linked.
     func embedLinked(_ id: UUID? = nil) {
         guard let id = id ?? activeLayerID else { return }

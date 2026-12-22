@@ -368,9 +368,12 @@ enum HostileFiles {
             let d = mutate(seeds[round % seeds.count], &g)
             at = "\(name) seed \(seed) round \(round)"
             if let keep = env["PHOTON_FUZZ_KEEP"] { try? d.write(to: URL(fileURLWithPath: keep)) }
-            let t = Date()
+            // processor time, not the clock: on a busy Mac the clock says how busy it is (the
+            // watchdog's own limit catches a reader that waits for ever)
+            let t = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
             autoreleasepool { body(d) }
-            if Date().timeIntervalSince(t) > 10 { Watchdog.report("slow: \(Int(Date().timeIntervalSince(t))) s"); _exit(79) }
+            let used = Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - t) / 1e9
+            if used > 10 { Watchdog.report("slow: \(Int(used)) s"); _exit(79) }
         }
     }
 

@@ -15,16 +15,23 @@ import SwiftUI
     /// True for the Camera Raw window: other windows' key monitors should leave its events alone.
     static func owns(_ window: NSWindow?) -> Bool { window != nil && window === controller?.panel }
 
-    /// Whether the menu item can open it: the active layer is an image layer and none is open.
+    /// Whether the menu item can open it: none is open, and the active layer is an image layer or
+    /// one that can become a smart object first (pixel, text or shape).
     static func canOpen(_ doc: DocumentModel?) -> Bool {
         guard let doc, let id = doc.activeLayerID else { return false }
-        return controller == nil && doc.document.cameraRawSettings(of: id) != nil
+        return controller == nil && (doc.document.cameraRawSettings(of: id) != nil
+            || (doc.canConvertForSmartFilters && doc.activeLayer?.canHaveSmartFilters == true))
     }
 
-    /// Filter ▸ Camera Raw Filter… for the document's active layer (beeps if it isn't an image layer).
+    /// Filter ▸ Camera Raw Filter… for the document's active layer. A pixel, text or shape layer
+    /// becomes a smart object first (asking, as Photoshop does for type), so its settings stay
+    /// editable; Cancel in Camera Raw takes that back too.
     static func openForActiveLayer(in doc: DocumentModel?) {
-        guard let doc, let id = doc.activeLayerID else { NSSound.beep(); return }
-        open(layer: id, in: doc)
+        guard let doc, let id = doc.activeLayerID, canOpen(doc) else { NSSound.beep(); return }
+        if doc.document.cameraRawSettings(of: id) != nil { open(layer: id, in: doc); return }
+        guard doc.convertForSmartFilters(), let made = doc.activeLayerID else { return }
+        open(layer: made, in: doc)
+        controller?.converted = true
     }
 
     /// Opens the Camera Raw window on image layer `layer`'s settings. Not an image layer (or its
@@ -36,7 +43,12 @@ import SwiftUI
             return
         }
         guard let l = doc.document.layer(layer), case .image(let content) = l.content else { NSSound.beep(); return }
-        let url = doc.package.assetURL(content.assetID)
+        var url = LinkedAssets.url(content, package: doc.package)
+        // a smart object made of layers: its flattened picture
+        if LinkedAssets.isDocument(url) {
+            guard let flat = doc.renderer.flattened(url) else { NSSound.beep(); return }
+            url = flat
+        }
         guard FileManager.default.fileExists(atPath: url.path) else {
             NSSound.beep()
             DocumentSession.shared.alert = "The photo of “\(l.name)” is missing from the document."
