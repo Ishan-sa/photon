@@ -192,6 +192,8 @@ struct ArtboardSliceShowMenuItems: View {
         let ui = SliceUI.shared, a = ArtboardViewOptions.shared
         Button((a.showNames ? "✓ " : "") + "Artboard Names") { a.showNames.toggle() }
         Button((ui.show ? "✓ " : "") + "Slices") { ui.show.toggle() }
+        Button((NotesUI.shared.showNotes ? "✓ " : "") + "Notes") { NotesUI.shared.showNotes.toggle() }
+        Button((NotesUI.shared.showCounts ? "✓ " : "") + "Count") { NotesUI.shared.showCounts.toggle() }
     }
 }
 

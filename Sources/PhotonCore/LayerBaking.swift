@@ -16,7 +16,7 @@ extension PhotonDocument {
     func holding(_ layers: [DocLayer]) -> PhotonDocument {
         var d = self
         d.layers = layers
-        d.guides = []; d.savedSelections = []; d.paths = []; d.workPath = nil; d.slices = []
+        d.guides = []; d.savedSelections = []; d.paths = []; d.workPath = nil; d.slices = []; d.clearRemarks()
         d.comps = []; d.appliedComp = nil; d.lastState = nil; d.compLook = nil
         return d
     }

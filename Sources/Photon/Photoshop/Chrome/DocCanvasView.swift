@@ -146,6 +146,7 @@ struct DocCanvasView: View {
                 }
                 PSViewExtrasOverlay(doc: doc, mapping: m)                 // shortcuts agent: grid, guides, rulers
                 SmartGuidesOverlay(doc: doc, mapping: m)
+                RemarksOverlay(doc: doc, session: session, mapping: m)         // notes and counts (Info/NoteTools.swift)
                 ArtboardSliceOverlay(doc: doc, session: session, mapping: m)   // artboard names, slices (Artboards/)
                 if let r = session.brushResizeRing, r.docID == doc.id {
                     Circle().stroke(Color.white, lineWidth: 1.5)

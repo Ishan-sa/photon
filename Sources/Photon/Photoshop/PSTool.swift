@@ -23,6 +23,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     case colorSampler
     /// Measures, and says what's level (Photoshop/Info/RulerTool.swift).
     case ruler
+    /// Remarks and numbered markers kept in the document (Photoshop/Info/NoteTools.swift).
+    case note, count
     case spotHealing, healing, remove
     /// Photoshop's Patch, Content-Aware Move and Red Eye (content-aware agent, ContentAware/).
     case patch, contentAwareMove, redEye
@@ -56,7 +58,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         [.lasso, .polygonLasso, .magneticLasso],
         [.objectSelection, .quickSelection, .magicWand],
         [.crop, .perspectiveCrop, .slice, .sliceSelect],
-        [.eyedropper, .colorSampler, .ruler],
+        [.eyedropper, .colorSampler, .ruler, .note, .count],
         [.spotHealing, .healing, .patch, .contentAwareMove, .redEye, .remove],
         [.brush, .pencil, .mixerBrush],
         [.cloneStamp],
@@ -96,6 +98,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .eyedropper: "Eyedropper Tool"
         case .colorSampler: "Color Sampler Tool"
         case .ruler: "Ruler Tool"
+        case .note: "Note Tool"
+        case .count: "Count Tool"
         case .historyBrush: "History Brush Tool"
         case .spotHealing: "Spot Healing Brush Tool"
         case .healing: "Healing Brush Tool"
@@ -146,7 +150,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .lasso, .polygonLasso, .magneticLasso: "l"
         case .objectSelection, .quickSelection, .magicWand: "w"
         case .crop, .perspectiveCrop, .slice, .sliceSelect: "c"
-        case .eyedropper, .colorSampler, .ruler: "i"
+        case .eyedropper, .colorSampler, .ruler, .note, .count: "i"
         case .historyBrush: "y"
         case .spotHealing, .healing, .remove, .patch, .contentAwareMove, .redEye: "j"
         case .brush, .pencil, .mixerBrush: "b"
@@ -187,6 +191,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .eyedropper: "eyedropper"
         case .colorSampler: "eyedropper.halffull"
         case .ruler: "ruler"
+        case .note: "note.text"
+        case .count: "number"
         case .historyBrush: "paintbrush.pointed.fill"
         case .spotHealing: "bandage"
         case .healing: "bandage.fill"
@@ -237,7 +243,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
         case .artboard, .perspectiveCrop, .slice, .sliceSelect: 3
         case .singleRowMarquee, .singleColumnMarquee, .magneticLasso, .mixerBrush, .blur, .sharpen, .smudge: 3
-        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .ruler, .type, .verticalType, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
+        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .ruler, .note, .count, .type, .verticalType, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
         }
     }
 

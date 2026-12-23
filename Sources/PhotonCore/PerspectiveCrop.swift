@@ -151,6 +151,7 @@ public struct PerspectiveCrop: Sendable {
                 guard !b.isNull, b.width >= 1, b.height >= 1 else { return nil }
                 var t = s; t.rect = b; return t
             }
+            d.moveRemarks { p in H.map(p).flatMap { CGRect(origin: .zero, size: size).contains($0) ? $0 : nil } }
             d.paths = old.paths.map { var p = $0; p.path = path(p.path); return p }
             d.workPath = old.workPath.map(path)
             // where the comps had the layers was on the picture before it was tilted

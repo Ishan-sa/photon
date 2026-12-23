@@ -27,6 +27,10 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     public var globalLightAltitude: Double = 30
     /// User slices (the Slice tool; Artboards.swift's neighbour Slices.swift). Auto slices aren't stored.
     public var slices: [DocSlice] = []
+    /// The Note and Count tools' (DocumentNotes.swift), and the count group used last.
+    public var notes: [DocNote] = []
+    public var counts: [CountGroup] = []
+    public var activeCount: UUID?
     /// Layer comps (LayerComps.swift), in the panel's order; the one applied last; and the layers as
     /// they were before it (Last Document State).
     public var comps: [LayerComp] = []
@@ -53,6 +57,9 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         globalLightAngle = (try? c.decodeIfPresent(Double.self, forKey: .globalLightAngle)) ?? 120
         globalLightAltitude = (try? c.decodeIfPresent(Double.self, forKey: .globalLightAltitude)) ?? 30
         slices = (try? c.decodeIfPresent(LossyArray<DocSlice>.self, forKey: .slices))?.values ?? []
+        notes = (try? c.decodeIfPresent(LossyArray<DocNote>.self, forKey: .notes))?.values ?? []
+        counts = (try? c.decodeIfPresent(LossyArray<CountGroup>.self, forKey: .counts))?.values ?? []
+        activeCount = try? c.decodeIfPresent(UUID.self, forKey: .activeCount)
         comps = (try? c.decodeIfPresent(LossyArray<LayerComp>.self, forKey: .comps))?.values ?? []
         appliedComp = try? c.decodeIfPresent(UUID.self, forKey: .appliedComp)
         lastState = try? c.decodeIfPresent(LayerComp.self, forKey: .lastState)

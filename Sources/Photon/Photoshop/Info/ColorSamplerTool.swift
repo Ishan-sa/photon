@@ -29,7 +29,7 @@ final class ColorSamplerToolHandler: CanvasToolHandler {
         let p = CGPoint(x: floor(e.point.x) + 0.5, y: floor(e.point.y) + 0.5)
         if s.add(p, to: doc) {
             dragging = s.of(doc).count - 1
-            WorkspaceController.shared.update(animated: true) { l in if !l.isShowing(PanelID.info) { l.show(PanelID.info) } }
+            if !WorkspaceController.shared.layout.isShowing(PanelID.info) { WorkspaceController.shared.reveal(PanelID.info) }
         } else {
             session.alert = "Only \(ColorSamplers.limit) colour samplers can be placed. ⌥-click one to delete it."
         }

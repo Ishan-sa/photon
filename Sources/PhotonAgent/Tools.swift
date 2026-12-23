@@ -274,6 +274,7 @@ public enum Tools {
         + DocContactSheetTools.all
         + DocStraightenTools.all
         + DocLayerCompTools.all
+        + DocNoteTools.all     // notes and counts
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
         + DocColorTools.all     // Color Lookup, Shadows/Highlights, Replace / Match Color, Equalize, Sky Replacement

@@ -128,6 +128,8 @@ extension CanvasToolHandler {
         case .historyBrush: return HistoryBrushToolHandler.shared                  // history agent
         case .colorSampler: return ColorSamplerToolHandler.shared                  // info agent
         case .ruler: return RulerToolHandler.shared                                // Info/RulerTool.swift
+        case .note: return NoteToolHandler.shared                                  // Info/NoteTools.swift
+        case .count: return CountToolHandler.shared
         case .artboard: return ArtboardToolHandler.shared                          // artboards & slice (Artboards/)
         case .slice, .sliceSelect: return SliceToolHandler.shared
         default: return nil

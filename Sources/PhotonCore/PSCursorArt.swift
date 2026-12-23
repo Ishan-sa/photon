@@ -43,7 +43,7 @@ public enum PSCursorGlyph: Hashable, Sendable {
     case move, moveDuplicate
     /// Path Selection (black) and Direct Selection (white) arrows.
     case blackArrow, whiteArrow
-    case eyedropper, colorSampler, ruler, scissors, paintBucket
+    case eyedropper, colorSampler, ruler, note, count, scissors, paintBucket
     /// ⌥ with Clone Stamp / Healing Brush: define the source.
     case target
     case patch, contentAwareMove, redEye
@@ -163,6 +163,8 @@ public enum PSCursorLogic {
         case "eyedropper": return PSCursorSpec(caps ? .precise : .eyedropper)
         case "colorSampler": return PSCursorSpec(caps ? .precise : .colorSampler)
         case "ruler": return PSCursorSpec(caps ? .precise : .ruler)
+        case "note": return PSCursorSpec(caps ? .precise : .note)
+        case "count": return PSCursorSpec(caps ? .precise : .count)
         case "paintBucket":
             if k.contains(.option) { return PSCursorSpec(.eyedropper) }      // ⌥ samples the foreground
             return PSCursorSpec(caps ? .precise : .paintBucket)
@@ -376,6 +378,21 @@ public enum PSCursorArt {
                 ticks.move(to: CGPoint(x: x, y: 20)); ticks.addLine(to: CGPoint(x: x, y: i % 2 == 0 ? 23.5 : 22.2))
             }
             return Drawing(elements: [line(cross, 1), line(body, 1.2), line(ticks, 0.9)], hotSpot: o, badgeCenter: CGPoint(x: 24, y: 9))
+        case .note:
+            // a sheet with its corner turned; it lands with its top left corner
+            let sheet = CGMutablePath(), fold = CGMutablePath(), lines = CGMutablePath()
+            sheet.addLines(between: [CGPoint(x: 4, y: 4), CGPoint(x: 24, y: 4), CGPoint(x: 24, y: 17), CGPoint(x: 17, y: 24), CGPoint(x: 4, y: 24)]); sheet.closeSubpath()
+            fold.addLines(between: [CGPoint(x: 24, y: 17), CGPoint(x: 17, y: 17), CGPoint(x: 17, y: 24)])
+            for y in [9.0, 13.0] { lines.move(to: CGPoint(x: 8, y: y)); lines.addLine(to: CGPoint(x: 20, y: y)) }
+            return Drawing(elements: [Element(path: sheet, kind: .hollow), line(fold, 1), line(lines, 1)], hotSpot: CGPoint(x: 4, y: 4), badgeCenter: CGPoint(x: 26, y: 27))
+        case .count:
+            // a crosshair and a 1
+            let o = CGPoint(x: 9, y: 9), cross = CGMutablePath(), one = CGMutablePath()
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] as [(CGFloat, CGFloat)] {
+                cross.move(to: CGPoint(x: o.x + dx * 2, y: o.y + dy * 2)); cross.addLine(to: CGPoint(x: o.x + dx * 7, y: o.y + dy * 7))
+            }
+            one.addLines(between: [CGPoint(x: 19, y: 18), CGPoint(x: 22, y: 15.5), CGPoint(x: 22, y: 27)])
+            return Drawing(elements: [line(cross, 1), line(one, 1.8)], hotSpot: o, badgeCenter: CGPoint(x: 26, y: 9))
         case .scissors:
             let pivot = CGPoint(x: 12, y: 12)
             return Drawing(elements: [line(seg(pivot, CGPoint(x: 3, y: 5)), 1.6), line(seg(pivot, CGPoint(x: 5, y: 3)), 1.6),

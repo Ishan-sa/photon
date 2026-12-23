@@ -159,7 +159,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | L | Lasso / Polygonal / Magnetic Lasso |
 | W | Object Selection / Quick Selection / Magic Wand |
 | C | Crop, Perspective Crop, Slice, Slice Select |
-| I | Eyedropper, Color Sampler, Ruler, Note |
+| I | Eyedropper, Color Sampler, Ruler, Note, Count |
 | J | Spot Healing / Healing / Patch / Content-Aware Move / Red Eye / Remove |
 | B | Brush / Pencil / Color Replacement / Mixer Brush |
 | S | Clone Stamp / Pattern Stamp |

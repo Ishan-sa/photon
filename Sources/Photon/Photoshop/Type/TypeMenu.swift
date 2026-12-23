@@ -114,10 +114,7 @@ struct TypeMenuItems: View {
 
     /// Opens a panel in the dock, expanded.
     static func showPanel(_ id: String) {
-        WorkspaceController.shared.update(animated: false) { l in
-            if !l.isShowing(id) { l.show(id) }
-            if l.collapsed.contains(id) { l.toggleCollapsed(id) }
-        }
+        WorkspaceController.shared.reveal(id)
     }
 }
 

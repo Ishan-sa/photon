@@ -35,6 +35,7 @@ import PhotonCore
         await liquify(a, session: s)
         BlurGalleryHarness.run(a, session: s)          // Filter ▸ Blur Gallery (Filters/BlurGalleryHarness.swift)
         await LayerCompsHarness.run(a)                // Window ▸ Layer Comps (LayerComps/)
+        await NotesHarness.run(a)                     // the Note and Count tools (Info/)
         await ContactSheetHarness.run(a)              // File ▸ Automate ▸ Contact Sheet II (Automate/)
         await AutomateHarness.run(a)                  // Crop and Straighten Photos, Duplicate, Trim (Automate/)
         await FilterMenuHarness.run(a)

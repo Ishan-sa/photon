@@ -119,6 +119,19 @@ final class WorkspaceController {
         changed()
     }
 
+    /// The panel a dock is asked to scroll to; `turn` makes a second request for one a new one.
+    struct Reveal: Equatable { var id: String; var turn: Int }
+    private(set) var revealed: Reveal?
+
+    /// Shows a panel where it can be seen: opened, unfolded, and its dock scrolled to it.
+    func reveal(_ id: String) {
+        update(animated: false) { l in
+            if !l.isShowing(id) { l.show(id) }
+            if l.collapsed.contains(id) { l.toggleCollapsed(id) }
+        }
+        revealed = Reveal(id: id, turn: (revealed?.turn ?? 0) + 1)
+    }
+
     private func changeStore(_ body: (inout WorkspaceStore) -> Void) {
         var s = store
         body(&s)

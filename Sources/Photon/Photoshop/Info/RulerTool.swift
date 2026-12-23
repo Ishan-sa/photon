@@ -55,7 +55,7 @@ final class RulerToolHandler: CanvasToolHandler {
             doc.ruler = RulerMeasure(p, p)
             drag = .draw
         }
-        WorkspaceController.shared.update(animated: true) { l in if !l.isShowing(PanelID.info) { l.show(PanelID.info) } }
+        if !WorkspaceController.shared.layout.isShowing(PanelID.info) { WorkspaceController.shared.reveal(PanelID.info) }
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {

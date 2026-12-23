@@ -16,11 +16,13 @@ struct PSDockView: View {
         let ws = WorkspaceController.shared
         let inner = max(0, (contentWidth > 0 ? min(contentWidth, width) : width) - Self.padding * 2)
         let ids = ws.layout.dock(side).panels.filter { PanelID.photoshop.contains($0) }
+        ScrollViewReader { scroll in
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(ids, id: \.self) { id in
                     PanelContent(id: id, model: library)
                         .environment(\.panelHost, PanelHost(id: id, floating: false))
+                        .id(id)
                 }
                 if ids.isEmpty, ws.drag != nil {
                     Text("Drop panels here")
@@ -37,6 +39,15 @@ struct PSDockView: View {
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
         }
         .scrollIndicators(.automatic)
+        .onChange(of: ws.revealed) { _, r in
+            guard let r, ws.layout.dock(side).panels.contains(r.id) else { return }
+            // once a panel just opened is laid out; no further than it takes to see it
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(60))
+                withAnimation(.easeOut(duration: 0.15)) { scroll.scrollTo(r.id) }
+            }
+        }
+        }
         .frame(width: width)
         .frame(maxHeight: .infinity)
         .background(PSLook.dock)
