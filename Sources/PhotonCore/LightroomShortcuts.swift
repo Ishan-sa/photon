@@ -16,11 +16,13 @@ public enum LRScope: String, CaseIterable, Sendable {
     case grid
     /// Slideshow module.
     case slideshow
+    /// Print module.
+    case print
     /// Anywhere in Lightroom mode.
     case global
 
     /// Lookup order: the most specific first.
-    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .slideshow, .global]
+    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .slideshow, .print, .global]
 }
 
 /// A key with its modifiers, by hardware key code (Lightroom's keys sit in the same places
@@ -83,6 +85,8 @@ public enum LRAction: String, CaseIterable, Sendable {
     // views and panels
     case gridView, loupeView, compareView, surveyView, develop, libraryModule, developModule, slideshowModule
     case impromptuSlideshow, slideshowPlay, slideshowPreview, slideshowPDF, slideshowJPEG, slideshowGuides
+    case printModule, print, printPhotos, printOne, pageSetup, printGuides, printRulers, printBleed, printMargins, printCells, printDimensions
+    case firstPage, previousPage, nextPage, lastPage
     case toggleSidePanels, toggleAllPanels, toggleTopPanel, toggleFilmstrip, toggleLeftPanel, toggleRightPanel
     case toggleToolbar, lightsOut, fullScreenPreview, cycleScreenMode, cycleInfoOverlay, toggleInfoOverlay, shortcutsHelp
     // zoom and navigation
@@ -113,7 +117,7 @@ public enum LRAction: String, CaseIterable, Sendable {
 
     /// Holding the key repeats it (steps); everything else fires once per press.
     public var repeats: Bool {
-        [.zoomIn, .zoomOut, .previousPhoto, .nextPhoto, .sliderUp, .sliderDown, .sliderUpLarge, .sliderDownLarge,
+        [.zoomIn, .zoomOut, .previousPhoto, .nextPhoto, .previousPage, .nextPage, .sliderUp, .sliderDown, .sliderUpLarge, .sliderDownLarge,
          .brushSmaller, .brushLarger, .featherSmaller, .featherLarger, .undo, .redo, .libraryKey].contains(self)
     }
 }
@@ -150,6 +154,7 @@ public enum LRSection: String, CaseIterable, Sendable {
     case library = "Selection and library"
     case develop = "Develop"
     case slideshow = "Slideshow"
+    case print = "Print"
     case export = "Export and other apps"
 }
 
@@ -186,6 +191,7 @@ public enum LRShortcuts {
                   [b(LRKey(K.digits[1], command: true, option: true), .libraryModule),
                    b(LRKey(K.digits[2], command: true, option: true), .developModule)]),
             LRRow("⌥⌘5", "Slideshow module", .views, [b(LRKey(K.digits[5], command: true, option: true), .slideshowModule)]),
+            LRRow("⌥⌘6", "Print module", .views, [b(LRKey(K.digits[6], command: true, option: true), .printModule)]),
             LRRow("⌘Return", "Impromptu slideshow", .views, [b(.cmd(K.returnKey), .impromptuSlideshow)]),
             LRRow("Tab", "Hide/show side panels", .views, [b(LRKey(K.tab), .toggleSidePanels)]),
             LRRow("⇧Tab", "Hide/show all panels", .views, [b(.shift(K.tab), .toggleAllPanels)]),
@@ -321,6 +327,19 @@ public enum LRShortcuts {
             LRRow("⌘J", "Export PDF slideshow", .slideshow, [b(.cmd(K.j), .slideshowPDF, .slideshow)]),
             LRRow("⇧⌘J", "Export JPEG slideshow", .slideshow, [b(LRKey(K.j, command: true, shift: true), .slideshowJPEG, .slideshow)]),
             LRRow("⇧⌘H", "Hide/show guides", .slideshow, [b(LRKey(K.h, command: true, shift: true), .slideshowGuides, .slideshow)]),
+
+            // Print
+            LRRow("⌘P", "Print: opens the module, and in it the print dialog", .print, [b(.cmd(K.p), .printPhotos), b(.cmd(K.p), .print, .print)]),
+            LRRow("⌥⌘P", "Print one copy, no dialog", .print, [b(LRKey(K.p, command: true, option: true), .printOne, .print)]),
+            LRRow("⇧⌘P", "Page Setup", .print, [b(LRKey(K.p, command: true, shift: true), .pageSetup, .print)]),
+            LRRow("⌘← / ⌘→", "Previous / next page", .print, [b(.cmd(K.left), .previousPage, .print), b(.cmd(K.right), .nextPage, .print)]),
+            LRRow("⇧⌘← / ⇧⌘→", "First / last page", .print, [b(LRKey(K.left, command: true, shift: true), .firstPage, .print), b(LRKey(K.right, command: true, shift: true), .lastPage, .print)]),
+            LRRow("⇧⌘H", "Hide/show guides", .print, [b(LRKey(K.h, command: true, shift: true), .printGuides, .print)]),
+            LRRow("⌘R", "Hide/show rulers", .print, [b(.cmd(K.r), .printRulers, .print)]),
+            LRRow("⇧⌘J", "Hide/show page bleed", .print, [b(LRKey(K.j, command: true, shift: true), .printBleed, .print)]),
+            LRRow("⇧⌘M", "Hide/show margins and gutters", .print, [b(LRKey(K.m, command: true, shift: true), .printMargins, .print)]),
+            LRRow("⇧⌘K", "Hide/show image cells", .print, [b(LRKey(K.k, command: true, shift: true), .printCells, .print)]),
+            LRRow("⇧⌘U", "Hide/show dimensions", .print, [b(LRKey(K.u, command: true, shift: true), .printDimensions, .print)]),
 
             // Export and other apps
             LRRow("⇧⌘E", "Export", .export, [b(LRKey(K.e, command: true, shift: true), .export)]),

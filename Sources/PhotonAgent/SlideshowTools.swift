@@ -35,24 +35,8 @@ enum SlideshowTools {
              ], required: ["action"], positionals: ["action", "photos"], aliases: ["photo": "photos", "folder": "photos"], run: run),
     ]
 
-    private static func template(_ n: String) throws -> SlideshowTemplate {
-        guard let t = store.named(n) else {
-            throw AgentError.notFound("There's no slideshow template “\(n)”. There are: \((SlideshowTemplate.builtIns + store.list()).map { "“\($0.name)”" }.joined(separator: ", ")).")
-        }
-        return t
-    }
-
-    private static func settings(_ a: Arguments) throws -> Slideshow {
-        var s = try template(try a.optString("template") ?? "Default").show
-        guard var v = a.raw["set"], !v.isNull else { return s }
-        if let t = v.string {
-            guard let j = try? JSON.parse(t) else { throw AgentError.badArgument("“set” is a JSON object.") }
-            v = j
-        }
-        guard let o = (try? JSONSerialization.jsonObject(with: Data(v.serialized().utf8))) as? [String: Any] else { throw AgentError.badArgument("“set” is a JSON object.") }
-        do { s = try s.merging(o) } catch { throw AgentError.badArgument(error.localizedDescription) }
-        return s
-    }
+    private static func template(_ n: String) throws -> SlideshowTemplate { try ModuleTools.template(n, store) }
+    private static func settings(_ a: Arguments) throws -> Slideshow { try ModuleTools.settings(a, store, base: "Default") }
 
     private static func json(_ s: Slideshow) throws -> JSON { try JSON(encoding: s) }
 
@@ -60,13 +44,13 @@ enum SlideshowTools {
         let action = try a.string("action").lowercased()
         switch action {
         case "templates":
-            return ToolOutput(["templates": .array((SlideshowTemplate.builtIns + store.list()).map { ["name": .string($0.name), "builtIn": .bool($0.isBuiltIn)] })])
+            return ToolOutput(["templates": .array((Slideshow.builtIns + store.list()).map { ["name": .string($0.name), "builtIn": .bool($0.isBuiltIn)] })])
         case "show":
             let t = try template(try a.optString("name") ?? a.optString("template") ?? "Default")
-            return ToolOutput(["name": .string(t.name), "builtIn": .bool(t.isBuiltIn), "settings": try json(t.show)])
+            return ToolOutput(["name": .string(t.name), "builtIn": .bool(t.isBuiltIn), "settings": try json(t.settings)])
         case "save":
             let t = try wrap { try store.save(try a.string("name"), try settings(a)) }
-            return ToolOutput(["name": .string(t.name), "settings": try json(t.show)])
+            return ToolOutput(["name": .string(t.name), "settings": try json(t.settings)])
         case "delete":
             let n = try a.string("name")
             try wrap { try store.delete(n) }
@@ -77,20 +61,7 @@ enum SlideshowTools {
 
         let s = try settings(a), paths = a.has("photos") ? try a.strings("photos") : []
         guard !paths.isEmpty else { throw AgentError.badArgument("Name the photos or a folder of them.") }
-        var photos: [SlidePhoto] = [], seen = Set<URL>(), beside: URL?
-        for p in paths {
-            let u = Operations.path(p)
-            var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir), isDir.boolValue {
-                beside = beside ?? u
-                for i in try PhotoScanner.scan(u, virtualCopies: true) where seen.insert(i.id).inserted { photos.append(.init(i, try PhotoRef.resolve(i.id.path).settings())) }
-            } else {
-                let r = try PhotoRef.resolve(p)
-                beside = beside ?? r.item.master.deletingLastPathComponent()
-                if seen.insert(r.item.id).inserted { photos.append(.init(r.item, try r.settings())) }
-            }
-        }
-        guard !photos.isEmpty, let beside else { throw AgentError.notFound("No photos found in \(paths.joined(separator: ", ")).") }
+        let (photos, beside) = try ModuleTools.photos(paths)
         var size = CGSize(width: 1920, height: 1080)
         if let z = try a.optString("size") {
             let n = z.lowercased().split(whereSeparator: { "x×".contains($0) }).compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
@@ -116,7 +87,5 @@ enum SlideshowTools {
         return ToolOutput(.object(o))
     }
 
-    private static func wrap<T>(_ body: () throws -> T) throws -> T {
-        do { return try body() } catch let e as Slideshow.Problem { throw AgentError.badArgument(e.localizedDescription) }
-    }
+    private static func wrap<T>(_ body: () throws -> T) throws -> T { try ModuleTools.wrap(body) }
 }

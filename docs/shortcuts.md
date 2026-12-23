@@ -18,6 +18,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | D | Develop |
 | ⌥⌘1 / ⌥⌘2 | Library / Develop module |
 | ⌥⌘5 | Slideshow module |
+| ⌥⌘6 | Print module |
 | ⌘Return | Impromptu slideshow |
 | Tab | Hide/show side panels |
 | ⇧Tab | Hide/show all panels |
@@ -147,6 +148,21 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌘J | Export PDF slideshow |
 | ⇧⌘J | Export JPEG slideshow |
 | ⇧⌘H | Hide/show guides |
+
+### Print
+| Keys | Action |
+|---|---|
+| ⌘P | Print: opens the module, and in it the print dialog |
+| ⌥⌘P | Print one copy, no dialog |
+| ⇧⌘P | Page Setup |
+| ⌘← / ⌘→ | Previous / next page |
+| ⇧⌘← / ⇧⌘→ | First / last page |
+| ⇧⌘H | Hide/show guides |
+| ⌘R | Hide/show rulers |
+| ⇧⌘J | Hide/show page bleed |
+| ⇧⌘M | Hide/show margins and gutters |
+| ⇧⌘K | Hide/show image cells |
+| ⇧⌘U | Hide/show dimensions |
 
 ### Export and other apps
 | Keys | Action |

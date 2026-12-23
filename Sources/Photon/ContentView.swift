@@ -86,6 +86,7 @@ struct ContentView: View {
         Group {
             switch model.viewLayout {
             case _ where model.module == .slideshow: SlideshowCentre(model: model)            // Slideshow/
+            case _ where model.module == .print: PrintCentre(model: model)                    // Print/
             case .grid: LibraryGrid(model: model)
             case .single: PreviewArea(model: model).overlay { InfoOverlayView(model: model) }
             default: ComparisonArea(model: model)
@@ -116,7 +117,7 @@ struct ContentView: View {
                 DockResizeHandle(side: .left, width: widths.left).zIndex(2)
             }
             VStack(spacing: 0) {
-                if ws.showsOptionsBar, model.module != .slideshow, !library || model.viewLayout == .single {
+                if ws.showsOptionsBar, model.module == .library || model.module == .develop, !library || model.viewLayout == .single {
                     OptionsBar(model: model).lightsOut(dim)
                     Divider()
                 }
@@ -164,6 +165,7 @@ struct ContentView: View {
                     .opacity(library ? 1 : 0).allowsHitTesting(library)
             }
             if model.module == .slideshow { SlideshowDock(side: side, width: width, model: model) }
+            if model.module == .print { PrintDock(side: side, width: width, model: model) }
         }
     }
 

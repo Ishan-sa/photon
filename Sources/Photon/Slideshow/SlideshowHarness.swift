@@ -9,7 +9,7 @@ enum SlideshowHarness {
         func value(_ f: String) -> String? { a.firstIndex(of: f).flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }
         if let n = value("--lr-slideshow") {
             m.goToSlideshow()
-            if let t = SlideshowTemplate.builtIns.first(where: { $0.name == n }) { SlideshowSession.shared.apply(t) }
+            if let t = Slideshow.builtIns.first(where: { $0.name == n }) { SlideshowSession.shared.apply(t) }
             SlideshowSession.shared.showGuides = false
             if let p = value("--lr-slideshow-photo"), let it = m.visibleItems.first(where: { $0.id.lastPathComponent == p }) { m.select(it.id) }
             try? await Task.sleep(for: .milliseconds(1500))
@@ -34,7 +34,7 @@ enum SlideshowHarness {
 
         key(LRKeyCode.digits[5], [.command, .option])
         check("⌥⌘5 opens the module", m.module == .slideshow)
-        s.apply(SlideshowTemplate.builtIns[2])
+        s.apply(Slideshow.builtIns[2])
         s.use = .all
         var q = s.show; q.slideLength = 0.5; q.crossfade = 0.2; q.panZoom = 50; q.repeats = true; q.random = false; s.show = q
         m.select(m.visibleItems[1].id)
@@ -86,11 +86,11 @@ enum SlideshowHarness {
             check(pdf ? "Export PDF: a page a slide" : "Export JPEG: a file a slide", ok && count == n + 2)
         }
         s.saveTemplate("Suite", m)
-        s.apply(SlideshowTemplate.builtIns[1])
+        s.apply(Slideshow.builtIns[1])
         if let t = s.templates.first(where: { $0.name == "Suite" }) { s.apply(t) }
         check("a template saved comes back", s.show.caption == .filename && s.show.intro.text == "12 Maple Street" && m.alert == nil)
         // for the picture
-        s.apply(SlideshowTemplate.builtIns[a.contains("--lr-slideshow-fill") ? 1 : 0])
+        s.apply(Slideshow.builtIns[a.contains("--lr-slideshow-fill") ? 1 : 0])
         try? await Task.sleep(for: .milliseconds(1500))
         print("slideshow suite: \(passed) passed, \(failed) failed")
     }

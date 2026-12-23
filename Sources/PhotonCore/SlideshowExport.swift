@@ -22,12 +22,12 @@ public enum SlideshowExport {
     /// Draws the slides in turn. Photos that can't be read are left out and named.
     private static func each(_ show: Slideshow, _ photos: [SlidePhoto], size: CGSize, cancelled: () -> Bool, progress: (Int, Int) -> Void,
                              _ body: (CGImage, Int) throws -> Void) throws -> (Int, [Failed]) {
-        guard sides.contains(size.width), sides.contains(size.height) else { throw Slideshow.Problem("A slide is \(Int(sides.lowerBound))…\(Int(sides.upperBound)) px each way.") }
-        guard !photos.isEmpty else { throw Slideshow.Problem("There are no photos to show.") }
+        guard sides.contains(size.width), sides.contains(size.height) else { throw ModuleProblem("A slide is \(Int(sides.lowerBound))…\(Int(sides.upperBound)) px each way.") }
+        guard !photos.isEmpty else { throw ModuleProblem("There are no photos to show.") }
         let r = try SlideshowRenderer(show, size: size), order = show.order(photos.count)
         var n = 0, failed: [Failed] = []
         func put(_ s: Slide) throws {
-            guard let cg = r.flat(s) else { throw Slideshow.Problem("There isn't enough memory to draw the slide.") }
+            guard let cg = r.flat(s) else { throw ModuleProblem("There isn't enough memory to draw the slide.") }
             n += 1
             try body(cg, n)
         }
@@ -43,7 +43,7 @@ public enum SlideshowExport {
             }
             progress(i + 1, photos.count)
         }
-        guard failed.count < photos.count else { throw Slideshow.Problem("None of the photos could be read. \(failed[0].photo.lastPathComponent): \(failed[0].why)") }
+        guard failed.count < photos.count else { throw ModuleProblem("None of the photos could be read. \(failed[0].photo.lastPathComponent): \(failed[0].why)") }
         if show.ending.on { try put(r.title(show.ending)) }
         return (n, failed)
     }
@@ -54,7 +54,7 @@ public enum SlideshowExport {
         try SafeFiles.checkOutput(url, madeFrom: photos.map(\.item.master))
         let data = NSMutableData()
         var box = CGRect(origin: .zero, size: size)
-        guard let consumer = CGDataConsumer(data: data), let pdf = CGContext(consumer: consumer, mediaBox: &box, nil) else { throw Slideshow.Problem("The PDF couldn't be made.") }
+        guard let consumer = CGDataConsumer(data: data), let pdf = CGContext(consumer: consumer, mediaBox: &box, nil) else { throw ModuleProblem("The PDF couldn't be made.") }
         let (n, failed) = try each(show, photos, size: size, cancelled: cancelled, progress: progress) { cg, _ in
             // as JPEGs, so the file stays small enough to send
             let jpeg = ImageWriter.encode(cg, format: .jpeg, quality: quality, metadata: [:])
@@ -72,18 +72,13 @@ public enum SlideshowExport {
     /// `folder`/`folder's name`-001.jpg… in a new folder (`folder 2` when it's there already).
     public static func jpegs(_ show: Slideshow, _ photos: [SlidePhoto], size: CGSize, quality: Int = 90, to folder: URL,
                              cancelled: () -> Bool = { false }, progress: (Int, Int) -> Void = { _, _ in }) throws -> Made {
-        let fm = FileManager.default, parent = folder.deletingLastPathComponent(), name = folder.lastPathComponent
-        try FileHygiene.makeDirectory(parent)
-        // made out of sight and moved there when it's done, so a cancelled one leaves nothing
-        let work = parent.appendingPathComponent(".slideshow-\(UUID().uuidString)", isDirectory: true)
-        try fm.createDirectory(at: work, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: work) }
-        let (n, failed) = try each(show, photos, size: size, cancelled: cancelled, progress: progress) { cg, i in
-            try FileHygiene.write(ImageWriter.encode(cg, format: .jpeg, quality: quality, metadata: [:]), to: work.appendingPathComponent(String(format: "%@-%03d.jpg", name, i)))
+        let name = folder.lastPathComponent
+        var n = 0, failed: [Failed] = []
+        let out = try ModuleFiles.folder(folder) { work in
+            (n, failed) = try each(show, photos, size: size, cancelled: cancelled, progress: progress) { cg, i in
+                try FileHygiene.write(ImageWriter.encode(cg, format: .jpeg, quality: quality, metadata: [:]), to: work.appendingPathComponent(String(format: "%@-%03d.jpg", name, i)))
+            }
         }
-        var out = folder, k = 2
-        while fm.fileExists(atPath: out.path) { out = parent.appendingPathComponent("\(name) \(k)", isDirectory: true); k += 1 }
-        try fm.moveItem(at: work, to: out)
         return Made(url: out, slides: n, failed: failed)
     }
 }

@@ -275,6 +275,7 @@ public enum Tools {
         + DocStraightenTools.all
         + DocLayerCompTools.all
         + SlideshowTools.all    // Lightroom's Slideshow
+        + PrintTools.all        // and Print
         + DocFrameTools.all    // the Frame tool
         + DocNoteTools.all     // notes and counts
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24

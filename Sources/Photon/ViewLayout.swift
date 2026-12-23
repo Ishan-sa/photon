@@ -34,9 +34,9 @@ enum CanvasPick {
 }
 
 /// Lightroom's modules as Photon has them: Library (Grid, Loupe, Compare, Survey, with library
-/// panels at the sides), Develop (the editing panels) and Slideshow (Slideshow/).
+/// panels at the sides), Develop (the editing panels), Slideshow (Slideshow/) and Print (Print/).
 enum LRModule: String, CaseIterable {
-    case library, develop, slideshow
+    case library, develop, slideshow, print
 
     var label: String { rawValue.capitalized }
 }

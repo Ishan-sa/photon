@@ -6,7 +6,7 @@ import Foundation
 // Lightroom Classic's Slideshow module: what a slide looks like and how the show plays. The app's
 // playback, its preview and the exports (SlideshowExport.swift) all draw slides here, so they match.
 
-public struct Slideshow: Codable, Equatable, Sendable {
+public struct Slideshow: ModuleSettings {
     /// An sRGB colour, 0…1.
     public struct RGB: Codable, Equatable, Hashable, Sendable {
         public var r: Double, g: Double, b: Double
@@ -96,45 +96,7 @@ public struct Slideshow: Codable, Equatable, Sendable {
 
     public static let slideLengths = 0.5...60.0, crossfades = 0.0...20.0
 
-    // MARK: Changing it by name (templates, the command line)
-
-    public struct Problem: LocalizedError { public let errorDescription: String?; init(_ s: String) { errorDescription = s } }
-    private static let optionals: Set<String> = ["watermark", "backdropImage", "music"]
-
-    /// These settings with some changed, by their names in the file. Unknown ones are refused; `lenient`
-    /// passes them over (a template from a newer Photon).
-    public func merging(_ changes: [String: Any], lenient: Bool = false) throws -> Slideshow {
-        func merge(_ a: [String: Any], _ b: [String: Any], _ path: String) throws -> [String: Any] {
-            var out = a
-            for (k, v) in b {
-                if v is NSNull, path.isEmpty, Self.optionals.contains(k) { out[k] = nil; continue }
-                if let old = a[k] {
-                    if let o = old as? [String: Any], let n = v as? [String: Any] { out[k] = try merge(o, n, path + k + ".") } else { out[k] = v }
-                } else if Self.optionals.contains(k), path.isEmpty || path == "watermark." { out[k] = v } else if !lenient {
-                    throw Problem("There's no slideshow setting “\(path)\(k)”.")
-                }
-            }
-            return out
-        }
-        let mine = try JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? [String: Any] ?? [:]
-        let data = try JSONSerialization.data(withJSONObject: merge(mine, changes, ""))
-        let s: Slideshow
-        do { s = try JSONDecoder().decode(Slideshow.self, from: data) } catch let DecodingError.typeMismatch(_, c) {
-            throw Problem("“\(c.codingPath.map(\.stringValue).joined(separator: "."))” has the wrong kind of value.")
-        } catch let DecodingError.dataCorrupted(c) {
-            throw Problem("“\(c.codingPath.map(\.stringValue).joined(separator: "."))”: that isn't one of its values.")
-        } catch let DecodingError.keyNotFound(k, c) {
-            throw Problem("“\((c.codingPath + [k]).map(\.stringValue).joined(separator: "."))” is missing.")
-        }
-        if let p = s.problem { throw Problem(p) }
-        return s
-    }
-
-    /// Reads settings written by any version: what's missing keeps its default.
-    public static func read(_ data: Data) -> Slideshow? {
-        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        return try? Slideshow().merging(o, lenient: true)
-    }
+    public static let what = "slideshow", optionals: Set<String> = ["watermark", "backdropImage", "music"]
 
     public var problem: String? {
         func out(_ n: String, _ v: Double, _ r: ClosedRange<Double>) -> String? { r.contains(v) ? nil : "\(n) is \(r.lowerBound.formatted())…\(r.upperBound.formatted())." }
@@ -165,15 +127,13 @@ public struct Slideshow: Codable, Equatable, Sendable {
 
 // MARK: - Templates
 
-public struct SlideshowTemplate: Equatable, Sendable, Identifiable {
-    public var name: String
-    public var show: Slideshow
-    public var isBuiltIn = false
-    public var id: String { name.lowercased() }
+public typealias SlideshowTemplate = ModuleTemplate<Slideshow>
 
+extension Slideshow {
+    public static let templateFolder = "Slideshow Templates"
     /// Lightroom's five.
     public static let builtIns: [SlideshowTemplate] = {
-        func t(_ n: String, _ f: (inout Slideshow) -> Void) -> SlideshowTemplate { var s = Slideshow(); f(&s); return .init(name: n, show: s, isBuiltIn: true) }
+        func t(_ n: String, _ f: (inout Slideshow) -> Void) -> SlideshowTemplate { var s = Slideshow(); f(&s); return .init(name: n, settings: s, isBuiltIn: true) }
         func margins(_ s: inout Slideshow, _ v: Double) { s.marginLeft = v; s.marginRight = v; s.marginTop = v; s.marginBottom = v }
         return [
             t("Caption and Rating") { $0.ratingStars = true; $0.caption = .filename; $0.background = .init(0.33, 0.33, 0.33); $0.wash = true },
@@ -185,64 +145,7 @@ public struct SlideshowTemplate: Equatable, Sendable, Identifiable {
     }()
 }
 
-/// The user's templates: a file each in Photon's folder.
-public struct SlideshowTemplateStore: Sendable {
-    public let folder: URL
-    public static var defaultFolder: URL { DocumentPackage.supportDirectory.appendingPathComponent("Slideshow Templates", isDirectory: true) }
-    public init(folder: URL = SlideshowTemplateStore.defaultFolder) { self.folder = folder }
-
-    private struct File: Codable { var name: String; var show: Slideshow }
-
-    private func entries() -> [(URL, SlideshowTemplate)] {
-        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
-            .filter { $0.pathExtension == "json" }
-            .compactMap { u in
-                guard let d = try? Data(contentsOf: u), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let n = o["name"] as? String,
-                      let s = o["show"], let sd = try? JSONSerialization.data(withJSONObject: s), let show = Slideshow.read(sd) else { return nil }
-                return (u, SlideshowTemplate(name: n, show: show))
-            }
-    }
-
-    public func list() -> [SlideshowTemplate] { entries().map(\.1).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
-
-    /// One by its name (any case).
-    public func named(_ name: String) -> SlideshowTemplate? {
-        let n = name.trimmingCharacters(in: .whitespaces).lowercased()
-        return (list() + SlideshowTemplate.builtIns).first { $0.id == n }
-    }
-
-    /// Saves it; one of the user's with the same name is changed.
-    @discardableResult
-    public func save(_ name: String, _ show: Slideshow) throws -> SlideshowTemplate {
-        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !n.isEmpty else { throw Slideshow.Problem("Give the template a name.") }
-        guard !SlideshowTemplate.builtIns.contains(where: { $0.id == n.lowercased() }) else { throw Slideshow.Problem("“\(n)” is one of Photon's own. Save it under another name.") }
-        if let p = show.problem { throw Slideshow.Problem(p) }
-        let e = JSONEncoder()
-        e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try FileHygiene.makeDirectory(folder)
-        let url = entries().first { $0.1.id == n.lowercased() }?.0 ?? folder.appendingPathComponent(UUID().uuidString + ".json")
-        try FileHygiene.write(e.encode(File(name: n, show: show)), to: url)
-        return .init(name: n, show: show)
-    }
-
-    /// Moves it to the Trash.
-    public func delete(_ name: String) throws {
-        let n = name.trimmingCharacters(in: .whitespaces).lowercased()
-        if SlideshowTemplate.builtIns.contains(where: { $0.id == n }) { throw Slideshow.Problem("“\(name)” is one of Photon's own and stays.") }
-        guard let e = entries().first(where: { $0.1.id == n }) else { throw Slideshow.Problem("There's no template “\(name)”.") }
-        try FileManager.default.trashItem(at: e.0, resultingItemURL: nil)
-    }
-}
-
 // MARK: - Drawing
-
-/// A photo for a slide, with its settings.
-public struct SlidePhoto: Sendable {
-    public var item: PhotoItem
-    public var settings: EditSettings
-    public init(_ item: PhotoItem, _ settings: EditSettings) { self.item = item; self.settings = settings }
-}
 
 /// A slide in its layers, so playback can move the photo in its frame.
 public struct Slide: @unchecked Sendable {
@@ -275,7 +178,7 @@ public final class SlideshowRenderer: @unchecked Sendable {
             guard let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: p) as CFURL, nil),
                   let cg = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                                                                        kCGImageSourceThumbnailMaxPixelSize: max(size.width, size.height) * 1.5] as CFDictionary)
-            else { throw Slideshow.Problem("Can't read the background image at \(p).") }
+            else { throw ModuleProblem("Can't read the background image at \(p).") }
             backdrop = cg
         } else { backdrop = nil }
     }
@@ -290,27 +193,13 @@ public final class SlideshowRenderer: @unchecked Sendable {
 
     /// The photo's slide. `number` counts from 1.
     public func slide(_ p: SlidePhoto, number: Int = 1, of total: Int = 1) throws -> Slide {
-        let src = try SourceImage(url: p.item.master, isRAW: p.item.isRAW), e = Upright.resolved(p.settings, src)
-        let whole = Pipeline.outputSize(src, e)
-        guard whole.width >= 1, whole.height >= 1 else { throw SourceError.unreadable(p.item.master) }
+        let ready = try p.opened(), whole = ready.whole
         let a = area, zoom = 1 + show.panZoom / 100 * Self.zoomMost
         let sx = a.width / whole.width, sy = a.height / whole.height, s = show.zoomToFill ? max(sx, sy) : min(sx, sy)
         let shown = CGSize(width: whole.width * s, height: whole.height * s)
         let cell = (show.zoomToFill ? a : CGRect(x: a.midX - shown.width / 2, y: a.midY - shown.height / 2, width: shown.width, height: shown.height)).rounded
-        // developed no bigger than the slide shows it
-        let work = e.workingSize(src.size), long = max(work.width, work.height)
-        let need = max(shown.width, shown.height) * zoom, share = max(whole.width, whole.height) / long
-        let dim = min(long, max(DevelopedThumbnail.proxyEdge(e, size: src.size, base: need), need / max(share, 0.05)))
-        var img = Pipeline.render(src, e, maxDimension: dim)
-        img = img.transformed(by: .init(translationX: -img.extent.minX, y: -img.extent.minY))
         let target = CGSize(width: (cell.width * zoom).rounded(), height: (cell.height * zoom).rounded())
-        let kx = max(target.width / img.extent.width, target.height / img.extent.height)
-        let f = CIFilter(name: "CILanczosScaleTransform")!
-        f.setValue(img.clampedToExtent(), forKey: kCIInputImageKey)
-        f.setValue(kx, forKey: kCIInputScaleKey)
-        let w = img.extent.width * kx, h = img.extent.height * kx
-        img = f.outputImage!.cropped(to: CGRect(x: ((w - target.width) / 2).rounded(), y: ((h - target.height) / 2).rounded(), width: target.width, height: target.height))
-        img = img.transformed(by: .init(translationX: -img.extent.minX, y: -img.extent.minY))
+        var img = ready.image(covering: target)
         if let watermark { img = watermark.place(on: img) }
         guard let cg = Exporter.context.createCGImage(img, from: CGRect(origin: .zero, size: target), format: .RGBA8, colorSpace: space) else { throw SourceError.unreadable(p.item.master) }
 
@@ -345,7 +234,7 @@ public final class SlideshowRenderer: @unchecked Sendable {
                 }
             }
         }
-        guard let under else { throw Slideshow.Problem("There isn't enough memory to draw the slide.") }
+        guard let under else { throw ModuleProblem("There isn't enough memory to draw the slide.") }
         return Slide(under: under, photo: cg, cell: cell, over: over)
     }
 
@@ -360,7 +249,7 @@ public final class SlideshowRenderer: @unchecked Sendable {
         guard let under = draw({ c in
             c.setFillColor(t.color.cg()); c.fill(all)
             self.text(t.text, size: t.size * self.k, color: t.textColor, in: all.insetBy(dx: self.size.width * 0.08, dy: self.size.height * 0.08), .center, c, shadow: false)
-        }) else { throw Slideshow.Problem("There isn't enough memory to draw the slide.") }
+        }) else { throw ModuleProblem("There isn't enough memory to draw the slide.") }
         return Slide(under: under, photo: nil, cell: .zero, over: nil)
     }
 
@@ -384,26 +273,7 @@ public final class SlideshowRenderer: @unchecked Sendable {
         }
     }
 
-    public func caption(_ item: PhotoItem, number: Int, of total: Int) -> String {
-        switch show.caption {
-        case .none: return ""
-        case .filename: return item.master.lastPathComponent + (item.copyLabel.map { " (\($0))" } ?? "")
-        case .sequence: return "\(number) / \(total)"
-        case .custom: return show.customText
-        case .date: return PhotoInfo.read(item.master).captureDate?.formatted(date: .long, time: .omitted) ?? ""
-        case .equipment:
-            let i = PhotoInfo.read(item.master)
-            return [i.camera, i.lens].compactMap { $0 }.joined(separator: "  ·  ")
-        case .exposure:
-            let i = PhotoInfo.read(item.master)
-            var out: [String] = []
-            if let t = i.exposureTime, t > 0 { out.append(t < 0.3 ? "1/\(Int((1 / t).rounded())) sec" : "\(t.formatted(.number.precision(.fractionLength(0...1)))) sec") }
-            if let f = i.fNumber { out.append("f/\(f.formatted(.number.precision(.fractionLength(0...1))))") }
-            if let f = i.focalLength { out.append("\(f.formatted(.number.precision(.fractionLength(0)))) mm") }
-            if let s = i.iso { out.append("ISO \(s)") }
-            return out.joined(separator: "  ·  ")
-        }
-    }
+    public func caption(_ item: PhotoItem, number: Int, of total: Int) -> String { show.caption.text(item, number: number, of: total, custom: show.customText) }
 
     // MARK: Pieces
 
@@ -437,31 +307,8 @@ public final class SlideshowRenderer: @unchecked Sendable {
                              options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     }
 
-    /// Text inside `box` (from the top left), wrapped to it and made smaller when it's too tall.
     private func text(_ s: String, size z: CGFloat, color: Slideshow.RGB, in box: CGRect, _ a: Slideshow.Anchor, _ c: CGContext, shadow: Bool = true) {
-        guard !s.isEmpty, box.width > 1, box.height > 1 else { return }
-        var align: CTTextAlignment = a.x < 0 ? .left : a.x > 0 ? .right : .center
-        let para = withUnsafeBytes(of: &align) { b in
-            CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: b.baseAddress!)], 1)
-        }
-        var z = z
-        while true {
-            let attrs: [CFString: Any] = [kCTFontAttributeName: CTFontCreateWithName("HelveticaNeue-Medium" as CFString, z, nil), kCTForegroundColorAttributeName: color.cg(),
-                                          kCTParagraphStyleAttributeName: para]
-            let setter = CTFramesetterCreateWithAttributedString(CFAttributedStringCreate(nil, s as CFString, attrs as CFDictionary)!)
-            let need = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRange(), nil, CGSize(width: box.width, height: .greatestFiniteMagnitude), nil)
-            if need.height > box.height, z > 6 { z *= 0.85; continue }
-            let h = min(ceil(need.height) + 2, box.height)
-            let y = a.y < 0 ? box.minY : a.y > 0 ? box.maxY - h : box.midY - h / 2
-            let frame = CTFramesetterCreateFrame(setter, CFRange(), CGPath(rect: up(CGRect(x: box.minX, y: y, width: box.width, height: h)), transform: nil), nil)
-            c.saveGState()
-            c.textMatrix = .identity
-            // readable over a photo too
-            if shadow { c.setShadow(offset: CGSize(width: 0, height: -z * 0.04), blur: z * 0.18, color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.7)) }
-            CTFrameDraw(frame, c)
-            c.restoreGState()
-            return
-        }
+        PageText.draw(s, size: z, color: color, in: box, a, c, height: size.height, shadow: shadow)
     }
 }
 

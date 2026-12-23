@@ -104,12 +104,12 @@ import Testing
 
     @Test func templates() throws {
         let store = SlideshowTemplateStore(folder: dir.appendingPathComponent("t"))
-        #expect(store.list().isEmpty && SlideshowTemplate.builtIns.count == 5 && SlideshowTemplate.builtIns.allSatisfy { $0.show.problem == nil })
+        #expect(store.list().isEmpty && Slideshow.builtIns.count == 5 && Slideshow.builtIns.allSatisfy { $0.settings.problem == nil })
         var s = Slideshow(); s.panZoom = 30
         try store.save("Mine", s)
         s.panZoom = 60
         try store.save("mine", s)
-        #expect(store.list().count == 1 && store.named("MINE")?.show.panZoom == 60)
+        #expect(store.list().count == 1 && store.named("MINE")?.settings.panZoom == 60)
         #expect(throws: (any Error).self) { try store.save("Default", s) }
         #expect(throws: (any Error).self) { try store.save("  ", s) }
         #expect(throws: (any Error).self) { try store.delete("Default") }

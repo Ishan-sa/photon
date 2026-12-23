@@ -8,10 +8,7 @@ import SwiftUI
 @MainActor @Observable final class SlideshowSession {
     static let shared = SlideshowSession()
 
-    enum Use: String, CaseIterable {
-        case all, selected, flagged
-        var label: String { self == .all ? "All Filmstrip Photos" : self == .selected ? "Selected Photos" : "Flagged Photos" }
-    }
+    typealias Use = ModuleUse
 
     var show: Slideshow { didSet { if show != oldValue, let d = try? JSONEncoder().encode(show) { UserDefaults.standard.set(d, forKey: "slideshow.show") } } }
     var use: Use { didSet { UserDefaults.standard.set(use.rawValue, forKey: "slideshow.use") } }
@@ -29,7 +26,7 @@ import SwiftUI
     var isPlaying: Bool { player != nil }
 
     init() {
-        show = UserDefaults.standard.data(forKey: "slideshow.show").flatMap(Slideshow.read) ?? SlideshowTemplate.builtIns[2].show
+        show = UserDefaults.standard.data(forKey: "slideshow.show").flatMap(Slideshow.read) ?? Slideshow.builtIns[2].settings
         use = UserDefaults.standard.string(forKey: "slideshow.use").flatMap(Use.init) ?? .all
         reloadTemplates()
     }
@@ -37,14 +34,7 @@ import SwiftUI
     // MARK: Photos
 
     /// The photos a show has now, in the filmstrip's order.
-    func items(_ m: LibraryModel) -> [PhotoItem] {
-        let all = m.visibleItems
-        switch use {
-        case .all: return all
-        case .selected: return all.filter { m.selection.contains($0.id) || $0.id == m.currentID }
-        case .flagged: return all.filter { m.metadata($0.id).flag == .pick }
-        }
-    }
+    func items(_ m: LibraryModel) -> [PhotoItem] { m.items(use) }
 
     func photos(_ m: LibraryModel) -> [SlidePhoto] { items(m).map { SlidePhoto($0, m.settings(for: $0.id)) } }
 
@@ -135,7 +125,7 @@ import SwiftUI
     func reloadTemplates() { templates = store.list() }
 
     func apply(_ t: SlideshowTemplate) {
-        var s = t.show
+        var s = t.settings
         s.music = show.music                                    // the music chosen stays, as Lightroom keeps it
         show = s
         template = t.name
@@ -150,14 +140,7 @@ import SwiftUI
     }
 
     func askTemplateName(_ m: LibraryModel) {
-        let a = NSAlert(), f = NSTextField(string: "Untitled Template")
-        a.messageText = "New Template"
-        a.informativeText = "Template Name:"
-        a.addButton(withTitle: "Create"); a.addButton(withTitle: "Cancel")
-        f.frame = CGRect(x: 0, y: 0, width: 240, height: 24)
-        a.accessoryView = f
-        a.window.initialFirstResponder = f
-        if a.runModal() == .alertFirstButtonReturn { saveTemplate(f.stringValue, m) }
+        if let n = ModulePanels.askTemplateName() { saveTemplate(n, m) }
     }
 
     // MARK: Files

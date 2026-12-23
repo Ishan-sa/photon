@@ -63,6 +63,14 @@ extension LibraryModel {
         viewLayout = .single
     }
 
+    /// ⌥⌘6: Print, showing a page.
+    func goToPrint() {
+        if mode != .normal { mode = .normal }
+        module = .print
+        showOriginal = false
+        viewLayout = .single
+    }
+
     /// F5: the top panel (the toolbar with the Lightroom/Photoshop picker).
     func toggleTopPanel() {
         topPanelHidden.toggle()

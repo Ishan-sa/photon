@@ -18,7 +18,7 @@ import PhotonCore
         }
         // a slideshow playing has the keyboard; its module has no zoom
         if SlideshowSession.shared.isPlaying { return SlideshowSession.shared.key(e, down: down) }
-        if model.module == .slideshow, e.keyCode == LRKeyCode.space, mods.isEmpty { return true }
+        if model.module == .slideshow || model.module == .print, e.keyCode == LRKeyCode.space, mods.isEmpty { return true }
         // Space: held, drags pan; tapped, toggles the zoom
         if e.keyCode == LRKeyCode.space, mods.isEmpty {
             if down {
@@ -58,6 +58,7 @@ import PhotonCore
         if model.selectedLayer != nil { s.insert(.masking) }
         if model.viewLayout == .grid { s.insert(.grid) }
         if model.module == .slideshow { s.insert(.slideshow) }
+        if model.module == .print { s.insert(.print) }
         return s
     }
 
@@ -65,11 +66,12 @@ import PhotonCore
     private static func toolKey(_ e: NSEvent, model: LibraryModel) -> Bool? {
         switch e.keyCode {
         case LRKeyCode.returnKey, LRKeyCode.keypadEnter:
-            if model.module == .slideshow { return nil }
+            if model.module == .slideshow || model.module == .print { return nil }
             if model.viewLayout == .grid { model.goToLoupe(); return true }
             if model.mode != .normal { model.mode = .normal; return true }
             return nil
         case LRKeyCode.escape:
+            if model.module == .print, PrintSession.shared.cell != nil { PrintSession.shared.cell = nil; return true }
             if model.fullPreview { model.fullPreview = false; return true }
             if model.pendingPick != nil { model.pendingPick = nil; return true }
             if model.targeted != nil { model.targeted = nil; return true }
@@ -82,6 +84,8 @@ import PhotonCore
             if model.focusedSlider != nil { model.focusedSlider = nil; return true }
             return nil
         case LRKeyCode.delete, LRKeyCode.forwardDelete:
+            // (in Print the key is the cells': it never takes a photo out of the library)
+            if model.module == .print { PrintSession.shared.removeCell(); return true }
             if model.mode == .guides, let i = model.selectedGuide, i < model.edit.guides.count {
                 model.change { $0.guides.remove(at: i); model.straightenWithGuides(&$0) }
                 model.selectedGuide = nil
@@ -104,6 +108,20 @@ import PhotonCore
         case .develop, .developModule: m.goToDevelop()
         case .libraryModule: m.goToLibrary()
         case .slideshowModule: m.goToSlideshow()
+        case .printModule, .printPhotos: m.goToPrint()
+        case .print: PrintSession.shared.print(m)
+        case .printOne: PrintSession.shared.print(m, dialog: false)
+        case .pageSetup: PrintSession.shared.pageSetup()
+        case .printGuides: PrintSession.shared.guides.toggle()
+        case .printRulers: PrintSession.shared.rulers.toggle()
+        case .printBleed: PrintSession.shared.bleed.toggle()
+        case .printMargins: PrintSession.shared.margins.toggle()
+        case .printCells: PrintSession.shared.imageCells.toggle()
+        case .printDimensions: PrintSession.shared.dimensions.toggle()
+        case .firstPage: PrintSession.shared.turn(to: 0, m)
+        case .previousPage: PrintSession.shared.turn(to: PrintSession.shared.page - 1, m)
+        case .nextPage: PrintSession.shared.turn(to: PrintSession.shared.page + 1, m)
+        case .lastPage: PrintSession.shared.turn(to: .max, m)
         case .impromptuSlideshow, .slideshowPlay: SlideshowSession.shared.play(m)
         case .slideshowPreview: SlideshowSession.shared.preview(m)
         case .slideshowPDF: SlideshowSession.shared.export(pdf: true, m)

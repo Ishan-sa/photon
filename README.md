@@ -35,6 +35,7 @@ Switch between them at the top of the window. ⌘E takes the photo you're on fro
 - **Library:** ratings, flags, labels, keywords, stacks, collections and smart collections, Compare and Survey.
 - **Whole shoots:** Auto Sync, Quick Develop, HDR and panorama merge, and export presets that run together.
 - **Slideshow:** play a set full screen, or save it as a PDF or JPEGs.
+- **Print:** contact sheets, picture packages and custom pages, to a printer or JPEGs.
 
 ### Compose works like Photoshop
 
@@ -75,7 +76,7 @@ To run a debug build without installing, use `swift build` and then `.build/debu
 
 ## Drive it from a script or an AI agent
 
-Photon comes with `photon-cli`, whose commands print JSON, and `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server with 148 tools. Both use the same code as the app, and a photo open in Photon updates as they work.
+Photon comes with `photon-cli`, whose commands print JSON, and `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server with 149 tools. Both use the same code as the app, and a photo open in Photon updates as they work.
 
 ```bash
 CLI=/Applications/Photon.app/Contents/MacOS/photon-cli

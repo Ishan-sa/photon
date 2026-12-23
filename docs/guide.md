@@ -2,7 +2,7 @@
 
 The whole app, panel by panel. The [README](../README.md) has the short version, [shortcuts.md](shortcuts.md) every key.
 
-**On this page:** [Opening and importing](#opening-and-importing) · [Develop panels](#develop-panels) · [Tools](#tools) · [AI masks](#ai-masks) · [Slideshow](#slideshow) · [Adjustment layers](#adjustment-layers) · [Remove and Generative Fill](#remove-and-generative-fill) · [On-device models](#optional-on-device-models)
+**On this page:** [Opening and importing](#opening-and-importing) · [Develop panels](#develop-panels) · [Tools](#tools) · [AI masks](#ai-masks) · [Slideshow](#slideshow) · [Print](#print) · [Adjustment layers](#adjustment-layers) · [Remove and Generative Fill](#remove-and-generative-fill) · [On-device models](#optional-on-device-models)
 
 ## Opening and importing
 
@@ -107,6 +107,20 @@ How it chooses and what it sends:
 - **Pan and Zoom** moves slowly over each photo. **Fit to Music** sets the slide length so the show lasts as long as the song.
 - **Export PDF…** (⌘J) and **Export JPEG…** (⇧⌘J) save the same slides as files. There's no video export.
 - **+** beside Template Browser saves your settings as a template.
+
+## Print
+
+**Print** (⌥⌘6, or ⌘P from any module) lays photos out on paper. Pick a template on the left, or a **Layout Style** on the right:
+
+- **Single Image / Contact Sheet** is a grid: rows, columns, margins and spacing, one photo per cell or one photo repeated over the page.
+- **Picture Package** prints one photo in several sizes. Click a size under **Cells** to add it; **Auto Layout** fits all of them on as few pages as they need.
+- **Custom Package** puts different photos on a page. Drag them from the filmstrip onto a cell, or onto the paper for a new one. Cells without a photo of their own take the photos in turn.
+
+In a package, drag a cell to move it, drag its handles to size it, and press Delete to remove it. Right-click for Rotate, Duplicate, and Send to Front or Back.
+
+- **Page** adds a background colour, your name or studio, a watermark, page numbers, crop marks, cut guides and photo info.
+- **Print Job** sets the resolution, sharpening for glossy or matte paper, and the colour profile. If you choose a profile here, turn off colour management in the printer's dialog.
+- **Printer…** (⌘P) opens the print dialog; **Print** (⌥⌘P) prints one copy without it. Set **Print to** to JPEG File to save the pages as pictures.
 
 ## Views, versions and proofing
 

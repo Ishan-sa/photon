@@ -181,7 +181,11 @@ struct SlideshowDock: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 10) {
                     if side == .left {
-                        SlideshowTemplatesPanel(model: model)
+                        ModuleTemplateBrowser(templates: s.templates, isCurrent: { t in
+                            var same = t.settings
+                            same.music = s.show.music
+                            return s.template == t.name && same == s.show
+                        }, apply: s.apply, new: { s.askTemplateName(model) }, update: { s.saveTemplate($0.name, model) }, delete: { s.deleteTemplate($0, model) })
                         CollectionsPanel(model: model)
                     } else {
                         SlideshowOptionsPanel()
@@ -212,76 +216,6 @@ struct SlideshowDock: View {
         }
         .frame(width: width)
         .background(Color(white: 0.15))
-    }
-}
-
-/// A named value with a slider; double-click either to reset it.
-private struct ShowSlider: View {
-    let title: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    let normal: Double
-    var suffix = ""
-    var decimals = 0
-
-    var body: some View {
-        VStack(spacing: 1) {
-            HStack(spacing: 2) {
-                Text(title).font(.callout).lineLimit(1).onTapGesture(count: 2) { value = normal }
-                Spacer(minLength: 4)
-                TextField("", value: Binding(get: { value }, set: { value = min(max($0, range.lowerBound), range.upperBound) }), format: .number.precision(.fractionLength(decimals)).grouping(.never))
-                    .textFieldStyle(.plain).multilineTextAlignment(.trailing).font(.callout.monospacedDigit()).frame(width: 44)
-                Text(suffix).font(.callout).foregroundStyle(.secondary)
-            }
-            Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { v in let p = pow(10, Double(decimals)); value = (v * p).rounded() / p }), in: range)
-                .controlSize(.mini).resetsOnDoubleClick { value = normal }.accessibilityLabel(title)
-        }
-    }
-}
-
-private struct ShowColor: View {
-    let title: String
-    @Binding var color: Slideshow.RGB
-    var body: some View {
-        HStack {
-            Text(title).font(.callout)
-            Spacer()
-            ColorPicker("", selection: Binding(get: { Color(.sRGB, red: color.r, green: color.g, blue: color.b) }, set: { c in
-                if let n = NSColor(c).usingColorSpace(.sRGB) { color = .init(n.redComponent, n.greenComponent, n.blueComponent) }
-            }), supportsOpacity: false).labelsHidden().accessibilityLabel(title)
-        }
-    }
-}
-
-private struct SlideshowTemplatesPanel: View {
-    @Bindable var model: LibraryModel
-    @Bindable private var s = SlideshowSession.shared
-    var body: some View {
-        PanelSection(title: "Template Browser", accessory: AnyView(Button { s.askTemplateName(model) } label: { Image(systemName: "plus") }.buttonStyle(.plain)
-            .help("Save these settings as a template").accessibilityLabel("New Template"))) {
-            Text("Photon Templates").font(.caption).foregroundStyle(.secondary)
-            ForEach(SlideshowTemplate.builtIns) { row($0) }
-            if !s.templates.isEmpty {
-                Text("User Templates").font(.caption).foregroundStyle(.secondary).padding(.top, 4)
-                ForEach(s.templates) { t in
-                    row(t).contextMenu {
-                        Button("Update with Current Settings") { s.saveTemplate(t.name, model) }
-                        Button("Delete Template") { s.deleteTemplate(t, model) }
-                    }
-                }
-            }
-        }
-    }
-
-    private func row(_ t: SlideshowTemplate) -> some View {
-        var same = t.show
-        same.music = s.show.music
-        return Button { s.apply(t) } label: {
-            Text(t.name).font(.callout).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 6).padding(.vertical, 3)
-                .background(s.template == t.name && same == s.show ? Color.white.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 4)).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
