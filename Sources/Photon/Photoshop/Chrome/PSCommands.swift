@@ -300,6 +300,7 @@ struct PSMenus: Commands {
             // smart-selection agent: Color Range, Subject, Sky, Modify (and the W tools' options bars)
             let _ = SmartSelectionOptions.install()
             Button("Color Range…") { session.sheet = .colorRange }.disabled(doc == nil)
+            Button("Focus Area…") { session.sheet = .focusArea }.disabled(doc == nil)
             Button("Subject") { doc?.selectSubject() }.disabled(doc == nil)
             Button("Sky") { doc?.selectSky() }.disabled(doc == nil)
             // select-and-mask agent

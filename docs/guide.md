@@ -153,6 +153,8 @@ Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter,
 
 **Edit ▸ Sky Replacement…** in Compose finds the sky, also between branches and wires and through a room's windows, and puts in one of 13 skies drawn by Photon or your own: the gear in the sky picker adds a folder of photos. New Layers gives an editable group. Clear Blue, Wispy Blue and Soft Overcast, the first three, pass for photographs; the clouds in the others look drawn next to a real house, so use a photo of your own for those. A large pale area that could be sky or a wall is left as it is, and the dialog says so (“1 area left out: paint it with the Sky Brush if it's sky”). In a burnt-out exposure, where a white house and the sky are both pure white, check the edges: part of a wall can still be taken for sky, and the Sky Brush takes it out again.
 
+**Select ▸ Focus Area…** in Compose selects what's sharp. It opens on Auto; **In-Focus Range** higher takes in more blur, and **Image Noise Level** (under Advanced) stops grain counting as detail. Paint on the preview to add a part, or hold ⌥ to take one out (E swaps the two, `[` and `]` size the brush, F changes the view). The result can be a selection, a layer mask, a new layer or a new document, and **Select and Mask…** opens on it for hair and soft edges. Shiny paint, glass and plain walls have little detail to measure, so they need a stroke more often.
+
 Mask sources:
 - brush strokes
 - linear and radial gradients

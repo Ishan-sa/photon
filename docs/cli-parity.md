@@ -102,7 +102,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Notes |
 | --- | --- | --- |
-| `select.all` · All · `select.inverse` · `select.feather` · Border… · Smooth… · Expand… · Contract… · `select.transformSelection` · Transform Selection · Color Range… · `selection.colorRange` · Save Selection… · `selection.save` · Load Selection… · `selection.load` · Select Pixels · Add % To Selection · Subtract % From Selection · Intersect % With Selection · Make Selection · `path.makeSelection` | `photon_doc_selection` | A selection is a list of specs (shapes, `subject`, `sky`, `wand:`, `color:`, `layer:`…) or a saved one |
+| `select.all` · All · `select.inverse` · `select.feather` · Border… · Smooth… · Expand… · Contract… · `select.transformSelection` · Transform Selection · Color Range… · `selection.colorRange` · Focus Area… · Save Selection… · `selection.save` · Load Selection… · `selection.load` · Select Pixels · Add % To Selection · Subtract % From Selection · Intersect % With Selection · Make Selection · `path.makeSelection` | `photon_doc_selection` | A selection is a list of specs (shapes, `subject`, `sky`, `wand:`, `color:`, `focus`, `layer:`…) or a saved one |
 | Edit in Quick Mask Mode · Exit Quick Mask | `photon_doc_selection` | `brush:` paints a selection |
 | `select.selectAndMask` · Select and Mask… | `photon_doc_refine_mask` | Every output; the Refine Edge Brush is left out (below) |
 | `selection.makeWorkPath` | `photon_doc_selection` | `work-path` |

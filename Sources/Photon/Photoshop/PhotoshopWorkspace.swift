@@ -125,6 +125,7 @@ struct PSSheetView: View {
         case .layerStyle(let id): if let d = session.active { LayerStyleSheet(doc: d, layerID: id) }
         case .colorPicker(let fg): PSColorPickerSheet(session: session, foreground: fg)
         case .colorRange: if let d = session.active { ColorRangeSheet(doc: d) }
+        case .focusArea: if let d = session.active { FocusAreaSheet(doc: d) }
         case .modifySelection(let k): if let d = session.active { ModifySelectionSheet(doc: d, kind: k) }
         }
     }

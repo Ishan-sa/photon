@@ -450,6 +450,8 @@ struct Plane: Sendable {
 
     init(w: Int, h: Int, fill: Float = 0) { self.w = w; self.h = h; v = [Float](repeating: fill, count: max(0, w * h)) }
 
+    init(w: Int, h: Int, v: [Float]) { precondition(v.count == w * h); self.w = w; self.h = h; self.v = v }
+
     /// A crop of a full-size array.
     init(_ full: [Float], fullWidth: Int, x: Int, y: Int, w: Int, h: Int) {
         self.w = w; self.h = h

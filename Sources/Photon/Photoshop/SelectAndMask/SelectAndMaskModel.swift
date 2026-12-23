@@ -754,30 +754,41 @@ final class SelectAndMaskModel {
     }
 
     private func apply(_ m: SelectionMatte, pixels: RefineEdgeDocument.OutputPixels?, settings s: RefineEdgeSettings) {
-        let doc = self.doc, pkg = doc.package
-        var failure: Error?
-        switch s.output {
-        case .selection:
-            do { doc.setSelection(try RefineEdgeDocument.selection(m, into: pkg), op: .replace, label: "Select and Mask") } catch { failure = error }
-        case .layerMask, .newLayer, .newLayerWithMask:
-            var made: UUID?
-            doc.change(label: "Select and Mask") { d in
-                do { made = try RefineEdgeDocument.apply(m, pixels: pixels, output: s.output, layer: layerID, in: &d, package: pkg) } catch { failure = error }
-            }
-            if let made { doc.select([made]); if s.output != .newLayer { doc.targetsMask = true } }
-        case .newDocument:
-            if let px = pixels { failure = newDocument(px, matte: m, mask: s.decontaminate) }
-        }
+        let failure = doc.applyRefined(m, pixels: pixels, settings: s, layer: layerID, label: "Select and Mask")
         committing = false
         busy = nil
         progress = nil
         if let failure { DocumentSession.shared.alert = failure.localizedDescription; return }
-        // outputs onto layers drop the selection, as in Photoshop (undo brings it back with the step)
-        if s.output != .selection, s.output != .newDocument, let sel = doc.selection {
-            doc.previousSelection = sel
-            doc.selection = nil
-        }
         SelectAndMask.close()
+    }
+}
+
+extension DocumentModel {
+    /// Writes a finished matte where `settings.output` says (Select and Mask, Focus Area): the
+    /// selection, `layer`'s mask, a new layer or a new document, as one History step. Returns what
+    /// went wrong, if anything.
+    func applyRefined(_ m: SelectionMatte, pixels: RefineEdgeDocument.OutputPixels?, settings s: RefineEdgeSettings, layer: UUID?, label: String) -> Error? {
+        let pkg = package
+        var failure: Error?
+        switch s.output {
+        case .selection:
+            do { setSelection(try RefineEdgeDocument.selection(m, into: pkg), op: .replace, label: label) } catch { failure = error }
+        case .layerMask, .newLayer, .newLayerWithMask:
+            var made: UUID?
+            change(label: label) { d in
+                do { made = try RefineEdgeDocument.apply(m, pixels: pixels, output: s.output, layer: layer, in: &d, package: pkg) } catch { failure = error }
+            }
+            if let made { select([made]); if s.output != .newLayer { targetsMask = true } }
+        case .newDocument:
+            if let px = pixels { failure = newDocument(px, matte: m, mask: s.decontaminate) }
+        }
+        if let failure { return failure }
+        // outputs onto layers drop the selection, as in Photoshop (undo brings it back with the step)
+        if s.output != .selection, s.output != .newDocument, let sel = selection {
+            previousSelection = sel
+            selection = nil
+        }
+        return nil
     }
 
     /// Output to New Document: the refined pixels in a new untitled document.
@@ -785,7 +796,7 @@ final class SelectAndMaskModel {
         do {
             let pkg = try DocumentPackage.newUntitled()
             DocumentFileState.shared.noteCreatedUntitled(pkg)
-            let d = try RefineEdgeDocument.newDocument(m, pixels: px, asMask: mask, canvas: doc.document.canvas, package: pkg)
+            let d = try RefineEdgeDocument.newDocument(m, pixels: px, asMask: mask, canvas: document.canvas, package: pkg)
             let model = DocumentModel(document: d, package: pkg, fileURL: nil)
             model.untitledName = DocumentFileState.shared.nextUntitledName()
             DocumentSession.shared.add(model)

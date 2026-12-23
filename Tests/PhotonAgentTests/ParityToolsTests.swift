@@ -128,6 +128,12 @@ import Testing
         #expect(await message("photon_doc_selection", ["doc": d, "action": "save", "selection": ["rect:900,0,5,5"]]).contains("selects nothing"))
         #expect(await message("photon_doc_selection", ["doc": d, "action": "save", "selection": ["saved:Nope"]]).contains("Red, Half, Rest"))
         #expect(await message("photon_doc_selection", ["doc": d, "action": "save", "selection": ["blob"]]).contains("wand:x,y"))
+        // Focus Area: only its limits here (FocusAreaTests has the pictures)
+        #expect(await message("photon_doc_selection", ["doc": d, "action": "save", "selection": ["focus:9"]]).contains("range"))
+        #expect(await message("photon_doc_selection", ["doc": d, "action": "save", "selection": ["focus:2,0.5"]]).contains("noise"))
+        #expect(await message("photon_doc_selection", ["doc": d, "action": "save", "selection": ["focus:1,0,3"]]).contains("focus[:range[,noise]]"))
+        let sharp = try await Sandbox.call("photon_doc_selection", ["doc": d, "action": "save", "name": "Sharp", "selection": ["focus:7.5"]])
+        #expect(!numbers(sharp["bounds"]).isEmpty)
         // and as a mask
         _ = try await Sandbox.call("photon_doc_mask", ["doc": d, "layer": "Px", "spec": ["selection:saved:Half"]])
         #expect(try await hex(d, 60, 50) == "#FF0000")

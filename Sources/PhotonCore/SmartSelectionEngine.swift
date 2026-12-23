@@ -128,6 +128,12 @@ public enum SmartSelectionEngine {
                                 fuzziness: fuzziness, invert: invert)
     }
 
+    /// Select ▸ Focus Area on the composite (or one layer): what's sharp.
+    public static func focusArea(doc: PhotonDocument, renderer: DocumentRenderer, layer: UUID?, settings: FocusAreaSettings, strokes: [FocusAreaStroke] = []) -> SelectionMatte {
+        FocusArea(source(doc: doc, renderer: renderer, layer: layer, maxEdge: FocusArea.workEdge))
+            .select(settings, picture: source(doc: doc, renderer: renderer, layer: layer, maxEdge: DocumentSelection.rasterMaxEdge), canvasWidth: doc.canvas.width, strokes: strokes)
+    }
+
     /// An AI selection (subject, sky, an object…) of the composite, and a note when Select
     /// Subject's engine fell back to another.
     public static func ai(_ shape: MaskShape, doc: PhotonDocument, renderer: DocumentRenderer, subject: SubjectEngineChoice) async -> (SelectionMatte, String?) {

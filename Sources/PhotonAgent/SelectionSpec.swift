@@ -14,7 +14,7 @@ enum SelectionSpec {
     all | rect:x,y,w,h | ellipse:x,y,w,h | polygon:x1,y1,x2,y2,… | svg:<path data> | path:<saved path> | row:y | column:x | saved:<saved selection> \
     | layer:<layer> (its pixels; ⌘-click) | mask:<layer> | vector-mask:<layer> | subject | sky | background | object:x,y,w,h | wand:x,y[,tolerance] (Magic Wand) \
     | quick:x1,y1,x2,y2,…[;brush size] (Quick Selection stroke) | brush:x1,y1,x2,y2,…;size[;hardness] (painted, as in Quick Mask) | color:#rrggbb[,#rrggbb…][;fuzziness] (Color Range) \
-    | highlights | midtones | shadows | skin-tones. Prefix - subtracts, & intersects, none adds
+    | focus[:range[,noise]] (Focus Area: what's sharp; range 0…7.5, higher takes in more blur, noise 0…0.1; both automatic when left out) | highlights | midtones | shadows | skin-tones. Prefix - subtracts, & intersects, none adds
     """
 
     /// A `selection` argument. The whole list of specs is only in photon_doc_selection's (`full`):
@@ -155,6 +155,14 @@ enum SelectionSpec {
             let colors = try (p.first ?? "").split(separator: ",").map { try DocOperations.color(String($0)) }
             guard !colors.isEmpty else { throw AgentError.badArgument("“\(raw)” takes colours: color:#rrggbb[,#rrggbb…][;fuzziness].") }
             return try colorRange(.sampled, colors, fuzziness: p.count > 1 ? try numbers(p[1], "fuzziness").first ?? 40 : 40)
+        case "focus", "focus-area":
+            let n = rest.isEmpty ? [] : try numbers(rest, "takes [range[,noise]]")
+            guard n.count <= 2 else { throw AgentError.badArgument("“\(raw)” takes focus[:range[,noise]].") }
+            if let v = n.first { try Operations.checkRange("range", v, FocusAreaSettings.ranges) }
+            if n.count > 1 { try Operations.checkRange("noise", n[1], FocusAreaSettings.noises) }
+            let m = SmartSelectionEngine.focusArea(doc: d.doc, renderer: r, layer: o.layer, settings: FocusAreaSettings(range: n.first, noise: n.count > 1 ? n[1] : nil, softenEdge: o.antiAlias))
+            guard !m.isEmpty else { throw AgentError.badArgument("“\(raw)”: nothing is in focus at this range. Give a higher one, e.g. focus:4.") }
+            return try frozen(m)
         case "highlights": return try colorRange(.highlights)
         case "midtones": return try colorRange(.midtones)
         case "shadows": return try colorRange(.shadows)
