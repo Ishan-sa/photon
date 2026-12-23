@@ -13,6 +13,28 @@ scripts/build-app.sh --no-install   # release Photon.app in build/, ad-hoc signe
 
 `--jobs 4` keeps a build from taking the whole machine; drop it if you like.
 
+Running `.build/debug/Photon` skips the app bundle, so there's no Dock icon and Finder doesn't know the `.photon` document type; `scripts/build-app.sh` makes the real app, with `photon-cli` and `photon-mcp` inside it (`Photon.app/Contents/MacOS/`).
+
+## Project layout
+
+One Swift package (`Package.swift`), no dependencies:
+
+| Path | What's there |
+| --- | --- |
+| `Sources/PhotonCore/` | Everything that can be tested without a window: the develop pipeline, adjustment layers and masks, the `.photon` document model and renderer, PSD import and export, selections, paths, type, warps, AI mask and engine plumbing, export, sidecars, and both shortcut tables |
+| `Sources/Photon/` | The SwiftUI app. `Lightroom/` and `Library/` are Photos mode; `Photoshop/` is Compose, one folder per area (Layers, Masks, Selection, Paint, Type, Filters, PSD…); the files at the top are the shared window, panels and develop sections |
+| `Sources/PhotonAgent/` | The operations `photon-cli` and `photon-mcp` share: one file per feature, each registering its MCP tools and CLI commands |
+| `Sources/photon-cli/`, `Sources/photon-mcp/` | The two thin executables |
+| `Tests/PhotonCoreTests/`, `Tests/PhotonAgentTests/` | Swift Testing suites for the two libraries |
+| `Resources/` | `Info.plist` and the icon artwork |
+| `scripts/` | `build-app.sh`, `release.sh`, `test-exfat.sh` and the icon generators |
+| `docs/` | The guide, the CLI and MCP reference, shortcut lists and audits, screenshots, and `superpowers/` (the design specs and the plans each feature was built from) |
+
+How the pieces fit:
+- **Pipeline:** Core Image throughout, with custom Metal kernels (compiled at run time from source in `PhotonCore`) for tone, perspective warp, every adjustment layer and mask algebra. The preview and the export run the same code.
+- **Edits are files:** a photo's develop settings, layers and library metadata live in `<photo>.photon.json` beside it; a Compose document is a `.photon` package holding `document.json`, its bitmaps and a preview. The app, the CLI and the MCP server read and write the same files, and the app reloads when they change.
+- **The test harness:** the app accepts `--harness` flags that open photos or documents, run commands and save a snapshot of the window, so features can be checked without anyone at the screen. See [the harness](#checking-a-change-in-the-app-the-harness).
+
 ## Where code goes
 
 - **`Sources/PhotonCore/`**: anything that can be tested without a window. Image maths, the develop pipeline, layers, masks, the document model and renderer, file formats, shortcut tables. Put the logic of a new feature here and test it.
@@ -125,8 +147,8 @@ A brush stroke still being painted (`--ps-paint-live`) shows thin lines in a sna
   - `Tests: the Presence speed budget is skipped on CI`
 - **No trailers.** No `Co-Authored-By` or generated-by lines in commit messages.
 - **Keep shared files merge-friendly.** `PSTool.swift`, `PSShortcutTable.swift`, `PSCursorArt.swift`, `CanvasTools.swift`, `docs/shortcuts.md`, the menu files and `LightroomShortcuts.swift` are edited by many changes: add to them in small, separate hunks rather than reorganising them.
-- **Docs move with the code.** A new key goes in `docs/shortcuts.md` (then regenerate the audit), a new CLI command or MCP tool in the README's tables.
-- Before opening a pull request: `swift build` and `swift test` pass, the README and docs match, and harness snapshots of anything visible are attached or described.
+- **Docs move with the code.** A new key goes in `docs/shortcuts.md` (then regenerate the audit), a new CLI command or MCP tool in the tables of `docs/cli-and-mcp.md`.
+- Before opening a pull request: `swift build` and `swift test` pass, the README, the guide and the docs match, and harness snapshots of anything visible are attached or described.
 
 ## Releases
 

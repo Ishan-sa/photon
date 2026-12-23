@@ -1,0 +1,251 @@
+# Using Photon
+
+The whole app, panel by panel. The [README](../README.md) has the short version, [shortcuts.md](shortcuts.md) every key.
+
+**On this page:** [Opening and importing](#opening-and-importing) · [Develop panels](#develop-panels) · [Tools](#tools) · [AI masks](#ai-masks) · [Slideshow](#slideshow) · [Adjustment layers](#adjustment-layers) · [Remove and Generative Fill](#remove-and-generative-fill) · [On-device models](#optional-on-device-models)
+
+## Opening and importing
+
+Open **Photon** from Applications, then open photos with ⌘O: one photo, several, or a whole folder (⇧⌘O). You can also drop photos or folders on the window, or use **Open With ▸ Photon** in Finder.
+
+To bring in photos from a memory card, a drive or any folder, use **File ▸ Import Photos…** (⇧⌘I), like Lightroom's Import:
+
+- **Source:** choose a folder (recent ones are listed; **Include Subfolders** reaches into a card's DCIM folders) or pick individual photos.
+- **Pick the photos:** every photo has a check mark. Click to leave one out, ⇧-click for a range, ⌘A or **Check All** / **Uncheck All**. Sort by capture time or file name.
+- **Add** uses the photos where they are. **Copy** copies them into a destination folder first, optionally into `yyyy/yyyy-mm-dd` subfolders by capture date, and skips suspected duplicates (same name and size already there). Copying only reads the source: nothing on the card is moved, changed or deleted, and no file in the destination is replaced. Photos edited in Photon already bring their edits, virtual copies and Remove fills along.
+- **RAW + JPEG:** a RAW shot with a JPEG is one photo, marked **RAW**. The RAW is what you edit; only it is copied unless you tick **Also copy the JPEG next to each RAW**.
+- **Import** then shows just the imported photos ("Previous Import"), or adds them to the ones already open.
+
+Which file you're editing is always shown: a pair's thumbnail says **RAW** (hover for "Editing DSC09305.ARW · DSC09305.JPG is its JPEG partner"), and the panel header reads "RAW + JPEG partner".
+
+The window has four parts:
+
+- **Left:** the tool bar.
+- **Above the photo:** the tool's options.
+- **Right:** the Layers panel. The bottom row, **Develop**, is the photo itself: Presets, Basic, HSL / Color, Detail, Lens Corrections, Transform, Effects and Crop, under a live histogram. Click a section's title to fold it away. Every layer above it is an adjustment layer with its own blend mode, opacity and mask.
+- **Bottom:** the filmstrip. Its thumbnails, and the Grid's, show each photo as edited, crop and turns included.
+
+## Develop panels
+
+- **Histogram:** red, green and blue at the top of the panel, with the camera settings underneath. The corner triangles light up when shadows or highlights clip; click one (or press ⌥J) to see clipped areas on the photo, blue for crushed shadows and red for blown highlights.
+- **Presets:** six built-in looks (Clean & Bright, Soft Matte, Punchy, Moody, B&W Classic, B&W High Contrast) and your own. Click to apply; **+** saves the current settings, picking which groups to include. Right-click your own presets to update, rename or delete them. They're stored in `~/Library/Application Support/Photon/Presets`.
+- **Basic:**
+  - *Treatment* (Color or Black & White, with a B&W Mix that replaces HSL / Color in B&W) and *Profile* (Color, Neutral, Vivid, Landscape, Portrait and monochrome looks, each with an Amount).
+  - *White balance:* RAW files show real Kelvin (the camera's as-shot value, 2,000–50,000 K) and Lightroom's tint, with As Shot, Auto, Daylight, Cloudy, Shade, Tungsten, Fluorescent and Flash, and a dropper to click something neutral. JPEGs keep relative sliders.
+  - Then exposure, contrast, highlights, shadows, whites, blacks, Texture, Clarity, Dehaze, vibrance and saturation. **Auto** next to Tone sets the tone sliders for the photo, as Lightroom's Auto does.
+  - *Texture* brings out or smooths fine detail, *Clarity* adds or softens midtone punch, and *Dehaze* cuts through haze and fog (or adds it). They also work in Light & Color layers.
+- **HSL / Color:** change the hue, saturation or luminance of one colour (red, orange, yellow, green, aqua, blue, purple, magenta) without touching the rest. Neighbouring colours blend smoothly, and greys are left alone.
+- **Detail:**
+  - *Sharpening:* Amount, Radius, Detail (low stops halos, high brings out texture) and Masking (high sharpens edges only, so skin and skies stay smooth).
+  - *Noise Reduction:* Luminance smooths grain while keeping edges. Color removes coloured speckles without letting colours bleed across edges.
+  - Judge both at 100% (⌘1). The fitted view is a smaller preview where fine detail doesn't show.
+- **Tone Curve:** Lightroom's parametric curve (Highlights, Lights, Darks, Shadows and three split points) plus point curves for RGB, Red, Green and Blue.
+- **Point Color:** click *Pick a colour*, then a colour on the photo, and shift its hue, saturation and luminance; *Range* sets how far it reaches. Up to 8 colours.
+- **Color Grading:** shadow, midtone, highlight and global wheels (drag for hue and saturation, a slider for luminance), with Blending and Balance.
+- **Calibration:** shadows tint and the red, green and blue primaries.
+- **Snapshots and History** (bottom of the panel): save named versions of a photo's settings, kept in its sidecar, and click any step in History to go back to it.
+- **Lens Corrections:** *Enable Profile Corrections* uses the camera's lens data for RAW files (on by default); *Remove Chromatic Aberration* removes colour fringes along edges by itself. The Manual tab has the controls for doing it by hand: *Defringe* takes purple and green fringes away, each with an *Amount* (0–20) and a range of hues, and its eyedropper sets them from a click on the fringe; *Red / Cyan* and *Blue / Yellow* line the colours up again where fringes widen towards the corners. *Distortion* fixes barrel or pincushion, filling the frame automatically; *Vignetting* and *Midpoint* brighten or darken the lens's own corners.
+- **Transform:** *Upright* straightens a photo by the lines in it. **Vertical** makes door frames, windows and wall corners upright, **Level** only turns the photo, **Full** also squares up the wall ahead, and **Auto** balances the three. Furniture, stairs and plants are ignored, and a photo with no strong lines is left alone and says so. With **Guided** (⇧T) you draw two to four lines yourself. Choosing a mode starts the crop and the Transform sliders over (⌥-click keeps them); **Update** finds the lines again after a change to Lens Corrections; **Constrain Crop** keeps empty corners out of the picture. The sliders work on top of it.
+- **Quick Develop** (Library, on the right): arrows that make every selected photo brighter, warmer and so on *from where it is*, so a set keeps its differences; also a preset, crop ratio, treatment, white balance and Auto for all of them. Hold ⌥ for Sharpening and Saturation. One ⌘Z takes a click back from every photo.
+- **Auto Sync:** with several photos selected, the switch on the **Sync** button (⌥⇧⌘A) makes every change go to all of them, as one undo step. Only what you change goes: move Exposure and only Exposure changes on the others. An orange banner and orange frames in the filmstrip show it's on; it's off again when Photon next opens.
+- **Effects:** *Post-Crop Vignetting* (Amount, Midpoint, Roundness, Feather, Highlights) shapes the final frame, and *Grain* (Amount, Size, Roughness) adds film-like grain that looks the same at 100% as in the export.
+
+## Tools
+
+| Key | Tool |
+| --- | --- |
+| H | Hand: drag to move around (or hold Space with any tool) |
+| Z | Zoom: click to zoom in, ⌥-click to zoom out, drag left or right to zoom smoothly |
+| R | Rotate View: drag to turn the canvas, Shift snaps to 15°. Only the view turns, not the photo |
+| C | Crop |
+| U | Upright guides: drag along two to four edges that should be straight, and the photo follows |
+| Q | Remove: paint over something and let go; the chosen engine fills it |
+| J | Healing Brush: ⌥-click a source and paint, or just paint and it finds a source |
+| S | Clone Stamp: ⌥-click a source, then paint (Aligned keeps the offset) |
+| B | Mask brush |
+| E | Mask eraser |
+| G | Linear gradient mask |
+| M | Radial gradient mask (hold ⌥ for an ellipse) |
+| I | Eyedropper: on Develop it sets white balance; on a layer it adds a colour range to the mask |
+
+How masks work:
+- White reveals a layer and black hides it. **X** swaps the two and **D** resets to black.
+- **[ / ]** change the brush size and **O** shows the mask as a red overlay.
+- Resize a brush the Photoshop way: hold **⌃⌥** and drag (or **⌥** and right-drag). Left and right change the size, up and down the hardness. On the mask brush, eraser and Remove a plain **⌥**-drag does it too.
+
+Hover over any tool to see its name, key and what it does.
+
+## AI masks
+
+On any layer's mask, **Select ▾** offers *Subject*, *Sky*, *Background*, *People…* (pick people and parts: face, skin, hair, eyebrows, eyes, lips, teeth, clothes) and *Object…* (drag a box around it). On a layer that already has a mask, the same choices can add to it, subtract from it or intersect it. Sky, People and Object run on your Mac with Apple's Vision framework; Subject and Background use the Select Subject engine below.
+
+## Select Subject: Cloud or Device
+
+Like Photoshop's *Select Subject and Remove Background* preference, **Photon ▸ Settings ▸ AI & Remove ▸ Select Subject** chooses where the subject is worked out: **Cloud (Detailed results)** or **Device (Quicker results)**. Compose's options bar has the same choice in the menu beside its Select Subject button, and so does Select and Mask.
+
+| Engine | Where | Needs | Notes |
+| --- | --- | --- | --- |
+| Apple Vision | Device | nothing | Built in, offline. What Select Subject always used |
+| BiRefNet (downloaded) | Device | a one-time download of about 95 MB | BiRefNet_lite as Core ML (`metaclass/birefnet-lite-coreml`, MIT): sharper edges than Vision, still private and offline. *Use a Model File…* takes any Core ML segmentation model with one image input and a one-channel mask output |
+| fal.ai BiRefNet v2 | Cloud | your fal key (the one Generative Fill uses) | `fal-ai/birefnet/v2`, asked for the mask only. The BiRefNet variant (General Use, Portrait, Matting…) is a setting |
+| Replicate | Cloud | your Replicate API token | `851-labs/background-remover` (InSPyReNet, MIT), pinned to a version |
+| Leonardo.Ai remove-bg | Cloud | your Leonardo.Ai API key | remove.bg's background removal, which moved to Leonardo.Ai in December 2026, asked for the alpha matte |
+| Your own server | Cloud | a URL (optional bearer token) | `POST {"image": "<base64 PNG>"}`, answers `{"mask": "<base64 PNG>"}` (white = subject) or the PNG itself |
+
+How it chooses and what it sends:
+- With nothing chosen, Select Subject uses the cloud when a cloud service is set up, otherwise the device (the BiRefNet model if it's installed, else Apple Vision).
+- Only the photo goes out, scaled down to the service's size (2048 px; 1024 for Replicate), to the service you picked, with your key. Keys stay in the macOS Keychain.
+- If the cloud fails (offline, a bad key, no credit) Photon falls back to the device and says why: in Compose's status bar, or as a message over the photo in Photos.
+- In Photos, the subject is worked out once when you make the mask (with a progress message) and kept for that photo and its framing, so slider drags and exports reuse it and never call the network. Choosing Apple Vision again goes back to Vision's subject.
+- In Compose, Select ▸ Subject, the options bar's Select Subject, Select and Mask's Select Subject, the Properties panel's Select ▸ Subject / Background and Recompute all use the chosen engine; the result is frozen into the document as before.
+
+## Slideshow
+
+**Slideshow** (⌥⌘5) is Photos' third module. Pick a template on the left or set the slides up on the right: border, shadow and margins, a caption, stars and a watermark, the backdrop, title screens, music and timing. **Use** under the slide says which photos are in it: all in the filmstrip, the selected ones or the flagged ones.
+
+- **Play** (Return) fills the screen; **Preview** (⌥Return) plays in the window; ⌘Return plays from any module. Space pauses, ← and → step, Esc ends it.
+- **Pan and Zoom** moves slowly over each photo. **Fit to Music** sets the slide length so the show lasts as long as the song.
+- **Export PDF…** (⌘J) and **Export JPEG…** (⇧⌘J) save the same slides as files. There's no video export.
+- **+** beside Template Browser saves your settings as a template.
+
+## Views, versions and proofing
+
+- **Before / After (Y):** side by side or split, left/right or top/bottom, zoom and pan in sync.
+- **Reference View:** a fixed reference photo beside the one you're editing. Drag one from the filmstrip onto it.
+- **Compare:** the current photo and a candidate; ← → step the candidate, with Swap and Make Select.
+- **Survey (N):** all selected photos in a grid.
+- **Virtual copies:** Photo ▸ Create Virtual Copy (⌥⌘V) adds a second, independent edit of the same photo to the filmstrip. Each copy has its own sidecar and exports as `name-copy-1`.
+- **Soft proofing:** View ▸ Soft Proofing (⌥⌘P) shows how the photo will look in sRGB, Display P3, Adobe RGB or a printer's ICC profile, with Perceptual or Relative intent, paper and ink simulation, and a magenta gamut warning.
+
+## Moving around the photo
+
+| Do this | What it does |
+| --- | --- |
+| Pinch on the trackpad | Zoom in or out at the pointer |
+| Twist two fingers | Rotate the view |
+| Scroll / two-finger swipe | Move around when zoomed in |
+| ⌥-scroll or ⌘-scroll | Zoom with a mouse wheel |
+| Hold Space and drag | Hand tool, whatever tool is active |
+| ⌘+ / ⌘− | Zoom in / out in Photoshop's steps |
+| ⌘0 / ⌘1 | Fit on screen / 100% |
+| F | Switch between Fit and 100% |
+| ⇧Esc | Reset the view rotation |
+| Esc | Back to Fit |
+- Painting while Develop is selected starts a new *Light & Color* layer: a local adjustment, as in Lightroom.
+
+## Adjustment layers
+
+| Group | Layers |
+| --- | --- |
+| Tone | Brightness/Contrast, Levels, Curves, Exposure |
+| Colour | Vibrance, Hue/Saturation (with colour ranges and Colorize), Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Color Lookup (in Compose: `.cube` and `.3dl` files, kept in the document) |
+| Special | Invert, Posterize, Threshold, Gradient Map |
+| Local develop | Light & Color: the Basic sliders as a layer |
+| Fill | Solid Color |
+
+**Filter ▸ Blur ▸ Blur Gallery** has Field Blur, Iris Blur, Tilt-Shift, Path Blur and Spin Blur: click the picture to add a pin, drag the ring round it to set its blur, Return when done. Spin Blur turns what is inside its ellipse, for wheels (⌥-drag the pin when the hub isn't in the middle); Path Blur smears along a curve you click out point by point. It stays a smart filter, so double-clicking its row brings the pins back.
+
+**The Ruler** (I group) measures: drag for a length and an angle, ⌥-drag from an end for the angle between two lines; the options bar and the Info panel read it out. Draw it along something that should be level, then **Straighten Layer** turns the layer, or **Image ▸ Image Rotation ▸ Arbitrary…**, which opens with that angle, turns the whole canvas.
+
+**Smart Guides** show while you move or resize a layer or draw a shape: lines where edges and centres meet, and the distances when layers are evenly spaced. It snaps to them; **View ▸ Snap To** picks what counts, and ⌃ held during a drag turns snapping off. With the Move tool, hold ⌘ over another layer to see how far away it is. **Layer ▸ Align** and **Distribute** line several layers up or space them evenly. A painted layer counts as big as what's painted on it, here and in Free Transform, and Auto-Select clicks through its empty parts.
+
+Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter, so it can be changed later), Replace Color, Match Color and Equalize. **Image ▸ Apply Image** blends a layer, the merged image or a single channel into the active layer or its mask, with Photoshop's Add and Subtract (Scale and Offset): frequency separation and luminosity masks. **Image ▸ Calculations** blends two channels into a new one: a channel (saved selection), a new document or the selection.
+
+**Edit ▸ Sky Replacement…** in Compose finds the sky, also between branches and wires and through a room's windows, and puts in one of 13 skies drawn by Photon or your own: the gear in the sky picker adds a folder of photos. New Layers gives an editable group. Clear Blue, Wispy Blue and Soft Overcast, the first three, pass for photographs; the clouds in the others look drawn next to a real house, so use a photo of your own for those. A large pale area that could be sky or a wall is left as it is, and the dialog says so (“1 area left out: paint it with the Sky Brush if it's sky”). In a burnt-out exposure, where a white house and the sky are both pure white, check the edges: part of a wall can still be taken for sky, and the Sky Brush takes it out again.
+
+Mask sources:
+- brush strokes
+- linear and radial gradients
+- **Select Subject** (Apple Vision, the BiRefNet model or a cloud service: see *Select Subject: Cloud or Device*)
+- luminance range
+- colour range
+
+Each mask can be inverted and has a density setting. The **±** beside each part of a mask sets whether it adds, subtracts or intersects, or inverts that part.
+
+**Intersect Mask With** (right-click a mask or its pin, or **Select ▾**) keeps a mask only where a second one is too, as in Lightroom: the subject, but only on the left side of a gradient. It offers Select Subject, Sky, Background, People and Object, Brush, Linear and Radial Gradient, Color Range and Luminance Range. With the brush, all your strokes together are what the mask is kept within, until you pick a mask tool again.
+
+## Remove and Generative Fill
+
+The Remove tool (Q) works with any of these engines, picked in its options bar:
+
+| Engine | Needs | Prompts | Notes |
+| --- | --- | --- | --- |
+| Content-Aware | nothing | no | Built in, no AI, offline. Best on texture: sky, grass, walls, floors |
+| LaMa (on this Mac) | a one-time download of about 220 MB | no | Open-source AI removal (Apache 2.0) on your own Mac: free, private, offline |
+| OpenAI / Google Gemini / fal.ai FLUX Fill | your own API key | yes | Type what to add ("a plant") or leave the prompt blank to remove |
+| Custom server | a URL | yes | Your own model, e.g. a self-hosted inpainting server |
+
+Set the engines up in **Photon ▸ Settings ▸ AI & Remove**. Keys stay in the macOS Keychain.
+
+How engines handle your photo:
+- Only the area around the selection goes to an engine. It is scaled to the engine's size, filled, and blended back into the full-resolution photo.
+- Fills are saved as images in a hidden `.<photo>.photon` folder next to the photo, so they're undoable and they export.
+
+A custom server receives `POST` JSON in this form:
+
+```json
+{ "image": "<base64 PNG>", "mask": "<base64 PNG, white = fill>", "prompt": "optional" }
+```
+
+It should reply with the image itself, or with JSON like `{ "image": "<base64>" }`.
+
+## Other keys
+
+| Key | What it does |
+| --- | --- |
+| ← / → | Previous or next photo |
+| Hold `\` | See the photo before your edits |
+| ⌘[ / ⌘] | Rotate 90° left / right |
+| ⌘' | Grid |
+| ⌘J | Duplicate layer |
+| ⌘I | Invert the layer's mask |
+| ⌘Z / ⇧⌘Z | Undo / redo (per photo) |
+| ⌘C / ⌘V | Copy and paste settings (Develop and layers) |
+| ⌥⌘S | Sync this photo's settings to the selected photos |
+| ⌥⇧⌘A | Auto Sync on or off |
+| ⌘E | Export |
+
+You can double-click any slider's name to reset it. The mouse works as in Lightroom Classic too: right-click menus on photos, panels, presets, history and curve points, ⌥ for "Reset Tone" and friends, ↑ / ↓ over a slider, scrubbing the numbers, the Targeted Adjustment Tool; `docs/photos-mode-interaction-audit.md` has the list.
+
+**Edits never touch your originals.** Everything is saved in a small `<photo>.photon.json` file next to the photo, like Lightroom's .xmp files. Masks are stored as strokes and shapes, so the files stay small.
+
+**Export** options:
+- format: JPEG, HEIC, PNG or TIFF
+- quality
+- resize: long edge, short edge, width, height, both, megapixels or percentage, with Don't Enlarge and resolution
+- an optional file-size limit
+- an optional watermark from any image you pick
+- sRGB, Display P3, Adobe RGB (1998) or ProPhoto RGB, the profile embedded; PNG and TIFF in 8 or 16 bits
+- file names from a template (sequence, date, custom text, dimensions…)
+- output sharpening for screen, matte or glossy paper
+- which metadata goes along, and removing location and people
+
+Save them as presets, and tick several to export all of them at once, each into its own folder. Photon comes with presets for property listings (MLS, website, brochure, print) and social media; `docs/export.md` says where their sizes come from. Exports go to an `Exports` folder inside the photo folder, or to any folder you choose.
+
+**Brackets:** Photo ▸ Stacking ▸ Auto-Stack by Capture Time… stacks a folder by the time between photos, or one stack per exposure bracket. With several stacks selected, Photo ▸ Photo Merge ▸ HDR… (⌃H) merges each of them with the last settings, in the background.
+
+**RAW:** camera RAW files open directly. A RAW and JPEG with the same name show as one photo, and you edit the RAW. The starting look matches the camera's own JPEG.
+
+## Keyboard shortcuts
+
+Photos uses Lightroom Classic's Mac keys and Compose uses Photoshop's. [docs/shortcuts.md](shortcuts.md) lists every one, by mode and area. Two audits say, row by row, what each key does in Photon and where a feature is missing: [docs/shortcuts-audit-lightroom.md](shortcuts-audit-lightroom.md) for Photos and [docs/shortcuts-audit.md](shortcuts-audit.md) for Compose (generated from the shortcut table; `PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable` refreshes it). The mouse and cursor behaviour has its own audits: [docs/photos-mode-interaction-audit.md](photos-mode-interaction-audit.md) and [docs/compose-cursor-audit.md](compose-cursor-audit.md).
+
+## Optional on-device models
+
+Nothing is downloaded unless you ask. Without either model, Select Subject uses Apple Vision and Remove uses Content-Aware fill.
+
+| Model | Used by | Size | Install |
+| --- | --- | --- | --- |
+| BiRefNet_lite, Core ML (`metaclass/birefnet-lite-coreml`, MIT, pinned to one revision) | Select Subject on the device | about 95 MB | **Settings ▸ AI & Remove ▸ Download**, or `photon-cli install-subject-model` |
+| LaMa, Core ML (`mlboydaisuke/LaMa-CoreML`, Apache 2.0) | Remove on the device | about 220 MB | **Settings ▸ AI & Remove**, or `photon-cli install-lama` |
+
+Both download from Hugging Face and are compiled and checked before they're installed in `~/Library/Application Support/Photon/Models`. To use a model you already have, pass its file: `photon-cli install-subject-model MyModel.mlpackage` takes any Core ML segmentation model with one image input and a one-channel mask output, and `photon-cli install-lama LaMa.mlpackage` takes a LaMa conversion.
+
+**Photo ▸ Enhance… (⌃⌥I)** uses two more, which come as PyTorch weights from their authors and are converted to Core ML on your Mac. `scripts/enhance-models/install.sh` downloads them from the authors' GitHub releases (checked against SHA-256), converts them in a temporary Python environment (torch 2.7, coremltools 9; needs `uv` or Python 3.10–3.12) and runs `photon-cli install-enhance-models`. Raw Details needs no model.
+
+| Model | Used by | Download | Install |
+| --- | --- | --- | --- |
+| SCUNet, `scunet_color_real_psnr` (Kai Zhang et al., [cszn/SCUNet](https://github.com/cszn/SCUNet), Apache 2.0), trained for real camera noise | Enhance ▸ Denoise | 72 MB (Core ML about 36 MB) | `scripts/enhance-models/install.sh`, or `photon-cli install-enhance-models <folder of .mlpackage>` |
+| SwinIR-S ×2, `002_lightweightSR_DIV2K_s64w8_SwinIR-S_x2` (Jingyun Liang et al., [JingyunLiang/SwinIR](https://github.com/JingyunLiang/SwinIR), Apache 2.0) | Enhance ▸ Super Resolution | 17 MB (Core ML about 2 MB) | the same |
+
+Enhance writes a new photo beside the original, as Lightroom does: `<name>-Enhanced-NR.dng` (Denoise, which includes Raw Details), `-Enhanced-RD.dng`, `-Enhanced-SR.dng` or `-Enhanced-NR-SR.dng`. RAWs (Bayer and X-Trans, as macOS decodes them) are worked on as scene-referred linear data and saved as a linear DNG (16-bit float) that opens as a RAW again, with the original's develop settings (Denoise sets manual Noise Reduction to 0), rating, label and keywords; Create Stack stacks it with the original, the new photo on top. A JPEG, TIFF, HEIC or PNG takes only Super Resolution and becomes a 16-bit `-Enhanced-SR.tif`. Denoise of a 24-megapixel RAW takes about 20 seconds on an M3 Pro (Neural Engine and GPU together); Super Resolution about a minute.
