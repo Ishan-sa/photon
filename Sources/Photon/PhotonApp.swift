@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The named screen isn't connected (a laptop on its own): the run happens with every
             // window invisible and click-through, so nothing shows up on the person's screen.
             // Views still lay out and draw, so snapshots and checks work the same.
+            NSWindow.photonMakeInvisible()                 // each new one from its first moment
             Self.hideWindows()
             NotificationCenter.default.addObserver(forName: NSApplication.didUpdateNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { Self.hideWindows() }
@@ -767,4 +768,23 @@ enum Debug {
 extension Notification.Name {
     /// Posted by Settings when an engine is installed, removed or (re)configured.
     static let photonEnginesChanged = Notification.Name("PhotonEnginesChanged")
+}
+
+extension NSWindow {
+    /// Runs with no screen to show themselves on: every window made from now on is invisible and
+    /// click-through before it can be ordered in (`hideWindows` alone lets one show for a frame).
+    static func photonMakeInvisible() {
+        guard let a = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.init(contentRect:styleMask:backing:defer:))),
+              let b = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.photonInvisibleInit(_:_:_:_:))) else { return }
+        method_exchangeImplementations(a, b)
+    }
+
+    @objc(photonInvisibleInitWithContentRect:styleMask:backing:defer:)
+    private func photonInvisibleInit(_ r: NSRect, _ m: NSWindow.StyleMask, _ b: NSWindow.BackingStoreType, _ d: Bool) -> NSWindow {
+        let w = photonInvisibleInit(r, m, b, d)              // exchanged: the real initialiser
+        w.alphaValue = 0
+        w.ignoresMouseEvents = true
+        w.hasShadow = false
+        return w
+    }
 }

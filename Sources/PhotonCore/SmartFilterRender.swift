@@ -35,9 +35,12 @@ extension DocumentRenderPass {
         let key = "\(h.finalize())" as NSString
         if let hit = cache.drawn.object(forKey: key) { return hit.image }
         var ctx = SmartFilterContext(scale: s, extent: canvas, bounds: filterBounds(l))
-        if l.filters.contains(where: { $0.kind == .liquify || $0.kind == .puppetWarp || $0.kind == .blurGallery || $0.lensProfile != nil }) { ctx.layerFrame = LiquifyRender.frame(of: l, in: doc, scale: s) }
+        if l.filters.contains(where: { $0.kind == .liquify || $0.kind == .puppetWarp || $0.kind == .blurGallery || $0.lensProfile != nil || $0.kind.isRandom || $0.kind == .lensFlare }) { ctx.layerFrame = LiquifyRender.frame(of: l, in: doc, scale: s) }
         var img = c.placed
-        for f in l.filters where f.enabled { img = SmartFilterEngine.apply(f, to: img, ctx) }
+        for var f in l.filters where f.enabled {
+            if hasOwnNumbers, f.kind.usesColors { f.foreground = numbers(f.foreground); f.background = numbers(f.background) }
+            img = SmartFilterEngine.apply(f, to: img, ctx)
+        }
         // no filter leaves a transparency or a colour past its ends (Reduce Noise rings below 0 at
         // edges); ones that only move pixels leave them exactly as they were
         if l.filters.contains(where: { $0.enabled && ($0.blend != .normal || ($0.kind != .liquify && $0.kind != .puppetWarp)) }) {

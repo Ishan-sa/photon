@@ -27,6 +27,12 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case pinch, twirl, spherize, ripple, wave
     // Pixelate
     case mosaic, colorHalftone
+    // The rest of the menu (SmartFilterMore.swift). Blur ▸ Blur and Sharpen ▸ Sharpen are `…Once`
+    case average, blurOnce, blurMore, sharpenOnce, sharpenEdges, sharpenMore, despeckle
+    case polarCoordinates, zigZag
+    case crystallize, facet, fragment, mezzotint, pointillize
+    case clouds, differenceClouds, fibers, lensFlare
+    case diffuse, oilPaint, solarize, tiles, traceContour, wind
     // Filter ▸ Liquify (its own workspace; the mesh is in `SmartFilter.liquify`)
     case liquify
     // Edit ▸ Puppet Warp on a smart object (track 3; the pins are in `SmartFilter.puppet`)
@@ -65,6 +71,30 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .wave: "Wave"
         case .mosaic: "Mosaic"
         case .colorHalftone: "Color Halftone"
+        case .average: "Average"
+        case .blurOnce: "Blur"
+        case .blurMore: "Blur More"
+        case .sharpenOnce: "Sharpen"
+        case .sharpenEdges: "Sharpen Edges"
+        case .sharpenMore: "Sharpen More"
+        case .despeckle: "Despeckle"
+        case .polarCoordinates: "Polar Coordinates"
+        case .zigZag: "ZigZag"
+        case .crystallize: "Crystallize"
+        case .facet: "Facet"
+        case .fragment: "Fragment"
+        case .mezzotint: "Mezzotint"
+        case .pointillize: "Pointillize"
+        case .clouds: "Clouds"
+        case .differenceClouds: "Difference Clouds"
+        case .fibers: "Fibers"
+        case .lensFlare: "Lens Flare"
+        case .diffuse: "Diffuse"
+        case .oilPaint: "Oil Paint"
+        case .solarize: "Solarize"
+        case .tiles: "Tiles"
+        case .traceContour: "Trace Contour"
+        case .wind: "Wind"
         case .liquify: "Liquify"
         case .puppetWarp: "Puppet Warp"
         case .lensCorrection: "Lens Correction"
@@ -76,13 +106,14 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     /// The Filter menu's submenu.
     public var menu: String {
         switch self {
-        case .gaussianBlur, .boxBlur, .motionBlur, .radialBlur, .surfaceBlur, .lensBlur: "Blur"
-        case .unsharpMask, .smartSharpen: "Sharpen"
-        case .addNoise, .median, .reduceNoise, .dustAndScratches: "Noise"
+        case .gaussianBlur, .boxBlur, .motionBlur, .radialBlur, .surfaceBlur, .lensBlur, .average, .blurOnce, .blurMore: "Blur"
+        case .unsharpMask, .smartSharpen, .sharpenOnce, .sharpenEdges, .sharpenMore: "Sharpen"
+        case .addNoise, .median, .reduceNoise, .dustAndScratches, .despeckle: "Noise"
+        case .clouds, .differenceClouds, .fibers, .lensFlare: "Render"
         case .highPass, .minimum, .maximum, .offset: "Other"
-        case .emboss, .findEdges: "Stylize"
-        case .pinch, .twirl, .spherize, .ripple, .wave: "Distort"
-        case .mosaic, .colorHalftone: "Pixelate"
+        case .emboss, .findEdges, .diffuse, .oilPaint, .solarize, .tiles, .traceContour, .wind: "Stylize"
+        case .pinch, .twirl, .spherize, .ripple, .wave, .polarCoordinates, .zigZag: "Distort"
+        case .mosaic, .colorHalftone, .crystallize, .facet, .fragment, .mezzotint, .pointillize: "Pixelate"
         case .liquify: "Liquify"
         case .puppetWarp: "Puppet Warp"
         case .lensCorrection: "Lens Correction"
@@ -93,12 +124,13 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
 
     /// Submenus in the Filter menu's order (Photoshop's), each with its kinds in menu order.
     public static let menus: [(String, [SmartFilterKind])] = [
-        ("Blur", [.boxBlur, .gaussianBlur, .lensBlur, .motionBlur, .radialBlur, .surfaceBlur]),
-        ("Distort", [.pinch, .ripple, .spherize, .twirl, .wave]),
-        ("Noise", [.addNoise, .dustAndScratches, .median, .reduceNoise]),
-        ("Pixelate", [.colorHalftone, .mosaic]),
-        ("Sharpen", [.smartSharpen, .unsharpMask]),
-        ("Stylize", [.emboss, .findEdges]),
+        ("Blur", [.average, .blurOnce, .blurMore, .boxBlur, .gaussianBlur, .lensBlur, .motionBlur, .radialBlur, .surfaceBlur]),
+        ("Distort", [.pinch, .polarCoordinates, .ripple, .spherize, .twirl, .wave, .zigZag]),
+        ("Noise", [.addNoise, .despeckle, .dustAndScratches, .median, .reduceNoise]),
+        ("Pixelate", [.colorHalftone, .crystallize, .facet, .fragment, .mezzotint, .mosaic, .pointillize]),
+        ("Render", [.clouds, .differenceClouds, .fibers, .lensFlare]),
+        ("Sharpen", [.sharpenOnce, .sharpenEdges, .sharpenMore, .smartSharpen, .unsharpMask]),
+        ("Stylize", [.diffuse, .emboss, .findEdges, .oilPaint, .solarize, .tiles, .traceContour, .wind]),
         ("Other", [.highPass, .maximum, .minimum, .offset]),
     ]
 
@@ -121,6 +153,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             "halftone": .colorHalftone, "pixelate": .mosaic, "denoise": .reduceNoise,
             "field-blur": .blurGallery, "iris-blur": .blurGallery, "tilt-shift": .blurGallery, "tilt-shift-blur": .blurGallery,
             "spin-blur": .blurGallery, "path-blur": .blurGallery,
+            "flare": .lensFlare, "oil": .oilPaint, "polar": .polarCoordinates, "zigzag": .zigZag,
             "shadows/highlights": .shadowsHighlights, "shadow-highlight": .shadowsHighlights,
         ]
         if let a = aliases[k] { return a }
@@ -241,6 +274,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .colorHalftone:
             return [P("radius", "Max. Radius", 4, 127, 8, unit: "Pixels", px: true),
                     P("angle", "Screen Angle", -360, 360, 45, unit: "°")]
+        default:
+            return moreParams
         }
     }
 
@@ -361,10 +396,12 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
 
 extension DocLayer {
     /// Photoshop takes smart filters on layers with pixels: image, paint, text and shape layers
-    /// (adjustment, fill and group layers have the Filter menu disabled).
+    /// (adjustment, fill and group layers have the Filter menu disabled). A new document's
+    /// Background is pixels too, though it is kept as its colour; made a layer, it keeps its filters.
     public var canHaveSmartFilters: Bool {
         switch content {
         case .image, .paint, .text, .shape: true
+        case .fill(let f): !f.kind.isGradient && !f.kind.isPattern && (isBackground || !filters.isEmpty)
         default: false
         }
     }
@@ -413,6 +450,19 @@ public enum SmartFilterParams {
                 let d = try number(v)
                 f.opacity = min(max(v.hasSuffix("%") || d > 1 ? d / 100 : d, 0), 1)
                 continue
+            case "foreground", "background":
+                guard f.kind.usesColors else { break }
+                guard let c = SmartFilter.color(hex: v) else { throw BadValue("“\(v)”: \(key) is a colour, #rrggbb") }
+                if key == "foreground" { f.foreground = c } else { f.background = c }
+                continue
+            case "seed":
+                guard f.kind.isRandom, f.kind != .addNoise else { break }
+                f.seed = Int(min(max(try number(v), 0), 65535))
+                continue
+            case "stark":
+                guard f.kind == .clouds else { break }
+                f.values["stark"] = try bool(v) ? 1 : 0
+                continue
             case "field", "iris", "tilt", "spin", "path", "pins":
                 guard f.kind == .blurGallery else { break }
                 var g = f.blurGallery ?? BlurGallery()
@@ -429,10 +479,10 @@ public enum SmartFilterParams {
             }
             if p.isToggle { f[p.key] = try bool(v) ? 1 : 0; continue }
             if !p.choices.isEmpty {
-                if let i = p.choices.firstIndex(where: { $0.lowercased().hasPrefix(v.lowercased()) || $0.lowercased().replacingOccurrences(of: " ", with: "-") == v.lowercased() }) {
-                    f[p.key] = Double(i)
-                } else if let n = Int(v), p.choices.indices.contains(n) {
+                if let n = Int(v), p.choices.indices.contains(n) {            // before the names: "1" isn't "105mm Prime"
                     f[p.key] = Double(n)
+                } else if let i = p.choices.firstIndex(where: { $0.lowercased().hasPrefix(v.lowercased()) || $0.lowercased().replacingOccurrences(of: " ", with: "-") == v.lowercased() }) {
+                    f[p.key] = Double(i)
                 } else {
                     throw BadValue("“\(v)”: \(p.label) is one of \(p.choices.joined(separator: ", "))")
                 }
@@ -469,6 +519,9 @@ public enum SmartFilterParams {
     public static func describe(_ f: SmartFilter) -> [String: String] {
         var o: [String: String] = [:]
         for p in f.kind.params { o[p.key] = p.format(f.value(p.key)) }
+        if f.kind.usesColors { o["foreground"] = SmartFilter.hex(f.foreground); o["background"] = SmartFilter.hex(f.background) }
+        if f.kind.isRandom, f.kind != .addNoise { o["seed"] = String(f.seed) }
+        if f.kind == .clouds { o["stark"] = (f.values["stark"] ?? 0) >= 0.5 ? "on" : "off" }
         if f.kind == .blurGallery { for (k, v) in f.blurGallery?.words ?? [:] { o[k] = v } }
         if f.hasOldLook { o["exact"] = "off (keeps the look it was saved with; exact=on updates it)" }
         return o

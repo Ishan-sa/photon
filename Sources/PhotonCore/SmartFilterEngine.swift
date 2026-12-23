@@ -449,6 +449,9 @@ public enum SmartFilterEngine {
 
         case .blurGallery:
             return BlurGalleryRender.apply(f, img, ctx)
+
+        default:
+            return MoreFilters.run(f, img, clamped, ctx) ?? img
         }
     }
 

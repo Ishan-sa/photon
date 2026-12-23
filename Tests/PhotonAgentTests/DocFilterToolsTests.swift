@@ -66,7 +66,7 @@ import Testing
         r = try await Sandbox.call("photon_doc_filter", ["doc": .string(url.path), "layer": .string(name), "action": "add",
                                                           "kind": "motion-blur", "set": ["angle": 30, "distance": 20]])
         #expect(r["filters"]?.array?.last?["values"]?["distance"] == "20")
-        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "add", "oil-paint"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "add", "no-such-filter"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "add", "gaussian", "wobble=3"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "remove", "9"]) }
         _ = try await cli(["doc", "filter", url.path, name, "clear"])

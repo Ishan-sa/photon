@@ -31,9 +31,32 @@ final class SmartFilterPanel: NSPanel {
     var busy = false
     /// Lens Correction's tabs, tools, grid and lens profiles (LensCorrectionDialog.swift).
     var lens: LensCorrectionUIState?
+    /// Lens Flare: the layer on the canvas, which its Flare Center is a place in.
+    var flareBox: CGRect?
 
     init(kind: Kind, filter: SmartFilter, center: CGPoint) {
         self.kind = kind; self.filter = filter; self.opening = filter; self.center = center
+    }
+}
+
+extension SmartFilterDialogState {
+    /// Lens Flare's preview: the flare goes where it's clicked, `p` in a square `side` points wide.
+    func placeFlare(_ p: CGPoint, side: CGFloat) {
+        guard let b = flareBox, b.width > 0, b.height > 0 else { return }
+        let k = 2 / zoom
+        filter["centerx"] = ((center.x + (p.x - side / 2) * k - b.minX) / b.width * 1000).rounded() / 10
+        filter["centery"] = ((center.y + (p.y - side / 2) * k - b.minY) / b.height * 1000).rounded() / 10
+    }
+}
+
+extension SmartFilter {
+    /// Clouds, Fibers, Pointillize and Tiles paint with the toolbox's colours, and each time
+    /// another way (the filter's own id is its seed).
+    @MainActor mutating func paintsWithToolColors() {
+        values["seed"] = nil; values["stark"] = nil
+        guard kind.usesColors else { return }
+        foreground = DocumentSession.shared.foreground
+        background = DocumentSession.shared.background
     }
 }
 
@@ -66,8 +89,10 @@ final class SmartFilterPanel: NSPanel {
         // the values used last time for this kind, as Photoshop remembers them
         let last = SmartFilterUI.shared.last
         var f = SmartFilter(kind, values ?? (last?.kind == kind ? last!.values : [:]))
-        guard kind.hasDialog else { doc.addSmartFilter(f, to: id); return }
         f.id = UUID()
+        f.paintsWithToolColors()
+        if kind == .clouds, NSEvent.modifierFlags.contains(.option) { f.values["stark"] = 1 }      // ⌥: starker, as in Photoshop
+        guard kind.hasDialog else { doc.addSmartFilter(f, to: id); return }
         let i = doc.document.layer(id)?.filters.count ?? 0
         let d = SmartFilterDialog(doc: doc, layer: id, index: i, filter: f, isNew: true, kind: .settings)
         current = d
@@ -112,6 +137,12 @@ final class SmartFilterPanel: NSPanel {
             state.zoom = min(1, 840 / max(b.width, b.height, 1))
             state.center = CGPoint(x: b.midX, y: b.midY)
             state.lens = LensCorrectionUIState(context: LensProfileContext.layer(before, in: doc.document, package: doc.package), filter: filter, isNew: isNew)
+        }
+        // so does Lens Flare: the flare is placed by clicking in it
+        if kind == .settings && filter.kind == .lensFlare {
+            state.zoom = min(1, 440 / max(b.width, b.height, 1))
+            state.center = CGPoint(x: b.midX, y: b.midY)
+            state.flareBox = b
         }
         self.label = kind == .blending ? "Edit Filter Blending Options" : isNew ? filter.kind.label : "Edit \(filter.kind.label)"
         super.init()
@@ -318,19 +349,25 @@ struct SmartFilterDialogView: View {
                     Image(decorative: img, scale: 2).resizable().interpolation(state.zoom > 1 ? .none : .medium)
                 }
                 if wide && state.showGrid { PreviewGrid(step: 24) }
+                if let at = flarePoint {
+                    Image(systemName: "plus").font(.system(size: 17, weight: .light)).foregroundStyle(.white).shadow(color: .black, radius: 1)
+                        .position(at).allowsHitTesting(false)
+                }
                 if state.busy { ProgressView().controlSize(.small).opacity(0.6) }
             }
             .frame(width: side, height: side)
             .clipped()
             .overlay(Rectangle().stroke(Color(white: 0.1), lineWidth: 1))
-            .gesture(DragGesture(minimumDistance: 1)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: state.flareBox == nil ? 1 : 0)
                 .onChanged { g in
+                    if state.flareBox != nil { return state.placeFlare(g.location, side: side) }
                     if dragStart == nil { dragStart = state.center }
                     let k = 2 / state.zoom          // canvas px per point (2 device px per point)
                     state.center = CGPoint(x: dragStart!.x - g.translation.width * k, y: dragStart!.y - g.translation.height * k)
                 }
                 .onEnded { _ in dragStart = nil })
-            .help("Drag to look at another part of the layer")
+            .help(state.flareBox == nil ? "Drag to look at another part of the layer" : "Click or drag to place the flare")
             HStack(spacing: 10) {
                 Button { zoom(-1) } label: { Image(systemName: "minus.magnifyingglass") }.buttonStyle(.borderless)
                 Text("\(Int((state.zoom * 100).rounded()))%").font(.caption).monospacedDigit().frame(width: 44)
@@ -338,6 +375,14 @@ struct SmartFilterDialogView: View {
             }
             .foregroundStyle(Color(white: 0.85))
         }
+    }
+
+    /// Where the flare is, in the preview square.
+    private var flarePoint: CGPoint? {
+        guard let b = state.flareBox else { return nil }
+        let k = state.zoom / 2
+        return CGPoint(x: side / 2 + (b.minX + b.width * state.filter.value("centerx") / 100 - state.center.x) * k,
+                       y: side / 2 + (b.minY + b.height * state.filter.value("centery") / 100 - state.center.y) * k)
     }
 
     static let zooms: [CGFloat] = [0.0625, 0.125, 0.25, 0.5, 1, 2, 4, 8]
@@ -384,6 +429,9 @@ struct SmartFilterDialogView: View {
                         .padding(.top, i == 0 ? 0 : 4)
                 }
                 SmartFilterParamRow(param: p, value: Binding(get: { state.filter.value(p.key) }, set: { state.filter[p.key] = $0 }), compact: wide)
+            }
+            if state.filter.kind == .fibers {
+                Button("Randomize") { state.filter.seed = Int.random(in: 0...65535) }.controlSize(.small)
             }
             if state.filter.hasOldLook {
                 HStack(alignment: .firstTextBaseline) {

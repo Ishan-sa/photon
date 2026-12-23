@@ -142,11 +142,20 @@ struct SmartFilterTests {
     }
 
     @Test func onlyLayersWithPixelsTakeFilters() throws {
-        var fill = DocLayer(.fill(FillContent(.solid(RGB(1, 0, 0)))))
+        #expect(!DocLayer(.fill(FillContent(.solid(RGB(1, 0, 0))))).canHaveSmartFilters)
+        var fill = DocLayer(.fill(FillContent(.gradient(GradientFill()))))
+        let plain = px(renderer.render(doc([fill], 20, 20), scale: 1), 10, 10)
         fill.filters = [SmartFilter(.emboss)]
         #expect(!fill.canHaveSmartFilters && !fill.hasActiveSmartFilters)
-        let out = renderer.render(doc([fill], 20, 20), scale: 1)
-        #expect(px(out, 10, 10).0 > 250 && px(out, 10, 10).1 < 5, "fill layers ignore filters")
+        #expect(px(renderer.render(doc([fill], 20, 20), scale: 1), 10, 10) == plain, "fill layers ignore filters")
+        // a new document's Background is pixels, and looks the same once it's a layer
+        var bg = DocLayer(.fill(FillContent(.solid(RGB(1, 0, 0)))), name: "Background")
+        bg.isBackground = true
+        #expect(bg.canHaveSmartFilters)
+        bg.filters = [SmartFilter(.solarize)]
+        #expect(px(renderer.render(doc([bg], 20, 20), scale: 1), 10, 10) == (0, 0, 0, 255))
+        bg.isBackground = false
+        #expect(px(renderer.render(doc([bg], 20, 20), scale: 1), 10, 10) == (0, 0, 0, 255))
         #expect(try split((0, 0, 0), (0, 0, 0)).canHaveSmartFilters)
     }
 
@@ -186,7 +195,7 @@ struct SmartFilterTests {
         // unknown kinds are dropped, missing values take defaults, values clamp
         let plain = try split((0, 0, 0), (0, 0, 0))
         var obj = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(plain)) as? [String: Any])
-        obj["filters"] = [["kind": "oilPaint"], ["kind": "gaussianBlur", "values": ["radius": 5000]], ["kind": "addNoise"]]
+        obj["filters"] = [["kind": "someLaterFilter"], ["kind": "gaussianBlur", "values": ["radius": 5000]], ["kind": "addNoise"]]
         let layer = try JSONDecoder().decode(DocLayer.self, from: JSONSerialization.data(withJSONObject: obj))
         #expect(layer.filters.map(\.kind) == [.gaussianBlur, .addNoise])
         #expect(layer.filters[0].value("radius") == 1000)

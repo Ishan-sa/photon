@@ -75,6 +75,9 @@ extension DocumentModel {
         guard var f = SmartFilterUI.shared.last, canAddSmartFilter else { NSSound.beep(); return }
         f.id = UUID()
         f.enabled = true
+        let stark = f.values["stark"]
+        f.paintsWithToolColors()
+        f.values["stark"] = stark
         if let c = f.lensProfile, let l = activeLayer {          // a lens profile is resolved for this layer's photo
             f.lensProfile = LensProfileOptions.reresolved(c, context: LensProfileContext.layer(l, in: document, package: package))
         }

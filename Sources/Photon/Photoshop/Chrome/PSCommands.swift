@@ -329,7 +329,7 @@ struct PSMenus: Commands {
             PSMenuItem(id: "filter.liquify")
             PSMenuItem(id: "filter.vanishingPoint")
             Divider()
-            SmartFilterMenuItems(doc: doc)                                 // Blur, Distort, Noise, Pixelate, Sharpen, Stylize, Other
+            SmartFilterMenuItems(doc: doc)                                 // Blur, Distort, Noise, Pixelate, Render, Sharpen, Stylize, Other
         }
         // View: into the system View menu (a second "View" can't replace it, so it sits before Image)
         CommandGroup(before: .toolbar) {
