@@ -193,6 +193,7 @@ struct PSMenus: Commands {
                 Button("Layer from Background…") { doc?.convertBackground() }
                     .disabled(doc?.document.layers.first?.isBackground != true)
                 Button("Group from Layers…") { doc?.groupSelected() }
+                FrameNewMenuItems(doc: doc)                                         // frames (Frames/)
                 ArtboardNewMenuItems(doc: doc)                                      // artboards (Artboards/)
                 Divider()
                 PSMenuItem(id: "layer.viaCopy")

@@ -167,6 +167,8 @@ struct PSOptionsBar: View {
             if let doc { PerspectiveCropOptionsView(doc: doc) }
         case .ruler:
             if let doc { RulerOptionsView(doc: doc) }
+        case .frame:
+            if let doc { FrameOptionsView(doc: doc) }
         case .note:
             if let doc { NoteOptionsView(doc: doc) }
         case .count:

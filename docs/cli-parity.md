@@ -140,6 +140,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `tool:slice` · `tool:sliceSelect` | `photon_doc_slice` | |
 | `tool:eyedropper` · `tool:colorSampler` · Eyedropper Color | `photon_doc_sample_color` | |
 | Top Edges · Vertical Centers · Bottom Edges · Left Edges · Horizontal Centers · Right Edges · Horizontally · Vertically | `photon_doc_align` | Layer ▸ Align and Distribute; `to` is Align To |
+| `tool:frame` · Frame from Layers… · Convert to Frame · Remove Frame | `photon_doc_frame` | |
 | `tool:note` | `photon_doc_note` | |
 | `tool:count` | `photon_doc_count` | |
 | `tool:ruler` | `photon_doc_measure` | `straighten` is Straighten Layer |

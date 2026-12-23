@@ -253,6 +253,11 @@ struct LayerKindIcon: View {
 
     var body: some View {
         switch layer.content {
+        case .paint where layer.isEmptyFrame:
+            Image(systemName: PSTool.frame.symbol)
+                .font(.system(size: size * 0.45))
+                .frame(width: size, height: size)
+                .background(Color(white: 0.27), in: RoundedRectangle(cornerRadius: 2))
         case .adjustment(let a):
             Image(systemName: a.kind.symbol)
                 .font(.system(size: size * 0.45))

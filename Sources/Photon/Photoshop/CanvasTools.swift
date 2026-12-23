@@ -130,6 +130,7 @@ extension CanvasToolHandler {
         case .ruler: return RulerToolHandler.shared                                // Info/RulerTool.swift
         case .note: return NoteToolHandler.shared                                  // Info/NoteTools.swift
         case .count: return CountToolHandler.shared
+        case .frame: return FrameToolHandler.shared                                // Frames/FrameTool.swift
         case .artboard: return ArtboardToolHandler.shared                          // artboards & slice (Artboards/)
         case .slice, .sliceSelect: return SliceToolHandler.shared
         default: return nil

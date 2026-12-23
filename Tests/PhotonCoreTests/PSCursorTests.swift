@@ -13,7 +13,7 @@ struct PSCursorTests {
                         "paintBucket", "dodge", "burn", "sponge", "pen", "freeformPen", "addAnchor", "deleteAnchor", "convertPoint",
                         "type", "verticalType", "pathSelection", "directSelection", "rectangle", "ellipse", "polygon", "line",
                         "hand", "rotateView", "zoom", "singleRowMarquee", "singleColumnMarquee", "magneticLasso", "mixerBrush",
-                        "blur", "sharpen", "smudge", "slice", "sliceSelect", "perspectiveCrop"]
+                        "blur", "sharpen", "smudge", "slice", "sliceSelect", "perspectiveCrop", "frame"]
 
     static let keyCombos: [PSCursorKeys] = [[], .shift, .option, [.shift, .option], .command, .capsLock, [.shift, .capsLock]]
 

@@ -25,6 +25,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     case ruler
     /// Remarks and numbered markers kept in the document (Photoshop/Info/NoteTools.swift).
     case note, count
+    /// Photoshop's Frame tool (Photoshop/Frames/FrameTool.swift).
+    case frame
     case spotHealing, healing, remove
     /// Photoshop's Patch, Content-Aware Move and Red Eye (content-aware agent, ContentAware/).
     case patch, contentAwareMove, redEye
@@ -58,6 +60,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         [.lasso, .polygonLasso, .magneticLasso],
         [.objectSelection, .quickSelection, .magicWand],
         [.crop, .perspectiveCrop, .slice, .sliceSelect],
+        [.frame],
         [.eyedropper, .colorSampler, .ruler, .note, .count],
         [.spotHealing, .healing, .patch, .contentAwareMove, .redEye, .remove],
         [.brush, .pencil, .mixerBrush],
@@ -100,6 +103,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .ruler: "Ruler Tool"
         case .note: "Note Tool"
         case .count: "Count Tool"
+        case .frame: "Frame Tool"
         case .historyBrush: "History Brush Tool"
         case .spotHealing: "Spot Healing Brush Tool"
         case .healing: "Healing Brush Tool"
@@ -150,6 +154,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .lasso, .polygonLasso, .magneticLasso: "l"
         case .objectSelection, .quickSelection, .magicWand: "w"
         case .crop, .perspectiveCrop, .slice, .sliceSelect: "c"
+        case .frame: "k"
         case .eyedropper, .colorSampler, .ruler, .note, .count: "i"
         case .historyBrush: "y"
         case .spotHealing, .healing, .remove, .patch, .contentAwareMove, .redEye: "j"
@@ -193,6 +198,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .ruler: "ruler"
         case .note: "note.text"
         case .count: "number"
+        case .frame: "xmark.rectangle"
         case .historyBrush: "paintbrush.pointed.fill"
         case .spotHealing: "bandage"
         case .healing: "bandage.fill"
@@ -243,7 +249,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
         case .artboard, .perspectiveCrop, .slice, .sliceSelect: 3
         case .singleRowMarquee, .singleColumnMarquee, .magneticLasso, .mixerBrush, .blur, .sharpen, .smudge: 3
-        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .ruler, .note, .count, .type, .verticalType, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
+        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .ruler, .note, .count, .frame, .type, .verticalType, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
         }
     }
 

@@ -353,7 +353,7 @@ extension DocumentSession {
             }
         }
         if !failed.isEmpty { alert = "Couldn't place \(failed.joined(separator: ", "))." }
-        insertPlaced(layers, into: doc, label: "Place Embedded")
+        insertPlaced(layers, into: doc, label: "Place Embedded", frame: doc.frameTaking(point))
     }
 
     /// ⌘V with an image on the pasteboard: image files are placed; a bitmap becomes an embedded
@@ -367,7 +367,7 @@ extension DocumentSession {
         guard let cg = Self.pasteboardImage(pb) else { NSSound.beep(); return }
         do {
             let l = try DocumentFactory.imageLayer(for: cg, name: doc.document.nextLayerName(), canvas: doc.document.canvas, into: doc.package)
-            insertPlaced([l], into: doc, label: "Paste", transform: false)
+            insertPlaced([l], into: doc, label: "Paste", transform: false, frame: doc.activeLayer.flatMap { $0.isEmptyFrame ? $0.id : nil })
         } catch {
             alert = "Couldn't paste: \(error.localizedDescription)"
         }
@@ -382,7 +382,15 @@ extension DocumentSession {
         return img.cgImage(forProposedRect: &r, context: nil, hints: nil)
     }
 
-    private func insertPlaced(_ layers: [DocLayer], into doc: DocumentModel, label: String, transform: Bool = true) {
+    /// `frame`: the frame that takes the first of them (Frames/); the rest become layers.
+    func insertPlaced(_ placed: [DocLayer], into doc: DocumentModel, label: String, transform: Bool = true, frame: UUID? = nil) {
+        var layers = placed
+        if let frame, let first = layers.first {
+            layers.removeFirst()
+            doc.frameEdit(label) { try FrameOps.place(first, in: frame, doc: &$0) }
+            activate(doc)
+            doc.select([frame])
+        }
         guard let last = layers.last else { return }
         let above = doc.activeLayerID
         doc.change(label: label) { d in

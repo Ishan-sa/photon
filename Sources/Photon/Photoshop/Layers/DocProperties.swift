@@ -47,7 +47,9 @@ struct DocLayerProperties: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if layer.isFrame { FrameProperties(doc: doc, layer: layer) }                   // Frames/
             switch layer.content {
+            case .paint where layer.isEmptyFrame: EmptyView()
             case .adjustment(.colorLookup(let p)):
                 ColorLookupEditor(doc: doc, layer: layer, lookup: p)          // Adjust/ColorLookupEditor.swift
             case .adjustment(let a):

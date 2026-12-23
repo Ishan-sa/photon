@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 201 — works 98, fixed 13, new feature 89, not applicable 1
+Rows: 202 — works 98, fixed 13, new feature 90, not applicable 1
 
 ## Tools
 
@@ -24,6 +24,7 @@ Rows: 201 — works 98, fixed 13, new feature 89, not applicable 1
 | L | Lasso / Polygonal Lasso / Magnetic Lasso | new feature | The Magnetic Lasso is new: it snaps to the composite's edges (Width, Contrast, Frequency, tablet pressure). ⇧L cycles all three. |
 | W | Object Selection / Quick Selection / Magic Wand | works |  |
 | C | Crop / Perspective Crop / Slice / Slice Select | new feature | Slice and Slice Select are new (Save for Web exports the slices); Perspective Crop squares up something seen at an angle. ⇧C cycles the four. |
+| K | Frame Tool | new feature | Draws frames: empty ones wait for a photo, one drawn over a smart object shows it through the frame. |
 | I | Eyedropper / Color Sampler / Ruler / Note / Count | works | ⇧I cycles to the Color Sampler (up to 10 samplers, read out in the Info panel) and the Ruler, with Straighten Layer, then Note (its text is in the Notes panel) and Count. |
 | J | Spot Healing / Healing / Patch / Content-Aware Move / Red Eye / Remove | new feature | Patch, Content-Aware Move and Red Eye are new (Patch and Red Eye land on the Retouch layer, Content-Aware Move on a new layer); ⇧J cycles all six. |
 | B | Brush / Pencil / Mixer Brush | new feature | The Mixer Brush is new (Wet, Load, Mix, Flow, load / clean after each stroke). Color Replacement doesn't exist. |

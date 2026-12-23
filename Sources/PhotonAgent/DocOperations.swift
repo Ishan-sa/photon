@@ -157,6 +157,7 @@ public enum DocOperations {
             o["vectorMask"] = ["bounds": rect(v.path.bounds), "points": .number(Double(v.path.subpaths.map(\.nodes.count).reduce(0, +))),
                                "enabled": .bool(v.enabled), "linked": .bool(v.linked), "invert": .bool(v.invert), "feather": r2(v.feather)]
         }
+        if let f = l.frame, let r = FrameOps.rect(of: l, in: doc) { o["frame"] = ["shape": .string(f.shape.rawValue), "rect": rect(r), "empty": .bool(l.isEmptyFrame)] }
         if !l.styles.isEmpty { o["styles"] = .number(Double(l.styles.count)) }
         if l.blendIf != nil { o["blendIf"] = true }
         if let b = l.advancedBlending {

@@ -76,6 +76,9 @@ Status: **new** (Photon showed the system crosshair/arrow or an SF Symbol before
 | Slice | Knife (hot spot at the blade tip); Caps Lock precise; ⌘: Slice Select's cursor | Same | new |
 | Slice Select | Arrow with a small knife; over the selected slice's handles: resize arrows | Same | new |
 | Perspective Crop | A ruled sheet seen from the side (hot spot at its near corner); on a corner: white arrowhead, on a side: resize arrow, inside: arrow (drag moves), outside: curved rotate arrow; Caps Lock precise | Same | new |
+| Frame | Crosshair; over the selected frame's handles: resize arrows, inside it: arrow (drag moves) | Same | new |
+| Note | A sheet with its corner turned (hot spot at its top left corner); over a note: arrow; Caps Lock precise | Same | new |
+| Count | A crosshair with a 1; over a marker: arrow to move it, ⌥ scissors to delete it; Caps Lock precise | Same | new |
 | Eyedropper | Eyedropper, tip hot spot (bottom left); Caps Lock precise | Same | fixed (art, Caps Lock) |
 | Color Sampler | Eyedropper with a target; over a sampler: arrow to move it, ⌥ scissors to delete it | Same | new |
 | Spot Healing / Healing Brush / Remove | Brush tip; Healing ⌥: target cursor for the source | Brush ring + centre cross; Healing and Clone ⌥: target | new |

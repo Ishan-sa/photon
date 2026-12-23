@@ -78,15 +78,8 @@ extension DocumentSession {
             do { layers.append(try LinkedAssets.linkedLayer(for: u, canvas: doc.document.canvas)) } catch { failed.append(u.lastPathComponent) }
         }
         if !failed.isEmpty { alert = "Couldn't place \(failed.joined(separator: ", "))." }
-        guard let last = layers.last else { return }
-        let above = doc.activeLayerID
-        doc.change(label: "Place Linked") { d in
-            var anchor = above.flatMap { d.layer($0) != nil ? $0 : nil }
-            for l in layers { d.insert(l, above: anchor); anchor = l.id }
-        }
-        activate(doc)
-        doc.activeLayerID = last.id
-        if transform { doc.beginFreeTransform() }
+        guard !layers.isEmpty else { return }
+        insertPlaced(layers, into: doc, label: "Place Linked", transform: transform, frame: doc.frameTaking(nil))
         LinkedWatch.shared.check()
     }
 }

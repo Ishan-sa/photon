@@ -171,7 +171,9 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     /// Photoshop's locked Background layer: no transparency, no moving, always at the bottom.
     public var isBackground = false
     public var mask: LayerMask?
-    public var vectorMask: VectorMask?
+    public var vectorMask: VectorMask? { didSet { if vectorMask == nil { frame = nil } } }
+    /// Set on a frame, whose outline is the vector mask (LayerFrames.swift).
+    public var frame: LayerFrame?
     public var styles: [LayerStyle] = []
     /// Blending Options ▸ Blend If; nil = everything blends.
     public var blendIf: BlendIf?
@@ -208,6 +210,7 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
         isBackground = (try? c.decodeIfPresent(Bool.self, forKey: .isBackground)) ?? false
         mask = try? c.decodeIfPresent(LayerMask.self, forKey: .mask)
         vectorMask = try? c.decodeIfPresent(VectorMask.self, forKey: .vectorMask)
+        frame = try? c.decodeIfPresent(LayerFrame.self, forKey: .frame)
         styles = (try? c.decodeIfPresent(LossyArray<LayerStyle>.self, forKey: .styles))?.values ?? []
         blendIf = try? c.decodeIfPresent(BlendIf.self, forKey: .blendIf)
         advancedBlending = (try? c.decodeIfPresent(AdvancedBlending.self, forKey: .advancedBlending)).flatMap { $0.isDefault ? nil : $0 }
@@ -220,7 +223,7 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     public var isGroup: Bool { if case .group = content { return true }; return false }
     public var children: [DocLayer] { if case .group(let g) = content { return g.children }; return [] }
     /// The kind shown in the UI (Photoshop's layer kinds).
-    public var kindLabel: String { content.kindLabel }
+    public var kindLabel: String { isFrame ? "Frame" : content.kindLabel }
 }
 
 public struct LayerLocks: Codable, Equatable, Hashable, Sendable {

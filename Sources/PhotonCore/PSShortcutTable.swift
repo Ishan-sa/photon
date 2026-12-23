@@ -178,6 +178,8 @@ public enum PSShortcutTable {
         tool("select", "w", "Object Selection / Quick Selection / Magic Wand", row: "W"),
         tool("crop", "c", "Crop / Perspective Crop / Slice / Slice Select", row: "C", .new,
              "Slice and Slice Select are new (Save for Web exports the slices); Perspective Crop squares up something seen at an angle. ⇧C cycles the four."),
+        tool("frame", "k", "Frame Tool", row: "K", .new,
+             "Draws frames: empty ones wait for a photo, one drawn over a smart object shows it through the frame."),
         tool("eyedropper", "i", "Eyedropper / Color Sampler / Ruler / Note / Count", row: "I", .works,
              "⇧I cycles to the Color Sampler (up to 10 samplers, read out in the Info panel) and the Ruler, with Straighten Layer, then Note (its text is in the Notes panel) and Count."),
         tool("healing", "j", "Spot Healing / Healing / Patch / Content-Aware Move / Red Eye / Remove", row: "J", .new,

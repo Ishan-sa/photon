@@ -23,6 +23,7 @@ extension PSTool {
         case .colorSampler: "Click to place a colour sampler (up to 10): the Info panel (F8) reads them out. Drag one to move it, ⌥-click to delete."
         case .ruler: "Drag to measure a distance and an angle. Straighten Layer makes the line level; ⌥-drag from an end adds a second line."
         case .note: "Click to leave a note on the picture and write it in the Notes panel. Drag one to move it. Notes never export."
+        case .frame: "Drag to draw a frame, then drop a photo on it. Drawn over a photo layer, it shows the photo through the frame. Double-click a frame to move the photo inside it."
         case .count: "Click things to count them: each gets a number. Drag a marker to move it, ⌥-click to delete it."
         case .historyBrush: "Paint a History state or snapshot back. Set the source in the History panel's brush column."
         case .spotHealing: "Paint over spots: it fills from around them."
