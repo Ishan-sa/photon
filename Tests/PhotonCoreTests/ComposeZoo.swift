@@ -290,6 +290,8 @@ struct ComposeZoo {
         try SmartFilterKind.allCases.map { k in
             var f = SmartFilter(k)
             for p in k.params where p.isPixels { f[p.key] = min(max(3, p.min), p.max) }
+            // the same pattern every run, so chance can't fail a check
+            if k.isRandom { f.seed = 1 }
             switch k {
             case .liquify:
                 var m = LiquifyMesh(width: 48, height: 32)
