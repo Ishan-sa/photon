@@ -179,7 +179,7 @@ struct ArtboardSliceOverlay: View {
         guard [.slice, .sliceSelect].contains(session.tool) else { return false }
         guard let items = items(doc: doc, session: session, point: point) else { return true }
         let m = CanvasContextMenu.nsMenu(items) { [weak doc] id in if let doc { perform(id, doc: doc) } }
-        NSMenu.popUpContextMenu(m, with: event, for: view)
+        m.open(with: event, for: view)
         return true
     }
 }

@@ -249,7 +249,7 @@ import SwiftUI
                 guard let doc else { return }
                 perform(id, doc: doc, session: session, point: point, viewPoint: viewPoint)
             }
-            NSMenu.popUpContextMenu(m, with: event, for: view)
+            m.open(with: event, for: view)
         }
     }
 }

@@ -408,12 +408,12 @@ final class LibraryCellHost: NSHostingView<AnyView> {
     override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() ?? super.menu(for: event) }
 
     override func rightMouseDown(with event: NSEvent) {
-        if let m = menuProvider?() { NSMenu.popUpContextMenu(m, with: event, for: self) } else { super.rightMouseDown(with: event) }
+        if let m = menuProvider?() { m.open(with: event, for: self) } else { super.rightMouseDown(with: event) }
     }
 
     override func mouseDown(with event: NSEvent) {
         // ⌃-click: the Mac's other right-click
-        if event.modifierFlags.contains(.control), let m = menuProvider?() { NSMenu.popUpContextMenu(m, with: event, for: self); return }
+        if event.modifierFlags.contains(.control), let m = menuProvider?() { m.open(with: event, for: self); return }
         LibraryCollection.lastCellPress = (event.modifierFlags, event.timestamp)
         super.mouseDown(with: event)
     }

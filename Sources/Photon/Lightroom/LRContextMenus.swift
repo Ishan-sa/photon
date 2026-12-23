@@ -534,7 +534,7 @@ struct ContextMenuCatcher: NSViewRepresentable {
         }
 
         override func mouseDown(with event: NSEvent) {
-            if let m = menu(for: event) { NSMenu.popUpContextMenu(m, with: event, for: self) }
+            if let m = menu(for: event) { m.open(with: event, for: self) }
         }
     }
 }

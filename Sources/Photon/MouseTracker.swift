@@ -102,7 +102,7 @@ struct MouseTracker: NSViewRepresentable {
 
         override func mouseDown(with event: NSEvent) {
             if event.modifierFlags.contains(.control), !event.modifierFlags.contains(.option), let m = menu(for: event), tracker?.menu != nil {
-                NSMenu.popUpContextMenu(m, with: event, for: self)       // ⌃-click: the Mac's other right-click
+                m.open(with: event, for: self)       // ⌃-click: the Mac's other right-click
                 return
             }
             start = event.locationInWindow
