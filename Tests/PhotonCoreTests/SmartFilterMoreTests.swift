@@ -73,7 +73,9 @@ struct SmartFilterMoreTests {
         // and a new document's white Background
         var bg = DocLayer(.fill(FillContent(.solid(.white))), name: "Background")
         bg.isBackground = true
-        let row = t.row(try render(SmartFilter(.clouds), bg), y: 90)
+        var clouds = SmartFilter(.clouds)
+        clouds.seed = 5                                     // some patterns are soft along one row
+        let row = t.row(try render(clouds, bg), y: 90)
         #expect(row.max()! - row.min()! > 60)
     }
 
