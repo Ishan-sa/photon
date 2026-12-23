@@ -21,6 +21,9 @@ import PhotonCore
     var collapsed: Set<UUID> = []
     /// Filter ▸ Last Filter: the last filter applied with OK (or by Last Filter), values included.
     var last: SmartFilter?
+    /// The document it was used in, which holds its files (Displace's map).
+    private(set) var lastPackage: DocumentPackage?
+    func remember(_ f: SmartFilter, from p: DocumentPackage) { last = f; lastPackage = p }
     /// Document id → the layer whose filter mask is targeted.
     var maskTarget: [UUID: UUID] = [:]
 
@@ -58,7 +61,7 @@ extension DocumentModel {
         guard let id = layerID ?? activeLayerID, let l = document.layer(id), l.canHaveSmartFilters else { NSSound.beep(); return }
         let sel = selection
         change(label: f.kind.label) { Self.append(f, to: id, in: &$0, selection: sel) }
-        SmartFilterUI.shared.last = f
+        SmartFilterUI.shared.remember(f, from: package)
     }
 
     /// The first filter brings Photoshop's white filter mask, or with a selection one that shows
@@ -78,6 +81,12 @@ extension DocumentModel {
         let stark = f.values["stark"]
         f.paintsWithToolColors()
         f.values["stark"] = stark
+        if let m = f.displaceMap, let from = SmartFilterUI.shared.lastPackage {           // this document may lack the map
+            do { try m.copied(from: from, to: package) } catch {
+                DocumentSession.shared.alert = "“\(m.name)”, the displacement map, isn't there any more. Choose Filter ▸ Distort ▸ Displace to pick one."
+                return
+            }
+        }
         if let c = f.lensProfile, let l = activeLayer {          // a lens profile is resolved for this layer's photo
             f.lensProfile = LensProfileOptions.reresolved(c, context: LensProfileContext.layer(l, in: document, package: package))
         }

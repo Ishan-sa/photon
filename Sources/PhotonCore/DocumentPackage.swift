@@ -321,6 +321,7 @@ extension PhotonDocument {
         for l in allLayers {
             if let m = l.mask { mask(m.mask) }
             if let m = l.filterMask { mask(m.mask) }
+            for f in l.filters { if let m = f.displaceMap { s.insert(m.assetID) } }
             switch l.content {
             case .image(let i):
                 s.insert(i.assetID)

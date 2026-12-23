@@ -14,7 +14,7 @@ extension SmartFilterKind {
     public var usesColors: Bool { [.clouds, .differenceClouds, .fibers, .pointillize, .tiles].contains(self) }
     /// Each time it is applied it comes out another way.
     public var isRandom: Bool {
-        [.addNoise, .clouds, .differenceClouds, .fibers, .crystallize, .pointillize, .mezzotint, .diffuse, .tiles, .wind].contains(self)
+        [.addNoise, .clouds, .differenceClouds, .fibers, .crystallize, .pointillize, .mezzotint, .diffuse, .tiles, .wind, .extrude].contains(self)
     }
 
     var moreParams: [SmartFilterParam] {
@@ -48,6 +48,16 @@ extension SmartFilterKind {
             return [P("level", "Level", 0, 255, 128), P("edge", "Edge", 0, 1, 1, choices: ["Lower", "Upper"])]
         case .wind:
             return [P("method", "Method", 0, 2, 0, choices: ["Wind", "Blast", "Stagger"]), P("direction", "Direction", 0, 1, 0, choices: ["From the Right", "From the Left"])]
+        case .custom: return [P("scale", "Scale", 1, 9999, 1), P("offset", "Offset", -9999, 9999, 0)]
+        case .displace:
+            return [P("horizontal", "Horizontal Scale", -999, 999, 10, unit: "%"), P("vertical", "Vertical Scale", -999, 999, 10, unit: "%"),
+                    P("fit", "Displacement Map", 0, 1, 0, choices: ["Stretch To Fit", "Tile"]),
+                    P("undefined", "Undefined Areas", 0, 1, 0, choices: ["Wrap Around", "Repeat Edge Pixels"])]
+        case .shear: return [P("undefined", "Undefined Areas", 0, 1, 0, choices: ["Wrap Around", "Repeat Edge Pixels"])]
+        case .extrude:
+            return [P("type", "Type", 0, 1, 0, choices: ["Blocks", "Pyramids"]), P("size", "Size", 2, 255, 30, unit: "Pixels", px: true),
+                    P("depth", "Depth", 1, 255, 30), P("mode", "Depth Is", 0, 1, 0, choices: ["Random", "Level-based"]),
+                    P("solid", "Solid Front Faces", 0, 1, 0, toggle: true), P("mask", "Mask Incomplete Blocks", 0, 1, 0, toggle: true)]
         default: return []                 // the ones that apply at once
         }
     }
@@ -383,7 +393,7 @@ enum MoreFilterKernels {
         lock.lock(); defer { lock.unlock() }
         if let k = compiled[name] { return k }
         do {
-            let ks = try CIKernel.kernels(withMetalString: "// photon filter kernel: \(name)\n" + common + (sources[name] ?? ""))
+            let ks = try CIKernel.kernels(withMetalString: "// photon filter kernel: \(name)\n" + common + (sources[name] ?? ShapeFilterKernels.sources[name] ?? ""))
             guard let k = ks.first(where: { $0.name == name }) else { fatalError("No kernel named \(name)") }
             compiled[name] = k
             return k
@@ -460,6 +470,7 @@ enum MoreFilters {
         case .traceContour: return K.near("mfContour", ext, 1, [clamped, f.value("level") / 255, f.value("edge"), s])
         case .wind: return K.near("mfWind", ext, 96 * s, [clamped, o, s, seed, f.value("method"), f.value("direction") < 0.5 ? 1.0 : -1.0])
         case .oilPaint: return oilPaint(f, clamped, ctx, o)
+        case .custom, .displace, .shear, .extrude: return ShapeFilters.run(f, ctx.scale == 1 ? img.clampedToExtent() : clamped, ctx)      // at 100 % the outermost pixels are real ones
         default: return nil
         }
     }

@@ -12,7 +12,7 @@ struct SmartFilterMoreTests {
 
     static let kinds: [SmartFilterKind] = [.average, .blurOnce, .blurMore, .sharpenOnce, .sharpenEdges, .sharpenMore, .despeckle, .polarCoordinates, .zigZag,
                                            .crystallize, .facet, .fragment, .mezzotint, .pointillize, .clouds, .differenceClouds, .fibers, .lensFlare,
-                                           .diffuse, .oilPaint, .solarize, .tiles, .traceContour, .wind]
+                                           .diffuse, .oilPaint, .solarize, .tiles, .traceContour, .wind, .custom, .displace, .shear, .extrude]
 
     func render(_ f: SmartFilter, _ l: DocLayer? = nil, scale: CGFloat = 1) throws -> CIImage {
         var l = try l ?? t.split((40, 90, 160), (230, 200, 120))

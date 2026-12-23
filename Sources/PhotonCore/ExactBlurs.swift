@@ -108,8 +108,17 @@ enum ExactBlurs {
     /// Square cells of `cell` px from the top-left corner `o`, each its pixels' mean; a cell cut
     /// off by the edge of the picture is the mean of what's left of it.
     static func mosaic(_ img: CIImage, cell: CGFloat, corner o: CGPoint, extent: CGRect) -> CIImage {
-        guard cell > 1.01 else { return img.cropped(to: extent) }
         let src = img.cropped(to: extent)
+        guard cell > 1.01, let b = cells(src, cell: cell, corner: o, extent: extent),
+              let out = kernel("xbTiles").apply(extent: extent, roiCallback: { _, r in
+                  CGRect(x: ((r.minX - o.x) / cell).rounded(.down), y: ((o.y - r.maxY) / cell).rounded(.down),
+                         width: (r.width / cell).rounded(.up) + 1, height: (r.height / cell).rounded(.up) + 1)
+              }, arguments: [b.samplingNearest(), CIVector(x: o.x, y: o.y), cell]) else { return src }
+        return out
+    }
+
+    /// One px for each of those cells, its mean: cell (0, 0) at the corner, columns to the right, rows down (at y 0, 1, 2…).
+    static func cells(_ src: CIImage, cell: CGFloat, corner o: CGPoint, extent: CGRect) -> CIImage? {
         let c0 = ((extent.minX - o.x) / cell).rounded(.down), c1 = ((extent.maxX - o.x) / cell).rounded(.up)
         let r0 = ((o.y - extent.maxY) / cell).rounded(.down), r1 = ((o.y - extent.minY) / cell).rounded(.up)
         let columns = CGRect(x: c0, y: extent.minY, width: max(c1 - c0, 1), height: extent.height)
@@ -120,11 +129,7 @@ enum ExactBlurs {
               let b = kernel("xbCells").apply(extent: cells, roiCallback: { _, r in
                   let top = o.y - r.minY.rounded(.down) * cell + 1, h = (r.height.rounded(.up) + 1) * cell + 2
                   return CGRect(x: r.minX, y: top - h, width: r.width, height: h)
-              }, arguments: [a, 1.0, o.y, cell, extent.minY, extent.maxY]),
-              let out = kernel("xbTiles").apply(extent: extent, roiCallback: { _, r in
-                  CGRect(x: ((r.minX - o.x) / cell).rounded(.down), y: ((o.y - r.maxY) / cell).rounded(.down),
-                         width: (r.width / cell).rounded(.up) + 1, height: (r.height / cell).rounded(.up) + 1)
-              }, arguments: [b.samplingNearest(), CIVector(x: o.x, y: o.y), cell]) else { return src }
-        return out
+              }, arguments: [a, 1.0, o.y, cell, extent.minY, extent.maxY]) else { return nil }
+        return b
     }
 }

@@ -74,6 +74,37 @@ import Testing
         #expect(l.filters.isEmpty && l.filterMask == nil)
     }
 
+    @Test func customDisplaceShearAndExtrude() async throws {
+        let dir = Sandbox.dir(), photo = Sandbox.photo(dir, "p.jpg", w: 96, h: 64), map = Sandbox.photo(dir, "my map.jpg", w: 32, h: 20)
+        let url = URL(fileURLWithPath: try #require(try await cli(["doc", "new", "--from", photo.path])["doc"]?.string))
+        let name = try layer(url).name, acf = dir.appendingPathComponent("my sharpen.acf")
+        var r = try await cli(["doc", "filter", url.path, name, "add", "custom", "matrix=0:-1:0/-1:6:-1/0:-1:0", "scale=2", "save=\(acf.path)"])
+        #expect(r["filters"]?.array?.last?["values"]?["matrix"] == "0:0:0:0:0/0:0:-1:0:0/0:-1:6:-1:0/0:0:-1:0:0/0:0:0:0:0")
+        r = try await cli(["doc", "filter", url.path, name, "add", "custom", "load=\(acf.path)"])
+        #expect(try layer(url).filters[1].weights == layer(url).filters[0].weights && layer(url).filters[1].value("scale") == 2)
+
+        r = try await cli(["doc", "filter", url.path, name, "add", "displace", "map=\(map.path)", "horizontal=40", "fit=tile"])
+        #expect(r["filters"]?.array?.last?["values"]?["map"] == "my map.jpg")
+        let m = try #require(try layer(url).filters.last?.displaceMap)
+        #expect(m.width == 32 && m.height == 20 && FileManager.default.fileExists(atPath: DocumentPackage(directory: url).assetURL(m.assetID).path))
+        r = try await Sandbox.call("photon_doc_filter", ["doc": .string(url.path), "layer": .string(name), "action": "set", "kind": "3",
+                                                          "set": ["map": .string(photo.path), "vertical": 25]])
+        #expect(r["filters"]?.array?.last?["values"]?["map"] == "p.jpg" && r["filters"]?.array?.last?["values"]?["horizontal"] == "40")
+        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "set", "3", "map=/nowhere/x.psd"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "set", "1", "load=\(photo.path)"]) }
+
+        r = try await cli(["doc", "filter", url.path, name, "add", "shear", "points=0:0/50:20/100:0", "undefined=repeat"])
+        #expect(r["filters"]?.array?.last?["values"]?["points"] == "0:0/50:20/100:0")
+        r = try await cli(["doc", "filter", url.path, name, "add", "extrude", "type=pyramids", "mode=level", "blend=screen"])
+        #expect(try layer(url).filters.last?.value("mode") == 1 && layer(url).filters.last?.blend == .screen)
+        // Diffuse's own Mode, not the blend mode
+        r = try await cli(["doc", "filter", url.path, name, "add", "diffuse", "mode=anisotropic"])
+        #expect(try layer(url).filters.last?.value("mode") == 3 && layer(url).filters.last?.blend == .normal)
+        // `mode` still is the blend mode for a filter without one of its own
+        _ = try await cli(["doc", "filter", url.path, name, "add", "gaussian", "mode=screen"])
+        #expect(try layer(url).filters.last?.blend == .screen)
+    }
+
     @Test func fillAndAdjustmentLayersRefuseFilters() async throws {
         let url = Sandbox.dir().appendingPathComponent("f.photon")
         _ = try await cli(["doc", "new", url.path, "--width", "40", "--height", "40", "--replace"])

@@ -33,6 +33,8 @@ final class SmartFilterPanel: NSPanel {
     var lens: LensCorrectionUIState?
     /// Lens Flare: the layer on the canvas, which its Flare Center is a place in.
     var flareBox: CGRect?
+    /// Displace: why a map couldn't be used.
+    var mapMessage: String?
 
     init(kind: Kind, filter: SmartFilter, center: CGPoint) {
         self.kind = kind; self.filter = filter; self.opening = filter; self.center = center
@@ -89,6 +91,7 @@ extension SmartFilter {
         // the values used last time for this kind, as Photoshop remembers them
         let last = SmartFilterUI.shared.last
         var f = SmartFilter(kind, values ?? (last?.kind == kind ? last!.values : [:]))
+        if values == nil, last?.kind == kind { f.shear = last!.shear }          // Displace asks for its map each time, as in Photoshop
         f.id = UUID()
         f.paintsWithToolColors()
         if kind == .clouds, NSEvent.modifierFlags.contains(.option) { f.values["stark"] = 1 }      // ⌥: starker, as in Photoshop
@@ -165,7 +168,7 @@ extension SmartFilter {
         p.delegate = self
         let view = SmartFilterDialogView(state: state, doc: doc, layerID: layerID, index: index,
                                          update: { [weak self] in self?.apply() },
-                                         ok: { [weak self] in self?.commit() },
+                                         ok: { [weak self] in self?.pressOK() },
                                          cancel: { [weak self] in self?.cancel() },
                                          reset: { [weak self] in self?.reset() })
         let host = NSHostingView(rootView: view)
@@ -221,6 +224,11 @@ extension SmartFilter {
         }
     }
 
+    /// OK: Displace first asks for its map while it has none, as Photoshop does.
+    func pressOK() {
+        if state.kind == .settings, state.filter.kind == .displace, state.filter.displaceMap == nil { chooseMap(thenOK: true) } else { commit() }
+    }
+
     func commit() {
         var f = state.filter
         let id = layerID, i = index, b = before, blending = state.kind == .blending
@@ -233,7 +241,7 @@ extension SmartFilter {
             }
         }
         doc.endGesture(label: label)
-        if state.kind == .settings { SmartFilterUI.shared.last = f }
+        if state.kind == .settings { SmartFilterUI.shared.remember(f, from: doc.package) }
         close()
     }
 
@@ -423,12 +431,16 @@ struct SmartFilterDialogView: View {
     private var settings: some View {
         VStack(alignment: .leading, spacing: 10) {
             let params = state.filter.kind.params
+            if state.filter.kind == .custom { CustomFilterTable(state: state) }                // ShapeFilterViews.swift
+            if state.filter.kind == .shear { ShearBox(state: state) }
+            if state.filter.kind == .displace { DisplaceMapRow(state: state) }
             ForEach(Array(params.enumerated()), id: \.element.key) { i, p in
                 if !p.section.isEmpty && (i == 0 || params[i - 1].section != p.section) {
                     Text(p.section).font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(white: 0.75))
                         .padding(.top, i == 0 ? 0 : 4)
                 }
                 SmartFilterParamRow(param: p, value: Binding(get: { state.filter.value(p.key) }, set: { state.filter[p.key] = $0 }), compact: wide)
+                    .disabled(state.filter.kind == .extrude && p.key == "solid" && state.filter.value("type") > 0.5)      // pyramids have no front
             }
             if state.filter.kind == .fibers {
                 Button("Randomize") { state.filter.seed = Int.random(in: 0...65535) }.controlSize(.small)

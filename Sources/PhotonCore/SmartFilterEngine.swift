@@ -19,6 +19,8 @@ struct SmartFilterContext {
     var bounds: CGRect
     /// The layer's bounds, not clipped to the canvas (Liquify's mesh spans them).
     var layerFrame: CGRect? = nil
+    /// A picture in the document's assets, its numbers as they are (Displace's map).
+    var picture: ((String) -> CIImage?)? = nil
 }
 
 enum SmartFilterKernels {

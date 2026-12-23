@@ -343,7 +343,7 @@ import SwiftUI
         if s.isNew && s.gallery.isIdentity { cancel(doc); return }                     // nothing blurs: no filter
         BlurGalleryRegistry.shared.sessions[doc.id] = nil
         doc.endGesture(label: s.isNew ? "Blur Gallery" : "Edit Blur Gallery")
-        SmartFilterUI.shared.last = s.filter
+        SmartFilterUI.shared.remember(s.filter, from: doc.package)
     }
 
     static func cancel(_ doc: DocumentModel) {

@@ -31,7 +31,7 @@ enum FilterMenuHarness {
         }
         session.foreground = RGB(1, 0, 0); session.background = RGB(0, 0, 1)
 
-        for (title, kinds) in SmartFilterKind.menus where title != "Other" {
+        for (title, kinds) in SmartFilterKind.menus {
             var ok = true
             for k in kinds {
                 SmartFilterDialog.open(k, in: doc)
@@ -70,6 +70,58 @@ enum FilterMenuHarness {
         doc.applyLastFilter()
         let two = doc.document.layer(id)?.filters.last
         check("Last Filter: other clouds, in today's colours", one?.kind == .clouds && two?.kind == .clouds && one?.seed != two?.seed && two?.foreground == RGB(0, 1, 0))
+        doc.change(label: "Clear") { $0 = plain }
+
+        // Custom's table, Shear's curve, Displace's map
+        SmartFilterDialog.open(.custom, in: doc)
+        if let d = SmartFilterDialog.current {
+            check("Custom opens as Photoshop's does", d.state.filter.weights[12] == 5 && d.state.filter.weights[7] == -1 && d.state.filter.weights[0] == 0)
+            check("a box takes a minus before its digits", ["-", "-1", "-12", "12x", "-4567", ""].map { WeightField.typed($0).text } == ["-", "-1", "-12", "12", "-456", ""]
+                && ["-", "-12", ""].map { WeightField.typed($0).weight } == [0, -12, 0])
+            d.state.filter.weights = Array(repeating: 1, count: 25); d.state.filter["scale"] = 25
+            d.pressOK()
+            SmartFilterDialog.open(.custom, in: doc)
+            check("and remembers the table used last", SmartFilterDialog.current?.state.filter.weights == Array(repeating: 1, count: 25))
+            SmartFilterDialog.current?.cancel()
+        } else { check("Custom's dialog", false) }
+        doc.change(label: "Clear") { $0 = plain }
+
+        SmartFilterDialog.open(.shear, in: doc)
+        if let d = SmartFilterDialog.current {
+            let side = ShearBox.side, st = d.state
+            var held = st.dragShear(nil, to: CGPoint(x: side / 2, y: side / 2), side: side)
+            check("a click on Shear's line adds a point", held == 1 && st.filter.shear?.points.count == 3)
+            held = st.dragShear(held, to: CGPoint(x: side * 0.75, y: side / 2), side: side)
+            check("dragging it bends the line", st.filter.shear?.points[1] == .init(0.5, 0.25))
+            var end = st.dragShear(nil, to: CGPoint(x: side / 2, y: 0), side: side)
+            end = st.dragShear(end, to: CGPoint(x: 0, y: side / 2), side: side)
+            check("the ends stay at the top and bottom", end == 0 && st.filter.shear?.points.first == .init(0, -0.5))
+            held = st.dragShear(held, to: CGPoint(x: side * 2, y: side / 2), side: side)
+            check("dragged off the box, a point goes", held == -1 && st.filter.shear?.points.count == 2)
+            d.commit()
+            check("OK keeps the curve", doc.document.layer(id)?.filters.last?.shear?.points.first?.shift == -0.5)
+        } else { check("Shear's dialog", false) }
+        doc.change(label: "Clear") { $0 = plain }
+
+        SmartFilterDialog.open(.displace, in: doc)
+        if let d = SmartFilterDialog.current, let cg = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage() {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("photon-map-\(UUID().uuidString).png")
+            try? DocumentPackage.writePNG(cg, to: file)
+            check("a file that isn't a picture is refused", !d.useMap(URL(fileURLWithPath: "/etc/hosts")) && d.state.mapMessage != nil && d.state.filter.displaceMap == nil)
+            check("Displace takes its map", d.useMap(file) && d.state.mapMessage == nil)
+            try? FileManager.default.removeItem(at: file)
+            d.pressOK()
+            check("OK with a map applies it", SmartFilterDialog.current == nil && doc.document.layer(id)?.filters.last?.displaceMap != nil)
+            // Last Filter in another document takes the map along
+            session.newDocument(width: 200, height: 200, ppi: 72, background: .white, color: .white, colorSpace: .sRGB, name: "other")
+            if let other = session.active, other !== doc, let bg = other.document.layers.first {
+                other.select([bg.id])
+                other.applyLastFilter()
+                let m = other.document.layers.first?.filters.last?.displaceMap
+                check("Last Filter in another document brings the map", m.map { FileManager.default.fileExists(atPath: other.package.assetURL($0.assetID).path) } == true)
+            } else { check("another document", false) }
+        } else { check("Displace's dialog", false) }
         print("filter menu suite: \(passed) passed, \(failed) failed")
     }
 }

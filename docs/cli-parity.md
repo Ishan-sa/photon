@@ -113,6 +113,9 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | --- | --- | --- |
 | `filter.cameraRaw` · Edit in Camera Raw… | `photon_doc_set` | `develop.<setting>` on image layers |
 | `filter.lensCorrection` · Load Profile… | `photon_doc_filter` `photon_doc_lens_profiles` | |
+| Choose… | `photon_doc_filter` | Displace's map: `map=/path/to/picture` |
+| Defaults | `photon_doc_filter` | Shear's straight line: `points=0:0/100:0` |
+| Load… · Save… | `photon_doc_filter` | Custom's .acf files: `load=`, `save=`; its table is `matrix=` |
 | Randomize | `photon_doc_filter` | Fibers: `seed=0…65535`, as for every filter that comes out another way each time; `foreground=#rrggbb background=#rrggbb` stand in for the toolbox's colours |
 | Field Blur… · Iris Blur… · Tilt-Shift… · Path Blur… · Spin Blur… | `photon_doc_filter` | `add field-blur`, `iris-blur`, `tilt-shift`, `path-blur` or `spin-blur`; pins with `field=`, `iris=`, `tilt=`, `spin=`, `path=` |
 | `filter.liquify` · Load Mesh… · Load Last Mesh · Save Mesh… · Mask All · Invert All · Reconstruct… · Restore All | `photon_doc_liquify` | |

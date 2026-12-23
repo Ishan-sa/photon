@@ -33,6 +33,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case crystallize, facet, fragment, mezzotint, pointillize
     case clouds, differenceClouds, fibers, lensFlare
     case diffuse, oilPaint, solarize, tiles, traceContour, wind
+    // The ones with a table, a picture or a curve of their own (SmartFilterShapes.swift)
+    case custom, displace, shear, extrude
     // Filter ▸ Liquify (its own workspace; the mesh is in `SmartFilter.liquify`)
     case liquify
     // Edit ▸ Puppet Warp on a smart object (track 3; the pins are in `SmartFilter.puppet`)
@@ -95,6 +97,10 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .tiles: "Tiles"
         case .traceContour: "Trace Contour"
         case .wind: "Wind"
+        case .custom: "Custom"
+        case .displace: "Displace"
+        case .shear: "Shear"
+        case .extrude: "Extrude"
         case .liquify: "Liquify"
         case .puppetWarp: "Puppet Warp"
         case .lensCorrection: "Lens Correction"
@@ -110,9 +116,9 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .unsharpMask, .smartSharpen, .sharpenOnce, .sharpenEdges, .sharpenMore: "Sharpen"
         case .addNoise, .median, .reduceNoise, .dustAndScratches, .despeckle: "Noise"
         case .clouds, .differenceClouds, .fibers, .lensFlare: "Render"
-        case .highPass, .minimum, .maximum, .offset: "Other"
-        case .emboss, .findEdges, .diffuse, .oilPaint, .solarize, .tiles, .traceContour, .wind: "Stylize"
-        case .pinch, .twirl, .spherize, .ripple, .wave, .polarCoordinates, .zigZag: "Distort"
+        case .highPass, .minimum, .maximum, .offset, .custom: "Other"
+        case .emboss, .findEdges, .diffuse, .oilPaint, .solarize, .tiles, .traceContour, .wind, .extrude: "Stylize"
+        case .pinch, .twirl, .spherize, .ripple, .wave, .polarCoordinates, .zigZag, .displace, .shear: "Distort"
         case .mosaic, .colorHalftone, .crystallize, .facet, .fragment, .mezzotint, .pointillize: "Pixelate"
         case .liquify: "Liquify"
         case .puppetWarp: "Puppet Warp"
@@ -125,13 +131,13 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     /// Submenus in the Filter menu's order (Photoshop's), each with its kinds in menu order.
     public static let menus: [(String, [SmartFilterKind])] = [
         ("Blur", [.average, .blurOnce, .blurMore, .boxBlur, .gaussianBlur, .lensBlur, .motionBlur, .radialBlur, .surfaceBlur]),
-        ("Distort", [.pinch, .polarCoordinates, .ripple, .spherize, .twirl, .wave, .zigZag]),
+        ("Distort", [.displace, .pinch, .polarCoordinates, .ripple, .shear, .spherize, .twirl, .wave, .zigZag]),
         ("Noise", [.addNoise, .despeckle, .dustAndScratches, .median, .reduceNoise]),
         ("Pixelate", [.colorHalftone, .crystallize, .facet, .fragment, .mezzotint, .mosaic, .pointillize]),
         ("Render", [.clouds, .differenceClouds, .fibers, .lensFlare]),
         ("Sharpen", [.sharpenOnce, .sharpenEdges, .sharpenMore, .smartSharpen, .unsharpMask]),
-        ("Stylize", [.diffuse, .emboss, .findEdges, .oilPaint, .solarize, .tiles, .traceContour, .wind]),
-        ("Other", [.highPass, .maximum, .minimum, .offset]),
+        ("Stylize", [.diffuse, .emboss, .extrude, .findEdges, .oilPaint, .solarize, .tiles, .traceContour, .wind]),
+        ("Other", [.custom, .highPass, .maximum, .minimum, .offset]),
     ]
 
     /// The command-line name (gaussian-blur, unsharp-mask…).
@@ -342,6 +348,9 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var lensProfile: LensProfileCorrection?
     /// The Blur Gallery's pins (nil for other kinds). See BlurGallery.swift.
     public var blurGallery: BlurGallery?
+    /// Displace's map and Shear's curve (nil for other kinds). See SmartFilterShapes.swift.
+    public var displaceMap: DisplaceMap?
+    public var shear: ShearCurve?
     /// Which way of working the filter was made with. Box Blur, Motion Blur and Mosaic measured
     /// their settings wrongly in version 1 (see ExactBlurs.swift); one saved then says nothing, and
     /// keeps looking as it did until it's updated.
@@ -368,6 +377,8 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         liquify = kind == .liquify ? (try? c.decodeIfPresent(LiquifyMesh.self, forKey: .liquify)) ?? nil : nil
         puppet = kind == .puppetWarp ? (try? c.decodeIfPresent(PuppetWarp.self, forKey: .puppet)) ?? nil : nil
         blurGallery = kind == .blurGallery ? (try? c.decodeIfPresent(BlurGallery.self, forKey: .blurGallery)) ?? nil : nil
+        displaceMap = kind == .displace ? ((try? c.decodeIfPresent(DisplaceMap.self, forKey: .displaceMap)) ?? nil).flatMap { DisplaceMap.validAsset($0.assetID) ? $0 : nil } : nil
+        shear = kind == .shear ? (try? c.decodeIfPresent(ShearCurve.self, forKey: .shear)) ?? nil : nil
         version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
         lensProfile = kind == .lensCorrection ? (try? c.decodeIfPresent(LensProfileCorrection.self, forKey: .lensProfile)) ?? nil : nil
     }
@@ -390,6 +401,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         let s = kind.params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
         if kind == .blurGallery { return (blurGallery?.summary ?? "no pins") + ", " + s }
         if let p = lensProfile { return "Profile: \(p.displayName), " + s }
+        if let e = extraSummary { return e + ", " + s }
         return s
     }
 }
@@ -439,6 +451,7 @@ public enum SmartFilterParams {
                 f.enabled = try bool(v)
                 continue
             case "blend", "mode":
+                if key == "mode", f.kind.param("mode") != nil { break }     // Diffuse's and Extrude's own; blend= is the blend mode
                 guard let m = BlendMode.parse(v)
                 else { throw BadValue("“\(v)”: blend is one of \(BlendMode.allCases.map(\.rawValue).joined(separator: ", "))") }
                 f.blend = m
@@ -462,6 +475,14 @@ public enum SmartFilterParams {
             case "stark":
                 guard f.kind == .clouds else { break }
                 f.values["stark"] = try bool(v) ? 1 : 0
+                continue
+            case "matrix", "weights":
+                guard f.kind == .custom else { break }
+                f.weights = try SmartFilter.weights(text: v)
+                continue
+            case "points", "curve":
+                guard f.kind == .shear else { break }
+                f.shear = try ShearCurve(text: v)
                 continue
             case "field", "iris", "tilt", "spin", "path", "pins":
                 guard f.kind == .blurGallery else { break }
@@ -522,6 +543,9 @@ public enum SmartFilterParams {
         if f.kind.usesColors { o["foreground"] = SmartFilter.hex(f.foreground); o["background"] = SmartFilter.hex(f.background) }
         if f.kind.isRandom, f.kind != .addNoise { o["seed"] = String(f.seed) }
         if f.kind == .clouds { o["stark"] = (f.values["stark"] ?? 0) >= 0.5 ? "on" : "off" }
+        if f.kind == .custom { o["matrix"] = f.weightsText }
+        if f.kind == .shear { o["points"] = (f.shear ?? .straight).text }
+        if f.kind == .displace { o["map"] = f.displaceMap?.name ?? "none" }
         if f.kind == .blurGallery { for (k, v) in f.blurGallery?.words ?? [:] { o[k] = v } }
         if f.hasOldLook { o["exact"] = "off (keeps the look it was saved with; exact=on updates it)" }
         return o
