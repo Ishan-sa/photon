@@ -55,6 +55,14 @@ extension LibraryModel {
         if viewLayout == .single || viewLayout == .beforeAfter || viewLayout == .reference { goToGrid() } else { module = .library }
     }
 
+    /// ⌥⌘5: Slideshow, showing the current photo's slide.
+    func goToSlideshow() {
+        if mode != .normal { mode = .normal }
+        module = .slideshow
+        showOriginal = false
+        viewLayout = .single
+    }
+
     /// F5: the top panel (the toolbar with the Lightroom/Photoshop picker).
     func toggleTopPanel() {
         topPanelHidden.toggle()

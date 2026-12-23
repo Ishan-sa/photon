@@ -236,6 +236,8 @@ struct StudioCommands: Commands {
             Section {
                 Button(check(model.module == .library) + "Library Module") { model.goToLibrary() }.keyboardShortcut("1", modifiers: [.command, .option])
                 Button(check(model.module == .develop) + "Develop Module") { model.goToDevelop() }.keyboardShortcut("2", modifiers: [.command, .option])
+                Button(check(model.module == .slideshow) + "Slideshow Module") { model.goToSlideshow() }.keyboardShortcut("5", modifiers: [.command, .option])
+                Button("Impromptu Slideshow") { SlideshowSession.shared.play(model) }.keyboardShortcut(.return, modifiers: .command).disabled(model.items.isEmpty)
             }
             Section {
                 Button(check(model.viewLayout == .grid) + "Grid  (G)") { model.goToGrid() }
@@ -311,6 +313,7 @@ struct StudioCommands: Commands {
                     .keyboardShortcut(.escape, modifiers: .shift).disabled(model.viewRotation == 0)
             }
         }
+        SlideshowMenu(model: model)                                // in the Slideshow module (Slideshow/)
         CommandMenu("Photo") {
             Button("Edit in Compose") { DocumentSession.shared.editInPhotoshop(from: model) }   // switches mode with it open
                 .keyboardShortcut("e").disabled(model.source == nil)
@@ -638,6 +641,7 @@ enum Debug {
             await LibraryHarness.run(a, model: model)
             await KeywordsHarness.run(a, model: model)          // --lr-kw-* (Library/KeywordsHarness.swift)
             await CollectionsHarness.run(a, model: model)       // --lr-col-* (Library/CollectionsHarness.swift)
+            await SlideshowHarness.run(a, model: model)        // --lr-slideshow-suite (Slideshow/)
             await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)
             await PhotosAuditHarness.run(a, model: model)  // --lr-audit-suite: Photos features together
             await ListingHarness.run(a, model: model)      // --lr-listing-suite: Auto-Stack, HDR on many stacks, Export presets

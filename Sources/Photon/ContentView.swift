@@ -85,6 +85,7 @@ struct ContentView: View {
     @ViewBuilder private var centre: some View {
         Group {
             switch model.viewLayout {
+            case _ where model.module == .slideshow: SlideshowCentre(model: model)            // Slideshow/
             case .grid: LibraryGrid(model: model)
             case .single: PreviewArea(model: model).overlay { InfoOverlayView(model: model) }
             default: ComparisonArea(model: model)
@@ -95,10 +96,10 @@ struct ContentView: View {
     }
 
     private func panels(size: CGSize) -> some View {
-        let library = model.module == .library
-        let toolBar = ws.showsToolBar && !library
-        let left = ws.showsDock(.left) || (library && ws.chrome == .normal && ws.layout.left.visible)
-        let right = ws.showsDock(.right) || (library && ws.chrome == .normal && ws.layout.right.visible)
+        let library = model.module == .library, browsing = model.module != .develop
+        let toolBar = ws.showsToolBar && !browsing
+        let left = ws.showsDock(.left) || (browsing && ws.chrome == .normal && ws.layout.left.visible)
+        let right = ws.showsDock(.right) || (browsing && ws.chrome == .normal && ws.layout.right.visible)
         let handles: CGFloat = (left ? 5 : 0) + (right ? 5 : 0)
         let widths = ws.layout.dockWidths(available: Double(size.width - (toolBar ? 45 : 0) - handles),
                                           leftShown: left, rightShown: right)
@@ -110,12 +111,12 @@ struct ContentView: View {
                 Divider()
             }
             if left {
-                dock(.left, width: widths.left, library: library)
+                dock(.left, width: widths.left)
                     .lightsOut(dim)
                 DockResizeHandle(side: .left, width: widths.left).zIndex(2)
             }
             VStack(spacing: 0) {
-                if ws.showsOptionsBar, !library || model.viewLayout == .single {
+                if ws.showsOptionsBar, model.module != .slideshow, !library || model.viewLayout == .single {
                     OptionsBar(model: model).lightsOut(dim)
                     Divider()
                 }
@@ -135,7 +136,7 @@ struct ContentView: View {
             .zIndex(-1)
             if right {
                 DockResizeHandle(side: .right, width: widths.right).zIndex(2)
-                dock(.right, width: widths.right, library: library)
+                dock(.right, width: widths.right)
                     .lightsOut(dim)
             }
         }
@@ -151,17 +152,18 @@ struct ContentView: View {
     /// A side's dock: Library's panels or Develop's. The module just left keeps its dock, hidden,
     /// a moment longer (`DockLinger`), so taking it down isn't in the same frame as building the
     /// other: each was a long wait on the main thread, together they were longer.
-    @ViewBuilder private func dock(_ side: DockSide, width: CGFloat, library: Bool) -> some View {
-        let lingering = docks.lingering(model.module)
+    @ViewBuilder private func dock(_ side: DockSide, width: CGFloat) -> some View {
+        let lingering = docks.lingering(model.module), library = model.module == .library, develop = model.module == .develop
         ZStack {
-            if !library || lingering == .develop {
+            if develop || lingering == .develop {
                 DockView(side: side, width: width, model: model)
-                    .opacity(library ? 0 : 1).allowsHitTesting(!library)
+                    .opacity(develop ? 1 : 0).allowsHitTesting(develop)
             }
             if library || lingering == .library {
                 LibraryDock(side: side, width: width, model: model)
                     .opacity(library ? 1 : 0).allowsHitTesting(library)
             }
+            if model.module == .slideshow { SlideshowDock(side: side, width: width, model: model) }
         }
     }
 

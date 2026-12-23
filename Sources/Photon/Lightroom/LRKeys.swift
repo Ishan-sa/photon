@@ -16,6 +16,9 @@ import PhotonCore
             model.showShortcutsHelp = false
             if e.keyCode == LRKeyCode.escape { return true }
         }
+        // a slideshow playing has the keyboard; its module has no zoom
+        if SlideshowSession.shared.isPlaying { return SlideshowSession.shared.key(e, down: down) }
+        if model.module == .slideshow, e.keyCode == LRKeyCode.space, mods.isEmpty { return true }
         // Space: held, drags pan; tapped, toggles the zoom
         if e.keyCode == LRKeyCode.space, mods.isEmpty {
             if down {
@@ -54,6 +57,7 @@ import PhotonCore
         if model.mode == .crop { s.insert(.crop) }
         if model.selectedLayer != nil { s.insert(.masking) }
         if model.viewLayout == .grid { s.insert(.grid) }
+        if model.module == .slideshow { s.insert(.slideshow) }
         return s
     }
 
@@ -61,6 +65,7 @@ import PhotonCore
     private static func toolKey(_ e: NSEvent, model: LibraryModel) -> Bool? {
         switch e.keyCode {
         case LRKeyCode.returnKey, LRKeyCode.keypadEnter:
+            if model.module == .slideshow { return nil }
             if model.viewLayout == .grid { model.goToLoupe(); return true }
             if model.mode != .normal { model.mode = .normal; return true }
             return nil
@@ -98,6 +103,12 @@ import PhotonCore
         case .surveyView: m.goToSurvey()
         case .develop, .developModule: m.goToDevelop()
         case .libraryModule: m.goToLibrary()
+        case .slideshowModule: m.goToSlideshow()
+        case .impromptuSlideshow, .slideshowPlay: SlideshowSession.shared.play(m)
+        case .slideshowPreview: SlideshowSession.shared.preview(m)
+        case .slideshowPDF: SlideshowSession.shared.export(pdf: true, m)
+        case .slideshowJPEG: SlideshowSession.shared.export(pdf: false, m)
+        case .slideshowGuides: SlideshowSession.shared.showGuides.toggle()
         case .toggleSidePanels: ws.toggleChrome(.docksHidden)
         case .toggleAllPanels: ws.toggleChrome(.allHidden)
         case .toggleTopPanel: m.toggleTopPanel()

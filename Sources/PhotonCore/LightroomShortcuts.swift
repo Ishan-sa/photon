@@ -14,11 +14,13 @@ public enum LRScope: String, CaseIterable, Sendable {
     case masking
     /// Library module, Grid view.
     case grid
+    /// Slideshow module.
+    case slideshow
     /// Anywhere in Lightroom mode.
     case global
 
     /// Lookup order: the most specific first.
-    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .global]
+    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .slideshow, .global]
 }
 
 /// A key with its modifiers, by hardware key code (Lightroom's keys sit in the same places
@@ -79,7 +81,8 @@ public enum LRKeyCode {
 /// Everything a Lightroom-mode key does.
 public enum LRAction: String, CaseIterable, Sendable {
     // views and panels
-    case gridView, loupeView, compareView, surveyView, develop, libraryModule, developModule
+    case gridView, loupeView, compareView, surveyView, develop, libraryModule, developModule, slideshowModule
+    case impromptuSlideshow, slideshowPlay, slideshowPreview, slideshowPDF, slideshowJPEG, slideshowGuides
     case toggleSidePanels, toggleAllPanels, toggleTopPanel, toggleFilmstrip, toggleLeftPanel, toggleRightPanel
     case toggleToolbar, lightsOut, fullScreenPreview, cycleScreenMode, cycleInfoOverlay, toggleInfoOverlay, shortcutsHelp
     // zoom and navigation
@@ -146,6 +149,7 @@ public enum LRSection: String, CaseIterable, Sendable {
     case rating = "Rating, flags, labels"
     case library = "Selection and library"
     case develop = "Develop"
+    case slideshow = "Slideshow"
     case export = "Export and other apps"
 }
 
@@ -181,6 +185,8 @@ public enum LRShortcuts {
             LRRow("⌥⌘1 / ⌥⌘2", "Library / Develop module", .views,
                   [b(LRKey(K.digits[1], command: true, option: true), .libraryModule),
                    b(LRKey(K.digits[2], command: true, option: true), .developModule)]),
+            LRRow("⌥⌘5", "Slideshow module", .views, [b(LRKey(K.digits[5], command: true, option: true), .slideshowModule)]),
+            LRRow("⌘Return", "Impromptu slideshow", .views, [b(.cmd(K.returnKey), .impromptuSlideshow)]),
             LRRow("Tab", "Hide/show side panels", .views, [b(LRKey(K.tab), .toggleSidePanels)]),
             LRRow("⇧Tab", "Hide/show all panels", .views, [b(.shift(K.tab), .toggleAllPanels)]),
             LRRow("F5", "Top panel (module picker)", .views, [b(LRKey(K.f5), .toggleTopPanel)]),
@@ -308,6 +314,13 @@ public enum LRShortcuts {
             LRRow("⌥⌘S", "Sync settings (no dialog)", .develop, [b(LRKey(K.s, command: true, option: true), .syncSettings)]),
             LRRow("⌥⇧⌘A", "Auto Sync on / off", .develop, [b(LRKey(K.a, command: true, option: true, shift: true), .autoSync)]),
             LRRow("⌘Z / ⇧⌘Z", "Undo / redo", .develop, [b(.cmd(K.z), .undo), b(LRKey(K.z, command: true, shift: true), .redo)]),
+
+            // Slideshow
+            LRRow("Return", "Play slideshow", .slideshow, [b(LRKey(K.returnKey), .slideshowPlay, .slideshow)]),
+            LRRow("⌥Return", "Preview slideshow", .slideshow, [b(.opt(K.returnKey), .slideshowPreview, .slideshow)]),
+            LRRow("⌘J", "Export PDF slideshow", .slideshow, [b(.cmd(K.j), .slideshowPDF, .slideshow)]),
+            LRRow("⇧⌘J", "Export JPEG slideshow", .slideshow, [b(LRKey(K.j, command: true, shift: true), .slideshowJPEG, .slideshow)]),
+            LRRow("⇧⌘H", "Hide/show guides", .slideshow, [b(LRKey(K.h, command: true, shift: true), .slideshowGuides, .slideshow)]),
 
             // Export and other apps
             LRRow("⇧⌘E", "Export", .export, [b(LRKey(K.e, command: true, shift: true), .export)]),

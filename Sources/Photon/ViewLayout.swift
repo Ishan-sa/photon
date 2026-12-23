@@ -34,11 +34,11 @@ enum CanvasPick {
 }
 
 /// Lightroom's modules as Photon has them: Library (Grid, Loupe, Compare, Survey, with library
-/// panels at the sides) and Develop (the editing panels).
+/// panels at the sides), Develop (the editing panels) and Slideshow (Slideshow/).
 enum LRModule: String, CaseIterable {
-    case library, develop
+    case library, develop, slideshow
 
-    var label: String { self == .library ? "Library" : "Develop" }
+    var label: String { rawValue.capitalized }
 }
 
 /// ⌘K adds keywords to the selected photos; ⇧⌘K edits the current photo's.

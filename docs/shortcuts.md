@@ -17,6 +17,8 @@ Keys in Photos never fire in Compose, and vice versa.
 | N | Survey view |
 | D | Develop |
 | ⌥⌘1 / ⌥⌘2 | Library / Develop module |
+| ⌥⌘5 | Slideshow module |
+| ⌘Return | Impromptu slideshow |
 | Tab | Hide/show side panels |
 | ⇧Tab | Hide/show all panels |
 | F5 | Top panel (module picker) |
@@ -136,6 +138,15 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌥⌘S | Sync settings (no dialog) |
 | ⌥⇧⌘A | Auto Sync on / off |
 | ⌘Z / ⇧⌘Z | Undo / redo |
+
+### Slideshow
+| Keys | Action |
+|---|---|
+| Return | Play slideshow |
+| ⌥Return | Preview slideshow |
+| ⌘J | Export PDF slideshow |
+| ⇧⌘J | Export JPEG slideshow |
+| ⇧⌘H | Hide/show guides |
 
 ### Export and other apps
 | Keys | Action |
