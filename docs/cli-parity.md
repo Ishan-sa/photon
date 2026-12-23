@@ -21,6 +21,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Place Embedded… | `photon_doc_add_layer` | `image` |
 | Place Linked… | `photon_doc_place_linked` | |
 | Layer Comps to Files… · Layer Comps to PDF… · Apply Layer Comp · Update Layer Comp · Duplicate Layer Comp · Delete Layer Comp · Layer Comp Options… | `photon_doc_layer_comp` | `export` with a format, or `pdf` for one PDF; Last Document State is `restore` |
+| Crop and Straighten Photos | `photon_doc_crop_straighten` | Also straight from a scan's photo file |
 | Contact Sheet II… | `photon_doc_contact_sheet` | Every setting of the dialog; photos, folders or saved documents |
 | Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
 | Insert Stop… · Delete Action · Delete Step · Duplicate · Rename… · Move Up · Move Down · Reset Actions | `photon_doc_action` | `show`, then `save` the changed steps, or `delete` |
@@ -61,7 +62,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Calculations… | `photon_doc_calculations` | A new channel, or `out` for New Document. Result ▸ Selection is the app's own: a saved selection does that job here |
 | `image.autoTone` · `image.autoContrast` · `image.autoColor` | `photon_doc_auto` | |
 | `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Arbitrary… · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | Arbitrary: `direction` in degrees |
-| Crop · Trim… · Reveal All | `photon_doc_crop` | Reveal All of a layer mask is `photon_doc_mask` `reveal` |
+| Duplicate… | `photon_doc_save_as` | `merged` = Duplicate Merged Layers Only |
+| Crop · Trim… · Reveal All | `photon_doc_crop` | Trim Away is `trim_sides`. Reveal All of a layer mask is `photon_doc_mask` `reveal` |
 | `tool:crop` | `photon_doc_crop` | The options bar: `ratio`, `size`, `resolution`, `preset`, `swap`, `angle`, `straighten`, `delete_pixels`, `fill` |
 | `tool:perspectiveCrop` | `photon_doc_crop` | `corners` (four points, any order) with `size`, `resolution` or a size `preset` |
 | New Crop Preset… · Delete Crop Preset… | `photon_doc_crop` | `save_preset` / `delete_preset`; `presets` lists them |

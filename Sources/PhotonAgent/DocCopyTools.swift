@@ -23,9 +23,10 @@ enum DocCopyTools {
                 "into": SelectionSpec.prop("Paste Into: show the paste only inside this area of `to`, centred on it."),
              ], required: ["doc"], positionals: ["doc", "to"], aliases: [:], run: copy),
         Tool(name: "photon_doc_save_as", command: "doc save-as",
-             summary: "File ▸ Save As: writes a copy of a document, with everything in it, to a new .photon. The original stays as it is, so this is also how to keep a version before a change that can't be taken back.",
+             summary: "File ▸ Save As, and Image ▸ Duplicate: writes a copy of a document, with everything in it, to a new .photon. The original stays as it is, so this is also how to keep a version before a change that can't be taken back.",
              properties: ["doc": DocTools.doc, "out": prop("string", "The new document (.photon is added if missing)."),
-                          "replace": prop("boolean", "If a document is there already, put it in the Trash and take its place.")],
+                          "replace": prop("boolean", "If a document is there already, put it in the Trash and take its place."),
+                          "merged": prop("boolean", "Duplicate Merged Layers Only: the copy has everything visible as one layer.")],
              required: ["doc", "out"], positionals: ["doc", "out"], aliases: [:], run: saveAs),
     ]
 
@@ -78,8 +79,13 @@ enum DocCopyTools {
         }
         try fm.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
         let preview = DocOperations.preview(d.package, d.doc, maxEdge: DocOperations.previewEdge, flatten: true)
-        let p: DocumentPackage
-        do { p = try d.package.saveAs(to: out, d.doc, preview: preview) } catch { throw AgentError.badArgument(error.localizedDescription) }
-        return try DocOperations.result(DocOperations.Doc(package: p, doc: d.doc), ["savedAs": .string(out.path), "from": .string(d.url.path)])
+        var made = (document: d.doc, package: d.package)
+        do {
+            if try a.bool("merged") {
+                made = try DuplicateDocument.make(d.doc, in: d.package, to: out, merged: true)
+                try made.package.write(made.document, preview: preview)
+            } else { made.package = try d.package.saveAs(to: out, d.doc, preview: preview) }
+        } catch { throw AgentError.badArgument(error.localizedDescription) }
+        return try DocOperations.result(DocOperations.Doc(package: made.package, doc: made.document), ["savedAs": .string(out.path), "from": .string(d.url.path)])
     }
 }

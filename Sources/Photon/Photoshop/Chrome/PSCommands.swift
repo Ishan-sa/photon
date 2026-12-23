@@ -61,6 +61,8 @@ struct PSCommands: Commands {
             Menu("Automate") {                                                          // actions agent
                 Button("Batch…") { ActionsBatchDialog.present(action: nil) }
                 Button("Contact Sheet II…") { ContactSheetDialog.present() }
+                Divider()
+                Button("Crop and Straighten Photos") { CropStraighten.run(doc) }.disabled(doc == nil)
             }
         }
         CommandGroup(replacing: .printItem) {
@@ -177,9 +179,10 @@ struct PSMenus: Commands {
             }
             Divider()
             Button("Crop") { doc?.cropToSelection() }.disabled(doc?.selection == nil)
-            Button("Trim…") { doc?.trim() }
+            Button("Trim…") { TrimDialog.present(doc) }.disabled(doc == nil)
             Button("Reveal All") { doc?.revealAll() }
             Divider()
+            Button("Duplicate…") { DuplicateDocumentDialog.present(doc) }.disabled(doc == nil)
             ApplyImageMenuItem(doc: doc)                               // Adjust/ApplyImageDialog.swift
             CalculationsMenuItem(doc: doc)                             // Adjust/CalculationsDialog.swift
         }

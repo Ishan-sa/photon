@@ -24,7 +24,15 @@ public enum CanvasAnchor: String, Codable, CaseIterable, Sendable {
 }
 
 /// What Trim cuts away.
-public enum TrimBasis: String, CaseIterable, Sendable { case transparent, topLeftColor }
+public enum TrimBasis: String, CaseIterable, Sendable { case transparent, topLeftColor, bottomRightColor }
+
+/// The sides Trim may cut (Trim Away).
+public struct TrimSides: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let top = TrimSides(rawValue: 1), bottom = TrimSides(rawValue: 2), left = TrimSides(rawValue: 4), right = TrimSides(rawValue: 8)
+    public static let all: TrimSides = [.top, .bottom, .left, .right]
+}
 
 public enum DocumentOps {
     // MARK: Remaps (exposed so the app can convert its canvas-space selection the same way)
@@ -207,9 +215,18 @@ public enum DocumentOps {
 
     /// Trim: the canvas rect (px) holding visible content, or nil if there's nothing to cut
     /// (or nothing at all is visible).
-    public static func trimRect(_ doc: PhotonDocument, renderer: DocumentRenderer, basis: TrimBasis = .transparent) -> CGRect? {
+    public static func trimRect(_ doc: PhotonDocument, renderer: DocumentRenderer, basis: TrimBasis = .transparent, sides: TrimSides = .all) -> CGRect? {
+        guard var r = contentRect(doc, renderer: renderer, basis: basis) else { return nil }
+        let c = doc.canvasRect
+        let x0 = sides.contains(.left) ? r.minX : c.minX, x1 = sides.contains(.right) ? r.maxX : c.maxX
+        let y0 = sides.contains(.top) ? r.minY : c.minY, y1 = sides.contains(.bottom) ? r.maxY : c.maxY
+        r = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+        return r == c || r.isEmpty ? nil : r
+    }
+
+    private static func contentRect(_ doc: PhotonDocument, renderer: DocumentRenderer, basis: TrimBasis) -> CGRect? {
         let maxEdge = CGFloat(max(doc.canvas.width, doc.canvas.height))
-        // a reduced render is plenty to find edges; the result is rounded outwards
+        // a reduced render finds the edges to a pixel or two, then each is looked at in full
         let scale = min(1, 2048 / maxEdge)
         let img = renderer.render(doc, scale: scale)
         guard let cg = DocumentRenderer.context.createCGImage(img, from: CGRect(x: 0, y: 0, width: (CGFloat(doc.canvas.width) * scale).rounded(),
@@ -218,11 +235,38 @@ public enum DocumentOps {
               let r = contentBounds(cg, basis: basis) else { return nil }
         let full = CGRect(x: r.minX / scale, y: r.minY / scale, width: r.width / scale, height: r.height / scale)
             .integral.intersection(doc.canvasRect)
-        return full == doc.canvasRect || full.isEmpty ? nil : full
+        guard scale < 1, !full.isEmpty else { return full.isEmpty ? nil : full }
+        let whole = renderer.render(doc, scale: 1), H = CGFloat(doc.canvas.height), band = (2 / scale).rounded(.up) + 1
+        func pixels(_ r: CGRect) -> CGImage? {
+            DocumentRenderer.context.createCGImage(whole, from: CGRect(x: r.minX, y: H - r.maxY, width: r.width, height: r.height), format: .RGBA8,
+                                                   colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        }
+        let corner = basis == .bottomRightColor ? CGRect(x: doc.canvasRect.maxX - 1, y: H - 1, width: 1, height: 1) : CGRect(x: 0, y: 0, width: 1, height: 1)
+        let ref = pixels(corner).flatMap(firstPixel)
+        /// What a strip along one side of `full` really has in it, canvas px.
+        func content(_ strip: CGRect) -> CGRect? {
+            let s = strip.intersection(doc.canvasRect).integral
+            guard !s.isEmpty, let cg = pixels(s) else { return nil }
+            return contentBounds(cg, basis: basis, reference: ref)?.offsetBy(dx: s.minX, dy: s.minY)
+        }
+        let top = content(CGRect(x: full.minX, y: full.minY - 1, width: full.width, height: band))?.minY ?? full.minY
+        let bottom = content(CGRect(x: full.minX, y: full.maxY - band + 1, width: full.width, height: band))?.maxY ?? full.maxY
+        let left = content(CGRect(x: full.minX - 1, y: full.minY, width: band, height: full.height))?.minX ?? full.minX
+        let right = content(CGRect(x: full.maxX - band + 1, y: full.minY, width: band, height: full.height))?.maxX ?? full.maxX
+        return right > left && bottom > top ? CGRect(x: left, y: top, width: right - left, height: bottom - top) : full
     }
 
-    /// The pixel rect (top-left origin) of what isn't transparent / the top-left colour.
-    public static func contentBounds(_ image: CGImage, basis: TrimBasis = .transparent) -> CGRect? {
+    private static func firstPixel(_ cg: CGImage) -> [UInt8]? {
+        var px = [UInt8](repeating: 0, count: 4)
+        let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        ctx?.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return ctx == nil ? nil : px
+    }
+
+    /// The pixel rect (top-left origin) of what isn't transparent / the corner's colour
+    /// (`reference`: that colour, when the picture is only a part and hasn't the corner).
+    public static func contentBounds(_ image: CGImage, basis: TrimBasis = .transparent, reference: [UInt8]? = nil) -> CGRect? {
         let w = image.width, h = image.height
         guard w > 0, h > 0 else { return nil }
         var px = [UInt8](repeating: 0, count: w * h * 4)
@@ -235,11 +279,12 @@ public enum DocumentOps {
         }
         guard ok else { return nil }
         // CGContext memory: row 0 is the top of the image.
-        let ref = (px[0], px[1], px[2], px[3])
+        let at = basis == .bottomRightColor ? (w * h - 1) * 4 : 0
+        let ref = reference.map { ($0[0], $0[1], $0[2], $0[3]) } ?? (px[at], px[at + 1], px[at + 2], px[at + 3])
         func keep(_ i: Int) -> Bool {
             switch basis {
             case .transparent: return px[i + 3] > 2
-            case .topLeftColor:
+            case .topLeftColor, .bottomRightColor:
                 return abs(Int(px[i]) - Int(ref.0)) > 2 || abs(Int(px[i + 1]) - Int(ref.1)) > 2
                     || abs(Int(px[i + 2]) - Int(ref.2)) > 2 || abs(Int(px[i + 3]) - Int(ref.3)) > 2
             }

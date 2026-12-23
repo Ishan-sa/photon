@@ -42,7 +42,8 @@ enum DocAreaTools {
                 "swap": prop("boolean", "Swap the width and height of the ratio, size or preset."),
                 "delete_pixels": prop("boolean", "Delete Cropped Pixels: pixel layers lose what's outside for good."),
                 "fill": prop("string", "Where the crop reaches past the picture: background (default: left empty) or content-aware (filled, on a new layer).", ["enum": ["background", "content-aware"]]),
-                "trim": prop("string", "transparent (edges with nothing on them) or color (edges the colour of the top-left pixel).", ["enum": ["transparent", "color"]]),
+                "trim": prop("string", "transparent (edges with nothing on them), color (edges the colour of the top-left pixel) or bottom-right (of the bottom-right pixel).", ["enum": ["transparent", "color", "bottom-right"]]),
+                "trim_sides": prop(["array", "string"], "Trim Away: top, bottom, left, right (default all four).", ["items": ["type": "string"]]),
                 "reveal_all": prop("boolean", "Reveal All."),
                 "presets": prop("boolean", "Only list the crop presets."),
                 "save_preset": prop("string", "Save the ratio or size given as a crop preset with this name; nothing is cropped."),
@@ -302,9 +303,14 @@ enum DocAreaTools {
             if fill == .contentAware { o["fillLayer"] = r.fillLayer.map { .string($0.uuidString) } ?? .null }
         case "trim":
             let t = try a.string("trim").lowercased()
-            guard let basis: TrimBasis = ["transparent": .transparent, "color": .topLeftColor, "colour": .topLeftColor][t] else { throw AgentError.badArgument("“trim” is transparent or color.") }
-            guard let r = DocumentOps.trimRect(d.doc, renderer: DocumentRenderer(package: d.package), basis: basis) else {
-                return try DocOperations.result(d, ["changed": false, "note": .string(basis == .transparent ? "No empty edges to trim: the picture reaches every side, or there's nothing on the canvas." : "No edges the colour of the top-left pixel to trim.")])
+            guard let basis: TrimBasis = ["transparent": .transparent, "color": .topLeftColor, "colour": .topLeftColor, "top-left": .topLeftColor, "bottom-right": .bottomRightColor][t] else { throw AgentError.badArgument("“trim” is transparent, color or bottom-right.") }
+            var sides: TrimSides = a.has("trim_sides") ? [] : .all
+            for s in try a.strings("trim_sides").flatMap({ $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() } }) {
+                guard let v: TrimSides = ["top": .top, "bottom": .bottom, "left": .left, "right": .right][s] else { throw AgentError.badArgument("“trim_sides” is top, bottom, left and right.") }
+                sides.insert(v)
+            }
+            guard let r = DocumentOps.trimRect(d.doc, renderer: DocumentRenderer(package: d.package), basis: basis, sides: sides) else {
+                return try DocOperations.result(d, ["changed": false, "note": .string(basis == .transparent ? "No empty edges to trim: the picture reaches every side, or there's nothing on the canvas." : "No edges the colour of the \(basis == .topLeftColor ? "top-left" : "bottom-right") pixel to trim.")])
             }
             o["cropped"] = DocOperations.rect(r)
             d.doc = DocumentOps.crop(d.doc, to: r)

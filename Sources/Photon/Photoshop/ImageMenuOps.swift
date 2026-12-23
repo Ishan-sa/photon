@@ -34,8 +34,8 @@ extension DocumentModel {
                     DocumentOps.rotateRemap(document, quarterTurns: 0, flipHorizontal: horizontal, flipVertical: !horizontal))
     }
 
-    func trim(basis: TrimBasis = .transparent) {
-        guard let r = DocumentOps.trimRect(document, renderer: renderer, basis: basis) else { NSSound.beep(); return }
+    func trim(basis: TrimBasis = .transparent, sides: TrimSides = .all) {
+        guard let r = DocumentOps.trimRect(document, renderer: renderer, basis: basis, sides: sides) else { NSSound.beep(); return }
         remapCanvas(label: "Trim", DocumentOps.cropRemap(document, to: r))
     }
 
