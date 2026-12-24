@@ -269,6 +269,10 @@ import SwiftUI
         await stroke(d, line)
         check("the Gradient tool fills the Background", same() && near(canvas(d, 100, 100), [255, 0, 0]) && near(canvas(d, 800, 500), [0, 0, 255]), "\(canvas(d, 100, 100)) \(canvas(d, 800, 500))")
         await undone(1, "the gradient")
+        session.tool = .mixerBrush
+        await stroke(d, line)
+        check("the Mixer Brush paints the Background", same() && canvas(d, 450, 300) != [255, 255, 255, 255], "\(canvas(d, 450, 300)) \(d.document.layers.map(\.name)) \(session.alert ?? "")")
+        await undone(1, "the Mixer Brush")
         session.tool = .paintBucket
         await d.paintBucket(at: CGPoint(x: 450, y: 300), session: session); await settle(d)
         check("the Paint Bucket fills the Background", same() && near(canvas(d, 800, 500), [255, 0, 0]), "\(canvas(d, 800, 500)) \(session.alert ?? "")")

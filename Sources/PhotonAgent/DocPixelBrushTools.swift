@@ -48,7 +48,11 @@ enum DocPixelBrushTools {
     static func run(_ a: Arguments) throws -> ToolOutput {
         var d = try DocOperations.open(a)
         let ref = try a.string("layer"), alpha = try DocChannelTools.target(ref, in: &d)
-        let l = try alpha.map { _ in DocChannelTools.standIn(in: d.doc) } ?? DocOperations.resolve(d.doc, ref)
+        var l = try alpha.map { _ in DocChannelTools.standIn(in: d.doc) } ?? DocOperations.resolve(d.doc, ref)
+        if l.isPlainBackground {                                     // a new document's Background is pixels, as in Photoshop
+            DocumentLayerOps.paintableBackground(l.id, in: &d.doc)
+            l = d.doc.layer(l.id) ?? l
+        }
         guard case .paint = l.content, PixelBrush.coversCanvas(l, d.doc) else {
             throw AgentError.badArgument("“\(l.name)” is a \(l.kindLabel.lowercased()): these tools paint a pixel layer that covers the canvas. "
                                          + "Make one with doc add-layer <doc> --paint and use sample_all to work on the picture below it.")

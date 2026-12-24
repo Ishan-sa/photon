@@ -177,6 +177,12 @@ import Testing
         #expect(try await hex(d, 20, 50) == "#FFFFFF")
         #expect(try await hex(d, 40, 50) == "#FF8040")
         #expect(try layers() == ["Background true true"])
+        // the Mixer Brush on a Background nothing has painted yet
+        let v = Sandbox.dir().appendingPathComponent("bg2.photon"), e = JSON.string(v.path)
+        _ = try await Sandbox.call("photon_doc_new", ["doc": e, "width": 100, "height": 100])
+        _ = try await Sandbox.call("photon_doc_pixel_brush", ["doc": e, "layer": "Background", "tool": "mixer", "points": ["20,50,80,50"], "color": "#ff0000", "size": 30, "hardness": 100])
+        #expect(try read(v).layers.count == 1 && read(v).layers[0].isBackground)
+        #expect(try await hex(e, 50, 50) != "#FFFFFF")
     }
 
     @Test func fillAndStrokeModes() async throws {

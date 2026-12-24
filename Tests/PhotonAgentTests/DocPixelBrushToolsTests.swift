@@ -150,8 +150,12 @@ import Testing
         await #expect(throws: (any Error).self) { _ = try await cli(["doc", "pixel-brush", url.path, "P", "wobble", "1,1"]) }
         await #expect(throws: (any Error).self) { _ = try await cli(["doc", "pixel-brush", url.path, "P", "blur", "1"]) }
         await #expect(throws: (any Error).self) { _ = try await cli(["doc", "pixel-brush", url.path, "P", "blur", "1,1", "--mode", "multiply"]) }
-        // the Background isn't a pixel layer here
-        let bg = try #require(try read(url).allLayers.first { $0.name != "P" }?.name)
-        await #expect(throws: (any Error).self) { _ = try await cli(["doc", "pixel-brush", url.path, bg, "blur", "10,10,20,20"]) }
+        // a Color Fill layer isn't pixels; a new document's Background is, as in Photoshop
+        _ = try await cli(["doc", "add-layer", url.path, "--fill", "#336699", "--name", "Blue"])
+        await #expect(throws: (any Error).self) { _ = try await cli(["doc", "pixel-brush", url.path, "Blue", "blur", "10,10,20,20"]) }
+        let bg = try #require(try read(url).layers.first { $0.isBackground })
+        _ = try await cli(["doc", "pixel-brush", url.path, bg.name, "blur", "10,10,20,20"])
+        let after = try #require(try read(url).layers.first { $0.id == bg.id })
+        #expect(after.isBackground && after.isPixelBackground && !after.isPlainBackground)
     }
 }

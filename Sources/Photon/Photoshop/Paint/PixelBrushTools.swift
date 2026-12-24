@@ -313,7 +313,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
             return .newLayer(above: id)
         case .newLayer(let above): return .newLayer(above: above)
         case .pixels(let id):
-            guard let l = doc.document.layer(id), Self.coversCanvas(l, doc.document) else { return .newLayer(above: id) }
+            guard let l = doc.document.layer(id), l.isPlainBackground || Self.coversCanvas(l, doc.document) else { return .newLayer(above: id) }
             return .layer(id)
         }
     }
@@ -451,7 +451,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         doc.change(label: label) { d in
             var id: UUID
             switch target {
-            case .layer(let l): id = l
+            case .layer(let l): id = l; DocumentLayerOps.paintableBackground(l, in: &d)
             case .newLayer(let above): id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d)
             }
             guard let l = d.layer(id) else { return }
