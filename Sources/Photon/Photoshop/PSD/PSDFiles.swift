@@ -134,7 +134,7 @@ extension DocumentSession {
         }
         if !r.pixels.isEmpty {
             let names = r.pixels.prefix(6).map { "“\($0)”" }.joined(separator: ", ") + (r.pixels.count > 6 ? " and \(r.pixels.count - 6) more" : "")
-            parts.append("\(names) \(r.pixels.count == 1 ? "is" : "are") pixels in the PSD (type, smart objects, smart filters and gradient or pattern fills stay editable only in the Photon document).")
+            parts.append("\(names) \(r.pixels.count == 1 ? "is" : "are") pixels in the PSD (type on a path, smart objects, smart filters and gradient or pattern fills stay editable only in the Photon document).")
         }
         parts.append(contentsOf: r.notes)
         return parts.joined(separator: " ")

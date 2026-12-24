@@ -134,7 +134,7 @@ struct PresetPanelButton: View {
 /// A preset on its way from a panel. Drags stay inside Photon, so what is dragged is kept here and
 /// the pasteboard only says that there is one.
 @MainActor enum PresetDrag {
-    enum Item: Equatable { case swatch(UUID), color(RGB), swatchGroup(UUID), gradient(GradientPreset) }
+    enum Item: Equatable { case swatch(UUID), color(RGB), swatchGroup(UUID), gradient(GradientPreset), brush(UUID) }
     static var item: Item?
     nonisolated static let type = "com.photon.compose.preset"
 
@@ -152,7 +152,7 @@ struct PresetPanelButton: View {
         case .swatch(let id): return SwatchesPanelModel.shared.sheet.swatch(id).map { .solid($0.color) }
         case .color(let c): return .solid(c)
         case .gradient(let p): return .gradient(p.gradient)
-        case .swatchGroup, nil: return nil
+        case .swatchGroup, .brush, nil: return nil
         }
     }
 }
@@ -160,7 +160,7 @@ struct PresetPanelButton: View {
 extension DocCanvasNSView {
     /// Photos dropped on the canvas are SwiftUI's; this takes only the panels' own presets.
     override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation {
-        switch PresetDrag.item { case nil, .swatchGroup: []; default: .copy }
+        switch PresetDrag.item { case nil, .swatchGroup, .brush: []; default: .copy }
     }
     override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { draggingEntered(s) }
     override func performDragOperation(_ s: NSDraggingInfo) -> Bool {

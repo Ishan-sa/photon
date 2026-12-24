@@ -422,7 +422,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 |---|---|
 | Tab | Hide panels and tool bar |
 | ⇧Tab | Hide panels, keep the tool bar |
-| F5 | Brush Settings |
+| F5 | Brush Settings (tip shape, dynamics, texture, dual brush…) |
 | F6 | Color panel |
 | F7 | Layers |
 | F8 | Info |
@@ -481,3 +481,11 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⇧⌘B / ⇧⌘I | Faux bold / faux italic |
 | ⌥← / ⌥→ | Tracking −20 / +20 (selected characters) |
 | ⌥↑ / ⌥↓ | Leading −2 / +2 pt |
+
+### Type on a path
+| Keys | Action |
+|---|---|
+| Click on a path (Type tools) | Type along it; inside a closed path: type in the shape |
+| ⇧-click | Ordinary type, whatever path is there |
+| Drag × or ○ (A) | Where the text starts and ends |
+| Drag the text (A) | Along the path; across it: to the other side |

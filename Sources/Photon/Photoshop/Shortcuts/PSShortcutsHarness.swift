@@ -41,7 +41,7 @@ extension PSHarness {
             switch parts[0] {
             case "shortcuts": PSShortcutsWindow.show()
             case "preferences": PSPreferencesWindow.show()
-            case "brush": PSBrushSettingsPanel.toggle()
+            case "brush": WorkspaceController.shared.toggle(PanelID.brushSettings)
             default: break
             }
             try? await Task.sleep(for: .milliseconds(600))
@@ -736,7 +736,7 @@ extension PSHarness {
         await press("f8")
         check("F8", "Info n/a: the Photos mode's Right Panel untouched", ws.layout.right.visible == right)
         await press("f5")
-        check("F5", "Brush Settings panel", PSBrushSettingsPanel.isOpen)
+        check("F5", "Brush Settings panel", WorkspaceController.shared.layout.isShowing(PanelID.brushSettings))
         await press("f5")
         let colour = ws.layout.isShowing(PanelID.colorPicker)
         await press("f6")

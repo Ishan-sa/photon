@@ -41,6 +41,10 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     /// Every layer as the comp applied last left it (what it doesn't cover too): when the layers are
     /// no longer so, applying another keeps them as Last Document State.
     var compLook: LayerComp?
+    /// Paragraph Styles and Character Styles (TypeStyles.swift). nil = none.
+    public var typeStyles: TypeStyles?
+    /// The text engine data of the PSD it came from (an asset), for the type that is still as it came (PSDType.swift).
+    public var psdText: String?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -67,6 +71,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         appliedComp = try? c.decodeIfPresent(UUID.self, forKey: .appliedComp)
         lastState = try? c.decodeIfPresent(LayerComp.self, forKey: .lastState)
         compLook = try? c.decodeIfPresent(LayerComp.self, forKey: .compLook)
+        typeStyles = (try? c.decodeIfPresent(TypeStyles.self, forKey: .typeStyles)) ?? nil
+        psdText = (try? c.decodeIfPresent(String.self, forKey: .psdText)) ?? nil
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }
@@ -468,6 +474,8 @@ public struct ImageContent: Codable, Equatable, Sendable {
     public var transform: LayerTransform
     /// Eraser strokes, normalised to the layer's own content (non-destructive erasing).
     public var erase: [BrushStroke] = []
+    /// What the Background and Magic Eraser took out (DocumentErasers.swift), in the same space; nil = nothing.
+    public var eraseAreas: [EraseArea]?
     /// A linked smart object (File ▸ Place Linked…): the file on disk it shows instead of an
     /// embedded asset (absolute path). nil = embedded. See LinkedAssets.swift.
     public var linkedPath: String?
@@ -846,11 +854,19 @@ public struct TextRun: Codable, Equatable, Hashable, Sendable {
     public var fauxItalic = false
     public var smallCaps = false
     public var strikethrough = false
+    /// OpenType features other than a new run's, a glyph picked in the Glyphs panel, and a variable
+    /// font's axes by tag ("wght"): OpenType.swift. nil = none, and not written.
+    public var openType: OpenTypeSettings?
+    public var alternate: AlternateGlyph?
+    public var axes: [String: Double]?
+    /// The character style it has (TypeStyles.swift). nil = None.
+    public var characterStyle: UUID?
     public init(_ text: String) { self.text = text }
 
     enum CodingKeys: String, CodingKey {
         case text, font, size, color, tracking, leading, baselineShift, allCaps, underline
         case kerning, horizontalScale, verticalScale, fauxBold, fauxItalic, smallCaps, strikethrough
+        case openType, alternate, axes, characterStyle
     }
 
     public init(from decoder: Decoder) throws {
@@ -863,6 +879,10 @@ public struct TextRun: Codable, Equatable, Hashable, Sendable {
         kerning = v(.kerning, kerning); horizontalScale = v(.horizontalScale, horizontalScale).within(1e4); verticalScale = v(.verticalScale, verticalScale).within(1e4)
         fauxBold = v(.fauxBold, fauxBold); fauxItalic = v(.fauxItalic, fauxItalic); smallCaps = v(.smallCaps, smallCaps)
         strikethrough = v(.strikethrough, strikethrough)
+        openType = (try? c.decodeIfPresent(OpenTypeSettings.self, forKey: .openType)) ?? nil
+        alternate = (try? c.decodeIfPresent(AlternateGlyph.self, forKey: .alternate)) ?? nil
+        axes = ((try? c.decodeIfPresent([String: Double].self, forKey: .axes)) ?? nil)?.filter { $0.value.isFinite }
+        characterStyle = (try? c.decodeIfPresent(UUID.self, forKey: .characterStyle)) ?? nil
     }
 
     /// The run's character attributes without its text (runs with equal styles merge).
@@ -886,6 +906,10 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     public var paragraphs: [ParagraphStyle] = [ParagraphStyle()]
     /// Type ▸ Warp Text (phase 4): a live warp; the text stays editable. nil = none.
     public var warp: LayerWarp?
+    /// Type on a path, or inside a shape (TypePath.swift). nil = ordinary type.
+    public var path: TextPath?
+    /// How it came from a PSD: shown as Photoshop drew it until it's changed (PSDType.swift).
+    public var psd: PSDTypeSource?
     public init(runs: [TextRun], transform: LayerTransform) { self.runs = runs; self.transform = transform }
     public var plainText: String { runs.map(\.text).joined() }
     public var isParagraph: Bool { boxWidth != nil && boxHeight != nil }
@@ -893,7 +917,7 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case runs, boxWidth, boxHeight, alignment, transform
         case orientation, antiAlias, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter, hyphenate
-        case paragraphs, warp
+        case paragraphs, warp, path, psd
     }
 
     public init(from decoder: Decoder) throws {
@@ -915,6 +939,8 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
             paragraphs = [p]
         }
         warp = (try? c.decodeIfPresent(LayerWarp.self, forKey: .warp)) ?? nil
+        path = (try? c.decodeIfPresent(TextPath.self, forKey: .path)) ?? nil
+        psd = (try? c.decodeIfPresent(PSDTypeSource.self, forKey: .psd)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -930,6 +956,8 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
         try c.encode(p.indentLeft, forKey: .indentLeft); try c.encode(p.indentRight, forKey: .indentRight); try c.encode(p.indentFirst, forKey: .indentFirst)
         try c.encode(p.spaceBefore, forKey: .spaceBefore); try c.encode(p.spaceAfter, forKey: .spaceAfter); try c.encode(p.hyphenate, forKey: .hyphenate)
         try c.encodeIfPresent(warp, forKey: .warp)
+        try c.encodeIfPresent(path, forKey: .path)
+        try c.encodeIfPresent(psd, forKey: .psd)
     }
 }
 
@@ -968,6 +996,8 @@ public struct ShapeContent: Codable, Equatable, Hashable, Sendable {
     public var transform: LayerTransform
     /// Line shapes: arrowheads (part of the live line; see ShapeGeometry.swift).
     public var arrows: LineArrows?
+    /// From a PSD: Photoshop's own pixels, shown until the shape is changed (PSDShape.swift).
+    public var psd: PSDShapeSource?
     public init(path: VectorPath, live: LiveShape? = nil, fill: FillContent? = FillContent(.solid(.black)),
                 stroke: ShapeStroke? = nil, transform: LayerTransform) {
         self.path = path; self.live = live; self.fill = fill; self.stroke = stroke; self.transform = transform

@@ -107,6 +107,7 @@ struct PSCommands: Commands {
             PSMenuItem(id: "edit.contentAwareScale")
             PSMenuItem(id: "edit.skyReplacement")          // Sky/
             PSMenuItem(id: "edit.puppetWarp")              // track 3
+            PSMenuItem(id: "edit.defineBrush")             // Brushes/
             PSMenuItem(id: "edit.definePattern")           // patterns agent
             PSMenuItem(id: "edit.defineShape")             // track 3
             Divider()

@@ -14,7 +14,7 @@ enum DocPSDTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_export_psd", command: "doc export-psd",
              summary: """
-             Saves a copy of a document as a layered Photoshop file (RGB, or Grayscale for a Grayscale document, at its 8 or 16 bits): a .psd (at most 30000 px a side and 2 GB), or a .psb, the Large Document Format (at most 300000 px a side, any size): every layer with its name, visibility, opacity, fill, blend mode, clipping, layer mask, vector mask and groups; image, paint, text, shape and gradient layers as pixels; adjustment layers Photoshop has (Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Invert, Posterize, Threshold, Gradient Map, Solid Color) as real adjustment layers; Light & Color, Retouch and Color Lookup layers baked into a "(rasterized)" pixel layer; layer styles as Photoshop layer effects where it has them, else baked into their layer's pixels; layer locks, colour labels, links, guides, slices, artboards, saved paths and the Work Path. The result lists what became pixels (pixels), what was baked, and what a PSD can't hold (notes: saved selections). The merged image is included, so Preview and Quick Look show it. The document is not changed.
+             Saves a copy of a document as a layered Photoshop file (RGB, or Grayscale for a Grayscale document, at its 8 or 16 bits): a .psd (at most 30000 px a side and 2 GB), or a .psb, the Large Document Format (at most 300000 px a side, any size): every layer with its name, visibility, opacity, fill, blend mode, clipping, layer mask, vector mask and groups; image, paint, shape and gradient layers as pixels; type layers as Photoshop type, with their pixels (type on a path or in a shape as pixels, still editable when Photon opens the file); adjustment layers Photoshop has (Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Invert, Posterize, Threshold, Gradient Map, Solid Color) as real adjustment layers; Light & Color, Retouch and Color Lookup layers baked into a "(rasterized)" pixel layer; layer styles as Photoshop layer effects where it has them, else baked into their layer's pixels; layer locks, colour labels, links, guides, slices, artboards, saved paths and the Work Path. The result lists what went as type (type), what became pixels (pixels), what was baked, and what a PSD can't hold (notes: saved selections). The merged image is included, so Preview and Quick Look show it. The document is not changed.
              """,
              properties: [
                 "doc": DocTools.doc,
@@ -23,7 +23,7 @@ enum DocPSDTools {
              ], required: ["doc"], positionals: ["doc"], aliases: [:], run: exportPSD),
         Tool(name: "photon_doc_import_psd", command: "doc import-psd",
              summary: """
-             Makes a Photon document from a Photoshop file (.psd or .psb; it is only read): pixel layers (text, smart objects and shapes come in as pixels, keeping their names), groups, blend modes, opacity, fill, visibility, clipping, layer masks (frozen), vector masks, Solid Color fill layers and the adjustment layers Photon has (the same kinds export-psd writes). 16-bit files stay 16-bit and Grayscale ones Grayscale; layer effects become layer styles; locks, colour labels, links, guides, slices, artboards and paths come along; files Photon can't take apart (CMYK, Lab…) open flattened. What can't come across is listed in the warnings.
+             Makes a Photon document from a Photoshop file (.psd or .psb; it is only read): type layers (editable; they keep Photoshop's pixels until the type is changed), pixel layers (smart objects and shapes come in as pixels, keeping their names), groups, blend modes, opacity, fill, visibility, clipping, layer masks (frozen), vector masks, Solid Color fill layers and the adjustment layers Photon has (the same kinds export-psd writes). 16-bit files stay 16-bit and Grayscale ones Grayscale; layer effects become layer styles; locks, colour labels, links, guides, slices, artboards and paths come along; files Photon can't take apart (CMYK, Lab…) open flattened. What can't come across is listed in the warnings.
              """,
              properties: [
                 "psd": prop("string", "The Photoshop file to read."),
@@ -64,6 +64,7 @@ enum DocPSDTools {
         ]
         if !report.rasterized.isEmpty { o["rasterized"] = .array(report.rasterized.map { .string($0) }) }
         if !report.bakedStyles.isEmpty { o["bakedStyles"] = .array(report.bakedStyles.map { .string($0) }) }
+        if !report.type.isEmpty { o["type"] = .array(report.type.map { .string($0) }) }
         if !report.pixels.isEmpty { o["pixels"] = .array(report.pixels.map { .string($0) }) }
         if !report.notes.isEmpty { o["notes"] = .array(report.notes.map { .string($0) }) }
         return ToolOutput(.object(o))

@@ -484,7 +484,10 @@ extension DocumentRenderPass {
         var out = p
         for i in out.items.indices {
             switch out.items[i] {
-            case .stroke(var s): s.color = numbers(s.color); out.items[i] = .stroke(s)
+            case .stroke(var s):
+                s.stroke.brush = s.stroke.brush?.on(plane, space, own: s.color)
+                s.color = numbers(s.color)
+                out.items[i] = .stroke(s)
             case .fill(var f): f.color = numbers(f.color); out.items[i] = .fill(f)
             case .gradient(var g): g.gradient = numbers(g.gradient); out.items[i] = .gradient(g)
             }

@@ -603,6 +603,18 @@ final class DocumentRenderPass {
                 below = applyStyles(fx.behind, onto: below, opacity: l.opacity)
             }
             let after = composite(g.children, onto: below)
+            if !fx.interior.isEmpty, let c = content(l) {
+                // Overlays and inner effects colour the group's pixels whole, and its soft edges then
+                // fade both together (as on a layer: see `place`).
+                let shape = DocKernels.scale(c.placed, by: m), grey = DocKernels.alphaToGrey(shape)
+                let under = applyStyles(fx.behind, onto: acc)
+                let own = composite(g.children, onto: under)
+                var full = FXKernels.apply("fxUnfade", canvas, [under, m == nil ? own : DocKernels.mix(under, own, mask: m, opacity: 1, extent: canvas), shape])
+                if l.fill < 1 { full = DocKernels.mix(under, full, mask: nil, opacity: l.fill, extent: canvas) }
+                full = applyStyles(fx.interior(within: shape), onto: full)
+                let a = applyStyles(fx.top, onto: DocKernels.mix(under, full, mask: grey, opacity: 1, extent: canvas))
+                return l.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: l.opacity, extent: canvas)
+            }
             let k = l.opacity * l.fill
             let mixed = m == nil && k >= 1 ? after : DocKernels.mix(below, after, mask: m, opacity: k, extent: canvas)
             return applyStyles(fx.overContent, onto: mixed, opacity: l.opacity)
@@ -645,21 +657,26 @@ final class DocumentRenderPass {
             set = DocKernels.clipBackdrop(mergeInterior(out), fill: base.fill)
         } else {
             set = DocKernels.clipBackdrop(out.masked, fill: base.fill)
-            // the base's overlays and inner effects belong to its pixels, under the clipped layers
-            set = applyStyles(out.styles.interior, onto: set)
         }
         knockoutScopes.append(set)          // a clipped layer's Shallow knockout stops at the base
         set = composite(clipped, onto: set, ignoreClipping: true)
         knockoutScopes.removeLast()
+        if let line = ownStroke(base, below: acc) { set = DocKernels.blend(line, onto: set, mode: .normal, opacity: 1, extent: canvas) }
+        if !adv.blendInteriorAsGroup {
+            // the base's overlays and inner effects cover the clipped layers too (measured on Photoshop's own files)
+            set = applyStyles(out.styles.interior(within: out.fxShape), onto: set)
+        }
         set = DocKernels.alphaMul(set, out.masked)
         let bi = blendIfMask(base, out.masked, below: backdrop)
         let result: CIImage
         if out.styles.isEmpty, out.knockoutShape == nil {
-            result = DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, acc, base.blend), lab: isLab, extent: canvas)
+            result = asText(base) ? DocKernels.blendText(set, onto: acc, opacity: base.opacity, mask: bi, extent: canvas)
+                : DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, acc, base.blend), lab: isLab, extent: canvas)
         } else {
             guard base.opacity > 0 else { return acc }
             var a = applyStyles(out.styles.behind, onto: backdrop)
-            a = DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, a, base.blend), lab: isLab, extent: canvas)
+            a = asText(base) ? DocKernels.blendText(set, onto: a, opacity: 1, mask: bi, extent: canvas)
+                : DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, a, base.blend), lab: isLab, extent: canvas)
             a = applyStyles(out.styles.top, onto: a)
             result = base.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: base.opacity, extent: canvas)
         }
@@ -673,6 +690,15 @@ final class DocumentRenderPass {
         let on = b.black != false
         b.red = on; b.green = on; b.blue = on
         return b
+    }
+
+    /// A shape's own stroke by itself: Photoshop draws it over the layers clipped to the shape.
+    func ownStroke(_ l: DocLayer, below acc: CIImage) -> CIImage? {
+        guard case .shape(var s) = l.content, let st = s.stroke, st.width > 0, s.fill != nil else { return nil }
+        s.fill = nil
+        var line = l
+        line.content = .shape(s); line.styles = []
+        return output(line, below: acc)?.masked
     }
 
     /// Blend Clipped Layers as Group off: the base composites on its own, then each clipped layer
@@ -757,8 +783,16 @@ final class DocumentRenderPass {
     /// in the layer's shape (encoded premultiplied), before Fill and the blend mode.
     func mergeInterior(_ out: Output) -> CIImage {
         let solid = DocKernels.clipBackdrop(out.masked, fill: 1)
-        return DocKernels.alphaMul(applyStyles(out.styles.interior, onto: solid), out.fxShape)
+        return DocKernels.alphaMul(applyStyles(out.styles.interior(within: out.fxShape), onto: solid), out.fxShape)
     }
+
+    /// Text mixes its soft edges in its own gamma, in Normal mode (`DocKernels.textGamma`).
+    static func blendsAsText(_ l: DocLayer) -> Bool {
+        if case .text = l.content { return l.blend == .normal }
+        return false
+    }
+    /// Ink and Lab numbers are no light, so text there mixes as every other layer does.
+    func asText(_ l: DocLayer) -> Bool { plane == nil && !isLab && Self.blendsAsText(l) }
 
     /// Content at Fill in its blend mode (through Blend If); with styles, the styles behind, the
     /// content and the styles over it make one stack that Opacity then fades (Photoshop's fx).
@@ -775,16 +809,31 @@ final class DocumentRenderPass {
         let bi = blendIfMask(l, out.masked, below: base)
         let seed = DocKernels.seed(for: l.id)
         guard !out.styles.isEmpty || out.knockoutShape != nil else {
-            return DocKernels.blendLayer(out.masked, onto: acc, mode: l.blend, fill: l.fill, opacity: l.opacity, mask: bi, seed: seed,
-                                         picked: picked(l, out.masked, acc, l.blend), lab: isLab, extent: canvas)
+            if asText(l) { return DocKernels.blendText(out.masked, onto: acc, opacity: l.fill * l.opacity, mask: bi, extent: canvas) }
+            return DocKernels.blendLayer(out.masked, onto: acc, mode: l.blend, fill: l.fill, opacity: l.opacity, mask: bi, seed: seed, picked: picked(l, out.masked, acc, l.blend), lab: isLab, extent: canvas)
         }
         let merge = adv.blendInteriorAsGroup && !out.styles.interior.isEmpty
-        var a = applyStyles(out.styles.behind, onto: base)
+        // Photoshop fades a text layer's effects by its Opacity twice, and in the text's gamma
+        let text = asText(l), k = text ? l.opacity : 1
+        func faded(_ a: CIImage) -> CIImage {
+            if l.opacity >= 1 { return a }
+            if text { return DocKernels.mixText(acc, a, shape: DocKernels.constant(l.opacity, l.opacity, l.opacity, extent: canvas), extent: canvas) }
+            return DocKernels.mix(acc, a, mask: nil, opacity: l.opacity, extent: canvas)
+        }
+        var a = applyStyles(out.styles.behind, onto: base, opacity: k, asText: text)
+        if !merge, !out.styles.interior.isEmpty, l.blend != .dissolve {
+            // content and interior effects at full strength, then the layer's shape fades them as one
+            let full = FXKernels.apply("fxWithin", canvas, [out.masked, out.fxShape])
+            var inner = DocKernels.blendLayer(full, onto: a, mode: l.blend, fill: l.fill, opacity: 1, mask: bi, seed: seed, picked: picked(l, full, a, l.blend), lab: isLab, extent: canvas)
+            inner = applyStyles(out.styles.interior(within: out.fxShape), onto: inner, opacity: k)
+            let shape = DocKernels.alphaToGrey(out.fxShape)
+            a = text ? DocKernels.mixText(a, inner, shape: shape, extent: canvas) : DocKernels.mix(a, inner, mask: shape, opacity: 1, extent: canvas)
+            return faded(applyStyles(out.styles.top, onto: a, opacity: k, asText: text))
+        }
         let own = merge ? mergeInterior(out) : out.masked
-        a = DocKernels.blendLayer(own, onto: a, mode: l.blend, fill: l.fill, opacity: 1, mask: bi,
-                                  seed: seed, picked: picked(l, own, a, l.blend), lab: isLab, extent: canvas)
-        a = applyStyles(merge ? out.styles.top : out.styles.overContent, onto: a)
-        return l.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: l.opacity, extent: canvas)
+        a = text ? DocKernels.blendText(own, onto: a, opacity: l.fill, mask: bi, extent: canvas)
+            : DocKernels.blendLayer(own, onto: a, mode: l.blend, fill: l.fill, opacity: 1, mask: bi, seed: seed, picked: picked(l, own, a, l.blend), lab: isLab, extent: canvas)
+        return faded(applyStyles(merge ? out.styles.top : out.styles.overContent, onto: a, opacity: k, asText: text))
     }
 
     /// Adjustment layers act on the composite below (inside their group or clipping set).
@@ -886,6 +935,18 @@ final class DocumentRenderPass {
             defer { knockoutScopes.removeLast() }
             return Content(placed: composite(l.children, onto: clear), space: nil)
         case .image, .paint, .text, .shape:
+            // type or a shape from a PSD, still as it came: Photoshop's own pixels, in the content's own
+            // space (where its masks are), PSDType.swift and PSDShape.swift
+            if let t = l.content.placement, let p = l.content.psdPixels,
+               let id = p.bitmapAssetID, FileManager.default.fileExists(atPath: r.package.assetURL(id).path) {
+                var x = l
+                x.content = .paint(p)
+                guard var out = self.content(x) else { return nil }
+                let size = DocumentRenderer.contentSize(of: l, in: doc), k = max(s, 1.0 / 64)
+                let blank = CIImage(color: .clear).cropped(to: CGRect(x: 0, y: 0, width: max(1, (size.width * k).rounded(.up)), height: max(1, (size.height * k).rounded(.up))))
+                out.space = placed(Raster(image: blank, rect: CGRect(origin: .zero, size: size), size: size, transform: t, own: nil)).space
+                return out
+            }
             guard let t = l.content.placement,
                   var ras = raster(l, need: s * Self.placementScale(t, content: DocumentRenderer.contentSize(of: l, in: doc))) else { return nil }
             ras.transform = t   // with Warp Text
@@ -956,6 +1017,10 @@ final class DocumentRenderPass {
             if let plane, i.reinterpret == nil, let own = developed.carriedInk, own.profile.id == inks.id { enc = plane == .k ? own.k : own.cmy }
             if !i.erase.isEmpty {
                 enc = DocKernels.erase(enc, MaskRenderer.vector(i.erase.map { MaskItem(.add, .stroke($0)) }, extent: dev.extent))
+            }
+            for a in i.eraseAreas ?? [] {                                       // Background and Magic Eraser
+                let m = MaskRenderer.render(a.area, base: CIImage(color: .black).cropped(to: dev.extent), subject: nil, rasters: r.maskLoader)
+                enc = DocKernels.erase(enc, a.opacity.map { DocKernels.scale(m, by: nil, $0) } ?? m)
             }
             let size = i.contentSize
             return Raster(image: enc, rect: CGRect(origin: .zero, size: size), size: size, transform: i.transform, own: dev)

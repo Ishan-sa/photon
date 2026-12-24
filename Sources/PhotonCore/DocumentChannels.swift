@@ -312,7 +312,7 @@ public enum DocumentChannels {
         let v = values(s, in: doc, package: package)
         // only the part the stroke reads
         let margin = (job.isFocus ? PixelBrush.focusMargin(strength: job.strength) : 0) + 2
-        let near = PixelBrush.box(job.points, radius: job.radius, margin: margin, within: CGRect(x: 0, y: 0, width: v.width, height: v.height))
+        let near = PixelBrush.box(job.points, radius: job.reach, margin: margin, within: CGRect(x: 0, y: 0, width: v.width, height: v.height))
         guard !near.isEmpty else { return false }
         guard let src = brushSource(v.cropped(near)) else { throw ChannelError.failed("Couldn't read the channel.") }
         var here = job

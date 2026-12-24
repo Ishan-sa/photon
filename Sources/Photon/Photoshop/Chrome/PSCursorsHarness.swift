@@ -75,6 +75,10 @@ extension PSHarness {
             ("over text", spec(.type) { $0.overText = true }), ("vertical, over", spec(.verticalType) { $0.overText = true }),
             ("zoom at max", spec(.zoom) { $0.zoomAtMax = true }), ("⌥ zoom at min", spec(.zoom, .option) { $0.zoomAtMin = true }),
             ("hand", .openHand), ("hand dragging", .closedHand)]))
+        rows.append(Row(label: "Type on a path", cells: [
+            ("on a path", spec(.type) { $0.overPath = true }), ("in a shape", spec(.type) { $0.insidePath = true }),
+            ("vertical, on", spec(.verticalType) { $0.overPath = true }), ("start mark", c(PSCursorSpec(.typeGrip(.start)))),
+            ("end mark", c(PSCursorSpec(.typeGrip(.end)))), ("the text", c(PSCursorSpec(.typeGrip(.text))))]))
         rows.append(Row(label: "Pickers and samplers", cells: [
             ("Color Range +", c(PSCursorSpec(.eyedropper, badge: .plus))), ("Color Range ⌥ −", c(PSCursorSpec(.eyedropper, badge: .minus))),
             ("over sampler", c(PSCursorSpec(.blackArrow))), ("⌥ over sampler", c(PSCursorSpec(.scissors))),

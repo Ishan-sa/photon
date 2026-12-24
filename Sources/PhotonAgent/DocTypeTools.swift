@@ -12,17 +12,26 @@ enum DocTypeTools {
         return .object(o)
     }
 
-    static let characterHelp = "size (pt), font, color, tracking, leading (pt or auto), kerning (metrics, optical, none), horizontalScale / verticalScale (%), baselineShift (pt), fauxBold, fauxItalic, allCaps, smallCaps, underline, strikethrough (on/off)"
+    static let characterHelp = "size (pt), font, color, tracking, leading (pt or auto), kerning (metrics, optical, none), horizontalScale / verticalScale (%), baselineShift (pt), fauxBold, fauxItalic, allCaps, smallCaps, underline, strikethrough (on/off), the OpenType features \(TypeFeature.menu.map(\.rawValue).joined(separator: ", ")) (on/off), stylisticSets (1+3 or none), axis.<tag> (a variable font's axis, e.g. axis.wght=300, or default)"
+
+    private static let actions = ["style", "to-paragraph", "to-point", "work-path", "to-shape", "on-path", "in-shape", "off-path", "select", "glyph"]
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_type", command: "doc type",
-             summary: "Type commands on a text layer. style: character settings on part of the text only (`text` = the words to style, or range start,end in characters; doc set text.* styles the whole layer), e.g. set [\"color=#ff0000\", \"fauxBold=on\"]. to-paragraph / to-point: Convert to Paragraph Text / Point Text. work-path: Create Work Path from the letters' outlines. to-shape: Convert to Shape (the text can't be typed in afterwards).",
+             summary: "Type commands on a text layer. style: character settings on part of the text only (`text` = the words to style, or range start,end in characters; doc set text.* styles the whole layer), e.g. set [\"color=#ff0000\", \"fauxBold=on\"]. to-paragraph / to-point: Convert to Paragraph Text / Point Text. work-path: Create Work Path from the letters' outlines. to-shape: Convert to Shape (the text can't be typed in afterwards). on-path: Type on a Path: along path (a shape in canvas px, a saved path or work), between start and end (percent of its length), flip for its other side, move to slide it; without path it changes text that is on one already. in-shape: area type inside a closed path. off-path: ordinary type again. The path is kept with the layer. select: the Type Mask tools: the letters become the saved selection `name` (the layer stays; delete it for what the tools do). glyph: the characters given by text or range show another glyph of their font (glyph = its number from doc glyphs, or none).",
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
-                "action": prop("string", "style, to-paragraph, to-point, work-path or to-shape.", ["enum": ["style", "to-paragraph", "to-point", "work-path", "to-shape"]]),
-                "text": prop("string", "style: the part to style; every place it appears."),
-                "range": prop(["array", "string"], "style: or start,end character positions (0 = before the first).", ["items": ["type": "integer"]]),
+                "action": prop("string", actions.joined(separator: ", ") + ".", ["enum": .array(actions.map { .string($0) })]),
+                "text": prop("string", "style, glyph: the part to change; every place it appears."),
+                "range": prop(["array", "string"], "style, glyph: or start,end character positions (0 = before the first).", ["items": ["type": "integer"]]),
                 "set": prop(["array", "object", "string"], "style: \(characterHelp), as key=value or an object.", ["items": ["type": "string"]]),
+                             "path": prop("string", "on-path, in-shape: \(PathSpec.help) | work (canvas px)."),
+                "start": prop(["number", "string"], "on-path: where the text starts, percent of the path's length."),
+                "end": prop(["number", "string"], "on-path: where it ends; on a closed path up to 200, past the first point."),
+                "flip": prop("boolean", "on-path: the text on the path's other side."),
+                "move": prop("number", "on-path: slide the text along the path by so many px."),
+                "name": prop("string", "select: the saved selection's name (default Alpha 1…; one there already is replaced)."),
+                "glyph": prop(["integer", "string"], "glyph: the glyph's number in the font, or none for the characters' own."),
              ], required: ["doc", "layer", "action"], positionals: ["doc", "layer", "action", "set"], aliases: [:], run: run),
     ]
 
@@ -61,7 +70,41 @@ enum DocTypeTools {
         case "to-shape":
             guard let s = TypeConvert.shape(t, ppi: ppi) else { throw AgentError.badArgument("“\(l.name)” draws nothing to convert.") }
             ShapeGeometry.replaceContent(of: l.id, with: .shape(s), in: &d.doc, package: d.package)
-        default: throw AgentError.badArgument("“action” is style, to-paragraph, to-point, work-path or to-shape.")
+        case "on-path", "in-shape":
+            let u = try DocTypeStyleTools.onPath(t, a, inside: action == "in-shape", in: d.doc)
+            d.doc.update(l.id) { $0.content = .text(u) }
+            o["path"] = DocTypeStyleTools.pathJSON(u, ppi: ppi)
+        case "off-path":
+            guard t.path != nil else { throw AgentError.badArgument("“\(l.name)” isn't on a path or in a shape.") }
+            d.doc.update(l.id) { $0.content = .text(t.withoutPath(ppi: ppi)) }
+        case "select":
+            guard let m = try TypeMask.selection(t, canvas: d.doc.size, ppi: ppi, into: d.package) else { throw AgentError.badArgument("No letter of “\(l.name)” is on the canvas.") }
+            let name = (try a.optString("name") ?? "").trimmingCharacters(in: .whitespaces)
+            if let old = name.isEmpty ? nil : SelectionSpec.named(name, in: d.doc), let i = d.doc.savedSelections.firstIndex(where: { $0.id == old.id }) {
+                d.doc.savedSelections[i].mask = m
+                o["selection"] = .string(old.name)
+            } else {
+                let s = NamedSelection(name: name.isEmpty ? Calculations.channelName(in: d.doc) : name, mask: m)
+                d.doc.savedSelections.append(s)
+                o["selection"] = .string(s.name)
+            }
+        case "glyph":
+            let ranges = try ranges(a, in: t)
+            guard let v = a.raw["glyph"] else { throw AgentError.badArgument("glyph is a number from doc glyphs, or none.") }
+            let off = v.string.map { ["none", "default"].contains($0.lowercased()) } ?? false
+            let id = v.number ?? v.string.flatMap(Double.init)
+            let plain = Array(t.plainText)
+            let u = try styled(t, ranges) { r in
+                guard !off else { r.alternate = nil; return }
+                let info = TypeFontInfo.of(r.font)
+                guard let id, id == id.rounded(), id >= 0, id < Double(info.glyphCount) else { throw AgentError.badArgument("glyph is a number under \(info.glyphCount) (\(r.font)), or none.") }
+                r.alternate = AlternateGlyph(font: r.font, glyph: Int(id), text: ranges.first.map { String(plain[$0]) })
+            }
+            var x = l
+            x.content = .text(reanchored(u, from: t, ppi: ppi))
+            d.doc.update(l.id) { $0 = x }
+            o["styled"] = .number(Double(ranges.count))
+        default: throw AgentError.badArgument("“action” is \(actions.joined(separator: ", ")).")
         }
         o["done"] = .string(action)
         try DocOperations.save(d)
@@ -69,7 +112,7 @@ enum DocTypeTools {
     }
 
     /// Where the parts to style are, in characters.
-    private static func ranges(_ a: Arguments, in t: TextContent) throws -> [Range<Int>] {
+    static func ranges(_ a: Arguments, in t: TextContent) throws -> [Range<Int>] {
         let plain = Array(t.plainText)
         if let v = a.raw["range"], !v.isNull {
             if a.has("text") { throw AgentError.badArgument("Give text or range, not both.") }
@@ -148,10 +191,26 @@ enum DocTypeTools {
         case "fauxBold": r.fauxBold = try on(v, rawKey)
         case "fauxItalic": r.fauxItalic = try on(v, rawKey)
         case "allCaps": r.allCaps = try on(v, rawKey); if r.allCaps { r.smallCaps = false }
-        case "smallCaps": r.smallCaps = try on(v, rawKey); if r.smallCaps { r.allCaps = false }
+        case "smallCaps": r.setSmallCaps(try on(v, rawKey)); if r.smallCaps { r.allCaps = false }
         case "underline": r.underline = try on(v, rawKey)
         case "strikethrough": r.strikethrough = try on(v, rawKey)
-        default: return false
+        case "stylisticSets":
+            let s = v.string ?? v.number.map { String(Int($0)) } ?? v.array?.compactMap { $0.number.map { String(Int($0)) } }.joined(separator: "+") ?? ""
+            if s.isEmpty || s.lowercased() == "none" { r.stylisticSets = []; break }
+            let n = s.split(whereSeparator: { "+, ".contains($0) }).map { Int($0) }
+            guard n.allSatisfy({ $0.map((1...20).contains) ?? false }) else { throw AgentError.badArgument("\(rawKey) is numbers from 1 to 20, as 1+3, or none.") }
+            r.stylisticSets = Set(n.compactMap { $0 })
+        case let k where k.hasPrefix("axis."):
+            let tag = String(k.dropFirst(5)), axes = TypeFontInfo.of(r.font).axes
+            guard let x = axes.first(where: { $0.tag == tag }) else {
+                throw AgentError.badArgument("\(r.font) has no axis “\(tag)”" + (axes.isEmpty ? " (it isn't a variable font)." : ": it has \(axes.map(\.tag).joined(separator: ", "))."))
+            }
+            var now = r.axes ?? [:]
+            now[tag] = v.string?.lowercased() == "default" ? nil : try number(v, rawKey, x.min...x.max)
+            r.axes = now.isEmpty ? nil : now
+        default:
+            guard let f = TypeFeature(rawValue: key), f != .smallCaps else { return false }
+            r.set(f, try on(v, rawKey))
         }
         return true
     }

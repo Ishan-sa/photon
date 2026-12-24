@@ -12,7 +12,7 @@ import SwiftUI
     static func install() {
         guard !done else { return }
         done = true
-        for t in [PSTool.type, .verticalType] {
+        for t in PSTool.type.group {
             PSOptionsBar.register(t) { s, d in AnyView(TypeOptionsBar(session: s, doc: d)) }
         }
     }
@@ -65,6 +65,9 @@ struct TypeMenuItems: View {
         Menu("Panels") {
             PSMenuItem(id: "type.characterPanel")
             PSMenuItem(id: "type.paragraphPanel")
+            PSMenuItem(id: "type.glyphsPanel")
+            PSMenuItem(id: "type.characterStylesPanel")
+            PSMenuItem(id: "type.paragraphStylesPanel")
         }
         Divider()
         Menu("Anti-Alias") {
@@ -87,6 +90,15 @@ struct TypeMenuItems: View {
             .psKey("type.vertical")
         }
         .disabled(text == nil)
+        Menu("OpenType") {
+            let st = editor.currentStyles(doc: doc)
+            ForEach(TypeFeature.menu, id: \.self) { f in
+                Toggle(f.label, isOn: Binding(get: { uniform(st) { $0.has(f) } == true }, set: { _ in editor.toggleFeature(f, styles: st) }))
+                    .disabled(!st.contains { TypeFontInfo.of($0.font).has(f) })
+                    .psKey("type.openType.\(f.rawValue)")
+            }
+        }
+        .disabled(text == nil)
         Divider()
         Button(text?.isParagraph == true ? "Convert to Point Text" : "Convert to Paragraph Text") { PSShortcutActions.perform("type.toggleParagraph") }
             .psCommand("type.toggleParagraph")
@@ -94,6 +106,8 @@ struct TypeMenuItems: View {
         PSMenuItems(["type.workPath", "type.convertToShape"])
         Divider()
         PSMenuItem(id: "type.rasterize")
+        Divider()
+        PSMenuItems(["type.loadDefaultStyles", "type.saveDefaultStyles"])
         Divider()
         Menu("Font Preview Size") {
             ForEach(FontPreviewSize.allCases, id: \.self) { s in
@@ -132,7 +146,7 @@ extension DocumentModel {
 
     /// Type ▸ Convert to Paragraph Text / Convert to Point Text.
     func toggleParagraphText() {
-        guard let (l, t) = typeTarget() else { return }
+        guard let (l, t) = typeTarget(), !t.isOnPath else { return }
         let ppi = document.canvas.ppi
         let u = t.isParagraph ? t.toPoint(ppi: ppi) : t.toParagraph(ppi: ppi)
         change(label: t.isParagraph ? "Convert to Point Text" : "Convert to Paragraph Text") { d in

@@ -689,8 +689,13 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     private func canvasEvent(_ e: NSEvent) -> CanvasEvent {
         let p = point(e)
-        return CanvasEvent(point: mapping.toCanvas(p), viewPoint: p, modifiers: e.modifierFlags,
-                           clickCount: e.clickCount, pressure: e.type == .leftMouseDragged || e.type == .leftMouseDown ? Double(max(e.pressure, 0.01)) : 1)
+        var c = CanvasEvent(point: mapping.toCanvas(p), viewPoint: p, modifiers: e.modifierFlags,
+                            clickCount: e.clickCount, pressure: e.type == .leftMouseDragged || e.type == .leftMouseDown ? Double(max(e.pressure, 0.01)) : 1)
+        if [.leftMouseDown, .leftMouseDragged].contains(e.type), e.subtype == .tabletPoint {
+            // (up is up for macOS, and down is more for the brush engine)
+            c.hold = PenPoint(tiltX: Double(e.tilt.x), tiltY: -Double(e.tilt.y), rotation: Double(e.rotation), wheel: (Double(e.tangentialPressure) + 1) / 2)
+        }
+        return c
     }
 
     private var handler: CanvasToolHandler? {
@@ -706,7 +711,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     /// Tools that paint along the pointer's path.
     private static let strokeTools: Set<PSTool> = brushTools.union([.historyBrush, .dodge, .burn, .sponge, .blur, .sharpen, .smudge, .mixerBrush])
-    private static let brushTools: Set<PSTool> = [.brush, .pencil, .eraser, .spotHealing, .healing, .remove, .cloneStamp]
+    private static let brushTools: Set<PSTool> = [.brush, .pencil, .eraser, .backgroundEraser, .spotHealing, .healing, .remove, .cloneStamp]
 
     override func mouseDown(with e: NSEvent) {
         // ⌃-click is a right-click on the Mac (⌃⌥-drag with a brush resizes it instead)

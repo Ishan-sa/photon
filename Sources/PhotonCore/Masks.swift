@@ -191,7 +191,9 @@ public enum MaskRenderer {
     static func drawStroke(_ s: BrushStroke, in ctx: CGContext, W: CGFloat, H: CGFloat, deep: Bool = false) {
         let box = PaintRaster.box(PaintStroke(stroke: s, color: .black), W: W, H: H).intersection(CGRect(x: 0, y: 0, width: W, height: H))
         let look = StrokeCoverage.Look(size: s.size, hardness: s.hardness, flow: s.flow, opacity: s.opacity, deep: deep, W: W, H: H)
-        guard let c = StrokeCoverage.image(points: s.points, pressures: nil, look: look, box: box) else { return }
+        let made = s.brush == nil ? StrokeCoverage.image(points: s.points, pressures: nil, look: look, box: box)
+            : PaintRaster.brushed(PaintStroke(stroke: s, color: .black, pressures: s.pen?.pressure), box: box, W: W, H: H)?.mask
+        guard let c = made else { return }
         ctx.saveGState()
         ctx.interpolationQuality = .none
         // white over the mask by the coverage: 1 − (1 − mask)(1 − coverage). (Not a clip: Core

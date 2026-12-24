@@ -160,6 +160,8 @@ extension PSTool {
         case .brush: "brush"
         case .pencil: "pencil"
         case .eraser: "eraser"
+        case .backgroundEraser: "background eraser"
+        case .magicEraser: "magic eraser"
         case .gradient: "gradient"
         case .paintBucket: "paint bucket"
         default: label.lowercased()
@@ -179,6 +181,7 @@ extension PSTool {
         for t in [PSTool.brush, .pencil, .eraser] {
             PSOptionsBar.register(t) { s, d in AnyView(BrushOptionsBar(session: s, doc: d, settings: .shared)) }
         }
+        EraserOptions.install()                                    // Background and Magic Eraser
         PSOptionsBar.register(.gradient) { s, d in AnyView(GradientOptionsBar(session: s, doc: d, settings: .shared)) }
         PSOptionsBar.register(.paintBucket) { s, d in AnyView(BucketOptionsBar(session: s, doc: d, settings: .shared)) }
     }
@@ -222,6 +225,7 @@ struct BrushOptionsBar: View {
         PSColorChip(session: session, foreground: t != .eraser || isBackground)
         if t == .eraser { EraserModePicker(settings: settings) }
         if !block {
+            BrushPresetButton(session: session)
             PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: psBrushSizeHelp("⌃⌥-drag on the canvas"))
             if !pencil {
                 PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%", help: psBrushHardnessHelp)
@@ -232,11 +236,11 @@ struct BrushOptionsBar: View {
         if !block {
             PSValueField(title: "Opacity", value: $session.brushOpacity, range: 1...100, unit: "%", help: "1…0 set it; type two digits for an exact value")
             PressureButton(isOn: $settings.pressureOpacity, help: "Always use pressure for opacity (a pen tablet; a mouse paints at full opacity)")
-            if !pencil { PSValueField(title: "Flow", value: $session.brushFlow, range: 1...100, unit: "%", help: "⇧1…⇧0 set it") }
+            if !pencil { PSValueField(title: "Flow", value: $session.brushFlow, range: 1...100, unit: "%", help: "⇧1…⇧0 set it"); AirbrushButton() }
         }
         PSValueField(title: "Smoothing", value: $settings.smoothing, range: 0...100, unit: "%", help: "The brush trails the pointer for steadier lines")
         if !block {
-            PSValueField(title: "Spacing", value: $settings.spacing, range: 1...200, unit: "%", help: "Distance between brush dabs, % of the size")
+            PSValueField(title: "Spacing", value: $settings.spacing, range: 1...1000, unit: "%", help: "Distance between brush dabs, % of the size")
             PressureButton(isOn: $settings.pressureSize, help: "Always use pressure for size (a pen tablet)")
         }
         if t == .eraser {

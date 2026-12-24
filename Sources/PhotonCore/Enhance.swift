@@ -140,7 +140,7 @@ public enum Enhance {
     /// stack (the new photo on top, the original's stack joined when it's in one).
     public static func metadata(original m: LibraryMetadata?, stack: Bool, stackID: String) -> (original: LibraryMetadata, enhanced: LibraryMetadata) {
         var orig = m ?? LibraryMetadata()
-        var new = LibraryMetadata(rating: orig.rating, flag: orig.flag, label: orig.label, keywords: orig.keywords, location: orig.location)
+        var new = LibraryMetadata(rating: orig.rating, flag: orig.flag, label: orig.label, keywords: orig.keywords, location: orig.location, texts: orig.texts)
         if stack {
             let id = orig.stack?.id ?? stackID
             let collapsed = orig.stack?.collapsed ?? false

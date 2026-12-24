@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 205 — works 97, fixed 13, new feature 95, not applicable 0
+Rows: 209 — works 100, fixed 13, new feature 96, not applicable 0
 
 ## Tools
 
@@ -30,11 +30,11 @@ Rows: 205 — works 97, fixed 13, new feature 95, not applicable 0
 | B | Brush / Pencil / Mixer Brush | new feature | The Mixer Brush is new (Wet, Load, Mix, Flow, load / clean after each stroke). Color Replacement doesn't exist. |
 | S | Clone Stamp Tool | works | Pattern Stamp doesn't exist. |
 | Y | History Brush | new feature | Paints the History panel's source state or snapshot back, non-destructively: strokes on a pixel layer draw its earlier pixels; on other layers a History Brush layer paints the old composite. Art History Brush doesn't exist. |
-| E | Eraser Tool | works | Background and Magic Eraser don't exist. |
+| E | Eraser / Background Eraser / Magic Eraser | works | ⇧E cycles. The Background and Magic Eraser make pixels transparent without losing them, and turn a Background into “Layer 0”. |
 | G | Gradient / Paint Bucket | works |  |
 | O | Dodge / Burn / Sponge | new feature | Built non-destructively: Dodge and Burn paint white/black onto a 50% grey Overlay layer; Sponge paints the mask of a Hue/Saturation layer. ⇧O cycles. |
 | P | Pen / Freeform Pen | works | Curvature Pen doesn't exist. |
-| T | Horizontal / Vertical Type | works | Type Mask tools don't exist. |
+| T | Horizontal / Vertical Type and Type Mask | new feature | The Type Mask tools are new: what you type becomes a selection. ⇧T cycles the four. |
 | A | Path Selection / Direct Selection | works |  |
 | U | Rectangle / Ellipse / Triangle / Polygon / Line / Custom Shape | new feature | Triangle (Photoshop 2021's, a live shape with a corner radius) and Custom Shape (Photon's own built-in shapes plus those made with Edit ▸ Define Custom Shape…) are new; ⇧U cycles all six. |
 | H | Hand Tool | works |  |
@@ -226,7 +226,7 @@ Rows: 205 — works 97, fixed 13, new feature 95, not applicable 0
 |---|---|---|---|
 | Tab | Hide Panels and Tool Bar | fixed | Was ⇧Tab's job; Tab now hides the tool bar and options bar too. |
 | ⇧Tab | Hide Panels, Keep the Tool Bar | fixed |  |
-| F5 | Brush Settings | new feature | A Brush Settings panel: presets, size, hardness, spacing, smoothing, opacity, flow. |
+| F5 | Brush Settings | new feature | The Brush Settings panel: the tip, Shape Dynamics, Scattering, Texture, Dual Brush, Color Dynamics, Transfer, Brush Pose, the ticks and their locks, and the stroke. |
 | F6 | Color | new feature | The Color panel: cubes, the wheel, or Grayscale, RGB, HSB, Lab and Web Color sliders. It was the foreground Color Picker, which a click on the panel's active box opens. |
 | F7 | Layers | fixed | Was the Photos mode's Left Panel. |
 | F8 | Info | new feature | The Info panel: RGB/HSB/Lab under the pointer, X/Y in the ruler units, the selection's or transform's W/H, colour samplers, the document size and the tool's hint. |
@@ -289,3 +289,12 @@ Rows: 205 — works 97, fixed 13, new feature 95, not applicable 0
 | ⇧⌘B / ⇧⌘I | Faux Bold / Faux Italic | works |  |
 | ⌥← / ⌥→ | Tracking −20 / +20 | works |  |
 | ⌥↑ / ⌥↓ | Leading −2 / +2 pt | works |  |
+
+## Type on a path
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| Click on a path (Type tools) | Type on or in a path | works |  |
+| ⇧-click | Ordinary type over a path | works |  |
+| Drag × or ○ (A) | Move the start or end mark | works |  |
+| Drag the text (A) | Move along the path, or flip | works |  |

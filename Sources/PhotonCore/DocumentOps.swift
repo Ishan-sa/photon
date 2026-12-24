@@ -142,6 +142,7 @@ public enum DocumentOps {
                 return r
             }
             t.boxWidth = t.boxWidth.map { $0 * sy }; t.boxHeight = t.boxHeight.map { $0 * sy }
+            if let along = t.path { t.path?.path = along.path.applying(CGAffineTransform(scaleX: sy, y: sy)) }
             t.paragraphs = t.paragraphs.map { p in
                 var p = p
                 p.indentLeft *= sy; p.indentRight *= sy; p.indentFirst *= sy; p.spaceBefore *= sy; p.spaceAfter *= sy

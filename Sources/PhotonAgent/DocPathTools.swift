@@ -31,7 +31,9 @@ enum DocPathTools {
             var made: UUID?
             if action == "fill" { made = PathEditing.fill(path, color: color, opacity: opacity, active: active, in: &d.doc) } else {
                 let size = try DocRetouchTools.number(a, "size", 60, 1...5000), hard = try DocRetouchTools.number(a, "hardness", 50, 0...100) / 100
-                made = PathEditing.stroke(path, color: color, size: size, hardness: hard, opacity: opacity, flow: 1, active: active, in: &d.doc)
+                let held = try BrushTools.held(a, size: size)
+                made = PathEditing.stroke(path, color: color, size: held?.tip.diameter ?? size, hardness: held?.tip.hardness ?? hard, opacity: opacity, flow: 1,
+                                          brush: try BrushTools.mark(held, .brush, a, in: d), active: active, in: &d.doc)
             }
             guard let made else { throw AgentError.badArgument("“\(name)” has nothing to \(action).") }
             return ([action == "fill" ? "filledPath" : "strokedPath": .string(name)], made)

@@ -127,7 +127,7 @@ public struct PSShortcut: Sendable, Identifiable {
 public enum PSShortcutTable {
     public static let sections = ["Tools", "File", "Edit", "Image", "Layer", "Masks (Layers panel gestures)", "Select", "Filter",
                                   "View", "Panels and screen", "Painting and brushes", "Free Transform", "Move tool",
-                                  "Type (while editing)"]
+                                  "Type (while editing)", "Type on a path"]
 
     /// The ⇧⌥ letter of each blend mode, Photoshop's order (Normal … Luminosity).
     public static let blendLetters: [(letter: String, mode: String)] = [
@@ -157,7 +157,7 @@ public enum PSShortcutTable {
     // MARK: The table
 
     public static let all: [PSShortcut] = tools + file + edit + image + layer + masks + select + filter + view + panels + painting + transform + move
-        + typeEditing
+        + typeEditing + typeOnPath
 
     private static func e(_ id: String, _ section: String, _ title: String, _ keys: [String], row: String,
                           dispatched: Bool = true, context: String? = nil, _ status: PSShortcutStatus = .works, _ note: String = "") -> PSShortcut {
@@ -190,12 +190,13 @@ public enum PSShortcutTable {
         tool("stamp", "s", "Clone Stamp Tool", row: "S", .works, "Pattern Stamp doesn't exist."),
         tool("history", "y", "History Brush", row: "Y", .new,
              "Paints the History panel's source state or snapshot back, non-destructively: strokes on a pixel layer draw its earlier pixels; on other layers a History Brush layer paints the old composite. Art History Brush doesn't exist."),
-        tool("eraser", "e", "Eraser Tool", row: "E", .works, "Background and Magic Eraser don't exist."),
+        tool("eraser", "e", "Eraser / Background Eraser / Magic Eraser", row: "E", .works,
+             "⇧E cycles. The Background and Magic Eraser make pixels transparent without losing them, and turn a Background into “Layer 0”."),
         tool("gradient", "g", "Gradient / Paint Bucket", row: "G"),
         tool("dodge", "o", "Dodge / Burn / Sponge", row: "O", .new,
              "Built non-destructively: Dodge and Burn paint white/black onto a 50% grey Overlay layer; Sponge paints the mask of a Hue/Saturation layer. ⇧O cycles."),
         tool("pen", "p", "Pen / Freeform Pen", row: "P", .works, "Curvature Pen doesn't exist."),
-        tool("type", "t", "Horizontal / Vertical Type", row: "T", .works, "Type Mask tools don't exist."),
+        tool("type", "t", "Horizontal / Vertical Type and Type Mask", row: "T", .new, "The Type Mask tools are new: what you type becomes a selection. ⇧T cycles the four."),
         tool("pathSelect", "a", "Path Selection / Direct Selection", row: "A"),
         tool("shape", "u", "Rectangle / Ellipse / Triangle / Polygon / Line / Custom Shape", row: "U", .new,
              "Triangle (Photoshop 2021's, a live shape with a corner radius) and Custom Shape (Photon's own built-in shapes plus those made with Edit ▸ Define Custom Shape…) are new; ⇧U cycles all six."),
@@ -442,7 +443,7 @@ public enum PSShortcutTable {
         e("panels.hideAll", "Panels and screen", "Hide Panels and Tool Bar", ["tab"], row: "Tab", .fixed, "Was ⇧Tab's job; Tab now hides the tool bar and options bar too."),
         e("panels.hideKeepTools", "Panels and screen", "Hide Panels, Keep the Tool Bar", ["shift+tab"], row: "⇧Tab", .fixed),
         e("panels.brushSettings", "Panels and screen", "Brush Settings", ["f5"], row: "F5", .new,
-          "A Brush Settings panel: presets, size, hardness, spacing, smoothing, opacity, flow."),
+          "The Brush Settings panel: the tip, Shape Dynamics, Scattering, Texture, Dual Brush, Color Dynamics, Transfer, Brush Pose, the ticks and their locks, and the stroke."),
         e("panels.color", "Panels and screen", "Color", ["f6"], row: "F6", .new,
           "The Color panel: cubes, the wheel, or Grayscale, RGB, HSB, Lab and Web Color sliders. It was the foreground Color Picker, which a click on the panel's active box opens."),
         e("panels.layers", "Panels and screen", "Layers", ["f7"], row: "F7", .fixed, "Was the Photos mode's Left Panel."),
@@ -499,6 +500,13 @@ public enum PSShortcutTable {
         gesture("move.duplicate", "Move tool", "Duplicate and Move", "⌥-drag"),
         gesture("move.autoSelect", "Move tool", "Auto-Select Toggle", "⌘-click"),
         gesture("move.constrain", "Move tool", "Constrain", "⇧-drag"),
+    ]
+
+    static let typeOnPath: [PSShortcut] = [
+        gesture("typePath.click", "Type on a path", "Type on or in a path", "Click on a path (Type tools)"),
+        gesture("typePath.plain", "Type on a path", "Ordinary type over a path", "⇧-click"),
+        gesture("typePath.marks", "Type on a path", "Move the start or end mark", "Drag × or ○ (A)"),
+        gesture("typePath.text", "Type on a path", "Move along the path, or flip", "Drag the text (A)"),
     ]
 
     /// While type is being edited the text takes these keys first (they mean something else

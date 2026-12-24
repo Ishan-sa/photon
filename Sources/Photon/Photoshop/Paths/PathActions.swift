@@ -99,7 +99,10 @@ extension DocumentModel {
         let st = pathState
         st.clearSelection(); st.drawing = nil; st.preview = nil
         // shapes agent: picking another row stops the active shape layer's path being the target
-        if case .shape? = t { shapeState.pathDeselected = nil } else { shapeState.pathDeselected = activeLayerID }
+        switch t {
+        case .shape?, .type?: shapeState.pathDeselected = nil
+        default: shapeState.pathDeselected = activeLayerID
+        }
         switch t {
         case nil:
             st.deselected = true
@@ -111,7 +114,7 @@ extension DocumentModel {
         case .vectorMask(let id)?:
             if activeLayerID != id { activeLayerID = id }
             st.vectorMaskTargeted = true; st.deselected = false
-        case .shape(let id)?:
+        case .shape(let id)?, .type(let id)?:
             if activeLayerID != id { activeLayerID = id }
             st.vectorMaskTargeted = false; st.deselected = false
         }
@@ -171,7 +174,7 @@ extension DocumentModel {
         case .work: deletePath(nil)
         case .saved(let id): deletePath(id)
         case .vectorMask: deleteVectorMask()
-        case .shape: NSSound.beep()                           // the shape layer keeps its path
+        case .shape, .type: NSSound.beep()                    // the shape or text layer keeps its path
         }
     }
 
@@ -205,11 +208,11 @@ extension DocumentModel {
     }
 
     /// Stroke path with the brush (the session's size, hardness, opacity and flow), onto a paint layer.
-    func strokePath(color: RGB, size: Double, hardness: Double, opacity: Double, flow: Double) {
+    func strokePath(color: RGB, size: Double, hardness: Double, opacity: Double, flow: Double, brush: BrushMark? = nil) {
         guard let path = currentPath() else { return }
         var target: UUID?
         change(label: "Stroke Path") { d in
-            target = PathEditing.stroke(path, color: color, size: size, hardness: hardness, opacity: opacity, flow: flow, active: activeLayerID, in: &d)
+            target = PathEditing.stroke(path, color: color, size: size, hardness: hardness, opacity: opacity, flow: flow, brush: brush, active: activeLayerID, in: &d)
         }
         if let target { selectedLayerIDs = [target]; targetsMask = false }
     }
@@ -217,6 +220,6 @@ extension DocumentModel {
     /// Stroke Path with the session's brush and foreground colour.
     func strokePath(session: DocumentSession) {
         strokePath(color: session.foreground, size: session.brushSize, hardness: session.brushHardness / 100,
-                   opacity: session.brushOpacity / 100, flow: session.brushFlow / 100)
+                   opacity: session.brushOpacity / 100, flow: session.brushFlow / 100, brush: Brushes.shared.mark(for: .brush, session, doc: self))
     }
 }

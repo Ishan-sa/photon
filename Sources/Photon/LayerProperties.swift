@@ -112,7 +112,9 @@ struct AdjustmentEditor: View {
     var lab = false
     @State private var channel = 0
     @State private var tone = 1
-    @State private var range = -1
+    @State private var range = AdjustmentEditor.firstRange
+    /// Hue/Saturation's range when the panel opens: Master, except in a run of its suite.
+    static var firstRange = -1
 
     /// Binding to the adjustment's parameters.
     private func bind<T>(_ value: T, _ wrap: @escaping (T) -> Adjustment) -> Binding<T> {
@@ -129,8 +131,17 @@ struct AdjustmentEditor: View {
         switch adjustment.wrappedValue {
         case .brightnessContrast(let p):
             let b = bind(p) { .brightnessContrast($0) }
-            slider("Brightness", b.brightness, -150...150)
-            slider("Contrast", b.contrast, -50...100)
+            slider("Brightness", b.brightness, p.legacy ? -100...100 : -150...150)
+            slider("Contrast", b.contrast, p.legacy ? -100...100 : -50...100)
+            Toggle("Use Legacy", isOn: Binding(get: { p.legacy }, set: { on in
+                gesture.begin()
+                b.wrappedValue.legacy = on
+                b.wrappedValue.brightness = min(max(p.brightness, on ? -100 : -150), on ? 100 : 150)
+                b.wrappedValue.contrast = min(max(p.contrast, on ? -100 : -50), 100)
+                gesture.end()
+            }))
+            .controlSize(.small)
+            .help("Photoshop's old way: every level moves by the same amount and clips at black and white")
 
         case .levels(let p):
             let b = bind(p) { .levels($0) }
@@ -176,6 +187,7 @@ struct AdjustmentEditor: View {
             slider("Saturation", s.saturation, p.colorize ? 0...100 : -100...100)
             slider("Lightness", s.lightness, -100...100)
             Toggle("Colorize", isOn: b.colorize).controlSize(.small)
+            HueRangeStrip(gesture: gesture, value: b, range: range < 0 || p.colorize ? nil : range)
 
         case .colorBalance(let p):
             let b = bind(p) { .colorBalance($0) }

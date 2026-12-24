@@ -67,7 +67,11 @@ struct InkFileTests {
         let o = Self.worst(want, T.all(e, r))
         #expect(o <= 2.1, "reopened, off by \(o) of 255")
         // the black type is black ink alone, in its layer and in the merged image
-        guard case .paint(let p) = e.layers[5].content, let v = p.bitmapAssetID.flatMap(package.inkBitmap)?.cmyk(bits: 16, alpha: true) else { Issue.record("no type"); return }
+        guard case .text(let t) = e.layers[5].content else { Issue.record("no type"); return }
+        #expect(t.runs[0].color.ink == Ink(0, 0, 0, 1), "\(t.runs[0].color)")
+        var shown = PhotonDocument(canvas: e.canvas, layers: [e.layers[5]])
+        shown.layers[0].styles = []
+        guard let v = r.ink(shown).bitmap(bits: 16)?.cmyk(bits: 16, alpha: true) else { Issue.record("no type"); return }
         for i in 0..<(v.count / 5) where v[i * 5 + 4] > 0 { #expect(v[i * 5] == 0 && v[i * 5 + 1] == 0 && v[i * 5 + 2] == 0 && v[i * 5 + 3] == 65535, "\(Array(v[(i * 5)..<(i * 5 + 5)]))"); if v[i * 5 + 3] != 65535 { break } }
     }
 

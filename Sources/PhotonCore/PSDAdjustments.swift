@@ -14,10 +14,6 @@ enum PSDAdjustments {
     /// Adjustment and fill-layer keys Photoshop writes that Photon can't read (the layer is skipped).
     static let unreadable: Set<String> = ["hue ", "GdFl", "PtFl", "lrFX"]
 
-    /// Hue/Saturation's default ranges (begin ramp, begin sustain, end sustain, end ramp), reds…magentas.
-    static let hueRanges: [[Int]] = [[315, 345, 15, 45], [15, 45, 75, 105], [75, 105, 135, 165],
-                                     [135, 165, 195, 225], [195, 225, 255, 285], [255, 285, 315, 345]]
-
     // MARK: Writing
 
     /// A colour in the old blocks: its space (0 RGB, 2 CMYK, where 0 is all the ink) and four values.
@@ -50,7 +46,7 @@ enum PSDAdjustments {
             var brit = PSDBytes()
             brit.i16(r(p.brightness)); brit.i16(r(p.contrast)); brit.i16(127); brit.u8(0); brit.u8(0)
             let cg = PSDDescriptor("null", [("Vrsn", .long(1)), ("Brgh", .long(r(p.brightness))), ("Cntr", .long(r(p.contrast))),
-                                            ("means", .long(127)), ("Lab ", .bool(false)), ("useLegacy", .bool(false)), ("Auto", .bool(false))])
+                                            ("means", .long(127)), ("Lab ", .bool(false)), ("useLegacy", .bool(p.legacy)), ("Auto", .bool(false))])
             return [PSDFile.Block(key: "brit", data: brit.data), PSDFile.Block(key: "CgEd", data: cg.blockData)]
 
         case .levels(let p):
@@ -103,7 +99,7 @@ enum PSDAdjustments {
                     b.i16(r(p.master.hue)); b.i16(r(p.master.saturation)); b.i16(r(p.master.lightness))
                 }
                 for i in 0..<6 {
-                    for v in hueRanges[i] { b.i16(v) }
+                    for v in p.stops(i) { b.i16(r(v)) }
                     let s = i < p.ranges.count ? p.ranges[i] : HSLShift()
                     b.i16(r(s.hue)); b.i16(r(s.saturation)); b.i16(r(s.lightness))
                 }
@@ -215,18 +211,6 @@ enum PSDAdjustments {
         return nil
     }
 
-    /// True when a 'hue2' block moved a colour range away from Photoshop's defaults (Photon's
-    /// Hue/Saturation ranges are fixed, so such edits land on the default ranges).
-    static func hasCustomHueRanges(_ rec: PSDLayerRecord) -> Bool {
-        guard let d = rec.block("hue2"), d.count >= 100 else { return false }
-        var c = PSDCursor(d, from: 16)
-        for i in 0..<6 {
-            guard let v = try? (0..<4).map({ _ in try c.i16() }), (try? c.skip(6)) != nil else { return false }
-            if v != hueRanges[i] { return true }
-        }
-        return false
-    }
-
     /// The adjustment a record's blocks describe, if Photon has it.
     static func adjustment(_ rec: PSDLayerRecord, ink: Bool = false) -> Adjustment? {
         for blk in rec.blocks where keys.contains(blk.key) {
@@ -242,11 +226,13 @@ enum PSDAdjustments {
             let d = try PSDDescriptor.read(block: data)
             var p = BrightnessContrast()
             p.brightness = d.number("Brgh") ?? 0; p.contrast = d.number("Cntr") ?? 0
+            p.legacy = d.bool("useLegacy") ?? false
             return .brightnessContrast(p)
         case "brit":
             if let cg = rec.block("CgEd"), let a = try? adjustment("CgEd", cg, rec) { return a }
             var p = BrightnessContrast()
             p.brightness = Double(try c.i16()); p.contrast = Double(try c.i16())
+            p.legacy = true       // from before Photoshop had the newer way ('CgEd')
             return .brightnessContrast(p)
 
         case "levl":
@@ -322,7 +308,7 @@ enum PSDAdjustments {
             if colorize { p.master.hue = Double(ch); p.master.saturation = Double(cs); p.master.lightness = Double(cl) }
             else { p.master.hue = Double(mh); p.master.saturation = Double(ms); p.master.lightness = Double(ml) }
             for i in 0..<6 {
-                try c.skip(8)
+                p.setStops(i, try (0..<4).map { _ in Double(try c.i16()) })
                 var s = HSLShift()
                 s.hue = Double(try c.i16()); s.saturation = Double(try c.i16()); s.lightness = Double(try c.i16())
                 p.ranges[i] = s

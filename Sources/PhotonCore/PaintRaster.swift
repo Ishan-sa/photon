@@ -91,14 +91,34 @@ public enum PaintRaster {
     /// opacity × its pressure (the coverage is the build-up × the largest cap under it).
     static func coverage(_ s: PaintStroke, box: CGRect, W: CGFloat, H: CGFloat) -> CGImage? {
         let b = s.stroke, square = s.square == true, pressure = s.pressureControls
+        if b.brush != nil { return brushed(s, box: box, W: W, H: H)?.mask }
         return StrokeCoverage.image(points: b.points, pressures: s.pressures, look: StrokeCoverage.Look(
             size: b.size, hardness: b.hardness, flow: b.flow, opacity: b.opacity, spacing: s.spacing, aliased: s.aliased || square, square: square,
             pressureSize: pressure.contains(.size), pressureOpacity: pressure.contains(.opacity), pressureFlow: pressure.contains(.flow), W: W, H: H), box: box)
     }
 
+    /// The same for a brush with settings, with its dabs' colours when they have their own.
+    static func brushed(_ s: PaintStroke, box: CGRect, W: CGFloat, H: CGFloat) -> (mask: CGImage, colour: CGImage?)? {
+        let b = s.stroke
+        return StrokeCoverage.brushed(points: b.points, pressures: s.pressures, pen: b.pen, look: StrokeCoverage.Look(
+            size: b.size, hardness: b.hardness, flow: b.flow, opacity: b.opacity, aliased: s.aliased, W: W, H: H,
+            brush: b.brush, color: b.brush?.coloursDabs == true ? s.color : nil), box: box)
+    }
+
+    /// Fills `box` with the stroke's colour, or with its dabs' own.
+    private static func fillColour(_ s: PaintStroke, _ colour: CGImage?, _ box: CGRect, in ctx: CGContext) {
+        if let colour {
+            ctx.interpolationQuality = .none
+            ctx.draw(colour, in: box)
+        } else {
+            ctx.setFillColor(LayerRaster.color(s.stroke.brush?.strokeColor(s.color) ?? s.color))
+            ctx.fill(box)
+        }
+    }
+
     /// The stroke's bounding box in layer px (y up), padded for the brush.
     static func box(_ s: PaintStroke, W: CGFloat, H: CGFloat) -> CGRect {
-        let r = max(CGFloat(s.stroke.size) * W / 2, 0.5) + 2
+        let r = max(CGFloat(s.stroke.size) * W / 2, 0.5) * CGFloat(s.stroke.brush?.settings.reach ?? 1) + 2
         let xs = s.stroke.points.map { CGFloat($0.x) * W }, ys = s.stroke.points.map { (1 - CGFloat($0.y)) * H }
         guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return .null }
         return CGRect(x: x0 - r, y: y0 - r, width: x1 - x0 + 2 * r, height: y1 - y0 + 2 * r).integral
@@ -155,15 +175,16 @@ public enum PaintRaster {
 
             case .stroke(let s):
                 let box = Self.box(s, W: W, H: H).intersection(full)
-                guard let dab = coverage(s, box: box, W: W, H: H) else { continue }
+                let own = s.stroke.brush == nil ? nil : brushed(s, box: box, W: W, H: H)
+                guard let dab = own?.mask ?? (s.stroke.brush == nil ? coverage(s, box: box, W: W, H: H) : nil) else { continue }
                 let atop = s.preserveAlpha == true
                 // locked transparency: nothing to do for Behind (only paints transparent pixels) or erasing
                 if atop, s.erase || s.behind == true { continue }
                 if !s.erase, s.behind != true, s.sourceAssetID == nil, let m = s.mode, softwareModes.contains(m) || (space.isLab && m != .normal) {
                     if atop {
-                        preservingAlpha(ctx, in: box) { blendStroke(s, mode: m, dab: dab, box: box, in: ctx, full: full, lab: space.isLab, mask: mask) }
+                        preservingAlpha(ctx, in: box) { blendStroke(s, mode: m, dab: dab, colour: own?.colour, box: box, in: ctx, full: full, lab: space.isLab, mask: mask) }
                     } else {
-                        blendStroke(s, mode: m, dab: dab, box: box, in: ctx, full: full, lab: space.isLab, mask: mask)
+                        blendStroke(s, mode: m, dab: dab, colour: own?.colour, box: box, in: ctx, full: full, lab: space.isLab, mask: mask)
                     }
                     continue
                 }
@@ -204,12 +225,12 @@ public enum PaintRaster {
                 if s.erase {
                     ctx.setBlendMode(.destinationOut)
                     ctx.setFillColor(gray: 0, alpha: 1)
+                    ctx.fill(box)
                 } else {
-                    ctx.setFillColor(LayerRaster.color(s.color))
                     if atop { ctx.setBlendMode(.sourceAtop) }
                     else if s.behind == true { ctx.setBlendMode(.destinationOver) } else if let m = s.mode, let cg = Self.cgMode(m) { ctx.setBlendMode(cg) }
+                    fillColour(s, own?.colour, box, in: ctx)
                 }
-                ctx.fill(box)
                 ctx.restoreGState()
 
             case .gradient(let gr):
@@ -332,7 +353,7 @@ public enum PaintRaster {
 
     /// A stroke in `mode` onto the layer's pixels in `ctx` (8-bit premultiplied RGBA): the dabs in
     /// the stroke's colour go into a scratch bitmap the size of `box`, then blend in one by one.
-    static func blendStroke(_ s: PaintStroke, mode: BlendMode, dab: CGImage, box: CGRect, in ctx: CGContext, full: CGRect, lab: Bool = false,
+    static func blendStroke(_ s: PaintStroke, mode: BlendMode, dab: CGImage, colour: CGImage? = nil, box: CGRect, in ctx: CGContext, full: CGRect, lab: Bool = false,
                             mask: (Mask) -> CGImage?) {
         let bw = Int(box.width), bh = Int(box.height)
         guard bw > 0, bh > 0, let dst = WorkingPixels(ctx),
@@ -343,8 +364,7 @@ public enum PaintRaster {
             src.clip(to: full, mask: cm)
         }
         src.clip(to: box, mask: dab)
-        src.setFillColor(LayerRaster.color(s.color))
-        src.fill(box)
+        fillColour(s, colour, box, in: src)
         // rows top first in memory: the box's top row is the context's row (height − box.maxY)
         let seed = UInt32(truncatingIfNeeded: s.stroke.points.first.map { Int($0.x * 65_521 + $0.y * 7_919) } ?? 0)
         guard let sp = WorkingPixels(src) else { return }

@@ -294,7 +294,7 @@ public enum LightroomSmartCollection {
         case "notEmpty": r.op = .isNotEmpty
         case "inLast", "notInLast":
             r.op = opText == "inLast" ? .inLast : .notInLast
-            r.unit = (e["_units"]?.string ?? e["units"]?.string).flatMap { SmartDateUnit(rawValue: $0) } ?? .days
+            r.unit = (e["_units"]?.string ?? e["value_units"]?.string ?? e["units"]?.string).flatMap { SmartDateUnit(rawValue: $0) } ?? .days
         case "today": r.op = .isToday
         case "isTrue": r.op = .isTrue
         case "isFalse": r.op = .isFalse
@@ -309,7 +309,8 @@ public enum LightroomSmartCollection {
         case .treatment:
             r.value = v == "grayscale" ? "blackAndWhite" : "color"
         case .labelColor:
-            r.value = v.lowercased() == "custom" ? "none" : v.lowercased()
+            // a catalog has the label's number
+            r.value = v.lowercased() == "custom" ? "none" : ["0": "none", "1": "red", "2": "yellow", "3": "green", "4": "blue", "5": "purple"][v] ?? v.lowercased()
         case .flash:
             r.op = opText == "!=" ? .isNot : .is
             r.value = v == "true" || v == "1" ? "fired" : "notFired"

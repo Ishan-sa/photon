@@ -245,7 +245,8 @@ enum PSDEffects {
 
     /// The 'lfx2' block (the first of each kind) and, when a kind repeats, an 'lmfx' block with
     /// every instance. Patterns the styles use are added to `patterns`.
-    static func blocks(_ styles: [LayerStyle], patterns: inout [PatternFill]) -> [PSDFile.Block] {
+    /// A group's effects are in 'lfxs' instead, written like 'lmfx' (Photoshop doesn't look for a group's in 'lfx2').
+    static func blocks(_ styles: [LayerStyle], group: Bool = false, patterns: inout [PatternFill]) -> [PSDFile.Block] {
         guard !styles.isEmpty else { return [] }
         for p in styles.flatMap(\.patterns) where !patterns.contains(where: { patternID($0) == patternID(p) }) { patterns.append(p) }
         let head: [(String, PSDValue)] = [("Scl ", pct(100)), ("masterFXSwitch", .bool(true))]
@@ -257,9 +258,9 @@ enum PSDEffects {
             var b = PSDBytes(); b.u32(0); b.u32(16); d.write(&b)
             return PSDFile.Block(key: key, data: b.data)
         }
-        var out = [block("lfx2", PSDDescriptor("null", single))]
+        var out = group ? [] : [block("lfx2", PSDDescriptor("null", single))]
         let repeats = multiKeys.keys.contains { k in styles.filter { $0.kind == k }.count > 1 }
-        if repeats {
+        if repeats || group {
             var multi = head
             for k in LayerStyleKind.allCases.reversed() {
                 let list = styles.filter { $0.kind == k }
@@ -270,7 +271,7 @@ enum PSDEffects {
                     multi.append((key(k), .object(descriptor(list[0]))))
                 }
             }
-            out.append(block("lmfx", PSDDescriptor("null", multi)))
+            out.append(block(group ? "lfxs" : "lmfx", PSDDescriptor("null", multi)))
         }
         return out
     }
@@ -289,10 +290,10 @@ enum PSDEffects {
         var notes: [String] = []
     }
 
-    /// The layer's effects ('lmfx' first, then 'lfx2'), nil when it has none Photon can read.
+    /// The layer's effects (a group's 'lfxs', 'lmfx', then 'lfx2'), nil when it has none Photon can read.
     /// `pattern` resolves a 'Ptrn' (name, id) to a Photon pattern.
     static func read(_ rec: PSDLayerRecord, pattern: @escaping (String, String) -> PatternFill?) -> Read? {
-        guard let data = rec.block("lmfx") ?? rec.block("lfx2"), data.count > 8 else { return nil }
+        guard let data = rec.block("lfxs") ?? rec.block("lmfx") ?? rec.block("lfx2"), data.count > 8 else { return nil }
         var c = PSDCursor(data)
         guard (try? c.u32()) != nil, (try? c.u32()) == 16, let d = try? PSDDescriptor.read(&c) else { return nil }
         let r = EffectReader(pattern: pattern)

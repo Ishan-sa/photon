@@ -211,7 +211,15 @@ struct InkDocumentTests {
             let text = String(decoding: try JSONEncoder().encode(d.layers), as: UTF8.self)
             if text.contains(#""ink""#) { bad.append("\(c.name): inks left in RGB") }
             let w = ZooPixels.mean(ink.map { min(max($0, 0), 1) }, ZooPixels.floats(d, r))        // clipped to sRGB
-            if plain, w > 4 { bad.append("\(c.name): off by \(w) back in RGB") }
+            // type's soft edges mix in the text's gamma in RGB and in ink in CMYK; as pixels they mix alike
+            let types = d.allLayers.filter { if case .text = $0.content { return true }; return false }.map(\.id)
+            if plain, w > (types.isEmpty ? 4 : 5) { bad.append("\(c.name): off by \(w) back in RGB") }
+            if plain, !types.isEmpty {
+                for id in types { try LayerRasterize.bake(id, in: &d, renderer: r) }
+                let p = ZooPixels.mean(ink.map { min(max($0, 0), 1) }, ZooPixels.floats(d, r))
+                print("text gamma: \(f.space) \(c.name): \(w) as type, \(p) as pixels")
+                if p > 4 { bad.append("\(c.name): off by \(p) back in RGB, as pixels") }
+            }
         }
         // an opaque colour comes back as it was, and shows as printed
         var s = PhotonDocument(canvas: zoo.canvas, layers: [DocLayer(.fill(FillContent(.solid(f.space.isGray ? RGB(0.4, 0.4, 0.4) : RGB(0.7, 0.5, 0.4)))))])
