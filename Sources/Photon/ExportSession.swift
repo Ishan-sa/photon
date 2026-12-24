@@ -118,7 +118,7 @@ import SwiftUI
     func example(_ item: PhotoItem?, of total: Int) -> String {
         guard let item else { return "" }
         let f = ExportNaming.facts(item, options: options, total: total)
-        return (options.naming?.render(f) ?? f.name) + options.suffix + "." + (options.uppercaseExtension ? options.format.fileExtension.uppercased() : options.format.fileExtension)
+        return (options.naming?.render(f) ?? f.name) + options.suffix + "." + options.fileExtension(for: item)
     }
 
     /// The folders, asking for the ones to be chosen now; nil when that was cancelled or one can't be used.
