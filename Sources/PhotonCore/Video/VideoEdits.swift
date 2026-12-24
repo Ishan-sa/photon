@@ -89,7 +89,9 @@ extension EditSettings {
         if !detail.isDefault { out.append("Detail") }
         if !lens.isDefault { out.append("Lens Corrections") }
         if transform != TransformParams() || !guides.isEmpty { out.append("Transform") }
+        if !lensBlur.isDefault { out.append("Lens Blur") }
         if !effects.isDefault { out.append("Effects") }
+        if !hdr.isDefault { out.append("HDR") }
         if !crop.isFull { out.append("Crop") }
         if quarterTurns != 0 { out.append("Rotation") }
         if !layers.isEmpty { out.append("Masking and layers") }

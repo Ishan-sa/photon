@@ -152,6 +152,8 @@ public struct PhotoInfo: Codable, Sendable {
     public var asShotWhiteBalance: [String: Double]?
     public var whiteBalance: [String: Double]?
     public var camera: [String: String]
+    /// What makes the file HDR (gainMap, hdrSpace, floatingPoint); nil for an SDR one.
+    public var hdrFile: String?
     public var layers: [LayerSummary]
     public var settings: JSON
     /// Clips only: length, frame rate, codec, audio, trim, poster frame.
@@ -174,7 +176,7 @@ extension PhotoRef {
             lensProfileSupported: src.lensCorrectionSupported,
             asShotWhiteBalance: src.asShotWhiteBalance.map { ["kelvin": $0.kelvin.rounded(), "tint": ($0.tint * 10).rounded() / 10] },
             whiteBalance: src.whiteBalance(e.light).map { ["kelvin": $0.kelvin.rounded(), "tint": ($0.tint * 10).rounded() / 10] },
-            camera: Self.camera(src.properties),
+            camera: Self.camera(src.properties), hdrFile: src.hdrKind?.rawValue,
             layers: e.layers.enumerated().map { LayerSummary($1, index: $0) },
             settings: try JSON(encoding: e), video: item.isVideo ? VideoTools.json(VideoInfo.read(master), e.clip) : nil)
     }

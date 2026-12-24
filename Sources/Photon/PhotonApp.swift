@@ -206,6 +206,7 @@ struct StudioCommands: Commands {
             Button("Import Photos…") { model.importPhotos() }.keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Import from Lightroom Catalog…") { model.importLightroomCatalog() }
             TetherMenus(model: model)
+            Button("Sync Through a Folder…") { FolderSyncController.shared.show(model) }
             Divider()
             Button("Export…") { model.exportSheet = true }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.items.isEmpty)
             Button("Export with Previous") { model.exportWithPrevious() }.keyboardShortcut("e", modifiers: [.command, .option, .shift])
@@ -671,11 +672,13 @@ enum Debug {
             await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)
             await PhotosAuditHarness.run(a, model: model)  // --lr-audit-suite: Photos features together
             await LightroomCatalogHarness.run(a, model: model)   // --lr-catalog-suite: Import from Lightroom Catalog…
+            await LensBlurHDRHarness.run(a, model: model)  // --lr-lensblur-hdr-suite: the Lens Blur panel, HDR editing
             await VideoHarness.run(a, model: model)        // --lr-video-suite: clips (Video/)
             await ListingHarness.run(a, model: model)      // --lr-listing-suite: Auto-Stack, HDR on many stacks, Export presets
             await CleanupHarness.run(a, model: model)      // --lr-cleanup-suite: Remove ▸ Distraction Removal
             await PeopleHarness.run(a, model: model)       // --lr-people-suite: Library ▸ People
             await TetherHarness.run(a, model: model)       // --lr-tether-suite: Tethered Capture and Auto Import
+            await FolderSyncHarness.run(a, model: model)   // --lr-sync-suite: Sync Through a Folder
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             await PerfHarness.run(a, model: model)             // --perf-* measurements (PerfHarness.swift)

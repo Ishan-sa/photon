@@ -24,11 +24,15 @@ public struct SettingsChange: Sendable {
             Part(\.light, before, after), Part(\.hsl, before, after), Part(\.detail, before, after), Part(\.toneCurve, before, after),
             Part(\.pointColor, before, after), Part(\.colorGrading, before, after), Part(\.calibration, before, after),
             Part(\.lens, before, after), Part(\.effects, before, after),
+            Part(\.lensBlur, Self.unpainted(before), Self.unpainted(after)), Part(\.hdr, before, after),
         ]
         groups = all.compactMap { $0 }
         func fills(_ e: EditSettings) -> Int { e.layers.reduce(0) { n, l in if case .retouch(let r) = l.adjustment { return n + r.fills.count }; return n } }
         leavesFills = fills(after) > fills(before)
     }
+
+    /// Without Lens Blur's Focus and Blur strokes: they were painted on one photo's content.
+    private static func unpainted(_ e: EditSettings) -> EditSettings { var e = e; e.lensBlur.strokes = []; return e }
 
     /// Nothing in it is for other photos.
     public var isEmpty: Bool {

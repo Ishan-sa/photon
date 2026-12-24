@@ -753,6 +753,10 @@ a 4000 × 7000 photo; at 100% on that one, panning and Exposure run at 60–67. 
 and Clone Stamp handle 119–120 a second. Smudge takes about 0.2 s to start and to finish; in a debug build that's
 over 20 s, as it's a plain loop over pixels.
 
+Panels that stay open beside a slider that moves must not draw again for it: Lens Blur's first version read the
+photo's settings in every part and cost 0.8 ms a step in every other slider's drag (5.1 against 4.3 ms). Its parts now
+get what they show and compare it (`.equatable()`, as `SliderRow` does): 4.3 against 4.2 ms.
+
 - **Every step rebuilt all of Develop's panels,** as they all read the photo's settings. During a drag
   the settings change quietly (`LibraryModel.editQuietly`): the photo, what's drawn over it, the
   histogram and the slider being dragged follow every step (`followLive`), the other panels when the

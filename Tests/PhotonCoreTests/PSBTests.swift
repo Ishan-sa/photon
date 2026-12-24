@@ -54,6 +54,24 @@ import Testing
         #expect(PSDTests.maxDiff(pixels[1], PSDTests.bytes(renderer.render(d, scale: 1))) <= 3)
     }
 
+    /// macOS's reader on the merged picture of a 16-bit file, packed (as Photon writes it) and plain. On
+    /// GitHub's macOS 26 the packed one came out wrong (2026-12-24); macOS 27 reads both.
+    @Test(arguments: ["packed", "plain"], [true, false])
+    func macOSReadsA16BitMergedPicture(as stored: String, layers: Bool) throws {
+        let d = try document(bits: 16)
+        var f = try PSDFile.parse(try PSDExport.data(d, renderer: renderer).0)
+        let planes = try #require(try f.decodeComposite16())
+        if stored == "plain" {
+            var raw = Data([0, 0])
+            for p in planes { for v in p { raw.append(UInt8(v >> 8)); raw.append(UInt8(v & 255)) } }
+            f.composite = raw
+        }
+        if !layers { f.layers = [] }
+        let src = try #require(CGImageSourceCreateWithData(f.write() as CFData, nil)), cg = try #require(CGImageSourceCreateImageAtIndex(src, 0, nil))
+        let got = TestImages.srgb8(CIImage(cgImage: cg)).p, want = PSDTests.bytes(renderer.render(d, scale: 1))
+        #expect(PSDTests.maxDiff(got, want) <= 2, "\(stored), layers \(layers): first pixels \(got.prefix(12)) for \(want.prefix(12)); \(cg.bitsPerComponent) bits, \(cg.bitmapInfo)")
+    }
+
     /// Written here byte by byte, as Photoshop lays a 16-bit file out: no layers in the layer info,
     /// all of them in 'Lr16' after the global mask info, and another block after it.
     @Test(arguments: [false, true])

@@ -44,6 +44,8 @@ struct MetalPreview: NSViewRepresentable {
     var background: (r: Double, g: Double, b: Double) = (0.09, 0.09, 0.1)
     /// Photoshop's checkerboard behind a see-through picture (Camera Raw on a layer).
     var checkerboard = false
+    /// `image` has light above SDR white to show: the view draws in floating point and asks for the screen's range.
+    var hdr = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -67,6 +69,7 @@ struct MetalPreview: NSViewRepresentable {
         context.coordinator.fullSize = fullSize
         context.coordinator.transform = transform
         context.coordinator.checkerboard = checkerboard
+        context.coordinator.setHDR(hdr, v)
         context.coordinator.background = CIImage(color: CIColor(red: background.r, green: background.g, blue: background.b))
         context.coordinator.drawn = false
         v.needsDisplay = true
@@ -95,6 +98,20 @@ struct MetalPreview: NSViewRepresentable {
         /// The last update has been drawn.
         var drawn = false
         var checkerboard = false
+        private(set) var hdr = false
+        /// What the layer's numbers are in: Display P3, or its linear form without an end for HDR.
+        var space: CGColorSpace { CGColorSpace(name: hdr ? CGColorSpace.extendedLinearDisplayP3 : CGColorSpace.displayP3)! }
+
+        /// Changes the layer only when a photo goes into or out of HDR: SDR photos draw as they always did.
+        func setHDR(_ on: Bool, _ v: MTKView) {
+            guard on != hdr else { return }
+            hdr = on
+            v.colorPixelFormat = on ? .rgba16Float : .bgra8Unorm
+            let l = v.layer as? CAMetalLayer
+            l?.colorspace = space
+            l?.wantsExtendedDynamicRangeContent = on
+        }
+
         var background = CIImage(color: CIColor(red: 0.09, green: 0.09, blue: 0.1))
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { drawn = false; view.needsDisplay = true }
@@ -135,7 +152,7 @@ struct MetalPreview: NSViewRepresentable {
             // CIContext handles the y-up → texture orientation itself; flipping here drew photos upside down.
             let out = compose(drawableSize: ds, backing: backing)
             ctx.render(out, to: drawable.texture, commandBuffer: cb, bounds: CGRect(origin: .zero, size: ds),
-                       colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!)
+                       colorSpace: space)
             cb.present(drawable)
             if FrameClock.enabled { cb.addCompletedHandler { _ in FrameClock.shared.completed() } }   // --perf-* timing
             cb.commit()
@@ -146,6 +163,25 @@ struct MetalPreview: NSViewRepresentable {
 /// The Loupe's Metal view. Automated runs post clicks to a window that is never key (they must not
 /// take focus), so there it takes the first click; for a person the first click only focuses.
 final class PreviewMTKView: MTKView {
+    /// The screen's HDR headroom, told to the photo's model when the window comes to a screen or it changes.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let nc = NotificationCenter.default
+        nc.removeObserver(self)
+        guard let window else { return }
+        nc.addObserver(self, selector: #selector(screenChanged), name: NSWindow.didChangeScreenNotification, object: window)
+        nc.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        screenChanged()
+    }
+
+    @objc private func screenChanged() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let model = MetalPreview.owners.object(forKey: self) else { return }
+            let h = HDRScreen.headroom(window?.screen)
+            if model.displayHeadroom != h { model.displayHeadroom = h }
+        }
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { LRSystem.harness }
 
     /// Right-click (or ⌃-click): Lightroom's photo menu on the photo, Background Options round it.

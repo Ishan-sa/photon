@@ -29,7 +29,7 @@ import Testing
         // round trip, and a value from a later version loses only itself
         var n = o; n.naming = .init("{name}-{seq:2}", start: 4); n.sharpening = .init(.glossy, .high); n.resize = .megapixels
         #expect(try JSONDecoder().decode(ExportOptions.self, from: JSONEncoder().encode(n)) == n)
-        let later = try JSONDecoder().decode(ExportOptions.self, from: Data(#"{"format":"avif","quality":70,"metadata":"some"}"#.utf8))
+        let later = try JSONDecoder().decode(ExportOptions.self, from: Data(#"{"format":"jxl","quality":70,"metadata":"some"}"#.utf8))
         #expect(later.format == .jpeg && later.quality == 70 && later.metadata == .all)
     }
 
@@ -38,6 +38,7 @@ import Testing
         var o = ExportOptions()
         o.format = .tiff; o.quality = 61; o.resize = .dimensions; o.resizeValue = 1234; o.resizeHeight = 987; o.megapixels = 3.5; o.percentage = 42; o.enlarge = true
         o.resolution = 240; o.sharpening = OutputSharpening(.matte, .low); o.maxKB = 777; o.colorProfile = .proPhotoRGB; o.bitDepth = 8
+        o.hdr = HDRExport(maximizeCompatibility: false)
         o.metadata = .copyrightAndContact; o.stripLocation = true; o.removePeople = true
         var w = WatermarkStyle(imagePath: "/w.png"); w.size = 0.3; w.margin = 0.05; w.opacity = 0.4; w.corner = .center
         o.watermark = w; o.suffix = "-x"; o.naming = FileNameTemplate("{text}-{seq:2}", text: "T", start: 5); o.uppercaseExtension = true; o.existing = .skip

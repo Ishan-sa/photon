@@ -205,6 +205,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Start Tethered Capture… · Stop Tethered Capture · New Shot… · Trigger Capture · Try Again | `photon_tether` | `capture` and `receive`; `shot` is New Shot. Only for a person at a terminal: macOS may ask for permission. What a pulled cable cut off is named under `missing` and stays on the card |
 | Auto Import Settings… | `photon_watch_folder` | Enable Auto Import, for as long as `seconds` says |
 | Delete Preset | `photon_metadata_presets` | The Metadata menu's Edit Presets… in Tethered Capture's and Auto Import's settings |
+| Sync Through a Folder… · Turn On… · Change… · Sync Now · Pause · Resume · Stop Syncing · Keep This · Put Back · Put This Mac's Edits Back · Bring Them Back · Reset Them Everywhere | `photon_folder_sync` | `on`, `now`, `pause`, `resume`, `stop`, `settle`, `restore`; `now` with `refill` or `resets` answers its two questions. While the app is open, `now` asks it to sync, since it has edits in memory |
 | Import from Lightroom Catalog… · Choose Catalog… · Locate… · Import | `photon_lightroom_catalog` | `inspect` is the window's preview; `write_sidecars` its checkbox; `moved` its Locate… |
 | Export… · Export Picks… · Export with Previous · Export % · × % Presets · Replace Them · Use Unique Names · Skip | `export` | Picks: `list_photos` with `flag` first. `preset` takes several; `video` and `video_quality` are the Video section; `existing` answers the question |
 | Copy GPS Coordinates · Paste GPS Coordinates · Delete GPS Coordinates · Add GPS Coordinates to Selected Photos · Add Selected Photos · Add Selected Photos to Location | `photon_location` | `copy`, `remove` and `set`; `set --at` takes a saved location's name. `reset` goes back to the photo's own location, which the app does with Undo |
@@ -235,6 +236,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | HDR… · Panorama… · HDR Panorama… · Merge | `photon_photo_merge` | |
 | HDR… · Merge Again | `photon_merge_stacks` | HDR with several stacks selected; `again` for stacks merged already |
 | Enhance… · Enhance | `photon_enhance` | |
+| Reset | `hdr` | Basic's HDR: `on`, `limit` (HDR Limit), `sdr_brightness`… (Preview for SDR Display's settings); Visualize HDR is `render_preview` with `view` hdr; HDR Output and Maximize Compatibility are `export` with `hdr_output`, `maximize_compatibility` |
+| Reset | `lens_blur` | the Lens Blur panel: Apply, Blur Amount, Bokeh, Boost; `focus` (Subject Focus, Point/Area Focus), `focal_range`, `brush` (Refine), `depth_out` (Visualize Depth); `install_depth_model` installs the model |
 | Capture Frame · Set Poster Frame · Reset Trim | `photon_video` | `trim` is the trim handles; its settings go through `set_settings` and the rest |
 | Edit in Compose | `photon_doc_new` | `from` |
 

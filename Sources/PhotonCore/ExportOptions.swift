@@ -4,14 +4,18 @@ import UniformTypeIdentifiers
 /// What an export produces. Lightroom's export dialog, the everyday parts.
 public struct ExportOptions: Codable, Equatable, Sendable {
     public enum Format: String, Codable, CaseIterable, Sendable {
-        case jpeg, heic, png, tiff
+        case jpeg, heic, avif, png, tiff
         /// Documents only (`documentCases`): one page, the flattened picture.
         case pdf
-        public static let allCases: [Format] = [.jpeg, .heic, .png, .tiff]
-        public var label: String { ["jpeg": "JPEG", "heic": "HEIC", "png": "PNG", "tiff": "TIFF", "pdf": "PDF"][rawValue]! }
-        public var fileExtension: String { ["jpeg": "jpg", "heic": "heic", "png": "png", "tiff": "tif", "pdf": "pdf"][rawValue]! }
-        public var utType: UTType { switch self { case .jpeg: .jpeg; case .heic: .heic; case .png: .png; case .tiff: .tiff; case .pdf: .pdf } }
-        public var isLossy: Bool { self == .jpeg || self == .heic }
+        public static let allCases: [Format] = [.jpeg, .heic, .avif, .png, .tiff]
+        public var label: String { ["jpeg": "JPEG", "heic": "HEIC", "avif": "AVIF", "png": "PNG", "tiff": "TIFF", "pdf": "PDF"][rawValue]! }
+        public var fileExtension: String { ["jpeg": "jpg", "heic": "heic", "avif": "avif", "png": "png", "tiff": "tif", "pdf": "pdf"][rawValue]! }
+        public var utType: UTType { switch self { case .jpeg: .jpeg; case .heic: .heic; case .avif: UTType("public.avif")!; case .png: .png; case .tiff: .tiff; case .pdf: .pdf } }
+        public var mimeType: String { self == .pdf ? "application/pdf" : "image/" + rawValue }
+        public var isLossy: Bool { self == .jpeg || self == .heic || self == .avif }
+        /// Maximize Compatibility is a choice: an SDR picture with a gain map, or the HDR one alone.
+        /// (A JPEG can only have the gain map, PNG and TIFF only the HDR picture.)
+        public var choosesGainMap: Bool { self == .heic || self == .avif }
     }
 
     public enum Resize: String, Codable, CaseIterable, Sendable {
@@ -69,6 +73,8 @@ public struct ExportOptions: Codable, Equatable, Sendable {
     public var colorProfile: ColorProfile = .sRGB
     /// A CMYK document as JPEG, TIFF or PDF: converted to `colorProfile` instead of keeping its inks.
     public var convertsInk: Bool?
+    /// HDR Output (nil: off). Photos edited in HDR are written as HDR; others as ever.
+    public var hdr: HDRExport?
     /// PNG and TIFF: 8 or 16 bits per component (nil: 16). JPEG and HEIC have 8.
     public var bitDepth: Int?
     public var metadata: ExportMetadata = .all
@@ -97,6 +103,7 @@ public struct ExportOptions: Codable, Equatable, Sendable {
         resize = get(.resize, resize); resizeValue = get(.resizeValue, resizeValue); resizeHeight = get(.resizeHeight, resizeHeight)
         megapixels = get(.megapixels, megapixels); percentage = get(.percentage, percentage); enlarge = get(.enlarge, enlarge)
         resolution = get(.resolution, resolution); sharpening = get(.sharpening, sharpening)
+        hdr = get(.hdr, hdr)
         maxKB = get(.maxKB, maxKB); colorProfile = get(.colorProfile, colorProfile); bitDepth = get(.bitDepth, bitDepth)
         convertsInk = get(.convertsInk, convertsInk)
         metadata = get(.metadata, metadata); stripLocation = get(.stripLocation, stripLocation); removePeople = get(.removePeople, removePeople)
@@ -127,6 +134,18 @@ public struct ExportOptions: Codable, Equatable, Sendable {
         }
         let k = enlarge ? s : min(1, s)
         return CGSize(width: max(1, (w * k).rounded()), height: max(1, (h * k).rounded()))
+    }
+}
+
+/// The export dialog's HDR Output.
+public struct HDRExport: Codable, Equatable, Sendable {
+    /// HEIC and AVIF: an SDR picture any app shows, with a gain map that HDR screens make the HDR one of.
+    /// Off: the HDR picture alone (PQ, 10 bits).
+    public var maximizeCompatibility = true
+    public init(maximizeCompatibility: Bool = true) { self.maximizeCompatibility = maximizeCompatibility }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        maximizeCompatibility = (try? c.decodeIfPresent(Bool.self, forKey: .maximizeCompatibility)) ?? true
     }
 }
 

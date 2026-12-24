@@ -105,11 +105,18 @@ enum VideoHarness {
         guard let boats = item("boats.mov") else { check(false, "boats.mov is there"); return }
         let hover = VideoHover.shared, before = hover.made
         var last: CGImage?
-        for i in 0...60 { hover.ask(boats, m.settings(for: boats.id), at: Double(i) / 120) { last = $0 }; try? await Task.sleep(for: .milliseconds(6)) }
+        // a busy Mac can hold the pointer still for longer than a rest: each of those may have its very frame
+        var rests = 0, asked = ContinuousClock.now
+        for i in 0...60 {
+            if i > 0, ContinuousClock.now - asked >= VideoHover.rest { rests += 1 }
+            asked = .now
+            hover.ask(boats, m.settings(for: boats.id), at: Double(i) / 120) { last = $0 }
+            try? await Task.sleep(for: .milliseconds(6))
+        }
         await wait("the frame", seconds: 3) { last.flatMap(VideoSynth.number) == 60 }
         let n = last.flatMap(VideoSynth.number) ?? -1
         check(n == 60, "hover-scrub ends on the frame under the pointer: \(n) of 60")
-        check(hover.made - before <= 62, "and made \(hover.made - before) pictures for 61 moves")
+        check(hover.made - before <= 62 + rests, "and made \(hover.made - before) pictures for 61 moves (\(rests) long pauses)")
         hover.stop()
     }
 

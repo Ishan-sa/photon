@@ -26,10 +26,14 @@ enum ViewLayout: String, CaseIterable, Identifiable {
 enum CanvasPick {
     case point(prompt: String, done: (CGPoint) -> Void)
     case rect(prompt: String, done: (CGRect) -> Void)
+    /// A box or a click, which is a box without a size.
+    case area(prompt: String, done: (CGRect) -> Void)
+    /// A brush, until Esc puts it away: each point painted, and whether it begins a stroke.
+    case paint(prompt: String, point: (CGPoint, Bool) -> Void)
 
     var prompt: String {
         switch self {
-        case .point(let p, _), .rect(let p, _): p
+        case .point(let p, _), .rect(let p, _), .area(let p, _), .paint(let p, _): p
         }
     }
 }
