@@ -65,4 +65,29 @@ import Testing
             }
         }
     }
+
+    /// The same for two Pattern Fill layers.
+    @Test(arguments: [1.0, 0.6]) func aPatternChangedOnOneOfTwoFillLayersIsDrawn(_ opacity: Double) throws {
+        try document(23.1) { d, pkg in
+            let sizes = Dictionary(grouping: BuiltInPattern.allCases) { p in p.makeTile().map { "\($0.width)×\($0.height)" } ?? "" }
+            let same = try #require(sizes.values.first { $0.count > 1 })
+            for angle in [0.0, 31] {
+                func fills(_ a: BuiltInPattern, _ b: BuiltInPattern) -> PhotonDocument {
+                    var e = d
+                    e.layers = [a, b].map { p in
+                        var f = PatternFill(p)
+                        f.angle = angle
+                        return DocLayer(.fill(FillContent(.pattern(f))), name: p.label)
+                    }
+                    e.layers[1].opacity = opacity
+                    return e
+                }
+                for (one, other) in [(same[0], same[1]), (same[1], same[0])] {
+                    let before = try picture(fills(one, one), pkg), after = try picture(fills(one, other), pkg)
+                    #expect(changed(before, after) > 500, "\(one) to \(other) at \(angle)°")
+                    #expect(changed(before, try picture(fills(one, one), pkg)) == 0)
+                }
+            }
+        }
+    }
 }

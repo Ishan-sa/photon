@@ -311,8 +311,25 @@ public enum PatternTiles {
         return ctx.makeImage()
     }
 
+    /// The tile for Core Image, encoded: one `CIImage` for each tile, shared by every layer that
+    /// shows it. With one each, a pattern changed on one of two layers could be drawn as before
+    /// (SharedPictureTests, `DocumentRenderer.paintImage`).
+    static func encoded(_ tile: CGImage) -> CIImage {
+        let key = "\(UInt(bitPattern: ObjectIdentifier(tile)))" as NSString
+        if let hit = pictures.object(forKey: key), hit.tile === tile { return hit.image }
+        let p = Picture(tile)
+        pictures.setObject(p, forKey: key)
+        return p.image
+    }
+    /// Keeps its tile, so another can't take its address while this is stored.
+    private final class Picture: NSObject, @unchecked Sendable {
+        let tile: CGImage, image: CIImage
+        init(_ t: CGImage) { tile = t; image = LayerRaster.encoded(t) }
+    }
+    private static let pictures = WorkingSetCache<NSString, Picture>(countLimit: 64, keepCount: 8)
+
     /// Forget cached tiles (a library pattern changed).
-    public static func invalidate() { cache.removeAllObjects() }
+    public static func invalidate() { cache.removeAllObjects(); pictures.removeAllObjects() }
 
     /// The pattern tiled over `box` (CI pixels, y up), encoded premultiplied. `k` is image pixels
     /// per canvas (or content) pixel; the tiling starts at the box's top-left plus the offset.
@@ -326,7 +343,7 @@ public enum PatternTiles {
             .concatenating(CGAffineTransform(rotationAngle: -a))
             .concatenating(CGAffineTransform(translationX: CGFloat(p.offsetX) * k, y: CGFloat(p.offsetY) * k))
             .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: box.minX, ty: box.maxY))
-        let img = CIImage(cgImage: tile, options: [.colorSpace: NSNull()])
+        let img = encoded(tile)
         let t = NSAffineTransform()
         t.transformStruct = NSAffineTransformStruct(m11: M.a, m12: M.b, m21: M.c, m22: M.d, tX: M.tx, tY: M.ty)
         return img.applyingFilter("CIAffineTile", parameters: [kCIInputTransformKey: t])

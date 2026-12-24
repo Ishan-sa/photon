@@ -455,7 +455,7 @@ extension DocumentRenderPass {
             .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: origin.minX, ty: origin.maxY))
         let t = NSAffineTransform()
         t.transformStruct = NSAffineTransformStruct(m11: M.a, m12: M.b, m21: M.c, m22: M.d, tX: M.tx, tY: M.ty)
-        return fromDrawn(CIImage(cgImage: tile, options: [.colorSpace: NSNull()])
+        return fromDrawn(PatternTiles.encoded(tile)
             .applyingFilter("CIAffineTile", parameters: [kCIInputTransformKey: t]).cropped(to: roi))
     }
 
