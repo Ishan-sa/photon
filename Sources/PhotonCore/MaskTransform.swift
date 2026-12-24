@@ -38,8 +38,8 @@ extension DocumentMasks {
         if !whole, rasters > 0, m.items.count > 1 { return false }
         return m.items.allSatisfy { i in
             switch i.shape {
-            case .path, .raster: true
-            case .stroke, .linear, .radial: whole
+            case .path, .raster, .linear: true
+            case .stroke, .radial: whole
             default: false                                  // read from the pixels
             }
         }

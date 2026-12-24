@@ -121,7 +121,12 @@ extension CanvasRemap {
         case .stroke(let s): return .stroke(apply(to: s))
         case .linear(let x1, let y1, let x2, let y2):
             let a = normPoint(x1, y1), b = normPoint(x2, y2)
-            return .linear(x1: a.0, y1: a.1, x2: b.0, y2: b.1)
+            // its lines stay straight but not at right angles to the ends: where it ends across the new ones
+            let W = Double(oldSize.width), H = Double(oldSize.height), gx = (x2 - x1) * W, gy = (y2 - y1) * H, l = gx * gx + gy * gy
+            let det = Double(map.a * map.d - map.b * map.c)
+            guard !isSimilarity, l > 1e-12, abs(det) > 1e-12 else { return .linear(x1: a.0, y1: a.1, x2: b.0, y2: b.1) }
+            let nx = (Double(map.d) * gx - Double(map.b) * gy) / (l * det), ny = (Double(map.a) * gy - Double(map.c) * gx) / (l * det), n = nx * nx + ny * ny
+            return .linear(x1: a.0, y1: a.1, x2: a.0 + nx / n / Double(max(newSize.width, 1)), y2: a.1 + ny / n / Double(max(newSize.height, 1)))
         case .radial(let cx, let cy, let rx, let ry, let f):
             let c = normPoint(cx, cy)
             // axis radii in px, mapped, then the nearest axis-aligned ellipse

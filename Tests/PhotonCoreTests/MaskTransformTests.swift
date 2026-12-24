@@ -83,6 +83,27 @@ import Testing
         }
     }
 
+    /// A Gradient tool mask goes on past the canvas, so turned or made smaller its white end stays white.
+    @Test func aGradientGoesOnPastTheCanvas() throws {
+        let turn = Matrix3([cos(0.6), -sin(0.6), 0, sin(0.6), cos(0.6), 0, 0, 0, 1])
+        // turned and half the size; then narrower and slanted, where its lines aren't at right angles to it
+        for m in [turn * Matrix3.scale(0.5, 0.5), Matrix3([0.5, 0.4, 0, 0, 0.7, 0, 0, 0, 1]) * turn] {
+        let H = Matrix3.translate(50, 30) * m * Matrix3.translate(-50, -30)
+        var (d, id) = document(Mask(base: 0, items: [MaskItem(.add, .linear(x1: 0.3, y1: 0.5, x2: 0.7, y2: 0.5))]))
+        let before = try grey(d, id), white = before(95, 30) > 128 ? 95 : 5
+        try DocumentMasks.transform(id, by: H, in: &d, renderer: renderer)
+        let v = try grey(d, id)
+        for (x, y) in [(50, 30), (42, 38), (60, 20), (45, 15)] {
+            let p = CGPoint(x: Double(x) + 0.5, y: Double(y) + 0.5), q = try #require(H.map(p))
+            let at = CGPoint(x: q.x - 0.5, y: q.y - 0.5)
+            #expect(abs(v(Int(at.x.rounded()), Int(at.y.rounded())) - before(x, y)) <= 10, "\(x) \(y)")
+        }
+        // far out on the white side, where nothing of the old canvas reaches
+        let far = white == 95 ? (92, 55) : (8, 5)
+        #expect(v(far.0, far.1) >= 253, "\(v(far.0, far.1))")
+        }
+    }
+
     @Test func aLinkedMaskFeatherAndDensity() throws {
         var (d, id) = document(Mask(base: 0, items: [MaskItem(.add, box(10, 10, 20, 20))]), linked: true)
         d.update(id) { l in
