@@ -168,10 +168,14 @@ import Testing
     /// Every Develop slider's setting can be set with set_settings.
     @Test func slidersAreSettings() throws {
         let tree = try Operations.filled(try JSON(encoding: EditSettings()))
+        // shown the other way round from what's stored: set_settings has the stored one, and its help says so
+        let stored = ["transform.verticalSlider": "transform.vertical"]
+        #expect(try #require(Tools.named("set_settings")).inputSchema.serialized().contains("transform.vertical is the panel's Vertical with the sign turned round"))
         var seen = 0
         for f in try Self.sources() where f.mode == "Photos" {
-            for path in Self.matches(#"SliderRow\([^\n]*?key: \\\.([a-zA-Z.]+)"#, f.text) {
+            for shown in Self.matches(#"SliderRow\([^\n]*?key: \\\.([a-zA-Z.]+)"#, f.text) {
                 seen += 1
+                let path = stored[shown] ?? shown
                 #expect(Operations.value(tree, at: path.components(separatedBy: ".")) != nil, "\(path) (\(f.name)) isn't a setting set_settings reaches")
             }
         }

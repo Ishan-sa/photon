@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import PhotonCore
 
@@ -42,4 +43,19 @@ private func close(_ a: Matrix3, _ b: Matrix3, _ eps: Double = 1e-9) -> Bool {
             }
         }
     }
+}
+
+/// The slider goes Lightroom's way (left widens the top); what a file holds stays as it was.
+@Test func verticalSliderGoesLightroomsWay() throws {
+    var e = EditSettings()
+    let old = e
+    e.transform.verticalSlider = -40
+    #expect(e.transform.vertical == 40)
+    let back = try JSONDecoder().decode(EditSettings.self, from: JSONEncoder().encode(e))
+    #expect(back.transform.vertical == 40 && back.transform.verticalSlider == -40)
+    let m = Geometry.outputMatrix(e.transform, width: 3000, height: 2000).inverse()
+    #expect(m.apply(0, 0).x > m.apply(0, 2000).x + 100)
+    #expect(HistoryLabel.describe(from: old, to: e) == "Vertical -40")
+    e.transform.verticalSlider = 0
+    #expect(e == old && e.transform.verticalSlider.sign == .plus)
 }

@@ -15,6 +15,12 @@ public struct TransformParams: Codable, Equatable, Hashable, Sendable {
 
     public init() {}
 
+    /// Vertical as the slider shows it, Lightroom's way round: −100 widens the top. Files keep `vertical` as it always was.
+    public var verticalSlider: Double {
+        get { vertical == 0 ? 0 : -vertical }
+        set { vertical = newValue == 0 ? 0 : -newValue }
+    }
+
     private enum CodingKeys: String, CodingKey { case vertical, horizontal, rotate, aspect, scale, offsetX, offsetY, constrainCrop, upright }
 
     public init(from decoder: Decoder) throws {
