@@ -95,6 +95,9 @@ public enum Enhance {
     }
 
     public static func availability(_ url: URL, isRAW: Bool) -> EnhanceAvailability {
+        if PhotoScanner.isVideo(url) {
+            return EnhanceAvailability(denoise: false, rawDetails: false, superResolution: false, note: "Enhance is for photos, not video.")
+        }
         if isEnhanced(url) {
             return EnhanceAvailability(denoise: false, rawDetails: false, superResolution: false,
                                        note: "This photo was made by Enhance; enhance the original instead.")

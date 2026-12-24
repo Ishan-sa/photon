@@ -12,11 +12,25 @@ public enum LibraryMetadataXMP {
         let fm = FileManager.default
         let dir = photo.deletingLastPathComponent()
         let stem = photo.deletingPathExtension().lastPathComponent
+        if PhotoScanner.isVideo(photo) { return clipSidecar(photo) }
         for name in [stem + ".xmp", stem + ".XMP", photo.lastPathComponent + ".xmp", photo.lastPathComponent + ".XMP"] {
             let u = dir.appendingPathComponent(name)
             if fm.fileExists(atPath: u.path) { return u }
         }
         return nil
+    }
+
+    /// A clip's: `IMG_1.MOV.xmp`, or `IMG_1.xmp` when that isn't a photo's of the same name (a Live Photo's).
+    private static func clipSidecar(_ clip: URL) -> URL? {
+        let fm = FileManager.default, dir = clip.deletingLastPathComponent(), stem = clip.deletingPathExtension().lastPathComponent
+        func there(_ names: [String]) -> URL? { names.map { dir.appendingPathComponent($0) }.first { fm.fileExists(atPath: $0.path) } }
+        if let own = there([clip.lastPathComponent + ".xmp", clip.lastPathComponent + ".XMP"]) { return own }
+        guard let shared = there([stem + ".xmp", stem + ".XMP"]) else { return nil }
+        let still = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).contains {
+            let e = ($0 as NSString).pathExtension.lowercased()
+            return ($0 as NSString).deletingPathExtension.lowercased() == stem.lowercased() && (PhotoScanner.rasterExtensions.contains(e) || PhotoScanner.rawExtensions.contains(e))
+        }
+        return still ? nil : shared
     }
 
     /// The XMP rating, label and reject (a rating of -1, Bridge's "Rejected") for a photo: its

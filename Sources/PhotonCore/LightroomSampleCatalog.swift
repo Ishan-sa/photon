@@ -53,6 +53,7 @@ public final class LightroomSampleCatalog {
         ("AgLibraryFolderStackImage", "collapsed INTEGER NOT NULL DEFAULT 0, image INTEGER NOT NULL DEFAULT 0, position NOT NULL DEFAULT '', stack INTEGER NOT NULL DEFAULT 0"),
         ("AgLibraryCollectionStack", "id_global, collapsed INTEGER NOT NULL DEFAULT 0, collection INTEGER NOT NULL DEFAULT 0"),
         ("AgLibraryFace", "image INTEGER NOT NULL DEFAULT 0"),
+        ("AgVideoInfo", "duration, frame_rate, has_audio INTEGER NOT NULL DEFAULT 1, has_video INTEGER NOT NULL DEFAULT 1, image INTEGER NOT NULL DEFAULT 0, poster_frame NOT NULL DEFAULT '0000000000000000/0000000000000001', poster_frame_set_by_user INTEGER NOT NULL DEFAULT 0, trim_end NOT NULL DEFAULT '0000000000000000/0000000000000001', trim_start NOT NULL DEFAULT '0000000000000000/0000000000000001'"),
     ]
 
     // MARK: SQL
@@ -137,6 +138,12 @@ public final class LightroomSampleCatalog {
         return id
     }
     private var files: [Int: Int] = [:]
+
+    /// What Lightroom keeps about a clip, in seconds.
+    public func clip(_ image: Int, duration: Double, start: Double = 0, end: Double = 0, poster: Double? = nil) throws {
+        func f(_ s: Double) -> LightroomSampleCatalog.Value { .text(String(format: "%016d/%016d", Int((s * 600).rounded()), 600)) }
+        try insert("AgVideoInfo", ["image": .int(image), "duration": f(duration), "trim_start": f(start), "trim_end": f(end), "poster_frame": f(poster ?? 0), "poster_frame_set_by_user": .int(poster == nil ? 0 : 1)])
+    }
 
     /// The settings Lightroom gives a photo nobody has edited.
     public static func defaults(raw: Bool) -> String {

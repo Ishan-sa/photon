@@ -301,20 +301,21 @@ public enum LibraryEdit: Equatable, Sendable {
 
 /// What kind of file a filmstrip entry is, for the filter's Kind menu.
 public enum PhotoKind: String, Codable, CaseIterable, Sendable {
-    case raw, jpeg, virtualCopy, document
+    case raw, jpeg, video, virtualCopy, document
 
     public var label: String {
         switch self {
         case .raw: "RAW"
         case .jpeg: "JPEG / other"
+        case .video: "Video"
         case .virtualCopy: "Virtual Copy"
         case .document: "Document"
         }
     }
 
-    /// A photo's kinds: RAW or JPEG/other by its file, plus virtual copy for copies.
+    /// A photo's kinds: RAW, JPEG/other or video by its file, plus virtual copy for copies.
     public static func of(_ item: PhotoItem) -> Set<PhotoKind> {
-        var k: Set<PhotoKind> = [item.isRAW ? .raw : .jpeg]
+        var k: Set<PhotoKind> = [item.isVideo ? .video : item.isRAW ? .raw : .jpeg]
         if item.isVirtualCopy { k.insert(.virtualCopy) }
         return k
     }

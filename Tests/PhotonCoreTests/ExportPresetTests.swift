@@ -41,6 +41,7 @@ import Testing
         o.metadata = .copyrightAndContact; o.stripLocation = true; o.removePeople = true
         var w = WatermarkStyle(imagePath: "/w.png"); w.size = 0.3; w.margin = 0.05; w.opacity = 0.4; w.corner = .center
         o.watermark = w; o.suffix = "-x"; o.naming = FileNameTemplate("{text}-{seq:2}", text: "T", start: 5); o.uppercaseExtension = true; o.existing = .skip
+        o.video = VideoExportOptions(include: false, format: .hevc, quality: .low)
         return o
     }
 

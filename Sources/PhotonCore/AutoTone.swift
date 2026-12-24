@@ -30,7 +30,7 @@ public enum AutoTone {
         // a RAW's decoder clips what a later render pushes past white, so later renders can't tell.
         let softCap = softExposureCap(stats)
         var renderedEV = 0.0
-        var solution = solve(stats, evRange: -4...4, softCap: softCap)
+        var solution = solve(stats, evRange: -4...4, softCap: softCap, video: src.isVideo)
         if src.isRAW {
             // exposure lives in the decoder: render again at the estimate until it settles
             for _ in 0..<2 where abs(solution.ev) > 0.1 {
@@ -225,7 +225,8 @@ public enum AutoTone {
     }
 
     /// Exposure change (relative to the measured render) and slider values.
-    static func solve(_ st: Stats, evRange: ClosedRange<Double>, softCap: Double) -> Solution {
+    /// `video`: without Highlights and Shadows, which video doesn't have.
+    static func solve(_ st: Stats, evRange: ClosedRange<Double>, softCap: Double, video: Bool = false) -> Solution {
         // key tone: between the median and the geometric mean of the middle 90%, so neither a big
         // sky nor a big shadow decides it alone
         var logSum = 0.0, n = 0.0
@@ -239,7 +240,7 @@ public enum AutoTone {
         var ev = 0.0
         for _ in 0..<3 {
             ev = exposure(key: key, tone: t, hardCap: hardCap, softCap: softCap, range: evRange)
-            t = sliders(st, scale: pow(2, ev / 2.2), start: t)
+            t = sliders(st, scale: pow(2, ev / 2.2), start: t, video: video)
         }
         return Solution(ev: ev, tone: t)
     }
@@ -270,7 +271,7 @@ public enum AutoTone {
         return (lo + hi) / 2
     }
 
-    static func sliders(_ st: Stats, scale s: Double, start: Tone) -> Tone {
+    static func sliders(_ st: Stats, scale s: Double, start: Tone, video: Bool = false) -> Tone {
         var t = start
         let q = { (p: Double) in st.quantile(p) * s }
         let q002 = q(0.002), q10 = q(0.10), q25 = q(0.25), q75 = q(0.75), q95 = q(0.95), q98 = q(0.98), q997 = q(0.997)
@@ -280,10 +281,10 @@ public enum AutoTone {
         t.highlights = 0
         let h1 = curve(q95, t) > 0.9 ? bisect(-100...0, increasing: true, 0.9) { v in curve(q95, with { $0.highlights = v }) } : 0
         let h2 = curve(q98, t) > 0.94 ? bisect(-100...0, increasing: true, 0.94) { v in curve(q98, with { $0.highlights = v }) } : 0
-        t.highlights = min(h1, h2)
+        t.highlights = video ? 0 : min(h1, h2)
         // Shadows: open the darker part (10th percentile) up to 0.13
         t.shadows = 0
-        if curve(q10, t) < 0.13 {
+        if !video, curve(q10, t) < 0.13 {
             t.shadows = bisect(0...50, increasing: true, 0.13) { v in curve(q10, with { $0.shadows = v }) }
         }
         // Contrast: conservative, 40% of the way to a mid spread of 0.3; lowering it barely (a

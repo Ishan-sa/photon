@@ -86,7 +86,7 @@ public struct LibrarySort: Codable, Equatable, Sendable {
             case .fileName: return 0
             case .fileExtension: return cmp(a.master.pathExtension.lowercased(), b.master.pathExtension.lowercased())
             case .fileType:
-                func kind(_ u: URL) -> Int { PhotoScanner.rawExtensions.contains(u.pathExtension.lowercased()) ? 0 : 1 }
+                func kind(_ u: URL) -> Int { PhotoScanner.rawExtensions.contains(u.pathExtension.lowercased()) ? 0 : PhotoScanner.isVideo(u) ? 2 : 1 }
                 return cmp(kind(a.master), kind(b.master))
             }
         }
