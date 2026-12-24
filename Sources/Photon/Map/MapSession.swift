@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// Lightroom's Map module: where the photos are on Apple's map, the saved locations and the
 /// tracklog. The map itself (`MapCanvas`) is there only while the module is open, so nothing is
 /// asked of Apple at any other time; photos' coordinates never leave this Mac.
-@MainActor @Observable final class MapSession {
+@MainActor @Observable final class MapSession: ModuleUndoing {
     static let shared = MapSession()
 
     /// Lightroom's map styles that Apple's maps have (there's no Terrain).
@@ -59,6 +59,7 @@ import UniformTypeIdentifiers
         showsSaved = d.object(forKey: "map.savedOverlay") as? Bool ?? true
         showsFilter = d.object(forKey: "map.filterBar") as? Bool ?? true
         saved = SavedLocationStore().load()
+        onDisk = saved.locations
     }
 
     // MARK: Photos
@@ -309,7 +310,55 @@ import UniformTypeIdentifiers
     @ObservationIgnored private var savingSoon: Task<Void, Never>?
     @ObservationIgnored private var failed: ((String) -> Void)?
 
-    func reloadSaved() { if unsaved.isEmpty { saved = SavedLocationStore().load() } }
+    /// The file's list as last read or written here. What photon-cli or photon-mcp changed since goes
+    /// into the steps kept, so taking one back leaves it alone.
+    @ObservationIgnored private var onDisk: [SavedLocation] = []
+
+    func reloadSaved() {
+        guard unsaved.isEmpty else { return }
+        saved = SavedLocationStore().load()
+        rebase(to: saved.locations)
+    }
+
+    private func write(_ body: (inout SavedLocationList) -> Void) throws {
+        saved = try SavedLocationStore().update { list in
+            rebase(to: list.locations)
+            body(&list)
+            return list
+        }
+        onDisk = saved.locations
+    }
+
+    // ⌘Z: a saved location made, changed or deleted (photos' places are the library's steps)
+    @ObservationIgnored private let steps = ModuleUndo<[SavedLocation]>()
+    var undoName: String { "Saved Location" }
+    var undoStamp: Int? { steps.undoStamp }
+    var redoStamp: Int? { steps.redoStamp }
+    func undo() { flushSaved(); steps.step(from: saved.locations) { restore($0) } }
+    func redo() { flushSaved(); steps.step(from: saved.locations, forward: true) { restore($0) } }
+
+    private func rebase(to list: [SavedLocation]) {
+        guard list != onDisk else { return }
+        let from = onDisk
+        steps.rebase { Self.changing($0, from: from, to: list) }
+        onDisk = list
+    }
+
+    /// `list` with what changed between two others.
+    private static func changing(_ list: [SavedLocation], from: [SavedLocation], to: [SavedLocation]) -> [SavedLocation] {
+        let gone = Set(from.map(\.id)).subtracting(to.map(\.id))
+        var out = list.filter { !gone.contains($0.id) }
+        for s in to where !from.contains(s) { if let i = out.firstIndex(where: { $0.id == s.id }) { out[i] = s } else { out.append(s) } }
+        return out
+    }
+
+    private func restore(_ to: [SavedLocation]) {
+        let from = saved.locations
+        do {
+            try write { $0.locations = Self.changing($0.locations, from: from, to: to) }
+            if let s = to.first(where: { !from.contains($0) }) { selectedSaved = s.id } else if let id = selectedSaved, saved.named(id) == nil { selectedSaved = nil }
+        } catch { failed?(error.localizedDescription) }
+    }
 
     func show(_ s: SavedLocation) {
         fits = false
@@ -322,13 +371,16 @@ import UniformTypeIdentifiers
         guard let center else { return }
         let photo = place ?? m.current.flatMap { location($0, m) }.flatMap { l in visible?.holds(MKMapPoint(l.coordinate)) == true ? l : nil }
         let width = visible.map { $0.width / MKMapPointsPerMeterAtLatitude(center.latitude) } ?? 500
+        flushSaved()
+        failed = { [weak m] in m?.alert = $0 }
         do {
-            saved = try SavedLocationStore().update { list in
+            let old = saved.locations
+            try write { list in
                 let s = SavedLocation(name: list.free("Untitled Location"), center: photo ?? center, radius: (width / 8).rounded())
                 list.locations.append(s)
                 selectedSaved = s.id
-                return list
             }
+            noteStep(old)
             showsSaved = true
         } catch { m.alert = error.localizedDescription }
     }
@@ -342,6 +394,7 @@ import UniformTypeIdentifiers
         s.radius = SavedLocation.clamp(s.radius)
         s.name = saved.free(s.name, besides: id)
         guard s != saved.locations[i] else { return }
+        noteStep(saved.locations, key: now ? nil : id)
         saved.locations[i] = s
         unsaved[id] = s
         failed = { [weak m] in m?.alert = $0 }
@@ -350,22 +403,29 @@ import UniformTypeIdentifiers
         savingSoon = Task { try? await Task.sleep(for: .milliseconds(400)); if !Task.isCancelled { flushSaved() } }
     }
 
+    /// A step of its own, or with `key` one with the slider's changes just before it.
+    private func noteStep(_ old: [SavedLocation], key: String? = nil) {
+        if key == nil { steps.close() }
+        steps.note(old, key: key ?? "")
+        if key == nil { steps.close() }
+    }
+
     func flushSaved() {
         guard !unsaved.isEmpty else { return }
         let list = unsaved
         unsaved = [:]
         do {
-            saved = try SavedLocationStore().update { l in
-                for (id, s) in list { if let i = l.locations.firstIndex(where: { $0.id == id }) { l.locations[i] = s } }
-                return l
-            }
-        } catch { saved = SavedLocationStore().load(); failed?(error.localizedDescription) }
+            try write { l in for (id, s) in list { if let i = l.locations.firstIndex(where: { $0.id == id }) { l.locations[i] = s } } }
+        } catch { saved = SavedLocationStore().load(); rebase(to: saved.locations); failed?(error.localizedDescription) }
     }
 
     func deleteSaved(_ id: String, _ m: LibraryModel) {
-        unsaved[id] = nil
+        flushSaved()
+        failed = { [weak m] in m?.alert = $0 }
         do {
-            saved = try SavedLocationStore().update { $0.locations.removeAll { $0.id == id }; return $0 }
+            let old = saved.locations
+            try write { $0.locations.removeAll { $0.id == id } }
+            noteStep(old)
             if selectedSaved == id { selectedSaved = nil }
         } catch { m.alert = error.localizedDescription }
     }

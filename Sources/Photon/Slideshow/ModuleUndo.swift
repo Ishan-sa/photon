@@ -44,6 +44,11 @@ import AppKit
     /// The next change is a step of its own.
     func close() { last = nil }
     func clear() { undos = []; redos = []; last = nil }
+    /// Changes every state kept: what another program did to the same file.
+    func rebase(_ f: (State) -> State) {
+        for i in undos.indices { undos[i].state = f(undos[i].state) }
+        for i in redos.indices { redos[i].state = f(redos[i].state) }
+    }
 
     /// Goes back a step (or, with `forward`, makes it again): `set` is given the settings to have.
     func step(from now: State, forward: Bool = false, _ set: (State) -> Void) {

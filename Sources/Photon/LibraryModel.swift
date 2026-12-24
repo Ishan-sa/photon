@@ -1177,7 +1177,8 @@ final class LibraryModel {
     /// The settings of the module that's open, when it has some of its own to undo.
     private var moduleSteps: (any ModuleUndoing)? {
         switch module {
-        case .library, .develop, .map: nil           // (Map's changes are the library's: a photo's location)
+        case .library, .develop: nil
+        case .map: MapSession.shared                 // (its saved locations; a photo's place is the library's step)
         case .book: BookSession.shared
         case .slideshow: SlideshowSession.shared
         case .print: PrintSession.shared

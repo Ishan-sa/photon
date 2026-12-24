@@ -222,6 +222,23 @@ enum MapHarness {
         check("one from elsewhere has", near(exported(4), louvre, 5))
         s.deleteSaved(id, m)
         check("a saved location deleted", s.saved.locations.isEmpty && s.selectedSaved == nil)
+        // ⌘Z on saved locations: checked in the file
+        func file() -> SavedLocation? { SavedLocationStore().load().named("Liberty") }
+        m.undoLast()
+        check("⌘Z brings it back, private and all", file()?.isPrivate == true && abs((file()?.radius ?? 0) - 400) < 3 && s.selectedSaved == id)
+        m.redoLast(); let gone = file() == nil; m.undoLast()
+        check("⇧⌘Z deletes it again", gone && file() != nil)
+        s.change(id, now: true, m) { $0.isPrivate = false }; let open = file()?.isPrivate == false; m.undoLast()
+        check("Private switched off is taken back", open && file()?.isPrivate == true)
+        let radius = file()?.radius
+        for r in [500.0, 600, 700] { s.change(id, m) { $0.radius = r } }
+        s.flushSaved(); let wide = file()?.radius; m.undoLast()
+        check("a slider's drag is one step", wide == 700 && file()?.radius == radius)
+        let place = at(5)
+        _ = try? SavedLocationStore().update { $0.locations.append(SavedLocation(name: "Elsewhere", center: louvre)) }
+        s.change(id, now: true, m) { $0.name = "Statue" }; let renamed = file() == nil; m.undoLast()
+        check("one photon-cli added meanwhile stays, and the photos' places too", renamed && file() != nil && SavedLocationStore().load().named("Elsewhere") != nil && at(5) == place)
+        s.saved.locations.forEach { s.deleteSaved($0.id, m) }
 
         // tracklog
         guard let taken = PhotoLocation.captureTime(m.visibleItems[0].master) else { check("the first photo has a capture time", false); print("map suite: \(passed) passed, \(failed) failed"); return }

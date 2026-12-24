@@ -119,7 +119,7 @@ The Library module's Keywording panel puts keywords on the selected photos. Type
 - **Map styles:** Hybrid, Road Map, Satellite, Light and Dark. S goes to the next one. Lightroom's Terrain isn't there: Apple's maps have none.
 - **GPS** in the Metadata panel, here and in Library, shows the coordinates. Type or paste others, or clear them; the arrow opens the map there. Right-click a photo ▸ GPS to copy its coordinates to others.
 
-**Saved Locations** are places with a name and a radius. + saves the place of the selected photo, or the middle of the map. Click one to change it: drag its middle or its edge on the map, or use the panel. Drop photos on its name to put them there. Files exported from photos inside a **Private** one have no location in them.
+**Saved Locations** are places with a name and a radius. + saves the place of the selected photo, or the middle of the map. Click one to change it: drag its middle or its edge on the map, or use the panel. Drop photos on its name to put them there. Files exported from photos inside a **Private** one have no location in them. ⌘Z takes back making, changing or deleting one.
 
 **Tracklog** reads a GPX file from a GPS receiver, watch or phone. Click **Load Tracklog…** or drop the file on the map, select photos, and click **Auto-Tag Selected Photos**: each goes where the track was when it was taken. If the camera's clock was on another time zone, set **Time Zone Offset** until the photos match. A photo's time is read in the time zone its EXIF names, or in your Mac's when it names none.
 
