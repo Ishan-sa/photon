@@ -176,8 +176,28 @@ public enum MaskRaster {
                        format: .RGBA8, colorSpace: nil)
     }
 
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var held: [(path: String, image: CIImage)] = []
+
+    /// A mask that is only shown (a stroke under way): it has an id like a stored one, and no file.
+    /// The last few are kept.
+    public static func hold(_ grey: CIImage, in package: DocumentPackage) -> String {
+        let id = "live-\(UUID().uuidString).png"
+        lock.lock(); defer { lock.unlock() }
+        held.append((package.maskURL(id).path, grey))
+        if held.count > 6 { held.removeFirst() }
+        return id
+    }
+
+    static func live(_ url: URL) -> CIImage? {
+        guard url.lastPathComponent.hasPrefix("live-") else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        return held.last { $0.path == url.path }?.image
+    }
+
     /// Reads a stored mask (cached by path).
     public static func load(_ url: URL) -> CIImage? {
+        if let i = live(url) { return i }
         let key = url.path as NSString
         if let hit = cache.object(forKey: key) { return hit.image }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),

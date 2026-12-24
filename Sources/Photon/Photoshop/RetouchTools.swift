@@ -61,13 +61,14 @@ final class RetouchToolHandler: CanvasToolHandler {
             return
         }
         if session.tool != .spotHealing { doc.retouchState.offset = offset }
+        if doc.maskIsLocked(for: session.tool) { return }
         points = [e.point]
         painting = true
         let rs = RetouchStroke(heal: heal, stroke: space.stroke(points, diameter: session.brushSize,
                                                                  hardness: session.brushHardness / 100, flow: 1,
                                                                  opacity: session.brushOpacity / 100),
                                dx: offset.x / CGFloat(canvas.width), dy: offset.y / CGFloat(canvas.height))
-        if doc.targetsAlpha {
+        if !doc.greyTargets.isEmpty {
             onChannel = ChannelRetouch(rs, spot: session.tool == .spotHealing, label: session.tool.label, doc: doc)
             return
         }

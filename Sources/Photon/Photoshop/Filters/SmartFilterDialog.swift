@@ -89,9 +89,9 @@ extension SmartFilter {
         guard let asked = doc, asked.canRunFilter(kind) else { NSSound.beep(); return }
         guard current == nil else { current?.bringForward(); return }
         // an alpha channel: the same dialog on the channel as a picture of its own (Channels/)
-        let channel = asked.targetsAlpha ? ChannelFilter(asked) : nil
+        let greys = asked.filtersGreys(kind), channel = greys ? ChannelFilter(asked) : nil
         let doc = channel?.work ?? asked
-        guard channel != nil || !asked.targetsAlpha, let id = doc.activeLayerID else { NSSound.beep(); return }
+        guard channel != nil || !greys, let id = doc.activeLayerID else { NSSound.beep(); return }
         if kind == .liquify { LiquifyWorkspace.open(in: doc); return }
         if kind == .blurGallery { BlurGalleryWorkspace.begin(.field, doc); return }
         // the values used last time for this kind, as Photoshop remembers them

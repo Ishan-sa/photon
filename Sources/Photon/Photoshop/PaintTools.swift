@@ -272,7 +272,7 @@ final class PaintToolHandler: CanvasToolHandler {
     /// Dodge or Burn on the alpha channels: their own greys change, in `range`.
     func beginTone(_ e: CanvasEvent, dodge: Bool, range: DodgeBurn.Range, doc: DocumentModel, session: DocumentSession) {
         tone = DodgeBurn.stroke(dodge: dodge, range: range, exposure: session.brushOpacity / 100)
-        beginAlpha(e, doc.channels.alphas, doc: doc, session: session)
+        beginAlpha(e, doc.greyTargets, doc: doc, session: session)
         label = (dodge ? PSTool.dodge : .burn).label
     }
 

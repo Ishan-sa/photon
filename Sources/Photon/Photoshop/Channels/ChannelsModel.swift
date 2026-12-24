@@ -50,7 +50,7 @@ extension DocumentModel {
         }
     }
 
-    private var maskIsTarget: Bool { targetsMask && activeLayer?.mask != nil }
+    var maskIsTarget: Bool { targetsMask && activeLayer?.mask != nil }
 
     func channelSelected(_ r: ChannelRow) -> Bool {
         switch r {
@@ -267,7 +267,9 @@ extension DocumentModel {
     @discardableResult
     func editAlphas(_ label: String, _ body: (UUID, inout PhotonDocument) throws -> Void) -> Bool {
         var d = document
-        do { for id in channels.alphas { try body(id, &d) } } catch { channelFailed(error); return false }
+        do {
+            if let m = greyMask { try DocumentChannels.onMask(of: m, in: &d, renderer: renderer, body) } else { for id in channels.alphas { try body(id, &d) } }
+        } catch { channelFailed(error); return false }
         let result = d
         change(label: label) { $0 = result }
         return true
@@ -281,20 +283,25 @@ extension DocumentModel {
     /// A filter or an adjustment on the selected alpha channels: worked out off the main thread at
     /// full size, then one step, after any that is still going. `quiet`: a stroke, without the note.
     func runOnAlphas(_ label: String, quiet: Bool = false, _ body: @escaping @Sendable (UUID, inout PhotonDocument, DocumentRenderer) throws -> Void) {
-        let ids = channels.alphas, r = renderer, last = ChannelPreview.shared.lastTask
+        let mask = greyMask, ids = greyTargets, r = renderer, last = ChannelPreview.shared.lastTask
         guard !ids.isEmpty else { NSSound.beep(); return }
         if !quiet { ContentAwareUI.shared.busy = "\(label)…" }
         ChannelPreview.shared.lastTask = Task {
             await last?.value
             let start = document
             let out: Result<PhotonDocument, Error> = await Task.detached(priority: .userInitiated) {
-                Result { var d = start; for id in ids { try body(id, &d, r) }; return d }
+                Result {
+                    var d = start
+                    if let mask { try DocumentChannels.onMask(of: mask, in: &d, renderer: r) { try body($0, &$1, r) } } else { for id in ids { try body(id, &d, r) } }
+                    return d
+                }
             }.value
             if !quiet { ContentAwareUI.shared.busy = nil }
             switch out {
             case .failure(let e): channelFailed(e)
             case .success(let made):
                 change(label: label) { d in
+                    if let mask { d.update(mask) { $0.mask = made.layer(mask)?.mask }; return }
                     for s in made.savedSelections where ids.contains(s.id) { if let i = d.savedSelections.firstIndex(where: { $0.id == s.id }) { d.savedSelections[i].mask = s.mask } }
                 }
             }
@@ -303,7 +310,7 @@ extension DocumentModel {
     }
 
     /// Whether a filter can run now: on the layer, or on the selected alpha channels.
-    func canRunFilter(_ k: SmartFilterKind) -> Bool { targetsAlpha ? DocumentChannels.canFilter(k) : canAddSmartFilter }
+    func canRunFilter(_ k: SmartFilterKind) -> Bool { targetsAlpha ? DocumentChannels.canFilter(k) : canAddSmartFilter || filtersGreys(k) }
 
     func filterAlphas(_ f: SmartFilter) {
         let sel = selection
@@ -359,7 +366,9 @@ extension DocumentModel {
     private let id: UUID
 
     init?(_ doc: DocumentModel) {
-        guard let id = doc.channels.alphas.first, let d = try? DocumentChannels.document(of: id, in: doc.document, package: doc.package) else { return nil }
+        guard let id = doc.greyTargets.first,
+              let from = doc.greyMask == nil ? doc.document : try? DocumentChannels.withMask(of: id, in: doc.document, renderer: doc.renderer),
+              let d = try? DocumentChannels.document(of: id, in: from, package: doc.package) else { return nil }
         asked = doc; self.id = id
         work = DocumentModel(document: d, package: doc.package, fileURL: nil)
         if let l = d.layers.first { work.select([l.id]) }

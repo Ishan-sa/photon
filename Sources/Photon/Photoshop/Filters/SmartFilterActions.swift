@@ -89,7 +89,7 @@ extension DocumentModel {
                 return
             }
         }
-        if targetsAlpha { filterAlphas(f); return }
+        if filtersGreys(f.kind) { filterAlphas(f); return }
         if let c = f.lensProfile, let l = activeLayer {          // a lens profile is resolved for this layer's photo
             f.lensProfile = LensProfileOptions.reresolved(c, context: LensProfileContext.layer(l, in: document, package: package))
         }

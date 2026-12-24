@@ -217,7 +217,8 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         // ⌥-click with the Mixer Brush: load it from the canvas
         if tool == .mixerBrush, e.modifiers.contains(.option) { loadFromCanvas(at: e.point, doc: doc, session: session); return }
         if tool == .blur, e.modifiers.contains(.option) { tool = .sharpen } else if tool == .sharpen, e.modifiers.contains(.option) { tool = .blur }
-        alphas = doc.targetsAlpha && tool != .mixerBrush ? doc.channels.alphas : []
+        if tool != .mixerBrush, doc.maskIsLocked(for: session.tool) { return }
+        alphas = tool != .mixerBrush ? doc.greyTargets : []
         if alphas.isEmpty {
             guard let w = resolve(doc: doc, session: session) else { return }
             target = w

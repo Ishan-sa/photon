@@ -13,14 +13,17 @@ import PhotonCore
 
     init(_ s: RetouchStroke, spot: Bool, label: String, doc: DocumentModel) {
         self.doc = doc; self.label = label; self.spot = spot; stroke = s
-        guard let id = doc.channels.alphas.first else { return }
+        guard let id = doc.greyTargets.first else { return }
+        let mask = doc.greyMask != nil
         // a big channel takes a moment to read, and the last stroke may still be going in: this one
         // shows as soon as it can
         let last = ChannelPreview.shared.lastTask
         Task {
             await last?.value
-            let d = doc.document, pkg = doc.package
-            base = await Task.detached(priority: .userInitiated) { try? DocumentChannels.document(of: id, in: d, package: pkg) }.value
+            let d = doc.document, pkg = doc.package, r = doc.renderer
+            base = await Task.detached(priority: .userInitiated) {
+                try? DocumentChannels.document(of: id, in: mask ? DocumentChannels.withMask(of: id, in: d, renderer: r) : d, package: pkg)
+            }.value
             if !ended { show() }
         }
     }
@@ -33,7 +36,7 @@ import PhotonCore
     }
 
     private func show() {
-        guard let base, let id = doc.channels.alphas.first else { return }
+        guard let base, let id = doc.greyTargets.first else { return }
         // where a spot heal copies from is chosen when the stroke ends
         guard !spot else { return }
         ChannelPreview.shared.show(.document(DocumentChannels.retouched(base, [stroke]), doc.renderer, selection: doc.selection), on: [id], in: doc)

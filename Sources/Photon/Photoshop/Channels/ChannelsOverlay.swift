@@ -18,11 +18,13 @@ import SwiftUI
     @ObservationIgnored var lastTask: Task<Void, Never>?
 
     func show(_ l: ChannelLive, on ids: [UUID], in doc: DocumentModel) {
+        if let id = ids.first, doc.document.layer(id) != nil { MaskPreview.shared.show(l, on: id, in: doc); return }     // a layer mask
         docID = doc.id; self.ids = Set(ids); live = l
         tick &+= 1
     }
 
     func clear() {
+        MaskPreview.shared.clear()
         guard live != nil else { return }
         live = nil; ids = []; docID = nil
         tick &+= 1

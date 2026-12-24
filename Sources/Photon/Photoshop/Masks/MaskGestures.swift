@@ -267,7 +267,7 @@ struct DocMaskViewOverlay: View {
         .allowsHitTesting(false)
         .task(id: Key(revision: doc.revision, layer: doc.activeLayerID, scale: renderScale)) {
             guard let id = doc.activeLayerID else { image = nil; return }
-            let d = doc.document, r = doc.renderer, s = renderScale
+            let d = doc.shownDocument, r = doc.renderer, s = renderScale
             image = await Task.detached(priority: .userInitiated) {
                 DocMaskEngine.greyMask(id, doc: d, renderer: r, scale: s)
             }.value

@@ -97,7 +97,8 @@ import SwiftUI
                 if t == .leftMouseUp, whileDown != nil {
                     let from = ContinuousClock.now
                     await pause(20)
-                    for _ in 0..<100 where ChannelsPicture.isDrawing { await pause(10) }
+                    for _ in 0..<100 where ChannelsPicture.isDrawing || MaskPreview.shared.isDrawing { await pause(10) }
+                    if MaskPreview.shared.draws > 0 { for _ in 0..<60 where CanvasContextMenuProbe.canvas(d)?.isRendering == true { await pause(10) } }
                     print("the live picture was up after", ContinuousClock.now - from)
                     whileDown?(); whileDown = nil
                 }
@@ -117,7 +118,7 @@ import SwiftUI
     private func settle(_ d: DocumentModel) async {
         await ChannelPreview.shared.lastTask?.value
         await pause(300)
-        for _ in 0..<80 where CanvasContextMenuProbe.canvas(d)?.isRendering == true || ChannelsPicture.isDrawing { await pause(50) }
+        for _ in 0..<80 where CanvasContextMenuProbe.canvas(d)?.isRendering == true || ChannelsPicture.isDrawing || MaskPreview.shared.isDrawing { await pause(50) }
         await pause(150)
     }
 
@@ -230,6 +231,7 @@ import SwiftUI
         await files(d)
         await retouching(d)
         await moving(d)
+        await maskTools(d)
         await splitAndMerge(d)
         await grey(d)
     }
@@ -560,6 +562,100 @@ import SwiftUI
         check("the Sponge is refused", session.alert != nil && d.document == now)
         session.alert = nil
         session.brushOpacity = 100; session.tool = .brush
+    }
+
+    /// The same tools on the active layer's mask: red over white, so green shows how much is hidden.
+    private func maskTools(_ d: DocumentModel) async {
+        d.setSelection(nil, op: .replace, label: "Deselect")
+        d.clickChannel(.composite); await pause(200)
+        let start = d.document, active = d.selectedLayerIDs, onMask = d.targetsMask
+        var red = DocLayer(.fill(FillContent(.solid(RGB(1, 0, 0)))), name: "Red")
+        red.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .path(VectorPath.rectangle(CGRect(x: 0, y: 0, width: 0.5, height: 1))))]))
+        let id = red.id
+        d.change(label: "Red") { doc in
+            doc.insert(DocLayer(.fill(FillContent(.solid(.white))), name: "White"), above: doc.layers.last?.id)
+            doc.insert(red, above: doc.layers.last?.id)
+        }
+        d.select([id]); d.targetsMask = true
+        await settle(d)
+        func m(_ x: Double, _ y: Double) -> Int {
+            guard let b = DocumentChannels.maskPicture(of: id, in: d.document, width: 900, height: 600, renderer: d.renderer) else { return -1 }
+            return Int(b.pixels[Int(y) * 900 + Int(x)])
+        }
+        func rest(_ doc: PhotonDocument) -> PhotonDocument { var x = doc; x.update(id) { $0.mask = nil }; return x }
+        let plain = rest(d.document)
+        check("the mask is what the tools change", d.greyTargets == [id] && m(200, 100) == 255 && m(700, 100) == 0 && near(canvas(d, 200, 100), [255, 0, 0]) && near(canvas(d, 700, 100), [255, 255, 255]),
+              "\(m(200, 100)) \(m(700, 100)) \(canvas(d, 200, 100)) \(canvas(d, 700, 100))")
+        session.alert = nil
+        session.brushSize = 60; session.brushHardness = 100; session.brushOpacity = 100; session.brushFlow = 100
+        PaintSettings.shared.toneRange = .highlights
+        session.tool = .burn
+        var shown: [Int] = [], same = false
+        let before = d.document
+        whileDown = { shown = self.canvas(d, 200, 100); same = d.document == before }
+        await stroke(d, [CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 100), CGPoint(x: 300, y: 100)])
+        check("Burn darkens the mask", near(m(200, 100), 128, 2) && m(200, 200) == 255 && d.undoLabel == "Burn Tool" && session.alert == nil, "\(m(200, 100)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+        let after = canvas(d, 200, 100)
+        check("the canvas showed it while the button was down", same && after.count > 1 && after[1] > 60 && near(shown, after, 4), "\(same) \(shown) \(after)")
+        session.tool = .blur
+        shown = []
+        whileDown = { shown = self.canvas(d, 452, 400) }
+        await stroke(d, [CGPoint(x: 450, y: 380), CGPoint(x: 450, y: 420)])
+        check("Blur softens its edge, live too", m(447, 400) < 250 && m(452, 400) > 5 && m(447, 500) == 255 && (shown.dropFirst().first ?? 255) < 253, "\(m(447, 400)) \(m(452, 400)) \(shown)")
+        session.tool = .smudge
+        await stroke(d, [CGPoint(x: 380, y: 300), CGPoint(x: 450, y: 300), CGPoint(x: 510, y: 300)])
+        check("Smudge drags it", m(470, 300) > 60 && d.undoLabel == "Smudge Tool", "\(m(470, 300))")
+        session.tool = .cloneStamp; d.retouchState = RetouchToolState()
+        await stroke(d, [CGPoint(x: 200, y: 520)], .option)
+        shown = []
+        whileDown = { shown = self.canvas(d, 700, 520) }
+        await stroke(d, [CGPoint(x: 700, y: 520), CGPoint(x: 706, y: 520), CGPoint(x: 712, y: 520)])
+        check("the Clone Stamp copies within the mask", m(700, 520) == 255 && m(700, 450) == 0 && d.undoLabel == "Clone Stamp Tool", "\(m(700, 520)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+        check("and shows it", near(shown, [255, 0, 0], 4), "\(shown)")
+        session.tool = .spotHealing; session.brushSize = 90
+        await stroke(d, [CGPoint(x: 692, y: 520), CGPoint(x: 706, y: 520), CGPoint(x: 722, y: 520)])
+        check("Spot Healing takes it away", m(706, 520) < 40, "\(m(706, 520))")
+        if let folder, let i = CanvasContextMenuProbe.canvas(d)?.lastFrame?.image {
+            try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("mask-tools.png"))
+        }
+        // Filter ▸ Gaussian Blur, with its dialog
+        SmartFilterDialog.open(.gaussianBlur, in: d, values: ["radius": 20])
+        for _ in 0..<60 where MaskPreview.shared.isDrawing || CanvasContextMenuProbe.canvas(d)?.isRendering == true { await pause(50) }
+        await pause(500)
+        let live = canvas(d, 460, 560)
+        check("a filter's dialog opens on the mask and shows there", SmartFilterDialog.current != nil && live.count > 1 && live[1] < 235, "\(live)")
+        SmartFilterDialog.current?.commit(); await settle(d)
+        check("Gaussian Blur blurs the mask, not the layer", m(460, 560) > 30 && m(440, 560) < 225 && d.document.layer(id)?.filters.isEmpty == true && d.undoLabel == "Gaussian Blur",
+              "\(m(440, 560)) \(m(460, 560)) \(d.undoLabel ?? "-")")
+        SmartFilterDialog.open(.gaussianBlur, in: d, values: ["radius": 20]); await pause(400)
+        let held = d.document
+        SmartFilterDialog.current?.cancel(); await settle(d)
+        check("Cancel leaves the mask, and the canvas shows it", d.document == held && MaskPreview.shared.applied(to: d) == held)
+        check("nothing else changed", rest(d.document) == plain)
+        // ⌘Z takes back one tool at a time
+        for _ in 0..<6 { await PSHarness.press("cmd+z"); await settle(d) }
+        check("⌘Z six times: the mask as it was", d.document == before && near(canvas(d, 200, 100), [255, 0, 0]), "\(m(200, 100)) \(d.undoLabel ?? "-")")
+        // locked, and with the layer itself targeted
+        d.change(label: "Lock") { $0.update(id) { $0.locks.all = true } }
+        let locked = d.document
+        session.tool = .burn; session.brushSize = 60
+        for t in [PSTool.burn, .blur, .cloneStamp] {
+            session.tool = t; session.alert = nil
+            await stroke(d, [CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 100)])
+            check("locked: \(t.shortName) says so", d.document == locked && session.alert?.contains("locked") == true, session.alert ?? "-")
+            session.alert = nil; await pause(700)              // the alert covers the canvas until it has gone
+        }
+        session.alert = nil
+        await PSHarness.press("cmd+z"); await settle(d)
+        d.targetsMask = false
+        session.tool = .burn
+        await stroke(d, [CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 100)])
+        check("the layer targeted: the mask stays, Burn goes on its own layer", m(200, 100) == 255 && d.activeLayer.map { DodgeBurn.isOwnLayer($0, sponge: false) } == true, d.activeLayer?.name ?? "-")
+        for _ in 0..<6 where d.document != start { await PSHarness.press("cmd+z"); await settle(d) }
+        check("back to the start", d.document == start)
+        d.select(active); d.targetsMask = onMask
+        session.brushOpacity = 100; session.tool = .brush; session.alert = nil
+        PaintSettings.shared.toneRange = .midtones
     }
 
     /// The Move tool, the arrow keys and Free Transform on an alpha channel.

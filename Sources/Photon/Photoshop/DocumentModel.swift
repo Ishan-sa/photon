@@ -191,6 +191,13 @@ final class DocumentModel: Identifiable {
         if liveQuietly(body), maskToolState.showOverlay || maskToolState.viewMaskOnly { withMutation(keyPath: \.liveTick) { storedLiveTick &+= 1 } }
     }
 
+    /// The canvas draws again though the document is the same (`shownDocument` isn't).
+    func redraw() {
+        storedRevision &+= 1
+        for v in DocCanvasNSView.live.allObjects where v.doc === self { v.documentChanged() }
+        if maskToolState.showOverlay || maskToolState.viewMaskOnly { withMutation(keyPath: \.liveTick) { storedLiveTick &+= 1 } }
+    }
+
     private func liveQuietly(_ body: (inout PhotonDocument) -> Void) -> Bool {
         var d = storedDocument
         body(&d)

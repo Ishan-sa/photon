@@ -33,14 +33,14 @@ import PhotonCore
         dabber = PaintRaster.Dabber(spacing: job.spacing(radius))
         let (w, h) = (w, h)
         selection = doc.selection.map { DocumentSelection.bitmap($0, width: w, height: h, rasters: DocumentSelection.rasters(doc.package)) }
-        for s in ids.compactMap({ doc.document.alpha($0) }) {
-            let base = SelectionBitmap(DocumentChannels.picture(s, width: w, height: h, package: doc.package), width: w, height: h)
-            guard var img = DocumentChannels.brushSource(base) else { continue }
+        for id in ids {
+            let alpha = doc.document.alpha(id).map { SelectionBitmap(DocumentChannels.picture($0, width: w, height: h, package: doc.package), width: w, height: h) }
+            guard let base = alpha ?? DocumentChannels.maskPicture(of: id, in: doc.document, width: w, height: h, renderer: doc.renderer), var img = DocumentChannels.brushSource(base) else { continue }
             if job.isFocus, let f = PixelBrush.focus(img, job.kind == .blur ? .blur : .sharpen, strength: job.strength, protectDetail: job.protectDetail, scale: Double(k)) {
                 img = PixelBrush.apply(job.mode, result: f, over: img) ?? f
             }
             guard let p = PixelPatch(cgImage: img) else { continue }
-            all.append(One(id: s.id, base: base, patch: p, shown: job.isFocus ? [Float](repeating: 0, count: w * h) : [],
+            all.append(One(id: id, base: base, patch: p, shown: job.isFocus ? [Float](repeating: 0, count: w * h) : [],
                            finger: job.isFocus ? nil : .init(radius: radius, hardness: job.hardness, strength: job.strength / 100, color: job.finger.map(DocumentChannels.grey))))
         }
     }

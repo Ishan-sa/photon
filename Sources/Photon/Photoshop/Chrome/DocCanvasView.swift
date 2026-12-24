@@ -558,7 +558,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.proof == proof, s.channels == channels, s.rect.contains(visible) { return }
         if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.proof == proof, f.channels == channels, f.rect.contains(visible) { return }
         let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect, proof: proof, channels: channels)
-        let renderer = doc.renderer, document = doc.document, space = doc.document.canvas.colorSpace, pool = pool
+        let renderer = doc.renderer, document = doc.shownDocument, space = doc.document.canvas.colorSpace, pool = pool
         let job: () -> Void = { [weak self] in
             self?.inFlight = key
             Self.queue.async {

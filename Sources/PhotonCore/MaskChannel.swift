@@ -46,6 +46,17 @@ extension DocumentMasks {
 }
 
 extension DocumentChannels {
+    /// Layer `id`'s mask on the canvas, `width` × `height`, as it was painted (`DocumentMasks.bare`).
+    public static func maskPicture(of id: UUID, in doc: PhotonDocument, width: Int, height: Int, renderer: DocumentRenderer) -> SelectionBitmap? {
+        guard doc.layer(id)?.mask != nil, let m = renderer.maskImage(id, in: DocumentMasks.bare(id, in: doc), scale: CGFloat(width) / CGFloat(max(doc.canvas.width, 1))) else { return nil }
+        return SelectionBitmap(m.clampedToExtent().cropped(to: CGRect(x: 0, y: 0, width: width, height: height)), width: width, height: height)
+    }
+
+    /// `base` with an edit that is under way on it, for the canvas.
+    public static func livePicture(_ base: CIImage, _ live: ChannelLive, of id: UUID, width: Int, height: Int, package: DocumentPackage) -> SelectionBitmap? {
+        edited(base, live, of: id, width: width, height: height, package: package).map { SelectionBitmap($0, width: width, height: height) }
+    }
+
     /// A copy of the document with layer `id`'s mask as an alpha channel, whose id is the layer's.
     public static func withMask(of id: UUID, in doc: PhotonDocument, renderer: DocumentRenderer) throws -> PhotonDocument {
         guard let l = doc.layer(id) else { throw ChannelError.missing }

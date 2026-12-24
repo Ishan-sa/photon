@@ -7,7 +7,7 @@ import SwiftUI
 /// changes nothing until painted) above the active layer; Sponge paints the mask of a "Sponge"
 /// Hue/Saturation layer (Saturation −100, hidden everywhere until painted). ⌥ swaps Dodge ↔ Burn
 /// and makes Sponge take the effect back. Exposure is the brush Opacity (1…0 set it).
-/// On an alpha channel Dodge and Burn change its own greys, in the Range picked (DodgeBurn.stroke).
+/// On an alpha channel or a targeted layer mask Dodge and Burn change its own greys, in the Range picked (DodgeBurn.stroke).
 final class DodgeBurnToolHandler: CanvasToolHandler {
     static let shared = DodgeBurnToolHandler()
 
@@ -22,7 +22,8 @@ final class DodgeBurnToolHandler: CanvasToolHandler {
         guard !doc.quickMask else { QuickMaskPainter.shared.down(e, doc: doc, session: session); active = true; return }
         let tool = session.tool
         let flip = e.modifiers.contains(.option)
-        onChannel = doc.targetsAlpha && tool != .sponge
+        onChannel = !doc.greyTargets.isEmpty && tool != .sponge
+        if onChannel, doc.maskIsLocked(for: tool) { return }
         if onChannel {
             PaintToolHandler.shared.beginTone(e, dodge: (tool == .dodge) != flip, range: PaintSettings.shared.toneRange, doc: doc, session: session)
             active = true
@@ -100,7 +101,7 @@ struct DodgeBurnOptionsBar: View {
     let doc: DocumentModel?
     @Bindable private var paint = PaintSettings.shared
 
-    private var onChannel: Bool { doc?.targetsAlpha == true && session.tool != .sponge }
+    private var onChannel: Bool { doc?.greyTargets.isEmpty == false && session.tool != .sponge }
 
     var body: some View {
         PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: psBrushSizeHelp())
