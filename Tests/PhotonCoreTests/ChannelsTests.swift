@@ -205,6 +205,20 @@ struct ChannelsTests {
         #expect(throws: (any Error).self) { try DocumentChannels.filter(SmartFilter(.liquify), on: id, in: &d, renderer: base.renderer) }
     }
 
+    /// A preset's own colours go into one channel, and into an alpha channel, as their greys.
+    @Test func aColouredGradient() throws {
+        var g = GradientFill()
+        g.stops = [GradientStop(0, RGB(1, 0, 0)), GradientStop(1, RGB(0, 0, 1))]
+        let grey = DocumentMasks.grey(RGB(1, 0, 0)), one = ColorChannels.red.paintGradient(g)
+        #expect(one.stops[0].color == RGB(grey, grey, grey) && one.stops.map(\.location) == g.stops.map(\.location))
+        #expect(ColorChannels([.red, .blue]).paintGradient(g) == g)
+        var d = try doc()
+        let id = DocumentChannels.new(in: &d), l = d.layers[0]
+        let item = PaintItem.gradient(PaintOps.gradient(g, from: CGPoint(x: 10, y: 0), to: CGPoint(x: 30, y: 0), layer: l, in: d, opacity: 1, area: nil))
+        try DocumentChannels.paint([item], on: id, in: &d, package: package)
+        #expect(try abs(Int(values(d, id)[2, 5]) - Int((grey * 255).rounded())) <= 2)
+    }
+
     /// Partial edges survive ten edits elsewhere: nothing drifts.
     @Test func nothingDrifts() throws {
         var d = try doc()

@@ -210,6 +210,8 @@ import SwiftUI
         await choose(item("Window", "Channels"))
         check("Window ▸ Channels shows and hides the panel", ws.layout.isShowing(PanelID.channels) != showing)
         if showing { await choose(item("Window", "Channels")) }
+        await pause(900)
+        save(NSApp.windows.first { $0.isVisible && !($0 is NSPanel) }?.contentView, "docked.png")
         await openPanel()
         await settle(d)
         await colours(d)
