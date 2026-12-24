@@ -434,8 +434,9 @@ enum DocAreaTools {
         var d = try DocOperations.open(a)
         guard let kind = PSAutoLevels.Kind(rawValue: try a.string("kind").lowercased()) else { throw AgentError.badArgument("“kind” is tone, contrast or color.") }
         let l = try a.optString("layer").map { try DocOperations.resolve(d.doc, $0) } ?? d.doc.layers.last
+        if kind == .color, d.doc.canvas.isGray { throw AgentError.badArgument(NeedsColor(kind.label).localizedDescription) }
         guard let l, let h = PSAutoLevels.histograms(of: d.doc, renderer: DocumentRenderer(package: d.package)) else { throw AgentError.badArgument("The document has no layers.") }
-        let id = DocumentLayerOps.insertClippedAdjustment(.levels(PSAutoLevels.levels(kind, h)), kind: .levels, name: kind.label, active: l.id, in: &d.doc)
+        let id = DocumentLayerOps.insertClippedAdjustment(.levels(PSAutoLevels.levels(kind, h, gray: d.doc.canvas.isGray)), kind: .levels, name: kind.label, active: l.id, in: &d.doc)
         try DocOperations.save(d)
         return try DocOperations.result(d, ["added": .string(kind.label), "to": .string(l.name)], layer: id)
     }

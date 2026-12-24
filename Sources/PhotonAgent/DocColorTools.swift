@@ -187,6 +187,7 @@ enum DocColorTools {
             d.doc.update(e) { $0.content = .adjustment(.colorLookup(p)) }
             id = e
         } else {
+            if d.doc.canvas.isGray { throw AgentError.badArgument(NeedsColor(Adjustment.Kind.colorLookup.label).localizedDescription) }
             var l = DocumentLayerOps.makeAdjustmentLayer(.colorLookup, in: d.doc)
             l.content = .adjustment(.colorLookup(p))
             if let n = try a.optString("name") { l.name = n }

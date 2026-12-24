@@ -167,7 +167,7 @@ enum DocSaveForWebTools {
         }
         do {
             if which == "none" {
-                let out = try WebOptimize.encode(WebOptimize.scaled(cg, percent: percent, resample: resample), base, space: space)
+                let out = try WebOptimize.encode(WebOptimize.scaled(cg, percent: percent, resample: resample), base, space: space, gray: d.doc.canvas.isGray)
                 var path: String?
                 if !dry {
                     var url = Operations.path(try a.string("out"))

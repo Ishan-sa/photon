@@ -20,7 +20,7 @@ enum DocContactSheetTools {
                 "width": prop("number", "Page width, in units (default 8 in)."), "height": prop("number", "Page height, in units (default 10 in)."),
                 "units": prop("string", "Of width, height and the spacing: in (default), cm, mm or px.", ["enum": ["in", "cm", "mm", "px"]]),
                 "ppi": prop("number", "Resolution (default 300)."),
-                "color_space": prop("string", "sRGB (default), displayP3, adobeRGB or proPhotoRGB.", ["enum": ["sRGB", "displayP3", "adobeRGB", "proPhotoRGB"]]),
+                "color_space": prop("string", "sRGB (default), displayP3, adobeRGB or proPhotoRGB; grayGamma22 or grayGamma18 for a Grayscale sheet.", ["enum": ["sRGB", "displayP3", "adobeRGB", "proPhotoRGB", "grayGamma22", "grayGamma18"]]),
                 "bits": prop("integer", "Bits per channel, 8 (default) or 16.", ["enum": [8, 16]]),
                 "layers": prop("boolean", "Keep each photo and caption as a layer (Flatten All Layers off)."),
                 "place": prop("string", "across (across first, default) or down (down first).", ["enum": ["across", "down"]]),
@@ -48,7 +48,7 @@ enum DocContactSheetTools {
         }
         s.width = try side("width", 8); s.height = try side("height", 10)
         if let c = try a.optString("color_space") {
-            guard let v = DocColorSpace.parse(c) else { throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB.") }
+            guard let v = DocColorSpace.parse(c) else { throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB, proPhotoRGB, grayGamma22 or grayGamma18.") }
             s.colorSpace = v
         }
         if let b = try a.optInt("bits") {
