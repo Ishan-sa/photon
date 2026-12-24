@@ -280,6 +280,9 @@ public enum PhotoLocation {
         return inFiles(item.master, companion: item.companion)
     }
 
+    /// What the photo itself says (its EXIF, else the JPEG's taken with it), whatever a `.xmp` has.
+    public static func inPhoto(_ item: PhotoItem) -> GPSLocation? { embedded(item.master) ?? item.companion.flatMap(embedded) }
+
     static func inSidecar(_ photo: URL) -> GPSLocation? {
         guard let s = LibraryMetadataXMP.sidecar(for: photo), let d = try? Data(contentsOf: s),
               let meta = CGImageMetadataCreateFromXMPData(d as CFData) else { return nil }
