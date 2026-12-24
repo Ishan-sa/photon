@@ -47,6 +47,8 @@ import SwiftUI
     var bucketTolerance: Double = 32       // 0…255
     var bucketContiguous = true
     var bucketAntiAlias = true
+    /// Dodge and Burn's Range (on an alpha channel).
+    var toneRange = DodgeBurn.Range.midtones
     var bucketSampleAll = false
 
     /// Colours picked in the Color Picker, the Color panel and the Swatches panel, newest first

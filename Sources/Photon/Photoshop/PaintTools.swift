@@ -49,6 +49,8 @@ final class PaintToolHandler: CanvasToolHandler {
     /// Painting alpha channels: a layer the size of the canvas that the strokes are measured on.
     private var standIn: DocLayer?
     private var alphas: [UUID] = []
+    /// Dodge or Burn on the alpha channels: how the stroke paints.
+    private var tone: (color: RGB, mode: PhotonCore.BlendMode, opacity: Double)?
     /// The colour channels the paint goes to (nil = all, or the new layer's own).
     private var channels: ColorChannels?
     private var points: [CGPoint] = []
@@ -116,7 +118,7 @@ final class PaintToolHandler: CanvasToolHandler {
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        defer { mode = .idle; layerID = nil; points = []; pressures = []; clip = nil; standIn = nil; alphas = []; channels = nil }
+        defer { mode = .idle; layerID = nil; points = []; pressures = []; clip = nil; standIn = nil; alphas = []; channels = nil; tone = nil }
         switch mode {
         case .idle, .sample: return
         case .delegate(let h): h.up(e, doc: doc, session: session)
@@ -267,6 +269,13 @@ final class PaintToolHandler: CanvasToolHandler {
     }
 
     /// Starts painting the selected alpha channels.
+    /// Dodge or Burn on the alpha channels: their own greys change, in `range`.
+    func beginTone(_ e: CanvasEvent, dodge: Bool, range: DodgeBurn.Range, doc: DocumentModel, session: DocumentSession) {
+        tone = DodgeBurn.stroke(dodge: dodge, range: range, exposure: session.brushOpacity / 100)
+        beginAlpha(e, doc.channels.alphas, doc: doc, session: session)
+        label = (dodge ? PSTool.dodge : .burn).label
+    }
+
     private func beginAlpha(_ e: CanvasEvent, _ ids: [UUID], doc: DocumentModel, session: DocumentSession) {
         let tool = session.tool, c = doc.document.canvas
         standIn = DocLayer(.paint(PaintContent(width: c.width, height: c.height, transform: .centred(in: c))))
@@ -282,7 +291,7 @@ final class PaintToolHandler: CanvasToolHandler {
         }
         mode = .alpha
         erasing = false                                            // nothing's transparent here: the Eraser paints
-        color = tool == .eraser ? session.background : session.foreground
+        color = tone?.color ?? (tool == .eraser ? session.background : session.foreground)
         clip = doc.selection
         startStroke(e, doc: doc, session: session)
         if let s = stroke(doc: doc, session: session) { ChannelPreview.shared.show(.items([.stroke(s)]), on: ids, in: doc) }
@@ -327,8 +336,8 @@ final class PaintToolHandler: CanvasToolHandler {
         let bm = brushMode(doc: doc, session: session)
         var s = PaintOps.stroke(points, pressures: usePressure ? pressures : nil, layer: l, in: doc.document, color: color,
                                diameter: block ? Self.blockSize(doc) : session.brushSize, hardness: session.brushHardness / 100,
-                               opacity: session.brushOpacity / 100, flow: pencil ? 1 : session.brushFlow / 100, spacing: ps.spacing / 100,
-                               aliased: pencil, erase: erasing || bm == .clear, clip: clip, mode: bm.blend, behind: bm == .behind,
+                               opacity: tone?.opacity ?? session.brushOpacity / 100, flow: pencil || tone != nil ? 1 : session.brushFlow / 100, spacing: ps.spacing / 100,
+                               aliased: pencil, erase: erasing || bm == .clear, clip: clip, mode: tone?.mode ?? bm.blend, behind: bm == .behind,
                                preserveAlpha: erasing && channels != nil ? true : nil, square: block, pressure: ps.pressure)
         s.channels = channels
         return s

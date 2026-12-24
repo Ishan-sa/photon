@@ -20,6 +20,35 @@ struct ChannelsTests {
     func left(_ d: PhotonDocument) -> Mask { DocumentSelection.rect(CGRect(x: 0, y: 0, width: d.canvas.width / 2, height: d.canvas.height), canvas: d.size) }
     func values(_ d: PhotonDocument, _ id: UUID) throws -> SelectionBitmap { DocumentChannels.values(try #require(d.alpha(id)), in: d, package: package) }
 
+    /// Dodge and Burn on a channel: each Range's formula, and what it leaves alone.
+    @Test(arguments: DodgeBurn.Range.allCases, [true, false])
+    func dodgeAndBurn(_ range: DodgeBurn.Range, _ dodge: Bool) throws {
+        var d = try doc(size: (256, 40))
+        var ramp = SelectionBitmap(CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 256, height: 40)), width: 256, height: 40)
+        for y in 0..<40 { for x in 0..<256 { ramp.pixels[y * 256 + x] = UInt8(x) } }
+        let id = DocumentChannels.add(try DocumentChannels.mask(ramp, into: package), in: &d)
+        let t = DodgeBurn.stroke(dodge: dodge, range: range, exposure: 0.4)
+        let s = PaintOps.stroke([CGPoint(x: 0, y: 20), CGPoint(x: 256, y: 20)], layer: DocLayer(.paint(PaintContent(width: 256, height: 40, transform: .centred(in: d.canvas)))), in: d,
+                                color: t.color, diameter: 20, hardness: 1, opacity: t.opacity, flow: 1, spacing: nil, aliased: false, erase: false, clip: nil, mode: t.mode)
+        try DocumentChannels.paint([.stroke(s)], on: id, in: &d, package: package)
+        let out = try values(d, id)
+        for x in [0, 1, 20, 64, 128, 200, 254, 255] {
+            let v = Double(x) / 255
+            let want: Double = switch (range, dodge) {
+            case (.highlights, true): min(1, v * 1.2)
+            case (.highlights, false): v * 0.8
+            case (.shadows, true): 0.2 + v * 0.8
+            case (.shadows, false): max(0, (v - 0.2) / 0.8)
+            case (.midtones, true): v + 0.4 * (v.squareRoot() - v)
+            case (.midtones, false): v + 0.4 * (v * v - v)
+            }
+            #expect(abs(Double(out[x, 20]) - want * 255) <= 2.5, "\(range) \(dodge) at \(x): \(out[x, 20]), not \(want * 255)")
+            #expect(Int(out[x, 2]) == x)                                    // not under the brush
+        }
+        if range != .shadows || !dodge { #expect(out[0, 20] == 0) }         // black stays black
+        if range != .highlights || dodge { #expect(out[255, 20] == 255) }   // white stays white
+    }
+
     // MARK: The list
 
     @Test func theyAreTheSavedSelections() throws {

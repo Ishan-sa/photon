@@ -29,10 +29,11 @@ enum DocRetouchTools {
                 "pupil_size": prop("number", "red-eye: 1–100 (default 50)."), "darken": prop("number", "red-eye: Darken Amount, 1–100 (default 50)."),
              ], required: ["doc", "tool"], positionals: ["doc", "tool", "points"], aliases: [:], run: retouch),
         Tool(name: "photon_doc_dodge_burn", command: "doc dodge-burn",
-             summary: "Dodge (lighten), Burn (darken) or Sponge (desaturate) along strokes, without changing the picture's pixels, as the app does: Dodge and Burn paint a “Dodge & Burn” layer (50% grey, Overlay), Sponge the mask of a “Sponge” Hue/Saturation layer; made above the active layer unless it is one already. restore paints the effect back (⌥).",
+             summary: "Dodge (lighten), Burn (darken) or Sponge (desaturate) along strokes, without changing the picture's pixels, as the app does: Dodge and Burn paint a “Dodge & Burn” layer (50% grey, Overlay), Sponge the mask of a “Sponge” Hue/Saturation layer; made above the active layer unless it is one already. restore paints the effect back (⌥). On an alpha channel (layer channel:<name>) Dodge and Burn change its own greys, most in `range`: for a mask, dodge highlights and burn shadows clean its whites and blacks.",
              properties: [
                 "doc": DocTools.doc, "tool": prop("string", "dodge, burn or sponge.", ["enum": ["dodge", "burn", "sponge"]]), "points": points,
-                "layer": prop("string", "The active layer (default: the document's Dodge & Burn or Sponge layer, else the top layer)."),
+                "layer": prop("string", "The active layer (default: the document's Dodge & Burn or Sponge layer, else the top layer), or channel:<name>."),
+                "range": prop("string", "On a channel: shadows, midtones (default) or highlights.", ["enum": .array(DodgeBurn.Range.allCases.map { .string($0.rawValue) })]),
                 "size": prop("number", "Brush diameter, px (default 60)."), "hardness": prop("number", "0–100 (default 50)."),
                 "exposure": prop("number", "Exposure (sponge: Flow), 1–100 % (default 100; 10–30 looks natural)."),
                 "restore": prop("boolean", "Sponge: bring the colour back. Dodge / Burn: the opposite tool."),
@@ -175,6 +176,19 @@ enum DocRetouchTools {
         let strokes = try strokes(a)
         guard !strokes.isEmpty else { throw AgentError.badArgument("Give points: x1,y1,x2,y2,… in canvas px.") }
         let size = try number(a, "size", 60, 1...5000), hard = try number(a, "hardness", 50, 0...100) / 100, exposure = try number(a, "exposure", 100, 1...100) / 100
+        if let ref = try a.optString("layer"), let alpha = try DocChannelTools.target(ref, in: d) {
+            guard !sponge else { throw AgentError.badArgument("Sponge needs colours; an alpha channel has none.") }
+            let r = try a.optString("range") ?? "midtones"
+            guard let range = DodgeBurn.Range(rawValue: r.lowercased()) else { throw AgentError.badArgument("“range” is shadows, midtones or highlights.") }
+            let t = DodgeBurn.stroke(dodge: (tool == "dodge") != restore, range: range, exposure: exposure), l = DocChannelTools.standIn(in: d.doc)
+            let items = strokes.map { PaintItem.stroke(PaintOps.stroke($0, layer: l, in: d.doc, color: t.color, diameter: size, hardness: hard, opacity: t.opacity, flow: 1,
+                                                                       spacing: nil, aliased: false, erase: false, clip: nil, mode: t.mode)) }
+            for i in items { try DocumentChannels.paint([i], on: alpha.id, in: &d.doc, package: d.package) }
+            try DocOperations.save(d)
+            return try DocOperations.result(d, ["tool": .string(tool), "range": .string(range.rawValue), "strokesAdded": .number(Double(strokes.count)),
+                                                "channel": d.doc.alpha(alpha.id).map { DocChannelTools.describe($0, in: d) } ?? .null])
+        }
+        if a.has("range") { throw AgentError.badArgument("“range” goes with an alpha channel (layer channel:<name>).") }
         let named = try a.optString("layer").map { try DocOperations.resolve(d.doc, $0) }
         let active = named ?? d.doc.allLayers.last { DodgeBurn.isOwnLayer($0, sponge: sponge) } ?? d.doc.layers.last
         var id = active?.id

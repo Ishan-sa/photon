@@ -155,7 +155,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `tool:brush` · `tool:pencil` · `tool:eraser` · `tool:gradient` · `layer.blendExtra` | `photon_doc_paint` | On a mask: `photon_doc_area` `mask-reveal` / `mask-hide` with a `brush:` selection |
 | `tool:paintBucket` | `photon_doc_area` | `bucket` |
 | `tool:blur` · `tool:sharpen` · `tool:smudge` · `tool:mixerBrush` · Clean Brush · Load Brush | `photon_doc_pixel_brush` | |
-| `tool:dodge` · `tool:burn` · `tool:sponge` | `photon_doc_dodge_burn` | |
+| `tool:dodge` · `tool:burn` · `tool:sponge` | `photon_doc_dodge_burn` | On an alpha channel: `layer` `channel:<name>`, and `range` |
 | `tool:pen` · `tool:freeformPen` · `tool:addAnchor` · `tool:deleteAnchor` · `tool:convertPoint` · `tool:pathSelection` · `tool:directSelection` | `photon_doc_path` | Whole paths as SVG data |
 | `tool:type` · `tool:verticalType` | `photon_doc_add_layer` `photon_doc_set` | |
 | `tool:rectangle` · `tool:ellipse` · `tool:polygon` · `tool:line` · `tool:triangle` | `photon_doc_add_layer` | |

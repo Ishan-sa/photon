@@ -329,6 +329,7 @@ extension DocumentModel {
         let all: Set<PSTool> = [.move, .spotHealing, .healing, .remove, .cloneStamp, .patch, .contentAwareMove, .redEye, .dodge, .burn, .sponge,
                                 .blur, .sharpen, .smudge, .mixerBrush, .historyBrush]
         guard all.contains(tool) else { return nil }
+        if targetsAlpha, [.dodge, .burn].contains(tool) { return nil }
         return channelRefusal("the \(tool.shortName)", moves: tool == .move)
     }
 

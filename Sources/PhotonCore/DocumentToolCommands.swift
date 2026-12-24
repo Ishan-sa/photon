@@ -108,6 +108,29 @@ public enum DodgeBurn {
     /// The grey that Overlay leaves unchanged in Photon's compositor (measured in the tests).
     public static let neutralGrey = RGB(0.5, 0.5, 0.5)
 
+    /// Dodge and Burn's Range: the greys they change most.
+    public enum Range: String, CaseIterable, Sendable {
+        case shadows, midtones, highlights
+        public var label: String { rawValue.capitalized }
+    }
+
+    /// Dodge or Burn on a grey picture's own pixels (an alpha channel) as a brush stroke: its colour,
+    /// blend mode and opacity. With e = exposure (0…1), f = e/2 and v the grey:
+    /// - Highlights: dodge v(1 + f), black stays black; burn v(1 − f).
+    /// - Shadows: dodge f + v(1 − f); burn (v − f)/(1 − f), white stays white.
+    /// - Midtones: Soft Light with white or black, so black and white both stay.
+    public static func stroke(dodge: Bool, range: Range, exposure: Double) -> (color: RGB, mode: BlendMode, opacity: Double) {
+        let e = min(max(exposure, 0), 1), f = e / 2
+        func grey(_ v: Double) -> RGB { RGB(v, v, v) }
+        return switch (range, dodge) {
+        case (.midtones, _): (dodge ? .white : .black, .softLight, e)
+        case (.highlights, true): (grey(f / (1 + f)), .colorDodge, 1)
+        case (.highlights, false): (.black, .normal, f)
+        case (.shadows, true): (.white, .normal, f)
+        case (.shadows, false): (grey(1 - f), .colorBurn, 1)
+        }
+    }
+
     /// Whether strokes can go on `l`.
     public static func isOwnLayer(_ l: DocLayer, sponge: Bool) -> Bool {
         if sponge {

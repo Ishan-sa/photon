@@ -57,6 +57,21 @@ import Testing
         #expect(await message("photon_doc_channels", ["doc": d, "action": "move", "channel": "Sky", "to": 9]).contains("1…3"))
     }
 
+    @Test func dodgeAndBurn() async throws {
+        let (u, d) = try await document()
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "duplicate", "channel": "Red", "name": "R"])      // 200, 40
+        func tone(_ tool: String, _ more: [String: JSON]) -> JSON { .object(["doc": d, "tool": .string(tool), "layer": "channel:R", "size": 30, "hardness": 100].merging(more) { _, b in b }) }
+        let layers = try read(u).layers
+        _ = try await call("photon_doc_dodge_burn", tone("dodge", ["points": [0, 20, 120, 20], "range": "highlights", "exposure": 50]))
+        #expect(try abs(value(u, "R", 20, 20) - 250) <= 2 && abs(value(u, "R", 100, 20) - 50) <= 2 && abs(value(u, "R", 20, 60) - 200) <= 1)
+        _ = try await call("photon_doc_dodge_burn", tone("burn", ["points": [0, 60, 120, 60], "range": "shadows", "exposure": 50]))
+        #expect(try abs(value(u, "R", 100, 60)) <= 1 && abs(value(u, "R", 20, 60) - 182) <= 2)
+        #expect(try read(u).layers == layers)
+        #expect(await message("photon_doc_dodge_burn", tone("sponge", ["points": [0, 20, 120, 20]])).contains("Sponge"))
+        #expect(await message("photon_doc_dodge_burn", tone("burn", ["points": [0, 20, 120, 20], "range": "mids"])).contains("midtones"))
+        #expect(await message("photon_doc_dodge_burn", ["doc": d, "tool": "burn", "points": [0, 20, 120, 20], "range": "shadows"]).contains("alpha channel"))
+    }
+
     @Test func splitAndMerge() async throws {
         let (u, d) = try await document()
         #expect(await message("photon_doc_channels", ["doc": d, "action": "split"]).contains("Flatten Image"))

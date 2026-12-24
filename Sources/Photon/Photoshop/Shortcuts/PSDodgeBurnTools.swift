@@ -7,6 +7,7 @@ import SwiftUI
 /// changes nothing until painted) above the active layer; Sponge paints the mask of a "Sponge"
 /// Hue/Saturation layer (Saturation −100, hidden everywhere until painted). ⌥ swaps Dodge ↔ Burn
 /// and makes Sponge take the effect back. Exposure is the brush Opacity (1…0 set it).
+/// On an alpha channel Dodge and Burn change its own greys, in the Range picked (DodgeBurn.stroke).
 final class DodgeBurnToolHandler: CanvasToolHandler {
     static let shared = DodgeBurnToolHandler()
 
@@ -14,11 +15,19 @@ final class DodgeBurnToolHandler: CanvasToolHandler {
     static let spongeName = DodgeBurn.spongeName
 
     private var active = false
+    /// The stroke is on alpha channels: the brush does it, changing their greys.
+    private var onChannel = false
 
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard !doc.quickMask else { QuickMaskPainter.shared.down(e, doc: doc, session: session); active = true; return }
         let tool = session.tool
         let flip = e.modifiers.contains(.option)
+        onChannel = doc.targetsAlpha && tool != .sponge
+        if onChannel {
+            PaintToolHandler.shared.beginTone(e, dodge: (tool == .dodge) != flip, range: PaintSettings.shared.toneRange, doc: doc, session: session)
+            active = true
+            return
+        }
         guard Self.prepareLayer(for: tool, doc: doc) != nil else { NSSound.beep(); return }
         // the painter reads the colour when the stroke starts: swap it in just for that
         let saved = session.foreground
@@ -35,6 +44,7 @@ final class DodgeBurnToolHandler: CanvasToolHandler {
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard active else { return }
+        if onChannel { PaintToolHandler.shared.drag(e, doc: doc, session: session); return }
         if QuickMaskPainter.shared.painting { QuickMaskPainter.shared.drag(e, doc: doc, session: session); return }
         MaskPaintToolHandler.shared.drag(e, doc: doc, session: session)
     }
@@ -42,6 +52,7 @@ final class DodgeBurnToolHandler: CanvasToolHandler {
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard active else { return }
         active = false
+        if onChannel { PaintToolHandler.shared.up(e, doc: doc, session: session); return }
         if QuickMaskPainter.shared.painting { QuickMaskPainter.shared.up(e, doc: doc, session: session); return }
         MaskPaintToolHandler.shared.up(e, doc: doc, session: session)
     }
@@ -87,6 +98,9 @@ final class DodgeBurnToolHandler: CanvasToolHandler {
 struct DodgeBurnOptionsBar: View {
     @Bindable var session: DocumentSession
     let doc: DocumentModel?
+    @Bindable private var paint = PaintSettings.shared
+
+    private var onChannel: Bool { doc?.targetsAlpha == true && session.tool != .sponge }
 
     var body: some View {
         PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: psBrushSizeHelp())
@@ -95,13 +109,21 @@ struct DodgeBurnOptionsBar: View {
         PSValueField(title: session.tool == .sponge ? "Flow" : "Exposure", value: $session.brushOpacity, range: 1...100, unit: "%",
                      help: "1…0 set it")
         divider
+        if onChannel {
+            Text("Range:").foregroundStyle(.secondary).fixedSize()
+            Picker("", selection: $paint.toneRange) { ForEach(DodgeBurn.Range.allCases, id: \.self) { Text($0.label).tag($0) } }
+                .labelsHidden().fixedSize().accessibilityLabel("Range")
+                .help("The greys to change most")
+            divider
+        }
         Text(hint).foregroundStyle(.secondary).lineLimit(1)
     }
 
     private var divider: some View { Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1, height: 18) }
 
     private var hint: String {
-        switch session.tool {
+        if onChannel { return PaintTarget.hint(session.tool, doc: doc) + "  ·  ⌥: \(session.tool == .dodge ? "Burn" : "Dodge")" }
+        return switch session.tool {
         case .dodge: "Paints white on a 50% grey Overlay layer (\(DodgeBurnToolHandler.dodgeBurnName))  ·  ⌥: Burn"
         case .burn: "Paints black on a 50% grey Overlay layer (\(DodgeBurnToolHandler.dodgeBurnName))  ·  ⌥: Dodge"
         default: "Desaturates through a Hue/Saturation layer's mask (\(DodgeBurnToolHandler.spongeName))  ·  ⌥: restore"
