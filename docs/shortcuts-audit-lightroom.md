@@ -79,6 +79,8 @@ action has a key.
 | \ | Library filter bar (Grid) | missing | fixed: shows/hides the filter bar over the Grid |
 | ⌘L | Enable/disable filters | works (menu) | works (checked from posted events) |
 | ⌘K / ⇧⌘K | Add / edit keywords | missing | **new feature**: keywords in library metadata (read from XMP `dc:subject` too); ⌘K adds to the selection, ⇧⌘K edits the photo's; Keywording panel in Library |
+| ⌥1–⌥9 / ⌥0 / ⌥⇧0 | Keyword from the keyword set / next set / previous set | missing | **new feature**: keyword sets in the Keywording panel (Library) |
+| ⇧K / ⌥⇧⌘K | Add / set the keyword shortcut | missing | **new feature** (Library). ⌥⌘K, Lightroom's Painter tool, isn't in Photon |
 | ⌘[ / ⌘] | Rotate left / right | works | works |
 | ⇧⌘I | Import | missing | fixed: opens a folder (Photon reads photos in place, so Import = open folder) |
 | Delete | Remove photo | missing | **new feature**: asks Move to Trash (files, sidecars, virtual copies go to the Trash, never deleted outright) or Remove from View; a lone virtual copy asks as before. With a guide or (in Develop) a mask selected, Delete removes that first |

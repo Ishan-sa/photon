@@ -85,7 +85,7 @@ public final class BookRenderer: @unchecked Sendable {
                 guard let p = find(path) else { throw ModuleProblem("The photo isn't there.") }
                 let words = page.layout.isFull ? "" : cell.caption ?? book.photoText.text(p.item, number: numbers[path] ?? 1, of: numbers.count, custom: "")
                 var r = box(r, page.layout)
-                let line = words.isEmpty ? 0 : book.photoTextSize * 1.45
+                let line = words.isEmpty ? 0 : book.photoTextSize * 1.75
                 r.size.height = max(1, r.height - line)
                 let at = Self.lie(try cache.size(p), in: r, cell)
                 try autoreleasepool { try picture(p, cell, at.whole, at.shown, up(at.shown), c) }

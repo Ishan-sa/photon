@@ -54,6 +54,53 @@ struct SmartCollectionTests {
         #expect(t(SmartRule(.labelText, .isNotEmpty), pick) && !t(SmartRule(.labelText, .isNotEmpty), plain))
     }
 
+    /// Lightroom: a photo with only Marina has Dubai and Places too, when Marina is inside them.
+    @Test func keywordRulesMatchWhatAKeywordIsInside() {
+        var list = KeywordList()
+        _ = list.take("Places > Dubai > Marina Bay, Places > Pool, sunset")
+        let ctx = SmartContext(keywords: KeywordChains(list))
+        let child = photo("a.jpg", LibraryMetadata(keywords: ["marina bay"])), parent = photo("b.jpg", LibraryMetadata(keywords: ["Places"]))
+        let other = photo("c.jpg", LibraryMetadata(keywords: ["Sunset", "only on photos"])), none = photo("d.jpg")
+        let all = [child, parent, other, none]
+        func k(_ op: SmartOperator, _ v: String, _ field: SmartField = .keywords) -> [String] {
+            all.filter { SmartRule(field, op, v).matches($0, ctx) }.map { String($0.id.lastPathComponent.prefix(1)) }
+        }
+        #expect(k(.contains, "places") == ["a", "b"] && k(.contains, "dubai") == ["a"] && k(.contains, "PLÀC") == ["a", "b"])
+        #expect(k(.contains, "pool") == [])                                          // beside it, not above it
+        #expect(k(.containsAll, "places marina") == ["a"] && k(.containsWords, "dubai bay") == ["a"])
+        #expect(k(.startsWith, "dub") == ["a"] && k(.endsWith, "aces") == ["a", "b"])
+        #expect(k(.contains, "dubai", .anyText) == ["a", "b", "c", "d"])              // (the folder is "Dubai 2026")
+        #expect(k(.contains, "places", .anyText) == ["a", "b"])
+        #expect(k(.isEmpty, "") == ["d"] && k(.isNotEmpty, "") == ["a", "b", "c"])
+        // "doesn't contain" is what's left, for any words
+        for v in ["places", "dubai", "marina", "sunset places", "nothing", "photos"] {
+            #expect(Set(k(.contains, v)).isDisjoint(with: k(.doesNotContain, v)) && k(.contains, v).count + k(.doesNotContain, v).count == all.count, "\(v)")
+        }
+        #expect(SmartRuleGroup(match: .none, rules: [SmartRule(.keywords, .contains, "Places")]).filter(all, ctx).count == 2)
+        // a list with nothing nested changes nothing, nor does a context without one
+        #expect(!SmartRule(.keywords, .contains, "places").matches(child) && KeywordChains(KeywordList([KeywordTag("x")])) == KeywordChains())
+        // the Library Filter's text too
+        let f = LibraryFilter(text: "places"), it = PhotoItem(master: child.master)
+        #expect(f.matches(it, child.metadata, keywords: ctx.keywords) && !f.matches(it, child.metadata) && !f.matches(it, other.metadata, keywords: ctx.keywords))
+    }
+
+    /// 20,000 photos against a list of 3,000 nested keywords: counted in the background after every change.
+    @Test func nestedKeywordRulesStayQuick() {
+        var tags: [KeywordTag] = []
+        for a in 0..<30 { tags.append(KeywordTag("group \(a)")); for b in 0..<100 { tags.append(KeywordTag("keyword \(a)-\(b)", parent: "group \(a)")) } }
+        let list = KeywordList(tags)
+        let photos = (0..<20_000).map { i in photo("\(i).jpg", LibraryMetadata(keywords: ["keyword \(i % 30)-\(i % 100)", "keyword \(i % 7)-3", "only here \(i % 50)"])) }
+        let rules = SmartRuleGroup(rules: [SmartRule(.keywords, .contains, "group")]), not = SmartRuleGroup(rules: [SmartRule(.keywords, .doesNotContain, "group")])
+        let t0 = Date(), chains = KeywordChains(list), t1 = Date()
+        let flat = rules.filter(photos).count, t2 = Date()
+        let ctx = SmartContext(keywords: chains)
+        #expect(flat == 0 && rules.filter(photos, ctx).count == 20_000)
+        let t3 = Date()
+        #expect(not.filter(photos, ctx).isEmpty)
+        print(String(format: "keyword rules, 20,000 photos: nesting %.0f ms, without it %.0f ms, with it %.0f ms", t1.timeIntervalSince(t0) * 1000, t2.timeIntervalSince(t1) * 1000, t3.timeIntervalSince(t2) * 1000))
+        #expect(t3.timeIntervalSince(t0) < 20)
+    }
+
     @Test func textOperatorsOnFileNamesAndKeywords() {
         let f = photo("DSC09305.ARW", companion: "DSC09305.JPG", LibraryMetadata(keywords: ["Sunset", "Jumeirah Beach", "café"]))
         func k(_ op: SmartOperator, _ v: String) -> Bool { t(SmartRule(.keywords, op, v), f) }

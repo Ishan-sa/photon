@@ -197,6 +197,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Toggle Flagged Status · Increase Flag Status · Decrease Flag Status | `photon_flag` | |
 | None · Increase Rating · Decrease Rating | `photon_rate` `photon_label` | |
 | Add Keywords… · Edit Keywords… · Add this Keyword to Selected Photos · Remove this Keyword from Selected Photos | `photon_keywords` | |
+| Next Keyword Set · Previous Keyword Set · Edit Set… · Change · Restore Defaults · Delete Set… | `photon_keyword_sets` | `use` picks the set, `apply` puts its keyword `slot` on photos |
+| Set Keyword Shortcut… · Set · Use This as Keyword Shortcut · Toggle Keyword “%” · Toggle Keyword Shortcut | `photon_keyword_shortcut` | |
 | Create Keyword Tag… · Create Keyword Tag Inside “%”… · Edit Keyword Tag… · Move to Top of List · Delete… · Show Photos with this Keyword · Purge Unused Keywords · Import Keywords… · Export Keywords… | `photon_keyword_list` | |
 | Group into Stack · Unstack · Collapse / Expand Stack · Collapse All Stacks · Expand All Stacks | `photon_stack` | `collapse` and `expand` take the photos: all of a folder's for the last two |
 | Auto-Stack by Capture Time… · Stack | `photon_auto_stack` | `by`: time or bracket; `dry_run` gives the counts the dialog shows |
