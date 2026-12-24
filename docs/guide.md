@@ -242,7 +242,7 @@ A photo opened in Compose with **File ▸ Open…** keeps its own profile, mode 
 
 Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Photon makes its own document beside the file and never writes to the original. Type comes in as type: it looks exactly as Photoshop drew it until you change it, and then Photon sets it. Type it can't take over (skewed, or in a warp it doesn't know) and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes, counts and alpha channels stay what they were (spot channels open as alpha channels). CMYK and Lab files open flattened.
 
-**File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels. Type goes as Photoshop type, which can be typed in there. Type on a path or in a shape is pixels to Photoshop, and styles, most OpenType choices and a variable font's sliders don't reach it; opened in Photon again, all of that is there as before, unless Photoshop changed the layer.
+**File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels. Shapes go as Photoshop shapes with their fill and stroke (a pattern fill, or a gradient on a turned shape, becomes pixels). Type goes as Photoshop type, which can be typed in there. Type on a path or in a shape is pixels to Photoshop, and styles, most OpenType choices and a variable font's sliders don't reach it; opened in Photon again, all of that is there as before, unless Photoshop changed the layer.
 
 A Grayscale file opens as a Grayscale document, and a Grayscale document is written as one: a single channel, its transparency, and a grey profile.
 
@@ -270,11 +270,13 @@ The **Gradient** tool (G) draws whichever gradient the options bar shows. Click 
 
 | Group | Layers |
 | --- | --- |
-| Tone | Brightness/Contrast, Levels, Curves, Exposure |
-| Colour | Vibrance, Hue/Saturation (with colour ranges and Colorize), Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Color Lookup (in Compose: `.cube` and `.3dl` files, kept in the document) |
+| Tone | Brightness/Contrast (with **Use Legacy**), Levels, Curves, Exposure |
+| Colour | Vibrance, Hue/Saturation (with colour ranges, their sliders on the colour bar, and Colorize), Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Color Lookup (in Compose: `.cube` and `.3dl` files, kept in the document) |
 | Special | Invert, Posterize, Threshold, Gradient Map |
 | Local develop | Light & Color: the Basic sliders as a layer |
 | Fill | Solid Color |
+
+Curves, Brightness/Contrast and Hue/Saturation's ranges use Photoshop's own arithmetic, measured from files it saved, so a PSD opened here looks as it did there. In Hue/Saturation, choose a range to see its sliders between the two colour bars: drag the middle to move the range, an upright bar to widen it, a triangle to soften its edge, and double-click to put them back.
 
 **Filter ▸ Blur ▸ Blur Gallery** has Field Blur, Iris Blur, Tilt-Shift, Path Blur and Spin Blur: click the picture to add a pin, drag the ring round it to set its blur, Return when done. Spin Blur turns what is inside its ellipse, for wheels (⌥-drag the pin when the hub isn't in the middle); Path Blur smears along a curve you click out point by point, and **Edit Blur Shapes** puts a red arrow at each end: drag it to smear a different way from the path there, or further (⇧-drag for both ends). It stays a smart filter, so double-clicking its row brings the pins back.
 

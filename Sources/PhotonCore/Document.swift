@@ -944,6 +944,8 @@ public struct ShapeContent: Codable, Equatable, Hashable, Sendable {
     public var transform: LayerTransform
     /// Line shapes: arrowheads (part of the live line; see ShapeGeometry.swift).
     public var arrows: LineArrows?
+    /// From a PSD: Photoshop's own pixels, shown until the shape is changed (PSDShape.swift).
+    public var psd: PSDShapeSource?
     public init(path: VectorPath, live: LiveShape? = nil, fill: FillContent? = FillContent(.solid(.black)),
                 stroke: ShapeStroke? = nil, transform: LayerTransform) {
         self.path = path; self.live = live; self.fill = fill; self.stroke = stroke; self.transform = transform

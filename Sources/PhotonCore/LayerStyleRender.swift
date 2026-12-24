@@ -28,6 +28,19 @@ enum FXKernels {
     [[stitchable]] float4 fxAlpha(coreimage::sample_t s) { return float4(clamp(s.a, 0.0, 1.0)); }
     [[stitchable]] float4 fxInvert(coreimage::sample_t m) { return float4(clamp(1.0 - m.a, 0.0, 1.0)); }
     [[stitchable]] float4 fxMul(coreimage::sample_t a, coreimage::sample_t b) { return float4(clamp(a.a * b.a, 0.0, 1.0)); }
+    // An effect's or a layer's pixels as they are where the shape is in full: their cover as a part of the shape's.
+    [[stitchable]] float4 fxWithin(coreimage::sample_t s, coreimage::sample_t shape) {
+        if (shape.a <= 1e-4) { return float4(0.0); }
+        return s / max(shape.a, s.a);
+    }
+    // The other way round: what `after` was in full, before the shape's cover faded it into `before`.
+    [[stitchable]] float4 fxUnfade(coreimage::sample_t before, coreimage::sample_t after, coreimage::sample_t shape) {
+        float k = clamp(shape.a, 0.0, 1.0);
+        if (k <= 1e-3) { return after; }
+        float4 v = max((after - before * (1.0 - k)) / k, 0.0);
+        float a = min(v.a, 1.0);
+        return float4(min(v.rgb, a), a);
+    }
     // a × (1 − b)
     [[stitchable]] float4 fxCut(coreimage::sample_t a, coreimage::sample_t b) { return float4(clamp(a.a * (1.0 - b.a), 0.0, 1.0)); }
     [[stitchable]] float4 fxLerp(coreimage::sample_t a, coreimage::sample_t b, float t) { return float4(clamp(mix(a.a, b.a, t), 0.0, 1.0)); }
@@ -39,9 +52,22 @@ enum FXKernels {
         return float4(clamp(v * k + b, 0.0, 1.0));
     }
     // Jump flooding (distance fields) for grows, shrinks and linear fall-offs.
-    [[stitchable]] float4 fxJFAInit(coreimage::sample_t s, float inside) {
-        bool seed = inside > 0.5 ? s.a < 0.5 : s.a >= 0.5;
-        return seed ? float4(0.0, 0.0, 1.0, 1.0) : float4(0.0, 0.0, 0.0, 1.0);
+    // A seed keeps how much of its pixel the shape covers (z), so the edge is placed within the pixel. Under half,
+    // a pixel counts only as the soft edge of a full one beside it, not in a feather, whose edge is where it is half.
+    [[stitchable]] float4 fxJFAInit(coreimage::sampler m, float inside, coreimage::destination dest) {
+        float2 p = dest.coord();
+        float c = m.sample(m.transform(p)).a;
+        if (inside > 0.5) { c = 1.0 - c; }
+        bool seed = c >= 0.5;
+        if (!seed && c > 0.004) {
+            for (int j = -1; j <= 1; j++) {
+                for (int i = -1; i <= 1; i++) {
+                    float n = m.sample(m.transform(p + float2(float(i), float(j)))).a;
+                    if ((inside > 0.5 ? 1.0 - n : n) >= 0.98) { seed = true; }
+                }
+            }
+        }
+        return float4(0.0, 0.0, seed ? clamp(c, 0.0, 1.0) : 0.0, 1.0);
     }
     [[stitchable]] float4 fxJFAStep(coreimage::sampler m, float step, coreimage::destination dest) {
         float2 p = dest.coord();
@@ -50,10 +76,10 @@ enum FXKernels {
             for (int i = -1; i <= 1; i++) {
                 float2 q = p + float2(float(i), float(j)) * step;
                 float4 v = m.sample(m.transform(q));
-                if (v.z > 0.5) {
+                if (v.z > 0.0) {
                     float2 o = q + v.xy - p;
-                    float d = dot(o, o);
-                    if (d < best) { best = d; bo = o; found = 1.0; }
+                    float d = length(o) - v.z;
+                    if (d < best) { best = d; bo = o; found = v.z; }
                 }
             }
         }
@@ -62,7 +88,7 @@ enum FXKernels {
     // From a distance field f over content m: mode 0 grow by r, 1 shrink by r, 2 outward linear
     // fall-off over r (1 at the edge), 3 inward rise over r (0 at the edge).
     [[stitchable]] float4 fxJFAShape(coreimage::sample_t f, coreimage::sample_t m, float r, float mode) {
-        float d = f.z > 0.5 ? length(f.xy) : 1e6;
+        float d = f.z > 0.0 ? length(f.xy) + 1.0 - f.z : 1e6;    // as from a pixel covered in full
         int md = int(mode + 0.5);
         float v;
         if (md == 0) { v = max(clamp(r - d + 1.0, 0.0, 1.0), m.a); }
@@ -121,8 +147,8 @@ enum FXKernels {
     // inside (fi) the shape. mode 0 outside, 1 inside, 2 centre. The colour is premultiplied.
     [[stitchable]] float4 fxShapeBurst(coreimage::sampler fo, coreimage::sampler fi, coreimage::sampler lut, float w, float mode, float reverse) {
         float4 a = fo.sample(fo.coord()), b = fi.sample(fi.coord());
-        float dOut = a.z > 0.5 ? length(a.xy) : 0.0;
-        float dIn = b.z > 0.5 ? length(b.xy) : 0.0;
+        float dOut = a.z > 0.0 ? length(a.xy) : 0.0;
+        float dIn = b.z > 0.0 ? length(b.xy) : 0.0;
         int md = int(mode + 0.5);
         float t;
         if (md == 0) { t = dOut / max(w, 1e-3); }
@@ -207,15 +233,25 @@ struct StyleStack {
         }
         return StyleStack(behind: f(behind), interior: f(interior), top: f(top))
     }
+
+    /// The interior effects as they are where the layer is fully opaque. They colour the layer's pixels whole, and the
+    /// layer's transparency then fades both together: laid over an already faded layer, its own colour showed through.
+    func interior(within shape: CIImage) -> [DocumentRenderPass.StyleImage] {
+        interior.map { .init(image: FXKernels.apply("fxWithin", $0.image.extent, [$0.image, shape]), blend: $0.blend, opacity: $0.opacity) }
+    }
 }
 
 extension DocumentRenderPass {
     // MARK: Compositing a layer with its styles
 
-    /// Composites styles onto `a` at their own blend and opacity (× `k`).
-    func applyStyles(_ list: [StyleImage], onto a: CIImage, opacity k: Double = 1) -> CIImage {
+    /// Composites styles onto `a` at their own blend and opacity (× `k`), a text layer's Normal ones in the text's gamma.
+    func applyStyles(_ list: [StyleImage], onto a: CIImage, opacity k: Double = 1, asText: Bool = false) -> CIImage {
         var out = a
         for st in list where st.opacity * k > 0 {
+            if asText, st.blend == .normal {
+                out = DocKernels.blendText(st.image, onto: out, opacity: st.opacity * k, mask: nil, extent: canvas)
+                continue
+            }
             out = DocKernels.blend(st.image, onto: out, mode: st.blend, opacity: st.opacity * k, extent: canvas)
         }
         return out
@@ -530,16 +566,17 @@ extension DocumentRenderPass {
         return FXKernels.apply("fxJFAShape", roi, [field, m, r, grow ? 0.0 : 1.0])
     }
 
-    /// Jump flooding: each pixel's offset to the nearest pixel at least half covered by `m`
-    /// (`inside`: the nearest one less than half covered), for distances up to `reach`.
-    /// (offset x, offset y, found, 1) in pixels.
+    /// Jump flooding: each pixel's offset to the pixel of `m`'s shape whose edge is nearest
+    /// (`inside`: of what's outside it), for distances up to `reach`.
+    /// (offset x, offset y, that pixel's cover or 0 for none, 1) in pixels.
     func distance(_ m: CIImage, inside: Bool, reach: Double, roi: CGRect) -> CIImage {
         // worked out over a padded box at the origin: samples past an image's edge read its edge
         // pixels, so the flood needs room around the region
         let pad = CGFloat(reach).rounded(.up) * 2
         let o = CGAffineTransform(translationX: -roi.minX + pad, y: -roi.minY + pad)
         let box = CGRect(origin: .zero, size: CGSize(width: roi.width + 2 * pad, height: roi.height + 2 * pad))
-        var f = FXKernels.apply("fxJFAInit", box, [m.transformed(by: o), inside ? 1.0 : 0.0])
+        var f = FXKernels.kernel("fxJFAInit").apply(extent: box, roiCallback: { _, r in r.insetBy(dx: -1, dy: -1) },
+                                                    arguments: [m.transformed(by: o), inside ? 1.0 : 0.0]) ?? CIImage.empty()
         var step = 1.0
         while step * 2 < reach { step *= 2 }
         let k = FXKernels.kernel("fxJFAStep")

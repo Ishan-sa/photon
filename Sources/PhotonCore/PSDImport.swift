@@ -97,7 +97,6 @@ public enum PSDImport {
         private var withEffects: [String] = []
         private var approxBlend: Set<String> = []
         private var artboards = 0
-        private var customRanges: [String] = []
         /// Layer effects read into styles (PSDEffects.swift): the file's patterns, and what didn't come across.
         private lazy var filePatterns: [PSDEffects.FilePattern] = PSDEffects.readPatterns(file.globalBlocks)
         private var embeddedPatterns: [String: PatternFill] = [:]
@@ -217,9 +216,6 @@ public enum PSDImport {
             for (note, names) in effectNotes.sorted(by: { $0.key < $1.key }) {
                 warnings.append("Layer effects: \(note) (\(names.sorted().joined(separator: ", "))).")
             }
-            if !customRanges.isEmpty {
-                warnings.append("Hue/Saturation colour ranges Photoshop had widened or moved use Photon's standard ranges (\(customRanges.joined(separator: ", "))).")
-            }
             if artboards < 0 {
                 warnings.append("Artboards inside groups became ordinary groups (Photon's artboards are top-level).")
             }
@@ -265,7 +261,7 @@ public enum PSDImport {
             if let read {
                 l.styles = colours(read.styles)
                 for n in read.notes { effectNotes[n, default: []].insert(name) }
-            } else if rec.block("lfx2") != nil || rec.block("lrFX") != nil || rec.block("lmfx") != nil {
+            } else if rec.block("lfx2") != nil || rec.block("lrFX") != nil || rec.block("lmfx") != nil || rec.block("lfxs") != nil {
                 withEffects.append(name)
             }
         }
@@ -290,15 +286,13 @@ public enum PSDImport {
                 }
             }
             if let a = PSDAdjustments.adjustment(rec) {
-                if PSDAdjustments.hasCustomHueRanges(rec) { customRanges.append(name) }
                 var l = DocLayer(.adjustment((canvas.isGray ? a.fileChannel.singleChannel : a).recoloured(color)), name: name)
                 try common(rec, &l, content: nil)
                 return l
             }
             // Solid Color's numbers are the document's (DocumentPixels.compositorColor)
-            if let n = PSDAdjustments.solidColor(rec), !hasStroke(rec),
-               var l = shapeLayer(rec, color(n), name: name) {
-                // a shape layer: Solid Color through a plain vector mask
+            if let p = PSDShape.paint(rec), var l = try shapeLayer(rec, colours(p.fill), colours(p.stroke), name: name) {
+                // a shape layer: its fill and stroke through a plain vector mask
                 if case .shape(let s) = l.content {
                     let b = s.transform.bounds(content: DocumentRenderer.shapeContentSize(s)).integral
                     try common(rec, &l, content: PSDFile.Rect(top: Int(b.minY), left: Int(b.minX), bottom: Int(b.maxY), right: Int(b.maxX)),
@@ -365,10 +359,10 @@ public enum PSDImport {
             return t
         }
 
-        /// A Solid Color layer whose vector mask is plain (on, not inverted, no feather or density)
-        /// as a Photon shape layer with that outline; nil otherwise.
-        func shapeLayer(_ rec: PSDLayerRecord, _ c: RGB, name: String) -> DocLayer? {
-            guard let d = rec.block("vmsk") ?? rec.block("vsms"), d.count > 8 else { return nil }
+        /// A layer whose vector mask is plain (on, not inverted, no feather or density) as a Photon
+        /// shape layer with that outline, shown with Photoshop's pixels until it's changed; nil otherwise.
+        mutating func shapeLayer(_ rec: PSDLayerRecord, _ fill: FillContent?, _ stroke: ShapeStroke?, name: String) throws -> DocLayer? {
+            guard let d = rec.block("vmsk") ?? rec.block(PSDShape.pathKey), d.count > 8 else { return nil }
             var cur = PSDCursor(d)
             _ = try? cur.u32()
             guard let flags = try? cur.u32(), flags & 5 == 0, rec.mask?.vectorFeather == nil, rec.mask?.vectorDensity == nil else { return nil }
@@ -376,7 +370,16 @@ public enum PSDImport {
             let b = path.bounds
             guard !path.isEmpty, b.width >= 0.5, b.height >= 0.5 else { return nil }
             let local = path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))
-            let shape = ShapeContent(path: local, fill: FillContent(.solid(c)), transform: LayerTransform(x: Double(b.midX), y: Double(b.midY)))
+            var shape = ShapeContent(path: local, fill: fill, stroke: stroke, transform: LayerTransform(x: Double(b.midX), y: Double(b.midY)))
+            if let (live, box) = PSDShape.live(rec, path: path) {
+                shape.live = live; shape.path = ShapeGeometry.path(for: live)
+                shape.transform = LayerTransform(x: Double(box.midX), y: Double(box.midY))
+            }
+            let r = rec.rect
+            if !r.isEmpty, let cg = try image(rec) {
+                shape.psd = PSDShapeSource(asset: try package.addAsset(image: cg, format: canvas.pixelFormat), x: Double(r.left), y: Double(r.top),
+                                           width: r.width, height: r.height, transform: shape.transform, digest: shape.psdDigest)
+            }
             return DocLayer(.shape(shape), name: name)
         }
 

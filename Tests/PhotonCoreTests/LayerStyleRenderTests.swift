@@ -323,16 +323,21 @@ struct LayerStyleRenderTests {
         #expect(near(px(out, 20, 20), (0, 0, 0, 255)))
     }
 
-    @Test func clippedLayersPaintOverTheBasesOverlayUnderItsStroke() throws {
+    /// As in Photoshop: the base's overlay hides what's clipped to it, unless Blend Interior Effects
+    /// as Group is on.
+    @Test func theBasesOverlayCoversItsClippedLayersUnlessGrouped() throws {
         var base = try square()
         var st = StyleStroke(); st.width = 2; st.position = .inside; st.color = RGB(0, 1, 0)
         base.styles = [.colorOverlay(StyleColorOverlay(color: RGB(1, 0, 0))), .stroke(st)]
         var clip = try square((0, 0, 255), size: 4, at: 22)                    // 20…24
         clip.clipped = true
-        let out = renderer.render(doc([solid(1, 1, 1), base, clip]), scale: 1)
-        #expect(near(px(out, 18, 18), (255, 0, 0, 255)), "base overlay: \(px(out, 18, 18))")
-        #expect(near(px(out, 22, 22), (0, 0, 255, 255)), "clipped layer over it: \(px(out, 22, 22))")
-        #expect(near(px(out, 15, 20), (0, 255, 0, 255)), "stroke on top: \(px(out, 15, 20))")
+        for grouped in [false, true] {
+            base.blending.blendInteriorAsGroup = grouped
+            let out = renderer.render(doc([solid(1, 1, 1), base, clip]), scale: 1)
+            #expect(near(px(out, 18, 18), (255, 0, 0, 255)), "base overlay: \(px(out, 18, 18))")
+            #expect(near(px(out, 22, 22), grouped ? (0, 0, 255, 255) : (255, 0, 0, 255)), "clipped layer: \(px(out, 22, 22))")
+            #expect(near(px(out, 15, 20), (0, 255, 0, 255)), "stroke on top: \(px(out, 15, 20))")
+        }
     }
 
     @Test func stylesScaleWithTheRender() throws {

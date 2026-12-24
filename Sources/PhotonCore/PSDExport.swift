@@ -26,7 +26,7 @@ public enum PSDExport {
         /// Layers whose styles went as Photoshop layer effects ('lfx2').
         public var effects: [String] = []
         /// Layers written as pixels that stay editable in Photon: type, smart objects, smart filters,
-        /// gradient and pattern fills, stroked shapes (the Background isn't listed).
+        /// gradient and pattern fills, shapes with a pattern fill (the Background isn't listed).
         public var pixels: [String] = []
         /// Type layers that went as Photoshop's own type (PSDType.swift).
         public var type: [String] = []
@@ -278,7 +278,7 @@ public enum PSDExport {
                 r.blocks.append(fillBlock(l.fill))
                 addMasks(l, to: &r)
                 if !l.styles.isEmpty, PSDEffects.representable(l.styles) {
-                    r.blocks += PSDEffects.blocks(PSDExtras.numbers(l.styles, doc.canvas.colorSpace), patterns: &effectPatterns)      // layer effects (PSDEffects.swift)
+                    r.blocks += PSDEffects.blocks(PSDExtras.numbers(l.styles, doc.canvas.colorSpace), group: true, patterns: &effectPatterns)      // layer effects (PSDEffects.swift)
                     report.effects.append(l.name)
                 } else if l.hasActiveStyles {
                     report.notes.append("“\(l.name)”: a group's layer styles aren't saved in the PSD.")
@@ -406,7 +406,7 @@ public enum PSDExport {
                         typeLayers.append((records.count, l.name, t))
                     }
                 }
-                if Self.editable(l), !r.blocks.contains(where: { $0.key == "SoCo" || $0.key == PSDType.key }) { report.pixels.append(l.name) }
+                if Self.editable(l), !r.blocks.contains(where: { $0.key == "SoCo" || $0.key == PSDShape.fillKey || $0.key == PSDType.key }) { report.pixels.append(l.name) }
             }
             records.append(r)
             report.layers += 1
@@ -444,16 +444,29 @@ public enum PSDExport {
         /// A solid shape without a stroke as Photoshop's shape layer: a Solid Color fill ('SoCo')
         /// whose vector mask ('vmsk') is the outline (the pixels stay for other readers).
         func shapeBlocks(_ l: DocLayer) -> [PSDFile.Block]? {
-            guard case .shape(let s) = l.content, s.stroke == nil, case .solid(let c)? = s.fill?.kind,
+            guard case .shape(let s) = l.content, s.fill != nil || s.stroke != nil,
                   l.vectorMask == nil, l.filters.isEmpty, !s.transform.isDistorted, !s.transform.isWarped, !s.path.isEmpty else { return nil }
-            if s.live != nil { liveShapes.append(l.name) }
             let b = s.path.bounds
             let path = s.path.applying(CGAffineTransform(translationX: -b.minX, y: -b.minY))
                 .applying(s.transform.affine(content: DocumentRenderer.shapeContentSize(s)))
             var v = PSDBytes()
             v.u32(3); v.u32(0)
             v.data.append(PSDVectorPath.records(path, width: W, height: H))
-            return [PSDAdjustments.soco(DocumentPixels.documentNumbers(c, in: doc.canvas.colorSpace)), PSDFile.Block(key: "vmsk", data: v.data)]
+            var out: [PSDFile.Block]?
+            if s.stroke == nil, case .solid(let c)? = s.fill?.kind {
+                out = [PSDAdjustments.soco(DocumentPixels.documentNumbers(c, in: doc.canvas.colorSpace)), PSDFile.Block(key: "vmsk", data: v.data)]
+            } else {
+                // a stroke is in canvas px there: one the layer's scale stretches unevenly has no width
+                let kx = abs(s.transform.scaleX), ky = abs(s.transform.scaleY)
+                guard s.stroke == nil || abs(kx - ky) < 1e-3 * max(kx, ky) else { return nil }
+                var st = PSDExtras.numbers(s.stroke, doc.canvas.colorSpace)
+                st?.width *= kx
+                // a gradient turns and flips with the shape here, not there
+                if case .gradient? = s.fill?.kind, s.transform.rotation != 0 || s.transform.scaleX < 0 || s.transform.scaleY < 0 { return nil }
+                out = PSDShape.blocks(fill: PSDExtras.numbers(s.fill, doc.canvas.colorSpace), stroke: st, path: v.data, ppi: doc.canvas.ppi)
+            }
+            if out != nil, s.live != nil { liveShapes.append(l.name) }
+            return out
         }
 
         /// Light & Color and Retouch: the composite below them in their group (or clipping set),
@@ -483,12 +496,12 @@ public enum PSDExport {
         func region(of l: DocLayer, in frame: CGRect) -> PSDFile.Rect {
             // smart filters (blurs…) and warped type reach past the content's box: render the canvas, then trim
             if !l.filters.isEmpty { return canvasRect }
+            if let p = l.content.psdPixels {                   // Photoshop's pixels, wherever they reach
+                let b = CGRect(x: p.transform.x - Double(p.width) / 2, y: p.transform.y - Double(p.height) / 2, width: Double(p.width), height: Double(p.height))
+                    .insetBy(dx: -1, dy: -1).intersection(doc.canvasRect.union(frame)).integral
+                return b.isNull ? PSDFile.Rect() : PSDFile.Rect(top: Int(b.minY), left: Int(b.minX), bottom: Int(b.maxY), right: Int(b.maxX))
+            }
             if case .text(let t) = l.content {
-                if let p = t.psdPixels {                       // Photoshop's pixels, wherever they reach
-                    let b = CGRect(x: p.transform.x - Double(p.width) / 2, y: p.transform.y - Double(p.height) / 2, width: Double(p.width), height: Double(p.height))
-                        .insetBy(dx: -1, dy: -1).intersection(doc.canvasRect.union(frame)).integral
-                    return b.isNull ? PSDFile.Rect() : PSDFile.Rect(top: Int(b.minY), left: Int(b.minX), bottom: Int(b.maxY), right: Int(b.maxX))
-                }
                 if t.warp != nil || t.isOnPath { return canvasRect }
             }
             guard let b = DocumentRenderer.bounds(of: l, in: doc) else { return canvasRect }

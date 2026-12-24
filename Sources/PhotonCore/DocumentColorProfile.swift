@@ -215,6 +215,9 @@ public enum DocumentColorProfile {
             case .text(var t) where t.psd != nil:
                 try t.changingPSDPixels(rewrite) { $0 = try recolour($0, colour) }
                 l.content = .text(t)
+            case .shape(var s) where s.psd != nil:
+                try s.changingPSDPixels(rewrite) { $0 = try recolour($0, colour) }
+                l.content = .shape(s)
             case .fill, .text, .shape:
                 l.content = try recolour(l.content, colour)
             case .group(var g):
@@ -339,6 +342,9 @@ public enum DocumentColorProfile {
             case .text(var t) where t.psd != nil:
                 try t.changingPSDPixels(retag) { $0 = try recolour($0, colour) }
                 l.content = .text(t)
+            case .shape(var s) where s.psd != nil:
+                try s.changingPSDPixels(retag) { $0 = try recolour($0, colour) }
+                l.content = .shape(s)
             case .fill, .text, .shape:
                 l.content = try recolour(l.content, colour)
             case .group(var g):
