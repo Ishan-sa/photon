@@ -158,7 +158,7 @@ extension DocumentModel {
     /// There's something to commit or cancel: a box that was changed, or a ratio's smaller than the canvas.
     var isCropping: Bool { cropState.isActive || TransformBox(rect: document.canvasRect) != cropBox }
 
-    private var keepsCropSize: Bool { CropToolOptions.shared.settings.fill == .contentAware }
+    private var keepsCropSize: Bool { CropToolOptions.shared.settings.fill.fills }
 
     /// Turns the box to `angle`; it stays on the picture unless what's empty gets filled.
     func turnedCrop(_ b: TransformBox, to angle: Double) -> TransformBox {
@@ -221,7 +221,12 @@ extension DocumentModel {
         guard isCropping, !CropToolOptions.shared.working else { return }
         let b = cropBox, s = CropToolOptions.shared.settings, before = document
         guard abs(b.width) >= 1, abs(b.height) >= 1 else { return }
-        let c = CropCommit(rect: b.uprightRect, angle: b.rotation, spec: s.spec, deletePixels: s.deletePixels, fill: s.fill)
+        var c = CropCommit(rect: b.uprightRect, angle: b.rotation, spec: s.spec, deletePixels: s.deletePixels, fill: s.fill)
+        if s.fill == .generativeExpand {
+            // past the picture: the dialog asks, and nothing is made before its Generate. On it: an ordinary crop
+            if !CropBoxGeometry.isInside(b, document.canvasRect) { GenerativeFillDialog.presentExpand(self); return }
+            c.fill = .background
+        }
         guard c.isSlow else { land(c.geometry(before)); return }
         let renderer = renderer, ui = ContentAwareUI.shared
         CropToolOptions.shared.working = true
@@ -241,18 +246,34 @@ extension DocumentModel {
         }
     }
 
+    /// Generate, in the Crop tool's Generative Expand dialog.
+    func generativeExpand(prompt: String, done: @escaping () -> Void = {}) {
+        guard isCropping, !CropToolOptions.shared.working else { return }
+        let b = cropBox, s = CropToolOptions.shared.settings, before = document, renderer = renderer, ui = GenerativeUI.shared
+        let c = CropCommit(rect: b.uprightRect, angle: b.rotation, spec: s.spec, deletePixels: s.deletePixels, fill: .generativeExpand,
+                           generative: GenerativeRequest(engine: ui.engine, prompt: prompt, count: ui.count))
+        ui.start("Generating…") { try await c.apply(to: before, renderer: renderer) } landed: { [weak self] x in
+            guard let self else { return }
+            if document == before {
+                land(x, label: "Generative Expand")
+                if let id = x.fillLayer { activeLayerID = id }
+            } else { DocumentSession.shared.alert = "The document changed while it was being cropped, so it was left as it is. Crop it again." }
+            done()
+        }
+    }
+
     /// A canvas change as one History step: `r` took `document` to `new`, which may be resampled too.
     func changeCanvas(label: String, to new: PhotonDocument, _ r: CanvasRemap) {
         let k = CGAffineTransform(scaleX: new.size.width / max(r.newSize.width, 1), y: new.size.height / max(r.newSize.height, 1))
         changeCanvas(label: label, to: new, moved: Matrix3(r.map.concatenating(k)))
     }
 
-    private func land(_ r: CropCommit.Result) {
+    private func land(_ r: CropCommit.Result, label: String = "Crop") {
         if transformState.isActive { commitTransform() }
         NudgeBurst.finish(self)
         cropState = PSCropState()
         perspectiveCrop = PSPerspectiveCrop()
-        changeCanvas(label: "Crop", to: r.doc, r.remap)
+        changeCanvas(label: label, to: r.doc, r.remap)
         selection = selection.map { r.remap.apply(to: $0) }
         fitOnScreen()
     }

@@ -384,6 +384,18 @@ The Remove tool (Q) works with any of these engines, picked in its options bar:
 
 Set the engines up in **Photon ▸ Settings ▸ AI & Remove**. Keys stay in the macOS Keychain.
 
+### Generative Fill, Expand and Generate Image (Compose)
+
+- **Edit ▸ Generative Fill…** fills the selection. Say what to make, or leave the prompt empty to remove what's there or fill to match. You get a **Generative Layer** above your picture, masked by the selection; the layers under it don't change.
+- **Generative Expand:** with the Crop tool, set **Fill** to *Generative Expand*, drag the crop past the picture and press Return. The new area goes on a Generative Layer too.
+- **Edit ▸ Generate Image…** makes a picture from words, on a new layer, or in a new document when none is open.
+- **Variations:** each Generate makes up to four (three to begin with). They all stay in the document. In **Properties**, click one to show it, generate more, change the prompt, make more like the one that shows (**Generate Similar**) or delete one. Generating again uses what's under the layer where it is now, also after you moved, scaled or turned it.
+- **Painting** on a Generative Layer offers a new layer above it. Layer ▸ Rasterize ▸ Layer keeps the variation that shows and drops the others.
+
+**What is sent, and when:** nothing until you click Generate, and then only if a cloud engine is chosen. The dialog names the service. It gets the selected area, the picture around it and your prompt; Generate Image sends only your words. The service charges you for each variation. Content-Aware and LaMa work on your Mac and take no prompt.
+
+Engines answer at about one megapixel, so a very large area looks softer than the photo around it. It works in RGB and Grayscale documents. In a `.psd` a Generative Layer is an ordinary layer with a mask: it holds the variation that shows, and the others and the prompts stay in the `.photon` document.
+
 ### Distraction Removal
 
 While Remove is the tool, **Distraction Removal** is under the tool strip in Develop:
@@ -405,7 +417,7 @@ A custom server receives `POST` JSON in this form:
 { "image": "<base64 PNG>", "mask": "<base64 PNG, white = fill>", "prompt": "optional" }
 ```
 
-It should reply with the image itself, or with JSON like `{ "image": "<base64>" }`.
+It should reply with the image itself, or with JSON like `{ "image": "<base64>" }`. For Generate Image there's no picture to send: it gets `{ "prompt": "…", "width": 1360, "height": 768 }`. For several variations it's asked several times.
 
 ## Other keys
 

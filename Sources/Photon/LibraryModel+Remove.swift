@@ -8,7 +8,8 @@ extension LibraryModel {
     /// Rebuilds the engine list in the background (loading LaMa takes a few seconds).
     func refreshEngines() {
         Task.detached(priority: .utility) {
-            let list = EngineCatalog.available()
+            // an automated run reads no keys, so it has nothing that sends, unless it names its engine
+            let list = EngineCatalog.available(cloud: !QuietRun.on || CommandLine.arguments.contains("--engine"))
             await MainActor.run { self.engines = list }
         }
     }

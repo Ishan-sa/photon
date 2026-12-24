@@ -104,6 +104,8 @@ struct PSCommands: Commands {
             // content-aware agent: Content-Aware Fill workspace, Content-Aware Scale (and the J tools' options bars)
             let _ = ContentAwareToolOptions.install()
             PSMenuItem(id: "selection.contentAwareFill")
+            PSMenuItem(id: "edit.generativeFill")          // Generative/
+            PSMenuItem(id: "edit.generateImage")
             PSMenuItem(id: "edit.contentAwareScale")
             PSMenuItem(id: "edit.skyReplacement")          // Sky/
             PSMenuItem(id: "edit.puppetWarp")              // track 3
