@@ -40,7 +40,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Puppet Warp · `edit.puppetWarp` | `photon_doc_puppet_warp` | |
 | Define Pattern… | `photon_doc_patterns` | `define` |
 | Define Custom Shape… | `photon_doc_define_shape` | |
-| `edit.freeTransform` · `transform.free` · `transform.scale` · `transform.rotate` · Scale · Rotate | `photon_doc_set` | `transform.x`, `.scaleX`, `.rotation`… |
+| `edit.freeTransform` · `transform.free` · `transform.scale` · `transform.rotate` · Scale · Rotate | `photon_doc_set` | `transform.x`, `.scaleX`, `.rotation`…; an alpha channel: `photon_doc_channels` `transform` |
 | `transform.skew` · `transform.distort` · `transform.perspective` · Skew · Distort · Perspective · Rotate 180° · Rotate 90° Clockwise · Rotate 90° Counter Clockwise · Flip Horizontal · Flip Vertical · `transform.rotate180` · `transform.rotateCW` · `transform.rotateCCW` · `transform.flipH` · `transform.flipV` | `photon_doc_transform` | |
 | Warp · `transform.warp` · `transform.splitHorizontal` · `transform.splitVertical` · `transform.splitCrosswise` · `transform.removeWarpSplit` · Default · 3 x 3 · 4 x 4 · 5 x 5 · Custom… · Warp Text… · `type.warp` | `photon_doc_warp` | |
 | Assign Profile… | `photon_doc_assign_profile` | |
@@ -139,7 +139,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Notes |
 | --- | --- | --- |
-| `tool:move` | `photon_doc_set` `photon_doc_move_pixels` | A layer, or selected pixels |
+| `tool:move` | `photon_doc_set` `photon_doc_move_pixels` | A layer, or selected pixels; an alpha channel: `photon_doc_channels` `transform` |
 | `tool:artboard` | `photon_doc_artboard` | |
 | `tool:rectMarquee` · `tool:ellipseMarquee` · `tool:singleRowMarquee` · `tool:singleColumnMarquee` · `tool:lasso` · `tool:polygonLasso` · `tool:objectSelection` · `tool:quickSelection` · `tool:magicWand` | `photon_doc_selection` | |
 | `tool:slice` · `tool:sliceSelect` | `photon_doc_slice` | |

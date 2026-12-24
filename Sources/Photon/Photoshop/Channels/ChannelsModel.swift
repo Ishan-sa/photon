@@ -329,13 +329,13 @@ extension DocumentModel {
         let all: Set<PSTool> = [.move, .spotHealing, .healing, .remove, .cloneStamp, .patch, .contentAwareMove, .redEye, .dodge, .burn, .sponge,
                                 .blur, .sharpen, .smudge, .mixerBrush, .historyBrush]
         guard all.contains(tool) else { return nil }
-        if targetsAlpha, [.dodge, .burn, .blur, .sharpen, .smudge].contains(tool) { return nil }
+        if targetsAlpha, [.move, .dodge, .burn, .blur, .sharpen, .smudge].contains(tool) { return nil }
         return channelRefusal("the \(tool.shortName)", moves: tool == .move)
     }
 
     /// The same for a command ("Free Transform"). Moving a layer moves all its channels.
     func channelRefusal(_ what: String, moves: Bool = false) -> String? {
-        if targetsAlpha { return "Could not use \(what) because an alpha channel is selected. Photon paints, fills, filters and adjusts alpha channels; for anything else, select the \(channelName(.composite)) channel first." }
+        if targetsAlpha { return "Could not use \(what) because an alpha channel is selected. Photon paints, moves, fills, filters and adjusts alpha channels; for anything else, select the \(channelName(.composite)) channel first." }
         if mixesChannels { return Self.mixedChannels }
         if let c = partialColors { return "Could not use \(what) because only \(c.label) \(c.count == 1 ? "is" : "are") selected in the Channels panel. Photon \(moves ? "moves" : "changes") all the colour channels together here: select RGB first." }
         return nil

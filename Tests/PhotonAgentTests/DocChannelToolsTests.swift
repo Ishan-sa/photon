@@ -72,6 +72,20 @@ import Testing
         #expect(await message("photon_doc_dodge_burn", ["doc": d, "tool": "burn", "points": [0, 20, 120, 20], "range": "shadows"]).contains("alpha channel"))
     }
 
+    @Test func transform() async throws {
+        let (u, d) = try await document()
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "duplicate", "channel": "Red", "name": "R"])      // 200, 40 from x = 60
+        func go(_ more: [String: JSON]) -> JSON { .object(["doc": d, "action": "transform", "channel": "R"].merging(more) { _, b in b }) }
+        _ = try await call("photon_doc_channels", go(["by": [30, 0]]))
+        #expect(try value(u, "R", 10, 40) == 0 && value(u, "R", 80, 40) == 200 && value(u, "R", 100, 40) == 40)
+        _ = try await call("photon_doc_channels", go(["flip": "horizontal"]))
+        #expect(try value(u, "R", 110, 40) == 0 && value(u, "R", 40, 40) == 200 && value(u, "R", 10, 40) == 40)
+        _ = try await call("photon_doc_channels", go(["scale": [50], "rotate": 90, "selection": ["rect:0,0,20,20"], "background": "#ffffff"]))
+        #expect(try value(u, "R", 1, 1) == 255 && value(u, "R", 10, 10) == 40)
+        #expect(await message("photon_doc_channels", go([:])).contains("needs"))
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "invert", "channel": "R", "by": [1, 1]]).contains("transform"))
+    }
+
     @Test func pixelBrushes() async throws {
         let (u, d) = try await document()
         _ = try await call("photon_doc_channels", ["doc": d, "action": "duplicate", "channel": "Red", "name": "R"])      // 200, 40 from x = 60

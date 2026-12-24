@@ -81,6 +81,58 @@ struct ChannelsTests {
         #expect(throws: (any Error).self) { try DocumentChannels.brush(PixelBrush.Job(kind: .mixer, points: down, radius: 10), on: id, in: &d, package: package) }
     }
 
+    /// The Move tool and Free Transform on a channel: a 20 × 20 white square on grey 50.
+    @Test func moveAndTransform() throws {
+        var d = try doc(size: (100, 80))
+        var v = SelectionBitmap(width: 100, height: 80, value: 50)
+        for y in 10..<30 { for x in 10..<30 { v.pixels[y * 100 + x] = 255 } }
+        let mask = try DocumentChannels.mask(v, into: package), layers = d.layers
+        func run(_ H: Matrix3, _ sel: CGRect? = nil, keep: Bool = false, _ bg: RGB = .black) throws -> SelectionBitmap {
+            let id = DocumentChannels.add(mask, in: &d)
+            try DocumentChannels.transform(id, by: H, selection: sel.map { DocumentSelection.rect($0, canvas: d.size) }, background: bg, keep: keep, in: &d, package: package)
+            return try values(d, id)
+        }
+        let square = CGRect(x: 10, y: 10, width: 20, height: 20)
+        let all = try run(.translate(40, 20))
+        #expect(all[50, 30] == 255 && all[69, 49] == 255 && all[49, 40] == 50 && all[70, 40] == 50 && all[39, 40] == 0 && all[60, 19] == 0)
+        let part = try run(.translate(40, 20), square, RGB(1, 1, 1))
+        #expect(part[50, 30] == 255 && part[70, 40] == 50 && part[5, 5] == 50 && part[20, 20] == 255)       // the hole is white here
+        let hole = try run(.translate(40, 20), square)
+        #expect(hole[20, 20] == 0 && hole[9, 20] == 50 && hole[60, 40] == 255)
+        let copy = try run(.translate(40, 20), square, keep: true)
+        #expect(copy[20, 20] == 255 && copy[60, 40] == 255)
+        let off = try run(.translate(-500, 0))
+        #expect(!off.pixels.contains { $0 != 0 })
+        // about the canvas's centre: turned round, twice the size, in perspective
+        func about(_ H: Matrix3) -> Matrix3 { .translate(50, 40) * H * .translate(-50, -40) }
+        let turned = try run(about(.scale(-1, -1)))
+        #expect(turned.pixels == v.pixels.reversed())
+        let quarter = try run(.translate(20, 20) * Matrix3([0, -1, 0, 1, 0, 0, 0, 0, 1]) * .translate(-20, -20), square)
+        #expect(quarter == v)                                                // a square turned on the spot
+        let big = try run(.translate(20, 20) * .scale(2, 2) * .translate(-20, -20), square)
+        #expect(big[2, 2] == 255 && big[37, 37] == 255 && big[43, 20] == 50)
+        let quad = try #require(Matrix3.quad([CGPoint(x: 10, y: 10), CGPoint(x: 30, y: 10), CGPoint(x: 30, y: 30), CGPoint(x: 10, y: 30)],
+                                             to: [CGPoint(x: 50, y: 10), CGPoint(x: 90, y: 10), CGPoint(x: 80, y: 50), CGPoint(x: 60, y: 50)]))
+        let bent = try run(quad, square)
+        #expect(bent[70, 30] == 255 && bent[53, 12] == 255 && bent[53, 47] == 50 && bent[20, 20] == 0)
+        #expect(d.layers == layers)
+        let id = DocumentChannels.add(mask, in: &d)
+        #expect(throws: (any Error).self) { try DocumentChannels.transform(id, by: .identity, selection: Mask(base: 0), background: .black, in: &d, package: package) }
+    }
+
+    /// Moved in two goes, the piece doesn't cut what it was over between them; a small copy looks the same.
+    @Test func aPieceStaysWhole() throws {
+        var v = SelectionBitmap(width: 60, height: 40, value: 100), cover = SelectionBitmap(width: 60, height: 40)
+        for y in 0..<40 { for x in 0..<20 { v.pixels[y * 60 + x] = 220; cover.pixels[y * 60 + x] = 255 } }
+        let p = ChannelPiece(v, cover: cover, fill: 0), size = CGSize(width: 60, height: 40)
+        let there = p.placed(ChannelPiece.unit(.translate(30, 0), canvas: size)), back = p.placed(ChannelPiece.unit(.translate(5, 0), canvas: size))
+        #expect(there[40, 20] == 220 && there[10, 20] == 0 && back[40, 20] == 100 && back[10, 20] == 220)
+        let stamped = p.stamped(ChannelPiece.unit(.translate(30, 0), canvas: size)).placed(ChannelPiece.unit(.translate(0, 0), canvas: size))
+        #expect(stamped[40, 20] == 220 && stamped[10, 20] == 220)
+        let half = p.scaled(maxEdge: 30).placed(ChannelPiece.unit(.translate(30, 0), canvas: size))
+        #expect(half.width == 30 && half[20, 10] == 220 && half[5, 10] == 0 && half[27, 10] == 100)
+    }
+
     // MARK: The list
 
     @Test func theyAreTheSavedSelections() throws {

@@ -11,6 +11,8 @@ public enum ChannelLive: Sendable {
     case items([PaintItem])
     /// The channels as they are now, at any size.
     case values([UUID: SelectionBitmap])
+    /// A piece of each being moved or transformed (a map in the unit canvas).
+    case pieces([UUID: ChannelPiece], Matrix3)
     /// The channel's own document (`DocumentChannels.document`) with a filter or an adjustment, taken
     /// through the selection.
     case document(PhotonDocument, DocumentRenderer, selection: Mask?)
@@ -43,10 +45,9 @@ extension DocumentChannels {
         case .items(let items):
             return try? painted(items, on: SelectionBitmap(i, width: w, height: h), package: package).ciImage
         case .values(let v):
-            return v[id].map { b in
-                b.width == w && b.height == h ? b.ciImage
-                    : b.ciImage.clampedToExtent().transformed(by: CGAffineTransform(scaleX: CGFloat(w) / CGFloat(b.width), y: CGFloat(h) / CGFloat(b.height))).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
-            }
+            return v[id].map { sized($0.ciImage, w, h) }
+        case .pieces(let p, let map):
+            return p[id].map { sized($0.image(map), w, h) }
         case .document(let d, let renderer, let selection):
             let k = CGFloat(w) / CGFloat(max(d.canvas.width, 1)), ext = CGRect(x: 0, y: 0, width: w, height: h)
             // whole pixels first: a rounded edge would let the channel under it through
@@ -55,6 +56,11 @@ extension DocumentChannels {
             let m = DocumentSelection.image(selection, width: w, height: h, rasters: DocumentSelection.rasters(package))
             return new.applyingFilter("CIBlendWithRedMask", parameters: [kCIInputBackgroundImageKey: i, kCIInputMaskImageKey: m]).cropped(to: ext)
         }
+    }
+
+    private static func sized(_ i: CIImage, _ w: Int, _ h: Int) -> CIImage {
+        guard Int(i.extent.width) != w || Int(i.extent.height) != h else { return i }
+        return i.clampedToExtent().transformed(by: CGAffineTransform(scaleX: CGFloat(w) / i.extent.width, y: CGFloat(h) / i.extent.height)).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
     }
 
     /// Numbers as they are, as an sRGB picture.

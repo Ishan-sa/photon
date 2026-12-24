@@ -54,10 +54,16 @@ import QuartzCore
             d.clickChannel(.color(.red))
             await stroke("red-stroke", v, d, s)
         }
-        if wanted("alpha-stroke") {
+        if ["alpha-stroke", "alpha-dodge", "alpha-blur", "alpha-smudge", "alpha-move"].contains(where: wanted) {
             d.newChannel(name: "Alpha")
             s.foreground = .white
             await stroke("alpha-stroke", v, d, s)
+            // the tools that change what the channel holds
+            for (t, name) in [(PSTool.dodge, "alpha-dodge"), (.blur, "alpha-blur"), (.smudge, "alpha-smudge"), (.move, "alpha-move")] where wanted(name) {
+                s.tool = t
+                await stroke(name, v, d, s)
+            }
+            s.tool = .brush
         }
         d.clickChannel(.composite)
         s.brushSize = 300

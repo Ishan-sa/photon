@@ -14,18 +14,22 @@ enum DocChannelTools {
         return .object(o)
     }
 
-    static let actions = ["list", "new", "duplicate", "delete", "rename", "options", "move", "invert", "adjust", "auto-tone", "image", "split", "merge"]
+    static let actions = ["list", "new", "duplicate", "delete", "rename", "options", "move", "invert", "adjust", "auto-tone", "transform", "image", "split", "merge"]
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_channels", command: "doc channels",
              summary: """
-             Compose's Channels panel: RGB, Red, Green and Blue (only Gray in a Grayscale document), then the alpha channels, which are the document's saved selections: white is selected. list (default). new: a black channel, or one made from `selection` (Save selection as channel). duplicate <channel>: Red, Green, Blue or an alpha channel into a new alpha channel; invert turns it round. delete, rename <channel> <new name>, move <channel> to (its place among the alpha channels, from 1). options <channel>: Color Indicates, colour and opacity of the overlay. invert, auto-tone and adjust change an alpha channel's greys for good, inside `selection` if given. image: a channel as a grey picture. split: a new Grayscale document for each channel (<name>_Red.photon… in the folder `out`; the document needs only a Background layer, as doc merge flatten leaves it, and stays as it is). merge: `doc`, `green` and `blue`, three such Grayscale documents of one size, become the red, green and blue of a new RGB document, `out`. To paint, fill or filter an alpha channel give channel:<name> as the layer of doc paint, doc area or doc filter; their `channels` argument (red, rg…) keeps to some of a layer's colour channels. Load one as a selection with channel:<name> or saved:<name> in any `selection`.
+             Compose's Channels panel: RGB, Red, Green and Blue (only Gray in a Grayscale document), then the alpha channels, which are the document's saved selections: white is selected. list (default). new: a black channel, or one made from `selection` (Save selection as channel). duplicate <channel>: Red, Green, Blue or an alpha channel into a new alpha channel; invert turns it round. transform <channel>: moves (by), scales, rotates or flips it, or the selected part. delete, rename <channel> <new name>, move <channel> to (its place among the alpha channels, from 1). options <channel>: Color Indicates, colour and opacity of the overlay. invert, auto-tone and adjust change an alpha channel's greys for good, inside `selection` if given. image: a channel as a grey picture. split: a new Grayscale document for each channel (<name>_Red.photon… in the folder `out`; the document needs only a Background layer, as doc merge flatten leaves it, and stays as it is). merge: `doc`, `green` and `blue`, three such Grayscale documents of one size, become the red, green and blue of a new RGB document, `out`. To paint, fill or filter an alpha channel give channel:<name> as the layer of doc paint, doc area or doc filter; their `channels` argument (red, rg…) keeps to some of a layer's colour channels. Load one as a selection with channel:<name> or saved:<name> in any `selection`.
              """,
              properties: [
                 "doc": DocTools.doc, "action": prop("string", "\(actions.joined(separator: ", ")).", ["enum": .array(actions.map { .string($0) })]),
                 "channel": prop("string", "The channel: an alpha channel's name, or its number among them (1 = the first); duplicate and image: also red, green, blue, or rgb / gray (the brightness)."),
                 "name": prop("string", "new, duplicate, rename, options: its name (default Alpha 1…, or “<name> copy”)."),
-                "selection": SelectionSpec.prop("new: what the channel holds. invert, adjust, auto-tone: only there."),
+                "selection": SelectionSpec.prop("new: what the channel holds. invert, adjust, auto-tone, transform: only there."),
+                "by": prop(["array", "string"], "transform: dx,dy in canvas px.", ["items": ["type": "number"]]),
+                "scale": prop(["array", "string"], "transform: width,height in % about the centre of the selection or the canvas (one number for both).", ["items": ["type": "number"]]),
+                "rotate": prop("number", "transform: degrees clockwise."), "flip": prop("string", "transform: horizontal or vertical.", ["enum": ["horizontal", "vertical"]]),
+                "background": prop("string", "transform: the colour whose grey the hole takes (default #000000)."), "copy": prop("boolean", "transform: leave the original where it is (⌥)."),
                 "invert": prop("boolean", "duplicate: the copy's greys turned round."),
                 "to": prop("integer", "move: its new place among the alpha channels, from 1."),
                 "indicates": prop("string", "new, options: Color Indicates masked areas (default) or selected areas.", ["enum": ["masked", "selected"]]),
@@ -137,7 +141,8 @@ enum DocChannelTools {
         if action == "merge" { return try merge(a, d) }
         let name = try a.optString("name")
         let sel = try await SelectionSpec.from(a, in: d), r = DocumentRenderer(package: d.package)
-        if sel != nil, !["new", "invert", "adjust", "auto-tone"].contains(action) { throw AgentError.badArgument("“selection” doesn't go with \(action).") }
+        if action != "transform", let k = ["by", "scale", "rotate", "flip", "background", "copy"].first(where: a.has) { throw AgentError.badArgument("“\(k)” goes with transform.") }
+        if sel != nil, !["new", "invert", "adjust", "auto-tone", "transform"].contains(action) { throw AgentError.badArgument("“selection” doesn't go with \(action).") }
         func rethrow<T>(_ body: () throws -> T) throws -> T { do { return try body() } catch let e as AgentError { throw e } catch { throw AgentError.badArgument(error.localizedDescription) } }
 
         var changed: UUID?
@@ -175,6 +180,10 @@ enum DocChannelTools {
                 }
                 DocumentChannels.move(s.id, to: to - 1, in: &d.doc)
             case "invert": try rethrow { try DocumentChannels.invert(s.id, selection: sel?.mask, in: &d.doc, package: d.package) }
+            case "transform":
+                let H = try map(a, about: sel.flatMap { DocumentSelection.bounds($0.mask, canvas: d.doc.size, rasters: DocumentSelection.rasters(d.package)) } ?? d.doc.canvasRect)
+                let bg = try a.optString("background").map { try DocOperations.color($0) } ?? .black, copy = try a.bool("copy")
+                try rethrow { try DocumentChannels.transform(s.id, by: H, selection: sel?.mask, background: bg, keep: copy, in: &d.doc, package: d.package) }
             case "auto-tone":
                 guard let l = DocumentChannels.autoTone(s.id, in: d.doc, package: d.package) else { break }
                 try rethrow { try DocumentChannels.adjust(l, on: s.id, selection: sel?.mask, in: &d.doc, renderer: r) }
@@ -192,6 +201,27 @@ enum DocChannelTools {
         if let s = changed.flatMap({ d.doc.alpha($0) }) { o["channel"] = describe(s, in: d) }
         if let n = sel?.notes, !n.isEmpty { o["notes"] = .array(n.map { .string($0) }) }
         return answer(o, d)
+    }
+
+    /// transform: flipped, scaled and turned about the box's centre, then moved.
+    private static func map(_ a: Arguments, about b: CGRect) throws -> Matrix3 {
+        guard ["by", "scale", "rotate", "flip"].contains(where: a.has) else { throw AgentError.badArgument("transform needs by, scale, rotate or flip.") }
+        var H = Matrix3.identity
+        if let f = try a.optString("flip")?.lowercased() {
+            guard ["horizontal", "vertical"].contains(f) else { throw AgentError.badArgument("“flip” is horizontal or vertical.") }
+            H = f == "horizontal" ? .scale(-1, 1) : .scale(1, -1)
+        }
+        if let v = a.raw["scale"] {
+            let n = try a.numbers(v, "scale")
+            guard [1, 2].contains(n.count), n.allSatisfy({ $0 > 0 && $0 <= 10000 }) else { throw AgentError.badArgument("“scale” is width,height in %, above 0.") }
+            H = .scale(n[0] / 100, n[n.count - 1] / 100) * H
+        }
+        if let r = try a.optDouble("rotate") {
+            let q = r * .pi / 180, c = abs(r.truncatingRemainder(dividingBy: 90)) < 1e-9 ? cos(q).rounded() : cos(q), s = abs(r.truncatingRemainder(dividingBy: 90)) < 1e-9 ? sin(q).rounded() : sin(q)
+            H = Matrix3([c, -s, 0, s, c, 0, 0, 0, 1]) * H
+        }
+        let by = a.has("by") ? try DocPixelsTools.numbers(a, "by", count: 2) : [0, 0]
+        return Matrix3.translate(Double(b.midX) + by[0], Double(b.midY) + by[1]) * H * Matrix3.translate(-Double(b.midX), -Double(b.midY))
     }
 
     /// Two channels with one name couldn't be told apart here.

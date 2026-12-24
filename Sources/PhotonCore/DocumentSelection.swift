@@ -54,6 +54,15 @@ public struct SelectionBitmap: Equatable, Sendable {
         self.init(width: w, height: h, pixels: g)
     }
 
+    /// The part in `r` (whole px, from the top left, inside the bitmap).
+    public func cropped(_ r: CGRect) -> SelectionBitmap {
+        let x = Int(r.minX), w = Int(r.width)
+        var out: [UInt8] = []
+        out.reserveCapacity(w * Int(r.height))
+        for y in Int(r.minY)..<Int(r.maxY) { out += pixels[(y * width + x)..<(y * width + x + w)] }
+        return SelectionBitmap(width: w, height: Int(r.height), pixels: out)
+    }
+
     /// As an 8-bit grey CGImage (for `DocumentPackage.addMask`).
     public var cgImage: CGImage? {
         guard width > 0, height > 0, let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }

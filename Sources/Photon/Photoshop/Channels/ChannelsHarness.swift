@@ -229,6 +229,7 @@ import SwiftUI
         await masks(d)
         await files(d)
         await retouching(d)
+        await moving(d)
         await splitAndMerge(d)
         await grey(d)
     }
@@ -456,8 +457,10 @@ import SwiftUI
         await pause(700)
         session.tool = .move
         await stroke(d, [CGPoint(x: 300, y: 300), CGPoint(x: 350, y: 300)])
-        check("and so does the Move tool", session.alert != nil && d.document == before, "\(session.alert ?? "-") \(d.document == before)")
-        session.alert = nil
+        check("the Move tool moves all of it without a selection", session.alert == nil && value(d, 0, 20, 300) == 0 && value(d, 0, 60, 300) > 235 && d.undoLabel == "Move",
+              "\(session.alert ?? "-") \(value(d, 0, 20, 300)) \(value(d, 0, 60, 300))")
+        await PSHarness.press("cmd+z"); await settle(d)
+        check("undone", d.document == before)
         await pause(700)
         session.tool = .eyedropper
         await stroke(d, [CGPoint(x: 450, y: 300)])
@@ -526,6 +529,59 @@ import SwiftUI
         check("the Sponge is refused", session.alert != nil && d.document == now)
         session.alert = nil
         session.brushOpacity = 100; session.tool = .brush
+    }
+
+    /// The Move tool, the arrow keys and Free Transform on an alpha channel.
+    private func moving(_ d: DocumentModel) async {
+        d.setSelection(nil, op: .replace, label: "Deselect")
+        let picture = d.document.layers, colour = session.background
+        d.newChannel(name: "Mover"); await pause(200)
+        d.setSelection(box(100, 100, 100, 100), op: .replace, label: "Select")
+        d.fillSelection(.white)
+        await settle(d)
+        session.background = RGB(0.5, 0.5, 0.5)
+        let n = d.document.savedSelections.count - 1
+        func v(_ x: Double, _ y: Double) -> Int { value(d, n, x, y) }
+        func at(_ x: Double, _ y: Double) -> Bool { d.selectionContains(CGPoint(x: x, y: y)) }
+        session.tool = .move; session.alert = nil
+        var shown: [Int] = [], hole: [Int] = []
+        whileDown = { shown = self.over(d, 450, 150); hole = self.over(d, 150, 150) }
+        await stroke(d, [CGPoint(x: 150, y: 150), CGPoint(x: 300, y: 150), CGPoint(x: 450, y: 150)])
+        check("Move takes the selected part of the channel along", v(450, 150) == 255 && near(v(150, 150), 128, 1) && v(300, 150) == 0 && d.undoLabel == "Move" && session.alert == nil,
+              "\(v(450, 150)) \(v(150, 150)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+        check("it shows while the button is down", near(shown.first ?? 0, 255, 2) && near(hole.first ?? 0, 128, 3), "\(shown) \(hole)")
+        check("the selection goes with it", at(450, 150) && !at(150, 150))
+        await stroke(d, [CGPoint(x: 450, y: 150), CGPoint(x: 450, y: 250), CGPoint(x: 450, y: 350)])
+        check("dragged again, it leaves no second hole", v(450, 350) == 255 && v(450, 150) == 0, "\(v(450, 350)) \(v(450, 150))")
+        await stroke(d, [CGPoint(x: 450, y: 350), CGPoint(x: 600, y: 350), CGPoint(x: 750, y: 350)], .option)
+        check("⌥ leaves a copy", v(750, 350) == 255 && v(450, 350) == 255, "\(v(750, 350)) \(v(450, 350))")
+        await PSHarness.press("right"); await PSHarness.press("shift+right"); await pause(900); await settle(d)
+        check("the arrow keys nudge it, one step", v(805, 350) == 255 && v(811, 350) == 0 && d.undoLabel == "Nudge", "\(v(805, 350)) \(v(811, 350)) \(d.undoLabel ?? "-")")
+        await PSHarness.press("cmd+z"); await settle(d)
+        check("⌘Z", v(805, 350) == 0 && v(750, 350) == 255)
+        let before = d.document
+        PSShortcutActions.perform("edit.freeTransform"); await pause(300)
+        check("⌘T puts the box round the selection", d.transformState.session.map { $0.box.width == 100 && $0.box.height == 100 } == true, "\(String(describing: d.transformState.session?.box))")
+        if var s = d.transformState.session { s.box.width = 50; s.box.height = 200; d.transformState.session = s; d.applyTransformBox() }
+        await settle(d)
+        let live = over(d, 750, 440)
+        check("it shows before Return", near(live.first ?? 0, 255, 2) && d.document == before, "\(live)")
+        if let folder, let w = CanvasContextMenuProbe.canvas(d)?.window { save(w.contentView, "transform.png"); _ = folder }
+        d.commitTransform(); await settle(d)
+        check("Return scales it", v(750, 440) == 255 && near(v(710, 350), 128, 1) && d.undoLabel == "Free Transform" && at(750, 440) && !at(710, 350), "\(v(750, 440)) \(v(710, 350)) \(d.undoLabel ?? "-")")
+        PSShortcutActions.perform("edit.freeTransform"); await pause(200)
+        if var s = d.transformState.session { s.box.width = 10; d.transformState.session = s; d.applyTransformBox() }
+        let now = d.document
+        d.cancelTransform(); await settle(d)
+        check("Esc puts it back", d.document == now && at(735, 440) && ChannelPreview.shared.live == nil)
+        d.setSelection(nil, op: .replace, label: "Deselect")
+        d.flipSelected(horizontal: true); await settle(d)
+        check("Flip Horizontal turns the whole channel round", v(149, 440) == 255 && v(750, 440) == 0 && d.undoLabel == "Flip Horizontal", "\(v(149, 440)) \(v(750, 440))")
+        d.beginFreeTransform(mode: .warp)
+        check("Warp says it can't", session.alert != nil && !d.transformState.isActive)
+        session.alert = nil
+        check("the picture is untouched", d.document.layers == picture)
+        session.background = colour; session.tool = .brush
     }
 
     private func filters(_ d: DocumentModel) async {

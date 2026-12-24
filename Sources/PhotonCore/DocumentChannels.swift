@@ -293,8 +293,15 @@ public enum DocumentChannels {
         var job = job, load = PixelBrush.MixerBrushLoad()
         job.finger = job.finger.map(grey)
         let v = values(s, in: doc, package: package)
-        guard let src = brushSource(v) else { throw ChannelError.failed("Couldn't read the channel.") }
-        guard let (img, rect) = PixelBrush.work(job, source: src, brush: &load) else { return false }
+        // only the part the stroke reads
+        let margin = (job.isFocus ? PixelBrush.focusMargin(strength: job.strength) : 0) + 2
+        let near = PixelBrush.box(job.points, radius: job.radius, margin: margin, within: CGRect(x: 0, y: 0, width: v.width, height: v.height))
+        guard !near.isEmpty else { return false }
+        guard let src = brushSource(v.cropped(near)) else { throw ChannelError.failed("Couldn't read the channel.") }
+        var here = job
+        here.points = job.points.map { CGPoint(x: $0.x - near.minX, y: $0.y - near.minY) }
+        guard let (img, part) = PixelBrush.work(here, source: src, brush: &load) else { return false }
+        let rect = part.offsetBy(dx: near.minX, dy: near.minY)
         let layer = DocLayer(.paint(PaintContent(width: doc.canvas.width, height: doc.canvas.height, transform: .centred(in: doc.canvas))))
         let stroke = PixelBrush.stroke(job, asset: try package.addAsset(image: img, format: .asGiven), rect: rect, layer: layer, in: doc, clip: selection)
         try set(id, to: painted([.stroke(stroke)], on: v, package: package), in: &doc, package: package)
