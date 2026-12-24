@@ -118,6 +118,7 @@ struct DocLayerProperties: View {
         let id = layer.id
         AdjustmentEditor(adjustment: Binding(get: { a }, set: { v in doc.updateLayer(id, label: label) { $0.content = .adjustment(v) } }),
                          gesture: doc.editGesture(label), gray: doc.document.canvas.isGray)
+            .environment(\.hueEyedropperTarget, HueEyedropperTarget(doc: doc, layer: id))
             .id(layer.id)
     }
 

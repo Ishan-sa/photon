@@ -181,6 +181,7 @@ struct AdjustmentEditor: View {
             slider("Lightness", s.lightness, -100...100)
             Toggle("Colorize", isOn: b.colorize).controlSize(.small)
             HueRangeStrip(gesture: gesture, value: b, range: range < 0 || p.colorize ? nil : range)
+            HueEyedroppers(range: range < 0 || p.colorize ? nil : range)
 
         case .colorBalance(let p):
             let b = bind(p) { .colorBalance($0) }

@@ -24,7 +24,7 @@ enum DocRetouchTools {
                 "size": prop("number", "Brush diameter, px (default 60)."), "hardness": prop("number", "0–100 (default 50; remove is fixed)."),
                 "opacity": prop("number", "healing, clone, spot-healing: 0–100 (default 100)."),
                 "source": prop(["array", "string"], "healing, clone: x,y to copy from, matched to the first point of the first stroke (⌥-click; Aligned).", ["items": ["type": "number"]]),
-                "selection": SelectionSpec.prop("remove: the area, instead of points."),
+                "selection": SelectionSpec.prop("remove: the area, instead of points. red-eye: only the pixels in it change."),
                 "engine": prop("string", "remove: engine id from list_engines (default content-aware)."), "prompt": prop("string", "remove: what to put there instead (cloud engines only)."),
                 "pupil_size": prop("number", "red-eye: 1–100 (default 50)."), "darken": prop("number", "red-eye: Darken Amount, 1–100 (default 50)."),
                 "brush": BrushTools.brushProp, "brush_settings": BrushTools.settingsProp, "seed": BrushTools.strokeProps["seed"]!,
@@ -78,7 +78,7 @@ enum DocRetouchTools {
         var target: UUID?
         if tool != "remove" {
             guard !strokes.isEmpty else { throw AgentError.badArgument("\(tool) needs points: x,y pairs in canvas px.") }
-            try refuse(a, ["selection", "engine", "prompt"], tool: tool)
+            try refuse(a, (tool == "red-eye" ? [] : ["selection"]) + ["engine", "prompt"], tool: tool)
         }
         if tool != "healing", tool != "clone" { try refuse(a, ["source"], tool: tool) }
         if tool != "clone" { try refuse(a, ["brush", "brush_settings", "seed"], tool: tool) }
@@ -92,10 +92,11 @@ enum DocRetouchTools {
         case "red-eye":
             try refuse(a, ["size", "hardness", "opacity"], tool: tool)
             let pupil = try number(a, "pupil_size", 50, 1...100), dark = try number(a, "darken", 50, 1...100)
+            let sel = try await SelectionSpec.from(a, in: d)
             var at = active
             for p in strokes.flatMap({ $0 }) {
                 do {
-                    let patch = try ContentAwareTools.redEye(at: p, pupilSize: pupil, darken: dark, in: d.doc, active: at, renderer: r)
+                    let patch = try ContentAwareTools.redEye(at: p, pupilSize: pupil, darken: dark, in: d.doc, active: at, selection: sel?.mask, renderer: r)
                     at = try ContentAwareDocument.addRetouchPatch(patch, engine: "red-eye", active: at, in: &d.doc, package: d.package)
                 } catch { throw AgentError.badArgument("\(Int(p.x)),\(Int(p.y)): \(error.localizedDescription)") }
             }

@@ -108,6 +108,8 @@ import SwiftUI
         await mouse([x(60), x(80)])
         check("outside the range nothing happens", hue.rangeStops == nil && d.historyLabels.count == n)
 
+        await eyedroppers(d)
+
         panel?.close()
         if let id = d.activeLayerID {
             d.updateLayer(id, label: "Modify") { $0.content = .adjustment(.hueSaturation({ var h = HueSaturation(); h.ranges[4].hue = -90; h.ranges[4].saturation = -40; return h }())) }
@@ -121,6 +123,40 @@ import SwiftUI
             d.updateLayer(id, label: "Modify") { $0.content = .adjustment(.brightnessContrast({ var b = BrightnessContrast(); b.brightness = 30; b.contrast = -80; b.legacy = true; return b }())) }
         }
         await save("legacy.png")
+    }
+
+    /// The three eyedroppers under the bars, clicked on the canvas over an orange and a blue half.
+    private func eyedroppers(_ d: DocumentModel) async {
+        guard let id = d.activeLayerID, let at = d.document.layers.firstIndex(where: { $0.id == id }) else { return check("the Hue/Saturation layer is chosen", false) }
+        let was = d.document
+        func hue() -> HueSaturation { if case .adjustment(.hueSaturation(let h))? = d.document.layer(id)?.content { return h }; return HueSaturation() }
+        var orange = DocLayer(.fill(FillContent(.solid(RGB(1, 0.5, 0))))), yellow = DocLayer(.fill(FillContent(.solid(RGB(1, 1, 0)))))
+        orange.name = "Orange"; yellow.name = "Yellow"
+        yellow.mask = LayerMask(DocumentSelection.rect(CGRect(x: 0, y: 0, width: d.document.size.width / 2, height: d.document.size.height), canvas: d.document.size), linked: true)
+        d.change(label: "Colours") { $0.layers.insert(contentsOf: [orange, yellow], at: at) }
+        let picker = HueRangePicker.shared, left = CGPoint(x: d.document.size.width * 0.25, y: 50), right = CGPoint(x: d.document.size.width * 0.75, y: 50)
+        let tool = session.tool
+        check("with none pressed, the canvas is the tool's", !(CanvasTools.handler(for: session.tool, doc: d) is HueRangeToolHandler))
+        func click(_ p: CGPoint, _ m: NSEvent.ModifierFlags = []) async {
+            guard let h = CanvasTools.handler(for: session.tool, doc: d) as? HueRangeToolHandler else { return check("canvas clicks are the eyedropper's", false) }
+            let e = CanvasEvent(point: p, viewPoint: d.mapping.toView(p), modifiers: m)
+            h.down(e, doc: d, session: session); h.up(e, doc: d, session: session)
+            await pause(60)
+        }
+        picker.toggle(.pick, range: 4, layer: id, in: d)
+        await pause(250)
+        await save("eyedropper.png")
+        let n = d.historyLabels.count
+        await click(right)
+        check("the eyedropper moves the range to the colour", hue().stops(4).map { ($0 + 360).truncatingRemainder(dividingBy: 360) } == [345, 15, 45, 75], "\(hue().stops(4))")
+        check("in one undo step", d.historyLabels.count == n + 1 && d.historyLabels.last == "Modify Hue/Saturation Layer", "\(d.historyLabels)")
+        await click(left, .shift)
+        check("with Shift it adds a colour", hue().weight(of: 60, in: 4) == 1 && hue().weight(of: 30, in: 4) == 1, "\(hue().stops(4))")
+        await click(left, .option)
+        check("with Option it takes one out", hue().weight(of: 60, in: 4) == 0 && hue().weight(of: 30, in: 4) == 1, "\(hue().stops(4))")
+        picker.toggle(.pick, range: 4, layer: id, in: d)
+        check("pressed again, it's off", picker.mode == nil && session.tool == tool && !(CanvasTools.handler(for: session.tool, doc: d) is HueRangeToolHandler))
+        d.change(label: "Back") { $0 = was }
     }
 }
 

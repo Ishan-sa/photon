@@ -446,11 +446,12 @@ public enum ContentAwareRedEye {
 
     /// Red Eye at a canvas point: the corrected pupil as a patch, or nil if there's no red there.
     public static func run(composite: CIImage, canvas: CGSize, point: CGPoint, pupilSize: Double = 50, darken: Double = 50,
-                           format: DocPixelFormat = .legacy) -> ContentAwarePatch? {
+                           selection: CIImage? = nil, format: DocPixelFormat = .legacy) -> ContentAwarePatch? {
         let r = max(12, min(canvas.width, canvas.height) * 0.05)
         let frame = ContentAwareFrame(box: CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r), canvas: canvas, maxEdge: 800)
         let img = frame.picture(composite, format: format)
-        guard let m = detect(img, at: frame.toWork(point), pupilSize: pupilSize) else { return nil }
+        guard var m = detect(img, at: frame.toWork(point), pupilSize: pupilSize) else { return nil }
+        if let selection { let s = frame.mask(selection); for i in m.indices { m[i] *= s[i] } }
         let out = correct(img, mask: m, darken: darken)
         guard let b = CAMask.bounds(m, width: frame.width, height: frame.height, threshold: 0.001) else { return nil }
         // only the pupil's own box
