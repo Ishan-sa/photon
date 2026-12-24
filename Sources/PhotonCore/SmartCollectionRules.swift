@@ -475,7 +475,7 @@ extension SmartRule {
         case .aperture: return number(f.info?.fNumber)
         case .iso: return number(f.info?.iso.map(Double.init))
         case .flash: return choice(f.info?.flashFired.map { $0 ? "fired" : "notFired" })
-        case .hasGPS: return bool(f.info?.hasGPS ?? false)
+        case .hasGPS: return bool(f.metadata.location.map { $0 != .removed } ?? f.info?.hasGPS ?? false)
         case .keywords: return text(ctx.keywords.all(f.metadata.keywords))
         case .anyText:
             var all = [f.master.lastPathComponent, f.master.deletingLastPathComponent().lastPathComponent]

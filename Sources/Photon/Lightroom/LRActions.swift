@@ -124,6 +124,7 @@ extension LibraryModel {
         if let i = infoCache[item.id] { return i }
         var i = PhotoInfo.read(item.master)
         i.fileName = item.fileNameWithPartner
+        if i.location == nil, let c = item.companion { i.location = PhotoLocation.inFiles(c)?.location }
         if let c = item.copyLabel { i.fileName += " (\(c))" }
         infoCache[item.id] = i
         return i

@@ -136,11 +136,11 @@ public enum Enhance {
         return s
     }
 
-    /// The new photo's library metadata: the original's rating, flag, label and keywords, and the
+    /// The new photo's library metadata: the original's rating, flag, label, keywords and location, and the
     /// stack (the new photo on top, the original's stack joined when it's in one).
     public static func metadata(original m: LibraryMetadata?, stack: Bool, stackID: String) -> (original: LibraryMetadata, enhanced: LibraryMetadata) {
         var orig = m ?? LibraryMetadata()
-        var new = LibraryMetadata(rating: orig.rating, flag: orig.flag, label: orig.label, keywords: orig.keywords)
+        var new = LibraryMetadata(rating: orig.rating, flag: orig.flag, label: orig.label, keywords: orig.keywords, location: orig.location)
         if stack {
             let id = orig.stack?.id ?? stackID
             let collapsed = orig.stack?.collapsed ?? false
@@ -508,7 +508,7 @@ public enum Enhance {
     /// range), at the merge's exposure.
     static func decodeMerged(_ url: URL, region: CGRect?) throws -> LinearRAW {
         var m = try LinearDNG.read(url)
-        m.exif.owner = DNGOwner(properties: CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] } ?? [:])
+        m.exif.owner = DNGOwner(photo: url, properties: CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] } ?? [:])
         let r = (region ?? CGRect(x: 0, y: 0, width: m.width, height: m.height))
             .intersection(CGRect(x: 0, y: 0, width: m.width, height: m.height)).integral
         let w = Int(r.width), h = Int(r.height), n = w * h
@@ -585,7 +585,7 @@ public enum Enhance {
         return LinearRAW(image: planar, whiteXY: xy.x > 0 && xy.y > 0 ? xy : EnhanceDNGWriter.d65,
                          make: tiff[kCGImagePropertyTIFFMake] as? String, model: tiff[kCGImagePropertyTIFFModel] as? String,
                          exif: EnhanceDNGWriter.EXIF(imageIO: props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]),
-                         shadowBias: bias, owner: DNGOwner(properties: props))
+                         shadowBias: bias, owner: DNGOwner(photo: url, properties: props))
     }
 
     /// A raster photo as display-encoded 0…1 floats in its own colour space (upright).
@@ -712,7 +712,7 @@ public enum Enhance {
         advance(step); step += 1
         if cancelled?() == true { throw CancellationError() }
         report(step, 0)
-        try write(atomically: out) { try writeTIFF(img, space: space, properties: props, to: $0) }
+        try write(atomically: out) { try writeTIFF(img, space: space, properties: PhotoLocation.applied(photo: photo, to: props), to: $0) }
         return Result(output: out, width: img.width, height: img.height, seconds: Date().timeIntervalSince(start), options: o)
     }
 

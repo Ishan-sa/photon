@@ -4,7 +4,8 @@ import ImageIO
 /// Ratings and colour labels other apps (Lightroom, Bridge, Capture One, the camera) left in XMP:
 /// a `.xmp` sidecar next to a RAW, or XMP embedded in a JPEG, DNG, HEIC or TIFF. Photon reads them
 /// for photos it has no metadata of its own for. It writes back only to a `.xmp` sidecar that
-/// already exists next to a RAW, and only `xmp:Rating` and `xmp:Label`, leaving the rest as it is.
+/// already exists next to a RAW, and only `xmp:Rating`, `xmp:Label` and a location set in Photon
+/// (`exif:GPS…`), leaving the rest as it is.
 public enum LibraryMetadataXMP {
     /// The `.xmp` sidecar next to a photo, if there is one: `IMG_1.xmp` (Lightroom's name) or `IMG_1.CR3.xmp`.
     public static func sidecar(for photo: URL) -> URL? {
@@ -79,7 +80,8 @@ public enum LibraryMetadataXMP {
         return []
     }
 
-    /// Writes the rating and label into the RAW's existing `.xmp` sidecar. Does nothing (false)
+    /// Writes the rating and label, and the location when one was set or taken away in Photon, into
+    /// the RAW's existing `.xmp` sidecar. Does nothing (false)
     /// for non-RAW photos, when there is no `.xmp`, or when it already holds these values. Throws
     /// when the file can't be read or written, or the change wouldn't leave valid XMP (the file is
     /// then left untouched).
@@ -88,22 +90,34 @@ public enum LibraryMetadataXMP {
         guard PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased()), let file = sidecar(for: photo) else { return false }
         let data = try Data(contentsOf: file)
         guard let xml = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: file.path]) }
-        if let now = parse(xmp: data), now.rating == m.rating, now.label == m.label { return false }
-        guard let out = updating(xml, rating: m.rating, label: m.label), let outData = out.data(using: .utf8),
-              let check = parse(xmp: outData), check.rating == m.rating, check.label == m.label else {
+        func same(_ d: Data) -> Bool {
+            guard let meta = CGImageMetadataCreateFromXMPData(d as CFData), let v = values(meta), v.rating == m.rating, v.label == m.label else { return false }
+            switch m.location {
+            case nil: return true
+            case .removed?: return GPSLocation(xmp: meta) == nil
+            case .set(let l)?: return GPSLocation(xmp: meta)?.isSame(as: l) ?? false
+            }
+        }
+        if same(data) { return false }
+        guard let out = updating(xml, rating: m.rating, label: m.label, location: m.location), let outData = out.data(using: .utf8), same(outData) else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: file.path])
         }
         try FileHygiene.write(outData, to: file)
         return true
     }
 
-    /// The XMP text with `xmp:Rating` and `xmp:Label` set (label removed for none). Each is changed
-    /// where it already is (attribute or element); otherwise added as an attribute to the
-    /// `rdf:Description` that declares the `xmp` namespace, or to the first one (declaring it).
-    static func updating(_ xml: String, rating: Int, label: ColorLabel) -> String? {
+    /// The XMP text with `xmp:Rating` and `xmp:Label` set (label removed for none), and the location
+    /// (nil: left as it is). Each is changed where it already is (attribute or element); otherwise
+    /// added as an attribute to the `rdf:Description` that declares its namespace, or to the first
+    /// one (declaring it).
+    static func updating(_ xml: String, rating: Int, label: ColorLabel, location: LocationOverride? = nil) -> String? {
         var s = xml
         guard set("xmp:Rating", to: String(rating), in: &s) else { return nil }
         guard set("xmp:Label", to: label.xmpValue, in: &s) else { return nil }
+        if let location {
+            for n in GPSLocation.xmpNames { guard set(n, to: nil, in: &s) else { return nil } }        // with the old one's time stamps
+            for (n, v) in location.location?.xmp ?? [] where v != nil { guard set(n, to: v, in: &s) else { return nil } }
+        }
         return s
     }
 
@@ -125,8 +139,9 @@ public enum LibraryMetadataXMP {
             return true
         }
         guard let value else { return true }        // nothing to remove
-        let xmpNS = "xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\""
-        // the Description start tag to add to: the one declaring xmlns:xmp, else the first
+        let prefix = name.prefix { $0 != ":" }
+        let namespace = "xmlns:\(prefix)=\"\(prefix == "exif" ? "http://ns.adobe.com/exif/1.0/" : "http://ns.adobe.com/xap/1.0/")\""
+        // the Description start tag to add to: the one declaring the namespace, else the first
         var starts: [Range<String.Index>] = []
         var from = s.startIndex
         while let r = s.range(of: "<rdf:Description", range: from..<s.endIndex) { starts.append(r); from = r.upperBound }
@@ -140,10 +155,10 @@ public enum LibraryMetadataXMP {
             }
             return nil
         }
-        let declaring = starts.first { r in tagEnd(after: r).map { s[r.lowerBound..<$0].contains("xmlns:xmp=") } ?? false }
+        let declaring = starts.first { r in tagEnd(after: r).map { s[r.lowerBound..<$0].contains("xmlns:\(prefix)=") } ?? false }
         guard let target = declaring ?? starts.first, var end = tagEnd(after: target) else { return false }
         if end > s.startIndex, s[s.index(before: end)] == "/" { end = s.index(before: end) }
-        let attr = (declaring == nil ? "\n    \(xmpNS)" : "") + "\n    \(name)=\"\(escape(value))\""
+        let attr = (declaring == nil ? "\n    \(namespace)" : "") + "\n    \(name)=\"\(escape(value))\""
         s.insert(contentsOf: attr, at: end)
         return true
     }

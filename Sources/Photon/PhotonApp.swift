@@ -242,6 +242,7 @@ struct StudioCommands: Commands {
             Section {
                 Button(check(model.module == .library) + "Library Module") { model.goToLibrary() }.keyboardShortcut("1", modifiers: [.command, .option])
                 Button(check(model.module == .develop) + "Develop Module") { model.goToDevelop() }.keyboardShortcut("2", modifiers: [.command, .option])
+                Button(check(model.module == .map) + "Map Module") { model.goToMap() }.keyboardShortcut("3", modifiers: [.command, .option])
                 Button(check(model.module == .book) + "Book Module") { model.goToBook() }.keyboardShortcut("4", modifiers: [.command, .option])
                 Button(check(model.module == .slideshow) + "Slideshow Module") { model.goToSlideshow() }.keyboardShortcut("5", modifiers: [.command, .option])
                 Button(check(model.module == .print) + "Print Module") { model.goToPrint() }.keyboardShortcut("6", modifiers: [.command, .option])
@@ -323,6 +324,7 @@ struct StudioCommands: Commands {
             }
         }
         Group {                                                    // (one list holds ten at most)
+            MapMenu(model: model)                                      // in the Map module (Map/)
             BookMenu(model: model)                                     // in the Book module (Book/)
             SlideshowMenu(model: model)                                // in the Slideshow module (Slideshow/)
             PrintMenu(model: model)                                    // in the Print module (Print/)
@@ -656,6 +658,7 @@ enum Debug {
             await LibraryHarness.run(a, model: model)
             await KeywordsHarness.run(a, model: model)          // --lr-kw-* (Library/KeywordsHarness.swift)
             await CollectionsHarness.run(a, model: model)       // --lr-col-* (Library/CollectionsHarness.swift)
+            await MapHarness.run(a, model: model)              // --lr-map-suite (Map/)
             await SlideshowHarness.run(a, model: model)        // --lr-slideshow-suite (Slideshow/)
             await PrintHarness.run(a, model: model)            // --lr-print-suite (Print/)
             await WebHarness.run(a, model: model)              // --lr-web-suite (Web/)

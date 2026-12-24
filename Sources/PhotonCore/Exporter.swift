@@ -28,11 +28,14 @@ public final class Exporter: @unchecked Sendable {
     let watermark: Watermark?
     /// How the library's keywords nest, and which are exported.
     let keywords: KeywordList
+    /// The private Saved Locations: photos there are exported without their location.
+    let privacy: SavedLocationStore.Privacy
     static let context = CIContext(options: [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAh])
 
-    public init(options: ExportOptions, keywords: KeywordList = KeywordStore().load()) throws {
+    public init(options: ExportOptions, keywords: KeywordList = KeywordStore().load(), privacy: SavedLocationStore.Privacy = SavedLocationStore().privacy()) throws {
         self.options = options
         self.keywords = keywords
+        self.privacy = privacy
         watermark = try options.watermark.map(Watermark.init)
     }
 
@@ -149,10 +152,14 @@ public final class Exporter: @unchecked Sendable {
             // the stars, label and keywords the library shows, not what the original has in it
             let own = Sidecar.metadata(for: item.id)
             let marks = own ?? (item.isVirtualCopy ? nil : LibraryMetadataXMP.read(item.master, companion: item.companion))
+            // where the library shows it was taken; in a private Saved Location, nothing about where goes along
+            let place = PhotoLocation.shown(item, own: marks?.location)
+            let hidden = o.stripLocation || place.map { privacy.hides($0.location) } ?? false
+            let source = PhotoLocation.applied(item, own: marks?.location, to: src.properties)
             let meta = { (size: CGSize) in
-                var props = ImageWriter.exportMetadata(from: src.properties, size: size, stripLocation: o.stripLocation, resolution: o.resolution)
+                var props = ImageWriter.exportMetadata(from: source, size: size, stripLocation: hidden, resolution: o.resolution)
                 if let marks { props = ImageWriter.mark(props, marks, keywords: list, keepsKeywords: item.isVirtualCopy) }
-                return o.metadata.filtered(props, removePeople: o.removePeople, removeLocation: o.stripLocation)
+                return o.metadata.filtered(props, removePeople: o.removePeople, removeLocation: hidden)
             }
             if let kb = options.maxKB, options.format.isLossy {
                 guard let fit = ImageWriter.fitUnderCap(
