@@ -64,21 +64,22 @@ enum PSDBlending {
     // MARK: Blend If
 
     /// The blending ranges data (without its length) for Blend If; everything blends when nil.
-    static func ranges(_ b: BlendIf?) -> Data {
+    /// `gray`: a Grayscale file's, the composite and its one channel.
+    static func ranges(_ b: BlendIf?, gray: Bool = false) -> Data {
         var d = PSDBytes()
         func put(_ r: BlendIfRange) {
             func byte(_ v: Double) -> UInt8 { UInt8(min(max(v, 0), 255).rounded()) }
             d.bytes([byte(r.blackLow), byte(r.blackHigh), byte(r.whiteLow), byte(r.whiteHigh)])
         }
         let b = b ?? BlendIf()
-        for ch in BlendIfChannel.allCases {          // grey (composite), red, green, blue
+        for ch in gray ? [.gray, .red] : BlendIfChannel.allCases {          // grey (composite), red, green, blue
             put(b[ch].this); put(b[ch].underlying)
         }
         return d.data
     }
 
     /// Blend If from a record's blending ranges; nil when everything blends.
-    static func blendIf(_ d: Data?) -> BlendIf? {
+    static func blendIf(_ d: Data?, gray: Bool = false) -> BlendIf? {
         guard let d, d.count >= 8 else { return nil }
         var c = PSDCursor(d)
         func range() -> BlendIfRange? {
@@ -89,6 +90,11 @@ enum PSDBlending {
         for ch in BlendIfChannel.allCases {
             guard let t = range(), let u = range() else { break }
             out[ch].this = t; out[ch].underlying = u
+        }
+        if gray {                                    // one channel: whichever of the two has the range
+            var one = BlendIf()
+            one.gray = out.gray.isDefault ? out.red : out.gray
+            out = one
         }
         return out.isDefault ? nil : out
     }

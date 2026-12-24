@@ -49,10 +49,12 @@ public enum PSDExport {
         let c = doc.canvas
         let most = PSDFile.maxSide(large: large)
         guard c.width <= most, c.height <= most else { throw PSDError.tooLarge(c.width, c.height) }
+        if c.isGray, !PSDEffects.grayscale { return try PSDEffects.$grayscale.withValue(true) { try file(doc, renderer: renderer, large: large) } }
         let b = Builder(doc, renderer, large: large)
         b.emit(doc.layers, topLevel: true)
         var f = PSDFile(width: c.width, height: c.height)
         f.depth = b.bits
+        f.colorMode = c.isGray ? 1 : 3
         f.large = large
         f.layers = b.records
         f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc) + PSDNotes.counts(doc)
@@ -66,7 +68,7 @@ public enum PSDExport {
         let comp = b.composite()
         f.composite = comp.data
         f.channels = comp.channels
-        f.mergedTransparency = comp.channels == 4
+        f.mergedTransparency = comp.channels == b.colors.count + 1
         var r = b.report
         r.notes += b.lostSettings
         if !doc.savedSelections.isEmpty { r.notes.append("Saved selections (\(doc.savedSelections.map(\.name).joined(separator: ", "))) aren't saved in the PSD.") }
@@ -102,7 +104,7 @@ public enum PSDExport {
         var version = PSDBytes()
         version.u32(1); version.u8(1); version.unicode("Photon"); version.unicode("Photon"); version.u32(1)
         var out: [(Int, Data)] = [(0x03ED, res.data), (0x0421, version.data)]
-        if let icc = doc.canvas.colorSpace.cgSpace.copyICCData() as Data? { out.append((0x040F, icc)) }
+        if let icc = doc.canvas.colorSpace.fileSpace.copyICCData() as Data? { out.append((0x040F, icc)) }
         out.append((0x0422, exifResolution(doc.canvas.ppi)))
         out.append((PSDSlices.resourceID, PSDSlices.resource(doc)))      // slices (PSDSlices.swift)
         return out
@@ -130,6 +132,8 @@ public enum PSDExport {
         let doc: PhotonDocument
         let renderer: DocumentRenderer
         let space: CGColorSpace
+        /// The file's colour channels: red, green, blue, or a Grayscale document's one.
+        let colors: [Int]
         let W: Int, H: Int
         /// The file's bits per channel: the document's (8 or 16). 16-bit channels are big-endian
         /// samples, RLE-packed by row bytes as the PSD format allows.
@@ -162,6 +166,7 @@ public enum PSDExport {
         init(_ doc: PhotonDocument, _ renderer: DocumentRenderer, large: Bool) {
             self.doc = doc; self.renderer = renderer; self.large = large
             space = doc.canvas.colorSpace.cgSpace
+            colors = doc.canvas.isGray ? [0] : [0, 1, 2]
             W = doc.canvas.width; H = doc.canvas.height
             bits = doc.canvas.bitDepth
         }
@@ -190,7 +195,7 @@ public enum PSDExport {
             var id = PSDBytes(); id.u32(UInt32(nextID)); nextID += 1
             r.blocks.append(PSDFile.Block(key: "lyid", data: id.data))
             // Blending Options: Blend If as the blending ranges, Advanced Blending as its blocks
-            if l.blendIf != nil { r.blendingRanges = PSDBlending.ranges(l.blendIf) }
+            if l.blendIf != nil || doc.canvas.isGray { r.blendingRanges = PSDBlending.ranges(l.blendIf, gray: doc.canvas.isGray) }
             r.blocks += PSDBlending.blocks(l.advancedBlending)
             r.blocks += PSDExtras.blocks(l)
             if l.locks.transparency { r.flags |= 0x01 }
@@ -205,7 +210,7 @@ public enum PSDExport {
         }
 
         func emptyChannels(alpha: Bool = true) -> [PSDFile.Channel] {
-            (alpha ? [-1, 0, 1, 2] : [0, 1, 2]).map { PSDFile.Channel(id: $0, data: Data([0, 0])) }
+            ((alpha ? [-1] : []) + colors).map { PSDFile.Channel(id: $0, data: Data([0, 0])) }
         }
 
         /// Adds the layer's mask (channel -2) and vector mask to a record.
@@ -244,6 +249,7 @@ public enum PSDExport {
                 div.name = "</Layer group>"
                 div.flags = 0x18
                 div.channels = emptyChannels()
+                if doc.canvas.isGray { div.blendingRanges = PSDBlending.ranges(nil, gray: true) }
                 var luni = PSDBytes(); luni.unicode(div.name)
                 var sect = PSDBytes(); sect.u32(3)
                 div.blocks = [PSDFile.Block(key: "luni", data: luni.data), PSDFile.Block(key: "lsct", data: sect.data)]
@@ -302,7 +308,7 @@ public enum PSDExport {
             r.flags = 0x18 | (l.visible ? 0 : 0x02) | (l.locks.transparency ? 0x01 : 0)
             r.rect = canvasRect
             let n = DocumentPixels.documentNumbers(c, in: doc.canvas.colorSpace)
-            r.channels = [(-1, 1.0), (0, n.r), (1, n.g), (2, n.b)].map { id, v in
+            r.channels = [(-1, 1.0), (0, n.r), (1, n.g), (2, n.b)].filter { $0.0 < colors.count }.map { id, v in
                 PSDFile.Channel(id: id, data: bits == 16 ? Self.constantPlane16(UInt16((min(max(v, 0), 1) * 65535).rounded()), w: W, h: H, wide: large)
                                                          : Self.constantPlane(Self.byte(v), w: W, h: H, wide: large))
             }
@@ -460,12 +466,18 @@ public enum PSDExport {
             CGRect(x: CGFloat(r.left) - window.minX, y: window.maxY - CGFloat(r.bottom), width: CGFloat(r.width), height: CGFloat(r.height))
         }
 
+        /// A rendered image on its way to the document's numbers (a Grayscale document's are worked out here).
+        private func numbers(_ img: CIImage) -> (image: CIImage, space: CGColorSpace?) {
+            doc.canvas.colorSpace.gray.map { ($0.encode(img), nil) } ?? (img, space)
+        }
+
         /// Renders `region` (canvas px, top-left) of `img` as 8-bit RGBA, premultiplied, rows top first.
         func renderRows(_ img: CIImage, _ rect: PSDFile.Rect) -> MappedRows<UInt8> {
             let w = rect.width, h = rect.height
             let buf = MappedRows<UInt8>(count: w * h * 4)
             let ci = inWindow(rect)
-            DocumentRenderer.context.render(img, toBitmap: buf.raw, rowBytes: w * 4, bounds: ci, format: .RGBA8, colorSpace: space)
+            let n = numbers(img)
+            DocumentRenderer.context.render(n.image, toBitmap: buf.raw, rowBytes: w * 4, bounds: ci, format: .RGBA8, colorSpace: n.space)
             return buf
         }
 
@@ -498,7 +510,7 @@ public enum PSDExport {
                     y += n
                 }
             }
-            let ids = alpha ? [-1, 0, 1, 2] : [0, 1, 2]
+            let ids = (alpha ? [-1] : []) + colors
             let chans = ids.map { id in PSDFile.Channel(id: id, data: builders[id + 1].layerChannelData(wide: large)) }
             return (rect, chans)
         }
@@ -510,7 +522,8 @@ public enum PSDExport {
             let w = rect.width, h = rect.height
             let buf = MappedRows<UInt16>(count: w * h * 4)
             let ci = inWindow(rect)
-            DocumentRenderer.context.render(img, toBitmap: buf.raw, rowBytes: w * 8, bounds: ci, format: .RGBA16, colorSpace: space)
+            let n = numbers(img)
+            DocumentRenderer.context.render(n.image, toBitmap: buf.raw, rowBytes: w * 8, bounds: ci, format: .RGBA16, colorSpace: n.space)
             return buf
         }
 
@@ -539,7 +552,7 @@ public enum PSDExport {
                     y += n
                 }
             }
-            let ids = alpha ? [-1, 0, 1, 2] : [0, 1, 2]
+            let ids = (alpha ? [-1] : []) + colors
             return (rect, ids.map { id in PSDFile.Channel(id: id, data: builders[id + 1].layerChannelData(wide: large)) })
         }
 
@@ -733,7 +746,7 @@ public enum PSDExport {
 
         // MARK: Composite
 
-        /// The merged image (RLE): R, G, B and, when anything is transparent, its alpha. Colour is
+        /// The merged image (RLE): R, G, B (Gray) and, when anything is transparent, its alpha. Colour is
         /// matted on white where transparent, as Photoshop stores it.
         func composite() -> (data: Data, channels: Int) {
             let img = renderer.render(doc, scale: 1)
@@ -751,7 +764,7 @@ public enum PSDExport {
                 y += n
             }
             // builders: alpha, red, green, blue; the merged image is red, green, blue (alpha)
-            let order = b[0].allEqual ? [1, 2, 3] : [1, 2, 3, 0]
+            let order = colors.map { $0 + 1 } + (b[0].allEqual ? [] : [0])
             let out = MappedBytes()             // in its own mapping: see MappedBytes
             out.reserve(2 + order.reduce(0) { $0 + b[$1].counts.count * (large ? 4 : 2) + b[$1].packed.count })
             out.u16(1)

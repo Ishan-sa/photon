@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 
@@ -9,7 +10,8 @@ import ImageIO
 /// Opacity, Fill, visibility and clipping carry over; user masks become frozen raster masks,
 /// vector masks `VectorMask`s; the adjustment kinds Photon has become real adjustment layers and
 /// Solid Color fills fill layers (a solid shape without a stroke keeps its vector mask). Unknown
-/// blocks are skipped; a 16-bit file opens as a 16 Bits/Channel document with its pixels at 16 bits;
+/// blocks are skipped; a Grayscale file opens as a Grayscale document (its grey numbers converted
+/// when its profile isn't one Photon has); a 16-bit file opens as a 16 Bits/Channel document with its pixels at 16 bits;
 /// 32-bit channels come in as 8-bit. Files Photon can't take apart
 /// (CMYK, Lab, no layers) open as their merged image on a Background.
 public enum PSDImport {
@@ -82,6 +84,8 @@ public enum PSDImport {
         /// Each layer's part in the file's layer comps (PSDLayerComps.swift).
         var compSettings: [UUID: [PSDDescriptor]] = [:]
         let space: CGColorSpace
+        /// A Grayscale file's numbers in the document's profile, when that isn't the file's.
+        private var table: [UInt16]?
         var top: [DocLayer] = []
         var warnings: [String] = []
         private var skipped: [String] = []
@@ -112,14 +116,28 @@ public enum PSDImport {
                     ppi = Double(fixed) / 65536 * (unit == 2 ? 2.54 : 1)
                 }
             }
-            let icc = file.resource(0x040F)
-            let profile = icc.flatMap(DocColorSpace.matching(icc:)) ?? .sRGB
+            let icc = file.resource(0x040F), grey = file.colorMode == 1
+            let own = icc.flatMap(DocColorSpace.matching(icc:)).flatMap { $0.isGray == grey ? $0 : nil }
+            let profile = own ?? (grey ? .workingGray : .sRGB)
+            // a grey profile Photon hasn't got (Dot Gain 20%…): the numbers are converted, the look stays
+            if grey, own == nil, let icc, let cs = CGColorSpace(iccData: icc as CFData) { table = profile.gray?.table(from: cs) }
             canvas = DocCanvas(width: file.width, height: file.height, ppi: ppi, colorSpace: profile, bitDepth: file.depth == 16 ? 16 : 8)
             if file.colorMode == 3, let icc, let cs = CGColorSpace(iccData: icc as CFData), cs.model == .rgb {
                 space = cs
             } else {
                 space = canvas.colorSpace.cgSpace
             }
+        }
+
+        /// A colour in the file's numbers, as layers keep colours.
+        private func color(_ c: RGB) -> RGB {
+            var c = c
+            if let table { let v = Double(table[Int((min(max(c.r, 0), 1) * 65535).rounded())]) / 65535; c = RGB(v, v, v) }
+            return DocumentPixels.compositorColor(c, from: canvas.colorSpace)
+        }
+
+        private func colours<T: Codable>(_ v: T) -> T {
+            canvas.colorSpace == .sRGB ? v : (try? DocumentColorProfile.recolour(v, color)) ?? v
         }
 
         /// True when the ICC profile describes Display P3.
@@ -158,7 +176,7 @@ public enum PSDImport {
                     if key != "pass" { l.blend = blend(key, rec.displayName) }
                     if let a = PSDArtboard.read(rec) {
                         // an artboard (PSDArtboards.swift): rectangle and background come across
-                        l.artboard = PSDExtras.colours(a, canvas.colorSpace)
+                        l.artboard = colours(a)
                         artboards += 1
                     }
                     stack[stack.count - 1].append(linked(l, i))
@@ -215,13 +233,19 @@ public enum PSDImport {
             if id.hasPrefix("photon-builtin-"), let b = BuiltInPattern(rawValue: String(id.dropFirst("photon-builtin-".count))) { return PatternFill(b) }
             if let hit = embeddedPatterns[id] { return hit }
             if let fp = filePatterns.first(where: { $0.id == id }) ?? filePatterns.first(where: { $0.name == name && id.isEmpty }),
-               let asset = try? package.addAsset(image: fp.image, format: .asGiven) {
+               let asset = try? package.addAsset(image: canvas.isGray ? grayTile(fp.image) : fp.image, format: .asGiven) {
                 let p = PatternFill(patternID: id.isEmpty ? "psd-" + fp.name : id, name: fp.name, assetID: asset)
                 embeddedPatterns[id] = p
                 return p
             }
             if let lib = PatternLibrary.shared.find(id) ?? PatternLibrary.shared.find(name) { return lib }
             return nil
+        }
+
+        /// A Grayscale file's tile, its numbers the document's, as tiles are kept (sRGB).
+        private func grayTile(_ cg: CGImage) -> CGImage {
+            guard let g = canvas.colorSpace.gray else { return cg }
+            return DocumentPixels.cgImage(g.decode(CIImage(cgImage: cg, options: [.colorSpace: NSNull()])), .legacy) ?? cg
         }
 
         /// The record's layer effects as styles (nil: none, or none readable).
@@ -231,7 +255,7 @@ public enum PSDImport {
             let read = PSDEffects.read(rec) { n, id in me.effectPattern(name: n, id: id) }
             self = me
             if let read {
-                l.styles = PSDExtras.colours(read.styles, canvas.colorSpace)
+                l.styles = colours(read.styles)
                 for n in read.notes { effectNotes[n, default: []].insert(name) }
             } else if rec.block("lfx2") != nil || rec.block("lrFX") != nil || rec.block("lmfx") != nil {
                 withEffects.append(name)
@@ -259,14 +283,13 @@ public enum PSDImport {
             }
             if let a = PSDAdjustments.adjustment(rec) {
                 if PSDAdjustments.hasCustomHueRanges(rec) { customRanges.append(name) }
-                let space = canvas.colorSpace
-                var l = DocLayer(.adjustment(a.recoloured { DocumentPixels.compositorColor($0, from: space) }), name: name)
+                var l = DocLayer(.adjustment((canvas.isGray ? a.fileChannel.singleChannel : a).recoloured(color)), name: name)
                 try common(rec, &l, content: nil)
                 return l
             }
             // Solid Color's numbers are the document's (DocumentPixels.compositorColor)
             if let n = PSDAdjustments.solidColor(rec), !hasStroke(rec),
-               var l = shapeLayer(rec, DocumentPixels.compositorColor(n, from: canvas.colorSpace), name: name) {
+               var l = shapeLayer(rec, color(n), name: name) {
                 // a shape layer: Solid Color through a plain vector mask
                 if case .shape(let s) = l.content {
                     let b = s.transform.bounds(content: DocumentRenderer.shapeContentSize(s)).integral
@@ -276,7 +299,7 @@ public enum PSDImport {
                 return l
             }
             if let n = PSDAdjustments.solidColor(rec), !hasStroke(rec) {
-                var l = DocLayer(.fill(FillContent(.solid(DocumentPixels.compositorColor(n, from: canvas.colorSpace)))), name: name)
+                var l = DocLayer(.fill(FillContent(.solid(color(n)))), name: name)
                 try common(rec, &l, content: nil)
                 return l
             }
@@ -327,18 +350,26 @@ public enum PSDImport {
             return DocLayer(.paint(PaintContent(width: r.width, height: r.height, transform: t, bitmapAssetID: id)), name: name)
         }
 
+        /// A grey plane in the document's profile (see `table`).
+        private func converted(_ p: [UInt16]) -> [UInt16] { table.map { t in p.map { t[Int($0)] } } ?? p }
+        private func converted(_ p: [UInt8]) -> [UInt8] {
+            guard let table else { return p }
+            let t = (0..<256).map { UInt8((Double(table[$0 * 257]) / 257).rounded()) }
+            return p.map { t[Int($0)] }
+        }
+
         /// The record's colour and transparency channels as an RGBA image (straight alpha).
         func image(_ rec: PSDLayerRecord) throws -> CGImage? {
             let w = rec.rect.width, h = rec.rect.height
             let grey = file.colorMode == 1
             if file.depth == 16 {
                 func plane(_ id: Int) throws -> [UInt16]? { try rec.channel(id).map { try file.decode16($0, width: w, height: h) } }
-                guard let r = try plane(0) else { return nil }
+                guard let r = try plane(0).map(converted) else { return nil }
                 let g = grey ? r : (try plane(1) ?? r), b = grey ? r : (try plane(2) ?? r)
                 return Self.rgba16(w, h, r, g, b, try plane(-1), space: grey ? canvas.colorSpace.cgSpace : space)
             }
             func plane(_ id: Int) throws -> [UInt8]? { try rec.channel(id).map { try file.decode($0, width: w, height: h) } }
-            guard let r = try plane(0) else { return nil }
+            guard let r = try plane(0).map(converted) else { return nil }
             let g = grey ? r : (try plane(1) ?? r), b = grey ? r : (try plane(2) ?? r)
             let a = try plane(-1)
             return Self.rgba(w, h, r, g, b, a, space: grey ? canvas.colorSpace.cgSpace : space)
@@ -397,7 +428,7 @@ public enum PSDImport {
             if let f = rec.block("iOpa"), let v = f.first { l.fill = Double(v) / 255 }
             l.visible = !rec.hidden
             l.clipped = rec.clipping != 0
-            l.blendIf = PSDBlending.blendIf(rec.blendingRanges)           // Blend If
+            l.blendIf = PSDBlending.blendIf(rec.blendingRanges, gray: canvas.isGray)           // Blend If
             l.advancedBlending = PSDBlending.read(rec)                    // knockout, channels, the checkboxes
             PSDExtras.read(rec, into: &l)                                 // locks, colour label
             let region = content ?? canvasRect
@@ -472,11 +503,11 @@ public enum PSDImport {
             let cg: CGImage?
             if file.depth == 16 {
                 guard let planes = try file.decodeComposite16(), !planes.isEmpty else { return nil }
-                let r = planes[0], g = grey ? r : planes[min(1, planes.count - 1)], b = grey ? r : planes[min(2, planes.count - 1)]
+                let r = converted(planes[0]), g = grey ? r : planes[min(1, planes.count - 1)], b = grey ? r : planes[min(2, planes.count - 1)]
                 cg = Self.rgba16(file.width, file.height, r, g, b, nil, space: grey ? canvas.colorSpace.cgSpace : space)
             } else {
                 guard let planes = try file.decodeComposite(), !planes.isEmpty else { return nil }
-                let r = planes[0], g = grey ? r : planes[min(1, planes.count - 1)], b = grey ? r : planes[min(2, planes.count - 1)]
+                let r = converted(planes[0]), g = grey ? r : planes[min(1, planes.count - 1)], b = grey ? r : planes[min(2, planes.count - 1)]
                 cg = Self.rgba(file.width, file.height, r, g, b, nil, space: grey ? canvas.colorSpace.cgSpace : space)
             }
             guard let cg else { return nil }
