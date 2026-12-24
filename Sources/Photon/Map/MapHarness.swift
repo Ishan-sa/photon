@@ -6,6 +6,7 @@ import PhotonCore
 /// It loads nothing from Apple (a plain tile stands in for the map) and opens no dialog. The photos
 /// open must be copies: they are given places, all of them public landmarks.
 /// `--lr-map`: places the first photos and shows the module, for a picture.
+/// `--lr-map --lr-map-live [hybrid|satellite|roadMap|light|dark]`: the same over Apple's own map, which is loaded; run by hand.
 enum MapHarness {
     static func l(_ lat: Double, _ lon: Double, _ alt: Double? = nil) -> GPSLocation { GPSLocation(latitude: lat, longitude: lon, altitude: alt)! }
     static let tower = l(48.8584, 2.2945, 35), louvre = l(48.8606, 2.3376), liberty = l(40.6892, -74.0445)
@@ -46,6 +47,10 @@ enum MapHarness {
             try? FileManager.default.removeItem(at: u)
             s.fitAll(m)
             s.filter = a.contains("--lr-map-tagged") ? .tagged : .none
+            if let i = a.firstIndex(of: "--lr-map-live") {
+                if a.indices.contains(i + 1), let style = MapSession.Style(rawValue: a[i + 1]) { s.style = style }
+                try? await Task.sleep(for: .seconds(8))          // (the tiles come over the network)
+            }
             try? await Task.sleep(for: .milliseconds(1500))
             return
         }

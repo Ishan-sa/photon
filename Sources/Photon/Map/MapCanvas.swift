@@ -42,7 +42,8 @@ final class MapCanvas: NSView, MKMapViewDelegate {
         map.delegate = self
         map.isPitchEnabled = false; map.isRotateEnabled = false
         map.showsCompass = false; map.showsScale = true; map.showsZoomControls = false; map.showsUserLocation = false
-        if LRSystem.harness { map.addOverlay(BlankTiles(), level: .aboveLabels) }                  // (automated runs load nothing from Apple)
+        // automated runs load nothing from Apple, but for a picture asked for by hand
+        if LRSystem.harness, !CommandLine.arguments.contains("--lr-map-live") { map.addOverlay(BlankTiles(), level: .aboveLabels) }
         pins.model = model
         pins.canvas = self
         for v in [map, pins] { v.frame = bounds; v.autoresizingMask = [.width, .height]; addSubview(v) }
@@ -116,7 +117,9 @@ final class MapCanvas: NSView, MKMapViewDelegate {
         case .roadMap: map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat)
         case .light, .dark: map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
         }
-        map.appearance = NSAppearance(named: s == .dark || s == .hybrid || s == .satellite ? .darkAqua : .aqua)
+        let dark = s == .dark || s == .hybrid || s == .satellite
+        map.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        pins.light = !dark
     }
 
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
@@ -180,6 +183,8 @@ final class MapPinsView: NSView {
     var places: [SavedLocation] = [] { didSet { if places != oldValue { needsDisplay = true } } }
     var place: String? { didSet { if place != oldValue { needsDisplay = true } } }
     var drop: CGPoint? { didSet { needsDisplay = true } }
+    /// The map under the pins is a light one.
+    var light = false { didSet { if light != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
 
@@ -251,8 +256,10 @@ final class MapPinsView: NSView {
         for s in places {
             let on = s.id == place, m = shown(s), circle = CGRect(x: m.center.x - m.radius, y: m.center.y - m.radius, width: 2 * m.radius, height: 2 * m.radius)
             guard circle.insetBy(dx: -8, dy: -8).intersects(bounds) else { continue }
-            c.setFillColor(CGColor(gray: 1, alpha: on ? 0.22 : 0.12)); c.fillEllipse(in: circle)
-            c.setStrokeColor(on ? NSColor.systemYellow.cgColor : CGColor(gray: 1, alpha: 0.8)); c.setLineWidth(on ? 2 : 1); c.strokeEllipse(in: circle)
+            c.setFillColor(CGColor(gray: light ? 0 : 1, alpha: (on ? 0.22 : 0.12) * (light ? 0.6 : 1))); c.fillEllipse(in: circle)
+            // a dark edge under the line, so it shows over any map
+            c.setStrokeColor(CGColor(gray: 0, alpha: 0.55)); c.setLineWidth(on ? 4 : 3); c.strokeEllipse(in: circle)
+            c.setStrokeColor(on ? NSColor.systemYellow.cgColor : CGColor(gray: 1, alpha: 0.9)); c.setLineWidth(on ? 2 : 1); c.strokeEllipse(in: circle)
             if m.radius > 14 { label(s.name + (s.isPrivate ? "  (private)" : ""), CGPoint(x: m.center.x, y: circle.maxY + 4)) }
             if on { for h in [m.center, CGPoint(x: circle.maxX, y: m.center.y)] { dot(c, h) } }
         }
@@ -271,11 +278,13 @@ final class MapPinsView: NSView {
         c.fillEllipse(in: r); c.strokeEllipse(in: r)
     }
 
+    /// A name on a dark plate, readable over streets and other names.
     private func label(_ s: String, _ at: CGPoint) {
-        let shadow = NSShadow()
-        shadow.shadowColor = .black; shadow.shadowBlurRadius = 3
-        let t = NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white, .shadow: shadow])
-        t.draw(at: CGPoint(x: at.x - t.size().width / 2, y: at.y))
+        let t = NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white])
+        let z = t.size(), p = CGPoint(x: at.x - z.width / 2, y: at.y + 2)
+        NSColor(white: 0, alpha: 0.7).setFill()
+        NSBezierPath(roundedRect: CGRect(x: p.x - 6, y: p.y - 2, width: z.width + 12, height: z.height + 4), xRadius: 4, yRadius: 4).fill()
+        t.draw(at: p)
     }
 
     private func draw(_ c: CGContext, _ p: Pin, _ at: CGPoint, _ on: Bool) {
