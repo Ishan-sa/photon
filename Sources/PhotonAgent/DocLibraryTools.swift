@@ -13,10 +13,11 @@ enum DocLibraryTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_library", command: "doc library",
-             summary: "The saved presets of Compose's panels: kind style (layer styles), gradient, pattern or shape. list: their names, the built-ins first. apply: puts a style or gradient preset on a layer (a gradient on a Gradient or other fill layer; add keeps the layer's styles too). save: a layer's style, with its blending options, or its gradient, as a preset. rename and delete: your own only. Gradients can be in groups: save with group puts it in one, move to another (made if it isn't there; no group: out of them), and rename or delete with only a group act on the group and, for delete, what's in it. Patterns are defined with doc patterns and used with doc add-layer pattern; shapes with doc define-shape and doc custom-shape.",
+             summary: "The saved presets of Compose's panels: kind style (layer styles), gradient, pattern or shape. list: their names, the built-ins first. apply: puts a style or gradient preset on a layer (a gradient on a Gradient or other fill layer; add keeps the layer's styles too). save: a layer's style, with its blending options, or its gradient, as a preset. rename and delete: your own only. Gradients can be in groups: save with group puts it in one, move to another (made if it isn't there; no group: out of them), and rename or delete with only a group act on the group and, for delete, what's in it. import and export: gradients from and to a Photoshop .grd file (file; export takes a group or a name, default all of yours). Patterns are defined with doc patterns and used with doc add-layer pattern; shapes with doc define-shape and doc custom-shape.",
              properties: [
                 "kind": prop("string", "style, gradient, pattern or shape.", ["enum": ["style", "gradient", "pattern", "shape"]]),
-                "action": prop("string", "list (default), apply, save, rename, move (gradients) or delete.", ["enum": ["list", "apply", "save", "rename", "move", "delete"]]),
+                "action": prop("string", "list (default), apply, save, rename, move, import, export (these three for gradients) or delete.", ["enum": ["list", "apply", "save", "rename", "move", "import", "export", "delete"]]),
+                "file": prop("string", "import, export: the .grd file (Photoshop's gradients; versions 3 and 5 are read, 5 written)."),
                 "name": prop("string", "The preset's name (any case)."), "to": prop("string", "rename: the new name."),
                 "group": prop("string", "Gradients: the group to save in, move to, rename or delete."),
                 "doc": prop("string", "apply, save: the document."), "layer": prop("string", "apply, save: the layer (id, exact name or #n)."),
@@ -27,7 +28,7 @@ enum DocLibraryTools {
     static func run(_ a: Arguments) throws -> ToolOutput {
         let kind = try a.string("kind").lowercased(), action = (try a.optString("action") ?? "list").lowercased()
         guard ["style", "gradient", "pattern", "shape"].contains(kind) else { throw AgentError.badArgument("“kind” is style, gradient, pattern or shape.") }
-        guard ["list", "apply", "save", "rename", "move", "delete"].contains(action) else { throw AgentError.badArgument("“action” is list, apply, save, rename, move or delete.") }
+        guard ["list", "apply", "save", "rename", "move", "import", "export", "delete"].contains(action) else { throw AgentError.badArgument("“action” is list, apply, save, rename, move, import, export or delete.") }
         let group = try a.optString("group")?.trimmingCharacters(in: .whitespaces)
         guard kind == "gradient" || group == nil && action != "move" else { throw AgentError.badArgument("Only gradients have groups here.") }
         func names() -> (builtIn: [String], own: [String]) {
@@ -48,6 +49,28 @@ enum DocLibraryTools {
             return ToolOutput(.object(o))
         }
         if action == "list" { return answer([:]) }
+        if action == "import" || action == "export" {
+            guard kind == "gradient" else { throw AgentError.badArgument("Only gradients come and go as files here.\(kind == "pattern" ? "" : " (Styles and shapes stay in Photon.)")") }
+            let url = Operations.path(try a.string(a.has("file") ? "file" : "name")), l = GradientPresetLibrary.shared
+            if action == "import" {
+                guard FileManager.default.fileExists(atPath: url.path) else { throw AgentError.notFound("No file at \(url.path).") }
+                let c = try l.importFile(url)
+                var o: [String: JSON] = ["imported": .number(Double(c.gradients.count)), "version": .number(Double(c.version)), "file": .string(url.path)]
+                if let s = c.summary { o["note"] = .string(s) }
+                return answer(o)
+            }
+            guard url.pathExtension.lowercased() == "grd" else { throw AgentError.badArgument("Name the file .grd.") }
+            var list = l.saved
+            if a.has("file"), let n = try a.optString("name") {
+                list = (GradientPreset.builtIn() + list).filter { $0.name.caseInsensitiveCompare(n) == .orderedSame }
+                if list.isEmpty { throw AgentError.notFound("No gradient “\(n)”.") }
+            }
+            if let group { list = list.filter { $0.group?.caseInsensitiveCompare(group) == .orderedSame } }
+            guard !list.isEmpty else { throw AgentError.badArgument(group.map { "No gradients in “\($0)”." } ?? "There are no gradients of yours to export; name a built-in one to export it.") }
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try GradientFile.write(list, to: url)
+            return ToolOutput(["exported": .number(Double(list.count)), "file": .string(url.path)])
+        }
         if let group, !a.has("name"), action == "rename" || action == "delete" {
             let l = GradientPresetLibrary.shared
             guard let g = l.groups.first(where: { $0.caseInsensitiveCompare(group) == .orderedSame }) else { throw AgentError.notFound("No group “\(group)”. There are: \(l.groups.joined(separator: ", ")).") }

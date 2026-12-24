@@ -291,6 +291,7 @@ public enum Tools {
         + EnhanceTools.all      // Photo ▸ Enhance… (Denoise, Raw Details, Super Resolution)
         + ShortcutTools.all    // Edit ▸ Keyboard Shortcuts…
         + SwatchTools.all      // Window ▸ Swatches
+        + BrushTools.all       // Window ▸ Brushes, the Background and Magic Erasers
         + ParityTools.all       // what the app had and these didn't (docs/cli-parity.md)
 
     /// Command-line spellings that MCP doesn't list (photon-cli doc move-layer, doc group…).

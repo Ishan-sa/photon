@@ -87,8 +87,9 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Current Path · Disable Vector Mask · Enable Vector Mask · Delete Vector Mask · Make Vector Mask · `path.vectorMask` | `photon_doc_vector_mask` | |
 | Rasterize · Rasterize Layer · Rasterize Layer Style · Rasterize Vector Mask · Rasterize Type Layer · `type.rasterize` | `photon_doc_rasterize` | |
 | Blending Options… · Clear Layer Style · Copy Layer Style · Paste Layer Style · Create Layers · Global Light… · Hide All Effects · Show All Effects · Reset to Default | `photon_doc_style` | Copy and Paste are `copy-to`; the eyes are `enabled` |
-| New Style… · Rename Style… · Delete Style · New · New Gradient… · New Gradient Preset… · New Gradient Group… · Rename Gradient… · Delete Gradient · Rename Pattern… · Delete Pattern · Delete Shape | `photon_doc_library` | Gradient groups: `group` with save, move, rename and delete |
+| New Style… · Rename Style… · Delete Style · New · New Gradient… · New Gradient Preset… · New Gradient Group… · Rename Gradient… · Delete Gradient · Import Gradients… · Export Selected Gradients… · Rename Pattern… · Delete Pattern · Delete Shape | `photon_doc_library` | Gradient groups: `group` with save, move, rename and delete |
 | New Swatch… · New Swatch Preset… · New Swatch Group… · Rename Swatch… · Delete Swatch · Rename Group… · Delete Group · Append Default Swatches · Import Swatches… · Export Selected Swatches… · Export Swatches for Exchange… · Add to Swatches | `photon_swatches` | |
+| New Brush Preset… · New Brush Group… · Rename Brush… · Delete Brush · Restore Default Brushes… · Import Brushes… · Replace Brushes… · Export Selected Brushes… · Export Brush… · Export Group… · Define Brush Preset… · Clear Brush Controls | `photon_brushes` | Replace Brushes… is `load`; Clear Brush Controls is `no-shape, no-scatter…` in `settings` |
 | Convert to Smart Object · Convert for Smart Filters · Convert for Smart Filters (Already a Smart Object) | `photon_doc_smart_object` | `doc filter` takes pixel, text and shape layers without it |
 | Embed Linked | `photon_doc_embed` | |
 | Relink to File… | `photon_doc_relink` | |
@@ -153,6 +154,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `tool:patch` | `photon_doc_patch` | |
 | `tool:contentAwareMove` | `photon_doc_content_aware_move` | |
 | `tool:brush` · `tool:pencil` · `tool:eraser` · `tool:gradient` · `layer.blendExtra` | `photon_doc_paint` | On a mask: `photon_doc_area` `mask-reveal` / `mask-hide` with a `brush:` selection |
+| `tool:backgroundEraser` | `photon_doc_background_eraser` | |
+| `tool:magicEraser` | `photon_doc_magic_eraser` | |
 | `tool:paintBucket` | `photon_doc_area` | `bucket` |
 | `tool:blur` · `tool:sharpen` · `tool:smudge` · `tool:mixerBrush` · Clean Brush · Load Brush | `photon_doc_pixel_brush` | Blur, Sharpen and Smudge on an alpha channel: `layer` `channel:<name>` or `mask:<layer>` |
 | `tool:dodge` · `tool:burn` · `tool:sponge` | `photon_doc_dodge_burn` | On an alpha channel: `layer` `channel:<name>` or `mask:<layer>`, and `range` |
@@ -177,7 +180,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `crop.reset` · Clear · Cycle Overlay · Cycle Orientation | — | Drops a crop box being drawn, empties its fields; the lines over the box |
 | `edit.preferences` · Fit in Window · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · Smart Guides · Notes · Count · Guides · Grid · Layers · Document Bounds · `view.lockGuides` · Reset View Rotation · Mask Overlay · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Standard Screen Mode · Full Screen Mode With Menu Bar · Full Screen Mode · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
 | `view.proofColors` · `view.gamutWarning` | — | Compose's proof is on screen only; for a photo, `render_preview` and `histogram` take `proof` |
-| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Histogram · Properties · Adjustments · Paths · Character · Paragraph · Swatches · Gradients · Patterns · Styles · Layer Comps · Channels · Panel Options… · History · Tool Bar · Options Bar · Character Panel · Paragraph Panel · `paint.previousPreset` · `paint.nextPreset` · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
+| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Histogram · Properties · Adjustments · Paths · Character · Paragraph · Swatches · Gradients · Brushes · Brush Settings · Patterns · Styles · Layer Comps · Clear Recent Brushes · Reset All Locked Settings · Channels · Panel Options… · History · Tool Bar · Options Bar · Character Panel · Paragraph Panel · `paint.previousPreset` · `paint.nextPreset` · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
 | Copy Color as HTML · Copy Color's Hex Code | — | Puts the active colour on the clipboard; `photon_doc_sample_color` and `photon_swatches` return colours as hex |
 | Show My Skies in Finder | — | `photon_skies` lists them |
 | Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |
