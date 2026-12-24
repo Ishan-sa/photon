@@ -39,6 +39,8 @@ import SwiftUI
     /// What the canvas last showed (the harness reads it).
     @ObservationIgnored static var shown: (key: Key, image: CGImage)?
     @ObservationIgnored private(set) static var isDrawing = false
+    /// Pictures drawn (PerfBrush counts them).
+    @ObservationIgnored static var draws = 0
 
     func want(_ key: Key, _ doc: DocumentModel) {
         var v = key.view
@@ -66,6 +68,7 @@ import SwiftUI
         if let w = wanted, w.doc == key.doc {
             image = i
             Self.shown = i.map { (key, $0) }
+            Self.draws += 1
         }
         if let p = pending { pending = nil; p() }
     }

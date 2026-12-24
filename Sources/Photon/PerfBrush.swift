@@ -49,6 +49,17 @@ import QuartzCore
         s.foreground = RGB(0, 0, 0)
         await stroke("mask-stroke", v, d, s)
         if let pixels { d.selectedLayerIDs = [pixels]; d.targetsMask = false }
+        // only Red selected, then an alpha channel (the Channels panel)
+        if wanted("red-stroke") {
+            d.clickChannel(.color(.red))
+            await stroke("red-stroke", v, d, s)
+        }
+        if wanted("alpha-stroke") {
+            d.newChannel(name: "Alpha")
+            s.foreground = .white
+            await stroke("alpha-stroke", v, d, s)
+        }
+        d.clickChannel(.composite)
         s.brushSize = 300
         for (t, name) in [(PSTool.blur, "blur-stroke"), (.smudge, "smudge-stroke"), (.cloneStamp, "clone-stroke"), (.move, "move-layer"), (.rectMarquee, "marquee-drag"), (.lasso, "lasso-drag")] {
             s.tool = t
@@ -165,6 +176,7 @@ import QuartzCore
         try? await Task.sleep(for: .milliseconds(300))
         var work: [Double] = [], release: [String: Any] = [:]
         CanvasClock.shared.shows = 0
+        ChannelsPicture.draws = 0
         await PerfHarness.phase(name, extra: ["brush": Int(s.brushSize)]) {
             if press, let e = event(.leftMouseDown, 0) {
                 let t = CACurrentMediaTime()
@@ -187,7 +199,7 @@ import QuartzCore
                 i += 1
             }
             let seconds = CACurrentMediaTime() - t0
-            let shows = CanvasClock.shared.shows
+            let shows = CanvasClock.shared.shows, channels = ChannelsPicture.draws
             if press, let e = event(.leftMouseUp, n) {
                 let t = CACurrentMediaTime()
                 v.mouseUp(with: e); PerfHarness.flush()
@@ -198,6 +210,7 @@ import QuartzCore
             out["missedFrames120"] = work.filter { $0 > 8.3 }.count
             out["eventsPerSecond"] = Double(work.count) / seconds
             out["canvasRendersPerSecond"] = Double(shows) / seconds
+            if channels > 0 { out["channelDrawsPerSecond"] = Double(channels) / seconds }
             return out.merging(release) { a, _ in a }
         }
     }
