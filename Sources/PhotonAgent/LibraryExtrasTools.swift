@@ -9,6 +9,7 @@ import PhotonCore
 ///     photon-cli quick-collection a.jpg b.jpg add
 ///     photon-cli stack a.jpg b.jpg c.jpg --top b.jpg            (group, collapsed)
 ///     photon-cli stack a.jpg --mode unstack
+///     photon-cli texts a.jpg --title "Harbour" --caption "Boats at dusk"
 enum LibraryExtrasTools {
     private static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
         var o = extra
@@ -34,7 +35,31 @@ enum LibraryExtrasTools {
              properties: ["photos": photos, "mode": prop("string", "group (default), unstack, collapse or expand.", ["enum": ["group", "unstack", "collapse", "expand"]]),
                           "top": prop("string", "group: the photo on top (default: the first).")],
              required: ["photos"], positionals: ["photos"], aliases: [:], run: stack),
+        Tool(name: "photon_texts", command: "texts",
+             summary: "Title, caption, copyright and creator of photos, as in Lightroom's Metadata panel. With none given, says what each photo has (Photon's own, else its file's). An empty text takes it away; reset goes back to what the photo's file says. Saved in the photo's sidecar and written into its exports (IPTC and XMP).",
+             properties: ["photos": photos, "title": prop("string", "Title."), "caption": prop("string", "Caption."), "copyright": prop("string", "Copyright notice."),
+                          "creator": prop("string", "Creator (the photographer)."), "reset": prop("boolean", "Back to the texts in the photo's own file.")],
+             required: ["photos"], positionals: ["photos"], aliases: [:], run: texts),
     ]
+
+    static func texts(_ a: Arguments) throws -> ToolOutput {
+        let refs = try a.strings("photos").map(PhotoRef.resolve)
+        guard !refs.isEmpty else { throw AgentError.badArgument("Name at least one photo.") }
+        var new = PhotoTexts()
+        for f in PhotoTexts.fields { new[keyPath: f.path] = try a.optString(f.name.lowercased()) }
+        if try a.bool("reset") {
+            guard new.isEmpty else { throw AgentError.badArgument("Give texts or reset, not both.") }
+            _ = try save(refs) { $0.texts = PhotoTexts() }
+        } else if !new.isEmpty {
+            _ = try save(refs) { m, ref in m.texts = new.over(m.texts).different(from: PhotoTexts.inFiles(ref.master)) }
+        }
+        return ToolOutput(["count": .number(Double(refs.count)), "photos": .array(refs.map { ref in
+            let own = RatingTools.current(ref).0.texts, t = own.over(PhotoTexts.inFiles(ref.master))
+            var o: [String: JSON] = ["photo": .string(ref.id.path), "setInPhoton": .array(PhotoTexts.fields.filter { own[keyPath: $0.path] != nil }.map { .string($0.name.lowercased()) })]
+            for f in PhotoTexts.fields { o[f.name.lowercased()] = .string(t[keyPath: f.path] ?? "") }
+            return .object(o)
+        })])
+    }
 
     static func keywords(_ a: Arguments) throws -> ToolOutput {
         let (refs, value) = try RatingTools.targets(a, key: "keywords") { _ in true }
@@ -112,6 +137,7 @@ enum LibraryExtrasTools {
         var o = RatingTools.metadataJSON(m)
         o["keywords"] = .array(m.keywords.map { .string($0) })
         o["quickCollection"] = .bool(m.quick)
+        for f in PhotoTexts.fields { if let t = m.texts[keyPath: f.path] { o[f.name.lowercased()] = .string(t) } }
         if let s = m.stack { o["stack"] = .object(["id": .string(s.id), "top": .bool(s.top), "collapsed": .bool(s.collapsed)]) }
         return o
     }
