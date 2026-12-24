@@ -117,7 +117,7 @@ struct ChannelsPanelOptions: View {
     }
 }
 
-// MARK: - Image ▸ Adjustments on an alpha channel
+// MARK: - Image ▸ Adjustments on an alpha channel or a layer mask
 
 @MainActor @Observable final class ChannelAdjustment {
     /// The open one.
@@ -139,9 +139,8 @@ struct ChannelsPanelOptions: View {
             return
         }
         guard name == nil else { doc.adjustAlphas(a, label: name!); return }
-        guard let id = doc.channels.alphas.first else { return }
         do {
-            let base = try DocumentChannels.document(of: id, in: doc.document, package: doc.package)
+            guard let base = try doc.greyDocument() else { return }
             PSDialog.present { close in
                 let m = ChannelAdjustment(doc: doc, a, base: base, close: close)
                 current = m
@@ -156,7 +155,7 @@ struct ChannelsPanelOptions: View {
 
     /// The first selected channel follows the settings (the others change with OK).
     private func show() {
-        guard let id = doc.channels.alphas.first else { return }
+        guard let id = doc.greyTargets.first else { return }
         guard preview else { ChannelPreview.shared.clear(); return }
         var d = base
         d.layers.append(DocLayer(.adjustment(adjustment), name: "Adjustment"))
@@ -176,7 +175,7 @@ struct ChannelAdjustmentView: View {
         HStack(alignment: .top, spacing: 18) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(model.kind.label).font(.headline)
-                Text("Channel: \(model.doc.channels.alphas.map { model.doc.channelName(.alpha($0)) }.joined(separator: ", "))").foregroundStyle(.secondary)
+                Text("Channel: \(model.doc.greyTargetName)").foregroundStyle(.secondary)
                 AdjustmentEditor(adjustment: $model.adjustment, gesture: EditGesture(begin: {}, end: {}), gray: true)
             }
             .frame(width: 280)

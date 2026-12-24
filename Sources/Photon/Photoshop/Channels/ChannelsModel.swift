@@ -329,6 +329,7 @@ extension DocumentModel {
     func canAdjust(_ k: Adjustment.Kind) -> Bool {
         guard has(k) else { return false }
         if targetsAlpha { return DocumentChannels.adjustments.contains(k) }
+        if adjustsMask(k) { return true }
         if mixesChannels { return false }
         return activeLayer != nil && (partialColors == nil || DocumentChannels.adjustments.contains(k))
     }
@@ -366,9 +367,7 @@ extension DocumentModel {
     private let id: UUID
 
     init?(_ doc: DocumentModel) {
-        guard let id = doc.greyTargets.first,
-              let from = doc.greyMask == nil ? doc.document : try? DocumentChannels.withMask(of: id, in: doc.document, renderer: doc.renderer),
-              let d = try? DocumentChannels.document(of: id, in: from, package: doc.package) else { return nil }
+        guard let id = doc.greyTargets.first, let d = try? doc.greyDocument() else { return nil }
         asked = doc; self.id = id
         work = DocumentModel(document: d, package: doc.package, fileURL: nil)
         if let l = d.layers.first { work.select([l.id]) }

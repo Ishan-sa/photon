@@ -27,6 +27,28 @@ extension DocumentModel {
     /// Whether this filter changes the selected channels or mask, not the layer.
     func filtersGreys(_ k: SmartFilterKind) -> Bool { targetsAlpha || (greyMask != nil && DocumentChannels.canFilter(k)) }
 
+    /// Whether Image ▸ Adjustments ▸ `k` changes the targeted mask. On an adjustment or fill layer it
+    /// doesn't: those start with the mask targeted, and the next adjustment goes on top of them.
+    func adjustsMask(_ k: Adjustment.Kind) -> Bool {
+        guard let id = greyMask, let l = document.layer(id), DocumentChannels.adjustments.contains(k) else { return false }
+        switch l.content {
+        case .adjustment, .fill: return false
+        default: return true
+        }
+    }
+
+    /// What the tools work on, by name.
+    var greyTargetName: String {
+        greyMask.map { channelName(.layerMask($0)) } ?? channels.alphas.map { channelName(.alpha($0)) }.joined(separator: ", ")
+    }
+
+    /// The channel or mask as a picture of its own, for a filter's or an adjustment's dialog.
+    func greyDocument() throws -> PhotonDocument? {
+        guard let id = greyTargets.first else { return nil }
+        let from = greyMask == nil ? document : try DocumentChannels.withMask(of: id, in: document, renderer: renderer)
+        return try DocumentChannels.document(of: id, in: from, package: package)
+    }
+
     /// The document for the canvas: with the mask as the stroke under way leaves it.
     var shownDocument: PhotonDocument { MaskPreview.shared.applied(to: self) }
 }

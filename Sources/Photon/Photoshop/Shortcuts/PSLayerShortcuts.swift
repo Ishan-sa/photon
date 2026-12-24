@@ -109,7 +109,7 @@ extension DocumentModel {
     /// Image ▸ Adjustments), with its mask targeted and Properties open.
     func addClippedAdjustment(_ adjustment: Adjustment, kind: Adjustment.Kind, name: String? = nil) {
         guard canAdjust(kind) else { NSSound.beep(); return }
-        if targetsAlpha {                                 // an alpha channel is pixels: changed for good, as in Photoshop
+        if targetsAlpha || adjustsMask(kind) {            // an alpha channel or a mask is pixels: changed for good, as in Photoshop
             ChannelAdjustment.run(adjustment, name: name, on: self)
             return
         }
@@ -134,7 +134,7 @@ extension DocumentModel {
 
     /// ⇧⌘L / ⌥⇧⌘L / ⇧⌘B: a clipped Levels layer with values measured on the composite.
     func addAutoLevels(_ kind: PSAutoLevels.Kind) {
-        if targetsAlpha { autoToneAlphas(); return }
+        if targetsAlpha || adjustsMask(.levels) { autoToneAlphas(); return }
         guard let h = PSAutoLevels.histograms(of: document, renderer: renderer) else { NSSound.beep(); return }
         addClippedAdjustment(.levels(PSAutoLevels.levels(kind, h, gray: document.canvas.isGray)), kind: .levels, name: kind.label)
     }

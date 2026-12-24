@@ -635,6 +635,29 @@ import SwiftUI
         // ⌘Z takes back one tool at a time
         for _ in 0..<6 { await PSHarness.press("cmd+z"); await settle(d) }
         check("⌘Z six times: the mask as it was", d.document == before && near(canvas(d, 200, 100), [255, 0, 0]), "\(m(200, 100)) \(d.undoLabel ?? "-")")
+        // Image ▸ Adjustments: on a fill layer another layer, on a pixel layer its mask
+        check("Levels on a fill layer's mask still adds a layer", !d.adjustsMask(.levels) && d.canAdjust(.levels))
+        var px = DocLayer(.paint(PaintContent(width: 900, height: 600, transform: .centred(in: d.document.canvas))), name: "Pixels")
+        px.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .path(VectorPath.rectangle(CGRect(x: 0, y: 0, width: 0.5, height: 1))))]))
+        let pid = px.id, n = d.document.layers.count
+        d.change(label: "Pixels") { doc in doc.insert(px, above: doc.layers.last?.id) }
+        d.select([pid]); d.targetsMask = true
+        await settle(d)
+        func p(_ x: Double) -> Int { DocumentChannels.maskPicture(of: pid, in: d.document, width: 900, height: 600, renderer: d.renderer).map { Int($0.pixels[300 * 900 + Int(x)]) } ?? -1 }
+        var bc = Adjustment.Kind.levels.defaultAdjustment
+        if case .levels(var l) = bc { l.rgb.outBlack = 64; bc = .levels(l) }
+        d.addClippedAdjustment(Adjustment.Kind.levels.defaultAdjustment, kind: .levels); await pause(500)
+        check("Levels opens on a pixel layer's mask", ChannelAdjustment.current != nil && d.document.layers.count == n + 1 && d.greyTargetName == "Pixels Mask", d.greyTargetName)
+        ChannelAdjustment.current?.adjustment = bc
+        for _ in 0..<60 where MaskPreview.shared.isDrawing { await pause(20) }
+        check("and shows as it changes", MaskPreview.shared.applied(to: d) != d.document)
+        ChannelAdjustment.current?.finish(true); await settle(d)
+        check("OK changes the mask", near(p(700), 64, 3) && near(p(200), 255, 1) && d.undoLabel == "Levels" && d.document.layers.count == n + 1, "\(p(700)) \(p(200)) \(d.undoLabel ?? "-")")
+        d.addAutoLevels(.tone); await settle(d)
+        check("Auto Tone stretches it again", p(700) < 5 && p(200) > 250, "\(p(700)) \(p(200))")
+        for _ in 0..<3 { await PSHarness.press("cmd+z"); await settle(d) }
+        d.select([id]); d.targetsMask = true
+        check("undone", d.document == before)
         // locked, and with the layer itself targeted
         d.change(label: "Lock") { $0.update(id) { $0.locks.all = true } }
         let locked = d.document
