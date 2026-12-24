@@ -699,6 +699,24 @@ Letting go, 24 megapixels, release build: until the canvas settles, before (one 
 - **Grey PNGs (masks, channels, selections) were written by ImageIO** on one core. `PNGWriter` does them too.
 - **A stroke on an alpha channel** only reads and writes the rows it covers (`DocumentChannels.touchedRows`).
 
+Tools on a layer mask and on an alpha channel, 24 megapixels, release build. How long the app is held when the
+button comes up:
+
+| | Before | After |
+|---|---|---|
+| Burn on a layer mask | 332 ms | 5 ms |
+| Blur on a layer mask | 402 ms | 7 ms |
+| Smudge on a layer mask | 484 ms | 6 ms |
+| Dodge on an alpha channel | 163 ms | 1 ms |
+| Blur on an alpha channel | 238 ms | 4–5 ms |
+| Smudge on an alpha channel | 286 ms | 5–10 ms |
+
+- **The stroke goes in at full size off the main thread** (`GreysWork`), while the canvas keeps showing it as it was
+  drawn. The next click, key, change, Undo or save waits for it, so a second stroke straight after the first can
+  still wait up to the time under Before.
+- While dragging, 113–120 moves a second are handled. Blur and Smudge on an alpha channel take 8–11 ms for up to a
+  fifth of them, a little over a 120 Hz frame.
+
 ### Photos
 
 `--perf-photos-smooth` does the same in Develop, on a 900 × 1600 photo. Debug build:
