@@ -62,7 +62,7 @@ extension LibraryModel {
     /// Point/Area Focus.
     func pickFocus() {
         let photo = currentID
-        pendingPick = .rect(prompt: Self.focusPrompt, small: true) { [weak self] r in
+        pendingPick = .area(prompt: Self.focusPrompt) { [weak self] r in
             guard let self, self.currentID == photo else { return }
             self.setFocus(r)
         }

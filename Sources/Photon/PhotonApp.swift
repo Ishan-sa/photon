@@ -256,6 +256,8 @@ struct StudioCommands: Commands {
                 Button(check(model.module == .library && model.viewLayout == .single) + "Loupe  (E)") { model.goToLoupe() }
                 Button(check(model.viewLayout == .compare) + "Compare  (C)") { model.goToCompare() }
                 Button(check(model.viewLayout == .survey) + "Survey  (N)") { model.goToSurvey() }
+                Button(check(model.viewLayout == .people) + "People  (O)") { model.goToPeople() }
+                Button(check(model.people.showsRegions) + "Face Regions") { model.showFaceRegions() }
                 Button(check(model.viewLayout == .reference) + "Reference View") { model.goToDevelop(); model.viewLayout = .reference }
                     .disabled(model.source == nil)
                 Button("Develop  (D)") { model.goToDevelop() }
@@ -556,7 +558,7 @@ enum Debug {
             }
             if let p = value("--pick-rect") {
                 let n = p.split(separator: ",").compactMap { Double($0) }
-                if n.count == 4, case .rect(_, _, let done)? = model.pendingPick { model.pendingPick = nil; done(CGRect(x: n[0], y: n[1], width: n[2], height: n[3])) }
+                if n.count == 4, case .rect(_, let done)? = model.pendingPick { model.pendingPick = nil; done(CGRect(x: n[0], y: n[1], width: n[2], height: n[3])) }
             }
             for (i, arg) in a.enumerated() where arg == "--layer" && i + 1 < a.count {
                 if let k = Adjustment.Kind(rawValue: a[i + 1]) { model.addLayer(k) }
@@ -669,7 +671,10 @@ enum Debug {
             await PhotosAuditHarness.run(a, model: model)  // --lr-audit-suite: Photos features together
             await LightroomCatalogHarness.run(a, model: model)   // --lr-catalog-suite: Import from Lightroom Catalog…
             await LensBlurHDRHarness.run(a, model: model)  // --lr-lensblur-hdr-suite: the Lens Blur panel, HDR editing
+            await VideoHarness.run(a, model: model)        // --lr-video-suite: clips (Video/)
             await ListingHarness.run(a, model: model)      // --lr-listing-suite: Auto-Stack, HDR on many stacks, Export presets
+            await CleanupHarness.run(a, model: model)      // --lr-cleanup-suite: Remove ▸ Distraction Removal
+            await PeopleHarness.run(a, model: model)       // --lr-people-suite: Library ▸ People
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             await PerfHarness.run(a, model: model)             // --perf-* measurements (PerfHarness.swift)
@@ -778,6 +783,22 @@ enum Debug {
                    let ctx = CGContext(data: nil, width: rep.pixelsWide, height: rep.pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0,
                                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
                     let y = view.isFlipped ? view.bounds.height - r.maxY : r.minY
+                    ctx.draw(cg, in: CGRect(x: r.minX * backing, y: y * backing, width: size.width, height: size.height))
+                    ctx.setBlendMode(.lighten)
+                    ctx.draw(ui, in: CGRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh))
+                    output = ctx.makeImage()
+                }
+            }
+            // a clip's picture is Metal's too
+            if let v = VideoScreenView.current, v.window === view.window, v.window != nil, let ui = output {
+                let backing = CGFloat(rep.pixelsWide) / view.bounds.width, r = v.convert(v.bounds, to: view)
+                let size = CGSize(width: (r.width * backing).rounded(), height: (r.height * backing).rounded()), frame = v.screen.snapshot(size: size)
+                if let cg = CIContext().createCGImage(frame, from: CGRect(origin: .zero, size: size)),
+                   let ctx = CGContext(data: nil, width: rep.pixelsWide, height: rep.pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0,
+                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                    let y = view.isFlipped ? view.bounds.height - r.maxY : r.minY
+                    ctx.draw(ui, in: CGRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh))
+                    ctx.setFillColor(.black); ctx.fill(CGRect(x: r.minX * backing, y: y * backing, width: size.width, height: size.height))
                     ctx.draw(cg, in: CGRect(x: r.minX * backing, y: y * backing, width: size.width, height: size.height))
                     ctx.setBlendMode(.lighten)
                     ctx.draw(ui, in: CGRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh))

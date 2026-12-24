@@ -181,7 +181,7 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         s.light = (try? c.decodeIfPresent(LightParams.self, forKey: .light)) ?? LightParams()
         s.hsl = (try? c.decodeIfPresent(HSLParams.self, forKey: .hsl)) ?? HSLParams()
         s.detail = (try? c.decodeIfPresent(DetailParams.self, forKey: .detail)) ?? DetailParams()
-        s.lens = (try? c.decodeIfPresent(LensParams.self, forKey: .lens)) ?? LensParams()
+        s.lens = LensParams.inPreset(c, .lens)
         s.effects = (try? c.decodeIfPresent(EffectsParams.self, forKey: .effects)) ?? EffectsParams()
         s.lensBlur = (try? c.decodeIfPresent(LensBlurParams.self, forKey: .lensBlur)) ?? LensBlurParams()
         s.hdr = (try? c.decodeIfPresent(HDRParams.self, forKey: .hdr)) ?? HDRParams()
@@ -213,7 +213,7 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-fileprivate extension Layer {
+extension Layer {
     var isRetouch: Bool {
         if case .retouch = adjustment { return true }
         return false

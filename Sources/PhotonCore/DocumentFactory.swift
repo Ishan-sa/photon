@@ -91,6 +91,7 @@ public enum DocumentFactory {
     /// place of Camera Raw's workflow options.
     public static func fromPhoto(_ photo: URL, settings: EditSettings, into package: DocumentPackage,
                                  editing: ComposeEditing? = nil, opened: Bool = false) throws -> PhotonDocument {
+        if PhotoScanner.isVideo(photo) { throw SourceError.video(photo) }
         let src = try loadSource(photo)
         let editing = opened && src.asShotWhiteBalance == nil ? ComposeEditing(colorSpace: nil, bitDepth: depth(of: src)) : editing
         let out = Pipeline.outputSize(src, settings)

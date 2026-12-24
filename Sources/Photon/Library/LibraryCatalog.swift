@@ -226,11 +226,12 @@ final class LibraryCatalog {
         saveToken += 1
         let token = saveToken, load = loadToken
         let before = changes.map { own[$0.0.id] }
+        let facesWere = Dictionary(changes.map { ($0.0.id, metadata($0.0.id).faces) }, uniquingKeysWith: { a, _ in a })
         var o = own
         for (item, m) in changes { o[item.id] = m; pendingSave[item.id] = token }
         own = o
-        struct Job: Sendable { let id: URL; let master: URL; let isCopy: Bool; let m: LibraryMetadata; let xmp: LibraryMetadata? }
-        let jobs = changes.map { Job(id: $0.0.id, master: $0.0.master, isCopy: $0.0.isVirtualCopy, m: $0.1, xmp: xmp[$0.0.id]) }
+        struct Job: Sendable { let id: URL; let master: URL; let isCopy: Bool; let m: LibraryMetadata; let xmp: LibraryMetadata?; let faces: Bool }
+        let jobs = changes.map { Job(id: $0.0.id, master: $0.0.master, isCopy: $0.0.isVirtualCopy, m: $0.1, xmp: xmp[$0.0.id], faces: facesWere[$0.0.id] != $0.1.faces) }
         Self.writes.async {
             struct Done: Sendable { let job: Job; let keep: LibraryMetadata?; let xmpWritten: Bool; let saved: Bool; let stamp: Date? }
             var done: [Done] = []
@@ -238,7 +239,7 @@ final class LibraryCatalog {
             for job in jobs {
                 var xmpWritten = false
                 if !job.isCopy {
-                    do { xmpWritten = try LibraryMetadataXMP.write(job.m, toSidecarOf: job.master) } catch {
+                    do { xmpWritten = try LibraryMetadataXMP.write(job.m, toSidecarOf: job.master, facesChanged: job.faces) } catch {
                         failure = failure ?? "\(job.master.deletingPathExtension().lastPathComponent).xmp couldn't be updated with the rating, label and location."
                     }
                 }
@@ -277,7 +278,7 @@ final class LibraryCatalog {
         var failure: String?
         if !item.isVirtualCopy {
             do {
-                if try LibraryMetadataXMP.write(m, toSidecarOf: item.master) { xmp[id] = m }
+                if try LibraryMetadataXMP.write(m, toSidecarOf: item.master, facesChanged: metadata(id).faces != m.faces) { xmp[id] = m }
             } catch {
                 failure = "\(item.master.deletingPathExtension().lastPathComponent).xmp couldn't be updated with the rating, label and location."
             }

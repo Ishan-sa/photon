@@ -186,7 +186,7 @@ private enum Made {
         // Point Focus on the post
         m.pickFocus()
         check(m.pendingPick != nil, "Point/Area Focus waits for a click")
-        if case .rect(_, let small, let done)? = m.pendingPick { check(small, "a click is enough"); m.pendingPick = nil; done(CGRect(x: 1190.0 / 1500, y: 0.6, width: 0, height: 0)) }
+        if case .area(_, let done)? = m.pendingPick { m.pendingPick = nil; done(CGRect(x: 1190.0 / 1500, y: 0.6, width: 0, height: 0)) }
         await settle()
         check(Self.far(at(1190, 600), post) < 0.01, "Point Focus: the post is sharp", "\(at(1190, 600)) \(post)")
         check(m.edit.lensBlur.range?.far ?? 100 < 30, "and the focal range is near")

@@ -2,11 +2,10 @@ import Foundation
 import ImageIO
 
 /// Lightroom / Camera Raw develop settings (`crs:` properties) in a photo's XMP, mapped onto
-/// Photon's settings where Photon has the same control: the Basic panel, presence, HSL,
-/// sharpening and noise reduction, vignette and grain, black & white, white balance and an
-/// unrotated crop, Lens Blur and HDR. Read from the `.xmp` sidecar next to the photo first, then XMP inside the
-/// file (DNG, JPEG, TIFF). Photon writes `crs:` settings only when asked, and only Lens Blur and HDR
-/// (`XMPLensBlurHDR.save`).
+/// Photon's settings, the same way a Lightroom catalog's are (`LightroomDevelop`): the sliders both have,
+/// Lens Blur and HDR here, and masks, healing spots, curves, colour grading, the crop with its angle and Transform there. Read from the `.xmp` sidecar next to the photo first, then XMP inside the
+/// file (DNG, JPEG, TIFF). Photon writes `crs:` settings only when
+/// asked, and only Lens Blur and HDR (`XMPLensBlurHDR.save`).
 ///
 /// Used for a photo that has no Photon edits of its own yet: Lightroom's import reads the
 /// develop settings an earlier Lightroom (or Bridge / Camera Raw) left with the photo.
@@ -17,9 +16,9 @@ public enum XMPDevelop {
     public static func settings(for photo: URL) -> EditSettings? {
         let raw = PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased())
         if let s = LibraryMetadataXMP.sidecar(for: photo), let d = try? Data(contentsOf: s),
-           let meta = CGImageMetadataCreateFromXMPData(d as CFData), let e = settings(meta, isRAW: raw) { return e }
+           let meta = CGImageMetadataCreateFromXMPData(d as CFData), let e = settings(meta, isRAW: raw, photo: photo) { return e }
         if let src = CGImageSourceCreateWithURL(photo as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-           let meta = CGImageSourceCopyMetadataAtIndex(src, 0, nil), let e = settings(meta, isRAW: raw) { return e }
+           let meta = CGImageSourceCopyMetadataAtIndex(src, 0, nil), let e = settings(meta, isRAW: raw, photo: photo) { return e }
         return nil
     }
 
@@ -41,12 +40,53 @@ public enum XMPDevelop {
         return out
     }
 
-    static func settings(_ meta: CGImageMetadata, isRAW: Bool) -> EditSettings? {
+    /// `photo`: the picture they belong to, whose size and turn the masks and the crop need; without it only the sliders come.
+    static func settings(_ meta: CGImageMetadata, isRAW: Bool, photo: URL? = nil) -> EditSettings? {
         let v = values(meta), blur = XMPLensBlurHDR.lensBlurFields(meta)
         guard !v.isEmpty || !blur.isEmpty, v["AlreadyApplied"]?.lowercased() != "true" else { return nil }
-        var e = settings(v, isRAW: isRAW)
-        if let p = XMPLensBlurHDR.lensBlur(blur), p != LensBlurParams() { e = e ?? EditSettings(); e?.lensBlur = p }
-        return e
+        var found = settings(v, isRAW: isRAW)
+        if let p = XMPLensBlurHDR.lensBlur(blur), p != LensBlurParams() { found = found ?? EditSettings(); found?.lensBlur = p }
+        guard let sliders = found else { return nil }
+        guard let photo, let about = LightroomDevelop.Photo(photo, isRAW: isRAW, shown: orientation(meta)) else { return sliders }
+        return LightroomDevelop.convert(tree(meta), photo: about)?.settings ?? sliders
+    }
+
+    /// How Lightroom turned the photo (`tiff:Orientation`), when the XMP says.
+    private static func orientation(_ meta: CGImageMetadata) -> Int? {
+        (CGImageMetadataCopyStringValueWithPath(meta, nil, "tiff:Orientation" as CFString) as String?).flatMap { Int($0) }.flatMap { (1...8).contains($0) ? $0 : nil }
+    }
+
+    /// Every `crs:` value with what's under it, as the table a Lightroom catalog keeps the same settings in.
+    static func tree(_ meta: CGImageMetadata) -> [String: LuaValue] {
+        var out: [String: LuaValue] = [:]
+        CGImageMetadataEnumerateTagsUsingBlock(meta, nil, nil) { _, tag in
+            if (CGImageMetadataTagCopyNamespace(tag) as String?) == namespace, let n = CGImageMetadataTagCopyName(tag) as String? {
+                out[n] = value(CGImageMetadataTagCopyValue(tag), under: n, depth: 0)
+            }
+            return true
+        }
+        return out
+    }
+
+    private static func value(_ v: CFTypeRef?, under name: String, depth: Int) -> LuaValue {
+        guard let v, depth < 12 else { return .null }
+        if CFGetTypeID(v) == CGImageMetadataTagGetTypeID() { return value(CGImageMetadataTagCopyValue(v as! CGImageMetadataTag), under: name, depth: depth) }
+        if let s = v as? String {
+            switch s.lowercased() { case "true": return .bool(true); case "false": return .bool(false); default: return .string(s) }
+        }
+        if let a = v as? [AnyObject] {
+            // a curve's points are "x, y" here, and one number after the other in a catalog
+            if name.hasPrefix("ToneCurve") {
+                return .table(array: a.flatMap { p in (value(p, under: "", depth: depth + 1).string ?? "").split(separator: ",").map { .string($0.trimmingCharacters(in: .whitespaces)) } }, fields: [:])
+            }
+            return .table(array: a.map { value($0, under: "", depth: depth + 1) }, fields: [:])
+        }
+        if let d = v as? [String: AnyObject] {
+            var f: [String: LuaValue] = [:]
+            for (k, x) in d { let n = k.split(separator: ":").last.map(String.init) ?? k; f[n] = value(x, under: n, depth: depth + 1) }
+            return .table(array: [], fields: f)
+        }
+        return (v as? NSNumber).map { .number($0.doubleValue) } ?? .null
     }
 
     /// Maps Camera Raw property values onto Photon's settings. nil when none of them is one Photon maps.
@@ -81,7 +121,8 @@ public enum XMPDevelop {
         let wb = v["WhiteBalance"]?.lowercased()
         if isRAW {
             if let wb, wb != "as shot", let k = num("Temperature"), let t = num("Tint"), k.isFinite, t.isFinite {
-                e.light.whiteBalance = WhiteBalance(kelvin: k, tint: t)
+                let w = AdobeWhiteBalance.decoder(kelvin: k, tint: t)
+                e.light.whiteBalance = WhiteBalance(kelvin: w.kelvin, tint: w.tint)
                 used = true
             }
         } else if wb != "as shot" {
@@ -105,6 +146,8 @@ public enum XMPDevelop {
         set("LuminanceSmoothing", 0...100) { e.detail.noiseLuminance = $0 }
         set("ColorNoiseReduction", 0...100) { e.detail.noiseColor = $0 }
 
+        if isRAW, let on = num("LensProfileEnable") { e.lens.profile = on == 1; used = true }
+        set("LensProfileVignettingScale", LensShading.amountRange) { e.lens.profileVignetting = $0 }
         if let ca = v["AutoLateralCA"] { e.lens.removeChromaticAberration = ca == "1" || ca.lowercased() == "true"; used = used || e.lens.removeChromaticAberration }
         set("DefringePurpleAmount", 0...20) { e.lens.purpleAmount = $0 }
         set("DefringePurpleHueLo", 0...100) { e.lens.purpleHueLow = $0 }

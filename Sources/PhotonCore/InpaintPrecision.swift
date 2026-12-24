@@ -162,8 +162,15 @@ public enum PreciseInpaint {
 
 /// Remove (`Remover.fill`) for a wide document or a photo's linear pipeline.
 enum PreciseRemove {
+    /// A yes/no picture at another size: yes only where nothing under it was no.
+    static func shrunk(_ m: [Bool], _ w: Int, _ h: Int, to W: Int, _ H: Int, except hole: [Bool]) -> [Bool] {
+        var out = hole.map { !$0 }
+        for y in 0..<h { for x in 0..<w where !m[y * w + x] { out[min(H - 1, y * H / h) * W + min(W - 1, x * W / w)] = false } }
+        return out.contains(true) ? out : hole.map { !$0 }
+    }
+
     static func fill(engine: InpaintEngine, composite: CIImage, selection selImage: CIImage, feather: CIImage, prompt: String?,
-                     geometry g: Remover.Geometry, precision: RemovePrecision) async throws -> CGImage {
+                     geometry g: Remover.Geometry, avoid: CIImage? = nil, precision: RemovePrecision) async throws -> CGImage {
         let bw = Int(g.box.width), bh = Int(g.box.height)
         let rect = CGRect(x: 0, y: 0, width: bw, height: bh)
         let crop = g.crop(composite)
@@ -180,17 +187,24 @@ enum PreciseRemove {
         guard hole.contains(false) else { throw InpaintError.engine("The selection covers the whole area: there's nothing to copy from.") }
         let alpha = CAMask.from(ciImage: feather, rect: rect)
 
+        // what may be copied: everything that stays, but not what's to be avoided (as long as that leaves something)
+        let sample: [Bool] = {
+            let open = hole.map { !$0 }
+            guard let avoid else { return open }
+            let no = CAMask.from(ciImage: g.crop(avoid), rect: rect), rest = zip(open, no).map { $0 && $1 < 0.02 }
+            return rest.reduce(0) { $0 + ($1 ? 1 : 0) } > bw * bh / 10 ? rest : open
+        }()
         let filled: CAImage
         if let ca = engine as? ContentAwareEngine {
             // the built-in engine works on the floats (at its own size when the area is bigger)
             var o = ContentAwareSynth.Options()
             o.radius = ca.patchRadius
             if g.outW == bw && g.outH == bh {
-                filled = ContentAwareSynth.fill(full, hole: hole, sample: hole.map { !$0 }, options: o)
+                filled = ContentAwareSynth.fill(full, hole: hole, sample: sample, options: o)
             } else {
                 let small = full.resized(g.outW, g.outH)
                 let (_, holeSmall) = PreciseInpaint.engineMask(hole, width: bw, height: bh, to: g.outW, g.outH)
-                let s = ContentAwareSynth.fill(small, hole: holeSmall, sample: holeSmall.map { !$0 }, options: o)
+                let s = ContentAwareSynth.fill(small, hole: holeSmall, sample: avoid == nil ? holeSmall.map { !$0 } : Self.shrunk(sample, bw, bh, to: g.outW, g.outH, except: holeSmall), options: o)
                 filled = PreciseInpaint.rebase(s, onto: full, hole: hole, dequantize: false)
             }
         } else {

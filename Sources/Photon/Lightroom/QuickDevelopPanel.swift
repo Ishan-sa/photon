@@ -60,7 +60,7 @@ struct QuickDevelopPanel: View {
 
     var body: some View {
         let option = ModifierState.shared.option
-        let light = model.edit.light, n = max(model.selection.count, 1)
+        let light = model.edit.light, n = max(model.selection.count, 1), clips = model.isOnlyVideo
         PanelSection(title: "Quick Develop") {
             row("Saved Preset", open: $presetOpen) {
                 Menu("Choose…") {
@@ -80,6 +80,7 @@ struct QuickDevelopPanel: View {
                         }
                     })) { ForEach(CropRatio.allCases, id: \.self) { Text($0.label).tag($0) } }
                 }
+                .disabled(clips).help(clips ? "Video can’t be cropped" : "")
                 sub("Treatment") {
                     Picker("", selection: Binding(get: { light.isMonochrome }, set: { bw in
                         model.quickDevelop(bw ? "Black & White" : "Color") { _, e in
@@ -142,7 +143,7 @@ struct QuickDevelopPanel: View {
             arrow("chevron.left.2", c, -c.bigStep); arrow("chevron.left", c, -c.step)
             arrow("chevron.right", c, c.step); arrow("chevron.right.2", c, c.bigStep)
         }
-        .disabled(model.edit.light.isMonochrome && (c == .vibrance || c == .saturation))
+        .disabled(model.edit.light.isMonochrome && (c == .vibrance || c == .saturation) || model.isOnlyVideo && [.highlights, .shadows, .clarity, .sharpening].contains(c))
     }
 
     private func arrow(_ symbol: String, _ c: QuickDevelop.Control, _ by: Double) -> some View {

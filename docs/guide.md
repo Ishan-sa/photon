@@ -21,9 +21,9 @@ To bring in photos from a memory card, a drive or any folder, use **File ▸ Imp
 **File ▸ Import from Lightroom Catalog…** brings a Lightroom Classic catalog over. It finds the catalogs on your Mac by itself (or **Choose Catalog…**), reads one from a private copy, and shows what it holds before anything is changed. Neither the catalog nor your photos are ever written to.
 
 - **Into Photon's library:** collections and collection sets, smart collections, the Keyword List with its nesting and synonyms, and the folders smart collections look in.
-- **With the photos:** develop settings with crops, masks and healing spots, stars, flags, labels, keywords, titles, captions, copyright, locations, virtual copies, snapshots and stacks. Photon keeps these in a small `.photon.json` file next to each photo, so they come over only when you tick **Write a small file beside each photo**. The window says how many files that would be, and in how many folders.
+- **With the photos:** develop settings with crops, masks and healing spots, stars, flags, labels, keywords, titles, captions, copyright, locations, named faces with their regions, virtual copies, snapshots and stacks; video clips with their trim and poster frame. Photon keeps these in a small `.photon.json` file next to each photo, so they come over only when you tick **Write a small file beside each photo**. The window says how many files that would be, and in how many folders.
 - **Not Found:** folders that moved, or are on a drive that isn't connected. **Locate…** says where one is now (others that moved along with it are found too), or connect the drive and import again later.
-- **Won't Come Across** lists what stays in Lightroom, by name with counts: history steps, published collections, videos and so on. A few of them Photon has too but can't read from a catalog (Point Color, Guided Upright, Color Range masks, the Remove tool's areas): set those again in Photon. Lightroom's process versions 1 and 2 and some settings are worked out again and listed under **May Look a Little Different**; so is Lens Blur, whose settings come over while Photon works out the depth itself (Refine's strokes stay behind).
+- **Won't Come Across** lists what stays in Lightroom, by name with counts: history steps, published collections, faces nobody named (People finds them again) and so on. A few of them Photon has too but can't read from a catalog (Point Color, Guided Upright, Color Range masks, the Remove tool's areas): set those again in Photon. Lightroom's process versions 1 and 2 and some settings are worked out again and listed under **May Look a Little Different**.
 - **Importing again** adds what's new in Lightroom. A photo you've edited in Photon since keeps Photon's edit, and what you deleted in Photon stays deleted.
 
 Photos you never edited start as Photon's do; **Lightroom's starting settings for photos you never edited** gives them Lightroom's sharpening and colour noise reduction instead.
@@ -63,7 +63,7 @@ The window has four parts:
 - **Color Grading:** shadow, midtone, highlight and global wheels (drag for hue and saturation, a slider for luminance), with Blending and Balance.
 - **Calibration:** shadows tint and the red, green and blue primaries.
 - **Snapshots and History** (bottom of the panel): save named versions of a photo's settings, kept in its sidecar, and click any step in History to go back to it.
-- **Lens Corrections:** *Enable Profile Corrections* uses the camera's lens data for RAW files (on by default); *Remove Chromatic Aberration* removes colour fringes along edges by itself. The Manual tab has the controls for doing it by hand: *Defringe* takes purple and green fringes away, each with an *Amount* (0–20) and a range of hues, and its eyedropper sets them from a click on the fringe; *Red / Cyan* and *Blue / Yellow* line the colours up again where fringes widen towards the corners. *Distortion* fixes barrel or pincushion, filling the frame automatically; *Vignetting* and *Midpoint* brighten or darken the lens's own corners.
+- **Lens Corrections:** *Enable Profile Corrections* uses the lens's own data for RAW files (on by default): it straightens the lens's distortion, and *Vignetting* gives back the light the lens loses towards the corners, where the RAW says how much (Sony's do; 100 is the profile's own amount, close to what Lightroom gives back with its own profile). Photos edited before Photon had this keep their look: their Vignetting stands at 0, and a double-click on the slider sets it to 100; *Remove Chromatic Aberration* removes colour fringes along edges by itself. The Manual tab has the controls for doing it by hand: *Defringe* takes purple and green fringes away, each with an *Amount* (0–20) and a range of hues, and its eyedropper sets them from a click on the fringe; *Red / Cyan* and *Blue / Yellow* line the colours up again where fringes widen towards the corners. *Distortion* fixes barrel or pincushion, filling the frame automatically; *Vignetting* and *Midpoint* brighten or darken the lens's own corners.
 - **Transform:** *Upright* straightens a photo by the lines in it. **Vertical** makes door frames, windows and wall corners upright, **Level** only turns the photo, **Full** also squares up the wall ahead, and **Auto** balances the three. Furniture, stairs and plants are ignored, and a photo with no strong lines is left alone and says so. With **Guided** (⇧T) you draw two to four lines yourself. Choosing a mode starts the crop and the Transform sliders over (⌥-click keeps them); **Update** finds the lines again after a change to Lens Corrections; **Constrain Crop** keeps empty corners out of the picture. The sliders work on top of it.
 - **Lens Blur:** tick **Apply** and what's in front of and behind your subject goes out of focus, as with a fast lens.
   - The photo needs a depth. Portrait photos from a phone carry their own (HEIC and JPEG) and it's used as it is. For any other photo a small on-device model works it out: `scripts/depth-model/install.sh` downloads Apple's Depth Anything V2 Small (50 MB, Apache-2.0) and installs it. Without it the panel says so, and your settings wait.
@@ -124,6 +124,19 @@ How it chooses and what it sends:
 - In Photos, the subject is worked out once when you make the mask (with a progress message) and kept for that photo and its framing, so slider drags and exports reuse it and never call the network. Choosing Apple Vision again goes back to Vision's subject.
 - In Compose, Select ▸ Subject, the options bar's Select Subject, Select and Mask's Select Subject, the Properties panel's Select ▸ Subject / Background and Recompute all use the chosen engine; the result is frozen into the document as before.
 
+## Video
+
+Clips (.mov, .mp4, .m4v, .avi, .mts and .m2ts) are listed with your photos: in the Grid, filmstrip and Loupe, in collections, with stars, flags, labels, keywords and search. The filter bar's **Kind ▸ Video** and the **Video Files** smart collection show only them. macOS does the decoding, so a clip in a format it doesn't know (some .avi and older .mts files) is still listed, but its thumbnail and the Loupe say that it can't be played.
+
+- **Grid:** the badge is the clip's length, of what's left once it's trimmed. Move the pointer along a thumbnail to run through the clip.
+- **Loupe:** Space, or a click on the picture, plays and pauses. The bar underneath has frame steps, the scrub bar with a yellow mark at the poster frame, the time, and the volume.
+- **Trimming:** the gear opens the clip's frames; drag the handles at its ends. Playing, the badge and exports keep to the trim. **Reset Trim** brings it all back.
+- **The frame button** has **Capture Frame**, which saves the frame on show as a JPEG beside the clip, stacked with it and with the same settings, and **Set Poster Frame**, which makes it the clip's thumbnail.
+- **Settings:** Quick Develop works on clips, also while they play. Video takes treatment and profile, white balance, Auto Tone, exposure, contrast, whites, blacks, saturation, vibrance, the tone curve, colour grading and calibration. The rest (highlights and shadows, clarity, HSL, sharpening, crop, masks and so on) is dimmed, or left out with a message when it comes along with a paste, a sync or a preset. As in Lightroom, Develop itself doesn't open video: to use the tone curve or colour grading on a clip, set them on a photo or a captured frame and sync or paste them.
+- **Export:** the **Video** section has Include Video Files, the format (H.264, HEVC or the original file) and the quality (Max keeps the clip's size; High is up to 1920 × 1080, Medium 1280 × 720, Low 480 × 270). Exports are trimmed, with the settings, sound, capture date and location. An .mp4 has no place for the camera's name. HDR clips are exported in standard range.
+
+The clip's own file is never changed. Its trim, poster frame and settings are in the `.photon.json` beside it, as a photo's are.
+
 ## Keywords
 
 The Library module's Keywording panel puts keywords on the selected photos. Type them with commas between; `Places > Dubai` puts Dubai inside Places in the Keyword List. A photo with Dubai is also found by Places, in the Library Filter's text and in smart collections ("Keywords contains Places"), and "doesn't contain Places" leaves it out.
@@ -133,6 +146,19 @@ The Library module's Keywording panel puts keywords on the selected photos. Type
 **The keyword shortcut** is one keyword on ⇧K. Set it with Metadata ▸ Set Keyword Shortcut… (⌥⇧⌘K), or right-click a keyword and choose Use This as Keyword Shortcut; the Keyword List shows a + beside it.
 
 **The Painter** puts the same thing on many photos in the Grid. Click the spray can in the toolbar, or press ⌥⌘K. Choose what to paint: keywords, a label, a flag, a rating, a develop preset, a turn or the target collection. Then click photos, or drag across them. Hold ⌥ for an eraser that takes it off again; with Rotation it turns the other way, and develop settings have no eraser. ⌘Z takes a whole drag back, except in a target collection of your own. Press Esc or Done to put the can down.
+
+## People
+
+**People (O in Library)** shows the faces on the photos that are open: *Named People* on top, *Unnamed People* below, with faces that look alike stacked. Nothing is looked for until you choose *Only Find Faces in People View* or *Find Faces in Every Folder I Open*. It happens on this Mac, in the background, and each photo is looked at once.
+
+- Type a name under a face and press Return, or drag the face onto a named person. ⌘-click picks several. A name is a **person keyword** on the photo, so it's in the Keyword List, filters and smart collections like any other, and ⌘Z takes it back.
+- A **?** after a name is a suggestion. The tick confirms it. Photon never names anybody by itself.
+- The cross takes a face away that isn't one. *Remove Name* in the right-click menu keeps the face and drops the name.
+- Double-click a named person for all their faces, and below them the ones that look similar. Double-click a face for its photo in the Loupe with the **face regions** on (also **View ▸ Face Regions**): click a name to change it, or press *Draw Face Region* and drag a box round a face that was missed.
+
+Stacks go by how a face looks overall, hair and light included, because macOS has no public way to tell people apart. The same person on another day often gets another stack.
+
+Regions are read from a photo's own XMP and from a RAW's `.xmp`, where Lightroom and others write them, and written into a RAW's `.xmp` when it has one. Exports carry them along, moved to where the crop leaves each face. **Remove person info** in the export settings leaves out both the regions and the names.
 
 ## Map
 
@@ -163,7 +189,7 @@ What goes over the network:
 
 - **Play** (Return) fills the screen; **Preview** (⌥Return) plays in the window; ⌘Return plays from any module. Space pauses, ← and → step, Esc ends it.
 - **Pan and Zoom** moves slowly over each photo. **Fit to Music** sets the slide length so the show lasts as long as the song.
-- **Export PDF…** (⌘J) and **Export JPEG…** (⇧⌘J) save the same slides as files. There's no video export.
+- **Export PDF…** (⌘J) and **Export JPEG…** (⇧⌘J) save the same slides as files. There's no video export, and a clip in a slideshow shows its poster frame.
 - **+** beside Template Browser saves your settings as a template.
 
 ## Print
@@ -368,6 +394,17 @@ The Remove tool (Q) works with any of these engines, picked in its options bar:
 | Custom server | a URL | yes | Your own model, e.g. a self-hosted inpainting server |
 
 Set the engines up in **Photon ▸ Settings ▸ AI & Remove**. Keys stay in the macOS Keychain.
+
+### Distraction Removal
+
+While Remove is the tool, **Distraction Removal** is under the tool strip in Develop:
+
+- **Dust:** *Find Dust* looks for sensor dust: small, soft, round shadows on plain areas. Each one gets a circle on the photo. Click a circle to leave that spot in (it goes grey and dashed) or take it back out, then press *Remove*. A higher **Sensitivity** finds fainter spots, and now and then something that isn't dust. The spots are ordinary healing strokes on a layer called *Dust*: undo them, edit them, hide the layer, or copy them to other photos, where each finds its own patch to heal from.
+- **Dust on several photos:** select them first. Dust sits at the same place on the sensor in every frame, so the photos check each other: a faint speck counts when another photo has it in the same place, and a mark that other photos clearly don't have is left alone. Exposures of one view count as one photo, since they show the same things.
+- **People:** *Find People* outlines everybody. People in the background are switched on, whoever the photo is of is left out. Click someone, or use the checkboxes, to change that, then press *Remove*. The engine from the options bar fills the gaps, on a layer called *People*. Those fills belong to the one photo and don't sync.
+- **Reflections** only shows when an engine for them is installed. Taking a reflection out of a window well needs a model trained for it, and none comes with Photon.
+
+**Visualize Spots** (A, or the checkbox in the options bar) shows the photo as white outlines on black, where dust stands out as small dots and rings. The slider beside it sets how faint a spot still shows.
 
 How engines handle your photo:
 - Only the area around the selection goes to an engine. It is scaled to the engine's size, filled, and blended back into the full-resolution photo.

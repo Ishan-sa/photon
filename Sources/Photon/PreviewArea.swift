@@ -14,6 +14,7 @@ struct PreviewArea: View {
     @State private var pickBox: (start: CGPoint, end: CGPoint)?
     @State private var rotateStart: (view: CGFloat, pointer: CGFloat)?
     @State private var hover: CGPoint?
+    @State private var toggling: LibraryModel.CleanupHit?
     @State private var painting = false
     @State private var pickingSource = false
     /// ⌘-drag in the crop overlay: the line being drawn to straighten along (view points).
@@ -225,6 +226,7 @@ struct PreviewArea: View {
             }
             if model.tool == .remove, !model.showOriginal, let src = model.source {
                 let ws = model.edit.workingSize(src.size)
+                drawFound(&ctx, vt: vt, width: ws.width)
                 for s in model.removeStrokes where model.showPins {
                     var path = Path()
                     for (i, p) in s.points.enumerated() {
@@ -326,9 +328,9 @@ struct PreviewArea: View {
                     return
                 }
                 PanelsWait.isOn = true          // the photo keeps up with the pointer; the panels wait
-                if case .rect? = model.pendingPick {
-                    pickBox = (v.startLocation, v.location)
-                    return
+                switch model.pendingPick {
+                case .rect?, .area?: pickBox = (v.startLocation, v.location); return
+                default: break
                 }
                 if case .paint(_, let point)? = model.pendingPick, !model.spaceHand || painting {
                     if !painting { painting = true; point(maskPoint(v.startLocation, vt: vt), true) }
@@ -417,10 +419,10 @@ struct PreviewArea: View {
                     switch pick {
                     case .point(_, let done):
                         done(maskPoint(v.location, vt: vt))
-                    case .rect(_, let small, let done):
+                    case .rect(_, let done), .area(_, let done):
                         let a = maskPoint(v.startLocation, vt: vt), b = maskPoint(v.location, vt: vt)
                         let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
-                        if small || (r.width > 0.005 && r.height > 0.005) { done(r) }
+                        if case .area = pick { done(r) } else if r.width > 0.005, r.height > 0.005 { done(r) }
                     case .paint: break
                     }
                     model.endChange()
@@ -454,7 +456,8 @@ struct PreviewArea: View {
                     // the white balance selector puts itself away after a click (Lightroom's Auto Dismiss)
                     if model.selectedLayer == nil { model.tool = .hand }
                 case .remove:
-                    if model.removeOnRelease && !model.removeStrokes.isEmpty { model.applyRemove() }
+                    if let h = toggling { toggling = nil; if click { model.toggle(h) } }
+                    else if model.removeOnRelease && !model.removeStrokes.isEmpty { model.applyRemove() }
                 case .heal, .clone:
                     if pickingSource { model.setCloneSource(maskPoint(v.location, vt: vt)) }
                     else if model.tool == .heal, model.cloneSource == nil { model.autoHealLastStroke() }
@@ -662,13 +665,39 @@ struct PreviewArea: View {
         model.updateLastRetouch { $0.stroke.points.append(CurvePoint(p.x, p.y)) }
     }
 
+    /// Distraction Removal's findings: a ring round each dust spot, an outline round each person. What's off is dimmed.
+    private func drawFound(_ ctx: inout GraphicsContext, vt: ViewTransform, width: CGFloat) {
+        guard model.showPins else { return }
+        if let f = model.foundPeople {
+            let a = maskToView(.zero, vt: vt), b = maskToView(CGPoint(x: 1, y: 1), vt: vt)
+            let t = CGAffineTransform(a: b.x - a.x, b: 0, c: 0, d: b.y - a.y, tx: a.x, ty: a.y)
+            for p in f.all {
+                guard let line = f.outlines[p.id]?.applying(t) else { continue }
+                let on = f.chosen.contains(p.id)
+                ctx.stroke(line, with: .color(.black.opacity(0.5)), lineWidth: 3)
+                ctx.stroke(line, with: .color(on ? Color(red: 1, green: 0.25, blue: 0.3) : .white.opacity(0.7)), style: StrokeStyle(lineWidth: on ? 2 : 1))
+            }
+        }
+        if let d = model.foundDust {
+            for (i, s) in d.spots.enumerated() {
+                let c = maskToView(CGPoint(x: s.x, y: s.y), vt: vt), r = max(7, s.radius * 1.35 * width * vt.scale), on = !d.off.contains(i)
+                let ring = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+                ctx.stroke(ring, with: .color(.black.opacity(0.6)), lineWidth: 3)
+                ctx.stroke(ring, with: .color(on ? .white : .gray), style: StrokeStyle(lineWidth: 1.5, dash: on ? [] : [3, 3]))
+            }
+        }
+    }
+
     private func removeChanged(_ v: DragGesture.Value, vt: ViewTransform) {
         guard let src = model.source, !model.removing else { return }
         let ws = model.edit.workingSize(src.size)
         let p = maskPoint(v.location, vt: vt)
+        if toggling != nil { return }
         if !painting {
-            painting = true
             let s0 = maskPoint(v.startLocation, vt: vt)
+            // a click on something found switches it on or off; anywhere else paints
+            if let h = model.cleanupHit(s0, slack: 9 / (vt.scale * ws.width)) { toggling = h; return }
+            painting = true
             model.removeStrokes.append(BrushStroke(points: [CurvePoint(s0.x, s0.y)], size: model.brushSize / ws.width, hardness: 0.85))
         }
         guard let last = model.removeStrokes.last?.points.last else { return }

@@ -199,7 +199,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Open Folder… · Open Photo… · Find… · Enable Filters · ✓ Enable Filters · Clear Filter · Any Flag · Any Label · Any Rating · All Kinds · Picks Only · Picks and Unflagged · Rating % · Unrated · Unrated Only · Rejected · Flagged · Unflagged | `list_photos` | The filters are arguments |
 | Import Photos… · Import… | `photon_import` | |
 | Import from Lightroom Catalog… · Choose Catalog… · Locate… · Import | `photon_lightroom_catalog` | `inspect` is the window's preview; `write_sidecars` its checkbox; `moved` its Locate… |
-| Export… · Export Picks… · Export with Previous · Export % Photo% · × % Presets · Replace Them · Use Unique Names · Skip | `export` | Picks: `list_photos` with `flag` first. `preset` takes several; `existing` answers the question |
+| Export… · Export Picks… · Export with Previous · Export % · × % Presets · Replace Them · Use Unique Names · Skip | `export` | Picks: `list_photos` with `flag` first. `preset` takes several; `video` and `video_quality` are the Video section; `existing` answers the question |
 | Copy GPS Coordinates · Paste GPS Coordinates · Delete GPS Coordinates · Add GPS Coordinates to Selected Photos · Add Selected Photos · Add Selected Photos to Location | `photon_location` | `copy`, `remove` and `set`; `set --at` takes a saved location's name. `reset` goes back to the photo's own location, which the app does with Undo |
 | Load Tracklog… · Auto-Tag Selected Photos · Set Time Zone Offset… | `photon_tag_from_track` | |
 | New Saved Location Here · Delete Saved Location | `photon_saved_locations` | |
@@ -230,6 +230,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Enhance… · Enhance | `photon_enhance` | |
 | Reset | `hdr` | Basic's HDR: `on`, `limit` (HDR Limit), `sdr_brightness`… (Preview for SDR Display's settings); Visualize HDR is `render_preview` with `view` hdr; HDR Output and Maximize Compatibility are `export` with `hdr_output`, `maximize_compatibility` |
 | Reset | `lens_blur` | the Lens Blur panel: Apply, Blur Amount, Bokeh, Boost; `focus` (Subject Focus, Point/Area Focus), `focal_range`, `brush` (Refine), `depth_out` (Visualize Depth); `install_depth_model` installs the model |
+| Capture Frame · Set Poster Frame · Reset Trim | `photon_video` | `trim` is the trim handles; its settings go through `set_settings` and the rest |
 | Edit in Compose | `photon_doc_new` | `from` |
 
 ### Develop
@@ -251,12 +252,16 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Delete Control Point · Flatten Curve | `set_settings` | `curve` |
 | Delete Swatch | `remove_color_swatch` | `add_color_swatch` |
 | Remove Tool · Remove | `remove_object` | |
+| Find Dust · Find Dust on % Photos · Find People · Find Again | `remove_distractions` `visualize_spots` | Distraction Removal: `dust`, `people` or `reflections`; `find_only` lists what it would take out; Visualize Spots saves the outline picture |
 | Clone Stamp · Healing Brush | `retouch_photo` | |
 | Undo Last Stroke · Clear | `remove_layer` | A Retouch layer's strokes go with it |
 | Delete Layer · Delete… | `remove_layer` `delete_preset` `delete_snapshot` | |
 | Duplicate Layer · Duplicate · Duplicate and Invert · Move Layer Up · Move Layer Down | `arrange_layer` | |
 | Rename… · Hide · Show · Invert · Invert Mask · Delete Mask · Reveal All · Hide All · Brush · Linear Gradient · Radial Gradient · Range Mask · Add Luminance Range · Pick Color Range… · Select Subject · Add Subject · Subtract Subject · Select Sky · Select Background · Select People… · Select Object… · Subject · Sky · Background · People… · Object… · Create Mask · Warming (81) · Warming (85) · Cooling (80) · Cooling (82) · Sepia | `add_layer` `update_layer` | A mask's specs (`-` subtracts, `&` is Intersect Mask With, `!` inverts one); `detect_people` numbers the people |
 | Copy After's Settings to Before · Copy Before's Settings to After · Swap Before and After Settings | `photon_before` | |
+| Find Faces in Every Folder I Open · Only Find Faces in People View | `photon_faces` | `find`; the app's setting says when it looks by itself |
+| Confirm “%” · Remove Name · Remove Face · Draw Face Region · Forget Found Faces | `photon_faces` | `name`, `confirm`, `unname`, `remove`, `draw`, `forget` |
+| All People · Show Faces · Show Photos | `photon_faces` | `list` |
 | New Snapshot | `create_snapshot` | `apply_snapshot` puts it back |
 | Update with Current Settings | `update_snapshot` `update_preset` | |
 | Apply · Apply to Selected Photos | `apply_preset` | One photo at a time, or `sync_settings` from the first |
@@ -271,7 +276,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Undo · Redo · Clear History · Clear History Above This Step · Clear All · Copy History Step Settings to Before · Cut | — | History lives in the open window. An agent's change is one undo step there; a snapshot keeps a version |
 | Edit in Other Application… · Show in Finder · Open… · Open in Compose · Reopen “%” | — | Opens a window or another app; tools return the path |
 | Select All Photos · Select None · Previous Photo · Next Photo · Set Active Photo as Reference · Show All Photographs | — | What's highlighted in the window: each command names its photos |
-| Open in Develop · Open in Loupe · Library Module · Develop Module · Map Module · Slideshow Module · Print Module · Develop · Grid · Loupe · Compare · Survey · Reference View · Left / Right · Top / Bottom · Split Screen · Before Only · Info 1 · Info 2 · Cycle · Show Info Overlay · Hide Info Overlay · Show Info · Show Loupe Grid · Hide Loupe Grid · Lights On · Lights Dim · Lights Off · Next Light Mode · Full Screen Preview · Next Screen Mode · Show Top Panel · Hide Top Panel · Toolbar · Zoom In · Zoom Out · Toggle Zoom · Fit on Screen · Fit Screen · 100% · Reset View · Reset View Rotation · Mask Overlay · Show Mask Overlay · Overlay Colour · Masks Panel · Show Pins · Hide Pins · Photos Shortcuts | — | How the window looks |
+| Open in Develop · Open in the Library · Open in Loupe · Library Module · Develop Module · Map Module · Slideshow Module · Print Module · Develop · Grid · Loupe · Compare · Survey · People · Reference View · Left / Right · Top / Bottom · Split Screen · Before Only · Info 1 · Info 2 · Cycle · Show Info Overlay · Hide Info Overlay · Show Info · Show Loupe Grid · Hide Loupe Grid · Lights On · Lights Dim · Lights Off · Next Light Mode · Full Screen Preview · Next Screen Mode · Show Top Panel · Hide Top Panel · Toolbar · Zoom In · Zoom Out · Toggle Zoom · Fit on Screen · Fit Screen · 100% · Reset View · Reset View Rotation · Mask Overlay · Show Mask Overlay · Overlay Colour · Masks Panel · Show Pins · Hide Pins · Photos Shortcuts | — | How the window looks |
+| Expand Stack · Collapse Stack · Show in Loupe · Face Regions · Hide Face Regions | — | How People shows: `photon_faces list` gives every face with its place |
 | Next Map Style · Zoom to All Photos · Lock Markers · Show on Map · Select Photos · Previous Track · Next Track · Turn Off Tracklog · Show Location Filter · Show Map Info · Show Saved Location Overlay | — | What the Map module shows and selects: `location` names its photos |
 | Play Slideshow · Preview Slideshow · Impromptu Slideshow · Preview · Play · Show Guides | — | Plays on the screen: `slideshow pdf` and `jpeg` make files of the same slides |
 | Book Module · Multi-Page · Spread · Single Page · Show Guides | — | How the book shows: `book show` lists a saved one's pages |

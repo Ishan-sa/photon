@@ -263,8 +263,12 @@ import UniformTypeIdentifiers
         var m = LibraryMetadata(); m.rating = 4; m.label = .red; m.keywords = ["one", "plage été"]
         props = ImageWriter.mark(props, m, keywords: KeywordList(), keepsKeywords: false)
         let cg = try #require(Self.context.createCGImage(Self.ramp(), from: CGRect(x: 0, y: 0, width: 256, height: 64)))
+        props[ImageWriter.facesKey] = [FaceRegionsXMP.Region(rect: CGRect(x: 0.25, y: 0.2, width: 0.25, height: 0.5), name: "Sam")]
         func read(_ f: ExportOptions.Format) throws -> [CFString: Any] {
             let s = try #require(CGImageSourceCreateWithData(ImageWriter.encode(cg, format: f, quality: 80, metadata: props) as CFData, nil))
+            let x = try #require(CGImageSourceCopyMetadataAtIndex(s, 0, nil))
+            #expect(FaceRegionsXMP.read(x).map(\.name) == ["Sam"], "\(f)")
+            #expect(CGImageMetadataCopyStringValueWithPath(x, nil, "xmp:Label" as CFString) as String? == "Red", "\(f)")
             return CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as! [CFString: Any]
         }
         let a = try read(.avif), h = try read(.heic)

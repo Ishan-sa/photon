@@ -52,6 +52,8 @@ public enum ImageWriter {
     /// In an export's metadata: the colour label ("Red"), and the keywords with what they're inside
     /// ("Places|Dubai"). XMP only, which ImageIO's own properties have no place for.
     static let labelKey = "PhotonLabel" as CFString, hierarchyKey = "PhotonHierarchy" as CFString
+    /// The faces in the picture ([FaceRegionsXMP.Region]), and every name on it that's somebody's.
+    static let facesKey = "PhotonFaces" as CFString, peopleKey = "PhotonPeople" as CFString
 
     /// Adds the library's marks to an export's metadata, as Lightroom does: stars, colour label and
     /// keywords (with the ones they're inside and their synonyms) in place of the original's.
@@ -67,13 +69,15 @@ public enum ImageWriter {
         }
         out[kCGImagePropertyIPTCDictionary] = iptc.isEmpty ? nil : iptc
         out[labelKey] = m.label.xmpValue
+        let people = m.people + m.keywords.filter { list[$0]?.person == true }
+        out[peopleKey] = people.isEmpty ? nil : LibraryMetadata.cleanKeywords(people + people.flatMap { list[$0]?.synonyms ?? [] })
         m.texts.write(into: &out)
         return out
     }
 
     /// The file with the colour label and keyword hierarchy in its XMP; its pixels aren't touched.
-    private static func addingXMP(_ data: Data, format: ExportOptions.Format, label: String?, hierarchy: [String]) -> Data {
-        let xmp = xmp(label: label, hierarchy: hierarchy)
+    private static func addingXMP(_ data: Data, format: ExportOptions.Format, label: String?, hierarchy: [String], faces: [FaceRegionsXMP.Region], size: CGSize) -> Data {
+        let xmp = xmp(label: label, hierarchy: hierarchy, faces: faces, size: size)
         let out = NSMutableData()
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let dest = CGImageDestinationCreateWithData(out, format.utType.identifier as CFString, 1, nil),
@@ -82,8 +86,18 @@ public enum ImageWriter {
         return out as Data
     }
 
-    private static func xmp(label: String?, hierarchy: [String], into start: CGMutableImageMetadata = CGImageMetadataCreateMutable()) -> CGImageMetadata {
-        let xmp = start, lr = "http://ns.adobe.com/lightroom/1.0/" as CFString
+    /// The label, the keywords with what they're inside and the faces; with `props`, what those say as well.
+    private static func xmp(label: String?, hierarchy: [String], faces: [FaceRegionsXMP.Region], size: CGSize, props: [CFString: Any]? = nil) -> CGImageMetadata {
+        let xmp = faces.isEmpty ? CGImageMetadataCreateMutable()
+            : CGImageMetadataCreateFromXMPData(FaceRegionsXMP.packet(faces, size: size) as CFData).flatMap { CGImageMetadataCreateMutableCopy($0) } ?? CGImageMetadataCreateMutable()
+        if let props {
+            CGImageMetadataEnumerateTagsUsingBlock(asMetadata(props), nil, nil) { path, tag in
+                if let ns = CGImageMetadataTagCopyNamespace(tag), let p = CGImageMetadataTagCopyPrefix(tag) { CGImageMetadataRegisterNamespaceForPrefix(xmp, ns, p, nil) }
+                CGImageMetadataSetTagWithPath(xmp, nil, path, tag)
+                return true
+            }
+        }
+        let lr = "http://ns.adobe.com/lightroom/1.0/" as CFString
         if let label { CGImageMetadataSetValueWithPath(xmp, nil, "xmp:Label" as CFString, label as CFString) }
         if !hierarchy.isEmpty, CGImageMetadataRegisterNamespaceForPrefix(xmp, lr, "lr" as CFString, nil),
            let tag = CGImageMetadataTagCreate(lr, "lr" as CFString, "hierarchicalSubject" as CFString, .arrayUnordered, hierarchy as CFArray) {
@@ -117,18 +131,20 @@ public enum ImageWriter {
         let dest = CGImageDestinationCreateWithData(data, format.utType.identifier as CFString, 1, nil)!
         var props = metadata
         let label = props.removeValue(forKey: labelKey) as? String, hierarchy = props.removeValue(forKey: hierarchyKey) as? [String] ?? []
+        let faces = props.removeValue(forKey: facesKey) as? [FaceRegionsXMP.Region] ?? []
+        props[peopleKey] = nil
         if format.isLossy { props[kCGImageDestinationLossyCompressionQuality] = appleQuality(forLibjpeg: quality) }
         if format == .tiff { props[kCGImagePropertyTIFFDictionary] = (props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]).merging([kCGImagePropertyTIFFCompression: 5]) { $1 } }
         // the system can't add XMP to an AVIF that's written: it goes in with the picture
-        if format == .avif, label != nil || !hierarchy.isEmpty {
-            CGImageDestinationAddImageAndMetadata(dest, cg, xmp(label: label, hierarchy: hierarchy, into: asMetadata(props)), props as CFDictionary)
+        if format == .avif, label != nil || !hierarchy.isEmpty || !faces.isEmpty {
+            CGImageDestinationAddImageAndMetadata(dest, cg, xmp(label: label, hierarchy: hierarchy, faces: faces, size: CGSize(width: cg.width, height: cg.height), props: props), props as CFDictionary)
         } else {
             CGImageDestinationAddImage(dest, cg, props as CFDictionary)
         }
         if let gainMap { CGImageDestinationAddAuxiliaryDataInfo(dest, kCGImageAuxiliaryDataTypeISOGainMap, gainMap) }
         CGImageDestinationFinalize(dest)
         var out = data as Data
-        if format != .avif, label != nil || !hierarchy.isEmpty { out = addingXMP(out, format: format, label: label, hierarchy: hierarchy) }
+        if format != .avif, label != nil || !hierarchy.isEmpty || !faces.isEmpty { out = addingXMP(out, format: format, label: label, hierarchy: hierarchy, faces: faces, size: CGSize(width: cg.width, height: cg.height)) }
         if format == .jpeg, let icc = cg.colorSpace?.copyICCData() as Data?, !hasICC(out) { out = insertICC(icc, into: out) }
         return out
     }

@@ -2,9 +2,9 @@ import CoreImage
 import Foundation
 
 /// How the centre of the window shows photos (Lightroom's Grid, Loupe, Before/After, Reference,
-/// Compare and Survey views).
+/// Compare, Survey and People views).
 enum ViewLayout: String, CaseIterable, Identifiable {
-    case single, beforeAfter, reference, compare, survey, grid
+    case single, beforeAfter, reference, compare, survey, grid, people
     var id: String { rawValue }
 
     var label: String {
@@ -15,6 +15,7 @@ enum ViewLayout: String, CaseIterable, Identifiable {
         case .reference: "Reference View"
         case .compare: "Compare"
         case .survey: "Survey"
+        case .people: "People"
         }
     }
 }
@@ -24,14 +25,15 @@ enum ViewLayout: String, CaseIterable, Identifiable {
 /// crop, top-left origin), like every mask.
 enum CanvasPick {
     case point(prompt: String, done: (CGPoint) -> Void)
-    /// `small`: a click counts too (a box without a size).
-    case rect(prompt: String, small: Bool = false, done: (CGRect) -> Void)
+    case rect(prompt: String, done: (CGRect) -> Void)
+    /// A box or a click, which is a box without a size.
+    case area(prompt: String, done: (CGRect) -> Void)
     /// A brush, until Esc puts it away: each point painted, and whether it begins a stroke.
     case paint(prompt: String, point: (CGPoint, Bool) -> Void)
 
     var prompt: String {
         switch self {
-        case .point(let p, _), .rect(let p, _, _), .paint(let p, _): p
+        case .point(let p, _), .rect(let p, _), .area(let p, _), .paint(let p, _): p
         }
     }
 }

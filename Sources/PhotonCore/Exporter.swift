@@ -76,6 +76,11 @@ public final class Exporter: @unchecked Sendable {
                 while next < jobs.count, next - done < 4, !late || next - named < 8, !cancelled() {
                     let i = next; next += 1
                     group.addTask { () -> (Int, Made?, ExportResult?) in
+                        if jobs[i].item.isVideo {
+                            let name = late ? ExportNaming.stem(ExportNaming.facts(jobs[i].item, options: self.options, index: i, total: jobs.count), options: self.options) : names[i]
+                            if late { return (i, Made(result: ExportResult(name: name), clip: true), nil) }
+                            return (i, nil, autoreleasepool { self.exportClip(jobs[i], name: name, to: folder, existing: existing, cancelled: cancelled) })
+                        }
                         let one = { @Sendable () -> (Int, Made?, ExportResult?) in
                             if late { return (i, autoreleasepool { self.make(jobs[i]) }, nil) }
                             return (i, nil, autoreleasepool { self.export(jobs[i], name: names[i], to: folder, existing: existing) })
@@ -90,6 +95,12 @@ public final class Exporter: @unchecked Sendable {
                     waiting[i] = made
                     // in the photos' order, so the same export always numbers the same way
                     while let m = waiting.removeValue(forKey: named) {
+                        if m.clip {
+                            let name = ExportNaming.free(m.result.name, ext: options.fileExtension(for: jobs[named].item), used: &used)
+                            results[named] = exportClip(jobs[named], name: name, to: folder, existing: existing, cancelled: cancelled)
+                            named += 1
+                            continue
+                        }
                         let f = ExportNaming.facts(jobs[named].item, options: options, index: named, total: jobs.count, size: m.result.size)
                         var r = m
                         r.result.name = m.data == nil ? names[named] : ExportNaming.free(ExportNaming.stem(f, options: options), options: options, used: &used)
@@ -115,9 +126,10 @@ public final class Exporter: @unchecked Sendable {
     }
 
     /// A finished file that isn't written yet.
-    struct Made: Sendable { var result: ExportResult; var data: Data? }
+    struct Made: Sendable { var result: ExportResult; var data: Data?; var clip = false }
 
     public func export(_ job: ExportJob, name: String, to folder: URL, existing: Existing = .replace) -> ExportResult {
+        if job.item.isVideo { return exportClip(job, name: name, to: folder, existing: existing, cancelled: { false }) }
         if existing == .skip, FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) { return Self.skipped(name) }     // before the work
         var made = make(job)
         made.result.name = name
@@ -153,7 +165,7 @@ public final class Exporter: @unchecked Sendable {
         var result = ExportResult(name: job.item.displayName)
         do {
             let src = try SourceImage(url: job.item.master, isRAW: job.item.isRAW)
-            let settings = Upright.resolved(job.settings, src)
+            let settings = job.settings.resolved(src)
             let edited = Pipeline.render(src, settings, maxDimension: nil)
             let wide = options.hdr != nil && settings.hdr.enabled ? Pipeline.render(src, settings, maxDimension: nil, hdr: .hdr) : nil
             let target = options.targetSize(for: edited.extent.size)
@@ -182,9 +194,11 @@ public final class Exporter: @unchecked Sendable {
             let place = PhotoLocation.shown(item, own: marks?.location)
             let hidden = o.stripLocation || place.map { privacy.hides($0.location) } ?? false
             let source = PhotoLocation.applied(item, own: marks?.location, to: src.properties)
+            let faces = marks.map { FaceRegionsXMP.regions($0, on: src.size, job.settings.resolved(src), keywords: list) } ?? []
             let meta = { (size: CGSize) in
                 var props = ImageWriter.exportMetadata(from: source, size: size, stripLocation: hidden, resolution: o.resolution)
                 if let marks { props = ImageWriter.mark(props, marks, keywords: list, keepsKeywords: item.isVirtualCopy) }
+                if !faces.isEmpty { props[ImageWriter.facesKey] = faces }
                 return o.metadata.filtered(props, removePeople: o.removePeople, removeLocation: hidden)
             }
             if let kb = options.maxKB, options.format.isLossy {

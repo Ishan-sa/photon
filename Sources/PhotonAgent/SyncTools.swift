@@ -89,9 +89,11 @@ enum SyncTools {
                 if auto, let src { e = QuickDevelop.tone(e, from: AutoTone.estimate(src, e)) }
                 for (c, by) in steps { e = QuickDevelop.nudge(e, c, by: by) }
                 if let ratio, let src { e = QuickDevelop.crop(e, ratio, sourceSize: src.size) }
+                let left = ref.item.isVideo ? e.videoNote : nil
                 e = e.fitting(ref.master)
                 if e != was { try ref.save(e); n += 1 }
                 var row: [String: JSON] = ["photo": .string(ref.id.path), "changed": .bool(e != was)]
+                if let left { row["videoNote"] = .string(left) }
                 for (c, _) in steps { row[c.rawValue] = .number(QuickDevelop.value(e, c)) }
                 rows.append(.object(row))
             }
@@ -117,6 +119,7 @@ enum SyncTools {
             try Operations.checkDevelopRanges(tree)
             let out = try Operations.decodeSettings(tree, checking: leaves)
             try Operations.validate(out, hdr: abs(out.light.exposure) > 5 && LinearDNG.isMerged(ref.master))
+            try ref.checkVideo(out)
             return (out, out != e)
         }
         for ref in refs { _ = try changed(ref) }            // all of them checked before any is saved

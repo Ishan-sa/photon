@@ -293,7 +293,8 @@ import UniformTypeIdentifiers
         let e = try #require(XMPDevelop.settings(for: c.appendingPathComponent("DSC5.ARW")))
         #expect(e.light.exposure == 0.75 && e.light.contrast == -12 && e.light.highlights == -40 && e.light.shadows == 35)
         #expect(e.light.vibrance == 20 && e.light.clarity == 10)
-        #expect(e.light.whiteBalance.kelvin == 5600 && e.light.whiteBalance.tint == 8)
+        let wb = AdobeWhiteBalance.decoder(kelvin: 5600, tint: 8)          // the same light in the decoder's numbers
+        #expect(e.light.whiteBalance.kelvin == wb.kelvin && e.light.whiteBalance.tint == wb.tint)
         #expect(e.hsl.hue[1] == -5 && e.hsl.saturation[5] == -30 && e.detail.sharpenAmount == 40 && e.effects.vignetteAmount == -15)
         #expect(abs(e.crop.x - 0.1) < 1e-9 && abs(e.crop.w - 0.8) < 1e-9 && abs(e.crop.y - 0.2) < 1e-9 && abs(e.crop.h - 0.6) < 1e-9)
         // Photon's own edits win; a photo with only a rating in its XMP has no develop settings

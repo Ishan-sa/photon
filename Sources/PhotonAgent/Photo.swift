@@ -29,8 +29,8 @@ public struct PhotoRef: Sendable {
         }
         guard !isDir.boolValue else { throw AgentError.badArgument("\(url.path) is a folder; name a photo.") }
         let ext = url.pathExtension.lowercased()
-        guard PhotoScanner.rasterExtensions.contains(ext) || PhotoScanner.rawExtensions.contains(ext) else {
-            throw AgentError.badArgument("\(url.lastPathComponent) isn't a photo Photon opens (\(Self.supported)).")
+        guard PhotoScanner.lists(ext) else {
+            throw AgentError.badArgument("\(url.lastPathComponent) isn't a photo or video Photon opens (\(Self.supported)).")
         }
         let key = url.resolvingSymlinksInPath().path
         let items = (try? PhotoScanner.scan(url.deletingLastPathComponent())) ?? []
@@ -43,7 +43,7 @@ public struct PhotoRef: Sendable {
     /// The photo itself when this is a virtual copy.
     public var original: PhotoItem { PhotoItem(master: item.master, companion: item.companion) }
 
-    static let supported = (PhotoScanner.rasterExtensions.sorted() + PhotoScanner.rawExtensions.sorted()).joined(separator: ", ")
+    static let supported = (PhotoScanner.rasterExtensions.sorted() + PhotoScanner.rawExtensions.sorted() + PhotoScanner.videoExtensions.sorted()).joined(separator: ", ")
 
     public func settings() throws -> EditSettings {
         let e = try Sidecar.loadOrXMP(for: id) ?? EditSettings()
@@ -53,6 +53,7 @@ public struct PhotoRef: Sendable {
     /// Saves the settings; the sidecar's snapshots are kept. If the app saved other edits since
     /// `settings()` read them, both are kept; a clash saves nothing and says so.
     public func save(_ e: EditSettings) throws {
+        try checkVideo(e)
         try FileLock.hold(Sidecar.url(for: id)) {
             var out = e
             if let base = Seen.current?[photo: id], let now = Sidecar.peek(for: id), now != base {
@@ -65,7 +66,15 @@ public struct PhotoRef: Sendable {
             Seen.current?[photo: id] = out
         }
     }
-    public func source() throws -> SourceImage { try SourceImage(url: master, isRAW: item.isRAW) }
+    /// Settings that only photos have are refused on a clip, by name, rather than quietly left out.
+    func checkVideo(_ e: EditSettings) throws {
+        guard item.isVideo, let n = e.videoNote else { return }
+        throw AgentError.badArgument("\(id.lastPathComponent) is a video: \(n)")
+    }
+    /// For a clip: its poster frame.
+    public func source() throws -> SourceImage {
+        try SourceImage(url: master, isRAW: item.isRAW, time: item.isVideo ? (try settings()).posterIfVideo(master) : nil)
+    }
 
     /// Set when the agent named the JPEG of a pair: the edits went to the RAW.
     public var note: String? {
@@ -90,6 +99,8 @@ public struct ListedPhoto: Codable, Sendable {
     /// Virtual copy number (its path is the copy's id).
     public var copy: Int?
     public var edited: Bool
+    /// A clip's length in seconds (0 for one that can't be read); only clips have it.
+    public var video: Double?
 }
 
 public struct LayerSummary: Codable, Sendable {
@@ -145,6 +156,8 @@ public struct PhotoInfo: Codable, Sendable {
     public var hdrFile: String?
     public var layers: [LayerSummary]
     public var settings: JSON
+    /// Clips only: length, frame rate, codec, audio, trim, poster frame.
+    public var video: JSON?
 }
 
 extension PhotoRef {
@@ -165,7 +178,7 @@ extension PhotoRef {
             whiteBalance: src.whiteBalance(e.light).map { ["kelvin": $0.kelvin.rounded(), "tint": ($0.tint * 10).rounded() / 10] },
             camera: Self.camera(src.properties), hdrFile: src.hdrKind?.rawValue,
             layers: e.layers.enumerated().map { LayerSummary($1, index: $0) },
-            settings: try JSON(encoding: e))
+            settings: try JSON(encoding: e), video: item.isVideo ? VideoTools.json(VideoInfo.read(master), e.clip) : nil)
     }
 
     static func camera(_ p: [CFString: Any]) -> [String: String] {

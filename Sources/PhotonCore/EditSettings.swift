@@ -153,11 +153,13 @@ public struct EditSettings: Codable, Equatable, Sendable {
     public var quarterTurns: Int = 0
     /// Adjustment layers above Develop, bottom first.
     public var layers: [Layer] = []
+    /// A clip's trim and poster frame; nil for a photo, and then not written (see `clip`).
+    public var video: VideoEdits?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case version, light, hsl, detail, toneCurve, pointColor, colorGrading, calibration, lens, effects, lensBlur, hdr
-        case transform, guides, crop, quarterTurns, layers
+        case transform, guides, crop, quarterTurns, layers, video
     }
 
     /// In an encoder's `userInfo`: write the parts a file leaves out while they're untouched, too
@@ -185,6 +187,7 @@ public struct EditSettings: Codable, Equatable, Sendable {
         try c.encode(crop, forKey: .crop)
         try c.encode(quarterTurns, forKey: .quarterTurns)
         try c.encode(layers, forKey: .layers)
+        try c.encodeIfPresent(video, forKey: .video)
     }
 
     public init(from decoder: Decoder) throws {
@@ -206,11 +209,12 @@ public struct EditSettings: Codable, Equatable, Sendable {
         crop = try c.decodeIfPresent(CropRect.self, forKey: .crop) ?? CropRect()
         quarterTurns = (((try? c.decodeIfPresent(Int.self, forKey: .quarterTurns)) ?? 0) % 4 + 4) % 4
         layers = (try? c.decodeIfPresent(LossyArray<Layer>.self, forKey: .layers))?.values ?? []
+        video = ((try? c.decodeIfPresent(VideoEdits.self, forKey: .video)) ?? nil).flatMap { $0.isDefault ? nil : $0 }
     }
 
     public var isDefault: Bool {
         light.isDefault && hsl.isDefault && detail.isDefault && toneCurve.isDefault && pointColor.isDefault
-            && colorGrading.isDefault && calibration.isDefault && lens.isDefault && effects.isDefault && lensBlur.isDefault && hdr.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty
+            && colorGrading.isDefault && calibration.isDefault && lens.isDefault && effects.isDefault && lensBlur.isDefault && hdr.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty && video?.isDefault != false
     }
 
     /// The photo's size after its quarter turns.
@@ -278,7 +282,7 @@ public struct EditSettings: Codable, Equatable, Sendable {
                 if r.strokes.isEmpty { return nil }
                 l.adjustment = .retouch(r)
             }
-            return l
+            return l.movedSpots(onto: target.layers)
         }
         return t
     }

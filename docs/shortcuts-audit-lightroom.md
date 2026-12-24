@@ -25,6 +25,7 @@ action has a key.
 | E | Loupe view | wrong (Mask Eraser) | fixed |
 | C | Compare view | wrong (Crop tool) | fixed |
 | N | Survey view | works | works (now also switches to Library) |
+| O (Library) | People view | missing | **new feature** |
 | D | Develop | wrong (mask paint colour) | fixed |
 | ⌥⌘1 / ⌥⌘2 | Library / Develop module | missing | **new feature**: Library module = Grid/Loupe with library panels in the docks (Catalog with All Photographs and Quick Collection, Folders; Histogram, Metadata, Keywording); Develop = the editing layout as before |
 | Tab | Hide/show side panels | works | works |
@@ -115,6 +116,7 @@ action has a key.
 | ⇧O | Crop: cycle guide overlay orientation | missing | **new feature** (Triangle, Golden Spiral) |
 | ⇧T | Guided Upright | works | works |
 | Q | Remove / spot healing | works | works (Q again puts it away) |
+| A (Remove) | Visualize Spots | missing | **new feature** |
 | H | Hide/show spot pins | wrong (Hand) | fixed: hides the Remove strokes and gradient handles on the photo |
 | ⇧W | Masking panel | missing | fixed: shows/hides the masks (Layers) panel |
 | K | Brush mask | missing | fixed (Mask Brush; the first stroke makes a mask when none is selected) |

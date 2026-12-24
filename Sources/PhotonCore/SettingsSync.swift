@@ -65,9 +65,9 @@ public struct SettingsChange: Sendable {
         var out = target.filter { was[$0.id] == nil || now.contains($0.id) }
         for (i, l) in after.layers.enumerated() where was[l.id] != l {
             if let j = out.firstIndex(where: { $0.id == l.id }) {
-                out[j] = Self.own(l, fills: Self.fills(out[j]))
+                out[j] = Self.own(l, fills: Self.fills(out[j])).movedSpots(onto: [out[j]])
             } else if was[l.id] == nil {
-                let new = Self.own(l, fills: [])
+                let new = Self.own(l, fills: []).movedSpots(onto: target)
                 if case .retouch(let r) = new.adjustment, r.strokes.isEmpty, case .retouch(let mine) = l.adjustment, !mine.fills.isEmpty { continue }
                 // above the layer it's above here
                 let under = after.layers[..<i].last { u in out.contains { $0.id == u.id } }
@@ -171,7 +171,14 @@ extension EditSettings {
     /// Exposure within what the photo's slider can show: a merged HDR's goes to ±10, every other
     /// photo's to ±5, so settings pasted from one onto the other stop there, as in Lightroom.
     public func fitting(_ photo: URL) -> EditSettings {
+        // a clip takes the settings Lightroom allows on video
+        if PhotoScanner.isVideo(VirtualCopy.master(of: photo)) { return forVideo.exposureWithin5 }
         guard abs(light.exposure) > 5, !LinearDNG.isMerged(photo) else { return self }
+        return exposureWithin5
+    }
+
+    private var exposureWithin5: EditSettings {
+        guard abs(light.exposure) > 5 else { return self }
         var e = self
         e.light.exposure = min(5, max(-5, light.exposure))
         return e

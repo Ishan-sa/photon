@@ -156,7 +156,7 @@ public struct CollectionLibrary: Codable, Equatable, Sendable {
     // MARK: Lightroom's defaults
 
     /// Lightroom's "Smart Collections" set: Colored Red, Five Stars, Past Month, Recently Modified,
-    /// Without Keywords (Video Files left out: Photon has no video).
+    /// Video Files, Without Keywords.
     public static func withDefaults() -> CollectionLibrary {
         var lib = CollectionLibrary()
         let set = PhotoCollection(name: "Smart Collections", kind: .set)
@@ -168,6 +168,7 @@ public struct CollectionLibrary: Codable, Equatable, Sendable {
         smart("Five Stars", SmartRule(.rating, .is, "5"))
         smart("Past Month", SmartRule(.captureDate, .inLast, "1", unit: .months))
         smart("Recently Modified", SmartRule(.editDate, .inLast, "2", unit: .days))
+        smart("Video Files", SmartRule(.fileType, .is, "video"))
         smart("Without Keywords", SmartRule(.keywords, .isEmpty))
         return lib
     }

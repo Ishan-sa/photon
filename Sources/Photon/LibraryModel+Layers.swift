@@ -272,6 +272,6 @@ extension LibraryModel {
         if let i = selectedLayerIndex { e.layers = Array(e.layers.prefix(i)) }
         e.crop = CropRect()
         let off = SpotHeal.bestOffset(for: s.stroke, in: Pipeline.render(src, e, maxDimension: 1024))
-        updateLastRetouch { $0.dx = off.x; $0.dy = off.y }
+        updateLastRetouch { $0.dx = off.x; $0.dy = off.y; $0.finds = true }
     }
 }

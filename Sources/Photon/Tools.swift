@@ -200,7 +200,7 @@ struct OptionsBar: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .clipped()
         .background(Color(white: 0.14))
-        .disabled(model.panelsDisabled)
+        .disabled(model.panelsDisabled || model.isOnVideo)
     }
 
     private var bar: some View {
@@ -223,6 +223,12 @@ struct OptionsBar: View {
                 .labelsHidden().controlSize(.small).frame(width: 190)
                 if model.currentEngine?.acceptsPrompt == true {
                     TextField("Prompt (blank = remove)", text: $model.removePrompt).textFieldStyle(.roundedBorder).controlSize(.small).frame(width: 200)
+                }
+                Toggle("Visualize Spots", isOn: Binding(get: { model.cleanup.visualize }, set: { model.cleanup.visualize = $0 })).toggleStyle(.checkbox).controlSize(.small)
+                    .help("Visualize Spots (A): the photo as outlines, so dust stands out")
+                if model.cleanup.visualize {
+                    Slider(value: Binding(get: { model.cleanup.threshold }, set: { model.cleanup.threshold = $0 }), in: 0...100).controlSize(.small).frame(width: 90)
+                        .accessibilityLabel("Visualize Spots threshold")
                 }
                 Toggle("Apply on release", isOn: $model.removeOnRelease).toggleStyle(.checkbox).controlSize(.small)
                 if !model.removeOnRelease || !model.removeStrokes.isEmpty {

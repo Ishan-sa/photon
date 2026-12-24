@@ -101,6 +101,13 @@ public struct EditHistory: Equatable, Sendable {
 public enum HistoryLabel {
     public static func describe(from a: EditSettings, to b: EditSettings, presets: [Preset] = []) -> String {
         if a == b { return "No Change" }
+        if a.clip != b.clip {
+            var same = a; same.video = b.video
+            if same == b {
+                if a.clip.trimStart == b.clip.trimStart, a.clip.trimEnd == b.clip.trimEnd { return "Set Poster Frame" }
+                return b.clip.isTrimmed ? "Trim Video" : "Reset Trim"
+            }
+        }
         if b.isDefault { return "Reset All" }
         if let p = presets.first(where: { $0.isApplied(to: b) && !$0.isApplied(to: a) }) { return "Preset: \(p.name)" }
         if a.quarterTurns != b.quarterTurns {

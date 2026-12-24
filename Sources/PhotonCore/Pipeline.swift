@@ -5,6 +5,7 @@ public enum Pipeline {
     /// Size is the (cropped) output at the proxy's scale when `maxDimension` is set.
     /// `hdr`: which look of a photo edited in HDR (the SDR one unless asked: thumbnails, prints, Compose).
     public static func render(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?, crop: Bool = true, hdr: HDROutput = .sdr) -> CIImage {
+        if src.isVideo { return develop(src, e, maxDimension: maxDimension) }       // a clip has none of what follows
         var img = develop(src, e, maxDimension: maxDimension)
         if !e.layers.isEmpty {
             img = applyLayers(img, e.layers, subjectKey: subjectKey(src, e), photoPath: src.url.path)
@@ -43,7 +44,8 @@ public enum Pipeline {
     /// texture/clarity, tone curve, HSL, point color, color grading, then the Transform warp.
     /// Layers sit on this.
     public static func develop(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?) -> CIImage {
-        var img = turn(src.image(light: e.light, maxDimension: maxDimension, lensProfile: e.lens.profile, hdr: e.hdr.enabled), e.quarterTurns)
+        let e = src.isVideo ? e.forVideo : e
+        var img = turn(src.image(light: e.light, maxDimension: maxDimension, lensProfile: e.lens.profile, shading: e.lens.shading, hdr: e.hdr.enabled), e.quarterTurns)
         img = Lens.apply(img, e.lens, scale: detailScale(img, src, e))
         img = Detail.denoise(img, e.detail, scale: detailScale(img, src, e))
         img = lensBlur(img, src, e)
