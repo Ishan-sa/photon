@@ -40,7 +40,7 @@ Switch between them at the top of the window. ⌘E takes the photo you're on fro
 ### Compose works like Photoshop
 
 - **Layers:** image, pixel, text, shape, fill and 16 kinds of adjustment layer, with masks, groups, layer styles and 27 blend modes.
-- **58 filters** that stay editable as smart filters, including Liquify, Puppet Warp, Lens Correction and Blur Gallery, plus the Camera Raw Filter.
+- **58 filters** that stay editable as smart filters, including Liquify, Puppet Warp, Lens Correction and Blur Gallery, plus the Camera Raw Filter and Vanishing Point.
 - **Retouching:** Remove, Healing Brush, Clone Stamp, Content-Aware Fill, Sky Replacement and Generative Fill.
 - **Files:** opens and saves layered PSDs; artboards, slices, frames, guides and layer comps are there too.
 
@@ -76,7 +76,7 @@ To run a debug build without installing, use `swift build` and then `.build/debu
 
 ## Drive it from a script or an AI agent
 
-Photon comes with `photon-cli`, whose commands print JSON, and `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server with 149 tools. Both use the same code as the app, and a photo open in Photon updates as they work.
+Photon comes with `photon-cli`, whose commands print JSON, and `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server with 150 tools. Both use the same code as the app, and a photo open in Photon updates as they work.
 
 ```bash
 CLI=/Applications/Photon.app/Contents/MacOS/photon-cli

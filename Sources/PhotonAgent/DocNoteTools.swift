@@ -46,8 +46,8 @@ enum DocNoteTools {
     }
 
     /// "10,20/30,40", ["10,20", "30,40"], [10, 20] or [[10, 20], [30, 40]].
-    static func points(_ a: Arguments) throws -> [CGPoint] {
-        guard let v = a.raw["at"], !v.isNull else { throw AgentError.badArgument("at says where: x,y in canvas px.") }
+    static func points(_ a: Arguments, _ key: String = "at") throws -> [CGPoint] {
+        guard let v = a.raw[key], !v.isNull else { throw AgentError.badArgument("\(key) says where: x,y in canvas px.") }
         var pairs: [[Double]] = []
         func text(_ s: String) throws {
             for w in s.split(separator: "/") {
@@ -58,10 +58,10 @@ enum DocNoteTools {
         }
         if let s = v.string { try text(s) } else if case .array(let items) = v {
             if items.allSatisfy({ $0.number != nil }) { pairs = [items.compactMap(\.number)] } else {
-                for i in items { if let s = i.string { try text(s) } else { pairs.append(try a.numbers(i, "at")) } }
+                for i in items { if let s = i.string { try text(s) } else { pairs.append(try a.numbers(i, key)) } }
             }
         }
-        guard !pairs.isEmpty, pairs.allSatisfy({ $0.count == 2 && $0.allSatisfy(\.isFinite) }) else { throw AgentError.badArgument("at says where: x,y in canvas px.") }
+        guard !pairs.isEmpty, pairs.allSatisfy({ $0.count == 2 && $0.allSatisfy(\.isFinite) }) else { throw AgentError.badArgument("\(key) says where: x,y in canvas px.") }
         return pairs.map { CGPoint(x: $0[0], y: $0[1]) }
     }
 

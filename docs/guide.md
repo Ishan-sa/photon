@@ -169,6 +169,14 @@ Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter,
 
 **Select ▸ Focus Area…** in Compose selects what's sharp. It opens on Auto; **In-Focus Range** higher takes in more blur, and **Image Noise Level** (under Advanced) stops grain counting as detail. Paint on the preview to add a part, or hold ⌥ to take one out (E swaps the two, `[` and `]` size the brush, F changes the view). The result can be a selection, a layer mask, a new layer or a new document, and **Select and Mask…** opens on it for hair and soft edges. Shiny paint, glass and plain walls have little detail to measure, so they need a stroke more often.
 
+**Filter ▸ Vanishing Point…** (⌥⌘V) in Compose works on walls, floors and screens in their own perspective. Click the four corners of something rectangular: the grid is blue when they fit, yellow or red when they don't. ⌘-drag the middle of an edge to pull out the wall next to it; it comes out square, and **Angle** turns it. The lens is read from the photo when the camera wrote it down; otherwise pull the new wall's corners into place. Then:
+- **Stamp** (S): ⌥-click where to copy from and paint. The copy shrinks and slants with the wall. **Heal** takes the light around it.
+- **Marquee** (M): select, then ⌥-drag for a copy, also round a corner; ⌘-drag fills the selection from somewhere else.
+- **⌘V** puts a copied picture in: drag it onto the plane, and size it with **Transform** (T).
+- **Brush** (B), and **Measure** (R), which gives lengths once you type one you know.
+
+X held zooms in for placing a corner. OK writes into the active pixel layer; with an empty layer active the result goes there and the photo stays as it was. The planes are saved with the document.
+
 Mask sources:
 - brush strokes
 - linear and radial gradients

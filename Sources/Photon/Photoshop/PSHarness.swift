@@ -38,6 +38,7 @@ import PhotonCore
         await NotesHarness.run(a)                     // the Note and Count tools (Info/)
         await FramesHarness.run(a, files: PSHarness.frameFiles(a))   // the Frame tool (Frames/)
         await FocusAreaHarness.run(a)                 // Select ▸ Focus Area (SmartSelection/)
+        await VanishingHarness.run(a)                 // Filter ▸ Vanishing Point (VanishingPoint/)
         await ContactSheetHarness.run(a)              // File ▸ Automate ▸ Contact Sheet II (Automate/)
         await AutomateHarness.run(a)                  // Crop and Straighten Photos, Duplicate, Trim (Automate/)
         await FilterMenuHarness.run(a)

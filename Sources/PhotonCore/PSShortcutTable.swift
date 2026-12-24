@@ -409,7 +409,8 @@ public enum PSShortcutTable {
           "Opens the Liquify workspace; OK adds a Liquify smart filter (double-click its row to edit the mesh)."),
         e("filter.lensCorrection", "Filter", "Lens Correction…", ["shift+cmd+r"], row: "⇧⌘R", .new,
           "Opens Lens Correction (Remove Distortion, fringes, vignette, perspective, angle, scale, edge) as a smart filter; no lens-profile database."),
-        e("filter.vanishingPoint", "Filter", "Vanishing Point…", ["opt+cmd+v"], row: "⌥⌘V", .notApplicable, "Photon has no Vanishing Point; shown disabled."),
+        e("filter.vanishingPoint", "Filter", "Vanishing Point…", ["opt+cmd+v"], row: "⌥⌘V", .new,
+          "Opens the Vanishing Point window: planes, Marquee, Stamp, Brush, Transform and Measure in perspective; no DXF, 3DS or After Effects export."),
         e("filter.last", "Filter", "Last Filter", ["ctrl+cmd+f"], row: "⌃⌘F"),
     ]
 

@@ -239,6 +239,7 @@ extension CanvasRemap {
         d.savedSelections = doc.savedSelections.map { var s = $0; s.mask = apply(to: s.mask); return s }
         d.slices = doc.slices.map { var s = $0; s.rect = s.rect.applying(map); return s }   // slices (Slices.swift)
         d.moveRemarks { $0.applying(map) }                                                  // notes and counts (DocumentNotes.swift)
+        d.movePlanes(from: doc.size) { $0.applying(map) }                                   // Vanishing Point's (PerspectivePlanes.swift)
         d.paths = doc.paths.map { var p = $0; p.path = p.path.applying(map); return p }
         d.workPath = doc.workPath?.applying(map)
         return d

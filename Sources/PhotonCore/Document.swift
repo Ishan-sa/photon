@@ -31,6 +31,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     public var notes: [DocNote] = []
     public var counts: [CountGroup] = []
     public var activeCount: UUID?
+    /// Vanishing Point's planes (PerspectivePlanes.swift): they come back when it opens again.
+    public var planes: [PerspectivePlane] = []
     /// Layer comps (LayerComps.swift), in the panel's order; the one applied last; and the layers as
     /// they were before it (Last Document State).
     public var comps: [LayerComp] = []
@@ -60,6 +62,7 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         notes = (try? c.decodeIfPresent(LossyArray<DocNote>.self, forKey: .notes))?.values ?? []
         counts = (try? c.decodeIfPresent(LossyArray<CountGroup>.self, forKey: .counts))?.values ?? []
         activeCount = try? c.decodeIfPresent(UUID.self, forKey: .activeCount)
+        planes = (try? c.decodeIfPresent(LossyArray<PerspectivePlane>.self, forKey: .planes))?.values ?? []
         comps = (try? c.decodeIfPresent(LossyArray<LayerComp>.self, forKey: .comps))?.values ?? []
         appliedComp = try? c.decodeIfPresent(UUID.self, forKey: .appliedComp)
         lastState = try? c.decodeIfPresent(LayerComp.self, forKey: .lastState)

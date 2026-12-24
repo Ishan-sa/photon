@@ -278,6 +278,7 @@ public enum Tools {
         + PrintTools.all        // and Print
         + DocFrameTools.all    // the Frame tool
         + DocNoteTools.all     // notes and counts
+        + DocVanishingPointTools.all  // Filter ▸ Vanishing Point
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
         + DocColorTools.all     // Color Lookup, Shadows/Highlights, Replace / Match Color, Equalize, Sky Replacement

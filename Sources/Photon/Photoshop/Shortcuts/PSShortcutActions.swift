@@ -186,10 +186,10 @@ import SwiftUI
         case "filter.cameraRaw": return Action(enabled: { CameraRawWindow.canOpen(session.active) }) { _ in CameraRawWindow.openForActiveLayer(in: session.active) }
         case "filter.liquify": return Action(enabled: { LiquifyWorkspace.canOpen(doc) }) { _ in LiquifyWorkspace.open(in: doc) }
         case "filter.lensCorrection":
-            return Action(enabled: { doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil && LiquifyWorkspace.current == nil }) { _ in
+            return Action(enabled: { doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil && LiquifyWorkspace.current == nil && !VanishingWorkspace.isOpen }) { _ in
                 SmartFilterDialog.open(.lensCorrection, in: doc)
             }
-        case "filter.vanishingPoint": return Action(enabled: never) { _ in }
+        case "filter.vanishingPoint": return Action(enabled: { VanishingWorkspace.canOpen(doc) }) { _ in VanishingWorkspace.open(in: doc) }
         case "filter.last":
             return Action(enabled: { SmartFilterUI.shared.last != nil && doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil },
                           run: d { $0.applyLastFilter() })

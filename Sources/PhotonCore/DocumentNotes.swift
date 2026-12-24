@@ -108,5 +108,5 @@ extension PhotonDocument {
         for i in counts.indices { counts[i].markers = counts[i].markers.compactMap { map($0.point).map(CountGroup.Marker.init) } }
     }
 
-    mutating func clearRemarks() { notes = []; counts = []; activeCount = nil }
+    mutating func clearRemarks() { notes = []; counts = []; activeCount = nil; planes = [] }
 }

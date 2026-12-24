@@ -404,6 +404,7 @@ struct PSMenus: Commands {
         if AdjustPanel.owns(e.window) { return false }                            // Replace Color, Match Color, Sky Replacement: their own fields
         if SkyReplacementDialog.current != nil, SkyReplacementDialog.handleKey(e, down: down) { return true }
         if let lq = LiquifyWorkspace.current { return lq.handleKey(e) }            // Liquify is modal: its keys while open
+        if let vp = VanishingWorkspace.current { return vp.handleKey(e) }          // so is Vanishing Point
         if SelectAndMask.isOpen { return SelectAndMask.handleKey(e, down: down) }  // the workspace owns the keys while open
         if ContentAwareFillWorkspace.isOpen { return ContentAwareFillWorkspace.handleKey(e, down: down) }   // content-aware agent
         // the shortcut list, Preferences and dialogs keep their keys (search fields, OK/Cancel)
