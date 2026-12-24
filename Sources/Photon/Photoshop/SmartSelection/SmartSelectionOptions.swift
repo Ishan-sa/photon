@@ -84,7 +84,7 @@ struct QuickSelectionOptions: View {
         HStack(spacing: 12) {
             QuickSelectionModeButtons(mode: $st.quickMode)
             OptionsDivider()
-            PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it")
+            PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: psBrushSizeHelp())
             Toggle("Sample All Layers", isOn: $st.sampleAllLayers).toggleStyle(.checkbox).controlSize(.small)
             OptionsDivider()
             SelectSubjectButton(doc: doc)

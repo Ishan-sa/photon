@@ -202,43 +202,32 @@ struct SmartGuidesOverlay: View {
 struct SnapToMenuItems: View {
     var body: some View {
         let o = PSViewOptions.shared
-        Button((o.snapToGuides ? "✓ " : "") + "Guides") { o.snapToGuides.toggle() }
-        Button((o.snapToGrid ? "✓ " : "") + "Grid") { o.snapToGrid.toggle() }
-        Button((o.snapToLayers ? "✓ " : "") + "Layers") { o.snapToLayers.toggle() }
-        Button((o.snapToSlices ? "✓ " : "") + "Slices") { o.snapToSlices.toggle() }
-        Button((o.snapToBounds ? "✓ " : "") + "Document Bounds") { o.snapToBounds.toggle() }
+        PSMenuItem(id: "snapTo.guides", title: (o.snapToGuides ? "✓ " : "") + "Guides")
+        PSMenuItem(id: "snapTo.grid", title: (o.snapToGrid ? "✓ " : "") + "Grid")
+        PSMenuItem(id: "snapTo.layers", title: (o.snapToLayers ? "✓ " : "") + "Layers")
+        PSMenuItem(id: "snapTo.slices", title: (o.snapToSlices ? "✓ " : "") + "Slices")
+        PSMenuItem(id: "snapTo.bounds", title: (o.snapToBounds ? "✓ " : "") + "Document Bounds")
         Divider()
-        Button("All") { o.snapToAll(true) }
-        Button("None") { o.snapToAll(false) }
+        PSMenuItems(["snapTo.all", "snapTo.none"])
     }
 }
 
 /// Layer ▸ Align and Layer ▸ Distribute.
 struct AlignMenus: View {
-    let doc: DocumentModel?
     var body: some View {
         Menu("Align") {
-            Button("Top Edges") { doc?.align(.top) }
-            Button("Vertical Centers") { doc?.align(.verticalCenter) }
-            Button("Bottom Edges") { doc?.align(.bottom) }
+            PSMenuItems(["align.top", "align.verticalCenter", "align.bottom"])
             Divider()
-            Button("Left Edges") { doc?.align(.left) }
-            Button("Horizontal Centers") { doc?.align(.horizontalCenter) }
-            Button("Right Edges") { doc?.align(.right) }
+            PSMenuItems(["align.left", "align.horizontalCenter", "align.right"])
         }
-        .disabled(doc?.canAlign != true)
+        .disabled(!PSShortcutActions.isEnabled("align.top"))
         Menu("Distribute") {
-            Button("Top Edges") { doc?.distribute(.top) }
-            Button("Vertical Centers") { doc?.distribute(.verticalCenter) }
-            Button("Bottom Edges") { doc?.distribute(.bottom) }
+            PSMenuItems(["distribute.top", "distribute.verticalCenter", "distribute.bottom"])
             Divider()
-            Button("Left Edges") { doc?.distribute(.left) }
-            Button("Horizontal Centers") { doc?.distribute(.horizontalCenter) }
-            Button("Right Edges") { doc?.distribute(.right) }
+            PSMenuItems(["distribute.left", "distribute.horizontalCenter", "distribute.right"])
             Divider()
-            Button("Horizontally") { doc?.distributeSpacing(horizontal: true) }
-            Button("Vertically") { doc?.distributeSpacing(horizontal: false) }
+            PSMenuItems(["distribute.horizontally", "distribute.vertically"])
         }
-        .disabled(doc?.canDistribute != true)
+        .disabled(!PSShortcutActions.isEnabled("distribute.top"))
     }
 }

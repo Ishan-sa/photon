@@ -6,24 +6,6 @@ import SwiftUI
 /// Sky Replacement… (none has a key in Photoshop's Mac defaults). Shadows/Highlights is a smart
 /// filter (so on a smart object it stays editable); the other three change a pixel layer's pixels,
 /// as in Photoshop, and offer to rasterize a smart object first.
-struct ShadowsHighlightsMenuItem: View {
-    let doc: DocumentModel?
-    var body: some View {
-        Button("Shadows/Highlights…") { SmartFilterDialog.open(.shadowsHighlights, in: doc, values: ShadowsHighlightsUI.shared.defaults) }
-            .disabled(doc?.canAddSmartFilter != true || SmartFilterDialog.current != nil)
-    }
-}
-
-struct PixelAdjustMenuItems: View {
-    let doc: DocumentModel?
-    var body: some View {
-        let off = !PixelAdjustCommands.canRun(doc)
-        Button("Match Color…") { PixelAdjustCommands.present(.match, doc) }.disabled(off)
-        Button("Replace Color…") { PixelAdjustCommands.present(.replace, doc) }.disabled(off)
-        Button("Equalize") { PixelAdjustCommands.present(.equalize, doc) }.disabled(off)
-    }
-}
-
 @MainActor enum PixelAdjustCommands {
     enum Command: String { case match, replace, equalize }
 

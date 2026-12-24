@@ -4,13 +4,6 @@ import SwiftUI
 
 /// Image ▸ Calculations…, laid out as Photoshop's: Source 1, Source 2, Blending with its Opacity
 /// (Scale and Offset for Add and Subtract), Mask… and Result. The canvas shows the grey result.
-struct CalculationsMenuItem: View {
-    let doc: DocumentModel?
-    var body: some View {
-        Button("Calculations…") { CalculationsDialog.present(doc) }.disabled(!CalculationsDialog.canRun(doc))
-    }
-}
-
 /// The result over the canvas while the dialog is open.
 @MainActor @Observable final class CalculationsPreview {
     static let shared = CalculationsPreview()

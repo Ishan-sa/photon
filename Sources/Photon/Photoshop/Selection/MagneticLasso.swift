@@ -107,10 +107,10 @@ final class MagneticLassoToolHandler: CanvasToolHandler {
     }
 
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
-        let ch = event.charactersIgnoringModifiers ?? ""
-        // [ and ]: the Width, one px at a time (whether tracing or not)
-        if ch == "[" || ch == "]", event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-            ui.options.width = min(256, max(1, ui.options.width + (ch == "]" ? 1 : -1)))
+        // the brush size keys, [ and ]: the Width, one px at a time (whether tracing or not)
+        if event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           let id = PSShortcutActions.single(for: event)?.id, id == "paint.smaller" || id == "paint.larger" {
+            ui.options.width = min(256, max(1, ui.options.width + (id == "paint.larger" ? 1 : -1)))
             return true
         }
         guard doc.id == docID, var t = trace(doc) else { return false }
@@ -257,7 +257,7 @@ struct MagneticLassoOptionsBar: View {
             PSValueField(title: "Feather", value: $sel.options.feather, range: 0...250, unit: "px", help: "Softens the edge of new selections")
             divider
             PSValueField(title: "Width", value: $ui.options.width, range: 1...256, unit: "px",
-                         help: "Edges are looked for only this far from the pointer. [ and ] change it; Caps Lock shows it.")
+                         help: "Edges are looked for only this far from the pointer. " + psBrushSizeHelp("Caps Lock shows it."))
             PSValueField(title: "Contrast", value: $ui.options.contrast, range: 1...100, unit: "%",
                          help: "How strong an edge has to be: higher finds only sharply contrasting edges")
             PSValueField(title: "Frequency", value: $ui.options.frequency, range: 0...100, unit: "",

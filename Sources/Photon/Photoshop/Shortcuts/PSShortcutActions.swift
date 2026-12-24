@@ -2,9 +2,9 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
-// What each dispatched entry of `PSShortcutTable` does. PSKeys (Chrome/PSCommands.swift) runs these
-// for key presses, and the menus call the same actions through `PSMenuItem`, so a menu item and
-// its keys can't drift apart.
+// What each dispatched entry of `PSShortcutTable` does (PSMenuActions.swift: the commands without a
+// key in Photoshop's defaults). PSKeys (Chrome/PSCommands.swift) runs these for key presses, and the
+// menus call the same actions through `PSMenuItem`, so a menu item and its keys can't drift apart.
 
 @MainActor enum PSShortcutActions {
     struct Action {
@@ -45,7 +45,7 @@ import SwiftUI
             if let n = functionKeys[e.keyCode] { base = .function(n); break }
             if let c = baseCharacters[e.keyCode] { base = .char(c); break }
             var s = (e.characters(byApplyingModifiers: []) ?? e.charactersIgnoringModifiers ?? "").lowercased()
-            s = unshifted[s] ?? s
+            s = PSKeyCombo.unshifted[s] ?? s
             guard s.count == 1 else { return nil }
             base = .char(s)
         }
@@ -63,14 +63,23 @@ import SwiftUI
         82: "0", 83: "1", 84: "2", 85: "3", 86: "4", 87: "5", 88: "6", 89: "7", 91: "8", 92: "9", 78: "-", 69: "=",
     ]
     static let functionKeys: [UInt16: Int] = [122: 1, 120: 2, 99: 3, 118: 4, 96: 5, 97: 6, 98: 7, 100: 8, 101: 9, 109: 10, 103: 11, 111: 12]
-    private static let unshifted: [String: String] = ["{": "[", "}": "]", "+": "=", "_": "-", ":": ";", "\"": "'", "<": ",", ">": ".", "?": "/",
-                                                       "|": "\\", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8",
-                                                       "(": "9", ")": "0", "~": "`"]
+    /// The command a key press runs, if any: the user's keys, then the table's that can't be changed.
+    static func command(for e: NSEvent) -> (id: String, combo: PSKeyCombo)? {
+        guard let c = combo(e) else { return nil }
+        if let id = PSKeySettings.shared.map.command(for: c)?.id { return (id, c) }
+        return PSShortcutTable.dispatched(for: c).first { !PSCommandTable.isEditable($0.id) }.map { ($0.id, c) }
+    }
 
-    /// The dispatched entry for a key press, if any.
-    static func entry(for e: NSEvent) -> (PSShortcut, PSKeyCombo)? {
-        guard let c = combo(e), let x = PSShortcutTable.dispatched(for: c).first else { return nil }
-        return (x, c)
+    /// The same for a key without ⌘, ⌥ or ⌃: what it types, then where it is on the keyboard.
+    /// ⇧ and a letter is that letter's command too (⇧F goes back, ⇧B cycles the group).
+    static func single(for e: NSEvent) -> (id: String, combo: PSKeyCombo)? {
+        let typed = (e.charactersIgnoringModifiers ?? "").lowercased(), shift = e.modifierFlags.contains(.shift)
+        let letter = typed.count == 1 && ("a"..."z").contains(typed)
+        let sign = PSKeyCombo.unshifted[typed]
+        if let id = PSKeySettings.shared.map.command(for: PSKeyCombo(key: .char(sign ?? typed), shift: sign != nil))?.id {
+            return (id, PSKeyCombo(key: .char(sign ?? typed), shift: letter ? shift : sign != nil))
+        }
+        return command(for: e)
     }
 
     // MARK: Actions
@@ -218,7 +227,7 @@ import SwiftUI
         // Painting
         case "paint.previousPreset": return Action { _ in PSBrushPresets.step(-1) }
         case "paint.nextPreset": return Action { _ in PSBrushPresets.step(1) }
-        default: return nil
+        default: return PSMenuActions.action(id)                              // the commands without a key of their own
         }
     }
 
@@ -230,13 +239,14 @@ import SwiftUI
 // MARK: - Menus
 
 extension View {
-    /// The table's first key for `id` as this menu item's shortcut (display; PSKeys runs the keys).
-    @ViewBuilder func psKey(_ id: String) -> some View {
-        if let c = PSShortcutTable.entry(id)?.combos.first, let ks = c.keyboardShortcut {
-            self.keyboardShortcut(ks)
-        } else {
-            self
-        }
+    /// The first key of `id` as this menu item's shortcut (display; PSKeys runs the keys).
+    func psKey(_ id: String) -> some View {
+        keyboardShortcut(PSKeySettings.shared.map.keys(id).first?.keyboardShortcut)
+    }
+
+    /// For a menu item with a title of its own that changes: the command's key and enabled state.
+    func psCommand(_ id: String) -> some View {
+        psKey(id).disabled(!PSShortcutActions.isEnabled(id))
     }
 }
 
@@ -269,7 +279,14 @@ extension PSKeyCombo {
     }
 }
 
-/// A menu item for a table entry: its title (or `title`), its action, enabled state and keys.
+/// Several commands in a row, each as a `PSMenuItem`.
+struct PSMenuItems: View {
+    let ids: [String]
+    init(_ ids: [String]) { self.ids = ids }
+    var body: some View { ForEach(ids, id: \.self) { PSMenuItem(id: $0) } }
+}
+
+/// A menu item for a command: its title (or `title`), its action, enabled state and keys.
 struct PSMenuItem: View {
     let id: String
     var title: String?
@@ -277,9 +294,8 @@ struct PSMenuItem: View {
 
     var body: some View {
         let x = PSShortcutTable.entry(id)
-        Button(title ?? x?.title ?? id) { PSShortcutActions.perform(id) }
-            .psKey(id)
-            .disabled(!PSShortcutActions.isEnabled(id))
+        Button(title ?? PSCommandTable.command(id)?.title ?? x?.title ?? id) { PSShortcutActions.perform(id) }
+            .psCommand(id)
             .help(help ?? (x?.status == .notApplicable ? x?.note ?? "" : ""))
     }
 }

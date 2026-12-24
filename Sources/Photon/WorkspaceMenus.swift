@@ -49,10 +49,13 @@ struct WorkspaceCommands: Commands {
             // each mode lists only its own panels: Photoshop mode never offers the Camera Raw sliders
             ForEach(PanelID.panels(for: ws.mode), id: \.self) { id in
                 Toggle(PanelRegistry.title(id), isOn: Binding(get: { ws.layout.isShowing(id) }, set: { _ in ws.toggle(id) }))
+                    .psKey(ws.mode == .photoshop ? "window.\(id)" : "")
             }
             Divider()
             Toggle("Tool Bar", isOn: Binding(get: { ws.layout.toolBarVisible }, set: { v in ws.update(animated: false) { $0.toolBarVisible = v } }))
+                .psKey(ws.mode == .photoshop ? "window.toolBar" : "")
             Toggle("Options Bar", isOn: Binding(get: { ws.layout.optionsBarVisible }, set: { v in ws.update(animated: false) { $0.optionsBarVisible = v } }))
+                .psKey(ws.mode == .photoshop ? "window.optionsBar" : "")
             if ws.mode == .lightroom {
                 Toggle("Filmstrip", isOn: Binding(get: { ws.layout.filmstripVisible }, set: { v in ws.update(animated: false) { $0.filmstripVisible = v } }))
                     .keyboardShortcut(functionKey(NSF6FunctionKey), modifiers: [])

@@ -10,15 +10,13 @@ struct SmartFilterMenuTop: View {
 
     var body: some View {
         let last = SmartFilterUI.shared.last
-        Button(last.map { $0.kind.label } ?? "Last Filter") { doc?.applyLastFilter() }
-            .keyboardShortcut("f", modifiers: [.command, .control])
-            .disabled(last == nil || doc?.canAddSmartFilter != true || SmartFilterDialog.current != nil)
+        PSMenuItem(id: "filter.last", title: last.map { $0.kind.label })
         Divider()
         // Photoshop greys it out on a smart object; here it says why
         Button(doc?.activeIsSmartObject == true ? "Convert for Smart Filters (Already a Smart Object)" : "Convert for Smart Filters") {
-            doc?.convertForSmartFilters()
+            PSShortcutActions.perform("filter.convert")
         }
-        .disabled(doc?.canConvertForSmartFilters != true)
+        .psCommand("filter.convert")
     }
 }
 
@@ -29,9 +27,7 @@ struct SmartFilterMenuItems: View {
         let ok = doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil
         ForEach(SmartFilterKind.menus, id: \.0) { title, kinds in
             Menu(title) {
-                ForEach(kinds, id: \.self) { k in
-                    Button(k.label + (k.hasDialog ? "…" : "")) { SmartFilterDialog.open(k, in: doc) }
-                }
+                PSMenuItems(kinds.map { "filter.\($0.rawValue)" })
             }
             .disabled(!ok)
             if title == "Blur" { BlurGalleryMenu(doc: doc) }                  // Filters/BlurGalleryWorkspace.swift

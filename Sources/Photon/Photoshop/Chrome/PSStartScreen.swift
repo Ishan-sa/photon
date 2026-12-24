@@ -66,13 +66,13 @@ struct PSStartScreen: View {
                     .background(PSLook.accent, in: RoundedRectangle(cornerRadius: 16))
                     .foregroundStyle(.white)
             }
-            .buttonStyle(.plain).help("New Document (⌘N)")
+            .buttonStyle(.plain).help("New Document" + psKeyHint("file.new"))
             Button { session.presentOpenPanel() } label: {
                 Label("Open", systemImage: "folder").frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12).frame(height: 32)
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.35), lineWidth: 1))
             }
-            .buttonStyle(.plain).help("Open a document or a photo (⌘O)")
+            .buttonStyle(.plain).help("Open a document or a photo" + psKeyHint("file.open"))
             Spacer()
             Text("Drop a photo or a .photon document anywhere here to open it.")
                 .font(.system(size: 11)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)

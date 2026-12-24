@@ -321,15 +321,6 @@ extension DocumentModel {
     }
 }
 
-/// Layer ▸ New's frame items.
-struct FrameNewMenuItems: View {
-    let doc: DocumentModel?
-    var body: some View {
-        Button("Frame from Layers…") { doc?.askFrameFromLayers() }.disabled(doc?.canFrameLayers != true)
-        Button("Convert to Frame") { doc?.convertToFrame() }.disabled(doc?.canConvertToFrame != true)
-    }
-}
-
 /// The Layers panel's right-click items for frames.
 struct FrameLayerMenuItems: View {
     @Bindable var doc: DocumentModel

@@ -590,11 +590,7 @@ struct BlurGalleryMenu: View {
 
     var body: some View {
         Menu("Blur Gallery") {
-            Button("Field Blur…") { BlurGalleryWorkspace.begin(.field, doc) }
-            Button("Iris Blur…") { BlurGalleryWorkspace.begin(.iris, doc) }
-            Button("Tilt-Shift…") { BlurGalleryWorkspace.begin(.tilt, doc) }
-            Button("Path Blur…") { BlurGalleryWorkspace.begin(.path, doc) }
-            Button("Spin Blur…") { BlurGalleryWorkspace.begin(.spin, doc) }
+            PSMenuItems(["blurGallery.field", "blurGallery.iris", "blurGallery.tilt", "blurGallery.path", "blurGallery.spin"])
         }
         .disabled(!BlurGalleryWorkspace.canOpen(doc))
     }
