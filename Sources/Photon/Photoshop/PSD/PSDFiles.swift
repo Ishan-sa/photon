@@ -2,14 +2,30 @@ import AppKit
 import PhotonCore
 import UniformTypeIdentifiers
 
-// Owner: PSD agent. Photoshop files in Photoshop mode: File ▸ Open (and drops) of a .psd make a
+// Owner: PSD agent. Photoshop files in Photoshop mode: File ▸ Open (and drops) of a .psd or .psb make a
 // Photon document beside it; File ▸ Save a Copy as PSD… and Export As ▸ PSD write one.
 // The format itself lives in PhotonCore (PSDExport, PSDImport).
 
 extension DocumentSession {
     static let psdType = UTType("com.adobe.photoshop-image") ?? .image
+    /// Photoshop's Large Document Format.
+    static let psbType = UTType("com.adobe.photoshop-large-image") ?? .image
 
-    static func isPSD(_ url: URL) -> Bool { url.pathExtension.lowercased() == "psd" }
+    static func isPSD(_ url: URL) -> Bool { ["psd", "psb"].contains(url.pathExtension.lowercased()) }
+
+    /// The save panel for a Photoshop file: PSD, or PSB (Large Document Format) under Format, which
+    /// is chosen already for a document too big for a PSD.
+    func psdSavePanel(_ doc: DocumentModel) -> NSSavePanel {
+        let p = NSSavePanel()
+        let large = PSDExport.needsLarge(doc.document.canvas)
+        p.allowedContentTypes = large ? [Self.psbType] : [Self.psdType, Self.psbType]
+        p.showsContentTypes = !large
+        p.canCreateDirectories = true
+        p.isExtensionHidden = false
+        p.nameFieldStringValue = doc.title + (large ? ".psb" : ".psd")
+        p.directoryURL = defaultDirectory(for: doc)
+        return p
+    }
 
     // MARK: Open
 
@@ -83,12 +99,7 @@ extension DocumentSession {
 
     /// File ▸ Save a Copy as PSD… (⌥⌘S): asks where, then writes the PSD; the document is unchanged.
     func saveCopyAsPSD(_ doc: DocumentModel) {
-        let p = NSSavePanel()
-        p.allowedContentTypes = [Self.psdType]
-        p.canCreateDirectories = true
-        p.isExtensionHidden = false
-        p.nameFieldStringValue = doc.title + ".psd"
-        p.directoryURL = defaultDirectory(for: doc)
+        let p = psdSavePanel(doc)
         guard p.runModal() == .OK, let url = p.url else { return }
         let document = doc.document, renderer = doc.renderer
         Task {

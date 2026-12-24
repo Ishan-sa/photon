@@ -103,6 +103,8 @@ final class LibraryModel {
     /// The Collections panel: collections, smart collections, sets, the target (Library/LibraryCollections.swift).
     let collections = LibraryCollections()
     let keywords = LibraryKeywords()
+    /// The Grid's spray can (Library/LibraryPainter.swift).
+    let painter = LibraryPainter()
 
     init() { keywords.catalog = catalog }
 
@@ -1137,10 +1139,15 @@ final class LibraryModel {
     }
 
     /// Sets photos' marks (rating, flag, label, keywords, Quick Collection, stack) as one step ⌘Z
-    /// takes back, as in Lightroom; returns a failure message.
+    /// takes back, as in Lightroom; returns a failure message. `locationsBefore`: what undo gives
+    /// back to photos whose `.xmp` had the location this changes.
     @discardableResult
-    func changeMarks(_ list: [(PhotoItem, LibraryMetadata)], name: String) -> String? {
-        let changes = list.map { (item: $0.0, before: metadata($0.0.id), after: $0.1) }.filter { $0.before != $0.after }
+    func changeMarks(_ list: [(PhotoItem, LibraryMetadata)], name: String, locationsBefore: [URL: LocationOverride] = [:]) -> String? {
+        let changes = list.map { (item: $0.0, before: metadata($0.0.id), after: $0.1) }.filter { $0.before != $0.after }.map { c in
+            var c = c
+            if let l = locationsBefore[c.item.id] { c.before.location = l }
+            return c
+        }
         let failure = catalog.set(list)
         let made = changes.filter { metadata($0.item.id) == $0.after }
         guard !made.isEmpty else { return failure }
@@ -1150,6 +1157,14 @@ final class LibraryModel {
         libraryRedo = []
         libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .marks(made)))
         return failure
+    }
+
+    /// The marks changed since step `stamp` as one step (a stroke of the Painter).
+    func joinMarks(after stamp: Int, name: String) {
+        var list: [(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)] = []
+        while let s = libraryUndo.last, s.stamp > stamp, case .marks(let c) = s.change { list = c + list; libraryUndo.removeLast() }
+        guard !list.isEmpty else { return }
+        libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .marks(list)))
     }
 
     /// A change to the Keyword List (and to the photos with those keywords) as one step.
@@ -1162,7 +1177,7 @@ final class LibraryModel {
     /// The settings of the module that's open, when it has some of its own to undo.
     private var moduleSteps: (any ModuleUndoing)? {
         switch module {
-        case .library, .develop: nil
+        case .library, .develop, .map: nil           // (Map's changes are the library's: a photo's location)
         case .book: BookSession.shared
         case .slideshow: SlideshowSession.shared
         case .print: PrintSession.shared

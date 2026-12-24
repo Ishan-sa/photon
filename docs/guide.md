@@ -2,7 +2,7 @@
 
 The whole app, panel by panel. The [README](../README.md) has the short version, [shortcuts.md](shortcuts.md) every key.
 
-**On this page:** [Opening and importing](#opening-and-importing) · [Develop panels](#develop-panels) · [Tools](#tools) · [AI masks](#ai-masks) · [Slideshow](#slideshow) · [Print](#print) · [Adjustment layers](#adjustment-layers) · [Remove and Generative Fill](#remove-and-generative-fill) · [On-device models](#optional-on-device-models)
+**On this page:** [Opening and importing](#opening-and-importing) · [Develop panels](#develop-panels) · [Tools](#tools) · [AI masks](#ai-masks) · [Keywords](#keywords) · [Map](#map) · [Slideshow](#slideshow) · [Print](#print) · [Book](#book) · [Web](#web) · [Adjustment layers](#adjustment-layers) · [Remove and Generative Fill](#remove-and-generative-fill) · [On-device models](#optional-on-device-models)
 
 ## Opening and importing
 
@@ -107,6 +107,31 @@ The Library module's Keywording panel puts keywords on the selected photos. Type
 
 **The keyword shortcut** is one keyword on ⇧K. Set it with Metadata ▸ Set Keyword Shortcut… (⌥⇧⌘K), or right-click a keyword and choose Use This as Keyword Shortcut; the Keyword List shows a + beside it.
 
+**The Painter** puts the same thing on many photos in the Grid. Click the spray can in the toolbar, or press ⌥⌘K. Choose what to paint: keywords, a label, a flag, a rating, a develop preset, a turn or the target collection. Then click photos, or drag across them. Hold ⌥ for an eraser that takes it off again; with Rotation it turns the other way, and develop settings have no eraser. ⌘Z takes a whole drag back, except in a target collection of your own. Press Esc or Done to put the can down.
+
+## Map
+
+**Map** (⌥⌘3) shows where photos were taken. A pin stands for one photo, or for several with their number on it; pins join when you zoom out and come apart when you zoom in. Click a pin to select its photos (⌘-click adds them). Pins with a selected photo are yellow.
+
+- **Placing photos:** drag them from the filmstrip onto the map, or select them and ⌘-click the map. Drag a pin to move its photos. **Lock Markers** (⌘K) keeps photos that have a place where they are.
+- **Removing a location:** press Delete. The photo stays in the library, and ⌘Z puts the location back.
+- **Location Filter** (`\`) dims photos in the filmstrip: **Visible On Map** keeps those in the area shown, **Tagged** those with a location, **Untagged** those without.
+- **Map styles:** Hybrid, Road Map, Satellite, Light and Dark. S goes to the next one. Lightroom's Terrain isn't there: Apple's maps have none.
+- **GPS** in the Metadata panel, here and in Library, shows the coordinates. Type or paste others, or clear them; the arrow opens the map there. Right-click a photo ▸ GPS to copy its coordinates to others.
+
+**Saved Locations** are places with a name and a radius. + saves the place of the selected photo, or the middle of the map. Click one to change it: drag its middle or its edge on the map, or use the panel. Drop photos on its name to put them there. Files exported from photos inside a **Private** one have no location in them.
+
+**Tracklog** reads a GPX file from a GPS receiver, watch or phone. Click **Load Tracklog…** or drop the file on the map, select photos, and click **Auto-Tag Selected Photos**: each goes where the track was when it was taken. If the camera's clock was on another time zone, set **Time Zone Offset** until the photos match. A photo's time is read in the time zone its EXIF names, or in your Mac's when it names none.
+
+Where a location is kept:
+- Photon saves it in the photo's sidecar, and in a RAW's `.xmp` when there is one, so Lightroom reads it too. The photo itself is never changed.
+- Exports carry the location. **Remove location info** in the Export dialog leaves it out.
+
+What goes over the network:
+- The map comes from Apple. While the module is open, Photon loads the tiles for the area shown, so Apple can tell which area you're looking at. Nothing is loaded in the other modules.
+- Photos and their coordinates aren't sent anywhere, and Photon never looks up addresses for them.
+- **Search Map** (⌘F) sends what you typed to Apple Maps when you press Return, and not before. Coordinates and the names of saved locations are found without asking.
+
 ## Slideshow
 
 **Slideshow** (⌥⌘5) plays your photos full screen. Pick a template on the left or set the slides up on the right: border, shadow and margins, a caption, stars and a watermark, the backdrop, title screens, music and timing. **Use** under the slide says which photos are in it: all in the filmstrip, the selected ones or the flagged ones.
@@ -184,6 +209,12 @@ Photon doesn't upload galleries.
 | ⇧Esc | Reset the view rotation |
 | Esc | Back to Fit |
 - Painting while Develop is selected starts a new *Light & Color* layer: a local adjustment, as in Lightroom.
+
+## Photoshop files
+
+Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Photon makes its own document beside the file and never writes to the original. Type and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes and counts stay what they were. CMYK and Lab files open flattened.
+
+**File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels.
 
 ## Adjustment layers
 

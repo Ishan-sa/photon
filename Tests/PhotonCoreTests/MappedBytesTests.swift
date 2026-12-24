@@ -34,7 +34,7 @@ import Testing
         var b = PSDChannelBuilder(rows: 3)
         let rows: [[UInt8]] = [[1, 1, 1, 1], [1, 2, 3, 4], [9, 9, 9, 9]]
         for r in rows { b.append(r) }
-        let d = [UInt8](b.layerChannelData)
+        let d = [UInt8](b.layerChannelData(wide: false))
         #expect(d[0] == 0 && d[1] == 1)                                     // compression 1
         let counts = (0..<3).map { Int(d[2 + $0 * 2]) << 8 | Int(d[3 + $0 * 2]) }
         var packed = Array(d[8...])

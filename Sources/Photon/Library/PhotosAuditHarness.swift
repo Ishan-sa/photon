@@ -5,9 +5,15 @@ import PhotonCore
 /// virtual copies, marks and undo, saving), run after the folder opens:
 ///   --lr-audit-suite <dir>   makes its own photos in <dir> (a scratch folder) and prints PASS/FAIL
 ///                            lines, ending with "audit suite: all passed" or how many failed
+///   --lr-painter-suite <dir> only the Painter's part of it
 /// Nothing is moved to the Trash. Run it with PHOTON_LIBRARY_DIR set to a scratch folder.
 enum PhotosAuditHarness {
     @MainActor static func run(_ a: [String], model: LibraryModel) async {
+        if let i = a.firstIndex(of: "--lr-painter-suite"), i + 1 < a.count {
+            let suite = PhotosAuditSuite(dir: URL(fileURLWithPath: a[i + 1], isDirectory: true), m: model)
+            await suite.painter()
+            print(suite.failures == 0 ? "painter suite: all passed" : "painter suite: \(suite.failures) failed")
+        }
         guard let i = a.firstIndex(of: "--lr-audit-suite"), i + 1 < a.count else { return }
         let suite = PhotosAuditSuite(dir: URL(fileURLWithPath: a[i + 1], isDirectory: true), m: model)
         await suite.run()
@@ -65,6 +71,7 @@ enum PhotosAuditHarness {
         await paintAnInvertedMask()
         await syncThumbnailsAndPlaces()       // PhotosAuditHarness+Sync.swift
         await smoothDrags()                   // PhotosAuditHarness+Drags.swift
+        await painter()                       // PhotosAuditHarness+Painter.swift
         print(failures == 0 ? "audit suite: all passed" : "audit suite: \(failures) failed")
     }
 

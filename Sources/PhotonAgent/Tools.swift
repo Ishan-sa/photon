@@ -275,6 +275,7 @@ public enum Tools {
         + DocContactSheetTools.all
         + DocStraightenTools.all
         + DocLayerCompTools.all
+        + LocationTools.all     // Lightroom's Map: locations, tracklogs, saved locations
         + SlideshowTools.all    // Lightroom's Slideshow
         + PrintTools.all        // and Print
         + WebTools.all          // and Web

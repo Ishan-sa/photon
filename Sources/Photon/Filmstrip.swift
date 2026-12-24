@@ -81,6 +81,7 @@ private struct FilmstripCellHost: View {
               isSelected: model.selection.contains(item.id), syncs: model.autoSync && model.autoSyncActive, isEdited: model.isEdited(item.id),
               metadata: model.metadata(item.id), size: size, showsName: showsName,
               stack: model.stackPositions[item.id])
+            .opacity(model.module == .map && !MapSession.shared.matches(item, model) ? 0.3 : 1)          // Map's Location Filter
             .draggable(item.id)          // drop on the Reference View pane, or between photos to reorder (the strip takes it)
             // Lightroom: a double-click in the Library opens the photo in Loupe
             .onTapGesture(count: 2) { if model.module == .library { model.select(item.id); model.goToLoupe() } }

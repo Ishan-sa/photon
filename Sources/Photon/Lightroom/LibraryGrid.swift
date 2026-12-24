@@ -24,7 +24,8 @@ struct LibraryGrid: View {
             LibraryCollection(model: model, place: .grid, token: LibraryListToken(items: shown),
                               entries: { shown.map { .photo($0) } },
                               itemSize: CGSize(width: cell, height: cell), cellStyle: Int(cell),
-                              current: model.currentID, scrollsToCurrentOnAppear: true) { entry, i in
+                              current: model.currentID, scrollsToCurrentOnAppear: true,
+                              painter: model.painter.isActive(model) ? (ModifierState.shared.option ? .erase : .paint) : nil) { entry, i in
                 guard case .photo(let item) = entry else { return AnyView(EmptyView()) }
                 return AnyView(GridCellHost(model: model, item: item, index: i + 1, size: cell))
             }
@@ -242,11 +243,12 @@ private struct GridToolbar: View {
                 button("square.grid.2x2", "Survey (N)", on: false) { model.goToSurvey() }
             }
             .fixedSize()
-            if model.catalog.showingQuickCollection {
+            PainterBar(model: model)          // Library/LibraryPainter.swift
+            if model.catalog.showingQuickCollection, !model.painter.isOn {
                 Label("Quick Collection", systemImage: "circle.fill").font(.caption).foregroundStyle(.secondary)
                     .help("⌘B goes back to every photo")
             }
-            SortMenu(model: model)
+            if !model.painter.isOn { SortMenu(model: model) }
             Spacer()
             Text(status).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
             HStack(spacing: 6) {

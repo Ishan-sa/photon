@@ -239,7 +239,7 @@ final class LibraryCatalog {
                 var xmpWritten = false
                 if !job.isCopy {
                     do { xmpWritten = try LibraryMetadataXMP.write(job.m, toSidecarOf: job.master) } catch {
-                        failure = failure ?? "\(job.master.deletingPathExtension().lastPathComponent).xmp couldn't be updated with the rating and label."
+                        failure = failure ?? "\(job.master.deletingPathExtension().lastPathComponent).xmp couldn't be updated with the rating, label and location."
                     }
                 }
                 let xmpNow = xmpWritten ? job.m : job.xmp
@@ -268,8 +268,8 @@ final class LibraryCatalog {
         }
     }
 
-    /// Saves one photo's metadata. A RAW whose `.xmp` sidecar exists gets the rating and label
-    /// there too. Back to nothing with nothing in the XMP, the `metadata` object goes; otherwise
+    /// Saves one photo's metadata. A RAW whose `.xmp` sidecar exists gets the rating, label
+    /// and location there too. Back to nothing with nothing in the XMP, the `metadata` object goes; otherwise
     /// it's kept, so a rating cleared in Photon stays cleared over the XMP's.
     private func store(_ m: LibraryMetadata, for item: PhotoItem) -> String? {
         let id = item.id
@@ -279,7 +279,7 @@ final class LibraryCatalog {
             do {
                 if try LibraryMetadataXMP.write(m, toSidecarOf: item.master) { xmp[id] = m }
             } catch {
-                failure = "\(item.master.deletingPathExtension().lastPathComponent).xmp couldn't be updated with the rating and label."
+                failure = "\(item.master.deletingPathExtension().lastPathComponent).xmp couldn't be updated with the rating, label and location."
             }
         }
         let keep: LibraryMetadata? = m.isEmpty && (xmp[id]?.isEmpty ?? true) ? nil : m

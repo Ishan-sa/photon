@@ -18,6 +18,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | N | Survey view |
 | D | Develop |
 | ⌥⌘1 / ⌥⌘2 | Library / Develop module |
+| ⌥⌘3 | Map module |
 | ⌥⌘4 | Book module |
 | ⌥⌘5 | Slideshow module |
 | ⌥⌘6 | Print module |
@@ -82,6 +83,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌥0 / ⌥⇧0 | Next / previous keyword set |
 | ⇧K | Add / remove the keyword shortcut |
 | ⌥⇧⌘K | Set keyword shortcut |
+| ⌥⌘K | Enable painting (the Grid's Painter) |
 | ⌘[ / ⌘] | Rotate left / right |
 | ⇧⌘I | Import |
 | ⌘N | New collection (Library) |
@@ -146,6 +148,21 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌥⌘S | Sync settings (no dialog) |
 | ⌥⇧⌘A | Auto Sync on / off |
 | ⌘Z / ⇧⌘Z | Undo / redo |
+
+### Map
+| Keys | Action |
+|---|---|
+| ⌘1 / ⌘2 / ⌘3 | Hybrid / Road Map / Satellite |
+| ⌘5 / ⌘6 | Light / Dark |
+| S | Next map style |
+| ⌘= / ⌘− | Zoom in / out |
+| ⌘K | Lock markers |
+| Delete | Remove the location (never the photo) |
+| \ | Location Filter |
+| ⌘F | Search Map |
+| I | Map Info |
+| O | Saved location overlay |
+| ⌥⌘T / ⌥⇧⌘T | Next / previous track of a tracklog |
 
 ### Book
 | Keys | Action |

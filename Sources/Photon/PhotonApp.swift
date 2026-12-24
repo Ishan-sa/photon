@@ -88,6 +88,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for delay in [0.3, 1.0, 2.5] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.moveWindowsToTargetScreen() }
             }
+            // an automated run's dialogs and panels go there too, whichever screen they were made for
+            if CommandLine.arguments.contains("--harness") {
+                NotificationCenter.default.addObserver(forName: NSApplication.didUpdateNotification, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated { Self.moveWindowsToTargetScreen(panels: true) }
+                }
+            }
         }
         if CommandLine.arguments.contains("--harness") {
             // Automated check: host the real UI in a plain AppKit window (works even when
@@ -140,10 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @MainActor static func moveWindowsToTargetScreen() {
+    @MainActor static func moveWindowsToTargetScreen(panels: Bool = false) {
         guard let screen = targetScreen else { return }
         let v = screen.visibleFrame
-        for w in NSApp.windows where w.isVisible && !w.frame.intersects(v) && !(w is NSPanel) {
+        for w in NSApp.windows where w.isVisible && !w.frame.intersects(v) && (panels || !(w is NSPanel)) {
             let size = NSSize(width: min(w.frame.width, v.width - 40), height: min(w.frame.height, v.height - 40))
             w.setFrame(NSRect(x: v.minX + 20, y: v.maxY - size.height - 20, width: size.width, height: size.height), display: true)
         }
@@ -236,6 +242,7 @@ struct StudioCommands: Commands {
             Section {
                 Button(check(model.module == .library) + "Library Module") { model.goToLibrary() }.keyboardShortcut("1", modifiers: [.command, .option])
                 Button(check(model.module == .develop) + "Develop Module") { model.goToDevelop() }.keyboardShortcut("2", modifiers: [.command, .option])
+                Button(check(model.module == .map) + "Map Module") { model.goToMap() }.keyboardShortcut("3", modifiers: [.command, .option])
                 Button(check(model.module == .book) + "Book Module") { model.goToBook() }.keyboardShortcut("4", modifiers: [.command, .option])
                 Button(check(model.module == .slideshow) + "Slideshow Module") { model.goToSlideshow() }.keyboardShortcut("5", modifiers: [.command, .option])
                 Button(check(model.module == .print) + "Print Module") { model.goToPrint() }.keyboardShortcut("6", modifiers: [.command, .option])
@@ -317,6 +324,7 @@ struct StudioCommands: Commands {
             }
         }
         Group {                                                    // (one list holds ten at most)
+            MapMenu(model: model)                                      // in the Map module (Map/)
             BookMenu(model: model)                                     // in the Book module (Book/)
             SlideshowMenu(model: model)                                // in the Slideshow module (Slideshow/)
             PrintMenu(model: model)                                    // in the Print module (Print/)
@@ -650,6 +658,7 @@ enum Debug {
             await LibraryHarness.run(a, model: model)
             await KeywordsHarness.run(a, model: model)          // --lr-kw-* (Library/KeywordsHarness.swift)
             await CollectionsHarness.run(a, model: model)       // --lr-col-* (Library/CollectionsHarness.swift)
+            await MapHarness.run(a, model: model)              // --lr-map-suite (Map/)
             await SlideshowHarness.run(a, model: model)        // --lr-slideshow-suite (Slideshow/)
             await PrintHarness.run(a, model: model)            // --lr-print-suite (Print/)
             await WebHarness.run(a, model: model)              // --lr-web-suite (Web/)

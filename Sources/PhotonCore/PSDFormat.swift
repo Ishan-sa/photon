@@ -16,8 +16,9 @@ public enum PSDError: Error, LocalizedError, Equatable {
         case .notAPSD: "The file isn't a Photoshop document."
         case .truncated: "The Photoshop document is damaged (it ends too early)."
         case .unsupported(let why): "Photon can't read this Photoshop document: \(why)."
-        case .tooManyBytes(let n): "It would be \(String(format: "%.1f", Double(n) / 1_073_741_824)) GB; a PSD holds at most 2 GB. Merge layers or make the image smaller."
-        case .tooLarge(let w, let h): "\(w) × \(h) px is larger than a PSD can hold (30,000 px a side)."
+        case .tooManyBytes(let n): "It would be \(String(format: "%.1f", Double(n) / 1_073_741_824)) GB; a PSD holds at most 2 GB. Save it as a PSB (Large Document Format), merge layers or make the image smaller."
+        case .tooLarge(let w, let h): max(w, h) > 300_000 ? "\(w) × \(h) px is larger than a Photoshop file can hold (300,000 px a side)."
+            : "\(w) × \(h) px is larger than a PSD can hold (30,000 px a side); a PSB (Large Document Format) can."
         }
     }
 }
@@ -60,6 +61,12 @@ struct PSDBytes {
     /// Pads to a multiple of `n`.
     mutating func align(_ n: Int) { zeros((n - data.count % n) % n) }
 
+    /// A length: 4 bytes, or the 8 a PSB has in some places.
+    mutating func length(_ n: Int, wide: Bool) {
+        if wide { u32(UInt32(truncatingIfNeeded: n >> 32)) }
+        u32(UInt32(truncatingIfNeeded: n))
+    }
+
     /// A length-prefixed section: 4-byte length, then whatever `body` writes, padded to `pad`.
     mutating func section(pad: Int = 1, _ body: (inout PSDBytes) -> Void) {
         var inner = PSDBytes()
@@ -87,7 +94,7 @@ struct PSDCursor {
     var remaining: Int { end - pos }
     var isAtEnd: Bool { pos >= end }
 
-    mutating func need(_ n: Int) throws { if n < 0 || pos + n > end { throw PSDError.truncated } }
+    mutating func need(_ n: Int) throws { if n < 0 || n > end - pos { throw PSDError.truncated } }
     mutating func u8() throws -> UInt8 { try need(1); defer { pos += 1 }; return data[pos] }
     mutating func u16() throws -> UInt16 { try need(2); defer { pos += 2 }; return UInt16(data[pos]) << 8 | UInt16(data[pos + 1]) }
     mutating func i16() throws -> Int { Int(Int16(bitPattern: try u16())) }
@@ -122,6 +129,23 @@ struct PSDCursor {
         while units.last == 0 { units.removeLast() }
         return String(decoding: units, as: UTF16.self)
     }
+    /// A length: 4 bytes, or the 8 a PSB has in some places.
+    mutating func length(wide: Bool) throws -> Int { wide ? Int(clamping: try u64()) : Int(try u32()) }
+
+    /// The next additional-information block: its key and where its data is, from the start of `data`.
+    /// Writers pad blocks to 2 or 4 bytes without saying so: up to 3 zeros before one are passed over.
+    mutating func nextBlock(large: Bool) -> (key: String, from: Int, to: Int)? {
+        for _ in 0..<4 {
+            guard remaining >= 12 else { return nil }
+            if data[pos] != 0 { break }
+            pos += 1
+        }
+        guard remaining >= 12, let sig = try? key(), sig == "8BIM" || sig == "8B64", let k = try? key(),
+              let n = try? length(wide: large && (sig == "8B64" || PSDFile.bigKeys.contains(k))), n <= remaining else { return nil }
+        defer { pos += n }
+        return (k, offset, offset + n)
+    }
+
     /// The offset from the start of `data` (for slicing).
     var offset: Int { pos - data.startIndex }
 }
@@ -211,7 +235,7 @@ public enum PackBits {
 
 /// Builds one channel's RLE-compressed data row by row (rows are appended top to bottom).
 struct PSDChannelBuilder {
-    var counts: [UInt16] = []
+    var counts: [UInt32] = []
     /// The packed rows, in their own mapped memory (`MappedBytes`).
     var packed: MappedBytes
     /// True while every byte seen so far was `probe` (used to tell an opaque composite).
@@ -244,7 +268,7 @@ struct PSDChannelBuilder {
         if scratch.count < need { scratch = [UInt8](repeating: 0, count: need) }
         let k = scratch.withUnsafeMutableBufferPointer { PackBits.encode(p, n, into: $0.baseAddress!) }
         scratch.withUnsafeBufferPointer { packed.append($0.baseAddress!, k) }
-        counts.append(UInt16(clamping: k))
+        counts.append(UInt32(k))
         if allEqual {
             var i = 0
             while i < n { if p[i] != probe { allEqual = false; break }; i &+= 1 }
@@ -255,12 +279,13 @@ struct PSDChannelBuilder {
 
     /// The layer channel's data: compression 1 (RLE), row byte counts, rows. In mapped memory,
     /// so the gigabyte a 100 MP export holds goes back to the system when the file is written.
-    var layerChannelData: Data {
+    /// `wide`: a PSB's row byte counts, 4 bytes each.
+    func layerChannelData(wide: Bool) -> Data {
         if counts.isEmpty { var b = PSDBytes(); b.u16(0); return b.data }   // no rows: raw, nothing
         let out = MappedBytes()
-        out.reserve(2 + counts.count * 2 + packed.count)
+        out.reserve(2 + counts.count * (wide ? 4 : 2) + packed.count)
         out.u16(1)
-        for c in counts { out.u16(c) }
+        out.counts(counts, wide: wide)
         out.append(packed)
         return out.data()
     }
