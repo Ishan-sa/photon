@@ -372,16 +372,22 @@ extension DocumentRenderer {
     /// A pixel layer's own pixels (its bitmap and everything painted on it) at `w` × `h`, kept from
     /// one call to the next. With a stroke on top of what was drawn already (being painted, or just
     /// added), it starts from that picture instead of every stroke the layer has had.
-    func paintPicture(_ p: PaintContent, w: Int, h: Int, format: DocPixelFormat) -> CGImage? { paintPicture(p, p.items[...], w, h, format) }
+    func paintPicture(_ p: PaintContent, w: Int, h: Int, format: DocPixelFormat) -> CGImage? { painted(p, p.items[...], w, h, format)?.bitmap }
 
-    private func paintPicture(_ p: PaintContent, _ items: ArraySlice<PaintItem>, _ w: Int, _ h: Int, _ format: DocPixelFormat) -> CGImage? {
+    /// The same for the compositor. Layers that show one bitmap (a duplicated layer) must also share
+    /// one `CIImage` of it: with one each, Core Image takes the two for one picture in the plan it
+    /// keeps of a drawing, and uses that plan again once one of them has been painted on, whose
+    /// paint is then missing (SharedPictureTests).
+    func paintImage(_ p: PaintContent, w: Int, h: Int, format: DocPixelFormat) -> CIImage? { painted(p, p.items[...], w, h, format)?.image }
+
+    private func painted(_ p: PaintContent, _ items: ArraySlice<PaintItem>, _ w: Int, _ h: Int, _ format: DocPixelFormat) -> DocumentRenderCache.Box? {
         let k = "\(Self.paintKey("paint", p, items, w, h, format))" as NSString
-        if let hit = cache.drawn.object(forKey: k)?.bitmap { return hit }
+        if let hit = cache.drawn.object(forKey: k), hit.bitmap != nil { return hit }
         var before: CGImage?
         if items.count > 1 || p.bitmapAssetID != nil, !items.isEmpty {
             let under = Self.paintKey("paint", p, items.dropLast(), w, h, format)
             before = cache.drawn.object(forKey: "\(under)" as NSString)?.bitmap
-            if before == nil, cache.wanted.again(under) { before = paintPicture(p, items.dropLast(), w, h, format) }
+            if before == nil, cache.wanted.again(under) { before = painted(p, items.dropLast(), w, h, format)?.bitmap }
             if before != nil { cache.countPaintResume() }
         }
         var part = p
@@ -392,8 +398,10 @@ extension DocumentRenderer {
             return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: self.maskLoader), context: Self.context)
         }
         cache.countDraw()
-        if let cg { cache.drawn.setObject(.init(LayerRaster.encoded(cg), bitmap: cg), forKey: k, cost: max(w * h * (format.wide ? 8 : 4), 1)) }
-        return cg
+        guard let cg else { return nil }
+        let out = DocumentRenderCache.Box(LayerRaster.encoded(cg), bitmap: cg)
+        cache.drawn.setObject(out, forKey: k, cost: max(w * h * (format.wide ? 8 : 4), 1))
+        return out
     }
 }
 
@@ -882,7 +890,7 @@ final class DocumentRenderPass {
             let w = max(1, Int((size.width * rb).rounded(.up))), h = max(1, Int((size.height * rb).rounded(.up)))
             let wide = doc.canvas.pixelFormat.wide
             let cost = w * h * (wide ? 8 : 4)
-            func drawnPaint() -> CIImage { r.paintPicture(p, w: w, h: h, format: doc.canvas.pixelFormat).map(LayerRaster.encoded) ?? CIImage.empty() }
+            func drawnPaint() -> CIImage { r.paintImage(p, w: w, h: h, format: doc.canvas.pixelFormat) ?? CIImage.empty() }
             // in the document's numbers for good: left as a recipe, Core Image may enlarge first and
             // convert after, which is off along soft edges
             let img = !hasOwnNumbers ? drawnPaint() : drawn(DocumentRenderer.paintKey("paint-own", p, p.items[...], w, h, doc.canvas.pixelFormat), cost: cost) {

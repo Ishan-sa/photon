@@ -85,6 +85,14 @@ extension PSHarness {
         a.count == b.count && !a.isEmpty && zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= tolerance }
     }
 
+    /// How far two pictures are apart, for a failure's line.
+    private func difference(_ a: [UInt8], _ b: [UInt8]) -> String {
+        guard a.count == b.count, !a.isEmpty else { return "\(a.count) and \(b.count) bytes" }
+        let off = a.indices.filter { abs(Int(a[$0]) - Int(b[$0])) > 2 }
+        let most = off.max { abs(Int(a[$0]) - Int(b[$0])) < abs(Int(a[$1]) - Int(b[$1])) } ?? 0
+        return "\(off.count) of \(a.count) values differ, most at \(most): \(a[most]) shown, \(b[most]) in the document"
+    }
+
     // MARK: Commands
 
     static let commands: [(String, (DocumentModel) -> Void)] = [
@@ -173,7 +181,8 @@ extension PSHarness {
                     check(what + ": no gesture left open", !d.isInGesture)
                     if !changed { continue }
                     let shown = picture(d)
-                    check(what + ": what's shown is the document", same(shown, picture(d, fresh: true)))
+                    let fresh = picture(d, fresh: true)
+                    check(what + ": what's shown is the document", same(shown, fresh), difference(shown, fresh))
                     d.undo()
                     check(what + ": undo gives the document back", d.document == original)
                     check(what + ": undo gives the selection back", d.selection == sel)
