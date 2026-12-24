@@ -16,6 +16,24 @@ To bring in photos from a memory card, a drive or any folder, use **File ▸ Imp
 - **RAW + JPEG:** a RAW shot with a JPEG is one photo, marked **RAW**. The RAW is what you edit; only it is copied unless you tick **Also copy the JPEG next to each RAW**.
 - **Import** then shows just the imported photos ("Previous Import"), or adds them to the ones already open.
 
+### Tethered capture
+
+**File ▸ Tethered Capture ▸ Start Tethered Capture…** brings each photo in as you take it, from a camera on a USB cable. In the settings:
+
+- **Session Name** is the folder the photos go in, inside **Location**. **Segment Photos By Shots** gives each shot a folder of its own; **New Shot…** (⇧⌘T) starts the next.
+- **Template** names the files, with a start number; they're the same templates as in Export. **Metadata** and **Keywords** go on every photo, and **Develop Settings** applies a preset. Changing them later is for the photos still to come.
+- **Disable Auto Advance** leaves the selection where it is. Otherwise each new photo is selected and shown large.
+
+A bar floats over the photo with the camera, the shot, the shutter speed, aperture, ISO and white balance if the camera reports them, the Develop preset, and the shutter button (F12). ⌘T hides and shows it; ⌥-click its close button for only the shutter button.
+
+Nothing on the camera's card is ever deleted or changed, and no file in the folder is replaced. If the cable comes out, the bar names what hasn't arrived and fetches it when the same camera is back. A file that arrives damaged is fetched again, then kept in **Incomplete or Damaged** beside the photos.
+
+**What your camera allows.** Photon asks macOS what a camera can do and shows only that. Some can be triggered from the Mac, some only hand over what their own button takes, and some do nothing until their USB mode is changed. On a Sony, turn on **PC Remote** in the Network menu and set the USB connection mode to PC Remote. Quit Photos, Image Capture and Imaging Edge first: only one program can use the camera. The first time, macOS may ask whether Photon may use it.
+
+### Auto Import from a watched folder
+
+If macOS can't work with your camera, let its own program (Imaging Edge for a Sony) save into a folder and have Photon watch it. **File ▸ Auto Import ▸ Auto Import Settings…** takes the folder, which has to be empty, and the same naming, destination, metadata, keywords and develop preset. Turn on **Enable Auto Import** and each photo is moved to its destination once it has finished arriving, then shown. Subfolders are left alone.
+
 ### Coming from Lightroom Classic
 
 **File ▸ Import from Lightroom Catalog…** brings a Lightroom Classic catalog over. It finds the catalogs on your Mac by itself (or **Choose Catalog…**), reads one from a private copy, and shows what it holds before anything is changed. Neither the catalog nor your photos are ever written to.
@@ -395,6 +413,18 @@ The Remove tool (Q) works with any of these engines, picked in its options bar:
 
 Set the engines up in **Photon ▸ Settings ▸ AI & Remove**. Keys stay in the macOS Keychain.
 
+### Generative Fill, Expand and Generate Image (Compose)
+
+- **Edit ▸ Generative Fill…** fills the selection. Say what to make, or leave the prompt empty to remove what's there or fill to match. You get a **Generative Layer** above your picture, masked by the selection; the layers under it don't change.
+- **Generative Expand:** with the Crop tool, set **Fill** to *Generative Expand*, drag the crop past the picture and press Return. The new area goes on a Generative Layer too.
+- **Edit ▸ Generate Image…** makes a picture from words, on a new layer, or in a new document when none is open.
+- **Variations:** each Generate makes up to four (three to begin with). They all stay in the document. In **Properties**, click one to show it, generate more, change the prompt, make more like the one that shows (**Generate Similar**) or delete one. Generating again uses what's under the layer where it is now, also after you moved, scaled or turned it.
+- **Painting** on a Generative Layer offers a new layer above it. Layer ▸ Rasterize ▸ Layer keeps the variation that shows and drops the others.
+
+**What is sent, and when:** nothing until you click Generate, and then only if a cloud engine is chosen. The dialog names the service. It gets the selected area, the picture around it and your prompt; Generate Image sends only your words. The service charges you for each variation. Content-Aware and LaMa work on your Mac and take no prompt.
+
+Engines answer at about one megapixel, so a very large area looks softer than the photo around it. It works in RGB and Grayscale documents. In a `.psd` a Generative Layer is an ordinary layer with a mask: it holds the variation that shows, and the others and the prompts stay in the `.photon` document.
+
 ### Distraction Removal
 
 While Remove is the tool, **Distraction Removal** is under the tool strip in Develop:
@@ -416,7 +446,7 @@ A custom server receives `POST` JSON in this form:
 { "image": "<base64 PNG>", "mask": "<base64 PNG, white = fill>", "prompt": "optional" }
 ```
 
-It should reply with the image itself, or with JSON like `{ "image": "<base64>" }`.
+It should reply with the image itself, or with JSON like `{ "image": "<base64>" }`. For Generate Image there's no picture to send: it gets `{ "prompt": "…", "width": 1360, "height": 768 }`. For several variations it's asked several times.
 
 ## Other keys
 

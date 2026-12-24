@@ -513,7 +513,7 @@ final class LibraryModel {
     }
 
     /// `besides`: see `join` (new photo → source, by path); empty for an import.
-    private func add(_ new: [PhotoItem], besides: [String: String], select: Bool = true) {
+    func add(_ new: [PhotoItem], besides: [String: String], select: Bool = true) {
         guard folder != nil else {
             if let first = new.first {
                 load(folder: first.master.deletingLastPathComponent(), items: new, photos: new.filter { !$0.isVirtualCopy }.map(\.master))

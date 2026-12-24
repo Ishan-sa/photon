@@ -82,6 +82,7 @@ public enum LayerRasterize {
     public static func hasContentToRasterize(_ l: DocLayer) -> Bool {
         switch l.content {
         case .text, .shape, .fill, .image: true
+        case .paint: l.isGenerative              // its variations go, the one that shows stays
         default: false
         }
     }
@@ -138,7 +139,7 @@ public enum LayerRasterize {
         let asset = try LayerBaking.asset(doc.holding([solo]), frame: frame, renderer: renderer)
         var out = l
         out.content = LayerBaking.content(asset, frame)
-        out.filters = []; out.filterMask = nil
+        out.filters = []; out.filterMask = nil; out.generative = nil
         ShapeGeometry.keepMasks(from: l, to: &out, in: doc, package: renderer.package)
         doc.update(id) { $0 = out }
     }
@@ -155,7 +156,7 @@ public enum LayerRasterize {
         let asset = try DocumentLayerOps.renderAsset(doc.holding([solo]), ids: nil, renderer: renderer)
         var out = l
         out.content = DocumentLayerOps.bitmapLayer(asset: asset, name: l.name, canvas: doc.canvas).content
-        out.styles = []; out.fill = 1; out.mask = nil; out.vectorMask = nil; out.filters = []; out.filterMask = nil
+        out.styles = []; out.fill = 1; out.mask = nil; out.vectorMask = nil; out.filters = []; out.filterMask = nil; out.generative = nil
         doc.update(id) { $0 = out }
     }
 }

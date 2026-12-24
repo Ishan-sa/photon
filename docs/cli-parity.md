@@ -36,6 +36,9 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Stroke… · `selection.stroke` | `photon_doc_area` | `stroke` |
 | `edit.fade` | `photon_doc_fade` | |
 | Content-Aware Fill… · `selection.contentAwareFill` | `photon_doc_content_aware_fill` | |
+| Generative Fill… | `photon_doc_generative_fill` | A cloud engine only when `engine` names it. Generative Expand is `photon_doc_crop` with `fill` `generative-expand` |
+| Generate Image… | `photon_doc_generate_image` | |
+| Generate · Generate Similar | `photon_doc_variations` | A Generative Layer's Properties: `list`, `select`, `delete`, `generate`, `similar`. In the dialogs, Generate is `photon_doc_generative_fill`, `photon_doc_generate_image` or `photon_doc_crop` |
 | `edit.contentAwareScale` | `photon_doc_content_aware_scale` | |
 | Puppet Warp · `edit.puppetWarp` | `photon_doc_puppet_warp` | |
 | Define Pattern… | `photon_doc_patterns` | `define` |
@@ -188,7 +191,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Show My Skies in Finder | — | `photon_skies` lists them |
 | Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |
 | Reveal in Finder · Show in Finder | — | Tools return the path |
-| Browse… · Choose… · Create · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
+| Browse… · Choose… · Create · Open Settings… · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
 
 ## Photos
 
@@ -198,6 +201,9 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | --- | --- | --- |
 | Open Folder… · Open Photo… · Find… · Enable Filters · ✓ Enable Filters · Clear Filter · Any Flag · Any Label · Any Rating · All Kinds · Picks Only · Picks and Unflagged · Rating % · Unrated · Unrated Only · Rejected · Flagged · Unflagged | `list_photos` | The filters are arguments |
 | Import Photos… · Import… | `photon_import` | |
+| Start Tethered Capture… · Stop Tethered Capture · New Shot… · Trigger Capture · Try Again | `photon_tether` | `capture` and `receive`; `shot` is New Shot. Only for a person at a terminal: macOS may ask for permission. What a pulled cable cut off is named under `missing` and stays on the card |
+| Auto Import Settings… | `photon_watch_folder` | Enable Auto Import, for as long as `seconds` says |
+| Delete Preset | `photon_metadata_presets` | The Metadata menu's Edit Presets… in Tethered Capture's and Auto Import's settings |
 | Import from Lightroom Catalog… · Choose Catalog… · Locate… · Import | `photon_lightroom_catalog` | `inspect` is the window's preview; `write_sidecars` its checkbox; `moved` its Locate… |
 | Export… · Export Picks… · Export with Previous · Export % · × % Presets · Replace Them · Use Unique Names · Skip | `export` | Picks: `list_photos` with `flag` first. `preset` takes several; `video` and `video_quality` are the Video section; `existing` answers the question |
 | Copy GPS Coordinates · Paste GPS Coordinates · Delete GPS Coordinates · Add GPS Coordinates to Selected Photos · Add Selected Photos · Add Selected Photos to Location | `photon_location` | `copy`, `remove` and `set`; `set --at` takes a saved location's name. `reset` goes back to the photo's own location, which the app does with Undo |
@@ -277,6 +283,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Edit in Other Application… · Show in Finder · Open… · Open in Compose · Reopen “%” | — | Opens a window or another app; tools return the path |
 | Select All Photos · Select None · Previous Photo · Next Photo · Set Active Photo as Reference · Show All Photographs | — | What's highlighted in the window: each command names its photos |
 | Open in Develop · Open in the Library · Open in Loupe · Library Module · Develop Module · Map Module · Slideshow Module · Print Module · Develop · Grid · Loupe · Compare · Survey · People · Reference View · Left / Right · Top / Bottom · Split Screen · Before Only · Info 1 · Info 2 · Cycle · Show Info Overlay · Hide Info Overlay · Show Info · Show Loupe Grid · Hide Loupe Grid · Lights On · Lights Dim · Lights Off · Next Light Mode · Full Screen Preview · Next Screen Mode · Show Top Panel · Hide Top Panel · Toolbar · Zoom In · Zoom Out · Toggle Zoom · Fit on Screen · Fit Screen · 100% · Reset View · Reset View Rotation · Mask Overlay · Show Mask Overlay · Overlay Colour · Masks Panel · Show Pins · Hide Pins · Photos Shortcuts | — | How the window looks |
+| Hide Tethered Capture Window · Show Tethered Capture Window · Show Session Photos · Connection Help · Dismiss | — | The tether bar's own: `photon_tether` says the same things in its answer |
 | Expand Stack · Collapse Stack · Show in Loupe · Face Regions · Hide Face Regions | — | How People shows: `photon_faces list` gives every face with its place |
 | Next Map Style · Zoom to All Photos · Lock Markers · Show on Map · Select Photos · Previous Track · Next Track · Turn Off Tracklog · Show Location Filter · Show Map Info · Show Saved Location Overlay | — | What the Map module shows and selects: `location` names its photos |
 | Play Slideshow · Preview Slideshow · Impromptu Slideshow · Preview · Play · Show Guides | — | Plays on the screen: `slideshow pdf` and `jpeg` make files of the same slides |

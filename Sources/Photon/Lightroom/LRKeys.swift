@@ -235,6 +235,9 @@ import PhotonCore
         case .rotateLeft: m.rotate(clockwise: false)
         case .rotateRight: m.rotate(clockwise: true)
         case .importPhotos: m.importPhotos()
+        case .triggerCapture: TetherController.shared.trigger()
+        case .toggleTetherBar: if TetherController.shared.isOn { TetherController.shared.barHidden.toggle() }
+        case .newShot: if TetherController.shared.options.segmentByShots { TetherController.shared.newShot() }
         case .removePhoto: if !m.collections.removeSelectedFromActive(model: m) { m.confirmRemovePhotos() }
         // develop
         case .beforeAfter: m.toggleBefore()

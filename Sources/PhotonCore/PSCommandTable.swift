@@ -84,7 +84,8 @@ public enum PSCommandTable {
     private static let edit: [Item] = [
         k("edit.undo"), k("edit.redo"), k("edit.toggleLastState"), k("edit.fade"), k("edit.cut"), k("edit.copy"), k("edit.copyMerged"), k("edit.paste"),
         .menu("Paste Special", [k("edit.pasteInPlace"), k("edit.pasteInto")]),
-        k("edit.fill"), p("selection.stroke", "Stroke…"), p("selection.contentAwareFill", "Content-Aware Fill…"), k("edit.contentAwareScale"),
+        k("edit.fill"), p("selection.stroke", "Stroke…"), p("selection.contentAwareFill", "Content-Aware Fill…"),
+        p("edit.generativeFill", "Generative Fill…"), p("edit.generateImage", "Generate Image…"), k("edit.contentAwareScale"),
         p("edit.skyReplacement", "Sky Replacement…"), p("edit.puppetWarp", "Puppet Warp"), p("edit.defineBrush", "Define Brush Preset…"), p("edit.definePattern", "Define Pattern…"),
         p("edit.defineShape", "Define Custom Shape…"), k("edit.freeTransform"),
         .menu("Transform", [
