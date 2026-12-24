@@ -43,9 +43,9 @@ struct PSDBytes {
         let b = Array(k.utf8.prefix(4))
         bytes(b + [UInt8](repeating: 0x20, count: 4 - b.count))
     }
-    /// Pascal string (MacRoman-ish: non-ASCII becomes "?"), padded so the whole is a multiple of `pad`.
+    /// Pascal string (MacRoman, as it's read; what that hasn't got becomes "?"), padded so the whole is a multiple of `pad`.
     mutating func pascal(_ s: String, pad: Int) {
-        let b = Array(s.unicodeScalars.map { $0.isASCII ? UInt8($0.value) : UInt8(ascii: "?") }.prefix(255))
+        let b = Array(s.flatMap { String($0).data(using: .macOSRoman) ?? Data("?".utf8) }.prefix(255))
         u8(UInt8(b.count)); bytes(b)
         let total = 1 + b.count
         zeros((pad - total % pad) % pad)
