@@ -90,6 +90,9 @@ enum WebEncoders {
         case rgb([UInt8])
         /// 4 bytes a pixel, straight (not premultiplied).
         case rgba([UInt8])
+        /// A Grayscale document's: 1 byte a pixel, or 2 with transparency.
+        case gray([UInt8])
+        case grayAlpha([UInt8])
     }
 
     static func png(width w: Int, height h: Int, _ px: PNGPixels, interlaced: Bool) -> Data {
@@ -101,6 +104,8 @@ enum WebEncoders {
             depth = p.count <= 2 ? 1 : p.count <= 4 ? 2 : p.count <= 16 ? 4 : 8
         case .rgb: colorType = 2; depth = 8; samples = 3
         case .rgba: colorType = 6; depth = 8; samples = 4
+        case .gray: colorType = 0; depth = 8; samples = 1
+        case .grayAlpha: colorType = 4; depth = 8; samples = 2
         }
         var ihdr = Data()
         ihdr.be32(w); ihdr.be32(h); ihdr.append(UInt8(depth)); ihdr.append(colorType); ihdr.append(0); ihdr.append(0); ihdr.append(interlaced ? 1 : 0)
@@ -114,6 +119,7 @@ enum WebEncoders {
             raw = idx
         case .rgb(let b): raw = b
         case .rgba(let b): raw = b
+        case .gray(let b), .grayAlpha(let b): raw = b
         }
         // the scanlines (each pass's, when interlaced), filtered
         var stream = [UInt8]()

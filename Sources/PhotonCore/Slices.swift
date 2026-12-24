@@ -275,7 +275,8 @@ public enum SliceOps {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
             if format == .jpeg { ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h)) }
             ctx.draw(piece, in: CGRect(x: 0, y: 0, width: w, height: h))
-            guard let img = ctx.makeImage() else { continue }
+            guard let made = ctx.makeImage() else { continue }
+            let img = doc.canvas.isGray ? DocumentPixels.forFile(made, gray: true) : made
             let file = SafeFiles.uniqueName(ArtboardOps.fileName(name(of: s, in: doc, documentName: documentName)), ext: format.fileExtension, taken: &taken)
             let url = folder.appendingPathComponent(file).appendingPathExtension(format.fileExtension)
             try SafeFiles.checkOutput(url, madeFrom: doc.sourceFiles)

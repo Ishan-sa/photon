@@ -67,13 +67,15 @@ public enum WebOptimize {
     }
 
     /// Optimizes `image` (already in the colour space the file is for; `space` is written into
-    /// a JPEG with Embed Color Profile).
-    public static func encode(_ image: CGImage, _ settings: WebSettings, space: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!) throws -> WebOutput {
+    /// a JPEG with Embed Color Profile). `gray`: a Grayscale document's; JPEG and PNG-24 get one channel.
+    public static func encode(_ image: CGImage, _ settings: WebSettings, space: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!,
+                              gray: Bool = false) throws -> WebOutput {
         let s = settings.normalized
         var img = image
         if s.format == .jpeg, s.blur > 0 { img = blurred(img, s.blur, space: space) }
         let (w, h, px) = rgba(img, space: space)
-        let matte = s.matte.map { (Int(($0.r * 255).rounded()), Int(($0.g * 255).rounded()), Int(($0.b * 255).rounded())) }
+        let matteColor: RGB? = gray ? s.matte.map { GrayProfile.gamma22.color(GrayProfile.gamma22.numbers($0)) } : s.matte
+        let matte = matteColor.map { (Int(($0.r * 255).rounded()), Int(($0.g * 255).rounded()), Int(($0.b * 255).rounded())) }
         let fill = matte ?? (255, 255, 255)
 
         func flattened(onto m: (Int, Int, Int)) -> [UInt8] {
@@ -90,22 +92,25 @@ public enum WebOptimize {
         switch s.format {
         case .jpeg:
             let rgb = flattened(onto: fill)
-            guard let cg = cgImage(rgb: rgb, w, h, space: space) else { throw WebError.encode("JPEG") }
+            guard var cg = cgImage(rgb: rgb, w, h, space: space) else { throw WebError.encode("JPEG") }
+            if gray { cg = DocumentPixels.forFile(cg, gray: true) }
             let data = NSMutableData()
             guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { throw WebError.encode("JPEG") }
             var props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: Double(s.quality) / 100]
             if s.progressive { props[kCGImagePropertyJFIFDictionary] = [kCGImagePropertyJFIFIsProgressive: true] }
             CGImageDestinationAddImage(dest, cg, props as CFDictionary)
             guard CGImageDestinationFinalize(dest) else { throw WebError.encode("JPEG") }
-            let bytes = s.embedProfile ? WebEncoders.embedICC(data as Data, (space.copyICCData() as Data?) ?? Data())
+            let bytes = s.embedProfile ? WebEncoders.embedICC(data as Data, (cg.colorSpace?.copyICCData() as Data?) ?? Data())
                                         : WebEncoders.stripICC(data as Data)
             return WebOutput(data: bytes, settings: s, width: w, height: h)
         case .png24:
             if s.transparency, hasAlpha(px) {
-                return WebOutput(data: WebEncoders.png(width: w, height: h, .rgba(px), interlaced: s.interlaced), settings: s, width: w, height: h)
+                let pixels = gray ? .grayAlpha((0..<(w * h)).flatMap { [px[$0 * 4], px[$0 * 4 + 3]] }) : WebEncoders.PNGPixels.rgba(px)
+                return WebOutput(data: WebEncoders.png(width: w, height: h, pixels, interlaced: s.interlaced), settings: s, width: w, height: h)
             }
             let rgb = flattened(onto: s.transparency ? (255, 255, 255) : fill)
-            return WebOutput(data: WebEncoders.png(width: w, height: h, .rgb(rgb), interlaced: s.interlaced), settings: s, width: w, height: h)
+            let pixels = gray ? .gray((0..<(w * h)).map { rgb[$0 * 3] }) : WebEncoders.PNGPixels.rgb(rgb)
+            return WebOutput(data: WebEncoders.png(width: w, height: h, pixels, interlaced: s.interlaced), settings: s, width: w, height: h)
         case .gif, .png8:
             return indexed(px, w, h, s, matte: matte)
         }
@@ -246,7 +251,7 @@ public enum WebExport {
             guard !r.isEmpty, let piece = scaled.cropping(to: r) else { continue }
             let set = settings(for: s, in: doc, base: base)
             let name = SafeFiles.uniqueName(ArtboardOps.fileName(SliceOps.name(of: s, in: doc, documentName: documentName)), ext: set.format.fileExtension, taken: &names)
-            out.append(SliceFile(slice: s, name: name, output: try WebOptimize.encode(piece, set, space: space), rect: r))
+            out.append(SliceFile(slice: s, name: name, output: try WebOptimize.encode(piece, set, space: space, gray: doc.canvas.isGray), rect: r))
         }
         return out
     }

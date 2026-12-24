@@ -23,12 +23,13 @@ public enum DocExporter {
     }
 
     /// The flattened canvas at `width` px (aspect kept), in the export's colour space. Formats
-    /// without transparency (JPEG, HEIC) get a white matte, as in Photoshop's Export As.
+    /// without transparency (JPEG, HEIC) get a white matte, as in Photoshop's Export As. A Grayscale
+    /// document keeps its grey profile, and the file has one channel (`ImageWriter.encode`).
     public static func render(_ doc: PhotonDocument, renderer: DocumentRenderer, width: Int, options: ExportOptions) -> CGImage? {
         let scale = CGFloat(width) / CGFloat(doc.canvas.width)
         var img = renderer.render(doc, scale: scale)
         if options.format.isLossy { img = img.composited(over: CIImage(color: .white).cropped(to: img.extent)) }
-        let space = options.colorProfile.space
+        let space = doc.canvas.isGray ? doc.canvas.colorSpace : options.colorProfile.space
         if options.bitDepth == 16, !options.format.isLossy { return renderer.cgImage(img, format: DocPixelFormat(space: space, bits: 16)) }
         return renderer.cgImage(img, colorSpace: space)
     }
