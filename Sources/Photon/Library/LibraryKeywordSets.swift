@@ -4,7 +4,7 @@ import PhotonCore
 
 /// The dialog of the keyword sets that's open.
 enum KeywordSetDialog: String, Identifiable {
-    case edit
+    case edit, shortcut
     var id: String { rawValue }
 }
 
@@ -73,5 +73,31 @@ final class LibraryKeywordSets {
             }
             return nil
         } catch { return error.localizedDescription }
+    }
+
+    // MARK: The keyword shortcut
+
+    /// "Dubai", or several with commas between (Lightroom takes both).
+    var shortcutText: String { sets.shortcut.joined(separator: ", ") }
+
+    func isShortcut(_ name: String) -> Bool { sets.shortcut.count == 1 && sets.shortcut[0].caseInsensitiveCompare(name) == .orderedSame }
+
+    /// Set Keyword Shortcut's Set; blank: none. Returns why it can't be.
+    func setShortcut(_ text: String, model: LibraryModel) -> String? {
+        do {
+            let k = try model.keywords.changing(model) { try $0.typed(text) }
+            try changing { $0.setShortcut(k) }
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
+    /// ⇧K: on all the selected photos, or off them when they all have it.
+    func toggleShortcut(model: LibraryModel) {
+        guard !sets.shortcut.isEmpty else {
+            NSSound.beep()
+            model.catalog.showToast("No keyword shortcut yet: Metadata ▸ Set Keyword Shortcut… (⌥⇧⌘K)", seconds: 3)
+            return
+        }
+        model.keywords.toggle(sets.shortcut, model: model)
     }
 }

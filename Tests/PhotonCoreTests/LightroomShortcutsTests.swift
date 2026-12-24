@@ -71,6 +71,8 @@ import Testing
         }
         #expect(LRShortcuts.action(for: .opt(K.digits[0]), active: [.library]) == .nextKeywordSet)
         #expect(LRShortcuts.action(for: LRKey(K.digits[0], option: true, shift: true), active: [.library]) == .previousKeywordSet)
+        #expect(LRShortcuts.action(for: .shift(K.k), active: [.library]) == .toggleKeywordShortcut)
+        #expect(LRShortcuts.action(for: .shift(K.k), active: []) == nil)
         #expect(LRShortcuts.action(for: LRKey(K.k), active: [.library]) == .brushMask)
         #expect(LRShortcuts.action(for: LRKey(K.k, command: true), active: [.library]) == .addKeywords)
     }

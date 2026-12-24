@@ -17,6 +17,7 @@ import PhotonCore
 ///   --lr-kw-find text                the Library Filter's text (blank: none)
 ///   --lr-kw-set Name                 the panel's Keyword Set pop-up
 ///   --lr-kw-save-set "Name=a|b||d"   Edit Set…: a new set, or a set's keywords    --lr-kw-sheet edit|shortcut   open its dialog
+///   --lr-kw-shortcut "a, b"          Set Keyword Shortcut… (blank: none)
 ///   --lr-kw-keys "opt+1 shift+k"     real key presses, in turn with the rest       --lr-kw-numbers   ⌥ held
 ///   --lr-kw-menu                     print the Metadata menu and its submenus
 ///   --lr-kw-sets                     print the set shown, its ticks, the sets, the recent ones and the shortcut
@@ -73,6 +74,7 @@ enum KeywordsHarness {
                 let p = v.split(separator: "=", maxSplits: 1).map(String.init)
                 if let why = k.sets.save(p[0], was: k.sets.sets[p[0]]?.name, places: p[1].components(separatedBy: "|"), model: m) { print("save set:", why) }
             case "--lr-kw-sheet": k.sets.dialog = KeywordSetDialog(rawValue: v)
+            case "--lr-kw-shortcut": if let why = k.sets.setShortcut(v, model: m) { print("shortcut:", why) }
             case "--lr-kw-numbers": k.sets.showsNumbers = true
             case "--lr-kw-keys":
                 for key in v.split(separator: " ") {

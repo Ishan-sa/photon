@@ -77,6 +77,8 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌘K / ⇧⌘K | Add / edit keywords |
 | ⌥1–⌥9 | Add keyword 1–9 of the keyword set (again: remove it) |
 | ⌥0 / ⌥⇧0 | Next / previous keyword set |
+| ⇧K | Add / remove the keyword shortcut |
+| ⌥⇧⌘K | Set keyword shortcut |
 | ⌘[ / ⌘] | Rotate left / right |
 | ⇧⌘I | Import |
 | ⌘N | New collection (Library) |
@@ -263,6 +265,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⇧⌘T | Transform Again |
 | ⌥⇧⌘C | Content-Aware Scale |
 | ⌘K | Preferences |
+| ⌥⇧⌘K | Keyboard Shortcuts |
 
 ### Image
 | Keys | Action |

@@ -91,6 +91,10 @@ struct KeywordMetadataMenu: View {
             }
         }
         .disabled(!library || model.current == nil)
+        Divider()
+        Button("Set Keyword Shortcut…") { s.dialog = .shortcut }.keyboardShortcut("k", modifiers: [.command, .option, .shift])
+        Button(s.sets.shortcut.isEmpty ? "Toggle Keyword Shortcut  (⇧K)" : "Toggle Keyword “\(s.shortcutText)”  (⇧K)") { s.toggleShortcut(model: model) }
+            .disabled(!library || model.current == nil || s.sets.shortcut.isEmpty)
     }
 }
 
@@ -182,5 +186,37 @@ struct KeywordSetSheet: View {
     private func save() {
         problem = model.keywords.sets.save(name.trimmingCharacters(in: .whitespaces), was: was, places: places, model: model)
         if problem == nil { model.keywords.sets.dialog = nil }
+    }
+}
+
+/// Metadata ▸ Set Keyword Shortcut…
+struct KeywordShortcutSheet: View {
+    let model: LibraryModel
+    @State private var text: String
+    @State private var problem: String?
+    @FocusState private var focused: Bool
+
+    init(model: LibraryModel) { self.model = model; _text = State(initialValue: model.keywords.sets.shortcutText) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Set Keyword Shortcut").font(.headline)
+            Text("⇧K puts this keyword on the selected photos, or takes it off when they all have it. Clear the field for none.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            TextField("Dubai", text: $text).textFieldStyle(.roundedBorder).focused($focused)
+            if let problem { Text(problem).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Spacer()
+                Button("Cancel") { model.keywords.sets.dialog = nil }.keyboardShortcut(.cancelAction)
+                Button("Set") {
+                    problem = model.keywords.sets.setShortcut(text, model: model)
+                    if problem == nil { model.keywords.sets.dialog = nil }
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18).frame(width: 380)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear { focused = true }
     }
 }

@@ -105,6 +105,8 @@ The Library module's Keywording panel puts keywords on the selected photos. Type
 
 **Keyword sets** keep nine keywords at hand. The panel shows one set: Recent Keywords (the last ones used), Outdoor, Portrait or Wedding Photography, or one of yours (Edit Set… in the pop-up). Click a keyword, or press ⌥1 to ⌥9, to put it on the selected photos; again takes it off. Hold ⌥ to see the numbers. ⌥0 goes to the next set and ⌥⇧0 to the one before.
 
+**The keyword shortcut** is one keyword on ⇧K. Set it with Metadata ▸ Set Keyword Shortcut… (⌥⇧⌘K), or right-click a keyword and choose Use This as Keyword Shortcut; the Keyword List shows a + beside it.
+
 ## Slideshow
 
 **Slideshow** (⌥⌘5) is Photos' third module. Pick a template on the left or set the slides up on the right: border, shadow and margins, a caption, stars and a watermark, the backdrop, title screens, music and timing. **Use** under the slide says which photos are in it: all in the filmstrip, the selected ones or the flagged ones.

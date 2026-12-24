@@ -177,6 +177,8 @@ import PhotonCore
         case .keywordFromSet: if let n = LRKeyCode.digits.firstIndex(of: e.keyCode) ?? LRKeyCode.keypadDigits.firstIndex(of: e.keyCode) { m.keywords.sets.toggle(n, model: m) }
         case .nextKeywordSet: m.keywords.sets.cycle(back: false, model: m)
         case .previousKeywordSet: m.keywords.sets.cycle(back: true, model: m)
+        case .toggleKeywordShortcut: m.keywords.sets.toggleShortcut(model: m)
+        case .setKeywordShortcut: m.keywords.sets.dialog = .shortcut
         case .rotateLeft: m.rotate(clockwise: false)
         case .rotateRight: m.rotate(clockwise: true)
         case .importPhotos: m.importPhotos()
