@@ -87,6 +87,8 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌥⌘K | Enable painting (the Grid's Painter) |
 | ⌘[ / ⌘] | Rotate left / right |
 | ⇧⌘I | Import |
+| F12 | Trigger tethered capture |
+| ⌘T / ⇧⌘T | Tethered capture: hide/show the bar / new shot |
 | ⌘N | New collection (Library) |
 | Delete | Remove photo |
 | Photo drag (Grid / filmstrip) | Custom order: the sort becomes User Order |
