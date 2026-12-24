@@ -434,7 +434,7 @@ public enum PSDExport {
         func region(of l: DocLayer, in frame: CGRect) -> PSDFile.Rect {
             // smart filters (blurs…) and warped type reach past the content's box: render the canvas, then trim
             if !l.filters.isEmpty { return canvasRect }
-            if case .text(let t) = l.content, t.warp != nil { return canvasRect }
+            if case .text(let t) = l.content, t.warp != nil || t.isOnPath { return canvasRect }
             guard let b = DocumentRenderer.bounds(of: l, in: doc) else { return canvasRect }
             var pad: CGFloat = 2
             let t = l.content.transform

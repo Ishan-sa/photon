@@ -836,6 +836,8 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     public var paragraphs: [ParagraphStyle] = [ParagraphStyle()]
     /// Type ▸ Warp Text (phase 4): a live warp; the text stays editable. nil = none.
     public var warp: LayerWarp?
+    /// Type on a path, or inside a shape (TypePath.swift). nil = ordinary type.
+    public var path: TextPath?
     public init(runs: [TextRun], transform: LayerTransform) { self.runs = runs; self.transform = transform }
     public var plainText: String { runs.map(\.text).joined() }
     public var isParagraph: Bool { boxWidth != nil && boxHeight != nil }
@@ -843,7 +845,7 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case runs, boxWidth, boxHeight, alignment, transform
         case orientation, antiAlias, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter, hyphenate
-        case paragraphs, warp
+        case paragraphs, warp, path
     }
 
     public init(from decoder: Decoder) throws {
@@ -865,6 +867,7 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
             paragraphs = [p]
         }
         warp = (try? c.decodeIfPresent(LayerWarp.self, forKey: .warp)) ?? nil
+        path = (try? c.decodeIfPresent(TextPath.self, forKey: .path)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -880,6 +883,7 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
         try c.encode(p.indentLeft, forKey: .indentLeft); try c.encode(p.indentRight, forKey: .indentRight); try c.encode(p.indentFirst, forKey: .indentFirst)
         try c.encode(p.spaceBefore, forKey: .spaceBefore); try c.encode(p.spaceAfter, forKey: .spaceAfter); try c.encode(p.hyphenate, forKey: .hyphenate)
         try c.encodeIfPresent(warp, forKey: .warp)
+        try c.encodeIfPresent(path, forKey: .path)
     }
 }
 

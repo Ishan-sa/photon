@@ -48,22 +48,27 @@ public final class TypeLayout: @unchecked Sendable {
     public let vertical: Bool
     /// The display string (caps applied; same length as the source).
     public let string: NSAttributedString
-    public private(set) var lines: [Line] = []
-    public private(set) var pieces: [Piece] = []
+    public internal(set) var lines: [Line] = []
+    public internal(set) var pieces: [Piece] = []
     /// The content box: the paragraph box, or the measured lines for point text.
-    public private(set) var size: CGSize = CGSize(width: 1, height: 1)
+    public internal(set) var size: CGSize = CGSize(width: 1, height: 1)
     /// Room around the box that glyphs can reach (italics, accents, baseline shift), content px.
-    public private(set) var pad: CGFloat = 2
+    public internal(set) var pad: CGFloat = 2
     /// Characters that don't fit a paragraph box (Photoshop's overflow).
-    public private(set) var overflows = false
+    public internal(set) var overflows = false
     /// The paragraphs' settings, one per paragraph.
     public let styles: [ParagraphStyle]
+    /// Type on a path: the letters' places along it (TypeLayoutPath.swift).
+    var along: PathLine?
     /// Point text's anchor along the line direction (x for horizontal type, y for vertical).
     private var anchorAlong: CGFloat = 0
 
     public var length: Int { (content.plainText as NSString).length }
     /// The box plus room for overhanging glyphs: what the renderer rasterises.
-    public var rasterRect: CGRect { CGRect(origin: .zero, size: size).insetBy(dx: -pad, dy: -pad) }
+    public var rasterRect: CGRect {
+        let box = CGRect(origin: .zero, size: size).insetBy(dx: -pad, dy: -pad)
+        return along.map { $0.reach.union(box) } ?? box
+    }
 
     /// px per pt.
     var k: CGFloat { CGFloat(ppi / 72) }
@@ -74,7 +79,9 @@ public final class TypeLayout: @unchecked Sendable {
         vertical = t.orientation == .vertical
         string = Self.attributed(t, ppi: ppi)
         styles = t.paragraphStyles
-        if vertical { layoutVertical() } else { layoutHorizontal() }
+        if t.isOnPath { layoutOnPath() }
+        else if t.isInShape { if vertical { layoutVerticalInShape() } else { layoutInShape() } }
+        else if vertical { layoutVertical() } else { layoutHorizontal() }
     }
 
     // MARK: Cache
@@ -173,7 +180,7 @@ public final class TypeLayout: @unchecked Sendable {
 
     private static func isBreak(_ c: unichar) -> Bool { c == 10 || c == 13 || c == 0x2029 }
 
-    private func paragraphs() -> [NSRange] {
+    func paragraphs() -> [NSRange] {
         let ns = string.string as NSString, n = ns.length
         var out: [NSRange] = [], start = 0
         for i in 0..<n where Self.isBreak(ns.character(at: i)) {
@@ -184,7 +191,7 @@ public final class TypeLayout: @unchecked Sendable {
     }
 
     /// Leading (px) for a line: the largest on it; for an empty line, the style at its place.
-    private func leading(_ r: NSRange) -> CGFloat {
+    func leading(_ r: NSRange) -> CGFloat {
         let n = string.length
         guard n > 0 else { return CGFloat(Self.baseRun(content).leading ?? Self.baseRun(content).size * 1.2) * k }
         var best: CGFloat = 0
@@ -198,7 +205,7 @@ public final class TypeLayout: @unchecked Sendable {
     }
 
     /// Ascent/descent of the font at an empty line's place.
-    private func emptyMetrics(at i: Int) -> (CGFloat, CGFloat) {
+    func emptyMetrics(at i: Int) -> (CGFloat, CGFloat) {
         let n = string.length
         let f: CTFont = n > 0 ? (string.attribute(Self.fontKey, at: min(i, n - 1), effectiveRange: nil) as! CTFont)
             : Self.font(Self.baseRun(content), px: CGFloat(Self.baseRun(content).size) * k)
@@ -218,7 +225,7 @@ public final class TypeLayout: @unchecked Sendable {
         var descent: CGFloat = 0
     }
 
-    private func style(_ paragraph: Int) -> ParagraphStyle { styles.isEmpty ? ParagraphStyle() : styles[min(max(paragraph, 0), styles.count - 1)] }
+    func style(_ paragraph: Int) -> ParagraphStyle { styles.isEmpty ? ParagraphStyle() : styles[min(max(paragraph, 0), styles.count - 1)] }
 
     private func layoutHorizontal() {
         let t = content
@@ -339,7 +346,7 @@ public final class TypeLayout: @unchecked Sendable {
     }
 
     /// Breaks the next word with a hyphen when part of it still fits.
-    private func hyphenated(_ ts: CTTypesetter, _ ns: NSString, start: Int, count: Int, end: Int, width: Double) -> (count: Int, line: CTLine)? {
+    func hyphenated(_ ts: CTTypesetter, _ ns: NSString, start: Int, count: Int, end: Int, width: Double) -> (count: Int, line: CTLine)? {
         let b = start + count
         var we = b
         while we < end, !CharacterSet.whitespacesAndNewlines.contains(UnicodeScalar(ns.character(at: we)) ?? " ") { we += 1 }
@@ -472,6 +479,7 @@ public final class TypeLayout: @unchecked Sendable {
     /// Point text: where its paragraphs line up (they may align differently); paragraph text:
     /// the first paragraph's alignment edge.
     public var anchor: CGPoint {
+        if content.path != nil { return .zero }          // the path or shape stays where it is
         let f = CGFloat(style(0).alignment.lineFraction)
         if vertical {
             let x = lines.first.map { $0.rect.midX } ?? size.width
@@ -503,6 +511,7 @@ public final class TypeLayout: @unchecked Sendable {
     /// horizontal bar for vertical type.
     public func caret(at index: Int) -> (CGPoint, CGPoint) {
         guard !lines.isEmpty else { return (.zero, CGPoint(x: 0, y: 10)) }
+        if let along { return along.caret(at: index) }
         let l = lines[lineIndex(for: index)]
         if vertical {
             var y = l.rect.minY
@@ -543,6 +552,7 @@ public final class TypeLayout: @unchecked Sendable {
     /// Highlight rectangles for a selection, content px.
     public func selectionRects(_ r: NSRange) -> [CGRect] {
         guard r.length > 0 else { return [] }
+        if along != nil { return selectionShapes(r).map { VectorPath.polygon($0).bounds } }
         let s = r.location, e = r.location + r.length
         var out: [CGRect] = []
         for l in lines where l.visible {
@@ -566,6 +576,7 @@ public final class TypeLayout: @unchecked Sendable {
 
     /// The caret index nearest a content point.
     public func index(at p: CGPoint) -> Int {
+        if let along { return along.index(at: p) }
         let vis = lines.filter(\.visible)
         guard !vis.isEmpty else { return 0 }
         if vertical {
@@ -577,7 +588,8 @@ public final class TypeLayout: @unchecked Sendable {
             }
             return best
         }
-        let l = vis.min { dist($0, p.y) < dist($1, p.y) }!
+        // pieces of one line either side of a gap in a shape are as near up and down: the nearest across
+        let l = vis.min { (dist($0, p.y), across($0, p.x)) < (dist($1, p.y), across($1, p.x)) }!
         return index(in: l, x: p.x)
     }
 
@@ -585,6 +597,8 @@ public final class TypeLayout: @unchecked Sendable {
         let top = l.baseline - l.ascent, bottom = l.baseline + l.descent
         return y < top ? top - y : y > bottom ? y - bottom : 0
     }
+
+    private func across(_ l: Line, _ x: CGFloat) -> CGFloat { max(l.rect.minX - x, x - l.rect.maxX, 0) }
 
     private func index(in l: Line, x: CGFloat) -> Int {
         guard let pid = l.pieces.first else { return l.range.location }
@@ -628,6 +642,7 @@ public final class TypeLayout: @unchecked Sendable {
         ctx.setAllowsFontSmoothing(false)
         ctx.setShouldSubpixelPositionFonts(content.antiAlias != .sharp && content.antiAlias != .none)
         ctx.textMatrix = .identity
+        if let along { along.draw(in: ctx, flipHeight: H) }
         for p in pieces {
             for run in CTLineGetGlyphRuns(p.ct) as! [CTRun] {
                 let attrs = CTRunGetAttributes(run) as NSDictionary
@@ -661,6 +676,7 @@ public final class TypeLayout: @unchecked Sendable {
     /// Glyph outlines in content px (top-left origin, y down), one path per glyph, plus
     /// underline/strikethrough bars. For Create Work Path and Convert to Shape.
     public func glyphPaths() -> [CGPath] {
+        if let along { return along.glyphPaths() }
         var out: [CGPath] = []
         for p in pieces {
             for run in CTLineGetGlyphRuns(p.ct) as! [CTRun] {
