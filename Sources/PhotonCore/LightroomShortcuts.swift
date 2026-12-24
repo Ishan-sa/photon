@@ -14,6 +14,8 @@ public enum LRScope: String, CaseIterable, Sendable {
     case masking
     /// Library module, Grid view.
     case grid
+    /// Book module.
+    case book
     /// Slideshow module.
     case slideshow
     /// Print module.
@@ -24,7 +26,7 @@ public enum LRScope: String, CaseIterable, Sendable {
     case global
 
     /// Lookup order: the most specific first.
-    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .slideshow, .print, .web, .global]
+    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .book, .slideshow, .print, .web, .global]
 }
 
 /// A key with its modifiers, by hardware key code (Lightroom's keys sit in the same places
@@ -90,6 +92,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case printModule, print, printPhotos, printOne, pageSetup, printGuides, printRulers, printBleed, printMargins, printCells, printDimensions
     case firstPage, previousPage, nextPage, lastPage
     case webModule, webReload, webBrowser, webExport
+    case bookModule, bookSave, bookMulti, bookSpread, bookSingle, bookGuides, bookAddPage, bookAddBlank, bookRemovePage, bookFirst, bookPrevious, bookNext, bookLast
     case toggleSidePanels, toggleAllPanels, toggleTopPanel, toggleFilmstrip, toggleLeftPanel, toggleRightPanel
     case toggleToolbar, lightsOut, fullScreenPreview, cycleScreenMode, cycleInfoOverlay, toggleInfoOverlay, shortcutsHelp
     // zoom and navigation
@@ -156,6 +159,7 @@ public enum LRSection: String, CaseIterable, Sendable {
     case rating = "Rating, flags, labels"
     case library = "Selection and library"
     case develop = "Develop"
+    case book = "Book"
     case slideshow = "Slideshow"
     case print = "Print"
     case web = "Web"
@@ -194,6 +198,7 @@ public enum LRShortcuts {
             LRRow("⌥⌘1 / ⌥⌘2", "Library / Develop module", .views,
                   [b(LRKey(K.digits[1], command: true, option: true), .libraryModule),
                    b(LRKey(K.digits[2], command: true, option: true), .developModule)]),
+            LRRow("⌥⌘4", "Book module", .views, [b(LRKey(K.digits[4], command: true, option: true), .bookModule)]),
             LRRow("⌥⌘5", "Slideshow module", .views, [b(LRKey(K.digits[5], command: true, option: true), .slideshowModule)]),
             LRRow("⌥⌘6", "Print module", .views, [b(LRKey(K.digits[6], command: true, option: true), .printModule)]),
             LRRow("⌥⌘7", "Web module", .views, [b(LRKey(K.digits[7], command: true, option: true), .webModule)]),
@@ -325,6 +330,16 @@ public enum LRShortcuts {
             LRRow("⌥⌘S", "Sync settings (no dialog)", .develop, [b(LRKey(K.s, command: true, option: true), .syncSettings)]),
             LRRow("⌥⇧⌘A", "Auto Sync on / off", .develop, [b(LRKey(K.a, command: true, option: true, shift: true), .autoSync)]),
             LRRow("⌘Z / ⇧⌘Z", "Undo / redo", .develop, [b(.cmd(K.z), .undo), b(LRKey(K.z, command: true, shift: true), .redo)]),
+
+            // Book
+            LRRow("⌘E / ⌘R / ⌘T", "Multi-page / spread / single page view", .book, [b(.cmd(K.e), .bookMulti, .book), b(.cmd(K.r), .bookSpread, .book), b(.cmd(K.t), .bookSingle, .book)]),
+            LRRow("⌘← / ⌘→", "Previous / next page", .book, [b(.cmd(K.left), .bookPrevious, .book), b(.cmd(K.right), .bookNext, .book)]),
+            LRRow("⇧⌘← / ⇧⌘→", "First / last page", .book, [b(LRKey(K.left, command: true, shift: true), .bookFirst, .book), b(LRKey(K.right, command: true, shift: true), .bookLast, .book)]),
+            LRRow("⇧⌘N", "Add page", .book, [b(LRKey(K.n, command: true, shift: true), .bookAddPage, .book)]),
+            LRRow("⌥⇧⌘N", "Add blank page", .book, [b(LRKey(K.n, command: true, option: true, shift: true), .bookAddBlank, .book)]),
+            LRRow("⇧⌘Delete", "Remove page", .book, [b(LRKey(K.delete, command: true, shift: true), .bookRemovePage, .book)]),
+            LRRow("⌘S", "Create saved book", .book, [b(.cmd(K.s), .bookSave, .book)]),
+            LRRow("⇧⌘H", "Hide/show guides", .book, [b(LRKey(K.h, command: true, shift: true), .bookGuides, .book)]),
 
             // Slideshow
             LRRow("Return", "Play slideshow", .slideshow, [b(LRKey(K.returnKey), .slideshowPlay, .slideshow)]),

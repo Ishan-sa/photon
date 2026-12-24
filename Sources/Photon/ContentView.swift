@@ -85,6 +85,7 @@ struct ContentView: View {
     @ViewBuilder private var centre: some View {
         Group {
             switch model.viewLayout {
+            case _ where model.module == .book: BookCentre(model: model)                      // Book/
             case _ where model.module == .slideshow: SlideshowCentre(model: model)            // Slideshow/
             case _ where model.module == .print: PrintCentre(model: model)                    // Print/
             case _ where model.module == .web: WebCentre(model: model)                        // Web/
@@ -165,6 +166,7 @@ struct ContentView: View {
                 LibraryDock(side: side, width: width, model: model)
                     .opacity(library ? 1 : 0).allowsHitTesting(library)
             }
+            if model.module == .book { BookDock(side: side, width: width, model: model) }
             if model.module == .slideshow { SlideshowDock(side: side, width: width, model: model) }
             if model.module == .print { PrintDock(side: side, width: width, model: model) }
             if model.module == .web { WebDock(side: side, width: width, model: model) }

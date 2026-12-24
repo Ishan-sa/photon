@@ -36,6 +36,7 @@ Switch between them at the top of the window. ⌘E takes the photo you're on fro
 - **Whole shoots:** Auto Sync, Quick Develop, HDR and panorama merge, and export presets that run together.
 - **Slideshow:** play a set full screen, or save it as a PDF or JPEGs.
 - **Print:** contact sheets, picture packages and custom pages, to a printer or JPEGs.
+- **Book:** a photo book, laid out for you or page by page, as a PDF for any printer.
 - **Web:** a gallery as a folder, to put on a website or send to a client.
 
 ### Compose works like Photoshop
@@ -77,7 +78,7 @@ To run a debug build without installing, use `swift build` and then `.build/debu
 
 ## Drive it from a script or an AI agent
 
-Photon comes with `photon-cli`, whose commands print JSON, and `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server with 151 tools. Both use the same code as the app, and a photo open in Photon updates as they work.
+Photon comes with `photon-cli`, whose commands print JSON, and `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server with 152 tools. Both use the same code as the app, and a photo open in Photon updates as they work.
 
 ```bash
 CLI=/Applications/Photon.app/Contents/MacOS/photon-cli
@@ -111,7 +112,7 @@ claude mcp add photon -- /Applications/Photon.app/Contents/MacOS/photon-mcp
 Photon is young and hasn't had outside testers yet. What's known to be missing or rough:
 
 - **No signed release yet.** Build it from source; `scripts/release.sh` is ready for a Developer ID but hasn't been run.
-- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. Collections point to photos by path: one moved or renamed in the Finder is marked missing until you locate it (right-click the collection). There's none of Lightroom's Map or Book modules or publish services. Slideshow exports PDF and JPEGs, not video.
+- **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. Collections point to photos by path: one moved or renamed in the Finder is marked missing until you locate it (right-click the collection). There's none of Lightroom's Map module or publish services. Books are saved as PDF or JPEGs, not ordered from Blurb. Slideshow exports PDF and JPEGs, not video.
 - **Compose is RGB only** (8 or 16 bits/channel, in sRGB, Display P3, Adobe RGB or ProPhoto RGB). CMYK, Lab, Grayscale and Indexed documents, 3D, video and timelines aren't there, and PSB, CMYK and Lab files open flattened.
 - **RAW support is Apple's.** RAW files decode with macOS's own RAW engine, so a camera works if macOS supports it. Photon ships no lens profiles: Compose's Lens Correction reads Adobe `.lcp` profiles only where Camera Raw or Lens Profile Creator already installed them.
 - **Shortcuts follow Adobe's Mac defaults** and can't be changed yet (Compose's Edit ▸ Keyboard Shortcuts… lists them); the audits for [Photos](docs/shortcuts-audit-lightroom.md) and [Compose](docs/shortcuts-audit.md) list the few rows marked not applicable.

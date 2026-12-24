@@ -17,6 +17,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | N | Survey view |
 | D | Develop |
 | ⌥⌘1 / ⌥⌘2 | Library / Develop module |
+| ⌥⌘4 | Book module |
 | ⌥⌘5 | Slideshow module |
 | ⌥⌘6 | Print module |
 | ⌥⌘7 | Web module |
@@ -140,6 +141,18 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌥⌘S | Sync settings (no dialog) |
 | ⌥⇧⌘A | Auto Sync on / off |
 | ⌘Z / ⇧⌘Z | Undo / redo |
+
+### Book
+| Keys | Action |
+|---|---|
+| ⌘E / ⌘R / ⌘T | Multi-page / spread / single page view |
+| ⌘← / ⌘→ | Previous / next page |
+| ⇧⌘← / ⇧⌘→ | First / last page |
+| ⇧⌘N | Add page |
+| ⌥⇧⌘N | Add blank page |
+| ⇧⌘Delete | Remove page |
+| ⌘S | Create saved book |
+| ⇧⌘H | Hide/show guides |
 
 ### Slideshow
 | Keys | Action |

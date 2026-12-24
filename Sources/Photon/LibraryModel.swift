@@ -1158,6 +1158,7 @@ final class LibraryModel {
     /// ⌘Z: the last change, whichever it was: the current photo's last step, or a later one on the
     /// library (a rating; a Sync, taken back from every photo not edited since).
     func undoLast() {
+        if module == .book { BookSession.shared.undo(); return }
         if isChanging { endChange() }
         while let step = libraryUndo.last, step.stamp >= (currentID.flatMap { history[$0]?.undo.last?.stamp } ?? 0) {
             libraryUndo.removeLast()
@@ -1170,6 +1171,7 @@ final class LibraryModel {
     }
 
     func redoLast() {
+        if module == .book { BookSession.shared.redo(); return }
         if isChanging { endChange() }
         while let step = libraryRedo.last, step.stamp <= (currentID.flatMap { history[$0]?.redo.last?.stamp } ?? .max) {
             libraryRedo.removeLast()

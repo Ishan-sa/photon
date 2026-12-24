@@ -126,6 +126,20 @@ With **Zoom to Fill**, drag a photo to choose the part its cell shows, and doubl
 - **Print Job** sets the resolution, sharpening for glossy or matte paper, and the colour profile. If you choose a profile here, turn off colour management in the printer's dialog.
 - **Printer…** (⌘P) opens the print dialog; **Print** (⌥⌘P) prints one copy without it. Set **Print to** to JPEG File to save the pages as pictures.
 
+## Book
+
+**Book** (⌥⌘4) makes a photo book, as a PDF you can send to any printer.
+
+- **Auto Layout** makes the pages from the photos in the filmstrip. Pick how under **Preset**: one a page, two a page, a blank or text page on the left, or a mix. It replaces the pages there are; ⌘Z brings them back.
+- Click a page to change it under **Page**: how it's divided, where it is in the book, or whether it's there at all. A text layout has its words under **Text**.
+- Drag photos from the filmstrip onto a page. Drag a photo in its cell to choose the part that shows, and use **Zoom** under **Cell** to go closer or show the whole photo. Drag the yellow square to another cell to swap the two photos. Delete takes a photo off the page; the photo itself stays where it is.
+- **Multi-Page** (⌘E), **Spread** (⌘R) and **Single Page** (⌘T) show more or less of the book. Double-click a page to go closer.
+- The first page is the front cover and the last the back. Turn **Covers** off for inside pages alone.
+- The book saves itself as you work. **+** beside **Books** (⌘S) keeps it under a name.
+- **Bleed** goes past the edge of the page for the printer to cut off, and the PDF marks where. Ask your printer how much they want; some want the cover as a separate file too.
+
+Photon doesn't order books.
+
 ## Web
 
 **Web** (⌥⌘7) makes a gallery page of your photos. The middle shows the page as a browser will: click a photo to see it large.
