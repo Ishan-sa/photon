@@ -205,6 +205,31 @@ struct ApplyImageTests {
         #expect(throws: ApplyImage.Failure.noMask("Photo")) { try a.apply(to: photo.id, target: .mask, in: &d, renderer: renderer) }
     }
 
+    /// Edits that only turn or move the mask leave it in a file, not in memory.
+    @Test func aMaskEditIsStored() throws {
+        let canvas = DocCanvas(width: 50, height: 20)
+        var t = try layer(canvas, "T") { _, _ in (0.5, 0.5, 0.5) }
+        t.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .path(VectorPath.rectangle(CGRect(x: 0, y: 0, width: 0.5, height: 1))))]), linked: true)
+        t.mask?.feather = 2; t.mask?.mask.density = 0.8
+        var d = PhotonDocument(canvas: canvas, layers: [t])
+        let r = renderer
+        func stored() -> Bool {
+            DocumentSelection.rasterIDs(d.layer(t.id)!.mask!.mask).allSatisfy { FileManager.default.fileExists(atPath: r.package.maskURL(MaskRasterPlacement.file($0)).path) }
+        }
+        try DocumentChannels.onMask(of: t.id, in: &d, renderer: r) { try DocumentChannels.invert($0, in: &$1, package: r.package) }
+        let m = try #require(DocumentChannels.maskPicture(of: t.id, in: d, width: 50, height: 20, renderer: r))
+        #expect(m.pixels[10 * 50 + 10] == 0 && m.pixels[10 * 50 + 40] == 255 && stored())
+        #expect(d.layer(t.id)?.mask?.feather == 2 && d.layer(t.id)?.mask?.mask.density == 0.8)
+        let same = d
+        try DocumentChannels.onMask(of: t.id, in: &d, renderer: r) { _, _ in }
+        #expect(d == same)
+        try DocumentChannels.onMask(of: t.id, in: &d, renderer: r) { id, doc in
+            let i = doc.savedSelections.firstIndex { $0.id == id }!
+            doc.savedSelections[i].mask = DocumentSelection.translated(doc.savedSelections[i].mask, dx: 5, dy: 0, canvas: doc.size) ?? doc.savedSelections[i].mask
+        }
+        #expect(stored())
+    }
+
     /// What's outside the canvas keeps its mask: moved back in, the layer shows it as it was.
     @Test func aMaskOutsideTheCanvasStays() throws {
         let canvas = DocCanvas(width: 50, height: 20)

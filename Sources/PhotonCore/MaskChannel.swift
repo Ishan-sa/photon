@@ -59,10 +59,14 @@ extension DocumentChannels {
 
     /// A copy of the document with layer `id`'s mask as an alpha channel, whose id is the layer's.
     public static func withMask(of id: UUID, in doc: PhotonDocument, renderer: DocumentRenderer) throws -> PhotonDocument {
+        try withMask(of: id, in: doc, renderer: renderer) { try DocumentSelection.freeze($0, into: renderer.package) }
+    }
+
+    private static func withMask(of id: UUID, in doc: PhotonDocument, renderer: DocumentRenderer, store: (SelectionBitmap) throws -> String) throws -> PhotonDocument {
         guard let l = doc.layer(id) else { throw ChannelError.missing }
         guard l.mask != nil, let m = renderer.maskImage(id, in: DocumentMasks.bare(id, in: doc), scale: 1) else { throw ApplyImage.Failure.noMask(l.name) }
         let grey = SelectionBitmap(m, width: doc.canvas.width, height: doc.canvas.height)
-        var s = NamedSelection(name: "\(l.name) Mask", mask: Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(grey, into: renderer.package)))]))
+        var s = NamedSelection(name: "\(l.name) Mask", mask: Mask(base: 0, items: [MaskItem(.add, .raster(id: try store(grey)))]))
         s.id = id
         var d = doc
         d.savedSelections.append(s)
@@ -75,7 +79,7 @@ extension DocumentChannels {
         if l.locks.all { throw PixelAdjustError.locked(l.name) }
         let raster: String
         if s.mask.base == 0, !s.mask.invert, s.mask.density == 1, s.mask.items.count == 1, let i = s.mask.items.first, i.op == .add, !i.inverted,
-           case .raster(let r) = i.shape { raster = r } else {
+           case .raster(let r) = i.shape, !MaskRaster.isLive(r) { raster = r } else {
             raster = try DocumentSelection.freeze(values(s, in: doc, package: renderer.package), into: renderer.package)
         }
         let new = try DocumentMasks.replacing(l, with: raster, in: doc, package: renderer.package)
@@ -85,7 +89,14 @@ extension DocumentChannels {
     /// Runs an edit made for an alpha channel on a layer's mask. `body` gets the channel's id.
     public static func onMask(of id: UUID, in doc: inout PhotonDocument, renderer: DocumentRenderer, _ body: (UUID, inout PhotonDocument) throws -> Void) throws {
         if let l = doc.layer(id), l.locks.all { throw PixelAdjustError.locked(l.name) }
-        let before = try withMask(of: id, in: doc, renderer: renderer)
+        // the mask as it is stays in memory: only what comes out is written
+        var pin: String?
+        defer { if let pin { MaskRaster.unpin(pin, in: renderer.package) } }
+        let before = try withMask(of: id, in: doc, renderer: renderer) { grey in
+            let p = MaskRaster.pin(grey.ciImage, in: renderer.package)
+            pin = p
+            return p
+        }
         var d = before
         try body(id, &d)
         guard d.alpha(id) != before.alpha(id) else { return }

@@ -111,6 +111,8 @@ import Testing
         _ = try await call("photon_doc_filter", ["doc": d, "layer": "mask:Px", "action": "add", "kind": "gaussian-blur"])
         #expect(try mask(60, 29) > 20)
         let after = try read(u), now = try #require(after.layer(px.id))
+        // nothing refers to a mask that was only in memory
+        #expect(try !String(decoding: JSONEncoder().encode(after), as: UTF8.self).contains("live-"))
         #expect(after.savedSelections == before.savedSelections && now.content == px.content && now.filters.isEmpty && after.layers.count == before.layers.count)
         #expect(await message("photon_doc_channels", ["doc": d, "action": "delete", "channel": "mask:Px"]).contains("layer mask takes"))
     }

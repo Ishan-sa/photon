@@ -189,10 +189,28 @@ public enum MaskRaster {
         return id
     }
 
-    static func live(_ url: URL) -> CIImage? {
-        guard url.lastPathComponent.hasPrefix("live-") else { return nil }
+    nonisolated(unsafe) private static var pinned: [String: CIImage] = [:]
+
+    /// The same, there until `unpin`: a mask an edit is working from.
+    static func pin(_ grey: CIImage, in package: DocumentPackage) -> String {
+        let id = "live-\(UUID().uuidString).png"
         lock.lock(); defer { lock.unlock() }
-        return held.last { $0.path == url.path }?.image
+        pinned[package.maskURL(id).path] = grey
+        return id
+    }
+
+    static func unpin(_ id: String, in package: DocumentPackage) {
+        lock.lock(); defer { lock.unlock() }
+        pinned[package.maskURL(id).path] = nil
+    }
+
+    /// Whether `id` has no file: it can be shown, not kept in a document.
+    static func isLive(_ id: String) -> Bool { id.hasPrefix("live-") }
+
+    static func live(_ url: URL) -> CIImage? {
+        guard isLive(url.lastPathComponent) else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        return pinned[url.path] ?? held.last { $0.path == url.path }?.image
     }
 
     /// Reads a stored mask (cached by path).
