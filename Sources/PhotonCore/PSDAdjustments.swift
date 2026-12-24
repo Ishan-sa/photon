@@ -21,7 +21,7 @@ enum PSDAdjustments {
     // MARK: Writing
 
     /// A colour in the old blocks: its space (0 RGB, 2 CMYK, where 0 is all the ink) and four values.
-    private static func put(_ c: RGB, _ b: inout PSDBytes) {
+    static func put(_ c: RGB, _ b: inout PSDBytes) {
         if let l = c.ink?.lab {                                                   // 7 is Lab, in hundredths
             b.u16(7); b.i16(Int((l.l * 100).rounded())); b.i16(Int((l.a * 100).rounded())); b.i16(Int((l.b * 100).rounded())); b.i16(0)
             return
@@ -29,7 +29,7 @@ enum PSDAdjustments {
         b.u16(c.ink == nil ? 0 : 2)
         for v in c.ink.map({ $0.values.map { 1 - $0 } }) ?? [c.r, c.g, c.b, 0] { b.u16(UInt16(min(max(v, 0), 1) * 65535)) }
     }
-    private static func color(space: UInt16, _ v: [Double]) -> RGB? {
+    static func color(space: UInt16, _ v: [Double]) -> RGB? {
         func signed(_ v: Double) -> Double { Double(Int16(truncatingIfNeeded: Int((v * 65535).rounded()))) / 100 }
         return switch space {
         case 0: RGB(v[0], v[1], v[2])

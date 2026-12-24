@@ -16,6 +16,7 @@ import SwiftUI
         let s = ModesSuite(folder: PSHarness.value(a, "--ps-modes-png").map { URL(fileURLWithPath: $0) })
         await s.cmyk()
         await s.lab()
+        await s.spots()
         print("modes suite: \(s.passed) passed, \(s.failed) failed")
     }
 

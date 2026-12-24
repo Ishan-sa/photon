@@ -14,10 +14,10 @@ import Foundation
 /// Photoshop's Channel Options.
 public struct AlphaOptions: Codable, Equatable, Hashable, Sendable {
     public enum Indicates: String, Codable, Sendable, CaseIterable {
-        case masked, selected
-        public var label: String { self == .masked ? "Masked Areas" : "Selected Areas" }
+        case masked, selected, spot
+        public var label: String { self == .masked ? "Masked Areas" : self == .selected ? "Selected Areas" : "Spot Color" }
     }
-    /// The overlay's colour and opacity (0…1).
+    /// The overlay's colour and opacity (0…1); a spot channel's ink and Solidity (SpotChannels.swift).
     public var color = RGB(1, 0, 0)
     public var opacity = 0.5
     /// Color Indicates.
@@ -124,7 +124,7 @@ public enum DocumentChannels {
     /// An alpha channel as it is shown (black where its colour goes), grey, `width` × `height`.
     public static func picture(_ s: NamedSelection, width: Int, height: Int, package: DocumentPackage) -> CIImage {
         let m = DocumentSelection.image(s.mask, width: width, height: height, rasters: DocumentSelection.rasters(package))
-        return s.shown.indicates == .selected ? ApplyImage.inverted(m) : m
+        return s.shown.showsHeldBlack ? ApplyImage.inverted(m) : m
     }
 
     /// The same at the canvas's size, as values.
@@ -219,7 +219,7 @@ public enum DocumentChannels {
                 out.pixels[k] = UInt8((Int(v.pixels[k]) * a + Int(old.pixels[k]) * (255 - a) + 127) / 255)
             }
         }
-        if doc.savedSelections[i].shown.indicates == .selected { for k in out.pixels.indices { out.pixels[k] = 255 - out.pixels[k] } }
+        if doc.savedSelections[i].shown.showsHeldBlack { for k in out.pixels.indices { out.pixels[k] = 255 - out.pixels[k] } }
         doc.savedSelections[i].mask = try mask(out, into: package)
     }
 

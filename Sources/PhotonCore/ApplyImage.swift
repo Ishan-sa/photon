@@ -152,7 +152,7 @@ public struct ApplyImage: Equatable, Sendable {
         case .saved(let id):
             guard let s = o.doc.savedSelections.first(where: { $0.id == id }) else { throw Failure.missing("That channel isn't in the document any more.") }
             let m = DocumentPixelMove.selectionImage(s.mask, frame: frame, in: o.doc, package: o.renderer.package)
-            return .grey(s.shown.indicates == .selected ? inverted(m) : m)
+            return .grey(s.shown.showsHeldBlack ? inverted(m) : m)
         case .layerMask:
             guard let id = p.layer, let l = o.doc.layer(id) else { throw Failure.missing("A layer mask needs a layer.") }
             guard let m = o.renderer.maskImage(id, in: o.doc, scale: 1) else { throw Failure.noMask(l.name) }

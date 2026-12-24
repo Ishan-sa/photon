@@ -144,4 +144,26 @@ struct InkEditingTests {
         let green = shown(RGB(0, 1, 0)), w = SoftProof.warningColor
         #expect(T.near(green, [w.r, w.g, w.b], 0.05), "\(green)")
     }
+
+    /// Convert to Smart Object: the inks (black's file too) go with the layers, and come back as they were.
+    @Test func smartObjectsKeepTheirInks() throws {
+        for lab in [false, true] {
+            var (d, package) = try InkDocumentTests.document(40, 30, bits: 8)
+            defer { try? FileManager.default.removeItem(at: package.directory) }
+            if lab { d.canvas.colorSpace = .lab }
+            let c = lab ? InkProfile.lab(LabDocumentTests.vivid) : InkProfile.generic.color(Ink(0, 0, 0, 1))
+            d.layers = [DocLayer(.fill(FillContent(.solid(c))))]
+            let r = DocumentRenderer(package: package)
+            let asset = try DocumentLayerOps.renderAsset(d, ids: nil, renderer: r)
+            d.layers = [DocLayer(.paint(PaintContent(width: 20, height: 20, transform: LayerTransform(x: 20, y: 15), bitmapAssetID: asset)))]
+            let before = r.render(d, scale: 1).carriedInk!
+            let id = try #require(try LinkedAssets.convertToSmartObject([d.layers[0].id], in: &d, package: package))
+            #expect(d.layer(id) != nil)
+            let after = DocumentRenderer(package: package).render(d, scale: 1).carriedInk!
+            for (a, b) in [(before.cmy, after.cmy), (before.k, after.k)] {
+                let worst = zip(SpotChannelTests.all(a.cropped(to: d.canvasRect)), SpotChannelTests.all(b.cropped(to: d.canvasRect))).map { abs($0 - $1) }.max()!
+                #expect(worst < 0.003, "lab \(lab): off by \(worst)")
+            }
+        }
+    }
 }

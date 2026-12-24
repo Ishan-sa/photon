@@ -46,7 +46,7 @@ import SwiftUI
 
     func want(_ key: Key, _ doc: DocumentModel) {
         var v = key.view
-        v.colors = .all
+        v.colors = .all; v.spots = []                                          // the canvas draws those
         guard !v.isPlain else { pending = nil; image = nil; wanted = nil; Self.shown = nil; return }
         if let w = wanted, w.doc != key.doc { image = nil }
         let p = ChannelPreview.shared, live = p.docID == key.doc ? p.live : nil, ids = p.ids, pkg = doc.package

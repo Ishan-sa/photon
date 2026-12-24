@@ -109,3 +109,27 @@ import Testing
         #expect(v[1] > -95, "sRGB can't hold it: \(v)")
     }
 }
+
+/// Spot channels from the command line.
+@Suite struct DocSpotToolsTests {
+    init() { _ = Sandbox.ready }
+
+    @Test func spotsFromTheCommandLine() async throws {
+        let t = DocInkToolsTests(), dir = Sandbox.dir(), url = dir.appendingPathComponent("spot.photon")
+        _ = try await t.cli(["doc", "new", url.path, "--width", "32", "--height", "16", "--mode", "cmyk", "--background", "white", "--replace"])
+        var r = try await t.cli(["doc", "channels", url.path, "new-spot", "Varnish", "--color", "cmyk(0/60/100/0)", "--solidity", "50", "--selection", "rect:0,0,16,16"])
+        #expect(r["channel"]?["kind"] == "spot" && r["channel"]?["solidity"]?.number == 0.5, "\(r)")
+        #expect(try t.read(url).spots.first?.shown.color.ink?.values.map { ($0 * 100).rounded() } == [0, 60, 100, 0])
+        r = try await t.cli(["doc", "channels", url.path, "options", "Varnish", "--solidity", "100"])
+        #expect(r["channel"]?["solidity"]?.number == 1)
+        let png = dir.appendingPathComponent("spots.png")
+        _ = try await t.cli(["doc", "channels", url.path, "image", "spots", "--out", png.path])
+        #expect(FileManager.default.fileExists(atPath: png.path))
+        await #expect(throws: AgentError.self) { try await t.cli(["doc", "channels", url.path, "new", "Mask", "--solidity", "10"]) }
+        r = try await t.cli(["doc", "channels", url.path, "merge-spot", "Varnish"])
+        #expect(try t.read(url).spots.isEmpty)
+        let c = try await t.cli(["doc", "sample-color", url.path, "5,5"])["samples"]?.array?.first?["cmyk"]?.array?.compactMap(\.number) ?? []
+        #expect(c.count == 4 && abs(c[1] - 60) < 1 && abs(c[2] - 100) < 1 && c[3] < 0.5, "\(c)")
+        await #expect(throws: AgentError.self) { try await t.cli(["doc", "channels", url.path, "merge-spot", "Varnish"]) }
+    }
+}

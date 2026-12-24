@@ -128,11 +128,19 @@ extension DocumentModel {
         return v.grey == nil ? v.colors : .all
     }
 
+    /// The spot channels the canvas prints over the picture, and the edit under way on one of them.
+    var shownSpots: [NamedSelection] { document.spots.isEmpty || maskToolState.viewMaskOnly ? [] : channels.view(in: document).spots }
+    var liveSpots: ChannelPreview? {
+        guard !channels.spots.isEmpty else { return nil }
+        let p = ChannelPreview.shared
+        return p.docID == id && p.live != nil && !channels.spots.isDisjoint(with: p.ids) ? p : nil
+    }
+
     /// The Eyedropper on an alpha channel shown alone: its grey.
     func channelGrey(at p: CGPoint) -> RGB? {
         guard !channels.isDefault, let s = channels.view(in: document).grey else { return nil }
         var v = DocumentSelection.value(s.mask, at: p, canvas: document.size, rasters: selectionRasters)
-        if s.shown.indicates == .selected { v = 1 - v }
+        if s.shown.indicates != .masked { v = 1 - v }
         v = (v * 255).rounded() / 255
         return RGB(v, v, v)
     }
@@ -205,6 +213,31 @@ extension DocumentModel {
         change(label: "New Channel") { id = DocumentChannels.new(name: name, options: options, in: &$0) }
         selectAlpha(id)
         return id
+    }
+
+    /// New Spot Channel: its ink where the selection is.
+    @discardableResult
+    func newSpotChannel(name: String? = nil, color: RGB, solidity: Double) -> UUID? {
+        var id: UUID?
+        let sel = selection
+        change(label: "New Spot Channel") { id = SpotChannels.add(sel, name: name, color: color, solidity: solidity, in: &$0) }
+        if sel != nil { setSelection(nil, label: "Deselect") }
+        selectAlpha(id)
+        return id
+    }
+
+    /// The spot channels that are selected.
+    var selectedSpots: Set<UUID> { targetsAlpha ? channels.spots.intersection(channels.alphas) : [] }
+
+    func mergeSpots() {
+        let ids = selectedSpots, r = renderer
+        guard !ids.isEmpty else { NSSound.beep(); return }
+        var d = document
+        do { try SpotChannels.merge(ids, in: &d, renderer: r) } catch { channelFailed(error); return }
+        let made = d
+        change(label: "Merge Spot Channel") { $0 = made }
+        if let l = document.layers.first { select([l.id]) }
+        clickChannel(.composite)
     }
 
     /// Duplicate Channel: any row as a new alpha channel.

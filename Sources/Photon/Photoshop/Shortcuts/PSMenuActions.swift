@@ -116,6 +116,8 @@ import SwiftUI
         case "layer.flatten": return on { $0.flatten() }
         // Window ▸ Channels' panel menu
         case "channel.new": return on { ChannelOptionsView.present($0, .new) }
+        case "channel.newSpot": return on { SpotChannelView.present($0) }
+        case "channel.mergeSpot": return Action(enabled: { doc?.selectedSpots.isEmpty == false }, run: d { $0.mergeSpots() })
         case "channel.duplicate": return Action(enabled: { doc?.selectedChannels.count == 1 }, run: d { x in if let r = x.selectedChannels.first { DuplicateChannelView.present(x, r) } })
         case "channel.delete": return Action(enabled: { doc?.canDeleteChannel == true }, run: d { $0.deleteSelectedChannels() })
         case "channel.options": return Action(enabled: { doc?.targetsAlpha == true && doc?.channels.alpha != nil }, run: d { x in if let i = x.channels.alpha { ChannelOptionsView.present(x, .edit(i)) } })

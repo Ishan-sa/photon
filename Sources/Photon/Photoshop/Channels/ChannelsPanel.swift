@@ -30,6 +30,9 @@ private struct ChannelsPanelMenu: View {
             PSMenuItem(id: "channel.duplicate")
             PSMenuItem(id: "channel.delete")
             Divider()
+            PSMenuItem(id: "channel.newSpot")
+            PSMenuItem(id: "channel.mergeSpot")
+            Divider()
             PSMenuItem(id: "channel.options")
             Divider()
             PSMenuItem(id: "channel.split")
@@ -210,8 +213,8 @@ private struct ChannelsPanelBody: View {
                 if LayerClick.modifiers.contains(.option) { ChannelOptionsView.present(doc, .fromSelection) } else { doc.saveSelectionAsChannel() }
             }
             Spacer(minLength: 0)
-            button("plus.square", "Create new channel (⌥-click: with its options; drop a channel here to duplicate it)", false) {
-                if LayerClick.modifiers.contains(.option) { ChannelOptionsView.present(doc, .new) } else { doc.newChannel() }
+            button("plus.square", "Create new channel (⌥-click: with its options, ⌘-click: a spot channel; drop a channel here to duplicate it)", false) {
+                if LayerClick.modifiers.contains(.command) { SpotChannelView.present(doc) } else if LayerClick.modifiers.contains(.option) { ChannelOptionsView.present(doc, .new) } else { doc.newChannel() }
             }
             .dropDestination(for: String.self) { ids, _ in dropped(ids) { doc.duplicateChannel(.alpha($0)) } }
             button("trash", "Delete current channel", !doc.canDeleteChannel) { doc.deleteSelectedChannels() }

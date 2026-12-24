@@ -97,9 +97,13 @@ What isn't like CMYK is that a and b have their zero in the middle:
 
 ## Spot channels
 
-`PhotonDocument.spots`: a name, an ink colour (with its CMYK or Lab value), solidity and a grey raster (white = no ink).
+A spot channel is an alpha channel whose Color Indicates is Spot Color: a name, an ink colour (with its CMYK or Lab value),
+Solidity where an alpha channel has Opacity, and a mask that holds the ink. Everything that works on alpha channels works on
+it, and it holds 8 bits as they do. An older Photon opens it as an alpha channel. `PhotonDocument.spots` lists them.
 They lie over the finished composite, as inks do on paper: the look is multiplied by the ink's own, or covered by it, as
-solidity goes from 0 to 100%. Layers never touch them. Merge Spot Channel puts them into the colour channels.
+solidity goes from 0 to 100%. Layers never touch them, and `DocumentRenderer.render` doesn't draw them: the canvas adds them
+last, so exports leave them out as Photoshop's do. Merge Spot Channel puts them into the colour channels: in CMYK on the ink
+numbers, so 0/60/100/0 arrives as that and pixels without spot ink aren't touched.
 
 ## Flat modes
 

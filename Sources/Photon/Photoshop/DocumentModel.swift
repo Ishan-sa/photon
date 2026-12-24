@@ -28,7 +28,7 @@ final class DocumentModel: Identifiable {
             let changed = newValue != storedDocument
             withMutation(keyPath: \.document) { storedDocument = newValue }
             guard changed else { return }
-            if !channels.isDefault || channels.ink != newValue.canvas.isCMYK { var c = channels; c.follow(newValue); if c != channels { channels = c } }
+            if !channels.fits(newValue) { var c = channels; c.follow(newValue); if c != channels { channels = c } }
             if !isDirty { isDirty = true }
             withMutation(keyPath: \.revision) { storedRevision &+= 1 }
         }
@@ -113,7 +113,7 @@ final class DocumentModel: Identifiable {
 
     init(document: PhotonDocument, package: DocumentPackage, fileURL: URL?) {
         self.storedDocument = document
-        self.channels = ChannelsState(ink: document.canvas.isCMYK)
+        self.channels = ChannelsState(document)
         self.package = package
         self.fileURL = fileURL
         self.renderer = DocumentRenderer(package: package)

@@ -136,7 +136,8 @@ enum PaintTarget: Equatable {
         switch resolve(tool, doc: doc) {
         case .alpha(let ids):
             let c = ids.map { doc.channelName(.alpha($0)) }.joined(separator: ", ")
-            return tool == .eraser ? "Alpha channel \(c): paints the background colour" : "Painting the alpha channel \(c)"
+            let kind = ids.allSatisfy { id in doc.document.spots.contains { $0.id == id } } ? "spot" : "alpha"
+            return tool == .eraser ? "\(kind.capitalized) channel \(c): paints the background colour" : "Painting the \(kind) channel \(c)"
         case .quickMask: return "Quick Mask: painting the selection"
         case .mask: return doc.targetsFilterMask ? "Painting \(n)'s filter mask" : "Painting \(n)'s mask"
         case .pixels:

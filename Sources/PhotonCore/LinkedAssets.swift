@@ -225,6 +225,9 @@ public enum LinkedAssets {
             for (from, to) in [(package.assetURL(f), nested.assetURL(f)), (package.maskURL(f), nested.maskURL(f))]
             where fm.fileExists(atPath: from.path) && !fm.fileExists(atPath: to.path) {
                 try fm.copyItem(at: from, to: to)
+                // a CMYK bitmap's black ink is a file beside it
+                let black = package.assetURL(DocumentPackage.blackPlane(f)), dest = nested.assetURL(DocumentPackage.blackPlane(f))
+                if fm.fileExists(atPath: black.path), !fm.fileExists(atPath: dest.path) { try fm.copyItem(at: black, to: dest) }
             }
         }
         let preview = previewImage(inner, package: nested)

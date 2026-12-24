@@ -14,6 +14,7 @@ struct ChannelOptionsView: View {
         var name = Calculations.channelName(in: doc.document), o = AlphaOptions()
         if case .edit(let id) = what {
             guard let s = doc.document.alpha(id) else { return }
+            if s.shown.isSpot { SpotChannelView.present(doc, s); return }
             name = s.name; o = s.shown
         }
         PSDialog.present { close in ChannelOptionsView(doc: doc, what: what, start: (name, o), name: name, options: o, close: close) }
@@ -40,7 +41,7 @@ struct ChannelOptionsView: View {
                 GroupBox("Color") {
                     HStack(spacing: 14) {
                         FXColorWell(color: $options.color)
-                        Text("Opacity:")
+                        Text(options.isSpot ? "Solidity:" : "Opacity:")
                         TextField("", value: Binding(get: { (options.opacity * 100).rounded() }, set: { options.opacity = min(max($0, 0), 100) / 100 }), format: .number)
                             .textFieldStyle(.roundedBorder).frame(width: 48)
                         Text("%")
@@ -61,6 +62,59 @@ struct ChannelOptionsView: View {
         case .new: doc.newChannel(name: name, options: options)
         case .fromSelection: doc.saveSelectionAsChannel(name: name, options: options)
         case .edit(let id): doc.setChannelOptions(id, name: name, options: options)
+        }
+        close()
+    }
+}
+
+/// New Spot Channel, and Channel Options on one (Photoshop's Spot Channel Options).
+struct SpotChannelView: View {
+    /// The ink offered next time: the last one used.
+    private static var last = (color: RGB(1, 0, 0), solidity: 0.0)
+
+    static func present(_ doc: DocumentModel, _ s: NamedSelection? = nil) {
+        let name = s?.name ?? SpotChannels.name(in: doc.document), o = s?.shown ?? .spot(last.color, solidity: last.solidity)
+        PSDialog.present { close in SpotChannelView(doc: doc, editing: s?.id, start: (name, o), name: name, options: o, close: close) }
+    }
+
+    let doc: DocumentModel
+    let editing: UUID?
+    let start: (String, AlphaOptions)
+    @State var name: String
+    @State var options: AlphaOptions
+    let close: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 18) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(editing == nil ? "New Spot Channel" : "Spot Channel Options").font(.headline)
+                HStack { Text("Name:"); TextField("", text: $name).textFieldStyle(.roundedBorder).frame(width: 210) }
+                GroupBox("Ink Characteristics") {
+                    HStack(spacing: 14) {
+                        Text("Color:")
+                        FXColorWell(color: $options.color)
+                        Text("Solidity:")
+                        TextField("", value: Binding(get: { (options.opacity * 100).rounded() }, set: { options.opacity = min(max($0, 0), 100) / 100 }), format: .number)
+                            .textFieldStyle(.roundedBorder).frame(width: 48)
+                        Text("%")
+                    }
+                    .padding(6).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text("Solidity only changes how the ink looks here: 0% lets the picture through, 100% covers it.").font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: 290)
+            VStack(spacing: 8) {
+                Button("OK") { ok() }.keyboardShortcut(.defaultAction).frame(width: 80)
+                PSCancelButton(cancel: close, reset: { name = start.0; options = start.1 }).frame(width: 80)
+            }
+        }
+    }
+
+    private func ok() {
+        if let editing { doc.setChannelOptions(editing, name: name, options: options) } else {
+            Self.last = (options.color, options.opacity)
+            doc.newSpotChannel(name: name, color: options.color, solidity: options.opacity)
         }
         close()
     }

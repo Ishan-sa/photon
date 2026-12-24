@@ -14,7 +14,7 @@ enum DocChannelTools {
         return .object(o)
     }
 
-    static let actions = ["list", "new", "duplicate", "delete", "rename", "options", "move", "invert", "adjust", "auto-tone", "transform", "image", "split", "merge"]
+    static let actions = ["list", "new", "duplicate", "delete", "rename", "options", "move", "invert", "adjust", "auto-tone", "transform", "image", "split", "merge", "new-spot", "merge-spot"]
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_channels", command: "doc channels",
@@ -32,8 +32,9 @@ enum DocChannelTools {
                 "background": prop("string", "transform: the colour whose grey the hole takes (default #000000)."), "copy": prop("boolean", "transform: leave the original where it is (⌥)."),
                 "invert": prop("boolean", "duplicate: the copy's greys turned round."),
                 "to": prop("integer", "move: its new place among the alpha channels, from 1."),
-                "indicates": prop("string", "new, options: Color Indicates masked areas (default) or selected areas.", ["enum": ["masked", "selected"]]),
-                "color": prop("string", "new, options: the overlay's colour, #rrggbb (default #ff0000)."),
+                "indicates": prop("string", "new, options: Color Indicates masked areas (default), selected areas, or spot (a spot channel).", ["enum": ["masked", "selected", "spot"]]),
+                "solidity": prop("number", "new-spot, and options on a spot channel: 0–1 or %, how much the ink covers what is under it on screen (default 0, a printing ink)."),
+                "color": prop("string", "new, options: the overlay's colour, #rrggbb (default #ff0000). new-spot, and options on a spot channel: the ink's, also cmyk(0/60/100/0) or lab(50/20/-30)."),
                 "opacity": prop("number", "new, options: the overlay's opacity, 0–1 or % (default 50%). Only how it shows."),
                 "adjustment": prop("string", "adjust: \(adjustable.map(\.rawValue).joined(separator: ", ")).", ["enum": .array(adjustable.map { .string($0.rawValue) })]),
                 "params": prop(["object", "string"], "adjust: its values, merged over the defaults (see list_layer_kinds)."),
@@ -148,20 +149,22 @@ enum DocChannelTools {
     static func describe(_ s: NamedSelection, in d: DocOperations.Doc) -> JSON {
         let o = s.shown
         return .object(SelectionSpec.describe(s.mask, in: d).merging([
-            "name": .string(s.name), "kind": d.doc.layer(s.id) == nil ? "alpha" : "mask", "indicates": .string(o.indicates.rawValue), "color": .string(DocOperations.hex(o.color)), "opacity": .number(o.opacity),
+            "name": .string(s.name), "kind": o.isSpot ? "spot" : d.doc.layer(s.id) == nil ? "alpha" : "mask", "indicates": .string(o.indicates.rawValue), "color": .string(DocOperations.hex(o.color.plain)), o.isSpot ? "solidity" : "opacity": .number(o.opacity),
         ]) { _, b in b })
     }
 
     private static func options(_ a: Arguments, from: AlphaOptions = AlphaOptions()) throws -> AlphaOptions {
         var o = from
         if let i = try a.optString("indicates") {
-            guard let v = AlphaOptions.Indicates(rawValue: i.lowercased().components(separatedBy: " ")[0]) else { throw AgentError.badArgument("“indicates” is masked or selected.") }
+            guard let v = AlphaOptions.Indicates(rawValue: i.lowercased().components(separatedBy: " ")[0]) else { throw AgentError.badArgument("“indicates” is masked, selected or spot.") }
             o.indicates = v
         }
         if let c = try a.optString("color") { o.color = try DocOperations.color(c) }
-        if var v = try a.optDouble("opacity") {
+        if a.has("solidity"), !o.isSpot { throw AgentError.badArgument("“solidity” is a spot channel's.") }
+        let key = a.has("solidity") ? "solidity" : "opacity"
+        if var v = try a.optDouble(key) {
             if v > 1 { v /= 100 }
-            try Operations.checkRange("opacity", v, 0...1)
+            try Operations.checkRange(key, v, 0...1)
             o.opacity = v
         }
         return o
@@ -181,7 +184,7 @@ enum DocChannelTools {
         let name = try a.optString("name")
         let sel = try await SelectionSpec.from(a, in: d), r = DocumentRenderer(package: d.package)
         if action != "transform", let k = ["by", "scale", "rotate", "flip", "background", "copy"].first(where: a.has) { throw AgentError.badArgument("“\(k)” goes with transform.") }
-        if sel != nil, !["new", "invert", "adjust", "auto-tone", "transform"].contains(action) { throw AgentError.badArgument("“selection” doesn't go with \(action).") }
+        if sel != nil, !["new", "new-spot", "invert", "adjust", "auto-tone", "transform"].contains(action) { throw AgentError.badArgument("“selection” doesn't go with \(action).") }
         func rethrow<T>(_ body: () throws -> T) throws -> T { do { return try body() } catch let e as AgentError { throw e } catch { throw AgentError.badArgument(error.localizedDescription) } }
 
         var changed: UUID?
@@ -190,6 +193,15 @@ enum DocChannelTools {
             let given = try name ?? a.optString("channel")
             if let given { try free(given, in: d.doc) }
             changed = DocumentChannels.add(sel?.mask ?? Mask(base: 0), name: given, options: try options(a), in: &d.doc)
+        } else if action == "new-spot" {
+            let given = try name ?? a.optString("channel")
+            if let given { try free(given, in: d.doc) }
+            let o = try options(a, from: .spot(RGB(1, 0, 0)))
+            changed = SpotChannels.add(sel?.mask, name: given, color: o.color, solidity: o.opacity, in: &d.doc)
+        } else if action == "merge-spot" {
+            let s = try alpha(try a.string("channel"), in: d)
+            guard s.shown.isSpot else { throw AgentError.badArgument("“\(s.name)” isn't a spot channel.") }
+            try rethrow { try SpotChannels.merge([s.id], in: &d.doc, renderer: r) }
         } else if action == "duplicate" {
             let from = try readable(try a.string("channel"), in: d)
             if let n = name { try free(n, in: d.doc) }
@@ -336,8 +348,29 @@ enum DocChannelTools {
         return answer(["done": "merge", "from": .array(all.map { .string($0.url.path) })], made)
     }
 
+    /// The picture with its spot inks printed over it, as the canvas shows it.
+    private static func spots(_ a: Arguments, _ d: DocOperations.Doc, _ r: DocumentRenderer) throws -> ToolOutput {
+        guard !d.doc.spots.isEmpty else { throw AgentError.badArgument("The document has no spot channel.") }
+        let edge = try a.optInt("size") ?? 1024
+        guard edge > 0 else { throw AgentError.badArgument("“size” is the long edge in px.") }
+        let k = min(1, CGFloat(edge) / CGFloat(max(d.doc.canvas.width, d.doc.canvas.height)))
+        let i = SpotChannels.proof(d.doc, renderer: r, scale: k)
+        guard let cg = r.cgImage(i, colorSpace: .sRGB) else { throw AgentError.badArgument("Couldn't draw the picture.") }
+        let data = ImageWriter.encode(cg, format: .png, quality: 100, metadata: [:])
+        var o: [String: JSON] = ["doc": .string(d.url.path), "channel": "spots", "width": .number(Double(cg.width)), "height": .number(Double(cg.height))]
+        if let p = try a.optString("out").map(Operations.path) {
+            guard p.pathExtension.lowercased() == "png" else { throw AgentError.badArgument("“out” is a .png file.") }
+            try ExportArguments.checkPreview(p, madeFrom: d.doc.sourceFiles)
+            try DocOperations.write(data, to: p, madeFrom: d.doc.sourceFiles)
+            o["path"] = .string(p.path)
+        }
+        return ToolOutput(.object(o), image: data, mimeType: "image/png")
+    }
+
     private static func image(_ a: Arguments, _ d: DocOperations.Doc) throws -> ToolOutput {
-        let c = try readable(try a.string("channel"), in: d), r = DocumentRenderer(package: d.package)
+        let r = DocumentRenderer(package: d.package)
+        if try a.string("channel").lowercased() == "spots" { return try spots(a, d, r) }
+        let c = try readable(try a.string("channel"), in: d)
         let edge = try a.optInt("size") ?? 1024
         guard edge > 0 else { throw AgentError.badArgument("“size” is the long edge in px.") }
         let v: SelectionBitmap

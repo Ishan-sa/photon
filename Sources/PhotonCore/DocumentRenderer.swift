@@ -310,7 +310,13 @@ public final class DocumentRenderer: @unchecked Sendable {
         let k = rb * CGFloat(max(i.pixelWidth, 1)) / CGFloat(max(d.canvas.width, 1))
         let img = child.render(d, scale: k)
         cache.count(develop: true)
-        let (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
+        var (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
+        if let ink = img.carriedInk {                    // a CMYK or Lab document inside one: its own numbers
+            let c = DocumentRenderCache.materialize(ink.cmy, context: Self.context)
+            let k = ink.k === ink.cmy ? (c.0, 0) : DocumentRenderCache.materialize(ink.k, context: Self.context)
+            out.carriedInk = InkPicture(cmy: c.0, k: k.0, profile: ink.profile)
+            cost += c.1 + k.1
+        }
         guard out.extent.width >= 1, out.extent.height >= 1 else { return nil }
         cache.developed.setObject(.init(out), forKey: key, cost: max(cost, 1))
         return out
@@ -946,6 +952,8 @@ final class DocumentRenderPass {
             guard let developed = r.developed(l.id, i, bucket: rb) else { return nil }
             let dev = ColorReinterpretation.apply(developed, i.reinterpret)     // Assign Profile
             var enc = encode(dev)
+            // a smart object made of layers in this document's own inks keeps them
+            if let plane, i.reinterpret == nil, let own = developed.carriedInk, own.profile.id == inks.id { enc = plane == .k ? own.k : own.cmy }
             if !i.erase.isEmpty {
                 enc = DocKernels.erase(enc, MaskRenderer.vector(i.erase.map { MaskItem(.add, .stroke($0)) }, extent: dev.extent))
             }
