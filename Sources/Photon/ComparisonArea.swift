@@ -22,7 +22,7 @@ struct ComparisonArea: View {
             Divider()
             Group {
                 switch model.viewLayout {
-                case .single, .grid: EmptyView()
+                case .single, .grid, .people: EmptyView()
                 case .beforeAfter: beforeAfter
                 case .reference: reference
                 case .compare: compare
@@ -55,7 +55,7 @@ struct ComparisonArea: View {
             case .reference: referenceControls
             case .compare: compareControls
             case .survey: surveyControls
-            case .single, .grid: EmptyView()
+            case .single, .grid, .people: EmptyView()
             }
             Spacer(minLength: 8)
             Button { model.viewLayout = .single } label: { Label("Loupe", systemImage: "rectangle") }
@@ -75,6 +75,7 @@ struct ComparisonArea: View {
         case .compare: "rectangle.split.2x1.fill"
         case .survey: "square.grid.2x2"
         case .grid: "square.grid.3x3"
+        case .people: "person.2.crop.square.stack"
         }
     }
 

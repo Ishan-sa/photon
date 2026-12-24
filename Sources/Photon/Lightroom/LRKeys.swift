@@ -59,7 +59,7 @@ import PhotonCore
         if model.toolHasBrush, model.viewLayout == .single { s.insert(.brush) }
         if model.mode == .crop { s.insert(.crop) }
         if model.tool == .remove, model.module == .develop, model.viewLayout == .single { s.insert(.remove) }
-        if model.selectedLayer != nil { s.insert(.masking) }
+        if model.selectedLayer != nil, model.module != .library { s.insert(.masking) }
         if model.viewLayout == .grid { s.insert(.grid) }
         if model.module == .library { s.insert(.library) }
         if model.module == .map { s.insert(.map) }
@@ -118,6 +118,7 @@ import PhotonCore
         case .loupeView: m.goToLoupe()
         case .compareView: m.goToCompare()
         case .surveyView: m.goToSurvey()
+        case .peopleView: m.goToPeople()
         case .develop, .developModule: m.goToDevelop()
         case .libraryModule: m.goToLibrary()
         case .mapModule: m.goToMap()

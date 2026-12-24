@@ -54,6 +54,8 @@ final class LibraryModel {
     var uprightBusy: Set<URL> = []
     /// Remove ▸ Distraction Removal: what was found, and Visualize Spots (CleanupModel.swift).
     let cleanup = CleanupModel()
+    /// Library ▸ People (Library/PeopleModel.swift).
+    let people = PeopleModel()
     /// Auto Sync (the switch on the Sync button): changes go to every selected photo.
     var autoSync = false
     var removeOnRelease = true
@@ -70,7 +72,7 @@ final class LibraryModel {
     var showOriginal = false
     /// Lightroom's clipping warning on the preview (blown highlights red, crushed shadows blue).
     var showClipping = false
-    /// Centre view: Loupe, Before/After, Reference, Compare or Survey.
+    /// Centre view: Loupe, Before/After, Reference, Compare, Survey or People.
     var viewLayout: ViewLayout = .single
     /// Reference View's fixed photo; Compare's second photo.
     var referenceID: URL?
@@ -450,6 +452,7 @@ final class LibraryModel {
         editedOnDisk = [:]
         editedStamps = [:]
         loadLibraryMetadata()
+        people.photosChanged(self)
         select(visibleItems.first?.id, extend: false)
         loadThumbnails(found)
         scanEdited(found)

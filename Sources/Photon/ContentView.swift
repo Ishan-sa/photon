@@ -92,7 +92,8 @@ struct ContentView: View {
             case _ where model.module == .print: PrintCentre(model: model)                    // Print/
             case _ where model.module == .web: WebCentre(model: model)                        // Web/
             case .grid: LibraryGrid(model: model)
-            case .single: PreviewArea(model: model).overlay { InfoOverlayView(model: model) }
+            case .people: PeopleView(model: model)                                             // Library/PeopleView.swift
+            case .single: PreviewArea(model: model).overlay { InfoOverlayView(model: model) }.overlay { FaceRegionsOverlay(model: model) }
             default: ComparisonArea(model: model)
             }
         }

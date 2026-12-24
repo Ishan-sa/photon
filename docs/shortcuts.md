@@ -16,6 +16,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | E | Loupe view |
 | C | Compare view |
 | N | Survey view |
+| O (Library) | People view |
 | D | Develop |
 | ⌥⌘1 / ⌥⌘2 | Library / Develop module |
 | ⌥⌘3 | Map module |

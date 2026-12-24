@@ -46,7 +46,7 @@ extension LibraryModel {
     /// D, ⌥⌘2: Develop on the current photo.
     func goToDevelop() {
         module = .develop
-        if [.grid, .compare, .survey].contains(viewLayout) { viewLayout = .single }
+        if [.grid, .compare, .survey, .people].contains(viewLayout) { viewLayout = .single }
     }
 
     /// ⌥⌘1: Library, in the grid unless a Library view is already up.

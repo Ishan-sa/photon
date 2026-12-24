@@ -93,7 +93,7 @@ public enum LRKeyCode {
 /// Everything a Lightroom-mode key does.
 public enum LRAction: String, CaseIterable, Sendable {
     // views and panels
-    case gridView, loupeView, compareView, surveyView, develop, libraryModule, developModule, slideshowModule
+    case gridView, loupeView, compareView, surveyView, peopleView, develop, libraryModule, developModule, slideshowModule
     case mapModule, mapHybrid, mapRoad, mapSatellite, mapLight, mapDark, mapNextStyle, mapZoomIn, mapZoomOut, mapLock, mapFilterBar, mapInfo
     case mapSavedLocations, mapSearch, mapNextTrack, mapPreviousTrack, mapDelete
     case impromptuSlideshow, slideshowPlay, slideshowPreview, slideshowPDF, slideshowJPEG, slideshowGuides
@@ -205,6 +205,7 @@ public enum LRShortcuts {
             LRRow("E", "Loupe view", .views, [b(LRKey(K.e), .loupeView)]),
             LRRow("C", "Compare view", .views, [b(LRKey(K.c), .compareView)]),
             LRRow("N", "Survey view", .views, [b(LRKey(K.n), .surveyView)]),
+            LRRow("O (Library)", "People view", .views, [b(LRKey(K.o), .peopleView, .library)]),
             LRRow("D", "Develop", .views, [b(LRKey(K.d), .develop)]),
             LRRow("⌥⌘1 / ⌥⌘2", "Library / Develop module", .views,
                   [b(LRKey(K.digits[1], command: true, option: true), .libraryModule),
