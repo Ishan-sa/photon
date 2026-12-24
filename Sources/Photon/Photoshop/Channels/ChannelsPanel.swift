@@ -32,6 +32,9 @@ private struct ChannelsPanelMenu: View {
             Divider()
             PSMenuItem(id: "channel.options")
             Divider()
+            PSMenuItem(id: "channel.split")
+            PSMenuItem(id: "channel.merge")
+            Divider()
             Button("Panel Options…") { ChannelsPanelOptions.present() }
         } label: { Image(systemName: "line.3.horizontal") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()

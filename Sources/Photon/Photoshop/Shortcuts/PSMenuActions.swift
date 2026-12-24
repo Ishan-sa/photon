@@ -117,6 +117,8 @@ import SwiftUI
         case "channel.duplicate": return Action(enabled: { doc?.selectedChannels.count == 1 }, run: d { x in if let r = x.selectedChannels.first { DuplicateChannelView.present(x, r) } })
         case "channel.delete": return Action(enabled: { doc?.canDeleteChannel == true }, run: d { $0.deleteSelectedChannels() })
         case "channel.options": return Action(enabled: { doc?.targetsAlpha == true && doc?.channels.alpha != nil }, run: d { x in if let i = x.channels.alpha { ChannelOptionsView.present(x, .edit(i)) } })
+        case "channel.split": return Action(enabled: { SplitMergeChannels.canSplit(doc) }, run: d { SplitMergeChannels.split($0) })
+        case "channel.merge": return Action(enabled: { SplitMergeChannels.canMerge(doc) }, run: d { SplitMergeChannels.present($0) })
         // Select
         case "selection.colorRange": return on { _ in session.sheet = .colorRange }
         case "select.focusArea": return on { _ in session.sheet = .focusArea }

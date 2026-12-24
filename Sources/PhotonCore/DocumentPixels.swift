@@ -207,7 +207,7 @@ public enum DocumentPixels {
     }
 
     /// Runs `body` for each row, on every core when there are enough pixels to share out.
-    private static func rows(_ h: Int, width: Int, _ body: (Int) -> Void) {
+    static func rows(_ h: Int, width: Int, _ body: (Int) -> Void) {
         guard h * width > 250_000 else { for y in 0..<h { body(y) }; return }
         let band = 64
         withoutActuallyEscaping(body) { body in

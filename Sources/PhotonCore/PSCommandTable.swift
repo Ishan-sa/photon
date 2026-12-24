@@ -213,7 +213,7 @@ public enum PSCommandTable {
         k("panels.actions"), k("panels.brushSettings"), k("panels.color"), p("window.toolBar", "Tool Bar"), p("window.optionsBar", "Options Bar"),
         .menu("Channels Panel Menu", [
             p("channel.new", "New Channel…"), p("channel.duplicate", "Duplicate Channel…"), p("channel.delete", "Delete Channel"),
-            p("channel.options", "Channel Options…"),
+            p("channel.options", "Channel Options…"), p("channel.split", "Split Channels"), p("channel.merge", "Merge Channels…"),
         ]),
     ]
 

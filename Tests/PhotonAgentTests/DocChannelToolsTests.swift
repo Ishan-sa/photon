@@ -57,6 +57,27 @@ import Testing
         #expect(await message("photon_doc_channels", ["doc": d, "action": "move", "channel": "Sky", "to": 9]).contains("1…3"))
     }
 
+    @Test func splitAndMerge() async throws {
+        let (u, d) = try await document()
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "split"]).contains("Flatten Image"))
+        _ = try await call("photon_doc_merge", ["doc": d, "action": "flatten"])
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "In/Out", "selection": ["rect:0,0,60,40"]])
+        let before = try read(u)
+        let made = try await call("photon_doc_channels", ["doc": d, "action": "split"])["made"]?.array ?? []
+        #expect(made.compactMap { $0["channel"]?.string } == ["Red", "Green", "Blue", "In/Out"])
+        let files = made.compactMap { $0["doc"]?.string }
+        #expect(files.map { URL(fileURLWithPath: $0).lastPathComponent } == ["c_Red.photon", "c_Green.photon", "c_Blue.photon", "c_In-Out.photon"])
+        #expect(try read(u) == before)
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "split"]).contains("already exists"))
+        #expect(try read(URL(fileURLWithPath: files[0])).canvas.isGray)
+        let out = u.deletingLastPathComponent().appendingPathComponent("rgb").path
+        _ = try await call("photon_doc_channels", ["doc": .string(files[2]), "action": "merge", "green": .string(files[1]), "blue": .string(files[0]), "out": .string(out)])
+        #expect(near(try await rgb(.string(out + ".photon"), 20, 20), [30, 60, 200]))
+        #expect(near(try await rgb(.string(out + ".photon"), 100, 20), [220, 120, 40]))
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "merge", "green": .string(files[1]), "blue": .string(files[0]), "out": .string(out + "2")]).contains("Grayscale"))
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "list", "green": .string(files[1])]).contains("goes with merge"))
+    }
+
     @Test func anAlphaChannelIsPainted() async throws {
         let (u, d) = try await document()
         try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "A"])

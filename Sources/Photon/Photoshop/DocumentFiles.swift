@@ -290,6 +290,9 @@ extension DocumentSession {
         return true
     }
 
+    /// For a document whose pixels went into another (Merge Channels).
+    func closeWithoutAsking(_ doc: DocumentModel) { discard(doc) }
+
     /// Before quitting: asks for each unsaved document; false cancels the quit.
     func closeAllForQuit() -> Bool {
         for d in documents where d.isDirty {

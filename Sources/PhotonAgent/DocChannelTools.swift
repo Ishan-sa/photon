@@ -14,12 +14,12 @@ enum DocChannelTools {
         return .object(o)
     }
 
-    static let actions = ["list", "new", "duplicate", "delete", "rename", "options", "move", "invert", "adjust", "auto-tone", "image"]
+    static let actions = ["list", "new", "duplicate", "delete", "rename", "options", "move", "invert", "adjust", "auto-tone", "image", "split", "merge"]
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_channels", command: "doc channels",
              summary: """
-             Compose's Channels panel: RGB, Red, Green and Blue (only Gray in a Grayscale document), then the alpha channels, which are the document's saved selections: white is selected. list (default). new: a black channel, or one made from `selection` (Save selection as channel). duplicate <channel>: Red, Green, Blue or an alpha channel into a new alpha channel; invert turns it round. delete, rename <channel> <new name>, move <channel> to (its place among the alpha channels, from 1). options <channel>: Color Indicates, colour and opacity of the overlay. invert, auto-tone and adjust change an alpha channel's greys for good, inside `selection` if given. image: a channel as a grey picture. To paint, fill or filter an alpha channel give channel:<name> as the layer of doc paint, doc area or doc filter; their `channels` argument (red, rg…) keeps to some of a layer's colour channels. Load one as a selection with channel:<name> or saved:<name> in any `selection`.
+             Compose's Channels panel: RGB, Red, Green and Blue (only Gray in a Grayscale document), then the alpha channels, which are the document's saved selections: white is selected. list (default). new: a black channel, or one made from `selection` (Save selection as channel). duplicate <channel>: Red, Green, Blue or an alpha channel into a new alpha channel; invert turns it round. delete, rename <channel> <new name>, move <channel> to (its place among the alpha channels, from 1). options <channel>: Color Indicates, colour and opacity of the overlay. invert, auto-tone and adjust change an alpha channel's greys for good, inside `selection` if given. image: a channel as a grey picture. split: a new Grayscale document for each channel (<name>_Red.photon… in the folder `out`; the document needs only a Background layer, as doc merge flatten leaves it, and stays as it is). merge: `doc`, `green` and `blue`, three such Grayscale documents of one size, become the red, green and blue of a new RGB document, `out`. To paint, fill or filter an alpha channel give channel:<name> as the layer of doc paint, doc area or doc filter; their `channels` argument (red, rg…) keeps to some of a layer's colour channels. Load one as a selection with channel:<name> or saved:<name> in any `selection`.
              """,
              properties: [
                 "doc": DocTools.doc, "action": prop("string", "\(actions.joined(separator: ", ")).", ["enum": .array(actions.map { .string($0) })]),
@@ -34,7 +34,8 @@ enum DocChannelTools {
                 "adjustment": prop("string", "adjust: \(adjustable.map(\.rawValue).joined(separator: ", ")).", ["enum": .array(adjustable.map { .string($0.rawValue) })]),
                 "params": prop(["object", "string"], "adjust: its values, merged over the defaults (see list_layer_kinds)."),
                 "size": prop("integer", "image: long edge, px (default 1024; never above the canvas)."),
-                "out": prop("string", "image: also save it to this path (PNG)."),
+                "green": prop("string", "merge: the document for the green channel (doc is the red one)."), "blue": prop("string", "merge: the document for the blue channel."),
+                "out": prop("string", "image: also save it to this path (PNG). split: the folder for the new documents (default the document's own). merge: the new document."),
              ], required: ["doc"], positionals: ["doc", "action", "channel", "name"], aliases: ["json": "params"], run: run),
     ]
 
@@ -129,8 +130,11 @@ enum DocChannelTools {
         var d = try DocOperations.open(a)
         let action = (try a.optString("action") ?? "list").lowercased().replacingOccurrences(of: "_", with: "-")
         guard actions.contains(action) else { throw AgentError.badArgument("“action” is \(actions.joined(separator: ", ")).") }
+        if action != "merge", let k = ["green", "blue"].first(where: a.has) { throw AgentError.badArgument("“\(k)” goes with merge.") }
         if action == "list" { return answer([:], d) }
         if action == "image" { return try image(a, d) }
+        if action == "split" { return try split(a, d) }
+        if action == "merge" { return try merge(a, d) }
         let name = try a.optString("name")
         let sel = try await SelectionSpec.from(a, in: d), r = DocumentRenderer(package: d.package)
         if sel != nil, !["new", "invert", "adjust", "auto-tone"].contains(action) { throw AgentError.badArgument("“selection” doesn't go with \(action).") }
@@ -200,6 +204,44 @@ enum DocChannelTools {
     static func answer(_ o: [String: JSON], _ d: DocOperations.Doc) -> ToolOutput {
         ToolOutput(.object(o.merging(["doc": .string(d.url.path), "canvas": DocOperations.canvasJSON(d.doc.canvas),
                                       "channels": o.isEmpty ? list(d) : .array(d.doc.savedSelections.map { .string($0.name) })]) { x, _ in x }))
+    }
+
+    // MARK: Split and Merge Channels
+
+    private static func said<T>(_ body: () throws -> T) throws -> T {
+        do { return try body() } catch let e as ChannelDocuments.Failure { throw AgentError.badArgument(e.localizedDescription) }
+    }
+
+    private static func new(_ u: URL) throws -> DocumentPackage {
+        guard !FileManager.default.fileExists(atPath: u.path) else { throw AgentError.badArgument("\(u.path) already exists; choose another place.") }
+        return DocumentPackage(directory: u)
+    }
+
+    private static func split(_ a: Arguments, _ d: DocOperations.Doc) throws -> ToolOutput {
+        let folder = try a.optString("out").map(Operations.path) ?? d.url.deletingLastPathComponent()
+        let parts = ChannelDocuments.parts(of: d.doc)
+        let files = ChannelDocuments.names(parts, of: d.url.deletingPathExtension().lastPathComponent).map {
+            folder.appendingPathComponent($0.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + "." + DocumentPackage.pathExtension)
+        }
+        guard Set(files).count == files.count else { throw AgentError.badArgument("Two channels would have the same file name; rename one.") }
+        let made = try said {
+            if !ChannelDocuments.isFlat(d.doc) { throw ChannelDocuments.Failure.notFlat("split") }
+            let packages = try files.map(new)
+            return try ChannelDocuments.split(d.doc, renderer: DocumentRenderer(package: d.package)) { packages[$0] }
+        }
+        for m in made { try DocOperations.save(DocOperations.Doc(package: m.package, doc: m.doc)) }
+        return ToolOutput(.object(["done": "split", "doc": .string(d.url.path), "made": .array(zip(parts, files).map { ["channel": .string($0.name), "doc": .string($1.path)] })]))
+    }
+
+    private static func merge(_ a: Arguments, _ red: DocOperations.Doc) throws -> ToolOutput {
+        var out = Operations.path(try a.string("out"))
+        if out.pathExtension.lowercased() != DocumentPackage.pathExtension { out = out.appendingPathExtension(DocumentPackage.pathExtension) }
+        let all = [red] + (try ["green", "blue"].map { try DocOperations.open(a, $0) })
+        let s: [ChannelDocuments.Source] = all.map { ($0.doc, DocumentRenderer(package: $0.package), $0.url.lastPathComponent) }
+        let package = try new(out)
+        let made = DocOperations.Doc(package: package, doc: try said { try ChannelDocuments.merge(red: s[0], green: s[1], blue: s[2], into: package) })
+        try DocOperations.save(made)
+        return answer(["done": "merge", "from": .array(all.map { .string($0.url.path) })], made)
     }
 
     private static func image(_ a: Arguments, _ d: DocOperations.Doc) throws -> ToolOutput {

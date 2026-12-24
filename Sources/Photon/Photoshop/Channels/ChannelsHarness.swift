@@ -222,6 +222,7 @@ import SwiftUI
         await clipboard(d)
         await masks(d)
         await files(d)
+        await splitAndMerge(d)
         await grey(d)
     }
 
@@ -348,6 +349,57 @@ import SwiftUI
         await key(53, "\u{1b}")
         PSShortcutActions.perform("channel.delete"); await pause(300)
         check("Delete Channel from the panel menu", d.document.savedSelections.map(\.name) == ["Sky"])
+    }
+
+    /// Split Channels on a flattened copy of the document, then Merge Channels on what it made.
+    private func splitAndMerge(_ d: DocumentModel) async {
+        func enabled(_ id: String) -> Bool { PSMenuActions.action(id)?.enabled() == true }
+        let before = session.documents.map(\.id)
+        check("Split Channels is off for a layered document", d.document.layers.count > 1 && !enabled("channel.split"))
+        check("Merge Channels… is off without grey documents", !enabled("channel.merge"))
+        guard let pkg = try? DocumentPackage.newUntitled(), var flat = Optional(d.document) else { return check("a package", false) }
+        DocumentFileState.shared.noteCreatedUntitled(pkg)
+        do {
+            try DocumentLayerOps.flatten(in: &flat, renderer: d.renderer)
+            guard case .paint(let p) = flat.layers[0].content, let asset = p.bitmapAssetID else { return check("a flattened copy", false) }
+            try FileManager.default.createDirectory(at: pkg.assetsDirectory, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: d.package.assetURL(asset), to: pkg.assetURL(asset))
+            flat.savedSelections = [NamedSelection(name: "Left", mask: box(0, 0, 300, 600))]
+        } catch { return check("a flattened copy", false, "\(error)") }
+        let f = DocumentModel(document: flat, package: pkg, fileURL: nil)
+        f.untitledName = "Flat"
+        session.add(f)
+        await settle(f)
+        let was = pixel(f, 200, 200), other = pixel(f, 700, 400)
+        check("Split Channels is on for a flattened one", enabled("channel.split"))
+        SplitMergeChannels.split(f) { _ in false }
+        await SplitMergeChannels.lastTask?.value
+        check("cancelled, the document stays and nothing opens", session.documents.map(\.id) == before + [f.id])
+        PSShortcutActions.perform("channel.split")
+        await SplitMergeChannels.lastTask?.value
+        await pause(500)
+        let made = session.documents.filter { !before.contains($0.id) }
+        check("Split Channels opens one document per channel and closes the original", made.map(\.title) == ["Flat_Red", "Flat_Green", "Flat_Blue", "Flat_Left"] && session.active?.title == "Flat_Red",
+              "\(session.documents.map(\.title))")
+        guard made.count == 4, let red = made.first else { return }
+        await settle(red)
+        check("they are Grayscale, with a Background", made.allSatisfy { $0.document.canvas.isGray && $0.document.layers.count == 1 && $0.document.layers[0].isBackground && $0.isDirty })
+        check("Merge Channels… is on", enabled("channel.merge"))
+        check("it finds red, green and blue by name", SplitMergeChannels.guess(Array(made.reversed())) == made.prefix(3).map(\.id))
+        PSShortcutActions.perform("channel.merge"); await pause(500)
+        check("Merge Channels… opens", PSDialog.isOpen)
+        save(sheet?.contentView, "merge-channels.png")
+        await key(36, "\r")
+        await SplitMergeChannels.lastTask?.value
+        await pause(500)
+        let left = session.documents.filter { !before.contains($0.id) }
+        check("Return merges them and closes the three", !PSDialog.isOpen && left.count == 2 && left.first?.title == "Flat_Left" && session.active?.id == left.last?.id, "\(left.map(\.title))")
+        guard let m = left.last, !m.document.canvas.isGray else { return check("the merged document is RGB", false) }
+        await settle(m)
+        check("the picture is back", near(pixel(m, 200, 200), was, 2) && near(pixel(m, 700, 400), other, 2), "\(pixel(m, 200, 200)) \(was), \(pixel(m, 700, 400)) \(other)")
+        for x in left { session.closeWithoutAsking(x) }
+        session.activate(d)
+        await settle(d)
     }
 
     /// Red, Green, Blue at a point of the picture, and that the alpha channel is what changed.
