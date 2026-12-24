@@ -219,7 +219,7 @@ struct BrushList: View {
         let v = HStack(spacing: 6) {
             if model.showsTip { BrushPicture(brush: BrushSettings(tip: p.brush.tip), width: 24, height: 24, tip: true) }
             if model.showsStroke {
-                BrushPicture(brush: stroke(p.brush), width: max(inner - tip - name - 14, 40), height: 24)
+                BrushPicture(brush: stroke(p.brush), width: max(inner - tip - name - 24, 40), height: 24)
             }
             if model.showsName { Text(p.name).lineLimit(1).truncationMode(.middle).frame(width: model.showsStroke ? name : nil, alignment: .leading) }
             Spacer(minLength: 0)
@@ -230,20 +230,20 @@ struct BrushList: View {
         .help("\(p.name)  (\(Int(p.brush.tip.diameter.rounded())) px)")
         .accessibilityLabel(p.name).accessibilityAddTraits(.isButton)
         .suiteSpot(p.name)
-        .onTapGesture {
-            if NSApp.currentEvent?.clickCount == 2, let edit { edit(p.id); return }
-            model.pick(p); picked()
-        }
         return Group {
             if let edit {
-                v.contextMenu {
+                v.onTapGesture {
+                    if NSApp.currentEvent?.clickCount == 2 { edit(p.id); return }
+                    model.pick(p); picked()
+                }
+                .contextMenu {
                     Button("Rename Brush…") { edit(p.id) }
                     Button("Delete Brush") { model.delete(p.id) }
                     Button("Export Brush…") { model.selected = p.id; model.askExport() }
                 }
                 .onDrag { PresetDrag.start(.brush(p.id)) }
                 .onDrop(of: [PresetDrag.type], isTargeted: nil) { _ in model.drop(on: p.id) }
-            } else { v }
+            } else { Button { model.pick(p); picked() } label: { v }.buttonStyle(.plain) }
         }
     }
 
@@ -282,7 +282,7 @@ struct BrushesPanel: View {
 
     var body: some View {
         PanelSection(title: "Brushes", accessory: AnyView(menu)) {
-            let w = max((panelWidth.flatMap { $0 > 0 ? $0 : nil } ?? 300) - 4, 160)
+            let w = max((panelWidth.flatMap { $0 > 0 ? $0 : nil } ?? 324) - 24, 160)
             VStack(alignment: .leading, spacing: 6) {
                 BrushRow(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", curved: true).font(.system(size: 11))
                 if model.showsRecents { RecentBrushes() }

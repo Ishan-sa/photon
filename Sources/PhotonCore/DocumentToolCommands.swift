@@ -320,15 +320,17 @@ extension PathEditing {
 
     /// Stroke Path (canvas px) with a brush, one stroke per subpath. Returns the layer that got it.
     @discardableResult
-    public static func stroke(_ path: VectorPath, color: RGB, size: Double, hardness: Double, opacity: Double, flow: Double, active: UUID?,
+    public static func stroke(_ path: VectorPath, color: RGB, size: Double, hardness: Double, opacity: Double, flow: Double, brush: BrushMark? = nil, active: UUID?,
                               in d: inout PhotonDocument) -> UUID? {
         let lines = strokePoints(path, spacing: CGFloat(max(1, size * 0.08)))
         guard !lines.isEmpty else { return nil }
         let id = paintTarget(active: active, in: &d)
         guard let l = d.layer(id) else { return nil }
         let sp = DocumentMaskSpace(layer: l, in: d, linked: true)
-        for pts in lines {
-            PaintOps.append(.stroke(PaintStroke(stroke: sp.stroke(pts, diameter: size, hardness: hardness, flow: flow, opacity: opacity), color: color)), to: id, in: &d)
+        for (i, pts) in lines.enumerated() {
+            var s = sp.stroke(pts, diameter: size, hardness: hardness, flow: flow, opacity: opacity)
+            s.brush = brush.map { BrushMark($0.settings, seed: $0.seed &+ UInt32(i), background: $0.background) }
+            PaintOps.append(.stroke(PaintStroke(stroke: s, color: color)), to: id, in: &d)
         }
         return id
     }

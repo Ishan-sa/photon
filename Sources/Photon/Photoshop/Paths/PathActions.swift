@@ -205,11 +205,11 @@ extension DocumentModel {
     }
 
     /// Stroke path with the brush (the session's size, hardness, opacity and flow), onto a paint layer.
-    func strokePath(color: RGB, size: Double, hardness: Double, opacity: Double, flow: Double) {
+    func strokePath(color: RGB, size: Double, hardness: Double, opacity: Double, flow: Double, brush: BrushMark? = nil) {
         guard let path = currentPath() else { return }
         var target: UUID?
         change(label: "Stroke Path") { d in
-            target = PathEditing.stroke(path, color: color, size: size, hardness: hardness, opacity: opacity, flow: flow, active: activeLayerID, in: &d)
+            target = PathEditing.stroke(path, color: color, size: size, hardness: hardness, opacity: opacity, flow: flow, brush: brush, active: activeLayerID, in: &d)
         }
         if let target { selectedLayerIDs = [target]; targetsMask = false }
     }
@@ -217,6 +217,6 @@ extension DocumentModel {
     /// Stroke Path with the session's brush and foreground colour.
     func strokePath(session: DocumentSession) {
         strokePath(color: session.foreground, size: session.brushSize, hardness: session.brushHardness / 100,
-                   opacity: session.brushOpacity / 100, flow: session.brushFlow / 100)
+                   opacity: session.brushOpacity / 100, flow: session.brushFlow / 100, brush: Brushes.shared.mark(for: .brush, session, doc: self))
     }
 }

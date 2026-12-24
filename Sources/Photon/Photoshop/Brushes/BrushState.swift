@@ -133,7 +133,8 @@ enum BrushSection: String, CaseIterable, Identifiable {
             var d = DualBrush(BrushTip(diameter: session.brushSize, spacing: 0.25, sample: BuiltInBrushTip.grit.image.id))
             d.count = 1
             flip(\.dual, d)
-            if on, let was = held.dual, was.tip.sample == d.tip.sample { held.dual?.tip.diameter = held.tip.diameter }
+            let size = held.tip.diameter
+            if on, held.dual?.tip.sample == d.tip.sample { held.dual?.tip.diameter = size }
         case .color: flip(\.color, ColorDynamics())
         case .transfer:
             var t = BrushTransfer(); t.opacity.control = .penPressure

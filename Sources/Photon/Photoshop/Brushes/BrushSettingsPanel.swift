@@ -20,7 +20,7 @@ struct BrushSettingsPanel: View {
 
     var body: some View {
         PanelSection(title: "Brush Settings", accessory: AnyView(menu)) {
-            let w = max((panelWidth.flatMap { $0 > 0 ? $0 : nil } ?? 300) - 4, 200)
+            let w = max((panelWidth.flatMap { $0 > 0 ? $0 : nil } ?? 324) - 24, 200)            // (the card is padded by 12)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Button("Brushes") { WorkspaceController.shared.toggle(PanelID.brushes) }.controlSize(.small).help("Window ▸ Brushes")
@@ -74,14 +74,14 @@ struct BrushSettingsPanel: View {
                 Toggle("", isOn: Binding(get: { on }, set: { brushes.set(s, $0); if $0, s.hasPage { ui.section = s } }))
                     .labelsHidden().toggleStyle(.checkbox).controlSize(.small).frame(width: 14).suiteSpot(s.label + " on").accessibilityLabel(s.label)
             }
-            Text(s.label).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .suiteSpot(s.label)
-                .onTapGesture {
-                    if !s.hasPage { brushes.set(s, !on); return }
-                    ui.section = s
-                    if !on { brushes.set(s, true) }
-                }
+            Button {
+                if !s.hasPage { brushes.set(s, !on); return }
+                ui.section = s
+                if !on { brushes.set(s, true) }
+            } label: {
+                Text(s.label).lineLimit(1).frame(maxWidth: .infinity, minHeight: 18, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).suiteSpot(s.label)
             Button { if locked { brushes.locked.remove(s) } else { brushes.locked.insert(s) } } label: {
                 Image(systemName: locked ? "lock.fill" : "lock.open").font(.system(size: 9)).foregroundStyle(locked ? .primary : .tertiary)
                     .frame(width: 14, height: 16).contentShape(Rectangle())
