@@ -68,18 +68,20 @@ import QuartzCore
         d.clickChannel(.composite)
         s.brushSize = 300
         // the photo's own layer mask, with the tools that change what a mask holds
-        if ["mask-burn", "mask-blur", "mask-smudge", "mask-clone"].contains(where: wanted), let id = d.document.layers.last(where: { if case .image = $0.content { true } else { false } })?.id {
+        if ["mask-burn", "mask-blur", "mask-smudge", "mask-clone", "mask-history"].contains(where: wanted), let id = d.document.layers.last(where: { if case .image = $0.content { true } else { false } })?.id {
             d.change(label: "Mask") { $0.update(id) { $0.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .path(VectorPath.rectangle(CGRect(x: 0.1, y: 0.1, width: 0.6, height: 0.8))))])) } }
             d.select([id]); d.targetsMask = true
-            for (t, name) in [(PSTool.burn, "mask-burn"), (.blur, "mask-blur"), (.smudge, "mask-smudge"), (.cloneStamp, "mask-clone")] where wanted(name) {
+            d.historyBrushSource = DocumentModel.BrushSource(label: "Mask", document: d.document, snapshotID: nil)
+            for (t, name) in [(PSTool.burn, "mask-burn"), (.blur, "mask-blur"), (.smudge, "mask-smudge"), (.cloneStamp, "mask-clone"), (.historyBrush, "mask-history")] where wanted(name) {
                 s.tool = t
                 d.retouchState.source = CGPoint(x: CGFloat(d.document.canvas.width) / 2, y: CGFloat(d.document.canvas.height) / 2)
                 let n = MaskPreview.shared.draws
                 await stroke(name, v, d, s)
-                for _ in 0..<200 where d.undoLabel != t.label { try? await Task.sleep(for: .milliseconds(20)) }
+                for _ in 0..<200 where d.undoLabel != (t == .historyBrush ? "History Brush" : t.label) { try? await Task.sleep(for: .milliseconds(20)) }
                 print("perf-note: \(name) drew the mask \(MaskPreview.shared.draws - n) times, step \(d.undoLabel ?? "-")")
             }
             d.targetsMask = false
+            d.historyBrushSource = nil
         }
         for (t, name) in [(PSTool.blur, "blur-stroke"), (.smudge, "smudge-stroke"), (.cloneStamp, "clone-stroke"), (.move, "move-layer"), (.rectMarquee, "marquee-drag"), (.lasso, "lasso-drag")] {
             s.tool = t

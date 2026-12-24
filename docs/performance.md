@@ -714,6 +714,8 @@ button comes up:
 - **The stroke goes in at full size off the main thread** (`GreysWork`), while the canvas keeps showing it as it was
   drawn. The next click, key, change, Undo or save waits for it, so a second stroke straight after the first can
   still wait up to the time under Before.
+- The History Brush on a layer mask, two runs: 120 moves a second, no missed frames, 6–8 ms when the button goes down and
+  1 ms when it comes up.
 - While dragging, 113–120 moves a second are handled. Blur and Smudge on an alpha channel take 8–11 ms for up to a
   fifth of them, a little over a 120 Hz frame.
 
