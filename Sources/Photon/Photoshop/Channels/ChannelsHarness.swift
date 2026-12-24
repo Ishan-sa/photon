@@ -452,10 +452,10 @@ import SwiftUI
         await stroke(d, [CGPoint(x: 0, y: 300), CGPoint(x: 450, y: 300), CGPoint(x: 900, y: 300)])
         check("the Gradient", value(d, 0, 20, 300) > 235 && value(d, 0, 880, 300) < 20 && near(value(d, 0, 450, 300), 128, 12) && d.undoLabel == "Gradient Tool",
               "\(value(d, 0, 20, 300)) \(value(d, 0, 450, 300)) \(value(d, 0, 880, 300)) \(d.undoLabel ?? "-")")
-        session.tool = .patch; session.alert = nil
+        session.tool = .redEye; session.alert = nil
         let before = d.document
         await stroke(d, [CGPoint(x: 300, y: 300), CGPoint(x: 350, y: 300)])
-        check("the Patch tool says it can't", session.alert != nil && d.document == before, session.alert ?? "-")
+        check("the Red Eye tool says it can't", session.alert != nil && d.document == before, session.alert ?? "-")
         session.alert = nil
         await pause(700)
         session.tool = .cloneStamp; session.brushSize = 40; session.brushOpacity = 100
@@ -637,6 +637,28 @@ import SwiftUI
         session.tool = .spotHealing; session.brushSize = 90
         await stroke(d, [CGPoint(x: 692, y: 520), CGPoint(x: 706, y: 520), CGPoint(x: 722, y: 520)])
         check("Spot Healing takes it away", m(706, 520) < 40, "\(m(706, 520))")
+        // Patch and Content-Aware Move, dragged from inside the selection
+        do {
+            let held = d.document, layers = d.document.allLayers.map(\.id), last = d.undoLabel
+            d.setSelection(DocumentSelection.rect(CGRect(x: 180, y: 180, width: 40, height: 40), canvas: d.document.size), label: "Select")
+            session.tool = .patch
+            session.alert = nil
+            let from = m(200, 200), to = m(700, 200)
+            await stroke(d, [CGPoint(x: 200, y: 200), CGPoint(x: 450, y: 200), CGPoint(x: 700, y: 200)])
+            await ContentAwareActions.waitUntilIdle(); await settle(d)
+            check("Patch changes the mask", d.document != held && d.undoLabel == "Patch Tool" && d.document.allLayers.map(\.id) == layers && rest(d.document) == rest(held),
+                  "\(from) \(to) \(m(200, 200)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+            d.undo(); await settle(d)
+            check("and ⌘Z takes it back", d.document == held)
+            session.tool = .contentAwareMove
+            await stroke(d, [CGPoint(x: 200, y: 200), CGPoint(x: 450, y: 200), CGPoint(x: 700, y: 200)])
+            await ContentAwareActions.waitUntilIdle(); await settle(d)
+            check("Content-Aware Move changes the mask and takes the selection along", d.document != held && d.document.allLayers.map(\.id) == layers && d.selectionContains(CGPoint(x: 700, y: 200)),
+                  "\(m(200, 200)) \(m(700, 200)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+            for _ in 0..<3 { d.undo() }                 // the move, its selection, and the selection made here (History is full: no counting)
+            await settle(d)
+            check("⌘Z three times: before both", d.document == held && d.undoLabel == last, "\(d.undoLabel ?? "-") \(last ?? "-")")
+        }
         if let folder, let i = CanvasContextMenuProbe.canvas(d)?.lastFrame?.image {
             try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("mask-tools.png"))
         }

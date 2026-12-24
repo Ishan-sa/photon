@@ -7,7 +7,8 @@ import SwiftUI
 // Patch and Content-Aware Move work like Photoshop's: draw around an area (or use the current
 // selection), then drag from inside it. Patch's result lands on the Retouch layer (a fill patch,
 // like Remove's); Content-Aware Move's on a new pixel layer. Red Eye clicks add a small fill to
-// the Retouch layer. All of it reads the canvas up to the active layer ("sample all layers").
+// the Retouch layer. All of it reads the canvas up to the active layer ("sample all layers"). With
+// alpha channels or a layer mask selected, Patch and Content-Aware Move change those instead.
 
 /// The tools' options and in-progress state (one set for the app, like Photoshop's tool presets).
 @MainActor @Observable
@@ -114,6 +115,11 @@ final class ContentAwareToolHandler: CanvasToolHandler {
     static func patch(offset: CGPoint, doc: DocumentModel) {
         guard let (sel, d, renderer, active) = inputs(doc) else { return }
         let opts = ContentAwareUI.shared.patch
+        if !doc.greyTargets.isEmpty {
+            if doc.maskIsLocked(for: .patch) { return }
+            doc.runOnAlphas("Patch Tool") { try DocumentChannels.patch(sel, offset: offset, options: opts, on: $0, in: &$1, renderer: $2) }
+            return
+        }
         run("Patching…", doc: doc, label: "Patch Tool", compute: {
             try ContentAwareTools.patch(sel, offset: offset, options: opts, in: d, active: active, renderer: renderer)
         }, apply: { p, x in
@@ -124,6 +130,13 @@ final class ContentAwareToolHandler: CanvasToolHandler {
     static func move(offset: CGPoint, doc: DocumentModel) {
         guard let (sel, d, renderer, active) = inputs(doc) else { return }
         let opts = ContentAwareUI.shared.move
+        if !doc.greyTargets.isEmpty {
+            if doc.maskIsLocked(for: .contentAwareMove) { return }
+            doc.runOnAlphas("Content-Aware Move", after: { doc.moveSelection(dx: offset.x, dy: offset.y, label: "Move Selection") }) {
+                try DocumentChannels.contentAwareMove(sel, offset: offset, options: opts, on: $0, in: &$1, renderer: $2)
+            }
+            return
+        }
         run("Moving…", doc: doc, label: "Content-Aware Move", compute: {
             try ContentAwareTools.move(sel, offset: offset, options: opts, in: d, active: active, renderer: renderer)
         }, apply: { p, x in
@@ -265,7 +278,7 @@ struct PatchOptionsBar: View {
         BarDivider()
         Text(doc?.selection == nil ? "Draw around the area to patch" : "Drag the selection to the area to sample from")
             .foregroundStyle(.secondary).lineLimit(1)
-        Text("Sample: All Layers").foregroundStyle(.secondary)
+        if doc?.greyTargets.isEmpty != false { Text("Sample: All Layers").foregroundStyle(.secondary) }
     }
 }
 
@@ -285,7 +298,7 @@ struct MoveOptionsBar: View {
         BarDivider()
         Text(doc?.selection == nil ? "Draw around what to move" : "Drag the selection to move it; the hole is filled")
             .foregroundStyle(.secondary).lineLimit(1)
-        Text("Output: New Layer").foregroundStyle(.secondary)
+        if doc?.greyTargets.isEmpty != false { Text("Output: New Layer").foregroundStyle(.secondary) }
     }
 }
 

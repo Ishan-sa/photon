@@ -282,7 +282,9 @@ extension DocumentModel {
 
     /// A filter or an adjustment on the selected alpha channels: worked out off the main thread at
     /// full size, then one step, after any that is still going. `quiet`: a stroke, without the note.
-    func runOnAlphas(_ label: String, quiet: Bool = false, _ body: @escaping @Sendable (UUID, inout PhotonDocument, DocumentRenderer) throws -> Void) {
+    /// `after`: once it is in.
+    func runOnAlphas(_ label: String, quiet: Bool = false, after: (() -> Void)? = nil,
+                     _ body: @escaping @Sendable (UUID, inout PhotonDocument, DocumentRenderer) throws -> Void) {
         GreysWork.shared.land()
         let mask = greyMask, ids = greyTargets, r = renderer, last = ChannelPreview.shared.lastTask
         guard !ids.isEmpty else { NSSound.beep(); return }
@@ -302,6 +304,7 @@ extension DocumentModel {
             case .failure(let e): channelFailed(e)
             case .success(let made):
                 take(made, mask: mask, ids: ids, label: label)
+                after?()
             }
             ChannelPreview.shared.clear()
         }
@@ -337,7 +340,7 @@ extension DocumentModel {
         let all: Set<PSTool> = [.move, .spotHealing, .healing, .remove, .cloneStamp, .patch, .contentAwareMove, .redEye, .dodge, .burn, .sponge,
                                 .blur, .sharpen, .smudge, .mixerBrush, .historyBrush]
         guard all.contains(tool) else { return nil }
-        if targetsAlpha, [.move, .dodge, .burn, .blur, .sharpen, .smudge, .cloneStamp, .healing, .spotHealing].contains(tool) { return nil }
+        if targetsAlpha, [.move, .dodge, .burn, .blur, .sharpen, .smudge, .cloneStamp, .healing, .spotHealing, .patch, .contentAwareMove].contains(tool) { return nil }
         return channelRefusal("the \(tool.shortName)", moves: tool == .move)
     }
 

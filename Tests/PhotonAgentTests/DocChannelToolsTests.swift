@@ -148,6 +148,34 @@ import Testing
         #expect(await message("photon_doc_liquify", ["doc": d, "layer": "channel:R", "action": "freeze", "at": "10,10"]).contains("for good"))
     }
 
+    @Test func patchAndContentAwareMove() async throws {
+        let (u, d) = try await document()
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,120,80"]])
+        _ = try await call("photon_doc_paint", ["doc": d, "layer": "channel:R", "action": "fill", "data": ["rect:20,30,12,12"], "color": "#000000"])
+        let layers = try read(u).layers
+        #expect(try value(u, "R", 25, 35) == 0)
+        // the black spot patched with the white beside it
+        var out = try await call("photon_doc_patch", ["doc": d, "layer": "channel:R", "selection": ["rect:16,26,20,20"], "by": [50, 0]])
+        #expect(out["channel"]?["name"]?.string == "R")
+        #expect(try value(u, "R", 25, 35) > 245 && value(u, "R", 75, 35) == 255 && value(u, "R", 5, 5) == 255)
+        // a spot moved: gone from where it was, black where it lands
+        _ = try await call("photon_doc_paint", ["doc": d, "layer": "channel:R", "action": "fill", "data": ["rect:20,30,12,12"], "color": "#000000"])
+        out = try await call("photon_doc_content_aware_move", ["doc": d, "layer": "channel:R", "selection": ["rect:14,24,24,24"], "by": [60, 0]])
+        #expect(try value(u, "R", 25, 35) > 200 && value(u, "R", 85, 35) < 60 && value(u, "R", 5, 5) == 255)
+        #expect(try read(u).layers == layers, "no layer is added")
+        // a layer mask the same way
+        _ = try await call("photon_doc_mask", ["doc": d, "layer": "Px", "spec": ["reveal"]])
+        _ = try await call("photon_doc_paint", ["doc": d, "layer": "mask:Px", "action": "fill", "data": ["rect:20,30,12,12"], "color": "#000000"])
+        func mask(_ x: Int, _ y: Int) throws -> Int {
+            let doc = try read(u), r = DocumentRenderer(package: DocumentPackage(directory: u)), id = try #require(doc.allLayers.first { $0.name == "Px" }).id
+            return Int(try #require(DocumentChannels.maskPicture(of: id, in: doc, width: 120, height: 80, renderer: r)).pixels[y * 120 + x])
+        }
+        #expect(try mask(25, 35) == 0)
+        out = try await call("photon_doc_patch", ["doc": d, "layer": "mask:Px", "selection": ["rect:16,26,20,20"], "by": [50, 0]])
+        #expect(out["channel"]?["kind"]?.string == "mask")
+        #expect(try mask(25, 35) > 245 && mask(100, 70) == 255 && read(u).layers.count == layers.count)
+    }
+
     @Test func cloneAndHeal() async throws {
         let (u, d) = try await document()
         _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,40,80"]])      // white, black from x = 40
