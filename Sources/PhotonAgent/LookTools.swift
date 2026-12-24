@@ -84,10 +84,11 @@ extension Operations {
     static func histogram(_ a: Arguments) throws -> ToolOutput {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         let name = try a.optString("view") ?? "edited"
-        guard let view = View(rawValue: name), view != .guides else { throw AgentError.badArgument("“view” is edited or original.") }
-        let img = try renderView(ref, view: view, longEdge: Int(Histogram.maxEdge)).image
+        guard let view = View(rawValue: name), view == .edited || view == .original else { throw AgentError.badArgument("“view” is edited or original.") }
+        let (img, e, src) = try renderView(ref, view: view, longEdge: Int(Histogram.maxEdge))
         var o = histogramStats(Histogram.compute(img, context: histogramContext)).object ?? [:]
         o["view"] = .string(view.rawValue)
+        if view == .edited, e.hdr.enabled { o["hdr"] = HDRTools.stats(src, e) }
         if let proof = try proofSettings(a) { o["softProof"] = proofJSON(proof, outOfGamutPercent(img, proof)) }
         return ToolOutput(result(ref, o))
     }

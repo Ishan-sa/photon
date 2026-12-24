@@ -1206,7 +1206,7 @@ public enum DocOperations {
     static func format(_ a: Arguments, out: URL?, default def: ExportOptions.Format) throws -> ExportOptions.Format {
         if let f = try a.optString("format") {
             guard let v = ExportOptions.Format(rawValue: f.lowercased() == "jpg" ? "jpeg" : f.lowercased() == "tif" ? "tiff" : f.lowercased()) else {
-                throw AgentError.badArgument("“format” is jpeg, png, tiff or heic.")
+                throw AgentError.badArgument("“format” is jpeg, png, tiff, heic or avif.")
             }
             return v
         }
@@ -1214,12 +1214,13 @@ public enum DocOperations {
         case "png": return .png
         case "tif", "tiff": return .tiff
         case "heic": return .heic
+        case "avif": return .avif
         case "jpg", "jpeg": return .jpeg
         default: return def
         }
     }
 
-    static let mimeTypes = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "tiff": "image/tiff"]
+    static let mimeTypes = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "avif": "image/avif", "tiff": "image/tiff"]
 
     static func encode(_ d: Doc, size: Int?, format: ExportOptions.Format, quality: Int) throws -> (data: Data, width: Int, height: Int) {
         if let size { guard (16...30000).contains(size) else { throw AgentError.badArgument("“size” is 16…30000 px (the long edge).") } }

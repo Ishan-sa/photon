@@ -46,7 +46,7 @@ private let paramsProp = prop(["object", "string"], "Values for the adjustment, 
 private let proofProp = prop("string", "Soft proof: srgb, p3, adobe or an ICC output profile's path. Adds softProof.outOfGamutPercent (and with render_preview shows the proofed image).")
 private let intentProp = prop("string", "Soft proof rendering intent: relative (default) or perceptual.", ["enum": ["relative", "perceptual"]])
 
-private let getSettingsSummary = "The photo's edit settings (the <photo>.photon.json sidecar) as JSON: light (Basic: tone, presence, white balance, profile, treatment), hsl (HSL / Color, 8 values per property, bands red, orange, yellow, green, aqua, blue, purple, magenta), detail (sharpening, noise reduction), toneCurve, pointColor, colorGrading, calibration, lens (Lens Corrections), effects (post-crop vignette, grain), transform, guides, crop, quarterTurns and layers. Basic's whiteBalance, profile and treatment only appear once they're set."
+private let getSettingsSummary = "The photo's edit settings (the <photo>.photon.json sidecar) as JSON: light (Basic: tone, presence, white balance, profile, treatment), hsl (HSL / Color, 8 values per property, bands red, orange, yellow, green, aqua, blue, purple, magenta), detail (sharpening, noise reduction), toneCurve, pointColor, colorGrading, calibration, lens (Lens Corrections), effects (post-crop vignette, grain), lensBlur and hdr (once they're used), transform, guides, crop, quarterTurns and layers. Basic's whiteBalance, profile and treatment only appear once they're set."
 
 private let setSettingsSummary = """
 Changes edit settings. `patch` is merged into the current settings (objects merge, arrays such as layers are replaced); `set` assigns single values by key or dotted path; `curve` sets tone curve points. Keys:
@@ -59,6 +59,8 @@ Changes edit settings. `patch` is merged into the current settings (objects merg
 - Calibration: shadowsTint, redHue, redSaturation, greenHue, greenSaturation, blueHue, blueSaturation (±100).
 - Lens: lensProfile (true/false, RAW only), defringe (true/false: Remove Chromatic Aberration), manual defringe purpleAmount and greenAmount (0–20) with the hues they take as purpleHueLow/purpleHueHigh (default 30–70) and greenHueLow/greenHueHigh (40–60) on 0–100 strips, redCyan and blueYellow (±100: resize the red or blue channel, for red, orange or blue edges that widen towards the corners), distortion, vignetting (±100), vignettingMidpoint (0–100).
 - Effects: vignette (amount) and vignetteRoundness (±100), vignetteMidpoint, vignetteFeather, vignetteHighlights, grain (amount), grainSize, grainRoughness (0–100).
+- Lens Blur (blur.* = lensBlur.*): blur.active, blurAmount and bokehBoost (0–100), bokeh (circle, bubble, blade, ring, catEye), blur.range ({nearEdge, near, far, farEdge}, 0 near to 100 far; null = Subject Focus); lens_blur focuses on a point or area and paints with the Focus and Blur brushes.
+- HDR: hdr.enabled (the HDR button), hdrLimit (0–4 stops above SDR white); the look on SDR screens as sdr.brightness, contrast, clarity, highlights, shadows, midtones, whites, saturation (±100).
 - Geometry: vertical, horizontal (±100), rotate (degrees clockwise; the slider runs ±10, straightening takes it to ±45), aspect (±50), scale (50–150), offsetX, offsetY (±30); crop x, y, w, h (0–1), ratio; quarterTurns.
 - Any dotted path, e.g. layers.0.opacity.
 Values out of range are refused before anything is saved.
@@ -127,7 +129,7 @@ public enum Tools {
              properties: ["photo": photo, "only": prop(["array", "string"], "Just some of them, e.g. [\"whites\", \"blacks\"] (Lightroom's ⇧-double-click on a slider's name).", ["items": ["type": "string"]])],
              required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.autoTone),
         Tool(name: "histogram", command: "histogram",
-             summary: "How the photo's tones are spread, to judge exposure and clipping: highlight and shadow clipping (percent of pixels at pure white or black in any channel; crushedShadows = near-black in all channels), luminance percentiles and means in display values 0–255, mean RGB (a colour cast shows as unequal means on neutral scenes) and 16 luminance buckets (percent of pixels, dark to bright).",
+             summary: "How the photo's tones are spread, to judge exposure and clipping: highlight and shadow clipping (percent of pixels at pure white or black in any channel; crushedShadows = near-black in all channels), luminance percentiles and means in display values 0–255, mean RGB (a colour cast shows as unequal means on neutral scenes) and 16 luminance buckets (percent of pixels, dark to bright). A photo edited in HDR also gets how much is brighter than SDR white, and by how many stops.",
              properties: ["photo": photo, "view": prop("string", "edited (default) or original.", ["enum": ["edited", "original"]]),
                           "proof": proofProp, "intent": intentProp],
              required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.histogram),
@@ -219,9 +221,9 @@ public enum Tools {
                 "layer": prop(["string", "number"], "An existing Retouch layer to add the fill to. Default: a new \"Remove\" layer on top."),
              ], required: ["photo"], positionals: ["photo"], aliases: ["rect": "rects", "stroke": "strokes"], run: Operations.remove),
         Tool(name: "render_preview", command: "render",
-             summary: "Renders the photo so you can see it. view edited = with all edits (default); original = no edits; guides = the whole photo upright, with lens corrections but before transform, crop and layers, with saved guides drawn. The result includes histogram stats for the edited and original views.",
+             summary: "Renders the photo so you can see it. view edited = with all edits (default; a photo edited in HDR as SDR screens show it); original = no edits; hdr = Visualize HDR (what's brighter than SDR white in colour: up to 1 stop cyan, 2 blue, 3 purple, 4 magenta); guides = the whole photo upright, with lens corrections but before transform, crop and layers, with saved guides drawn. The result includes histogram stats for the edited and original views.",
              properties: [
-                "photo": photo, "view": prop("string", "edited, original or guides.", ["enum": ["edited", "original", "guides"]]),
+                "photo": photo, "view": prop("string", "edited, original, guides or hdr.", ["enum": ["edited", "original", "guides", "hdr"]]),
                 "long_edge": prop("integer", "Longest side in pixels (default 1024)."), "format": prop("string", "jpeg (default) or png."),
                 "quality": prop("integer", "JPEG quality 1–100 (default 85)."), "out": prop("string", "Also save the image to this path."),
                 "proof": proofProp, "intent": intentProp,
@@ -232,7 +234,7 @@ public enum Tools {
              properties: [
                 "paths": prop(["array", "string"], "Photos and/or folders.", ["items": ["type": "string"]]),
                 "folder": prop("string", "A folder to export (same as listing it in paths)."),
-                "format": prop("string", "jpeg (default), heic, png or tiff."), "quality": prop("integer", "1–100 (default 90)."),
+                "format": prop("string", "jpeg (default), heic, avif, png or tiff."), "quality": prop("integer", "1–100 (default 90)."),
                 "long_edge": prop("integer", "Resize so the longest side is this many pixels."),
                 "preset": prop(["array", "string"], "Export presets by name, several at once: each exports with its own settings into its own folder (list them with export-presets). Other settings given here go over theirs.", ["items": ["type": "string"]]),
                 "watermark": prop("string", "PNG to place in the corner."), "strip_location": prop("boolean", "Remove GPS data."),
@@ -289,6 +291,8 @@ public enum Tools {
         + DocColorTools.all     // Color Lookup, Shadows/Highlights, Replace / Match Color, Equalize, Sky Replacement
         + UprightTools.all      // Transform's Upright: Auto, Level, Vertical, Full
         + SyncTools.all         // Auto Sync
+        + LensBlurTools.all    // Develop's Lens Blur, its depth model
+        + HDRTools.all         // HDR editing, Lens Blur and HDR in an .xmp
         + EnhanceTools.all      // Photo ▸ Enhance… (Denoise, Raw Details, Super Resolution)
         + ShortcutTools.all    // Edit ▸ Keyboard Shortcuts…
         + SwatchTools.all      // Window ▸ Swatches

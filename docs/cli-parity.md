@@ -222,6 +222,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | HDR… · Panorama… · HDR Panorama… · Merge | `photon_photo_merge` | |
 | HDR… · Merge Again | `photon_merge_stacks` | HDR with several stacks selected; `again` for stacks merged already |
 | Enhance… · Enhance | `photon_enhance` | |
+| Reset | `hdr` | Basic's HDR: `on`, `limit` (HDR Limit), `sdr_brightness`… (Preview for SDR Display's settings); Visualize HDR is `render_preview` with `view` hdr; HDR Output and Maximize Compatibility are `export` with `hdr_output`, `maximize_compatibility` |
+| Reset | `lens_blur` | the Lens Blur panel: Apply, Blur Amount, Bokeh, Boost; `focus` (Subject Focus, Point/Area Focus), `focal_range`, `brush` (Refine), `depth_out` (Visualize Depth); `install_depth_model` installs the model |
 | Edit in Compose | `photon_doc_new` | `from` |
 
 ### Develop
