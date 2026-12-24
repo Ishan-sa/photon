@@ -163,6 +163,25 @@ import Testing
         #expect(dark(cg, CGRect(x: 3.3, y: 5.55, width: 0.5, height: 0.25)) > 10 && dark(cg, CGRect(x: 0.2, y: 5.55, width: 1, height: 0.25)) > 10)
     }
 
+    /// Photo info keeps its size and ends in “…” at the cell's edge.
+    @Test func longCaptionsEndInDots() throws {
+        let p = try photo("a.png", 300, 500)
+        func ink(_ words: String) throws -> (x: [Int], y: [Int]) {
+            let cg = try PrintRenderer(plain { $0.caption = .custom; $0.customText = words; $0.captionSize = 14; $0.zoomToFill = true }, [p]).image(page: 0)
+            var xs = Set<Int>(), ys = Set<Int>()
+            for x in 0..<400 { for y in 522..<560 where pixel(cg, Double(x) / 100, Double(y) / 100)[1] < 128 { xs.insert(x); ys.insert(y) } }
+            return (xs.sorted(), ys.sorted())
+        }
+        let short = try ink("MMMM"), long = try ink(String(repeating: "M", count: 60)), lines = try ink("MM\nMM")
+        #expect(long.x.first! >= 50 && long.x.last! <= 350 && long.x.last! - long.x.first! > 270)
+        // as tall as a short one, so not made smaller; the last marks are three dots on the baseline
+        #expect(long.y == short.y && lines.y == short.y)
+        let dots = stride(from: long.x.count - 1, to: 0, by: -1).count { long.x[$0] - long.x[$0 - 1] > 1 && long.x[$0] > long.x.last! - 18 }
+        #expect(dots >= 2)
+        // no room for a letter: nothing, and no trouble
+        _ = try PrintRenderer(plain { $0.columns = 12; $0.caption = .custom; $0.customText = "MMMMMM"; $0.captionSize = 72 }, [p]).image(page: 0)
+    }
+
     @Test func packageBordersAndCutGuides() throws {
         let a = try photo("a.png", 200, 200), b = try photo("b.png", 200, 200, .blue)
         let s = plain { $0.style = .custom; $0.zoomToFill = true; $0.photoBorder = 7.2; $0.cells = [.init(0.5, 0.5, 2, 2), .init(1.5, 1.5, 2, 2)]; $0.cutGuides = .lines }

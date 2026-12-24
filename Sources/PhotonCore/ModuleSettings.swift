@@ -222,4 +222,20 @@ enum PageText {
             return
         }
     }
+
+    /// One line in the middle of `box`'s width, at its top and at the size asked. What's too long ends in “…”.
+    static func line(_ s: String, size z: CGFloat, color: Slideshow.RGB, in box: CGRect, _ c: CGContext, height: CGFloat) {
+        let attrs: [CFString: Any] = [kCTFontAttributeName: CTFontCreateWithName("HelveticaNeue-Medium" as CFString, z, nil), kCTForegroundColorAttributeName: color.cg()]
+        func made(_ s: String) -> CTLine { CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, s as CFString, attrs as CFDictionary)!) }
+        let whole = made(s.components(separatedBy: .newlines).joined(separator: " "))
+        // (nil: there's no room for the “…” either)
+        guard box.width > 1, let line = CTLineCreateTruncatedLine(whole, box.width, .end, made("…")) else { return }
+        var up: CGFloat = 0
+        CTLineGetTypographicBounds(line, &up, nil, nil)
+        c.saveGState()
+        c.textMatrix = .identity
+        c.textPosition = CGPoint(x: box.minX + CTLineGetPenOffsetForFlush(line, 0.5, box.width), y: height - box.minY - up)
+        CTLineDraw(line, c)
+        c.restoreGState()
+    }
 }

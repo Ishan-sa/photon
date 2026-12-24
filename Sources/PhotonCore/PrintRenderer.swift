@@ -109,7 +109,7 @@ public final class PrintRenderer: @unchecked Sendable {
             }
             if hasPlate, plate.everyImage { self.plate(in: shown, .center, c) }
             if !words.isEmpty {
-                PageText.draw(words, size: layout.captionSize, color: ink, in: CGRect(x: p.rect.minX, y: shown.maxY + layout.captionSize * 0.2, width: p.rect.width, height: line), .top, c, height: H, shadow: false)
+                PageText.line(words, size: layout.captionSize, color: ink, in: CGRect(x: p.rect.minX, y: shown.maxY + layout.captionSize * 0.2, width: p.rect.width, height: line), c, height: H)
             }
             if layout.style == .grid ? layout.cropMarks : layout.cutGuides == .crops { marks(up(layout.style == .grid ? shown : p.rect), c) }
         }
