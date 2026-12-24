@@ -4,7 +4,7 @@ import SwiftUI
 
 extension PSTool {
     /// One line for the hover card.
-    var blurb: String {
+    @MainActor var blurb: String {
         switch self {
         case .move: "Drag to move the selected layers. Auto-Select picks the layer under the pointer. Arrows nudge, ⇧ by 10."
         case .artboard: "Drag to make an artboard. Drag its edges to resize it, the + beside it adds another (⌥ duplicates it)."
@@ -20,7 +20,7 @@ extension PSTool {
         case .crop: "Drag the box to crop the canvas. Return applies, Esc cancels."
         case .perspectiveCrop: "Click the four corners of something seen at an angle: Return squares it up into the canvas."
         case .eyedropper: "Click to pick the foreground colour from the image."
-        case .colorSampler: "Click to place a colour sampler (up to 10): the Info panel (F8) reads them out. Drag one to move it, ⌥-click to delete."
+        case .colorSampler: "Click to place a colour sampler (up to 10): the Info panel\(psKeyHint("panels.info")) reads them out. Drag one to move it, ⌥-click to delete."
         case .ruler: "Drag to measure a distance and an angle. Straighten Layer makes the line level; ⌥-drag from an end adds a second line."
         case .note: "Click to leave a note on the picture and write it in the Notes panel. Drag one to move it. Notes never export."
         case .frame: "Drag to draw a frame, then drop a photo on it. Drawn over a photo layer, it shows the photo through the frame. Double-click a frame to move the photo inside it."
@@ -56,7 +56,7 @@ extension PSTool {
         }
     }
 
-    var keyLabel: String { key.map { String($0).uppercased() } ?? "" }
+    @MainActor var keyLabel: String { key.map { String($0).uppercased() } ?? "" }
 }
 
 /// Photoshop's tool bar: one column of tool groups, each showing its last-used tool, with a
@@ -242,11 +242,11 @@ struct PSColorSwatches: View {
                         Rectangle().fill(.black).frame(width: 6, height: 6).border(Color.gray, width: 0.5)
                     }.frame(width: 10, height: 10)
                 }
-                .buttonStyle(.plain).help("Default colours (D)")
+                .buttonStyle(.plain).help("Default colours" + psKeyHint("tool.defaultColors"))
                 Button { session.swapColors() } label: {
                     Image(systemName: "arrow.left.arrow.right").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(-45))
                 }
-                .buttonStyle(.plain).help("Swap colours (X)")
+                .buttonStyle(.plain).help("Swap colours" + psKeyHint("tool.swapColors"))
             }
             .foregroundStyle(.secondary)
         }

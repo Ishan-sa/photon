@@ -202,7 +202,7 @@ struct LayersPanelBody: View {
                 if m.contains(.option) { PSNewLayerDialog.present(doc, below: m.contains(.command)) }
                 else { doc.newPixelLayer(below: m.contains(.command)) }
             } label: { Image(systemName: "plus.square") }
-                .help("Create a new layer (⇧⌘N) · ⌥-click: New Layer dialog · ⌘-click: below the active layer")
+                .help("Create a new layer\(psKeyHint("layer.newDialog")) · ⌥-click: New Layer dialog · ⌘-click: below the active layer")
             Button { doc.trashButton(option: LayerClick.modifiers.contains(.option)) } label: {
                 Image(systemName: "trash")
                     .padding(2)

@@ -6,13 +6,6 @@ import SwiftUI
 /// Target, Blending with its Opacity (Scale and Offset for Add and Subtract), Preserve
 /// Transparency, and Mask… with a picture of its own. It works on the layer's pixels, or on its
 /// mask when the mask is what's targeted.
-struct ApplyImageMenuItem: View {
-    let doc: DocumentModel?
-    var body: some View {
-        Button("Apply Image…") { ApplyImageDialog.present(doc) }.disabled(!ApplyImageDialog.canRun(doc))
-    }
-}
-
 /// One Source or Mask block: a document, a layer (nil = Merged) and a channel.
 struct ApplyImagePick: Hashable {
     var doc: UUID

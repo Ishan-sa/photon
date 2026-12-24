@@ -50,7 +50,7 @@ private struct PathsPanelBody: View {
                     .onTapGesture { doc.selectPath(nil) }
                     .overlay {
                         if rows.isEmpty {
-                            Text("Draw with the Pen (P) to make a Work Path.").font(.caption).foregroundStyle(.secondary)
+                            Text("Draw with the Pen\(psKeyHint("tool:pen")) to make a Work Path.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
             }

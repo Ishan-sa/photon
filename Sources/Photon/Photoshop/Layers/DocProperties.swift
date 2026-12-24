@@ -69,7 +69,7 @@ struct DocLayerProperties: View {
                 } else {
                     Button("Edit in Camera Raw…") { CameraRawWindow.open(layer: layer.id, in: doc) }
                         .controlSize(.small)
-                        .help("Filter ▸ Camera Raw Filter (⇧⌘A): this layer's own develop settings")
+                        .help("Filter ▸ Camera Raw Filter\(psKeyHint("filter.cameraRaw")): this layer's own develop settings")
                 }
             case .paint, .text:
                 if layer.isBackground { backgroundSection } else { TransformFields(doc: doc, layer: layer) }
@@ -353,7 +353,7 @@ struct DocMaskSection: View {
         Text("REFINE").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
         HStack {
             Button("Select and Mask…") { onLayer { SelectAndMask.open(doc, maskOf: layer.id) } }
-                .help("Refine this mask's edge in the Select and Mask workspace (⌥⌘R)")
+                .help("Refine this mask's edge in the Select and Mask workspace\(psKeyHint("select.selectAndMask"))")
             Button("Color Range…") { onLayer { doc.openColorRangeForMask() } }
             Button("Invert") { onLayer { doc.invertMask() } }
         }
@@ -376,7 +376,7 @@ struct DocMaskSection: View {
         }
         .controlSize(.small)
         Text(m.mask.items.isEmpty ? (m.mask.base >= 1 ? "Reveals everything (white)." : "Hides everything (black).")
-                                  : "\(m.mask.items.count) mask item\(m.mask.items.count == 1 ? "" : "s"). Paint with the Brush (B) to add, Eraser (E) to remove.")
+                                  : "\(m.mask.items.count) mask item\(m.mask.items.count == 1 ? "" : "s"). Paint with the Brush\(psKeyHint("tool:brush")) to add, Eraser\(psKeyHint("tool:eraser")) to remove.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         bottomRow(enabled: m.enabled, linked: m.linked, vector: false)
     }
@@ -390,7 +390,7 @@ struct DocMaskSection: View {
         GestureSlider(gesture: g, title: "Feather", value: Binding(get: { v.feather }, set: { x in
             update("Vector Mask Properties") { $0.vectorMask?.feather = x }
         }), range: 0...250, step: 0.1, decimals: 1, suffix: "px")
-        Text(v.path.isEmpty ? (v.invert ? "Reveals everything: draw a path with the Pen (P) to cut it." : "Hides everything.")
+        Text(v.path.isEmpty ? (v.invert ? "Reveals everything: draw a path with the Pen\(psKeyHint("tool:pen")) to cut it." : "Hides everything.")
                             : "\(v.path.subpaths.count) path\(v.path.subpaths.count == 1 ? "" : "s").")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         bottomRow(enabled: v.enabled, linked: v.linked, vector: true)

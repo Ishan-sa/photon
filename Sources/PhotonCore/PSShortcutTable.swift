@@ -3,8 +3,9 @@ import Foundation
 // Photoshop mode's keyboard shortcuts, as plain data: every row of docs/shortcuts.md's Photoshop
 // section maps to entries here (Mac defaults of Adobe Photoshop). The app runs the dispatched
 // entries through one key handler (Photoshop/Chrome/PSCommands.swift's PSKeys) and its menus show
-// the same keys; Edit ▸ Keyboard Shortcuts lists the table; docs/shortcuts-audit.md is generated
-// from it (PSShortcutTableTests checks it's current).
+// the same keys. These are the defaults: Edit ▸ Keyboard Shortcuts changes the ones PSCommandTable
+// has, and PSKeymap holds the result. docs/shortcuts-audit.md is generated from this table
+// (PSShortcutTableTests checks it's current).
 
 /// The key itself, without modifiers.
 public enum PSKeyBase: Hashable, Sendable {
@@ -291,7 +292,7 @@ public enum PSShortcutTable {
         e("edit.preferences", "Edit", "Preferences…", ["cmd+k"], row: "⌘K", .new,
           "Compose's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.)"),
         e("edit.keyboardShortcuts", "Edit", "Keyboard Shortcuts…", ["opt+shift+cmd+k"], row: "⌥⇧⌘K", .new,
-          "A searchable list made from this table."),
+          "Every menu command and tool with its key, to change, add or take away; the user's sets are files in Photon's support folder."),
     ]
 
     static let image: [PSShortcut] = [
@@ -466,9 +467,9 @@ public enum PSShortcutTable {
         e("transform.cancel", "Free Transform", "Cancel", ["esc"], row: "Esc", dispatched: false, context: "Free Transform"),
         gesture("transform.free", "Free Transform", "Free (Non-Proportional) Scale", "⇧-drag handle"),
         gesture("transform.centre", "Free Transform", "From the Centre", "⌥-drag"),
-        gesture("transform.distort", "Free Transform", "Distort", "⌘-drag corner"),
-        gesture("transform.skew", "Free Transform", "Skew", "⇧⌘-drag side"),
-        gesture("transform.perspective", "Free Transform", "Perspective", "⌥⇧⌘-drag corner"),
+        gesture("transform.distortDrag", "Free Transform", "Distort", "⌘-drag corner"),
+        gesture("transform.skewDrag", "Free Transform", "Skew", "⇧⌘-drag side"),
+        gesture("transform.perspectiveDrag", "Free Transform", "Perspective", "⌥⇧⌘-drag corner"),
         gesture("transform.rotate15", "Free Transform", "Rotate in 15° Steps", "⇧-rotate"),
         // track 3: Split Warp and Puppet Warp
         gesture("transform.splitWarp", "Free Transform", "Split Warp at a Point", "⌥-click (Warp)", .new,

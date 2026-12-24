@@ -53,6 +53,7 @@ import PhotonCore
         await historyInfoActions(a, session: s)
         await chrome(a, session: s)
         await shortcuts(a, session: s)
+        await keys(a, session: s)                      // Edit ▸ Keyboard Shortcuts… (Shortcuts/PSKeysHarness.swift)
         await contextMenus(a, session: s)              // canvas right-click menus (Chrome/CanvasContextMenuHarness.swift)
         await cursors(a, session: s)                   // canvas cursors (Chrome/PSCursorsHarness.swift)
         await pixels(a, session: s)                    // profiles, moving selected pixels, Transform Selection, Fade (Color/PixelsHarness.swift)

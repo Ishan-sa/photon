@@ -57,7 +57,7 @@ struct ContentView: View {
     @ToolbarContentBuilder private var photoshopToolbar: some ToolbarContent {
         ToolbarItemGroup {
             Button { DocumentSession.shared.presentOpenPanel() } label: { Label("Open", systemImage: "folder") }
-                .help("Open a document or a photo (⌘O)")
+                .help("Open a document or a photo" + psKeyHint("file.open"))
             WorkspaceMenu()
             Toggle(isOn: Binding(get: { ws.layout.right.visible && ws.chrome == .normal }, set: { _ in ws.toggleDock(.right) })) {
                 Label("Panels", systemImage: "sidebar.right")

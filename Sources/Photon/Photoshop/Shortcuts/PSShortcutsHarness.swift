@@ -153,6 +153,14 @@ extension PSHarness {
 
     /// The menu bar's key equivalents: duplicates within it, and dispatched entries without an item.
     static func menuKeys() {
+        let seen = menuEquivalents()
+        let dups = seen.filter { $0.value.count > 1 }
+        for (k, v) in dups.sorted(by: { $0.key < $1.key }) { print("menu-keys: DUPLICATE \(k):", v.joined(separator: " | ")) }
+        print("menu-keys:", seen.count, "key equivalents,", dups.count, "duplicates")
+    }
+
+    /// Every key the menu bar shows ("⇧⌘n") → the items showing it ("File ▸ New…").
+    static func menuEquivalents() -> [String: [String]] {
         var seen: [String: [String]] = [:]
         func walk(_ m: NSMenu, _ path: String) {
             m.delegate?.menuNeedsUpdate?(m); m.update()
@@ -168,9 +176,7 @@ extension PSHarness {
             }
         }
         for item in NSApp.mainMenu?.items ?? [] { if let m = item.submenu { walk(m, item.title) } }
-        let dups = seen.filter { $0.value.count > 1 }
-        for (k, v) in dups.sorted(by: { $0.key < $1.key }) { print("menu-keys: DUPLICATE \(k):", v.joined(separator: " | ")) }
-        print("menu-keys:", seen.count, "key equivalents,", dups.count, "duplicates")
+        return seen
     }
 
     /// The front utility panel (Keyboard Shortcuts, Preferences, Brush Settings) as a PNG.

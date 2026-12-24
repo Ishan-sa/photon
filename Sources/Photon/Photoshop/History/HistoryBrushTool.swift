@@ -169,7 +169,7 @@ struct HistoryBrushOptionsBar: View {
     let doc: DocumentModel?
 
     var body: some View {
-        PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it")
+        PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: psBrushSizeHelp())
         PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%", help: "⇧[ and ⇧] change it")
         Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1, height: 18)
         PSValueField(title: "Opacity", value: $session.brushOpacity, range: 1...100, unit: "%", help: "1…0 set it")
