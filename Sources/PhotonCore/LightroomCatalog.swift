@@ -290,6 +290,9 @@ public final class LightroomCatalog: @unchecked Sendable {
         return there(url.deletingLastPathComponent().appendingPathComponent(r, isDirectory: true))
     }
 
+    /// How many folders have photos in them.
+    public var folderCount: Int { Set(photos.map { "\($0.root) \($0.folder)" }).count }
+
     /// A root moved to `place`, and the other missing ones that moved along with it.
     public func relocating(_ root: Root, to place: URL, with moved: [String: URL] = [:]) -> [String: URL] {
         var out = moved
