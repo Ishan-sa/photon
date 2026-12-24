@@ -86,6 +86,53 @@ final class SyncWorld {
 }
 
 @Suite struct FolderSyncTests {
+    /// Lens Blur and HDR aren't in a file while they're untouched, so turning them back is a part going
+    /// missing: the other Mac has to turn them back too, and only them.
+    @Test func lensBlurAndHDRArriveAndAreResetToo() throws {
+        let w = SyncWorld()
+        w.put("one.jpg")
+        try w.on()
+        try w.a.edit("one.jpg") { $0.light.exposure = 0.7; $0.lensBlur.active = true; $0.lensBlur.amount = 80; $0.hdr.enabled = true; $0.hdr.limit = 2 }
+        try w.settle()
+        #expect(w.b.settings("one.jpg") == w.a.settings("one.jpg") && w.b.settings("one.jpg").lensBlur.amount == 80 && w.b.settings("one.jpg").hdr.limit == 2)
+        try w.b.edit("one.jpg") { $0.lensBlur = LensBlurParams() }
+        try w.settle()
+        #expect(w.a.settings("one.jpg").lensBlur.isDefault && w.a.settings("one.jpg").hdr.enabled && w.a.settings("one.jpg").light.exposure == 0.7)
+        try w.a.edit("one.jpg") { $0.hdr = HDRParams() }
+        try w.settle()
+        #expect(w.b.settings("one.jpg").hdr.isDefault && w.b.settings("one.jpg").lensBlur.isDefault && w.b.settings("one.jpg").light.exposure == 0.7)
+        #expect(try w.b.go().conflicts == 0)
+    }
+
+    /// A painted mask goes over stroke for stroke; two painted at the same time are both kept.
+    @Test func paintedMasksArriveAndBothAreKept() throws {
+        func layer(_ name: String, _ x: Double) -> Layer {
+            var l = Layer(.develop({ var d = LocalDevelop(); d.light.exposure = 1; return d }()), name: name)
+            let points = (0..<200).map { CurvePoint(x + Double($0) / 700, 0.3 + sin(Double($0) / 9) / 11) }
+            l.mask = Mask([MaskItem(.add, .stroke(BrushStroke(points: points, size: 0.07, hardness: 0.31, flow: 0.77))),
+                           MaskItem(.subtract, .stroke(BrushStroke(points: Array(points.prefix(40)), size: 0.02))),
+                           MaskItem(.add, .linear(x1: 0.1, y1: 0, x2: 0.1, y2: 0.4))])
+            return l
+        }
+        let w = SyncWorld()
+        w.put("one.jpg")
+        try w.on()
+        let sky = layer("Sky", 0.1)
+        try w.a.edit("one.jpg") { $0.layers = [sky] }
+        try w.settle()
+        #expect(w.b.settings("one.jpg").layers == [sky])
+        // both paint before either hears of the other
+        let left = layer("Left", 0.2), right = layer("Right", 0.5)
+        try w.a.edit("one.jpg") { $0.layers.append(left) }
+        try w.b.edit("one.jpg") { $0.layers.append(right) }
+        try w.settle()
+        for m in [w.a, w.b] {
+            let looks = [m.settings("one.jpg").layers] + Sidecar.snapshots(for: m.photo("one.jpg")).map(\.settings.layers)
+            #expect(looks.contains([sky, left]) && looks.contains([sky, right]), "\(m.name): \(looks.map { $0.map(\.name) })")
+        }
+        #expect(w.a.settings("one.jpg") == w.b.settings("one.jpg"))
+    }
+
     // MARK: Reading and joining
 
     @Test func aValueReadBackIsTheOneWritten() throws {
