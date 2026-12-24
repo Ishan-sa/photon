@@ -1,0 +1,99 @@
+# Print colour: CMYK, Lab, spot channels and the flat modes (2026-12-24)
+
+Compose documents get Photoshop's other modes. Core Image and Core Graphics rasters hold four values a pixel (three
+colours and transparency); a CMYK layer needs five. This is how Photon keeps the fifth, and what is worked out where.
+
+## The rule
+
+**Ink values are the data. RGB is only how they look.** What a layer holds as 0/0/0/100 is painted, blended, saved,
+reopened, written to PSD and exported as 0/0/0/100. The profile is used in three places only: showing the document,
+taking RGB content in (a placed photo, a colour picked as RGB), and converting the document to another mode or profile.
+
+## A CMYK document is two pictures of numbers
+
+The compositor already works on "the document's numbers": encoded, premultiplied values that Multiply multiplies and
+Curves bends. A CMYK document is composited twice by that same compositor, once per *plane*:
+
+| Plane | r, g, b | a |
+|---|---|---|
+| CMY | 1−C, 1−M, 1−Y | transparency |
+| K | 1−K three times | the same transparency |
+
+Numbers are 1 − ink, as in a PSD, so no ink is white and Multiply adds ink. Everything that works channel by channel is
+right in both planes without knowing about CMYK: brushes, gradients, type, shapes, masks, clipping, groups, layer styles,
+Fill and Opacity, transforms, blurs, and the separable blend modes. The non-separable ones come out as the PDF rules ask:
+with three equal values Hue, Saturation and Color keep the backdrop's K, Luminosity takes the layer's.
+
+A plane is an ordinary `DocumentRenderer` with its own caches and a `plane`. The hooks an ICC profile already has
+(`encode`, `decode`, `numbers`, `fromDrawn`) hand it the plane's numbers. The two finished planes are joined and shown
+through the profile. RGB, Grayscale and Lab documents never take this path.
+
+**What needs both planes at once** (Channel Mixer, Selective Color, Darker and Lighter Color, a mask that reads the
+picture, Gradient Map) asks the other plane for its composite below the same layer (`InkShare`). Each plane records what
+is below such a layer before it asks, so neither waits for the other.
+
+## Where inks are kept
+
+- **Colours** (type, shapes, fills, gradient stops, strokes, styles): `RGB` gets an optional ink value beside r, g, b,
+  packed in 8 bytes (16 bits an ink). r, g, b stay the look, so code that only draws a swatch is unchanged. It is
+  written to JSON only when set. A colour without one goes through the profile, as an RGB colour picked in Photoshop does.
+- **Pixels**: a pixel layer's bitmap is two PNGs at the document's depth, `<id>.png` (CMY, transparency) and `<id>.k.png`
+  (K, transparency). Garbage collection and copying between documents treat them as one.
+- **Pictures on their way to becoming pixels** (merge, stamp, flatten, a filter's result): the rendered image carries its
+  two planes with it, and `addAsset` stores those. Code that builds a picture without them still works: it is separated
+  through the profile. The look is then right but black text is remixed, so every pixel command is listed in the tests
+  with whether it keeps inks.
+- **Placed photos** (smart objects) keep their own RGB files and are separated as they are drawn.
+- **The profile** is part of `DocColorSpace` (`cmyk:<id>`), its ICC data a file in the package.
+
+## Through the profile
+
+ColorSync does the conversions, sampled into tables that both the GPU and the CPU read, so Info, the picker, the canvas
+and the files agree:
+
+- ink → look: 33 steps an ink (33⁴), holding encoded extended sRGB.
+- colour → ink: a grid over Lab (as an ICC B2A table is), one per intent and black point setting.
+
+Core Graphics' own black point compensation can't be used: with the system's CMYK profile it turns white paper into
+C 11 M 8. Photon scales XYZ itself (the published method) between the blacks found by a round trip through the profile.
+
+## The riskiest assumptions, tried first
+
+A stand-alone test on the system's Generic CMYK profile, before anything was built on it:
+
+| Question | Result |
+|---|---|
+| Does a 33⁴ table agree with ColorSync? 20,000 random inks | mean 0.07, 99% under 0.9, worst 6.5 of 255 (saturated inks outside sRGB). 17⁴: mean 0.24 |
+| Same on the GPU, with half-float filtering | mean 0.07, 99% under 0.9 |
+| Cost of joining and showing 24 MP | 21 ms, against 6 ms to draw the same picture plainly |
+| Building the table | 24 ms, once a profile |
+| Do CMYK TIFFs keep their numbers through Image I/O? | yes, byte for byte: 8 and 16 bit, with and without transparency |
+
+**Cost in speed**: a CMYK document composites twice and holds its layer caches twice. At screen size that stays well
+inside a frame. A layer that needs both planes composites what is below it once more per plane.
+
+## Lab
+
+Three channels, so one picture: `DocColorSpace.lab`, with L/100, (a+128)/255 and (b+128)/255 as its numbers. Its profile
+is an "RGB" ICC profile whose tables say exactly that, so Core Graphics and Core Image read and write it like any other.
+
+## Spot channels
+
+`PhotonDocument.spots`: a name, an ink colour (with its CMYK or Lab value), solidity and a grey raster (white = no ink).
+They lie over the finished composite, as inks do on paper: the look is multiplied by the ink's own, or covered by it, as
+solidity goes from 0 to 100%. Layers never touch them. Merge Spot Channel puts them into the colour channels.
+
+## Flat modes
+
+Indexed, Bitmap, Duotone and Multichannel documents have no layers in Photoshop.
+
+- **Indexed Color**: an RGB document of one layer with a colour table; what is painted takes the nearest colour in it.
+- **Bitmap**: a grey document of one layer whose numbers are 0 or 1.
+- **Duotone**: a Grayscale document with one to four inks and their curves, shown through a table of 256 looks. (It keeps
+  layers in Photoshop, and here.)
+- **Multichannel**: only spot channels.
+
+## Files
+
+PSD and PSB store 1 − ink, as the planes do. TIFF, JPEG and PDF are written from one CMYK picture with the profile
+embedded. PNG has no CMYK: exporting to it converts to RGB, as Photoshop's Export As does.
