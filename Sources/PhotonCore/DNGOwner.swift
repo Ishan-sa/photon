@@ -35,6 +35,10 @@ public struct DNGOwner: Equatable, Sendable {
         }
     }
 
+    /// The same with the location the library shows for the photo: one set or taken away in Photon
+    /// goes into the files made from it.
+    init(photo url: URL, properties p: [CFString: Any]) { self.init(properties: PhotoLocation.applied(photo: url, to: p)) }
+
     /// Artist and Copyright for the main IFD.
     var ifd0: [(UInt16, TIFFBuilder.Value)] {
         [(315, artist), (33432, copyright)].compactMap { t, s in s.map { (UInt16(t), .ascii($0)) } }
