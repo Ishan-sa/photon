@@ -205,6 +205,25 @@ struct ApplyImageTests {
         #expect(throws: ApplyImage.Failure.noMask("Photo")) { try a.apply(to: photo.id, target: .mask, in: &d, renderer: renderer) }
     }
 
+    /// What's outside the canvas keeps its mask: moved back in, the layer shows it as it was.
+    @Test func aMaskOutsideTheCanvasStays() throws {
+        let canvas = DocCanvas(width: 50, height: 20)
+        let photo = try layer(canvas, "Photo") { x, _ in let v = Float(x) / 49; return (v, v, v) }
+        var t = try layer(canvas, "T") { _, _ in (0.5, 0.5, 0.5) }
+        t.mask = LayerMask(Mask(base: 1), linked: true)
+        func move(_ l: inout DocLayer, _ dx: Double) { if case .paint(var p) = l.content { p.transform.x += dx; l.content = .paint(p) } }
+        move(&t, 25)                                    // its right half is off the canvas
+        var d = PhotonDocument(canvas: canvas, layers: [photo, t])
+        var a = ApplyImage(); a.source = .init(layer: photo.id); a.blending = .mode(.normal)
+        for _ in 0..<3 { try a.apply(to: t.id, target: .mask, in: &d, renderer: renderer) }
+        let on = CAMask(try #require(renderer.maskImage(t.id, in: d, scale: 1)))
+        for x in [27, 35, 47] { #expect(abs(on[x, 10] - Float(x) / 49) < 0.012, "\(x): \(on[x, 10])") }
+        #expect(d.layer(t.id)?.mask?.mask.items.count ?? 9 <= 2)          // again and again, it doesn't pile up
+        d.update(t.id) { move(&$0, -25) }
+        let back = CAMask(try #require(renderer.maskImage(t.id, in: d, scale: 1)))
+        #expect(abs(back[10, 10] - Float(35) / 49) < 0.012 && back[30, 10] > 0.99 && back[45, 10] > 0.99, "\(back[10, 10]) \(back[30, 10]) \(back[45, 10])")
+    }
+
     struct CAMask {
         let w: Int, v: [Float]
         init(_ i: CIImage) {

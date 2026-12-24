@@ -219,7 +219,7 @@ public struct ApplyImage: Equatable, Sendable {
         let base: CIImage, src: CIImage
         if target == .mask {
             guard l.mask != nil else { throw Failure.noMask(l.name) }
-            base = try Self.grey(Picture(layer: id, channel: .layerMask), o, frame: frame)
+            base = try Self.grey(Picture(layer: id, channel: .layerMask), Origin(DocumentMasks.bare(id, in: o.doc), o.renderer), frame: frame)
             // where the source has nothing the mask stays as it was
             src = try Self.grey(source, from, frame: frame)
         } else {
@@ -271,14 +271,9 @@ public struct ApplyImage: Equatable, Sendable {
         let package = renderer.package
         if i.target == .mask {
             var d = doc
-            let sel = Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(Self.bits(blend(i, preserve: false)), into: package)))])
-            let linked = l.mask?.linked ?? true
-            let items = try DocumentMasks.maskItems(fromSelection: sel, layer: l, linked: linked, in: doc, package: package)
-            d.update(id) { x in
-                var lm = x.mask ?? LayerMask(linked: linked)
-                lm.mask = items; lm.feather = 0; lm.recipes = [:]
-                x.mask = lm
-            }
+            let raster = try DocumentSelection.freeze(Self.bits(blend(i, preserve: false)), into: package)
+            let new = try DocumentMasks.replacing(l, with: raster, in: doc, package: package)
+            d.update(id) { $0.mask = new }
             return d.layer(id) ?? l
         }
         let f = doc.canvas.pixelFormat
