@@ -43,7 +43,7 @@ extension Tool {
             return try await FileLock.hold(Operations.path(p).deletingPathExtension(), kind: "tool", wait: Self.turnWait, work)
         }
         // ratings, flags, labels, keywords, stacks: a command reads the marks of all its photos, then saves each
-        if ["photon_rate", "photon_flag", "photon_label", "photon_keywords", "photon_keyword_list", "photon_keyword_sets", "photon_keyword_shortcut", "photon_quick_collection", "photon_stack"].contains(name) {
+        if ["photon_rate", "photon_flag", "photon_label", "photon_keywords", "photon_keyword_list", "photon_keyword_sets", "photon_keyword_shortcut", "photon_quick_collection", "photon_stack", "photon_texts", "photon_lightroom_catalog"].contains(name) {
             return try await FileLock.hold(URL(fileURLWithPath: "/marks"), kind: "tool", wait: Self.turnWait, work)
         }
         return try await work()

@@ -303,6 +303,7 @@ private struct LibrarySheets: ViewModifier {
             .sheet(isPresented: Binding(get: { model.importSession != nil }, set: { if !$0 { model.importSession = nil } })) {
                 if let s = model.importSession { ImportSheet(model: model, session: s) }
             }
+            .sheet(item: $model.lightroomCatalog) { LightroomCatalogSheet(model: model, session: $0).interactiveDismissDisabled() }
             .sheet(item: $model.keywordSheet) { KeywordSheet(model: model, kind: $0) }
             .sheet(item: $model.settingsSheet) { SettingsGroupsSheet(model: model, kind: $0) }
             .sheet(item: Bindable(model.keywords).dialog) { KeywordTagSheet(model: model, dialog: $0) }

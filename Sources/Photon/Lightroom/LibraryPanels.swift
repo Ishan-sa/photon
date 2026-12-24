@@ -135,6 +135,7 @@ struct MetadataPanel: View {
                 if !extras.isEmpty { line("Sidecar Files", extras.joined(separator: ", ")) }
                 if let c = item.copyLabel { line("Copy Name", c) }
                 line("Folder", item.master.deletingLastPathComponent().lastPathComponent)
+                TextRows(model: model, item: item)
                 line("Rating", m.rating == 0 ? "–" : String(repeating: "★", count: m.rating))
                 line("Flag", m.flag.label)
                 line("Label", m.label == .none ? "–" : m.label.label)
@@ -153,6 +154,53 @@ struct MetadataPanel: View {
             Text(k).font(.caption).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
             Text(v).font(.caption).lineLimit(2).textSelection(.enabled)
         }
+    }
+}
+
+/// Title, Caption, Copyright and Creator, typed over what the photo's file says; an emptied one is taken away.
+private struct TextRows: View {
+    @Bindable var model: LibraryModel
+    let item: PhotoItem
+
+    var body: some View {
+        let t = model.texts(item)
+        ForEach(PhotoTexts.fields, id: \.name) { f in
+            GridRow(alignment: .firstTextBaseline) {
+                Text(f.name).font(.caption).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                PhotoTextField(name: f.name, shown: t[keyPath: f.path] ?? "") { model.setTexts(item, f.path, $0) }.id(item.id)
+            }
+        }
+    }
+}
+
+private struct PhotoTextField: View {
+    let name: String, shown: String, save: (String) -> Void
+    @State private var text = ""
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        TextField("None", text: $text, axis: .vertical).textFieldStyle(.plain).font(.caption).lineLimit(1...4)
+            .focused($typing).accessibilityLabel(name)
+            .onAppear { text = shown }
+            .onChange(of: shown) { text = shown }
+            .onSubmit { typing = false }
+            .onChange(of: typing) { if !typing { done() } }
+            .onDisappear { done() }                    // another photo while typing: it's this one's
+    }
+
+    private func done() { if text != shown { save(text) } }
+}
+
+extension LibraryModel {
+    /// The texts Metadata shows for a photo: Photon's own, else its file's.
+    func texts(_ item: PhotoItem) -> PhotoTexts { metadata(item.id).texts.over(photoInfo(item).texts) }
+
+    /// One of a photo's texts typed in Metadata, as one step to undo.
+    func setTexts(_ item: PhotoItem, _ path: WritableKeyPath<PhotoTexts, String?>, _ text: String) {
+        var m = metadata(item.id)
+        let file = photoInfo(item).texts[keyPath: path] ?? ""
+        m.texts[keyPath: path] = text == file ? nil : text
+        if let f = changeMarks([(item, m)], name: "Metadata") { alert = f }
     }
 }
 
