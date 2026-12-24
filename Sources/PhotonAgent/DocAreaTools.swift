@@ -68,7 +68,7 @@ enum DocAreaTools {
                 "horizontal": prop(["array", "string"], "Horizontal guides at these y positions, canvas px (or 50% of the height). move: from,to.", ["items": ["type": ["number", "string"]]]),
              ], required: ["doc"], positionals: ["doc", "action"], aliases: [:], run: guides),
         Tool(name: "photon_doc_sample_color", command: "doc sample-color",
-             summary: "The colour at points of the composite, as the Eyedropper, Color Sampler and Info panel read it: hex, RGB 0–255 in the document's colour space, HSB, Lab and opacity.",
+             summary: "The colour at points of the composite, as the Eyedropper, Color Sampler and Info panel read it: hex, RGB 0–255 in the document's colour space, HSB, Lab and opacity, and K (0–100% ink) in a Grayscale document.",
              properties: [
                 "doc": DocTools.doc, "at": prop(["array", "string"], "x,y or x1,y1,x2,y2,… canvas px (up to 100 points).", ["items": ["type": "number"]]),
                 "size": prop("integer", "Sample Size: 1 (default, one pixel), 3, 5, 11, 31, 51 or 101 px square, averaged.", ["enum": [1, 3, 5, 11, 31, 51, 101]]),
@@ -500,6 +500,7 @@ enum DocAreaTools {
             o["rgb"] = [.number(Double(c.r)), .number(Double(c.g)), .number(Double(c.b))]
             o["hsb"] = [.number(Double(hsb.h)), .number(Double(hsb.s)), .number(Double(hsb.b))]
             o["lab"] = [.number(Double(lab.l)), .number(Double(lab.a)), .number(Double(lab.b))]
+            if d.doc.canvas.isGray { o["k"] = .number(Double(DocumentPixels.inkPercent(number: s.r))) }
             o["opacity"] = DocOperations.r2(s.alpha)
             return .object(o)
         }

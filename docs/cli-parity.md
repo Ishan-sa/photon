@@ -12,7 +12,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Notes |
 | --- | --- | --- |
-| `file.new` | `photon_doc_new` | Presets, artboards, profile and bit depth too |
+| `file.new` | `photon_doc_new` | Presets, artboards, Color Mode, profile and bit depth too |
 | `file.saveAs` · Save As… | `photon_doc_save_as` | |
 | `file.saveCopyPSD` | `photon_doc_export_psd` | `photon_doc_import_psd` opens one |
 | `file.exportAs` · Export As… · Quick Export as PNG | `photon_doc_export` | Size, quality, file size limit, sRGB or Display P3 |
@@ -49,6 +49,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Import Folder… · Import Images… · Remove Selected Sky | `photon_skies` | `import`, `remove` |
 
 ### Image
+
+Image ▸ Mode's ticked items (Grayscale, RGB Color, 8 and 16 Bits/Channel), which the check can't see, are `photon_doc_mode`: `mode` and `bits`. `flatten` answers the question about adjustment layers, and the colour goes without asking.
 
 | App | Tool | Notes |
 | --- | --- | --- |

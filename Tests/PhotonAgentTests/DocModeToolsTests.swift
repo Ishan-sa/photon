@@ -76,6 +76,8 @@ import Testing
         #expect(r["before"] == "RGB/8" && r["after"] == "Gray/16" && r["profile"] == "Gray Gamma 2.2" && r["mode"] == "grayscale")
         if case .array(let gone)? = r["discarded"] { #expect(gone.count == 1) } else { Issue.record("discarded") }
         #expect(try read(rgb).layers.count == 2)
+        // red's light is 22% of white's, which is number 129 in Gray Gamma 2.2
+        if case .array(let s)? = try await cli(["doc", "sample-color", rgb.path, "4,4"])["samples"] { #expect(s.first?["k"] == 49) } else { Issue.record("sample") }
         // out as a Grayscale PSD, and in again
         let psd = dir.appendingPathComponent("grey.psd"), back = dir.appendingPathComponent("back.photon")
         _ = try await cli(["doc", "export-psd", rgb.path, "--out", psd.path])

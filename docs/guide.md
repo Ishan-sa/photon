@@ -216,6 +216,14 @@ Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, o
 
 **File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels.
 
+A Grayscale file opens as a Grayscale document, and a Grayscale document is written as one: a single channel, its transparency, and a grey profile.
+
+## Grayscale documents
+
+**Image ▸ Mode ▸ Grayscale** turns a Compose document grey, in one undo step; **File ▸ New…** makes one from the start under **Color Mode**. Photon asks before it discards the colour, and first, when the document has adjustment layers, whether to flatten: the ones that need colour (Hue/Saturation, Color Balance, Vibrance, Black & White, Photo Filter, Channel Mixer, Color Lookup and Selective Color) go, and flattening keeps what they did. To choose how light each colour turns out, use Black & White first, then flatten.
+
+The document's tab then says *Gray/8* or *Gray/16*. Whatever you paint, type, fill, place or paste is grey, the Info panel reads **K** (0% white, 100% black), the Color Picker has a K field, and commands that need colour are dimmed. Exports hold one channel, so the files are smaller. **Image ▸ Mode ▸ RGB Color** goes back: the picture stays grey, and you can add colour again.
+
 ## Adjustment layers
 
 | Group | Layers |

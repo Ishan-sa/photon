@@ -74,7 +74,9 @@ struct DocExportSheet: View {
                         Text(options.format == .png || options.format == .tiff ? "Transparent areas stay transparent." : "")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    if !psd {
+                    if doc.document.canvas.isGray, !psd {
+                        LabeledContent("Colour") { Text(doc.document.canvas.colorSpace.profileName).foregroundStyle(.secondary) }      // one channel
+                    } else if !psd {
                         Picker("Colour", selection: $options.colorProfile) {
                             ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) }
                         }

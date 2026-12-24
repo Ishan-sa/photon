@@ -493,6 +493,7 @@ enum DocColorTools {
 
     static func skyReplace(_ a: Arguments) throws -> ToolOutput {
         var d = try DocOperations.open(a)
+        if d.doc.canvas.isGray { throw AgentError.badArgument(NeedsColor("Sky Replacement").localizedDescription) }
         let W = Double(d.doc.canvas.width)
         let layer = try a.optString("layer").map { try DocOperations.resolve(d.doc, $0).id } ?? d.doc.layers.last?.id
         var s = SkySettings()

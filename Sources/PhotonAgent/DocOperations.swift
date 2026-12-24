@@ -1263,7 +1263,7 @@ public enum DocOperations {
         let data: Data, size: CGSize
         do { (data, size) = try DocExporter.encoded(d.doc, renderer: DocumentRenderer(package: d.package), options: o) } catch { throw AgentError.badArgument(error.localizedDescription) }
         try write(data, to: url, madeFrom: d.doc.sourceFiles)
-        var r: [String: JSON] = ["doc": .string(d.url.path), "path": .string(url.path), "format": .string(o.format.rawValue), "colorProfile": .string(o.colorProfile.rawValue),
+        var r: [String: JSON] = ["doc": .string(d.url.path), "path": .string(url.path), "format": .string(o.format.rawValue), "colorProfile": .string(d.doc.canvas.isGray ? d.doc.canvas.colorSpace.rawValue : o.colorProfile.rawValue),
                                  "width": .number(Double(size.width)), "height": .number(Double(size.height)), "bytes": .number(Double(data.count))]
         if url != wanted { r["note"] = .string("\(wanted.lastPathComponent) was already there and is kept; this export is \(url.lastPathComponent).") }
         return ToolOutput(.object(r))
