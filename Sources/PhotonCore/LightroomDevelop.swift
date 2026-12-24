@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 /// A catalog's develop settings (Lightroom's own table, `s = { Exposure2012 = 0.35, … }`) as Photon's. The sliders
 /// both have go through `XMPDevelop`; on top come what only makes sense photo by photo: the crop with its
@@ -31,7 +32,12 @@ public enum LightroomDevelop {
 
     public static func convert(_ text: String, photo: Photo) -> Result? {
         var p = LuaParser(text)
-        guard let t = try? p.document(), case .table(_, let f) = t, !f.isEmpty else { return nil }
+        guard let t = try? p.document(), case .table(_, let f) = t else { return nil }
+        return convert(f, photo: photo)
+    }
+
+    static func convert(_ f: [String: LuaValue], photo: Photo) -> Result? {
+        guard !f.isEmpty else { return nil }
         var c = Converter(f: f, photo: photo)
         c.run()
         return c.out
@@ -74,7 +80,6 @@ public enum LightroomDevelop {
         ("SDR rendition settings", ["SDRBrightness", "SDRContrast", "SDRClarity", "SDRHighlights", "SDRShadows", "SDRWhites", "SDRBlend"], [0]),
         ("Luminance noise reduction: Detail and Contrast", ["LuminanceNoiseReductionContrast"], [0]),
         ("Lens profile: Distortion amount", ["LensProfileDistortionScale"], [100]),
-        ("Lens profile: Vignetting amount", ["LensProfileVignettingScale"], [100]),
         ("Tone curve: Refine Saturation", ["CurveRefineSaturation"], [100]),
     ]
     private static let localUnmatched: [(name: String, key: String, neutral: Double)] = [
@@ -211,6 +216,7 @@ public enum LightroomDevelop {
 
         mutating func lens() {
             if num("LensProfileEnable") == 1 { out.settings.lens.profile = true }
+            if let v = num("LensProfileVignettingScale") { out.settings.lens.profileVignetting = min(max(v, 0), 200) }
             func c(_ k: String) -> Double { min(max(num(k) ?? 0, -100), 100) }
             out.settings.lens.distortion = c("LensManualDistortionAmount")
             out.settings.lens.vignetting = c("VignetteAmount")
@@ -546,8 +552,20 @@ public enum LightroomDevelop {
             if [0, 40].contains(d.sharpenAmount), d.sharpenRadius == 1, d.sharpenDetail == 25, d.sharpenMasking == 0, d.noiseLuminance == 0, [0, 25].contains(d.noiseColor) { e.detail = DetailParams() }
             e.quarterTurns = 0
             let l = LensParams()
+            e.lens.profile = l.profile            // (off is where Lightroom starts)
             if e.lens.purpleAmount == 0, e.lens.greenAmount == 0 { (e.lens.purpleHueLow, e.lens.purpleHueHigh, e.lens.greenHueLow, e.lens.greenHueHigh) = (l.purpleHueLow, l.purpleHueHigh, l.greenHueLow, l.greenHueHigh) }
             out.isStarting = e.isDefault && out.dropped.isEmpty
         }
+    }
+}
+
+extension LightroomDevelop.Photo {
+    /// What a photo's file says about it; `shown` is how the XMP turns it (nil: as the file does). nil when it can't be read.
+    init?(_ url: URL, isRAW: Bool, shown: Int?) {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double, w > 0, h > 0 else { return nil }
+        let file = p[kCGImagePropertyOrientation] as? Int ?? 1
+        self.init(isRAW: isRAW, width: w, height: h, shown: shown ?? file, file: file)
     }
 }

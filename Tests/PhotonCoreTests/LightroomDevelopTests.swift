@@ -26,7 +26,7 @@ import Testing
         BlueSaturation = 25, ShadowTint = -6, VignetteAmount = 30, VignetteMidpoint = 40, ProcessVersion = "15.4", Look = { Name = "Adobe Vivid", Amount = 0.5 }
         """)
         let e = r.settings
-        #expect(e.light.exposure == 0.35 && e.light.highlights == -40 && e.light.whiteBalance.kelvin == 4300 && e.light.whiteBalance.tint == 12)
+        #expect(e.light.exposure == 0.35 && e.light.highlights == -40 && e.light.whiteBalance == WhiteBalance(kelvin: AdobeWhiteBalance.decoder(kelvin: 4300, tint: 12).kelvin, tint: AdobeWhiteBalance.decoder(kelvin: 4300, tint: 12).tint))
         #expect(e.detail.sharpenAmount == 55 && e.hsl.hue[5] == -12)
         #expect(e.toneCurve.rgb == [CurvePoint(0, 10), CurvePoint(128, 140), CurvePoint(255, 250)] && e.toneCurve.red.last == CurvePoint(255, 240) && e.toneCurve.darks == -15 && e.toneCurve.midSplit == 45)
         #expect(e.colorGrading.shadows == GradeWheel(hue: 210, saturation: 14) && e.colorGrading.highlights.hue == 40 && e.colorGrading.balance == 20 && e.colorGrading.blending == 60)
@@ -157,7 +157,7 @@ import Testing
     @Test func namesWhatDoesNotComeAcross() throws {
         let r = try convert("""
         PointColors = { "1 2 3" }, HDREditMode = 1, CameraProfile = "Camera FL", LensBlur = { Active = true }, RedEyeInfo = { "x" }, FilterList = { { a = 1 } }, PerspectiveUpright = 5,
-        LensProfileEnable = 1, LensProfileDistortionScale = 80, PostCropVignetteAmount = -20, PostCropVignetteStyle = 3
+        LensProfileEnable = 1, LensProfileDistortionScale = 80, LensProfileVignettingScale = 150, PostCropVignetteAmount = -20, PostCropVignetteStyle = 3
         """)
         #expect(Set(r.dropped) == ["Point Color", "HDR settings", "Camera profile “Camera FL”", "Lens Blur", "Red eye corrections", "Enhance (Denoise, Super Resolution)", "Upright: Guided",
                                    "Lens profile: Distortion amount", "Post-crop vignette: Color Priority and Paint Overlay"])
