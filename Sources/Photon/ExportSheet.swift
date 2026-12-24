@@ -246,6 +246,7 @@ private struct ExportForm: View {
     private var fileSettings: some View {
         Section("File Settings") {
             Picker("Format", selection: $session.options.format) { ForEach(ExportOptions.Format.allCases, id: \.self) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+            HDRExportRow(options: $session.options)
             if session.options.format.isLossy {
                 LabeledContent("Quality") {
                     HStack {

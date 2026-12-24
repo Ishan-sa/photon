@@ -67,7 +67,7 @@ private struct NavigatorPicture: View {
     @State private var image: CGImage?
     @Environment(\.panelWidth) private var panelWidth
 
-    private struct Key: Equatable { var id: URL?; var settings: EditSettings; var ready: Bool }
+    private struct Key: Equatable { var id: URL?; var settings: EditSettings; var ready: Bool; var depth: Int }
 
     var body: some View {
         GeometryReader { g in
@@ -100,7 +100,7 @@ private struct NavigatorPicture: View {
         .frame(height: height)
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .help("Click or drag to move the view; the frame is what the photo area shows")
-        .task(id: Key(id: model.currentID, settings: model.shownSettings, ready: model.source != nil)) { await render() }
+        .task(id: Key(id: model.currentID, settings: model.shownSettings, ready: model.source != nil, depth: model.shownSettings.lensBlur.active ? model.depthRevision : 0)) { await render() }
     }
 
     private var aspect: CGFloat {

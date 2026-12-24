@@ -41,7 +41,8 @@ struct PreviewArea: View {
             ZStack {
                 MetalPreview(image: preview?.image, fullSize: full, transform: vt, owner: model, context: model.previewContext,
                              background: (LoupeBackground(rawValue: loupeBackground) ?? .darkGray).rgb,
-                             checkerboard: model.isolatedPhoto != nil && model.source?.properties[kCGImagePropertyHasAlpha] as? Bool == true)
+                             checkerboard: model.isolatedPhoto != nil && model.source?.properties[kCGImagePropertyHasAlpha] as? Bool == true,
+                             hdr: model.previewsHDR)
                 overlay(vt: vt, full: full, resizeAnchor: model.brushResize?.anchor, size: model.brushSize, hardness: model.brushHardness)
                 if model.lightsOut != .on || model.fullPreview {
                     // L (and F): the window round the photo goes dark, then black
@@ -263,7 +264,7 @@ struct PreviewArea: View {
                     }
                 }
             }
-            if (model.tool == .brush || model.tool == .eraser), let h = hover, !model.showOriginal {
+            if (model.tool == .brush || model.tool == .eraser || model.refining != nil), let h = hover, !model.showOriginal {
                 let rad = size / 2 * vt.scale
                 let ring = Path(ellipseIn: CGRect(x: h.x - rad, y: h.y - rad, width: 2 * rad, height: 2 * rad))
                 ctx.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 2.5)
@@ -329,7 +330,12 @@ struct PreviewArea: View {
                     pickBox = (v.startLocation, v.location)
                     return
                 }
-                if model.pendingPick != nil { return }
+                if case .paint(_, let point)? = model.pendingPick, !model.spaceHand || painting {
+                    if !painting { painting = true; point(maskPoint(v.startLocation, vt: vt), true) }
+                    point(maskPoint(v.location, vt: vt), false)
+                    return
+                }
+                if model.pendingPick != nil, !model.spaceHand { return }
                 // a mask pin: click selects its mask, drag moves the mask (Lightroom)
                 if pinDrag == nil, panStart == nil, !painting, !model.spaceHand, let id = model.pin(at: v.startLocation, vt: vt),
                    let mask = model.edit.layers.first(where: { $0.id == id })?.mask {
@@ -403,17 +409,19 @@ struct PreviewArea: View {
                 if rightClick { rightClick = false; return }
                 if pinDrag != nil { pinDrag = nil; model.endChange(); return }
                 if tatDrag != nil { tatDrag = nil; model.endChange(); return }
-                if let pick = model.pendingPick {
+                if case .paint? = model.pendingPick, painting { painting = false; model.endChange(); return }
+                if let pick = model.pendingPick, panStart == nil {
                     // a panel asked for a click or a box: answer it and do nothing else
                     pickBox = nil
                     model.pendingPick = nil
                     switch pick {
                     case .point(_, let done):
                         done(maskPoint(v.location, vt: vt))
-                    case .rect(_, let done):
+                    case .rect(_, let small, let done):
                         let a = maskPoint(v.startLocation, vt: vt), b = maskPoint(v.location, vt: vt)
                         let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
-                        if r.width > 0.005, r.height > 0.005 { done(r) }
+                        if small || (r.width > 0.005 && r.height > 0.005) { done(r) }
+                    case .paint: break
                     }
                     model.endChange()
                     return

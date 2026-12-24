@@ -24,11 +24,14 @@ enum ViewLayout: String, CaseIterable, Identifiable {
 /// crop, top-left origin), like every mask.
 enum CanvasPick {
     case point(prompt: String, done: (CGPoint) -> Void)
-    case rect(prompt: String, done: (CGRect) -> Void)
+    /// `small`: a click counts too (a box without a size).
+    case rect(prompt: String, small: Bool = false, done: (CGRect) -> Void)
+    /// A brush, until Esc puts it away: each point painted, and whether it begins a stroke.
+    case paint(prompt: String, point: (CGPoint, Bool) -> Void)
 
     var prompt: String {
         switch self {
-        case .point(let p, _), .rect(let p, _): p
+        case .point(let p, _), .rect(let p, _, _), .paint(let p, _): p
         }
     }
 }

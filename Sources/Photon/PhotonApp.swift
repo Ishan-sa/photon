@@ -556,7 +556,7 @@ enum Debug {
             }
             if let p = value("--pick-rect") {
                 let n = p.split(separator: ",").compactMap { Double($0) }
-                if n.count == 4, case .rect(_, let done)? = model.pendingPick { model.pendingPick = nil; done(CGRect(x: n[0], y: n[1], width: n[2], height: n[3])) }
+                if n.count == 4, case .rect(_, _, let done)? = model.pendingPick { model.pendingPick = nil; done(CGRect(x: n[0], y: n[1], width: n[2], height: n[3])) }
             }
             for (i, arg) in a.enumerated() where arg == "--layer" && i + 1 < a.count {
                 if let k = Adjustment.Kind(rawValue: a[i + 1]) { model.addLayer(k) }
@@ -668,6 +668,7 @@ enum Debug {
             await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)
             await PhotosAuditHarness.run(a, model: model)  // --lr-audit-suite: Photos features together
             await LightroomCatalogHarness.run(a, model: model)   // --lr-catalog-suite: Import from Lightroom Catalog…
+            await LensBlurHDRHarness.run(a, model: model)  // --lr-lensblur-hdr-suite: the Lens Blur panel, HDR editing
             await ListingHarness.run(a, model: model)      // --lr-listing-suite: Auto-Stack, HDR on many stacks, Export presets
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)

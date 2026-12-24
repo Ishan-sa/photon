@@ -8,6 +8,7 @@ import SwiftUI
 struct HistogramPanel: View {
     @Bindable var model: LibraryModel
     @State private var histogram: Histogram?
+    @State private var hdrHistogram: HDRHistogram?
     @State private var shownFor: ObjectIdentifier?
     /// Under the pointer (Lightroom names the region and lights it up), and the drag in it.
     @State private var hoverRegion: HistogramRegion?
@@ -20,11 +21,12 @@ struct HistogramPanel: View {
         var edit: EditSettings
         var original: Bool
         var cropping: Bool
+        var depth: Int
     }
 
     private var key: Key {
         Key(source: model.source.map(ObjectIdentifier.init), edit: model.edit,
-            original: model.showOriginal, cropping: model.mode == .normal || model.showOriginal)
+            original: model.showOriginal, cropping: model.mode == .normal || model.showOriginal, depth: model.edit.lensBlur.active ? model.depthRevision : 0)
     }
 
     var body: some View {
@@ -32,10 +34,16 @@ struct HistogramPanel: View {
         let info = Self.cameraInfo(model.source?.properties)
         VStack(spacing: 5) {
             ZStack(alignment: .top) {
-                HistogramGraph(histogram: histogram)
-                    .overlay { regionOverlay }
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { regionWidth = $0 }
-                    .overlay { regionTracker }
+                Group {
+                    if model.editsHDR {
+                        HDRHistogramGraph(histogram: hdrHistogram, headroom: model.displayHeadroom, limit: model.edit.hdr.limit)
+                    } else {
+                        HistogramGraph(histogram: histogram)
+                    }
+                }
+                .overlay { regionOverlay }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { regionWidth = $0 * (model.editsHDR ? HDRHistogramGraph.split : 1) }
+                .overlay { regionTracker }
                 HStack {
                     ClipButton(edge: .shadows, share: histogram?.crushedShadows ?? 0, model: model)
                     Spacer()
@@ -73,6 +81,7 @@ struct HistogramPanel: View {
 
     /// The hovered (or dragged) region lit up, its name and value at the bottom, as in Lightroom.
     @ViewBuilder private var regionOverlay: some View {
+        // in HDR the tone regions are the SDR half
         if let r = drag?.region ?? hoverRegion, regionWidth > 0 {
             let v = model.edit.light[keyPath: r.keyPath]
             ZStack(alignment: .bottom) {
@@ -103,14 +112,14 @@ struct HistogramPanel: View {
                      },
                      menu: { LRContextMenu.histogram(model) },
                      onPress: { p in
-                         guard model.source != nil, model.selectedLayer == nil, regionWidth > 0 else { return }
+                         guard model.source != nil, model.selectedLayer == nil, regionWidth > 0, p.x < regionWidth else { return }
                          let r = HistogramRegion.at(p.x / regionWidth)
                          drag = (r, model.edit.light[keyPath: r.keyPath])
                          model.beginChange()
                      },
                      onMove: { p in
                          guard drag == nil else { return }
-                         hoverRegion = p.flatMap { model.source != nil && model.selectedLayer == nil && regionWidth > 0
+                         hoverRegion = p.flatMap { model.source != nil && model.selectedLayer == nil && regionWidth > 0 && $0.x < regionWidth
                              ? HistogramRegion.at($0.x / regionWidth) : nil }
                      })
     }
@@ -118,15 +127,21 @@ struct HistogramPanel: View {
     /// Waits for edits to settle, builds the image on the main actor, then counts it off the main thread.
     private func refresh() async {
         guard let src = model.source else {
-            histogram = nil; shownFor = nil
+            histogram = nil; hdrHistogram = nil; shownFor = nil
             return
         }
         // a new photo shouldn't show the last one's histogram while it waits
-        if shownFor != ObjectIdentifier(src) { histogram = nil }
+        if shownFor != ObjectIdentifier(src) { histogram = nil; hdrHistogram = nil }
         try? await Task.sleep(for: .milliseconds(120))
         guard !Task.isCancelled, let img = histogramImage() else { return }
         let h = await HistogramWorker.compute(img)
         guard !Task.isCancelled else { return }
+        if model.editsHDR {
+            let wide = Pipeline.render(src, model.edit, maxDimension: LibraryModel.proxyEdge, crop: model.mode == .normal, hdr: .hdr), limit = model.edit.hdr.limit
+            let hh = await HistogramWorker.compute(wide, limit: limit)
+            guard !Task.isCancelled else { return }
+            hdrHistogram = hh
+        }
         histogram = h
         shownFor = ObjectIdentifier(src)
     }
@@ -179,11 +194,14 @@ enum HistogramWorker {
     @concurrent static func compute(_ img: CIImage) async -> Histogram {
         Histogram.compute(img, context: context)
     }
+    @concurrent static func compute(_ img: CIImage, limit: Double) async -> HDRHistogram {
+        HDRHistogram.compute(img, limit: limit, context: context)
+    }
 }
 
 /// The red, green and blue curves, drawn as overlapping translucent fills that add up to grey
 /// where they overlap.
-private struct HistogramGraph: View {
+struct HistogramGraph: View {
     let histogram: Histogram?
 
     var body: some View {

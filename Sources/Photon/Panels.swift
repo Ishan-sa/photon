@@ -304,7 +304,9 @@ struct BasicSection: View {
                 GroupLabel(model: model, group: .tone, font: .caption)
                 Spacer()
                 Button("Auto") { model.autoTone() }.controlSize(.small).help("Set the tone sliders for this photo")
+                HDRButton(model: model)
             }
+            HDRControls(model: model)
             // a merged HDR / panorama (floating-point DNG) runs ±10 EV, as Lightroom's
             SliderRow(model: model, title: "Exposure", key: \.light.exposure,
                       range: model.source?.isHDR == true ? HDRSource.exposureRange : -5...5, step: 0.05, decimals: 2)
