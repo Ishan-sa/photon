@@ -1,13 +1,15 @@
 import Compression
 import Foundation
 
-/// A Photoshop document's structure (Adobe's PSD format, version 1), close to the bytes: the header,
+/// A Photoshop document's structure (Adobe's PSD format, and PSB, its Large Document Format), close to the bytes: the header,
 /// image resources, layer records with their channels and additional-info blocks, and the merged
 /// image. `PSDExport` fills one from a Photon document and writes it; `parse` reads one back and
 /// `PSDImport` turns it into a document. Channel data stays compressed until asked for.
 struct PSDFile {
     var width: Int
     var height: Int
+    /// A PSB (version 2): up to 300,000 px a side and past 2 GB, with longer length fields.
+    var large = false
     /// Bits per channel: 8 written; 1, 8, 16 and 32 read.
     var depth = 8
     /// 1 = greyscale, 3 = RGB (others are read only far enough to fall back on the composite).
@@ -27,7 +29,7 @@ struct PSDFile {
     var globalBlocks: [Block] = []
 
     static let maxSide = 30_000
-    /// Photoshop's limit for the format: 2 GB.
+    /// Photoshop's limit for a PSD: 2 GB.
     static let maxBytes = Int(Int32.max)
 
     struct Rect: Equatable {
@@ -75,42 +77,19 @@ struct PSDFile {
 
     // MARK: Writing
 
-    func write() -> Data {
-        var b = PSDBytes()
-        b.key("8BPS"); b.u16(1); b.zeros(6)
-        b.u16(UInt16(channels)); b.u32(UInt32(height)); b.u32(UInt32(width)); b.u16(UInt16(depth)); b.u16(UInt16(colorMode))
-        b.u32(0)                                         // colour mode data
-        b.section { r in
-            for res in resources {
-                r.key("8BIM"); r.u16(UInt16(res.id)); r.pascal(resourceNames[res.id] ?? "", pad: 2)
-                r.u32(UInt32(res.data.count)); r.bytes(res.data); r.align(2)
-            }
-        }
-        b.section { lm in
-            lm.section(pad: 4) { li in
-                guard !layers.isEmpty else { return }
-                li.i16(mergedTransparency ? -layers.count : layers.count)
-                for l in layers { l.writeRecord(&li) }
-                for l in layers { for c in l.channels { li.bytes(c.data) } }
-            }
-            lm.u32(0)                                    // global layer mask info
-            for blk in globalBlocks {
-                lm.key("8BIM"); lm.key(blk.key)
-                var d = PSDBytes(); d.bytes(blk.data); d.align(4)
-                lm.u32(UInt32(d.data.count)); lm.bytes(d.data)
-            }
-        }
-        b.bytes(composite)
-        return b.data
-    }
+    /// Additional-information blocks whose length takes 8 bytes in a PSB (Adobe's list, and the
+    /// ones Photoshop has added since).
+    static let bigKeys: Set<String> = ["LMsk", "Lr16", "Lr32", "Layr", "Mt16", "Mt32", "Mtrn", "Alph", "FMsk", "lnk2", "FEid", "FXid", "PxSD",
+                                       "cinf", "lnk3", "lnkE", "pths", "extd", "extn", "FELS", "artd"]
 
-    /// Writes the same bytes as `write()` straight into a file, one piece at a time: a 100 MP
-    /// 16-bit document's PSD is over a gigabyte, and building it as one `Data` (each section
-    /// copied into the one around it) took four times that in memory. Atomic, as
-    /// `Data.write(to:options: .atomic)` is: a temporary file beside `url`, then renamed.
-    func write(to url: URL) throws {
+    /// The most px a side the format holds: 300,000 in a PSB.
+    static func maxSide(large: Bool) -> Int { large ? 300_000 : maxSide }
+
+    /// The file in the order it's written, each channel's pixels as they are. 8-bit layers are in the
+    /// layer info; 16-bit ones in the 'Lr16' block after it, where Photoshop keeps them.
+    private func pieces() -> [Data] {
         var head = PSDBytes()
-        head.key("8BPS"); head.u16(1); head.zeros(6)
+        head.key("8BPS"); head.u16(large ? 2 : 1); head.zeros(6)
         head.u16(UInt16(channels)); head.u32(UInt32(height)); head.u32(UInt32(width)); head.u16(UInt16(depth)); head.u16(UInt16(colorMode))
         head.u32(0)                                      // colour mode data
         head.section { r in
@@ -121,26 +100,50 @@ struct PSDFile {
         }
         // the layer info: its records, then every channel's pixels, padded to 4
         var records = PSDBytes()
-        var pixels = 0
+        var pixels: [Data] = []
         if !layers.isEmpty {
             records.i16(mergedTransparency ? -layers.count : layers.count)
-            for l in layers { l.writeRecord(&records) }
-            pixels = layers.reduce(0) { $0 + $1.channels.reduce(0) { $0 + $1.data.count } }
+            for l in layers { l.writeRecord(&records, large: large) }
+            pixels = layers.flatMap { $0.channels.map(\.data) }.filter { !$0.isEmpty }
         }
-        let infoRaw = records.data.count + pixels
-        let infoPad = (4 - infoRaw % 4) % 4
+        let raw = records.data.count + pixels.reduce(0) { $0 + $1.count }
+        let pad = (4 - raw % 4) % 4
+        let info = [records.data] + pixels + [Data(count: pad)]
         var tail = PSDBytes()
-        tail.u32(0)                                      // global layer mask info
         for blk in globalBlocks {
             tail.key("8BIM"); tail.key(blk.key)
             var d = PSDBytes(); d.bytes(blk.data); d.align(4)
-            tail.u32(UInt32(d.data.count)); tail.bytes(d.data)
+            tail.length(d.data.count, wide: large && Self.bigKeys.contains(blk.key)); tail.bytes(d.data)
         }
-        let total = head.data.count + 8 + infoRaw + infoPad + tail.data.count + composite.count
-        guard total < Self.maxBytes else { throw PSDError.tooManyBytes(total) }     // before anything is written over
-        var lengths = PSDBytes()
-        lengths.u32(UInt32(4 + infoRaw + infoPad + tail.data.count))
-        lengths.u32(UInt32(infoRaw + infoPad))
+        let apart = depth == 16 && !layers.isEmpty
+        var before = PSDBytes(), after = PSDBytes()      // around the layer info
+        before.length(apart ? 0 : raw + pad, wide: large)
+        if apart {
+            before.u32(0)                                // global layer mask info
+            before.key(large ? "8B64" : "8BIM"); before.key("Lr16"); before.length(raw + pad, wide: large)
+        } else {
+            after.u32(0)
+        }
+        var section = PSDBytes()
+        section.length(before.data.count + raw + pad + after.data.count + tail.data.count, wide: large)
+        return [head.data, section.data, before.data] + info + [after.data, tail.data, composite]
+    }
+
+    func write() -> Data {
+        let all = pieces()
+        var out = Data(capacity: all.reduce(0) { $0 + $1.count })
+        for p in all { out.append(p) }
+        return out
+    }
+
+    /// Writes the same bytes as `write()` straight into a file, one piece at a time: a 100 MP
+    /// 16-bit document's PSD is over a gigabyte, and building it as one `Data` (each section
+    /// copied into the one around it) took four times that in memory. Atomic, as
+    /// `Data.write(to:options: .atomic)` is: a temporary file beside `url`, then renamed.
+    func write(to url: URL) throws {
+        let all = pieces()
+        let total = all.reduce(0) { $0 + $1.count }
+        guard large || total < Self.maxBytes else { throw PSDError.tooManyBytes(total) }     // before anything is written over
 
         let fm = FileManager.default
         let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
@@ -148,13 +151,7 @@ struct PSDFile {
         do {
             let h = try FileHandle(forWritingTo: tmp)
             defer { try? h.close() }
-            try h.write(contentsOf: head.data)
-            try h.write(contentsOf: lengths.data)
-            try h.write(contentsOf: records.data)
-            for l in layers { for c in l.channels where !c.data.isEmpty { try h.write(contentsOf: c.data) } }
-            if infoPad > 0 { try h.write(contentsOf: Data(count: infoPad)) }
-            try h.write(contentsOf: tail.data)
-            try h.write(contentsOf: composite)
+            for p in all where !p.isEmpty { try h.write(contentsOf: p) }
             try h.synchronize()
             guard rename(tmp.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path]) }
         } catch {
@@ -169,15 +166,15 @@ struct PSDFile {
         var c = PSDCursor(data)
         guard try c.key() == "8BPS" else { throw PSDError.notAPSD }
         let version = Int(try c.u16())
-        guard version == 1 else {
-            throw version == 2 ? PSDError.unsupported("large documents (PSB) aren't supported") : PSDError.notAPSD
-        }
+        guard version == 1 || version == 2 else { throw PSDError.notAPSD }
+        let large = version == 2
         try c.skip(6)
         let channels = Int(try c.u16())
         let h = Int(try c.u32()), w = Int(try c.u32())
         let depth = Int(try c.u16()), mode = Int(try c.u16())
-        guard w > 0, h > 0, w <= maxSide, h <= maxSide else { throw PSDError.tooLarge(w, h) }
+        guard w > 0, h > 0, w <= maxSide(large: large), h <= maxSide(large: large) else { throw PSDError.tooLarge(w, h) }
         var f = PSDFile(width: w, height: h, depth: depth, colorMode: mode, channels: channels)
+        f.large = large
         try c.skip(Int(try c.u32()))                     // colour mode data
         let resLen = Int(try c.u32())
         let resEnd = c.offset + resLen
@@ -194,37 +191,24 @@ struct PSDFile {
             f.resources.append((id, d))
         }
         c.pos = data.startIndex + resEnd
-        let lmLen = Int(try c.u32())
-        let lmEnd = c.offset + lmLen
+        let lmLen = try c.length(wide: large)
         try c.need(lmLen)
-        if lmLen >= 4 {
-            let liLen = Int(try c.u32())
-            let liEnd = c.offset + liLen
-            if liLen >= 2, liEnd <= lmEnd {
-                var lc = PSDCursor(data, from: c.offset, to: liEnd)
-                let n = try lc.i16()
-                f.mergedTransparency = n < 0
-                var recs: [(PSDLayerRecord, [(Int, Int)])] = []
-                for _ in 0..<abs(n) { recs.append(try PSDLayerRecord.read(&lc)) }
-                for (rec, chans) in recs {
-                    var r = rec
-                    for (id, len) in chans {
-                        try lc.need(len)
-                        r.channels.append(Channel(id: id, data: data[lc.pos..<(lc.pos + len)]))
-                        lc.pos += len
-                    }
-                    f.layers.append(r)
-                }
-            }
-            // global layer mask info, then global additional layer information (patterns…)
-            if liEnd <= lmEnd {
+        let lmEnd = c.offset + lmLen
+        if lmLen >= (large ? 8 : 4) {
+            let liLen = try c.length(wide: large)
+            if liLen <= lmEnd - c.offset {
+                let liEnd = c.offset + liLen
+                try f.readLayers(data, from: c.offset, to: liEnd)
+                // global layer mask info, then global additional layer information (16-bit layers, patterns…)
                 var g = PSDCursor(data, from: liEnd, to: lmEnd)
                 if let gm = try? g.u32(), Int(gm) <= g.remaining {
                     try? g.skip(Int(gm))
-                    while g.remaining >= 12 {
-                        guard let sig = try? g.key(), sig == "8BIM" || sig == "8B64", let key = try? g.key(),
-                              let len = try? Int(g.u32()), len <= g.remaining, let d = try? g.bytes(len) else { break }
-                        f.globalBlocks.append(Block(key: key, data: d))
+                    while let b = g.nextBlock(large: large) {
+                        if ["Lr16", "Lr32", "Layr"].contains(b.key) {
+                            if f.layers.isEmpty { try f.readLayers(data, from: b.from, to: b.to) }
+                        } else {
+                            f.globalBlocks.append(Block(key: b.key, data: data.subdata(in: (data.startIndex + b.from)..<(data.startIndex + b.to))))
+                        }
                     }
                 }
             }
@@ -234,6 +218,25 @@ struct PSDFile {
         return f
     }
 
+    /// The layer info between two offsets: a count, the records, then their channels.
+    private mutating func readLayers(_ data: Data, from: Int, to: Int) throws {
+        guard to - from >= 2 else { return }
+        var lc = PSDCursor(data, from: from, to: to)
+        let n = try lc.i16()
+        mergedTransparency = n < 0
+        var recs: [(PSDLayerRecord, [(Int, Int)])] = []
+        for _ in 0..<abs(n) { recs.append(try PSDLayerRecord.read(&lc, large: large)) }
+        for (rec, chans) in recs {
+            var r = rec
+            for (id, len) in chans {
+                try lc.need(len)
+                r.channels.append(Channel(id: id, data: data[lc.pos..<(lc.pos + len)]))
+                lc.pos += len
+            }
+            layers.append(r)
+        }
+    }
+
     // MARK: Channel data
 
     /// A layer channel's pixels as 8-bit values, `width`×`height`, top-left first.
@@ -241,7 +244,7 @@ struct PSDFile {
         guard w > 0, h > 0 else { return [] }
         var cur = PSDCursor(ch.data)
         let comp = Int(try cur.u16())
-        return try Self.decodePlanes(&cur, compression: comp, width: w, height: h, planes: 1, depth: depth)[0]
+        return try Self.decodePlanes(&cur, compression: comp, width: w, height: h, planes: 1, depth: depth, wide: large)[0]
     }
 
     /// The merged image's channels (8-bit, top-left first); nil when there is none.
@@ -249,7 +252,7 @@ struct PSDFile {
         guard composite.count >= 2 else { return nil }
         var cur = PSDCursor(composite)
         let comp = Int(try cur.u16())
-        return try Self.decodePlanes(&cur, compression: comp, width: width, height: height, planes: channels, depth: depth)
+        return try Self.decodePlanes(&cur, compression: comp, width: width, height: height, planes: channels, depth: depth, wide: large)
     }
 
     /// A layer channel's pixels as 16-bit values (16-bit files keep theirs; 8-bit ones × 257).
@@ -257,7 +260,7 @@ struct PSDFile {
         guard w > 0, h > 0 else { return [] }
         var cur = PSDCursor(ch.data)
         let comp = Int(try cur.u16())
-        return try Self.rawPlanes(&cur, compression: comp, width: w, height: h, planes: 1, depth: depth).map { try Self.to16($0, w: w, h: h, depth: depth) }[0]
+        return try Self.rawPlanes(&cur, compression: comp, width: w, height: h, planes: 1, depth: depth, wide: large).map { try Self.to16($0, w: w, h: h, depth: depth) }[0]
     }
 
     /// The merged image's channels as 16-bit values; nil when there is none.
@@ -265,7 +268,7 @@ struct PSDFile {
         guard composite.count >= 2 else { return nil }
         var cur = PSDCursor(composite)
         let comp = Int(try cur.u16())
-        return try Self.rawPlanes(&cur, compression: comp, width: width, height: height, planes: channels, depth: depth)
+        return try Self.rawPlanes(&cur, compression: comp, width: width, height: height, planes: channels, depth: depth, wide: large)
             .map { try Self.to16($0, w: width, h: height, depth: depth) }
     }
 
@@ -278,13 +281,13 @@ struct PSDFile {
     }
 
     /// `planes` consecutive planes of channel data after the compression code.
-    static func decodePlanes(_ c: inout PSDCursor, compression: Int, width w: Int, height h: Int, planes: Int, depth: Int) throws -> [[UInt8]] {
-        try rawPlanes(&c, compression: compression, width: w, height: h, planes: planes, depth: depth).map { try to8($0, w: w, h: h, depth: depth) }
+    static func decodePlanes(_ c: inout PSDCursor, compression: Int, width w: Int, height h: Int, planes: Int, depth: Int, wide: Bool = false) throws -> [[UInt8]] {
+        try rawPlanes(&c, compression: compression, width: w, height: h, planes: planes, depth: depth, wide: wide).map { try to8($0, w: w, h: h, depth: depth) }
     }
 
     /// `planes` consecutive planes after the compression code, decompressed and unpredicted, at
-    /// the file's depth (big-endian samples).
-    static func rawPlanes(_ c: inout PSDCursor, compression: Int, width w: Int, height h: Int, planes: Int, depth: Int) throws -> [[UInt8]] {
+    /// the file's depth (big-endian samples). `wide`: a PSB's row byte counts, 4 bytes each.
+    static func rawPlanes(_ c: inout PSDCursor, compression: Int, width w: Int, height h: Int, planes: Int, depth: Int, wide: Bool = false) throws -> [[UInt8]] {
         let rowBytes = depth == 1 ? (w + 7) / 8 : w * max(depth / 8, 1)
         // what a few bytes can't unpack to isn't there: neither PackBits (64:1) nor Deflate (1,032:1) does better
         let (total, over) = (rowBytes * h).multipliedReportingOverflow(by: planes)
@@ -298,9 +301,9 @@ struct PSDFile {
             }
         case 1:
             var counts: [Int] = []
-            try c.need(planes * h * 2)
+            try c.need(planes * h * (wide ? 4 : 2))
             counts.reserveCapacity(planes * h)
-            for _ in 0..<(planes * h) { counts.append(Int(try c.u16())) }
+            for _ in 0..<(planes * h) { counts.append(wide ? Int(try c.u32()) : Int(try c.u16())) }
             for p in 0..<planes {
                 var plane = [UInt8](repeating: 0, count: rowBytes * h)
                 let total = counts[(p * h)..<((p + 1) * h)].reduce(0, +)
@@ -466,10 +469,10 @@ struct PSDLayerRecord {
         return try? c.key()
     }
 
-    func writeRecord(_ b: inout PSDBytes) {
+    func writeRecord(_ b: inout PSDBytes, large: Bool = false) {
         b.i32(rect.top); b.i32(rect.left); b.i32(rect.bottom); b.i32(rect.right)
         b.u16(UInt16(channels.count))
-        for c in channels { b.i16(c.id); b.u32(UInt32(c.data.count)) }
+        for c in channels { b.i16(c.id); b.length(c.data.count, wide: large) }
         b.key("8BIM"); b.key(blendKey)
         b.u8(opacity); b.u8(clipping); b.u8(flags); b.u8(0)
         b.section { e in
@@ -500,20 +503,20 @@ struct PSDLayerRecord {
             for blk in blocks {
                 e.key("8BIM"); e.key(blk.key)
                 var d = PSDBytes(); d.bytes(blk.data); d.align(4)
-                e.u32(UInt32(d.data.count)); e.bytes(d.data)
+                e.length(d.data.count, wide: large && PSDFile.bigKeys.contains(blk.key)); e.bytes(d.data)
             }
         }
     }
 
     /// Reads a record; returns it (without channel data) and its channels' ids and lengths.
-    static func read(_ c: inout PSDCursor) throws -> (PSDLayerRecord, [(Int, Int)]) {
+    static func read(_ c: inout PSDCursor, large: Bool = false) throws -> (PSDLayerRecord, [(Int, Int)]) {
         var r = PSDLayerRecord()
         r.rect = PSDFile.Rect(top: try c.i32(), left: try c.i32(), bottom: try c.i32(), right: try c.i32())
         guard r.rect.isPlausible else { throw PSDError.unsupported("a damaged layer record") }
         let n = Int(try c.u16())
         guard n <= 64 else { throw PSDError.truncated }
         var chans: [(Int, Int)] = []
-        for _ in 0..<n { chans.append((try c.i16(), Int(try c.u32()))) }
+        for _ in 0..<n { chans.append((try c.i16(), try c.length(wide: large))) }
         guard try c.key() == "8BIM" else { throw PSDError.unsupported("a damaged layer record") }
         r.blendKey = try c.key()
         r.opacity = try c.u8(); r.clipping = try c.u8(); r.flags = try c.u8(); _ = try c.u8()
@@ -530,13 +533,8 @@ struct PSDLayerRecord {
         let brl = Int(try e.u32())                       // blending ranges (Blend If)
         if brl > 0 { r.blendingRanges = try e.bytes(brl) }
         r.name = try e.pascal(pad: 4)
-        while e.remaining >= 12 {
-            let sig = try e.key()
-            guard sig == "8BIM" || sig == "8B64" else { break }
-            let key = try e.key()
-            let len = Int(try e.u32())
-            guard len <= e.remaining else { break }
-            r.blocks.append(PSDFile.Block(key: key, data: try e.bytes(len)))
+        while let b = e.nextBlock(large: large) {
+            r.blocks.append(PSDFile.Block(key: b.key, data: e.data.subdata(in: (e.data.startIndex + b.from)..<(e.data.startIndex + b.to))))
         }
         c.pos = c.data.startIndex + end
         return (r, chans)

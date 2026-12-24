@@ -45,7 +45,7 @@ Switch between them at the top of the window. ⌘E takes the photo you're on fro
 - **Layers:** image, pixel, text, shape, fill and 16 kinds of adjustment layer, with masks, groups, layer styles and 27 blend modes.
 - **58 filters** that stay editable as smart filters, including Liquify, Puppet Warp, Lens Correction and Blur Gallery, plus the Camera Raw Filter and Vanishing Point.
 - **Retouching:** Remove, Healing Brush, Clone Stamp, Content-Aware Fill, Sky Replacement and Generative Fill.
-- **Files:** opens and saves layered PSDs; artboards, slices, frames, guides and layer comps are there too.
+- **Files:** opens and saves layered PSD and PSB files; artboards, slices, frames, guides and layer comps are there too.
 
 <p align="center">
   <img src="docs/images/compose.jpg" width="440" alt="Compose mode: a poster with an image, Curves and Hue/Saturation layers, a masked fill layer and a text group">
@@ -114,7 +114,7 @@ Photon is young and hasn't had outside testers yet. What's known to be missing o
 
 - **No signed release yet.** Build it from source; `scripts/release.sh` is ready for a Developer ID but hasn't been run.
 - **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. Collections point to photos by path: one moved or renamed in the Finder is marked missing until you locate it (right-click the collection). There are none of Lightroom's publish services. The map has no Terrain style, as Apple's maps have none. Books are saved as PDF or JPEGs, not ordered from Blurb. Slideshow exports PDF and JPEGs, not video.
-- **Compose is RGB only** (8 or 16 bits/channel, in sRGB, Display P3, Adobe RGB or ProPhoto RGB). CMYK, Lab, Grayscale and Indexed documents, 3D, video and timelines aren't there, and PSB, CMYK and Lab files open flattened.
+- **Compose is RGB only** (8 or 16 bits/channel, in sRGB, Display P3, Adobe RGB or ProPhoto RGB). CMYK, Lab, Grayscale and Indexed documents, 3D, video and timelines aren't there, and CMYK and Lab files open flattened.
 - **RAW support is Apple's.** RAW files decode with macOS's own RAW engine, so a camera works if macOS supports it. Photon ships no lens profiles: Compose's Lens Correction reads Adobe `.lcp` profiles only where Camera Raw or Lens Profile Creator already installed them.
 - **Shortcuts follow Adobe's Mac defaults** and can't be changed yet (Compose's Edit ▸ Keyboard Shortcuts… lists them); the audits for [Photos](docs/shortcuts-audit-lightroom.md) and [Compose](docs/shortcuts-audit.md) list the few rows marked not applicable.
 - **Very large folders:** measured up to 5,000 photos and 100 MP files ([docs/performance.md](docs/performance.md), with what's still slow).

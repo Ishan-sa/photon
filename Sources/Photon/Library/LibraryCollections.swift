@@ -412,15 +412,17 @@ final class LibraryCollections {
         guard !photos.isEmpty else { NSSound.beep(); return true }
         let have = Set(t.photos)
         let allIn = photos.allSatisfy { have.contains(CollectionLibrary.key($0.id)) }
-        if allIn {
-            change(model) { try $0.remove(photos.map(\.id), from: t.id) }
-            model.catalog.showToast("Removed from target collection “\(t.name)”")
-            if active == t.id { removeShown(photos, model: model) }
-        } else {
-            change(model) { try $0.add(photos.map(\.id), to: t.id) }
-            model.catalog.showToast("Added to target collection “\(t.name)”")
-        }
+        putInTarget(photos, on: !allIn, model: model)
+        model.catalog.showToast(allIn ? "Removed from target collection “\(t.name)”" : "Added to target collection “\(t.name)”")
         return true
+    }
+
+    /// Adds photos to the target collection, or takes them out of it.
+    func putInTarget(_ photos: [PhotoItem], on: Bool, model: LibraryModel) {
+        guard let t = target else { return }
+        if on { change(model) { try $0.add(photos.map(\.id), to: t.id) }; return }
+        change(model) { try $0.remove(photos.map(\.id), from: t.id) }
+        if active == t.id { removeShown(photos, model: model) }
     }
 
     /// Delete in a collection: takes the selected photos out of it (the photos stay on disk).

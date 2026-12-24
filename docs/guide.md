@@ -107,6 +107,8 @@ The Library module's Keywording panel puts keywords on the selected photos. Type
 
 **The keyword shortcut** is one keyword on ⇧K. Set it with Metadata ▸ Set Keyword Shortcut… (⌥⇧⌘K), or right-click a keyword and choose Use This as Keyword Shortcut; the Keyword List shows a + beside it.
 
+**The Painter** puts the same thing on many photos in the Grid. Click the spray can in the toolbar, or press ⌥⌘K. Choose what to paint: keywords, a label, a flag, a rating, a develop preset, a turn or the target collection. Then click photos, or drag across them. Hold ⌥ for an eraser that takes it off again; with Rotation it turns the other way, and develop settings have no eraser. ⌘Z takes a whole drag back, except in a target collection of your own. Press Esc or Done to put the can down.
+
 ## Map
 
 **Map** (⌥⌘3) shows where photos were taken. A pin stands for one photo, or for several with their number on it; pins join when you zoom out and come apart when you zoom in. Click a pin to select its photos (⌘-click adds them). Pins with a selected photo are yellow.
@@ -207,6 +209,12 @@ Photon doesn't upload galleries.
 | ⇧Esc | Reset the view rotation |
 | Esc | Back to Fit |
 - Painting while Develop is selected starts a new *Light & Color* layer: a local adjustment, as in Lightroom.
+
+## Photoshop files
+
+Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Photon makes its own document beside the file and never writes to the original. Type and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes and counts stay what they were. CMYK and Lab files open flattened.
+
+**File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels.
 
 ## Adjustment layers
 

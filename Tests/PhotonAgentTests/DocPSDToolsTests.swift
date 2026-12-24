@@ -47,6 +47,21 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: back.appendingPathComponent("preview.jpg").path))
     }
 
+    @Test func aPSBGoesOutAndComesIn() async throws {
+        let dir = Sandbox.dir()
+        let doc = dir.appendingPathComponent("wall.photon")
+        _ = try await cli(["doc", "new", doc.path, "--width", "60", "--height", "40"])
+        _ = try await cli(["doc", "add-layer", doc.path, "--shape", "ellipse:10,10,30,20", "--fill", "#ff0000", "--name", "Dot"])
+        let out = dir.appendingPathComponent("wall.psb")
+        let r = try await cli(["doc", "export-psd", doc.path, "--out", out.path])
+        #expect(r["path"]?.string == out.path)
+        let bytes = try Data(contentsOf: out)
+        #expect(bytes[5] == 2 && r["bytes"]?.number == Double(bytes.count))
+        let i = try await cli(["doc", "import-psd", out.path, "--out", dir.appendingPathComponent("back.photon").path])
+        #expect(i["warnings"] == nil)
+        #expect(try DocumentPackage(directory: dir.appendingPathComponent("back.photon")).read().layers.map(\.name) == ["Background", "Dot"])
+    }
+
     @Test func importDefaultsBesideThePSDAndMCPWorks() async throws {
         let dir = Sandbox.dir()
         let doc = dir.appendingPathComponent("a.photon")

@@ -250,12 +250,12 @@ enum HostileFiles {
     // MARK: Seeds
 
     static let psdSeeds: [Data] = {
-        [8, 16].map { bits in
+        [(8, false), (16, false), (8, true), (16, true)].map { bits, large in
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("photon-hostile-\(UUID().uuidString).photon")
             defer { try? FileManager.default.removeItem(at: dir) }
             let p = DocumentPackage(directory: dir)
             let doc = sampleDocument(p, bits: bits)
-            return try! PSDExport.data(doc, renderer: DocumentRenderer(package: p)).0
+            return try! PSDExport.data(doc, renderer: DocumentRenderer(package: p), large: large).0
         }
     }()
 

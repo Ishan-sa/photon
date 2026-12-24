@@ -112,7 +112,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
     case enhance
     // keyword sets and the keyword shortcut
-    case keywordFromSet, nextKeywordSet, previousKeywordSet, toggleKeywordShortcut, setKeywordShortcut
+    case keywordFromSet, nextKeywordSet, previousKeywordSet, toggleKeywordShortcut, setKeywordShortcut, enablePainting
     // develop
     case beforeAfter, beforeAfterLeftRight, beforeAfterTopBottom, beforeAfterSplit, clipping
     case copyAfterToBefore, copyBeforeToAfter, swapBeforeAfter
@@ -273,6 +273,7 @@ public enum LRShortcuts {
                   [b(.opt(K.digits[0]), .nextKeywordSet, .library), b(LRKey(K.digits[0], option: true, shift: true), .previousKeywordSet, .library)]),
             LRRow("⇧K", "Add / remove the keyword shortcut", .library, [b(.shift(K.k), .toggleKeywordShortcut, .library)]),
             LRRow("⌥⇧⌘K", "Set keyword shortcut", .library, [b(LRKey(K.k, command: true, option: true, shift: true), .setKeywordShortcut, .library)]),
+            LRRow("⌥⌘K", "Enable painting (the Grid's Painter)", .library, [b(LRKey(K.k, command: true, option: true), .enablePainting, .library)]),
             LRRow("⌘[ / ⌘]", "Rotate left / right", .library, [b(.cmd(K.leftBracket), .rotateLeft), b(.cmd(K.rightBracket), .rotateRight)]),
             LRRow("⇧⌘I", "Import", .library, [b(LRKey(K.i, command: true, shift: true), .importPhotos)]),
             LRRow("⌘N", "New collection (Library)", .library, [b(.cmd(K.n), .newCollection, .grid)]),
