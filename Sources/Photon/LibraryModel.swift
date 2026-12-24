@@ -104,6 +104,8 @@ final class LibraryModel {
     let collections = LibraryCollections()
     let keywords = LibraryKeywords()
 
+    init() { keywords.catalog = catalog }
+
     // Lightroom's view keys (Lightroom/LRKeys.swift has the keys, Lightroom/LRActions.swift what they do).
     /// Library (G, E, C, N; ⌥⌘1) or Develop (D; ⌥⌘2).
     var module: LRModule = .develop

@@ -33,7 +33,10 @@ final class LibraryCatalog {
     /// A smart collection being shown: a photo that stops matching its rules leaves the Grid
     /// (LibraryCollections sets it).
     @ObservationIgnored var collectionFilter: ((PhotoItem, LibraryMetadata) -> Bool)? { didSet { revision &+= 1; filterToken &+= 1 } }
-    /// Bumped with `collectionFilter`, for views to be told.
+    /// How keywords nest: the filter's text and the smart collection being shown find a photo by the
+    /// keywords its own are inside (LibraryKeywords sets it).
+    @ObservationIgnored var keywordChains = KeywordChains() { didSet { if keywordChains != oldValue { revision &+= 1; filterToken &+= 1 } } }
+    /// Bumped with `collectionFilter` and `keywordChains`, for views to be told.
     private(set) var filterToken = 0
     /// Set by Export Picks so the Export sheet starts on the selected photos even when there's one.
     @ObservationIgnored var exportSelected = false
@@ -60,7 +63,7 @@ final class LibraryCatalog {
         var shown = items
         if showingQuickCollection { shown = shown.filter { metadata($0.id).quick } }
         if let f = collectionFilter { shown = shown.filter { f($0, metadata($0.id)) } }
-        if isFiltering { shown = shown.filter { filter.matches($0, metadata($0.id)) } }
+        if isFiltering { shown = shown.filter { filter.matches($0, metadata($0.id), keywords: keywordChains) } }
         let stacked = items.map { (id: $0.id, stack: metadata($0.id).stack) }
         if stacked.contains(where: { $0.stack != nil }) {
             let hidden = StackLayout.hidden(stacked)

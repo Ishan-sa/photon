@@ -135,7 +135,7 @@ final class LibraryCollections {
         let rules = c.rules, needs = rules?.needs ?? []
         let folders = lib.catalogFolders, membership = lib.membership, cache = cache
         let overlay = liveMetadata(model)
-        let ctx = SmartContext()
+        let ctx = SmartContext(keywords: model.catalog.keywordChains)
         Task.detached(priority: .userInitiated) {
             let found: [PhotoItem]
             var facts: [URL: SmartPhotoFacts] = [:]
@@ -211,10 +211,12 @@ final class LibraryCollections {
     private func applyLiveFilter(_ model: LibraryModel, facts: [URL: SmartPhotoFacts]) {
         liveFacts = facts
         guard let c = activeCollection, c.kind == .smart, let rules = c.rules else { model.catalog.collectionFilter = nil; return }
-        let ctx = SmartContext()
-        model.catalog.collectionFilter = { item, m in
+        var ctx = SmartContext()
+        let catalog = model.catalog
+        model.catalog.collectionFilter = { [weak catalog] item, m in
             var f = facts[item.id] ?? SmartPhotoFacts(item)
             f.metadata = m
+            if let catalog { ctx.keywords = catalog.keywordChains }          // a keyword may have been moved since
             return rules.matches(f, ctx)
         }
     }
@@ -255,6 +257,7 @@ final class LibraryCollections {
     func refresh(_ model: LibraryModel, needs extra: SmartNeeds = []) {
         if refreshing != nil { refreshAgain = true; return }
         reload()
+        model.keywords.reload()
         refreshed = Date()
         let needs = lib.collections.compactMap(\.rules).reduce(extra) { $0.union($1.needs) }.union(universeNeeds.intersection(extra))
         let folders = lib.catalogFolders, membership = lib.membership, cache = cache
@@ -290,11 +293,11 @@ final class LibraryCollections {
         countToken += 1
         let token = countToken
         let smart = lib.collections.filter { $0.kind == .smart }.map { ($0.id, $0.rules ?? SmartRuleGroup()) }
-        let facts = universe, overlay = liveMetadata(model), list = keywords?.list ?? KeywordList()
+        let facts = universe, overlay = liveMetadata(model), list = keywords?.list ?? KeywordList(), chains = model.catalog.keywordChains
         Task.detached(priority: .utility) {
             var all = facts
             for i in all.indices { if let m = overlay[CollectionLibrary.key(all[i].id)] { all[i].metadata = m } }
-            let ctx = SmartContext()
+            let ctx = SmartContext(keywords: chains)
             var counts: [UUID: Int] = [:]
             for (id, rules) in smart { counts[id] = all.reduce(0) { $0 + (rules.matches($1, ctx) ? 1 : 0) } }
             let result = counts, tally = KeywordTally(all.map(\.metadata.keywords), in: list)
@@ -312,9 +315,8 @@ final class LibraryCollections {
             refresh(model, needs: rules.needs)
         }
         if refreshing != nil { return nil }
-        let facts = universe, overlay = liveMetadata(model)
+        let facts = universe, overlay = liveMetadata(model), ctx = SmartContext(keywords: model.catalog.keywordChains)
         return await Task.detached(priority: .userInitiated) {
-            let ctx = SmartContext()
             return facts.reduce(0) { n, f in
                 var f = f
                 if let m = overlay[CollectionLibrary.key(f.id)] { f.metadata = m }

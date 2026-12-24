@@ -38,7 +38,7 @@ enum CollectionTools {
                           "to": prop("string", "rename: the new name. locate: where the missing photos are now (one of their files, or a folder to look in).")],
              required: ["action"], positionals: ["action", "name", "photos"], aliases: [:], run: collection),
         Tool(name: "photon_smart_collection", command: "smart-collection",
-             summary: "Lightroom's smart collections: photos that match rules, looked for in every folder Photon's library knows (or `folder`). Actions: list, create, edit, show (the matching photos), export (Lightroom's .lrsmcol), import (.lrsmcol or Photon's JSON). Rules are one line, `;` between them, groups as any(…), all(…), none(…): e.g. \"rating >= 4; label is red; keywords contains beach; capture inLast 2 weeks; any(camera contains sony; lens words 35mm)\". Fields: " + SmartField.allCases.map(\.rawValue).joined(separator: ", ") + ". Operators: is, isNot, >, <, >=, <=, range a b, contains, containsAll, words, !contains, startsWith, endsWith, empty, notEmpty, true, false, after, before, inLast n unit, notInLast n unit, today. Or give `rules_json`: {match, rules: [{field, operator, value, value2, unit}]}.",
+             summary: "Lightroom's smart collections: photos that match rules, looked for in every folder Photon's library knows (or `folder`). Actions: list, create, edit, show (the matching photos), export (Lightroom's .lrsmcol), import (.lrsmcol or Photon's JSON). Rules are one line, `;` between them, groups as any(…), all(…), none(…): e.g. \"rating >= 4; label is red; keywords contains beach; capture inLast 2 weeks; any(camera contains sony; lens words 35mm)\". Fields: " + SmartField.allCases.map(\.rawValue).joined(separator: ", ") + ". Operators: is, isNot, >, <, >=, <=, range a b, contains, containsAll, words, !contains, startsWith, endsWith, empty, notEmpty, true, false, after, before, inLast n unit, notInLast n unit, today. Keywords also match by the ones they're inside: \"keywords contains Places\" finds a photo that only has Dubai, inside Places, and !contains leaves it out. Or give `rules_json`: {match, rules: [{field, operator, value, value2, unit}]}.",
              properties: ["action": prop("string", "list, create, edit, show, export or import.", ["enum": ["list", "create", "edit", "show", "export", "import"]]),
                           "name": prop("string", "The smart collection: its name, Set/Name path, or id."),
                           "rules": prop("string", "The rules in one line (see above)."),
@@ -322,7 +322,7 @@ enum CollectionTools {
         }
         let items = SmartCatalog.items(inFolders: folders)
         let facts = SmartCatalog.facts(items, needs: g.needs, membership: lib.membership)
-        let matching = g.filter(facts)
+        let matching = g.filter(facts, SmartContext(keywords: KeywordChains(KeywordStore().load())))
         var o = json(c, lib).object ?? [:]
         o["looked"] = .number(Double(items.count))
         o["count"] = .number(Double(matching.count))

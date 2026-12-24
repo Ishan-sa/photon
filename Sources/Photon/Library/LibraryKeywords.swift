@@ -24,7 +24,7 @@ enum KeywordDialog: Identifiable {
 /// changes to it, which reach every photo with the keyword and are one step to undo.
 @MainActor @Observable
 final class LibraryKeywords {
-    private(set) var list = KeywordStore().load()
+    private(set) var list = KeywordStore().load() { didSet { catalog?.keywordChains = KeywordChains(list) } }
     private(set) var tally = KeywordTally()
     /// True once the library's photos have been counted.
     private(set) var isCounted = false
@@ -37,6 +37,8 @@ final class LibraryKeywords {
     /// Photos being changed in the background (the harness waits for it).
     private(set) var working = 0
     @ObservationIgnored private let store = KeywordStore()
+    /// The Library Filter and smart collections go by how the keywords nest.
+    @ObservationIgnored weak var catalog: LibraryCatalog? { didSet { catalog?.keywordChains = KeywordChains(list) } }
 
     /// Worked out again only when something in it changed: the panel is drawn at every selection.
     var rows: [KeywordTally.Row] {
@@ -62,7 +64,12 @@ final class LibraryKeywords {
         do {
             var now = list
             let r = try store.update { l -> T in let r = try body(&l); now = l; return r }
-            if now != list { list = now }
+            if now != list {
+                let order = model.visibleItems.map(\.id), nesting = model.catalog.keywordChains
+                list = now
+                // a keyword put inside another can take photos out of what's shown
+                if nesting != model.catalog.keywordChains, model.catalog.isFiltering || model.catalog.collectionFilter != nil { model.keepCurrentVisible(order: order) }
+            }
             model.collections.count(model)
             return r
         } catch { model.alert = error.localizedDescription; return nil }
