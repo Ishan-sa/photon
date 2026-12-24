@@ -51,6 +51,21 @@ import Testing
         #expect(CollectionStore().load().find("\(set)/Dubai 2026") == nil)
     }
 
+    /// "Keywords contains <parent>" finds a photo that only has the child, and !contains leaves it out.
+    @Test func smartCollectionsMatchParentKeywords() async throws {
+        let d = Sandbox.dir(), box = Box(), id = UUID().uuidString.prefix(6)
+        let a = Sandbox.photo(d, "a.jpg"), b = Sandbox.photo(d, "b.jpg")
+        #expect(await cli(["keywords", a.path, "Region\(id) > Town\(id)"], box) == 0, "\(box.err)")
+        #expect(await cli(["keywords", b.path, "Sky\(id)"], box) == 0)
+        #expect(Sidecar.metadata(for: a)?.keywords == ["Town\(id)"])
+        for (rule, want) in [("contains", "a.jpg"), ("!contains", "b.jpg")] {
+            #expect(await cli(["smart-collection", "create", "\(rule) \(id)", "--rules", "keywords \(rule) region\(id)", "--folder", d.path], box) == 0, "\(box.err)")
+            #expect(try last(box)["photos"]?.array?.compactMap { $0.string.map { URL(fileURLWithPath: $0).lastPathComponent } } == [want])
+        }
+        #expect(await cli(["list", d.path, "--text", "region\(id)"], box) == 0)
+        #expect(try last(box)["photos"]?.array?.compactMap { $0["name"]?.string } == ["a.jpg"])
+    }
+
     @Test func smartCollectionsFromTheCommandLine() async throws {
         let d = Sandbox.dir()
         let a = Sandbox.photo(d, "a.jpg"), b = Sandbox.photo(d, "b.jpg"), c = Sandbox.photo(d, "c.jpg")

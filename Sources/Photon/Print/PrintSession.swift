@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// Lightroom's Print module: its settings, the page that's showing and the cell selected. Pages are
 /// drawn by PhotonCore's `PrintRenderer`, for the preview, the files and the printer alike.
-@MainActor @Observable final class PrintSession {
+@MainActor @Observable final class PrintSession: ModuleUndoing {
     static let shared = PrintSession()
 
     enum Unit: String, CaseIterable {
@@ -24,6 +24,7 @@ import UniformTypeIdentifiers
         didSet {
             guard layout != oldValue else { return }
             if layout.problem != nil { layout = oldValue; return }
+            steps.note((oldValue, template))
             if let c = cell, !layout.cells.indices.contains(c) || layout.style == .grid { cell = nil }
             if let d = try? JSONEncoder().encode(layout) { UserDefaults.standard.set(d, forKey: "print.layout") }
         }
@@ -45,6 +46,10 @@ import UniformTypeIdentifiers
     var page = 0
     /// The package's cell selected.
     var cell: Int?
+    /// The photos on the page as it was drawn last, by cell.
+    var placed: [Int: PrintRenderer.Placed] = [:]
+    /// A photo is being dragged inside its cell.
+    @ObservationIgnored var sliding = false
     /// Lock to Photo Aspect Ratio: a cell keeps its shape when it's sized.
     var lockAspect = false
     var template = "Maximize Size"
@@ -53,9 +58,18 @@ import UniformTypeIdentifiers
     private(set) var profiles: [ICCProfileInfo] = []
     /// The last file made, and the last job made ready for the printer, for the harness.
     private(set) var exported: PrintExport.Made?
+    /// The page as it was drawn last, and how often one was.
+    @ObservationIgnored var drawn: (page: CGImage, times: Int)?
     private(set) var prepared: (pages: Int, paper: CGSize, dialog: Bool)?
     /// In the harness a job goes into this file instead of a printer, through the same printing.
     @ObservationIgnored var harnessPrintsTo: URL?
+
+    @ObservationIgnored private let steps = ModuleUndo<(layout: PrintLayout, template: String)>()
+    let undoName = "Print Layout"
+    var undoStamp: Int? { steps.undoStamp }
+    var redoStamp: Int? { steps.redoStamp }
+    func undo() { steps.step(from: (layout, template)) { layout = $0.layout; template = $0.template } }
+    func redo() { steps.step(from: (layout, template), forward: true) { layout = $0.layout; template = $0.template } }
 
     init() {
         let d = UserDefaults.standard
@@ -97,6 +111,29 @@ import UniformTypeIdentifiers
         }
         return out
     }
+
+    // MARK: Guides
+
+    /// The guide under the pointer, of those that show (inches from the page's top left).
+    func guide(at p: CGPoint, near: Double) -> PrintLayout.Guide? { guides && (margins || imageCells) ? layout.guide(at: p, near: near, margins: margins, cells: imageCells) : nil }
+
+    /// A guide dragged by `d` inches from where it was in `start`, in its slider's steps.
+    func drag(_ g: PrintLayout.Guide, from start: PrintLayout, by d: Double) { layout = start.dragging(g, by: d, step: pow(10, -Double(unit.decimals)) / unit.perInch) }
+
+    // MARK: Photos in their cells
+
+    /// Zoom to Fill hides some of this cell's photo, so it can be dragged.
+    func slides(_ cell: Int) -> Bool { layout.zoomToFill && placed[cell].map { max($0.hidden.width, $0.hidden.height) > 0.01 } ?? false }
+
+    /// The photo in a cell dragged by `d` points on the page, from the offset it had.
+    func slide(_ cell: Int, from start: CGPoint, by d: CGSize) {
+        guard layout.zoomToFill, let p = placed[cell] else { return }
+        let to = p.dragged(start, by: d)
+        if to != layout.offset(of: p.photo, cell: cell) { layout.setOffset(to, of: p.photo, cell: cell) }
+    }
+    func offset(_ cell: Int) -> CGPoint { placed[cell].map { layout.offset(of: $0.photo, cell: cell) } ?? .zero }
+    /// Back to the middle.
+    func centre(_ cell: Int) { if slides(cell), let p = placed[cell] { layout.setOffset(.zero, of: p.photo, cell: cell) } }
 
     // MARK: Cells
 
@@ -232,10 +269,10 @@ import UniformTypeIdentifiers
     private var store: ModuleTemplateStore<PrintLayout> { .init() }
     func reloadTemplates() { templates = store.list() }
 
-    func apply(_ t: ModuleTemplate<PrintLayout>) { cell = nil; page = 0; layout = t.settings; template = t.name }
+    func apply(_ t: ModuleTemplate<PrintLayout>) { cell = nil; page = 0; steps.close(); layout = t.settings; template = t.name; steps.close() }
 
     func saveTemplate(_ name: String, _ m: LibraryModel) {
-        do { template = try store.save(name, layout).name; reloadTemplates() } catch { m.alert = error.localizedDescription }
+        do { template = try store.save(name, layout.forTemplate).name; reloadTemplates() } catch { m.alert = error.localizedDescription }
     }
     func deleteTemplate(_ t: ModuleTemplate<PrintLayout>, _ m: LibraryModel) {
         do { try store.delete(t.name); reloadTemplates() } catch { m.alert = error.localizedDescription }
@@ -268,6 +305,9 @@ import UniformTypeIdentifiers
     }
 
     // MARK: Printing
+
+    /// The harness's next file.
+    func forget() { exported = nil; prepared = nil }
 
     private func info() -> NSPrintInfo {
         let i = NSPrintInfo.shared.copy() as! NSPrintInfo

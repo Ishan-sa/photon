@@ -17,7 +17,7 @@ enum DocWarpTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_warp", command: "doc warp",
              summary: """
-             Warps a layer as Photoshop's Free Transform ▸ Warp: a Bézier patch over the layer's content box, applied before its placement, so moving, scaling or distorting the layer carries it along and a linked mask warps with it. On a text layer it is Warp Text: the text stays editable. style: a preset (\(styles)) with bend, h (horizontal distortion) and v (vertical distortion), each −100…100 % (bend defaults to 50), and vertical for the vertical orientation; custom with 16 control points (32 numbers x y …, fractions 0–1 of the content box, top-left origin, row by row from the top: corner, handle, handle, corner; then the inner rows) — custom alone is the flat grid; none removes the warp. Split Warp: grid 3x3 (default, 3x3, 4x4, 5x5 or any NxM) splits the warp into equal patches keeping its shape; split u=0.4 v=0.6 adds a vertical and/or horizontal split line (fractions of the content box; both is Split Crosswise); remove-split u=0.4 (or v=…) removes the nearest split line. No style: shows the current warp.
+             Warps a layer as Photoshop's Free Transform ▸ Warp: a Bézier patch over the layer's content box (a painted layer's pixels), applied before its placement, so moving, scaling or distorting the layer carries it along and a linked mask warps with it. On a text layer it is Warp Text: the text stays editable. style: a preset (\(styles)) with bend, h (horizontal distortion) and v (vertical distortion), each −100…100 % (bend defaults to 50), and vertical for the vertical orientation; custom with 16 control points (32 numbers x y …, fractions 0–1 of the content box, top-left origin, row by row from the top: corner, handle, handle, corner; then the inner rows) — custom alone is the flat grid; none removes the warp. Split Warp: grid 3x3 (default, 3x3, 4x4, 5x5 or any NxM) splits the warp into equal patches keeping its shape; split u=0.4 v=0.6 adds a vertical and/or horizontal split line (fractions of the content box; both is Split Crosswise); remove-split u=0.4 (or v=…) removes the nearest split line. No style: shows the current warp.
              """,
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
@@ -158,11 +158,16 @@ enum DocWarpTools {
         guard l.content.transform != nil else {
             throw AgentError.badArgument("“\(l.name)” is a \(l.kindLabel.lowercased()): warp works on image, pixel, text and shape layers.")
         }
-        let size = DocumentRenderer.contentSize(of: l, in: d.doc)
+        var size = DocumentRenderer.contentSize(of: l, in: d.doc)
         var notes: [String] = []
         if let style = try a.optString("style") {
             let w: LayerWarp?
             let lower = style.lowercased()
+            // a painted layer warps over its pixels, not over the sheet they're on
+            if lower != "none", lower != "off", let cut = try DocumentRenderer(package: d.package).trimmed(l, in: d.doc) {
+                d.doc.update(l.id) { $0 = cut }
+                size = DocumentRenderer.contentSize(of: cut, in: d.doc)
+            }
             if lower == "grid" || lower == "split" || lower == "remove-split" {
                 // Split Warp (track 3): on the layer's current warp, its shape kept
                 w = try splitWarp(lower, try words(a), current: l.content.effectiveWarp, size: size)

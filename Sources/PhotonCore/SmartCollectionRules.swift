@@ -415,11 +415,15 @@ public struct SmartPhotoFacts: Sendable, Equatable {
     }
 }
 
-/// When the rules are tested ("in the last 2 days" counts back from `now`).
+/// When the rules are tested ("in the last 2 days" counts back from `now`), and how keywords nest
+/// ("Keywords contains Places" finds a photo that only has Dubai, inside Places).
 public struct SmartContext: Sendable {
     public var now: Date
     public var calendar: Calendar
-    public init(now: Date = Date(), calendar: Calendar = .current) { self.now = now; self.calendar = calendar }
+    public var keywords: KeywordChains
+    public init(now: Date = Date(), calendar: Calendar = .current, keywords: KeywordChains = KeywordChains()) {
+        self.now = now; self.calendar = calendar; self.keywords = keywords
+    }
 }
 
 // MARK: - Evaluation
@@ -472,12 +476,12 @@ extension SmartRule {
         case .iso: return number(f.info?.iso.map(Double.init))
         case .flash: return choice(f.info?.flashFired.map { $0 ? "fired" : "notFired" })
         case .hasGPS: return bool(f.metadata.location.map { $0 != .removed } ?? f.info?.hasGPS ?? false)
-        case .keywords: return text(f.metadata.keywords)
+        case .keywords: return text(ctx.keywords.all(f.metadata.keywords))
         case .anyText:
             var all = [f.master.lastPathComponent, f.master.deletingLastPathComponent().lastPathComponent]
             if let c = f.companion { all.append(c.lastPathComponent) }
             if let n = f.copyIndex { all.append("Copy \(n)") }
-            all += f.metadata.keywords + f.collections
+            all += ctx.keywords.all(f.metadata.keywords) + f.collections
             all += [f.metadata.label.xmpValue, f.info?.camera, f.info?.lens].compactMap { $0 }
             return text(all)
         case .hasAdjustments: return bool(f.hasAdjustments)

@@ -9,6 +9,8 @@ import SwiftUI
 final class ModifierState {
     static let shared = ModifierState()
     var option = false
+    /// ⌘ and no other.
+    var command = false
     @ObservationIgnored private var monitors: [Any] = []
 
     func install() {
@@ -22,7 +24,7 @@ final class ModifierState {
             MainActor.assumeIsolated { ModifierState.shared.update(NSEvent.modifierFlags) }
         }
         let inactive = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { ModifierState.shared.option = false }
+            MainActor.assumeIsolated { ModifierState.shared.update([]) }
         }
         monitors = [flags as Any, active, inactive].compactMap { $0 }
     }
@@ -30,6 +32,8 @@ final class ModifierState {
     private func update(_ f: NSEvent.ModifierFlags) {
         let on = f.contains(.option) && f.intersection([.command, .control]).isEmpty
         if on != option { option = on }
+        let cmd = f.intersection([.option, .command, .control, .shift]) == .command
+        if cmd != command { command = cmd }
     }
 }
 

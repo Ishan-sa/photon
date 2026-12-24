@@ -2,7 +2,7 @@
 
 The whole app, panel by panel. The [README](../README.md) has the short version, [shortcuts.md](shortcuts.md) every key.
 
-**On this page:** [Opening and importing](#opening-and-importing) · [Develop panels](#develop-panels) · [Tools](#tools) · [AI masks](#ai-masks) · [Map](#map) · [Slideshow](#slideshow) · [Print](#print) · [Adjustment layers](#adjustment-layers) · [Remove and Generative Fill](#remove-and-generative-fill) · [On-device models](#optional-on-device-models)
+**On this page:** [Opening and importing](#opening-and-importing) · [Develop panels](#develop-panels) · [Tools](#tools) · [AI masks](#ai-masks) · [Keywords](#keywords) · [Map](#map) · [Slideshow](#slideshow) · [Print](#print) · [Book](#book) · [Web](#web) · [Adjustment layers](#adjustment-layers) · [Remove and Generative Fill](#remove-and-generative-fill) · [On-device models](#optional-on-device-models)
 
 ## Opening and importing
 
@@ -99,6 +99,14 @@ How it chooses and what it sends:
 - In Photos, the subject is worked out once when you make the mask (with a progress message) and kept for that photo and its framing, so slider drags and exports reuse it and never call the network. Choosing Apple Vision again goes back to Vision's subject.
 - In Compose, Select ▸ Subject, the options bar's Select Subject, Select and Mask's Select Subject, the Properties panel's Select ▸ Subject / Background and Recompute all use the chosen engine; the result is frozen into the document as before.
 
+## Keywords
+
+The Library module's Keywording panel puts keywords on the selected photos. Type them with commas between; `Places > Dubai` puts Dubai inside Places in the Keyword List. A photo with Dubai is also found by Places, in the Library Filter's text and in smart collections ("Keywords contains Places"), and "doesn't contain Places" leaves it out.
+
+**Keyword sets** keep nine keywords at hand. The panel shows one set: Recent Keywords (the last ones used), Outdoor, Portrait or Wedding Photography, or one of yours (Edit Set… in the pop-up). Click a keyword, or press ⌥1 to ⌥9, to put it on the selected photos; again takes it off. Hold ⌥ to see the numbers. ⌥0 goes to the next set and ⌥⇧0 to the one before.
+
+**The keyword shortcut** is one keyword on ⇧K. Set it with Metadata ▸ Set Keyword Shortcut… (⌥⇧⌘K), or right-click a keyword and choose Use This as Keyword Shortcut; the Keyword List shows a + beside it.
+
 ## Map
 
 **Map** (⌥⌘3) shows where photos were taken. A pin stands for one photo, or for several with their number on it; pins join when you zoom out and come apart when you zoom in. Click a pin to select its photos (⌘-click adds them). Pins with a selected photo are yellow.
@@ -124,7 +132,7 @@ What goes over the network:
 
 ## Slideshow
 
-**Slideshow** (⌥⌘5) plays your photos. Pick a template on the left or set the slides up on the right: border, shadow and margins, a caption, stars and a watermark, the backdrop, title screens, music and timing. **Use** under the slide says which photos are in it: all in the filmstrip, the selected ones or the flagged ones.
+**Slideshow** (⌥⌘5) plays your photos full screen. Pick a template on the left or set the slides up on the right: border, shadow and margins, a caption, stars and a watermark, the backdrop, title screens, music and timing. **Use** under the slide says which photos are in it: all in the filmstrip, the selected ones or the flagged ones.
 
 - **Play** (Return) fills the screen; **Preview** (⌥Return) plays in the window; ⌘Return plays from any module. Space pauses, ← and → step, Esc ends it.
 - **Pan and Zoom** moves slowly over each photo. **Fit to Music** sets the slide length so the show lasts as long as the song.
@@ -141,9 +149,39 @@ What goes over the network:
 
 In a package, drag a cell to move it, drag its handles to size it, and press Delete to remove it. Right-click for Rotate, Duplicate, and Send to Front or Back.
 
-- **Page** adds a background colour, your name or studio, a watermark, page numbers, crop marks, cut guides and photo info.
+On a contact sheet, drag the guides on the page to change the margins, the spacing between cells and the cell size; the sliders under **Layout** follow. On a cell's side or just outside it you hold the margin or the spacing, just inside it the cell size, and the line says which. Only guides that show can be dragged.
+
+With **Zoom to Fill**, drag a photo to choose the part its cell shows, and double-click it to centre it again. In a package hold ⌘ as you do either, since a plain drag moves the cell. A contact sheet remembers the place for each photo, a package for each photo in each cell, and with **Rotate to Fit** a photo that is turned keeps showing the same part. Saved templates don't keep the places of the photos you happened to print, except for photos that a Custom Package's cells have of their own.
+
+- **Page** adds a background colour, your name or studio, a watermark, page numbers, crop marks, cut guides and photo info. Photo info too long for its cell ends in “…”.
 - **Print Job** sets the resolution, sharpening for glossy or matte paper, and the colour profile. If you choose a profile here, turn off colour management in the printer's dialog.
 - **Printer…** (⌘P) opens the print dialog; **Print** (⌥⌘P) prints one copy without it. Set **Print to** to JPEG File to save the pages as pictures.
+
+## Book
+
+**Book** (⌥⌘4) makes a photo book, as a PDF you can send to any printer.
+
+- **Auto Layout** makes the pages from the photos in the filmstrip. Pick how under **Preset**: one a page, two a page, a blank or text page on the left, or a mix. It replaces the pages there are; ⌘Z brings them back.
+- Click a page to change it under **Page**: how it's divided, where it is in the book, or whether it's there at all. A text layout has its words under **Text**.
+- Drag photos from the filmstrip onto a page. Drag a photo in its cell to choose the part that shows, and use **Zoom** under **Cell** to go closer or show the whole photo. Drag the yellow square to another cell to swap the two photos. Delete takes a photo off the page; the photo itself stays where it is.
+- **Multi-Page** (⌘E), **Spread** (⌘R) and **Single Page** (⌘T) show more or less of the book. Double-click a page to go closer.
+- The first page is the front cover and the last the back. Turn **Covers** off for inside pages alone.
+- The book saves itself as you work. **+** beside **Books** (⌘S) keeps it under a name.
+- **Bleed** goes past the edge of the page for the printer to cut off, and the PDF marks where. Ask your printer how much they want; some want the cover as a separate file too.
+
+Photon doesn't order books.
+
+## Web
+
+**Web** (⌥⌘7) makes a gallery page of your photos. The middle shows the page as a browser will: click a photo to see it large.
+
+- Pick a template on the left, or a **Layout Style** on the right: **Classic Gallery** is a ruled grid, **Grid Gallery** shows whole photos in even cells, **Square Gallery** crops them square, and **Track Gallery** fits them in rows.
+- **Site Info** is the page's title, description and contact line. **Image Info** adds words under each photo, such as its file name.
+- **Output Settings** sets the size and quality of the large pictures, a watermark, and what metadata they carry. Where a photo was taken is never included.
+- **Export Gallery…** (⌘J) saves a folder. Open `index.html` in it, put the folder on your website, or zip it and send it. The page needs no internet connection.
+- **Preview in Browser…** (⌥⌘P) opens the gallery in your browser first.
+
+Photon doesn't upload galleries.
 
 ## Views, versions and proofing
 
@@ -184,7 +222,7 @@ In a package, drag a cell to move it, drag its handles to size it, and press Del
 
 **The Ruler** (I group) measures: drag for a length and an angle, ⌥-drag from an end for the angle between two lines; the options bar and the Info panel read it out. Draw it along something that should be level, then **Straighten Layer** turns the layer, or **Image ▸ Image Rotation ▸ Arbitrary…**, which opens with that angle, turns the whole canvas.
 
-**Smart Guides** show while you move or resize a layer or draw a shape: lines where edges and centres meet, and the distances when layers are evenly spaced. It snaps to them; **View ▸ Snap To** picks what counts, and ⌃ held during a drag turns snapping off. With the Move tool, hold ⌘ over another layer to see how far away it is. **Layer ▸ Align** and **Distribute** line several layers up or space them evenly. A painted layer counts as big as what's painted on it, here and in Free Transform, and Auto-Select clicks through its empty parts.
+**Smart Guides** show while you move or resize a layer or draw a shape: lines where edges and centres meet, and the distances when layers are evenly spaced. It snaps to them; **View ▸ Snap To** picks what counts, and ⌃ held during a drag turns snapping off. With the Move tool, hold ⌘ over another layer to see how far away it is. **Layer ▸ Align** and **Distribute** line several layers up or space them evenly. A painted layer counts as big as what's painted on it, here, in Free Transform and Warp, and when Straighten Layer turns it; and Auto-Select clicks through its empty parts.
 
 Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter, so it can be changed later), Replace Color, Match Color and Equalize. **Image ▸ Apply Image** blends a layer, the merged image or a single channel into the active layer or its mask, with Photoshop's Add and Subtract (Scale and Offset): frequency separation and luminosity masks. **Image ▸ Calculations** blends two channels into a new one: a channel (saved selection), a new document or the selection.
 
@@ -246,7 +284,7 @@ It should reply with the image itself, or with JSON like `{ "image": "<base64>" 
 | ⌘' | Grid |
 | ⌘J | Duplicate layer |
 | ⌘I | Invert the layer's mask |
-| ⌘Z / ⇧⌘Z | Undo / redo (per photo) |
+| ⌘Z / ⇧⌘Z | Undo / redo: the last change to the photo, the library, or the settings of the Book, Slideshow, Print or Web module you're in |
 | ⌘C / ⌘V | Copy and paste settings (Develop and layers) |
 | ⌥⌘S | Sync this photo's settings to the selected photos |
 | ⌥⇧⌘A | Auto Sync on or off |

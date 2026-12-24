@@ -601,7 +601,18 @@ extension PSHarness {
             d.beginWarp()                                    // from Free Transform to Warp: nothing jumps
             d.applyTransformBox(); await settle()
             check("… and nothing jumps going on to Warp", near(seen().minX, scaled.minX + 40, 1.5) && near(seen().width, scaled.width, 1.5), "\(seen()) from \(scaled)")
+            check("Warp's grid is round its pixels", d.transformState.session.map { near($0.box.width, scaled.width, 1.5) } == true, "\(d.transformState.session?.box.width ?? 0)")
             d.cancelTransform(); await settle()
+            let whole = d.document
+            d.beginWarp(); await settle()
+            d.commitTransform(); await settle()
+            check("Warp with nothing done leaves the layer as it was", d.document == whole)
+            d.beginWarp()
+            d.transformState.session?.warp = LayerWarp(style: .arc)
+            d.applySessionWarp(); d.commitTransform(); await settle()
+            await shot("warp-painted", d, v)
+            let bent = d.document.layer(p.id).flatMap { d.document.bounds(of: $0) } ?? .null
+            check("an Arc bends the pixels, where they are", d.undoLabel == "Warp" && abs(bent.midX - scaled.midX) < scaled.width && bent.width < scaled.width * 2, "\(bent)")
         }
         await back()
 

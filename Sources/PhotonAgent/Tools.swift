@@ -248,6 +248,7 @@ public enum Tools {
         + StackTools.all       // auto-stack, HDR on many stacks
         + ExportPresetTools.all    // export presets
         + KeywordTools.all         // Lightroom's Keyword List
+        + KeywordSetTools.all      // keyword sets, the keyword shortcut
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
         + ImportTools.all      // import: list a card's photos, copy them (RAW only by default)
         + DocPatternTools.all   // patterns and smart objects
@@ -277,6 +278,8 @@ public enum Tools {
         + LocationTools.all     // Lightroom's Map: locations, tracklogs, saved locations
         + SlideshowTools.all    // Lightroom's Slideshow
         + PrintTools.all        // and Print
+        + WebTools.all          // and Web
+        + BookTools.all         // and Book
         + DocFrameTools.all    // the Frame tool
         + DocNoteTools.all     // notes and counts
         + DocVanishingPointTools.all  // Filter ▸ Vanishing Point

@@ -215,11 +215,12 @@ extension DocumentModel {
             beginFreeTransform(mode: .warp)
         }
         guard var s = transformState.session else { return }
-        guard s.layerIDs.count == 1, let l = document.layer(s.layerIDs[0]) else {
+        guard s.layerIDs.count == 1, let found = document.layer(s.layerIDs[0]) else {
             NSSound.beep()
             if s.mode == .warp { s.mode = .free; transformState.session = s }
             return
         }
+        let l = trimForWarp(found, &s)
         // the warp's grid is over the whole layer: so is the box from here on
         if let t = s.startTransforms[l.id], let H = s.homography {
             let size = s.contentSizes[l.id] ?? DocumentRenderer.contentSize(of: l, in: document)
@@ -235,6 +236,23 @@ extension DocumentModel {
         s.mode = .warp
         if s.warp == nil { s.warp = l.content.effectiveWarp ?? LayerWarp(style: .custom) }
         transformState.session = s
+    }
+
+    /// Photoshop's grid is round a pixel layer's pixels: the layer is cut down to them, where it was
+    /// when the transform began, so the box already drawn stays as it is.
+    private func trimForWarp(_ l: DocLayer, _ s: inout FreeTransformSession) -> DocLayer {
+        guard !s.trimmed, s.warp == nil, let start = s.startTransforms[l.id] else { return l }
+        var was = l
+        was.content.transform = start
+        guard let cut = try? renderer.trimmed(was, in: document), let t = cut.content.transform else { return l }
+        let size = DocumentRenderer.contentSize(of: cut, in: document)
+        s.trimmed = true
+        s.startTransforms[l.id] = t
+        s.contentSizes[l.id] = size
+        var now = cut
+        if let H = s.homography { now.content.transform = t.applying(H, content: size) }
+        live { d in d.update(l.id) { $0 = now } }
+        return now
     }
 
     /// Writes the session's warp to its layer (live, inside the Free Transform gesture).

@@ -75,4 +75,66 @@ struct VisibleBoundsTests {
         l.content = .paint(p)
         #expect(near(r.visibleContent(of: l, in: d), CGRect(x: 60, y: 30, width: 190, height: 90)))
     }
+
+    // MARK: Warp and Straighten Layer
+
+    private func alpha(_ d: PhotonDocument, _ r: DocumentRenderer) -> [UInt8] {
+        let w = d.canvas.width, h = d.canvas.height
+        guard let cg = r.cgImage(r.render(d, scale: 1), format: d.canvas.pixelFormat) else { return [] }
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let c = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return px
+    }
+    private func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        guard a.count == b.count, !a.isEmpty else { return 255 }
+        return zip(a, b).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(a.count)
+    }
+
+    @Test func trimmingKeepsTheLookMasksAndPlace() throws {
+        let r = renderer(), part = CGRect(x: 60, y: 30, width: 80, height: 60)
+        let canvas = CGSize(width: 400, height: 200)
+        for (i, t) in [LayerTransform(x: 200, y: 100), LayerTransform(x: 180, y: 110, scaleX: -1.5, scaleY: 1.2, rotation: 20),
+                       LayerTransform(x: 200, y: 100, distortion: [0, 0, -40, 20, 0, 0, 30, -10])].enumerated() {
+            for masked in [false, true] {
+                var l = paint([part], at: t)
+                if masked {
+                    l.mask = LayerMask(DocumentSelection.rect(CGRect(x: 80, y: 0, width: 400, height: 200), canvas: canvas))
+                    var v = VectorMask(path: .rectangle(CGRect(x: 0, y: 0, width: 400, height: 70)))
+                    v.linked = true
+                    l.vectorMask = v
+                }
+                let before = PhotonDocument(canvas: DocCanvas(width: 400, height: 200), layers: [l])
+                let cut = try #require(try r.trimmed(l, in: before))
+                guard case .paint(let p) = cut.content else { Issue.record("not paint"); return }
+                #expect(abs(p.width - 80) <= 2 && abs(p.height - 60) <= 2, "\(p.width)x\(p.height)")
+                var after = before
+                after.layers = [cut]
+                let a = alpha(before, r), b = alpha(after, r)
+                #expect(a.contains { $0 > 200 })
+                #expect(difference(a, b) < 0.6, "placement \(i), masked \(masked): \(difference(a, b))")
+            }
+        }
+    }
+
+    @Test func thereIsNothingToTrimOnAFullOrEmptyLayer() throws {
+        let r = renderer(), d = PhotonDocument(canvas: DocCanvas(width: 400, height: 200))
+        #expect(try r.trimmed(paint([]), in: d) == nil)
+        #expect(try r.trimmed(paint([CGRect(x: 0, y: 0, width: 400, height: 200)]), in: d) == nil)
+        var l = paint([CGRect(x: 60, y: 30, width: 50, height: 20)])
+        l.mask = LayerMask(Mask(base: 0, items: [MaskItem(.add, .subject)]))
+        #expect(try r.trimmed(l, in: d) == nil)
+        l.mask = nil
+        l.content.setWarp(LayerWarp(style: .arc))
+        #expect(try r.trimmed(l, in: d) == nil)
+    }
+
+    @Test func straightenLayerTurnsAboutThePixels() throws {
+        let r = renderer(), l = paint([CGRect(x: 300, y: 140, width: 60, height: 20)])
+        var d = PhotonDocument(canvas: DocCanvas(width: 400, height: 200), layers: [l])
+        #expect(DocumentOps.turnLayers([l.id], degrees: 30, renderer: r, in: &d) == [l.id])
+        let b = try #require(r.visibleBounds(of: d.layers[0], in: d))
+        #expect(abs(b.midX - 330) < 1.5 && abs(b.midY - 150) < 1.5, "\(b)")
+    }
 }

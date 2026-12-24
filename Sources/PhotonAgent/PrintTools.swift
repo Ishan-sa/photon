@@ -6,6 +6,7 @@ import PhotonCore
 ///
 ///     photon-cli print pdf ~/shoot --template "4x5 Contact Sheet" --paper a4 --out ~/Desktop/proofs.pdf
 ///     photon-cli print jpeg portrait.arw --package "5x7,2.5x3.5*4" --set '{"cutGuides":"crops"}'
+///     photon-cli print pdf ~/shoot --template "2x2 Cells" --offset "0,-1"
 enum PrintTools {
     /// Swapped by the tests.
     nonisolated(unsafe) static var store = ModuleTemplateStore<PrintLayout>()
@@ -30,7 +31,8 @@ enum PrintTools {
                 "template": prop("string", "The template to use (default: Maximize Size)."),
                 "paper": prop("string", "Page size: \(papers.map(\.0).joined(separator: ", ")), or WxH in inches (10x8). Add “landscape” to turn a named one."),
                 "package": prop("string", "Picture Package: every photo in these sizes (inches) on pages of its own, laid out by itself: 5x7,2.5x3.5*4."),
-                "set": prop("object", "Settings to change, by the names `show` lists: {\"rows\": 2, \"columns\": 3, \"zoomToFill\": true, \"caption\": \"filename\", \"profile\": \"/path/paper.icc\"}. Lengths are inches; strokes and text are points. style is grid, picture or custom; the last two place `cells`: [{\"x\":1,\"y\":1,\"width\":4,\"height\":6,\"page\":1,\"photo\":\"/path (custom)\"}]."),
+                "set": prop("object", "Settings to change, by the names `show` lists: {\"rows\": 2, \"columns\": 3, \"zoomToFill\": true, \"caption\": \"filename\", \"profile\": \"/path/paper.icc\"}. Lengths are inches; strokes and text are points. style is grid, picture or custom; the last two place `cells`: [{\"x\":1,\"y\":1,\"width\":4,\"height\":6,\"page\":1,\"photo\":\"/path (custom)\"}]. With zoomToFill, `offsets` says which part of the photos their cells show: [{\"y\":-1}] the top of every photo, [{\"photo\":\"/path\",\"x\":1}] the right end of that one; x and y go from -1 (left, top) through 0 (the middle) to 1 (right, bottom) of the upright photo. A cell takes `offsets` of its own too, and they come first."),
+                "offset": prop("string", "Zoom to Fill, with the part of the photos that shows: “x,y” for all of them (0,-1 is the top), or photo=x,y for some: a.jpg=0,-1;b.jpg=0.5,0. From -1 (left, top) to 1 (right, bottom). It turns zoomToFill on."),
                 "name": prop("string", "save, delete, show: the template's name."),
                 "out": prop("string", "The PDF, the JPEG, or the folder for the JPEGs (default: “Print” beside the photos' folder)."),
                 "quality": prop("integer", "JPEG quality, 1–100 (default 90); the photos in a PDF too."),
@@ -73,10 +75,43 @@ enum PrintTools {
         }
     }
 
+    /// `offset`, and the photos that offsets are for as their full paths.
+    private static func offsets(_ s: inout PrintLayout, _ a: Arguments) throws {
+        func path(_ p: String) throws -> String { try PhotoRef.resolve(p).item.id.path }
+        if let t = try a.optString("offset") {
+            s.zoomToFill = true
+            let named = a.has("photos") ? (try? ModuleTools.photos(a.strings("photos")).photos) ?? [] : []
+            for part in t.split(separator: ";") {
+                let eq = part.lastIndex(of: "="), n = (eq.map { part[part.index(after: $0)...] } ?? part).split(separator: ",", omittingEmptySubsequences: false).map { Double($0.trimmingCharacters(in: .whitespaces)) }
+                guard n.count == 2, let x = n[0], let y = n[1], (-1...1).contains(x), (-1...1).contains(y) else {
+                    throw AgentError.badArgument("offset is x,y from -1 to 1, or photo=x,y;photo=x,y, not “\(t)”.")
+                }
+                var o = PrintLayout.Offset(x, y)
+                if let eq {
+                    // a name is one of the photos being printed; else it's a path
+                    let who = part[..<eq].trimmingCharacters(in: .whitespaces)
+                    o.photo = try named.first { $0.item.id.lastPathComponent == who }?.item.id.path ?? path(who)
+                }
+                s.offsets.removeAll { $0.photo == o.photo }
+                s.offsets.append(o)
+                // it's for every cell, whatever the template's have
+                for i in s.cells.indices {
+                    s.cells[i].offsets.removeAll { o.photo == nil || $0.photo == o.photo }
+                    if !s.cells[i].offsets.isEmpty { s.cells[i].offsets.append(o) }
+                }
+            }
+        }
+        guard a.has("set") else { return }
+        func whole(_ all: inout [PrintLayout.Offset]) throws { for i in all.indices { if let p = all[i].photo { all[i].photo = (try? path(p)) ?? p } } }
+        try whole(&s.offsets)
+        for i in s.cells.indices { try whole(&s.cells[i].offsets) }
+    }
+
     static func run(_ a: Arguments) async throws -> ToolOutput {
         let action = try a.string("action").lowercased()
         func settings() throws -> PrintLayout {
-            let s = try ModuleTools.settings(a, store, base: "Maximize Size", adjust: adjust(a))
+            var s = try ModuleTools.settings(a, store, base: "Maximize Size", adjust: adjust(a))
+            try offsets(&s, a)
             if let p = s.problem { throw AgentError.badArgument(p) }
             return s
         }
@@ -117,7 +152,11 @@ enum PrintTools {
         }
         var o: [String: JSON] = [made.url.pathExtension.isEmpty ? "folder" : action: .string(made.url.path), "pages": .number(Double(made.pages)),
                                  "paper": .string("\(s.paperWidth.formatted()) x \(s.paperHeight.formatted()) in")]
-        if s.style == .picture, s.overlaps { o["warning"] = "Some cells lie over one another." }
+        var warnings = s.style == .picture && s.overlaps ? ["Some cells lie over one another."] : []
+        let printed = Set(photos.map(\.item.id.path) + s.cells.compactMap(\.photo)), strange = Set((s.offsets + s.cells.flatMap(\.offsets)).compactMap(\.photo)).subtracting(printed)
+        if !strange.isEmpty { warnings.append("These have an offset and aren't printed: \(strange.sorted().joined(separator: ", ")).") }
+        if !s.zoomToFill, !s.offsets.isEmpty || s.cells.contains(where: { !$0.offsets.isEmpty }) { warnings.append("Offsets do nothing without zoomToFill.") }
+        if !warnings.isEmpty { o["warning"] = .string(warnings.joined(separator: " ")) }
         if !made.failed.isEmpty { o["leftOut"] = .array(made.failed.map { ["photo": .string($0.photo.path), "why": .string($0.why)] }) }
         return ToolOutput(.object(o))
     }

@@ -364,12 +364,13 @@ public struct LibraryFilter: Codable, Equatable, Hashable, Sendable {
         return true
     }
 
-    /// A photo (or virtual copy) of the library.
-    public func matches(_ item: PhotoItem, _ m: LibraryMetadata) -> Bool {
+    /// A photo (or virtual copy) of the library. `chains`: how keywords nest, for the text to find a
+    /// photo by the keywords its own are inside.
+    public func matches(_ item: PhotoItem, _ m: LibraryMetadata, keywords chains: KeywordChains = KeywordChains()) -> Bool {
         var names = [item.id.lastPathComponent]
         if let c = item.companion { names.append(c.lastPathComponent) }
         if let l = item.copyLabel { names.append(l) }
-        names += m.keywords                       // the text also finds keywords (Lightroom's searchable fields)
+        if !trimmedText.isEmpty { names += chains.all(m.keywords) }       // the text also finds keywords (Lightroom's searchable fields)
         return matches(m, kinds: PhotoKind.of(item), names: names)
     }
 

@@ -41,6 +41,36 @@ extension DocumentRenderer {
         Self.union(ids.compactMap { doc.layer($0).flatMap { visibleBounds(of: $0, in: doc) } })
     }
 
+    /// A pixel layer cut down to its pixels, looking just the same, its linked masks with it: what Warp
+    /// starts from, since its grid covers the layer's whole content. nil: there's nothing to cut
+    /// (another kind of layer, no pixels, pixels right to the edges), or it can't be cut without a
+    /// change (already warped, smart filters, a linked mask that reads the picture, past 64 megapixels).
+    public func trimmed(_ l: DocLayer, in doc: PhotonDocument) throws -> DocLayer? {
+        guard case .paint(let p) = l.content, l.content.effectiveWarp == nil, l.filters.isEmpty, let seen = visibleContent(of: l, in: doc) else { return nil }
+        let size = p.contentSize, full = CGRect(origin: .zero, size: size), r = seen.integral.intersection(full)
+        guard r.width >= 1, r.height >= 1, r != full, let (cg, _) = pixels(p, doc), cg.width == p.width, cg.height == p.height else { return nil }
+        if let m = l.mask, m.linked, m.mask.items.contains(where: { $0.shape.readsPicture }) { return nil }
+        // the same scale and turn about the part's own centre; a distorted one's corners land where they were
+        let map = { p.transform.toCanvas($0, content: size) }
+        var t = p.transform
+        let middle = map(CGPoint(x: r.midX, y: r.midY))
+        t.x = middle.x; t.y = middle.y
+        if t.isDistorted {
+            t.distortion = nil
+            let corners = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+            guard let bent = t.settingCorners(corners.map(map), content: r.size) else { return nil }
+            t = bent
+        }
+        guard let cut = cg.cropping(to: r) else { return nil }
+        let asset = try package.addAsset(image: cut, format: doc.canvas.pixelFormat)
+        var out = l
+        out.content = .paint(PaintContent(width: Int(r.width), height: Int(r.height), transform: t, bitmapAssetID: asset))
+        let move = CGAffineTransform(translationX: -r.minX, y: -r.minY)
+        if let m = l.mask, m.linked { out.mask = CanvasRemap(map: move, oldSize: size, newSize: r.size).apply(to: m) }
+        if let v = l.vectorMask, v.linked { out.vectorMask?.path = v.path.applying(move) }
+        return out
+    }
+
     /// Whether the layer shows anything at a point of its content (Auto-Select).
     public func isVisible(_ l: DocLayer, at q: CGPoint, in doc: PhotonDocument) -> Bool {
         guard case .paint(let p) = l.content else { return true }
@@ -82,5 +112,15 @@ extension LayerRaster {
             if let x = last(y, maxX) { maxX = x }
         }
         return CGRect(x: minX, y: top, width: maxX - minX + 1, height: bottom - top + 1)
+    }
+}
+
+extension MaskShape {
+    /// Made from the picture under it (Select Subject, a colour range…) rather than drawn.
+    var readsPicture: Bool {
+        switch self {
+        case .subject, .sky, .background, .people, .object, .luminance, .colorRange: true
+        default: false
+        }
     }
 }

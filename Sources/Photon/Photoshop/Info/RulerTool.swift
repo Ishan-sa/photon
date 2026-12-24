@@ -103,7 +103,7 @@ extension DocumentModel {
         if transformState.isActive { commitTransform() }
         NudgeBurst.finish(self)
         var d = document
-        guard !DocumentOps.turnLayers(selectedLayerIDs.filter { document.layer($0) != nil }, degrees: r.leveling, in: &d).isEmpty else {
+        guard !DocumentOps.turnLayers(selectedLayerIDs.filter { document.layer($0) != nil }, degrees: r.leveling, renderer: renderer, in: &d).isEmpty else {
             DocumentSession.shared.alert = "The selected layer can't be straightened: it's locked, or has nothing to turn."
             return
         }

@@ -177,7 +177,7 @@ enum DocAreaTools {
         if let l = r.armLength { o["length2"] = round3(l) }
         guard a.has("straighten") else { return try DocOperations.result(d, o) }
         let ids = try a.strings("straighten").map { try DocOperations.resolve(d.doc, $0).id }
-        let turned = DocumentOps.turnLayers(ids, degrees: r.leveling, in: &d.doc)
+        let turned = DocumentOps.turnLayers(ids, degrees: r.leveling, renderer: DocumentRenderer(package: d.package), in: &d.doc)
         guard !turned.isEmpty else { throw AgentError.badArgument("Nothing there can turn: the layer is locked, or is an adjustment or a fill.") }
         try DocOperations.save(d)
         o["straightened"] = .array(turned.compactMap { d.doc.layer($0).map { .string($0.name) } })

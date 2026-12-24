@@ -45,4 +45,62 @@ import Testing
         #expect(try Sidecar.load(for: a) == EditSettings())
         #expect(await cli(["stack", a.path], box) != 0)          // one photo isn't a stack
     }
+
+    /// The app's ⌥1 to ⌥9, ⌥0 and ⇧K. (The only test of the set in use, the recent ones and the
+    /// shortcut: the suite shares one library folder.)
+    @Test func keywordSetsAndTheShortcutFromTheCommandLine() async throws {
+        let d = Sandbox.dir(), a = Sandbox.photo(d, "a.jpg"), b = Sandbox.photo(d, "b.jpg"), box = Box()
+        func run(_ argv: String...) async throws -> JSON {
+            let code = await cli(argv, box)
+            #expect(code == 0, "\(argv) \(box.err.last ?? "")")
+            return code == 0 ? try JSON.parse(box.out.last!) : .null
+        }
+        func words(_ u: URL) -> [String] { Sidecar.metadata(for: u)?.keywords ?? [] }
+        func strings(_ j: JSON?) -> [String] { j?.array?.compactMap(\.string) ?? [] }
+
+        let l = try await run("keyword-set", "list")
+        #expect(l["sets"]?.array?.prefix(4).compactMap { $0["name"]?.string } == ["Recent Keywords", "Outdoor Photography", "Portrait Photography", "Wedding Photography"])
+        #expect(strings(try await run("keyword-set", "create", "ksDubai", "--keywords", "ksMarina, , ksPlaces > ksPalm")["keywords"]) == ["ksMarina", "", "ksPalm"] + Array(repeating: "", count: 6))
+        #expect(KeywordStore().load()["ksPalm"]?.parent == "ksPlaces" && KeywordStore().load()["ksMarina"] == nil)
+        #expect(await cli(["keyword-set", "create", "KSDUBAI"], box) != 0 && box.err.last!.contains("already"))
+        #expect(await cli(["keyword-set", "create", "ksTen", "--keywords", "1,2,3,4,5,6,7,8,9,10"], box) != 0)
+        #expect(strings(try await run("keyword-set", "edit", "ksDubai", "--slot", "2", "--keywords", "ksCreek", "--to", "ksUAE")["keywords"]).prefix(3) == ["ksMarina", "ksCreek", "ksPalm"])
+
+        // on some of the photos: all of them get it; on all: it comes off
+        _ = try await run("keywords", a.path, "ksPalm")
+        #expect(strings(try await run("keyword-set", "apply", "ksUAE", a.path, b.path, "--slot", "3")["added"]) == ["ksPalm"])
+        #expect(words(a) == ["ksPalm"] && words(b) == ["ksPalm"])
+        #expect(strings(try await run("keyword-set", "apply", "ksUAE", a.path, b.path, "--slot", "3")["removed"]) == ["ksPalm"])
+        #expect(words(a) == [] && words(b) == [])
+        #expect(try await run("keyword-set", "use", "ksUAE")["inUse"] == true)
+        _ = try await run("keyword-set", "apply", a.path, "--slot", "1")                       // from the set in use
+        #expect(words(a) == ["ksMarina"] && KeywordStore().load()["ksMarina"] != nil)
+        #expect(await cli(["keyword-set", "apply", "ksUAE", a.path, "--slot", "9"], box) != 0 && box.err.last!.contains("no keyword 9"))
+        #expect(await cli(["keyword-set", "apply", "ksNone", a.path, "--slot", "1"], box) != 0 && box.err.last!.contains("No keyword set"))
+        #expect(await cli(["keyword-set", "apply", "ksUAE", a.path, "--slot", "10"], box) != 0)
+        #expect(await cli(["keyword-set", "apply", "ksUAE", "--slot", "1"], box) != 0)          // no photo
+        #expect(strings(try await run("keyword-set", "show", "Recent Keywords")["keywords"]).contains("ksMarina"))
+        #expect(await cli(["keyword-set", "edit", "Recent Keywords", "--keywords", "x"], box) != 0)
+        #expect(await cli(["keyword-set", "delete", "Outdoor Photography"], box) != 0)
+        #expect(try await run("keyword-set", "edit", "Outdoor Photography", "--slot", "1", "--keywords", "ksDunes")["changed"] == true)
+        #expect(strings(try await run("keyword-set", "restore", "Outdoor Photography")["keywords"]).first == "Landscape")
+        #expect(try await run("keyword-set", "previous")["name"] == "Wedding Photography")
+        #expect(try await run("keyword-set", "next")["name"] == "ksUAE")
+
+        // the shortcut
+        #expect(await cli(["keyword-shortcut", "clear"], box) == 0)
+        #expect(await cli(["keyword-shortcut", "toggle", a.path], box) != 0 && box.err.last!.contains("no keyword shortcut"))
+        #expect(strings(try await run("keyword-shortcut", "set", "ksMarina")["shortcut"]) == ["ksMarina"])
+        #expect(strings(try await run("keyword-shortcut", "toggle", a.path, b.path)["added"]) == ["ksMarina"])
+        #expect(words(a) == ["ksMarina"] && words(b) == ["ksMarina"])
+        // renamed and deleted in the Keyword List
+        _ = try await run("keyword-list", "edit", "ksMarina", "--to", "ksHarbour", "--folder", d.path)
+        #expect(strings(try await run("keyword-shortcut", "show")["shortcut"]) == ["ksHarbour"] && words(a) == ["ksHarbour"])
+        #expect(strings(try await run("keyword-set", "show", "ksUAE")["keywords"]).first == "ksHarbour")
+        #expect(strings(try await run("keyword-shortcut", "toggle", a.path, "--mode", "remove")["removed"]) == ["ksHarbour"] && words(a) == [])
+        _ = try await run("keyword-list", "delete", "ksHarbour", "--folder", d.path)
+        #expect(strings(try await run("keyword-shortcut", "show")["shortcut"]) == [])
+        #expect(try await run("keyword-set", "delete", "ksUAE")["deleted"] == "ksUAE")
+        #expect(await cli(["keyword-set", "show", "ksUAE"], box) != 0)
+    }
 }
