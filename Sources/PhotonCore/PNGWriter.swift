@@ -13,8 +13,8 @@ import zlib
 /// each band ends on a byte boundary, so the pieces join into one zlib stream). 6–15× faster,
 /// files about the same size.
 ///
-/// Only 8- and 16-bit RGBA/RGBX integer images are handled; anything else returns nil and goes
-/// to ImageIO as before.
+/// 8- and 16-bit RGBA/RGBX integer images and 8-bit grey ones (masks, channels, selections) are
+/// handled; anything else returns nil and goes to ImageIO as before.
 public enum PNGWriter {
     /// zlib level 2: close to ImageIO's sizes on photos, a quarter of level 6's time.
     static let level: Int32 = 2
@@ -92,7 +92,7 @@ public enum PNGWriter {
         png.reserve(pieces.reduce(0) { $0 + $1.count + 12 } + 8192)
         png.append([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         var ihdr = Data(be32(w)); ihdr.append(contentsOf: be32(h))
-        ihdr.append(contentsOf: [UInt8(layout.bits), layout.opaque ? 2 : 6, 0, 0, 0])   // RGB / RGBA, deflate, no interlace
+        ihdr.append(contentsOf: [UInt8(layout.bits), layout.grey ? 0 : layout.opaque ? 2 : 6, 0, 0, 0])   // grey / RGB / RGBA, deflate, no interlace
         chunk("IHDR", ihdr, into: png)
         if let cs = image.colorSpace, let icc = cs.copyICCData() as Data?, let z = zlibCompress(icc) {
             // named as ImageIO names it (the colour space's name), else a generic name
@@ -119,12 +119,18 @@ public enum PNGWriter {
     /// The source pixel layout and how to turn a row into PNG's (big-endian, straight alpha).
     struct Layout {
         let bits: Int            // 8 or 16
+        let grey: Bool           // one 8-bit sample a pixel, no alpha
         let premultiplied: Bool
         let opaque: Bool         // RGBX: written as RGB
         let littleEndian: Bool   // 16-bit source byte order
 
         init?(_ image: CGImage) {
             let bpc = image.bitsPerComponent
+            if bpc == 8, image.bitsPerPixel == 8, image.alphaInfo == .none, image.colorSpace?.model == .monochrome, image.decode == nil {
+                bits = 8; grey = true; premultiplied = false; opaque = true; littleEndian = false
+                return
+            }
+            grey = false
             guard bpc == 8 || bpc == 16, image.bitsPerPixel == bpc * 4, !image.bitmapInfo.contains(.floatComponents),
                   image.colorSpace?.model == .rgb else { return nil }
             switch image.alphaInfo {
@@ -147,11 +153,12 @@ public enum PNGWriter {
             bits = bpc
         }
 
-        var bytesPerSourcePixel: Int { 4 * bits / 8 }
-        var bytesPerPixel: Int { (opaque ? 3 : 4) * bits / 8 }
+        var bytesPerSourcePixel: Int { grey ? 1 : 4 * bits / 8 }
+        var bytesPerPixel: Int { grey ? 1 : (opaque ? 3 : 4) * bits / 8 }
 
         /// One row of `width` source pixels as PNG bytes. `work` holds a source row.
         func pngRow(_ src: UnsafePointer<UInt8>, width w: Int, work: UnsafeMutableRawPointer, into out: UnsafeMutablePointer<UInt8>) {
+            if grey { out.update(from: src, count: w); return }
             work.copyMemory(from: src, byteCount: w * bytesPerSourcePixel)
             var row = vImage_Buffer(data: work, height: 1, width: vImagePixelCount(w), rowBytes: w * bytesPerSourcePixel)
             var dst = vImage_Buffer(data: out, height: 1, width: vImagePixelCount(w), rowBytes: w * bytesPerPixel)

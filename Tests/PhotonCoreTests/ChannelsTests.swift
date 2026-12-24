@@ -219,6 +219,25 @@ struct ChannelsTests {
         #expect(try abs(Int(values(d, id)[2, 5]) - Int((grey * 255).rounded())) <= 2)
     }
 
+    /// Only the rows a stroke covers are drawn: the same values as drawing all of them (an empty
+    /// fill beside it asks for every row).
+    @Test func aStrokeOnlyTouchesItsRows() throws {
+        let w = 240, h = 170
+        let v = SelectionBitmap(width: w, height: h, pixels: (0..<w * h).map { UInt8(($0 * 7 + $0 / w * 13) % 256) })
+        let nothing = PaintItem.fill(PaintFill(color: .white, area: Mask(base: 1), opacity: 0))
+        let paths = [[(0.2, 0.5), (0.7, 0.55)], [(0.1, 0.0), (0.9, 0.02)], [(0.3, 1.0), (0.5, 0.97)], [(0.5, 0.1), (0.5, 0.9)], [(-0.2, -0.3), (-0.1, -0.2)], [(0.4, 1.02), (0.6, 1.1)]]
+        for (i, path) in paths.enumerated() {
+            for mode in [nil, BlendMode.multiply, .dissolve] {
+                let item = PaintItem.stroke(PaintStroke(stroke: BrushStroke(points: path.map { CurvePoint($0.0, $0.1) }, size: 0.08, hardness: 0.3, flow: 1, opacity: 0.8), color: RGB(0.4, 0.4, 0.4), mode: mode))
+                let rows = DocumentChannels.touchedRows([item], w: w, h: h), all = DocumentChannels.touchedRows([item, nothing], w: w, h: h)
+                #expect(all == 0..<h && (i == 3 || rows.count < 60), "path \(i): \(rows)")
+                let a = try DocumentChannels.painted([item], on: v, package: package), b = try DocumentChannels.painted([item, nothing], on: v, package: package)
+                #expect(a == b, "path \(i) \(String(describing: mode))")
+                #expect((a != v) == (i != 4), "path \(i)")          // the fifth is off the canvas
+            }
+        }
+    }
+
     /// Partial edges survive ten edits elsewhere: nothing drifts.
     @Test func nothingDrifts() throws {
         var d = try doc()

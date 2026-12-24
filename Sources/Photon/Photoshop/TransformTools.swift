@@ -530,8 +530,15 @@ extension DocumentModel {
         move(LayerArrange.distributeSpacing(arrangeItems, horizontal: horizontal), label: "Distribute")
     }
 
-    var canAlign: Bool { !arrangeItems.isEmpty }
-    var canDistribute: Bool { arrangeItems.count >= 3 }
+    /// Asked by the menus after every change, so it goes by what the layers hold; `arrangeItems`
+    /// draws pixel layers at full size to measure them.
+    private var arrangeableCount: Int {
+        selectedLayerIDs.filter { id in
+            document.layer(id).map { $0.locks.canMove && !$0.isBackground && DocumentRenderer.mayHaveBounds($0, in: document) } ?? false
+        }.count
+    }
+    var canAlign: Bool { arrangeableCount > 0 }
+    var canDistribute: Bool { arrangeableCount >= 3 }
 
     /// Edit ▸ Transform ▸ Flip / Rotate 90° on the selected layers (about their combined centre).
     /// During Free Transform these act on the box.

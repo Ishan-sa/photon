@@ -74,6 +74,22 @@ import UniformTypeIdentifiers
         #expect(a.dataProvider?.data as Data? == b.dataProvider?.data as Data?, "pixels differ")
     }
 
+    /// Masks, channels and saved selections: 8-bit grey, with padded rows too.
+    @Test func greyIsTheSameAsImageIO() throws {
+        var rng = SystemRandomNumberGenerator()
+        let spaces = [CGColorSpaceCreateDeviceGray()] + [CGColorSpace.linearGray, CGColorSpace.genericGrayGamma2_2, CGColorSpace.extendedLinearGray].compactMap { CGColorSpace(name: $0) }.filter { !CGColorSpaceUsesExtendedRange($0) }
+        for space in spaces {
+            for (w, h, pad) in [(1, 1, 0), (257, 91, 0), (640, 513, 32)] {
+                let row = w + pad
+                let bytes = (0..<row * h).map { i in i % 3 == 0 ? UInt8.random(in: 0...255, using: &rng) : UInt8((i % row) * 255 / row) }
+                let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: row, space: space,
+                                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: CGDataProvider(data: Data(bytes) as CFData)!,
+                                    decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
+                try Self.check(image)
+            }
+        }
+    }
+
     @Test(arguments: [8, 16])
     func sameAsImageIO(bits: Int) throws {
         let spaces = [CGColorSpace.sRGB, CGColorSpace.displayP3, CGColorSpace.rommrgb, CGColorSpace.adobeRGB1998]
@@ -162,7 +178,7 @@ import UniformTypeIdentifiers
     }
 
     @Test func otherLayoutsAreLeftToImageIO() {
-        let grey = CGContext(data: nil, width: 10, height: 10, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+        let grey = CGContext(data: nil, width: 10, height: 10, bitsPerComponent: 16, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                              bitmapInfo: CGImageAlphaInfo.none.rawValue)!.makeImage()!
         #expect(PNGWriter.data(grey) == nil)
         let bgra = CGContext(data: nil, width: 10, height: 10, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,

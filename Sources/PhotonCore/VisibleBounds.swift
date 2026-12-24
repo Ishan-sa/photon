@@ -41,6 +41,14 @@ extension DocumentRenderer {
         Self.union(ids.compactMap { doc.layer($0).flatMap { visibleBounds(of: $0, in: doc) } })
     }
 
+    /// Whether the layer can have bounds at all, without drawing it: what menus ask after every
+    /// change. A pixel layer that has been painted on counts even when it was all erased again.
+    public static func mayHaveBounds(_ l: DocLayer, in doc: PhotonDocument) -> Bool {
+        if l.isGroup { return l.children.contains { mayHaveBounds($0, in: doc) } }
+        if case .paint(let p) = l.content { return !p.items.isEmpty || p.bitmapAssetID != nil }
+        return doc.bounds(of: l) != nil
+    }
+
     /// A pixel layer cut down to its pixels, looking just the same, its linked masks with it: what Warp
     /// starts from, since its grid covers the layer's whole content. nil: there's nothing to cut
     /// (another kind of layer, no pixels, pixels right to the edges), or it can't be cut without a

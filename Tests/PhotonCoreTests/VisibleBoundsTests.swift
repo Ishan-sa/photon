@@ -34,6 +34,16 @@ struct VisibleBoundsTests {
         #expect(near(r.visibleBounds(of: d.layers[0], in: d), CGRect(x: -180, y: 170, width: 140, height: 140), 2.01))
     }
 
+    /// What the Align menu asks agrees with the measured bounds, and draws nothing.
+    @Test func whetherALayerCanHaveBounds() {
+        let r = renderer(), full = paint([CGRect(x: 60, y: 30, width: 50, height: 20)]), empty = paint([])
+        let layers = [full, empty, DocLayer(.group(GroupContent(children: [empty])), name: "Empty"), DocLayer(.group(GroupContent(children: [empty, full])), name: "Group"),
+                      DocLayer(.adjustment(.brightnessContrast(BrightnessContrast())), name: "A")]
+        let d = PhotonDocument(canvas: DocCanvas(width: 400, height: 200), layers: layers)
+        #expect(layers.map { DocumentRenderer.mayHaveBounds($0, in: d) } == [true, false, false, true, false])
+        for l in layers { #expect(DocumentRenderer.mayHaveBounds(l, in: d) == (r.visibleBounds(of: l, in: d) != nil), "\(l.name)") }
+    }
+
     @Test func aPartsBoxFollowsScaleTurnAndFlip() {
         let size = CGSize(width: 400, height: 200), part = CGRect(x: 300, y: 50, width: 40, height: 20)
         var t = LayerTransform(x: 200, y: 100)

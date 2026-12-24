@@ -215,11 +215,16 @@ public enum DocumentChannels {
 
     /// `v` with items painted on it (at any size: items are normalised to it).
     public static func painted(_ items: [PaintItem], on v: SelectionBitmap, package: DocumentPackage) throws -> SelectionBitmap {
-        let w = v.width, h = v.height
+        let w = v.width, h = v.height, rows = touchedRows(items, w: w, h: h)
+        guard !rows.isEmpty else { return v }
         guard let ctx = LayerRaster.rgbaContext(w, h), let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { throw ChannelError.failed("Couldn't paint the channel.") }
+        nonisolated(unsafe) let base = data
         let row = ctx.bytesPerRow
-        for y in 0..<h {
-            for x in 0..<w { let p = data + y * row + x * 4, g = v.pixels[y * w + x]; p[0] = g; p[1] = g; p[2] = g; p[3] = 255 }
+        v.pixels.withUnsafeBufferPointer { b in
+            nonisolated(unsafe) let from = b
+            eachRow(rows) { y in
+                for x in 0..<w { let p = base + y * row + x * 4, g = from[y * w + x]; p[0] = g; p[1] = g; p[2] = g; p[3] = 255 }
+            }
         }
         let rasters = DocumentSelection.rasters(package)
         PaintRaster.draw(items.map(greyed), in: ctx, w: w, h: h, pattern: { PatternTiles.tile($0, assets: package.assetsDirectory) },
@@ -227,15 +232,40 @@ public enum DocumentChannels {
             DocumentSelection.bitmap(m, width: w, height: h, rasters: rasters).cgImage
         }
         var out = v
-        for y in 0..<h {
-            for x in 0..<w {
-                let p = data + y * row + x * 4
-                // a pattern may have colours
-                out.pixels[y * w + x] = p[0] == p[1] && p[1] == p[2] ? p[0]
-                    : UInt8(min(max(DocumentMasks.grey(RGB(Double(p[0]), Double(p[1]), Double(p[2]))), 0), 255).rounded())
+        out.pixels.withUnsafeMutableBufferPointer { b in
+            nonisolated(unsafe) let to = b
+            eachRow(rows) { y in
+                for x in 0..<w {
+                    let p = base + y * row + x * 4
+                    // a pattern may have colours
+                    to[y * w + x] = p[0] == p[1] && p[1] == p[2] ? p[0]
+                        : UInt8(min(max(DocumentMasks.grey(RGB(Double(p[0]), Double(p[1]), Double(p[2]))), 0), 255).rounded())
+                }
             }
         }
         return out
+    }
+
+    /// The rows (from the top) items can change: strokes stay in their box, anything else may reach
+    /// the whole channel.
+    static func touchedRows(_ items: [PaintItem], w: Int, h: Int) -> Range<Int> {
+        var lo = h, hi = 0
+        for item in items {
+            guard case .stroke(let s) = item, item.fade == nil else { return 0..<h }
+            let b = PaintRaster.box(s, W: CGFloat(w), H: CGFloat(h)).intersection(CGRect(x: 0, y: 0, width: w, height: h))     // y up
+            guard !b.isEmpty else { continue }
+            lo = min(lo, h - Int(b.maxY.rounded(.up))); hi = max(hi, h - Int(b.minY.rounded(.down)))
+        }
+        return lo < hi ? max(lo, 0)..<min(hi, h) : 0..<0
+    }
+
+    /// `body` for each row, on every core.
+    private static func eachRow(_ rows: Range<Int>, _ body: @Sendable (Int) -> Void) {
+        let step = 64, n = (rows.count + step - 1) / step
+        DispatchQueue.concurrentPerform(iterations: n) { i in
+            let y0 = rows.lowerBound + i * step
+            for y in y0..<min(y0 + step, rows.upperBound) { body(y) }
+        }
     }
 
     /// An item in greys that keeps the channel opaque (an eraser paints its colour, as on a Background).
