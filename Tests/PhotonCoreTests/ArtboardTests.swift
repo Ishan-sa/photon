@@ -206,6 +206,22 @@ struct ArtboardTests {
         #expect(abs.last?.artboard?.color == RGB(1, 0, 0))
     }
 
+    /// An artboard's background is the artboard's: its layers stay see-through in the PSD.
+    @Test func psdLayersDontCarryTheArtboardsBackground() throws {
+        var d = PhotonDocument(canvas: DocCanvas(width: 60, height: 60, ppi: 72))
+        var p = try paint("P", 20, 20, at: CGPoint(x: 30, y: 30), (255, 0, 0))
+        p.content.transform?.rotation = 45                         // see-through corners in its rectangle
+        d.layers = [p]
+        _ = try #require(ArtboardOps.fromLayers([p.id], name: "Phone", rect: CGRect(x: 0, y: 0, width: 60, height: 60), background: .white, in: &d))
+        let (data, _) = try PSDExport.data(d, renderer: renderer)
+        let target = DocumentPackage(directory: TestImages.dir().appendingPathComponent("ArtboardsClear.photon", isDirectory: true))
+        try target.ensureFolders()
+        var back = try PSDImport.read(data: data, into: target).document
+        back.layers = back.artboards[0].children
+        let img = DocumentRenderer(package: target).render(back, scale: 1)
+        #expect(px(img, 30, 30).3 == 255 && px(img, 19, 19).3 == 0, "\(px(img, 19, 19))")
+    }
+
     @Test func presetsInPixels() {
         #expect(ArtboardPreset.named("A4")?.pixels(ppi: 72) == CGSize(width: 595, height: 842))
         #expect(ArtboardPreset.named("letter")?.pixels(ppi: 300) == CGSize(width: 2550, height: 3300))

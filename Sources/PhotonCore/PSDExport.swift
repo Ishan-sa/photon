@@ -359,6 +359,10 @@ public enum PSDExport {
             if !bake { m.mask = nil; m.vectorMask = nil; m.fill = 1; m.styles = [] }
             var d = doc
             d.update(l.id) { $0 = m }
+            // without an artboard's background behind it, nor its edge: 'artb' says both
+            for i in d.layers.indices where d.layers[i].isArtboard {
+                if case .group(var g) = d.layers[i].content { g.artboard = nil; d.layers[i].content = .group(g) }
+            }
             // over the canvas and whatever the layer has past it, which Photoshop keeps too
             let frame = bake || background ? doc.canvasRect : LayerBaking.frame(of: [m], in: doc)
             let img = renderer.render(d.canvas(on: frame), layers: [l.id], scale: 1)
