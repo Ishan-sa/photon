@@ -91,7 +91,7 @@ struct GridCellActions {
         model.focusForMenu(item.id)
         model.whenSourceReady { model.rotate(clockwise: clockwise) }
     }
-    func develop() { model.select(item.id); model.goToDevelop() }
+    func develop() { model.select(item.id); if item.isVideo { model.goToLoupe() } else { model.goToDevelop() } }
     func keywords() { model.focusForMenu(item.id); model.keywordSheet = .edit }
 }
 
@@ -116,16 +116,19 @@ private struct GridCell: View {
             ZStack {
                 if let image {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                        .overlay { if item.isVideo { VideoThumbScrub(model: actions.model, item: item) } }         // Video/
+                        .overlay(alignment: .bottomTrailing) { if item.isVideo { VideoBadge(model: actions.model, item: item).padding(3) } }
                         .frame(maxWidth: photo - 8, maxHeight: photo - 22)
                         .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
                         .opacity(metadata.flag == .reject ? 0.35 : 1)
                 } else {
                     Rectangle().fill(Color(white: 0.28)).frame(width: photo * 0.7, height: photo * 0.5)
+                        .overlay(alignment: .bottomTrailing) { if item.isVideo { VideoBadge(model: actions.model, item: item).padding(3) } }
                 }
             }
             .frame(width: photo, height: photo - 14)
             HStack(spacing: 4) {
-                if hovering { rotateArrow(clockwise: false) }
+                if hovering, !item.isVideo { rotateArrow(clockwise: false) }
                 // click a star to rate (Lightroom's cells); dots stand for the stars not given
                 HStack(spacing: 1) {
                     ForEach(1...5, id: \.self) { n in
@@ -151,10 +154,10 @@ private struct GridCell: View {
                 if isEdited {
                     Image(systemName: "slider.horizontal.3").font(.system(size: 8)).foregroundStyle(.secondary)
                         .contentShape(Rectangle()).onTapGesture { actions.develop() }
-                        .help("Edited. Click to open it in Develop.")
+                        .help(item.isVideo ? "Edited. Click to open it in Loupe." : "Edited. Click to open it in Develop.")
                 }
                 if metadata.quick { Circle().fill(Color.white.opacity(0.8)).frame(width: 6, height: 6).help("In the Quick Collection") }
-                if hovering { rotateArrow(clockwise: true) }
+                if hovering, !item.isVideo { rotateArrow(clockwise: true) }
             }
             .frame(height: 12)
             .padding(.horizontal, 8)

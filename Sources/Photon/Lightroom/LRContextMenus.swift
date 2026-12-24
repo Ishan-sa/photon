@@ -91,13 +91,21 @@ enum LRContextMenu {
         }
         if library { items.append(.action("Open in Develop  (D)") { p(); m.goToDevelop() }) }
         items.append(.action("Show in Finder  (⌘R)") { p(); m.showInFinder() })
+        if item.isVideo {
+            let open = VideoSession.shared.id == item.id && VideoSession.shared.info.isPlayable
+            items += [
+                .divider,
+                .action("Capture Frame", enabled: open) { VideoSession.shared.capture() },
+                .action("Set Poster Frame", enabled: open) { VideoSession.shared.setPoster() },
+            ]
+        }
         items += [
             .divider,
             .menu("Edit In", [
-                .action("Edit in Compose  (⌘E)") { p(); m.whenSourceReady { DocumentSession.shared.editInPhotoshop(from: m) } },
-                .action("Edit in Other Application…  (⌥⌘E)") { p(); m.editInOtherApplication() },
+                .action("Edit in Compose  (⌘E)", enabled: !item.isVideo) { p(); m.whenSourceReady { DocumentSession.shared.editInPhotoshop(from: m) } },
+                .action("Edit in Other Application…  (⌥⌘E)", enabled: !item.isVideo) { p(); m.editInOtherApplication() },
             ]),
-            .action("Enhance…  (⌃⌥I)") { p(); m.openEnhance() },
+            .action("Enhance…  (⌃⌥I)", enabled: !item.isVideo) { p(); m.openEnhance() },
             .divider,
         ]
         items += ratingFlagLabel(m, prepare: p)
@@ -126,8 +134,8 @@ enum LRContextMenu {
             .divider,
             .menu("Develop Settings", developSettings(m, prepare: p, count: count)),
             .divider,
-            .action("Rotate Left (CCW)  (⌘[)") { p(); m.whenSourceReady { m.rotate(clockwise: false) } },
-            .action("Rotate Right (CW)  (⌘])") { p(); m.whenSourceReady { m.rotate(clockwise: true) } },
+            .action("Rotate Left (CCW)  (⌘[)", enabled: !item.isVideo) { p(); m.whenSourceReady { m.rotate(clockwise: false) } },
+            .action("Rotate Right (CW)  (⌘])", enabled: !item.isVideo) { p(); m.whenSourceReady { m.rotate(clockwise: true) } },
             .divider,
             .menu("Export", [
                 .action("Export…  (⇧⌘E)") { p(); m.exportSheet = true },

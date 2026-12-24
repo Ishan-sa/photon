@@ -112,7 +112,7 @@ struct FloatingPanelView: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
             }
-            .disabled(model.panelsDisabled && WorkspaceController.shared.mode == .lightroom)
+            .disabled((model.panelsDisabled || (model.module == .develop && model.isOnVideo)) && WorkspaceController.shared.mode == .lightroom)
         }
         .frame(minWidth: WorkspaceLayout.minDockWidth, minHeight: 100)
         .background(Color(white: 0.15))

@@ -91,7 +91,9 @@ struct ContentView: View {
             case _ where model.module == .print: PrintCentre(model: model)                    // Print/
             case _ where model.module == .web: WebCentre(model: model)                        // Web/
             case .grid: LibraryGrid(model: model)
-            case .single: PreviewArea(model: model).overlay { InfoOverlayView(model: model) }
+            case .single:
+                if let clip = model.current, clip.isVideo { VideoLoupe(model: model, item: clip) }          // Video/
+                else { PreviewArea(model: model).overlay { InfoOverlayView(model: model) } }
             default: ComparisonArea(model: model)
             }
         }

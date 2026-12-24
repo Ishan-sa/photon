@@ -141,6 +141,12 @@ struct MetadataPanel: View {
                 line("Label", m.label == .none ? "–" : m.label.label)
                 if let d = info.captureDate { line("Captured", d.formatted(date: .abbreviated, time: .shortened)) }
                 if let s = info.pixelSize { line("Dimensions", "\(Int(s.width)) × \(Int(s.height))") }
+                if let v = info.video, v.isPlayable {
+                    line("Duration", VideoInfo.clock(v.duration))
+                    line("Frame Rate", v.frameRateLabel)
+                    if let c = v.codec { line("Video", c + (v.isHDR ? ", HDR" : "")) }
+                    line("Audio", v.audio ?? "None")
+                } else if let why = info.video?.problem { line("Video", why) }
                 if let e = info.exposureLine { line("Exposure", e) }
                 if let l = info.lensLine { line("Lens", l) }
                 if let c = info.camera { line("Camera", c) }

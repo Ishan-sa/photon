@@ -197,7 +197,8 @@ final class EnhanceSession {
 extension LibraryModel {
     /// Photo ▸ Enhance… (⌃⌥I) on the selected photos.
     func openEnhance() {
-        let t = libraryTargets.isEmpty ? [current].compactMap { $0 } : libraryTargets
+        let all = libraryTargets.isEmpty ? [current].compactMap { $0 } : libraryTargets, t = all.filter { !$0.isVideo }
+        if t.isEmpty, !all.isEmpty { catalog.showToast("Enhance is for photos, not video", seconds: 2.5); return }
         guard !t.isEmpty else { NSSound.beep(); return }
         let s = EnhanceSession(targets: t, previewSettings: settings(for: t[0].id))
         enhance = s

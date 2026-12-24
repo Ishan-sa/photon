@@ -81,6 +81,7 @@ private struct FilmstripCellHost: View {
               isSelected: model.selection.contains(item.id), syncs: model.autoSync && model.autoSyncActive, isEdited: model.isEdited(item.id),
               metadata: model.metadata(item.id), size: size, showsName: showsName,
               stack: model.stackPositions[item.id])
+            .overlay(alignment: .top) { if item.isVideo { VideoBadge(model: model, item: item).padding(3).padding(.trailing, showsName ? 0 : 9).frame(width: size.width, height: size.height, alignment: .bottomTrailing).padding(.top, 3) } }
             .opacity(model.module == .map && !MapSession.shared.matches(item, model) ? 0.3 : 1)          // Map's Location Filter
             .draggable(item.id)          // drop on the Reference View pane, or between photos to reorder (the strip takes it)
             // Lightroom: a double-click in the Library opens the photo in Loupe

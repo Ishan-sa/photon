@@ -104,6 +104,7 @@ extension DocumentSession {
     func editInPhotoshop(from library: LibraryModel) {
         self.library = library
         guard let item = library.current else { alert = "Choose a photo first."; return }
+        guard !library.refuseVideo("Edit in Compose") else { return }
         library.flushSaves()
         makeDocument(fromPhoto: item.master, settings: library.edit)
     }

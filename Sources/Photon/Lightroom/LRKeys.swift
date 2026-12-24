@@ -22,6 +22,11 @@ import PhotonCore
         if model.module == .web, mods.isEmpty, WebSession.shared.preview.hasKeyboard,
            [LRKeyCode.space, LRKeyCode.escape, LRKeyCode.returnKey, LRKeyCode.tab, LRKeyCode.left, LRKeyCode.right, LRKeyCode.up, LRKeyCode.down].contains(e.keyCode) { return false }
         if [.map, .book, .slideshow, .print, .web].contains(model.module), e.keyCode == LRKeyCode.space, mods.isEmpty { return true }
+        // Space on a clip in the Loupe: plays and pauses it
+        if e.keyCode == LRKeyCode.space, mods.isEmpty, model.module == .library, model.viewLayout == .single, model.isOnVideo {
+            if down, !e.isARepeat { VideoSession.shared.toggle() }
+            return true
+        }
         // Space: held, drags pan; tapped, toggles the zoom
         if e.keyCode == LRKeyCode.space, mods.isEmpty {
             if down {

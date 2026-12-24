@@ -71,7 +71,7 @@ struct DockView: View {
         }
         .background(Color(white: 0.15))
         .clipped()
-        .disabled(model.panelsDisabled)
+        .disabled(model.panelsDisabled || (model.module == .develop && model.isOnVideo))
         .background {
             GeometryReader { g in
                 Color.clear.preference(key: DockFrameKey.self, value: [side: g.frame(in: .named(WorkspaceController.space))])
