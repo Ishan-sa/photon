@@ -34,6 +34,19 @@ Nothing on the camera's card is ever deleted or changed, and no file in the fold
 
 If macOS can't work with your camera, let its own program (Imaging Edge for a Sony) save into a folder and have Photon watch it. **File ▸ Auto Import ▸ Auto Import Settings…** takes the folder, which has to be empty, and the same naming, destination, metadata, keywords and develop preset. Turn on **Enable Auto Import** and each photo is moved to its destination once it has finished arriving, then shown. Subfolders are left alone.
 
+### The same photos on two Macs
+
+**File ▸ Sync Through a Folder…** keeps the edits of the same photos in step on two or more Macs, through a folder they all reach: one in iCloud Drive or Dropbox, or on a drive you share. It's off until you press **Turn On…** and choose the folder; do the same on the other Mac. There's no account and no server.
+
+- **What syncs:** develop settings, masks, Remove fills, snapshots, virtual copies, ratings, flags, labels, keywords and the keyword list, titles and other texts, places, stacks, and collections with their sets and smart collections. **Your photos don't.** Each Mac needs its own copy of the same files; their names and folders can differ, since a photo is recognised by its contents. A photo that isn't on a Mac keeps its edits waiting until it is. API keys and app settings never go in the folder.
+- **When:** a few seconds after a change here or in the folder, and every minute or so. **Sync Now** does it at once, **Pause** holds it, **Stop Syncing** turns it off and leaves every file as it is.
+- **Changed on both Macs:** different things on one photo (a rating here, the exposure there) are put together. If both changed the same thing before they could know of each other, both are kept: one look shows, the other becomes a snapshot with the Mac's name and time, and the dialog lists them. **Keep This** settles it on every Mac. The clock alone never decides that something is thrown away.
+- **Deletes:** a snapshot, virtual copy or collection you delete goes on the other Macs too, unless it was changed there meanwhile. A folder that's missing, emptied or only partly there is never taken for a deletion: Photon waits, or asks. If the edits of many photos disappear from a Mac at once, it asks as well.
+- **Earlier versions:** before sync replaces a file of edits, it keeps the old one for 90 days. **Put Back** brings it back.
+- **People:** names and face areas stay on this Mac unless you turn on their own switch, because who is in a photo is biometric information. What Photon uses to recognise a face never leaves the Mac.
+
+Two files count as the same photo only when every byte is the same. If another program writes into a photo (a rating into a JPEG, say), it's a different file from then on, and Photon says that the two look alike but aren't the same.
+
 ### Coming from Lightroom Classic
 
 **File ▸ Import from Lightroom Catalog…** brings a Lightroom Classic catalog over. It finds the catalogs on your Mac by itself (or **Choose Catalog…**), reads one from a private copy, and shows what it holds before anything is changed. Neither the catalog nor your photos are ever written to.

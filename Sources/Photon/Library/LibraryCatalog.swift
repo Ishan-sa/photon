@@ -166,6 +166,16 @@ final class LibraryCatalog {
         }
     }
 
+    /// Whether no change of this photo's is still being saved in the background.
+    func isSaved(_ id: URL) -> Bool { pendingSave[id] == nil }
+
+    /// Reads one photo's marks again, right after sync has written them.
+    func reread(_ id: URL) {
+        stamps[id] = Self.modified(Sidecar.url(for: id))
+        let m = Sidecar.metadata(for: id)
+        if own[id] != m { own[id] = m }
+    }
+
     nonisolated private static func modified(_ url: URL) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }

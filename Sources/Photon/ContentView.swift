@@ -308,6 +308,8 @@ private struct LibrarySheets: ViewModifier {
                 if let s = model.importSession { ImportSheet(model: model, session: s) }
             }
             .modifier(TetherSheets(model: model))
+            .sheet(isPresented: Bindable(FolderSyncController.shared).showing) { FolderSyncSheet() }
+            .onAppear { FolderSyncController.shared.resume(model) }
             .sheet(item: $model.lightroomCatalog) { LightroomCatalogSheet(model: model, session: $0).interactiveDismissDisabled() }
             .sheet(item: $model.keywordSheet) { KeywordSheet(model: model, kind: $0) }
             .sheet(item: $model.settingsSheet) { SettingsGroupsSheet(model: model, kind: $0) }
