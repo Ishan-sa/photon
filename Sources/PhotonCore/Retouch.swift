@@ -8,8 +8,28 @@ public struct RetouchStroke: Codable, Equatable, Hashable, Sendable {
     public var stroke: BrushStroke
     public var dx: Double
     public var dy: Double
-    public init(heal: Bool, stroke: BrushStroke, dx: Double, dy: Double) {
-        self.heal = heal; self.stroke = stroke; self.dx = dx; self.dy = dy
+    /// Photon found where it copies from (nobody ⌥-clicked a source): on another photo it's found again.
+    public var finds = false
+    /// It came from another photo and is still to find its source here (`SpotHeal.resolved`).
+    public var pending = false
+    public init(heal: Bool, stroke: BrushStroke, dx: Double, dy: Double, finds: Bool = false, pending: Bool = false) {
+        self.heal = heal; self.stroke = stroke; self.dx = dx; self.dy = dy; self.finds = finds; self.pending = pending
+    }
+
+    private enum CodingKeys: String, CodingKey { case heal, stroke, dx, dy, finds, pending }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        heal = try c.decode(Bool.self, forKey: .heal); stroke = try c.decode(BrushStroke.self, forKey: .stroke)
+        dx = try c.decode(Double.self, forKey: .dx); dy = try c.decode(Double.self, forKey: .dy)
+        finds = (try? c.decodeIfPresent(Bool.self, forKey: .finds)) ?? false
+        pending = (try? c.decodeIfPresent(Bool.self, forKey: .pending)) ?? false
+    }
+    /// The newer fields are written only when they say something, so other strokes' files are as before.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(heal, forKey: .heal); try c.encode(stroke, forKey: .stroke); try c.encode(dx, forKey: .dx); try c.encode(dy, forKey: .dy)
+        if finds { try c.encode(true, forKey: .finds) }
+        if pending { try c.encode(true, forKey: .pending) }
     }
 }
 

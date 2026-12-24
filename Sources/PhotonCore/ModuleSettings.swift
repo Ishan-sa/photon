@@ -176,7 +176,7 @@ public struct SlidePhoto: Sendable {
     }
 
     func opened() throws -> Opened {
-        let src = try SourceImage(url: item.master, isRAW: item.isRAW, time: settings.posterIfVideo(item.master)), e = Upright.resolved(settings, src)
+        let src = try SourceImage(url: item.master, isRAW: item.isRAW, time: settings.posterIfVideo(item.master)), e = settings.resolved(src)
         let whole = Pipeline.outputSize(src, e)
         guard whole.width >= 1, whole.height >= 1 else { throw SourceError.unreadable(item.master) }
         return Opened(src: src, e: e, whole: whole)

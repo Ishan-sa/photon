@@ -17,13 +17,15 @@ public struct KeywordTag: Codable, Equatable, Hashable, Sendable {
     public var exportContaining: Bool
     /// Export Synonyms.
     public var exportSynonyms: Bool
+    /// Somebody's name (People).
+    public var person: Bool
 
-    public init(_ name: String, parent: String? = nil, synonyms: [String] = [], export: Bool = true, exportContaining: Bool = true, exportSynonyms: Bool = true) {
+    public init(_ name: String, parent: String? = nil, synonyms: [String] = [], export: Bool = true, exportContaining: Bool = true, exportSynonyms: Bool = true, person: Bool = false) {
         self.name = name; self.parent = parent; self.synonyms = synonyms
-        self.export = export; self.exportContaining = exportContaining; self.exportSynonyms = exportSynonyms
+        self.export = export; self.exportContaining = exportContaining; self.exportSynonyms = exportSynonyms; self.person = person
     }
 
-    private enum CodingKeys: String, CodingKey { case name, parent, synonyms, export, exportContaining, exportSynonyms }
+    private enum CodingKeys: String, CodingKey { case name, parent, synonyms, export, exportContaining, exportSynonyms, person }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -33,6 +35,18 @@ public struct KeywordTag: Codable, Equatable, Hashable, Sendable {
         export = (try? c.decodeIfPresent(Bool.self, forKey: .export)) ?? true
         exportContaining = (try? c.decodeIfPresent(Bool.self, forKey: .exportContaining)) ?? true
         exportSynonyms = (try? c.decodeIfPresent(Bool.self, forKey: .exportSynonyms)) ?? true
+        person = (try? c.decodeIfPresent(Bool.self, forKey: .person)) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(parent, forKey: .parent)
+        try c.encode(synonyms, forKey: .synonyms)
+        try c.encode(export, forKey: .export)
+        try c.encode(exportContaining, forKey: .exportContaining)
+        try c.encode(exportSynonyms, forKey: .exportSynonyms)
+        if person { try c.encode(person, forKey: .person) }
     }
 }
 
@@ -420,6 +434,18 @@ public struct KeywordStore: Sendable {
             return r
         }
     }
+
+    /// A person's keyword, made when there's none. Returns its name as the list spells it.
+    public func person(_ name: String) throws -> String {
+        try update { l in
+            if var t = l[name] {
+                if !t.person { t.person = true; try l.edit(t.name, to: t) }
+                return t.name
+            }
+            try l.create(KeywordTag(name, person: true))
+            return l[name]?.name ?? name
+        }
+    }
 }
 
 /// A keyword renamed or deleted on the photos that have it.
@@ -448,7 +474,7 @@ public enum KeywordPhotos {
                 try FileLock.hold(Sidecar.url(for: it.id)) {
                     let before = marks(it)
                     var m = before
-                    m.keywords = Self.changed(m.keywords, names)
+                    m.rename(names)
                     guard m != before else { return }
                     try Sidecar.saveMetadata(m, for: it.id)
                     changed.append(Change(id: it.id, before: before, after: m))

@@ -96,8 +96,8 @@ enum PhotoParityTools {
                     let made = preset.map { $0.apply(to: before) } ?? source.pasting(onto: before)
                     var after = made.fitting(t.master)
                     if t.item.isVideo, let n = made.videoNote { o["videoNote"] = .string(n) }
-                    if after.transform.upright.isPending {
-                        after = Upright.resolved(after, try t.source())
+                    if after.isPending {
+                        after = after.resolved(try t.source())
                         if after.transform.upright.noLines { o["upright"] = "no strong lines found" }
                     }
                     // layers are pasted with new ids each time, so compare them without
@@ -211,8 +211,9 @@ enum PhotoParityTools {
         below.crop = CropRect()
         for s in strokes {
             var off = offset
-            if off == .zero { off = SpotHeal.bestOffset(for: s, in: Pipeline.render(src, below, maxDimension: 1024)) }      // spot healing
-            r.strokes.append(RetouchStroke(heal: tool == "heal", stroke: s, dx: off.x, dy: off.y))
+            let finds = off == .zero
+            if finds { off = SpotHeal.bestOffset(for: s, in: Pipeline.render(src, below, maxDimension: 1024)) }      // spot healing
+            r.strokes.append(RetouchStroke(heal: tool == "heal", stroke: s, dx: off.x, dy: off.y, finds: finds))
         }
         e.layers[at].adjustment = .retouch(r)
         try ref.save(e)

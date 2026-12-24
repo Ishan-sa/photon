@@ -16,6 +16,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | E | Loupe view |
 | C | Compare view |
 | N | Survey view |
+| O (Library) | People view |
 | D | Develop |
 | ⌥⌘1 / ⌥⌘2 | Library / Develop module |
 | ⌥⌘3 | Map module |
@@ -127,6 +128,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⇧O | Crop: cycle guide overlay orientation |
 | ⇧T | Guided Upright |
 | Q | Remove / spot healing |
+| A (Remove) | Visualize Spots |
 | H | Hide/show spot pins |
 | Pin click / drag (masking) | Select that mask / move it (right-click: Duplicate, Invert, Delete…) |
 | ⇧W | Masking panel |

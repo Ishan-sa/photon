@@ -256,6 +256,8 @@ struct StudioCommands: Commands {
                 Button(check(model.module == .library && model.viewLayout == .single) + "Loupe  (E)") { model.goToLoupe() }
                 Button(check(model.viewLayout == .compare) + "Compare  (C)") { model.goToCompare() }
                 Button(check(model.viewLayout == .survey) + "Survey  (N)") { model.goToSurvey() }
+                Button(check(model.viewLayout == .people) + "People  (O)") { model.goToPeople() }
+                Button(check(model.people.showsRegions) + "Face Regions") { model.showFaceRegions() }
                 Button(check(model.viewLayout == .reference) + "Reference View") { model.goToDevelop(); model.viewLayout = .reference }
                     .disabled(model.source == nil)
                 Button("Develop  (D)") { model.goToDevelop() }
@@ -670,6 +672,8 @@ enum Debug {
             await LightroomCatalogHarness.run(a, model: model)   // --lr-catalog-suite: Import from Lightroom Catalog…
             await VideoHarness.run(a, model: model)        // --lr-video-suite: clips (Video/)
             await ListingHarness.run(a, model: model)      // --lr-listing-suite: Auto-Stack, HDR on many stacks, Export presets
+            await CleanupHarness.run(a, model: model)      // --lr-cleanup-suite: Remove ▸ Distraction Removal
+            await PeopleHarness.run(a, model: model)       // --lr-people-suite: Library ▸ People
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             await PerfHarness.run(a, model: model)             // --perf-* measurements (PerfHarness.swift)

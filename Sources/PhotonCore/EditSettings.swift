@@ -238,7 +238,7 @@ public struct EditSettings: Codable, Equatable, Sendable {
                 if r.strokes.isEmpty { return nil }
                 l.adjustment = .retouch(r)
             }
-            return l
+            return l.movedSpots(onto: target.layers)
         }
         return t
     }

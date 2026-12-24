@@ -52,6 +52,10 @@ final class LibraryModel {
     var subjectBusy: String?
     /// Photos whose lines Upright is looking for.
     var uprightBusy: Set<URL> = []
+    /// Remove ▸ Distraction Removal: what was found, and Visualize Spots (CleanupModel.swift).
+    let cleanup = CleanupModel()
+    /// Library ▸ People (Library/PeopleModel.swift).
+    let people = PeopleModel()
     /// Auto Sync (the switch on the Sync button): changes go to every selected photo.
     var autoSync = false
     var removeOnRelease = true
@@ -68,7 +72,7 @@ final class LibraryModel {
     var showOriginal = false
     /// Lightroom's clipping warning on the preview (blown highlights red, crushed shadows blue).
     var showClipping = false
-    /// Centre view: Loupe, Before/After, Reference, Compare or Survey.
+    /// Centre view: Loupe, Before/After, Reference, Compare, Survey or People.
     var viewLayout: ViewLayout = .single
     /// Reference View's fixed photo; Compare's second photo.
     var referenceID: URL?
@@ -448,6 +452,7 @@ final class LibraryModel {
         editedOnDisk = [:]
         editedStamps = [:]
         loadLibraryMetadata()
+        people.photosChanged(self)
         select(visibleItems.first?.id, extend: false)
         loadThumbnails(found)
         scanEdited(found)
@@ -700,7 +705,7 @@ final class LibraryModel {
                 self.loadingSource = false
                 self.loadingPreview = nil
                 if decoded.source == nil { if !item.isVideo { self.alert = "Can't read \(item.master.lastPathComponent)." } }          // (the Loupe says why a clip can't be)
-                else if self.edit.transform.upright.isPending { self.workOutUpright(item.id) }
+                else if self.edit.isPending { self.workOutUpright(item.id) }
                 self.prefetchNeighbours()
             }
         }
@@ -919,7 +924,7 @@ final class LibraryModel {
         // back to no edits: the RAW's own picture, where its camera preview stood in for it
         if !edited, developed[id] != nil, let item = items.first(where: { $0.id == id }), item.isRAW, item.companion == nil { loadThumbnails([item], fresh: false, own: true) }
         developedThumbnails.settingsChanged(id, edited: edited)
-        if s.transform.upright.isPending { workOutUpright(id) }
+        if s.isPending { workOutUpright(id) }
     }
 
     nonisolated static func sidecarDate(_ id: URL) -> Date? {
@@ -1615,7 +1620,8 @@ final class LibraryModel {
             img = red.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: img, kCIInputMaskImageKey: hidden])
         }
         if let proof = softProof, !showOriginal { img = SoftProof.apply(img, proof) }
-        if showClipping, !showOriginal, clippingPreview == nil { img = ClippingOverlay.apply(img) }
+        if tool == .remove, cleanup.visualize, !showOriginal { img = VisualizeSpots.apply(img, threshold: cleanup.threshold) }
+        else if showClipping, !showOriginal, clippingPreview == nil { img = ClippingOverlay.apply(img) }
         if let c = clippingPreview, !showOriginal { img = ClippingPreview.apply(img, c) }
         let full = cropping && !e.crop.isFull ? Pipeline.outputSize(src, e) : e.workingSize(src.size)
         return (img, full)

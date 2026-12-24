@@ -117,6 +117,14 @@ public final class LightroomCatalog: @unchecked Sendable {
     public let snapshotCounts: [Int64: Int]
     /// What a catalog can hold that Photon has no place for: how many of each.
     public let extras: Extras
+    /// Photo → the faces on it that are named or were drawn.
+    public let faces: [Int64: [Face]]
+    public struct Face: Sendable, Equatable {
+        /// In fractions of the photo's stored pixels, from the top left.
+        public var rect: CGRect
+        /// Whose it is: a keyword.
+        public var keyword: Int64?
+    }
     public struct Extras: Sendable, Equatable { public var historySteps = 0, publishedCollections = 0, collectionStacks = 0, faces = 0 }
 
     private let db: LightroomCatalogDatabase
@@ -253,6 +261,20 @@ public final class LightroomCatalog: @unchecked Sendable {
         var snaps: [Int64: Int] = [:]
         try db.read("Adobe_libraryImageDevelopSnapshot", ["image"]) { r in if let i = r.int(0) { snaps[i, default: 0] += 1 } }
         snapshotCounts = snaps
+        // who each face was said to be (one only suggested isn't anybody yet)
+        var who: [Int64: Int64] = [:]
+        try db.read("AgLibraryKeywordFace", ["face", "tag", "userPick", "userReject"], "ORDER BY id_local") { r in
+            if let f = r.int(0), let t = r.int(1), r.number(2) ?? 0 != 0, r.number(3) ?? 0 == 0 { who[f] = t }
+        }
+        var faces: [Int64: [Face]] = [:]
+        try db.read("AgLibraryFace", ["id_local", "image", "tl_x", "tl_y", "tr_x", "tr_y", "bl_x", "bl_y", "br_x", "br_y"], "ORDER BY id_local") { r in
+            guard let id = r.int(0), let image = r.int(1), let tag = who[id] else { return }
+            let x = [2, 4, 6, 8].compactMap { r.number($0) }, y = [3, 5, 7, 9].compactMap { r.number($0) }
+            guard x.count == 4, y.count == 4, (x + y).allSatisfy({ $0 > -0.5 && $0 < 1.5 }) else { return }
+            let b = CGRect(x: x.min()!, y: y.min()!, width: x.max()! - x.min()!, height: y.max()! - y.min()!).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            if !b.isNull, b.width > 0.001, b.height > 0.001 { faces[image, default: []].append(Face(rect: b, keyword: tag)) }
+        }
+        self.faces = faces
         extras = Extras(historySteps: db.count("Adobe_libraryImageDevelopHistoryStep"),
                         publishedCollections: db.count("AgLibraryPublishedCollection", db.has("AgLibraryPublishedCollection", "creationId") ? "WHERE creationId NOT LIKE '%group%'" : ""),
                         collectionStacks: db.count("AgLibraryCollectionStack"), faces: db.count("AgLibraryFace"))

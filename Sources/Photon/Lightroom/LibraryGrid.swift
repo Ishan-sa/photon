@@ -244,6 +244,7 @@ private struct GridToolbar: View {
                 button("rectangle", "Loupe (E)", on: false) { model.goToLoupe() }
                 button("rectangle.split.2x1.fill", "Compare (C)", on: false) { model.goToCompare() }
                 button("square.grid.2x2", "Survey (N)", on: false) { model.goToSurvey() }
+                button("person.2.crop.square.stack", "People (O)", on: false) { model.goToPeople() }
             }
             .fixedSize()
             PainterBar(model: model)          // Library/LibraryPainter.swift
