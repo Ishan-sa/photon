@@ -83,8 +83,20 @@ extension SmartFilter {
         return RGB(Double(n >> 16 & 255) / 255, Double(n >> 8 & 255) / 255, Double(n & 255) / 255)
     }
     /// The colours it paints with (`SmartFilterKind.usesColors`).
-    public var foreground: RGB { get { Self.unpack(values["foreground"], .black) } set { values["foreground"] = Self.pack(newValue) } }
-    public var background: RGB { get { Self.unpack(values["background"], .white) } set { values["background"] = Self.pack(newValue) } }
+    public var foreground: RGB { get { color("foreground", .black) } set { setColor("foreground", newValue) } }
+    public var background: RGB { get { color("background", .white) } set { setColor("background", newValue) } }
+
+    /// A colour given in inks (or L, a, b) keeps them beside how it looks: `<key>.0` … `.3`.
+    private func color(_ key: String, _ none: RGB) -> RGB {
+        let c = Self.unpack(values[key], none), v = (0..<4).compactMap { values["\(key).\($0)"] }
+        guard v.count == 4 else { return c }
+        return RGB(c, ink: Ink(v[0], v[1], v[2], v[3]))
+    }
+    private mutating func setColor(_ key: String, _ c: RGB) {
+        values[key] = Self.pack(c)
+        let own = c.ink?.values
+        for n in 0..<4 { values["\(key).\(n)"] = own?[n] }
+    }
     /// Which of its chance patterns: the one given, or the filter's own.
     public var seed: Int {
         get {

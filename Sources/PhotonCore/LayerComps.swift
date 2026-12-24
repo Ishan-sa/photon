@@ -314,7 +314,7 @@ public enum LayerCompExport {
     }
 
     private static func picture(_ d: PhotonDocument, renderer: DocumentRenderer, onWhite: Bool, url: URL) throws -> CGImage {
-        if onWhite, let cg = InkFiles.picture(d, renderer: renderer, format: .jpeg) { return cg }
+        if let cg = InkFiles.picture(d, renderer: renderer, format: onWhite ? .jpeg : url.pathExtension == ExportOptions.Format.tiff.fileExtension ? .tiff : .png) { return cg }
         var img = renderer.render(d, scale: 1)
         if onWhite { img = img.composited(over: CIImage(color: .white).cropped(to: CGRect(origin: .zero, size: d.size))) }
         guard let cg = renderer.cgImage(img, colorSpace: d.canvas.colorSpace) else { throw DocumentError.unreadable(url, "the layer comp couldn't be drawn") }

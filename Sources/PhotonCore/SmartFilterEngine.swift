@@ -343,6 +343,16 @@ public enum SmartFilterEngine {
         case .median:
             return median(clamped, r: px("radius"), ext: ext) ?? img
 
+        case .reduceNoise where ctx.lab:                 // Strength is Lightness's, Reduce Color Noise a's and b's
+            var own = ctx, l = f, c = f
+            own.lab = false
+            l.values["color"] = 0
+            c.values["strength"] = 0
+            let grey = LabKernels.color("labGrey").apply(extent: ext, arguments: [img]) ?? img
+            let k = f.value("color") / 100
+            let soft = k > 0 ? gaussian(img, sigma: (1 + 5 * k) * s) : img
+            return ColorChannels.red.only(run(l, grey, own), over: DocKernels.mix(img, soft, mask: nil, opacity: k, extent: ext), lab: true, extent: ext)
+
         case .reduceNoise:
             let strength = f.value("strength") / 10
             var den = img

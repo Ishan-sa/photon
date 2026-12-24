@@ -13,6 +13,8 @@ public struct CAImage: Sendable, Equatable {
     public var height: Int
     public var rgb: [Float]
     public var alpha: [Float]
+    /// The document's own numbers in a CMYK or Lab document (ContentAwareInk.swift); nil in any other.
+    public var ink: CAInk?
 
     public init(width: Int, height: Int, rgb: [Float], alpha: [Float]? = nil) {
         self.width = width; self.height = height; self.rgb = rgb
@@ -63,6 +65,7 @@ public struct CAImage: Sendable, Equatable {
                 out.alpha[d] = alpha[s]
             }
         }
+        out.ink = croppedInk(x0, y0, w, h)
         return out
     }
 
@@ -96,6 +99,7 @@ public struct CAImage: Sendable, Equatable {
                 }
             }
         }
+        out.ink = resizedInk(w, h)
         return out
     }
 
@@ -157,6 +161,7 @@ public struct CAImage: Sendable, Equatable {
             rgb[i * 3] = buf[i * 4] / a; rgb[i * 3 + 1] = buf[i * 4 + 1] / a; rgb[i * 3 + 2] = buf[i * 4 + 2] / a
         }
         self.init(width: w, height: h, rgb: rgb, alpha: alpha)
+        ink = CAInk(img, rect: r, space: f.space)
     }
 
     /// As an RGBA CGImage in a document's profile: 8-bit sRGB for an 8-bit sRGB document (exactly
@@ -173,11 +178,13 @@ public struct CAImage: Sendable, Equatable {
         }
         let data = buf.withUnsafeBufferPointer { Data(buffer: $0) }
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-        return CGImage(width: width, height: height, bitsPerComponent: 32, bitsPerPixel: 128, bytesPerRow: width * 16,
-                       space: f.space.cgSpace,
-                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue
-                                                    | CGBitmapInfo.byteOrder32Little.rawValue),
-                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        let out = CGImage(width: width, height: height, bitsPerComponent: 32, bitsPerPixel: 128, bytesPerRow: width * 16,
+                          space: f.space.cgSpace,
+                          bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue
+                                                       | CGBitmapInfo.byteOrder32Little.rawValue),
+                          provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        if let ink, f.space.hasPlanes, ink.space.isLab == f.space.isLab { out?.carriedInk = ink.bitmap(width, height, alpha: a) }
+        return out
     }
 
     /// As an RGBA CGImage (alpha from `alpha`, or `mask` if given), in sRGB unless told otherwise.
@@ -428,6 +435,12 @@ public enum CABlend {
         var out = base
         for i in 0..<(w * h) where region[i] {
             for c in 0..<3 { out.rgb[i * 3 + c] = max(0, min(1, patch.rgb[i * 3 + c] + amount * corr[i * 3 + c])) }
+        }
+        if let p = patch.ink, let b = base.ink {                // each ink by itself, the same way
+            var d = [Float](repeating: 0, count: w * h * 4)
+            for i in 0..<(w * h) where known[i] { for c in (i * 4)..<(i * 4 + 4) { d[c] = b.px[c] - p.px[c] } }
+            let k = harmonic(d, unknown: region, known: known, width: w, height: h, channels: 4)
+            for i in 0..<(w * h) where region[i] { for c in (i * 4)..<(i * 4 + 4) { out.ink?.px[c] = max(0, min(1, p.px[c] + amount * k[c])) } }
         }
         return out
     }

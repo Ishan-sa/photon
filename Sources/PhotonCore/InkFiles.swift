@@ -10,19 +10,19 @@ import UniformTypeIdentifiers
 public enum InkFiles {
     /// A CMYK picture file's inks and its profile (the working space when it has none); nil for any
     /// other file.
-    static func read(_ url: URL) -> (bitmap: InkBitmap, profile: InkProfile, bits: Int, ppi: Double?)? {
+    static func read(_ url: URL) -> (bitmap: InkBitmap, profile: InkProfile, tagged: Bool, bits: Int, ppi: Double?)? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return read(src)
     }
 
-    static func read(_ src: CGImageSource) -> (bitmap: InkBitmap, profile: InkProfile, bits: Int, ppi: Double?)? {
+    static func read(_ src: CGImageSource) -> (bitmap: InkBitmap, profile: InkProfile, tagged: Bool, bits: Int, ppi: Double?)? {
         let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
         guard let cg = CGImageSourceCreateImageAtIndex(src, 0, nil), let cs = cg.colorSpace, cs.model == .cmyk else { return nil }
-        let tagged = props?[kCGImagePropertyProfileName] != nil
-        let profile = (tagged ? (cs.copyICCData() as Data?).flatMap(InkProfile.register) : nil) ?? .working
+        let own = props?[kCGImagePropertyProfileName] != nil ? (cs.copyICCData() as Data?).flatMap(InkProfile.register) : nil
+        let profile = own ?? .working
         let bits = cg.bitsPerComponent >= 16 ? 16 : 8
-        guard let b = inks(cg, bits: bits) else { return nil }
-        return (b, profile, bits, (props?[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue)
+        guard let b = inks(cg, bits: bits).flatMap({ upright($0, (props?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1, bits: bits) }) else { return nil }
+        return (b, profile, own != nil, bits, (props?[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue)
     }
 
     /// A CMYK image's numbers as they are.

@@ -98,12 +98,12 @@ public struct InkPicture {
     /// Stored planes: sRGB-tagged RGBA at `bits`, whose numbers are the plane's.
     public func bitmap(bits: Int, dither: Bool = false) -> InkBitmap? {
         func one(_ i: CIImage) -> CGImage? {            // sRGB's curve there and back: the numbers stay
-            DocumentPixels.cgImage(DocKernels.decode(i), DocPixelFormat(space: .sRGB, bits: bits == 8 && dither ? 16 : bits))
+            DocumentPixels.cgImage(DocKernels.decode(i), DocPixelFormat(space: .sRGB, bits: 16))
         }
         guard let a = one(cmy), let b = k === cmy ? a : one(k) else { return nil }
         var out = InkBitmap(cmy: a, k: b)
         if profile.isLab { out.profile = profile }
-        return bits == 8 && dither ? out.eightBit(dither: true) : out
+        return bits == 8 ? out.eightBit(dither: dither) : out
     }
 }
 
@@ -139,7 +139,13 @@ public struct InkBitmap: @unchecked Sendable {
                         var n = UInt32(truncatingIfNeeded: x &* 0x9E37_79B1) ^ UInt32(truncatingIfNeeded: y &* 0x85EB_CA77)
                         n ^= n >> 15; n = n &* 0x2C1B_3C6D; n ^= n >> 12; n = n &* 0x297A_2D39; n ^= n >> 15
                         let add = dither ? Int(n % 257) : 128, i = (y * w + x) * 4         // −½ … +½ a step
-                        for c in 0..<4 { to[i + c] = UInt8(min((Int(from[i + c]) + add) / 257, 255)) }
+                        // the graphics chip's rounding is a step or two off: no ink is no ink
+                        let t = Int(from[i + 3])
+                        for c in 0..<4 {
+                            var v = Int(from[i + c])
+                            if v < t, v >= t - 3 { v = t }
+                            to[i + c] = UInt8(min((v + add) / 257, 255))
+                        }
                     }
                 }
             }
@@ -151,6 +157,13 @@ public struct InkBitmap: @unchecked Sendable {
         var out = InkBitmap(cmy: a, k: b)
         out.profile = profile
         return out
+    }
+
+    /// At a document's depth, when it was worked on at another or in half floats: the nearest steps,
+    /// no dither (Core Graphics' own moves a flat channel by up to three).
+    func stored(bits: Int) -> InkBitmap? {
+        guard [cmy, k].contains(where: { $0.bitsPerComponent != bits || PixelBrush.isWide($0) }) else { return self }
+        return bits == 8 ? eightBit(dither: false) : map { DocumentPixels.storable($0, DocPixelFormat(space: .sRGB, bits: 16)) }
     }
 
     /// Both planes through the same change; nil when either fails.
@@ -496,8 +509,19 @@ extension DocumentRenderPass {
         return out
     }
 
+    /// This plane of a pattern that has numbers of its own (InkPlaced.swift).
+    func ownTile(_ p: PatternFill) -> CGImage? {
+        guard let plane, !p.isBuiltIn else { return nil }
+        let key = "own|\(p.patternID)|\(p.assetID ?? "")|\(plane)|\(isLab)" as NSString
+        if let hit = cache.bitmaps.object(forKey: key) { return hit.image }
+        guard let cg = PatternTiles.inks(p, plane, lab: isLab, assets: r.package.assetsDirectory) else { return nil }
+        cache.bitmaps.setObject(.init(cg), forKey: key)
+        return cg
+    }
+
     /// A pattern's tile (sRGB) as this plane's numbers.
     func planeTile(_ p: PatternFill) -> CGImage? {
+        if let own = ownTile(p) { return own }
         guard let tile = PatternTiles.tile(p, assets: r.package.assetsDirectory), let plane else { return nil }
         let key = "tile|\(p.patternID)|\(p.assetID ?? "")|\(space.rawValue)" as NSString
         if let hit = cache.bitmaps.object(forKey: key) { return hit.image }

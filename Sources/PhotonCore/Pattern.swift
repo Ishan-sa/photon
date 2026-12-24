@@ -221,6 +221,7 @@ public final class PatternLibrary: @unchecked Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = "\(id).png"
         try DocumentPackage.writePNG(image, to: folder.appendingPathComponent(file))
+        try PatternTiles.keepInks(of: image, beside: folder.appendingPathComponent(file))
         return try FileLock.hold(indexURL) {
             var list = entries
             let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -249,7 +250,8 @@ public final class PatternLibrary: @unchecked Sendable {
             let e = list.remove(at: i)
             lock.lock(); defer { lock.unlock() }
             try write(list)
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(SafeFiles.plainName(e.file)))      // once nothing lists it
+            let tile = folder.appendingPathComponent(SafeFiles.plainName(e.file))
+            for f in [tile] + PatternTiles.inkFiles(beside: tile) { try? FileManager.default.removeItem(at: f) }      // once nothing lists it
         }
     }
 
@@ -301,7 +303,13 @@ public enum PatternTiles {
     /// An image file redrawn into sRGB premultiplied RGBA (the compositor's encoded form).
     public static func load(_ url: URL) -> CGImage? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
-        return normalized(cg)
+        let out = normalized(cg)
+        if cg.colorSpace?.model == .cmyk, let f = InkFiles.read(src) {      // a CMYK file's own inks come along
+            var own = f.bitmap
+            own.profile = f.profile
+            out?.carriedInk = own
+        }
+        return out
     }
 
     public static func normalized(_ cg: CGImage) -> CGImage? {
@@ -394,6 +402,7 @@ extension PatternLibrary {
         guard let src = url(for: p.patternID) else { throw DocumentError.assetMissing(p.name) }
         try FileManager.default.createDirectory(at: package.assetsDirectory, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: src, to: package.assetURL(id))
+        try PatternTiles.copyInks(beside: src, to: package.assetURL(id))
         out.assetID = id
         return out
     }

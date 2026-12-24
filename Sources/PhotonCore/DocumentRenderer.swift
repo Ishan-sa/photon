@@ -267,12 +267,12 @@ public final class DocumentRenderer: @unchecked Sendable {
     var fillLoader: (String) -> CIImage? { { [unowned self] f in self.fileImage(self.package.assetURL(f), raw: false) } }
 
     /// An image layer's developed photo (linear, origin 0,0) at `bucket` raster px per content px.
-    func developed(_ layerID: UUID, _ i: ImageContent, bucket rb: CGFloat) -> CIImage? {
-        if let root { return root.developed(layerID, i, bucket: rb) }          // both planes read one photo
+    func developed(_ layerID: UUID, _ i: ImageContent, bucket rb: CGFloat, in space: DocColorSpace = .sRGB) -> CIImage? {
+        if let root { return root.developed(layerID, i, bucket: rb, in: space) }          // both planes read one photo
         // linked and nested smart objects (LinkedAssets.swift): keyed by the file's date too
         var url = LinkedAssets.url(i, package: package)
         var srcKey = i.linkedPath.map { "\($0)@\(i.linkedModified?.timeIntervalSinceReferenceDate ?? 0)" } ?? i.assetID
-        if LinkedAssets.isDocument(url) {
+        if LinkedAssets.hasLayers(url) {
             // Camera Raw settings on a smart object made of layers work on its flattened picture
             guard i.settings != EditSettings() else { return nestedDocument(url, i, bucket: rb) }
             guard let flat = flattened(url) else { return nil }
@@ -280,7 +280,9 @@ public final class DocumentRenderer: @unchecked Sendable {
             url = flat
         }
         let sh = cache.settingsHash(layerID, i.settings)
-        let key = "\(srcKey)|\(sh)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)" as NSString
+        // a CMYK document takes a CMYK file's own inks (InkPlaced.swift); edits in Photon are made in RGB
+        let inks = space.isCMYK && i.settings.isDefault ? space.ink : nil
+        let key = "\(srcKey)|\(sh)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)\(inks.map { "|" + $0.id } ?? "")" as NSString
         if let hit = cache.developed.object(forKey: key) { return hit.image }
         guard let src = source(srcKey, url: url) else { return nil }
         src.lock.lock()
@@ -291,9 +293,14 @@ public final class DocumentRenderer: @unchecked Sendable {
         let img = Self.develop(src.image, e, maxDimension: maxDim, fill: fillLoader)
         cache.count(develop: true)
         // rendered while the source is locked: its recipe depends on the decoder's current state
-        let (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
+        var (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
         src.lock.unlock()
         guard out.extent.width >= 1, out.extent.height >= 1 else { return nil }
+        if let inks, let own = InkFiles.placed(url, size: out.extent.size, in: inks) {
+            let (kept, more) = Self.materialize(own)
+            out.carriedInk = kept
+            cost += more
+        }
         cache.developed.setObject(.init(out), forKey: key, cost: max(cost, 1))
         return out
     }
@@ -312,22 +319,29 @@ public final class DocumentRenderer: @unchecked Sendable {
         cache.count(develop: true)
         var (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
         if let ink = img.carriedInk {                    // a CMYK or Lab document inside one: its own numbers
-            let c = DocumentRenderCache.materialize(ink.cmy, context: Self.context)
-            let k = ink.k === ink.cmy ? (c.0, 0) : DocumentRenderCache.materialize(ink.k, context: Self.context)
-            out.carriedInk = InkPicture(cmy: c.0, k: k.0, profile: ink.profile)
-            cost += c.1 + k.1
+            let (kept, more) = Self.materialize(ink)
+            out.carriedInk = kept
+            cost += more
         }
         guard out.extent.width >= 1, out.extent.height >= 1 else { return nil }
         cache.developed.setObject(.init(out), forKey: key, cost: max(cost, 1))
         return out
     }
 
+    /// A picture's planes, drawn and kept.
+    private static func materialize(_ ink: InkPicture) -> (InkPicture, Int) {
+        let c = DocumentRenderCache.materialize(ink.cmy, context: context)
+        let k = ink.k === ink.cmy ? (c.0, 0) : DocumentRenderCache.materialize(ink.k, context: context)
+        return (InkPicture(cmy: c.0, k: k.0, profile: ink.profile), c.1 + k.1)
+    }
+
     /// The nested document at `url` and its renderer, read again when the file changed.
     private func nestedEntry(_ url: URL, _ modified: Date?) -> (PhotonDocument, DocumentRenderer)? {
         nestedLock.lock(); defer { nestedLock.unlock() }
         if let e = nested[url.path], LinkedAssets.same(e.modified, modified) { return (e.1, e.renderer) }
-        guard let d = try? DocumentPackage(directory: url).read() else { return nil }
-        let r = nested[url.path]?.renderer ?? DocumentRenderer(package: DocumentPackage(directory: url), depth: depth + 1)
+        guard let p = try? LinkedAssets.layered(url), let d = try? p.read() else { return nil }
+        let r: DocumentRenderer
+        if let old = nested[url.path]?.renderer, old.package.directory == p.directory { r = old } else { r = DocumentRenderer(package: p, depth: depth + 1) }
         r.invalidate()
         nested[url.path] = (modified, d, r)
         return (d, r)
@@ -1010,7 +1024,7 @@ final class DocumentRenderPass {
         let rb = DocumentRenderer.bucket(need)
         switch l.content {
         case .image(let i):
-            guard let developed = r.developed(l.id, i, bucket: rb) else { return nil }
+            guard let developed = r.developed(l.id, i, bucket: rb, in: doc.canvas.colorSpace) else { return nil }
             let dev = ColorReinterpretation.apply(developed, i.reinterpret)     // Assign Profile
             var enc = encode(dev)
             // a smart object made of layers in this document's own inks keeps them
@@ -1111,7 +1125,9 @@ final class DocumentRenderPass {
             { c in DocKernels.constant(c.r, c.g, c.b, extent: box) }(numbers(own))
         case .gradient(let g): LayerRaster.gradient(numbers(g), box: box, extent: box)
         case .pattern(let p):
-            if let tile = PatternTiles.tile(p, assets: r.package.assetsDirectory) {
+            if let own = ownTile(p) {
+                PatternTiles.image(p, tile: own, box: box, k: k)
+            } else if let tile = PatternTiles.tile(p, assets: r.package.assetsDirectory) {
                 fromDrawn(PatternTiles.image(p, tile: tile, box: box, k: k))
             } else {
                 DocKernels.constant(0, 0, 0, 0, extent: box)

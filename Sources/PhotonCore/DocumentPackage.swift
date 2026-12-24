@@ -198,8 +198,7 @@ public final class DocumentPackage: @unchecked Sendable {
                 throw DocumentError.unreadable(assetsDirectory, "can't separate the bitmap")
             }
             // worked on in half floats, or at another depth: as this document keeps them
-            let own = DocPixelFormat(space: .sRGB, bits: format.bits)
-            return try addAsset(ink: b.map { $0.bitsPerComponent == format.bits && !PixelBrush.isWide($0) ? $0 : DocumentPixels.storable($0, own) } ?? b)
+            return try addAsset(ink: b.stored(bits: format.bits) ?? b)
         }
         guard let stored = DocumentPixels.storable(image, format) else {
             throw DocumentError.unreadable(assetsDirectory, "can't convert the bitmap to \(format.space.label)/\(format.bits)")
@@ -234,7 +233,7 @@ public final class DocumentPackage: @unchecked Sendable {
             .map { (try? String(contentsOf: directory.appendingPathComponent($0), encoding: .utf8)) ?? "" }
         let young = Date().addingTimeInterval(-newerThan)
         for dir in [assetsDirectory, masksDirectory] {
-            for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where !used.contains(Self.owner(ofBlackPlane: f) ?? f) && !Self.isProfileFile(f) && !copies.contains(where: { $0.contains(f) }) {
+            for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where !used.contains(Self.owner(of: f) ?? f) && !Self.isProfileFile(f) && !copies.contains(where: { $0.contains(Self.owner(of: f) ?? f) }) {
                 let u = dir.appendingPathComponent(f)
                 if newerThan > 0, let made = (try? u.resourceValues(forKeys: [.creationDateKey]))?.creationDate, made > young { continue }
                 try? fm.removeItem(at: u)

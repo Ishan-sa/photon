@@ -136,6 +136,7 @@ public enum DocActionPlayer {
 
         case .setProperties(let r, let kv):
             let id = try resolve(r, ctx)
+            if let m = kv["blend"].flatMap(BlendMode.parse), !m.available(in: ctx.doc.canvas.colorSpace) { throw NeedsColor(m.label, in: ctx.doc.canvas.colorSpace) }
             var err: Error?
             ctx.doc.update(id) { l in
                 for (k, v) in kv.sorted(by: { $0.key < $1.key }) {

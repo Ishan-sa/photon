@@ -483,7 +483,8 @@ extension DocumentRenderPass {
     /// A pattern tiled over `roi`, starting at the layer box's top-left when linked (else the
     /// canvas's), plus its offset, as `PatternTiles.image` lays it.
     func patternImage(_ p: PatternFill, box: CGRect, roi: CGRect) -> CIImage? {
-        guard let tile = PatternTiles.tile(p, assets: r.package.assetsDirectory) else { return nil }
+        let own = ownTile(p)
+        guard let tile = own ?? PatternTiles.tile(p, assets: r.package.assetsDirectory) else { return nil }
         let origin = p.linked ? box : canvas
         let th = CGFloat(tile.height)
         let q = CGFloat(p.scale / 100) * s
@@ -495,8 +496,8 @@ extension DocumentRenderPass {
             .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: origin.minX, ty: origin.maxY))
         let t = NSAffineTransform()
         t.transformStruct = NSAffineTransformStruct(m11: M.a, m12: M.b, m21: M.c, m22: M.d, tX: M.tx, tY: M.ty)
-        return fromDrawn(PatternTiles.encoded(tile)
-            .applyingFilter("CIAffineTile", parameters: [kCIInputTransformKey: t]).cropped(to: roi))
+        let tiled = PatternTiles.encoded(tile).applyingFilter("CIAffineTile", parameters: [kCIInputTransformKey: t]).cropped(to: roi)
+        return own == nil ? fromDrawn(tiled) : tiled
     }
 
     /// `m` through a contour (unchanged for Linear).

@@ -168,6 +168,7 @@ public enum ContentAwareScale {
             return along(map[l0]) * (1 - tl) + along(map[l1]) * tl
         }
         var stage = CAImage(width: tw, height: H)
+        if let k = img.ink { stage.ink = CAInk(count: stage.count, space: k.space) }
         let sxL = Float(lw) / Float(W), syL = Float(lh) / Float(H)
         for Y in 0..<H {
             let line = (Float(Y) + 0.5) * syL - 0.5
@@ -177,9 +178,12 @@ public enum ContentAwareScale {
                 let s = img.sample((xl + 0.5) / sxL - 0.5, Float(Y))
                 let i = Y * tw + X
                 stage.rgb[i * 3] = s.0; stage.rgb[i * 3 + 1] = s.1; stage.rgb[i * 3 + 2] = s.2; stage.alpha[i] = s.3
+                if let k = img.ink { stage.ink![i] = img.sampleInk(k, (xl + 0.5) / sxL - 0.5, Float(Y)) }
             }
         }
         var out = CAImage(width: tw, height: th)
+        if let k = img.ink { out.ink = CAInk(count: out.count, space: k.space) }
+        let numbers = stage.ink
         for X in 0..<tw {
             let line = (Float(X) + 0.5) * Float(tlw) / Float(tw) - 0.5
             for Y in 0..<th {
@@ -188,6 +192,7 @@ public enum ContentAwareScale {
                 let s = stage.sample(Float(X), (yl + 0.5) / syL - 0.5)
                 let i = Y * tw + X
                 out.rgb[i * 3] = s.0; out.rgb[i * 3 + 1] = s.1; out.rgb[i * 3 + 2] = s.2; out.alpha[i] = s.3
+                if let numbers { out.ink![i] = stage.sampleInk(numbers, Float(X), (yl + 0.5) / syL - 0.5) }
             }
         }
         return out

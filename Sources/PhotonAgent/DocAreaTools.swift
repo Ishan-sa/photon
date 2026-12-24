@@ -131,7 +131,7 @@ enum DocAreaTools {
         var opacity = try a.optDouble("opacity") ?? 1
         if opacity > 1 { opacity /= 100 }
         try Operations.checkRange("opacity", opacity, 0...1)
-        let how = try fillMode(a, layer: l, channel: alpha != nil)
+        let how = try fillMode(a, layer: l, channel: alpha != nil, in: d.doc)
         var target: UUID? = l.id
         var o: [String: JSON] = ["done": .string(action)]
         if how != .normal, let m = try a.optString("mode") { o["mode"] = .string(BlendMode.parse(m)?.rawValue ?? m.lowercased()) }
@@ -190,9 +190,10 @@ enum DocAreaTools {
     }
 
     /// Fill and Stroke's Mode.
-    static func fillMode(_ a: Arguments, layer l: DocLayer, channel: Bool) throws -> FillMode {
+    static func fillMode(_ a: Arguments, layer l: DocLayer, channel: Bool, in d: PhotonDocument) throws -> FillMode {
         guard let m = try a.optString("mode") else { return .normal }
         guard let how = FillMode.parse(m) else { throw AgentError.badArgument("Unknown mode “\(m)”. Use behind, clear or a blend mode (doc blend-modes lists them).") }
+        if case .blend(let b) = how, !channel { try DocOperations.has(b, in: d) }
         guard how.needsTransparency else { return how }
         if channel { throw AgentError.badArgument("Behind and Clear aren't available on a channel: it has no transparent pixels.") }
         guard case .paint = l.content else { throw AgentError.badArgument("Behind and Clear are for pixel layers; “\(l.name)” is a \(l.kindLabel.lowercased()).") }

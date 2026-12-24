@@ -16,7 +16,7 @@ public enum ContentAwareDocument {
     /// The canvas as the tools sample it.
     public static func composite(_ doc: PhotonDocument, upTo active: UUID?, renderer: DocumentRenderer) -> CIImage {
         renderer.render(doc, layers: visibleIDs(upTo: active, in: doc), scale: 1)
-            .cropped(to: CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height))
+            .keepingInk { $0.cropped(to: CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)) }
     }
 
     /// The selection as a canvas-sized grey image.
@@ -26,9 +26,10 @@ public enum ContentAwareDocument {
 
     /// A patch placed on the canvas (Core Image coordinates).
     public static func placed(_ p: ContentAwarePatch, canvas: DocCanvas) -> CIImage {
-        let img = CIImage(cgImage: p.image)
-        return img.transformed(by: CGAffineTransform(scaleX: p.box.width / img.extent.width, y: p.box.height / img.extent.height))
-            .transformed(by: CGAffineTransform(translationX: p.box.minX, y: CGFloat(canvas.height) - p.box.maxY))
+        p.image.ciKeepingInk().keepingInk { img in
+            img.transformed(by: CGAffineTransform(scaleX: p.box.width / img.extent.width, y: p.box.height / img.extent.height))
+                .transformed(by: CGAffineTransform(translationX: p.box.minX, y: CGFloat(canvas.height) - p.box.maxY))
+        }
     }
 
     static func isAdjustment(_ l: DocLayer) -> Bool { if case .adjustment = l.content { return true }; return false }
@@ -66,7 +67,7 @@ public enum ContentAwareDocument {
             let own = DocumentPixelMove.layerPixels([l], frame: frame, in: d, renderer: renderer)
             let grey = DocumentPixelMove.selectionImage(sel, frame: frame, in: d, package: pkg)
             let shift = CGAffineTransform(translationX: -frame.minX, y: frame.maxY - CGFloat(d.canvas.height))   // canvas → frame, y up
-            let mixed = own.keepingInk(with: placedFill.transformed(by: shift)) { own, fill in
+            let mixed = own.keepingInk(with: placedFill.keepingInk { $0.transformed(by: shift) }) { own, fill in
                 fill.composited(over: own).cropped(to: ext)
                     .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: own, kCIInputMaskImageKey: grey]).cropped(to: ext)
                     .composited(over: CIImage(color: .clear).cropped(to: ext))
@@ -137,7 +138,7 @@ public enum ContentAwareDocument {
     public static func layerPixels(_ id: UUID, in d: PhotonDocument, renderer: DocumentRenderer) -> (image: CIImage, bounds: CGRect)? {
         var solid = d
         solid.update(id) { $0.visible = true; $0.opacity = 1; $0.blend = .normal; $0.clipped = false }     // these go on the result
-        let img = renderer.render(solid, layers: [id], scale: 1).cropped(to: canvasRect(d))
+        let img = renderer.render(solid, layers: [id], scale: 1).keepingInk { $0.cropped(to: canvasRect(d)) }
         let k = min(1, 512 / CGFloat(max(d.canvas.width, d.canvas.height)))
         let w = max(1, Int((CGFloat(d.canvas.width) * k).rounded())), h = max(1, Int((CGFloat(d.canvas.height) * k).rounded()))
         let small = img.transformed(by: CGAffineTransform(scaleX: CGFloat(w) / CGFloat(d.canvas.width), y: CGFloat(h) / CGFloat(d.canvas.height)))

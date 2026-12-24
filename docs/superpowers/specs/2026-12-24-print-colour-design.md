@@ -43,8 +43,24 @@ is below such a layer before it asks, so neither waits for the other.
   two planes with it, and `addAsset` stores those. Code that builds a picture without them still works: it is separated
   through the profile. The look is then right but black text is remixed, so every pixel command is listed in the tests
   with whether it keeps inks.
-- **Placed photos** (smart objects) keep their own RGB files and are separated as they are drawn.
+- **Placed photos** (smart objects) keep their own RGB files and are separated as they are drawn. **Placed CMYK files** keep
+  their inks when their profile is the document's (or they have none); with another profile they are converted through both.
+  Edited in Photon they are RGB pictures again. A placed or linked PSD is read as a document, so its layers' inks stay.
+- **Pasted pixels** keep their numbers whatever the two profiles, as pixels rather than a smart object.
+- **Patterns** are sRGB tiles; one made from a CMYK or Lab picture has its planes in files beside the tile.
 - **The profile** is part of `DocColorSpace` (`cmyk:<id>`), its ICC data a file in the package.
+
+## Retouching
+
+The content-aware tools look for matching patches in how the picture looks and copy the planes from where the patches were
+found (`CAImage.ink`), so a fill in black type is black type. Colour adaptation and seam blending do the same sums on the
+planes. Vanishing Point, Decontaminate Colors and Crop and Straighten run their own arithmetic once more per plane. A cloud
+engine or LaMa returns RGB: its pixels are separated through the profile inside the hole, and the planes outside it are the
+ones that were there.
+
+`InkSweepTests` runs every document command over a picture in black ink alone and asks for no cyan, magenta or yellow
+anywhere (and once more in Lab, for a and b as they were). A command may instead refuse, or be listed with the reason it adds
+inks. A command that is in neither list fails the test, so a new one is thought about before it ships.
 
 ## Through the profile
 

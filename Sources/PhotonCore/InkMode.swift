@@ -84,7 +84,7 @@ extension SmartFilterKind {
     static let needsRGB: Set<SmartFilterKind> = [.lensFlare, .lensCorrection, .oilPaint]
     /// In a Lab document these work on how the picture looks: they make blacks, whites and colours of
     /// their own, which aren't L, a and b.
-    static let worksOnTheLook: Set<SmartFilterKind> = needsRGB.union([.emboss, .findEdges, .colorHalftone, .mezzotint, .differenceClouds, .solarize, .traceContour, .custom, .extrude, .highPass, .shadowsHighlights])
+    static let worksOnTheLook: Set<SmartFilterKind> = needsRGB.union([.emboss, .findEdges, .colorHalftone, .mezzotint, .differenceClouds, .solarize, .traceContour, .custom, .extrude, .highPass])
 }
 
 extension DocumentMode {

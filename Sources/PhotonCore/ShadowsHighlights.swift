@@ -149,6 +149,12 @@ public enum ShadowsHighlights {
     /// The filter, on a layer's placed content (encoded premultiplied).
     static func apply(_ f: SmartFilter, _ img: CIImage, _ ctx: SmartFilterContext) -> CIImage {
         guard !isIdentity(f) else { return img }
+        if ctx.lab {                                    // Lightness is the tone; Color, from its default, is what a and b do
+            var own = ctx
+            own.lab = false
+            let grey = LabKernels.color("labGrey").apply(extent: ctx.extent, arguments: [img]) ?? img
+            return LabKernels.color("labTone").apply(extent: ctx.extent, arguments: [img, apply(f, grey, own), f.value("color") / 100 - 0.2]) ?? img
+        }
         return adjusted(f, img, scale: ctx.scale, extent: ctx.extent, ends: ends(f, img, ctx))
     }
 

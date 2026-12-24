@@ -116,9 +116,22 @@ public final class VanishingPoint: @unchecked Sendable {
 
     // MARK: Laying
 
-    /// `ink` over `under` within `box`, as much as `cover` says (a place on the flat sheet, the pixel's size there, its index in the box).
-    private func lay(_ ink: PlaneInk, on s: PerspectiveSet, _ plane: Int, box b: CGRect, over under: PlanePatch, opacity: Double, heal: PlaneHeal,
+    /// `inks` (what is laid: as it looks, then in each of the document's planes) over `under` within
+    /// `box`, as much as `cover` says (a place on the flat sheet, the pixel's size there, its index in the box).
+    private func lay(_ inks: [PlaneInk], on s: PerspectiveSet, _ plane: Int, box b: CGRect, over under: PlanePatch, opacity: Double, heal: PlaneHeal,
                      cover: @escaping (SIMD2<Double>, Double, Int) -> Float) {
+        lay(inks[0], onto: &now, on: s, plane, box: b, over: under, opacity: opacity, heal: heal, clip: !format.wide, cover: cover)
+        guard !now.inks.isEmpty else { return }
+        var own = now.inks
+        now.inks = []
+        for i in own.indices where i < under.inks.count && i + 1 < inks.count {
+            lay(inks[i + 1], onto: &own[i], on: s, plane, box: b, over: under.inks[i], opacity: opacity, heal: heal, clip: true, cover: cover)
+        }
+        now.inks = own
+    }
+
+    private func lay(_ ink: PlaneInk, onto now: inout PlanePatch, on s: PerspectiveSet, _ plane: Int, box b: CGRect, over under: PlanePatch, opacity: Double, heal: PlaneHeal,
+                     clip: Bool, cover: @escaping (SIMD2<Double>, Double, Int) -> Float) {
         guard !b.isNull, b.width >= 1, b.height >= 1 else { return }
         let x0 = Int(b.minX), y0 = Int(b.minY), w = Int(b.width), h = Int(b.height), W = W, op = Float(min(max(opacity, 0), 100) / 100)
         let faces = PlaneFaces(s), (only, home) = reach(s, plane)
@@ -149,7 +162,7 @@ public final class VanishingPoint: @unchecked Sendable {
             } } } }
             add = PlaneBlend.correction(patch: patch, base: here, inside: cov, known: known, w: w, h: h, luminance: heal == .luminance)
         }
-        var marks = now.touched
+        var marks = now.touched.isEmpty ? [UInt8](repeating: 0, count: now.px.count) : now.touched
         now.touched = []
         now.px.withUnsafeMutableBufferPointer { px in marks.withUnsafeMutableBufferPointer { touched in
             let out = SendablePointer(px.baseAddress!), t = SendablePointer(touched.baseAddress!)
@@ -162,7 +175,7 @@ public final class VanishingPoint: @unchecked Sendable {
                     guard a > 0.0005 else { continue }
                     var c = ink.at(q)
                     guard c.w > 0 else { continue }
-                    if let add { c += add[i] * c.w; c = simd_max(c, .zero); if !self.format.wide { c = simd_min(c, SIMD4(repeating: c.w)) } }
+                    if let add { c += add[i] * c.w; c = simd_max(c, .zero); if clip { c = simd_min(c, SIMD4(repeating: c.w)) } }
                     let was = SIMD4<Float>(under.px[base(x, y)])
                     out.p[o] = PlanePixel(c * a + was * (1 - c.w * a))
                     t.p[o] = 1
@@ -262,16 +275,25 @@ public final class VanishingPoint: @unchecked Sendable {
         return bx
     }
 
-    private func with(_ st: Stroke, _ body: (PlaneInk) -> Void) {
+    private func with(_ st: Stroke, _ body: ([PlaneInk]) -> Void) {
         switch st.ink {
         case .stamp:
-            before.px.withUnsafeBufferPointer {
-                body(PlaneInk(picture: PlaneSampler(px: $0.baseAddress!, x: 0, y: 0, w: W, h: H), faces: PlaneFaces(st.from ?? sheet), map: st.shift))
-            }
+            let faces = PlaneFaces(st.from ?? sheet)
+            Self.pixels(before) { body($0.map { PlaneInk(picture: $0, faces: faces, map: st.shift) }) }
         case .color(let c):
-            let n = DocumentPixels.documentNumbers(c, in: format.space)
-            body(PlaneInk(color: SIMD4(Float(n.r), Float(n.g), Float(n.b), 1)))
+            func flat(_ n: RGB) -> PlaneInk { PlaneInk(color: SIMD4(Float(n.r), Float(n.g), Float(n.b), 1)) }
+            let own = format.space.ink.map { p in (p.isLab ? [InkPlane.cmy] : [.cmy, .k]).map { flat($0.numbers(p.ink(c))) } } ?? []
+            body([flat(DocumentPixels.documentNumbers(c, in: format.space))] + own)
         }
+    }
+
+    /// Samplers of a patch: how it looks, then its planes.
+    private static func pixels(_ p: PlanePatch, carries: Bool = false, _ body: ([PlaneSampler]) -> Void) {
+        func next(_ rest: ArraySlice<PlanePatch>, _ so: [PlaneSampler]) {
+            guard let q = rest.first else { return body(so) }
+            q.px.withUnsafeBufferPointer { next(rest.dropFirst(), so + [PlaneSampler(px: $0.baseAddress!, x: q.x, y: q.y, w: q.width, h: q.height, carries: carries)]) }
+        }
+        next(([p] + p.inks)[...], [])
     }
 
     @discardableResult
@@ -368,7 +390,7 @@ public final class VanishingPoint: @unchecked Sendable {
     public func paste(_ image: CGImage, at: CGPoint = .zero) -> CGRect {
         let old = drop(), s = CGSize(width: image.width, height: image.height)
         remember()
-        let px = PlanePatch(CIImage(cgImage: image), rect: CGRect(origin: .zero, size: s), height: s.height, format: format)
+        let px = PlanePatch(image.ciKeepingInk(), rect: CGRect(origin: .zero, size: s), height: s.height, format: format)
         piece = Piece(pixels: px, from: .canvas(s), rect: CGRect(origin: .zero, size: s), place: CGAffineTransform(translationX: at.x, y: at.y), root: nil, plane: 0, under: nil, pasted: true)
         marquee = nil
         return old.union(refresh())
@@ -429,9 +451,9 @@ public final class VanishingPoint: @unchecked Sendable {
         let under = now.cropped(b), inv = p.place.inverted(), r = p.rect
         let k = max(hypot(inv.a, inv.b), hypot(inv.c, inv.d)), mid = SIMD2(Double(r.midX), Double(r.midY)), half = SIMD2(Double(r.width / 2), Double(r.height / 2)), soft = feather > 1 ? feather : 0
         // the inside of the feather's edge, so a pasted picture has pixels wherever it shows
-        p.pixels.px.withUnsafeBufferPointer { px in
-            let sampler = PlaneSampler(px: px.baseAddress!, x: p.pixels.x, y: p.pixels.y, w: p.pixels.width, h: p.pixels.height, carries: true)
-            lay(PlaneInk(picture: sampler, faces: PlaneFaces(p.from), map: inv), on: s, p.plane, box: b, over: under, opacity: opacity, heal: heal) { w, one, _ in
+        let faces = PlaneFaces(p.from)
+        Self.pixels(p.pixels, carries: true) { samplers in
+            lay(samplers.map { PlaneInk(picture: $0, faces: faces, map: inv) }, on: s, p.plane, box: b, over: under, opacity: opacity, heal: heal) { w, one, _ in
                 let q = SIMD2(inv.a * w.x + inv.c * w.y + inv.tx, inv.b * w.x + inv.d * w.y + inv.ty), d = simd_abs(q - mid) - half
                 let e = max(d.x, d.y)                                      // below 0 inside
                 if soft > 0 { let u = min(max(-e / soft, 0), 1); return Float(u * u * (3 - 2 * u)) }
@@ -544,9 +566,20 @@ public final class VanishingPoint: @unchecked Sendable {
     static func image(_ p: PlanePatch, _ f: DocPixelFormat) -> CGImage? {
         let d = p.px.withUnsafeBufferPointer { Data(buffer: $0) }
         guard let provider = CGDataProvider(data: d as CFData) else { return nil }
-        return CGImage(width: p.width, height: p.height, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: p.width * 8, space: f.space.cgSpace,
+        let out = CGImage(width: p.width, height: p.height, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: p.width * 8, space: f.space.cgSpace,
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: false, intent: .relativeColorimetric)
+        if let profile = f.space.ink, let a = p.inks.first, let b = p.inks.last {
+            func straight(_ q: PlanePatch, _ i: Int, _ c: Int) -> Int {
+                let v = SIMD4<Float>(q.px[i])
+                return v.w <= 0 ? 0 : Int((65535 * (1 - min(max(v[c] / v.w, 0), 1))).rounded())
+            }
+            var own = InkBitmap.make(p.width, p.height, bits: 16, ink: { i, c in c == 3 ? straight(b, i, 0) : straight(a, i, c) },
+                                     alpha: { Int((65535 * min(max(Float(a.px[$0].w), 0), 1)).rounded()) }, lab: profile.isLab)
+            own?.profile = profile
+            out?.carriedInk = own
+        }
+        return out
     }
 
     /// The pixels that changed, the rest clear, and their box; nil when nothing did.
@@ -556,7 +589,10 @@ public final class VanishingPoint: @unchecked Sendable {
         guard x1 >= x0 else { return nil }
         let b = CGRect(x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1)
         var p = now.cropped(b)
-        for i in p.px.indices where p.touched[i] == 0 { p.px[i] = .zero }
+        for i in p.px.indices where p.touched[i] == 0 {
+            p.px[i] = .zero
+            for k in p.inks.indices { p.inks[k].px[i] = .zero }
+        }
         let grey = CIImage(bitmapData: Data(p.touched.map { $0 == 0 ? 0 : 255 }), bytesPerRow: p.width, size: b.size, format: .R8, colorSpace: nil)
             .applyingFilter("CIColorMatrix", parameters: ["inputGVector": CIVector(x: 1, y: 0, z: 0, w: 0), "inputBVector": CIVector(x: 1, y: 0, z: 0, w: 0)])
         return Self.image(p, format).map { ($0, grey, b) }
@@ -583,13 +619,13 @@ public final class VanishingPoint: @unchecked Sendable {
         drop()
         d.planes = planes
         guard let r = result() else { return nil }
-        let pkg = renderer.package, patch = CIImage(cgImage: r.image)
+        let pkg = renderer.package, patch = r.image.ciKeepingInk()
         if let a = active, let l = d.layer(a), Self.writesInto(l) {
             let frame = LayerBaking.frame(of: [l], in: d), ext = CGRect(origin: .zero, size: frame.size)
             let own = DocumentPixelMove.layerPixels([l], frame: frame, in: d, renderer: renderer)
             let at = CGAffineTransform(translationX: r.box.minX - frame.minX, y: frame.maxY - r.box.maxY)
             let clear = CIImage(color: .clear).cropped(to: ext), black = CIImage(color: .black).cropped(to: ext)
-            let mixed = own.keepingInk(with: patch.transformed(by: at)) { own, patch in
+            let mixed = own.keepingInk(with: patch.keepingInk { $0.transformed(by: at) }) { own, patch in
                 patch.composited(over: clear)
                     .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: own.composited(over: clear),
                                                                     kCIInputMaskImageKey: r.mask.transformed(by: at).composited(over: black)]).cropped(to: ext)
@@ -599,7 +635,7 @@ public final class VanishingPoint: @unchecked Sendable {
             d.update(a) { $0 = n }
             return a
         }
-        let on = patch.transformed(by: CGAffineTransform(translationX: r.box.minX, y: CGFloat(H) - r.box.maxY))
+        let on = patch.keepingInk { $0.transformed(by: CGAffineTransform(translationX: r.box.minX, y: CGFloat(H) - r.box.maxY)) }
         let layer = try ContentAwareDocument.bitmapLayer(on, name: "Vanishing Point", in: d, renderer: renderer)
         d.insert(layer, above: active)
         return layer.id

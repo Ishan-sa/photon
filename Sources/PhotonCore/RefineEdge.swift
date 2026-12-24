@@ -348,6 +348,17 @@ public enum RefineEdge {
                 p[i * 3] = n.x; p[i * 3 + 1] = n.y; p[i * 3 + 2] = n.z
             }
         }
+        // a CMYK or Lab document's numbers the same way: an edge takes the subject's own inks
+        if let ink = image.ink {
+            for black in ink.space.isLab ? [false] : [false, true] {
+                var part = CAImage(width: image.width, height: image.height)
+                for i in 0..<image.count { for c in 0..<3 { part.rgb[i * 3 + c] = ink.px[i * 4 + (black ? 3 : c)] } }
+                decontaminate(width: image.width, height: image.height, alpha: alpha, amount: amount, reach: reach,
+                              colors: { Planes(part, x: $0, y: $1, w: $2, h: $3) }) { i, n in
+                    if black { out.ink?.px[i * 4 + 3] = n.x } else { for c in 0..<3 { out.ink?.px[i * 4 + c] = n[c] } }
+                }
+            }
+        }
         return out
     }
 

@@ -266,7 +266,7 @@ With **Path Selection** or **Direct Selection** (A), drag the × where the text 
 
 A photo opened in Compose with **File ▸ Open…** keeps its own profile, mode and bit depth, as in Photoshop: an 8-bit sRGB JPEG is an RGB/8 document in sRGB, a grey file a Grayscale one. A RAW, and any photo sent over from Photos with ⌘E, gets the Color Space and Bit Depth in **Settings ▸ External Editing** (ProPhoto RGB and 16 bits to begin with, Lightroom's defaults).
 
-Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Photon makes its own document beside the file and never writes to the original. Type comes in as type: it looks exactly as Photoshop drew it until you change it, and then Photon sets it. Type it can't take over (skewed, or in a warp it doesn't know) and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes, counts, alpha channels and spot channels stay what they were. CMYK and Lab files keep their layers and their own numbers.
+Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Dropped on an open document, or chosen with **Place Embedded…** or **Place Linked…**, one becomes a smart object there. Photon makes its own document beside the file and never writes to the original. Type comes in as type: it looks exactly as Photoshop drew it until you change it, and then Photon sets it. Type it can't take over (skewed, or in a warp it doesn't know) and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes, counts, alpha channels and spot channels stay what they were. CMYK and Lab files keep their layers and their own numbers.
 
 **File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels. Shapes go as Photoshop shapes with their fill and stroke (a pattern fill, or a gradient on a turned shape, becomes pixels). Type goes as Photoshop type, which can be typed in there. Type on a path or in a shape is pixels to Photoshop, and styles, most OpenType choices and a variable font's sliders don't reach it; opened in Photon again, all of that is there as before, unless Photoshop changed the layer.
 
@@ -293,7 +293,12 @@ The mode command uses the working profile, Generic CMYK, which every Mac has. Fo
 
 Before converting, **View ▸ Gamut Warning** with **View ▸ Proof Setup ▸ Working CMYK** marks the colours ink can't print, and **Proof Colors** shows the picture as it would print. In the Color Picker a yellow triangle says the same of one colour; click it for the nearest printable one. Keep the RGB document: colours lost in the conversion don't come back with **RGB Color**.
 
-A photo placed in a CMYK document is separated through the profile as it is drawn. A placed CMYK file goes through RGB on the way, so its blacks come out as four inks; open it by itself, or paste from it, to keep them.
+A photo placed in a CMYK document is separated through the profile as it is drawn. A CMYK file (TIFF, JPEG or PSD) placed, linked, pasted or dropped there keeps its inks, so its black type stays black ink alone. Two things to know:
+
+- A placed file with another CMYK profile than the document's is converted, so that it looks the same; its black then becomes a mix. A file without a profile is taken to be in the document's. Pasted pixels keep their numbers whatever the profile.
+- Editing a placed file with Camera Raw or in the Library works in RGB, so from then on it is separated like a photo.
+
+Retouching keeps inks too. Content-Aware Fill, Move and Scale, the Patch, Healing, Clone Stamp and Remove tools, Vanishing Point, and Decontaminate Colors in Select and Mask copy the ink values of the pixels they take. When an engine makes new pixels (the cloud ones, or LaMa), those are separated through the profile, and nothing outside the filled area changes. The same is true of Lightness, a and b in a Lab document.
 
 ## Lab documents
 

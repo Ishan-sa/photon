@@ -68,6 +68,7 @@ enum DocStyleTools {
         var styles = l.styles
         var blendIf = l.blendIf
         var changed = false
+        if ["add", "set"].contains(action) { try DocOperations.has(modesIn: pairs(a), d.doc) }
         switch action {
         case "list":
             break

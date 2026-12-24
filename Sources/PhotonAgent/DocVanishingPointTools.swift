@@ -192,10 +192,12 @@ enum DocVanishingPointTools {
         case "paste":
             let url = Operations.path(try a.string("image"))
             guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  let img = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 20_000] as CFDictionary) else {
+                  var img = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 20_000] as CFDictionary) else {
                 throw AgentError.badArgument("“\(url.lastPathComponent)” isn't an image that can be read.")
             }
             guard a.has("at") != a.has("plane") else { throw AgentError.badArgument("Say where: at x,y for its middle, or plane to cover a whole plane.") }
+            // a CMYK file's own inks, for a CMYK document
+            if d.doc.canvas.isCMYK, let own = InkFiles.pasted(url) { img = own }
             let place = a.has("plane") ? try plane() : nil, at = place == nil ? try points("at", 1...1)[0] : .zero
             _ = e.paste(img)
             guard let p = e.piece else { throw AgentError.badArgument("“\(url.lastPathComponent)” can't be pasted.") }

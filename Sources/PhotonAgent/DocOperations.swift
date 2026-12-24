@@ -64,6 +64,13 @@ public enum DocOperations {
         return r.cgImage(img, colorSpace: doc.canvas.lookSpace)
     }
 
+    /// A document's flattened picture at full size, carrying its inks when it has them.
+    static func picture(_ p: DocumentPackage, _ doc: PhotonDocument) -> CGImage? {
+        guard doc.canvas.hasPlanes else { return preview(p, doc, maxEdge: nil, flatten: false) }
+        let r = DocumentRenderer(package: p), all = CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)
+        return DocumentPixels.cgImage(r.render(doc, scale: 1).keepingInk { $0.cropped(to: all) }, doc.canvas.pixelFormat)
+    }
+
     // MARK: Addressing layers
 
     struct Row { let layer: DocLayer; let index: Int; let depth: Int; let parent: UUID? }
@@ -113,18 +120,7 @@ public enum DocOperations {
     /// document keeps as they are; `lab(50/20/-30)`, which a Lab document keeps as it is.
     static func color(_ s: String) throws -> RGB {
         let t = s.trimmingCharacters(in: .whitespaces).lowercased()
-        if t.hasPrefix("cmyk") {
-            let v = t.dropFirst(4).split(whereSeparator: { "(),/ %".contains($0) }).map { Double($0) }
-            guard v.count == 4, v.allSatisfy({ $0.map { (0...100).contains($0) } ?? false }) else { throw AgentError.badArgument("“\(s)”: inks are cmyk(c/m/y/k), each 0–100.") }
-            return InkProfile.working.color(Ink(v[0]! / 100, v[1]! / 100, v[2]! / 100, v[3]! / 100))
-        }
-        if t.hasPrefix("lab") {
-            let v = t.dropFirst(3).split(whereSeparator: { "(),/ ".contains($0) }).map { Double($0) }
-            guard v.count == 3, let l = v[0], let a = v[1], let b = v[2], (0...100).contains(l), (-128...127).contains(a), (-128...127).contains(b) else {
-                throw AgentError.badArgument("“\(s)”: a Lab colour is lab(L/a/b), L 0–100, a and b -128–127.")
-            }
-            return InkProfile.lab(LabColor(l: l, a: a, b: b))
-        }
+        do { if let own = try InkProfile.color(text: s) { return own } } catch { throw AgentError.badArgument(error.localizedDescription) }
         if t == "white" { return .white }
         if t == "black" { return .black }
         var h = t.hasPrefix("#") ? String(t.dropFirst()) : t
@@ -285,7 +281,9 @@ public enum DocOperations {
             }
             let ref = try PhotoRef.resolve(from)
             let editing = space == nil && bits == nil ? nil : ComposeEditing(colorSpace: space, bitDepth: bits ?? 8)
-            do { doc = try DocumentFactory.fromPhoto(ref.master, settings: try ref.settings(), into: package, editing: editing) } catch {
+            do {
+                doc = try DocumentFactory.fromFile(ref.master, settings: try ref.settings(), into: package, editing: editing)
+            } catch {
                 try? fm.removeItem(at: out)
                 throw AgentError.badArgument("Couldn't make a document from \(ref.master.lastPathComponent): \(error.localizedDescription)")
             }
@@ -351,6 +349,17 @@ public enum DocOperations {
             throw AgentError.badArgument("Unknown blend “\(s)”. Use \(BlendMode.allCases.map(\.rawValue).joined(separator: ", ")) (passThrough for groups).")
         }
         return b
+    }
+    /// A mode this document has: Lab ones are without Darken, Lighten, Difference and the like, which
+    /// the app dims.
+    @discardableResult
+    static func has(_ m: BlendMode, in d: PhotonDocument) throws -> BlendMode {
+        guard m.available(in: d.canvas.colorSpace) else { throw AgentError.badArgument(NeedsColor(m.label, in: d.canvas.colorSpace).localizedDescription) }
+        return m
+    }
+    /// The modes among a style's or a filter's key=value pairs.
+    static func has(modesIn pairs: [(String, String)], _ d: PhotonDocument) throws {
+        for (k, v) in pairs where k.lowercased().contains("blend") || k.lowercased().contains("mode") { if let m = BlendMode.parse(v) { try has(m, in: d) } }
     }
 
     static func addLayer(_ a: Arguments) throws -> ToolOutput {
@@ -425,7 +434,7 @@ public enum DocOperations {
             if b == "passThrough" {
                 guard layer.isGroup else { throw AgentError.badArgument("Pass Through is for groups.") }
             } else {
-                layer.blend = try blend(b)
+                layer.blend = try has(blend(b), in: d.doc)
                 if case .group(var g) = layer.content { g.passThrough = false; layer.content = .group(g) }
             }
         }
@@ -586,7 +595,7 @@ public enum DocOperations {
                         g.passThrough = true; l.content = .group(g)
                         continue
                     }
-                    v = .string(try blend(s).rawValue)
+                    v = .string(try has(blend(s), in: d.doc).rawValue)
                     if case .group(var g) = l.content, g.passThrough {
                         g.passThrough = false; l.content = .group(g)
                         notes.append("“\(l.name)” is no longer Pass Through: its blend mode now applies to the group as a whole.")

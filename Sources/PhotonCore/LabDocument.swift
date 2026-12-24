@@ -227,6 +227,13 @@ enum LabKernels {
     [[stitchable]] float4 docWork(coreimage::sample_t s) { return s.a <= 0.0 ? float4(0.0) : float4(pow(max(s.rgb / s.a, 0.0), float3(2.2)), s.a); }
     [[stitchable]] float4 docUnwork(coreimage::sample_t s) { return float4(pow(max(s.rgb, 0.0), float3(1.0 / 2.2)) * s.a, s.a); }
 
+    // A new Lightness; a and b move out from neutral with it by `e` (0: they stay).
+    [[stitchable]] float4 labTone(coreimage::sample_t s, coreimage::sample_t l, float e) {
+        if (s.a <= 0.0 || e == 0.0) { return float4(l.r, s.gb, s.a); }
+        float r = (l.r / s.a + 1e-3) / (s.r / s.a + 1e-3), n = labN * s.a;
+        return float4(l.r, clamp(n + (s.gb - n) * pow(max(r, 1e-3), r >= 1.0 ? e : -e), 0.0, s.a), s.a);
+    }
+
     // Only some channels showing: Lightness hidden is a middle grey, a or b hidden is neutral.
     [[stitchable]] float4 labKeep(coreimage::sample_t s, float3 on) { return float4(mix(float3(0.5, labN, labN) * s.a, s.rgb, on), s.a); }
     // Painting with some channels selected (docOnlyChannels); where there was nothing the others are white.

@@ -112,6 +112,15 @@ public enum DocumentFactory {
         return PhotonDocument(canvas: canvas, layers: [layer], source: VirtualCopy.master(of: photo).path)
     }
 
+    /// `fromPhoto`, but a CMYK picture without edits makes a CMYK document of its inks, as File ▸ Open does.
+    public static func fromFile(_ photo: URL, settings: EditSettings, into package: DocumentPackage, editing: ComposeEditing? = nil) throws -> PhotonDocument {
+        if editing == nil, settings.isDefault, !PhotoScanner.isVideo(photo), var d = try InkFiles.document(photo, into: package) {
+            d.source = VirtualCopy.master(of: photo).path
+            return d
+        }
+        return try fromPhoto(photo, settings: settings, into: package, editing: editing)
+    }
+
     /// The working space for a document made from a photo: Display P3 for a RAW, so colours the
     /// camera caught aren't clipped to sRGB the way an sRGB document would; the file's own profile
     /// when it is one Photon has (sRGB, Display P3, Adobe RGB, ProPhoto RGB); Display P3 for any
@@ -128,6 +137,7 @@ public enum DocumentFactory {
     /// (never enlarged) and centred, named after the file.
     public static func imageLayer(for file: URL, canvas: DocCanvas, into package: DocumentPackage,
                                   settings: EditSettings? = nil) throws -> DocLayer {
+        if layeredExtensions.contains(file.pathExtension.lowercased()) { return try smartObject(psd: file, canvas: canvas, into: package) }
         let src = try loadSource(file)
         let s = settings ?? EditSettings()
         let out = Pipeline.outputSize(src, s)
@@ -146,9 +156,13 @@ public enum DocumentFactory {
     /// (canvas px; nil = the canvas centre).
     public static func imageLayer(for image: CGImage, name: String, canvas: DocCanvas, into package: DocumentPackage,
                                   center: CGPoint? = nil) throws -> DocLayer {
-        let assetID = try package.addAsset(image: image, format: .asGiven)     // an image layer: its own file, as it is
         var t = LayerTransform.centred(in: canvas)
         if let center { t.x = Double(center.x); t.y = Double(center.y) }
+        if let own = image.ownInks(for: canvas) {                              // the document's own kind of numbers: they stay, as pixels
+            return DocLayer(.paint(PaintContent(width: image.width, height: image.height, transform: t,
+                                                bitmapAssetID: try package.addAsset(ink: own.stored(bits: canvas.bitDepth) ?? own))), name: name)
+        }
+        let assetID = try package.addAsset(image: image, format: .asGiven)     // an image layer: its own file, as it is
         return DocLayer(.image(ImageContent(assetID: assetID, originalName: nil, settings: EditSettings(),
                                             pixelWidth: image.width, pixelHeight: image.height, transform: t)),
                         name: name)

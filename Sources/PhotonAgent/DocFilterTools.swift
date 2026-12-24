@@ -140,6 +140,7 @@ enum DocFilterTools {
                 throw AgentError.badArgument("add needs a kind: \(SmartFilterParams.kindsHelp).")
             }
             let words = try pairs(a)
+            try DocOperations.has(modesIn: words, d.doc)
             var f = try apply(words, to: new(k, named: name, words), layer: l, doc: d)
             f.channels = channels
             filters.append(f)
@@ -147,6 +148,7 @@ enum DocFilterTools {
         case "set":
             let i = try index(try a.string("kind"), in: filters)
             let p = try pairs(a)
+            try DocOperations.has(modesIn: p, d.doc)
             guard !p.isEmpty || a.has("channels") else { throw AgentError.badArgument("set needs key=value pairs.") }
             filters[i] = try apply(p, to: filters[i], layer: l, doc: d)
             if a.has("channels") { filters[i].channels = channels }

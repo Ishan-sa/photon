@@ -27,7 +27,7 @@ enum DocStraightenTools {
         if DocumentPackage.isDocument(url) { d = try DocOperations.open(a, "scan"); beside = url } else {
             let ref = try PhotoRef.resolve(named)
             let p = DocumentPackage(directory: work.appendingPathComponent("scan.photon"))
-            do { d = .init(package: p, doc: try DocumentFactory.fromPhoto(ref.master, settings: try ref.settings(), into: p)) } catch {
+            do { d = .init(package: p, doc: try DocumentFactory.fromFile(ref.master, settings: try ref.settings(), into: p)) } catch {
                 throw AgentError.badArgument("Couldn't read \(ref.master.lastPathComponent): \(error.localizedDescription)")
             }
             beside = ref.master

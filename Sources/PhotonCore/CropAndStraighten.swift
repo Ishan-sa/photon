@@ -126,11 +126,13 @@ public enum CropAndStraighten {
         let around = CGRect(x: p.center.x - rx, y: p.center.y - ry, width: rx * 2, height: ry * 2)
         let box = around.integral.intersection(CGRect(x: 0, y: 0, width: W, height: H))
         guard box.width >= 1, box.height >= 1,
-              let part = DocumentPixels.cgImage(picture.cropped(to: CGRect(x: box.minX, y: H - box.maxY, width: box.width, height: box.height)), f),
-              let data = part.dataProvider?.data as Data? else { return nil }
-        let size = f.bits / 8 * 4
-        var out = Data(count: w * h * size)
-        let ok = data.withUnsafeBytes { s in
+              let part = DocumentPixels.cgImage(picture.keepingInk { $0.cropped(to: CGRect(x: box.minX, y: H - box.maxY, width: box.width, height: box.height)) }, f) else { return nil }
+        /// One of its pictures (how it looks, or a plane of its inks) turned upright.
+        func turned(_ part: CGImage) -> (px: Data, size: Int)? {
+            guard let data = part.dataProvider?.data as Data? else { return nil }
+            let size = part.bitsPerPixel / 8
+            var out = Data(count: w * h * size)
+            let ok = data.withUnsafeBytes { s in
             out.withUnsafeMutableBytes { d -> Bool in
                 var src = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: s.baseAddress!), height: vImagePixelCount(part.height), width: vImagePixelCount(part.width), rowBytes: part.bytesPerRow)
                 var dst = vImage_Buffer(data: d.baseAddress!, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * size)
@@ -150,19 +152,25 @@ public enum CropAndStraighten {
                 var none: [UInt8] = [0, 0, 0, 0]
                 return vImageAffineWarpCG_ARGB8888(&src, &dst, nil, &v, &none, flags) == kvImageNoError
             }
+            }
+            return ok ? (out, size) : nil
         }
-        guard ok else { return nil }
+        guard let (out, size) = turned(part) else { return nil }
         let keep = trimmed(out, w, h, sixteen: size == 8, most: 2 * m + 1, shadow: Int(Double(min(w, h)) * 0.02))
         let kw = Int(keep.width), kh = Int(keep.height)
-        var info = part.bitmapInfo.rawValue
-        if part.alphaInfo == .premultipliedLast, opaque(out, w, keep, sixteen: size == 8) {
-            info = info & ~CGBitmapInfo.alphaInfoMask.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+        let solid = part.alphaInfo == .premultipliedLast && opaque(out, w, keep, sixteen: size == 8)
+        func kept(_ out: Data, _ size: Int, like part: CGImage) -> CGImage? {
+            var info = part.bitmapInfo.rawValue
+            if solid { info = info & ~CGBitmapInfo.alphaInfoMask.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue }
+            var packed = Data(capacity: kw * kh * size)
+            for y in 0..<kh { let o = ((y + Int(keep.minY)) * w + Int(keep.minX)) * size; packed.append(out[o..<o + kw * size]) }
+            guard let provider = CGDataProvider(data: packed as CFData) else { return nil }
+            return CGImage(width: kw, height: kh, bitsPerComponent: part.bitsPerComponent, bitsPerPixel: size * 8, bytesPerRow: kw * size, space: part.colorSpace ?? f.space.cgSpace,
+                           bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         }
-        var packed = Data(capacity: kw * kh * size)
-        for y in 0..<kh { let o = ((y + Int(keep.minY)) * w + Int(keep.minX)) * size; packed.append(out[o..<o + kw * size]) }
-        guard let provider = CGDataProvider(data: packed as CFData) else { return nil }
-        return CGImage(width: kw, height: kh, bitsPerComponent: f.bits, bitsPerPixel: size * 8, bytesPerRow: kw * size, space: f.space.cgSpace,
-                       bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        let print = kept(out, size, like: part)
+        print?.carriedInk = part.carriedInk?.map { plane in turned(plane).flatMap { kept($0.px, $0.size, like: plane) } }
+        return print
     }
 
     private static func opaque(_ d: Data, _ w: Int, _ r: CGRect, sixteen: Bool) -> Bool {

@@ -34,10 +34,13 @@ import PhotonCore
         pb.clearContents()
         pb.setData(png, forType: .png)
         origin = (rect, pb.changeCount)
-        inks = cg.carriedInk.map { _ in (cg, doc.document.canvas.colorSpace) }
+        inks = cg.carriedInk == nil ? nil : cg
     }
     /// The last copy out of a CMYK document, with its inks (the pasteboard gets how it looks).
-    private static var inks: (image: CGImage, space: DocColorSpace)?
+    private static var inks: CGImage?
+
+    /// What `pb` holds with its inks, when it is still the last copy out of a CMYK or Lab document.
+    static func own(_ pb: NSPasteboard) -> CGImage? { pb == pasteboard && origin?.changeCount == pb.changeCount ? inks : nil }
 
     static func cut(_ doc: DocumentModel) {
         guard doc.selection != nil else { NSSound.beep(); return }
@@ -80,13 +83,9 @@ import PhotonCore
         var failure: Error?
         doc.change(label: label) { d in
             do {
-                var l = try DocumentFactory.imageLayer(for: cg, name: d.nextLayerName(), canvas: d.canvas, into: pkg, center: at)
-                if d.canvas.hasPlanes, let own = inks, own.space == d.canvas.colorSpace, origin?.changeCount == pasteboard.changeCount {
-                    // from a CMYK document: the inks themselves, as pixels
-                    let t = l.content.transform ?? .centred(in: d.canvas)
-                    l.content = .paint(PaintContent(width: own.image.width, height: own.image.height, transform: t,
-                                                    bitmapAssetID: try pkg.addAsset(image: own.image, format: d.canvas.pixelFormat)))
-                }
+                // from a document with inks: the inks themselves, as pixels
+                let own = d.canvas.hasPlanes ? Self.own(pasteboard) : nil
+                var l = try DocumentFactory.imageLayer(for: own ?? cg, name: d.nextLayerName(), canvas: d.canvas, into: pkg, center: at)
                 if maskFromSelection, sel == nil { l.mask = LayerMask(Mask()) }
                 if let channels { l.blend(only: channels, in: d.canvas.colorSpace) }                    // pasted into Red: only Red changes
                 d.insert(l, above: above.flatMap { d.layer($0) != nil ? $0 : nil })

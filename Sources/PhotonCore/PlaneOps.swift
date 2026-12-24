@@ -22,6 +22,8 @@ struct PlanePatch {
     var px: [PlanePixel]
     /// Which pixels of the canvas had been changed (for what's put back under a floating piece).
     var touched: [UInt8] = []
+    /// A CMYK or Lab document's numbers for the same pixels: its planes, laid along with the look.
+    var inks: [PlanePatch] = []
 
     var box: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 
@@ -32,6 +34,14 @@ struct PlanePatch {
         let b = CGRect(x: rect.minX, y: H - rect.maxY, width: CGFloat(width), height: CGFloat(height)), row = width * 8
         px.withUnsafeMutableBytes {
             CAImage.context.render(img, toBitmap: $0.baseAddress!, rowBytes: row, bounds: b, format: .RGBAh, colorSpace: format.space.cgSpace)
+        }
+        if let profile = format.space.ink {
+            let own = img.ink(as: profile)
+            for plane in profile.isLab ? [own.cmy] : [own.cmy, own.k] {
+                var p = PlanePatch(x: x, y: y, width: width, height: height, px: [PlanePixel](repeating: .zero, count: width * height))
+                p.px.withUnsafeMutableBytes { CAImage.context.render(plane, toBitmap: $0.baseAddress!, rowBytes: row, bounds: b, format: .RGBAh, colorSpace: nil) }
+                inks.append(p)
+            }
         }
     }
 
@@ -48,7 +58,9 @@ struct PlanePatch {
             out.append(contentsOf: px[i..<(i + w)])
             if !touched.isEmpty { t.append(contentsOf: touched[i..<(i + w)]) }
         }
-        return PlanePatch(x: x0, y: y0, width: w, height: h, px: out, touched: t)
+        var p = PlanePatch(x: x0, y: y0, width: w, height: h, px: out, touched: t)
+        p.inks = inks.map { $0.cropped(r) }
+        return p
     }
 
     mutating func paste(_ p: PlanePatch) {
@@ -57,6 +69,7 @@ struct PlanePatch {
             px.replaceSubrange(d..<(d + p.width), with: p.px[s..<(s + p.width)])
             if !touched.isEmpty, !p.touched.isEmpty { touched.replaceSubrange(d..<(d + p.width), with: p.touched[s..<(s + p.width)]) }
         }
+        for i in inks.indices where i < p.inks.count { inks[i].paste(p.inks[i]) }
     }
 }
 

@@ -28,6 +28,8 @@ import simd
 ///   distance from the hole). Lone dark stalks standing below the hole's middle aren't sources at
 ///   the finer levels (`stalks`), so a road behind a removed car comes back as road.
 /// - Rotation, scale and mirror: transformed copies of the sampling area are searched as well.
+/// - A CMYK or Lab document's own numbers (`CAImage.ink`) follow along: matches are found on the look
+///   and the same vote puts each ink where its patch had it.
 /// - Multi-threaded (row strips searched in two interleaved phases) and deterministic for a seed.
 enum CAPatchMatch {
     typealias Px = SIMD4<Float>
@@ -87,6 +89,8 @@ enum CAPatchMatch {
         // the source side: the picture itself, or an atlas with transformed copies below it
         var sw = 0, sh = 0
         var spx: Buf<Px>!
+        /// The document's numbers for the target and the source, when it has them (`CAImage.ink`).
+        var ink: Buf<Px>?, sink: Buf<Px>?
         var allowed: Buf<Bool>!
         var isSource: Buf<Bool>!
         var sources: [Int32] = []
@@ -118,6 +122,11 @@ enum CAPatchMatch {
                 }
             }
         }
+        let ink0 = img.ink.map { k -> Buf<Px> in
+            let b = Buf<Px>(n, .zero), start = initial?.ink
+            for i in 0..<n { b[i] = hole0[i] ? start?[i] ?? k[i] : k[i] }
+            return b
+        }
         texture(px0, valid: initial == nil ? hole0 : nil, w: w, h: h, radius: r, scale: P.texture)
         // the fill stays within the picture's own range: 0…1, or wider for extended numbers
         // (a wide-gamut or HDR picture in extended sRGB)
@@ -140,6 +149,7 @@ enum CAPatchMatch {
         for i in 0..<n { dh0[i] = dist0[i] }
 
         var levels = [Level(w: w, h: h, px: px0, hole: hole0, dh: dh0)]
+        levels[0].ink = ink0
         for _ in 0..<L { levels.append(downsample(levels[levels.count - 1])) }
 
         // hole size
@@ -154,7 +164,7 @@ enum CAPatchMatch {
         let allowed0 = Buf<Bool>(n, false)
         for i in 0..<n where sample[i] && !holeIn[i] && dist0[i] > gap { allowed0[i] = true }
         if P.variants.isEmpty {
-            levels[0].sw = w; levels[0].sh = h; levels[0].spx = px0; levels[0].allowed = allowed0
+            levels[0].sw = w; levels[0].sh = h; levels[0].spx = px0; levels[0].sink = ink0; levels[0].allowed = allowed0
         } else {
             buildAtlas(levels[0], allowed: allowed0, holeIn: holeIn, variants: P.variants, align: 1 << max(L, 1), gap: gap, r: r)
         }
@@ -162,7 +172,7 @@ enum CAPatchMatch {
         if levels[0].sources.isEmpty {
             // too little left for whole patches: first without the band, then anywhere outside the hole
             for i in 0..<n { allowed0[i] = sample[i] && !holeIn[i] }
-            levels[0].sw = w; levels[0].sh = h; levels[0].spx = px0; levels[0].allowed = allowed0
+            levels[0].sw = w; levels[0].sh = h; levels[0].spx = px0; levels[0].sink = ink0; levels[0].allowed = allowed0
             findSources(levels[0], r: r)
             if levels[0].sources.isEmpty {
                 for i in 0..<n { allowed0[i] = !holeIn[i] }
@@ -225,6 +235,11 @@ enum CAPatchMatch {
                     let top = plv.px[y0 * plv.w + x0] * (1 - tx) + plv.px[y0 * plv.w + x1] * tx
                     let bot = plv.px[y1 * plv.w + x0] * (1 - tx) + plv.px[y1 * plv.w + x1] * tx
                     lv.px[y * lv.w + x] = top * (1 - ty) + bot * ty
+                    if let a = plv.ink {
+                        let top = a[y0 * plv.w + x0] * (1 - tx) + a[y0 * plv.w + x1] * tx
+                        let bot = a[y1 * plv.w + x0] * (1 - tx) + a[y1 * plv.w + x1] * tx
+                        lv.ink?[y * lv.w + x] = top * (1 - ty) + bot * ty
+                    }
                 } }
                 f.upsample(from: pf, coarse: plv, lv, rng: &rng)
             } else if initial == nil {
@@ -257,6 +272,7 @@ enum CAPatchMatch {
                 }
                 f.evaluate(ctx)
                 f.vote(ctx, percentile: finest && it == em - 1 ? 0.25 : 0.75, screen: screen, sweeps: coarsest ? 120 : 40)
+                if it == em - 1 { f.voteInk(ctx, screen: screen, sweeps: coarsest ? 120 : 40) }
             }
             prev = (lv, f)
         }
@@ -267,6 +283,7 @@ enum CAPatchMatch {
             let v = L0.px[i]
             out.rgb[i * 3] = v[0]; out.rgb[i * 3 + 1] = v[1]; out.rgb[i * 3 + 2] = v[2]
         }
+        if let k = L0.ink { for i in 0..<n where holeIn[i] { out.ink?[i] = k[i] } }
         return out
     }
 
@@ -417,7 +434,21 @@ enum CAPatchMatch {
                 }
             }
         }
-        return Level(w: w, h: h, px: px, hole: hole, dh: dh)
+        let out = Level(w: w, h: h, px: px, hole: hole, dh: dh)
+        if let a = l.ink {
+            let ink = Buf<Px>(w * h, .zero)
+            for y in 0..<h { for x in 0..<w {
+                var known = Px.zero, all = Px.zero, nk: Float = 0
+                for dy in 0..<2 { for dx in 0..<2 {
+                    let i = min(l.h - 1, 2 * y + dy) * l.w + min(l.w - 1, 2 * x + dx)
+                    all += a[i]
+                    if !l.hole[i] { known += a[i]; nk += 1 }
+                } }
+                ink[y * w + x] = nk > 0 ? known / nk : all / 4
+            } }
+            out.ink = ink
+        }
+        return out
     }
 
     static func downsampleSources(from a: Level, to b: Level, shared: Bool) {
@@ -445,6 +476,15 @@ enum CAPatchMatch {
         }
         b.allowed = allowed
         b.spx = spx
+        if shared { b.sink = b.ink } else if let from = a.sink {
+            let sink = Buf<Px>(b.sw * b.sh, .zero)
+            for y in 0..<b.sh { for x in 0..<sw {
+                var acc = Px.zero
+                for dy in 0..<2 { for dx in 0..<2 where 2 * x + dx < a.sw && 2 * y + dy < a.sh { acc += from[(2 * y + dy) * a.sw + 2 * x + dx] } }
+                sink[y * sw + x] = acc / 4
+            } }
+            b.sink = sink
+        }
     }
 
     /// Source centres: the whole patch inside the source picture and allowed.
@@ -505,13 +545,13 @@ enum CAPatchMatch {
         let ax0 = max(0, hx0 - Int(margin)), ax1 = min(w - 1, hx1 + Int(margin)), ay0 = max(0, hy0 - Int(margin)), ay1 = min(h - 1, hy1 + Int(margin))
         if ax0 <= ax1, ay0 <= ay1 { for y in ay0...ay1 { for x in ax0...ax1 where allowed[y * w + x] { reach[y * w + x] = true } } }
         guard box.x1 >= box.x0, box.y1 >= box.y0 else {
-            lv.sw = w; lv.sh = h; lv.spx = lv.px; lv.allowed = allowed
+            lv.sw = w; lv.sh = h; lv.spx = lv.px; lv.sink = lv.ink; lv.allowed = allowed
             return
         }
         let cx = Float(box.x0 + box.x1) / 2, cy = Float(box.y0 + box.y1) / 2
         let sw0 = Float(box.x1 - box.x0 + 1), sh0 = Float(box.y1 - box.y0 + 1)
 
-        struct Block { var w: Int; var h: Int; var px: [Px]; var ok: [Bool] }
+        struct Block { var w: Int; var h: Int; var px: [Px]; var ink: [Px]; var ok: [Bool] }
         var blocks: [Block] = []
         for v in variants {
             let k = v.scale * shrink
@@ -520,6 +560,7 @@ enum CAPatchMatch {
             let BH = max(1, Int(((abs(s) * sw0 + abs(c) * sh0) * k).rounded(.up)) + 2)
             var bpx = [Px](repeating: .zero, count: BW * BH)
             var ok = [Bool](repeating: false, count: BW * BH)
+            let bink = Buf<Px>(lv.ink == nil ? 0 : BW * BH, .zero)
             bpx.withUnsafeMutableBufferPointer { bp in
                 ok.withUnsafeMutableBufferPointer { op in
                     let bpp = bp.baseAddress!, opp = op.baseAddress!
@@ -539,12 +580,16 @@ enum CAPatchMatch {
                             let top = lv.px[i] * (1 - tx) + lv.px[i + 1] * tx
                             let bot = lv.px[i + w] * (1 - tx) + lv.px[i + w + 1] * tx
                             bpp[y * BW + x] = top * (1 - ty) + bot * ty
+                            if let a = lv.ink {
+                                let top = a[i] * (1 - tx) + a[i + 1] * tx, bot = a[i + w] * (1 - tx) + a[i + w + 1] * tx
+                                bink[y * BW + x] = top * (1 - ty) + bot * ty
+                            }
                             opp[y * BW + x] = true
                         } }
                     }
                 }
             }
-            if ok.contains(true) { blocks.append(Block(w: BW, h: BH, px: bpx, ok: ok)) }
+            if ok.contains(true) { blocks.append(Block(w: BW, h: BH, px: bpx, ink: lv.ink == nil ? [] : (0..<(BW * BH)).map { bink[$0] }, ok: ok)) }
         }
         // shelf packing below the picture
         func up(_ v: Int) -> Int { (v + align - 1) / align * align }
@@ -565,6 +610,14 @@ enum CAPatchMatch {
                 sAllowed[(o.y + y) * SW + o.x + x] = true
             } }
         }
+        if let a = lv.ink {
+            let sink = Buf<Px>(SW * SH, .zero)
+            for y in 0..<h { for x in 0..<w { sink[y * SW + x] = a[y * w + x] } }
+            for (b, o) in zip(blocks, at) {
+                for y in 0..<b.h { for x in 0..<b.w where b.ok[y * b.w + x] { sink[(o.y + y) * SW + o.x + x] = b.ink[y * b.w + x] } }
+            }
+            lv.sink = sink
+        }
         lv.sw = SW; lv.sh = SH; lv.spx = spx; lv.allowed = sAllowed
     }
 
@@ -574,6 +627,8 @@ enum CAPatchMatch {
     struct Ctx {
         let T: UnsafeMutablePointer<Px>, w: Int, h: Int
         let S: UnsafeMutablePointer<Px>, sw: Int, sh: Int
+        /// The document's numbers, when it has them.
+        let ink: UnsafeMutablePointer<Px>?, sink: UnsafeMutablePointer<Px>?
         let isSource: UnsafeMutablePointer<Bool>
         let dh: UnsafeMutablePointer<Float>
         let hole: UnsafeMutablePointer<Bool>
@@ -587,6 +642,7 @@ enum CAPatchMatch {
         init(_ lv: Level, r: Int, locality: Float, scale: Float) {
             T = lv.px.p; w = lv.w; h = lv.h
             S = lv.spx.p; sw = lv.sw; sh = lv.sh
+            ink = lv.ink?.p; sink = lv.sink?.p
             isSource = lv.isSource.p; dh = lv.dh.p; hole = lv.hole.p
             sources = lv.sources
             self.r = r
@@ -817,6 +873,19 @@ enum CAPatchMatch {
             sample.sort()
             let sigma2 = sample.isEmpty ? 1 : max(sample[min(sample.count - 1, Int(Float(sample.count - 1) * percentile))], 1e-6)
             for k in 0..<m { wgt[k] = dst[k].isFinite ? exp(-dst[k] / (2 * sigma2)) + 1e-6 : 1e-6 }
+            rebuild(c, T: c.T, S: c.S, lo: c.lo, hi: c.hi, screen: screen, sweeps: sweeps, texture: true)
+        }
+
+        /// The document's own numbers, by the weights the last `vote` gave the matches: every ink from
+        /// where its patch had it, joined to the inks around the hole.
+        func voteInk(_ c: Ctx, screen: Float?, sweeps: Int) {
+            guard let T = c.ink, let S = c.sink else { return }
+            rebuild(c, T: T, S: S, lo: .zero, hi: .one, screen: screen, sweeps: sweeps, texture: false)
+        }
+
+        /// The vote and the equation, on target `T` and source `S`. `texture`: the fourth number is the
+        /// look's texture, which is voted and not joined.
+        private func rebuild(_ c: Ctx, T: UnsafeMutablePointer<Px>, S: UnsafeMutablePointer<Px>, lo: Px, hi: Px, screen: Float?, sweeps: Int, texture: Bool) {
             let r = c.r, w = self.w, h = self.h, sw = c.sw
             let holes = self.holes, nh = holes.count
             guard nh > 0 else { return }
@@ -828,7 +897,6 @@ enum CAPatchMatch {
                     do {
                         holes.withUnsafeBufferPointer { hl in
                             let nf = nf.baseAddress!, wg = wg.baseAddress!, hl = hl.baseAddress!, index = self.index.p
-                            let S = c.S
                             CAPatchMatch.parallelChunks(nh, minPer: 64) { range in
                                 for hk in range {
                                     let p = Int(hl[hk]), y = p / w, x = p - y * w
@@ -853,7 +921,7 @@ enum CAPatchMatch {
                                             if dy > -r { aU += wt * (v - S[s - sw]); wU += wt }
                                         }
                                     }
-                                    guard ws > 0 else { col[hk] = c.T[p]; continue }
+                                    guard ws > 0 else { col[hk] = T[p]; continue }
                                     col[hk] = acc / ws
                                     gR[hk] = wR > 0 ? aR / wR : .zero
                                     gL[hk] = wL > 0 ? aL / wL : .zero
@@ -865,8 +933,6 @@ enum CAPatchMatch {
                     }
                 }
             }
-            let T = c.T
-            let lo = c.lo, hi = c.hi
             guard let lambda = screen else {
                 holes.withUnsafeBufferPointer { hl in
                     for hk in 0..<nh { T[Int(hl[hk])] = simd_clamp(col[hk], lo, hi) }
@@ -877,20 +943,20 @@ enum CAPatchMatch {
             // lot from what the matches predict there, it's most likely the rest of an object the
             // selection didn't quite cover (a car roof, a shadow): only a bounded part of that
             // difference is let in, so it stays an edge instead of bleeding into the fill.
-            let ringVal = Buf<Px>(targets.count, .zero)
+            let ringVal = Buf<Px>(targets.count, .zero), seen = Buf<Bool>(targets.count, false)
             var ring: [Int] = []
             let index = self.index.p
             for hk in 0..<nh {
                 let p = Int(holes[hk]), y = p / w, x = p - y * w
                 for (q, ok) in [(p + 1, x + 1 < w), (p - 1, x > 0), (p + w, y + 1 < h), (p - w, y > 0)] where ok && !c.hole[q] {
                     let j = Int(index[q])
-                    if j >= 0, ringVal[j][3] == 0 { ringVal[j][3] = 1; ring.append(q) }
+                    if j >= 0, !seen[j] { seen[j] = true; ring.append(q) }
                 }
             }
             let tau = boundaryClamp
             nnf.withUnsafeBufferPointer { nf in
                 wgt.withUnsafeBufferPointer { wg in
-                    let nf = nf.baseAddress!, wg = wg.baseAddress!, S = c.S
+                    let nf = nf.baseAddress!, wg = wg.baseAddress!
                     CAPatchMatch.parallelChunks(ring.count, minPer: 64) { range in
                         for k in range {
                             let q = ring[k], y = q / w, x = q - y * w
@@ -933,7 +999,7 @@ enum CAPatchMatch {
                                 if y > 0 { num += at(p - w) + gU[hk]; den += 1 }
                                 let old = T[p]
                                 var v = old + omega * (num / den - old)
-                                v[3] = col[hk][3]
+                                if texture { v[3] = col[hk][3] }
                                 T[p] = v
                             }
                         }
@@ -1021,7 +1087,7 @@ enum CAPatchMatch {
             }
             for (fi, p) in front.enumerated() {
                 let q = Int(picked[fi])
-                if q >= 0 { c.T[p] = c.S[q]; match[p] = Int32(q) }
+                if q >= 0 { c.T[p] = c.S[q]; match[p] = Int32(q); if let a = c.ink, let b = c.sink { a[p] = b[q] } }
                 known[p] = true
             }
             remaining -= front.count

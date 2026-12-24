@@ -241,6 +241,7 @@ public enum PixelAdjust {
         if doc.canvas.hasPlanes, case .equalize(let area) = op { return try equalizeInks(cur, area, selection, in: &doc, renderer: renderer) }
         let p = read(cur, in: doc, renderer: renderer)
         let sel = self.selection(selection, over: p, in: doc, package: renderer.package)
+        if doc.canvas.hasPlanes, case .replaceColor(let r) = op { return try replaceInks(cur, r, p, sel, in: &doc, renderer: renderer) }
         try write(result(op, p, selection: sel, in: doc), to: id, in: &doc, renderer: renderer)
     }
 
@@ -263,6 +264,30 @@ public enum PixelAdjust {
             throw PixelAdjustError.failed("Couldn't render the layer's pixels.")
         }
         try place(try b.addAsset(image: cg, format: doc.canvas.pixelFormat), p[0], on: l, in: &doc, renderer: renderer)
+    }
+
+    /// Replace Color on a CMYK or Lab layer: the colours are found by how they look, and the numbers
+    /// moved as Hue/Saturation moves them there. Black ink takes Lightness alone.
+    private static func replaceInks(_ l: DocLayer, _ r: ReplaceColor, _ look: Pixels, _ sel: [Float]?, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
+        guard let profile = doc.canvas.colorSpace.ink, let own = DocumentPixelMove.layerPixels([l], frame: look.frame, in: doc, renderer: renderer).carriedInk else { return }
+        var amount = r.selection(look)
+        if let sel { for i in amount.indices { amount[i] *= min(max(sel[i], 0), 1) } }
+        var light = ReplaceColor()
+        light.lightness = r.lightness
+        func moved(_ plane: CIImage, _ f: (SIMD3<Float>) -> SIMD3<Float>) -> CIImage {
+            var p = read(plane, frame: look.frame, maxEdge: .infinity)
+            for i in 0..<min(p.count, amount.count) where amount[i] > 0 {
+                let c = p.rgb(i), q = c + (f(c) - c) * amount[i]
+                p.px[i * 4] = q.x; p.px[i * 4 + 1] = q.y; p.px[i * 4 + 2] = q.z
+            }
+            return image(p)
+        }
+        let cmy = moved(own.cmy) { profile.isLab ? r.shiftLab($0) : r.shift($0) }
+        let k = own.k === own.cmy ? cmy : r.lightness == 0 ? own.k : moved(own.k) { light.shift($0) }
+        guard let cg = DocumentPixels.cgImage(InkPicture(cmy: cmy, k: k, profile: profile).look, doc.canvas.pixelFormat) else {
+            throw PixelAdjustError.failed("Couldn't render the layer's pixels.")
+        }
+        try place(try renderer.package.addAsset(image: cg, format: doc.canvas.pixelFormat), look, on: l, in: &doc, renderer: renderer)
     }
 
     /// A dialog's preview: the layer's pixels at ≤ `maxEdge` with the command, over their frame.
@@ -463,6 +488,14 @@ public struct ReplaceColor: Codable, Equatable, Hashable, Sendable {
         }
         let v = Float(min(max(lightness, -100), 100) / 100)
         return v >= 0 ? q + (SIMD3(repeating: 1) - q) * v : q * (1 + v)
+    }
+
+    /// The same on L, a and b (0…1): Hue turns a and b, Saturation scales them, Lightness moves L.
+    func shiftLab(_ c: SIMD3<Float>) -> SIMD3<Float> {
+        let zero = Float(128.0 / 255), h = Float(hue) * .pi / 180, k = Float(min(max(saturation, -100), 100) / 100), v = Float(min(max(lightness, -100), 100) / 100)
+        let s = k >= 0 ? 1 / max(1 - k, 0.004) : 1 + k, a = (c.y - zero) * s, b = (c.z - zero) * s
+        func clip(_ v: Float) -> Float { min(max(v, 0), 1) }
+        return SIMD3(clip(v >= 0 ? c.x + (1 - c.x) * v : c.x * (1 + v)), clip(a * cos(h) - b * sin(h) + zero), clip(a * sin(h) + b * cos(h) + zero))
     }
 
     func apply(to p: PixelAdjust.Pixels, space: DocColorSpace) -> PixelAdjust.Pixels {
