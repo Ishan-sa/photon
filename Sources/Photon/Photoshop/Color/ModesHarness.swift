@@ -18,6 +18,8 @@ import SwiftUI
         await s.lab()
         await s.spots()
         await s.special()
+        await s.keeps(lab: false)
+        await s.keeps(lab: true)
         print("modes suite: \(s.passed) passed, \(s.failed) failed")
     }
 

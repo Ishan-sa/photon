@@ -51,6 +51,8 @@ enum InkSweep {
         "lens_profiles": "lists profiles",
         "patterns": "lists patterns, or keeps one for later",
         "color_table": "Indexed Color documents only, which are RGB",
+        "generate_image": "refuses: DocGenerativeToolsTests.printDocumentsAreRefused",
+        "variations": "only Generative Layers have them: DocGenerativeToolsTests.variationsAreSeparatedWithTheDocument",
     ]
 
     static let plainInLab: Set<BlendMode> = [.normal, .dissolve, .darkerColor, .lighterColor, .pinLight, .luminosity, .color, .hue, .saturation]
@@ -241,6 +243,7 @@ enum InkSweep {
         let strokes: JSON = "100,70,140,80"
         return [
             c("content_aware_fill", ca),
+            c("generative_fill", ["selection": sel], .refuses("Generative tools work in RGB Color and Grayscale")),
             c("content_aware_fill", ca.merging(["output": "currentLayer"]) { $1 }), c("content_aware_fill", ca.merging(["output": "duplicateLayer", "color": "none"]) { $1 }),
             c("content_aware_fill", ca.merging(["rotation": "medium", "scale": true, "mirror": true, "color": "veryHigh", "sampling": "rectangular"]) { $1 }),
             c("content_aware_fill", ca.merging(["sample": "0,0,90,160"]) { $1 }),
@@ -278,6 +281,7 @@ enum InkSweep {
             c("canvas", ["action": "rotate", "direction": "cw"]), c("canvas", ["action": "rotate", "direction": 17]), c("canvas", ["action": "rotate", "direction": "flip-h"]),
             c("crop", ["rect": "20,20,150,100"]), c("crop", ["rect": "20,20,150,100", "delete_pixels": true]), c("crop", ["rect": "40,30,120,80", "angle": 12, "delete_pixels": true]),
             c("crop", ["corners": "20,20,210,30,200,140,30,130"]), c("crop", ["rect": "-30,-20,300,200", "fill": "content-aware"]),
+            c("crop", ["rect": "-30,-20,300,200", "fill": "generative-expand"], .refuses("Generative tools work in RGB Color and Grayscale")),
             c("crop", ["rect": "20,20,150,100", "size": "300x200"]), c("crop", ["straighten": "10,10,230,30"]), c("crop", ["trim": "color"]),
             c("crop_straighten", ["scan": "$scan", "out": "$out"], look: "$out/*"), c("crop_straighten", ["scan": "$scanTif", "out": "$out"], lab: .adds("the file is RGB"), look: "$out/*"),
             c("transform", ["layer": "Art", "action": "rotate-ccw"]), c("transform", ["layer": "Art", "action": "skew", "values": "12"]),

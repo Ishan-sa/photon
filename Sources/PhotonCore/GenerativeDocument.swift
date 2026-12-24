@@ -11,7 +11,7 @@ public enum GenerativeDocument {
     /// refused until it's known to work.
     public static func refusal(_ canvas: DocCanvas) -> GenerativeError? {
         let fine: [DocColorSpace] = [.sRGB, .displayP3, .adobeRGB, .proPhotoRGB, .grayGamma22, .grayGamma18]
-        return fine.contains(canvas.colorSpace) ? nil : .mode(canvas.modeLabel)
+        return fine.contains(canvas.colorSpace) && !canvas.isFlat ? nil : .mode(canvas.modeLabel)
     }
 
     public struct Made: Sendable {

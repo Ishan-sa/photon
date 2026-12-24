@@ -125,7 +125,7 @@ public enum SpecialModes {
         guard let kind = c.special?.kind else { return true }
         if kind == .duotone { return id != "image.bits16" }
         let family = String(id.prefix { $0 != "." })
-        if ["image.bits16", "file.placeEmbedded", "file.placeLinked", "file.cropAndStraighten", "edit.puppetWarp", "edit.skyReplacement", "edit.contentAwareScale",
+        if ["image.bits16", "file.placeEmbedded", "file.placeLinked", "file.cropAndStraighten", "edit.puppetWarp", "edit.skyReplacement", "edit.contentAwareScale", "edit.generativeFill", "edit.generateImage",
             "selection.contentAwareFill", "image.applyImage", "image.autoTone", "image.autoContrast", "image.autoColor", "image.matchColor", "image.replaceColor"].contains(id) { return false }
         if ["layer.opacity", "layer.fill"].contains(id) || id.hasPrefix("layer.blend") { return true }           // the painting tools' own
         if ["layer", "layers", "layerMask", "vectorMask", "fillLayer", "adjustmentLayer", "smartObject", "rasterize", "style", "fx", "type", "align", "distribute"].contains(family) { return false }

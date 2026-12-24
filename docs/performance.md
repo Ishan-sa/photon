@@ -42,7 +42,7 @@ in `Sources/Photon/PerfHarness.swift` and `PerfCompose.swift`:
 | `--perf-edit-during-load` | an Exposure change while the next photo loads: checks it lands on that photo and shows (`--perf-loading-snapshot out.png`: the photo area while a RAW loads) |
 | `--perf-sample out.txt` | a profile of the main thread during `--perf-sample-phases a,b` (`PerfSampler`): return addresses by samples, for `atos`, and `out.txt.folded`, every stack with its samples (flame-graph input); `--perf-sample-part switch\|load\|after` profiles only that part of each Develop step |
 | `--perf-slider` | an Exposure drag on the current photo, fitted and at 100%: each change until the GPU finished the frame showing it |
-| `--perf-brush WxH` | Compose at 120 pointer moves a second, through the canvas's own mouse events: painting tools, selections, Move, Free Transform, sliders, zoom, scroll (`--perf-brush-only a,b` runs some of them) |
+| `--perf-brush WxH` | Compose at 120 pointer moves a second, through the canvas's own mouse events: painting tools, selections, Move, Free Transform, sliders, zoom, scroll (`--perf-brush-only a,b` runs some of them; `--perf-brush-gray`, `--perf-brush-cmyk` and `--perf-brush-lab` do it in a document of that mode) |
 | `--perf-photos-smooth` | Develop at 120 steps a second: sliders, a mask stroke, panning (`--perf-photos-only a,b`) |
 | `--perf-export <dir>` | the current photo at full size (JPEG 90), and the folder's first 50 |
 | `--perf-edit-in-compose`, `--perf-compose-open <file>` | Edit in Compose / File ▸ Open of a photo, until the canvas shows it |

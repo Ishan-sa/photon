@@ -180,6 +180,12 @@ struct GenerativeDocumentTests {
         await #expect(throws: GenerativeError.notGenerative("Photo")) { try await GenerativeDocument.more(d.layers[0].id, request: .init(engine: PaintingEngine()), in: d, renderer: r) }
         #expect(GenerativeError.mode("CMYK/8").localizedDescription.contains("CMYK/8"))
         for s in DocColorSpace.allCases + DocColorSpace.grays { #expect(GenerativeDocument.refusal(DocCanvas(width: 1, height: 1, colorSpace: s)) == nil) }
+        for s in [DocColorSpace.workingCMYK, .lab] { #expect(GenerativeDocument.refusal(DocCanvas(width: 1, height: 1, colorSpace: s)) != nil) }
+        // Indexed Color has no layers to put one on
+        var flat = DocCanvas(width: 1, height: 1, colorSpace: .sRGB)
+        flat.special = .indexed(ColorTable([PaletteColor(RGB(0, 0, 0))]))
+        #expect(GenerativeDocument.refusal(flat) != nil)
+        for id in ["edit.generativeFill", "edit.generateImage"] { #expect(!SpecialModes.allows(id, in: flat)) }
     }
 
     @Test func cancellingLeavesTheDocument() async throws {

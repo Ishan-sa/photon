@@ -306,7 +306,7 @@ The mode command uses the working profile, Generic CMYK, which every Mac has. Fo
 - **Color** (F6) has **CMYK Sliders**, and the Color Picker has C, M, Y and K fields. Type 0, 0, 0, 100 for text: a black picked by eye or as #000000 is a mix of all four inks.
 - **Info** reads the inks under the pointer, and **Total Ink**. Ask the printer for their limit; about 300% is common.
 - **Channels** has Cyan, Magenta, Yellow and Black, and painting, filters and adjustments work on the ones you select. White in a channel means no ink.
-- Levels and Curves have a Black channel, Channel Mixer mixes the four inks, and Selective Color changes them directly. Vibrance, Black & White, Exposure, Color Lookup, Match Color, Sky Replacement and a few filters need RGB and are dimmed; Photon offers to flatten first when layers would be lost.
+- Levels and Curves have a Black channel, Channel Mixer mixes the four inks, and Selective Color changes them directly. Vibrance, Black & White, Exposure, Color Lookup, Match Color, Sky Replacement, the generative tools and a few filters need RGB and are dimmed; Photon offers to flatten first when layers would be lost.
 - **Export As** writes TIFF, JPEG and PDF with the document's own inks and profile. PNG and HEIC have no CMYK, so those come out in RGB.
 
 Before converting, **View ▸ Gamut Warning** with **View ▸ Proof Setup ▸ Working CMYK** marks the colours ink can't print, and **Proof Colors** shows the picture as it would print. In the Color Picker a yellow triangle says the same of one colour; click it for the nearest printable one. Keep the RGB document: colours lost in the conversion don't come back with **RGB Color**.
@@ -325,7 +325,7 @@ Retouching keeps inks too. Content-Aware Fill, Move and Scale, the Patch, Healin
 - Sharpen, take out noise or bend a curve on **Lightness** alone (⌘3) and no colour shifts. Blur **a** and **b** to clear colour speckles without losing detail.
 - Levels and Curves have Lightness, a and b, and no composite. A steeper curve through the middle of a and b separates colours that lie close together.
 - Lab holds colours no RGB profile has, and they come back as they were from a saved document or a PSD. The screen shows the nearest it can.
-- Vibrance, Black & White, Channel Mixer, Selective Color, Color Lookup, Match Color and Sky Replacement are dimmed, and so are the blend modes Darken, Lighten, Color Dodge, Color Burn, Difference, Exclusion, Subtract and Divide.
+- Vibrance, Black & White, Channel Mixer, Selective Color, Color Lookup, Match Color, Sky Replacement and the generative tools are dimmed, and so are the blend modes Darken, Lighten, Color Dodge, Color Burn, Difference, Exclusion, Subtract and Divide.
 - **Export As** writes sRGB or another RGB profile. For Lab numbers in a file, save a PSD.
 
 Layers blend by their Lab numbers here, so a layered picture can change a little as you switch; flatten first to keep its look.
