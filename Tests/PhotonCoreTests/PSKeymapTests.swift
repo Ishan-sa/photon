@@ -21,9 +21,9 @@ struct PSKeymapTests {
         #expect(Set(ids).count == ids.count, "\(Dictionary(grouping: ids) { $0 }.filter { $1.count > 1 }.keys)")
         #expect(ids.count > 250)
         for c in PSCommandTable.all { #expect(!c.title.isEmpty && c.title != c.id && !c.path.isEmpty, "\(c.id)") }
-        // every ⌘ or function key the table dispatches can be changed, but the fills
+        // every ⌘ or function key the table dispatches can be changed, but the fills and the channels by number
         for x in PSShortcutTable.all where x.dispatched && !PSCommandTable.isEditable(x.id) {
-            #expect(x.id.hasPrefix("edit.fill") || x.combos.allSatisfy { !$0.command }, "\(x.id) can't be changed")
+            #expect(x.id.hasPrefix("edit.fill") || ["channel.select", "channel.load"].contains(x.id) || x.combos.allSatisfy { !$0.command }, "\(x.id) can't be changed")
         }
     }
 

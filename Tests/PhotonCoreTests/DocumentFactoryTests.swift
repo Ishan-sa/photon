@@ -71,6 +71,30 @@ struct DocumentFactoryTests {
         #expect(FileManager.default.fileExists(atPath: src.path))
     }
 
+    /// File ▸ Open keeps a file's own profile, mode and depth, as Photoshop does; Edit in Compose
+    /// makes what Settings ▸ External Editing says, as Lightroom does.
+    @Test func openedFilesKeepTheirProfileModeAndDepth() throws {
+        func write(_ name: String, _ space: CGColorSpace, _ bits: Int, _ info: UInt32) throws -> URL {
+            let u = dir.appendingPathComponent(name)
+            let c = try #require(CGContext(data: nil, width: 20, height: 10, bitsPerComponent: bits, bytesPerRow: 0, space: space, bitmapInfo: info))
+            try DocumentPackage.writePNG(try #require(c.makeImage()), to: u)
+            return u
+        }
+        let none = CGImageAlphaInfo.none.rawValue, skip = CGImageAlphaInfo.noneSkipLast.rawValue, little = CGBitmapInfo.byteOrder16Little.rawValue
+        let files = try [
+            (photo("plain.jpg", 20, 10), "RGB/8", DocColorSpace.sRGB),
+            (write("adobe16.png", DocColorSpace.adobeRGB.cgSpace, 16, skip | little), "RGB/16", .adobeRGB),
+            (write("grey8.png", DocColorSpace.grayGamma22.fileSpace, 8, none), "Gray/8", .grayGamma22),
+            (write("grey16.png", DocColorSpace.grayGamma22.fileSpace, 16, none | little), "Gray/16", .grayGamma22),
+        ]
+        for (i, (url, mode, space)) in files.enumerated() {
+            let own = try DocumentFactory.fromPhoto(url, settings: EditSettings(), into: package("o\(i).photon"), editing: .lightroomDefault, opened: true).canvas
+            #expect(own.modeLabel == mode && own.colorSpace == space, "\(url.lastPathComponent): \(own.modeLabel), \(own.colorSpace)")
+            let edited = try DocumentFactory.fromPhoto(url, settings: EditSettings(), into: package("e\(i).photon"), editing: .lightroomDefault).canvas
+            #expect(edited.modeLabel == "RGB/16" && edited.colorSpace == .proPhotoRGB)
+        }
+    }
+
     @Test func fromPhotoIsTheCroppedOutputSize() throws {
         let src = photo("IMG_2.jpg", 200, 100)
         var s = EditSettings()

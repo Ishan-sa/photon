@@ -74,7 +74,7 @@ extension DocumentSession {
         } else if Self.isPSD(url) {
             openPSD(url)                         // PSD agent: Photoshop files become documents beside them
         } else if DocumentFactory.isPhoto(url) {
-            do { makeDocument(fromPhoto: url, settings: try Sidecar.loadOrXMP(for: url) ?? EditSettings()) } catch {
+            do { makeDocument(fromPhoto: url, settings: try Sidecar.loadOrXMP(for: url) ?? EditSettings(), opened: true) } catch {
                 alert = error.localizedDescription          // its edits can't be read: not opened as if it had none
             }
         } else {
@@ -108,12 +108,13 @@ extension DocumentSession {
 
     /// Makes the document for a photo, saved beside it (`<photo>.photon`, or `-2`…). If the photo's
     /// folder can't be written to, the document stays untitled and asks where to go on ⌘S.
+    /// `opened`: by File ▸ Open or the Finder, so the file's own profile, mode and depth are kept.
     @discardableResult
-    func makeDocument(fromPhoto photo: URL, settings: EditSettings) -> DocumentModel? {
+    func makeDocument(fromPhoto photo: URL, settings: EditSettings, opened: Bool = false) -> DocumentModel? {
         let fm = FileManager.default
         if let target = try? DocumentFactory.makeDocumentFolder(besides: photo) { do {
             let package = DocumentPackage(directory: target)
-            let doc = try DocumentFactory.fromPhoto(photo, settings: settings, into: package, editing: .current)
+            let doc = try DocumentFactory.fromPhoto(photo, settings: settings, into: package, editing: .current, opened: opened)
             let m = DocumentModel(document: doc, package: package, fileURL: target)
             // the preview (the whole photo developed and shrunk: over a second for 100 MP) is
             // made off the main thread and added to the package when it's ready
@@ -130,7 +131,7 @@ extension DocumentSession {
         do {
             let package = try DocumentPackage.newUntitled()
             files.noteCreatedUntitled(package)
-            let doc = try DocumentFactory.fromPhoto(photo, settings: settings, into: package, editing: .current)
+            let doc = try DocumentFactory.fromPhoto(photo, settings: settings, into: package, editing: .current, opened: opened)
             let m = DocumentModel(document: doc, package: package, fileURL: nil)
             m.untitledName = photo.deletingPathExtension().lastPathComponent
             m.markDirty()
