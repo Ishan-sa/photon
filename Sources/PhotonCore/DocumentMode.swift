@@ -37,6 +37,9 @@ public enum DocumentMode {
                         if let a = p.items[k].sourceAssetID { p.items[k].sourceAssetID = try rewrite(a) }
                     }
                     l.content = .paint(p)
+                case .text(var t) where t.psd != nil:
+                    try t.changingPSDPixels(rewrite) { _ in }
+                    l.content = .text(t)
                 case .group(var g):
                     for k in g.children.indices { try fix(&g.children[k]) }
                     l.content = .group(g)

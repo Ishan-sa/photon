@@ -334,6 +334,8 @@ extension PhotonDocument {
                 if let b = p.bitmapAssetID { s.insert(b) }
                 for m in p.masks { mask(m) }
                 for item in p.items { if let src = item.sourceAssetID { s.insert(src) } }     // History Brush and History fill rasters
+            case .text(let t):
+                if let p = t.psd { s.insert(p.asset); if let b = p.block { s.insert(b) } }
             case .adjustment(let a):
                 if case .retouch(let r) = a { s.formUnion(r.fills.map(\.file)) }
                 if case .colorLookup(let c) = a, let id = c.assetID { s.insert(id) }
@@ -342,6 +344,7 @@ extension PhotonDocument {
         }
         for sel in savedSelections { mask(sel.mask) }
         s.formUnion(patternAssets)
+        if let psdText { s.insert(psdText) }
         return s
     }
 }

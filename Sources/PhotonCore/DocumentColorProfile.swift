@@ -212,6 +212,9 @@ public enum DocumentColorProfile {
                     if let a = p.items[k].sourceAssetID { p.items[k].sourceAssetID = try rewrite(a) }
                 }
                 l.content = .paint(p)
+            case .text(var t) where t.psd != nil:
+                try t.changingPSDPixels(rewrite) { $0 = try recolour($0, colour) }
+                l.content = .text(t)
             case .fill, .text, .shape:
                 l.content = try recolour(l.content, colour)
             case .group(var g):
@@ -333,6 +336,9 @@ public enum DocumentColorProfile {
                     if let a = p.items[k].sourceAssetID { p.items[k].sourceAssetID = try retag(a) }
                 }
                 l.content = .paint(p)
+            case .text(var t) where t.psd != nil:
+                try t.changingPSDPixels(retag) { $0 = try recolour($0, colour) }
+                l.content = .text(t)
             case .fill, .text, .shape:
                 l.content = try recolour(l.content, colour)
             case .group(var g):

@@ -210,13 +210,25 @@ Photon doesn't upload galleries.
 | Esc | Back to Fit |
 - Painting while Develop is selected starts a new *Light & Color* layer: a local adjustment, as in Lightroom.
 
+## Type
+
+**Along a path.** Make a path with the Pen, or select a shape layer, and pick a Type tool: over the outline the cursor gets a wavy line, and a click starts text there. Inside a closed path it gets a dotted circle, and the text fills the shape. The text keeps a path of its own, so the first one can go.
+
+With **Path Selection** or **Direct Selection** (A), drag the × where the text starts or the ○ where it ends, or drag the text to slide it along. Pull it across the path to put it on the other side. Text that doesn't fit before the ○ is hidden until there's room, and the ○ shows a +. Editing the path moves the text with it.
+
+**As a selection.** The two **Type Mask** tools, under T, show a red overlay while you type. Press ✓ and the letters become a selection.
+
+**Styles.** Window ▸ Paragraph Styles and Window ▸ Character Styles keep looks by name. With text selected, press + for a style of how it looks; click a style to apply it, double-click it to change it. All text that has the style changes with it. A + after the name means the text differs from its style: *Clear Override* puts it back, *Redefine Style* gives the difference to the style. The panel's menu loads styles from another document and saves the ones new documents start with.
+
+**Glyphs.** Window ▸ Glyphs shows everything in a font. Double-click one to put it in the text; select a character first and choose *Alternates for Selection* to see its other forms. The Character panel's bottom row turns on ligatures, swashes, fractions and the rest, dimmed when the font doesn't have them. A variable font gets a slider for each of its axes.
+
 ## Photoshop files
 
 A photo opened in Compose with **File ▸ Open…** keeps its own profile, mode and bit depth, as in Photoshop: an 8-bit sRGB JPEG is an RGB/8 document in sRGB, a grey file a Grayscale one. A RAW, and any photo sent over from Photos with ⌘E, gets the Color Space and Bit Depth in **Settings ▸ External Editing** (ProPhoto RGB and 16 bits to begin with, Lightroom's defaults).
 
-Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Photon makes its own document beside the file and never writes to the original. Type and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes, counts and alpha channels stay what they were (spot channels open as alpha channels). CMYK and Lab files open flattened.
+Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Photon makes its own document beside the file and never writes to the original. Type comes in as type: it looks exactly as Photoshop drew it until you change it, and then Photon sets it. Type it can't take over (skewed, or in a warp it doesn't know) and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes, counts and alpha channels stay what they were (spot channels open as alpha channels). CMYK and Lab files open flattened.
 
-**File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels.
+**File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels. Type goes as Photoshop type, which can be typed in there. Type on a path or in a shape is pixels to Photoshop, and styles, most OpenType choices and a variable font's sliders don't reach it; opened in Photon again, all of that is there as before, unless Photoshop changed the layer.
 
 A Grayscale file opens as a Grayscale document, and a Grayscale document is written as one: a single channel, its transparency, and a grey profile.
 

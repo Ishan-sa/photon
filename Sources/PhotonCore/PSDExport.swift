@@ -28,6 +28,8 @@ public enum PSDExport {
         /// Layers written as pixels that stay editable in Photon: type, smart objects, smart filters,
         /// gradient and pattern fills, stroked shapes (the Background isn't listed).
         public var pixels: [String] = []
+        /// Type layers that went as Photoshop's own type (PSDType.swift).
+        public var type: [String] = []
         /// Other things Photoshop won't get (group styles…).
         public var notes: [String] = []
         public var bytes = 0
@@ -59,6 +61,13 @@ public enum PSDExport {
         f.layers = b.records
         f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc) + PSDNotes.counts(doc)
         if let c = PSDLayerComps.resource(doc) { f.resources.append((PSDLayerComps.resourceID, c)) }
+        if let r = PSDType.resource(b.typeRecord(f)) {                               // PSDType.swift
+            f.resources.append((PSDType.recordResource, r))
+            f.resourceNames[PSDType.recordResource] = PSDType.recordName
+        }
+        if b.keepsEngine, let id = doc.psdText, let d = try? Data(contentsOf: renderer.package.assetURL(id)) {
+            f.globalBlocks.append(PSDFile.Block(key: PSDType.engineKey, data: d))
+        }
         for p in PSDExtras.paths(doc) {
             f.resources.append((p.id, p.data))
             if !p.name.isEmpty { f.resourceNames[p.id] = p.name }
@@ -389,11 +398,47 @@ public enum PSDExport {
                         r.blocks.insert(contentsOf: shape, at: 0)
                         r.flags |= 0x10
                     }
+                    if case .text(let t) = l.content, l.filters.isEmpty, let type = typeBlock(t) {
+                        r.blocks.insert(type, at: 0)
+                        report.type.append(l.name)
+                    }
+                    if case .text(let t) = l.content, l.filters.isEmpty, t.psdOffset == nil || (t.path != nil && !keepsEngine) {
+                        typeLayers.append((records.count, l.name, t))
+                    }
                 }
-                if Self.editable(l), !r.blocks.contains(where: { $0.key == "SoCo" }) { report.pixels.append(l.name) }
+                if Self.editable(l), !r.blocks.contains(where: { $0.key == "SoCo" || $0.key == PSDType.key }) { report.pixels.append(l.name) }
             }
             records.append(r)
             report.layers += 1
+        }
+
+        // MARK: Type (PSDType.swift)
+
+        /// Type layers for Photon's own record: their place in `records`, name and text.
+        private var typeLayers: [(Int, String, TextContent)] = []
+        /// All type is still as it came from a PSD, so that file's text engine data goes back with it.
+        lazy var keepsEngine: Bool = doc.psdText != nil && doc.allLayers.allSatisfy {
+            if case .text(let t) = $0.content { return t.psdOffset != nil && t.psd?.block != nil }
+            return true
+        }
+
+        func typeBlock(_ t: TextContent) -> PSDFile.Block? {
+            if let by = t.psdOffset, let id = t.psd?.block, t.path == nil || keepsEngine, let d = try? Data(contentsOf: renderer.package.assetURL(id)) {
+                return PSDFile.Block(key: PSDType.key, data: PSDType.moved(d, by: by))
+            }
+            return PSDType.block(t, ppi: doc.canvas.ppi, space: doc.canvas.colorSpace).map { PSDFile.Block(key: PSDType.key, data: $0) }
+        }
+
+        func typeRecord(_ f: PSDFile) -> PSDType.Record {
+            var r = PSDType.Record()
+            for (i, name, t) in typeLayers where f.layers.indices.contains(i) {
+                guard let sum = PSDType.sum(f.layers[i], f) else { continue }
+                var t = t
+                t.psd = nil
+                r.layers.append(.init(name: name, rect: PSDType.rect(f.layers[i].rect), sum: sum, text: t))
+            }
+            r.styles = doc.typeStyles
+            return r
         }
 
         /// A solid shape without a stroke as Photoshop's shape layer: a Solid Color fill ('SoCo')
@@ -438,7 +483,14 @@ public enum PSDExport {
         func region(of l: DocLayer, in frame: CGRect) -> PSDFile.Rect {
             // smart filters (blurs…) and warped type reach past the content's box: render the canvas, then trim
             if !l.filters.isEmpty { return canvasRect }
-            if case .text(let t) = l.content, t.warp != nil || t.isOnPath { return canvasRect }
+            if case .text(let t) = l.content {
+                if let p = t.psdPixels {                       // Photoshop's pixels, wherever they reach
+                    let b = CGRect(x: p.transform.x - Double(p.width) / 2, y: p.transform.y - Double(p.height) / 2, width: Double(p.width), height: Double(p.height))
+                        .insetBy(dx: -1, dy: -1).intersection(doc.canvasRect.union(frame)).integral
+                    return b.isNull ? PSDFile.Rect() : PSDFile.Rect(top: Int(b.minY), left: Int(b.minX), bottom: Int(b.maxY), right: Int(b.maxX))
+                }
+                if t.warp != nil || t.isOnPath { return canvasRect }
+            }
             guard let b = DocumentRenderer.bounds(of: l, in: doc) else { return canvasRect }
             var pad: CGFloat = 2
             let t = l.content.transform

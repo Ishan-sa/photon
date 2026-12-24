@@ -43,6 +43,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     var compLook: LayerComp?
     /// Paragraph Styles and Character Styles (TypeStyles.swift). nil = none.
     public var typeStyles: TypeStyles?
+    /// The text engine data of the PSD it came from (an asset), for the type that is still as it came (PSDType.swift).
+    public var psdText: String?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -70,6 +72,7 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         lastState = try? c.decodeIfPresent(LayerComp.self, forKey: .lastState)
         compLook = try? c.decodeIfPresent(LayerComp.self, forKey: .compLook)
         typeStyles = (try? c.decodeIfPresent(TypeStyles.self, forKey: .typeStyles)) ?? nil
+        psdText = (try? c.decodeIfPresent(String.self, forKey: .psdText)) ?? nil
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }
@@ -853,6 +856,8 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     public var warp: LayerWarp?
     /// Type on a path, or inside a shape (TypePath.swift). nil = ordinary type.
     public var path: TextPath?
+    /// How it came from a PSD: shown as Photoshop drew it until it's changed (PSDType.swift).
+    public var psd: PSDTypeSource?
     public init(runs: [TextRun], transform: LayerTransform) { self.runs = runs; self.transform = transform }
     public var plainText: String { runs.map(\.text).joined() }
     public var isParagraph: Bool { boxWidth != nil && boxHeight != nil }
@@ -860,7 +865,7 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case runs, boxWidth, boxHeight, alignment, transform
         case orientation, antiAlias, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter, hyphenate
-        case paragraphs, warp, path
+        case paragraphs, warp, path, psd
     }
 
     public init(from decoder: Decoder) throws {
@@ -883,6 +888,7 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
         }
         warp = (try? c.decodeIfPresent(LayerWarp.self, forKey: .warp)) ?? nil
         path = (try? c.decodeIfPresent(TextPath.self, forKey: .path)) ?? nil
+        psd = (try? c.decodeIfPresent(PSDTypeSource.self, forKey: .psd)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -899,6 +905,7 @@ public struct TextContent: Codable, Equatable, Hashable, Sendable {
         try c.encode(p.spaceBefore, forKey: .spaceBefore); try c.encode(p.spaceAfter, forKey: .spaceAfter); try c.encode(p.hyphenate, forKey: .hyphenate)
         try c.encodeIfPresent(warp, forKey: .warp)
         try c.encodeIfPresent(path, forKey: .path)
+        try c.encodeIfPresent(psd, forKey: .psd)
     }
 }
 
