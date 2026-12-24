@@ -176,35 +176,46 @@ public struct CloudEngine: InpaintEngine {
     public init(provider: CloudProvider) { self.provider = provider }
 
     public func inpaint(image: CGImage, mask: CGImage, prompt: String?) async throws -> CGImage {
+        guard let one = try await inpaint(image: image, mask: mask, prompt: prompt, count: 1).first else { throw InpaintError.badResult }
+        return one
+    }
+
+    /// Several results at once (GenerativeEngines.swift).
+    public func inpaint(image: CGImage, mask: CGImage, prompt: String?, count n: Int) async throws -> [CGImage] {
         // services want a square-ish image: pad to a square, run, then cut the area back out
         let side = max(image.width, image.height)
         let sqImage = Self.pad(image, to: side, fill: nil)
         let sqMask = Self.pad(mask, to: side, fill: 0)
         let text = (prompt?.isEmpty == false ? prompt! : "Remove the object in the masked area and fill it so it matches the surroundings naturally. Keep everything else unchanged.")
-        let result: CGImage
+        let results: [CGImage]
         switch provider {
-        case .openai: result = try await openAI(sqImage, sqMask, text)
-        case .gemini: result = try await gemini(sqImage, sqMask, text)
-        case .fal: result = try await fal(sqImage, sqMask, text)
-        case .custom: result = try await custom(sqImage, sqMask, prompt)
+        case .openai: results = try await openAI(sqImage, sqMask, text, n)
+        case .gemini: results = try await Self.several(n) { try await gemini(sqImage, sqMask, text) }
+        case .fal: results = try await fal(sqImage, sqMask, text, n)
+        case .custom: results = try await Self.several(n) { try await custom(sqImage, sqMask, prompt) }
         }
+        return results.map { Self.cut($0, side: side, image.width, image.height) }
+    }
+
+    /// A service's square scaled to `side` and the area it was asked about cut back out.
+    private static func cut(_ result: CGImage, side: Int, _ w: Int, _ h: Int) -> CGImage {
         // scale the result to the padded square, then crop the original area
-        let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         ctx.interpolationQuality = .high
-        ctx.draw(result, in: CGRect(x: 0, y: CGFloat(image.height - side), width: CGFloat(side), height: CGFloat(side)))
+        ctx.draw(result, in: CGRect(x: 0, y: CGFloat(h - side), width: CGFloat(side), height: CGFloat(side)))
         return ctx.makeImage()!
     }
 
     // MARK: Providers
 
     /// OpenAI Images edits: multipart, the mask is a PNG whose transparent pixels are the area to change.
-    func openAI(_ image: CGImage, _ mask: CGImage, _ prompt: String) async throws -> CGImage {
+    func openAI(_ image: CGImage, _ mask: CGImage, _ prompt: String, _ n: Int) async throws -> [CGImage] {
         guard let key = provider.key else { throw InpaintError.engine("Add your OpenAI API key in Settings.") }
         var form = Multipart()
         if !provider.model.isEmpty { form.add("model", provider.model) }
         form.add("prompt", prompt)
-        form.add("n", "1")
+        form.add("n", "\(n)")
         form.add("size", "1024x1024")
         form.addFile("image[]", "image.png", "image/png", Self.png(Self.resized(image, 1024)))
         form.addFile("mask", "mask.png", "image/png", Self.png(Self.alphaMask(Self.resized(mask, 1024))))
@@ -214,25 +225,36 @@ public struct CloudEngine: InpaintEngine {
         req.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
         req.httpBody = form.finish()
         req.timeoutInterval = 180
-        let json = try await Self.json(req, service: "OpenAI")
-        let first = (json["data"] as? [[String: Any]])?.first
-        if let b64 = first?["b64_json"] as? String, let data = Data(base64Encoded: b64), let cg = Self.decode(data) { return cg }
-        // older image models answer with a link instead of the bytes
-        if let s = first?["url"] as? String, let url = URL(string: s),
-           let cg = Self.decode(try await CloudHTTP.session.data(from: url).0) { return cg }
-        throw InpaintError.badResult
+        return try await Self.openAIPictures(try await Self.json(req, service: "OpenAI"))
+    }
+
+    /// The pictures in an OpenAI answer.
+    static func openAIPictures(_ json: [String: Any]) async throws -> [CGImage] {
+        var out: [CGImage] = []
+        for one in json["data"] as? [[String: Any]] ?? [] {
+            if let b64 = one["b64_json"] as? String, let data = Data(base64Encoded: b64), let cg = decode(data) { out.append(cg) }
+            // older image models answer with a link instead of the bytes
+            else if let s = one["url"] as? String, let url = URL(string: s), let cg = decode(try await CloudHTTP.session.data(from: url).0) { out.append(cg) }
+        }
+        guard !out.isEmpty else { throw InpaintError.badResult }
+        return out
     }
 
     /// Gemini image editing: the photo plus a black/white mask and an instruction.
     func gemini(_ image: CGImage, _ mask: CGImage, _ prompt: String) async throws -> CGImage {
-        guard let key = provider.key else { throw InpaintError.engine("Add your Gemini API key in Settings.") }
-        let body: [String: Any] = [
-            "contents": [["parts": [
+        try await geminiPicture(parts: [
                 ["text": "\(prompt)\nThe second image is a mask: change only the area that is white in the mask. Return the full edited photo at the same framing."],
                 ["inline_data": ["mime_type": "image/png", "data": Self.png(image).base64EncodedString()]],
                 ["inline_data": ["mime_type": "image/png", "data": Self.png(mask).base64EncodedString()]],
-            ]]],
-            "generationConfig": ["responseModalities": ["TEXT", "IMAGE"]],
+        ])
+    }
+
+    /// One Gemini request and the picture in its answer.
+    func geminiPicture(parts asked: [[String: Any]], config: [String: Any] = [:]) async throws -> CGImage {
+        guard let key = provider.key else { throw InpaintError.engine("Add your Gemini API key in Settings.") }
+        let body: [String: Any] = [
+            "contents": [["parts": asked]],
+            "generationConfig": config.merging(["responseModalities": ["TEXT", "IMAGE"]]) { a, _ in a },
         ]
         let model = provider.model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? provider.model
         var req = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent")!)
@@ -243,44 +265,52 @@ public struct CloudEngine: InpaintEngine {
         req.timeoutInterval = 180
         let json = try await Self.json(req, service: "Gemini")
         let parts = ((json["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
-        for p in parts {
+        for p in parts where p["thought"] as? Bool != true {        // not the drafts a thinking model shows
             let inline = (p["inline_data"] ?? p["inlineData"]) as? [String: Any]
             if let b64 = inline?["data"] as? String, let d = Data(base64Encoded: b64), let cg = Self.decode(d) { return cg }
         }
-        let said = parts.compactMap { $0["text"] as? String }.joined(separator: " ")
+        let said = parts.filter { $0["thought"] as? Bool != true }.compactMap { $0["text"] as? String }.joined(separator: " ")
         throw InpaintError.engine(said.isEmpty ? "Gemini didn't return an image." : "Gemini didn't return an image: \(said)")
     }
 
     /// fal.ai FLUX Fill through fal's queue: submit, poll, fetch the image.
-    func fal(_ image: CGImage, _ mask: CGImage, _ prompt: String) async throws -> CGImage {
-        guard let key = provider.key else { throw InpaintError.engine("Add your fal key in Settings.") }
-        let model = provider.model
-        let body: [String: Any] = [
+    func fal(_ image: CGImage, _ mask: CGImage, _ prompt: String, _ n: Int) async throws -> [CGImage] {
+        var body: [String: Any] = [
             "prompt": prompt,
             "image_url": "data:image/png;base64," + Self.png(image).base64EncodedString(),
             "mask_url": "data:image/png;base64," + Self.png(mask).base64EncodedString(),
             "output_format": "png",
         ]
+        if n > 1 { body["num_images"] = n }
+        return try await falPictures(model: provider.model, body: body)
+    }
+
+    /// One fal request through its queue, and the pictures in its answer.
+    func falPictures(model: String, body: [String: Any]) async throws -> [CGImage] {
+        guard let key = provider.key else { throw InpaintError.engine("Add your fal key in Settings.") }
         let result = try await Self.falQueue(model: model, body: body, key: key, service: "fal")
-        guard let urlString = (result["images"] as? [[String: Any]])?.first?["url"] as? String, let url = URL(string: urlString) else {
-            throw InpaintError.badResult
-        }
-        let data: Data
-        if urlString.hasPrefix("data:"), let comma = urlString.firstIndex(of: ",") {
-            data = Data(base64Encoded: String(urlString[urlString.index(after: comma)...])) ?? Data()
-        } else {
-            data = try await CloudHTTP.session.data(from: url).0
-        }
-        guard let cg = Self.decode(data) else { throw InpaintError.badResult }
-        return cg
+        let urls = (result["images"] as? [[String: Any]])?.compactMap { $0["url"] as? String } ?? []
+        guard !urls.isEmpty else { throw InpaintError.badResult }
+        // a picture its safety checker held back arrives black
+        let held = result["has_nsfw_concepts"] as? [Bool] ?? []
+        let open = urls.enumerated().filter { !(held.indices.contains($0.offset) && held[$0.offset]) }.map(\.element)
+        guard !open.isEmpty else { throw InpaintError.engine("fal held the result back: its safety checker objected. Try other words.") }
+        var out: [CGImage] = []
+        for u in open { out.append(try await CloudSubjectEngine.fetchImage(u, service: "fal")) }
+        return out
     }
 
     /// Your own server: POST JSON {image, mask, prompt} as base64 PNGs (white = fill);
-    /// the reply is the image itself, or JSON with a base64 "image".
+    /// the reply is the image itself, or JSON with a base64 "image". Generate Image sends
+    /// {prompt, width, height} and no image.
     func custom(_ image: CGImage, _ mask: CGImage, _ prompt: String?) async throws -> CGImage {
-        guard let url = URL(string: provider.endpoint) else { throw InpaintError.engine("Set your server's URL in Settings.") }
         var body: [String: Any] = ["image": Self.png(image).base64EncodedString(), "mask": Self.png(mask).base64EncodedString()]
         if let prompt { body["prompt"] = prompt }
+        return try await customPicture(body)
+    }
+
+    func customPicture(_ body: [String: Any]) async throws -> CGImage {
+        guard let url = URL(string: provider.endpoint) else { throw InpaintError.engine("Set your server's URL in Settings.") }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
