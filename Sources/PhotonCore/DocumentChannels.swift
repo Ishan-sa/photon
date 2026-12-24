@@ -370,6 +370,28 @@ public enum DocumentChannels {
         try set(id, to: values(.red, in: edited, renderer: renderer), selection: selection, in: &doc, package: renderer.package)
     }
 
+    /// A channel's document with Clone Stamp and Healing Brush strokes on it.
+    public static func retouched(_ d: PhotonDocument, _ strokes: [RetouchStroke]) -> PhotonDocument {
+        var d = d
+        let id = RetouchTools.target(active: d.layers.last?.id, in: &d)
+        RetouchTools.update(id, in: &d) { $0.strokes += strokes }
+        return d
+    }
+
+    /// Clone Stamp and Healing Brush strokes on an alpha channel, copying from the channel itself.
+    /// `spot`: Spot Healing, where each stroke copies from is chosen from what is around it.
+    public static func retouch(_ strokes: [RetouchStroke], spot: Bool = false, on id: UUID, selection: Mask? = nil, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
+        var d = try document(of: id, in: doc, package: renderer.package)
+        let layer = RetouchTools.target(active: d.layers.last?.id, in: &d)
+        for s in strokes {
+            RetouchTools.update(layer, in: &d) { $0.strokes.append(s) }
+            if spot, let off = RetouchTools.spotHealOffset(layer: layer, in: d, renderer: renderer) {
+                RetouchTools.update(layer, in: &d) { $0.strokes[$0.strokes.count - 1].dx = off.x; $0.strokes[$0.strokes.count - 1].dy = off.y }
+            }
+        }
+        try take(d, into: id, selection: selection, in: &doc, renderer: renderer)
+    }
+
     /// Whether a filter can run on one grey channel (the others need colours, the canvas or a layer).
     public static func canFilter(_ k: SmartFilterKind) -> Bool {
         ![.liquify, .puppetWarp, .blurGallery, .lensCorrection, .displace, .lensFlare].contains(k)

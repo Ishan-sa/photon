@@ -29,6 +29,8 @@ final class RetouchToolHandler: CanvasToolHandler {
     private var painting = false
     private var points: [CGPoint] = []
     private var retouchLayer: UUID?
+    /// The stroke is on alpha channels (Channels/ChannelRetouch.swift).
+    private var onChannel: ChannelRetouch?
 
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         painting = false
@@ -61,13 +63,17 @@ final class RetouchToolHandler: CanvasToolHandler {
         if session.tool != .spotHealing { doc.retouchState.offset = offset }
         points = [e.point]
         painting = true
-        doc.beginGesture(label: session.tool.label)
-        let id = doc.retouchTarget()
-        retouchLayer = id
         let rs = RetouchStroke(heal: heal, stroke: space.stroke(points, diameter: session.brushSize,
                                                                  hardness: session.brushHardness / 100, flow: 1,
                                                                  opacity: session.brushOpacity / 100),
                                dx: offset.x / CGFloat(canvas.width), dy: offset.y / CGFloat(canvas.height))
+        if doc.targetsAlpha {
+            onChannel = ChannelRetouch(rs, spot: session.tool == .spotHealing, label: session.tool.label, doc: doc)
+            return
+        }
+        doc.beginGesture(label: session.tool.label)
+        let id = doc.retouchTarget()
+        retouchLayer = id
         doc.live { d in
             d.update(id) { l in
                 guard case .adjustment(.retouch(var r)) = l.content else { return }
@@ -89,6 +95,7 @@ final class RetouchToolHandler: CanvasToolHandler {
             doc.retouchState.removeStrokes[doc.retouchState.removeStrokes.count - 1].points = pts
             return
         }
+        if let onChannel { onChannel.move(pts); return }
         guard let id = retouchLayer else { return }
         doc.paintLive { d in
             d.update(id) { l in
@@ -106,6 +113,7 @@ final class RetouchToolHandler: CanvasToolHandler {
             doc.applyRemove(session: session)        // Photoshop's Remove fills on release
             return
         }
+        if let c = onChannel { onChannel = nil; points = []; c.end(); return }
         if session.tool == .spotHealing, let id = retouchLayer { doc.autoHealLastStroke(layer: id) }
         doc.endGesture(label: session.tool.label)
         retouchLayer = nil

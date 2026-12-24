@@ -86,6 +86,21 @@ import Testing
         #expect(await message("photon_doc_channels", ["doc": d, "action": "invert", "channel": "R", "by": [1, 1]]).contains("transform"))
     }
 
+    @Test func cloneAndHeal() async throws {
+        let (u, d) = try await document()
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,40,80"]])      // white, black from x = 40
+        func go(_ tool: String, _ more: [String: JSON]) -> JSON { .object(["doc": d, "tool": .string(tool), "layer": "channel:R", "size": 20, "hardness": 100].merging(more) { _, b in b }) }
+        let layers = try read(u).layers
+        let out = try await call("photon_doc_retouch", go("clone", ["points": "80,30,90,30", "source": [15, 30]]))
+        #expect(out["channel"]?["name"]?.string == "R")
+        #expect(try value(u, "R", 85, 30) == 255 && value(u, "R", 85, 60) == 0 && value(u, "R", 20, 30) == 255)
+        // the patch it made, healed away again
+        _ = try await call("photon_doc_retouch", go("spot-healing", ["points": "78,30,92,30", "size": 34]))
+        #expect(try value(u, "R", 85, 30) < 90)
+        #expect(try read(u).layers == layers)
+        #expect(await message("photon_doc_retouch", go("remove", ["points": "80,30,90,30"])).contains("alpha channel"))
+    }
+
     @Test func pixelBrushes() async throws {
         let (u, d) = try await document()
         _ = try await call("photon_doc_channels", ["doc": d, "action": "duplicate", "channel": "Red", "name": "R"])      // 200, 40 from x = 60

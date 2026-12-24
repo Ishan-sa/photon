@@ -68,7 +68,9 @@ enum DocRetouchTools {
         var d = try DocOperations.open(a)
         let tool = try a.string("tool").lowercased().replacingOccurrences(of: "_", with: "-")
         guard ["spot-healing", "healing", "clone", "remove", "red-eye"].contains(tool) else { throw AgentError.badArgument("“tool” is spot-healing, healing, clone, remove or red-eye.") }
-        let active = try DocContentAwareMoveTools.active(a, d)
+        let alpha = try a.optString("layer").flatMap { try DocChannelTools.target($0, in: d) }
+        if alpha != nil, ["remove", "red-eye"].contains(tool) { throw AgentError.badArgument("\(tool) doesn't work on an alpha channel. spot-healing, healing and clone do.") }
+        let active = alpha == nil ? try DocContentAwareMoveTools.active(a, d) : nil
         let strokes = try strokes(a), canvas = d.doc.canvasRect
         let r = DocumentRenderer(package: d.package), space = DocumentMaskSpace(canvas: d.doc.canvas)
         var o: [String: JSON] = ["tool": .string(tool)]
@@ -128,6 +130,14 @@ enum DocRetouchTools {
                 let s = try DocPixelsTools.numbers(a, "source", count: 2), first = strokes[0][0]
                 offset = CGPoint(x: s[0] - first.x, y: s[1] - first.y)
                 guard hypot(offset.x, offset.y) >= 1 else { throw AgentError.badArgument("“source” is where the stroke starts, so nothing would change: pick another place to copy from.") }
+            }
+            if let alpha {
+                let all = strokes.map { RetouchStroke(heal: tool != "clone", stroke: space.stroke($0, diameter: size, hardness: hard, flow: 1, opacity: opacity),
+                                                      dx: offset.x / Double(d.doc.canvas.width), dy: offset.y / Double(d.doc.canvas.height)) }
+                do { try DocumentChannels.retouch(all, spot: tool == "spot-healing", on: alpha.id, in: &d.doc, renderer: r) } catch { throw AgentError.badArgument(error.localizedDescription) }
+                o["strokesAdded"] = .number(Double(strokes.count))
+                o["channel"] = d.doc.alpha(alpha.id).map { DocChannelTools.describe($0, in: d) } ?? .null
+                break
             }
             let id = RetouchTools.target(active: active, in: &d.doc)
             for s in strokes {

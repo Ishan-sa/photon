@@ -279,16 +279,18 @@ extension DocumentModel {
     }
 
     /// A filter or an adjustment on the selected alpha channels: worked out off the main thread at
-    /// full size, then one step.
-    func runOnAlphas(_ label: String, _ body: @escaping @Sendable (UUID, inout PhotonDocument, DocumentRenderer) throws -> Void) {
-        let ids = channels.alphas, start = document, r = renderer
+    /// full size, then one step, after any that is still going. `quiet`: a stroke, without the note.
+    func runOnAlphas(_ label: String, quiet: Bool = false, _ body: @escaping @Sendable (UUID, inout PhotonDocument, DocumentRenderer) throws -> Void) {
+        let ids = channels.alphas, r = renderer, last = ChannelPreview.shared.lastTask
         guard !ids.isEmpty else { NSSound.beep(); return }
-        ContentAwareUI.shared.busy = "\(label)…"
+        if !quiet { ContentAwareUI.shared.busy = "\(label)…" }
         ChannelPreview.shared.lastTask = Task {
+            await last?.value
+            let start = document
             let out: Result<PhotonDocument, Error> = await Task.detached(priority: .userInitiated) {
                 Result { var d = start; for id in ids { try body(id, &d, r) }; return d }
             }.value
-            ContentAwareUI.shared.busy = nil
+            if !quiet { ContentAwareUI.shared.busy = nil }
             switch out {
             case .failure(let e): channelFailed(e)
             case .success(let made):
@@ -329,7 +331,7 @@ extension DocumentModel {
         let all: Set<PSTool> = [.move, .spotHealing, .healing, .remove, .cloneStamp, .patch, .contentAwareMove, .redEye, .dodge, .burn, .sponge,
                                 .blur, .sharpen, .smudge, .mixerBrush, .historyBrush]
         guard all.contains(tool) else { return nil }
-        if targetsAlpha, [.move, .dodge, .burn, .blur, .sharpen, .smudge].contains(tool) { return nil }
+        if targetsAlpha, [.move, .dodge, .burn, .blur, .sharpen, .smudge, .cloneStamp, .healing, .spotHealing].contains(tool) { return nil }
         return channelRefusal("the \(tool.shortName)", moves: tool == .move)
     }
 

@@ -449,10 +449,41 @@ import SwiftUI
         await stroke(d, [CGPoint(x: 0, y: 300), CGPoint(x: 450, y: 300), CGPoint(x: 900, y: 300)])
         check("the Gradient", value(d, 0, 20, 300) > 235 && value(d, 0, 880, 300) < 20 && near(value(d, 0, 450, 300), 128, 12) && d.undoLabel == "Gradient Tool",
               "\(value(d, 0, 20, 300)) \(value(d, 0, 450, 300)) \(value(d, 0, 880, 300)) \(d.undoLabel ?? "-")")
-        session.tool = .cloneStamp; session.alert = nil
+        session.tool = .patch; session.alert = nil
         let before = d.document
         await stroke(d, [CGPoint(x: 300, y: 300), CGPoint(x: 350, y: 300)])
-        check("the Clone Stamp says it can't", session.alert != nil && d.document == before, session.alert ?? "-")
+        check("the Patch tool says it can't", session.alert != nil && d.document == before, session.alert ?? "-")
+        session.alert = nil
+        await pause(700)
+        session.tool = .cloneStamp; session.brushSize = 40; session.brushOpacity = 100
+        let light = value(d, 0, 60, 300)
+        await stroke(d, [CGPoint(x: 60, y: 300)], .option)
+        var shown: [Int] = []
+        whileDown = { shown = self.over(d, 800, 300) }
+        await stroke(d, [CGPoint(x: 800, y: 300), CGPoint(x: 805, y: 300), CGPoint(x: 810, y: 300)])
+        await ChannelPreview.shared.lastTask?.value; await settle(d)
+        check("the Clone Stamp copies within the channel", near(value(d, 0, 800, 300), light, 3) && value(d, 0, 800, 400) < 60 && d.undoLabel == "Clone Stamp Tool" && d.document.layers == before.layers,
+              "\(value(d, 0, 800, 300)) \(light) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+        check("it shows while the button is down", near(shown.first ?? 0, light, 4), "\(shown)")
+        session.tool = .spotHealing; session.brushSize = 70
+        await stroke(d, [CGPoint(x: 795, y: 300), CGPoint(x: 805, y: 300), CGPoint(x: 815, y: 300)])
+        await ChannelPreview.shared.lastTask?.value; await settle(d)
+        check("Spot Healing takes the spot away", value(d, 0, 805, 300) < 110 && d.undoLabel == "Spot Healing Brush Tool", "\(value(d, 0, 805, 300)) \(d.undoLabel ?? "-")")
+        await PSHarness.press("cmd+z"); await settle(d)
+        await PSHarness.press("cmd+z"); await settle(d)
+        check("both undone", d.document == before)
+        session.tool = .cloneStamp; session.brushSize = 40
+        do {
+            let h = RetouchToolHandler.shared
+            for y in [100.0, 200, 400] {          // three strokes with no wait between them
+                h.down(CanvasEvent(point: CGPoint(x: 800, y: y), viewPoint: .zero, modifiers: []), doc: d, session: session)
+                h.up(CanvasEvent(point: CGPoint(x: 800, y: y), viewPoint: .zero, modifiers: []), doc: d, session: session)
+            }
+            await ChannelPreview.shared.lastTask?.value; await settle(d)
+            check("quick strokes all land", [100.0, 200, 400].allSatisfy { value(d, 0, 800, $0) > 150 }, "\([100.0, 200, 400].map { value(d, 0, 800, $0) })")
+            for _ in 0..<3 { await PSHarness.press("cmd+z"); await settle(d) }
+            check("each its own step", d.document == before)
+        }
         session.alert = nil
         await pause(700)
         session.tool = .move
