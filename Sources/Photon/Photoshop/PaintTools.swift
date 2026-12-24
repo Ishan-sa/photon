@@ -61,6 +61,8 @@ final class PaintToolHandler: CanvasToolHandler {
     private var erasing = false
     private var clip: Mask?
     private var label = ""
+    /// The paint goes on a new layer made for it.
+    private var ownLayer = false
     private var startView: CGPoint = .zero
     /// Clips already made for a selection on a layer (re-freezing a pixel selection per stroke is slow).
     private var clipCache: (key: String, clip: Mask?)?
@@ -84,6 +86,10 @@ final class PaintToolHandler: CanvasToolHandler {
         }
         let target = PaintTarget.resolve(tool, doc: doc)
         switch target {
+        // on a layer mask in a Mode: its greys, as on an alpha channel (the mask painter knows only Normal)
+        case .mask where doc.greyMask != nil && !doc.targetsFilterMask && BrushMode.current(for: tool).fill.blend != .normal:
+            if doc.maskIsLocked(for: tool) { return }
+            beginAlpha(e, doc.greyTargets, doc: doc, session: session)
         case .quickMask, .mask, .imageErase:
             mode = .delegate(MaskPaintToolHandler.shared)
             MaskPaintToolHandler.shared.down(e, doc: doc, session: session)
@@ -218,9 +224,12 @@ final class PaintToolHandler: CanvasToolHandler {
             doc.live { d in
                 id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d)
                 if let id, let partial { d.update(id) { $0.blend(only: partial) } }
+                // a gradient on a layer of its own mixes with what is under it
+                if let id, tool == .gradient { d.update(id) { $0.blend = PaintSettings.shared.gradientMode.blend } }
             }
             if let id { doc.selectedLayerIDs = [id]; doc.targetsMask = false }
         }
+        ownLayer = layer == nil
         guard let id else { doc.endGesture(); return }
         layerID = id
         startView = e.viewPoint
@@ -442,6 +451,7 @@ final class PaintToolHandler: CanvasToolHandler {
         var item = PaintOps.gradient(g, from: a, to: b, layer: l, in: doc.document, opacity: s.gradientOpacity / 100,
                                      area: standIn != nil ? doc.selection : clipFor(l.id, doc: doc))
         item.channels = channels
+        if standIn != nil || !ownLayer { item.how = brushMode(doc: doc, session: session).fill }
         if standIn != nil { paintAlphas(.gradient(item), label: "Gradient Tool", doc: doc); return }
         let id = l.id
         doc.live { d in PaintOps.append(.gradient(item), to: id, in: &d) }
@@ -522,18 +532,24 @@ extension DocumentModel {
         case .success(let m?): area = m
         }
         let color = session.foreground, opacity = s.bucketOpacity / 100, pkgRef = package
+        let how = fillsTransparency || s.bucketMode.worksWithLockedTransparency ? s.bucketMode.fill : .normal
         let pattern = PatternUI.shared.bucketFill(into: package)          // patterns agent: Source: Pattern
         let channels = partialColors
         var filled: UUID?
         change(label: "Paint Bucket") { d in
             switch target {
             case .mask:
-                if let id = layer { try? DocumentSelection.fillMask(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef); filled = id }
+                guard let id = layer else { return }
+                filled = id
+                if how == .normal, pattern == nil || targetsFilterMask { try? DocumentSelection.fillMask(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef); return }
+                try? DocumentChannels.fillMask(of: id, in: &d, renderer: renderer) {
+                    try DocumentChannels.fill($0, with: color, pattern: pattern, opacity: opacity, mode: how.blend, selection: area, in: &$1, package: pkgRef)
+                }
             case .pixels(let id):
-                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef, pattern: pattern, channels: channels)
+                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef, pattern: pattern, channels: channels, how: how)
             default:
                 // the Background, a smart object…: a new pixel layer above it
-                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer, in: &d, package: pkgRef, pattern: pattern, channels: channels)
+                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer, in: &d, package: pkgRef, pattern: pattern, channels: channels, how: how)
             }
         }
         if case .mask = target { targetsMask = true } else if let filled { selectedLayerIDs = [filled]; targetsMask = false }
@@ -555,7 +571,7 @@ extension DocumentModel {
         case .failure(let e): session.alert = e.localizedDescription
         case .success(let area):
             guard let area else { return }
-            fillAlphas(session.foreground, pattern: PatternUI.shared.bucketFill(into: package), opacity: s.bucketOpacity / 100, area: area, label: "Paint Bucket")
+            fillAlphas(session.foreground, pattern: PatternUI.shared.bucketFill(into: package), opacity: s.bucketOpacity / 100, area: area, label: "Paint Bucket", mode: s.bucketMode.fill.blend)
         }
     }
 }

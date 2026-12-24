@@ -73,6 +73,26 @@ struct FillModeTests {
         #expect(raster([fill(.black, .normal, source: "gone")])(5, 5) == [200, 100, 50, 255])
     }
 
+    @Test func gradientsHaveTheModesToo() throws {
+        var g = GradientFill()
+        g.stops = [GradientStop(0, .black), GradientStop(1, .white)]
+        // black at the top to white at the bottom
+        func drag(_ how: FillMode, preserve: Bool = false) -> PaintItem {
+            var p = PaintGradient(gradient: g, from: CGPoint(x: 0.5, y: 0), to: CGPoint(x: 0.5, y: 1), area: nil, preserveAlpha: preserve)
+            p.how = how
+            return .gradient(p)
+        }
+        let m = raster([drag(.blend(.multiply))])
+        #expect(near(m(5, 1), [8, 4, 2, 255], 8) && near(m(5, 38), [193, 97, 49, 255], 8), "\(m(5, 1)) \(m(5, 38))")
+        let s = raster([drag(.blend(.screen))])
+        #expect(near(s(5, 1), [202, 105, 57, 255], 8) && near(s(5, 38), [253, 249, 247, 255], 8), "\(s(5, 1)) \(s(5, 38))")
+        let b = raster([drag(.behind)])
+        #expect(b(5, 20) == [200, 100, 50, 255] && b(30, 20)[3] == 255 && near(b(30, 20), [128, 128, 128, 255], 6), "\(b(30, 20))")
+        #expect(raster([drag(.blend(.multiply), preserve: true)])(30, 20) == [0, 0, 0, 0])
+        guard case .gradient(let p) = drag(.blend(.screen)) else { return }
+        #expect(try JSONDecoder().decode(PaintGradient.self, from: JSONEncoder().encode(p)).how == .blend(.screen))
+    }
+
     @Test func savedAsBefore() throws {
         let plain = PaintFill(color: .black, area: Mask(base: 1))
         let json = String(decoding: try JSONEncoder().encode(plain), as: UTF8.self)

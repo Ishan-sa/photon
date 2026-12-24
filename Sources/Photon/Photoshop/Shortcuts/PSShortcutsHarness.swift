@@ -434,6 +434,19 @@ extension PSHarness {
         await press("shift+opt+r")
         check("⇧⌥R (Brush)", "brush Mode Clear", PaintSettings.shared.brushMode == .clear)
         await press("shift+opt+n")
+        // the Gradient tool and the Paint Bucket have Modes of their own; a gradient can't Clear
+        session.tool = .gradient
+        await press("shift+opt+s")
+        check("⇧⌥S (Gradient)", "gradient Mode Screen, brush and layer unchanged",
+              PaintSettings.shared.gradientMode == .blend(.screen) && PaintSettings.shared.brushMode == .normal && active?.blend == .normal)
+        await press("shift+opt+r")
+        check("⇧⌥R (Gradient)", "no Clear for a gradient", PaintSettings.shared.gradientMode == .blend(.screen))
+        await press("shift+opt+n")
+        session.tool = .paintBucket
+        await press("shift+opt+m")
+        check("⇧⌥M (Paint Bucket)", "bucket Mode Multiply, the others unchanged",
+              PaintSettings.shared.bucketMode == .blend(.multiply) && PaintSettings.shared.gradientMode == .normal && PaintSettings.shared.brushMode == .normal && active?.blend == .normal)
+        await press("shift+opt+n")
         session.tool = .move
         // opacity / fill keys with Move
         await press("5")

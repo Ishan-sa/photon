@@ -180,6 +180,10 @@ import Testing
         #expect(try await hex(d, 62, 39) == "#FFFF00")
         _ = try await Sandbox.call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "fill", "data": ["all"], "mode": "clear"])
         #expect(try await hex(d, 80, 50) == "#FFFFFF")
+        _ = try await Sandbox.call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "fill", "data": ["all"], "color": "#ff8040"])
+        _ = try await Sandbox.call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "gradient", "data": ["0,0,0,1"], "color": "#808080", "background": "#808080", "mode": "multiply"])
+        #expect(try await hex(d, 80, 50) == "#804020")
+        #expect(await message("photon_doc_paint", ["doc": d, "layer": "Px", "action": "gradient", "data": ["0,0,0,9"], "mode": "clear"]).contains("no Clear mode"))
         // a mask: greys, in the mode; and a pattern
         _ = try await Sandbox.call("photon_doc_area", ["doc": d, "layer": "Px", "action": "mask-reveal", "selection": ["all"]])
         let before = try read(u).layers

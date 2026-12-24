@@ -34,6 +34,19 @@ import SwiftUI
     }
     /// Brush/Pencil: the stroke's blend mode against the layer's pixels (BrushModes.swift).
     var brushMode: BrushMode = .normal
+    var gradientMode: BrushMode = .normal
+    var bucketMode: BrushMode = .normal
+    /// The Mode of a tool that has one (`BrushMode.tools`).
+    subscript(mode tool: PSTool) -> BrushMode {
+        get { tool == .gradient ? gradientMode : tool == .paintBucket ? bucketMode : brushMode }
+        set {
+            switch tool {
+            case .gradient: if newValue != .clear { gradientMode = newValue }
+            case .paintBucket: bucketMode = newValue
+            default: brushMode = newValue
+            }
+        }
+    }
 
     /// The Gradient tool's gradient (GradientPicker.swift).
     var gradient: GradientChoice = .foregroundToBackground
@@ -285,6 +298,7 @@ struct GradientOptionsBar: View {
         Toggle("Reverse", isOn: $settings.gradientReverse).toggleStyle(.checkbox).controlSize(.small)
         Toggle("Transparency", isOn: $settings.gradientTransparency).toggleStyle(.checkbox).controlSize(.small)
             .help("Use the gradient's own transparency")
+        BrushModePicker(settings: settings, tool: .gradient, transparencyLocked: doc?.fillsTransparency == false)
         PSValueField(title: "Opacity", value: $settings.gradientOpacity, range: 1...100, unit: "%")
         BarDivider()
         BarHint(text: PaintTarget.hint(.gradient, doc: doc) + "  ·  ⇧ keeps it at 45°")
@@ -345,6 +359,7 @@ struct BucketOptionsBar: View {
     var body: some View {
         BucketSourcePicker(session: session)                       // patterns agent: Foreground or Pattern
         BarDivider()
+        BrushModePicker(settings: settings, tool: .paintBucket, transparencyLocked: doc?.fillsTransparency == false)
         PSValueField(title: "Opacity", value: $settings.bucketOpacity, range: 1...100, unit: "%")
         PSValueField(title: "Tolerance", value: $settings.bucketTolerance, range: 0...255, unit: "")
         Toggle("Anti-alias", isOn: $settings.bucketAntiAlias).toggleStyle(.checkbox).controlSize(.small)

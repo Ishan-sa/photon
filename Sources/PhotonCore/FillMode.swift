@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Edit ▸ Fill and Edit ▸ Stroke's Mode: how the fill mixes with the pixels already on the layer.
+/// The Mode of Edit ▸ Fill, Edit ▸ Stroke, the Paint Bucket and the Gradient tool: how the paint mixes with the pixels already on the layer.
 /// A blend mode, Behind (only where the layer is transparent) or Clear (takes the pixels away).
 public enum FillMode: Hashable, Sendable {
     case blend(BlendMode)
@@ -30,8 +30,18 @@ public enum FillMode: Hashable, Sendable {
     }
 }
 
-extension PaintFill {
-    /// The fill's Mode.
+/// Paint with a Mode, stored so that files without one read as Normal.
+public protocol PaintWithMode {
+    var mode: BlendMode? { get set }
+    var behind: Bool? { get set }
+    var erase: Bool? { get set }
+}
+
+extension PaintFill: PaintWithMode {}
+extension PaintGradient: PaintWithMode {}
+
+extension PaintWithMode {
+    /// Its Mode.
     public var how: FillMode {
         get { behind == true ? .behind : erase == true ? .clear : .blend(mode ?? .normal) }
         set {
@@ -66,15 +76,17 @@ extension PaintItem {
 }
 
 extension PaintRaster {
-    /// A fill that isn't plain Normal paint: in another Mode, or from an earlier picture (`paint`
-    /// draws what it fills with over the whole context, at full strength).
-    static func fill(_ f: PaintFill, area m: CGImage, in ctx: CGContext, full: CGRect, paint: (CGContext) -> Void) {
-        let opacity = CGFloat(min(max(f.opacity, 0), 1)), atop = f.preserveAlpha == true
-        if atop, f.how.needsTransparency { return }                 // nothing there can change
+    /// A fill or a gradient that isn't plain Normal paint: in another Mode, or (`replacing`) from an
+    /// earlier picture, whose transparency comes back too. `paint` draws what it paints with over the
+    /// whole context, at full strength. `area` nil = everywhere; `atop`: the layer's alpha stays.
+    static func fill(_ how: FillMode, opacity o: Double, atop: Bool, replacing: Bool = false, area m: CGImage?, in ctx: CGContext, full: CGRect,
+                     paint: (CGContext) -> Void) {
+        let opacity = CGFloat(min(max(o, 0), 1))
+        if atop, how.needsTransparency { return }                   // nothing there can change
         /// What it fills with, through the area at its opacity.
         func layer(_ c: CGContext, _ mode: CGBlendMode) {
             c.saveGState()
-            c.clip(to: full, mask: m)
+            if let m { c.clip(to: full, mask: m) }
             c.setAlpha(opacity)
             c.setBlendMode(mode)
             c.beginTransparencyLayer(auxiliaryInfo: nil)
@@ -86,19 +98,19 @@ extension PaintRaster {
         }
         func takeAway() {
             ctx.saveGState()
-            ctx.clip(to: full, mask: m)
+            if let m { ctx.clip(to: full, mask: m) }
             ctx.setBlendMode(.destinationOut)
             ctx.setFillColor(gray: 0, alpha: opacity)
             ctx.fill(full)
             ctx.restoreGState()
         }
-        switch f.how {
+        switch how {
         case .clear: takeAway()
         case .behind: layer(ctx, .destinationOver)
         case .blend(.normal):
             if atop { layer(ctx, .sourceAtop); return }
             // towards the earlier pixels, their transparency too: D·(1−m), then + S·m
-            if f.sourceAssetID != nil { takeAway(); layer(ctx, .plusLighter) } else { layer(ctx, .normal) }
+            if replacing { takeAway(); layer(ctx, .plusLighter) } else { layer(ctx, .normal) }
         case .blend(let mode):
             func body() {
                 if let cg = cgMode(mode) { layer(ctx, cg); return }

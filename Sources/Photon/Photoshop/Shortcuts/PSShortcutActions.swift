@@ -92,11 +92,11 @@ import SwiftUI
         let canFill: () -> Bool = { hasLayer() || doc?.targetsAlpha == true }               // a layer, or the selected alpha channels
         func d(_ body: @escaping (DocumentModel) -> Void) -> (PSKeyCombo?) -> Void { { _ in if let x = doc { body(x) } } }
 
-        // with the Brush or Pencil the blend keys set the brush's Mode (BrushModes.swift), else the layers'
+        // with the Brush, Pencil, Gradient or Paint Bucket the blend keys set the tool's Mode (BrushModes.swift), else the layers'
         let brushing: () -> Bool = { BrushMode.tools.contains(session.tool) }
         if id.hasPrefix("layer.blend."), let mode = PhotonCore.BlendMode(rawValue: String(id.dropFirst(12))) {
             return Action(enabled: { brushing() || doc?.blendableSelection.isEmpty == false }) { _ in
-                if brushing() { PaintSettings.shared.brushMode = .blend(mode) } else { doc?.setBlendFromKeys(mode) }
+                if brushing() { PaintSettings.shared[mode: session.tool] = .blend(mode) } else { doc?.setBlendFromKeys(mode) }
             }
         }
         switch id {
@@ -178,10 +178,10 @@ import SwiftUI
         case "layer.blendNext", "layer.blendPrevious":
             let step = id == "layer.blendNext" ? 1 : -1
             return Action(enabled: { brushing() || doc?.blendableSelection.isEmpty == false }) { _ in
-                if brushing() { PaintSettings.shared.brushMode = PaintSettings.shared.brushMode.step(step) } else { doc?.cycleBlend(by: step) }
+                if brushing() { PaintSettings.shared[mode: session.tool] = PaintSettings.shared[mode: session.tool].step(step, for: session.tool) } else { doc?.cycleBlend(by: step) }
             }
         case "layer.blendExtra":
-            return Action(enabled: brushing) { c in PaintSettings.shared.brushMode = c == PSKeyCombo("shift+opt+r") ? .clear : .behind }
+            return Action(enabled: brushing) { c in PaintSettings.shared[mode: session.tool] = c == PSKeyCombo("shift+opt+r") ? .clear : .behind }
         // Masks
         case "mask.target": return Action(enabled: { doc?.activeLayer?.mask != nil }, run: d { $0.targetLayerMask() })
         case "mask.targetComposite": return Action(enabled: hasDoc, run: d { $0.targetComposite() })

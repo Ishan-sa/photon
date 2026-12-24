@@ -422,8 +422,11 @@ extension DocOperations {
             var g = choice.painted(foreground: c, background: bg, style: style, reverse: try a.bool("reverse"),
                                    transparency: try a.has("transparency") ? a.bool("transparency") : true, in: d.doc.canvas.colorSpace)
             if let channels { g = channels.paintGradient(g) }
-            item = .gradient(PaintOps.gradient(g, from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3]), layer: l, in: d.doc,
-                                               opacity: try unit("opacity", 1), area: nil))
+            var drag = PaintOps.gradient(g, from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3]), layer: l, in: d.doc,
+                                         opacity: try unit("opacity", 1), area: nil)
+            drag.how = try DocAreaTools.fillMode(a, layer: l, channel: alpha != nil || channels != nil)
+            if drag.how == .clear { throw AgentError.badArgument("A gradient has no Clear mode; fill has.") }
+            item = .gradient(drag)
         case "fill", "bucket":
             guard !words.isEmpty else { throw AgentError.badArgument("fill takes an area: all, selection:<path> (canvas px) or mask specs (\(MaskSpec.help)).") }
             let units = try a.optString("units") ?? "px"

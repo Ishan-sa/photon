@@ -604,6 +604,10 @@ public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
     public var area: Mask?
     /// Lock Transparent Pixels: only where the layer has pixels, keeping its alpha. nil = off.
     public var preserveAlpha: Bool?
+    /// The Gradient tool's Mode (`how`, FillMode.swift): a blend mode or Behind. All nil = Normal.
+    public var mode: BlendMode?
+    public var behind: Bool?
+    public var erase: Bool?
     /// Edit ▸ Fade on this gradient (DocumentFade.swift); nil = none.
     public var fade: PaintFade?
     /// The colour channels it paints; nil = all (ColorChannels.swift).
@@ -627,6 +631,9 @@ public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
         opacity = (try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1
         area = try? c.decodeIfPresent(Mask.self, forKey: .area)
         preserveAlpha = try? c.decodeIfPresent(Bool.self, forKey: .preserveAlpha)
+        mode = try? c.decodeIfPresent(BlendMode.self, forKey: .mode)
+        behind = try? c.decodeIfPresent(Bool.self, forKey: .behind)
+        erase = try? c.decodeIfPresent(Bool.self, forKey: .erase)
         fade = try? c.decodeIfPresent(PaintFade.self, forKey: .fade)
         channels = try? c.decodeIfPresent(ColorChannels.self, forKey: .channels)
     }

@@ -130,7 +130,7 @@ public enum PaintRaster {
                 if f.how != .normal || f.sourceAssetID != nil {           // a Mode, or History (FillMode.swift)
                     var picture: CGImage?
                     if let id = f.sourceAssetID { picture = source(id); if picture == nil { continue } }      // a missing raster paints nothing
-                    fill(f, area: m, in: ctx, full: full) { c in
+                    fill(f.how, opacity: f.opacity, atop: f.preserveAlpha == true, replacing: picture != nil, area: m, in: ctx, full: full) { c in
                         if let picture { c.interpolationQuality = .high; c.draw(picture, in: full) }
                         else if let pt = f.pattern { if let tile = pattern(pt) { PatternTiles.draw(pt, tile: tile, in: c, rect: full, k: patternScale) } }
                         else { c.setFillColor(LayerRaster.color(f.color)); c.fill(full) }
@@ -214,6 +214,12 @@ public enum PaintRaster {
 
             case .gradient(let gr):
                 guard gr.opacity > 0 else { continue }
+                if gr.how != .normal {                                    // a Mode (FillMode.swift)
+                    var area: CGImage?
+                    if let a = gr.area { area = mask(a); if area == nil { continue } }
+                    fill(gr.how, opacity: gr.opacity, atop: gr.preserveAlpha == true, area: area, in: ctx, full: full) { drawGradient(gr, in: $0, W: W, H: H) }
+                    continue
+                }
                 ctx.saveGState()
                 if let area = gr.area {
                     guard let m = mask(area) else { ctx.restoreGState(); continue }

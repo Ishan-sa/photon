@@ -738,6 +738,31 @@ import SwiftUI
             await settle(d)
             d.historyBrushSource = source; d.selection = sel
             check("and back again", d.document == held)
+            // the tools' own Mode, on the mask: Brush, Gradient, Paint Bucket
+            let ps = PaintSettings.shared, fore = session.foreground, back = session.background, size = session.brushSize
+            session.foreground = grey; session.background = grey
+            session.brushSize = 60; session.brushHardness = 100; session.brushOpacity = 100; session.brushFlow = 100
+            d.selection = nil
+            ps.brushMode = .blend(.multiply)
+            session.tool = .brush
+            for _ in 0..<2 { await stroke(d, [CGPoint(x: 200, y: 480), CGPoint(x: 260, y: 480), CGPoint(x: 330, y: 480)]); await settle(d) }
+            check("the Brush in Multiply on the mask", abs(m(270, 480) - 64) < 3 && m(270, 560) == 255 && rest(d.document) == rest(held), "\(m(270, 480)) \(session.alert ?? "")")
+            ps.brushMode = .normal
+            d.undo(); d.undo(); await settle(d)
+            ps.gradientMode = .blend(.multiply)
+            session.tool = .gradient
+            for _ in 0..<2 { await stroke(d, [CGPoint(x: 100, y: 300), CGPoint(x: 400, y: 300), CGPoint(x: 800, y: 300)]); await settle(d) }
+            check("the Gradient tool in Multiply on the mask", abs(m(270, 480) - 64) < 3 && d.undoLabel == "Gradient Tool" && rest(d.document) == rest(held), "\(m(270, 480)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+            ps.gradientMode = .normal
+            d.undo(); d.undo(); await settle(d)
+            ps.bucketMode = .blend(.multiply)
+            session.tool = .paintBucket
+            for _ in 0..<2 { await d.paintBucket(at: CGPoint(x: 270, y: 480), session: session); await settle(d) }
+            check("the Paint Bucket in Multiply on the mask", abs(m(270, 480) - 64) < 3 && rest(d.document) == rest(held), "\(m(270, 480)) \(session.alert ?? "")")
+            ps.bucketMode = .normal
+            d.undo(); d.undo(); await settle(d)
+            check("undone", d.document == held)
+            session.foreground = fore; session.background = back; session.brushSize = size
         }
         if let folder, let i = CanvasContextMenuProbe.canvas(d)?.lastFrame?.image {
             try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("mask-tools.png"))

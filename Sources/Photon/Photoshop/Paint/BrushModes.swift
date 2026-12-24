@@ -6,6 +6,8 @@ import SwiftUI
 // mixes with the pixels already on the layer. A blend mode, Behind (only where the layer is
 // transparent) or Clear (takes pixels away, like the Eraser). ⇧⌥ letters and ⇧+ / ⇧− set it while
 // one of these tools is active, as in Photoshop; with any other tool they set the layers' mode.
+// The Gradient tool and the Paint Bucket have Modes of their own, with the same list (a gradient
+// can't Clear).
 
 enum BrushMode: Hashable {
     case blend(PhotonCore.BlendMode)
@@ -14,11 +16,14 @@ enum BrushMode: Hashable {
 
     static let normal = BrushMode.blend(.normal)
     /// The tools that have a Mode.
-    static let tools: Set<PSTool> = [.brush, .pencil]
+    static let tools: Set<PSTool> = [.brush, .pencil, .gradient, .paintBucket]
 
     /// Photoshop's brush Mode menu: Normal, Dissolve, Behind, Clear, then the layer modes' groups.
     static let menu: [[BrushMode]] = [[.blend(.normal), .blend(.dissolve), .behind, .clear]]
         + PhotonCore.BlendMode.menuGroups.dropFirst().map { $0.map { BrushMode.blend($0) } }
+
+    /// The menu for a tool.
+    static func menu(for tool: PSTool) -> [[BrushMode]] { tool == .gradient ? menu.map { $0.filter { $0 != .clear } } : menu }
 
     var label: String {
         switch self {
@@ -41,8 +46,8 @@ enum BrushMode: Hashable {
     }
 
     /// ⇧+ / ⇧−: the next/previous mode in the menu's order, wrapping round.
-    func step(_ by: Int) -> BrushMode {
-        let all = Self.menu.flatMap { $0 }
+    func step(_ by: Int, for tool: PSTool = .brush) -> BrushMode {
+        let all = Self.menu(for: tool).flatMap { $0 }
         let i = all.firstIndex(of: self) ?? 0
         return all[((i + by) % all.count + all.count) % all.count]
     }
@@ -52,15 +57,16 @@ enum BrushMode: Hashable {
 
     /// The Mode a stroke by `tool` paints in (Normal for tools without one).
     @MainActor static func current(for tool: PSTool) -> BrushMode {
-        tools.contains(tool) ? PaintSettings.shared.brushMode : .normal
+        tools.contains(tool) ? PaintSettings.shared[mode: tool] : .normal
     }
 }
 
 /// A Mode pop-up's items: the brush's, and Edit ▸ Fill and Stroke's.
 struct BrushModeItems: View {
     var transparencyLocked = false
+    var tool = PSTool.brush
     var body: some View {
-        ForEach(Array(BrushMode.menu.enumerated()), id: \.offset) { i, g in
+        ForEach(Array(BrushMode.menu(for: tool).enumerated()), id: \.offset) { i, g in
             if i > 0 { Divider() }
             ForEach(g, id: \.self) { m in
                 Text(m.label).tag(m).disabled(transparencyLocked && !m.worksWithLockedTransparency)
@@ -72,17 +78,18 @@ struct BrushModeItems: View {
 /// The options bar's Mode pop-up.
 struct BrushModePicker: View {
     @Bindable var settings: PaintSettings
+    var tool = PSTool.brush
     /// Lock Transparent Pixels on the target layer: Behind and Clear are unavailable (Photoshop greys them).
     var transparencyLocked = false
 
     var body: some View {
         HStack(spacing: 4) {
             Text("Mode:").foregroundStyle(.secondary).fixedSize()
-            Picker("", selection: $settings.brushMode) { BrushModeItems(transparencyLocked: transparencyLocked) }
+            Picker("", selection: $settings[mode: tool]) { BrushModeItems(transparencyLocked: transparencyLocked, tool: tool) }
             .labelsHidden()
             .controlSize(.small)
             .frame(width: 118)
-            .help("How the brush mixes with the layer's pixels (⇧⌥ letters, ⇧+ / ⇧−)")
+            .help("How the paint mixes with the layer's pixels (⇧⌥ letters, ⇧+ / ⇧−)")
         }
     }
 }
