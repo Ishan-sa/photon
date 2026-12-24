@@ -13,11 +13,12 @@ enum DocLibraryTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_library", command: "doc library",
-             summary: "The saved presets of Compose's panels: kind style (layer styles), gradient, pattern or shape. list: their names, the built-ins first. apply: puts a style or gradient preset on a layer (a gradient on a Gradient or other fill layer; add keeps the layer's styles too). save: a layer's style, with its blending options, or its gradient, as a preset. rename and delete: your own only. Patterns are defined with doc patterns and used with doc add-layer pattern; shapes with doc define-shape and doc custom-shape.",
+             summary: "The saved presets of Compose's panels: kind style (layer styles), gradient, pattern or shape. list: their names, the built-ins first. apply: puts a style or gradient preset on a layer (a gradient on a Gradient or other fill layer; add keeps the layer's styles too). save: a layer's style, with its blending options, or its gradient, as a preset. rename and delete: your own only. Gradients can be in groups: save with group puts it in one, move to another (made if it isn't there; no group: out of them), and rename or delete with only a group act on the group and, for delete, what's in it. Patterns are defined with doc patterns and used with doc add-layer pattern; shapes with doc define-shape and doc custom-shape.",
              properties: [
                 "kind": prop("string", "style, gradient, pattern or shape.", ["enum": ["style", "gradient", "pattern", "shape"]]),
-                "action": prop("string", "list (default), apply, save, rename or delete.", ["enum": ["list", "apply", "save", "rename", "delete"]]),
+                "action": prop("string", "list (default), apply, save, rename, move (gradients) or delete.", ["enum": ["list", "apply", "save", "rename", "move", "delete"]]),
                 "name": prop("string", "The preset's name (any case)."), "to": prop("string", "rename: the new name."),
+                "group": prop("string", "Gradients: the group to save in, move to, rename or delete."),
                 "doc": prop("string", "apply, save: the document."), "layer": prop("string", "apply, save: the layer (id, exact name or #n)."),
                 "add": prop("boolean", "apply a style: add to the layer's styles instead of replacing them (⇧-click)."),
              ], required: ["kind"], positionals: ["kind", "action", "name"], aliases: [:], run: run),
@@ -26,7 +27,9 @@ enum DocLibraryTools {
     static func run(_ a: Arguments) throws -> ToolOutput {
         let kind = try a.string("kind").lowercased(), action = (try a.optString("action") ?? "list").lowercased()
         guard ["style", "gradient", "pattern", "shape"].contains(kind) else { throw AgentError.badArgument("“kind” is style, gradient, pattern or shape.") }
-        guard ["list", "apply", "save", "rename", "delete"].contains(action) else { throw AgentError.badArgument("“action” is list, apply, save, rename or delete.") }
+        guard ["list", "apply", "save", "rename", "move", "delete"].contains(action) else { throw AgentError.badArgument("“action” is list, apply, save, rename, move or delete.") }
+        let group = try a.optString("group")?.trimmingCharacters(in: .whitespaces)
+        guard kind == "gradient" || group == nil && action != "move" else { throw AgentError.badArgument("Only gradients have groups here.") }
         func names() -> (builtIn: [String], own: [String]) {
             switch kind {
             case "style": (StylePreset.builtIn.map(\.name), StylePresetLibrary.shared.saved.map(\.name))
@@ -37,9 +40,23 @@ enum DocLibraryTools {
         }
         func answer(_ o: [String: JSON]) -> ToolOutput {
             let n = names()
-            return ToolOutput(.object(o.merging(["kind": .string(kind), "builtIn": .array(n.builtIn.map { .string($0) }), "yours": .array(n.own.map { .string($0) })]) { x, _ in x }))
+            var o = o.merging(["kind": .string(kind), "builtIn": .array(n.builtIn.map { .string($0) }), "yours": .array(n.own.map { .string($0) })]) { x, _ in x }
+            if kind == "gradient" {
+                let l = GradientPresetLibrary.shared, saved = l.saved
+                o["groups"] = .array(l.groups.map { g in ["name": .string(g), "gradients": .array(saved.filter { $0.group == g }.map { .string($0.name) })] })
+            }
+            return ToolOutput(.object(o))
         }
         if action == "list" { return answer([:]) }
+        if let group, !a.has("name"), action == "rename" || action == "delete" {
+            let l = GradientPresetLibrary.shared
+            guard let g = l.groups.first(where: { $0.caseInsensitiveCompare(group) == .orderedSame }) else { throw AgentError.notFound("No group “\(group)”. There are: \(l.groups.joined(separator: ", ")).") }
+            if action == "delete" { try l.removeGroup(g); return answer(["deleted": .string(g)]) }
+            let to = (try a.optString("to") ?? "").trimmingCharacters(in: .whitespaces)
+            guard !to.isEmpty else { throw AgentError.badArgument("rename needs “to”: the new name.") }
+            try l.renameGroup(g, to: to)
+            return answer(["renamed": .string(g), "to": .string(to)])
+        }
         let name = try a.string("name").trimmingCharacters(in: .whitespaces)
         let same: (String) -> Bool = { $0.caseInsensitiveCompare(name) == .orderedSame }
         func missing() -> AgentError {
@@ -63,6 +80,10 @@ enum DocLibraryTools {
             default: if let p = CustomShapeLibrary.shared.defined.first(where: { $0.name == n }) { try CustomShapeLibrary.shared.remove(p.id) }
             }
             return answer(["deleted": .string(n)])
+        case "move":
+            let n = try own()
+            try GradientPresetLibrary.shared.move(n, to: group?.isEmpty == false ? group : nil)
+            return answer(["moved": .string(n)])
         case "rename":
             let n = try own(), to = (try a.optString("to") ?? "").trimmingCharacters(in: .whitespaces), all = names()
             guard !to.isEmpty else { throw AgentError.badArgument("rename needs “to”: the new name.") }
@@ -70,10 +91,7 @@ enum DocLibraryTools {
             switch kind {
             case "style": if let p = StylePresetLibrary.shared.saved.first(where: { $0.name == n }) { try StylePresetLibrary.shared.rename(p.id, to: to) }
             case "gradient":
-                guard var p = GradientPresetLibrary.shared.saved.first(where: { $0.name == n }) else { break }
-                p.name = to
-                try GradientPresetLibrary.shared.add(p)
-                if to != n { try GradientPresetLibrary.shared.remove(n) }
+                try GradientPresetLibrary.shared.rename(n, to: to)
             case "pattern": if let p = PatternLibrary.shared.entries.first(where: { $0.name == n }) { try PatternLibrary.shared.rename(p.id, to: to) }
             default: if let p = CustomShapeLibrary.shared.defined.first(where: { $0.name == n }) { try CustomShapeLibrary.shared.rename(p.id, to: to) }
             }
@@ -92,7 +110,8 @@ enum DocLibraryTools {
             guard !(n.builtIn + n.own).contains(where: same) else { throw AgentError.badArgument("There's already a \(kind) “\(name)”: choose another name, or delete it first.") }
             if kind == "style" { try StylePresetLibrary.shared.add(StylePreset(name: name, from: l)) } else {
                 guard case .fill(let f) = l.content, case .gradient(let g) = f.kind else { throw AgentError.badArgument("“\(l.name)” isn't a Gradient fill layer.") }
-                try GradientPresetLibrary.shared.add(GradientPreset(name, g))
+                if let group, !group.isEmpty { try GradientPresetLibrary.shared.addGroup(group) }
+                try GradientPresetLibrary.shared.add(GradientPreset(name, g, group: group?.isEmpty == false ? group : nil))
             }
             return answer(["saved": .string(name), "from": .string(l.name)])
         }
