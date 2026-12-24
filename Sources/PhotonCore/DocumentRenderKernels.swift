@@ -145,6 +145,41 @@ enum DocKernels {
         return float4(co, as + ab * (1.0 - as));
     }
 
+    // Text's soft edges, as Photoshop mixes them (Color Settings: Blend Text Colors Using Gamma 1.45, on by default):
+    // in linear light raised to 1/gamma, so dark text on white isn't heavier than white text on dark.
+    static float3 textLight(float3 c, float g) {
+        c = max(c, 0.0);
+        float3 l = select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045);
+        return pow(l, 1.0 / g);
+    }
+    static float3 textInk(float3 c, float g) {
+        float3 l = pow(max(c, 0.0), g);
+        return select(1.055 * pow(max(l, 1e-9), 1.0 / 2.4) - 0.055, l * 12.92, l <= 0.0031308);
+    }
+    static float4 textMix(float4 under, float4 over, float k, float g) {
+        float wo = over.a * k, wu = under.a * (1.0 - k), a = wo + wu;
+        if (a <= 0.0) { return float4(0.0); }
+        float3 u = under.a > 0.0 ? under.rgb / under.a : float3(0.0);
+        float3 o = over.a > 0.0 ? over.rgb / over.a : float3(0.0);
+        return float4(textInk((wo * textLight(o, g) + wu * textLight(u, g)) / a, g) * a, a);
+    }
+
+    // Text in Normal mode over `dst`.
+    [[stitchable]] float4 docBlendText(coreimage::sample_t dst, coreimage::sample_t src, coreimage::sample_t mask, float opacity, float gamma) {
+        float k = src.a * clamp(mask.r * opacity, 0.0, 1.0);
+        if (k <= 0.0) { return dst; }
+        if (k >= 1.0) { return src; }
+        return textMix(dst, float4(src.rgb / src.a, 1.0), k, gamma);
+    }
+
+    // `after` where the text's shape is, `before` where it isn't.
+    [[stitchable]] float4 docMixText(coreimage::sample_t before, coreimage::sample_t after, coreimage::sample_t mask, float gamma) {
+        float k = clamp(mask.r, 0.0, 1.0);
+        if (k <= 0.0) { return before; }
+        if (k >= 1.0) { return after; }
+        return textMix(before, after, k, gamma);
+    }
+
     // Apply Image's Add and Subtract: (target ± source) / scale + offset, composited as docBlend does.
     [[stitchable]] float4 docApplyAdd(coreimage::sample_t dst, coreimage::sample_t src, coreimage::sample_t mask, float opacity, float sgn, float divisor, float offset) {
         float as = src.a * clamp(mask.r * opacity, 0.0, 1.0);
@@ -360,6 +395,19 @@ enum DocKernels {
             return color("docDissolve").apply(extent: extent, arguments: [dst, src, m, opacity, seed]) ?? dst
         }
         return color("docBlend").apply(extent: extent, arguments: [dst, src, m, opacity, Double(mode.index)]) ?? dst
+    }
+
+    /// Photoshop's Blend Text Colors Using Gamma, at its default.
+    static let textGamma = 1.45
+
+    /// Text in Normal mode (`docBlendText`).
+    static func blendText(_ src: CIImage, onto dst: CIImage, opacity: Double, mask: CIImage?, extent: CGRect) -> CIImage {
+        color("docBlendText").apply(extent: extent, arguments: [dst, src, mask ?? white(extent), opacity, textGamma]) ?? dst
+    }
+
+    /// `after` in the text's shape (grey), `before` around it, their edge mixed as text's.
+    static func mixText(_ before: CIImage, _ after: CIImage, shape: CIImage, extent: CGRect) -> CIImage {
+        color("docMixText").apply(extent: extent, arguments: [before, after, shape, textGamma]) ?? after
     }
 
     /// A layer's content in its blend mode at Fill `fill` (Opacity `opacity` × `mask`): the

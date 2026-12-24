@@ -66,9 +66,15 @@ struct CharacterPanel: View {
                     toggle(nil, "T", uniform(st) { $0.fauxBold } == true, "Faux Bold (⇧⌘B)") { r, v in r.fauxBold = v }
                     toggle(nil, "𝑇", uniform(st) { $0.fauxItalic } == true, "Faux Italic (⇧⌘I)") { r, v in r.fauxItalic = v }
                     toggle(nil, "TT", uniform(st) { $0.allCaps } == true, "All Caps (⇧⌘K)") { r, v in r.allCaps = v }
-                    toggle(nil, "Tᴛ", uniform(st) { $0.smallCaps } == true, "Small Caps (⇧⌘H)") { r, v in r.smallCaps = v }
+                    toggle(nil, "Tᴛ", uniform(st) { $0.smallCaps } == true, "Small Caps (⇧⌘H)") { r, v in r.setSmallCaps(v) }
                     toggle("underline", nil, uniform(st) { $0.underline } == true, "Underline (⇧⌘U)") { r, v in r.underline = v }
                     toggle("strikethrough", nil, uniform(st) { $0.strikethrough } == true, "Strikethrough (⇧⌘/)") { r, v in r.strikethrough = v }
+                }
+                OpenTypeButtons(styles: st)
+                if let font, !TypeFontInfo.of(font).axes.isEmpty {
+                    FontAxisSliders(font: font, axes: uniform(st) { $0.axes } ?? nil, ended: { editor.endLive("Font Variation") }) { v in
+                        editor.applyCharacter("Font Variation", live: true) { $0.axes = v }
+                    }
                 }
                 HStack(spacing: 6) {
                     Text("Anti-alias").font(.system(size: 10.5)).foregroundStyle(.secondary)

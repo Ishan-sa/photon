@@ -171,8 +171,11 @@ struct ComposeOperationTests {
                 let w = ZooPixels.worst(px, before), m = ZooPixels.mean(px, before)
                 // Mezzotint's vivid dots are far outside sRGB in ProPhoto: half floats round their nearly black
                 // channel by up to 4 of 255 (measured over 200 patterns)
-                let most = c.name == "filter mezzotint" && format.space == .proPhotoRGB ? max(tolerance, 5) : tolerance
-                if w > most || m > max(tolerance / 8, 0.35) {
+                var most = c.name == "filter mezzotint" && format.space == .proPhotoRGB ? max(tolerance, 5) : tolerance
+                // type's edges mix at gamma 1.45 as in Photoshop, pixels' as they are: half cover on white is 36 levels apart
+                let edges = name == "rasterize layer" && c.name.contains("type")
+                if edges { most = 40 }
+                if w > most || m > (edges ? 1.5 : max(tolerance / 8, 0.35)) {
                     bad.append("\(c.name) ▸ \(name): worst \(String(format: "%.1f", w)), mean \(String(format: "%.2f", m))")
                 }
             }

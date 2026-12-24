@@ -363,9 +363,11 @@ extension DocOperations {
             let erase = action == "erase" || eraseFlag || eraserMode != nil
             let block = erase && eraserMode == .block
             let pencil = pencilFlag || (erase && eraserMode == .pencil)
-            let size = try a.optDouble("size") ?? (block ? PaintOps.EraserMode.blockScreenSize : 20)
+            let held = try BrushTools.held(a, size: 20)
+            if block, held != nil { throw AgentError.badArgument("The Block eraser is a square: it takes no brush.") }
+            let size = try held?.tip.diameter ?? a.optDouble("size") ?? (block ? PaintOps.EraserMode.blockScreenSize : 20)
             guard size > 0, size <= 5000 else { throw AgentError.badArgument("size is the brush diameter in px, above 0.") }
-            let hard = try unit("hardness", 1), opacity = try unit("opacity", 1), flow = try unit("flow", 1)
+            let hard = try held?.tip.hardness ?? unit("hardness", 1), opacity = try unit("opacity", 1), flow = try unit("flow", 1)
             var mode = BlendMode.normal, behind = false
             if let m = try a.optString("mode") {
                 if m.lowercased() == "behind" { behind = true } else {
@@ -398,10 +400,14 @@ extension DocOperations {
                 controls = p
             }
             if block, pressures != nil { notes.append("The Block eraser has no pressure; pressure was ignored.") }
-            let s = PaintOps.stroke(pts, pressures: block ? nil : pressures, layer: l, in: d.doc, color: erase ? bg : c,
+            var s = PaintOps.stroke(pts, pressures: block ? nil : pressures, layer: l, in: d.doc, color: erase ? bg : c,
                                     diameter: size, hardness: hard, opacity: opacity, flow: pencil ? 1 : flow,
-                                    spacing: try a.optDouble("spacing").map { $0 > 10 ? $0 / 100 : $0 }, aliased: pencil, erase: erase,
+                                    spacing: try held?.tip.spacing ?? a.optDouble("spacing").map { $0 > 10 ? $0 / 100 : $0 }, aliased: pencil, erase: erase,
                                     clip: nil, mode: mode, behind: behind, preserveAlpha: erase && channels != nil ? true : nil, square: block, pressure: controls)
+            if let mark = try BrushTools.mark(held, pencil ? .pencil : erase ? .tone : .brush, a, background: bg, in: d) {
+                BrushTools.dress(&s.stroke, mark, try BrushTools.pen(a, points: pts.count))
+                o["brush"] = .string(BrushWords.describe(mark.settings))
+            }
             if erase, locked { notes.append("“\(l.name)” has its transparent pixels locked: the eraser painted the background colour \(hex(bg)) where the layer has pixels, as Photoshop does.") }
             if erase { o["eraserMode"] = .string((eraserMode ?? .brush).rawValue) }
             if let pr = s.pressures { o["pressure"] = ["points": .number(Double(pr.count)), "controls": .array(s.pressureControls.names.map { .string($0) })] }
@@ -595,6 +601,10 @@ extension DocOperations {
             x["paragraphs"] = .array(zip(t.paragraphRanges, ps).map { describe($1, text: ns.substring(with: $0)) })
             if let w = t.boxWidth, let h = t.boxHeight { x["box"] = [r2(w), r2(h)] }
             if t.runs.count > 1 { x["runs"] = .number(Double(t.runs.count)) }
+            if let p = DocTypeStyleTools.pathJSON(t, ppi: doc.canvas.ppi) { x["path"] = p }
+            let st = doc.styles, cs = t.runs.compactMap { st.character($0.characterStyle)?.name }, pss = ps.compactMap { st.paragraph($0.style)?.name }
+            if !cs.isEmpty { x["characterStyles"] = .array(Set(cs).sorted().map { .string($0) }) }
+            if !pss.isEmpty { x["paragraphStyles"] = .array(Set(pss).sorted().map { .string($0) }) }
             o["textStyle"] = .object(x)
         case .shape(let s):
             var x: [String: JSON] = [:]

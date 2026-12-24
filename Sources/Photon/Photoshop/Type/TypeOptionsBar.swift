@@ -23,7 +23,7 @@ struct TypeOptionsBar: View {
                     let v: TextOrientation = para.orientation == .horizontal ? .vertical : .horizontal
                     editor.applyParagraph("Orientation") { $0.orientation = v }
                 } else {
-                    session.tool = session.tool == .type ? .verticalType : .type
+                    session.tool = switch session.tool { case .type: .verticalType; case .typeMask: .verticalTypeMask; case .verticalTypeMask: .typeMask; default: .type }
                 }
             }
             divider
@@ -69,7 +69,8 @@ struct TypeOptionsBar: View {
                 PSBarButton(title: "", symbol: "nosign", help: "Cancel all current edits (Esc)") { editor.cancel() }
                 PSBarButton(title: "", symbol: "checkmark", help: "Commit all current edits (⌘Return)") { editor.commit() }
             } else {
-                Text(session.tool == .verticalType ? "Click to type a column, drag for a box." : "Click to type, drag for a paragraph box, click text to edit.")
+                Text(session.tool.isTypeMask ? "Click or drag, type, then ⌘Return: the letters become the selection."
+                     : session.tool.isVerticalType ? "Click to type a column, drag for a box." : "Click to type, drag for a paragraph box, click text to edit.")
                     .foregroundStyle(.secondary).lineLimit(1)
             }
         }

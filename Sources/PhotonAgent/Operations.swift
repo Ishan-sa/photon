@@ -316,7 +316,16 @@ public enum Operations {
 
     static func kinds(_ a: Arguments) throws -> ToolOutput {
         let list = try Adjustment.Kind.allCases.filter { $0 != .retouch }.map { k -> JSON in
-            ["kind": .string(k.rawValue), "label": .string(k.label), "params": try payload(of: k.defaultAdjustment).payload]
+            var o: [String: JSON] = ["kind": .string(k.rawValue), "label": .string(k.label), "params": try payload(of: k.defaultAdjustment).payload]
+            // settings that are only written when they're used
+            switch k {
+            case .brightnessContrast: o["also"] = ["useLegacy": "true: Photoshop's old way, brightness and contrast -100…100"]
+            case .hueSaturation:
+                let own = ColorRange.allCases.map { "[" + $0.stops.map { String(Int($0)) }.joined(separator: ",") + "]" }.joined(separator: ",")
+                o["also"] = ["rangeStops": .string("six sets of four hues in degrees, one per range: where it starts to fade in, is in full, stops being in full, has faded out; [\(own)] unless moved")]
+            default: break
+            }
+            return .object(o)
         }
         return ToolOutput(["kinds": .array(list), "blendModes": .array(BlendMode.allCases.map { .string($0.rawValue) }),
                            "masks": .string(MaskSpec.help)])

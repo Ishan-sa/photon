@@ -26,6 +26,7 @@ enum Sandbox {
         StylePresetLibrary.shared = StylePresetLibrary(file: tmp.appendingPathComponent("Styles.json"))        // nor their styles
         GradientPresetLibrary.shared = GradientPresetLibrary(file: tmp.appendingPathComponent("Gradients.json"))   // nor their gradients
         SwatchLibrary.shared = SwatchLibrary(file: tmp.appendingPathComponent("Swatches.json"))         // nor their swatches
+        BrushLibrary.shared = BrushLibrary(file: tmp.appendingPathComponent("Brushes.json"))            // nor their brushes
     }()
 
     static func dir() -> URL {

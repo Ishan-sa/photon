@@ -27,6 +27,7 @@ enum DocRetouchTools {
                 "selection": SelectionSpec.prop("remove: the area, instead of points."),
                 "engine": prop("string", "remove: engine id from list_engines (default content-aware)."), "prompt": prop("string", "remove: what to put there instead (cloud engines only)."),
                 "pupil_size": prop("number", "red-eye: 1–100 (default 50)."), "darken": prop("number", "red-eye: Darken Amount, 1–100 (default 50)."),
+                "brush": BrushTools.brushProp, "brush_settings": BrushTools.settingsProp, "seed": BrushTools.strokeProps["seed"]!,
              ], required: ["doc", "tool"], positionals: ["doc", "tool", "points"], aliases: [:], run: retouch),
         Tool(name: "photon_doc_dodge_burn", command: "doc dodge-burn",
              summary: "Dodge (lighten), Burn (darken) or Sponge (desaturate) along strokes, without changing the picture's pixels, as the app does: Dodge and Burn paint a “Dodge & Burn” layer (50% grey, Overlay), Sponge the mask of a “Sponge” Hue/Saturation layer; made above the active layer unless it is one already. restore paints the effect back (⌥). On an alpha channel (layer channel:<name> or mask:<layer>) Dodge and Burn change its own greys, most in `range`: for a mask, dodge highlights and burn shadows clean its whites and blacks.",
@@ -37,7 +38,7 @@ enum DocRetouchTools {
                 "size": prop("number", "Brush diameter, px (default 60)."), "hardness": prop("number", "0–100 (default 50)."),
                 "exposure": prop("number", "Exposure (sponge: Flow), 1–100 % (default 100; 10–30 looks natural)."),
                 "restore": prop("boolean", "Sponge: bring the colour back. Dodge / Burn: the opposite tool."),
-             ], required: ["doc", "tool", "points"], positionals: ["doc", "tool", "points"], aliases: [:], run: dodgeBurn),
+             ].merging(BrushTools.strokeProps) { x, _ in x }, required: ["doc", "tool", "points"], positionals: ["doc", "tool", "points"], aliases: [:], run: dodgeBurn),
     ]
 
     /// Strokes from “x1,y1,x2,y2;x1,y1”.
@@ -80,6 +81,7 @@ enum DocRetouchTools {
             try refuse(a, ["selection", "engine", "prompt"], tool: tool)
         }
         if tool != "healing", tool != "clone" { try refuse(a, ["source"], tool: tool) }
+        if tool != "clone" { try refuse(a, ["brush", "brush_settings", "seed"], tool: tool) }
         if tool != "red-eye" {
             try refuse(a, ["pupil_size", "darken"], tool: tool)
             guard strokes.allSatisfy({ $0.contains { canvas.contains($0) } }) else {
@@ -131,7 +133,14 @@ enum DocRetouchTools {
             target = id
             o["engine"] = .string(engine.id)
         default:
-            let size = try number(a, "size", 60, 1...5000), hard = try number(a, "hardness", 50, 0...100) / 100, opacity = try number(a, "opacity", 100, 1...100) / 100
+            let held = try BrushTools.held(a, size: 60), mark = try BrushTools.mark(held, .tone, a, in: d)
+            let size = try held?.tip.diameter ?? number(a, "size", 60, 1...5000), hard = try held?.tip.hardness ?? number(a, "hardness", 50, 0...100) / 100
+            let opacity = try number(a, "opacity", 100, 1...100) / 100
+            func painted(_ p: [CGPoint]) -> BrushStroke {
+                var s = space.stroke(p, diameter: size, hardness: hard, flow: 1, opacity: opacity)
+                BrushTools.dress(&s, mark, nil)
+                return s
+            }
             var offset = CGPoint.zero
             if tool != "spot-healing" {
                 guard a.has("source") else { throw AgentError.badArgument("\(tool) needs “source”: x,y to copy from (canvas px).") }
@@ -140,7 +149,7 @@ enum DocRetouchTools {
                 guard hypot(offset.x, offset.y) >= 1 else { throw AgentError.badArgument("“source” is where the stroke starts, so nothing would change: pick another place to copy from.") }
             }
             if let alpha {
-                let all = strokes.map { RetouchStroke(heal: tool != "clone", stroke: space.stroke($0, diameter: size, hardness: hard, flow: 1, opacity: opacity),
+                let all = strokes.map { RetouchStroke(heal: tool != "clone", stroke: painted($0),
                                                       dx: offset.x / Double(d.doc.canvas.width), dy: offset.y / Double(d.doc.canvas.height)) }
                 do { try DocumentChannels.retouch(all, spot: tool == "spot-healing", on: alpha.id, in: &d.doc, renderer: r) } catch { throw AgentError.badArgument(error.localizedDescription) }
                 o["strokesAdded"] = .number(Double(strokes.count))
@@ -149,7 +158,7 @@ enum DocRetouchTools {
             }
             let id = RetouchTools.target(active: active, in: &d.doc)
             for s in strokes {
-                let rs = RetouchStroke(heal: tool != "clone", stroke: space.stroke(s, diameter: size, hardness: hard, flow: 1, opacity: opacity),
+                let rs = RetouchStroke(heal: tool != "clone", stroke: painted(s),
                                        dx: offset.x / Double(d.doc.canvas.width), dy: offset.y / Double(d.doc.canvas.height))
                 RetouchTools.update(id, in: &d.doc) { $0.strokes.append(rs) }
                 if tool == "spot-healing", let off = RetouchTools.spotHealOffset(layer: id, in: d.doc, renderer: r) {
@@ -193,14 +202,22 @@ enum DocRetouchTools {
         let sponge = tool == "sponge", restore = try a.bool("restore")
         let strokes = try strokes(a)
         guard !strokes.isEmpty else { throw AgentError.badArgument("Give points: x1,y1,x2,y2,… in canvas px.") }
-        let size = try number(a, "size", 60, 1...5000), hard = try number(a, "hardness", 50, 0...100) / 100, exposure = try number(a, "exposure", 100, 1...100) / 100
+        let held = try BrushTools.held(a, size: 60), mark = try BrushTools.mark(held, .tone, a, in: d)
+        let size = try held?.tip.diameter ?? number(a, "size", 60, 1...5000), hard = try held?.tip.hardness ?? number(a, "hardness", 50, 0...100) / 100
+        let exposure = try number(a, "exposure", 100, 1...100) / 100
+        func dressed(_ s: PaintStroke, _ n: Int) throws -> PaintStroke {
+            var s = s
+            if mark != nil { s.spacing = held?.tip.spacing }
+            BrushTools.dress(&s.stroke, mark, try BrushTools.pen(a, points: n))
+            return s
+        }
         if let ref = try a.optString("layer"), let alpha = try DocChannelTools.target(ref, in: &d) {
             guard !sponge else { throw AgentError.badArgument("Sponge needs colours; an alpha channel has none.") }
             let r = try a.optString("range") ?? "midtones"
             guard let range = DodgeBurn.Range(rawValue: r.lowercased()) else { throw AgentError.badArgument("“range” is shadows, midtones or highlights.") }
             let t = DodgeBurn.stroke(dodge: (tool == "dodge") != restore, range: range, exposure: exposure), l = DocChannelTools.standIn(in: d.doc)
-            let items = strokes.map { PaintItem.stroke(PaintOps.stroke($0, layer: l, in: d.doc, color: t.color, diameter: size, hardness: hard, opacity: t.opacity, flow: 1,
-                                                                       spacing: nil, aliased: false, erase: false, clip: nil, mode: t.mode)) }
+            let items = try strokes.map { PaintItem.stroke(try dressed(PaintOps.stroke($0, layer: l, in: d.doc, color: t.color, diameter: size, hardness: hard, opacity: t.opacity, flow: 1,
+                                                                       spacing: nil, aliased: false, erase: false, clip: nil, mode: t.mode), $0.count)) }
             for i in items { try DocumentChannels.paint([i], on: alpha.id, in: &d.doc, package: d.package) }
             try DocOperations.save(d)
             return try DocOperations.result(d, ["tool": .string(tool), "range": .string(range.rawValue), "strokesAdded": .number(Double(strokes.count)),
@@ -216,16 +233,19 @@ enum DocRetouchTools {
         guard let id, let l = d.doc.layer(id) else { throw AgentError.badArgument("Couldn't make the \(tool) layer.") }
         if let why = PaintOps.refusal(l, tool: tool) { throw AgentError.badArgument(why) }
         for pts in strokes {
+            let pen = try BrushTools.pen(a, points: pts.count)
             if sponge {
                 let sp = DocumentMaskSpace(layer: l, in: d.doc)
                 d.doc.update(id) { x in
                     guard var m = x.mask else { return }
-                    m.mask.paint(restore ? .subtract : .add, .stroke(sp.stroke(pts, diameter: size, hardness: hard, flow: 1, opacity: exposure)))
+                    var s = sp.stroke(pts, diameter: size, hardness: hard, flow: 1, opacity: exposure)
+                    BrushTools.dress(&s, mark, pen)
+                    m.mask.paint(restore ? .subtract : .add, .stroke(s))
                     x.mask = m
                 }
             } else {
-                PaintOps.append(.stroke(PaintOps.stroke(pts, layer: l, in: d.doc, color: (tool == "dodge") != restore ? .white : .black, diameter: size, hardness: hard,
-                                                        opacity: exposure, flow: 1, spacing: nil, aliased: false, erase: false, clip: nil)), to: id, in: &d.doc)
+                PaintOps.append(.stroke(try dressed(PaintOps.stroke(pts, layer: l, in: d.doc, color: (tool == "dodge") != restore ? .white : .black, diameter: size, hardness: hard,
+                                                        opacity: exposure, flow: 1, spacing: nil, aliased: false, erase: false, clip: nil), pts.count)), to: id, in: &d.doc)
             }
         }
         try DocOperations.save(d)

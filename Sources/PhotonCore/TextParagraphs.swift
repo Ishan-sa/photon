@@ -15,9 +15,11 @@ public struct ParagraphStyle: Codable, Equatable, Hashable, Sendable {
     public var spaceBefore: Double = 0
     public var spaceAfter: Double = 0
     public var hyphenate = false
+    /// The paragraph style it has (TypeStyles.swift). nil = none, and not written.
+    public var style: UUID?
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case alignment, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter, hyphenate }
+    enum CodingKeys: String, CodingKey { case alignment, indentLeft, indentRight, indentFirst, spaceBefore, spaceAfter, hyphenate, style }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -25,6 +27,7 @@ public struct ParagraphStyle: Codable, Equatable, Hashable, Sendable {
         alignment = v(.alignment, alignment)
         indentLeft = v(.indentLeft, indentLeft); indentRight = v(.indentRight, indentRight); indentFirst = v(.indentFirst, indentFirst)
         spaceBefore = v(.spaceBefore, spaceBefore); spaceAfter = v(.spaceAfter, spaceAfter); hyphenate = v(.hyphenate, hyphenate)
+        style = (try? c.decodeIfPresent(UUID.self, forKey: .style)) ?? nil
     }
 
     /// Point text can't justify: the justify modes fall back to their last line's alignment.

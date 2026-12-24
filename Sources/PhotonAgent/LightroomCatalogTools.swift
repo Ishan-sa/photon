@@ -39,15 +39,16 @@ enum LightroomCatalogTools {
                 "only": prop(["array", "string"], "Only these parts: \(parts.map { "\($0.name) (\($0.about))" }.joined(separator: ", ")).", ["items": ["type": "string"]]),
                 "without": prop(["array", "string"], "Everything but these parts.", ["items": ["type": "string"]]),
                 "starting_settings": prop("boolean", "Also give photos nobody edited Lightroom's starting sharpening and noise reduction (default: they start as Photon's do)."),
+                "dry_run": prop("boolean", "import: only say what would happen, as inspect does; nothing is written."),
              ],
-             required: ["action"], positionals: ["action", "catalog"], aliases: ["dry-run": "inspect"], run: run),
+             required: ["action"], positionals: ["action", "catalog"], aliases: [:], run: run),
     ]
 
     static func run(_ a: Arguments) throws -> ToolOutput {
         switch try a.string("action") {
         case "list": return list()
         case "inspect": return try bring(a, dryRun: true)
-        case "import": return try bring(a, dryRun: false)
+        case "import": return try bring(a, dryRun: a.bool("dry_run"))
         case let other: throw AgentError.badArgument("The action is list, inspect or import, not “\(other)”.")
         }
     }

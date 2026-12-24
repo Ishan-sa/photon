@@ -235,13 +235,25 @@ Photon doesn't upload galleries.
 | Esc | Back to Fit |
 - Painting while Develop is selected starts a new *Light & Color* layer: a local adjustment, as in Lightroom.
 
+## Type
+
+**Along a path.** Make a path with the Pen, or select a shape layer, and pick a Type tool: over the outline the cursor gets a wavy line, and a click starts text there. Inside a closed path it gets a dotted circle, and the text fills the shape. The text keeps a path of its own, so the first one can go.
+
+With **Path Selection** or **Direct Selection** (A), drag the × where the text starts or the ○ where it ends, or drag the text to slide it along. Pull it across the path to put it on the other side. Text that doesn't fit before the ○ is hidden until there's room, and the ○ shows a +. Editing the path moves the text with it.
+
+**As a selection.** The two **Type Mask** tools, under T, show a red overlay while you type. Press ✓ and the letters become a selection.
+
+**Styles.** Window ▸ Paragraph Styles and Window ▸ Character Styles keep looks by name. With text selected, press + for a style of how it looks; click a style to apply it, double-click it to change it. All text that has the style changes with it. A + after the name means the text differs from its style: *Clear Override* puts it back, *Redefine Style* gives the difference to the style. The panel's menu loads styles from another document and saves the ones new documents start with.
+
+**Glyphs.** Window ▸ Glyphs shows everything in a font. Double-click one to put it in the text; select a character first and choose *Alternates for Selection* to see its other forms. The Character panel's bottom row turns on ligatures, swashes, fractions and the rest, dimmed when the font doesn't have them. A variable font gets a slider for each of its axes.
+
 ## Photoshop files
 
 A photo opened in Compose with **File ▸ Open…** keeps its own profile, mode and bit depth, as in Photoshop: an 8-bit sRGB JPEG is an RGB/8 document in sRGB, a grey file a Grayscale one. A RAW, and any photo sent over from Photos with ⌘E, gets the Color Space and Bit Depth in **Settings ▸ External Editing** (ProPhoto RGB and 16 bits to begin with, Lightroom's defaults).
 
-Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Photon makes its own document beside the file and never writes to the original. Type and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes, counts and alpha channels stay what they were (spot channels open as alpha channels). CMYK and Lab files open flattened.
+Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Photon makes its own document beside the file and never writes to the original. Type comes in as type: it looks exactly as Photoshop drew it until you change it, and then Photon sets it. Type it can't take over (skewed, or in a warp it doesn't know) and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes, counts and alpha channels stay what they were (spot channels open as alpha channels). CMYK and Lab files open flattened.
 
-**File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels.
+**File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels. Shapes go as Photoshop shapes with their fill and stroke (a pattern fill, or a gradient on a turned shape, becomes pixels). Type goes as Photoshop type, which can be typed in there. Type on a path or in a shape is pixels to Photoshop, and styles, most OpenType choices and a variable font's sliders don't reach it; opened in Photon again, all of that is there as before, unless Photoshop changed the layer.
 
 A Grayscale file opens as a Grayscale document, and a Grayscale document is written as one: a single channel, its transparency, and a grey profile.
 
@@ -251,6 +263,26 @@ A Grayscale file opens as a Grayscale document, and a Grayscale document is writ
 
 The document's tab then says *Gray/8* or *Gray/16*. Whatever you paint, type, fill, place or paste is grey, the Info panel reads **K** (0% white, 100% black), the Color Picker has a K field, and commands that need colour are dimmed. Exports hold one channel, so the files are smaller. **Image ▸ Mode ▸ RGB Color** goes back: the picture stays grey, and you can add colour again.
 
+## Brushes
+
+**Window ▸ Brushes** has the brushes in groups, with a search, the size and the ones you used last. Click one to paint with it; the same list opens from the options bar and with a right-click on the picture. **+** keeps the brush in hand as a new one, with its size, the tool's settings and the colour if you tick them. Double-click renames, dragging reorders.
+
+**Your Photoshop brushes** come along: double-click an `.abr` file, drop it on Photon, or choose **Import Brushes…** in the panel menu. Tips, groups, dynamics, textures and dual brushes are read. If something in the file has no counterpart here, Photon says so. **Export Selected Brushes…** writes an `.abr` with the selected brush or group, or everything when nothing is selected.
+
+**Edit ▸ Define Brush Preset…** makes a brush of the picture: select a logo or a leaf first. Dark parts paint and white ones don't.
+
+**Window ▸ Brush Settings** (F5) changes the brush in hand. The stroke along the bottom shows what it does.
+
+- **Brush Tip Shape:** the tip, its size, angle, roundness, hardness and spacing. Drag the arrow or the dots in the circle.
+- **Shape Dynamics**, **Scattering**, **Transfer** and **Color Dynamics** make every dab a little different. **Control** says what drives it: a fade, or a pen's pressure, tilt, wheel or rotation. An angle can also follow the direction of the stroke.
+- **Texture** paints through a pattern, and **Dual Brush** through a second tip.
+- **Brush Pose** sets the tilt, rotation and pressure for a mouse, which has none.
+- **Noise**, **Wet Edges**, **Build-up** (paint keeps coming while the pointer rests), **Smoothing** and **Protect Texture** (one pattern for every brush you pick) are on or off.
+
+The lock beside a section keeps it as it is when you pick another brush. The Brush, Pencil, Eraser, Mixer Brush, Clone Stamp, History Brush, Blur, Sharpen, Smudge, Dodge, Burn and Sponge tools share one brush. The healing tools stay round.
+
+**The Background Eraser** and **the Magic Eraser** are with the Eraser (⇧E). Drag the Background Eraser along an edge with its crosshair on what should go: colours like the one under the crosshair turn transparent, others stay. **Tolerance** says how alike, **Limits** whether only touching pixels count, and **Protect Foreground Color** keeps one colour safe. The Magic Eraser clears everything like the pixel you click. Both turn a Background into an ordinary layer, **Layer 0**, and neither destroys pixels: undo brings them back, also after the document was saved, as long as the step is in History.
+
 ## Colours, swatches and gradients
 
 These three panels are in Compose's **Window** menu.
@@ -259,7 +291,7 @@ These three panels are in Compose's **Window** menu.
 
 **Swatches** keeps named colours in folders, with the ones you used last above them. Click for the foreground colour, ⌘- or ⌥-click for the background. **+** adds the foreground colour to the selected folder (hold ⌥ to skip the name), double-click renames, and dragging reorders. Drag a swatch onto a shape, type or fill layer to colour it; anywhere else on the picture it becomes a Color Fill layer. **Import Swatches…** reads `.aco` and `.ase` files, from Photoshop, Illustrator or a client. **Export Selected Swatches…** writes `.aco`, which has no folders; **Export Swatches for Exchange…** writes `.ase`, which does. With nothing selected they write everything. Both write sRGB.
 
-**Gradients** has Photon's gradients and your own. Click one to give it to the selected fill and shape layers (type gets a Gradient Overlay), or, with none selected, to make a Gradient Fill layer. A layer that has a gradient keeps its style, angle and scale. **+** saves the selected layer's gradient, or foreground to background. They are the presets the Gradient Editor shows.
+**Gradients** has Photon's gradients and your own. Click one to give it to the selected fill and shape layers (type gets a Gradient Overlay), or, with none selected, to make a Gradient Fill layer. A layer that has a gradient keeps its style, angle and scale. **+** saves the selected layer's gradient, or foreground to background. They are the presets the Gradient Editor shows. **Import Gradients…** and **Export Selected Gradients…** read and write Photoshop's `.grd` files, with their groups; a `.grd` dropped on Photon loads too.
 
 A new document's **Background** is painted directly, as in Photoshop: the Brush, Gradient, Paint Bucket, Fill and Stroke change the Background itself, and the Eraser puts the background colour there. The Background can't have a hole, so **Delete** with a selection asks what goes in it: Edit ▸ Fill opens, set to Content-Aware (⌘Delete fills with the background colour without asking). A photo opened as the Background isn't painted on: paint goes on a new layer above it.
 
@@ -269,11 +301,13 @@ The **Gradient** tool (G) draws whichever gradient the options bar shows. Click 
 
 | Group | Layers |
 | --- | --- |
-| Tone | Brightness/Contrast, Levels, Curves, Exposure |
-| Colour | Vibrance, Hue/Saturation (with colour ranges and Colorize), Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Color Lookup (in Compose: `.cube` and `.3dl` files, kept in the document) |
+| Tone | Brightness/Contrast (with **Use Legacy**), Levels, Curves, Exposure |
+| Colour | Vibrance, Hue/Saturation (with colour ranges, their sliders on the colour bar, and Colorize), Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Color Lookup (in Compose: `.cube` and `.3dl` files, kept in the document) |
 | Special | Invert, Posterize, Threshold, Gradient Map |
 | Local develop | Light & Color: the Basic sliders as a layer |
 | Fill | Solid Color |
+
+Curves, Brightness/Contrast and Hue/Saturation's ranges use Photoshop's own arithmetic, measured from files it saved, so a PSD opened here looks as it did there. In Hue/Saturation, choose a range to see its sliders between the two colour bars: drag the middle to move the range, an upright bar to widen it, a triangle to soften its edge, and double-click to put them back.
 
 **Filter ▸ Blur ▸ Blur Gallery** has Field Blur, Iris Blur, Tilt-Shift, Path Blur and Spin Blur: click the picture to add a pin, drag the ring round it to set its blur, Return when done. Spin Blur turns what is inside its ellipse, for wheels (⌥-drag the pin when the hub isn't in the middle); Path Blur smears along a curve you click out point by point, and **Edit Blur Shapes** puts a red arrow at each end: drag it to smear a different way from the path there, or further (⇧-drag for both ends). It stays a smart filter, so double-clicking its row brings the pins back.
 

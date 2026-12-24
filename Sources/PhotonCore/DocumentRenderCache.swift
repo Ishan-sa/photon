@@ -131,7 +131,7 @@ final class DocumentRenderCache: @unchecked Sendable {
         switch l.content {
         case .image(let i):
             h.combine(0); h.combine(i.assetID); h.combine(i.pixelWidth); h.combine(i.pixelHeight)
-            h.combine(i.transform); h.combine(i.erase); h.combine(settingsHash(l.id, i.settings))
+            h.combine(i.transform); h.combine(i.erase); h.combine(i.eraseAreas); h.combine(settingsHash(l.id, i.settings))
             h.combine(i.linkedPath); h.combine(i.linkedModified); h.combine(i.reinterpret)
         case .paint(let p):
             h.combine(1); h.combine(p.items); h.combine(p.bitmapAssetID)

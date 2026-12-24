@@ -39,7 +39,7 @@ extension Retouch {
     /// Bounding box of a stroke in Core Image (y-up) pixels, grown by `pad` × radius.
     static func bounds(_ s: BrushStroke, extent ext: CGRect, pad: CGFloat) -> CGRect {
         let W = ext.width, H = ext.height
-        let r = CGFloat(s.size) * W / 2 * pad
+        let r = CGFloat(s.size) * W / 2 * pad * CGFloat(s.brush?.settings.reach ?? 1)
         let xs = s.points.map { CGFloat($0.x) * W }, ys = s.points.map { (1 - CGFloat($0.y)) * H }
         return CGRect(x: xs.min()! - r, y: ys.min()! - r, width: xs.max()! - xs.min()! + 2 * r, height: ys.max()! - ys.min()! + 2 * r)
             .offsetBy(dx: ext.minX, dy: ext.minY)

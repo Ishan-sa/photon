@@ -112,7 +112,10 @@ final class MaskPaintToolHandler: CanvasToolHandler {
         // a new point once the pointer has moved a few canvas px
         guard hypot(e.point.x - lastFed.x, e.point.y - lastFed.y) >= max(1.5, session.brushSize * 0.04) else { return }
         lastFed = e.point
-        points += curve.add(e.point).map(\.0)
+        let new = curve.add(e.point)
+        points += new.map(\.0)
+        LiveBrush.shared.add(new.count, e)
+        moved = ProcessInfo.processInfo.systemUptime
         updateStroke(doc: doc, session: session)
     }
 
@@ -127,7 +130,8 @@ final class MaskPaintToolHandler: CanvasToolHandler {
         }
         guard target != nil else { return }
         let rest = curve.finish()
-        if !rest.isEmpty { points += rest.map(\.0); updateStroke(doc: doc, session: session) }
+        if !rest.isEmpty { points += rest.map(\.0); LiveBrush.shared.rest(rest.count); updateStroke(doc: doc, session: session) }
+        LiveBrush.shared.end()
         doc.endGesture(label: label)
         doc.maskToolState.lastPoint = points.last
         target = nil; points = []
@@ -179,6 +183,8 @@ final class MaskPaintToolHandler: CanvasToolHandler {
         curve = StrokeCurve(tolerance: 0.25 / min(1, max(doc.viewScale, 0.01)))
         _ = curve.add(e.point)
         lastFed = e.point
+        moved = ProcessInfo.processInfo.systemUptime
+        LiveBrush.shared.begin(e, points: points.count, doc: doc, session: session) { [weak self, weak doc] in if let doc { self?.rest(doc: doc, session: session) } }
         doc.beginGesture(label: label)
         switch t {
         case .mask(let id):
@@ -236,35 +242,47 @@ final class MaskPaintToolHandler: CanvasToolHandler {
         }
     }
 
+    /// Build-up: the pointer rests, and the paint keeps coming.
+    private func rest(doc: DocumentModel, session: DocumentSession) {
+        guard target != nil, ProcessInfo.processInfo.systemUptime - moved >= 0.9 / LiveBrush.rate else { return }
+        let end = curve.finish().map(\.0)
+        points += end
+        if let p = points.last { points.append(p) }
+        LiveBrush.shared.rest(end.count + 1)
+        updateStroke(doc: doc, session: session)
+    }
+    private var moved: TimeInterval = 0
+
     private func updateStroke(doc: DocumentModel, session: DocumentSession) {
         guard let target, let sp = space else { return }
-        let pts = points
+        let now = Self.stroke(points, sp, session, strength: 1)
         doc.paintLive { d in
             switch target {
             case .mask(let id):
                 d.update(id) { l in
                     guard var lm = l.mask, let i = lm.mask.items.indices.last, case .stroke(var s) = lm.mask.items[i].shape else { return }
-                    s.points = Self.stroke(pts, sp, session, strength: 1).points
+                    s.points = now.points; s.pen = now.pen
                     lm.mask.items[i].shape = .stroke(s)
                     l.mask = lm
                 }
             case .filterMask(let id):
                 d.update(id) { l in
                     guard var fm = l.filterMask, let i = fm.mask.items.indices.last, case .stroke(var s) = fm.mask.items[i].shape else { return }
-                    s.points = Self.stroke(pts, sp, session, strength: 1).points
+                    s.points = now.points; s.pen = now.pen
                     fm.mask.items[i].shape = .stroke(s)
                     l.filterMask = fm
                 }
             case .erase(let id):
                 d.update(id) { l in
                     guard case .image(var ic) = l.content, !ic.erase.isEmpty else { return }
-                    ic.erase[ic.erase.count - 1].points = Self.stroke(pts, sp, session, strength: 1).points
+                    ic.erase[ic.erase.count - 1].points = now.points
+                    ic.erase[ic.erase.count - 1].pen = now.pen
                     l.content = .image(ic)
                 }
             case .paint(let id, _):
                 d.update(id) { l in
                     guard case .paint(var p) = l.content, let i = p.items.indices.last, case .stroke(var s) = p.items[i] else { return }
-                    s.stroke.points = Self.stroke(pts, sp, session, strength: 1).points
+                    s.stroke.points = now.points; s.stroke.pen = now.pen
                     p.items[i] = .stroke(s)
                     l.content = .paint(p)
                 }
@@ -273,8 +291,10 @@ final class MaskPaintToolHandler: CanvasToolHandler {
     }
 
     static func stroke(_ pts: [CGPoint], _ sp: DocumentMaskSpace, _ s: DocumentSession, strength: Double) -> BrushStroke {
-        sp.stroke(pts, diameter: s.brushSize, hardness: s.brushHardness / 100, flow: s.brushFlow / 100,
-                  opacity: s.brushOpacity / 100 * strength)
+        var b = sp.stroke(pts, diameter: s.brushSize, hardness: s.brushHardness / 100, flow: s.brushFlow / 100,
+                          opacity: s.brushOpacity / 100 * strength)
+        LiveBrush.shared.dress(&b)
+        return b
     }
 
     // MARK: Gradient

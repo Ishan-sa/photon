@@ -181,7 +181,7 @@ public enum PixelBrush {
     /// shown as it's drawn is the one worked out in the end.
     public struct Finger: Sendable {
         let r: Int, side: Int, strength: Float, color: RGB?
-        let weights: [Float]
+        var weights: [Float]
         /// What it carries, brush-local; nil until it touches down.
         private var load: [SIMD4<Float>]?
 
@@ -192,9 +192,27 @@ public enum PixelBrush {
             weights = PixelBrush.weights(radius: radius, hardness: hardness)
         }
 
+        /// For a brush with settings, whose dabs are `r` px round their middles (TipWalker).
+        public init(r: Int, strength: Double, color: RGB?) {
+            self.r = r; side = 2 * r + 1
+            self.strength = Float(min(max(strength, 0), 1)); self.color = color
+            weights = []
+        }
+
+        public mutating func smudge(_ p: inout PixelPatch, dabs: [TipDab]) {
+            for d in dabs {
+                weights = d.weights
+                now = strength * d.strength
+                smudge(&p, dabs: [d.centre])
+            }
+            now = nil
+        }
+        /// The strength of the dab at hand.
+        private var now: Float?
+
         public mutating func smudge(_ p: inout PixelPatch, dabs: [CGPoint]) {
             guard let first = dabs.first else { return }
-            let W = p.width, H = p.height, r = r, side = side, s = strength
+            let W = p.width, H = p.height, r = r, side = side, s = now ?? strength
             var rest = dabs[...]
             var b = load ?? []
             load = nil                                          // changed in place, not copied
@@ -326,9 +344,20 @@ public enum PixelBrush {
     /// at 8 and 16 bits (and keeps a wide document's numbers outside 0…1).
     public static func mix(_ p: inout PixelPatch, dabs: [CGPoint], radius: CGFloat, hardness: Double, settings m: Mixer,
                            brush: inout MixerBrushLoad, spacing: CGFloat) {
+        mix(&p, dabs: dabs, r: max(1, Int(ceil(radius))), radius: radius, weights: weights(radius: radius, hardness: hardness), each: nil,
+            settings: m, brush: &brush, spacing: spacing)
+    }
+
+    /// The same with the dabs of a brush with settings, `r` px round their middles.
+    public static func mix(_ p: inout PixelPatch, dabs: [TipDab], r: Int, radius: CGFloat, settings m: Mixer, brush: inout MixerBrushLoad, spacing: CGFloat) {
+        mix(&p, dabs: dabs.map(\.centre), r: r, radius: radius, weights: [], each: dabs, settings: m, brush: &brush, spacing: spacing)
+    }
+
+    private static func mix(_ p: inout PixelPatch, dabs: [CGPoint], r: Int, radius: CGFloat, weights: [Float], each: [TipDab]?, settings m: Mixer,
+                            brush: inout MixerBrushLoad, spacing: CGFloat) {
         guard !dabs.isEmpty else { return }
-        let r = max(1, Int(ceil(radius))), side = 2 * r + 1
-        let wet = Float(min(max(m.wet, 0), 1)), mixK = Float(min(max(m.mix, 0), 1)), flow = Float(min(max(m.flow, 0), 1))
+        let side = 2 * r + 1
+        let wet0 = Float(min(max(m.wet, 0), 1)), mix0 = Float(min(max(m.mix, 0), 1)), flow0 = Float(min(max(m.flow, 0), 1))
         let reservoir = brush.reservoir
         // the bristles: the colour of the canvas paint they carry and how much, brush-local at this size
         var pick = [SIMD4<Float>](repeating: .zero, count: side * side)
@@ -345,17 +374,19 @@ public enum PixelBrush {
             }
         }
         let reach = Self.reach(load: m.load, radius: radius)
-        let absorb = wet * 0.5                          // canvas paint taken up per dab
         let shed: Float = 0.35                          // bristle paint laid down per dab
-        let thin = 1 - 0.5 * wet                        // a wet brush lays pigment thinner
         var amount = Float(brush.amount)
-        let ws = weights(radius: radius, hardness: hardness), W = p.width, H = p.height
+        let W = p.width, H = p.height
         // the loaded paint at this brush size
         var paint = [SIMD4<Float>](repeating: .zero, count: reservoir == nil ? 0 : side * side)
         if let reservoir {
             for j in 0..<side { for i in 0..<side { for k in 0..<4 { paint[j * side + i][k] = read(reservoir, i, j, side: side, k) } } }
         }
-        for c in dabs {
+        for (n, c) in dabs.enumerated() {
+            let own = each?[n], ws = own?.weights ?? weights
+            let wet = wet0 * (own?.wet ?? 1), mixK = mix0 * (own?.mix ?? 1), flow = flow0 * (own?.flow ?? 1) * (own?.strength ?? 1)
+            let absorb = wet * 0.5                      // canvas paint taken up per dab
+            let thin = 1 - 0.5 * wet                    // a wet brush lays pigment thinner
             let cx = Int(c.x.rounded()) - r, cy = Int(c.y.rounded()) - r
             let res: Float = reservoir != nil ? amount : 0                        // reservoir paint left
             let i0 = max(0, -cx), i1 = min(side, W - cx), j0 = max(0, -cy), j1 = min(side, H - cy)
@@ -390,7 +421,7 @@ public enum PixelBrush {
             if reach.isFinite, reservoir != nil { amount = max(0, amount - Float(Double(spacing) * Double(flow) / reach)) }
         }
         brush.amount = Double(amount)
-        if wet > 0 || brush.pickup != nil {
+        if wet0 > 0 || brush.pickup != nil {
             brush.pickup = PixelPatch(width: side, height: side, px: pick.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) })
             brush.pickupQuantity = held
         }
@@ -508,9 +539,15 @@ extension PixelBrush {
         /// Smudge's Finger Painting colour (nil: off).
         public var finger: RGB?
         public var mixer = Mixer()
+        /// The brush, when it is more than a plain round tip, and what the pen does at each point.
+        public var brush: BrushMark?
+        public var pen: PenTrack?
         public init(kind: Kind, points: [CGPoint], radius: CGFloat) { self.kind = kind; self.points = points; self.radius = radius }
 
         public var isFocus: Bool { kind == .blur || kind == .sharpen }
+
+        /// How far from its points it can change anything.
+        public var reach: CGFloat { radius * CGFloat(brush?.settings.reach ?? 1) }
 
         /// Dab spacing at radius `r`: the smearing tools step finely.
         public func spacing(_ r: CGFloat) -> CGFloat {
@@ -524,11 +561,13 @@ extension PixelBrush {
         guard !job.points.isEmpty else { return nil }
         let canvasRect = CGRect(x: 0, y: 0, width: src.width, height: src.height)
         let margin = job.isFocus ? focusMargin(strength: job.strength) : 0
-        let inner = box(job.points, radius: job.radius, within: canvasRect)
-        let outer = box(job.points, radius: job.radius, margin: margin, within: canvasRect)
+        let inner = box(job.points, radius: job.reach, within: canvasRect)
+        let outer = box(job.points, radius: job.reach, margin: margin, within: canvasRect)
         guard !inner.isEmpty, let outerImg = src.cropping(to: outer), let base = src.cropping(to: inner) else { return nil }
         let local = job.points.map { CGPoint(x: $0.x - inner.minX, y: $0.y - inner.minY) }
         let dabs = self.dabs(local, spacing: job.spacing(job.radius))
+        var walker = job.isFocus ? nil : job.brush.flatMap { TipWalker($0, size: job.radius * 2, within: CGRect(origin: .zero, size: inner.size)) }
+        let tips: [TipDab]? = walker == nil ? nil : local.enumerated().flatMap { walker!.add($1, job.pen?.at($0) ?? PenPoint()) } + walker!.finish()
         var result: CGImage?
         switch job.kind {
         case .blur, .sharpen:
@@ -537,11 +576,16 @@ extension PixelBrush {
             result = apply(job.mode, result: cropped, over: base)
         case .smudge:
             guard var patch = PixelPatch(cgImage: base) else { return nil }
-            smudge(&patch, dabs: dabs, radius: job.radius, hardness: job.hardness, strength: job.strength / 100, finger: job.finger)
+            if let tips, let r = walker?.r {
+                var f = Finger(r: r, strength: job.strength / 100, color: job.finger)
+                f.smudge(&patch, dabs: tips)
+            } else { smudge(&patch, dabs: dabs, radius: job.radius, hardness: job.hardness, strength: job.strength / 100, finger: job.finger) }
             result = patch.cgImage().flatMap { apply(job.mode, result: $0, over: base) }
         case .mixer:
             guard var patch = PixelPatch(cgImage: base) else { return nil }
-            mix(&patch, dabs: dabs, radius: job.radius, hardness: job.hardness, settings: job.mixer, brush: &brush, spacing: job.spacing(job.radius))
+            if let tips, let r = walker?.r {
+                mix(&patch, dabs: tips, r: r, radius: job.radius, settings: job.mixer, brush: &brush, spacing: job.spacing(job.radius))
+            } else { mix(&patch, dabs: dabs, radius: job.radius, hardness: job.hardness, settings: job.mixer, brush: &brush, spacing: job.spacing(job.radius)) }
             result = patch.cgImage()
         }
         return result.map { ($0, inner) }
@@ -551,9 +595,11 @@ extension PixelBrush {
     /// into `layer` (a pixel layer covering the canvas), through `clip` (the selection).
     public static func stroke(_ job: Job, asset: String, rect: CGRect, layer: DocLayer, in d: PhotonDocument, clip: Mask?) -> PaintStroke {
         let W = Double(d.canvas.width), H = Double(d.canvas.height)
-        var s = PaintOps.stroke(job.points, layer: layer, in: d, color: .black, diameter: Double(job.radius * 2),
+        // (a smudged or mixed patch goes back whole: its dabs are in it already)
+        var s = PaintOps.stroke(job.points, layer: layer, in: d, color: .black, diameter: Double((job.isFocus ? job.radius : job.reach) * 2),
                                 hardness: job.isFocus ? job.hardness / 100 : 1, opacity: 1, flow: 1, spacing: nil, aliased: false,
                                 erase: false, clip: clip)
+        if job.isFocus { s.stroke.brush = job.brush; s.stroke.pen = job.pen }
         s.sourceAssetID = asset
         s.sourceRect = [Double(rect.minX) / W, Double(rect.minY) / H, Double(rect.width) / W, Double(rect.height) / H]
         return s

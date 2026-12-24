@@ -16,11 +16,13 @@ enum PathTarget: Equatable {
     case vectorMask(UUID)
     /// A shape layer's path (shapes agent): the target while the shape layer is active.
     case shape(UUID)
+    /// A text layer's own path: what its type runs along or fills (Type/TypeOnPath.swift).
+    case type(UUID)
 
     /// Paths that live on a layer: drags edit the document live so the layer re-renders.
     var isLayerPath: Bool {
         switch self {
-        case .vectorMask, .shape: true
+        case .vectorMask, .shape, .type: true
         default: false
         }
     }
@@ -119,6 +121,7 @@ extension DocumentModel {
     var pathTarget: PathTarget {
         if pathState.vectorMaskTargeted, let l = activeLayer, l.vectorMask != nil { return .vectorMask(l.id) }
         if let l = activeLayer, case .shape = l.content, shapeState.pathDeselected != l.id { return .shape(l.id) }
+        if let l = activeLayer, case .text(let t) = l.content, t.path != nil, shapeState.pathDeselected != l.id { return .type(l.id) }
         if let id = activePathID, document.paths.contains(where: { $0.id == id }) { return .saved(id) }
         return .work
     }
@@ -140,6 +143,7 @@ extension DocumentModel {
         case .saved(let id): document.paths.first { $0.id == id }?.name ?? "Path"
         case .vectorMask(let id): "\(document.layer(id)?.name ?? "Layer") Vector Mask"
         case .shape(let id): "\(document.layer(id)?.name ?? "Shape") Shape Path"
+        case .type(let id): "\(document.layer(id)?.name ?? "Type") Type Path"
         }
     }
 
@@ -149,6 +153,7 @@ extension DocumentModel {
         case .saved(let id): d.paths.first { $0.id == id }?.path
         case .vectorMask(let id): d.layer(id).flatMap { PathEditing.canvasPath(ofVectorMaskOf: $0, in: d) }
         case .shape(let id): if case .shape(let s)? = d.layer(id)?.content { ShapeGeometry.canvasPath(s) } else { nil }
+        case .type(let id): if case .text(let x)? = d.layer(id)?.content { x.canvasPath } else { nil }
         }
     }
 
@@ -171,6 +176,11 @@ extension DocumentModel {
             d.update(id) { $0.vectorMask = vm }
         case .shape(let id):
             ShapeGeometry.update(id, in: &d) { ShapeGeometry.setCanvasPath(p, on: &$0) }
+        case .type(let id):
+            // the text follows its path
+            guard TextPath.usable(p), case .text(var x)? = d.layer(id)?.content else { return }
+            x.setCanvasPath(p)
+            d.update(id) { $0.content = .text(x) }
         }
     }
 

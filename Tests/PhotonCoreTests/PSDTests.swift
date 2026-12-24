@@ -311,12 +311,13 @@ struct PSDTests {
         let (data, _) = try PSDExport.data(doc, renderer: renderer)
         let f = try PSDFile.parse(data)
         #expect(f.layers[1].block("SoCo") != nil && f.layers[1].block("vmsk") != nil)
-        #expect(f.layers[2].block("SoCo") == nil)                 // a stroke: pixels only
+        #expect(f.layers[2].block("SoCo") == nil && f.layers[2].block("vscg") != nil && f.layers[2].block("vstk") != nil)   // a stroke: the newer blocks
         let target = try importPackage()
         let back = try PSDImport.read(data: data, into: target).document
         guard case .shape(let s) = back.layers[1].content else { Issue.record("not a shape: \(back.layers[1].kindLabel)"); return }
         #expect(s.fill == FillContent(.solid(RGB(0.2, 0.4, 0.8))))
-        guard case .paint = back.layers[2].content else { Issue.record("stroked shape isn't pixels"); return }
+        guard case .shape(let boxed) = back.layers[2].content else { Issue.record("stroked shape isn't a shape"); return }
+        #expect(boxed.stroke == stroked.stroke && boxed.fill == stroked.fill)
         let a = Self.bytes(renderer.render(doc, scale: 1))
         let b = Self.bytes(DocumentRenderer(package: target).render(back, scale: 1))
         #expect(Self.meanDiff(a, b) < 0.5, "mean \(Self.meanDiff(a, b))")
