@@ -35,6 +35,8 @@ enum PanelRegistry {
         case PanelID.colorPicker: "Color"
         case PanelID.swatches: "Swatches"
         case PanelID.gradients: "Gradients"
+        case PanelID.brushes: "Brushes"
+        case PanelID.brushSettings: "Brush Settings"
         case PanelID.patterns: "Patterns"
         case PanelID.info: "Info"
         case PanelID.actions: "Actions"
@@ -96,6 +98,8 @@ struct PanelContent: View {
         case PanelID.colorPicker: ColorPanel(session: session)
         case PanelID.swatches: SwatchesPanel(session: session)
         case PanelID.gradients: GradientsPanel(session: session)
+        case PanelID.brushes: BrushesPanel(session: session)
+        case PanelID.brushSettings: BrushSettingsPanel(session: session)
         case PanelID.patterns: PatternsPanel(session: session)
         case PanelID.info: DocInfoPanel(session: session)
         case PanelID.actions: DocActionsPanel(session: session)

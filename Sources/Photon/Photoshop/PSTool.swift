@@ -37,6 +37,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     /// Paints a History state or snapshot back (Photoshop/History/HistoryBrushTool.swift).
     case historyBrush
     case eraser
+    /// Photoshop's other erasers (E): Paint/EraserTools.swift.
+    case backgroundEraser, magicEraser
     case gradient, paintBucket
     /// Photoshop's Blur / Sharpen / Smudge group (no key): Paint/FocusTools.swift.
     case blur, sharpen, smudge
@@ -68,7 +70,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         [.brush, .pencil, .mixerBrush],
         [.cloneStamp],
         [.historyBrush],
-        [.eraser],
+        [.eraser, .backgroundEraser, .magicEraser],
         [.gradient, .paintBucket],
         [.blur, .sharpen, .smudge],
         [.dodge, .burn, .sponge],
@@ -125,6 +127,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .mixerBrush: "Mixer Brush Tool"
         case .cloneStamp: "Clone Stamp Tool"
         case .eraser: "Eraser Tool"
+        case .backgroundEraser: "Background Eraser Tool"
+        case .magicEraser: "Magic Eraser Tool"
         case .gradient: "Gradient Tool"
         case .paintBucket: "Paint Bucket Tool"
         case .blur: "Blur Tool"
@@ -195,6 +199,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .mixerBrush: "paintpalette"
         case .cloneStamp: "seal"
         case .eraser: "eraser"
+        case .backgroundEraser: "eraser.line.dashed.fill"
+        case .magicEraser: "eraser.fill"
         case .gradient: "square.bottomhalf.filled"
         case .paintBucket: "drop"
         case .blur: "drop.fill"
@@ -235,6 +241,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
         case .artboard, .perspectiveCrop, .slice, .sliceSelect: 3
         case .singleRowMarquee, .singleColumnMarquee, .magneticLasso, .mixerBrush, .blur, .sharpen, .smudge: 3
+        case .backgroundEraser, .magicEraser: 3
         case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .ruler, .note, .count, .frame, .type, .verticalType, .verticalTypeMask, .typeMask, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
         }
     }

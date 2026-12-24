@@ -415,6 +415,7 @@ final class LassoToolHandler: CanvasToolHandler {
         }
         gradientStart = nil
         points = [e.point]
+        LiveBrush.shared.begin(e, points: 1, doc: doc, session: session)
         let colour = session.tool == .eraser ? session.background : session.foreground
         let (op, strength) = DocumentMasks.paint(colour)
         m.paint(op, .stroke(MaskPaintToolHandler.stroke(points, space, session, strength: strength)))
@@ -433,7 +434,9 @@ final class LassoToolHandler: CanvasToolHandler {
         guard let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= max(1.5, session.brushSize * 0.04),
               case .stroke(var s) = m.items[i].shape else { return }
         points.append(e.point)
-        s.points = MaskPaintToolHandler.stroke(points, space, session, strength: 1).points
+        LiveBrush.shared.add(1, e)
+        let now = MaskPaintToolHandler.stroke(points, space, session, strength: 1)
+        s.points = now.points; s.pen = now.pen
         m.items[i].shape = .stroke(s)
         doc.selection = m
     }
@@ -441,6 +444,7 @@ final class LassoToolHandler: CanvasToolHandler {
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard painting else { return }
         painting = false
+        LiveBrush.shared.end()
         doc.maskToolState.gradientStart = nil
         doc.maskToolState.gradientEnd = nil
         doc.maskToolState.lastPoint = points.last

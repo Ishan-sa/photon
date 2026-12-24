@@ -489,7 +489,7 @@ import SwiftUI
 /// Where the suite finds what it clicks: SwiftUI has no way to ask for a view's place from outside.
 /// Only a run of the suite has them.
 final class SuiteSpot: NSView {
-    static let on = CommandLine.arguments.contains("--ps-swatches-suite")
+    static let on = ["--ps-swatches-suite", "--ps-brushes-suite"].contains { CommandLine.arguments.contains($0) }
     static let all = NSHashTable<SuiteSpot>.weakObjects()
     var name = ""
     override func hitTest(_ point: NSPoint) -> NSView? { nil }

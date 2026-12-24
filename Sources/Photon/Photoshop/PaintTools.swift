@@ -124,7 +124,7 @@ final class PaintToolHandler: CanvasToolHandler {
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        defer { mode = .idle; layerID = nil; points = []; pressures = []; clip = nil; standIn = nil; alphas = []; channels = nil; tone = nil }
+        defer { mode = .idle; layerID = nil; points = []; pressures = []; clip = nil; standIn = nil; alphas = []; channels = nil; tone = nil; LiveBrush.shared.end() }
         switch mode {
         case .idle, .sample: return
         case .delegate(let h): h.up(e, doc: doc, session: session)
@@ -253,7 +253,7 @@ final class PaintToolHandler: CanvasToolHandler {
         let locked = doc.document.layer(id).map { $0.locks.transparency && !$0.isBackground } == true
         // the preview overlay can't show these exactly: paint the real stroke, live
         let live = erasing || locked || partial != nil || brushMode(doc: doc, session: session) != .normal || eraserMode(session) == .block
-            || !s.pressure.subtracting(.size).isEmpty
+            || LiveBrush.shared.mark == nil && !s.pressure.subtracting(.size).isEmpty
         if live {
             mode = .erase
             let item = stroke(doc: doc, session: session)
@@ -261,6 +261,12 @@ final class PaintToolHandler: CanvasToolHandler {
         } else {
             mode = .stroke
             let pencil = tool == .pencil || eraserMode(session) == .pencil
+            if let mark = LiveBrush.shared.mark {
+                PaintPreview.shared.begin(doc: doc, mark: mark, color: color, diameter: session.brushSize, flow: pencil ? 1 : session.brushFlow / 100,
+                                          opacity: session.brushOpacity / 100, aliased: pencil, selection: doc.selection)
+                feedPreview(from: 0)
+                return
+            }
             PaintPreview.shared.begin(doc: doc, color: color, diameter: session.brushSize, hardness: pencil ? 1 : session.brushHardness / 100,
                                       flow: pencil ? 1 : session.brushFlow / 100, opacity: session.brushOpacity / 100,
                                       spacing: s.spacing / 100, aliased: pencil, selection: doc.selection)
@@ -271,6 +277,8 @@ final class PaintToolHandler: CanvasToolHandler {
     /// The first point of a stroke; ⇧ joins it to the last one.
     private func startStroke(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
+        LiveBrush.shared.begin(e, points: points.count, doc: doc, session: session) { [weak self, weak doc] in if let doc { self?.rest(doc: doc, session: session) } }
+        last = e; moved = ProcessInfo.processInfo.systemUptime
         pressures = points.map { _ in pressureOn ? e.pressure : 1 }
         curve = StrokeCurve(tolerance: 0.25 / min(1, max(doc.viewScale, 0.01)))
         _ = curve.add(e.point, pressure: pressures.last ?? 1)
@@ -316,7 +324,7 @@ final class PaintToolHandler: CanvasToolHandler {
     }
 
     /// Pen pressure is read when it controls anything (a mouse reads as full pressure anyway).
-    private var pressureOn: Bool { !PaintSettings.shared.pressure.isEmpty }
+    private var pressureOn: Bool { !PaintSettings.shared.pressure.isEmpty || LiveBrush.shared.mark != nil }
 
     /// The Eraser's Mode, nil for the other tools.
     private func eraserMode(_ session: DocumentSession) -> PaintOps.EraserMode? {
@@ -351,8 +359,30 @@ final class PaintToolHandler: CanvasToolHandler {
                                aliased: pencil, erase: erasing || bm == .clear, clip: clip, mode: tone?.mode ?? bm.blend, behind: bm == .behind,
                                preserveAlpha: erasing && channels != nil ? true : nil, square: block, pressure: ps.pressure)
         s.channels = channels
+        LiveBrush.shared.dress(&s.stroke, pressure: false)
         return s
     }
+
+    /// The preview of a brush with settings gets the stroke's points from `i` on.
+    private func feedPreview(from i: Int) {
+        let pens = LiveBrush.shared.pens
+        for n in i..<points.count {
+            var p = n < pens.count ? pens[n] : PenPoint()
+            p.pressure = pressures[n]
+            PaintPreview.shared.add(points[n], pen: p)
+        }
+    }
+
+    /// Build-up: the pointer rests, and the paint keeps coming.
+    private func rest(doc: DocumentModel, session: DocumentSession) {
+        guard ProcessInfo.processInfo.systemUptime - moved >= 0.9 / LiveBrush.rate else { return }
+        switch mode { case .stroke, .erase, .alpha: break; default: return }
+        extend(curve.finish(), doc: doc, session: session)
+        if let p = points.last { extend([(p, pressures.last ?? 1)], doc: doc, session: session) }
+    }
+    /// The last event, and when it came.
+    private var last: CanvasEvent?
+    private var moved: TimeInterval = 0
 
     /// Where the stroke began, and the axis ⇧ locked it to (Photoshop: ⇧-drag paints a
     /// horizontal or vertical line, whichever way the drag set off).
@@ -365,6 +395,7 @@ final class PaintToolHandler: CanvasToolHandler {
 
     private func dragStroke(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         var e = e
+        last = e; moved = ProcessInfo.processInfo.systemUptime
         if e.modifiers.contains(.shift) {
             let dx = e.point.x - strokeStart.x, dy = e.point.y - strokeStart.y
             if axis == nil, hypot(dx, dy) * max(doc.viewScale, 1e-3) >= 4 { axis = abs(dx) >= abs(dy) ? .horizontal : .vertical }
@@ -377,7 +408,7 @@ final class PaintToolHandler: CanvasToolHandler {
             axis = nil
         }
         // smoothing: the brush follows the pointer on a string (Photoshop's pulled-string mode)
-        let string = PaintSettings.shared.smoothing / 100 * 60 / max(doc.viewScale, 1e-3)
+        let string = Brushes.shared.smoothing / 100 * 60 / max(doc.viewScale, 1e-3)
         let dx = e.point.x - brush.x, dy = e.point.y - brush.y, d = hypot(dx, dy)
         guard d > string else { return }
         let k = (d - string) / d
@@ -393,7 +424,9 @@ final class PaintToolHandler: CanvasToolHandler {
 
     private func extend(_ new: [(CGPoint, Double)], doc: DocumentModel, session: DocumentSession) {
         guard !new.isEmpty else { return }
+        let was = points.count
         for (p, pressure) in new { points.append(p); pressures.append(pressure) }
+        if let last { LiveBrush.shared.add(new.count, last) }
         if case .erase = mode, let id = layerID, let s = stroke(doc: doc, session: session) {
             doc.paintLive { d in
                 d.update(id) { l in
@@ -404,6 +437,8 @@ final class PaintToolHandler: CanvasToolHandler {
             }
         } else if case .alpha = mode {
             if let s = stroke(doc: doc, session: session) { ChannelPreview.shared.show(.items([.stroke(s)]), on: alphas, in: doc) }
+        } else if LiveBrush.shared.mark != nil {
+            feedPreview(from: was)
         } else {
             for (p, pressure) in new { PaintPreview.shared.add(p, pressure: pressure) }
         }

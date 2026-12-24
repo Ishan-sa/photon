@@ -36,6 +36,10 @@ struct CanvasEvent {
     var modifiers: NSEvent.ModifierFlags
     var clickCount: Int = 1
     var pressure: Double = 1
+    /// The rest of what a pen tells (tilt, rotation, wheel); a mouse holds it upright.
+    var hold = PenPoint()
+    /// The pen as the brush engine takes it.
+    var pen: PenPoint { var p = hold; p.pressure = pressure; return p }
 }
 
 /// What a tool does with the pointer on the canvas. One instance per tool kind, owned by the
@@ -109,6 +113,8 @@ extension CanvasToolHandler {
         // Brush/Pencil/Eraser/Gradient decide per target: paint layer pixels, or a mask (painting agent)
         case .brush, .pencil, .eraser, .gradient: return PaintToolHandler.shared
         case .paintBucket: return PaintBucketToolHandler.shared
+        case .backgroundEraser: return BackgroundEraserToolHandler.shared     // Paint/EraserTools.swift
+        case .magicEraser: return MagicEraserToolHandler.shared
         case .dodge, .burn, .sponge: return DodgeBurnToolHandler.shared        // shortcuts agent
         case .blur, .sharpen, .smudge, .mixerBrush: return PixelBrushToolHandler.shared   // Paint/PixelBrushTools.swift
         case .type, .verticalType, .typeMask, .verticalTypeMask: return TypeToolHandler.shared

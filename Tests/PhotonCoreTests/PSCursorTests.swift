@@ -13,14 +13,14 @@ struct PSCursorTests {
                         "paintBucket", "dodge", "burn", "sponge", "pen", "freeformPen", "addAnchor", "deleteAnchor", "convertPoint",
                         "type", "verticalType", "typeMask", "verticalTypeMask", "pathSelection", "directSelection", "rectangle", "ellipse", "polygon", "line",
                         "hand", "rotateView", "zoom", "singleRowMarquee", "singleColumnMarquee", "magneticLasso", "mixerBrush",
-                        "blur", "sharpen", "smudge", "slice", "sliceSelect", "perspectiveCrop", "frame"]
+                        "blur", "sharpen", "smudge", "slice", "sliceSelect", "perspectiveCrop", "frame", "backgroundEraser", "magicEraser"]
 
     static let keyCombos: [PSCursorKeys] = [[], .shift, .option, [.shift, .option], .command, .capsLock, [.shift, .capsLock]]
 
     static var glyphs: [PSCursorGlyph] {
         var g: [PSCursorGlyph] = [.crosshair, .precise, .brushCentre, .lasso, .polygonLasso, .magneticLasso, .magicWand, .objectSelection,
                                   .moveSelection, .move, .moveDuplicate, .blackArrow, .whiteArrow, .eyedropper, .colorSampler, .ruler, .note, .count,
-                                  .scissors, .paintBucket, .target, .patch, .contentAwareMove, .redEye, .hand, .closedHand,
+                                  .scissors, .paintBucket, .magicEraser, .target, .patch, .contentAwareMove, .redEye, .hand, .closedHand,
                                   .rotateView, .pen, .freeformPen, .convertPoint, .crop, .perspectiveCrop, .artboard, .slice, .sliceSelect]
         g += PSCursorBadge.allCases.map { .brushSign($0) }
         g += [false, true].flatMap { v in [false, true].map { PSCursorGlyph.type(vertical: v, newText: $0) } }

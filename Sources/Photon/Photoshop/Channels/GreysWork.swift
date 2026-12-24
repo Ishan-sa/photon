@@ -12,7 +12,7 @@ import PhotonCore
         let done = DispatchGroup()
         var out: Result<PhotonDocument, Error>?
     }
-    private struct Pending { let job: Job, doc: DocumentModel, label: String, mask: UUID?, ids: [UUID] }
+    private struct Pending { let job: Job, finish: @MainActor (Result<PhotonDocument, Error>?) -> Void }
     private var pending: Pending?
     private var monitor: Any?
 
@@ -20,9 +20,27 @@ import PhotonCore
 
     func start(_ label: String, _ doc: DocumentModel, _ body: @escaping @Sendable (UUID, inout PhotonDocument) throws -> Void) {
         land()
-        let mask = doc.greyMask, ids = doc.greyTargets, start = doc.document, r = doc.renderer, job = Job()
+        let mask = doc.greyMask, ids = doc.greyTargets, r = doc.renderer
         guard !ids.isEmpty else { return }
-        pending = Pending(job: job, doc: doc, label: label, mask: mask, ids: ids)
+        start(doc) { d in
+            if let mask { try DocumentChannels.onMask(of: mask, in: &d, renderer: r, body) } else { for id in ids { try body(id, &d) } }
+        } finish: { made in
+            switch made {
+            case .success(let made): doc.take(made, mask: mask, ids: ids, label: label)
+            case .failure(let e): doc.channelFailed(e)
+            case nil: break
+            }
+            ChannelPreview.shared.clear()
+        }
+    }
+
+    /// Any other work on a copy of the document, in the same order of things (the Background Eraser):
+    /// `finish` gets the copy, on the main thread.
+    func start(_ doc: DocumentModel, work: @escaping @Sendable (inout PhotonDocument) throws -> Void,
+               finish: @escaping @MainActor (Result<PhotonDocument, Error>?) -> Void) {
+        land()
+        let start = doc.document, job = Job()
+        pending = Pending(job: job, finish: finish)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { [weak self] e in
             self?.land()
             return e
@@ -31,7 +49,7 @@ import PhotonCore
         DispatchQueue.global(qos: .userInitiated).async {
             job.out = Result {
                 var d = start
-                if let mask { try DocumentChannels.onMask(of: mask, in: &d, renderer: r, body) } else { for id in ids { try body(id, &d) } }
+                try work(&d)
                 return d
             }
             job.done.leave()
@@ -46,12 +64,7 @@ import PhotonCore
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         p.job.done.wait()
-        switch p.job.out {
-        case .success(let made): p.doc.take(made, mask: p.mask, ids: p.ids, label: p.label)
-        case .failure(let e): p.doc.channelFailed(e)
-        case nil: break
-        }
-        ChannelPreview.shared.clear()
+        p.finish(p.job.out)
     }
 }
 

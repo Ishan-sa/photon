@@ -31,8 +31,9 @@ import PhotonCore
 
     private var ended = false
 
-    func move(_ points: [CurvePoint]) {
+    func move(_ points: [CurvePoint], pen: PenTrack? = nil) {
         stroke.stroke.points = points
+        stroke.stroke.pen = pen
         show()
     }
 

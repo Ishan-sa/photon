@@ -394,6 +394,10 @@ public struct BrushStroke: Codable, Equatable, Hashable, Sendable {
     public var hardness: Double = 0.5  // 0…1
     public var flow: Double = 1        // 0…1, per-dab alpha
     public var opacity: Double = 1     // 0…1, cap for the whole stroke
+    /// The brush it was painted with, when that is more than a plain round tip (BrushModel.swift).
+    public var brush: BrushMark?
+    /// What the pen did beside pressing, for such a brush.
+    public var pen: PenTrack?
     public init(points: [CurvePoint], size: Double, hardness: Double = 0.5, flow: Double = 1, opacity: Double = 1) {
         self.points = points; self.size = size; self.hardness = hardness; self.flow = flow; self.opacity = opacity
     }
@@ -408,6 +412,8 @@ public struct BrushStroke: Codable, Equatable, Hashable, Sendable {
         hardness = try c.decode(Double.self, forKey: .hardness)
         flow = try c.decode(Double.self, forKey: .flow)
         opacity = try c.decode(Double.self, forKey: .opacity)
+        brush = try? c.decodeIfPresent(BrushMark.self, forKey: .brush)
+        pen = try? c.decodeIfPresent(PenTrack.self, forKey: .pen)
     }
 }
 

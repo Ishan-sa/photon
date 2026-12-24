@@ -338,7 +338,7 @@ public enum PSDBlend {
 // MARK: - Descriptors
 
 /// A value in a Photoshop action descriptor.
-indirect enum PSDValue: Equatable {
+indirect enum PSDValue: Equatable, Sendable {
     case long(Int)
     case double(Double)
     case bool(Bool)
@@ -361,7 +361,7 @@ indirect enum PSDValue: Equatable {
 
 /// Photoshop's action descriptor ('Objc'): a class id and keyed values, written after a 4-byte
 /// version (16) where blocks hold one.
-struct PSDDescriptor: Equatable {
+struct PSDDescriptor: Equatable, Sendable {
     var classID: String = "null"
     var items: [(String, PSDValue)] = []
 

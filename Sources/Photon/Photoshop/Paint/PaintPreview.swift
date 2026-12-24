@@ -36,6 +36,8 @@ extension Notification.Name {
     private var aliased = false
     private var flow: Double = 1
     private var gradient: CGGradient?
+    /// A brush with settings: its paint so far, built by the engine at the preview's size.
+    private var build: BrushBuild?
     private var waitRevision: Int?
     private var observer: NSObjectProtocol?
     private var generation = 0
@@ -68,6 +70,36 @@ extension Notification.Name {
                                                                  CGFloat(color.r), CGFloat(color.g), CGFloat(color.b), f,
                                                                  CGFloat(color.r), CGFloat(color.g), CGFloat(color.b), 0],
                               locations: [0, hard, 1], count: 3)
+    }
+
+    /// The same for a brush with settings (Brushes/BrushState.swift).
+    func begin(doc: DocumentModel, mark: BrushMark, color: RGB, diameter: Double, flow: Double, opacity: Double, aliased: Bool, selection: Mask?) {
+        let c = doc.document.canvas
+        let k = min(1, max(doc.viewScale, 0.01) * PSView.backing)
+        begin(doc: doc, k: k, size: CGSize(width: max(1, (CGFloat(c.width) * k).rounded()), height: max(1, (CGFloat(c.height) * k).rounded())), selection: selection)
+        self.color = mark.strokeColor(color)
+        self.opacity = min(max(opacity, 0), 1)
+        build = BrushBuild(mark, size: diameter * Double(k), flow: flow, opacity: 1, aliased: aliased, color: color, W: Double(size.width), H: Double(size.height),
+                           area: CGRect(origin: .zero, size: size))
+    }
+
+    /// Paints on to canvas px `p` with the brush of `begin(doc:mark:…)`.
+    func add(_ p: CGPoint, pen: PenPoint) {
+        guard active, let build else { return }
+        show(build.add(CGPoint(x: p.x * k, y: p.y * k), pen))
+    }
+
+    /// The part of `build` in `rect` (preview px, top-left) shows.
+    private func show(_ rect: CGRect) {
+        guard let build, !rect.isNull else { return }
+        let c = CGColor(srgbRed: CGFloat(color.r), green: CGFloat(color.g), blue: CGFloat(color.b), alpha: 1)
+        replace(rect) { ctx, a in
+            guard let part = build.picture(a) else { return }
+            let here = CGRect(origin: .zero, size: a.size)
+            ctx.interpolationQuality = .none
+            ctx.clip(to: here, mask: part.mask)
+            if let own = part.colour { ctx.draw(own, in: here) } else { ctx.setFillColor(c); ctx.fill(here) }
+        }
     }
 
     /// Starts a preview whose pixels come from `replace` (Blur, Smudge…), `size` px for the canvas.
@@ -189,6 +221,8 @@ extension Notification.Name {
 
     /// The stroke was committed as `revision`: keep showing it until the canvas has caught up.
     func finish(revision: Int) {
+        if let build { show(build.finish()) }                 // a click whose dab waited for a direction
+        build = nil
         active = false
         guard !tiles.isEmpty else { clear(); return }
         waitRevision = revision
@@ -204,6 +238,7 @@ extension Notification.Name {
         let had = !tiles.isEmpty
         active = false
         tiles = [:]
+        build = nil
         clip = nil
         docID = nil
         waitRevision = nil
