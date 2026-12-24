@@ -662,6 +662,13 @@ import SwiftUI
         check("and scales it, live too", near(half, [255, 255, 255], 4) && m(200, 200) == 255 && m(240, 200) == 0 && m(200, 320) == 0 && d.undoLabel == "Free Transform" && MaskPreview.shared.applied(to: d) == d.document,
               "\(half) \(m(200, 200)) \(m(240, 200)) \(m(200, 320)) \(d.undoLabel ?? "-")")
         await PSHarness.press("cmd+z"); await settle(d)
+        d.rotateSelected90(clockwise: true); await settle(d)
+        check("Rotate 90° turns the mask about its middle", m(500, 300) == 255 && m(100, 30) == 0 && m(540, 300) == 0 && rest(d.document) == plain, "\(m(500, 300)) \(m(100, 30)) \(m(540, 300)) \(d.undoLabel ?? "-")")
+        await PSHarness.press("cmd+z"); await settle(d)
+        d.setSelection(box(300, 0, 300, 300), op: .replace, label: "Select")
+        d.flipSelected(horizontal: true); await settle(d)
+        check("Flip Horizontal flips the selected part", m(320, 100) == 0 && m(580, 100) == 255 && m(320, 400) == 255 && m(580, 400) == 0, "\(m(320, 100)) \(m(580, 100)) \(m(320, 400)) \(m(580, 400))")
+        for _ in 0..<2 { await PSHarness.press("cmd+z"); await settle(d) }
         d.setSelection(box(400, 0, 50, 600), op: .replace, label: "Select")
         await stroke(d, [CGPoint(x: 420, y: 300), CGPoint(x: 500, y: 300), CGPoint(x: 620, y: 300)])
         check("with a selection only that part goes", m(630, 300) == 255 && m(300, 300) == 255 && m(550, 300) == 0, "\(m(630, 300)) \(m(300, 300)) \(m(550, 300))")
