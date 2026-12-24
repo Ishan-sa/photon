@@ -164,9 +164,9 @@ struct FillSheet: View {
 
     /// Preserve Transparency: available on pixel layers; forced on when the layer's transparent
     /// pixels are locked (as Photoshop greys it, checked).
-    private var layerLocked: Bool { doc.activeLayer?.locks.transparency == true }
+    private var layerLocked: Bool { !doc.targetsAlpha && doc.activeLayer?.locks.transparency == true }
     private var canPreserve: Bool {
-        guard let l = doc.activeLayer, case .paint = l.content, !doc.targetsMask || l.mask == nil else { return false }
+        guard !doc.targetsAlpha, let l = doc.activeLayer, case .paint = l.content, !doc.targetsMask || l.mask == nil else { return false }
         return contents != .contentAware
     }
 
@@ -187,7 +187,7 @@ struct FillSheet: View {
                 .toggleStyle(.checkbox)
                 .disabled(!canPreserve || layerLocked)
                 .help(layerLocked ? "The layer's transparent pixels are locked" : "Fill only where the layer already has pixels, keeping its transparency")
-            Text(doc.selection == nil ? "Fills the whole layer (nothing is selected)." : "Fills the selection.")
+            Text(doc.selection != nil ? "Fills the selection." : "Fills the whole \(doc.targetsAlpha ? "channel" : "layer") (nothing is selected).")
                 .font(.caption).foregroundStyle(.secondary)
             SheetButtons(reset: {
                 contents = .foreground; color = openingColor; opacity = 100; preserve = false
@@ -196,7 +196,7 @@ struct FillSheet: View {
                 if contents == .pattern {
                     doc.fillSelection(pattern: PatternUI.shared.fillPattern, opacity: opacity / 100, preserveTransparency: keep); return
                 }
-                if contents == .contentAware { ContentAwareFillWorkspace.quickFill(doc); return }   // a new layer, masked by the selection
+                if contents == .contentAware { if doc.channelsBlock("Content-Aware Fill") { return }; ContentAwareFillWorkspace.quickFill(doc); return }   // a new layer, masked by the selection
                 let c: RGB = switch contents {
                 case .foreground: s.foreground
                 case .background: s.background
@@ -244,7 +244,7 @@ struct StrokeSheet: View {
                 Slider(value: $opacity, in: 1...100).frame(width: 160)
                 Text("\(Int(opacity))%").monospacedDigit().frame(width: 40, alignment: .trailing)
             }
-            Text("Strokes onto the active pixel layer, or a new one.").font(.caption).foregroundStyle(.secondary)
+            Text(doc.targetsAlpha ? "Strokes onto the selected channel." : "Strokes onto the active pixel layer, or a new one.").font(.caption).foregroundStyle(.secondary)
             SheetButtons(reset: {
                 width = 3; color = openingColor; location = .center; opacity = 100
             }) {
@@ -270,7 +270,7 @@ struct SaveSelectionSheet: View {
             SheetButtons(reset: { name = opening }) { doc.saveSelection(name: name) }
         }
         .padding(20)
-        .onAppear { name = "Alpha \(doc.document.savedSelections.count + 1)"; opening = name }
+        .onAppear { name = Calculations.channelName(in: doc.document); opening = name }
     }
 }
 

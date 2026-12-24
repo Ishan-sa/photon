@@ -282,6 +282,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         let name = session.tool.shortName
         switch PaintTarget.resolve(session.tool, doc: doc) {
         case .refuse(let why): session.alert = why; return nil
+        case .alpha: session.alert = doc.channelRefusal(session.tool); return nil
         case .quickMask:
             session.alert = "Could not use the \(name) because Quick Mask is on."; return nil
         case .mask, .imageErase:

@@ -130,7 +130,8 @@ public struct ApplyImage: Equatable, Sendable {
         switch p.channel {
         case .saved(let id):
             guard let s = o.doc.savedSelections.first(where: { $0.id == id }) else { throw Failure.missing("That channel isn't in the document any more.") }
-            return .grey(DocumentPixelMove.selectionImage(s.mask, frame: frame, in: o.doc, package: o.renderer.package))
+            let m = DocumentPixelMove.selectionImage(s.mask, frame: frame, in: o.doc, package: o.renderer.package)
+            return .grey(s.shown.indicates == .selected ? inverted(m) : m)
         case .layerMask:
             guard let id = p.layer, let l = o.doc.layer(id) else { throw Failure.missing("A layer mask needs a layer.") }
             guard let m = o.renderer.maskImage(id, in: o.doc, scale: 1) else { throw Failure.noMask(l.name) }
@@ -163,7 +164,7 @@ public struct ApplyImage: Equatable, Sendable {
         }
     }
 
-    private static func pick(_ i: CIImage, _ k: CIVector) -> CIImage { DocKernels.color("docPick").apply(extent: i.extent, arguments: [i, k]) ?? i }
+    static func pick(_ i: CIImage, _ k: CIVector) -> CIImage { DocKernels.color("docPick").apply(extent: i.extent, arguments: [i, k]) ?? i }
     static func inverted(_ i: CIImage) -> CIImage { DocKernels.color("docInvert").apply(extent: i.extent, arguments: [i]) ?? i }
 
     /// For a layer: the target document's numbers, premultiplied (what its layers blend in).

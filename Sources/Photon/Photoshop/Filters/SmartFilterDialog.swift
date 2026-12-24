@@ -72,6 +72,8 @@ extension SmartFilter {
     let index: Int
     let isNew: Bool
     let state: SmartFilterDialogState
+    /// The filter goes to the alpha channels: `doc` is only this dialog's.
+    private let channel: ChannelFilter?
     private let before: DocLayer
     private let label: String
     private(set) var panel: SmartFilterPanel!
@@ -84,8 +86,12 @@ extension SmartFilter {
     /// Filter ▸ <kind>…: a new filter on the active layer, with its dialog (Find Edges, which has
     /// no settings, applies at once).
     static func open(_ kind: SmartFilterKind, in doc: DocumentModel?, values: [String: Double]? = nil) {
-        guard let doc, doc.canAddSmartFilter, let id = doc.activeLayerID else { NSSound.beep(); return }
+        guard let asked = doc, asked.canRunFilter(kind) else { NSSound.beep(); return }
         guard current == nil else { current?.bringForward(); return }
+        // an alpha channel: the same dialog on the channel as a picture of its own (Channels/)
+        let channel = asked.targetsAlpha ? ChannelFilter(asked) : nil
+        let doc = channel?.work ?? asked
+        guard channel != nil || !asked.targetsAlpha, let id = doc.activeLayerID else { NSSound.beep(); return }
         if kind == .liquify { LiquifyWorkspace.open(in: doc); return }
         if kind == .blurGallery { BlurGalleryWorkspace.begin(.field, doc); return }
         // the values used last time for this kind, as Photoshop remembers them
@@ -95,11 +101,17 @@ extension SmartFilter {
         f.id = UUID()
         f.paintsWithToolColors()
         if kind == .clouds, NSEvent.modifierFlags.contains(.option) { f.values["stark"] = 1 }      // ⌥: starker, as in Photoshop
-        guard kind.hasDialog else { doc.addSmartFilter(f, to: id); return }
+        guard kind.hasDialog else {
+            if channel != nil { asked.filterAlphas(f) } else { doc.addSmartFilter(f, to: id) }
+            return
+        }
+        f.channels = doc.partialColors
+        if channel != nil { f = DocumentChannels.greyed(f) }
         let i = doc.document.layer(id)?.filters.count ?? 0
-        let d = SmartFilterDialog(doc: doc, layer: id, index: i, filter: f, isNew: true, kind: .settings)
+        let d = SmartFilterDialog(doc: doc, layer: id, index: i, filter: f, isNew: true, kind: .settings, channel: channel)
         current = d
         d.show()
+        channel?.show()
     }
 
     /// Double-click a filter's name: its dialog with its values.
@@ -124,8 +136,9 @@ extension SmartFilter {
         d.show()
     }
 
-    private init(doc: DocumentModel, layer id: UUID, index: Int, filter: SmartFilter, isNew: Bool, kind: SmartFilterDialogState.Kind) {
+    private init(doc: DocumentModel, layer id: UUID, index: Int, filter: SmartFilter, isNew: Bool, kind: SmartFilterDialogState.Kind, channel: ChannelFilter? = nil) {
         self.doc = doc
+        self.channel = channel
         self.layerID = id
         self.index = index
         self.isNew = isNew
@@ -222,6 +235,7 @@ extension SmartFilter {
                 }
             }
         }
+        channel?.show()
     }
 
     /// OK: Displace first asks for its map while it has none, as Photoshop does.
@@ -233,6 +247,7 @@ extension SmartFilter {
         var f = state.filter
         let id = layerID, i = index, b = before, blending = state.kind == .blending
         f.enabled = isNew || !b.filters.indices.contains(i) ? true : b.filters[i].enabled
+        if let channel { close(); channel.asked.filterAlphas(f); return }
         doc.live { d in
             d.update(id) { l in
                 guard l.filters.indices.contains(i) else { return }
@@ -253,6 +268,7 @@ extension SmartFilter {
     }
 
     func cancel() {
+        if channel != nil { ChannelPreview.shared.clear(); close(); return }
         let id = layerID, b = before
         doc.live { d in d.update(id) { $0 = b } }
         doc.endGesture(label: label)                 // nothing changed: no History step

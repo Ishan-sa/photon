@@ -89,6 +89,7 @@ import SwiftUI
         let hasLayer: () -> Bool = { doc?.activeLayer != nil }
         let hasSelection: () -> Bool = { doc?.selection != nil }
         let never: () -> Bool = { false }
+        let canFill: () -> Bool = { hasLayer() || doc?.targetsAlpha == true }               // a layer, or the selected alpha channels
         func d(_ body: @escaping (DocumentModel) -> Void) -> (PSKeyCombo?) -> Void { { _ in if let x = doc { body(x) } } }
 
         // with the Brush or Pencil the blend keys set the brush's Mode (BrushModes.swift), else the layers'
@@ -115,20 +116,20 @@ import SwiftUI
         case "edit.redo": return Action(enabled: { doc?.canRedo == true }, run: d { $0.redo() })
         case "edit.fade": return Action(enabled: { doc.map { FadeCommand.target($0) != nil } ?? false }, run: d { FadeCommand.present($0) })   // pixels & colour agent
         case "edit.toggleLastState": return Action(enabled: { doc.map { PSToggleLastState.canToggle($0) } ?? false }, run: d { PSToggleLastState.toggle($0) })
-        case "edit.cut": return Action(enabled: { hasSelection() && hasLayer() }, run: d { PSClipboard.cut($0) })
-        case "edit.copy": return Action(enabled: hasLayer, run: d { PSClipboard.copy($0, merged: false) })
+        case "edit.cut": return Action(enabled: { hasSelection() && canFill() }, run: d { PSClipboard.cut($0) })
+        case "edit.copy": return Action(enabled: canFill, run: d { PSClipboard.copy($0, merged: false) })
         case "edit.copyMerged": return Action(enabled: hasDoc, run: d { PSClipboard.copy($0, merged: true) })
         case "edit.paste": return Action(enabled: hasDoc, run: d { PSClipboard.paste($0, inPlace: false) })
         case "edit.pasteInPlace": return Action(enabled: hasDoc, run: d { PSClipboard.paste($0, inPlace: true) })
         case "edit.pasteInto": return Action(enabled: { hasSelection() && PSClipboard.hasImage }, run: d { PSClipboard.pasteInto($0) })
-        case "edit.fill": return Action(enabled: hasLayer) { _ in SelectionUI.shared.sheet = .fill }
-        case "edit.fillForeground": return Action(enabled: hasLayer, run: d { $0.fillSelection(session.foreground) })
-        case "edit.fillBackground": return Action(enabled: hasLayer, run: d { $0.fillSelection(session.background) })
-        case "edit.fillForegroundPreserve": return Action(enabled: hasLayer, run: d { $0.fillPreservingTransparency(session.foreground) })
-        case "edit.fillBackgroundPreserve": return Action(enabled: hasLayer, run: d { $0.fillPreservingTransparency(session.background) })
+        case "edit.fill": return Action(enabled: canFill) { _ in SelectionUI.shared.sheet = .fill }
+        case "edit.fillForeground": return Action(enabled: canFill, run: d { $0.fillSelection(session.foreground) })
+        case "edit.fillBackground": return Action(enabled: canFill, run: d { $0.fillSelection(session.background) })
+        case "edit.fillForegroundPreserve": return Action(enabled: canFill, run: d { $0.fillPreservingTransparency(session.foreground) })
+        case "edit.fillBackgroundPreserve": return Action(enabled: canFill, run: d { $0.fillPreservingTransparency(session.background) })
         case "edit.freeTransform": return Action(enabled: hasLayer, run: d { $0.beginFreeTransform() })
         case "edit.transformAgain": return Action(enabled: { doc?.canTransformAgain == true }, run: d { $0.transformAgain() })
-        case "edit.contentAwareScale": return Action(enabled: { ContentAwareScaleMode.canBegin(doc) }, run: d { ContentAwareScaleMode.begin($0) })   // content-aware agent
+        case "edit.contentAwareScale": return Action(enabled: { doc?.editsWholePicture == true && ContentAwareScaleMode.canBegin(doc) }, run: d { ContentAwareScaleMode.begin($0) })   // content-aware agent
         case "edit.preferences": return Action { _ in PSPreferencesWindow.show() }
         case "edit.keyboardShortcuts": return Action { _ in PSShortcutsWindow.show() }
         // Image
@@ -138,15 +139,15 @@ import SwiftUI
         case "image.colorBalance": return adjustment(.colorBalance)
         case "image.blackWhite": return adjustment(.blackWhite)
         case "image.invert":
-            return Action(enabled: hasLayer, run: d { x in
+            return Action(enabled: { (doc?.targetsMask == true && hasLayer()) || doc?.canAdjust(.invert) == true }, run: d { x in
                 if x.targetsMask, x.activeLayer?.mask != nil { x.invertMask() } else { x.addClippedAdjustment(.invert, kind: .invert) }
             })
         case "image.desaturate":
             var h = HueSaturation(); h.master.saturation = -100
-            return Action(enabled: { doc?.activeLayer != nil && doc?.has(.hueSaturation) == true }, run: d { $0.addClippedAdjustment(.hueSaturation(h), kind: .hueSaturation, name: "Desaturate") })
-        case "image.autoTone": return Action(enabled: hasLayer, run: d { $0.addAutoLevels(.tone) })
-        case "image.autoContrast": return Action(enabled: hasLayer, run: d { $0.addAutoLevels(.contrast) })
-        case "image.autoColor": return Action(enabled: { doc?.activeLayer != nil && doc?.document.canvas.isGray == false }, run: d { $0.addAutoLevels(.color) })
+            return Action(enabled: { doc?.canAdjust(.hueSaturation) == true }, run: d { $0.addClippedAdjustment(.hueSaturation(h), kind: .hueSaturation, name: "Desaturate") })
+        case "image.autoTone": return Action(enabled: { doc?.canAdjust(.levels) == true }, run: d { $0.addAutoLevels(.tone) })
+        case "image.autoContrast": return Action(enabled: { hasLayer() && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.contrast) })
+        case "image.autoColor": return Action(enabled: { hasLayer() && doc?.document.canvas.isGray == false && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.color) })
         case "image.imageSize": return Action(enabled: hasDoc) { _ in session.sheet = .imageSize }
         case "image.canvasSize": return Action(enabled: hasDoc) { _ in session.sheet = .canvasSize }
         // Layer
@@ -183,7 +184,16 @@ import SwiftUI
             return Action(enabled: brushing) { c in PaintSettings.shared.brushMode = c == PSKeyCombo("shift+opt+r") ? .clear : .behind }
         // Masks
         case "mask.target": return Action(enabled: { doc?.activeLayer?.mask != nil }, run: d { $0.targetLayerMask() })
-        case "mask.targetComposite": return Action(enabled: hasLayer, run: d { $0.targetComposite() })
+        case "mask.targetComposite": return Action(enabled: hasDoc, run: d { $0.targetComposite() })
+        case "channel.select", "channel.load":
+            func row(_ c: PSKeyCombo?) -> ChannelRow? {
+                guard case .char(let s)? = c?.key, let n = Int(s) else { return nil }
+                return doc?.channel(key: n)
+            }
+            return Action(enabled: hasDoc) { c in
+                guard let doc, let r = row(c) else { NSSound.beep(); return }
+                if id == "channel.select" { doc.clickChannel(r) } else { doc.loadChannel(r) }
+            }
         // Select
         case "select.all": return Action(enabled: hasDoc, run: d { $0.selectAll() })
         case "select.deselect": return Action(enabled: hasSelection, run: d { $0.deselect() })
@@ -192,15 +202,15 @@ import SwiftUI
         case "select.selectAndMask": return Action(enabled: { doc != nil && !SelectAndMask.isOpen }) { _ in SelectAndMask.open(doc) }
         case "select.feather": return Action(enabled: hasSelection) { _ in session.sheet = .modifySelection("feather") }
         // Filter
-        case "filter.cameraRaw": return Action(enabled: { CameraRawWindow.canOpen(session.active) }) { _ in CameraRawWindow.openForActiveLayer(in: session.active) }
+        case "filter.cameraRaw": return Action(enabled: { doc?.editsWholePicture == true && CameraRawWindow.canOpen(session.active) }) { _ in CameraRawWindow.openForActiveLayer(in: session.active) }
         case "filter.liquify": return Action(enabled: { LiquifyWorkspace.canOpen(doc) }) { _ in LiquifyWorkspace.open(in: doc) }
         case "filter.lensCorrection":
             return Action(enabled: { doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil && LiquifyWorkspace.current == nil && !VanishingWorkspace.isOpen }) { _ in
                 SmartFilterDialog.open(.lensCorrection, in: doc)
             }
-        case "filter.vanishingPoint": return Action(enabled: { VanishingWorkspace.canOpen(doc) }) { _ in VanishingWorkspace.open(in: doc) }
+        case "filter.vanishingPoint": return Action(enabled: { doc?.editsWholePicture == true && VanishingWorkspace.canOpen(doc) }) { _ in VanishingWorkspace.open(in: doc) }
         case "filter.last":
-            return Action(enabled: { SmartFilterUI.shared.last != nil && doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil },
+            return Action(enabled: { SmartFilterUI.shared.last.map { doc?.canRunFilter($0.kind) == true } == true && SmartFilterDialog.current == nil },
                           run: d { $0.applyLastFilter() })
         // View
         case "view.zoomIn": return Action(enabled: hasDoc, run: d { $0.zoomStep(1) })
@@ -232,7 +242,7 @@ import SwiftUI
     }
 
     private static func adjustment(_ k: Adjustment.Kind) -> Action {
-        Action(enabled: { doc?.activeLayer != nil && doc?.has(k) == true }) { _ in doc?.addClippedAdjustment(k.defaultAdjustment, kind: k) }
+        Action(enabled: { doc?.canAdjust(k) == true }) { _ in doc?.addClippedAdjustment(k.defaultAdjustment, kind: k) }
     }
 }
 

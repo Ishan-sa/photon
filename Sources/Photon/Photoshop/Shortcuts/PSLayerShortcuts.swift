@@ -70,6 +70,7 @@ extension DocumentModel {
     /// The colour into the selection (everything without one), only where the active layer has
     /// pixels. Masks and adjustment/fill layers have no transparency to keep: a plain fill there.
     func fillPreservingTransparency(_ color: RGB) {
+        if targetsAlpha { fillSelection(color); return }
         guard let layer = activeLayer else { return }
         let paintsMask: Bool = {
             switch layer.content {
@@ -89,13 +90,13 @@ extension DocumentModel {
             .composited(over: CIImage(color: .black)).cropped(to: ext)
         let sel = DocumentSelection.image(selection ?? DocumentSelection.all, width: r.width, height: r.height, rasters: selectionRasters)
         let area = DocumentSelection.combineImages(sel, alpha, op: .intersect).cropped(to: ext)
-        let pkg = package, id = layer.id
+        let pkg = package, id = layer.id, channels = partialColors
         var failure: Error?
         var target: UUID?
         do {
             let m = try DocumentSelection.frozenSelection(area, into: pkg)
             change(label: "Fill") { d in
-                do { target = try DocumentSelection.paintFill(m, color: color, opacity: 1, layer: id, in: &d, package: pkg) } catch { failure = error }
+                do { target = try DocumentSelection.paintFill(m, color: color, opacity: 1, layer: id, in: &d, package: pkg, channels: channels) } catch { failure = error }
             }
         } catch { failure = error }
         if let failure { DocumentSession.shared.alert = failure.localizedDescription; return }
@@ -107,20 +108,33 @@ extension DocumentModel {
     /// The adjustment as a layer above the active one, clipped to it (Photon's non-destructive
     /// Image ▸ Adjustments), with its mask targeted and Properties open.
     func addClippedAdjustment(_ adjustment: Adjustment, kind: Adjustment.Kind, name: String? = nil) {
-        guard let active = activeLayer, has(kind) else { NSSound.beep(); return }
+        guard canAdjust(kind) else { NSSound.beep(); return }
+        if targetsAlpha {                                 // an alpha channel is pixels: changed for good, as in Photoshop
+            ChannelAdjustment.run(adjustment, name: name, on: self)
+            return
+        }
+        guard let active = activeLayer else { return }
+        let partial = partialColors, kept = channels
         var newID: UUID?
         change(label: "New \(name ?? kind.label) Layer") { d in
             newID = DocumentLayerOps.insertClippedAdjustment(adjustment, kind: kind, name: name, active: active.id, in: &d)
+            if let partial, let newID { d.update(newID) { $0.blend(only: partial) } }
         }
         guard let newID else { return }
         FadeCommand.imageAdjustments[id] = newID          // Edit ▸ Fade can fade it, as Photoshop fades an adjustment
         select([newID])
         targetsMask = true
+        if partial != nil {                                             // Red stays selected, for the next one
+            if kind == .invert || name != nil { select([active.id]) }   // no settings to show: the layer stays the active one
+            targetsMask = false
+            channels = kept
+        }
         TypeMenuActions.showPanel(PanelID.properties)
     }
 
     /// ⇧⌘L / ⌥⇧⌘L / ⇧⌘B: a clipped Levels layer with values measured on the composite.
     func addAutoLevels(_ kind: PSAutoLevels.Kind) {
+        if targetsAlpha { autoToneAlphas(); return }
         guard let h = PSAutoLevels.histograms(of: document, renderer: renderer) else { NSSound.beep(); return }
         addClippedAdjustment(.levels(PSAutoLevels.levels(kind, h, gray: document.canvas.isGray)), kind: .levels, name: kind.label)
     }

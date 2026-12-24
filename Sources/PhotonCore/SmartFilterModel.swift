@@ -351,6 +351,8 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     /// Displace's map and Shear's curve (nil for other kinds). See SmartFilterShapes.swift.
     public var displaceMap: DisplaceMap?
     public var shear: ShearCurve?
+    /// The colour channels it was run on; nil = all. See ColorChannels.swift.
+    public var channels: ColorChannels?
     /// Which way of working the filter was made with. Box Blur, Motion Blur and Mosaic measured
     /// their settings wrongly in version 1 (see ExactBlurs.swift); one saved then says nothing, and
     /// keeps looking as it did until it's updated.
@@ -380,6 +382,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         displaceMap = kind == .displace ? ((try? c.decodeIfPresent(DisplaceMap.self, forKey: .displaceMap)) ?? nil).flatMap { DisplaceMap.validAsset($0.assetID) ? $0 : nil } : nil
         shear = kind == .shear ? (try? c.decodeIfPresent(ShearCurve.self, forKey: .shear)) ?? nil : nil
         version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+        channels = try? c.decodeIfPresent(ColorChannels.self, forKey: .channels)
         lensProfile = kind == .lensCorrection ? (try? c.decodeIfPresent(LensProfileCorrection.self, forKey: .lensProfile)) ?? nil : nil
     }
 

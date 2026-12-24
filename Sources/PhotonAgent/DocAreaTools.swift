@@ -15,11 +15,12 @@ enum DocAreaTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_area", command: "doc area",
-             summary: "Does something with a selected area of a layer. copy-to-layer: Layer via Copy (⌘J), a copy showing only the area. cut-to-layer: Layer via Cut (⇧⌘J), and the area is hidden on the original. clear: hides the area (Delete; through the layer's mask, so it can come back). mask-reveal / mask-hide: paint the layer's mask white or black there (a brush: selection paints as the Brush does; opacity for grey), made if it has none. fill: Edit ▸ Fill with a colour or pattern. stroke: Edit ▸ Stroke, a line `width` px wide along the area's edge. bucket: the Paint Bucket at `at`, filling pixels like the one there. Fill, stroke and bucket paint a pixel layer, or make a new one above any other kind (on an adjustment or fill layer, fill paints its mask).",
+             summary: "Does something with a selected area of a layer. copy-to-layer: Layer via Copy (⌘J), a copy showing only the area. cut-to-layer: Layer via Cut (⇧⌘J), and the area is hidden on the original. clear: hides the area (Delete; through the layer's mask, so it can come back). mask-reveal / mask-hide: paint the layer's mask white or black there (a brush: selection paints as the Brush does; opacity for grey), made if it has none. fill: Edit ▸ Fill with a colour or pattern. stroke: Edit ▸ Stroke, a line `width` px wide along the area's edge. bucket: the Paint Bucket at `at`, filling pixels like the one there. Fill, stroke and bucket paint a pixel layer, or make a new one above any other kind (on an adjustment or fill layer, fill paints its mask). On an alpha channel (layer channel:<name>) fill, stroke, bucket and clear paint its greys.",
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
                 "action": prop("string", "copy-to-layer, cut-to-layer, clear, mask-reveal, mask-hide, fill, stroke or bucket.", ["enum": ["copy-to-layer", "cut-to-layer", "clear", "mask-reveal", "mask-hide", "fill", "stroke", "bucket"]]),
                 "selection": SelectionSpec.prop("The area. Required, except for fill (everything) and bucket (no limit)."),
+                "channels": DocChannelTools.channelsProp,
                 "color": prop("string", "fill, stroke, bucket: #rrggbb (default black)."), "pattern": prop("string", "fill, bucket: a pattern (doc patterns lists them) instead of a colour."),
                 "opacity": prop("number", "fill, stroke, bucket, mask-…: 0–1 or % (default 1)."), "width": prop("number", "stroke: px, 1–250 (default 3)."),
                 "location": prop("string", "stroke: inside, center (default) or outside.", ["enum": ["inside", "center", "outside"]]),
@@ -99,12 +100,21 @@ enum DocAreaTools {
 
     static func area(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
-        let l = try DocOperations.resolve(d.doc, try a.string("layer"))
+        let alpha = try DocChannelTools.target(try a.string("layer"), in: d), channels = try DocChannelTools.colors(a, in: d)
+        let l = try alpha == nil ? DocOperations.resolve(d.doc, try a.string("layer")) : DocChannelTools.standIn(in: d.doc)
         let action = try a.string("action").lowercased().replacingOccurrences(of: "_", with: "-")
         let options: [String: [String]] = ["copy-to-layer": [], "cut-to-layer": [], "clear": [], "mask-reveal": ["opacity"], "mask-hide": ["opacity"], "fill": ["color", "pattern", "opacity", "preserve_transparency"],
                                            "stroke": ["color", "opacity", "width", "location"], "bucket": ["color", "pattern", "opacity", "at", "tolerance", "not_contiguous", "sample_all"]]
         guard let takes = options[action] else { throw AgentError.badArgument("“action” is copy-to-layer, cut-to-layer, clear, mask-reveal, mask-hide, fill, stroke or bucket.") }
         try refuse(a, Set(options.values.flatMap { $0 }).subtracting(takes).sorted(), action)
+        if alpha != nil {
+            guard ["fill", "stroke", "bucket", "clear"].contains(action) else { throw AgentError.badArgument("\(action) is for a layer; on an alpha channel use fill, stroke, bucket or clear.") }
+            try refuse(a, ["channels", "preserve_transparency", "sample_all"], "an alpha channel")
+        }
+        if channels != nil {
+            guard ["fill", "stroke", "bucket"].contains(action) else { throw AgentError.badArgument("“channels” goes with fill, stroke and bucket.") }
+            if ["fill"].contains(action) { switch l.content { case .adjustment, .fill, .group: throw AgentError.badArgument("“channels” is for pixels: fill paints the mask of “\(l.name)”."); default: break } }
+        }
         if l.locks.all { throw AgentError.badArgument("“\(l.name)” is locked (doc set <doc> \"\(l.name)\" locks.all=false).") }
         if ["cut-to-layer"].contains(action) || (["fill", "stroke", "bucket"].contains(action) && { if case .paint = l.content { return true }; return false }()), !l.locks.canPaint {
             throw AgentError.badArgument("“\(l.name)” has its pixels locked (doc set <doc> \"\(l.name)\" locks.pixels=false).")
@@ -122,6 +132,10 @@ enum DocAreaTools {
         if a.has("pattern"), a.has("color") { throw AgentError.badArgument("Fill with a color or a pattern, not both.") }
         let pattern = try a.optString("pattern").map { try DocPatternTools.pattern($0, into: d.package) }
         try await DocContentAwareMoveTools.working {
+            if let alpha {
+                try paint(alpha.id, action, area: area, limit: sel?.mask, color: color, pattern: pattern, opacity: opacity, a, in: &d)
+                return
+            }
             switch action {
             case "copy-to-layer", "cut-to-layer":
                 target = try DocumentSelection.layerVia(cut: action == "cut-to-layer", layer: l.id, selection: area, in: &d.doc, package: d.package)
@@ -137,31 +151,57 @@ enum DocAreaTools {
                     o["filledMask"] = true
                 default:
                     target = try DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package, pattern: pattern,
-                                                             preserveTransparency: try a.bool("preserve_transparency"))
+                                                             preserveTransparency: try a.bool("preserve_transparency"), channels: channels)
                 }
             case "stroke":
-                let w = try a.optDouble("width") ?? 3
-                try Operations.checkRange("width", w, 1...250)
-                guard let at = StrokeAlignment(rawValue: (try a.optString("location") ?? "center").lowercased()) else { throw AgentError.badArgument("“location” is inside, center or outside.") }
-                let band = try DocumentSelection.strokeArea(area, width: w, alignment: at, canvas: d.doc.size, package: d.package)
-                target = try DocumentSelection.paintFill(band, color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package)
+                target = try DocumentSelection.paintFill(try band(a, area, in: d), color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package, channels: channels)
             default:
-                guard a.has("at") else { throw AgentError.badArgument("bucket needs “at”: x,y to click (canvas px).") }
-                let p = try DocPixelsTools.numbers(a, "at", count: 2), t = try a.optDouble("tolerance") ?? 32
-                try Operations.checkRange("tolerance", t, 0...255)
-                let opts = PaintBucket.Options(tolerance: Int(t.rounded()), contiguous: !(try a.bool("not_contiguous")), sampleAll: try a.bool("sample_all"))
-                guard let m = try PaintBucket.area(at: CGPoint(x: p[0], y: p[1]), layer: l.id, selection: sel?.mask, options: opts, doc: d.doc, renderer: r, package: d.package) else {
-                    throw AgentError.badArgument("Nothing to fill at \(p[0]),\(p[1]): it's off the canvas (\(d.doc.canvas.width) × \(d.doc.canvas.height) px) or outside the selection.")
-                }
-                target = try DocumentSelection.paintFill(m, color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package, pattern: pattern)
+                let m = try bucket(a, l.id, limit: sel?.mask, in: d.doc, renderer: r)
+                target = try DocumentSelection.paintFill(m, color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package, pattern: pattern, channels: channels)
                 o["area"] = .object(SelectionSpec.describe(m, in: d))
             }
         }
         if let sel { o["selection"] = .object(SelectionSpec.describe(sel.mask, in: d)) }
         if let n = sel?.notes, !n.isEmpty { o["notes"] = .array(n.map { .string($0) }) }
+        if let alpha {
+            try DocOperations.save(d)
+            o["channel"] = d.doc.alpha(alpha.id).map { DocChannelTools.describe($0, in: d) } ?? .null
+            return DocChannelTools.answer(o, d)
+        }
         o["newLayer"] = .bool(target != l.id)
         try DocOperations.save(d)
         return try DocOperations.result(d, o, layer: target)
+    }
+
+    /// Edit ▸ Stroke's line along the area's edge.
+    private static func band(_ a: Arguments, _ area: Mask, in d: DocOperations.Doc) throws -> Mask {
+        let w = try a.optDouble("width") ?? 3
+        try Operations.checkRange("width", w, 1...250)
+        guard let at = StrokeAlignment(rawValue: (try a.optString("location") ?? "center").lowercased()) else { throw AgentError.badArgument("“location” is inside, center or outside.") }
+        return try DocumentSelection.strokeArea(area, width: w, alignment: at, canvas: d.doc.size, package: d.package)
+    }
+
+    /// The pixels the Paint Bucket fills.
+    private static func bucket(_ a: Arguments, _ layer: UUID?, limit: Mask?, in doc: PhotonDocument, renderer r: DocumentRenderer) throws -> Mask {
+        guard a.has("at") else { throw AgentError.badArgument("bucket needs “at”: x,y to click (canvas px).") }
+        let p = try DocPixelsTools.numbers(a, "at", count: 2), t = try a.optDouble("tolerance") ?? 32
+        try Operations.checkRange("tolerance", t, 0...255)
+        let opts = PaintBucket.Options(tolerance: Int(t.rounded()), contiguous: !(try a.bool("not_contiguous")), sampleAll: try a.bool("sample_all"))
+        guard let m = try PaintBucket.area(at: CGPoint(x: p[0], y: p[1]), layer: layer, selection: limit, options: opts, doc: doc, renderer: r, package: r.package) else {
+            throw AgentError.badArgument("Nothing to fill at \(p[0]),\(p[1]): it's off the canvas (\(doc.canvas.width) × \(doc.canvas.height) px) or outside the selection.")
+        }
+        return m
+    }
+
+    /// The same on an alpha channel. Clear is black, nothing selected (the app uses the background colour).
+    private static func paint(_ id: UUID, _ action: String, area: Mask, limit: Mask?, color: RGB, pattern: PatternFill?, opacity: Double, _ a: Arguments, in d: inout DocOperations.Doc) throws {
+        var area = area
+        if action == "stroke" { area = try band(a, area, in: d) }
+        if action == "bucket" {
+            let own = try DocumentChannels.document(of: id, in: d.doc, package: d.package)
+            area = try bucket(a, own.layers.first?.id, limit: limit, in: own, renderer: DocumentRenderer(package: d.package))
+        }
+        try DocumentChannels.fill(id, with: action == "clear" ? .black : color, pattern: pattern, opacity: action == "clear" ? 1 : opacity, selection: area, in: &d.doc, package: d.package)
     }
 
     static func measure(_ a: Arguments) throws -> ToolOutput {

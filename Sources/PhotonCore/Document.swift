@@ -157,9 +157,11 @@ public struct DocGuide: Codable, Equatable, Hashable, Sendable {
 public struct NamedSelection: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id = UUID()
     public var name: String
-    /// Canvas space.
+    /// Canvas space: white = selected.
     public var mask: Mask
-    public init(name: String, mask: Mask) { self.name = name; self.mask = mask }
+    /// Channel Options (DocumentChannels.swift): nil = Photoshop's defaults.
+    public var options: AlphaOptions?
+    public init(name: String, mask: Mask, options: AlphaOptions? = nil) { self.name = name; self.mask = mask; self.options = options }
 }
 
 public struct NamedPath: Codable, Equatable, Hashable, Sendable, Identifiable {
@@ -476,6 +478,8 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
     /// Edit ▸ Fade on this stroke: it blends over what was there before it at this opacity and
     /// mode. nil = none. See DocumentFade.swift.
     public var fade: PaintFade?
+    /// The colour channels it paints; nil = all. See ColorChannels.swift.
+    public var channels: ColorChannels?
 
     public init(stroke: BrushStroke, color: RGB, erase: Bool = false, aliased: Bool = false, spacing: Double? = nil,
                 pressures: [Double]? = nil, clip: Mask? = nil, mode: BlendMode? = nil, behind: Bool = false,
@@ -527,6 +531,7 @@ public struct PaintStroke: Codable, Equatable, Hashable, Sendable {
         square = try? c.decodeIfPresent(Bool.self, forKey: .square)
         preserveAlpha = try? c.decodeIfPresent(Bool.self, forKey: .preserveAlpha)
         fade = try? c.decodeIfPresent(PaintFade.self, forKey: .fade)
+        channels = try? c.decodeIfPresent(ColorChannels.self, forKey: .channels)
     }
 }
 
@@ -571,6 +576,8 @@ public struct PaintFill: Codable, Equatable, Hashable, Sendable {
     public var preserveAlpha: Bool?
     /// Edit ▸ Fade on this fill (DocumentFade.swift); nil = none.
     public var fade: PaintFade?
+    /// The colour channels it fills; nil = all (ColorChannels.swift).
+    public var channels: ColorChannels?
     public init(color: RGB, area: Mask, opacity: Double = 1, pattern: PatternFill? = nil, preserveAlpha: Bool = false) {
         self.color = color; self.area = area; self.opacity = opacity; self.pattern = pattern
         self.preserveAlpha = preserveAlpha ? true : nil
@@ -590,6 +597,8 @@ public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
     public var preserveAlpha: Bool?
     /// Edit ▸ Fade on this gradient (DocumentFade.swift); nil = none.
     public var fade: PaintFade?
+    /// The colour channels it paints; nil = all (ColorChannels.swift).
+    public var channels: ColorChannels?
 
     public init(gradient: GradientFill, from a: CGPoint, to b: CGPoint, opacity: Double = 1, area: Mask? = nil,
                 preserveAlpha: Bool = false) {
@@ -610,6 +619,7 @@ public struct PaintGradient: Codable, Equatable, Hashable, Sendable {
         area = try? c.decodeIfPresent(Mask.self, forKey: .area)
         preserveAlpha = try? c.decodeIfPresent(Bool.self, forKey: .preserveAlpha)
         fade = try? c.decodeIfPresent(PaintFade.self, forKey: .fade)
+        channels = try? c.decodeIfPresent(ColorChannels.self, forKey: .channels)
     }
 }
 

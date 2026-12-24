@@ -65,13 +65,16 @@ public enum PSDExport {
         }
         if let patt = PSDEffects.pattBlock(b.effectPatterns, assets: renderer.package.assetsDirectory) { f.globalBlocks.append(patt) }
         if let notes = PSDNotes.block(doc) { f.globalBlocks.append(notes) }
-        let comp = b.composite()
+        let alphas = PSDChannels.fitting(doc, colors: b.colors.count)
+        let comp = b.composite(alphas)
         f.composite = comp.data
         f.channels = comp.channels
-        f.mergedTransparency = comp.channels == b.colors.count + 1
+        f.mergedTransparency = comp.transparency
+        f.resources += PSDChannels.resources(alphas, merged: comp.transparency)      // PSDChannels.swift
         var r = b.report
         r.notes += b.lostSettings
-        if !doc.savedSelections.isEmpty { r.notes.append("Saved selections (\(doc.savedSelections.map(\.name).joined(separator: ", "))) aren't saved in the PSD.") }
+        let left = doc.savedSelections.dropFirst(alphas.count)
+        if !left.isEmpty { r.notes.append("A PSD has at most \(PSDChannels.most) channels: \(left.map(\.name).joined(separator: ", ")) left out.") }
         let looks = doc.comps.filter(\.appearance).map(\.name)
         if !looks.isEmpty { r.notes.append("The layer comps keep which layers show and where they are; their appearance (\(looks.joined(separator: ", "))) isn't saved in the PSD.") }
         r.width = c.width; r.height = c.height
@@ -748,7 +751,7 @@ public enum PSDExport {
 
         /// The merged image (RLE): R, G, B (Gray) and, when anything is transparent, its alpha. Colour is
         /// matted on white where transparent, as Photoshop stores it.
-        func composite() -> (data: Data, channels: Int) {
+        func composite(_ alphas: ArraySlice<NamedSelection> = []) -> (data: Data, channels: Int, transparency: Bool) {
             let img = renderer.render(doc, scale: 1)
             var b = (0..<4).map { _ in PSDChannelBuilder(rows: H) }
             var y = 0
@@ -763,14 +766,17 @@ public enum PSDExport {
                 }
                 y += n
             }
-            // builders: alpha, red, green, blue; the merged image is red, green, blue (alpha)
-            let order = colors.map { $0 + 1 } + (b[0].allEqual ? [] : [0])
+            // builders: alpha, red, green, blue; the merged image is red, green, blue (alpha), and
+            // then the alpha channels
+            let clear = !b[0].allEqual
+            let order = colors.map { $0 + 1 } + (clear ? [0] : []) + alphas.indices.map { 4 + $0 - alphas.startIndex }
+            for a in alphas { b.append(PSDChannels.plane(DocumentChannels.values(a, in: doc, package: renderer.package), bits: bits)) }
             let out = MappedBytes()             // in its own mapping: see MappedBytes
             out.reserve(2 + order.reduce(0) { $0 + b[$1].counts.count * (large ? 4 : 2) + b[$1].packed.count })
             out.u16(1)
             for c in order { out.counts(b[c].counts, wide: large) }
             for c in order { out.append(b[c].packed) }
-            return (out.data(), order.count)
+            return (out.data(), order.count, clear)
         }
     }
 }

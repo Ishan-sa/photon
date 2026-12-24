@@ -319,7 +319,9 @@ extension DocOperations {
 
     static func paint(_ a: Arguments) async throws -> ToolOutput {
         var d = try open(a)
-        let l = try resolve(d.doc, try a.string("layer"))
+        let alpha = try DocChannelTools.target(try a.string("layer"), in: d), channels = try DocChannelTools.colors(a, in: d)
+        if alpha != nil, channels != nil { throw AgentError.badArgument("“channels” is for a layer's colour channels, not an alpha channel.") }
+        let l = try alpha == nil ? resolve(d.doc, try a.string("layer")) : DocChannelTools.standIn(in: d.doc)
         guard case .paint = l.content else {
             throw AgentError.badArgument("“\(l.name)” is a \(l.kindLabel); paint goes on a pixel layer (doc add-layer <doc> --paint).")
         }
@@ -327,8 +329,9 @@ extension DocOperations {
         let locked = l.locks.transparency
         let action = try a.string("action").lowercased()
         let words = try a.strings("data")
-        let c = try a.optString("color").map(color) ?? .black
-        let bg = try a.optString("background").map(color) ?? .white
+        func shade(_ c: RGB) -> RGB { channels?.paintColor(c) ?? c }                    // one channel takes a colour's grey
+        let c = shade(try a.optString("color").map(color) ?? .black)
+        let bg = shade(try a.optString("background").map(color) ?? .white)
         let space = DocumentMaskSpace(layer: l, in: d.doc, linked: true)
         if let s = try a.optDouble("spacing") { try Operations.checkRange("spacing", s, 0.01...1000) }
         var o: [String: JSON] = [:]
@@ -339,7 +342,7 @@ extension DocOperations {
             try Operations.checkRange(k, v, 0...1)
             return v
         }
-        let item: PaintItem
+        var item: PaintItem
         switch action {
         case "stroke", "brush", "line", "erase":
             let n = try numberList(words.joined(separator: ","), "stroke points")
@@ -368,6 +371,7 @@ extension DocOperations {
                     mode = b
                 }
             }
+            if behind, alpha != nil || channels != nil { throw AgentError.badArgument("Behind isn't available on a channel: it has no transparent pixels.") }
             if behind, locked {
                 throw AgentError.badArgument("Behind isn't available: “\(l.name)” has its transparent pixels locked (doc set \(l.name) locks.transparency=false).")
             }
@@ -393,7 +397,7 @@ extension DocOperations {
             let s = PaintOps.stroke(pts, pressures: block ? nil : pressures, layer: l, in: d.doc, color: erase ? bg : c,
                                     diameter: size, hardness: hard, opacity: opacity, flow: pencil ? 1 : flow,
                                     spacing: try a.optDouble("spacing").map { $0 > 10 ? $0 / 100 : $0 }, aliased: pencil, erase: erase,
-                                    clip: nil, mode: mode, behind: behind, square: block, pressure: controls)
+                                    clip: nil, mode: mode, behind: behind, preserveAlpha: erase && channels != nil ? true : nil, square: block, pressure: controls)
             if erase, locked { notes.append("“\(l.name)” has its transparent pixels locked: the eraser painted the background colour \(hex(bg)) where the layer has pixels, as Photoshop does.") }
             if erase { o["eraserMode"] = .string((eraserMode ?? .brush).rawValue) }
             if let pr = s.pressures { o["pressure"] = ["points": .number(Double(pr.count)), "controls": .array(s.pressureControls.names.map { .string($0) })] }
@@ -415,8 +419,9 @@ extension DocOperations {
                 o["preset"] = .string(p.name)
                 if case .fixed = p, a.has("color") || a.has("background") { notes.append("“\(p.name)” has its own colors; color and background were ignored.") }
             }
-            let g = choice.painted(foreground: c, background: bg, style: style, reverse: try a.bool("reverse"),
+            var g = choice.painted(foreground: c, background: bg, style: style, reverse: try a.bool("reverse"),
                                    transparency: try a.has("transparency") ? a.bool("transparency") : true, in: d.doc.canvas.colorSpace)
+            if let channels { g = channels.paintGradient(g) }
             item = .gradient(PaintOps.gradient(g, from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3]), layer: l, in: d.doc,
                                                opacity: try unit("opacity", 1), area: nil))
         case "fill", "bucket":
@@ -454,6 +459,15 @@ extension DocOperations {
         default:
             throw AgentError.badArgument("paint does stroke x1,y1,x2,y2,…, erase x1,y1,…, gradient x1,y1,x2,y2 or fill <area>.")
         }
+        if let alpha {
+            do { try DocumentChannels.paint([item], on: alpha.id, in: &d.doc, package: d.package) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            try save(d)
+            o["done"] = .string(action)
+            o["channel"] = d.doc.alpha(alpha.id).map { DocChannelTools.describe($0, in: d) } ?? .null
+            if !notes.isEmpty { o["notes"] = .array(notes.map { .string($0) }) }
+            return DocChannelTools.answer(o, d)
+        }
+        item.channels = channels
         PaintOps.append(item, to: l.id, in: &d.doc)
         guard case .paint(let p) = d.doc.layer(l.id)?.content else { throw AgentError.badArgument("“\(l.name)” is no longer a pixel layer.") }
         o["strokes"] = .number(Double(p.strokes.count))

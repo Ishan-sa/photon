@@ -57,6 +57,7 @@ import PhotonCore
         await contextMenus(a, session: s)              // canvas right-click menus (Chrome/CanvasContextMenuHarness.swift)
         await cursors(a, session: s)                   // canvas cursors (Chrome/PSCursorsHarness.swift)
         await pixels(a, session: s)                    // profiles, moving selected pixels, Transform Selection, Fade (Color/PixelsHarness.swift)
+        await ChannelsSuite.run(a)                     // Window ▸ Channels (Channels/ChannelsHarness.swift)
         await GrayscaleSuite.run(a)                    // Image ▸ Mode ▸ Grayscale (Color/GrayscaleHarness.swift)
         await SwatchesSuite.run(a)                     // the Color, Swatches and Gradients panels (Swatches/SwatchesHarness.swift)
         await undoSuite(a, session: s)                 // every command undone and redone (History/UndoSuiteHarness.swift)

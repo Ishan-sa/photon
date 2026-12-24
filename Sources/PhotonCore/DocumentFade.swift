@@ -121,14 +121,21 @@ public enum DocumentFade {
     /// the two at the opacity; any other mode blends the result onto `before` at the opacity.
     /// Works on the bitmap's own (gamma-encoded, premultiplied) numbers, as the compositor does.
     static func fade(_ ctx: CGContext, before: CGImage, _ f: PaintFade) {
-        guard let after = ctx.makeImage(), let data = ctx.data else { return }
+        guard let after = ctx.makeImage() else { return }
         let w = ctx.width, h = ctx.height
         let ext = CGRect(x: 0, y: 0, width: w, height: h)
         let b = CIImage(cgImage: before, options: [.colorSpace: NSNull()])
         let a = CIImage(cgImage: after, options: [.colorSpace: NSNull()])
         let o = min(max(f.opacity, 0), 1)
-        let out = f.mode == .normal ? DocKernels.mix(b, a, mask: nil, opacity: o, extent: ext)
-            : DocKernels.blend(a, onto: b, mode: f.mode, opacity: o, extent: ext)
+        write(f.mode == .normal ? DocKernels.mix(b, a, mask: nil, opacity: o, extent: ext)
+            : DocKernels.blend(a, onto: b, mode: f.mode, opacity: o, extent: ext), into: ctx)
+    }
+
+    /// `out` (numbers, premultiplied) as `ctx`'s pixels.
+    static func write(_ out: CIImage, into ctx: CGContext) {
+        guard let data = ctx.data else { return }
+        let w = ctx.width, h = ctx.height
+        let ext = CGRect(x: 0, y: 0, width: w, height: h)
         if DocumentPixels.isHalfFloat(ctx) {          // 16-bit / wide documents (DocumentPixels.swift)
             DocumentRenderer.context.render(out.cropped(to: ext), toBitmap: data, rowBytes: ctx.bytesPerRow, bounds: ext,
                                             format: .RGBAh, colorSpace: nil)

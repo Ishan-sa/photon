@@ -1,0 +1,133 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+
+// Red, Green and Blue as the Channels panel targets them. With some of them selected, painting,
+// filling, a filter or an adjustment on a pixel layer changes only those:
+// - a stroke, fill or gradient (a `PaintItem`) carries the channels, and once drawn the others go
+//   back to what the layer held just before it, as its Edit ▸ Fade does (DocumentFade.swift);
+// - a filter carries them too (`SmartFilter.channels`), against what the filter received;
+// - an Image ▸ Adjustments command (an adjustment layer) unchecks the others in Blending Options ▸
+//   Channels (AdvancedBlending.swift).
+
+/// Some of an RGB document's colour channels.
+public struct ColorChannels: OptionSet, Codable, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue & 7 }
+    public static let red = ColorChannels(rawValue: 1)
+    public static let green = ColorChannels(rawValue: 2)
+    public static let blue = ColorChannels(rawValue: 4)
+    public static let all: ColorChannels = [.red, .green, .blue]
+    /// One by one, in the panel's order.
+    public static let each: [ColorChannels] = [.red, .green, .blue]
+
+    public init(from decoder: Decoder) throws { self.init(rawValue: try decoder.singleValueContainer().decode(Int.self)) }
+    public func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) }
+
+    public var count: Int { Self.each.filter { contains($0) }.count }
+
+    /// "Red", "Red, Green"; "RGB" for all of them.
+    public var label: String {
+        if self == .all { return "RGB" }
+        return zip(Self.each, ["Red", "Green", "Blue"]).filter { contains($0.0) }.map(\.1).joined(separator: ", ")
+    }
+
+    /// "red", "r", "rg", "green,blue"; nil when it isn't channels.
+    public init?(parsing s: String) {
+        let t = s.lowercased().trimmingCharacters(in: .whitespaces)
+        if t == "rgb" || t == "all" || t == "composite" { self = .all; return }
+        var out: ColorChannels = []
+        for w in t.split(whereSeparator: { ", +".contains($0) }) {
+            switch w {
+            case "red": out.insert(.red)
+            case "green": out.insert(.green)
+            case "blue": out.insert(.blue)
+            default:
+                guard w.allSatisfy({ "rgb".contains($0) }) else { return nil }
+                if w.contains("r") { out.insert(.red) }
+                if w.contains("g") { out.insert(.green) }
+                if w.contains("b") { out.insert(.blue) }
+            }
+        }
+        guard !out.isEmpty else { return nil }
+        self = out
+    }
+
+    /// What a brush in `c` paints with: its grey on one channel, the colour itself on two.
+    public func paintColor(_ c: RGB) -> RGB {
+        guard count == 1 else { return c }
+        let g = DocumentMasks.grey(c)
+        return RGB(g, g, g)
+    }
+
+    /// A gradient the same way: its stops' greys on one channel.
+    public func paintGradient(_ g: GradientFill) -> GradientFill {
+        var g = g
+        for i in g.stops.indices { g.stops[i].color = paintColor(g.stops[i].color) }
+        return g
+    }
+
+    /// 1 for the channels in it, 0 for the others.
+    var vector: CIVector { CIVector(x: contains(.red) ? 1 : 0, y: contains(.green) ? 1 : 0, z: contains(.blue) ? 1 : 0) }
+
+    /// `after` where the channels in it changed, `before` in the others (numbers, premultiplied).
+    /// Where a layer had no pixels the others become white, so the new ones show only in these.
+    func only(_ after: CIImage, over before: CIImage, extent: CGRect) -> CIImage {
+        guard self != .all else { return after }
+        return DocKernels.color("docOnlyChannels").apply(extent: extent, arguments: [before, after, vector]) ?? after
+    }
+}
+
+extension AdvancedBlending {
+    /// The checked Channels.
+    public var channels: ColorChannels {
+        get { ColorChannels(rawValue: (red ? 1 : 0) | (green ? 2 : 0) | (blue ? 4 : 0)) }
+        set { red = newValue.contains(.red); green = newValue.contains(.green); blue = newValue.contains(.blue) }
+    }
+}
+
+extension DocLayer {
+    /// A layer made for an edit to some colour channels: it leaves the others alone.
+    public mutating func blend(only c: ColorChannels) {
+        var b = advancedBlending ?? AdvancedBlending()
+        b.channels = c
+        advancedBlending = b.isDefault ? nil : b
+    }
+}
+
+extension PaintItem {
+    /// The channels the item paints (nil = all of them).
+    public var channels: ColorChannels? {
+        get {
+            switch self {
+            case .stroke(let s): s.channels
+            case .fill(let f): f.channels
+            case .gradient(let g): g.channels
+            }
+        }
+        set {
+            let v = newValue == .all ? nil : newValue
+            switch self {
+            case .stroke(var s): s.channels = v; self = .stroke(s)
+            case .fill(var f): f.channels = v; self = .fill(f)
+            case .gradient(var g): g.channels = v; self = .gradient(g)
+            }
+        }
+    }
+}
+
+extension PaintRaster {
+    /// `ctx` (holding an item just drawn over `before`) with only `channels` of it changed. Rasters
+    /// hold sRGB numbers; the channels are the document's own, in its profile `space`.
+    static func keep(_ channels: ColorChannels, in ctx: CGContext, before: CGImage, space: DocColorSpace) {
+        guard !space.isGray, let after = ctx.makeImage() else { return }
+        let ext = CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height)
+        let n = DocumentNumbers(space: space)
+        func numbers(_ cg: CGImage) -> CIImage {
+            let i = CIImage(cgImage: cg, options: [.colorSpace: NSNull()])
+            return n.own ? n.encode(DocKernels.decode(i)) : i
+        }
+        let out = channels.only(numbers(after), over: numbers(before), extent: ext)
+        DocumentFade.write(n.own ? DocKernels.encode(n.decode(out)) : out, into: ctx)
+    }
+}

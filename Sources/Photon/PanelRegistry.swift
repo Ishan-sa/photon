@@ -37,6 +37,7 @@ enum PanelRegistry {
         case PanelID.actions: "Actions"
         case PanelID.styles: "Styles"
         case PanelID.layerComps: "Layer Comps"
+        case PanelID.channels: "Channels"
         case PanelID.notes: "Notes"
         default: id
         }
@@ -94,6 +95,7 @@ struct PanelContent: View {
         case PanelID.actions: DocActionsPanel(session: session)
         case PanelID.styles: StylesPanel(session: session)
         case PanelID.layerComps: LayerCompsPanel(session: session)
+        case PanelID.channels: DocChannelsPanel(session: session)
         case PanelID.notes: NotesPanel(session: session)
         default: EmptyView()
         }

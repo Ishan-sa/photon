@@ -300,6 +300,7 @@ import SwiftUI
         guard canOpen(doc), let l = doc.activeLayer else { NSSound.beep(); return }
         var f = SmartFilter(.blurGallery)
         f.blurGallery = .starting(kind.rawValue)
+        f.channels = doc.partialColors
         open(BlurGallerySession(layerID: l.id, filterIndex: l.filters.count, isNew: true, rect: LiquifyRender.meshRect(of: l, in: doc.document),
                                 before: doc.document, filter: f, kind: kind), doc)
     }

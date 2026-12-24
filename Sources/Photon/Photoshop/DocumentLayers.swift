@@ -24,6 +24,7 @@ extension DocumentModel {
         if let a = active ?? s.last { s.removeAll { $0 == a }; s.append(a) }
         let changed = s.last != activeLayerID
         selectedLayerIDs = s
+        channels.selectPicture()                    // a layer was picked: edits go to it again
         if changed {
             targetsMask = defaultTargetsMask
             maskToolState.viewMaskOnly = false

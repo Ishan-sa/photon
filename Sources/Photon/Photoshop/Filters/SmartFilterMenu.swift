@@ -24,7 +24,7 @@ struct SmartFilterMenuItems: View {
     let doc: DocumentModel?
 
     var body: some View {
-        let ok = doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil
+        let ok = (doc?.canAddSmartFilter == true || doc?.canRunFilter(.gaussianBlur) == true) && SmartFilterDialog.current == nil
         ForEach(SmartFilterKind.menus, id: \.0) { title, kinds in
             Menu(title) {
                 PSMenuItems(kinds.map { "filter.\($0.rawValue)" })

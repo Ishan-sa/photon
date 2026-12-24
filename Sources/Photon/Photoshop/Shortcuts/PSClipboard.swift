@@ -18,9 +18,13 @@ import PhotonCore
 
     /// The pixels a copy takes (nil: nothing to copy), and their bounds on the canvas.
     static func image(_ doc: DocumentModel, merged: Bool) -> (CGImage, CGRect)? {
+        if !merged, doc.targetsAlpha {                              // an alpha channel's greys
+            return doc.channels.alphas.first.flatMap { DocumentChannels.copied($0, selection: doc.selection, in: doc.document, package: doc.package) }
+                .map { ($0.image, $0.rect) }
+        }
         if !merged, doc.activeLayerID == nil { return nil }
         return DocumentClipboard.pixels(doc.document, layer: merged ? nil : doc.activeLayerID, selection: doc.selection, renderer: doc.renderer)
-            .map { ($0.image, $0.rect) }
+            .map { x in ((merged ? nil : doc.partialColors).flatMap { DocumentChannels.only($0, of: x.image) } ?? x.image, x.rect) }
     }
 
     static func copy(_ doc: DocumentModel, merged: Bool) {
@@ -61,19 +65,21 @@ import PhotonCore
             else { NSSound.beep() }
             return false
         }
+        if doc.targetsAlpha, !maskFromSelection { return pasteIntoAlphas(cg, doc, inPlace: inPlace) }
         let sel = doc.selection
         // Paste Into lands on the selection when it didn't come from this spot
         let selCenter = maskFromSelection ? sel.flatMap { DocumentSelection.bounds($0, canvas: doc.document.size, rasters: doc.selectionRasters) }
             .map { CGPoint(x: $0.midX, y: $0.midY) } : nil
         let at = center(doc, size: CGSize(width: cg.width, height: cg.height), inPlace: inPlace) ?? selCenter
         let above = doc.activeLayerID
-        let pkg = doc.package
+        let pkg = doc.package, channels = doc.partialColors
         var newID: UUID?
         var failure: Error?
         doc.change(label: label) { d in
             do {
                 var l = try DocumentFactory.imageLayer(for: cg, name: d.nextLayerName(), canvas: d.canvas, into: pkg, center: at)
                 if maskFromSelection, sel == nil { l.mask = LayerMask(Mask()) }
+                if let channels { l.blend(only: channels) }                    // pasted into Red: only Red changes
                 d.insert(l, above: above.flatMap { d.layer($0) != nil ? $0 : nil })
                 newID = l.id
                 if maskFromSelection, let sel { _ = try DocumentSelection.maskFromSelection(sel, hide: false, layer: l.id, in: &d, package: pkg) }
@@ -81,7 +87,9 @@ import PhotonCore
         }
         if let failure { DocumentSession.shared.alert = "Couldn't paste: \(failure.localizedDescription)"; return false }
         guard let newID else { return false }
+        let kept = doc.channels
         doc.select([newID])
+        if channels != nil { doc.channels = kept }
         if maskFromSelection, let sel {
             // Paste Into leaves no selection (undo brings it back with the step)
             doc.previousSelection = sel
@@ -89,6 +97,16 @@ import PhotonCore
             doc.targetsMask = false
         }
         return true
+    }
+
+    /// Paste with an alpha channel selected: the picture's greys into it, inside the selection.
+    private static func pasteIntoAlphas(_ cg: CGImage, _ doc: DocumentModel, inPlace: Bool) -> Bool {
+        let size = CGSize(width: cg.width, height: cg.height), c = doc.document.size, pkg = doc.package, sel = doc.selection
+        let mid = center(doc, size: size, inPlace: true) ?? sel.flatMap { DocumentSelection.bounds($0, canvas: c, rasters: doc.selectionRasters) }.map { CGPoint(x: $0.midX, y: $0.midY) }
+            ?? CGPoint(x: c.width / 2, y: c.height / 2)
+        return doc.editAlphas("Paste") {
+            try DocumentChannels.paste(cg, at: CGPoint(x: mid.x - size.width / 2, y: mid.y - size.height / 2), into: $0, selection: sel, in: &$1, package: pkg)
+        }
     }
 
     /// ⌥⇧⌘V: the pasteboard as a new layer showing only inside the selection (its layer mask).

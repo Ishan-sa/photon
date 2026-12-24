@@ -420,12 +420,12 @@ public enum DocumentSelection {
     }
 
     /// True if nothing is selected (at 50%).
-    public static func isEmpty(_ m: Mask?, canvas: CGSize, rasters: ((String) -> CIImage?)?) -> Bool {
+    public static func isEmpty(_ m: Mask?, canvas: CGSize, rasters: ((String) -> CIImage?)?, threshold: UInt8 = 128) -> Bool {
         guard let m else { return true }
         if isAll(m) { return false }
         if isPathOnly(m), let o = outline(m, canvas: canvas) { return o.isEmpty || o.boundingBoxOfPath.isEmpty }
         let s = rasterSize(canvas: canvas, maxEdge: 1024)
-        return bitmap(m, width: s.width, height: s.height, rasters: rasters).isEmpty()
+        return bitmap(m, width: s.width, height: s.height, rasters: rasters).isEmpty(threshold: threshold)
     }
 
     /// The exact outline of a selection made only of paths (canvas px, clipped to the canvas), by

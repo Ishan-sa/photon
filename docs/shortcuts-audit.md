@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 202 — works 98, fixed 13, new feature 91, not applicable 0
+Rows: 204 — works 98, fixed 13, new feature 93, not applicable 0
 
 ## Tools
 
@@ -161,6 +161,8 @@ Rows: 202 — works 98, fixed 13, new feature 91, not applicable 0
 | \ | Mask Overlay (rubylith) | works |  |
 | ⌘\ | Target Layer Mask | works |  |
 | ⌘2 | Target Layer (RGB) | works |  |
+| ⌘3–⌘9 | Select Channel | new feature | Red, Green, Blue, then the alpha channels, as the Channels panel lists them (in a Grayscale document ⌘3 is the first alpha channel). |
+| ⌥⌘2–⌥⌘9 | Load Channel as Selection | new feature | ⌥⌘2: the composite's brightness; then the channels in ⌘3–⌘9's order. |
 | ⌥-click line between layers | Create/Release Clipping Mask | works |  |
 | ⌥-click eye | Show Only This Layer | works |  |
 | Drag fx icon / Effects row to a layer | Move Effects | works |  |

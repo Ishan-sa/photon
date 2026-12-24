@@ -17,6 +17,7 @@ import Foundation
 struct DocumentNumbers {
     let space: DocColorSpace
     init(_ doc: PhotonDocument) { space = doc.canvas.colorSpace }
+    init(space: DocColorSpace) { self.space = space }
 
     /// They aren't sRGB's.
     var own: Bool { space != .sRGB }

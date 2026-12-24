@@ -387,6 +387,7 @@ extension DocumentModel {
             if mode == .warp { beginWarp() }
             return
         }
+        if channelsBlock("Free Transform", moves: true) { return }
         NudgeBurst.finish(self)
         // with a selection on a pixel layer: only the selected pixels (Pixels/SelectedPixels.swift)
         if SelectedPixels.shared.beginTransform(self, mode: mode) {
@@ -428,6 +429,7 @@ extension DocumentModel {
     /// about their centre.
     func transformAgain() {
         if transformState.isActive { commitTransform() }
+        if channelsBlock("Transform Again", moves: true) { return }
         let ids = document.movableLayers(for: selectedLayerIDs)
         guard !ids.isEmpty, let box = transformBox(for: ids), let H = TransformAgain.map(centre: box.center) else { NSSound.beep(); return }
         NudgeBurst.finish(self)
@@ -486,6 +488,7 @@ extension DocumentModel {
             applyTransformBox()
             return
         }
+        if channelsBlock("the move tool", moves: true) { return }
         let ids = document.movableLayers(for: selectedLayerIDs)
         let boards = document.movableArtboards(for: selectedLayerIDs)
         guard !ids.isEmpty || !boards.isEmpty else { return }
@@ -548,6 +551,7 @@ extension DocumentModel {
 
     /// `linear` about the centre of the selection (or of the Free Transform box).
     private func transformSelected(label: String, _ linear: CGAffineTransform) {
+        if channelsBlock(label, moves: true) { return }
         if var s = transformState.session {
             let c = s.box.center
             let m = CGAffineTransform(translationX: -c.x, y: -c.y).concatenating(linear).concatenating(CGAffineTransform(translationX: c.x, y: c.y))

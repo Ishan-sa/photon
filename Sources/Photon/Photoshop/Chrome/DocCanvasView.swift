@@ -133,7 +133,9 @@ struct DocCanvasView: View {
                 DocCanvasRepresentable(doc: doc, session: session, state: CanvasViewState(
                     revision: doc.revision, zoom: doc.zoom, pan: doc.pan, rotation: doc.viewRotation, crop: doc.cropState.placement,
                     tool: session.tool, spaceHand: session.spaceHand, transforming: doc.transformState.isActive,
-                    proof: PSViewOptions.shared.proof, tempZoom: PSViewOptions.shared.tempZoom != nil))
+                    proof: PSViewOptions.shared.proof, tempZoom: PSViewOptions.shared.tempZoom != nil,
+                    channels: doc.shownColorChannels))
+                ChannelsOverlay(doc: doc, mapping: m)                     // alpha channels (Channels/)
                 // \ shows the active layer's mask in red whatever the tool, like Photoshop's rubylith
                 if doc.maskToolState.viewMaskOnly { DocMaskViewOverlay(doc: doc, mapping: m) }   // ⌥-click a mask thumbnail: the mask alone
                 CalculationsOverlay(doc: doc, mapping: m)                 // the open Calculations dialog's result
@@ -177,6 +179,8 @@ struct CanvasViewState: Equatable {
     var proof: SoftProofSettings? = nil
     /// ⌘Space / ⌥⌘Space held.
     var tempZoom = false
+    /// The colour channels that show (Channels/).
+    var channels = ColorChannels.all
 }
 
 /// ⌃⌥-drag brush resize in progress (the ring is drawn where it started).
@@ -249,13 +253,14 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         var scale: CGFloat
         var rect: CGRect           // canvas px, top-left origin
         var proof: SoftProofSettings? = nil
+        var channels = ColorChannels.all
     }
     private var shown: RenderKey?
     private var inFlight: RenderKey?
     /// A render is running or waiting (the perf harness waits for the view to be up to date).
     var isRendering: Bool { inFlight != nil || pending != nil }
     private var pending: (key: RenderKey, job: () -> Void)?
-    private var lastFrame: CanvasFrame?
+    private(set) var lastFrame: CanvasFrame?
     private let pool = CanvasFramePool()
     private static let queue = DispatchQueue(label: "photon.ps.canvas", qos: .userInteractive)
     static let context: CIContext = {
@@ -549,15 +554,15 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         } else {
             rect = visible.insetBy(dx: -visible.width * 0.35, dy: -visible.height * 0.35).intersection(canvas).integral
         }
-        let proof = PSViewOptions.shared.proof
-        if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.proof == proof, s.rect.contains(visible) { return }
-        if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.proof == proof, f.rect.contains(visible) { return }
-        let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect, proof: proof)
+        let proof = PSViewOptions.shared.proof, channels = doc.shownColorChannels
+        if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.proof == proof, s.channels == channels, s.rect.contains(visible) { return }
+        if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.proof == proof, f.channels == channels, f.rect.contains(visible) { return }
+        let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect, proof: proof, channels: channels)
         let renderer = doc.renderer, document = doc.document, space = doc.document.canvas.colorSpace, pool = pool
         let job: () -> Void = { [weak self] in
             self?.inFlight = key
             Self.queue.async {
-                let image = Self.render(pool, renderer: renderer, document: document, scale: scale, rect: rect, space: space, proof: proof)
+                let image = Self.render(pool, renderer: renderer, document: document, scale: scale, rect: rect, space: space, proof: proof, channels: channels)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { self?.finished(key, image: image) }
                 }
@@ -567,9 +572,10 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
 
     nonisolated private static func render(_ pool: CanvasFramePool, renderer: DocumentRenderer, document: PhotonDocument, scale: CGFloat,
-                                           rect: CGRect, space: DocColorSpace, proof: SoftProofSettings? = nil) -> CanvasFrame? {
+                                           rect: CGRect, space: DocColorSpace, proof: SoftProofSettings? = nil, channels: ColorChannels = .all) -> CanvasFrame? {
         let h = CGFloat(document.canvas.height)
         var full = renderer.render(document, scale: scale)
+        if channels != .all { full = DocumentChannels.shown(channels, of: full, in: document).cropped(to: full.extent) }
         if let proof { full = SoftProof.apply(full, proof).cropped(to: full.extent) }
         // whole pixels inside the box: a partly covered edge pixel would show as a light seam
         let raw = CGRect(x: rect.minX * scale, y: (h - rect.maxY) * scale, width: rect.width * scale, height: rect.height * scale)
@@ -589,7 +595,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             imageLayer.contents = f.surface
-            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: f.rect, proof: key.proof)
+            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: f.rect, proof: key.proof, channels: key.channels)
             lastFrame = f
             moves.removeAll { $0.revision <= key.revision }
             placeImage(rect: f.rect)
@@ -746,6 +752,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             drag = .rotate(startView: doc.viewRotation, startPointer: atan2(p.y - c.y, p.x - c.x))
         default:
             if Self.commandBorrowsMove(doc: doc, session: session, flags: f) {
+                if let why = doc.channelRefusal(.move) { session.alert = why; return }
                 borrowedHandler = MoveToolHandler.shared         // ⌘: the Move tool for this drag
                 drag = .tool
                 doc.canvasDrag = true
@@ -753,6 +760,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
                 return
             }
             guard let h = handler else { return }
+            if !doc.transformState.isActive, let why = doc.channelRefusal(session.tool) { session.alert = why; return }
             drag = .tool
             doc.canvasDrag = true
             // a brush gets every position the mouse or pen reports, not one per frame
@@ -1085,7 +1093,9 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         let c = doc.document.canvas
         let x = floor(p.x), y = floor(p.y)
         guard x >= 0, y >= 0, x < CGFloat(c.width), y < CGFloat(c.height) else { return nil }
-        let img = doc.renderer.render(doc.document, scale: 1)
+        if let g = doc.channelGrey(at: p) { return g }
+        var img = doc.renderer.render(doc.document, scale: 1)
+        if doc.shownColorChannels != .all { img = DocumentChannels.shown(doc.shownColorChannels, of: img, in: doc.document) }
         let r = CGRect(x: x, y: CGFloat(c.height) - 1 - y, width: 1, height: 1)
         var px = [UInt16](repeating: 0, count: 4)
         context.render(img.cropped(to: r), toBitmap: &px, rowBytes: 8, bounds: r, format: .RGBA16, colorSpace: c.colorSpace.cgSpace)

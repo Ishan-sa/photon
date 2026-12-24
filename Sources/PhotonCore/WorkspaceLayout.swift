@@ -56,6 +56,8 @@ public enum PanelID {
     public static let actions = "actions"
     public static let styles = "styles"
     public static let layerComps = "layerComps"
+    /// Photoshop mode only: the colour channels, masks and alpha channels (Window ▸ Channels).
+    public static let channels = "channels"
     /// Photoshop mode only: the Note tool's notes.
     public static let notes = "notes"
     /// Photoshop mode only: the Color panel (F6), Swatches and Gradients.
@@ -77,7 +79,7 @@ public enum PanelID {
 
     /// Photoshop mode's panels. There Properties, Layers, Adjustments and History are the
     /// document's own; Camera Raw sliders only live in Filter ▸ Camera Raw Filter.
-    public static let photoshop = [histogram, properties, layers, adjustments, paths, character, paragraph, colorPicker, swatches, gradients, patterns, styles, layerComps, notes, history, info, actions]
+    public static let photoshop = [histogram, properties, layers, channels, adjustments, paths, character, paragraph, colorPicker, swatches, gradients, patterns, styles, layerComps, notes, history, info, actions]
 
     /// Panels that exist only in Lightroom mode (the Develop sliders, presets, snapshots…).
     public static let lightroomOnly = all.filter { !photoshop.contains($0) }
@@ -282,8 +284,9 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
 
     /// The first panel in `panels` that comes after `id` in the canonical order.
     private func canonicalSuccessor(of id: String, in panels: [String]) -> String? {
-        guard let rank = PanelID.all.firstIndex(of: id) else { return nil }
-        return panels.first { (PanelID.all.firstIndex(of: $0) ?? .max) > rank }
+        let order = PanelID.all.contains(id) ? PanelID.all : PanelID.photoshop      // Channels goes under Layers
+        guard let rank = order.firstIndex(of: id) else { return nil }
+        return panels.first { (order.firstIndex(of: $0) ?? .max) > rank }
     }
 
     public mutating func setWidth(_ side: DockSide, _ width: Double) {
