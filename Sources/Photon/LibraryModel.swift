@@ -1582,22 +1582,35 @@ final class LibraryModel {
 
     func reloadChangedSidecars() {
         takeSaved()
-        for (id, disk) in sidecars.changes() {
-            guard let before = settingsByURL[id] else { sidecars.forget(id); continue }
-            if dirty.contains(id) || saving[id] != nil { continue }
-            if gestureStart?.id == id {
-                afterGesture.append { [weak self] in self?.reloadChangedSidecars() }
-                continue
-            }
-            record(id, from: before, to: disk)
-            settingsByURL[id] = disk
-            sidecars.record(disk, for: id)
-            settingsWereSet(id)
-            snapshotsByID[id] = nil             // reread with the new file
-            if id == currentID {
-                if let l = selectedLayerID, !disk.layers.contains(where: { $0.id == l }) { selectedLayerID = nil }
-                if let g = selectedGuide, g >= disk.guides.count { selectedGuide = nil }
-            }
+        for (id, disk) in sidecars.changes() { takeIn(disk, for: id) }
+    }
+
+    /// Whether nothing of a photo's is waiting to be saved here, nor being changed: sync writes its sidecar only then.
+    func isSaved(_ id: URL) -> Bool { !dirty.contains(id) && saving[id] == nil && gestureStart?.id != id && catalog.isSaved(id) }
+
+    /// Takes in what sync has just written to a photo's sidecar, in the same turn: nothing saved from memory
+    /// later can put the old version back.
+    func tookSynced(_ id: URL) {
+        snapshotsByID[id] = nil; beforeByID[id] = nil
+        if let disk = sidecars.change(of: id) { takeIn(disk, for: id) }
+        catalog.reread(id)
+    }
+
+    private func takeIn(_ disk: EditSettings, for id: URL) {
+        guard let before = settingsByURL[id] else { sidecars.forget(id); return }
+        if dirty.contains(id) || saving[id] != nil { return }
+        if gestureStart?.id == id {
+            afterGesture.append { [weak self] in self?.reloadChangedSidecars() }
+            return
+        }
+        record(id, from: before, to: disk)
+        settingsByURL[id] = disk
+        sidecars.record(disk, for: id)
+        settingsWereSet(id)
+        snapshotsByID[id] = nil             // reread with the new file
+        if id == currentID {
+            if let l = selectedLayerID, !disk.layers.contains(where: { $0.id == l }) { selectedLayerID = nil }
+            if let g = selectedGuide, g >= disk.guides.count { selectedGuide = nil }
         }
     }
 

@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import SystemConfiguration
 
 // Sync through a folder somebody picks (iCloud Drive, Dropbox, a NAS…), so the same photos can be edited on
 // two Macs. No server and no account: each Mac writes what it knows into its own part of the folder and reads
@@ -59,7 +60,7 @@ public struct FolderSyncStatus: Codable, Equatable, Sendable {
     /// Photos that look alike but aren't the same file, or are there twice: left alone.
     public var uncertain: [String] = []
     public var problems: [String] = []
-    /// What the last sync did.
+    /// How many files the last sync wrote in the folder, and here.
     public var sent = 0, received = 0
 
     public init() {}
@@ -141,12 +142,10 @@ public struct FolderSyncEnvironment: Sendable {
         self.library = library; self.folders = folders; self.macName = macName; self.hardware = hardware
     }
 
-    /// The computer's name without asking the network (`Host.current` can stop for seconds).
+    /// The computer's name, as in System Settings. Not the network's name for it, which changes from one to the next.
     public static let thisMacName: String = {
-        var b = [CChar](repeating: 0, count: 256)
-        guard gethostname(&b, b.count - 1) == 0 else { return "Mac" }
-        let n = String(cString: b).split(separator: ".").first.map(String.init) ?? ""
-        return n.isEmpty ? "Mac" : n.replacingOccurrences(of: "-", with: " ")
+        let n = (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? "Mac" : n
     }()
 
     /// A fingerprint of the Mac's own id; the id itself is never kept or sent.
@@ -343,5 +342,17 @@ public final class FolderSync: @unchecked Sendable {
         for d in (try? fm.contentsOfDirectory(atPath: earlierFolder.path)) ?? [] {
             if let day = f.date(from: d), environment.now().timeIntervalSince(day) > Self.keepFor { try? fm.removeItem(at: earlierFolder.appendingPathComponent(d)) }
         }
+    }
+}
+
+extension FolderSync {
+    /// The folders inside the chosen one where another Mac's files appear. None on a network drive: it doesn't say
+    /// when something changes, and one that stopped answering would hold up whoever opens it. Not for the main thread.
+    public static func partsToWatch(_ folder: String) -> [URL] {
+        guard !folder.isEmpty else { return [] }
+        let f = SyncFolder(root: URL(fileURLWithPath: folder, isDirectory: true))
+        var fs = statfs()
+        guard f.isThere, statfs(f.root.path, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0 else { return [] }
+        return [f.root] + (SyncFolder.isFolder(f.macs) ? [f.macs] : []) + f.macIDs().map(f.mac)
     }
 }

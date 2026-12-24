@@ -206,6 +206,7 @@ struct StudioCommands: Commands {
             Button("Import Photos…") { model.importPhotos() }.keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Import from Lightroom Catalog…") { model.importLightroomCatalog() }
             TetherMenus(model: model)
+            Button("Sync Through a Folder…") { FolderSyncController.shared.show(model) }
             Divider()
             Button("Export…") { model.exportSheet = true }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.items.isEmpty)
             Button("Export with Previous") { model.exportWithPrevious() }.keyboardShortcut("e", modifiers: [.command, .option, .shift])
@@ -676,6 +677,7 @@ enum Debug {
             await CleanupHarness.run(a, model: model)      // --lr-cleanup-suite: Remove ▸ Distraction Removal
             await PeopleHarness.run(a, model: model)       // --lr-people-suite: Library ▸ People
             await TetherHarness.run(a, model: model)       // --lr-tether-suite: Tethered Capture and Auto Import
+            await FolderSyncHarness.run(a, model: model)   // --lr-sync-suite: Sync Through a Folder
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             await PerfHarness.run(a, model: model)             // --perf-* measurements (PerfHarness.swift)

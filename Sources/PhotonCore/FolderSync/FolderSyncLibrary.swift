@@ -347,6 +347,9 @@ extension FolderSync {
                 try saveState(state, part)
                 i.sigs[id] = nil
                 i.library.retry = i.library.retry || part == Self.libraryKey
+                i.library.conflicts.removeAll { $0.id == conflict }
+                i.shards[part]?.conflicts.removeAll { $0.id == conflict }
+                if var st = load(FolderSyncStatus.self, "status.json") { st.conflicts = max(0, st.conflicts - 1); try save(st, "status.json") }
                 try save(i, "index.json")
                 return
             }

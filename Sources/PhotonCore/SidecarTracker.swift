@@ -39,23 +39,25 @@ public struct SidecarTracker {
     /// (half-written, or damaged) is skipped and left alone; a deleted one means "no edits".
     public mutating func changes() -> [(photo: URL, settings: EditSettings)] {
         var out: [(URL, EditSettings)] = []
-        for (photo, k) in known {
-            let file = Self.file(for: photo)
-            let now = Self.stamp(file)
-            if now == k.stamp { continue }
-            let disk: EditSettings
-            if now == nil {
-                disk = EditSettings()
-            } else {
-                guard let data = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(EditSettings.self, from: data) else { continue }
-                disk = s
-            }
-            if disk == k.settings {
-                known[photo] = (k.settings, now)     // rewritten with the same edits
-            } else {
-                out.append((photo, disk))
-            }
-        }
+        for photo in known.keys { if let disk = change(of: photo) { out.append((photo, disk)) } }
         return out.sorted { $0.0.path < $1.0.path }
+    }
+
+    /// The same for one photo: its sidecar's settings when they're no longer those recorded.
+    public mutating func change(of photo: URL) -> EditSettings? {
+        guard let k = known[photo] else { return nil }
+        let file = Self.file(for: photo)
+        let now = Self.stamp(file)
+        if now == k.stamp { return nil }
+        let disk: EditSettings
+        if now == nil {
+            disk = EditSettings()
+        } else {
+            guard let data = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(EditSettings.self, from: data) else { return nil }
+            disk = s
+        }
+        guard disk == k.settings else { return disk }
+        known[photo] = (k.settings, now)     // rewritten with the same edits
+        return nil
     }
 }
