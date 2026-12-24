@@ -41,7 +41,34 @@ import Testing
         r = try await cli(["print", "templates"])
         #expect(r["templates"]?.array?.count == 14)
 
-        for bad in [["pdf"], ["pdf", "/nope"], ["fly"], ["pdf", shoot.path, "--template", "None"], ["pdf", shoot.path, "--paper", "big"], ["pdf", shoot.path, "--paper", "0x4"],
+        // which part of a photo its cell shows
+        let two = dir.appendingPathComponent("two"), pic = dir.appendingPathComponent("two.jpg")
+        try FileManager.default.createDirectory(at: two, withIntermediateDirectories: true)
+        try CIContext().writePNGRepresentation(of: CIImage(color: .blue).cropped(to: CGRect(x: 100, y: 0, width: 100, height: 100)).composited(over: CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 200, height: 100))),
+                                               to: two.appendingPathComponent("rb.png"), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        func shown(_ argv: [String]) async throws -> (JSON, [String]) {
+            let r = try await cli(["print", "jpeg", two.path, "--out", pic.path, "--existing", "replace", "--paper", "4x4"] + argv)
+            let cg = CGImageSourceCreateWithURL(pic as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }!, c = CIImage(cgImage: cg)
+            // left and right of the middle of the first cell, and the second's middle
+            return (r, [(108.0, 144.0), (180.0, 144.0), (252.0, 252.0)].map { x, y in
+                var b = [UInt8](repeating: 0, count: 4)
+                CIContext().render(c, toBitmap: &b, rowBytes: 4, bounds: CGRect(x: x, y: 288 - y, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+                return b[0] > 150 && b[2] > 150 ? "white" : b[0] > 150 ? "red" : "blue"
+            })
+        }
+        var s = try await shown(["--offset", "-1,0", "--set", low])
+        #expect(s.1 == ["red", "red", "red"] && s.0["warning"] == nil)
+        s = try await shown(["--offset", "rb.png=1,0", "--set", low])
+        #expect(s.1 == ["blue", "blue", "blue"] && s.0["warning"] == nil)
+        s = try await shown(["--set", #"{"resolution":72,"zoomToFill":true,"offsets":[{"x":1,"photo":"\#(two.path)/rb.png"}]}"#])
+        #expect(s.1 == ["blue", "blue", "blue"] && s.0["warning"] == nil)
+        s = try await shown(["--set", #"{"resolution":72,"zoomToFill":true,"style":"picture","cells":[{"x":1,"y":1,"width":2,"height":2,"offsets":[{"x":-1}]},{"x":3,"y":3,"width":1,"height":1,"offsets":[{"x":1}]}]}"#])
+        #expect(s.1 == ["red", "red", "blue"])
+        s = try await shown(["--set", #"{"resolution":72,"zoomToFill":true,"offsets":[{"x":1,"photo":"/not/there.jpg"}]}"#])
+        #expect(s.1 == ["red", "blue", "blue"] && s.0["warning"]?.string?.contains("/not/there.jpg") == true)
+
+        for bad in [["pdf", shoot.path, "--offset", "2,0"], ["pdf", shoot.path, "--offset", "top"], ["pdf", shoot.path, "--offset", "nobody.png=0,1"], ["pdf", shoot.path, "--set", #"{"offsets":[{"x":5}]}"#],
+                    ["pdf"], ["pdf", "/nope"], ["fly"], ["pdf", shoot.path, "--template", "None"], ["pdf", shoot.path, "--paper", "big"], ["pdf", shoot.path, "--paper", "0x4"],
                     ["pdf", shoot.path, "--package", "9x12"], ["pdf", shoot.path, "--package", "5x7*0"], ["pdf", shoot.path, "--package", "x"], ["pdf", shoot.path, "--quality", "0"],
                     ["pdf", shoot.path, "--set", #"{"x":1}"#], ["pdf", shoot.path, "--set", #"{"profile":"/nope.icc"}"#], ["save", "--name", "Triptych"], ["delete", "--name", "Triptych"]] {
             await #expect(throws: (any Error).self, "\(bad)") { try await cli(["print"] + bad) }
