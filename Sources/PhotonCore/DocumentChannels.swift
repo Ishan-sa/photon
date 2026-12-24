@@ -268,9 +268,42 @@ public enum DocumentChannels {
         }
     }
 
+    /// A colour as a channel takes it.
+    public static func grey(_ c: RGB) -> RGB { let v = DocumentMasks.grey(c); return RGB(v, v, v) }
+
+    /// A channel as the picture Blur, Sharpen and Smudge work on.
+    public static func brushSource(_ v: SelectionBitmap) -> CGImage? {
+        guard let ctx = LayerRaster.rgbaContext(v.width, v.height), let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        nonisolated(unsafe) let base = data
+        let row = ctx.bytesPerRow, w = v.width
+        v.pixels.withUnsafeBufferPointer { b in
+            nonisolated(unsafe) let from = b
+            eachRow(0..<v.height) { y in
+                for x in 0..<w { let p = base + y * row + x * 4, g = from[y * w + x]; p[0] = g; p[1] = g; p[2] = g; p[3] = 255 }
+            }
+        }
+        return ctx.makeImage()
+    }
+
+    /// A Blur, Sharpen or Smudge stroke on an alpha channel. false: it's all off the canvas.
+    @discardableResult
+    public static func brush(_ job: PixelBrush.Job, on id: UUID, selection: Mask? = nil, in doc: inout PhotonDocument, package: DocumentPackage) throws -> Bool {
+        guard job.kind != .mixer else { throw ChannelError.failed("The Mixer Brush needs colours; an alpha channel has none.") }
+        guard let s = doc.alpha(id) else { throw ChannelError.missing }
+        var job = job, load = PixelBrush.MixerBrushLoad()
+        job.finger = job.finger.map(grey)
+        let v = values(s, in: doc, package: package)
+        guard let src = brushSource(v) else { throw ChannelError.failed("Couldn't read the channel.") }
+        guard let (img, rect) = PixelBrush.work(job, source: src, brush: &load) else { return false }
+        let layer = DocLayer(.paint(PaintContent(width: doc.canvas.width, height: doc.canvas.height, transform: .centred(in: doc.canvas))))
+        let stroke = PixelBrush.stroke(job, asset: try package.addAsset(image: img, format: .asGiven), rect: rect, layer: layer, in: doc, clip: selection)
+        try set(id, to: painted([.stroke(stroke)], on: v, package: package), in: &doc, package: package)
+        return true
+    }
+
     /// An item in greys that keeps the channel opaque (an eraser paints its colour, as on a Background).
     static func greyed(_ item: PaintItem) -> PaintItem {
-        func g(_ c: RGB) -> RGB { let v = DocumentMasks.grey(c); return RGB(v, v, v) }
+        let g = grey
         var item = item
         item.channels = nil
         switch item {

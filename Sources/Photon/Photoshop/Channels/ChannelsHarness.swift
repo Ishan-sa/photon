@@ -94,7 +94,13 @@ import SwiftUI
             var types: [NSEvent.EventType] = [i == 0 ? .leftMouseDown : .leftMouseDragged]
             if i == pts.count - 1 { types.append(.leftMouseUp) }
             for t in types {
-                if t == .leftMouseUp { whileDown?(); whileDown = nil }
+                if t == .leftMouseUp, whileDown != nil {
+                    let from = ContinuousClock.now
+                    await pause(20)
+                    for _ in 0..<100 where ChannelsPicture.isDrawing { await pause(10) }
+                    print("the live picture was up after", ContinuousClock.now - from)
+                    whileDown?(); whileDown = nil
+                }
                 if let e = NSEvent.mouseEvent(with: t, location: v.convert(v.mapping.toView(p), to: nil), modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
                                               windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) }
                 await pause(t == .leftMouseUp ? 40 : 60)
@@ -222,6 +228,7 @@ import SwiftUI
         await clipboard(d)
         await masks(d)
         await files(d)
+        await retouching(d)
         await splitAndMerge(d)
         await grey(d)
     }
@@ -456,6 +463,69 @@ import SwiftUI
         await stroke(d, [CGPoint(x: 450, y: 300)])
         let f = session.foreground
         check("the Eyedropper reads the channel's grey", f.r == f.g && f.g == f.b && abs(f.r * 255 - Double(value(d, 0, 450, 300))) < 3, "\(f)")
+    }
+
+    /// Dodge, Burn, Blur, Sharpen and Smudge on an alpha channel, by the mouse.
+    private func retouching(_ d: DocumentModel) async {
+        d.setSelection(nil, op: .replace, label: "Deselect")
+        let picture = d.document.layers
+        d.newChannel(name: "Tone"); await pause(200)
+        d.setSelection(box(0, 0, 450, 600), op: .replace, label: "Select")
+        d.fillSelection(RGB(0.8, 0.8, 0.8))
+        d.setSelection(box(450, 0, 450, 600), op: .replace, label: "Select")
+        d.fillSelection(RGB(0.2, 0.2, 0.2))
+        d.setSelection(nil, op: .replace, label: "Deselect")
+        await settle(d)
+        let n = d.document.savedSelections.count - 1
+        func v(_ x: Double, _ y: Double) -> Int { value(d, n, x, y) }
+        func line(_ y: Double) -> [CGPoint] { [CGPoint(x: 100, y: y), CGPoint(x: 450, y: y), CGPoint(x: 800, y: y)] }
+        check("a channel of two greys", v(200, 100) == 204 && v(700, 100) == 51, "\(v(200, 100)) \(v(700, 100))")
+        session.alert = nil
+        session.brushSize = 60; session.brushHardness = 100; session.brushOpacity = 50; session.brushFlow = 100
+        PaintSettings.shared.toneRange = .highlights
+        session.tool = .dodge
+        var live = false, shown: [Int] = []
+        whileDown = { live = ChannelPreview.shared.live != nil; shown = self.over(d, 200, 100) }
+        await stroke(d, line(100))
+        check("Dodge, Highlights, lightens the light grey most", v(200, 100) == 255 && near(v(700, 100), 64, 2) && d.undoLabel == "Dodge Tool" && session.alert == nil,
+              "\(v(200, 100)) \(v(700, 100)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+        check("it shows while the button is down", live && (shown.first ?? 0) > 204, "\(shown)")
+        PaintSettings.shared.toneRange = .shadows
+        session.tool = .burn
+        await stroke(d, line(200))
+        check("Burn, Shadows, darkens the dark grey most", near(v(700, 200), 0, 1) && near(v(200, 200), 187, 2) && d.undoLabel == "Burn Tool", "\(v(200, 200)) \(v(700, 200)) \(d.undoLabel ?? "-")")
+        PaintSettings.shared.toneRange = .highlights
+        await stroke(d, line(300), .option)
+        check("⌥ makes Burn dodge", v(200, 300) == 255, "\(v(200, 300))")
+        PaintSettings.shared.toneRange = .midtones
+        let s = PixelBrushSettings.shared, was = s.smudgeStrength
+        s.smudgeStrength = 90
+        session.tool = .smudge
+        live = false; shown = []
+        whileDown = { live = ChannelPreview.shared.live != nil; shown = self.over(d, 480, 400) }
+        await stroke(d, [CGPoint(x: 380, y: 400), CGPoint(x: 450, y: 400), CGPoint(x: 520, y: 400)])
+        check("Smudge drags the light grey over", v(480, 400) > 90 && v(480, 460) == 51 && d.undoLabel == "Smudge Tool", "\(v(480, 400)) \(d.undoLabel ?? "-")")
+        check("as it showed while the button was down", live && near(shown.first ?? 0, v(480, 400), 25), "\(shown) \(v(480, 400))")
+        s.smudgeStrength = was
+        session.tool = .blur
+        shown = []
+        whileDown = { shown = self.over(d, 448, 500) }
+        await stroke(d, [CGPoint(x: 450, y: 480), CGPoint(x: 450, y: 520)])
+        check("Blur softens the edge", v(448, 500) < 200 && v(451, 500) > 55 && v(448, 560) == 204 && d.undoLabel == "Blur Tool", "\(v(448, 500)) \(v(451, 500)) \(d.undoLabel ?? "-")")
+        check("and showed it before the button came up", (shown.first ?? 255) < 204, "\(shown)")
+        let soft = v(448, 500)
+        session.tool = .sharpen
+        await stroke(d, [CGPoint(x: 450, y: 480), CGPoint(x: 450, y: 520)])
+        check("Sharpen hardens it", v(448, 500) > soft && d.undoLabel == "Sharpen Tool", "\(soft) \(v(448, 500))")
+        await PSHarness.press("cmd+z"); await settle(d)
+        check("⌘Z", v(448, 500) == soft && ChannelPreview.shared.live == nil, "\(v(448, 500))")
+        check("the picture is untouched", d.document.layers == picture)
+        let now = d.document
+        session.tool = .sponge; session.alert = nil
+        await stroke(d, line(100))
+        check("the Sponge is refused", session.alert != nil && d.document == now)
+        session.alert = nil
+        session.brushOpacity = 100; session.tool = .brush
     }
 
     private func filters(_ d: DocumentModel) async {

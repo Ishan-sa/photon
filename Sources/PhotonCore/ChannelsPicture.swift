@@ -9,6 +9,8 @@ import Foundation
 public enum ChannelLive: Sendable {
     /// Strokes, a gradient, on the channel.
     case items([PaintItem])
+    /// The channels as they are now, at any size.
+    case values([UUID: SelectionBitmap])
     /// The channel's own document (`DocumentChannels.document`) with a filter or an adjustment, taken
     /// through the selection.
     case document(PhotonDocument, DocumentRenderer, selection: Mask?)
@@ -22,7 +24,7 @@ extension DocumentChannels {
         func shown(_ s: NamedSelection) -> CIImage {
             let i = picture(s, width: w, height: h, package: package)
             guard let live, ids.contains(s.id) else { return i }
-            return edited(i, live, width: w, height: h, package: package) ?? i
+            return edited(i, live, of: s.id, width: w, height: h, package: package) ?? i
         }
         let ext = CGRect(x: 0, y: 0, width: w, height: h)
         var out: CIImage
@@ -36,10 +38,15 @@ extension DocumentChannels {
     }
 
     /// `i` (a channel as shown) with an edit on it.
-    static func edited(_ i: CIImage, _ live: ChannelLive, width w: Int, height h: Int, package: DocumentPackage) -> CIImage? {
+    static func edited(_ i: CIImage, _ live: ChannelLive, of id: UUID, width w: Int, height h: Int, package: DocumentPackage) -> CIImage? {
         switch live {
         case .items(let items):
             return try? painted(items, on: SelectionBitmap(i, width: w, height: h), package: package).ciImage
+        case .values(let v):
+            return v[id].map { b in
+                b.width == w && b.height == h ? b.ciImage
+                    : b.ciImage.clampedToExtent().transformed(by: CGAffineTransform(scaleX: CGFloat(w) / CGFloat(b.width), y: CGFloat(h) / CGFloat(b.height))).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
+            }
         case .document(let d, let renderer, let selection):
             let k = CGFloat(w) / CGFloat(max(d.canvas.width, 1)), ext = CGRect(x: 0, y: 0, width: w, height: h)
             // whole pixels first: a rounded edge would let the channel under it through

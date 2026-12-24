@@ -186,6 +186,9 @@ final class PixelBrushToolHandler: CanvasToolHandler {
     }
 
     private var active = false
+    /// The stroke is on these alpha channels, not on a layer.
+    private var alphas: [UUID] = []
+    private var channelPreview: ChannelBrushPreview?
     private var tool: PSTool = .blur
     private var target: Where = .newLayer(above: nil)
     /// What the stroke reads, full canvas, canvas px.
@@ -214,11 +217,14 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         // ⌥-click with the Mixer Brush: load it from the canvas
         if tool == .mixerBrush, e.modifiers.contains(.option) { loadFromCanvas(at: e.point, doc: doc, session: session); return }
         if tool == .blur, e.modifiers.contains(.option) { tool = .sharpen } else if tool == .sharpen, e.modifiers.contains(.option) { tool = .blur }
-        guard let w = resolve(doc: doc, session: session) else { return }
-        target = w
-        let sampleAll = settings.sampleAll.contains(session.tool)
-        guard let src = Self.source(for: w, sampleAll: sampleAll, doc: doc) else { NSSound.beep(); return }
-        source = src
+        alphas = doc.targetsAlpha && tool != .mixerBrush ? doc.channels.alphas : []
+        if alphas.isEmpty {
+            guard let w = resolve(doc: doc, session: session) else { return }
+            target = w
+            let sampleAll = settings.sampleAll.contains(session.tool)
+            guard let src = Self.source(for: w, sampleAll: sampleAll, doc: doc) else { NSSound.beep(); return }
+            source = src
+        }
         label = tool.label
         radius = max(0.5, session.brushSize / 2)
         hardness = session.brushHardness
@@ -230,7 +236,9 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         if tool == .smudge, settings.fingerPainting != e.modifiers.contains(.option) { finger = session.foreground }
         if tool == .mixerBrush { prepareMixer(session: session) }
         active = true
-        beginPreview(doc: doc)
+        if alphas.isEmpty { beginPreview(doc: doc) } else {
+            channelPreview = ChannelBrushPreview(job(session: session), on: alphas, doc: doc, scale: max(doc.viewScale, 0.01) * (NSScreen.main?.backingScaleFactor ?? 2))
+        }
         addPreview([e.point])
     }
 
@@ -253,6 +261,14 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         defer { source = nil; points = [] }
         extend(hypot(e.point.x - lastFed.x, e.point.y - lastFed.y) >= 0.5 ? curve.add(e.point) : [])
         extend(curve.finish())
+        if !alphas.isEmpty {
+            let j = job(session: session), pkg = doc.package, sel = clip(doc: doc)
+            doc.editAlphas(label) { try DocumentChannels.brush(j, on: $0, selection: sel, in: &$1, package: pkg) }
+            ChannelPreview.shared.clear()
+            channelPreview = nil; alphas = []
+            doc.maskToolState.lastPoint = points.last
+            return
+        }
         let before = doc.revision
         commit(doc: doc, session: session)
         if doc.revision != before { preview.finish(revision: doc.revision) } else { preview.clear() }
@@ -377,6 +393,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
     }
 
     private func addPreview(_ new: [CGPoint]) {
+        if let c = channelPreview { c.add(new); return }
         let k = preview.k
         let dabs = new.flatMap { previewDabber.add(CGPoint(x: $0.x * k, y: $0.y * k)) }
         guard !dabs.isEmpty else { return }

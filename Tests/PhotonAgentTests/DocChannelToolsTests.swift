@@ -72,6 +72,22 @@ import Testing
         #expect(await message("photon_doc_dodge_burn", ["doc": d, "tool": "burn", "points": [0, 20, 120, 20], "range": "shadows"]).contains("alpha channel"))
     }
 
+    @Test func pixelBrushes() async throws {
+        let (u, d) = try await document()
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "duplicate", "channel": "Red", "name": "R"])      // 200, 40 from x = 60
+        func brush(_ tool: String, _ more: [String: JSON]) -> JSON { .object(["doc": d, "layer": "channel:R", "tool": .string(tool), "size": 20, "hardness": 100, "strength": 100].merging(more) { _, b in b }) }
+        let layers = try read(u).layers
+        let out = try await call("photon_doc_pixel_brush", brush("blur", ["points": "60,10,60,30"]))
+        #expect(out["channel"]?["name"]?.string == "R")
+        #expect(try value(u, "R", 58, 20) < 190 && value(u, "R", 61, 20) > 50 && value(u, "R", 58, 60) == 200)
+        _ = try await call("photon_doc_pixel_brush", brush("smudge", ["points": "40,60,80,60"]))
+        #expect(try value(u, "R", 66, 60) > 50)
+        #expect(try read(u).layers == layers)
+        #expect(await message("photon_doc_pixel_brush", brush("mixer", ["points": "60,10,60,30"])).contains("Mixer"))
+        #expect(await message("photon_doc_pixel_brush", brush("blur", ["points": "60,10,60,30", "sample_all": true])).contains("sample_all"))
+        #expect(await message("photon_doc_pixel_brush", brush("blur", ["points": "900,900,950,950"])).contains("off the canvas"))
+    }
+
     @Test func splitAndMerge() async throws {
         let (u, d) = try await document()
         #expect(await message("photon_doc_channels", ["doc": d, "action": "split"]).contains("Flatten Image"))

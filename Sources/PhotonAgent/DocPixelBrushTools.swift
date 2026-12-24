@@ -19,7 +19,7 @@ enum DocPixelBrushTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_pixel_brush", command: "doc pixel-brush",
              summary: """
-             Blur, Sharpen, Smudge or Mixer Brush strokes on a pixel layer that covers the canvas (doc add-layer --paint makes one), like Photoshop's tools of those names. tool: blur, sharpen, smudge or mixer. points: x1,y1,x2,y2,… in canvas px. size (brush diameter px, default 40), hardness 0–100 (50). Blur / Sharpen / Smudge: strength 1–100 (50), mode (normal, darken, lighten, hue, saturation, color, luminosity), sample_all (read the composite of all visible layers instead of the layer's own pixels: paint an empty layer above the picture), protect_detail (Sharpen, default on), finger (Smudge's Finger Painting: starts with color). Mixer: color (the reservoir, default black), preset (Photoshop's useful mixer brush combinations: \(PixelBrush.MixerPreset.allCases.map(\.label).joined(separator: "; "))) sets wet, load and mix; wet, load, mix, flow 0–100 (50, 50, 50, 100) override it; load_from x,y loads the reservoir from the picture under the brush (⌥-click), solid with it loads their average (Load Solid Colors Only); clean starts with a clean, empty brush (Clean Brush); sample_all. Several strokes: separate them with ';' — after each the brush is cleaned and reloaded unless no_clean_after / no_load_after (Photoshop's two toggles). Each stroke is kept as one item in the layer (undoable in the app).
+             Blur, Sharpen, Smudge or Mixer Brush strokes on a pixel layer that covers the canvas (doc add-layer --paint makes one), like Photoshop's tools of those names. With layer channel:<name>, Blur, Sharpen and Smudge work on that alpha channel. tool: blur, sharpen, smudge or mixer. points: x1,y1,x2,y2,… in canvas px. size (brush diameter px, default 40), hardness 0–100 (50). Blur / Sharpen / Smudge: strength 1–100 (50), mode (normal, darken, lighten, hue, saturation, color, luminosity), sample_all (read the composite of all visible layers instead of the layer's own pixels: paint an empty layer above the picture), protect_detail (Sharpen, default on), finger (Smudge's Finger Painting: starts with color). Mixer: color (the reservoir, default black), preset (Photoshop's useful mixer brush combinations: \(PixelBrush.MixerPreset.allCases.map(\.label).joined(separator: "; "))) sets wet, load and mix; wet, load, mix, flow 0–100 (50, 50, 50, 100) override it; load_from x,y loads the reservoir from the picture under the brush (⌥-click), solid with it loads their average (Load Solid Colors Only); clean starts with a clean, empty brush (Clean Brush); sample_all. Several strokes: separate them with ';' — after each the brush is cleaned and reloaded unless no_clean_after / no_load_after (Photoshop's two toggles). Each stroke is kept as one item in the layer (undoable in the app).
              """,
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
@@ -47,7 +47,8 @@ enum DocPixelBrushTools {
 
     static func run(_ a: Arguments) throws -> ToolOutput {
         var d = try DocOperations.open(a)
-        let l = try DocOperations.resolve(d.doc, try a.string("layer"))
+        let ref = try a.string("layer"), alpha = try DocChannelTools.target(ref, in: d)
+        let l = try alpha.map { _ in DocChannelTools.standIn(in: d.doc) } ?? DocOperations.resolve(d.doc, ref)
         guard case .paint = l.content, PixelBrush.coversCanvas(l, d.doc) else {
             throw AgentError.badArgument("“\(l.name)” is a \(l.kindLabel.lowercased()): these tools paint a pixel layer that covers the canvas. "
                                          + "Make one with doc add-layer <doc> --paint and use sample_all to work on the picture below it.")
@@ -109,6 +110,17 @@ enum DocPixelBrushTools {
         if try a.bool("clean") { load = PixelBrush.MixerBrushLoad() }
         let loadAfter = !(try a.bool("no_load_after")), cleanAfter = !(try a.bool("no_clean_after"))
         var rects: [JSON] = []
+        if let alpha {
+            guard kind != .mixer else { throw AgentError.badArgument("The Mixer Brush needs colours; an alpha channel has none.") }
+            if sampleAll { throw AgentError.badArgument("“sample_all” goes with a layer: on a channel the stroke reads that channel.") }
+            for (i, points) in strokes.enumerated() {
+                job.points = points
+                guard try DocumentChannels.brush(job, on: alpha.id, in: &d.doc, package: d.package) else { throw AgentError.badArgument("Stroke \(i + 1) is off the canvas.") }
+            }
+            try DocOperations.save(d)
+            return try DocOperations.result(d, ["tool": .string(kind.rawValue), "label": .string(kind.label), "strokes": .number(Double(strokes.count)),
+                                                "channel": d.doc.alpha(alpha.id).map { DocChannelTools.describe($0, in: d) } ?? .null])
+        }
         for (i, points) in strokes.enumerated() {
             job.points = points
             guard let src = PixelBrush.source(d.doc, layer: l.id, sampleAll: sampleAll, renderer: r) else {

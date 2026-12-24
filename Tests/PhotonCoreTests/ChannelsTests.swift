@@ -49,6 +49,38 @@ struct ChannelsTests {
         if range != .highlights || dodge { #expect(out[255, 20] == 255) }   // white stays white
     }
 
+    /// Blur, Sharpen and Smudge on a channel with a hard edge at x = 60.
+    @Test func blurSharpenSmudge() throws {
+        var d = try doc(size: (120, 60))
+        var edge = SelectionBitmap(width: 120, height: 60, value: 50)
+        for y in 0..<60 { for x in 60..<120 { edge.pixels[y * 120 + x] = 200 } }
+        let mask = try DocumentChannels.mask(edge, into: package)
+        func run(_ kind: PixelBrush.Kind, _ pts: [CGPoint], selection: Mask? = nil, finger: RGB? = nil) throws -> SelectionBitmap {
+            let id = DocumentChannels.add(mask, in: &d)
+            var j = PixelBrush.Job(kind: kind, points: pts, radius: 10)
+            j.hardness = 100; j.strength = 100; j.finger = finger
+            #expect(try DocumentChannels.brush(j, on: id, selection: selection, in: &d, package: package))
+            return try values(d, id)
+        }
+        let down = [CGPoint(x: 60, y: 15), CGPoint(x: 60, y: 45)], across = [CGPoint(x: 40, y: 30), CGPoint(x: 80, y: 30)]
+        let layers = d.layers
+        let blur = try run(.blur, down)
+        #expect(blur[58, 30] > 60 && blur[61, 30] < 190 && blur[58, 30] < blur[61, 30])
+        #expect(blur[58, 1] == 50 && blur[61, 1] == 200 && blur[20, 30] == 50 && blur[100, 30] == 200)     // away from the brush
+        let sharp = try run(.sharpen, down)
+        #expect(sharp[59, 30] < 50 && sharp[60, 30] > 200)
+        let smudge = try run(.smudge, across)
+        #expect(smudge[66, 30] < 190 && smudge[66, 5] == 200)                // the dark side is dragged over
+        let finger = try run(.smudge, [CGPoint(x: 20, y: 30), CGPoint(x: 40, y: 30)], finger: RGB(1, 1, 1))
+        #expect(finger[24, 30] > 100)                                        // starts with the colour's grey
+        let half = try run(.blur, down, selection: left(d))
+        #expect(half[58, 30] > 60 && half[61, 30] == 200)                    // only in the selection
+        #expect(d.layers == layers)
+        let id = DocumentChannels.add(mask, in: &d)
+        #expect(try DocumentChannels.brush(PixelBrush.Job(kind: .blur, points: [CGPoint(x: 500, y: 500)], radius: 10), on: id, in: &d, package: package) == false)
+        #expect(throws: (any Error).self) { try DocumentChannels.brush(PixelBrush.Job(kind: .mixer, points: down, radius: 10), on: id, in: &d, package: package) }
+    }
+
     // MARK: The list
 
     @Test func theyAreTheSavedSelections() throws {
