@@ -20,7 +20,7 @@ enum DocRetouchTools {
              properties: [
                 "doc": DocTools.doc, "tool": prop("string", "spot-healing, healing, clone, remove or red-eye.", ["enum": ["spot-healing", "healing", "clone", "remove", "red-eye"]]),
                 "points": points,
-                "layer": prop("string", "The active layer: what's up to it is read, and the Retouch layer goes above it (default the top layer)."),
+                "layer": prop("string", "The active layer: what's up to it is read, and the Retouch layer goes above it (default the top layer). channel:<name> or mask:<layer>: that channel or mask itself is changed, from its own greys (not red-eye)."),
                 "size": prop("number", "Brush diameter, px (default 60)."), "hardness": prop("number", "0–100 (default 50; remove is fixed)."),
                 "opacity": prop("number", "healing, clone, spot-healing: 0–100 (default 100)."),
                 "source": prop(["array", "string"], "healing, clone: x,y to copy from, matched to the first point of the first stroke (⌥-click; Aligned).", ["items": ["type": "number"]]),
@@ -69,7 +69,7 @@ enum DocRetouchTools {
         let tool = try a.string("tool").lowercased().replacingOccurrences(of: "_", with: "-")
         guard ["spot-healing", "healing", "clone", "remove", "red-eye"].contains(tool) else { throw AgentError.badArgument("“tool” is spot-healing, healing, clone, remove or red-eye.") }
         let alpha = try a.optString("layer").flatMap { try DocChannelTools.target($0, in: &d) }
-        if alpha != nil, ["remove", "red-eye"].contains(tool) { throw AgentError.badArgument("\(tool) doesn't work on an alpha channel. spot-healing, healing and clone do.") }
+        if alpha != nil, tool == "red-eye" { throw AgentError.badArgument("red-eye needs the picture: an alpha channel has no red. spot-healing, healing, clone and remove work on one.") }
         let active = alpha == nil ? try DocContentAwareMoveTools.active(a, d) : nil
         let strokes = try strokes(a), canvas = d.doc.canvasRect
         let r = DocumentRenderer(package: d.package), space = DocumentMaskSpace(canvas: d.doc.canvas)
@@ -115,6 +115,14 @@ enum DocRetouchTools {
             let engine = try Operations.engine(try a.optString("engine") ?? "content-aware")
             let prompt = try a.optString("prompt").flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
             if prompt != nil, !engine.acceptsPrompt { o["warning"] = .string("\(engine.name) ignores prompts; it only removes.") }
+            if let alpha {
+                let start = d.doc, strokes = painted
+                let patch = try await DocContentAwareMoveTools.working { try await DocumentChannels.removal(strokes, engine: engine, prompt: prompt, on: alpha.id, in: start, renderer: r) }
+                do { try DocumentChannels.remove(patch, on: alpha.id, in: &d.doc, renderer: r) } catch { throw AgentError.badArgument(error.localizedDescription) }
+                o["engine"] = .string(engine.id)
+                o["channel"] = d.doc.alpha(alpha.id).map { DocChannelTools.describe($0, in: d) } ?? .null
+                break
+            }
             let reads = RetouchTools.removeReads(active: active, in: d.doc), pkg = d.package, fmt = d.doc.canvas.pixelFormat
             let composite = r.render(d.doc, layers: reads, scale: 1)
             let patch = try await DocContentAwareMoveTools.working { try await pkg.removeFill(engine: engine, composite: composite, strokes: painted, prompt: prompt, format: fmt) }

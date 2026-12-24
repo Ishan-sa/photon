@@ -123,6 +123,14 @@ import SwiftUI
         await pause(150)
     }
 
+    /// Until Remove's fill is in.
+    private func removed(_ d: DocumentModel) async {
+        let from = ContinuousClock.now
+        while d.retouchState.removing, ContinuousClock.now - from < .seconds(90) { await pause(20) }
+        print("Remove took", ContinuousClock.now - from)
+        await ChannelPreview.shared.lastTask?.value; await settle(d)
+    }
+
     private func at(_ cg: CGImage?, _ p: CGPoint, _ size: CGSize) -> [Int] {
         guard let cg, let c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: cg.colorSpace?.model == .rgb ? cg.colorSpace! : CGColorSpaceCreateDeviceRGB(),
                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
@@ -546,6 +554,12 @@ import SwiftUI
         await ChannelPreview.shared.lastTask?.value; await settle(d)
         check("Spot Healing takes the spot away", value(d, 0, 805, 300) < 110 && d.undoLabel == "Spot Healing Brush Tool", "\(value(d, 0, 805, 300)) \(d.undoLabel ?? "-")")
         await PSHarness.press("cmd+z"); await settle(d)
+        session.tool = .remove; session.alert = nil
+        await stroke(d, [CGPoint(x: 795, y: 300), CGPoint(x: 805, y: 300), CGPoint(x: 815, y: 300)])
+        await removed(d)
+        check("so does Remove, in the channel itself", value(d, 0, 805, 300) < 110 && d.undoLabel == "Remove Tool" && d.document.layers == before.layers && d.targetsAlpha,
+              "\(value(d, 0, 805, 300)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+        await PSHarness.press("cmd+z"); await settle(d)
         await PSHarness.press("cmd+z"); await settle(d)
         check("both undone", d.document == before)
         session.tool = .cloneStamp; session.brushSize = 40
@@ -710,6 +724,19 @@ import SwiftUI
         session.tool = .spotHealing; session.brushSize = 90
         await stroke(d, [CGPoint(x: 692, y: 520), CGPoint(x: 706, y: 520), CGPoint(x: 722, y: 520)])
         check("Spot Healing takes it away", m(706, 520) < 40, "\(m(706, 520))")
+        d.undo(); await settle(d)
+        session.tool = .remove; session.alert = nil
+        do {
+            let held = d.document, there = m(706, 520)
+            await stroke(d, [CGPoint(x: 692, y: 520), CGPoint(x: 706, y: 520), CGPoint(x: 722, y: 520)])
+            await removed(d)
+            check("so does Remove, in the mask itself", there > 200 && m(706, 520) < 40 && d.undoLabel == "Remove Tool" && d.targetsMask && rest(d.document) == rest(held),
+                  "\(there) \(m(706, 520)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+            d.change(label: "Lock") { $0.update(id) { $0.locks.all = true } }; session.alert = nil
+            await stroke(d, [CGPoint(x: 300, y: 300)])
+            check("a locked layer's mask refuses it", session.alert?.contains("locked") == true && d.retouchState.removeStrokes.isEmpty, session.alert ?? "-")
+            d.undo(); session.alert = nil; await pause(700); await settle(d)       // the message is a sheet: it takes a moment to go
+        }
         // Patch and Content-Aware Move, dragged from inside the selection
         do {
             let held = d.document, layers = d.document.allLayers.map(\.id), last = d.undoLabel

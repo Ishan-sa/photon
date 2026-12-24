@@ -39,6 +39,23 @@ extension DocumentChannels {
         }
     }
 
+    /// The Remove tool, first half: what `engine` puts where `strokes` painted, worked out from the channel's greys
+    /// alone. `mask`: `id` is a layer, and the channel its mask. The document isn't changed: `remove` puts it in.
+    public static func removal(_ strokes: [BrushStroke], engine: InpaintEngine, prompt: String? = nil, on id: UUID, mask: Bool = false,
+                               in doc: PhotonDocument, renderer: DocumentRenderer) async throws -> FillPatch {
+        let from = mask ? try withMask(of: id, in: doc, renderer: renderer) : doc
+        let d = try document(of: id, in: from, package: renderer.package)
+        return try await renderer.package.removeFill(engine: engine, composite: renderer.render(d, scale: 1), strokes: strokes, prompt: prompt, format: d.canvas.pixelFormat)
+    }
+
+    /// The Remove tool, second half: `patch` into the channel, inside `selection`.
+    public static func remove(_ patch: FillPatch, on id: UUID, selection: Mask? = nil, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
+        var d = try document(of: id, in: doc, package: renderer.package)
+        let layer = RetouchTools.target(active: d.layers.last?.id, in: &d)
+        RetouchTools.update(layer, in: &d) { $0.fills.append(patch) }
+        try take(d, into: id, selection: selection, in: &doc, renderer: renderer)
+    }
+
     private static func rework(_ id: UUID, in doc: inout PhotonDocument, renderer: DocumentRenderer,
                                _ body: (inout PhotonDocument, UUID?) throws -> Void) throws {
         var d = try document(of: id, in: doc, package: renderer.package)

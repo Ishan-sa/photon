@@ -250,7 +250,30 @@ import Testing
         _ = try await call("photon_doc_retouch", go("spot-healing", ["points": "78,30,92,30", "size": 34]))
         #expect(try value(u, "R", 85, 30) < 90)
         #expect(try read(u).layers == layers)
-        #expect(await message("photon_doc_retouch", go("remove", ["points": "80,30,90,30"])).contains("alpha channel"))
+        #expect(await message("photon_doc_retouch", go("red-eye", ["points": "80,30"])).contains("alpha channel"))
+    }
+
+    @Test func remove() async throws {
+        let (u, d) = try await document()
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,120,80"]])
+        let layers = try read(u).layers
+        let black = { (t: String) in _ = try await call("photon_doc_paint", ["doc": d, "layer": .string(t), "action": "fill", "data": ["rect:20,30,12,12"], "color": "#000000"]) }
+        try await black("channel:R")
+        #expect(try value(u, "R", 25, 35) == 0)
+        let out = try await call("photon_doc_retouch", ["doc": d, "tool": "remove", "layer": "channel:R", "points": "22,36,30,36", "size": 24])
+        #expect(out["channel"]?["name"]?.string == "R" && out["engine"]?.string == "content-aware")
+        #expect(try value(u, "R", 25, 35) > 245 && value(u, "R", 5, 5) == 255 && value(u, "R", 100, 60) == 255)
+        #expect(try read(u).layers == layers, "no Retouch layer is added")
+        // a layer mask, over a selection
+        _ = try await call("photon_doc_mask", ["doc": d, "layer": "Px", "spec": ["reveal"]])
+        try await black("mask:Px")
+        func mask() throws -> Int {
+            let doc = try read(u), r = DocumentRenderer(package: DocumentPackage(directory: u)), id = try #require(doc.allLayers.first { $0.name == "Px" }).id
+            return Int(try #require(DocumentChannels.maskPicture(of: id, in: doc, width: 120, height: 80, renderer: r)).pixels[35 * 120 + 25])
+        }
+        #expect(try mask() == 0)
+        _ = try await call("photon_doc_retouch", ["doc": d, "tool": "remove", "layer": "mask:Px", "selection": ["rect:16,26,20,20"]])
+        #expect(try mask() > 245 && read(u).layers.count == layers.count)
     }
 
     @Test func pixelBrushes() async throws {

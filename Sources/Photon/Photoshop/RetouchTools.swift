@@ -42,7 +42,7 @@ final class RetouchToolHandler: CanvasToolHandler {
         let canvas = doc.document.canvas
         let space = DocumentMaskSpace(canvas: canvas)
         if session.tool == .remove {
-            guard !doc.retouchState.removing else { return }
+            guard !doc.retouchState.removing, !doc.maskIsLocked(for: .remove) else { return }
             points = [e.point]
             doc.retouchState.removeStrokes.append(space.stroke(points, diameter: session.brushSize, hardness: 0.85))
             painting = true
@@ -180,6 +180,7 @@ extension DocumentModel {
     func applyRemove(session: DocumentSession) {
         let strokes = retouchState.removeStrokes
         guard !strokes.isEmpty, !retouchState.removing else { return }
+        if !greyTargets.isEmpty { removeOnGreys(strokes, engine: Self.removeEngine(session)); return }
         let engine = Self.removeEngine(session)
         let prompt = retouchState.removePrompt.trimmingCharacters(in: .whitespaces).isEmpty ? nil : retouchState.removePrompt
         // the fill goes on the active Retouch layer, or a new one above the active layer
@@ -212,6 +213,38 @@ extension DocumentModel {
                 }
                 activeLayerID = targetID
                 targetsMask = false
+            }
+        }
+    }
+}
+
+extension DocumentModel {
+    /// Remove on the selected alpha channels or the targeted mask: each is filled from its own greys, in one step.
+    /// A cloud engine isn't sent a mask: Content-Aware works it out here.
+    func removeOnGreys(_ strokes: [BrushStroke], engine asked: InpaintEngine) {
+        let engine: InpaintEngine = asked.id.hasPrefix("cloud-") ? ContentAwareEngine() : asked
+        GreysWork.shared.land()
+        let ids = greyTargets, mask = greyMask != nil, sel = selection, r = renderer, last = ChannelPreview.shared.lastTask
+        retouchState.removing = true
+        Task {
+            await last?.value                                       // a stroke that is still going in is part of what's read
+            let d = document
+            let made: Result<[UUID: FillPatch], Error> = await Task.detached(priority: .userInitiated) {
+                do {
+                    var out: [UUID: FillPatch] = [:]
+                    for id in ids { out[id] = try await DocumentChannels.removal(strokes, engine: engine, on: id, mask: mask, in: d, renderer: r) }
+                    return .success(out)
+                } catch { return .failure(error) }
+            }.value
+            retouchState.removing = false
+            retouchState.removeStrokes = []
+            switch made {
+            case .failure(let e): DocumentSession.shared.alert = e.localizedDescription
+            case .success(let patches):
+                guard greyTargets == ids, (greyMask != nil) == mask else { return }       // something else was picked meanwhile
+                runOnAlphas(PSTool.remove.label, quiet: true) { id, d, r in
+                    if let p = patches[id] { try DocumentChannels.remove(p, on: id, selection: sel, in: &d, renderer: r) }
+                }
             }
         }
     }
