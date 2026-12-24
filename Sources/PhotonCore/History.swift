@@ -260,7 +260,7 @@ public enum HistoryLabel {
         let t = title(name, key: key)
         switch (a, b) {
         case (.number(let x)?, .number(let y)?):
-            let d = y - x
+            let d = key == "transform" && name == "vertical" ? x - y : y - x          // (the slider's way round)
             if key == "light" && name == "exposure" { return "\(t) \(String(format: "%+.2f", d))" }
             if abs(d - d.rounded()) < 0.005 { return "\(t) \(String(format: "%+d", Int(d.rounded())))" }
             return "\(t) \(String(format: "%+.1f", d))"

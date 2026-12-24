@@ -348,7 +348,7 @@ struct TransformSection: View {
                 } label: { Label("Clear Guides", systemImage: "trash") }
                 .controlSize(.small).disabled(model.edit.guides.isEmpty).help("Remove all guides")
             }
-            SliderRow(model: model, title: "Vertical", key: \.transform.vertical, range: -100...100, step: 0.1, decimals: 1)
+            SliderRow(model: model, title: "Vertical", key: \.transform.verticalSlider, range: -100...100, step: 0.1, decimals: 1)
             SliderRow(model: model, title: "Horizontal", key: \.transform.horizontal, range: -100...100, step: 0.1, decimals: 1)
             SliderRow(model: model, title: "Rotate", key: \.transform.rotate, range: -10...10, step: 0.01, decimals: 2)
             SliderRow(model: model, title: "Aspect", key: \.transform.aspect, range: -50...50)

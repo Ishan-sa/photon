@@ -85,7 +85,7 @@ public enum Tools {
              summary: setSettingsSummary,
              properties: [
                 "photo": photo,
-                "patch": prop(["object", "string"], "Partial settings, e.g. {\"light\": {\"exposure\": 0.3, \"shadows\": 25}, \"hsl\": {\"saturation\": {\"blue\": -30}}, \"detail\": {\"sharpenAmount\": 40}, \"effects\": {\"grainAmount\": 15}, \"crop\": {\"x\": 0.1, \"w\": 0.8}}. HSL bands may be given by name like this or as the full 8-value arrays."),
+                "patch": prop(["object", "string"], "Partial settings, e.g. {\"light\": {\"exposure\": 0.3, \"shadows\": 25}, \"hsl\": {\"saturation\": {\"blue\": -30}}, \"detail\": {\"sharpenAmount\": 40}, \"effects\": {\"grainAmount\": 15}, \"crop\": {\"x\": 0.1, \"w\": 0.8}}. HSL bands may be given by name like this or as the full 8-value arrays. transform.vertical is the panel's Vertical with the sign turned round: 40 widens the top."),
                 "set": prop(["array", "object", "string"], "key=value strings, or an object {key: value}.", ["items": ["type": "string"]]),
                 "curve": prop(["array", "object", "string"], "Tone curve points per channel (rgb, red, green, blue), 0–255: \"rgb=0,0;64,50;192,210;255,255\" strings, or {\"rgb\": [[0,0],[64,50],[192,210],[255,255]]}.", ["items": ["type": "string"]]),
                 "replace": prop("boolean", "Start from no edits instead of the current settings."),
