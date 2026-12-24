@@ -116,13 +116,27 @@ struct VideoThumbScrub: View {
     private var stopped = false
     /// The harness's count of pictures made.
     private(set) var made = 0
+    /// How long the pointer is still before the very frame is made: a sweep has only quick ones.
+    static let rest: Duration = .milliseconds(80)
+    private var resting: Task<Void, Never>?
 
     func ask(_ item: PhotoItem, _ e: EditSettings, at x: Double, _ done: @escaping (CGImage) -> Void) {
+        resting?.cancel(); resting = nil
         next = (item, e, x, done, false)
         stopped = false
         if !busy { work() }
     }
-    func stop() { next = nil; scrubber = nil; stopped = true }
+    func stop() { resting?.cancel(); resting = nil; next = nil; scrubber = nil; stopped = true }
+
+    /// The very frame, once nothing else has been asked for a moment.
+    private func whenItRests(_ n: (item: PhotoItem, e: EditSettings, x: Double, done: (CGImage) -> Void, exact: Bool)) {
+        resting = Task {
+            try? await Task.sleep(for: Self.rest)
+            guard !Task.isCancelled, !stopped, next == nil else { return }
+            next = (n.item, n.e, n.x, n.done, true)
+            if !busy { work() }
+        }
+    }
 
     private func work() {
         guard let n = next else { return }
@@ -142,7 +156,7 @@ struct VideoThumbScrub: View {
                     if let cg {
                         self.made += 1
                         n.done(cg)
-                        if self.next == nil, !n.exact { self.next = (n.item, n.e, n.x, n.done, true) }
+                        if self.next == nil, !n.exact { self.whenItRests(n) }
                     }
                     self.work()
                 }
