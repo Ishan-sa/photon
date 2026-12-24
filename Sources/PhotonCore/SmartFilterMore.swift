@@ -284,7 +284,9 @@ enum MoreFilterKernels {
         """,
         "mfTiles": """
         [[stitchable]] float4 mfTiles(coreimage::sampler src, float4 box, float tile, float far, float seed, float fill, float3 fg, float3 bg, coreimage::destination dest) {
-            float2 p = dest.coord(), g = float2(p.x - box.x, box.y + box.w - p.y) / tile; int2 i = int2(floor(g));
+            float2 p = dest.coord();
+            if (p.x < floor(box.x) || p.y < floor(box.y) || p.x > ceil(box.x + box.z) || p.y > ceil(box.y + box.w)) { return float4(0.0); }
+            float2 g = float2(p.x - box.x, box.y + box.w - p.y) / tile; int2 i = int2(floor(g));
             float4 here = src.sample(src.transform(p)); float order = -1.0; float2 from = p; bool hit = false;
             for (int y = -1; y <= 1; y++) { for (int x = -1; x <= 1; x++) {
                 int2 n = i + int2(x, y);
@@ -465,8 +467,8 @@ enum MoreFilters {
         case .tiles:
             let tile = b.height / f.value("number")
             guard tile >= 1 else { return nil }
-            return K.near("mfTiles", b, tile * 2, [clamped, box, tile, f.value("offset") / 100, seed, f.value("fill"), fg, bg])?
-                .composited(over: CIImage(color: .clear).cropped(to: ext))
+            // the whole canvas: made only as big as the layer, Core Image repeats its outermost pixels to the canvas's edge
+            return K.near("mfTiles", ext, tile * 2, [clamped, box, tile, f.value("offset") / 100, seed, f.value("fill"), fg, bg])
         case .traceContour: return K.near("mfContour", ext, 1, [clamped, f.value("level") / 255, f.value("edge"), s])
         case .wind: return K.near("mfWind", ext, 96 * s, [clamped, o, s, seed, f.value("method"), f.value("direction") < 0.5 ? 1.0 : -1.0])
         case .oilPaint: return oilPaint(f, clamped, ctx, o)

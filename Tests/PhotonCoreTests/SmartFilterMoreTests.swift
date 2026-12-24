@@ -150,6 +150,27 @@ struct SmartFilterMoreTests {
         }
     }
 
+    /// Tiles shifts them within the layer: none is smeared on to the canvas's edge, whatever the
+    /// seed, and whether the layer lies on whole pixels or between them.
+    @Test func tilesStayOnTheLayer() throws {
+        let id = try t.package.addAsset(image: TestImages.cgImage(80, 80) { x, y in (UInt8(x * 3), UInt8(y * 3), 90) }, format: .legacy)
+        for at in [100, 100.3] {
+            var l = DocLayer(.image(ImageContent(assetID: id, pixelWidth: 80, pixelHeight: 80, transform: LayerTransform(x: at, y: at))))
+            for seed in [5, 1134, 2331] {
+                var f = SmartFilter(.tiles); f.seed = seed
+                l.filters = [f]
+                let p = TestImages.pixels(t.renderer.render(t.doc([l]), scale: 1))
+                var outside = 0, inside = 0
+                for y in 0..<200 { for x in 0..<200 {
+                    let a = p.p[(y * p.w + x) * 4 + 3]
+                    if (59...140).contains(x), (59...140).contains(y) { if a > 0.9 { inside += 1 } } else if a > 0 { outside += 1 }
+                } }
+                #expect(outside == 0, "at \(at), seed \(seed): \(outside) px outside")
+                #expect(inside > 6000, "at \(at), seed \(seed): \(inside) px of 6400")
+            }
+        }
+    }
+
     /// At half size each looks like the export made half as big (in the mean of a patch).
     @Test func previewsLookLikeTheExport() throws {
         func encoded(_ v: Float) -> Double { let c = Double(max(v, 0)); return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055 }
