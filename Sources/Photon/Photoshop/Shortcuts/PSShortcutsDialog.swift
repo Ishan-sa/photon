@@ -68,6 +68,8 @@ import UniformTypeIdentifiers
     /// The menus folded open.
     var open: Set<String> = ["File", "Tools"]
     private(set) var selected: String?
+    /// The command Accept and Go To Conflict went to, to scroll to.
+    private(set) var reveal: String?
     /// The key being typed over; nil adds one.
     private(set) var replacing: PSKeyCombo?
     private(set) var recording = false
@@ -132,6 +134,7 @@ import UniformTypeIdentifiers
     func select(_ id: String?) {
         settle()
         selected = id
+        if id != reveal { reveal = nil }
     }
 
     /// Reads a new key for `id` in place of `old`; nil: one more.
@@ -188,6 +191,7 @@ import UniformTypeIdentifiers
         search = ""
         list = lost.area == .menus ? .menus : .tools
         open.insert(lost.path[0])
+        reveal = lost.id
         record(lost.id, replacing: nil)
     }
 
@@ -363,6 +367,24 @@ struct PSShortcutsView: View {
     // MARK: The list
 
     private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
+                    let rows = model.rows
+                    Section {
+                        ForEach(rows) { row($0) }
+                        if rows.isEmpty { Text("Nothing matches “\(model.search)”.").foregroundStyle(.secondary).padding(12) }
+                    } header: { heading }
+                }
+            }
+            .onChange(of: model.reveal) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+        .overlay(Rectangle().strokeBorder(Color(nsColor: .separatorColor)))
+    }
+
+    /// Inside the list, so a scroll bar moves it with the keys.
+    private var heading: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(model.list == .menus ? "Application Menu Command" : model.list == .tools ? "Tool" : "Action")
@@ -371,19 +393,8 @@ struct PSShortcutsView: View {
             }
             .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 5)
             Divider()
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        let rows = model.rows
-                        ForEach(rows) { row($0) }
-                        if rows.isEmpty { Text("Nothing matches “\(model.search)”.").foregroundStyle(.secondary).padding(12) }
-                    }
-                }
-                .onChange(of: model.selected) { _, id in if let id { proxy.scrollTo(id) } }
-            }
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .overlay(Rectangle().strokeBorder(Color(nsColor: .separatorColor)))
     }
 
     @ViewBuilder private func row(_ r: PSShortcutsModel.Row) -> some View {

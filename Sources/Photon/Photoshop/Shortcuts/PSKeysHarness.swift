@@ -5,7 +5,7 @@ import SwiftUI
 // Harness checks of Edit ▸ Keyboard Shortcuts…: the dialog's own model, then real key presses.
 //
 //   --ps-keys-suite            remaps commands and tools and presses the old and the new keys
-//   --ps-keys-demo <state>     leaves the dialog up for --snapshot: menus, conflict, tools, fixed, naming
+//   --ps-keys-demo <state>     leaves the dialog up for --snapshot: menus, conflict, goto, refused, tools, fixed, naming, search
 
 extension PSHarness {
     static func keys(_ a: [String], session: DocumentSession) async {
@@ -18,6 +18,11 @@ extension PSHarness {
             m.open = ["Edit"]
             m.record("edit.copy", replacing: PSKeyCombo("cmd+c"))
             m.type(PSKeyCombo("cmd+x"))
+        case "goto":
+            m.open = ["File"]
+            m.record("file.quickExport", replacing: nil)
+            m.type(PSKeyCombo("cmd+l"))
+            m.acceptAndGoToConflict()
         case "refused":
             m.open = ["File"]
             m.record("file.close", replacing: PSKeyCombo("cmd+w"))

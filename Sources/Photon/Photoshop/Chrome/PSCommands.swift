@@ -287,7 +287,8 @@ struct PSMenus: Commands {
             PSMenuItem(id: "select.transformSelection")                    // pixels & colour agent
             Divider()
             // its single key isn't a menu key, so the title says it
-            Button((doc?.quickMask == true ? "Exit Quick Mask" : "Edit in Quick Mask Mode") + (psKeys("tool.quickMask").map { "  (\($0))" } ?? "")) {
+            let quickMaskKey = psKeys("tool.quickMask").map { "  (\($0))" } ?? ""
+            Button((doc?.quickMask == true ? "Exit Quick Mask" : "Edit in Quick Mask Mode") + quickMaskKey) {
                 PSShortcutActions.perform("select.quickMask")
             }
             .psCommand("select.quickMask")
