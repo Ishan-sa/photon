@@ -66,6 +66,9 @@ public enum SwatchFile {
         }
     }
 
+    /// The same numbers in a gradients file (GradientFile.swift).
+    static func color(space: UInt16, _ v: [UInt16]) -> RGB? { v.count == 4 ? acoColor(space, v) : nil }
+
     /// nil for the spaces of ink books, which only name a colour.
     private static func acoColor(_ space: UInt16, _ v: [UInt16]) -> RGB? {
         func part(_ i: Int) -> Double { Double(v[i]) / 65535 }
