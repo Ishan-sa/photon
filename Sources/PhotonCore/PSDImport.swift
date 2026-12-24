@@ -49,6 +49,7 @@ public enum PSDImport {
         if let gl = PSDEffects.globalLight(file) { doc.globalLightAngle = gl.angle; doc.globalLightAltitude = gl.altitude }
         if let g = file.resource(PSDExtras.guidesResource) { doc.guides = PSDExtras.guides(g) }
         PSDExtras.readPaths(file, into: &doc)
+        do { doc.savedSelections = try PSDChannels.read(file, into: package) } catch { b.warnings.append("The alpha channels couldn't be read.") }
         if let n = file.globalBlocks.first(where: { $0.key == PSDNotes.blockKey }) { doc.notes = PSDNotes.notes(n.data) }      // PSDNotes.swift
         if let c = file.resource(PSDNotes.countsResource) { doc.counts = PSDNotes.counts(c) }
         if let s = file.resource(PSDSlices.resourceID) { doc.slices = PSDSlices.read(s) }      // PSDSlices.swift

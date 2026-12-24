@@ -209,6 +209,13 @@ enum DocKernels {
         return float4(mix(Cb, Ca, ch) * a, a);
     }
 
+    // Painting with some channels selected: the others (ch = 0) keep what was there, white where
+    // there was nothing (ColorChannels.swift).
+    [[stitchable]] float4 docOnlyChannels(coreimage::sample_t before, coreimage::sample_t after, float3 ch) {
+        float3 kept = after.a >= before.a ? before.rgb + (after.a - before.a) : before.rgb * (after.a / before.a);
+        return float4(mix(kept, after.rgb, ch), after.a);
+    }
+
     // Dissolve's per-pixel threshold: a stable hash of the pixel and the layer's seed in [0, 1).
     static float dissolveNoise(float2 p, float seed) {
         uint x = uint(int(floor(p.x))) * 0x8da6b343u ^ uint(int(floor(p.y))) * 0xd8163841u ^ uint(seed) * 0xcb1ab31fu;

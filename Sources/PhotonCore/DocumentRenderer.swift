@@ -394,7 +394,7 @@ extension DocumentRenderer {
         var part = p
         part.items = Array(before != nil ? items.suffix(1) : items)
         let cg = LayerRaster.paint(part, w: w, h: h, wide: format.wide, bitmap: before ?? bitmap(p.bitmapAssetID), assets: package.assetsDirectory,
-                                   source: { self.bitmap($0) }) { m in
+                                   source: { self.bitmap($0) }, space: format.space) { m in
             let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
             return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: self.maskLoader), context: Self.context)
         }

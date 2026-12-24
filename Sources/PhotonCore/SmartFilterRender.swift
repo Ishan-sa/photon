@@ -40,7 +40,9 @@ extension DocumentRenderPass {
         var img = c.placed
         for var f in l.filters where f.enabled {
             if hasOwnNumbers, f.kind.usesColors { f.foreground = numbers(f.foreground); f.background = numbers(f.background) }
+            let received = img
             img = SmartFilterEngine.apply(f, to: img, ctx)
+            if let c = f.channels { img = c.only(img, over: received, extent: canvas) }
             if f.staysGray { img = GrayProfile.gamma22.neutral(img) }
         }
         // no filter leaves a transparency or a colour past its ends (Reduce Noise rings below 0 at

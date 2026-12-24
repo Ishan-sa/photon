@@ -49,7 +49,7 @@ struct ComposePSDRoundTripTests {
             #expect(abs(a.minX - b.minX) < 0.01 && abs(a.width - b.width) < 0.01 && abs(a.maxY - b.maxY) < 0.01)
             let w = try #require(back.workPath).bounds
             #expect(abs(w.minX - 2) < 0.01 && abs(w.minY - 3) < 0.01 && abs(w.width - 20) < 0.01 && abs(w.height - 10) < 0.01)
-            #expect(report.notes.contains { $0.contains("Alpha 1") }, "saved selections are lost, and it says so")
+            #expect(back.savedSelections.map(\.name) == ["Alpha 1"] && !report.notes.contains { $0.contains("Alpha 1") })     // PSDChannels.swift
         }
     }
 

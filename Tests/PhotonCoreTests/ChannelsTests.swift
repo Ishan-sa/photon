@@ -1,0 +1,340 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+import ImageIO
+import Testing
+@testable import PhotonCore
+
+/// The Channels panel's core: alpha channels as saved selections, what they show, edits to one,
+/// edits to some colour channels, which rows are selected, and alpha channels in a PSD.
+struct ChannelsTests {
+    let base: ApplyImageTests
+    init() throws { base = try ApplyImageTests() }
+    var package: DocumentPackage { base.package }
+
+    /// Red, green and blue everywhere, on `space`.
+    func doc(_ space: DocColorSpace = .sRGB, bits: Int = 8, size: (Int, Int) = (40, 20)) throws -> PhotonDocument {
+        let canvas = DocCanvas(width: size.0, height: size.1, colorSpace: space, bitDepth: bits)
+        return PhotonDocument(canvas: canvas, layers: [try base.layer(canvas, "Photo") { _, _ in (0.8, 0.4, 0.2) }])
+    }
+    func left(_ d: PhotonDocument) -> Mask { DocumentSelection.rect(CGRect(x: 0, y: 0, width: d.canvas.width / 2, height: d.canvas.height), canvas: d.size) }
+    func values(_ d: PhotonDocument, _ id: UUID) throws -> SelectionBitmap { DocumentChannels.values(try #require(d.alpha(id)), in: d, package: package) }
+
+    // MARK: The list
+
+    @Test func theyAreTheSavedSelections() throws {
+        var d = try doc()
+        let one = DocumentChannels.new(in: &d), two = DocumentChannels.add(left(d), in: &d)
+        #expect(d.savedSelections.map(\.name) == ["Alpha 1", "Alpha 2"])
+        #expect(try values(d, one).pixels.allSatisfy { $0 == 0 })
+        let copy = try #require(DocumentChannels.duplicate(two, in: &d)), inverse = try #require(DocumentChannels.duplicate(two, name: " Rest ", invert: true, in: &d))
+        #expect(d.savedSelections.map(\.name) == ["Alpha 1", "Alpha 2", "Rest", "Alpha 2 copy"])
+        #expect(try values(d, copy) == values(d, two))
+        #expect(try values(d, inverse)[5, 5] == 0 && values(d, inverse)[35, 5] == 255)
+        DocumentChannels.rename(one, to: "Sky", in: &d)
+        DocumentChannels.rename(one, to: "  ", in: &d)
+        DocumentChannels.move(one, to: 9, in: &d)
+        #expect(d.savedSelections.map(\.name) == ["Alpha 2", "Rest", "Alpha 2 copy", "Sky"])
+        DocumentChannels.move(copy, to: 0, in: &d)
+        DocumentChannels.delete([two, inverse], in: &d)
+        #expect(d.savedSelections.map(\.name) == ["Alpha 2 copy", "Sky"])
+        #expect(DocumentChannels.new(in: &d) != one && d.savedSelections.last?.name == "Alpha 1")
+    }
+
+    @Test func anOldDocumentOpensAndANewOneKeepsTheOptions() throws {
+        var d = try doc()
+        let id = DocumentChannels.add(left(d), name: "Sky", in: &d)
+        let plain = try JSONEncoder().encode(d)
+        #expect(!String(decoding: plain, as: UTF8.self).contains("\"options\""))          // as documents were written before
+        #expect(try JSONDecoder().decode(PhotonDocument.self, from: plain).alpha(id)?.shown == AlphaOptions())
+        let o = AlphaOptions(color: RGB(0, 0.5, 1), opacity: 0.8, indicates: .selected)
+        DocumentChannels.setOptions(id, o, in: &d)
+        let back = try JSONDecoder().decode(PhotonDocument.self, from: JSONEncoder().encode(d))
+        #expect(back == d && back.alpha(id)?.shown == o)
+    }
+
+    /// Selected Areas shows a channel the other way round; the selection it holds stays.
+    @Test func colorIndicates() throws {
+        var d = try doc()
+        let id = DocumentChannels.add(left(d), in: &d)
+        #expect(try values(d, id)[5, 5] == 255 && values(d, id)[35, 5] == 0)
+        DocumentChannels.setOptions(id, AlphaOptions(indicates: .selected), in: &d)
+        #expect(try values(d, id)[5, 5] == 0 && values(d, id)[35, 5] == 255)
+        #expect(try DocumentChannels.selection(.saved(id), in: d, renderer: base.renderer) == left(d))
+        // black paint selects now
+        try DocumentChannels.fill(id, with: .black, in: &d, package: package)
+        #expect(d.alpha(id)?.mask == Mask(base: 1))
+        // Apply Image and Calculations read what it shows
+        #expect(try DocumentChannels.values(.saved(id), in: d, renderer: base.renderer).pixels.allSatisfy { $0 == 0 })
+    }
+
+    // MARK: Colour channels
+
+    @Test(arguments: DocColorSpace.allCases) func aColourChannelAsASelection(_ space: DocColorSpace) throws {
+        let d = try doc(space, bits: 16)
+        let r = base.renderer
+        let want: [(ApplyImage.Channel, Double)] = space.isGray ? [] : [(.red, 0.8), (.green, 0.4), (.blue, 0.2)]
+        for (c, v) in want {
+            let m = try DocumentChannels.selection(c, in: d, renderer: r)
+            #expect(abs(DocumentSelection.value(m, at: CGPoint(x: 10, y: 10), canvas: d.size, rasters: DocumentSelection.rasters(package)) - v) < 0.005, "\(space) \(c)")
+        }
+    }
+
+    @Test(arguments: [DocColorSpace.sRGB, .adobeRGB, .displayP3]) func whatTheCanvasShows(_ space: DocColorSpace) throws {
+        let d = try doc(space, bits: 16)
+        func px(_ c: ColorChannels) -> [Float] {
+            let i = DocumentChannels.shown(c, of: base.renderer.render(d, scale: 1), in: d)
+            return Array(CAImage(ciImage: i, rect: i.extent, format: DocPixelFormat(space: space, bits: 16)).rgb[0..<3])
+        }
+        func near(_ a: [Float], _ b: [Float]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) < 0.004 } }
+        #expect(near(px(.all), [0.8, 0.4, 0.2]))
+        #expect(near(px(.red), [0.8, 0.8, 0.8]) && near(px(.green), [0.4, 0.4, 0.4]) && near(px(.blue), [0.2, 0.2, 0.2]))
+        #expect(near(px([.red, .blue]), [0.8, 0, 0.2]))
+        #expect(near(px([]), [1, 1, 1]))
+    }
+
+    /// A stroke, a fill, a gradient and a filter on Red leave Green and Blue exactly as they were,
+    /// in the document's own profile.
+    @Test(arguments: [(DocColorSpace.sRGB, 8), (.sRGB, 16), (.adobeRGB, 8), (.displayP3, 16), (.proPhotoRGB, 16)])
+    func editsOnRedOnly(_ space: DocColorSpace, _ bits: Int) throws {
+        let d0 = try doc(space, bits: bits), l = d0.layers[0]
+        let before = base.numbers(d0)
+        func check(_ d: PhotonDocument, _ what: String, red: ClosedRange<Float>) {
+            let n = base.numbers(d)
+            var worst: Float = 0
+            for i in 0..<(n.width * n.height) { worst = max(worst, abs(n.rgb[i * 3 + 1] - before.rgb[i * 3 + 1]), abs(n.rgb[i * 3 + 2] - before.rgb[i * 3 + 2])) }
+            #expect(worst < (bits == 8 ? 0.006 : 0.002), "\(what) \(space) \(bits): other channels moved by \(worst)")
+            let i = (10 * n.width + 10) * 3
+            #expect(red.contains(n.rgb[i]), "\(what) \(space) \(bits): red is \(n.rgb[i])")
+        }
+        func with(_ item: PaintItem) -> PhotonDocument {
+            var d = d0, i = item
+            i.channels = .red
+            PaintOps.append(i, to: l.id, in: &d)
+            return d
+        }
+        check(with(.fill(PaintFill(color: .black, area: Mask(base: 1)))), "fill", red: -0.01...0.01)
+        check(with(.fill(PaintFill(color: .black, area: Mask(base: 1), opacity: 0.5))), "half fill", red: 0.3...0.5)
+        check(with(.stroke(PaintOps.stroke([CGPoint(x: 0, y: 10), CGPoint(x: 40, y: 10)], layer: l, in: d0, color: .black, diameter: 12, hardness: 1, opacity: 1,
+                                           flow: 1, spacing: nil, aliased: false, erase: false, clip: nil))), "stroke", red: -0.01...0.01)
+        check(with(.stroke(PaintOps.stroke([CGPoint(x: 0, y: 10), CGPoint(x: 40, y: 10)], layer: l, in: d0, color: .black, diameter: 12, hardness: 1, opacity: 1,
+                                           flow: 1, spacing: nil, aliased: false, erase: false, clip: nil, mode: .multiply))), "multiply", red: -0.01...0.01)
+        check(with(.gradient(PaintOps.gradient(GradientFill(), from: CGPoint(x: 0, y: 0), to: CGPoint(x: 40, y: 0), layer: l, in: d0, opacity: 1, area: nil))),
+              "gradient", red: 0.1...0.5)
+        var f = SmartFilter(.solarize)
+        f.channels = .red
+        var d = d0
+        d.update(l.id) { $0.filters = [f] }
+        check(d, "filter", red: 0.1...0.3)
+        // Image ▸ Adjustments: a layer whose blending leaves the others out
+        d = d0
+        var a = DocLayer(.adjustment(.invert), name: "Invert")
+        var b = AdvancedBlending(); b.channels = .red
+        a.advancedBlending = b
+        d.layers.append(a)
+        check(d, "invert", red: 0.18...0.22)
+        #expect(b.channels == .red && b.channelLetters == "r")
+    }
+
+    /// On an empty part of a layer the other channels are white, so the paint shows only in Red.
+    @Test func redPaintOnAnEmptyLayer() throws {
+        let canvas = DocCanvas(width: 20, height: 10)
+        var fill = PaintFill(color: .black, area: Mask(base: 1))
+        fill.channels = .red
+        var p = PaintContent(width: 20, height: 10, transform: .centred(in: canvas))
+        p.items = [.fill(fill)]
+        let n = base.numbers(PhotonDocument(canvas: canvas, layers: [DocLayer(.paint(p), name: "New")]))
+        #expect(n.alpha[0] > 0.99 && n.rgb[0] < 0.01 && n.rgb[1] > 0.99 && n.rgb[2] > 0.99)
+        let back = try JSONDecoder().decode(PaintContent.self, from: JSONEncoder().encode(p))
+        #expect(back == p && back.items[0].channels == .red)
+    }
+
+    @Test func channelNames() {
+        #expect(ColorChannels(parsing: "Red") == .red && ColorChannels(parsing: "g") == .green && ColorChannels(parsing: "green, blue") == [.green, .blue])
+        #expect(ColorChannels(parsing: "rgb") == .all && ColorChannels(parsing: "alpha") == nil && ColorChannels(parsing: "") == nil)
+        #expect(ColorChannels.all.label == "RGB" && ColorChannels([.red, .blue]).label == "Red, Blue")
+        #expect(ColorChannels.red.paintColor(RGB(1, 1, 1)) == RGB(1, 1, 1) && ColorChannels([.red, .blue]).paintColor(RGB(1, 0, 0)) == RGB(1, 0, 0))
+    }
+
+    // MARK: Editing an alpha channel
+
+    @Test func paintingOnOne() throws {
+        var d = try doc()
+        let id = DocumentChannels.new(in: &d)
+        let l = DocLayer(.paint(PaintContent(width: 40, height: 20, transform: .centred(in: d.canvas))), name: "")
+        func stroke(_ c: RGB, _ y: Double, opacity: Double = 1, erase: Bool = false, clip: Mask? = nil) -> PaintItem {
+            .stroke(PaintOps.stroke([CGPoint(x: 0, y: y), CGPoint(x: 40, y: y)], layer: l, in: d, color: c, diameter: 6, hardness: 1, opacity: opacity, flow: 1,
+                                    spacing: nil, aliased: false, erase: erase, clip: clip))
+        }
+        try DocumentChannels.paint([stroke(.white, 5)], on: id, in: &d, package: package)
+        #expect(try values(d, id)[20, 5] == 255 && values(d, id)[20, 15] == 0)
+        // a grey paints that grey, over white as over black
+        let grey = RGB(0.4, 0.4, 0.4)
+        try DocumentChannels.fill(id, with: grey, in: &d, package: package)
+        #expect(try values(d, id).pixels.allSatisfy { $0 == 102 })
+        try DocumentChannels.paint([stroke(.white, 5, opacity: 0.5), stroke(.black, 15, clip: left(d))], on: id, in: &d, package: package)
+        #expect(try abs(Int(values(d, id)[20, 5]) - 179) <= 1)
+        #expect(try values(d, id)[10, 15] == 0 && values(d, id)[30, 15] == 102)
+        // the Eraser paints its colour (the background) and leaves no hole
+        try DocumentChannels.paint([stroke(.black, 5, erase: true)], on: id, in: &d, package: package)
+        #expect(try values(d, id)[20, 5] == 0)
+    }
+
+    @Test func fillInvertFilterAndAdjust() throws {
+        var d = try doc()
+        let id = DocumentChannels.add(left(d), in: &d)
+        try DocumentChannels.invert(id, in: &d, package: package)
+        #expect(try values(d, id)[5, 5] == 0 && values(d, id)[35, 5] == 255)
+        // through a selection, a partly selected pixel changes partly
+        let half = try DocumentChannels.mask(SelectionBitmap(width: 40, height: 20, value: 128), into: package)
+        try DocumentChannels.fill(id, with: .white, selection: half, in: &d, package: package)
+        #expect(try abs(Int(values(d, id)[5, 5]) - 128) <= 1 && values(d, id)[35, 5] == 255)
+        try DocumentChannels.fill(id, with: .black, selection: left(d), in: &d, package: package)
+        // a blur softens the edge, inside the selection only
+        try DocumentChannels.filter(SmartFilter(.gaussianBlur, ["radius": 3]), on: id, selection: left(d), in: &d, renderer: base.renderer)
+        #expect(try (20...200).contains(values(d, id)[19, 10]) && values(d, id)[20, 10] == 255 && values(d, id)[2, 10] == 0)
+        // the round trip through a document of its own is exact
+        let ramp = SelectionBitmap(width: 40, height: 20, pixels: (0..<800).map { UInt8($0 * 255 / 799) })
+        try DocumentChannels.set(id, to: ramp, in: &d, package: package)
+        let own = try DocumentChannels.document(of: id, in: d, package: package)
+        #expect(own.canvas.width == 40 && own.layers.count == 1)
+        try DocumentChannels.take(own, into: id, in: &d, renderer: base.renderer)
+        #expect(try values(d, id) == ramp)
+        try DocumentChannels.adjust(.invert, on: id, in: &d, renderer: base.renderer)
+        #expect(try zip(values(d, id).pixels, ramp.pixels).allSatisfy { abs(Int($0) + Int($1) - 255) <= 1 })
+        #expect(throws: (any Error).self) { try DocumentChannels.filter(SmartFilter(.liquify), on: id, in: &d, renderer: base.renderer) }
+    }
+
+    /// Partial edges survive ten edits elsewhere: nothing drifts.
+    @Test func nothingDrifts() throws {
+        var d = try doc()
+        let ramp = SelectionBitmap(width: 40, height: 20, pixels: (0..<800).map { UInt8($0 * 255 / 799) })
+        let id = DocumentChannels.add(try DocumentChannels.mask(ramp, into: package), in: &d)
+        let corner = DocumentSelection.rect(CGRect(x: 0, y: 0, width: 4, height: 4), canvas: d.size)
+        for i in 0..<10 { try DocumentChannels.fill(id, with: i % 2 == 0 ? .black : .white, selection: corner, in: &d, package: package) }
+        let now = try values(d, id)
+        for y in 5..<20 { for x in 5..<40 { #expect(now[x, y] == ramp[x, y]) } }
+    }
+
+    @Test func theOverlay() throws {
+        var d = try doc()
+        let id = DocumentChannels.add(left(d), in: &d)
+        let i = DocumentChannels.overlay(DocumentChannels.picture(try #require(d.alpha(id)), width: 40, height: 20, package: package), AlphaOptions(color: RGB(0, 1, 0), opacity: 0.6))
+        let px = MaskRasterProbe.rgba(i, 40, 20)
+        #expect(px(5, 5).3 == 0 && abs(Int(px(35, 5).3) - 153) <= 1)
+        #expect(px(35, 5).0 == 0 && abs(Int(px(35, 5).1) - 153) <= 1)          // premultiplied green
+    }
+
+    // MARK: Which are selected
+
+    @Test func clicksAndEyes() throws {
+        var d = try doc()
+        let a = DocumentChannels.new(in: &d), b = DocumentChannels.new(in: &d)
+        var s = ChannelsState()
+        #expect(s.isDefault && s.isComposite && s.isSelected(.color(.green)) && s.view(in: d).isPlain)
+        s.select(.color(.red))
+        #expect(s.partialColors == .red && !s.isSelected(.composite) && s.isShown(.color(.red)) && !s.isShown(.color(.blue)))
+        s.extend(.color(.blue))
+        #expect(s.partialColors == [.red, .blue] && s.shownColors == [.red, .blue])
+        s.extend(.color(.red)); s.extend(.color(.blue))                     // the last one stays
+        #expect(s.partialColors == .blue)
+        s.toggleEye(.composite)
+        #expect(s.partialColors == .blue && s.shownColors == .all)          // eyes are apart from the selection
+        s.select(.alpha(a))
+        #expect(s.alpha == a && s.targetsAlpha && s.shownColors.isEmpty && s.view(in: d).grey?.id == a)
+        s.toggleEye(.alpha(a))                                              // nothing else shows: it stays
+        #expect(s.isShown(.alpha(a)))
+        s.toggleEye(.composite)
+        #expect(s.view(in: d) == ChannelsView(overlays: [d.savedSelections[0]]))
+        s.select(.composite)                                                // the overlay stays until its eye goes
+        #expect(s.isComposite && s.isShown(.alpha(a)))
+        s.select(.alpha(a))
+        #expect(s.alpha == a && s.shownColors == .all)
+        s.extend(.alpha(b))
+        #expect(s.alpha == nil && s.alphas == [a, b] && s.targetsAlpha)
+        DocumentChannels.delete([a, b], in: &d)
+        s.follow(d)
+        #expect(s.isDefault)
+        // a click on a layer goes back to the picture, but a selected colour channel stays
+        s.select(.color(.green)); s.selectPicture()
+        #expect(s.partialColors == .green)
+        var g = d; g.canvas.colorSpace = .grayGamma22
+        s.follow(g)
+        #expect(s.isDefault)
+    }
+
+    // MARK: PSD
+
+    func throughPSD(_ d: PhotonDocument, psb: Bool = false) throws -> (PhotonDocument, PSDExport.Report, PSDFile, URL) {
+        let at = TestImages.dir().appendingPathComponent("ch-\(UUID().uuidString).\(psb ? "psb" : "psd")")
+        let r = try PSDExport.write(d, renderer: base.renderer, to: at)
+        let back = try PSDImport.read(at, into: package)
+        #expect(!back.warnings.contains { $0.contains("alpha") })
+        return (back.document, r, try PSDFile.parse(Data(contentsOf: at)), at)
+    }
+
+    @Test(arguments: [(DocColorSpace.sRGB, 8), (.adobeRGB, 16), (.grayGamma22, 8), (.grayGamma22, 16)], [false, true])
+    func alphasGoThroughAPSD(_ kind: (DocColorSpace, Int), _ clear: Bool) throws {
+        var d = try doc(kind.0, bits: kind.1)
+        let half = left(d), photo = d.layers[0].id
+        if clear { d.update(photo) { $0.mask = LayerMask(half) } }          // a merged transparency before them
+        let ramp = SelectionBitmap(width: 40, height: 20, pixels: (0..<800).map { UInt8($0 * 255 / 799) })
+        let soft = DocumentChannels.add(try DocumentChannels.mask(ramp, into: package), name: "Soft — ünïcode 😀", in: &d)
+        let sky = DocumentChannels.add(left(d), name: "Sky", options: AlphaOptions(color: RGB(0, 0, 1), opacity: 0.25, indicates: .selected), in: &d)
+        DocumentChannels.new(name: "Empty", in: &d)
+        let (back, report, file, at) = try throughPSD(d, psb: clear)
+        let colors = kind.0.isGray ? 1 : 3
+        #expect(file.channels == colors + (clear ? 1 : 0) + 3 && file.mergedTransparency == clear)
+        #expect(!report.notes.contains { $0.contains("aren't saved") })
+        #expect(back.savedSelections.map(\.name) == ["Soft — ünïcode 😀", "Sky", "Empty"])
+        #expect(back.savedSelections.map(\.shown) == d.savedSelections.map(\.shown))
+        #expect(try values(back, back.savedSelections[0].id) == values(d, soft))
+        #expect(try values(back, back.savedSelections[1].id) == values(d, sky))
+        #expect(back.savedSelections[2].mask == Mask(base: 0))
+        #expect(base.largest(base.numbers(d), base.numbers(back)) < 0.01)
+        // the file's own pixels are what the channel shows, after the colours and the transparency
+        let planes = try #require(try file.decodeComposite())
+        #expect(planes[file.channels - 3] == ramp.pixels && planes[file.channels - 2][5] == 0 && planes[file.channels - 2][35] == 255)
+        // other readers of the merged picture still open it, at the right colour
+        let src = try #require(CGImageSourceCreateWithURL(at as CFURL, nil))
+        let cg = CGImageSourceCreateImageAtIndex(src, 0, nil)
+        #expect(cg?.width == 40 || clear, "ImageIO opens it")
+    }
+
+    /// A file with no layers (a flat PSD), and one whose names are only in the old resource.
+    @Test func aFlatFileAndOldNames() throws {
+        var d = try doc()
+        DocumentChannels.add(left(d), name: "Sky", options: AlphaOptions(opacity: 0.7), in: &d)
+        var (f, _) = try PSDExport.file(d, renderer: base.renderer)
+        f.layers = []
+        f.resources.removeAll { [PSDChannels.unicodeNames, PSDChannels.laterOptions].contains($0.id) }
+        var back = try PSDImport.read(data: f.write(), into: package).document
+        #expect(back.savedSelections.map(\.name) == ["Sky"] && back.savedSelections[0].shown == AlphaOptions(opacity: 0.7))
+        #expect(back.layers.count == 1 && back.layers[0].isBackground)
+        #expect(try values(back, back.savedSelections[0].id)[5, 5] == 255)
+        // a writer that names nothing
+        f.resources.removeAll { [PSDChannels.names, PSDChannels.options].contains($0.id) }
+        back = try PSDImport.read(data: f.write(), into: package).document
+        #expect(back.savedSelections.map(\.name) == ["Alpha 1"])
+        // and damaged ones don't stop the file
+        f.resources += [(PSDChannels.unicodeNames, Data([0, 0, 0, 9, 1])), (PSDChannels.laterOptions, Data([0, 0, 0, 1, 0]))]
+        #expect(try PSDImport.read(data: f.write(), into: package).document.savedSelections.count == 1)
+    }
+
+    @Test func noMoreThanPhotoshopHas() throws {
+        var d = try doc(size: (8, 8))
+        for _ in 0..<60 { DocumentChannels.new(in: &d) }
+        let (back, report, file, _) = try throughPSD(d)
+        #expect(file.channels == 55 && back.savedSelections.count == 52)
+        #expect(report.notes.contains { $0.contains("at most 56 channels") && $0.contains("Alpha 60") })
+    }
+}
+
+enum MaskRasterProbe {
+    /// The rendered premultiplied bytes of `i`, read by place (rows top first).
+    static func rgba(_ i: CIImage, _ w: Int, _ h: Int) -> (Int, Int) -> (UInt8, UInt8, UInt8, UInt8) {
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        DocumentRenderer.context.render(i, toBitmap: &buf, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBA8, colorSpace: nil)
+        return { x, y in let k = (y * w + x) * 4; return (buf[k], buf[k + 1], buf[k + 2], buf[k + 3]) }
+    }
+}

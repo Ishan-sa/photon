@@ -106,17 +106,24 @@ public enum PaintRaster {
 
     /// Draws the items into `ctx` (RGBA, `w`×`h`, y up), on top of what's there.
     /// `pattern` supplies pattern fills' tiles; `patternScale` is context px per content px.
-    /// `source` supplies History Brush strokes' rasters (`PaintStroke.sourceAssetID`).
+    /// `source` supplies History Brush strokes' rasters (`PaintStroke.sourceAssetID`); `space` is the
+    /// document's profile, for items on some of its channels.
     public static func draw(_ items: [PaintItem], in ctx: CGContext, w: Int, h: Int,
                             pattern: (PatternFill) -> CGImage? = { PatternTiles.tile($0) }, patternScale: CGFloat = 1,
-                            source: (String) -> CGImage? = { _ in nil },
+                            source: (String) -> CGImage? = { _ in nil }, space: DocColorSpace = .sRGB,
                             mask: (Mask) -> CGImage?) {
         let full = CGRect(x: 0, y: 0, width: w, height: h)
         let W = CGFloat(w), H = CGFloat(h)
         for item in items {
             // Edit ▸ Fade: the item blends over what was there before it (DocumentFade.swift)
-            let beforeFade = item.fade != nil ? ctx.makeImage() : nil
-            defer { if let f = item.fade, let beforeFade { DocumentFade.fade(ctx, before: beforeFade, f) } }
+            // and a selected colour channel (ColorChannels.swift): the others go back to it
+            let before = item.fade != nil || item.channels != nil ? ctx.makeImage() : nil
+            defer {
+                if let before {
+                    if let f = item.fade { DocumentFade.fade(ctx, before: before, f) }
+                    if let c = item.channels { keep(c, in: ctx, before: before, space: space) }
+                }
+            }
             switch item {
             case .fill(let f):
                 guard f.opacity > 0, let m = mask(f.area) else { continue }
@@ -152,7 +159,7 @@ public enum PaintRaster {
                 }
                 if atop, s.sourceAssetID == nil, let m = s.mode, cgMode(m) != nil {
                     preservingAlpha(ctx, in: box) {
-                        draw([.stroke(unlocked(s))], in: ctx, w: w, h: h, pattern: pattern, patternScale: patternScale, source: source, mask: mask)
+                        draw([.stroke(unlocked(s))], in: ctx, w: w, h: h, pattern: pattern, patternScale: patternScale, source: source, space: space, mask: mask)
                     }
                     continue
                 }
