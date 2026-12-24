@@ -276,6 +276,7 @@ public enum Tools {
         + DocLayerCompTools.all
         + SlideshowTools.all    // Lightroom's Slideshow
         + PrintTools.all        // and Print
+        + WebTools.all          // and Web
         + DocFrameTools.all    // the Frame tool
         + DocNoteTools.all     // notes and counts
         + DocVanishingPointTools.all  // Filter ▸ Vanishing Point

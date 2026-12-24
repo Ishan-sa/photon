@@ -122,6 +122,18 @@ In a package, drag a cell to move it, drag its handles to size it, and press Del
 - **Print Job** sets the resolution, sharpening for glossy or matte paper, and the colour profile. If you choose a profile here, turn off colour management in the printer's dialog.
 - **Printer…** (⌘P) opens the print dialog; **Print** (⌥⌘P) prints one copy without it. Set **Print to** to JPEG File to save the pages as pictures.
 
+## Web
+
+**Web** (⌥⌘7) makes a gallery page of your photos. The middle shows the page as a browser will: click a photo to see it large.
+
+- Pick a template on the left, or a **Layout Style** on the right: **Classic Gallery** is a ruled grid, **Grid Gallery** shows whole photos in even cells, **Square Gallery** crops them square, and **Track Gallery** fits them in rows.
+- **Site Info** is the page's title, description and contact line. **Image Info** adds words under each photo, such as its file name.
+- **Output Settings** sets the size and quality of the large pictures, a watermark, and what metadata they carry. Where a photo was taken is never included.
+- **Export Gallery…** (⌘J) saves a folder. Open `index.html` in it, put the folder on your website, or zip it and send it. The page needs no internet connection.
+- **Preview in Browser…** (⌥⌘P) opens the gallery in your browser first.
+
+Photon doesn't upload galleries.
+
 ## Views, versions and proofing
 
 - **Before / After (Y):** side by side or split, left/right or top/bottom, zoom and pan in sync.

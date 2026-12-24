@@ -19,6 +19,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌥⌘1 / ⌥⌘2 | Library / Develop module |
 | ⌥⌘5 | Slideshow module |
 | ⌥⌘6 | Print module |
+| ⌥⌘7 | Web module |
 | ⌘Return | Impromptu slideshow |
 | Tab | Hide/show side panels |
 | ⇧Tab | Hide/show all panels |
@@ -163,6 +164,13 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⇧⌘M | Hide/show margins and gutters |
 | ⇧⌘K | Hide/show image cells |
 | ⇧⌘U | Hide/show dimensions |
+
+### Web
+| Keys | Action |
+|---|---|
+| ⌘R | Reload the web gallery |
+| ⌥⌘P | Preview in browser |
+| ⌘J | Export web gallery |
 
 ### Export and other apps
 | Keys | Action |

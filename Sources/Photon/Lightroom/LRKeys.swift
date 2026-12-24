@@ -18,7 +18,10 @@ import PhotonCore
         }
         // a slideshow playing has the keyboard; its module has no zoom
         if SlideshowSession.shared.isPlaying { return SlideshowSession.shared.key(e, down: down) }
-        if model.module == .slideshow || model.module == .print, e.keyCode == LRKeyCode.space, mods.isEmpty { return true }
+        // the web gallery's own keys, once it's been clicked: arrows, Return, Tab, Space and Esc
+        if model.module == .web, mods.isEmpty, WebSession.shared.preview.hasKeyboard,
+           [LRKeyCode.space, LRKeyCode.escape, LRKeyCode.returnKey, LRKeyCode.tab, LRKeyCode.left, LRKeyCode.right, LRKeyCode.up, LRKeyCode.down].contains(e.keyCode) { return false }
+        if [.slideshow, .print, .web].contains(model.module), e.keyCode == LRKeyCode.space, mods.isEmpty { return true }
         // Space: held, drags pan; tapped, toggles the zoom
         if e.keyCode == LRKeyCode.space, mods.isEmpty {
             if down {
@@ -59,6 +62,7 @@ import PhotonCore
         if model.viewLayout == .grid { s.insert(.grid) }
         if model.module == .slideshow { s.insert(.slideshow) }
         if model.module == .print { s.insert(.print) }
+        if model.module == .web { s.insert(.web) }
         return s
     }
 
@@ -66,7 +70,7 @@ import PhotonCore
     private static func toolKey(_ e: NSEvent, model: LibraryModel) -> Bool? {
         switch e.keyCode {
         case LRKeyCode.returnKey, LRKeyCode.keypadEnter:
-            if model.module == .slideshow || model.module == .print { return nil }
+            if [.slideshow, .print, .web].contains(model.module) { return nil }
             if model.viewLayout == .grid { model.goToLoupe(); return true }
             if model.mode != .normal { model.mode = .normal; return true }
             return nil
@@ -122,6 +126,10 @@ import PhotonCore
         case .previousPage: PrintSession.shared.turn(to: PrintSession.shared.page - 1, m)
         case .nextPage: PrintSession.shared.turn(to: PrintSession.shared.page + 1, m)
         case .lastPage: PrintSession.shared.turn(to: .max, m)
+        case .webModule: m.goToWeb()
+        case .webReload: WebSession.shared.reloads += 1
+        case .webBrowser: WebSession.shared.openInBrowser(m)
+        case .webExport: WebSession.shared.export(m)
         case .impromptuSlideshow, .slideshowPlay: SlideshowSession.shared.play(m)
         case .slideshowPreview: SlideshowSession.shared.preview(m)
         case .slideshowPDF: SlideshowSession.shared.export(pdf: true, m)

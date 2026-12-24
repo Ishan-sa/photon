@@ -18,11 +18,13 @@ public enum LRScope: String, CaseIterable, Sendable {
     case slideshow
     /// Print module.
     case print
+    /// Web module.
+    case web
     /// Anywhere in Lightroom mode.
     case global
 
     /// Lookup order: the most specific first.
-    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .slideshow, .print, .global]
+    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .slideshow, .print, .web, .global]
 }
 
 /// A key with its modifiers, by hardware key code (Lightroom's keys sit in the same places
@@ -87,6 +89,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case impromptuSlideshow, slideshowPlay, slideshowPreview, slideshowPDF, slideshowJPEG, slideshowGuides
     case printModule, print, printPhotos, printOne, pageSetup, printGuides, printRulers, printBleed, printMargins, printCells, printDimensions
     case firstPage, previousPage, nextPage, lastPage
+    case webModule, webReload, webBrowser, webExport
     case toggleSidePanels, toggleAllPanels, toggleTopPanel, toggleFilmstrip, toggleLeftPanel, toggleRightPanel
     case toggleToolbar, lightsOut, fullScreenPreview, cycleScreenMode, cycleInfoOverlay, toggleInfoOverlay, shortcutsHelp
     // zoom and navigation
@@ -155,6 +158,7 @@ public enum LRSection: String, CaseIterable, Sendable {
     case develop = "Develop"
     case slideshow = "Slideshow"
     case print = "Print"
+    case web = "Web"
     case export = "Export and other apps"
 }
 
@@ -192,6 +196,7 @@ public enum LRShortcuts {
                    b(LRKey(K.digits[2], command: true, option: true), .developModule)]),
             LRRow("⌥⌘5", "Slideshow module", .views, [b(LRKey(K.digits[5], command: true, option: true), .slideshowModule)]),
             LRRow("⌥⌘6", "Print module", .views, [b(LRKey(K.digits[6], command: true, option: true), .printModule)]),
+            LRRow("⌥⌘7", "Web module", .views, [b(LRKey(K.digits[7], command: true, option: true), .webModule)]),
             LRRow("⌘Return", "Impromptu slideshow", .views, [b(.cmd(K.returnKey), .impromptuSlideshow)]),
             LRRow("Tab", "Hide/show side panels", .views, [b(LRKey(K.tab), .toggleSidePanels)]),
             LRRow("⇧Tab", "Hide/show all panels", .views, [b(.shift(K.tab), .toggleAllPanels)]),
@@ -340,6 +345,11 @@ public enum LRShortcuts {
             LRRow("⇧⌘M", "Hide/show margins and gutters", .print, [b(LRKey(K.m, command: true, shift: true), .printMargins, .print)]),
             LRRow("⇧⌘K", "Hide/show image cells", .print, [b(LRKey(K.k, command: true, shift: true), .printCells, .print)]),
             LRRow("⇧⌘U", "Hide/show dimensions", .print, [b(LRKey(K.u, command: true, shift: true), .printDimensions, .print)]),
+
+            // Web
+            LRRow("⌘R", "Reload the web gallery", .web, [b(.cmd(K.r), .webReload, .web)]),
+            LRRow("⌥⌘P", "Preview in browser", .web, [b(LRKey(K.p, command: true, option: true), .webBrowser, .web)]),
+            LRRow("⌘J", "Export web gallery", .web, [b(.cmd(K.j), .webExport, .web)]),
 
             // Export and other apps
             LRRow("⇧⌘E", "Export", .export, [b(LRKey(K.e, command: true, shift: true), .export)]),

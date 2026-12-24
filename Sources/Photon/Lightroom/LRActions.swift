@@ -71,6 +71,14 @@ extension LibraryModel {
         viewLayout = .single
     }
 
+    /// ⌥⌘7: Web, showing the gallery.
+    func goToWeb() {
+        if mode != .normal { mode = .normal }
+        module = .web
+        showOriginal = false
+        viewLayout = .single
+    }
+
     /// F5: the top panel (the toolbar with the Lightroom/Photoshop picker).
     func toggleTopPanel() {
         topPanelHidden.toggle()

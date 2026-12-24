@@ -238,6 +238,7 @@ struct StudioCommands: Commands {
                 Button(check(model.module == .develop) + "Develop Module") { model.goToDevelop() }.keyboardShortcut("2", modifiers: [.command, .option])
                 Button(check(model.module == .slideshow) + "Slideshow Module") { model.goToSlideshow() }.keyboardShortcut("5", modifiers: [.command, .option])
                 Button(check(model.module == .print) + "Print Module") { model.goToPrint() }.keyboardShortcut("6", modifiers: [.command, .option])
+                Button(check(model.module == .web) + "Web Module") { model.goToWeb() }.keyboardShortcut("7", modifiers: [.command, .option])
                 Button("Impromptu Slideshow") { SlideshowSession.shared.play(model) }.keyboardShortcut(.return, modifiers: .command).disabled(model.items.isEmpty)
             }
             Section {
@@ -316,6 +317,7 @@ struct StudioCommands: Commands {
         }
         SlideshowMenu(model: model)                                // in the Slideshow module (Slideshow/)
         PrintMenu(model: model)                                    // in the Print module (Print/)
+        WebMenu(model: model)                                      // in the Web module (Web/)
         CommandMenu("Photo") {
             Button("Edit in Compose") { DocumentSession.shared.editInPhotoshop(from: model) }   // switches mode with it open
                 .keyboardShortcut("e").disabled(model.source == nil)
@@ -645,6 +647,7 @@ enum Debug {
             await CollectionsHarness.run(a, model: model)       // --lr-col-* (Library/CollectionsHarness.swift)
             await SlideshowHarness.run(a, model: model)        // --lr-slideshow-suite (Slideshow/)
             await PrintHarness.run(a, model: model)            // --lr-print-suite (Print/)
+            await WebHarness.run(a, model: model)              // --lr-web-suite (Web/)
             await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)
             await PhotosAuditHarness.run(a, model: model)  // --lr-audit-suite: Photos features together
             await ListingHarness.run(a, model: model)      // --lr-listing-suite: Auto-Stack, HDR on many stacks, Export presets

@@ -3,7 +3,7 @@ import CoreImage
 import CoreText
 import Foundation
 
-// What Lightroom's output modules (Slideshow, Print) share: settings that can be changed by name,
+// What Lightroom's output modules (Slideshow, Print, Web) share: settings that can be changed by name,
 // templates, a photo developed to a size, and text on a page.
 
 public struct ModuleProblem: LocalizedError { public let errorDescription: String?; init(_ s: String) { errorDescription = s } }
@@ -137,6 +137,9 @@ public struct SlidePhoto: Sendable {
 
     /// Width over height of the finished photo.
     public var aspect: Double? { (try? opened().whole).map { $0.width / $0.height } }
+
+    /// Its size once finished, px.
+    public var finishedSize: CGSize? { try? opened().whole }
 
     struct Opened {
         let src: SourceImage, e: EditSettings

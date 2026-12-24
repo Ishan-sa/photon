@@ -87,6 +87,7 @@ struct ContentView: View {
             switch model.viewLayout {
             case _ where model.module == .slideshow: SlideshowCentre(model: model)            // Slideshow/
             case _ where model.module == .print: PrintCentre(model: model)                    // Print/
+            case _ where model.module == .web: WebCentre(model: model)                        // Web/
             case .grid: LibraryGrid(model: model)
             case .single: PreviewArea(model: model).overlay { InfoOverlayView(model: model) }
             default: ComparisonArea(model: model)
@@ -166,6 +167,7 @@ struct ContentView: View {
             }
             if model.module == .slideshow { SlideshowDock(side: side, width: width, model: model) }
             if model.module == .print { PrintDock(side: side, width: width, model: model) }
+            if model.module == .web { WebDock(side: side, width: width, model: model) }
         }
     }
 
