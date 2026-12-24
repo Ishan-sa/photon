@@ -151,7 +151,8 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "image.hueSaturation")
                 PSMenuItem(id: "image.colorBalance")
                 PSMenuItem(id: "image.blackWhite")
-                Button("Color Lookup…") { doc?.addClippedAdjustment(.colorLookup(ColorLookup()), kind: .colorLookup) }.disabled(doc?.activeLayer == nil)
+                Button("Color Lookup…") { doc?.addClippedAdjustment(.colorLookup(ColorLookup()), kind: .colorLookup) }
+                    .disabled(doc?.activeLayer == nil || doc?.has(.colorLookup) == false)
                 Divider()
                 PSMenuItem(id: "image.invert")
                 Divider()
@@ -211,7 +212,7 @@ struct PSMenus: Commands {
             Menu("New Adjustment Layer") {
                 ForEach(Array(Adjustment.Kind.documentGroups.enumerated()), id: \.offset) { i, group in
                     if i > 0 { Divider() }
-                    ForEach(group, id: \.self) { k in Button(k.label + "…") { doc?.newAdjustmentLayer(k) } }
+                    ForEach(group, id: \.self) { k in Button(k.label + "…") { doc?.newAdjustmentLayer(k) }.disabled(doc?.has(k) == false) }
                 }
             }
             }

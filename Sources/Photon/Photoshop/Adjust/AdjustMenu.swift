@@ -17,9 +17,9 @@ struct ShadowsHighlightsMenuItem: View {
 struct PixelAdjustMenuItems: View {
     let doc: DocumentModel?
     var body: some View {
-        let off = !PixelAdjustCommands.canRun(doc)
-        Button("Match Color…") { PixelAdjustCommands.present(.match, doc) }.disabled(off)
-        Button("Replace Color…") { PixelAdjustCommands.present(.replace, doc) }.disabled(off)
+        let off = !PixelAdjustCommands.canRun(doc), gray = doc?.document.canvas.isGray == true
+        Button("Match Color…") { PixelAdjustCommands.present(.match, doc) }.disabled(off || gray)
+        Button("Replace Color…") { PixelAdjustCommands.present(.replace, doc) }.disabled(off || gray)
         Button("Equalize") { PixelAdjustCommands.present(.equalize, doc) }.disabled(off)
     }
 }

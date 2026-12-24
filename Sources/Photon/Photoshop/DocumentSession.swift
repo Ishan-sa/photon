@@ -20,8 +20,12 @@ final class DocumentSession {
     /// The last tool used in each flyout group, shown on the tool bar.
     var groupChoice: [Int: PSTool] = [:]
     /// Foreground / background colours (D resets, X swaps).
-    var foreground = RGB(0, 0, 0)
-    var background = RGB(1, 1, 1)
+    /// In a Grayscale document they show, and paint, as greys; the colours come back with an RGB one.
+    var foreground: RGB { get { shown(chosenForeground) } set { chosenForeground = newValue } }
+    var background: RGB { get { shown(chosenBackground) } set { chosenBackground = newValue } }
+    private var chosenForeground = RGB(0, 0, 0)
+    private var chosenBackground = RGB(1, 1, 1)
+    private func shown(_ c: RGB) -> RGB { active.map { DocumentPixels.shown(c, in: $0.document.canvas.colorSpace) } ?? c }
     /// Brush-family settings shared by Brush, Eraser, healing and clone (Photoshop keeps them per
     /// tool; one set is enough for now). Size in canvas px at 100%.
     var brushSize: Double = 60
@@ -76,7 +80,7 @@ final class DocumentSession {
         activeID = documents[(i + (forward ? 1 : documents.count - 1)) % documents.count].id
     }
 
-    func swapColors() { swap(&foreground, &background) }
+    func swapColors() { swap(&chosenForeground, &chosenBackground) }
     func resetColors() { foreground = RGB(0, 0, 0); background = RGB(1, 1, 1) }
 
     // MARK: Spring-loaded tools

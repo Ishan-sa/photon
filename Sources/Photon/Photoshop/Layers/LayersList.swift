@@ -408,6 +408,7 @@ struct NewFillOrAdjustmentMenu: View {
                 Divider()
                 ForEach(group, id: \.self) { k in
                     Button { doc.newAdjustmentLayer(k) } label: { Label(k.label + "…", systemImage: k.symbol) }
+                        .disabled(!doc.has(k))
                 }
             }
         } label: { Image(systemName: "circle.lefthalf.filled") }

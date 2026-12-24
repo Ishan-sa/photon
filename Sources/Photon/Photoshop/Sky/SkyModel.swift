@@ -209,7 +209,7 @@ import SwiftUI
     private(set) static var current: SkyModel?
 
     static func canOpen(_ doc: DocumentModel?) -> Bool {
-        guard let doc else { return false }
+        guard let doc, !doc.document.canvas.isGray else { return false }          // it colours the picture
         return current == nil && !AdjustPanel.isOpen && SmartFilterDialog.current == nil && !doc.document.layers.isEmpty && !doc.transformState.isActive
     }
 

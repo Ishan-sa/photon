@@ -19,6 +19,7 @@ extension DocumentSession {
         do {
             let package = try DocumentPackage.newUntitled()
             files.noteCreatedUntitled(package)
+            let color = DocumentPixels.shown(color, in: colorSpace)
             let doc = artboards      // File ▸ New's Artboards checkbox (ArtboardDocument.swift)
                 ? DocumentFactory.blankArtboard(width: width, height: height, ppi: ppi, background: background, color: color, colorSpace: colorSpace,
                                                 bitDepth: bitDepth)

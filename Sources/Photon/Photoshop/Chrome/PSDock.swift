@@ -60,7 +60,7 @@ struct PSDockView: View {
     }
 }
 
-/// Photoshop's Histogram panel: the document composite's RGB and luminance.
+/// Photoshop's Histogram panel: the document composite's RGB and luminance, or a Grayscale one's grey.
 struct DocHistogramView: View {
     @Bindable var session: DocumentSession
     @State private var histogram: Histogram?
@@ -72,6 +72,11 @@ struct DocHistogramView: View {
         Canvas { ctx, size in
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: 0.07)))
             guard let h = histogram, h.red.count == Histogram.bins else { return }
+            if doc?.document.canvas.isGray == true {                          // one channel
+                let peak = h.luminance[2..<(Histogram.bins - 2)].max() ?? 0
+                if peak > 0 { ctx.fill(Self.curve(h.luminance, peak: peak, size: size), with: .color(Color(white: 0.6))) }
+                return
+            }
             let all = [h.red, h.green, h.blue]
             let peak = all.flatMap { $0[2..<(Histogram.bins - 2)] }.max() ?? 0
             guard peak > 0 else { return }
