@@ -332,6 +332,7 @@ public enum PaintRaster {
 
     /// Stops sorted, reversed if asked, each with its colour and opacity.
     static func stops(_ g: GradientFill) -> [(t: CGFloat, c: RGB, a: CGFloat)] {
+        if !g.opacityStops.isEmpty || g.midpoints.contains(where: { $0 != 0.5 }) { return detailedStops(g) }
         var s = g.stops.enumerated().map { (i, st) in
             (t: CGFloat(min(max(st.location, 0), 1)), c: st.color, a: CGFloat(i < g.opacities.count ? min(max(g.opacities[i], 0), 1) : 1))
         }
@@ -339,6 +340,28 @@ public enum PaintRaster {
         s.sort { $0.t < $1.t }
         if s.isEmpty { s = [(0, .black, 1), (1, .white, 1)] }
         return s
+    }
+
+    /// The same for a gradient with opacity stops of its own or moved midpoints (GradientEditing.swift):
+    /// one at every colour and opacity stop, and along the segments a midpoint bends. Each stretch has
+    /// its own two ends, so two stops in one place stay a hard edge.
+    private static func detailedStops(_ g: GradientFill) -> [(t: CGFloat, c: RGB, a: CGFloat)] {
+        let bent = g.midpoints.contains { $0 != 0.5 } || g.opacityStops.contains { $0.midpoint != 0.5 }
+        let at = Set((g.stops.map(\.location) + g.opacityStops.map(\.location)).map { min(max($0, 0), 1) }).sorted()
+        func stop(_ t: Double, seenAt u: Double) -> (t: CGFloat, c: RGB, a: CGFloat) {
+            (t: CGFloat(t), c: g.color(at: u), a: CGFloat(min(max(g.opacity(at: u), 0), 1)))
+        }
+        var out: [(t: CGFloat, c: RGB, a: CGFloat)] = []
+        for (p, q) in zip(at, at.dropFirst()) {
+            let n = bent ? 24 : 1, inset = (q - p) * 1e-6
+            for i in 0...n {
+                let t = p + (q - p) * Double(i) / Double(n)
+                out.append(stop(t, seenAt: min(max(t, p + inset), q - inset)))
+            }
+        }
+        if out.isEmpty { out = at.map { stop($0, seenAt: $0) } }
+        if out.isEmpty { return [(0, .black, 1), (1, .white, 1)] }
+        return g.reverse ? out.reversed().map { (t: 1 - $0.t, c: $0.c, a: $0.a) } : out
     }
 
     static func cgGradient(_ s: [(t: CGFloat, c: RGB, a: CGFloat)]) -> CGGradient {
@@ -380,47 +403,52 @@ public enum PaintRaster {
             let from = CGPoint(x: 2 * a.x - b.x, y: 2 * a.y - b.y)
             ctx.drawLinearGradient(cgGradient(mirrored), start: from, end: b, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         case .angle:
-            // sweeps once round the start point, from the drag's direction
             // sweeps once round the start point, counter-clockwise on screen from the drag's direction
-            let a0 = atan2(b.y - a.y, b.x - a.x), R = hypot(W, H) * 2
-            let n = 720
-            ctx.saveGState()
-            ctx.setShouldAntialias(false)
-            for k in 0..<n {
-                let t0 = CGFloat(k) / CGFloat(n), t1 = CGFloat(k + 1) / CGFloat(n)
-                let (c, al) = sample(s, (t0 + t1) / 2)
-                // canvas y is up here, so a screen counter-clockwise sweep is a positive angle
-                let p = CGMutablePath()
-                p.move(to: a)
-                p.addLine(to: CGPoint(x: a.x + cos(a0 + t0 * 2 * .pi) * R, y: a.y + sin(a0 + t0 * 2 * .pi) * R))
-                p.addLine(to: CGPoint(x: a.x + cos(a0 + t1 * 2 * .pi + 0.002) * R, y: a.y + sin(a0 + t1 * 2 * .pi + 0.002) * R))
-                p.closeSubpath()
-                ctx.setFillColor(LayerRaster.color(c, alpha: Double(al)))
-                ctx.addPath(p)
-                ctx.fillPath()
+            let a0 = atan2(b.y - a.y, b.x - a.x)
+            drawEachPixel(s, in: ctx, W: W, H: H) { x, y in
+                let t = (atan2(y - a.y, x - a.x) - a0) / (2 * .pi)
+                return t - t.rounded(.down)
             }
-            ctx.restoreGState()
         case .diamond:
-            // concentric squares with a corner at the end point, outside in
-            let u = CGPoint(x: (b.x - a.x) / len, y: (b.y - a.y) / len), v = CGPoint(x: -u.y, y: u.x)
-            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-            let last = sample(s, 1)
-            ctx.setFillColor(LayerRaster.color(last.0, alpha: Double(last.1)))
-            ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
-            ctx.setBlendMode(.copy)
-            let n = max(16, min(256, Int(len / 2)))
-            for k in stride(from: n, through: 1, by: -1) {
-                let t = CGFloat(k) / CGFloat(n), r = len * t
-                let (c, al) = sample(s, t)
-                let p = CGMutablePath()
-                p.addLines(between: [CGPoint(x: a.x + u.x * r, y: a.y + u.y * r), CGPoint(x: a.x + v.x * r, y: a.y + v.y * r),
-                                     CGPoint(x: a.x - u.x * r, y: a.y - u.y * r), CGPoint(x: a.x - v.x * r, y: a.y - v.y * r)])
-                p.closeSubpath()
-                ctx.setFillColor(LayerRaster.color(c, alpha: Double(al)))
-                ctx.addPath(p)
-                ctx.fillPath()
+            // squares round the start point, with a corner at the end point
+            let u = CGPoint(x: (b.x - a.x) / (len * len), y: (b.y - a.y) / (len * len))
+            drawEachPixel(s, in: ctx, W: W, H: H) { x, y in
+                let dx = x - a.x, dy = y - a.y
+                return min(abs(dx * u.x + dy * u.y) + abs(dy * u.x - dx * u.y), 1)
             }
-            ctx.endTransparencyLayer()
         }
+    }
+
+    /// The gradients Core Graphics has no call for: `along` says how far along the stops (0…1) each
+    /// pixel's middle is (px, y up). Drawn in one piece, so see-through ones have no seams.
+    private static func drawEachPixel(_ s: [(t: CGFloat, c: RGB, a: CGFloat)], in ctx: CGContext, W: CGFloat, H: CGFloat,
+                                      along: (CGFloat, CGFloat) -> CGFloat) {
+        let r = ctx.boundingBoxOfClipPath.integral.intersection(CGRect(x: 0, y: 0, width: W, height: H))
+        guard r.width >= 1, r.height >= 1 else { return }
+        let w = Int(r.width), h = Int(r.height), n = 4096
+        // premultiplied colours along it, one more at the end to blend with
+        let lut = (0...(n + 1)).map { i -> SIMD4<Float> in
+            let (c, a) = sample(s, CGFloat(min(i, n)) / CGFloat(n))
+            return SIMD4(Float(c.r) * Float(a), Float(c.g) * Float(a), Float(c.b) * Float(a), Float(a))
+        }
+        var px = [SIMD4<Float16>](repeating: .zero, count: w * h)
+        px.withUnsafeMutableBufferPointer { out in
+            nonisolated(unsafe) let out = out
+            withoutActuallyEscaping(along) { along in
+                nonisolated(unsafe) let along = along
+                DispatchQueue.concurrentPerform(iterations: h) { row in
+                    let y = r.maxY - CGFloat(row) - 0.5
+                    for x in 0..<w {
+                        let f = Float(min(max(along(r.minX + CGFloat(x) + 0.5, y), 0), 1)) * Float(n), k = Int(f)
+                        out[row * w + x] = SIMD4<Float16>(lut[k] + (lut[k + 1] - lut[k]) * (f - Float(k)))
+                    }
+                }
+            }
+        }
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+        guard let data = CGDataProvider(data: px.withUnsafeBytes { Data($0) } as CFData),
+              let img = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: w * 8, space: DocumentPixels.extendedSRGB,
+                                bitmapInfo: CGBitmapInfo(rawValue: info), provider: data, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return }
+        ctx.draw(img, in: r)
     }
 }
