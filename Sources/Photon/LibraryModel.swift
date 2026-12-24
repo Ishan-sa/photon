@@ -81,6 +81,18 @@ final class LibraryModel {
     var softProof: SoftProofSettings?
     /// A click or box on the canvas that a panel is waiting for (Esc cancels).
     var pendingPick: CanvasPick?
+    /// Lens Blur's Visualize Depth, and whether its Focal Range is being dragged (what's in focus turns white).
+    var showDepth = false
+    var adjustingFocalRange = false
+    /// Goes up when a photo's depth has been worked out in the background.
+    var depthRevision = 0
+    /// Basic's Visualize HDR and Preview for SDR Display.
+    var visualizeHDR = false
+    var previewSDR = false
+    /// What the screen the photo is on can show above SDR white (1: nothing).
+    var displayHeadroom: CGFloat = HDRScreen.pretended ?? 1
+    /// Refine's Amount.
+    var refineAmount: Double = 100
     /// Select People's sheet is open for this layer.
     var peopleSheetLayer: UUID?
     /// What the sheet's mask does to the one that's there, as its menu said.
@@ -110,7 +122,15 @@ final class LibraryModel {
     /// The Grid's spray can (Library/LibraryPainter.swift).
     let painter = LibraryPainter()
 
-    init() { keywords.catalog = catalog }
+    init() {
+        keywords.catalog = catalog
+        PhotoDepths.asksInBackground = true
+        depthObserver = NotificationCenter.default.addObserver(forName: PhotoDepths.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.depthRevision += 1 }
+        }
+    }
+    @ObservationIgnored nonisolated(unsafe) private var depthObserver: (any NSObjectProtocol)?
+    deinit { depthObserver.map(NotificationCenter.default.removeObserver) }
 
     // Lightroom's view keys (Lightroom/LRKeys.swift has the keys, Lightroom/LRActions.swift what they do).
     /// Library (G, E, C, N; ⌥⌘1) or Develop (D; ⌥⌘2).
@@ -694,8 +714,8 @@ final class LibraryModel {
                 if item.isRAW { context = PreviewContext.make() }
             }
             if generation.current == token {
-                src?.warm(light: e.light, lens: e.lens, maxDimension: LibraryModel.proxyEdge, context: context)
-                src?.prepareProxy(maxDimension: NavigatorPanel.renderEdge)     // the Navigator's, too
+                src?.warm(light: e.light, lens: e.lens, hdr: e.hdr.enabled, maxDimension: LibraryModel.proxyEdge, context: context)
+                src?.prepareProxy(maxDimension: NavigatorPanel.renderEdge, hdr: e.hdr.enabled)     // the Navigator's, too
             }
             let decoded = DecodedPhoto(source: src, context: context)
             await MainActor.run {
@@ -740,7 +760,7 @@ final class LibraryModel {
                 defer { job.finish() }
                 guard let src = try? SourceImage(url: item.master, isRAW: true) else { return nil }
                 let context = PreviewContext.make()
-                src.warm(light: e.light, lens: e.lens, maxDimension: LibraryModel.proxyEdge, context: context)
+                src.warm(light: e.light, lens: e.lens, hdr: e.hdr.enabled, maxDimension: LibraryModel.proxyEdge, context: context)
                 return DecodedPhoto(source: src, context: context)
             }
             prefetches[item.master] = job
@@ -1609,7 +1629,12 @@ final class LibraryModel {
         let e = showOriginal ? (currentID.flatMap(customBefore).map { beforeSettings(edit, custom: $0) } ?? EditSettings()) : (hoverPreview?.settings ?? edit)
         let cropping = mode == .normal || showOriginal
         let edge: CGFloat? = (zoom ?? 0) * max(src.size.width, src.size.height) > Self.proxyEdge ? nil : Self.proxyEdge
-        var img = Pipeline.render(src, e, maxDimension: edge, crop: cropping)
+        // Lens Blur's depth may still be coming: this draws again when it's there
+        if e.lensBlur.active { _ = depthRevision }
+        let wide = e.hdr.enabled && !showOriginal, onHDR = wide && previewsHDR
+        var img = Pipeline.render(src, e, maxDimension: edge, crop: cropping, hdr: onHDR || wide && visualizeHDR ? .hdr : .sdr)
+        if wide, visualizeHDR { img = HDR.visualize(img) }
+        if showDepth, e.lensBlur.active, !showOriginal, let d = Pipeline.depthView(src, e, maxDimension: edge, crop: cropping, focus: adjustingFocalRange) { img = d }
         if showMaskOverlay, !showOriginal, let id = selectedLayerID,
            var m = Pipeline.layerMask(src, e, layerID: id, maxDimension: edge) {
             if cropping, !e.crop.isFull { m = Pipeline.applyCrop(m, e.crop) }
@@ -1621,7 +1646,7 @@ final class LibraryModel {
         }
         if let proof = softProof, !showOriginal { img = SoftProof.apply(img, proof) }
         if tool == .remove, cleanup.visualize, !showOriginal { img = VisualizeSpots.apply(img, threshold: cleanup.threshold) }
-        else if showClipping, !showOriginal, clippingPreview == nil { img = ClippingOverlay.apply(img) }
+        else if showClipping, !showOriginal, clippingPreview == nil { img = onHDR ? HDR.clipping(img, limit: e.hdr.limit) : ClippingOverlay.apply(img) }
         if let c = clippingPreview, !showOriginal { img = ClippingPreview.apply(img, c) }
         let full = cropping && !e.crop.isFull ? Pipeline.outputSize(src, e) : e.workingSize(src.size)
         return (img, full)

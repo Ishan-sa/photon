@@ -130,6 +130,15 @@ public enum HistoryLabel {
         case "crop": return leaves == ["crop.ratio"] ? "Crop Ratio: \(b.crop.ratio.label)" : (b.crop.isFull ? "Clear Crop" : "Crop")
         case "guides":
             return b.guides.count > a.guides.count ? "Add Guide" : b.guides.count < a.guides.count ? (b.guides.isEmpty ? "Clear Guides" : "Delete Guide") : "Move Guide"
+        case "lensBlur":
+            if leaves == ["lensBlur.active"] { return "Lens Blur \(b.lensBlur.active ? "On" : "Off")" }
+            let (x, y) = (a.lensBlur, b.lensBlur)
+            if x.strokes != y.strokes { return y.strokes.isEmpty ? "Reset Lens Blur Brushes" : y.strokes.count < x.strokes.count ? "Lens Blur Brush" : "\(y.strokes.last!.kind.label) Brush" }
+            if x.range != y.range, leaves.allSatisfy({ $0.hasPrefix("lensBlur.range") }) { return y.range == nil ? "Subject Focus" : "Focal Range" }
+            if x.shape != y.shape, leaves.count == 1 { return "Bokeh: \(y.shape.label)" }
+        case "hdr":
+            if leaves == ["hdr.enabled"] { return "HDR \(b.hdr.enabled ? "On" : "Off")" }
+            if leaves.count == 1, leaves[0].hasPrefix("hdr.sdr.") { return field(String(leaves[0].dropFirst(8)), key: "sdr", from: ja[leaves[0]], to: jb[leaves[0]]) }
         default: break
         }
         if leaves.count == 1, let leaf = leaves.first {
@@ -157,7 +166,9 @@ public enum HistoryLabel {
 
     /// Every leaf value of the settings' JSON by dotted path ("light.exposure", "hsl.hue.3").
     static func flatten(_ e: EditSettings) -> [String: Leaf] {
-        guard let data = try? JSONEncoder().encode(e), let obj = try? JSONSerialization.jsonObject(with: data) else { return [:] }
+        let encoder = JSONEncoder()
+        encoder.userInfo[EditSettings.writesAll] = true
+        guard let data = try? encoder.encode(e), let obj = try? JSONSerialization.jsonObject(with: data) else { return [:] }
         var out: [String: Leaf] = [:]
         func walk(_ v: Any, _ path: String) {
             switch v {
@@ -187,8 +198,8 @@ public enum HistoryLabel {
         return keys.sorted { (order.firstIndex(of: $0) ?? 99, $0) < (order.firstIndex(of: $1) ?? 99, $1) }
     }
 
-    static let sectionOrder = ["light", "toneCurve", "hsl", "pointColor", "colorGrading", "detail", "lens", "transform",
-                               "effects", "calibration", "crop", "guides", "quarterTurns", "layers"]
+    static let sectionOrder = ["light", "hdr", "toneCurve", "hsl", "pointColor", "colorGrading", "detail", "lens", "transform",
+                               "lensBlur", "effects", "calibration", "crop", "guides", "quarterTurns", "layers"]
 
     static func sectionName(_ key: String) -> String {
         switch key {
@@ -201,6 +212,8 @@ public enum HistoryLabel {
         case "lens": "Lens Corrections"
         case "transform": "Transform"
         case "effects": "Effects"
+        case "lensBlur": "Lens Blur"
+        case "hdr": "HDR"
         case "calibration": "Calibration"
         case "crop": "Crop"
         case "guides": "Guides"
@@ -224,6 +237,11 @@ public enum HistoryLabel {
         case ("detail", "noiseLuminance"): return "Luminance Noise Reduction"
         case ("detail", "noiseColor"): return "Color Noise Reduction"
         case ("lens", "profile"): return "Lens Profile"
+        case ("lensBlur", "amount"): return "Blur Amount"
+        case ("lensBlur", "boost"): return "Bokeh Boost"
+        case ("hdr", "limit"): return "HDR Limit"
+        case ("sdr", "saturation"): return "SDR Color Saturation"
+        case ("sdr", _): return "SDR " + words(field)
         case ("toneCurve", _): return "Curve " + words(field)
         default: return words(field)
         }

@@ -21,6 +21,7 @@ enum PanelRegistry {
         case PanelID.detail: "Detail"
         case PanelID.lens: "Lens Corrections"
         case PanelID.transform: "Transform"
+        case PanelID.lensBlur: "Lens Blur"
         case PanelID.effects: "Effects"
         case PanelID.calibration: "Calibration"
         case PanelID.crop: "Crop"
@@ -135,6 +136,7 @@ struct PanelContent: View {
         case PanelID.detail: DetailSection(model: model)
         case PanelID.lens: LensSection(model: model)
         case PanelID.transform: TransformSection(model: model)
+        case PanelID.lensBlur: LensBlurSection(model: model)
         case PanelID.effects: EffectsSection(model: model)
         case PanelID.calibration: CalibrationSection(model: model)
         case PanelID.crop: CropSection(model: model)

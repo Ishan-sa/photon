@@ -77,14 +77,7 @@ public enum ImageWriter {
 
     /// The file with the colour label and keyword hierarchy in its XMP; its pixels aren't touched.
     private static func addingXMP(_ data: Data, format: ExportOptions.Format, label: String?, hierarchy: [String], faces: [FaceRegionsXMP.Region], size: CGSize) -> Data {
-        let xmp = faces.isEmpty ? CGImageMetadataCreateMutable()
-            : CGImageMetadataCreateFromXMPData(FaceRegionsXMP.packet(faces, size: size) as CFData).flatMap { CGImageMetadataCreateMutableCopy($0) } ?? CGImageMetadataCreateMutable()
-        let lr = "http://ns.adobe.com/lightroom/1.0/" as CFString
-        if let label { CGImageMetadataSetValueWithPath(xmp, nil, "xmp:Label" as CFString, label as CFString) }
-        if !hierarchy.isEmpty, CGImageMetadataRegisterNamespaceForPrefix(xmp, lr, "lr" as CFString, nil),
-           let tag = CGImageMetadataTagCreate(lr, "lr" as CFString, "hierarchicalSubject" as CFString, .arrayUnordered, hierarchy as CFArray) {
-            CGImageMetadataSetTagWithPath(xmp, nil, "lr:hierarchicalSubject" as CFString, tag)
-        }
+        let xmp = xmp(label: label, hierarchy: hierarchy, faces: faces, size: size)
         let out = NSMutableData()
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let dest = CGImageDestinationCreateWithData(out, format.utType.identifier as CFString, 1, nil),
@@ -93,8 +86,46 @@ public enum ImageWriter {
         return out as Data
     }
 
+    /// The label, the keywords with what they're inside and the faces; with `props`, what those say as well.
+    private static func xmp(label: String?, hierarchy: [String], faces: [FaceRegionsXMP.Region], size: CGSize, props: [CFString: Any]? = nil) -> CGImageMetadata {
+        let xmp = faces.isEmpty ? CGImageMetadataCreateMutable()
+            : CGImageMetadataCreateFromXMPData(FaceRegionsXMP.packet(faces, size: size) as CFData).flatMap { CGImageMetadataCreateMutableCopy($0) } ?? CGImageMetadataCreateMutable()
+        if let props {
+            CGImageMetadataEnumerateTagsUsingBlock(asMetadata(props), nil, nil) { path, tag in
+                if let ns = CGImageMetadataTagCopyNamespace(tag), let p = CGImageMetadataTagCopyPrefix(tag) { CGImageMetadataRegisterNamespaceForPrefix(xmp, ns, p, nil) }
+                CGImageMetadataSetTagWithPath(xmp, nil, path, tag)
+                return true
+            }
+        }
+        let lr = "http://ns.adobe.com/lightroom/1.0/" as CFString
+        if let label { CGImageMetadataSetValueWithPath(xmp, nil, "xmp:Label" as CFString, label as CFString) }
+        if !hierarchy.isEmpty, CGImageMetadataRegisterNamespaceForPrefix(xmp, lr, "lr" as CFString, nil),
+           let tag = CGImageMetadataTagCreate(lr, "lr" as CFString, "hierarchicalSubject" as CFString, .arrayUnordered, hierarchy as CFArray) {
+            CGImageMetadataSetTagWithPath(xmp, nil, "lr:hierarchicalSubject" as CFString, tag)
+        }
+        return xmp
+    }
+
+    /// `props` as metadata. A picture written with metadata of its own loses what `props` says (its EXIF, IPTC
+    /// and GPS), so the system turns that into metadata first, in a small JPEG.
+    private static func asMetadata(_ props: [CFString: Any]) -> CGMutableImageMetadata {
+        let d = NSMutableData()
+        guard let dot = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage(),
+              let dest = CGImageDestinationCreateWithData(d, UTType.jpeg.identifier as CFString, 1, nil) else { return CGImageMetadataCreateMutable() }
+        CGImageDestinationAddImage(dest, dot, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest), let src = CGImageSourceCreateWithData(d, nil), let m = CGImageSourceCopyMetadataAtIndex(src, 0, nil),
+              let copy = CGImageMetadataCreateMutableCopy(m) else { return CGImageMetadataCreateMutable() }
+        let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        for k in [kCGImagePropertyExifPixelXDimension, kCGImagePropertyExifPixelYDimension] {         // not the small one's
+            CGImageMetadataRemoveTagWithPath(copy, nil, "exif:\(k)" as CFString)
+            if let n = exif?[k] { CGImageMetadataSetValueMatchingImageProperty(copy, kCGImagePropertyExifDictionary, k, n as CFTypeRef) }
+        }
+        return copy
+    }
+
     /// `quality` is on the familiar libjpeg/Lightroom scale (0–100); PNG/TIFF ignore it.
-    public static func encode(_ cg: CGImage, format: ExportOptions.Format = .jpeg, quality: Int, metadata: [CFString: Any]) -> Data {
+    /// `gainMap`: what makes the picture an HDR one on screens that can (`HDRFiles.gainMap`).
+    public static func encode(_ cg: CGImage, format: ExportOptions.Format = .jpeg, quality: Int, metadata: [CFString: Any], gainMap: CFDictionary? = nil) -> Data {
         let cg = DocumentPixels.forFile(cg)                 // a Grayscale document's picture: one channel
         let data = NSMutableData()
         let dest = CGImageDestinationCreateWithData(data, format.utType.identifier as CFString, 1, nil)!
@@ -104,10 +135,16 @@ public enum ImageWriter {
         props[peopleKey] = nil
         if format.isLossy { props[kCGImageDestinationLossyCompressionQuality] = appleQuality(forLibjpeg: quality) }
         if format == .tiff { props[kCGImagePropertyTIFFDictionary] = (props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]).merging([kCGImagePropertyTIFFCompression: 5]) { $1 } }
-        CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+        // the system can't add XMP to an AVIF that's written: it goes in with the picture
+        if format == .avif, label != nil || !hierarchy.isEmpty || !faces.isEmpty {
+            CGImageDestinationAddImageAndMetadata(dest, cg, xmp(label: label, hierarchy: hierarchy, faces: faces, size: CGSize(width: cg.width, height: cg.height), props: props), props as CFDictionary)
+        } else {
+            CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+        }
+        if let gainMap { CGImageDestinationAddAuxiliaryDataInfo(dest, kCGImageAuxiliaryDataTypeISOGainMap, gainMap) }
         CGImageDestinationFinalize(dest)
         var out = data as Data
-        if label != nil || !hierarchy.isEmpty || !faces.isEmpty { out = addingXMP(out, format: format, label: label, hierarchy: hierarchy, faces: faces, size: CGSize(width: cg.width, height: cg.height)) }
+        if format != .avif, label != nil || !hierarchy.isEmpty || !faces.isEmpty { out = addingXMP(out, format: format, label: label, hierarchy: hierarchy, faces: faces, size: CGSize(width: cg.width, height: cg.height)) }
         if format == .jpeg, let icc = cg.colorSpace?.copyICCData() as Data?, !hasICC(out) { out = insertICC(icc, into: out) }
         return out
     }
@@ -143,19 +180,19 @@ public enum ImageWriter {
     /// `render(width)` returns the finished image (already watermarked) at that width.
     public static func fitUnderCap(fullWidth: Int, maxBytes: Int, format: ExportOptions.Format = .jpeg, quality: Int,
                                    metadata: (CGSize) -> [CFString: Any],
-                                   render: (Int) -> CGImage?) -> (data: Data, quality: Int, size: CGSize)? {
+                                   render: (Int) -> CGImage?, gainMap: (Int) -> CFDictionary? = { _ in nil }) -> (data: Data, quality: Int, size: CGSize)? {
         var widths = [fullWidth]
         var w = Double(fullWidth)
         while w * 0.9 >= Double(fullWidth) * 0.25 { w *= 0.9; widths.append(Int(w.rounded())) }
         for w in widths {
             guard let cg = render(w) else { return nil }
             let size = CGSize(width: cg.width, height: cg.height)
-            let meta = metadata(size)
+            let meta = metadata(size), gain = gainMap(w)
             var lo = min(capQualityFloor, quality), hi = quality
             var best: (Data, Int)?
             while lo <= hi {
                 let mid = (lo + hi) / 2
-                let d = encode(cg, format: format, quality: mid, metadata: meta)
+                let d = encode(cg, format: format, quality: mid, metadata: meta, gainMap: gain)
                 if d.count <= maxBytes { best = (d, mid); lo = mid + 1 } else { hi = mid - 1 }
             }
             if let best { return (best.0, best.1, size) }

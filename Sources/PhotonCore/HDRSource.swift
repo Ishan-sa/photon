@@ -70,7 +70,7 @@ public final class HDRSource: @unchecked Sendable {
         if let small = try? LinearDNG.read(url, maxDimension: Int(maxDimension)) {
             let base = CIImage(bitmapData: small.rgba, bytesPerRow: small.width * 8, size: CGSize(width: small.width, height: small.height),
                                format: .RGBAh, colorSpace: Self.space)
-            img = resized(base, to: maxDimension)
+            img = Self.resized(base, to: maxDimension)
         } else {
             img = CIImage.empty()
         }
@@ -79,22 +79,26 @@ public final class HDRSource: @unchecked Sendable {
     }
 
     /// `img` scaled so its long edge is `edge`, kept as pixels.
-    private func resized(_ base: CIImage, to edge: CGFloat) -> CIImage {
+    static func resized(_ base: CIImage, to edge: CGFloat) -> CIImage {
         let k = min(1, edge / max(base.extent.width, base.extent.height))
         guard k < 1 else { return base }
         let r = CGRect(x: 0, y: 0, width: (base.extent.width * k).rounded(), height: (base.extent.height * k).rounded())
-        let small = base.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: 1]).cropped(to: r)
-        let w = Int(r.width), h = Int(r.height)
+        return kept(base.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: 1]).cropped(to: r))
+    }
+
+    /// `img` (at the origin) as pixels in memory, 16-bit floating point.
+    static func kept(_ small: CIImage) -> CIImage {
+        let r = small.extent, w = Int(r.width), h = Int(r.height)
         var data = Data(count: w * h * 8)
         data.withUnsafeMutableBytes { b in
-            Self.context.render(small, toBitmap: b.baseAddress!, rowBytes: w * 8, bounds: r, format: .RGBAh, colorSpace: Self.space)
+            context.render(small, toBitmap: b.baseAddress!, rowBytes: w * 8, bounds: r, format: .RGBAh, colorSpace: space)
         }
-        return CIImage(bitmapData: data, bytesPerRow: w * 8, size: r.size, format: .RGBAh, colorSpace: Self.space)
+        return CIImage(bitmapData: data, bytesPerRow: w * 8, size: r.size, format: .RGBAh, colorSpace: space)
     }
 
     /// The picture developed to the point a RAW decoder hands over: white balance, exposure,
-    /// extended highlights, base curve.
-    public func image(light: LightParams, maxDimension: CGFloat?) -> CIImage {
+    /// extended highlights, base curve. `hdr`: with the curve's shoulder let go, for HDR editing.
+    public func image(light: LightParams, maxDimension: CGFloat?, hdr: Bool = false) -> CIImage {
         var img = linear(maxDimension: maxDimension)
         guard !img.extent.isEmpty else { return img }
         let ext = img.extent
@@ -108,7 +112,7 @@ public final class HDRSource: @unchecked Sendable {
         let hi = Float(max(0, -light.highlights / 100))
         // the decoder takes it off before its exposure
         let black = Float(info.blackOffset * exp2(light.exposure))
-        return Self.kernel.apply(extent: ext, arguments: [img, gain, black, hi]) ?? img
+        return (hdr ? Self.wideKernel : Self.kernel).apply(extent: ext, arguments: [img, gain, black, hi]) ?? img
     }
 
     /// A linear picture balanced for `a` as it is balanced for `b` (Kelvin and tint, a RAW's).
@@ -126,12 +130,21 @@ public final class HDRSource: @unchecked Sendable {
     static let space = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)!
     static let context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!, .cacheIntermediates: false])
 
-    static let kernel: CIColorKernel = {
+    static let kernel = developKernel("hdrDevelop", curve: "baseCurve")
+    /// The same up to the mid-tones; above them the curve doesn't roll off to white but runs on, in
+    /// the end as fast as the light does.
+    static let wideKernel = developKernel("hdrDevelopWide", curve: "wideCurve")
+
+    private static func developKernel(_ name: String, curve: String) -> CIColorKernel {
         let src = """
         #include <CoreImage/CoreImage.h>
         using namespace metal;
         \(BaseCurve.metalFunction)
-        [[stitchable]] float4 hdrDevelop(coreimage::sample_t s, float gain, float black, float hi) {
+        static float wideCurve(float v) {
+            const float k = 0.401303, y = 0.719297, s = 0.82, w = 0.5;
+            return v <= k ? baseCurve(v) : y + (v - k) - (1.0 - s) * w * (1.0 - exp((k - v) / w));
+        }
+        [[stitchable]] float4 \(name)(coreimage::sample_t s, float gain, float black, float hi) {
             float3 c = s.rgb * gain;
             c -= black * (1.0 - clamp(c, 0.0, 1.0));
             if (hi > 0.0) {
@@ -146,12 +159,12 @@ public final class HDRSource: @unchecked Sendable {
                     c *= (k + u2 * (1.0 - k)) / Y;
                 }
             }
-            return float4(baseCurve(c.r), baseCurve(c.g), baseCurve(c.b), s.a);
+            return float4(\(curve)(c.r), \(curve)(c.g), \(curve)(c.b), s.a);
         }
         """
         let ks = try! CIKernel.kernels(withMetalString: src)
-        return ks.first { $0.name == "hdrDevelop" } as! CIColorKernel
-    }()
+        return ks.first { $0.name == name } as! CIColorKernel
+    }
 }
 
 /// Core Image's RAW "boost" curve, the look Photon's RAWs have by default: output linear light for

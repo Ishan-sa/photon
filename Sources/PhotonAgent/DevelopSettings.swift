@@ -14,6 +14,9 @@ extension Operations {
                 "profile": try JSON(encoding: ProfileSetting()),
                 "treatment": try JSON(encoding: Treatment()),
             ],
+            // and the sections a sidecar only has once they're used
+            "lensBlur": try JSON(encoding: LensBlurParams()).merging(["range": nil]),
+            "hdr": try JSON(encoding: HDRParams()),
         ])
     }
 
@@ -21,7 +24,7 @@ extension Operations {
     static func filled(_ tree: JSON) throws -> JSON { try schema().merging(tree) }
 
     /// Leading path words that stand for a section.
-    static let prefixAliases = ["curve": "toneCurve", "grading": "colorGrading", "wb": "light.whiteBalance", "mix": "light.treatment.mix"]
+    static let prefixAliases = ["curve": "toneCurve", "grading": "colorGrading", "wb": "light.whiteBalance", "mix": "light.treatment.mix", "blur": "lensBlur", "sdr": "hdr.sdr"]
 
     static let toneCurveChannels = ["rgb", "red", "green", "blue"]
     static let gradeWheels = ["shadows", "midtones", "highlights", "global"]
@@ -111,6 +114,19 @@ extension Operations {
         try num(cg?["balance"], "colorGrading.balance", -100...100)
         // Calibration
         for (k, v) in tree["calibration"]?.object ?? [:] { try num(v, "calibration.\(k)", -100...100) }
+        // Lens Blur, HDR
+        let lb = tree["lensBlur"]
+        for k in ["amount", "boost"] { try num(lb?[k], "lensBlur.\(k)", 0...100) }
+        if let s = lb?["shape"], !s.isNull, s.string.flatMap(BokehShape.init(rawValue:)) == nil {
+            throw AgentError.badArgument("lensBlur.shape is one of \(BokehShape.allCases.map(\.rawValue).joined(separator: ", ")).")
+        }
+        if let r = lb?["range"], !r.isNull {
+            guard let n = r["near"]?.number, let f = r["far"]?.number, n <= f, (0...100).contains(n), (0...100).contains(f) else {
+                throw AgentError.badArgument("lensBlur.range is {nearEdge, near, far, farEdge}: depths from 0 (near) to 100 (far), near ≤ far; or null for Subject Focus.")
+            }
+        }
+        try num(tree["hdr"]?["limit"], "hdr.limit", 0...HDRParams.maxLimit)
+        for (k, v) in tree["hdr"]?["sdr"]?.object ?? [:] { try num(v, "hdr.sdr.\(k)", -100...100) }
         // Basic: white balance, profile, treatment
         let wb = tree["light"]?["whiteBalance"]
         try num(wb?["kelvin"], "light.whiteBalance.kelvin", WhiteBalance.kelvinRange)

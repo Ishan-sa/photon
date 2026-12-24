@@ -2,9 +2,10 @@ import Foundation
 import ImageIO
 
 /// Lightroom / Camera Raw develop settings (`crs:` properties) in a photo's XMP, mapped onto
-/// Photon's settings, the same way a Lightroom catalog's are (`LightroomDevelop`): the sliders both have
-/// here, and masks, healing spots, curves, colour grading, the crop with its angle and Transform there. Read from the `.xmp` sidecar next to the photo first, then XMP inside the
-/// file (DNG, JPEG, TIFF). Photon never writes `crs:` settings.
+/// Photon's settings, the same way a Lightroom catalog's are (`LightroomDevelop`): the sliders both have,
+/// Lens Blur and HDR here, and masks, healing spots, curves, colour grading, the crop with its angle and Transform there. Read from the `.xmp` sidecar next to the photo first, then XMP inside the
+/// file (DNG, JPEG, TIFF). Photon writes `crs:` settings only when
+/// asked, and only Lens Blur and HDR (`XMPLensBlurHDR.save`).
 ///
 /// Used for a photo that has no Photon edits of its own yet: Lightroom's import reads the
 /// develop settings an earlier Lightroom (or Bridge / Camera Raw) left with the photo.
@@ -41,8 +42,11 @@ public enum XMPDevelop {
 
     /// `photo`: the picture they belong to, whose size and turn the masks and the crop need; without it only the sliders come.
     static func settings(_ meta: CGImageMetadata, isRAW: Bool, photo: URL? = nil) -> EditSettings? {
-        let v = values(meta)
-        guard !v.isEmpty, let sliders = settings(v, isRAW: isRAW) else { return nil }
+        let v = values(meta), blur = XMPLensBlurHDR.lensBlurFields(meta)
+        guard !v.isEmpty || !blur.isEmpty, v["AlreadyApplied"]?.lowercased() != "true" else { return nil }
+        var found = settings(v, isRAW: isRAW)
+        if let p = XMPLensBlurHDR.lensBlur(blur), p != LensBlurParams() { found = found ?? EditSettings(); found?.lensBlur = p }
+        guard let sliders = found else { return nil }
         guard let photo, let about = LightroomDevelop.Photo(photo, isRAW: isRAW, shown: orientation(meta)) else { return sliders }
         return LightroomDevelop.convert(tree(meta), photo: about)?.settings ?? sliders
     }
@@ -160,6 +164,8 @@ public enum XMPDevelop {
         set("GrainAmount", 0...100) { e.effects.grainAmount = $0 }
         set("GrainSize", 0...100) { e.effects.grainSize = $0 }
         set("GrainFrequency", 0...100) { e.effects.grainRoughness = $0 }
+
+        if let h = XMPLensBlurHDR.hdr(v) { e.hdr = h; used = true }
 
         // an unrotated crop (Lightroom keeps a rotated crop's corners in the rotated frame)
         if v["HasCrop"]?.lowercased() == "true", (num("CropAngle") ?? 0) == 0,

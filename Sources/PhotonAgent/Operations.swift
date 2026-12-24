@@ -82,6 +82,7 @@ public enum Operations {
         "kelvin": ["light", "whiteBalance", "kelvin"], "kelvinTint": ["light", "whiteBalance", "tint"],
         "profile": ["light", "profile", "name"], "profileAmount": ["light", "profile", "amount"],
         "monochrome": ["light", "treatment", "monochrome"],
+        "blurAmount": ["lensBlur", "amount"], "bokeh": ["lensBlur", "shape"], "bokehBoost": ["lensBlur", "boost"], "hdrLimit": ["hdr", "limit"],
     ]
     static let hslProps = ["hue", "saturation", "luminance"]
     static func band(_ name: String) -> Int? {
@@ -626,7 +627,7 @@ public enum Operations {
 
     // MARK: Render and export
 
-    public enum View: String, CaseIterable, Sendable { case edited, original, guides }
+    public enum View: String, CaseIterable, Sendable { case edited, original, guides, hdr }
 
     /// The photo as Core Image renders it for a view, long edge at most `longEdge`.
     /// The guides view keeps Lens Corrections: they run before the Transform, so guides sit on
@@ -636,13 +637,18 @@ public enum Operations {
         let e = try ref.settings()
         var s: EditSettings
         switch view {
-        case .edited: s = e.resolved(src)
+        case .edited, .hdr: s = e.resolved(src)
         case .original: s = EditSettings()
         case .guides: s = EditSettings(); s.light = e.light; s.lens = e.lens; s.quarterTurns = e.quarterTurns
         }
         let out = Pipeline.outputSize(src, s)
         let k = min(1, Double(longEdge) / max(out.width, out.height, 1))
-        return (Pipeline.render(src, s, maxDimension: k < 1 ? max(src.size.width, src.size.height) * k : nil), e, src)
+        let edge: CGFloat? = k < 1 ? max(src.size.width, src.size.height) * k : nil
+        if view == .hdr {       // Visualize HDR
+            guard e.hdr.enabled else { throw AgentError.badArgument("\(src.url.lastPathComponent) isn't edited in HDR (turn it on with hdr).") }
+            return (HDR.visualize(Pipeline.render(src, s, maxDimension: edge, hdr: .hdr)), e, src)
+        }
+        return (Pipeline.render(src, s, maxDimension: edge), e, src)
     }
 
     /// The photo as an image to look at, long edge at most `longEdge`.
@@ -653,7 +659,7 @@ public enum Operations {
     static func previewWithHistogram(_ ref: PhotoRef, view: View, longEdge: Int, proof: SoftProofSettings? = nil)
         throws -> (image: CGImage, histogram: Histogram?, outOfGamut: Double?) {
         var (img, e, src) = try renderView(ref, view: view, longEdge: longEdge)
-        let histogram = view == .guides ? nil : Histogram.compute(img, context: histogramContext)
+        let histogram = view == .guides || view == .hdr ? nil : Histogram.compute(img, context: histogramContext)
         let gamut = proof.map { outOfGamutPercent(img, $0) }
         if let proof { img = SoftProof.apply(img, proof) }
         let cg = try drawGuides(img, view == .guides ? e : nil, src)
@@ -687,11 +693,11 @@ public enum Operations {
     static func render(_ a: Arguments) throws -> ToolOutput {
         let ref = try PhotoRef.resolve(try a.string("photo"))
         let viewName = try a.optString("view") ?? "edited"
-        guard let view = View(rawValue: viewName) else { throw AgentError.badArgument("“view” is edited, original or guides.") }
+        guard let view = View(rawValue: viewName) else { throw AgentError.badArgument("“view” is edited, original, guides or hdr.") }
         let longEdge = try a.optInt("long_edge") ?? 1024
         guard (16...8192).contains(longEdge) else { throw AgentError.badArgument("“long_edge” is 16…8192 pixels.") }
         let format: ExportOptions.Format = try a.optString("format").map { f in
-            guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f) else { throw AgentError.badArgument("“format” is jpeg, png, heic or tiff.") }
+            guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f) else { throw AgentError.badArgument("“format” is jpeg, png, heic, avif or tiff.") }
             return v
         } ?? .jpeg
         let quality = try ExportArguments.quality(a, 85)
@@ -710,8 +716,7 @@ public enum Operations {
             try data.write(to: url, options: .atomic)
             o["path"] = .string(url.path)
         }
-        let mime = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "tiff": "image/tiff"][format.rawValue]!
-        return ToolOutput(result(ref, o), image: data, mimeType: mime)
+        return ToolOutput(result(ref, o), image: data, mimeType: format.mimeType)
     }
 
     static func export(_ a: Arguments) async throws -> ToolOutput {
@@ -738,7 +743,7 @@ public enum Operations {
         let runs = try (presets.isEmpty ? [ExportPreset(name: "", options: ExportOptions(), destination: ExportDestination())] : presets).map { p -> ExportRun.Item in
             var o = p.options
             if let f = try a.optString("format") {
-                guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f) else { throw AgentError.badArgument("“format” is jpeg, heic, png or tiff.") }
+                guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f) else { throw AgentError.badArgument("“format” is jpeg, heic, avif, png or tiff.") }
                 o.format = v
             }
             if a.has("max_kb") || o.format.isLossy == false { o.maxKB = nil }

@@ -323,7 +323,7 @@ public final class DocumentRenderer: @unchecked Sendable {
         img = applyPhotoLayers(img, e.layers, subjectKey: Pipeline.subjectKey(src, e), fill: fill)
         img = Detail.sharpen(img, e.detail, scale: Pipeline.detailScale(img, src, e))
         if !e.crop.isFull { img = Pipeline.applyCrop(img, e.crop) }
-        return Effects.apply(img, e.effects, scale: Pipeline.detailScale(img, src, e, cropped: true))
+        return HDR.finish(Effects.apply(img, e.effects, scale: Pipeline.detailScale(img, src, e, cropped: true)), e.hdr, .sdr)
     }
 
     /// `Pipeline.applyLayers` with fills from `fill`.

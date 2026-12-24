@@ -49,6 +49,19 @@ A token with nothing to say (a photo that's no copy) takes the dash or space bef
 
 For Screen, Matte Paper or Glossy Paper, at Low, Standard or High, after resizing and before the watermark. It works on brightness only, leaves flat areas and noise alone and limits halos. Paper sharpening's radius is a distance on the sheet (0.06 mm glossy, 0.075 mm matte), so it follows Resolution. Adobe doesn't publish its amounts: these are Photon's own and won't match Lightroom's pixel for pixel.
 
+## HDR Output
+
+Photos edited in HDR (the HDR button in Basic) keep what's brighter than SDR white when *HDR Output* is ticked; the others export as usual. Without it, an HDR photo is exported in its SDR look.
+
+| Format | What's written |
+| --- | --- |
+| JPEG | The SDR look with a gain map (ISO 21496-1) that makes it HDR: right on every screen |
+| HEIC, AVIF | With *Maximize Compatibility*, the same; without it, the HDR picture alone, 10-bit PQ |
+| PNG | The HDR picture, 16-bit PQ |
+| TIFF | The HDR picture, 32-bit linear floating point |
+
+The HDR picture alone keeps the primaries of the colour space chosen: Rec. 709 for sRGB, Display P3, and Rec. 2020 for Adobe RGB and ProPhoto RGB. macOS reads JPEG XL but can't write it, so Photon doesn't either. Watermarks sit at SDR white in both looks.
+
 ## Metadata
 
 | Include | What stays |

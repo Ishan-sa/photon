@@ -28,6 +28,9 @@ import SwiftUI
     /// Harness runs never read or write the app's settings, or the user's presets.
     private let defaults: UserDefaults?
 
+    /// What a harness run's sheet starts with.
+    static var harnessOptions = ExportOptions()
+
     init() {
         if LRSystem.harness {
             defaults = nil
@@ -37,7 +40,7 @@ import SwiftUI
             store = ExportPresetStore()
         }
         let last = Self.last(defaults)
-        options = last.options
+        options = LRSystem.harness ? Self.harnessOptions : last.options
         destination = last.destination
         reload()
     }

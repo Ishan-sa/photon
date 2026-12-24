@@ -142,6 +142,10 @@ public struct EditSettings: Codable, Equatable, Sendable {
     public var lens = LensParams()
     /// Effects: post-crop vignette and grain.
     public var effects = EffectsParams()
+    /// Lens Blur: a background blurred by the photo's depth.
+    public var lensBlur = LensBlurParams()
+    /// HDR editing, and how the photo looks on a screen without it.
+    public var hdr = HDRParams()
     public var transform = TransformParams()
     public var guides: [Guide] = []
     public var crop = CropRect()
@@ -152,6 +156,39 @@ public struct EditSettings: Codable, Equatable, Sendable {
     /// A clip's trim and poster frame; nil for a photo, and then not written (see `clip`).
     public var video: VideoEdits?
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case version, light, hsl, detail, toneCurve, pointColor, colorGrading, calibration, lens, effects, lensBlur, hdr
+        case transform, guides, crop, quarterTurns, layers, video
+    }
+
+    /// In an encoder's `userInfo`: write the parts a file leaves out while they're untouched, too
+    /// (History's step names and photon-cli look settings up by their paths).
+    static let writesAll = CodingUserInfoKey(rawValue: "photon.settings.all")!
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(version, forKey: .version)
+        try c.encode(light, forKey: .light)
+        try c.encode(hsl, forKey: .hsl)
+        try c.encode(detail, forKey: .detail)
+        try c.encode(toneCurve, forKey: .toneCurve)
+        try c.encode(pointColor, forKey: .pointColor)
+        try c.encode(colorGrading, forKey: .colorGrading)
+        try c.encode(calibration, forKey: .calibration)
+        try c.encode(lens, forKey: .lens)
+        try c.encode(effects, forKey: .effects)
+        // a photo that doesn't use these is saved as it was before they came
+        let all = encoder.userInfo[Self.writesAll] != nil
+        if all || !lensBlur.isDefault { try c.encode(lensBlur, forKey: .lensBlur) }
+        if all || !hdr.isDefault { try c.encode(hdr, forKey: .hdr) }
+        try c.encode(transform, forKey: .transform)
+        try c.encode(guides, forKey: .guides)
+        try c.encode(crop, forKey: .crop)
+        try c.encode(quarterTurns, forKey: .quarterTurns)
+        try c.encode(layers, forKey: .layers)
+        try c.encodeIfPresent(video, forKey: .video)
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -165,6 +202,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
         calibration = (try? c.decodeIfPresent(CalibrationParams.self, forKey: .calibration)) ?? CalibrationParams()
         lens = (try? c.decodeIfPresent(LensParams.self, forKey: .lens)) ?? LensParams()
         effects = (try? c.decodeIfPresent(EffectsParams.self, forKey: .effects)) ?? EffectsParams()
+        lensBlur = (try? c.decodeIfPresent(LensBlurParams.self, forKey: .lensBlur)) ?? LensBlurParams()
+        hdr = (try? c.decodeIfPresent(HDRParams.self, forKey: .hdr)) ?? HDRParams()
         transform = try c.decodeIfPresent(TransformParams.self, forKey: .transform) ?? TransformParams()
         guides = try c.decodeIfPresent([Guide].self, forKey: .guides) ?? []
         crop = try c.decodeIfPresent(CropRect.self, forKey: .crop) ?? CropRect()
@@ -175,7 +214,7 @@ public struct EditSettings: Codable, Equatable, Sendable {
 
     public var isDefault: Bool {
         light.isDefault && hsl.isDefault && detail.isDefault && toneCurve.isDefault && pointColor.isDefault
-            && colorGrading.isDefault && calibration.isDefault && lens.isDefault && effects.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty && video?.isDefault != false
+            && colorGrading.isDefault && calibration.isDefault && lens.isDefault && effects.isDefault && lensBlur.isDefault && hdr.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty && video?.isDefault != false
     }
 
     /// The photo's size after its quarter turns.
@@ -201,6 +240,7 @@ public struct EditSettings: Codable, Equatable, Sendable {
         e.crop = c
         let q = QuarterTurn(clockwise: clockwise, W: Double(s.width), H: Double(s.height))
         e.layers = layers.map { $0.turned(q) }
+        e.lensBlur = lensBlur.turned(q)
         return e
     }
 
@@ -217,6 +257,10 @@ public struct EditSettings: Codable, Equatable, Sendable {
         t.calibration = calibration
         t.lens = lens
         t.effects = effects
+        // the Focus and Blur brushes were painted on one photo's content
+        t.lensBlur = lensBlur
+        t.lensBlur.strokes = target.lensBlur.strokes
+        t.hdr = hdr
         t.transform = transform
         // Upright's mode travels, and is worked out for the target from its own lines (Lightroom's
         // "Upright Mode"); its own correction stays when it's the same mode. Guides stay with their

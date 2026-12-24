@@ -155,6 +155,9 @@ public struct EngineScope: @unchecked Sendable {
     public var models: URL?
     /// What Select Subject's `auto` means here (`SubjectSettings.sessionOverride` is ignored in a scope).
     public var subjectOverride: SubjectEngineChoice?
+    /// Lens Blur's depth maps, and what estimates depth instead of the installed model.
+    public var depthMaps: URL?
+    public var depth: (any DepthEngine)?
 
     public init(keys: Keys? = Keys(), store: UserDefaults? = nil, session: URLSession? = nil, subjectMasks: URL? = nil, models: URL? = nil,
                 subjectOverride: SubjectEngineChoice? = nil) {

@@ -38,6 +38,7 @@ public enum PanelID {
     public static let lens = "lens"
     public static let transform = "transform"
     public static let effects = "effects"
+    public static let lensBlur = "lensBlur"
     public static let calibration = "calibration"
     public static let crop = "crop"
     public static let snapshots = "snapshots"
@@ -73,11 +74,11 @@ public enum PanelID {
 
     /// Every panel, in the canonical order used when one is reopened into a dock.
     public static let all = [navigator, histogram, toolStrip, properties, layers, adjustments, layerProperties, presets,
-                             basic, toneCurve, hsl, pointColor, colorGrading, detail, lens, transform, effects,
+                             basic, toneCurve, hsl, pointColor, colorGrading, detail, lens, transform, lensBlur, effects,
                              calibration, crop, snapshots, history]
 
     /// The Develop panels: they edit the photo itself, so they hide while a layer is selected.
-    public static let develop = [basic, toneCurve, hsl, pointColor, colorGrading, detail, lens, transform, effects,
+    public static let develop = [basic, toneCurve, hsl, pointColor, colorGrading, detail, lens, transform, lensBlur, effects,
                                  calibration, crop]
 
     /// The panels about colour (the Color workspace leads with these).
@@ -186,6 +187,17 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
         optionsBarVisible = try c.decodeIfPresent(Bool.self, forKey: .optionsBarVisible) ?? d.optionsBarVisible
         filmstripVisible = try c.decodeIfPresent(Bool.self, forKey: .filmstripVisible) ?? d.filmstripVisible
         filmstripHeight = try c.decodeIfPresent(Double.self, forKey: .filmstripHeight) ?? d.filmstripHeight
+        if mode == .lightroom { place(PanelID.lensBlur, after: PanelID.transform) }
+    }
+
+    /// A layout saved before a panel existed gets it where the built-in ones have it, right after `other`,
+    /// if that's in a dock (else it's among the closed ones, as `normalized` leaves it).
+    private mutating func place(_ new: String, after other: String) {
+        guard !closed.contains(new), !left.panels.contains(new), !right.panels.contains(new), !floating.contains(where: { $0.id == new }) else { return }
+        if let i = right.panels.firstIndex(of: other) { right.panels.insert(new, at: i + 1) }
+        else if let i = left.panels.firstIndex(of: other) { left.panels.insert(new, at: i + 1) }
+        else { return }
+        if collapsed.contains(other) { collapsed.insert(new) }
     }
 
     // MARK: Reading
@@ -392,7 +404,7 @@ public extension WorkspaceLayout {
     static let builtIns: [BuiltInWorkspace] = {
         let P = PanelID.self
         let developStack = [P.basic, P.toneCurve, P.hsl, P.pointColor, P.colorGrading, P.detail, P.lens, P.transform,
-                            P.effects, P.calibration, P.crop]
+                            P.lensBlur, P.effects, P.calibration, P.crop]
         func make(_ mode: WorkspaceMode, left: [String] = [], leftVisible: Bool? = nil, right: [String], rightWidth: Double = defaultDockWidth,
                   collapsed: [String] = [], toolBar: Bool, filmstrip: Bool) -> WorkspaceLayout {
             WorkspaceLayout(mode: mode, left: DockLayout(panels: left, width: 260, visible: leftVisible ?? !left.isEmpty),
@@ -411,8 +423,8 @@ public extension WorkspaceLayout {
             BuiltInWorkspace(mode: .lightroom, name: "Color", layout: make(
                 .lightroom, left: [P.navigator, P.presets, P.snapshots, P.history],
                 right: [P.histogram, P.toolStrip, P.layerProperties] + P.color
-                    + [P.basic, P.detail, P.lens, P.transform, P.effects, P.crop],
-                collapsed: [P.basic, P.detail, P.lens, P.transform, P.effects, P.crop, P.presets, P.snapshots],
+                    + [P.basic, P.detail, P.lens, P.transform, P.lensBlur, P.effects, P.crop],
+                collapsed: [P.basic, P.detail, P.lens, P.transform, P.lensBlur, P.effects, P.crop, P.presets, P.snapshots],
                 toolBar: false, filmstrip: true)),
             BuiltInWorkspace(mode: .lightroom, name: "Minimal", layout: make(
                 .lightroom, right: [P.histogram, P.layerProperties, P.basic], rightWidth: 280, toolBar: false, filmstrip: false)),

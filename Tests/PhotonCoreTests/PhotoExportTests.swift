@@ -29,19 +29,20 @@ struct PhotoExportTests {
         return (cg, { x, y in (0..<3).map { Double(px[(y * w + x) * 4 + $0]) } })
     }
 
-    static func export(_ src: SourceImage, _ o: ExportOptions, _ e: EditSettings = EditSettings(), dir: URL) throws -> URL {
+    static func export(_ src: SourceImage, _ o: ExportOptions, _ e: EditSettings = EditSettings(), dir: URL) async throws -> URL {
         let name = "out-\(UUID().uuidString).\(o.format.fileExtension)"
-        let r = try Exporter(options: o).export(ExportJob(item: PhotoItem(master: src.url), settings: e), name: name, to: dir)
+        let x = try Exporter(options: o), job = ExportJob(item: PhotoItem(master: src.url), settings: e)
+        let r = await Exporter.onItsOwnThread { x.export(job, name: name, to: dir) }
         #expect(r.error == nil, "\(r.error ?? "")")
         return dir.appendingPathComponent(name)
     }
 
     @Test(arguments: cases)
-    func numbersProfileAndDepth(_ c: Case) throws {
+    func numbersProfileAndDepth(_ c: Case) async throws {
         let dir = TestImages.dir(); defer { try? FileManager.default.removeItem(at: dir) }
         let src = try PhotoColours.picture(256, 64, dir: dir) { x, _ in Self.patches[x / 64] }
         var o = ExportOptions(); o.format = c.format; o.colorProfile = c.profile; o.bitDepth = c.bits; o.quality = 100
-        let (cg, at) = try Self.numbers(try Self.export(src, o, dir: dir))
+        let (cg, at) = try Self.numbers(try await Self.export(src, o, dir: dir))
         #expect(DocColorSpace.matching(cg.colorSpace) == c.profile.space, "\(String(describing: cg.colorSpace))")
         #expect(cg.bitsPerComponent == c.bits)
         for (i, p) in Self.patches.enumerated() {
@@ -56,12 +57,12 @@ struct PhotoExportTests {
 
     /// A smooth sky in, a smooth sky out: every level the depth has, one step at a time.
     @Test(arguments: cases)
-    func aSmoothSkyHasNoBands(_ c: Case) throws {
+    func aSmoothSkyHasNoBands(_ c: Case) async throws {
         let dir = TestImages.dir(); defer { try? FileManager.default.removeItem(at: dir) }
         let src = try PhotoColours.picture(1024, 64, dir: dir) { x, _ in let t = Double(x) / 1023; return [0.35 + 0.2 * t, 0.45 + 0.2 * t, 0.65 + 0.2 * t] }
         var o = ExportOptions(); o.format = c.format; o.colorProfile = c.profile; o.bitDepth = c.bits; o.quality = 95
         var e = EditSettings(); e.light.contrast = 10; e.light.exposure = 0.1
-        let (_, at) = try Self.numbers(try Self.export(src, o, e, dir: dir))
+        let (_, at) = try Self.numbers(try await Self.export(src, o, e, dir: dir))
         let row = (0..<1024).map { at($0, 32)[2] }
         var jump = 0.0, levels = Set<Int>()
         for i in 1..<1024 { jump = max(jump, abs(row[i] - row[i - 1])); levels.insert(Int((row[i] * 65535).rounded())) }

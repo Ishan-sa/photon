@@ -671,6 +671,7 @@ enum Debug {
             await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)
             await PhotosAuditHarness.run(a, model: model)  // --lr-audit-suite: Photos features together
             await LightroomCatalogHarness.run(a, model: model)   // --lr-catalog-suite: Import from Lightroom Catalog…
+            await LensBlurHDRHarness.run(a, model: model)  // --lr-lensblur-hdr-suite: the Lens Blur panel, HDR editing
             await VideoHarness.run(a, model: model)        // --lr-video-suite: clips (Video/)
             await ListingHarness.run(a, model: model)      // --lr-listing-suite: Auto-Stack, HDR on many stacks, Export presets
             await CleanupHarness.run(a, model: model)      // --lr-cleanup-suite: Remove ▸ Distraction Removal

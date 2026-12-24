@@ -62,7 +62,7 @@ struct PhotoPathsTests {
     }
 
     /// Soft proof shows what the export to that profile holds.
-    @Test func softProofIsTheExport() throws {
+    @Test func softProofIsTheExport() async throws {
         defer { try? FileManager.default.removeItem(at: dir) }
         for (proof, profile) in [(ProofProfile.sRGB, ExportOptions.ColorProfile.sRGB), (.displayP3, .displayP3), (.adobeRGB, .adobeRGB)] {
             for c in PhotoColourTests.wide + [[0.5, 0.4, 0.35]] {
@@ -70,7 +70,7 @@ struct PhotoPathsTests {
                 var s = SoftProofSettings(); s.profile = proof
                 let shown = PhotoColours.middle(SoftProof.apply(Pipeline.render(src, EditSettings(), maxDimension: nil), s))
                 var o = ExportOptions(); o.format = .tiff; o.colorProfile = profile
-                let file = PhotoColours.middle(try #require(CIImage(contentsOf: try PhotoExportTests.export(src, o, dir: dir))))
+                let file = PhotoColours.middle(try #require(CIImage(contentsOf: try await PhotoExportTests.export(src, o, dir: dir))))
                 #expect(PhotoColours.deltaE(shown, file) < 1, "\(profile.label), \(c): proof \(shown), file \(file)")
             }
         }

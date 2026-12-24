@@ -100,8 +100,8 @@ extension LibraryModel {
     // MARK: Brush resize
 
     /// Tools whose brush ⌥-drag resizes.
-    var toolHasBrush: Bool { [.brush, .eraser, .remove, .heal, .clone].contains(tool) }
-    var toolHasHardness: Bool { [.brush, .eraser, .heal, .clone].contains(tool) }
+    var toolHasBrush: Bool { refining != nil || [.brush, .eraser, .remove, .heal, .clone].contains(tool) }
+    var toolHasHardness: Bool { refining != nil || [.brush, .eraser, .heal, .clone].contains(tool) }
 
     func updateBrushResize(to p: CGPoint) {
         guard let r = brushResize else { return }

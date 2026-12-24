@@ -15,7 +15,7 @@ enum ExportArguments {
     static let common: [String: JSON] = [
         "short_edge": prop("integer", "Or resize so the shortest side is this many pixels."),
         "width": prop("integer", "Or resize to this width, px."), "height": prop("integer", "Or resize to this height, px. Exports never enlarge."),
-        "max_kb": prop("integer", "JPEG and HEIC: keep the file under this size (quality drops first, then pixels). 50 or more."),
+        "max_kb": prop("integer", "JPEG, HEIC and AVIF: keep the file under this size (quality drops first, then pixels). 50 or more."),
         "color_profile": prop("string", "sRGB (default), displayP3, adobeRGB or proPhotoRGB.", ["enum": .array(ExportOptions.ColorProfile.allCases.map { .string($0.rawValue) })]),
         "bit_depth": prop("integer", "PNG and TIFF: 8 or 16 bits per component (photos: 16 by default; documents: 8)."),
         "existing": prop("string", "When a file with that name is already there: rename (default: numbers the new one), replace (never an original or a photo with edits) or skip.", ["enum": ["rename", "replace", "skip"]]),
@@ -35,6 +35,8 @@ enum ExportArguments {
         "video": prop("string", "Video clips: h264 (default), hevc, original (the file as recorded, without trim or settings) or none (left out).", ["enum": ["h264", "hevc", "original", "none"]]),
         "video_quality": prop("string", "Video clips: max (default, the clip's own size), high (1920 × 1080), medium (1280 × 720) or low (480 × 270).", ["enum": ["max", "high", "medium", "low"]]),
         "remove_people": prop("boolean", "Remove the names of people shown."),
+        "hdr_output": prop("boolean", "HDR Output: photos edited in HDR (the hdr command) keep what's brighter than SDR white. JPEG, HEIC and AVIF with a gain map, PNG in 16-bit PQ, TIFF in 32-bit float."),
+        "maximize_compatibility": prop("boolean", "With hdr_output, HEIC and AVIF: an SDR picture with a gain map, which looks right everywhere (default true); false: the HDR picture alone."),
     ]
 
     static func applyPhotos(_ a: Arguments, to o: inout ExportOptions) throws {
@@ -74,6 +76,11 @@ enum ExportArguments {
             }
             o.metadata = v
         }
+        if a.has("hdr_output") { o.hdr = try a.bool("hdr_output") ? o.hdr ?? HDRExport() : nil }
+        if a.has("maximize_compatibility") {
+            guard o.hdr != nil else { throw AgentError.badArgument("“maximize_compatibility” goes with hdr_output.") }
+            o.hdr?.maximizeCompatibility = try a.bool("maximize_compatibility")
+        }
         if let v = try a.optString("video")?.lowercased() {
             o.video.include = v != "none"
             if v != "none" {
@@ -111,7 +118,7 @@ enum ExportArguments {
             o.resizeValue = v
         }
         if let kb = try a.optInt("max_kb") {
-            guard o.format.isLossy else { throw AgentError.badArgument("“max_kb” goes with JPEG or HEIC: \(o.format.label) files can't be made to fit a size.") }
+            guard o.format.isLossy else { throw AgentError.badArgument("“max_kb” goes with JPEG, HEIC or AVIF: \(o.format.label) files can't be made to fit a size.") }
             guard kb >= 50 else { throw AgentError.badArgument("“max_kb” is 50 or more.") }
             o.maxKB = kb
         }

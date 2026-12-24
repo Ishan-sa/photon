@@ -81,8 +81,11 @@ public final class Exporter: @unchecked Sendable {
                             if late { return (i, Made(result: ExportResult(name: name), clip: true), nil) }
                             return (i, nil, autoreleasepool { self.exportClip(jobs[i], name: name, to: folder, existing: existing, cancelled: cancelled) })
                         }
-                        if late { return (i, autoreleasepool { self.make(jobs[i]) }, nil) }
-                        return (i, nil, autoreleasepool { self.export(jobs[i], name: names[i], to: folder, existing: existing) })
+                        let one = { @Sendable () -> (Int, Made?, ExportResult?) in
+                            if late { return (i, autoreleasepool { self.make(jobs[i]) }, nil) }
+                            return (i, nil, autoreleasepool { self.export(jobs[i], name: names[i], to: folder, existing: existing) })
+                        }
+                        return self.options.format == .avif ? await Self.onItsOwnThread(one) : one()
                     }
                 }
             }
@@ -111,6 +114,15 @@ public final class Exporter: @unchecked Sendable {
             }
         }
         return results.compactMap { $0 }
+    }
+
+    /// The system's AVIF encoder needs a free thread of Swift's pool: called from all of them at once, none ever finishes.
+    static func onItsOwnThread<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { c in
+            let t = Thread { c.resume(returning: work()) }
+            t.stackSize = 8 << 20; t.qualityOfService = .userInitiated
+            t.start()
+        }
     }
 
     /// A finished file that isn't written yet.
@@ -153,13 +165,27 @@ public final class Exporter: @unchecked Sendable {
         var result = ExportResult(name: job.item.displayName)
         do {
             let src = try SourceImage(url: job.item.master, isRAW: job.item.isRAW)
-            let edited = Pipeline.render(src, job.settings.resolved(src), maxDimension: nil)
+            let settings = job.settings.resolved(src)
+            let edited = Pipeline.render(src, settings, maxDimension: nil)
+            let wide = options.hdr != nil && settings.hdr.enabled ? Pipeline.render(src, settings, maxDimension: nil, hdr: .hdr) : nil
             let target = options.targetSize(for: edited.extent.size)
             guard max(target.width, target.height) <= Self.longestEdge else {
                 result.error = "\(Int(target.width)) × \(Int(target.height)) is too large: \(Int(Self.longestEdge)) px is the longest edge."
                 return Made(result: result)
             }
             let cs = options.colorProfile.space.cgSpace
+            // HDR Output: the SDR picture and a gain map, or the HDR picture alone
+            let mapped = wide != nil && (options.format == .jpeg || options.format.choosesGainMap && options.hdr?.maximizeCompatibility != false)
+            let draw = { (w: Int, h: Int) -> CGImage? in
+                guard let wide, !mapped else { return self.finish(edited, width: w, height: h, colorSpace: cs) }
+                return self.finishHDR(wide, width: w, height: h)
+            }
+            let gain = { (w: Int, h: Int) -> CFDictionary? in
+                guard let wide, mapped else { return nil }
+                return HDRFiles.gainMap(sdr: self.scaled(edited, width: w, height: h), hdr: self.scaled(wide, width: w, height: h, wide: true), colorSpace: cs, context: Self.context)
+            }
+            // a smaller width keeps the shape
+            let height = { (w: Int) in w == Int(target.width) ? Int(target.height) : max(1, Int((target.height * CGFloat(w) / target.width).rounded())) }
             let o = options, list = keywords, item = job.item
             // the stars, label and keywords the library shows, not what the original has in it
             let own = Sidecar.metadata(for: item.id)
@@ -178,11 +204,7 @@ public final class Exporter: @unchecked Sendable {
             if let kb = options.maxKB, options.format.isLossy {
                 guard let fit = ImageWriter.fitUnderCap(
                     fullWidth: Int(target.width), maxBytes: kb * 1000, format: options.format, quality: options.quality,
-                    metadata: meta, render: { w in
-                        // a smaller width keeps the shape
-                        let h = w == Int(target.width) ? Int(target.height) : max(1, Int((target.height * CGFloat(w) / target.width).rounded()))
-                        return self.finish(edited, width: w, height: h, colorSpace: cs)
-                    })
+                    metadata: meta, render: { draw($0, height($0)) }, gainMap: { gain($0, height($0)) })
                 else {
                     result.error = "Too detailed to fit under \(kb) KB even at a quarter of its size."
                     return Made(result: result)
@@ -190,9 +212,9 @@ public final class Exporter: @unchecked Sendable {
                 result.size = fit.size; result.quality = fit.quality; result.shrunk = Int(fit.size.width) < Int(target.width)
                 return Made(result: result, data: fit.data)
             }
-            guard let cg = finish(edited, width: Int(target.width), height: Int(target.height), colorSpace: cs) else { throw SourceError.unreadable(job.item.master) }
+            guard let cg = draw(Int(target.width), Int(target.height)) else { throw SourceError.unreadable(job.item.master) }
             result.size = CGSize(width: cg.width, height: cg.height); result.quality = options.quality
-            return Made(result: result, data: ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: meta(result.size)))
+            return Made(result: result, data: ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: meta(result.size), gainMap: gain(cg.width, cg.height)))
         } catch {
             result.error = error.localizedDescription
             return Made(result: result)
@@ -206,9 +228,28 @@ public final class Exporter: @unchecked Sendable {
     /// Both sides are given: working one out from the other, already rounded, put a "Long edge 2048"
     /// export of a portrait photo at 2047 or 2049.
     func finish(_ edited: CIImage, width: Int, height: Int, colorSpace: CGColorSpace) -> CGImage? {
+        let img = scaled(edited, width: width, height: height)
+        let format: CIFormat = !options.format.isLossy && options.bitDepth != 8 ? .RGBA16 : .RGBA8
+        return Self.context.createCGImage(img, from: img.extent, format: format, colorSpace: colorSpace)
+    }
+
+    /// The HDR picture by itself: PQ (10 bits in HEIC and AVIF, 16 in PNG), floating point in TIFF.
+    func finishHDR(_ wide: CIImage, width: Int, height: Int) -> CGImage? {
+        var img = scaled(wide, width: width, height: height, wide: true)
+        if options.format == .tiff { return Self.context.createCGImage(img, from: img.extent, format: .RGBAf, colorSpace: HDRFiles.linear(options.colorProfile)) }
+        // how bright it gets is written in the file, for screens that can't show all of it
+        if #available(macOS 26, *) { img = img.settingContentHeadroom(Float(HDRFiles.peak(img, context: Self.context))) }
+        return Self.context.createCGImage(img, from: img.extent, format: .RGBA16, colorSpace: HDRFiles.pq(options.colorProfile))
+    }
+
+    /// `wide`: an HDR picture, with light above white.
+    private func scaled(_ edited: CIImage, width: Int, height: Int, wide: Bool = false) -> CIImage {
         var img = edited
         let sx = Double(width) / Double(edited.extent.width), sy = Double(height) / Double(edited.extent.height)
-        if sx < 1 || sy < 1 || options.enlarge && (sx > 1 || sy > 1) {
+        let resize = sx < 1 || sy < 1 || options.enlarge && (sx > 1 || sy > 1)
+        if resize, wide {
+            img = HDR.scaled(edited, to: CGRect(x: 0, y: 0, width: width, height: height))
+        } else if resize {
             let f = CIFilter(name: "CILanczosScaleTransform")!
             f.setValue(edited.clampedToExtent(), forKey: kCIInputImageKey)   // no dark fringe at the edges
             f.setValue(sy, forKey: kCIInputScaleKey)
@@ -217,8 +258,7 @@ public final class Exporter: @unchecked Sendable {
         }
         if let s = options.sharpening { img = s.apply(img, resolution: options.resolution) }
         if let watermark { img = watermark.place(on: img) }
-        let format: CIFormat = !options.format.isLossy && options.bitDepth != 8 ? .RGBA16 : .RGBA8
-        return Self.context.createCGImage(img, from: img.extent, format: format, colorSpace: colorSpace)
+        return img
     }
 }
 
