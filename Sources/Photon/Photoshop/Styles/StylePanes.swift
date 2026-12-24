@@ -11,7 +11,7 @@ struct BlendingOptionsPane: View {
     @State private var channel: BlendIfChannel = .gray
 
     var body: some View {
-        let isGroup = editor.work.isGroup, gray = editor.doc.document.canvas.isGray
+        let isGroup = editor.work.isGroup, gray = editor.doc.document.canvas.isGray, ink = editor.doc.document.canvas.isCMYK
         VStack(alignment: .leading, spacing: 14) {
             Text("Blending Options").font(.headline)
             FXSection(title: "General Blending") {
@@ -29,6 +29,11 @@ struct BlendingOptionsPane: View {
                 FXRow(label: "Channels:") {
                     if gray {
                         Toggle("Gray", isOn: .constant(true)).toggleStyle(.checkbox).disabled(true)       // the only one
+                    } else if ink {
+                        Toggle("C", isOn: adv(\.red)).toggleStyle(.checkbox)
+                        Toggle("M", isOn: adv(\.green)).toggleStyle(.checkbox)
+                        Toggle("Y", isOn: adv(\.blue)).toggleStyle(.checkbox)
+                        Toggle("K", isOn: Binding(get: { editor.work.blending.black != false }, set: { adv(\.black).wrappedValue = $0 ? nil : false })).toggleStyle(.checkbox)
                     } else {
                         Toggle("R", isOn: adv(\.red)).toggleStyle(.checkbox)
                         Toggle("G", isOn: adv(\.green)).toggleStyle(.checkbox)
@@ -55,12 +60,12 @@ struct BlendingOptionsPane: View {
             FXSection(title: "Blend If") {
                 FXRow(label: "Blend If:") {
                     Picker("", selection: $channel) {
-                        ForEach(gray ? [.gray] : BlendIfChannel.allCases) { Text($0.label).tag($0) }
+                        ForEach(gray ? [.gray] : ink ? BlendIfChannel.inkCases : BlendIfChannel.allCases) { Text(ink ? $0.inkLabel : $0.label).tag($0) }
                     }
                     .labelsHidden().frame(width: 100)
                 }
-                BlendIfSlider(title: "This Layer:", channel: channel, range: blendIf(\.this))
-                BlendIfSlider(title: "Underlying Layer:", channel: channel, range: blendIf(\.underlying))
+                BlendIfSlider(title: "This Layer:", channel: channel, range: blendIf(\.this), ink: ink)
+                BlendIfSlider(title: "Underlying Layer:", channel: channel, range: blendIf(\.underlying), ink: ink)
                 Text("⌥-drag a slider to split it and fade the blend.").font(.caption).foregroundStyle(.secondary)
             }
         }

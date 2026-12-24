@@ -14,6 +14,8 @@ struct PSDFile {
     var depth = 8
     /// 1 = greyscale, 3 = RGB (others are read only far enough to fall back on the composite).
     var colorMode = 3
+    /// The colour channels each mode has: one, or R, G, B, or C, M, Y, K.
+    var colorCount: Int { colorMode == 1 ? 1 : colorMode == 4 ? 4 : 3 }
     /// Channels in the merged image (3 for RGB, 4 with transparency).
     var channels = 3
     var resources: [(id: Int, data: Data)] = []

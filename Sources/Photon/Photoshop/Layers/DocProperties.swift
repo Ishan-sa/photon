@@ -116,7 +116,7 @@ struct DocLayerProperties: View {
         let label = "Modify \(a.kind.label) Layer"
         let id = layer.id
         AdjustmentEditor(adjustment: Binding(get: { a }, set: { v in doc.updateLayer(id, label: label) { $0.content = .adjustment(v) } }),
-                         gesture: doc.editGesture(label), gray: doc.document.canvas.isGray)
+                         gesture: doc.editGesture(label), gray: doc.document.canvas.isGray, ink: doc.document.canvas.isCMYK)
             .id(layer.id)
     }
 

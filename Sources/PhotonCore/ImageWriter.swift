@@ -88,6 +88,7 @@ public enum ImageWriter {
 
     /// `quality` is on the familiar libjpeg/Lightroom scale (0–100); PNG/TIFF ignore it.
     public static func encode(_ cg: CGImage, format: ExportOptions.Format = .jpeg, quality: Int, metadata: [CFString: Any]) -> Data {
+        if format == .pdf { return InkFiles.pdf(DocumentPixels.forFile(cg), ppi: (metadata[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 300) }
         let cg = DocumentPixels.forFile(cg)                 // a Grayscale document's picture: one channel
         let data = NSMutableData()
         let dest = CGImageDestinationCreateWithData(data, format.utType.identifier as CFString, 1, nil)!

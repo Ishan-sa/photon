@@ -54,7 +54,7 @@ extension ArtboardOps {
             } else {
                 var img = renderer.render(d, scale: 1)
                 if type == .jpeg { img = img.composited(over: CIImage(color: .white).cropped(to: img.extent)) }
-                guard let cg = renderer.cgImage(img, colorSpace: d.canvas.colorSpace) else {
+                guard let cg = InkFiles.picture(d, renderer: renderer, format: type.imageFormat ?? .png) ?? renderer.cgImage(img, colorSpace: d.canvas.colorSpace) else {
                     throw DocumentError.unreadable(url, "the artboard couldn't be rendered")
                 }
                 let meta: [CFString: Any] = [kCGImagePropertyDPIWidth: d.canvas.ppi, kCGImagePropertyDPIHeight: d.canvas.ppi]

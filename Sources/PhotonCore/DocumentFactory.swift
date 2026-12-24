@@ -91,6 +91,11 @@ public enum DocumentFactory {
     /// place of Camera Raw's workflow options.
     public static func fromPhoto(_ photo: URL, settings: EditSettings, into package: DocumentPackage,
                                  editing: ComposeEditing? = nil, opened: Bool = false) throws -> PhotonDocument {
+        if opened, settings.isDefault, let d = try InkFiles.document(photo, into: package) {
+            var d = d
+            d.source = VirtualCopy.master(of: photo).path
+            return d
+        }
         let src = try loadSource(photo)
         let editing = opened && src.asShotWhiteBalance == nil ? ComposeEditing(colorSpace: nil, bitDepth: depth(of: src)) : editing
         let out = Pipeline.outputSize(src, settings)
@@ -114,7 +119,7 @@ public enum DocumentFactory {
     static func colorSpace(for src: SourceImage, edited: Bool = false) -> DocColorSpace {
         if src.colorSpace.model == .monochrome { return edited ? .sRGB : DocColorSpace.matching(src.colorSpace) ?? .workingGray }
         if src.asShotWhiteBalance != nil { return .displayP3 }            // RAW
-        if let p = DocColorSpace.matching(src.colorSpace) { return p }    // its own profile when Photon has it
+        if let p = DocColorSpace.matching(src.colorSpace), !p.isCMYK { return p }    // its own profile when Photon has it
         return src.colorSpace.isWideGamutRGB ? .displayP3 : .sRGB
     }
 

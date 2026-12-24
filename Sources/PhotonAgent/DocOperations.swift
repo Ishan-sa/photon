@@ -108,14 +108,20 @@ public enum DocOperations {
         return String(format: "#%02X%02X%02X", b(c.r), b(c.g), b(c.b))
     }
 
-    /// `#rrggbb`, `#rgb`, `rrggbb`, white or black.
+    /// `#rrggbb`, `#rgb`, `rrggbb`, white or black; `cmyk(0/0/0/100)`, inks in percent, which a CMYK
+    /// document keeps as they are.
     static func color(_ s: String) throws -> RGB {
         let t = s.trimmingCharacters(in: .whitespaces).lowercased()
+        if t.hasPrefix("cmyk") {
+            let v = t.dropFirst(4).split(whereSeparator: { "(),/ %".contains($0) }).map { Double($0) }
+            guard v.count == 4, v.allSatisfy({ $0.map { (0...100).contains($0) } ?? false }) else { throw AgentError.badArgument("“\(s)”: inks are cmyk(c/m/y/k), each 0–100.") }
+            return InkProfile.working.color(Ink(v[0]! / 100, v[1]! / 100, v[2]! / 100, v[3]! / 100))
+        }
         if t == "white" { return .white }
         if t == "black" { return .black }
         var h = t.hasPrefix("#") ? String(t.dropFirst()) : t
         if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
-        guard h.count == 6, let v = UInt32(h, radix: 16) else { throw AgentError.badArgument("“\(s)” isn't a colour: write #rrggbb.") }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { throw AgentError.badArgument("“\(s)” isn't a colour: write #rrggbb (or cmyk(c/m/y/k), in percent).") }
         return RGB(Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
     }
 
@@ -257,13 +263,13 @@ public enum DocOperations {
         if let bits, bits != 8, bits != 16 { throw AgentError.badArgument("bits is 8 or 16.") }
         var space: DocColorSpace? = try a.optString("color_space").map { s in
             guard let v = DocColorSpace.parse(s) else {
-                throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB (grayGamma22 or grayGamma18 for a Grayscale document).")
+                throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB (grayGamma22 or grayGamma18 for a Grayscale document; cmyk, or an installed CMYK profile's name, for a CMYK one).")
             }
             return v
         }
-        if let gray = try DocModeTools.colorMode(a, "mode") {
-            if let s = space, s.isGray != gray { throw AgentError.badArgument("\(s.profileName) isn't a profile for \(gray ? "Grayscale" : "RGB Color").") }
-            space = space ?? (gray ? .workingGray : .workingRGB)
+        if let mode = try DocModeTools.colorMode(a, "mode") {
+            if let s = space, s.modeName != mode.modeName { throw AgentError.badArgument("\(s.profileName) isn't a profile for \(mode.modeCommand).") }
+            space = space ?? mode
         }
         if let from {
             for k in ["width", "height", "background", "ppi", "preset", "artboards"] where a.has(k) {
@@ -373,7 +379,7 @@ public enum DocOperations {
                   kind != .retouch else {
                 throw AgentError.badArgument("Unknown adjustment “\(k)”. Use one of \(Adjustment.Kind.allCases.filter { $0 != .retouch }.map(\.rawValue).joined(separator: ", ")).")
             }
-            guard kind.available(in: d.doc.canvas) else { throw AgentError.badArgument(NeedsColor(kind.label).localizedDescription) }
+            guard kind.available(in: d.doc.canvas) else { throw AgentError.badArgument(NeedsColor(kind.label, in: d.doc.canvas.colorSpace).localizedDescription) }
             // as the app makes them: "Curves 1", with a white mask
             layer = DocumentLayerOps.makeAdjustmentLayer(kind, in: d.doc)
             layer.content = .adjustment(try Operations.adjustment(kind.defaultAdjustment, params: a.raw["params"]))
@@ -1206,7 +1212,7 @@ public enum DocOperations {
     static func format(_ a: Arguments, out: URL?, default def: ExportOptions.Format) throws -> ExportOptions.Format {
         if let f = try a.optString("format") {
             guard let v = ExportOptions.Format(rawValue: f.lowercased() == "jpg" ? "jpeg" : f.lowercased() == "tif" ? "tiff" : f.lowercased()) else {
-                throw AgentError.badArgument("“format” is jpeg, png, tiff or heic.")
+                throw AgentError.badArgument("“format” is jpeg, png, tiff, heic or pdf.")
             }
             return v
         }
@@ -1214,17 +1220,19 @@ public enum DocOperations {
         case "png": return .png
         case "tif", "tiff": return .tiff
         case "heic": return .heic
+        case "pdf": return .pdf
         case "jpg", "jpeg": return .jpeg
         default: return def
         }
     }
 
-    static let mimeTypes = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "tiff": "image/tiff"]
+    static let mimeTypes = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "tiff": "image/tiff", "pdf": "application/pdf"]
 
     static func encode(_ d: Doc, size: Int?, format: ExportOptions.Format, quality: Int) throws -> (data: Data, width: Int, height: Int) {
         if let size { guard (16...30000).contains(size) else { throw AgentError.badArgument("“size” is 16…30000 px (the long edge).") } }
         guard (1...100).contains(quality) else { throw AgentError.badArgument("“quality” is 1…100.") }
         // JPEG and HEIC have no transparency: they go on white, like Photoshop's flattened export
+        if format == .pdf { throw AgentError.badArgument("doc export writes PDF; render makes a picture.") }
         guard let cg = preview(d.package, d.doc, maxEdge: size.map { CGFloat($0) }, flatten: format.isLossy) else {
             throw AgentError.badArgument("Couldn't render \(d.url.lastPathComponent).")
         }
@@ -1264,7 +1272,7 @@ public enum DocOperations {
         let data: Data, size: CGSize
         do { (data, size) = try DocExporter.encoded(d.doc, renderer: DocumentRenderer(package: d.package), options: o) } catch { throw AgentError.badArgument(error.localizedDescription) }
         try write(data, to: url, madeFrom: d.doc.sourceFiles)
-        var r: [String: JSON] = ["doc": .string(d.url.path), "path": .string(url.path), "format": .string(o.format.rawValue), "colorProfile": .string(d.doc.canvas.isGray ? d.doc.canvas.colorSpace.rawValue : o.colorProfile.rawValue),
+        var r: [String: JSON] = ["doc": .string(d.url.path), "path": .string(url.path), "format": .string(o.format.rawValue), "colorProfile": .string(d.doc.canvas.isGray ? d.doc.canvas.colorSpace.rawValue : d.doc.canvas.isCMYK && o.format.holdsInk && o.convertsInk != true ? d.doc.canvas.colorSpace.profileName : o.colorProfile.rawValue),
                                  "width": .number(Double(size.width)), "height": .number(Double(size.height)), "bytes": .number(Double(data.count))]
         if url != wanted { r["note"] = .string("\(wanted.lastPathComponent) was already there and is kept; this export is \(url.lastPathComponent).") }
         return ToolOutput(.object(r))

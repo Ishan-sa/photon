@@ -82,6 +82,8 @@ public enum PSAutoLevels {
 
     public struct Histograms: Sendable {
         public var red: [Int], green: [Int], blue: [Int]
+        /// A CMYK document's fourth channel (red, green and blue are Cyan, Magenta and Yellow).
+        public var black: [Int]?
         public init(red: [Int], green: [Int], blue: [Int]) { self.red = red; self.green = green; self.blue = blue }
 
         /// From RGBA8 pixels.
@@ -119,7 +121,7 @@ public enum PSAutoLevels {
         switch kind {
         case .contrast:
             // one black and one white point for all channels: hue stays put
-            let rs = [range(h.red), range(h.green), range(h.blue)]
+            let rs = [range(h.red), range(h.green), range(h.blue)] + (h.black.map { [range($0)] } ?? [])
             l.rgb.inBlack = Double(rs.map(\.low).min()!)
             l.rgb.inWhite = Double(rs.map(\.high).max()!)
         case .tone, .color:
@@ -130,6 +132,7 @@ public enum PSAutoLevels {
                 return ch
             }
             l.red = stretch(h.red); l.green = stretch(h.green); l.blue = stretch(h.blue)
+            l.black = h.black.map(stretch)
             if kind == .color {
                 // snap neutral midtones: each channel's stretched mean moves to the three channels' average
                 let means = [(h.red, l.red), (h.green, l.green), (h.blue, l.blue)].map { stretchedMean($0.0, $0.1) }

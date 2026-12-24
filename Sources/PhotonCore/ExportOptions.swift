@@ -5,9 +5,12 @@ import UniformTypeIdentifiers
 public struct ExportOptions: Codable, Equatable, Sendable {
     public enum Format: String, Codable, CaseIterable, Sendable {
         case jpeg, heic, png, tiff
-        public var label: String { ["jpeg": "JPEG", "heic": "HEIC", "png": "PNG", "tiff": "TIFF"][rawValue]! }
-        public var fileExtension: String { ["jpeg": "jpg", "heic": "heic", "png": "png", "tiff": "tif"][rawValue]! }
-        public var utType: UTType { [.jpeg, .heic, .png, .tiff][Self.allCases.firstIndex(of: self)!] }
+        /// Documents only (`documentCases`): one page, the flattened picture.
+        case pdf
+        public static let allCases: [Format] = [.jpeg, .heic, .png, .tiff]
+        public var label: String { ["jpeg": "JPEG", "heic": "HEIC", "png": "PNG", "tiff": "TIFF", "pdf": "PDF"][rawValue]! }
+        public var fileExtension: String { ["jpeg": "jpg", "heic": "heic", "png": "png", "tiff": "tif", "pdf": "pdf"][rawValue]! }
+        public var utType: UTType { switch self { case .jpeg: .jpeg; case .heic: .heic; case .png: .png; case .tiff: .tiff; case .pdf: .pdf } }
         public var isLossy: Bool { self == .jpeg || self == .heic }
     }
 
@@ -64,6 +67,8 @@ public struct ExportOptions: Codable, Equatable, Sendable {
     /// Optional file-size cap in KB (JPEG/HEIC): quality drops, then size, until it fits.
     public var maxKB: Int?
     public var colorProfile: ColorProfile = .sRGB
+    /// A CMYK document as JPEG, TIFF or PDF: converted to `colorProfile` instead of keeping its inks.
+    public var convertsInk: Bool?
     /// PNG and TIFF: 8 or 16 bits per component (nil: 16). JPEG and HEIC have 8.
     public var bitDepth: Int?
     public var metadata: ExportMetadata = .all
@@ -91,6 +96,7 @@ public struct ExportOptions: Codable, Equatable, Sendable {
         megapixels = get(.megapixels, megapixels); percentage = get(.percentage, percentage); enlarge = get(.enlarge, enlarge)
         resolution = get(.resolution, resolution); sharpening = get(.sharpening, sharpening)
         maxKB = get(.maxKB, maxKB); colorProfile = get(.colorProfile, colorProfile); bitDepth = get(.bitDepth, bitDepth)
+        convertsInk = get(.convertsInk, convertsInk)
         metadata = get(.metadata, metadata); stripLocation = get(.stripLocation, stripLocation); removePeople = get(.removePeople, removePeople)
         watermark = get(.watermark, watermark); suffix = get(.suffix, suffix); naming = get(.naming, naming)
         uppercaseExtension = get(.uppercaseExtension, uppercaseExtension); existing = get(.existing, existing)

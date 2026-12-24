@@ -20,7 +20,21 @@ enum PSDAdjustments {
 
     // MARK: Writing
 
-    static func blocks(_ a: Adjustment) -> [PSDFile.Block]? {
+    /// A colour in the old blocks: its space (0 RGB, 2 CMYK, where 0 is all the ink) and four values.
+    private static func put(_ c: RGB, _ b: inout PSDBytes) {
+        b.u16(c.ink == nil ? 0 : 2)
+        for v in c.ink.map({ $0.values.map { 1 - $0 } }) ?? [c.r, c.g, c.b, 0] { b.u16(UInt16(min(max(v, 0), 1) * 65535)) }
+    }
+    private static func color(space: UInt16, _ v: [Double]) -> RGB? {
+        switch space {
+        case 0: RGB(v[0], v[1], v[2])
+        case 2: InkProfile.working.color(Ink(1 - v[0], 1 - v[1], 1 - v[2], 1 - v[3]))
+        default: nil
+        }
+    }
+
+    /// `ink`: for a CMYK file, whose Levels, Curves and Channel Mixer have a fourth channel.
+    static func blocks(_ a: Adjustment, ink: Bool = false) -> [PSDFile.Block]? {
         func block(_ key: String, _ fill: (inout PSDBytes) -> Void) -> [PSDFile.Block] {
             var b = PSDBytes(); fill(&b); return [PSDFile.Block(key: key, data: b.data)]
         }
@@ -36,16 +50,17 @@ enum PSDAdjustments {
         case .levels(let p):
             return block("levl") { b in
                 b.u16(2)
-                for c in [p.rgb, p.red, p.green, p.blue] {
+                let all = [p.rgb, p.red, p.green, p.blue] + (ink ? [p.black ?? LevelsChannel()] : [])
+                for c in all {
                     b.i16(min(max(r(c.inBlack), 0), 253)); b.i16(min(max(r(c.inWhite), 2), 255))
                     b.i16(min(max(r(c.outBlack), 0), 255)); b.i16(min(max(r(c.outWhite), 0), 255))
                     b.i16(min(max(r(c.gamma * 100), 10), 999))
                 }
-                for _ in 4..<29 { b.i16(0); b.i16(255); b.i16(0); b.i16(255); b.i16(100) }
+                for _ in all.count..<29 { b.i16(0); b.i16(255); b.i16(0); b.i16(255); b.i16(100) }
             }
 
         case .curves(let p):
-            let all = [p.rgb, p.red, p.green, p.blue]
+            let all = [p.rgb, p.red, p.green, p.blue] + (ink ? [p.black ?? Curves.identity] : [])
             let used = all.indices.filter { $0 == 0 || all[$0] != Curves.identity }
             func points(_ c: [CurvePoint]) -> [(Int, Int)] {
                 c.map { (min(max(r($0.y), 0), 255), min(max(r($0.x), 0), 255)) }.sorted { $0.1 < $1.1 }
@@ -108,8 +123,8 @@ enum PSDAdjustments {
 
         case .photoFilter(let p):
             return block("phfl") { b in
-                b.u16(2); b.u16(0)
-                for v in [p.color.r, p.color.g, p.color.b, 0] { b.u16(UInt16(min(max(v, 0), 1) * 65535)) }
+                b.u16(2)
+                put(p.color, &b)
                 b.u32(UInt32(min(max(r(p.density), 0), 100))); b.u8(p.preserveLuminosity ? 1 : 0); b.u8(0)
             }
 
@@ -120,6 +135,7 @@ enum PSDAdjustments {
             }
             return block("mixr") { b in
                 b.u16(1); b.u16(p.monochrome ? 1 : 0)
+                if ink { for row in p.inkRows { for i in 0..<5 { b.i16(r(row[i])) } }; return }
                 row(p.red, &b); row(p.green, &b); row(p.blue, &b); row([0, 0, 0, 0], &b)
             }
 
@@ -148,8 +164,7 @@ enum PSDAdjustments {
                 b.u16(UInt16(stops.count))
                 for s in stops {
                     b.u32(UInt32(min(max(s.location, 0), 1) * 4096)); b.u32(50)
-                    b.u16(0)
-                    for v in [s.color.r, s.color.g, s.color.b, 0] { b.u16(UInt16(min(max(v, 0), 1) * 65535)) }
+                    put(s.color, &b)
                     b.u16(0)
                 }
                 b.u16(2)
@@ -186,6 +201,9 @@ enum PSDAdjustments {
     /// An RGBC (0…255), greyscale or HSB colour descriptor as RGB 0…1.
     static func color(_ c: PSDDescriptor) -> RGB? {
         if let r = c.number("Rd  "), let g = c.number("Grn "), let b = c.number("Bl  ") { return RGB(r / 255, g / 255, b / 255) }
+        if let y = c.number("Cyn "), let m = c.number("Mgnt"), let w = c.number("Ylw "), let k = c.number("Blck") {
+            return InkProfile.working.color(Ink(y / 100, m / 100, w / 100, k / 100))
+        }
         if let g = c.number("Gry ") { let v = 1 - g / 100; return RGB(v, v, v) }
         return nil
     }
@@ -203,14 +221,14 @@ enum PSDAdjustments {
     }
 
     /// The adjustment a record's blocks describe, if Photon has it.
-    static func adjustment(_ rec: PSDLayerRecord) -> Adjustment? {
+    static func adjustment(_ rec: PSDLayerRecord, ink: Bool = false) -> Adjustment? {
         for blk in rec.blocks where keys.contains(blk.key) {
-            if let a = try? adjustment(blk.key, blk.data, rec) { return a }
+            if let a = try? adjustment(blk.key, blk.data, rec, ink: ink) { return a }
         }
         return nil
     }
 
-    static func adjustment(_ key: String, _ data: Data, _ rec: PSDLayerRecord) throws -> Adjustment? {
+    static func adjustment(_ key: String, _ data: Data, _ rec: PSDLayerRecord, ink: Bool = false) throws -> Adjustment? {
         var c = PSDCursor(data)
         switch key {
         case "CgEd":
@@ -227,7 +245,7 @@ enum PSDAdjustments {
         case "levl":
             _ = try c.u16()
             var chans: [LevelsChannel] = []
-            for _ in 0..<4 {
+            for _ in 0..<(ink ? 5 : 4) {
                 var l = LevelsChannel()
                 l.inBlack = Double(try c.i16()); l.inWhite = Double(try c.i16())
                 l.outBlack = Double(try c.i16()); l.outWhite = Double(try c.i16())
@@ -236,6 +254,7 @@ enum PSDAdjustments {
             }
             var p = Levels()
             p.rgb = chans[0]; p.red = chans[1]; p.green = chans[2]; p.blue = chans[3]
+            if ink, chans[4] != LevelsChannel() { p.black = chans[4] }
             return .levels(p)
 
         case "curv":
@@ -269,6 +288,7 @@ enum PSDAdjustments {
                 return pts.sorted { $0.x < $1.x }
             }
             p.rgb = pick(0); p.red = pick(1); p.green = pick(2); p.blue = pick(3)
+            if ink, pick(4) != Curves.identity { p.black = pick(4) }
             return .curves(p)
 
         case "expA":
@@ -328,7 +348,7 @@ enum PSDAdjustments {
             } else {
                 let space = try c.u16()
                 let v = [Double(try c.u16()), Double(try c.u16()), Double(try c.u16()), Double(try c.u16())].map { $0 / 65535 }
-                if space == 0 { p.color = RGB(v[0], v[1], v[2]) }
+                if let c = color(space: space, v) { p.color = c }
             }
             p.density = Double(try c.u32())
             p.preserveLuminosity = c.remaining >= 1 ? try c.u8() != 0 : true
@@ -338,6 +358,10 @@ enum PSDAdjustments {
             _ = try c.u16()
             var p = ChannelMixer()
             p.monochrome = try c.u16() != 0
+            if ink {
+                p.inks = try (0..<4).map { _ in try (0..<5).map { _ in Double(try c.i16()) } }
+                return .channelMixer(p)
+            }
             func row() throws -> [Double] {
                 let r = Double(try c.i16()), g = Double(try c.i16()), b = Double(try c.i16())
                 _ = try c.i16()
@@ -379,7 +403,7 @@ enum PSDAdjustments {
                 let space = try c.u16()
                 let v = [Double(try c.u16()), Double(try c.u16()), Double(try c.u16()), Double(try c.u16())].map { $0 / 65535 }
                 try c.skip(2)
-                let rgb = space == 0 ? RGB(v[0], v[1], v[2]) : space == 8 ? RGB(1 - v[0], 1 - v[0], 1 - v[0]) : RGB(v[0], v[1], v[2])
+                let rgb = color(space: space, v) ?? (space == 8 ? RGB(1 - v[0], 1 - v[0], 1 - v[0]) : RGB(v[0], v[1], v[2]))
                 stops.append(GradientStop(min(max(loc, 0), 1), rgb))
             }
             if stops.count >= 2 { p.stops = stops }

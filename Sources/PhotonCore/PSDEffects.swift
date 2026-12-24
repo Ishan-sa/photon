@@ -21,6 +21,9 @@ enum PSDEffects {
     static func color(_ c: RGB) -> PSDValue { .object(colorDescriptor(c)) }
 
     static func colorDescriptor(_ c: RGB) -> PSDDescriptor {
+        if let i = c.ink {                                                      // a CMYK document's: per cent of each ink
+            return PSDDescriptor("CMYC", [("Cyn ", .double(i.c * 100)), ("Mgnt", .double(i.m * 100)), ("Ylw ", .double(i.y * 100)), ("Blck", .double(i.k * 100))])
+        }
         if grayscale { return PSDDescriptor("Grsc", [("Gry ", .double((1 - c.r) * 100))]) }           // per cent of ink
         return PSDDescriptor("RGBC", [("Rd  ", .double(c.r * 255)), ("Grn ", .double(c.g * 255)), ("Bl  ", .double(c.b * 255))])
     }

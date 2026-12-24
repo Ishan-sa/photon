@@ -102,7 +102,7 @@ public enum DocActionPlayer {
             ctx.active = try resolve(r, ctx)
 
         case .addLayer(let template, let p):
-            if case .adjustment(let a) = template.content, !a.kind.available(in: ctx.doc.canvas) { throw NeedsColor(a.kind.label) }
+            if case .adjustment(let a) = template.content, !a.kind.available(in: ctx.doc.canvas) { throw NeedsColor(a.kind.label, in: ctx.doc.canvas.colorSpace) }
             var l = DocumentLayerOps.freshCopy(template)
             l.name = renumbered(template, in: ctx.doc)
             // a pixel layer recorded on another canvas (or written by hand) is an empty canvas-sized one here
@@ -208,7 +208,7 @@ public enum DocActionPlayer {
         let extent = CGRect(x: 0, y: 0, width: (CGFloat(doc.canvas.width) * scale).rounded(), height: (CGFloat(doc.canvas.height) * scale).rounded())
         img = img.cropped(to: extent)
         if format.isLossy { img = img.composited(over: CIImage(color: .white).cropped(to: extent)) }
-        guard let cg = renderer.cgImage(img, colorSpace: doc.canvas.colorSpace) else { throw DocActionError.export("the document couldn't be rendered") }
+        guard let cg = InkFiles.picture(doc, renderer: renderer, scale: scale, format: format) ?? renderer.cgImage(img, colorSpace: doc.canvas.colorSpace) else { throw DocActionError.export("the document couldn't be rendered") }
         let meta: [CFString: Any] = [kCGImagePropertyDPIWidth: doc.canvas.ppi, kCGImagePropertyDPIHeight: doc.canvas.ppi]
         let data = ImageWriter.encode(cg, format: format, quality: min(max(quality, 1), 100), metadata: meta)
         do {

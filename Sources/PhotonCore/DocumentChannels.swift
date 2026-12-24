@@ -149,6 +149,19 @@ public enum DocumentChannels {
         let ext = linear.extent, white = CIImage(color: .white).cropped(to: ext)
         if channels.isEmpty { return white }
         guard !doc.canvas.isGray else { return linear }
+        if let p = doc.canvas.colorSpace.ink {
+            let i = linear.carriedInk ?? InkPicture(light: linear, profile: p), on = channels.inks
+            if channels.count == 1, channels != .withoutBlack {
+                let one = channels == .black ? ApplyImage.pick(i.k, CIVector(x: 1, y: 0, z: 0, w: 0))
+                    : ApplyImage.pick(i.cmy, CIVector(x: channels.vector.x, y: channels.vector.y, z: channels.vector.z, w: 0))
+                return DocKernels.decode(one.composited(over: white).cropped(to: ext))
+            }
+            // the others hold no ink: their numbers are the paper's
+            func kept(_ j: CIImage, _ a: Bool, _ b: Bool, _ c: Bool) -> CIImage {
+                InkMixKernels.color("inkKeep").apply(extent: ext, arguments: [j, CIVector(x: a ? 1 : 0, y: b ? 1 : 0, z: c ? 1 : 0)]) ?? j
+            }
+            return p.look(cmy: kept(i.cmy, on.c, on.m, on.y), k: kept(i.k, on.k, on.k, on.k))
+        }
         let n = DocumentNumbers(doc), i = n.encode(linear)
         if channels.count == 1 {
             let v = channels.vector

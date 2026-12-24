@@ -104,7 +104,7 @@ public struct LabColor: Equatable, Hashable, Sendable {
 
 /// The Color panel's sliders. Colours go in and out as the document's own numbers.
 public enum ColorSliders: String, Codable, CaseIterable, Sendable {
-    case gray, rgb, hsb, lab, web
+    case gray, rgb, hsb, cmyk, lab, web
 
     public struct Channel: Equatable, Sendable {
         public var label: String
@@ -117,6 +117,7 @@ public enum ColorSliders: String, Codable, CaseIterable, Sendable {
         case .gray: [Channel(label: "K", range: 0...100, unit: "%")]
         case .rgb, .web: ["R", "G", "B"].map { Channel(label: $0, range: 0...255) }
         case .hsb: [Channel(label: "H", range: 0...360, unit: "°"), Channel(label: "S", range: 0...100, unit: "%"), Channel(label: "B", range: 0...100, unit: "%")]
+        case .cmyk: ["C", "M", "Y", "K"].map { Channel(label: $0, range: 0...100, unit: "%") }
         case .lab: [Channel(label: "L", range: 0...100), Channel(label: "a", range: -128...127), Channel(label: "b", range: -128...127)]
         }
     }
@@ -135,6 +136,15 @@ public enum ColorSliders: String, Codable, CaseIterable, Sendable {
             let kept = old?.count == 3 ? old! : [0, 0, 0]
             let x = PSColorMath.hsb(n, keepHue: kept[0] / 360)
             return [x.h * 360, x.b > 0 ? x.s * 100 : kept[1], x.b * 100]
+        case .cmyk:
+            // a CMYK document's own inks; elsewhere the working space's, and where the sliders stood
+            // while they still make this colour
+            if let p = space.ink { return p.ink(n).values.map { $0 * 100 } }
+            if let old, old.count == 4 {
+                let was = numbers(old, in: space)
+                if max(abs(was.r - n.r), abs(was.g - n.g), abs(was.b - n.b)) < 0.002 { return old }
+            }
+            return InkProfile.working.separate(DocumentPixels.compositorColor(n, from: space)).values.map { $0 * 100 }
         case .lab: let c = LabColor(DocumentPixels.compositorColor(n, from: space)); return [c.l, c.a, c.b]
         }
     }
@@ -149,6 +159,9 @@ public enum ColorSliders: String, Codable, CaseIterable, Sendable {
         case .rgb: return RGB(v[0] / 255, v[1] / 255, v[2] / 255)
         case .web: return PSColorMath.webSafe(RGB(v[0] / 255, v[1] / 255, v[2] / 255))
         case .hsb: return PSColorMath.rgb(h: v[0] / 360, s: v[1] / 100, b: v[2] / 100)
+        case .cmyk:
+            let c = (space.ink ?? .working).color(Ink(v[0] / 100, v[1] / 100, v[2] / 100, v[3] / 100))
+            return space.isCMYK ? c : DocumentPixels.documentNumbers(c.plain, in: space)
         case .lab: return DocumentPixels.documentNumbers(LabColor(l: v[0], a: v[1], b: v[2]).rgb, in: space)
         }
     }

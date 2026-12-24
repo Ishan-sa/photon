@@ -81,6 +81,8 @@ public struct Calculations: Equatable, Sendable {
     /// A document of `like`'s size, profile and depth with the result as its Background.
     public func document(_ i: ApplyImage.Inputs, like: PhotonDocument, into package: DocumentPackage) throws -> PhotonDocument {
         try package.ensureFolders()
+        var like = like
+        if like.canvas.isCMYK { like.canvas.colorSpace = .workingGray }              // one channel's numbers aren't inks
         let f = like.canvas.pixelFormat
         guard let cg = DocumentPixels.cgImage(DocumentNumbers(like).decode(grey(i)), f) else { throw PixelAdjustError.failed("Couldn't render the result.") }
         let id = try package.addAsset(image: cg, format: f)

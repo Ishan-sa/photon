@@ -104,25 +104,22 @@ public enum DocumentPixelMove {
         let pixels = layerPixels([l], frame: frame, in: doc, renderer: renderer)
         let mask = selectionImage(selection, frame: frame, in: doc, package: package)
         let ext = CGRect(origin: .zero, size: frame.size)
-        func colour(_ c: RGB) -> CIImage {
-            let cs = CGColorSpace(name: CGColorSpace.sRGB)!
-            return CIImage(color: CIColor(red: CGFloat(c.r), green: CGFloat(c.g), blue: CGFloat(c.b), alpha: 1, colorSpace: cs)!).cropped(to: ext)
-        }
+        func colour(_ c: RGB) -> CIImage { .flat(c, ext, in: doc.canvas.colorSpace) }
         let clear = CIImage(color: .clear).cropped(to: ext)
         let restImage: CIImage
         switch rest {
-        case .cut: restImage = DocKernels.erase(pixels, mask)
-        case .cutTo(let c): restImage = DocKernels.mix(pixels, colour(c), mask: mask, opacity: 1, extent: ext)
+        case .cut: restImage = pixels.keepingInk { DocKernels.erase($0, mask) }
+        case .cutTo(let c): restImage = pixels.keepingInk(with: colour(c)) { DocKernels.mix($0, $1, mask: mask, opacity: 1, extent: ext) }
         case .keep: restImage = pixels
-        case .holeOnly(let c): restImage = DocKernels.scale(colour(c), by: mask)
+        case .holeOnly(let c): restImage = colour(c).keepingInk { DocKernels.scale($0, by: mask) }
         case .empty: restImage = clear
         }
-        let piece = DocKernels.scale(pixels, by: mask)
+        let piece = pixels.keepingInk { DocKernels.scale($0, by: mask) }
         // the piece's own rect, in frame CI coordinates (y-up)
         let pr = CGRect(x: selBounds.minX - frame.minX, y: frame.maxY - selBounds.maxY, width: selBounds.width, height: selBounds.height)
-        let pieceImage = piece.cropped(to: pr).transformed(by: CGAffineTransform(translationX: -pr.minX, y: -pr.minY))
-        guard let restCG = renderer.cgImage(restImage.cropped(to: ext), format: doc.canvas.pixelFormat),
-              let pieceCG = renderer.cgImage(pieceImage.cropped(to: CGRect(origin: .zero, size: pr.size)), format: doc.canvas.pixelFormat)
+        let pieceImage = piece.keepingInk { $0.cropped(to: pr).transformed(by: CGAffineTransform(translationX: -pr.minX, y: -pr.minY)) }
+        guard let restCG = renderer.cgImage(restImage.keepingInk { $0.cropped(to: ext) }, format: doc.canvas.pixelFormat),
+              let pieceCG = renderer.cgImage(pieceImage.keepingInk { $0.cropped(to: CGRect(origin: .zero, size: pr.size)) }, format: doc.canvas.pixelFormat)
         else { throw MoveError.failed("Couldn't render the layer's pixels.") }
         return Lift(restAsset: try package.addAsset(image: restCG, format: doc.canvas.pixelFormat), restFrame: frame,
                     pieceAsset: try package.addAsset(image: pieceCG, format: doc.canvas.pixelFormat), pieceRect: selBounds)
@@ -176,7 +173,7 @@ public enum DocumentPixelMove {
         frame = frame.integral
         guard LayerBaking.fits(frame, doc.canvasRect) else { throw MoveError.failed("“\(t.name)” reaches too far past the canvas to move its pixels.") }
         let img = layerPixels([t, f], frame: frame, in: doc, renderer: renderer)
-        guard let cg = renderer.cgImage(img.cropped(to: CGRect(origin: .zero, size: frame.size)), format: doc.canvas.pixelFormat) else {
+        guard let cg = renderer.cgImage(img.keepingInk { $0.cropped(to: CGRect(origin: .zero, size: frame.size)) }, format: doc.canvas.pixelFormat) else {
             throw MoveError.failed("Couldn't render the moved pixels.")
         }
         let asset = try package.addAsset(image: cg, format: doc.canvas.pixelFormat)
@@ -221,7 +218,7 @@ public enum DocumentPixelMove {
         }
         var d = doc.holding(ls)                     // the document's depth and colours too
         d.canvas.width = w; d.canvas.height = h
-        return renderer.render(d, layers: Set(ls.map(\.id)), scale: 1).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
+        return renderer.render(d, layers: Set(ls.map(\.id)), scale: 1).keepingInk { $0.cropped(to: CGRect(x: 0, y: 0, width: w, height: h)) }
     }
 
     /// The selection as grey on `frame` (canvas px; nothing is selected off the canvas), y-up, origin 0.

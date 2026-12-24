@@ -59,7 +59,7 @@ enum PSDChannels {
 
     /// The alpha channels the file has after its colours, stored in `package`.
     static func read(_ f: PSDFile, into package: DocumentPackage) throws -> [NamedSelection] {
-        let first = (f.colorMode == 1 ? 1 : 3) + (f.mergedTransparency ? 1 : 0)
+        let first = f.colorCount + (f.mergedTransparency ? 1 : 0)
         guard f.channels > first, let planes = try f.decodeComposite(), planes.count > first else { return [] }
         let n = planes.count - first
         let names = names(f), options = options(f)

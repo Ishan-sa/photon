@@ -90,7 +90,7 @@ private struct ChannelsPanelBody: View {
     private func picture(_ r: ChannelRow) -> CGImage? {
         switch r {
         case .composite: pictures.composite
-        case .color(let c): ColorChannels.each.firstIndex(of: c).flatMap { pictures.colors.indices.contains($0) ? pictures.colors[$0] : nil }
+        case .color(let c): ColorChannels.eachInk.firstIndex(of: c).flatMap { pictures.colors.indices.contains($0) ? pictures.colors[$0] : nil }
         case .layerMask: maskPicture
         case .quickMask: quickPicture
         case .alpha(let id): pictures.alphas[id]

@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -43,6 +44,8 @@ public final class DocumentPackage: @unchecked Sendable {
     /// Set by `read` when document.json holds things this Photon can't (a newer one's layers):
     /// the next `write` keeps a copy of it first.
     private var partlyRead = false
+    /// The CMYK profile of the document last read or written here, for bitmaps read on their own.
+    var inkProfile: InkProfile?
 
     public var documentURL: URL { directory.appendingPathComponent("document.json") }
     public var previewURL: URL { directory.appendingPathComponent("preview.jpg") }
@@ -102,6 +105,7 @@ public final class DocumentPackage: @unchecked Sendable {
         do {
             let (doc, whole) = try LibraryFile.decode(PhotonDocument.self, try Data(contentsOf: documentURL))
             partlyRead = !whole || doc.version > PhotonDocument.currentVersion
+            if doc.canvas.isCMYK { loadProfiles(); inkProfile = doc.canvas.colorSpace.ink }
             return doc
         } catch {
             throw DocumentError.unreadable(directory, error.localizedDescription)
@@ -124,6 +128,8 @@ public final class DocumentPackage: @unchecked Sendable {
             throw DocumentError.gone(directory)
         }
         try ensureFolders()
+        try keepProfile(doc.canvas.colorSpace)
+        inkProfile = doc.canvas.colorSpace.ink
         if partlyRead {
             try LibraryFile.keep(documentURL, unless: { _ in false })
             partlyRead = false
@@ -183,6 +189,14 @@ public final class DocumentPackage: @unchecked Sendable {
     /// Pass `doc.canvas.pixelFormat`.
     public func addAsset(image: CGImage, format: DocPixelFormat) throws -> String {
         try ensureFolders()
+        if let ink = format.space.ink {                                      // two planes (InkDocument.swift)
+            guard let b = image.carriedInk ?? InkPicture(light: CIImage(cgImage: image), profile: ink).bitmap(bits: format.bits) else {
+                throw DocumentError.unreadable(assetsDirectory, "can't separate the bitmap")
+            }
+            // worked on in half floats, or at another depth: as this document keeps them
+            let own = DocPixelFormat(space: .sRGB, bits: format.bits)
+            return try addAsset(ink: b.map { $0.bitsPerComponent == format.bits && !PixelBrush.isWide($0) ? $0 : DocumentPixels.storable($0, own) } ?? b)
+        }
         guard let stored = DocumentPixels.storable(image, format) else {
             throw DocumentError.unreadable(assetsDirectory, "can't convert the bitmap to \(format.space.label)/\(format.bits)")
         }
@@ -192,7 +206,11 @@ public final class DocumentPackage: @unchecked Sendable {
     }
 
     /// A stored bitmap (any depth, in its own profile).
-    public func bitmap(_ id: String) -> CGImage? { DocumentPixels.read(assetURL(id)) }
+    /// A CMYK one is how it looks, carrying its inks.
+    public func bitmap(_ id: String) -> CGImage? {
+        if let b = inkBitmap(id) { return b.look(inkProfile ?? .working) }
+        return DocumentPixels.read(assetURL(id))
+    }
 
     /// Stores a frozen mask (grey, white = reveal); returns its id for `MaskShape.raster`.
     public func addMask(_ image: CGImage) throws -> String {
@@ -212,7 +230,7 @@ public final class DocumentPackage: @unchecked Sendable {
             .map { (try? String(contentsOf: directory.appendingPathComponent($0), encoding: .utf8)) ?? "" }
         let young = Date().addingTimeInterval(-newerThan)
         for dir in [assetsDirectory, masksDirectory] {
-            for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where !used.contains(f) && !copies.contains(where: { $0.contains(f) }) {
+            for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where !used.contains(Self.owner(ofBlackPlane: f) ?? f) && !Self.isProfileFile(f) && !copies.contains(where: { $0.contains(f) }) {
                 let u = dir.appendingPathComponent(f)
                 if newerThan > 0, let made = (try? u.resourceValues(forKeys: [.creationDateKey]))?.creationDate, made > young { continue }
                 try? fm.removeItem(at: u)

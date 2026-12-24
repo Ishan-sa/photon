@@ -38,7 +38,7 @@ public enum ContentAwareDocument {
     /// A canvas-sized pixel layer holding `img` (Core Image, canvas coordinates).
     static func bitmapLayer(_ img: CIImage, name: String, in d: PhotonDocument, renderer: DocumentRenderer) throws -> DocLayer {
         // over a clear canvas, so the bitmap is canvas-sized whatever the result's own extent
-        let full = img.composited(over: CIImage(color: .clear).cropped(to: canvasRect(d))).cropped(to: canvasRect(d))
+        let full = img.keepingInk { $0.composited(over: CIImage(color: .clear).cropped(to: canvasRect(d))).cropped(to: canvasRect(d)) }
         guard let cg = renderer.cgImage(full, format: d.canvas.pixelFormat) else {
             throw DocumentError.unreadable(renderer.package.directory, "couldn't render the content-aware result")
         }
@@ -66,9 +66,12 @@ public enum ContentAwareDocument {
             let own = DocumentPixelMove.layerPixels([l], frame: frame, in: d, renderer: renderer)
             let grey = DocumentPixelMove.selectionImage(sel, frame: frame, in: d, package: pkg)
             let shift = CGAffineTransform(translationX: -frame.minX, y: frame.maxY - CGFloat(d.canvas.height))   // canvas → frame, y up
-            let mixed = placedFill.transformed(by: shift).composited(over: own).cropped(to: ext)
-                .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: own, kCIInputMaskImageKey: grey]).cropped(to: ext)
-            guard let cg = renderer.cgImage(mixed.composited(over: CIImage(color: .clear).cropped(to: ext)), format: d.canvas.pixelFormat) else {
+            let mixed = own.keepingInk(with: placedFill.transformed(by: shift)) { own, fill in
+                fill.composited(over: own).cropped(to: ext)
+                    .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: own, kCIInputMaskImageKey: grey]).cropped(to: ext)
+                    .composited(over: CIImage(color: .clear).cropped(to: ext))
+            }
+            guard let cg = renderer.cgImage(mixed, format: d.canvas.pixelFormat) else {
                 throw DocumentError.unreadable(pkg.directory, "couldn't render the content-aware result")
             }
             let content = LayerBaking.content(try pkg.addAsset(image: cg, format: d.canvas.pixelFormat), frame)

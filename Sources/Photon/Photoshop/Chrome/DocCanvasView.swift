@@ -1094,6 +1094,13 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         let x = floor(p.x), y = floor(p.y)
         guard x >= 0, y >= 0, x < CGFloat(c.width), y < CGFloat(c.height) else { return nil }
         if let g = doc.channelGrey(at: p) { return g }
+        if c.isCMYK, doc.shownColorChannels == .all, let s = DocInfo.sample(doc.document, renderer: doc.renderer, at: p, size: 1) {
+            // a CMYK document's colour is its inks, as its depth holds them
+            guard s.alpha > 0, let i = s.ink, let inks = c.colorSpace.ink else { return nil }
+            let k = c.bitDepth == 16 ? 65535.0 : 255.0
+            func v(_ x: Double) -> Double { (x * k).rounded() / k }
+            return inks.color(Ink(v(i.c), v(i.m), v(i.y), v(i.k)))
+        }
         var img = doc.renderer.render(doc.document, scale: 1)
         if doc.shownColorChannels != .all { img = DocumentChannels.shown(doc.shownColorChannels, of: img, in: doc.document) }
         let r = CGRect(x: x, y: CGFloat(c.height) - 1 - y, width: 1, height: 1)

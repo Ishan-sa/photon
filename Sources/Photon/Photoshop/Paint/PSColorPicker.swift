@@ -16,9 +16,11 @@ struct PSColorPickerSheet: View {
     @State private var h: Double = 0
     @State private var s: Double = 0
     @State private var b: Double = 0
+    /// Inks typed, or the colour's own in a CMYK document: kept as they are until something else is changed.
+    @State private var inks: Ink?
     @State private var original = RGB.black
     /// Hue, saturation and brightness as the picker opened (⌥ Reset; the hue of a grey too).
-    @State private var opening = (h: 0.0, s: 0.0, b: 0.0)
+    @State private var opening = (h: 0.0, s: 0.0, b: 0.0, inks: Ink?.none)
     @State private var hexText = ""
     @State private var loaded = false
 
@@ -27,7 +29,18 @@ struct PSColorPickerSheet: View {
     private var current: RGB { PSColorMath.rgb(h: h, s: s, b: b) }
     private var space: DocColorSpace { session.active?.document.canvas.colorSpace ?? .sRGB }
     /// `current` as a colour layers keep.
-    private var currentColour: RGB { DocumentPixels.compositorColor(current, from: space) }
+    private var currentColour: RGB {
+        if let inks { return DocumentPixels.compositorColor(numbers(inks), from: space) }
+        return DocumentPixels.compositorColor(current, from: space)
+    }
+    /// The inks a colour is separated into: the document's profile's, or the working one's.
+    private var profile: InkProfile { space.ink ?? .working }
+    private var currentInks: Ink { inks ?? profile.ink(currentColour) }
+    /// Inks as the document's numbers (holding them, in CMYK).
+    private func numbers(_ i: Ink) -> RGB {
+        let c = profile.color(i)
+        return space.isCMYK ? c : DocumentPixels.documentNumbers(c.plain, in: space)
+    }
     private let field: CGFloat = 256
 
     var body: some View {
@@ -110,6 +123,14 @@ struct PSColorPickerSheet: View {
             .overlay(Rectangle().stroke(Color.white.opacity(0.3), lineWidth: 1))
             Text("current").font(.system(size: 10)).foregroundStyle(.secondary)
         }
+        .overlay(alignment: .topTrailing) {
+            if !space.isGray, inks == nil, !profile.holds(currentColour) {
+                Button { setInks(currentInks) } label: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).font(.system(size: 13)) }
+                    .buttonStyle(.plain).offset(x: 20, y: 16).suiteSpot("Out of gamut for printing")
+                    .help("Warning: out of gamut for printing. Click to select the closest colour \(profile.name) can print.")
+                    .accessibilityLabel("Out of gamut for printing")
+            }
+        }
     }
 
     /// A colour layers keep (outside sRGB too) as a swatch.
@@ -139,6 +160,16 @@ struct PSColorPickerSheet: View {
                     .textFieldStyle(.roundedBorder).font(.system(size: 12).monospaced()).frame(width: 80)
                     .onSubmit { if let c = PSColorMath.rgb(hex: hexText) { setNumbers(c) } else { syncHex() } }
                     .gridCellColumns(3)
+            }
+            if !space.isGray {
+                GridRow {
+                    label("C:"); number(inkBinding(\.c)); unit("%")
+                    label("Y:"); number(inkBinding(\.y)); unit("%")
+                }
+                GridRow {
+                    label("M:"); number(inkBinding(\.m)); unit("%")
+                    label("K:"); number(inkBinding(\.k)); unit("%")
+                }
             }
             if space.isGray {
                 GridRow {
@@ -184,19 +215,36 @@ struct PSColorPickerSheet: View {
         })
     }
 
+    private func inkBinding(_ kp: WritableKeyPath<Ink, Double>) -> Binding<Int> {
+        Binding(get: { Int((currentInks[keyPath: kp] * 100).rounded()) }, set: { v in
+            var i = currentInks
+            // the others as they read, so what is shown is what the colour holds
+            i = Ink((i.c * 100).rounded() / 100, (i.m * 100).rounded() / 100, (i.y * 100).rounded() / 100, (i.k * 100).rounded() / 100)
+            i[keyPath: kp] = Double(min(max(v, 0), 100)) / 100
+            setInks(i)
+        })
+    }
+
     // MARK: State
+
+    /// Shows these inks and keeps them.
+    private func setInks(_ i: Ink) {
+        setNumbers(numbers(i).plain)
+        inks = i
+    }
 
     private func load() {
         guard !loaded else { return }
         loaded = true
         original = foreground ? session.foreground : session.background
         set(original)
-        opening = (h, s, b)
+        opening = (h, s, b, inks)
     }
 
     private func reset() {
         h = opening.h; s = opening.s; b = opening.b
         syncHex()
+        inks = opening.inks
     }
 
     /// Shows colour `c` (the compositor's numbers) as the document's numbers.
@@ -207,9 +255,11 @@ struct PSColorPickerSheet: View {
         let x = PSColorMath.hsb(n, keepHue: h)
         h = x.h; s = x.s; b = x.b
         syncHex()
+        inks = space.isCMYK ? n.ink : nil
     }
 
-    private func syncHex() { hexText = PSColorMath.hex(current) }
+    /// What was changed is the look: its inks are worked out again.
+    private func syncHex() { inks = nil; hexText = PSColorMath.hex(current) }
 
     private func commit() {
         let c = currentColour

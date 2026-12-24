@@ -23,6 +23,12 @@ public enum DocumentMode {
             var done: [String: String] = [:]
             func rewrite(_ id: String) throws -> String {
                 if let hit = done[id] { return hit }
+                if let b = package.inkBitmap(id) {
+                    guard b.cmy.bitsPerComponent > 8, let eight = b.eightBit(dither: dither) else { done[id] = id; return id }
+                    let new = try package.addAsset(ink: eight)
+                    done[id] = new
+                    return new
+                }
                 guard let cg = package.bitmap(id), cg.bitsPerComponent > 8,
                       let eight = DocumentPixels.eightBit(cg, space: format.space, dither: dither) else { done[id] = id; return id }
                 let new = try package.addAsset(image: eight, format: format)

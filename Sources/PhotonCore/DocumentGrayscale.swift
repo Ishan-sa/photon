@@ -150,7 +150,7 @@ extension DocColorSpace {
         }
     }
     /// The profile as files carry it: one channel for a grey one.
-    public var fileSpace: CGColorSpace { gray?.gray ?? cgSpace }
+    public var fileSpace: CGColorSpace { gray?.gray ?? ink?.cgSpace ?? cgSpace }
     /// What Image ▸ Mode ▸ Grayscale converts to, and RGB Color (Photoshop's working spaces).
     public static let workingGray = DocColorSpace.grayGamma22
     public static let workingRGB = DocColorSpace.sRGB
@@ -231,14 +231,15 @@ extension Adjustment.Kind {
         default: false
         }
     }
-    public func available(in canvas: DocCanvas) -> Bool { !(canvas.isGray && needsColor) }
+    public func available(in canvas: DocCanvas) -> Bool { available(in: canvas.colorSpace) }
 }
 
-/// A command a Grayscale document doesn't have (the app dims it).
+/// A command a Grayscale (or CMYK) document doesn't have (the app dims it).
 public struct NeedsColor: LocalizedError {
     public let command: String
-    public init(_ command: String) { self.command = command }
-    public var errorDescription: String? { "\(command) isn't available in a Grayscale document (Image ▸ Mode ▸ RGB Color has it)." }
+    public let mode: String
+    public init(_ command: String, in space: DocColorSpace = .grayGamma22) { self.command = command; mode = space.modeTitle }
+    public var errorDescription: String? { "\(command) isn't available in a \(mode) document (Image ▸ Mode ▸ RGB Color has it)." }
 }
 
 extension Adjustment {
@@ -269,29 +270,41 @@ extension DocumentMode {
     /// first (the dialog's Flatten). Going to Grayscale drops the adjustment layers that need colour.
     public static func setColorMode(_ doc: inout PhotonDocument, gray: Bool, flatten: Bool = false, dither: Bool = true,
                                     renderer: DocumentRenderer) throws {
-        guard gray != doc.canvas.isGray else { return }
+        guard doc.canvas.colorSpace.modeName != (gray ? "Gray" : "RGB") else { return }
         try DocumentColorProfile.convert(&doc, to: gray ? .workingGray : .workingRGB, dither: dither, flatten: flatten, renderer: renderer)
+    }
+
+    /// Image ▸ Mode ▸ Grayscale, RGB Color or CMYK Color, by the profile to end in (another mode's; the
+    /// same mode changes nothing).
+    public static func setMode(_ doc: inout PhotonDocument, to profile: DocColorSpace, intent: RenderingIntent = .relativeColorimetric, blackPoint: Bool = true,
+                               flatten: Bool = false, dither: Bool = true, renderer: DocumentRenderer) throws {
+        guard doc.canvas.colorSpace.modeName != profile.modeName else { return }
+        try DocumentColorProfile.convert(&doc, to: profile, intent: intent, blackPointCompensation: blackPoint, dither: dither, flatten: flatten, renderer: renderer)
     }
 
     /// The adjustment layers Grayscale would drop.
     public static func colorAdjustments(in doc: PhotonDocument) -> [DocLayer] {
-        doc.allLayers.filter { if case .adjustment(let a) = $0.content { return a.kind.needsColor }; return false }
+        adjustments(in: doc, notIn: .workingGray)
+    }
+    /// The adjustment layers a document with profile `space` can't have.
+    public static func adjustments(in doc: PhotonDocument, notIn space: DocColorSpace) -> [DocLayer] {
+        doc.allLayers.filter { if case .adjustment(let a) = $0.content { return !a.kind.available(in: space) }; return false }
     }
 
     /// `doc` without them. A layer clipped to one is released.
-    static func dropColorAdjustments(_ doc: inout PhotonDocument) {
+    static func dropAdjustments(_ doc: inout PhotonDocument, notIn space: DocColorSpace) {
         func keep(_ layers: [DocLayer]) -> [DocLayer] {
             var out: [DocLayer] = [], baseGone = false
             for var l in layers {
                 if !l.clipped { baseGone = false }
-                if case .adjustment(let a) = l.content, a.kind.needsColor { if !l.clipped { baseGone = true }; continue }
+                if case .adjustment(let a) = l.content, !a.kind.available(in: space) { if !l.clipped { baseGone = true }; continue }
                 if baseGone { l.clipped = false }
                 if case .group(var g) = l.content { g.children = keep(g.children); l.content = .group(g) }
                 out.append(l)
             }
             return out
         }
-        guard !colorAdjustments(in: doc).isEmpty else { return }
+        guard !adjustments(in: doc, notIn: space).isEmpty else { return }
         doc.layers = keep(doc.layers)
         if doc.layers.isEmpty {
             doc.layers = [DocLayer(.paint(PaintContent(width: doc.canvas.width, height: doc.canvas.height, transform: .centred(in: doc.canvas))), name: "Layer 1")]
@@ -318,19 +331,22 @@ extension SmartFilter {
 
 /// What crossing between RGB and Grayscale changes in a layer beyond Convert to Profile's own work.
 struct GrayCrossing {
-    let toGray: Bool
+    let toGray: Bool, fromGray: Bool
+    let from: DocColorSpace, to: DocColorSpace
     let color: (RGB) -> RGB
     let package: DocumentPackage
     private var tiles: [String: PatternFill] = [:]
 
-    init(toGray: Bool, color: @escaping (RGB) -> RGB, package: DocumentPackage) {
-        self.toGray = toGray; self.color = color; self.package = package
+    init(from: DocColorSpace, to: DocColorSpace, color: @escaping (RGB) -> RGB, package: DocumentPackage) {
+        self.from = from; self.to = to
+        toGray = to.isGray; fromGray = from.isGray; self.color = color; self.package = package
     }
 
     private static let prefix = "gray."
 
     /// The pattern with a grey tile of its own in the document.
     mutating func pattern(_ p: PatternFill) throws -> PatternFill {
+        guard toGray || fromGray else { return p }
         guard !p.patternID.hasPrefix(Self.prefix) else { return p }
         var out = p
         if let hit = tiles[p.patternID] {
@@ -389,14 +405,15 @@ struct GrayCrossing {
     mutating func layer(_ l: inout DocLayer) throws {
         if !l.styles.isEmpty { l.styles = try patterns(l.styles) }
         if toGray { Self.blending(&l.advancedBlending, &l.blendIf) }
+        if from.isCMYK { l.advancedBlending?.black = nil; l.blendIf?.black = BlendIf.Pair() }
         for k in l.filters.indices {
             if l.filters[k].kind.usesColors { l.filters[k].foreground = color(l.filters[k].foreground); l.filters[k].background = color(l.filters[k].background) }
-            if !toGray, l.filters[k].kind == .addNoise { l.filters[k].values["mono"] = 1 }        // it was grey noise
-            if !toGray, l.filters[k].kind.makesColor { l.filters[k].staysGray = true }
+            if fromGray, l.filters[k].kind == .addNoise { l.filters[k].values["mono"] = 1 }        // it was grey noise
+            if fromGray, l.filters[k].kind.makesColor { l.filters[k].staysGray = true }
         }
         switch l.content {
-        case .adjustment(.retouch(let r)): l.content = .adjustment(.retouch(try retouch(r)))
-        case .adjustment(let a): l.content = .adjustment((toGray ? a.singleChannel : a).recoloured(color))
+        case .adjustment(.retouch(let r)) where toGray || fromGray: l.content = .adjustment(.retouch(try retouch(r)))
+        case .adjustment(let a): l.content = .adjustment(InkMode.converted(toGray ? a.singleChannel : a, from: from, to: to).recoloured(color))
         case .paint, .fill, .shape: l.content = try patterns(l.content)
         case .group(var g):
             if var a = g.artboard { a.color = color(a.color); g.artboard = a; l.content = .group(g) }
@@ -409,6 +426,7 @@ struct GrayCrossing {
             var s = c.layers[k]
             s.styles = try patterns(DocumentColorProfile.recolour(s.styles, color))
             if toGray { Self.blending(&s.advancedBlending, &s.blendIf) }
+            if from.isCMYK { s.advancedBlending?.black = nil; s.blendIf?.black = BlendIf.Pair() }
             c.layers[k] = s
         }
     }

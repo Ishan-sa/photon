@@ -147,7 +147,7 @@ import SwiftUI
             return Action(enabled: { doc?.canAdjust(.hueSaturation) == true }, run: d { $0.addClippedAdjustment(.hueSaturation(h), kind: .hueSaturation, name: "Desaturate") })
         case "image.autoTone": return Action(enabled: { doc?.canAdjust(.levels) == true }, run: d { $0.addAutoLevels(.tone) })
         case "image.autoContrast": return Action(enabled: { hasLayer() && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.contrast) })
-        case "image.autoColor": return Action(enabled: { hasLayer() && doc?.document.canvas.isGray == false && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.color) })
+        case "image.autoColor": return Action(enabled: { hasLayer() && doc?.document.canvas.isRGB == true && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.color) })
         case "image.imageSize": return Action(enabled: hasDoc) { _ in session.sheet = .imageSize }
         case "image.canvasSize": return Action(enabled: hasDoc) { _ in session.sheet = .canvasSize }
         // Layer

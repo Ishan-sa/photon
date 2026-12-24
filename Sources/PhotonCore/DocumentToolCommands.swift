@@ -204,7 +204,16 @@ extension PSAutoLevels {
         guard ext.width >= 1, ext.height >= 1 else { return nil }
         let w = Int(ext.width), h = Int(ext.height)
         var px = [UInt8](repeating: 0, count: w * h * 4)
-        DocumentRenderer.context.render(renderer.render(doc, scale: scale).cropped(to: ext), toBitmap: &px, rowBytes: w * 4, bounds: ext, format: .RGBA8,
+        let whole = renderer.render(doc, scale: scale)
+        if let inks = whole.carriedInk {
+            // the channels as Levels counts them: 0 is all of an ink
+            DocumentRenderer.context.render(inks.cmy.cropped(to: ext), toBitmap: &px, rowBytes: w * 4, bounds: ext, format: .RGBA8, colorSpace: nil)
+            var h4 = Histograms(rgba: px)
+            DocumentRenderer.context.render(inks.k.cropped(to: ext), toBitmap: &px, rowBytes: w * 4, bounds: ext, format: .RGBA8, colorSpace: nil)
+            h4.black = Histograms(rgba: px).red
+            return h4
+        }
+        DocumentRenderer.context.render(whole.cropped(to: ext), toBitmap: &px, rowBytes: w * 4, bounds: ext, format: .RGBA8,
                                         colorSpace: c.colorSpace.cgSpace)
         return Histograms(rgba: px)
     }
@@ -289,10 +298,14 @@ public enum DocumentClipboard {
         var img = layer.map { renderer.render(d, layers: [$0], scale: 1) } ?? renderer.render(d, scale: 1)
         if let sel {
             let grey = DocumentSelection.image(sel, width: c.width, height: c.height, rasters: rasters)
-            img = img.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: grey])
+            img = img.keepingInk { $0.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: grey]) }
         }
         // canvas top-left → Core Image's y-up
         let ci = CGRect(x: bounds.minX, y: CGFloat(c.height) - bounds.maxY, width: bounds.width, height: bounds.height)
+        if c.isCMYK {                                                        // carrying its inks, for a paste in Photon
+            let at = CGAffineTransform(translationX: -ci.minX, y: -ci.minY)
+            return DocumentPixels.cgImage(img.keepingInk { $0.cropped(to: canvasRect).cropped(to: ci).transformed(by: at) }, c.pixelFormat).map { ($0, bounds) }
+        }
         // a 16 Bits/Channel document copies 16-bit pixels
         guard let cg = DocumentRenderer.context.createCGImage(img.cropped(to: canvasRect).cropped(to: ci), from: ci, format: c.bitDepth == 16 ? .RGBA16 : .RGBA8,
                                                               colorSpace: c.colorSpace.cgSpace) else { return nil }

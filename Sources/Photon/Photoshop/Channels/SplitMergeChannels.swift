@@ -4,7 +4,7 @@ import SwiftUI
 
 // The Channels panel menu's Split Channels and Merge Channels (ChannelDocuments.swift does the work).
 // As in Photoshop, splitting closes the document and opens its channels, and merging closes the three
-// and opens the picture. Photon asks first about anything that would be lost.
+// (four for CMYK) and opens the picture. Photon asks first about anything that would be lost.
 
 @MainActor enum SplitMergeChannels {
     /// What the last command is still doing (for the harness).
@@ -52,9 +52,9 @@ import SwiftUI
     static func canMerge(_ doc: DocumentModel?) -> Bool { sources(doc).count >= 3 }
 
     /// Which document each channel starts as: the one named after it, else the next one not taken.
-    static func guess(_ all: [DocumentModel]) -> [UUID] {
+    static func guess(_ all: [DocumentModel], cmyk: Bool = false) -> [UUID] {
         var left = all
-        let named = ["_red", "_green", "_blue"].map { end in
+        let named = (cmyk ? ["_cyan", "_magenta", "_yellow", "_black"] : ["_red", "_green", "_blue"]).map { end in
             left.firstIndex { $0.title.lowercased().hasSuffix(end) }.map { left.remove(at: $0).id }
         }
         return named.map { $0 ?? (left.isEmpty ? all[0].id : left.removeFirst().id) }
@@ -63,20 +63,25 @@ import SwiftUI
     static func present(_ doc: DocumentModel?) {
         let all = sources(doc)
         guard all.count >= 3 else { NSSound.beep(); return }
-        let start = guess(all)
-        PSDialog.present { close in MergeChannelsView(all: all, start: start, picks: start, close: close) }
+        let cmyk = all.count >= 4 && all.contains { $0.title.lowercased().hasSuffix("_cyan") }, start = guess(all, cmyk: cmyk)
+        PSDialog.present { close in MergeChannelsView(all: all, cmyk: cmyk, picks: start, close: close) }
     }
 
-    /// `docs`: red, green, blue.
+    /// `docs`: red, green, blue; or cyan, magenta, yellow, black.
     static func merge(_ docs: [DocumentModel], close: @escaping @MainActor (DocumentModel) -> Bool = { DocumentSession.shared.close($0) }) {
-        guard docs.count == 3 else { return }
+        guard docs.count == 3 || docs.count == 4 else { return }
         let s = docs.map { From(doc: $0.document, renderer: $0.renderer, name: $0.title) }
         ContentAwareUI.shared.busy = "Merge Channels…"
         lastTask = Task {
             let r: Result<Made, Error> = await Task.detached(priority: .userInitiated) {
                 Result {
                     let p = try DocumentPackage.newUntitled()
-                    do { return Made(doc: try ChannelDocuments.merge(red: s[0].source, green: s[1].source, blue: s[2].source, into: p), package: p) } catch {
+                    do {
+                        if s.count == 4 {
+                            return Made(doc: try ChannelDocuments.merge(cyan: s[0].source, magenta: s[1].source, yellow: s[2].source, black: s[3].source, into: p), package: p)
+                        }
+                        return Made(doc: try ChannelDocuments.merge(red: s[0].source, green: s[1].source, blue: s[2].source, into: p), package: p)
+                    } catch {
                         try? FileManager.default.removeItem(at: p.directory)
                         throw error
                     }
@@ -111,21 +116,30 @@ import SwiftUI
     }
 }
 
-/// Merge RGB Channels: which document is which channel.
+/// Merge RGB (or CMYK) Channels: which document is which channel. Photoshop asks for the mode in a
+/// box before this one; here it is a menu on top.
 struct MergeChannelsView: View {
     let all: [DocumentModel]
-    let start: [UUID]
+    @State var cmyk: Bool
     @State var picks: [UUID]
     let close: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Merge RGB Channels").font(.headline)
+                Text("Merge \(cmyk ? "CMYK" : "RGB") Channels").font(.headline)
+                HStack {
+                    Text("Mode:").frame(width: 64, alignment: .trailing)
+                    Picker("", selection: Binding(get: { cmyk }, set: { cmyk = $0; picks = SplitMergeChannels.guess(all, cmyk: $0) })) {
+                        Text("RGB Color").tag(false)
+                        Text("CMYK Color").tag(true).disabled(all.count < 4)
+                    }
+                    .labelsHidden().frame(width: 230).accessibilityLabel("Mode").disabled(all.count < 4)
+                }
                 Text("Specify Channels:")
-                ForEach(Array(["Red:", "Green:", "Blue:"].enumerated()), id: \.offset) { i, name in
+                ForEach(Array((cmyk ? ["Cyan:", "Magenta:", "Yellow:", "Black:"] : ["Red:", "Green:", "Blue:"]).enumerated()), id: \.offset) { i, name in
                     HStack {
-                        Text(name).frame(width: 48, alignment: .trailing)
+                        Text(name).frame(width: 64, alignment: .trailing)
                         Picker("", selection: $picks[i]) { ForEach(all, id: \.id) { Text($0.title).tag($0.id) } }
                             .labelsHidden().frame(width: 230).accessibilityLabel(name)
                     }
@@ -138,7 +152,7 @@ struct MergeChannelsView: View {
                     SplitMergeChannels.merge(docs)
                 }
                 .keyboardShortcut(.defaultAction).frame(width: 80)
-                PSCancelButton(cancel: close, reset: { picks = start }).frame(width: 80)
+                PSCancelButton(cancel: close, reset: { picks = SplitMergeChannels.guess(all, cmyk: cmyk) }).frame(width: 80)
             }
         }
     }

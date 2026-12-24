@@ -233,8 +233,11 @@ public struct PerspectiveCrop: Sendable {
             let toCI = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: size.height)
             let fromCI = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: old.size.height)
             let ext = CGRect(origin: .zero, size: size)
-            let warped = DocWarp.apply(img, Matrix3(toCI) * H * Matrix3(fromCI), extent: ext, sourceRect: CGRect(origin: .zero, size: old.size))
-            guard let cg = renderer.cgImage(warped.composited(over: CIImage(color: .clear).cropped(to: ext)).cropped(to: ext), format: old.canvas.pixelFormat) else {
+            let warped = img.keepingInk {
+                DocWarp.apply($0, Matrix3(toCI) * H * Matrix3(fromCI), extent: ext, sourceRect: CGRect(origin: .zero, size: old.size))
+                    .composited(over: CIImage(color: .clear).cropped(to: ext)).cropped(to: ext)
+            }
+            guard let cg = renderer.cgImage(warped, format: old.canvas.pixelFormat) else {
                 throw Failure.drawing(name)
             }
             return LayerBaking.content(try renderer.package.addAsset(image: cg, format: old.canvas.pixelFormat), ext)
@@ -268,8 +271,10 @@ public struct PerspectiveCrop: Sendable {
             }
             area += r.fills.map { f in MaskItem(.add, .path(.rectangle(CGRect(x: f.x, y: f.y, width: f.w, height: f.h)))) }
             let where_ = MaskRenderer.render(Mask(base: 0, items: area), base: CIImage(color: .black).cropped(to: ext), subject: nil, rasters: nil)
-            let px = renderer.render(d, layers: ids, scale: 1).composited(over: CIImage(color: .clear).cropped(to: ext)).cropped(to: ext)
-                .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: ext), kCIInputMaskImageKey: where_])
+            let px = renderer.render(d, layers: ids, scale: 1).keepingInk {
+                $0.composited(over: CIImage(color: .clear).cropped(to: ext)).cropped(to: ext)
+                    .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: ext), kCIInputMaskImageKey: where_])
+            }
             var n = l.ownPixels(filters: false)                   // its opacity, blending and masks are in the pixels
             n.visible = l.visible; n.clipped = l.clipped; n.link = l.link
             n.content = try content(px, name: l.name)

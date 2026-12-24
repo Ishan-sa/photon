@@ -34,7 +34,7 @@ extension DocumentModel {
     /// The panel's rows, as Photoshop orders them: the picture's channels, the temporary ones, the alphas.
     var channelRows: [ChannelRow] {
         var r: [ChannelRow] = [.composite]
-        if !document.canvas.isGray { r += ColorChannels.each.map { .color($0) } }
+        r += ColorChannels.each(in: document.canvas.colorSpace).map { .color($0) }
         if let l = activeLayer, l.mask != nil { r.append(.layerMask(l.id)) }
         if quickMask { r.append(.quickMask) }
         return r + document.savedSelections.map { .alpha($0.id) }
@@ -42,8 +42,8 @@ extension DocumentModel {
 
     func channelName(_ r: ChannelRow) -> String {
         switch r {
-        case .composite: document.canvas.isGray ? "Gray" : "RGB"
-        case .color(let c): c.label
+        case .composite: document.canvas.colorSpace.modeName
+        case .color(let c): c.label(in: document.canvas.colorSpace)
         case .layerMask(let id): "\(document.layer(id)?.name ?? "Layer") Mask"
         case .quickMask: "Quick Mask"
         case .alpha(let id): document.alpha(id)?.name ?? ""
@@ -312,7 +312,7 @@ extension DocumentModel {
     }
 
     /// Whether a filter can run now: on the layer, or on the selected alpha channels.
-    func canRunFilter(_ k: SmartFilterKind) -> Bool { targetsAlpha ? DocumentChannels.canFilter(k) : canAddSmartFilter || filtersGreys(k) }
+    func canRunFilter(_ k: SmartFilterKind) -> Bool { !targetsAlpha && !k.available(in: document.canvas.colorSpace) ? false : targetsAlpha ? DocumentChannels.canFilter(k) : canAddSmartFilter || filtersGreys(k) }
 
     func filterAlphas(_ f: SmartFilter) {
         let sel = selection
@@ -349,7 +349,7 @@ extension DocumentModel {
     func channelRefusal(_ what: String, moves: Bool = false) -> String? {
         if targetsAlpha { return "Could not use \(what) because an alpha channel is selected. Photon paints, moves, fills, filters and adjusts alpha channels; for anything else, select the \(channelName(.composite)) channel first." }
         if mixesChannels { return Self.mixedChannels }
-        if let c = partialColors { return "Could not use \(what) because only \(c.label) \(c.count == 1 ? "is" : "are") selected in the Channels panel. Photon \(moves ? "moves" : "changes") all the colour channels together here: select RGB first." }
+        if let c = partialColors { return "Could not use \(what) because only \(c.label(in: document.canvas.colorSpace)) \(c.count == 1 ? "is" : "are") selected in the Channels panel. Photon \(moves ? "moves" : "changes") all the colour channels together here: select \(channelName(.composite)) first." }
         return nil
     }
 

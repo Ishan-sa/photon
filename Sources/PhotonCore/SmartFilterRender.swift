@@ -42,7 +42,7 @@ extension DocumentRenderPass {
             if hasOwnNumbers, f.kind.usesColors { f.foreground = numbers(f.foreground); f.background = numbers(f.background) }
             let received = img
             img = SmartFilterEngine.apply(f, to: img, ctx)
-            if let c = f.channels { img = c.only(img, over: received, extent: canvas) }
+            if let c = plane?.channels(f.channels) ?? (plane == nil ? f.channels : nil) { img = c.only(img, over: received, extent: canvas) }
             if f.staysGray { img = GrayProfile.gamma22.neutral(img) }
         }
         // no filter leaves a transparency or a colour past its ends (Reduce Noise rings below 0 at
@@ -51,6 +51,7 @@ extension DocumentRenderPass {
             img = SmartFilterKernels.color("sfClampPremul", canvas, [img.cropped(to: canvas)]) ?? img
         }
         img = grayed(img)                                            // coloured noise, a Camera Raw tint
+        if plane != nil { img = InkMixKernels.color("inkClean").apply(extent: canvas, arguments: [img]) ?? img }
         SmartFilterEngine.countRun()
         let (m, cost) = DocumentRenderCache.materialize(img.cropped(to: canvas), context: DocumentRenderer.context)
         guard cost > 0 else { return img.cropped(to: canvas) }       // too big to keep (full-size export): lazy
@@ -81,7 +82,9 @@ extension DocumentRenderer {
     /// overlay; shown even while disabled. nil when the layer has none.
     public func filterMaskImage(_ layerID: UUID, in doc: PhotonDocument, scale: CGFloat) -> CIImage? {
         guard let l = doc.layer(layerID), l.filterMask != nil else { return nil }
-        let pass = DocumentRenderPass(self, doc, scale: scale, prefixCache: false)
+        let inks = doc.canvas.isCMYK && plane == nil
+        let pass = DocumentRenderPass(inks ? planeRenderer(.cmy) : self, doc, scale: scale, prefixCache: false)
+        if inks { pass.share = InkShare() }
         return pass.filterMask(l, below: pass.clear, content: pass.content(l), force: true)
     }
 
@@ -94,6 +97,11 @@ extension DocumentRenderer {
         l.visible = true
         var d = doc
         d.update(layerID) { $0 = l }
+        if doc.canvas.isCMYK, plane == nil {
+            return inkPlanes(d, scale: scale) { pass in
+                pass.content(l).map { pass.smartFiltered(l, $0, below: pass.clear).placed.cropped(to: pass.pixels(rect)) }
+            }?.look
+        }
         let pass = DocumentRenderPass(self, d, scale: scale, prefixCache: false)
         guard let c = pass.content(l) else { return nil }
         let out = pass.smartFiltered(l, c, below: pass.clear)

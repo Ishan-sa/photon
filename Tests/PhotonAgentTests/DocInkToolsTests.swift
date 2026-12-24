@@ -1,0 +1,75 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import Testing
+@testable import PhotonAgent
+@testable import PhotonCore
+
+/// CMYK Color documents from the command line.
+@Suite struct DocInkToolsTests {
+    init() { _ = Sandbox.ready }
+
+    func cli(_ argv: [String]) async throws -> JSON {
+        let (tool, args) = try CLI.parse(argv)
+        return try await tool.call(args).json
+    }
+    func read(_ url: URL) throws -> PhotonDocument { try DocumentPackage(directory: url).read() }
+    func inks(_ url: URL, _ at: String) async throws -> [Double] {
+        let r = try await cli(["doc", "sample-color", url.path, at])
+        return (r["samples"]?.array?.first?["cmyk"]?.array ?? []).compactMap(\.number)
+    }
+
+    @Test func newDocumentKeepsItsInks() async throws {
+        let dir = Sandbox.dir(), url = dir.appendingPathComponent("ink.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "64", "--height", "32", "--mode", "cmyk", "--replace"])
+        #expect(try read(url).canvas.modeLabel == "CMYK/8")
+        _ = try await cli(["doc", "add-layer", url.path, "--fill", "cmyk(0/0/0/100)", "--name", "Black"])
+        #expect(try await inks(url, "10,10") == [0, 0, 0, 100])
+        var r = try await cli(["doc", "sample-color", url.path, "10,10"])
+        #expect(r["samples"]?.array?.first?["totalInk"] == 100)
+        // out as TIFF, JPEG and PDF in the same inks
+        for ext in ["tif", "jpg", "pdf"] {
+            let out = dir.appendingPathComponent("ink.\(ext)")
+            r = try await cli(["doc", "export", url.path, "--out", out.path])
+            #expect(r["colorProfile"] == .string(InkProfile.working.name), "\(ext): \(r)")
+            let d = try Data(contentsOf: out)
+            if ext == "pdf" { #expect(d.prefix(4) == Data("%PDF".utf8)); continue }
+            let src = try #require(CGImageSourceCreateWithData(d as CFData, nil)), cg = try #require(CGImageSourceCreateImageAtIndex(src, 0, nil))
+            #expect(cg.colorSpace?.model == .cmyk, "\(ext)")
+        }
+        // PNG has no CMYK
+        r = try await cli(["doc", "export", url.path, "--out", dir.appendingPathComponent("ink.png").path])
+        #expect(r["colorProfile"] == "srgb" || r["colorProfile"] == "sRGB", "\(r)")
+        await #expect(throws: AgentError.self) { try await cli(["doc", "add-layer", url.path, "--adjustment", "vibrance"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "add-layer", url.path, "--fill", "cmyk(0/0/0/120)"]) }
+    }
+
+    @Test func modeProfileAndChannels() async throws {
+        let dir = Sandbox.dir(), url = dir.appendingPathComponent("photo.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "64", "--height", "32", "--replace"])
+        _ = try await cli(["doc", "add-layer", url.path, "--fill", "#cc3344"])
+        _ = try await cli(["doc", "add-layer", url.path, "--adjustment", "vibrance"])
+        var r = try await cli(["doc", "mode", url.path, "--mode", "cmyk"])
+        #expect(r["after"] == "CMYK/8" && r["mode"] == "cmyk" && r["discarded"]?.array?.count == 1, "\(r)")
+        let i = try await inks(url, "5,5")
+        #expect(i.count == 4 && i[1] > 70 && i[0] < 40, "\(i)")
+        r = try await cli(["doc", "channels", url.path])
+        #expect(r["channels"]?.array?.prefix(5).compactMap { $0["name"]?.string } == ["CMYK", "Cyan", "Magenta", "Yellow", "Black"], "\(r)")
+        r = try await cli(["doc", "convert-profile", url.path, "sRGB"])
+        #expect(try read(url).canvas.colorSpace == .sRGB)
+        await #expect(throws: AgentError.self) { try await cli(["doc", "convert-profile", url.path, dir.appendingPathComponent("no.icc").path]) }
+    }
+
+    @Test func splitsAndMergesFour() async throws {
+        let dir = Sandbox.dir(), url = dir.appendingPathComponent("four.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "32", "--height", "16", "--mode", "cmyk", "--background", "cmyk(20/40/60/80)", "--replace"])
+        let r = try await cli(["doc", "channels", url.path, "split", "--out", dir.appendingPathComponent("parts").path])
+        let parts = (r["made"]?.array ?? []).compactMap { $0["doc"]?.string }
+        #expect(parts.count == 4)
+        guard parts.count == 4 else { return }
+        let back = dir.appendingPathComponent("back.photon")
+        _ = try await cli(["doc", "channels", parts[0], "merge", "--magenta", parts[1], "--yellow", parts[2], "--black", parts[3], "--out", back.path])
+        let i = try await inks(back, "5,5")
+        #expect(zip(i, [20, 40, 60, 80]).allSatisfy { abs($0 - $1) < 0.5 }, "\(i)")
+    }
+}

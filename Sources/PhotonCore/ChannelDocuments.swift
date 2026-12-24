@@ -40,7 +40,7 @@ public enum ChannelDocuments {
     }
 
     public static func parts(of doc: PhotonDocument) -> [Part] {
-        let colors = doc.canvas.isGray ? ["Gray"] : ["Red", "Green", "Blue"]
+        let colors = doc.canvas.isGray ? ["Gray"] : doc.canvas.isCMYK ? ["Cyan", "Magenta", "Yellow", "Black"] : ["Red", "Green", "Blue"]
         return colors.enumerated().map { Part(name: $1, color: $0) } + doc.savedSelections.map { Part(name: $0.name, alpha: $0.id) }
     }
 
@@ -95,6 +95,21 @@ public enum ChannelDocuments {
         return try document(canvas, make(canvas) { y, x, c in px[c][x, y, 0] * step[c] }, into: package)
     }
 
+    /// Merge Channels ▸ CMYK Color: four greys as the inks of one document (black is all of an ink), in
+    /// the working CMYK profile.
+    public static func merge(cyan: Source, magenta: Source, yellow: Source, black: Source, into package: DocumentPackage) throws -> PhotonDocument {
+        let all = [cyan, magenta, yellow, black], first = cyan.doc.canvas
+        for s in all where !canMerge(s.doc) { throw Failure.notGray(s.name) }
+        guard all.allSatisfy({ $0.doc.canvas.width == first.width && $0.doc.canvas.height == first.height }) else { throw Failure.sizes }
+        let bits = all.map(\.doc.canvas.bitDepth).max()!, w = first.width
+        let canvas = DocCanvas(width: w, height: first.height, ppi: first.ppi, colorSpace: .workingCMYK, bitDepth: bits)
+        let px = try all.map { try Pixels($0.doc, $0.renderer) }
+        guard let b = InkBitmap.make(w, first.height, bits: bits, ink: { i, c in 65535 - Int(px[c][i % w, i / w, 0]) * (px[c].bits == 8 ? 257 : 1) }) else { throw Failure.failed }
+        var bg = DocumentLayerOps.bitmapLayer(asset: try package.addAsset(ink: b), name: DocumentFactory.backgroundName, canvas: canvas)
+        bg.isBackground = true
+        return PhotonDocument(canvas: canvas, layers: [bg])
+    }
+
     public static func canMerge(_ doc: PhotonDocument) -> Bool { doc.canvas.isGray && isFlat(doc) }
 
     // MARK: Pixels
@@ -134,11 +149,23 @@ public enum ChannelDocuments {
     /// A flattened document's numbers, at its depth.
     private struct Pixels: @unchecked Sendable {
         let bits: Int
-        private let ctx: CGContext, base: UnsafeMutableRawPointer, row: Int
+        private let ctx: CGContext?, base: UnsafeMutableRawPointer, row: Int
+        /// A CMYK document's C, M, Y, K, 65535 = all the ink.
+        private let inks: [UInt16]
 
         init(_ doc: PhotonDocument, _ renderer: DocumentRenderer) throws {
             let c = doc.canvas, rect = CGRect(x: 0, y: 0, width: c.width, height: c.height)
             bits = c.bitDepth
+            if c.isCMYK {
+                let l = doc.layers[0]
+                var own: InkBitmap?
+                if case .paint(let p) = l.content, let id = p.bitmapAssetID, p.items.isEmpty, l == Self.plain(l, p, c) { own = renderer.package.inkBitmap(id) }
+                if let o = own, o.cmy.width != c.width || o.cmy.height != c.height { own = nil }
+                guard let v = (own ?? renderer.ink(doc).bitmap(bits: bits))?.cmyk(bits: 16, alpha: false, onWhite: true) else { throw Failure.failed }
+                inks = v; ctx = nil; row = c.width; base = UnsafeMutableRawPointer(bitPattern: 1)!
+                return
+            }
+            inks = []
             var image = Self.stored(doc, renderer.package)
             if image == nil {
                 let white = CIImage(color: .white).cropped(to: rect)
@@ -170,6 +197,10 @@ public enum ChannelDocuments {
         }
 
         subscript(x: Int, y: Int, c: Int) -> UInt16 {
+            if ctx == nil {                                      // as a grey: white is no ink
+                let v = 65535 - inks[(y * row + x) * 4 + c]
+                return bits == 16 ? v : UInt16((Int(v) + 128) / 257)
+            }
             let p = base + y * row
             return bits == 16 ? p.assumingMemoryBound(to: UInt16.self)[x * 4 + c] : UInt16(p.assumingMemoryBound(to: UInt8.self)[x * 4 + c])
         }

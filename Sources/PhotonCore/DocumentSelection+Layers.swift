@@ -150,7 +150,7 @@ extension DocumentSelection {
             isNew = true
         }
         let space = DocumentMaskSpace(layer: target, in: d, linked: true)
-        var fill = PaintFill(color: channels?.paintColor(color) ?? color, area: try mask(area, in: space, canvas: d.size, package: package), opacity: min(max(opacity, 0), 1),
+        var fill = PaintFill(color: channels?.paintColor(color, in: d.canvas.colorSpace) ?? color, area: try mask(area, in: space, canvas: d.size, package: package), opacity: min(max(opacity, 0), 1),
                              pattern: pattern, preserveAlpha: !isNew && (preserveTransparency || target.locks.transparency),
                              how: how, sourceAssetID: source)
         if how.needsTransparency, isNew || target.locks.transparency { throw FillMode.Refusal.needsTransparency }

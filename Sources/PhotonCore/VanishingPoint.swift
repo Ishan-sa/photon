@@ -589,9 +589,11 @@ public final class VanishingPoint: @unchecked Sendable {
             let own = DocumentPixelMove.layerPixels([l], frame: frame, in: d, renderer: renderer)
             let at = CGAffineTransform(translationX: r.box.minX - frame.minX, y: frame.maxY - r.box.maxY)
             let clear = CIImage(color: .clear).cropped(to: ext), black = CIImage(color: .black).cropped(to: ext)
-            let mixed = patch.transformed(by: at).composited(over: clear)
-                .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: own.composited(over: clear),
-                                                                kCIInputMaskImageKey: r.mask.transformed(by: at).composited(over: black)]).cropped(to: ext)
+            let mixed = own.keepingInk(with: patch.transformed(by: at)) { own, patch in
+                patch.composited(over: clear)
+                    .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: own.composited(over: clear),
+                                                                    kCIInputMaskImageKey: r.mask.transformed(by: at).composited(over: black)]).cropped(to: ext)
+            }
             guard let cg = renderer.cgImage(mixed, format: d.canvas.pixelFormat) else { throw DocumentError.unreadable(pkg.directory, "couldn't render the result") }
             let n = try DocumentPixelMove.replacingContent(l, with: LayerBaking.content(try pkg.addAsset(image: cg, format: d.canvas.pixelFormat), frame), in: d, package: pkg)
             d.update(a) { $0 = n }

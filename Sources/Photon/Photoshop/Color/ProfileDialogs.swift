@@ -1,6 +1,7 @@
 import AppKit
 import PhotonCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Owner: pixels & colour agent. Edit ▸ Assign Profile… and Edit ▸ Convert to Profile…, as
 // Photoshop's dialogs. The work is DocumentColorProfile (PhotonCore); each is one History step.
@@ -33,14 +34,17 @@ extension DocumentModel {
     }
 
     /// Image ▸ Mode ▸ Grayscale / RGB Color as one History step (named as the command).
-    func setColorMode(gray: Bool, flatten: Bool = false) {
-        guard gray != document.canvas.isGray else { return }
+    func setColorMode(gray: Bool, flatten: Bool = false) { setColorMode(to: gray ? .workingGray : .workingRGB, flatten: flatten) }
+
+    /// The same for any mode, by its working space.
+    func setColorMode(to space: DocColorSpace, flatten: Bool = false) {
+        guard space.modeName != document.canvas.colorSpace.modeName else { return }
         var d = document
-        do { try DocumentMode.setColorMode(&d, gray: gray, flatten: flatten, renderer: renderer) } catch {
+        do { try DocumentMode.setMode(&d, to: space, flatten: flatten, renderer: renderer) } catch {
             DocumentSession.shared.alert = error.localizedDescription; return
         }
         let result = d
-        change(label: gray ? "Grayscale" : "RGB Color") { $0 = result }
+        change(label: space.modeCommand) { $0 = result }
         let kept = selectedLayerIDs.filter { result.layer($0) != nil }
         if kept.count != selectedLayerIDs.count { selectedLayerIDs = kept.isEmpty ? result.layers.last.map { [$0.id] } ?? [] : kept }
     }
@@ -73,7 +77,7 @@ extension DocumentModel {
         var preview = true
         /// Don't Color Manage keeps the numbers as the working space's (a Photon document always has a profile).
         /// A document takes a profile of its own mode, so `profile` tells which working space.
-        var working: DocColorSpace { profile.isGray ? .workingGray : .workingRGB }
+        var working: DocColorSpace { profile.workingSibling }
         var resolved: DocColorSpace { choice == .profile ? profile : working }
     }
 
@@ -83,7 +87,7 @@ extension DocumentModel {
     static func presentConvert(_ doc: DocumentModel) {
         let start = doc.document
         // Photoshop opens on the working space of the document's mode
-        let v = ConvertValues(destination: start.canvas.isGray ? .workingGray : .workingRGB)
+        let v = ConvertValues(destination: start.canvas.colorSpace.workingSibling)
         doc.beginGesture(label: "Convert to Profile")
         PSDialog.present { close in
             closeCurrent = { close(); closeCurrent = nil }
@@ -145,14 +149,38 @@ private struct ProfilePicker: View {
     @Binding var profile: DocColorSpace
     /// Only the profiles of `profile`'s mode (Assign Profile); Convert to Profile can change the mode.
     var sameMode = false
+    /// Stands for Load CMYK… in the list.
+    private static let load = DocColorSpace.cmyk("load")
     var body: some View {
-        let gray = profile.isGray
-        Picker("", selection: $profile) {
-            if !sameMode || !gray { ForEach(DocColorSpace.allCases, id: \.self) { Text($0.profileName).tag($0) } }
+        let gray = profile.isGray, cmyk = profile.isCMYK
+        Picker("", selection: Binding(get: { profile }, set: { if $0 == Self.load { loadCMYK() } else { profile = $0 } })) {
+            if !sameMode || profile.isRGB { ForEach(DocColorSpace.allCases, id: \.self) { Text($0.profileName).tag($0) } }
             if !sameMode { Divider() }
             if !sameMode || gray { ForEach(DocColorSpace.grays, id: \.self) { Text($0.profileName).tag($0) } }
+            if !sameMode { Divider() }
+            if !sameMode || cmyk {
+                ForEach(DocColorSpace.cmyks, id: \.self) { Text($0.profileName).tag($0) }
+                Divider()
+                Text("Load CMYK…").tag(Self.load)
+            }
         }
         .labelsHidden().frame(width: 260, alignment: .leading)
+    }
+}
+
+extension ProfilePicker {
+    /// A CMYK profile from a file (a printer's), used and listed from now on.
+    fileprivate func loadCMYK() {
+        guard !CommandLine.arguments.contains("--harness") else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = ["icc", "icm"].compactMap { UTType(filenameExtension: $0) }
+        panel.message = "Choose a CMYK profile"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let d = try? Data(contentsOf: url), let p = InkProfile.register(d) else {
+            DocumentSession.shared.alert = "“\(url.lastPathComponent)” isn't a CMYK profile."
+            return
+        }
+        profile = .cmyk(p.id)
     }
 }
 
@@ -187,13 +215,13 @@ struct ConvertToProfileView: View {
                                 ForEach(RenderingIntent.allCases, id: \.self) { Text($0.label).tag($0) }
                             }
                             .labelsHidden().frame(width: 200, alignment: .leading)
-                            .help("Photon's profiles are matrix profiles: Perceptual and Saturation give Relative Colorimetric's result. Absolute Colorimetric keeps the source's white (sRGB and Adobe RGB are D65, ProPhoto D50), so converting between them tints the picture.")
+                            .help("How colours the destination can't hold are fitted into it. CMYK profiles have a table for each intent. The RGB ones are matrix profiles: Perceptual and Saturation give Relative Colorimetric's result. Absolute Colorimetric keeps the source's white (sRGB and Adobe RGB are D65, ProPhoto D50), so converting between them tints the picture.")
                         }
                         GridRow {
                             Text("")
                             VStack(alignment: .leading, spacing: 6) {
                                 Toggle("Use Black Point Compensation", isOn: $values.blackPoint).toggleStyle(.checkbox)
-                                    .help("These profiles all have their black at 0, so it changes nothing between them")
+                                    .help("To or from CMYK: black goes to the darkest the inks reach, and the shadows with it. The RGB and grey profiles all have their black at 0, so it changes nothing between them")
                                 Toggle("Use Dither", isOn: $values.dither).toggleStyle(.checkbox)
                                     .help("8 Bits/Channel documents: pixel layers are rewritten with dither so gradients don't band")
                                 Toggle("Flatten Image to Preserve Appearance", isOn: $values.flatten).toggleStyle(.checkbox)
@@ -229,7 +257,7 @@ struct AssignProfileView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Picker("", selection: $values.choice) {
                             Text("Don't Color Manage This Document").tag(ProfileDialogs.AssignValues.Choice.dontManage)
-                            Text("Working \(values.profile.isGray ? "Gray" : "RGB"): \(values.working.profileName)").tag(ProfileDialogs.AssignValues.Choice.working)
+                            Text("Working \(values.profile.modeName): \(values.working.profileName)").tag(ProfileDialogs.AssignValues.Choice.working)
                             Text("Profile:").tag(ProfileDialogs.AssignValues.Choice.profile)
                         }
                         .pickerStyle(.radioGroup).labelsHidden()
@@ -263,21 +291,30 @@ struct AssignProfileView: View {
     /// The open question's answers, for the harness: true goes on, false doesn't flatten, nil cancels.
     static var answer: ((Bool?) -> Void)?
 
-    static func run(_ doc: DocumentModel, gray: Bool) {
-        guard gray != doc.document.canvas.isGray else { return }
-        let lost = gray ? DocumentMode.colorAdjustments(in: doc.document).count : 0
+    static func run(_ doc: DocumentModel, gray: Bool) { run(doc, to: gray ? .workingGray : .workingRGB) }
+
+    static func run(_ doc: DocumentModel, to space: DocColorSpace) {
+        guard space.modeName != doc.document.canvas.colorSpace.modeName else { return }
+        let lost = DocumentMode.adjustments(in: doc.document, notIn: space).count
         guard lost > 0 || doc.document.allLayers.contains(where: { if case .adjustment = $0.content { return true }; return false }) else {
-            return discard(doc, gray: gray, flatten: false)
+            return discard(doc, to: space, flatten: false)
         }
         ask(lost > 0 ? "Changing modes will discard \(lost) adjustment layer\(lost == 1 ? "" : "s") and can affect the appearance of layers. Flatten image before mode change?"
                      : "Changing modes can affect the appearance of layers. Flatten image before mode change?", yes: "Flatten", no: "Don't Flatten") { a in
             guard let a else { return }
-            discard(doc, gray: gray, flatten: a)
+            discard(doc, to: space, flatten: a)
         }
     }
 
-    private static func discard(_ doc: DocumentModel, gray: Bool, flatten: Bool) {
-        guard gray else { return doc.setColorMode(gray: false, flatten: flatten) }
+    private static func discard(_ doc: DocumentModel, to space: DocColorSpace, flatten: Bool) {
+        if space.isCMYK {
+            ask("You are about to convert to CMYK using the “\(space.profileName)” profile. This may not be what you intend.",
+                note: "To select a different profile, use\nEdit > Convert to Profile.", yes: "OK", no: nil) { a in
+                if a == true { doc.setColorMode(to: space, flatten: flatten) }
+            }
+            return
+        }
+        guard space.isGray else { return doc.setColorMode(to: space, flatten: flatten) }
         ask("Discard color information?", note: "To control the conversion, use\nImage > Adjustments > Black & White.", yes: "Discard", no: nil) { a in
             if a == true { doc.setColorMode(gray: true, flatten: flatten) }
         }
@@ -311,15 +348,16 @@ struct ColorModeQuestion: View {
     }
 }
 
-/// Image ▸ Mode: Photoshop's list with the modes Photon has (Grayscale, RGB Color) and the bit depths, the
+/// Image ▸ Mode: Photoshop's list with the modes Photon has (Grayscale, RGB Color, CMYK Color) and the bit depths, the
 /// current ones checked. 32 Bits/Channel is listed but off: Photon has no 32-bit documents.
 struct ImageModeMenu: View {
     let doc: DocumentModel?
 
     var body: some View {
         Menu("Mode") {
-            mode("Grayscale", gray: true).psKey("image.grayscale")
-            mode("RGB Color", gray: false).psKey("image.rgbColor")
+            mode(.workingGray).psKey("image.grayscale")
+            mode(.workingRGB).psKey("image.rgbColor")
+            mode(.workingCMYK).psKey("image.cmykColor")
             Divider()
             ForEach([8, 16], id: \.self) { b in
                 Toggle("\(b) Bits/Channel", isOn: Binding(get: { doc?.document.canvas.bitDepth == b },
@@ -331,8 +369,8 @@ struct ImageModeMenu: View {
         .disabled(doc == nil)
     }
 
-    private func mode(_ title: String, gray: Bool) -> some View {
-        Toggle(title, isOn: Binding(get: { doc?.document.canvas.isGray == gray },
-                                    set: { on in if on, let doc { ColorModeCommand.run(doc, gray: gray) } }))
+    private func mode(_ space: DocColorSpace) -> some View {
+        Toggle(space.modeCommand, isOn: Binding(get: { doc?.document.canvas.colorSpace.modeName == space.modeName },
+                                                set: { on in if on, let doc { ColorModeCommand.run(doc, to: space) } }))
     }
 }

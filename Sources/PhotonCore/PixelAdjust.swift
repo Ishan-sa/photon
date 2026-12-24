@@ -160,8 +160,33 @@ public enum PixelAdjust {
     static func write(_ p: Pixels, to id: UUID, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         guard let l = doc.layer(id) else { return }
         let f = doc.canvas.pixelFormat
-        guard let cg = DocumentPixels.cgImage(image(p), f) else { throw PixelAdjustError.failed("Couldn't render the layer's pixels.") }
+        var img = image(p)
+        if doc.canvas.isCMYK {
+            // what the command left alone keeps its inks; the rest is separated
+            let was = read(l, in: doc, renderer: renderer)
+            if was.count == p.count {
+                var changed = [Float](repeating: 0, count: p.count)
+                for i in 0..<p.count {
+                    let j = i * 4
+                    if p.px[j] != was.px[j] || p.px[j + 1] != was.px[j + 1] || p.px[j + 2] != was.px[j + 2] || p.px[j + 3] != was.px[j + 3] { changed[i] = 1 }
+                }
+                img = DocumentPixelMove.layerPixels([l], frame: p.frame, in: doc, renderer: renderer).keepingInk(with: img) {
+                    DocKernels.mix($0, $1, mask: grey(changed, p), opacity: 1, extent: CGRect(x: 0, y: 0, width: p.width, height: p.height))
+                }
+            }
+        }
+        guard let cg = DocumentPixels.cgImage(img, f) else { throw PixelAdjustError.failed("Couldn't render the layer's pixels.") }
         let asset = try renderer.package.addAsset(image: cg, format: f)
+        try place(asset, p, on: l, in: &doc, renderer: renderer)
+    }
+
+    /// One value a pixel, as a grey picture's red.
+    static func grey(_ v: [Float], _ p: Pixels) -> CIImage {
+        CIImage(bitmapData: v.withUnsafeBufferPointer { Data(buffer: $0) }, bytesPerRow: p.width * 4, size: CGSize(width: p.width, height: p.height), format: .Rf, colorSpace: nil)
+    }
+
+    private static func place(_ asset: String, _ p: Pixels, on l: DocLayer, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
+        let id = l.id
         let content = LayerContent.paint(PaintContent(width: p.width, height: p.height,
                                                       transform: LayerTransform(x: Double(p.frame.midX), y: Double(p.frame.midY)), bitmapAssetID: asset))
         let out = try DocumentPixelMove.replacingContent(l, with: content, in: doc, package: renderer.package)
@@ -203,6 +228,7 @@ public enum PixelAdjust {
                              in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         guard let l = doc.layer(id) else { throw PixelAdjustError.failed("No such layer.") }
         if doc.canvas.isGray, op.needsColor { throw NeedsColor(op.label) }
+        if doc.canvas.isCMYK, op.label == "Match Color" { throw NeedsColor(op.label, in: doc.canvas.colorSpace) }
         if let b = blocker(l) {
             switch b {
             case .smartObject, .mustRasterize:
@@ -212,9 +238,31 @@ public enum PixelAdjust {
             }
         }
         guard let cur = doc.layer(id) else { return }
+        if doc.canvas.isCMYK, case .equalize(let area) = op { return try equalizeInks(cur, area, selection, in: &doc, renderer: renderer) }
         let p = read(cur, in: doc, renderer: renderer)
         let sel = self.selection(selection, over: p, in: doc, package: renderer.package)
         try write(result(op, p, selection: sel, in: doc), to: id, in: &doc, renderer: renderer)
+    }
+
+    /// Equalize on a CMYK layer: one curve for its four inks.
+    private static func equalizeInks(_ l: DocLayer, _ area: EqualizeArea, _ selection: Mask?, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
+        let f = frame(l, in: doc), b = renderer.package, bits = doc.canvas.bitDepth
+        guard let profile = doc.canvas.colorSpace.ink, let own = DocumentPixelMove.layerPixels([l], frame: f, in: doc, renderer: renderer).carriedInk else { return }
+        let p = [own.cmy, own.k].map { read($0, frame: f, maxEdge: .infinity) }
+        let sel = self.selection(selection, over: p[0], in: doc, package: b)
+        guard let lut = Equalize.curve(p, channels: [3, 1], measured: sel, bits: bits) else { return }
+        let done = p.map { half -> CIImage in
+            var out = half
+            for i in 0..<half.count {
+                let k = area == .selectedAreaOnly ? (sel?[i] ?? 1) : 1
+                for c in 0..<3 { let v = half.px[i * 4 + c]; out.px[i * 4 + c] = v + (Equalize.at(lut, v) - v) * k }
+            }
+            return image(out)
+        }
+        guard let cg = DocumentPixels.cgImage(InkPicture(cmy: done[0], k: done[1], profile: profile).look, doc.canvas.pixelFormat) else {
+            throw PixelAdjustError.failed("Couldn't render the layer's pixels.")
+        }
+        try place(try b.addAsset(image: cg, format: doc.canvas.pixelFormat), p[0], on: l, in: &doc, renderer: renderer)
     }
 
     /// A dialog's preview: the layer's pixels at ≤ `maxEdge` with the command, over their frame.
@@ -240,6 +288,25 @@ public enum EqualizeArea: String, Codable, CaseIterable, Sendable {
 /// between are placed by how many pixels are below them. One curve for all three channels, made
 /// from their histograms together, so colours keep their balance.
 enum Equalize {
+    /// The curve for some pictures' numbers counted together, the first `channels` of each.
+    static func curve(_ all: [PixelAdjust.Pixels], channels: [Int], measured sel: [Float]?, bits: Int) -> [Float]? {
+        let levels = bits == 16 ? 65_536 : 256, top = Float(levels - 1)
+        var hist = [Double](repeating: 0, count: levels)
+        for (p, n) in zip(all, channels) {
+            for i in 0..<p.count where p.px[i * 4 + 3] > 0 && (sel == nil || sel![i] >= 0.5) {
+                for c in 0..<n { hist[Int((min(max(p.px[i * 4 + c], 0), 1) * top).rounded())] += 1 }
+            }
+        }
+        guard let first = hist.firstIndex(where: { $0 > 0 }), let last = hist.lastIndex(where: { $0 > 0 }), last > first else { return nil }
+        let base = hist[first], span = hist.reduce(0, +) - base
+        var below = 0.0
+        return hist.indices.map { i in below += hist[i]; return i < first ? 0 : Float((below - base) / span) }
+    }
+    static func at(_ lut: [Float], _ v: Float) -> Float {
+        let x = min(max(v, 0), 1) * Float(lut.count - 1), a = min(Int(x), lut.count - 2)
+        return lut[a] + (lut[a + 1] - lut[a]) * (x - Float(a))
+    }
+
     static func apply(_ p: PixelAdjust.Pixels, measured sel: [Float]?, space: DocColorSpace, bits: Int) -> PixelAdjust.Pixels {
         // the document's own numbers: what its histogram counts
         var n = Numbers(p, space: space)

@@ -224,6 +224,10 @@ extension DocumentRenderPass {
     /// Blend If's weight for a layer's content over `below` (grey, canvas extent), nil when off.
     func blendIfMask(_ l: DocLayer, _ content: CIImage, below: CIImage) -> CIImage? {
         guard let b = l.blendIf, !b.isDefault else { return nil }
+        return plane != nil ? inkBlendIf(l, b, content, below) : blendIfWeight(b, content, below: below)
+    }
+
+    func blendIfWeight(_ b: BlendIf, _ content: CIImage, below: CIImage) -> CIImage? {
         func v(_ r: BlendIfRange) -> CIVector {
             CIVector(x: r.blackLow / 255, y: r.blackHigh / 255, z: r.whiteLow / 255, w: r.whiteHigh / 255)
         }

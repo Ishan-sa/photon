@@ -100,7 +100,7 @@ extension DocumentMasks {
         solo.content.transform = LayerTransform(x: Double(W) / 2, y: Double(H) / 2, scaleX: Double(kx), scaleY: Double(ky))
         var tmp = doc.holding([solo])
         tmp.canvas.width = W; tmp.canvas.height = H
-        let img = renderer.render(tmp, scale: 1).cropped(to: CGRect(x: 0, y: 0, width: W, height: H))
+        let img = renderer.render(tmp, scale: 1).keepingInk { $0.cropped(to: CGRect(x: 0, y: 0, width: W, height: H)) }
         guard let cg = renderer.cgImage(img, format: doc.canvas.pixelFormat) else {
             throw DocumentError.unreadable(renderer.package.directory, "couldn't render the masked layer")
         }

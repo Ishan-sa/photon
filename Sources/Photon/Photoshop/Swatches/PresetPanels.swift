@@ -200,7 +200,7 @@ extension DocumentModel {
     /// A preset's colours as the document can show them (greys in a Grayscale one).
     private func shown(_ k: FillContent.Kind) -> FillContent.Kind {
         let s = document.canvas.colorSpace
-        guard s.isGray else { return k }
+        guard !s.isRGB else { return k }
         switch k {
         case .solid(let c): return .solid(DocumentPixels.shown(c, in: s))
         case .gradient(let g): return .gradient(g.shown(in: s))

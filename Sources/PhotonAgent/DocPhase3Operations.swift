@@ -333,7 +333,7 @@ extension DocOperations {
         let locked = l.locks.transparency
         let action = try a.string("action").lowercased()
         let words = try a.strings("data")
-        func shade(_ c: RGB) -> RGB { channels?.paintColor(c) ?? c }                    // one channel takes a colour's grey
+        func shade(_ c: RGB) -> RGB { channels?.paintColor(c, in: d.doc.canvas.colorSpace) ?? c }                    // one channel takes a colour's grey
         let c = shade(try a.optString("color").map(color) ?? .black)
         let bg = shade(try a.optString("background").map(color) ?? .white)
         let space = DocumentMaskSpace(layer: l, in: d.doc, linked: true)
@@ -425,7 +425,7 @@ extension DocOperations {
             }
             var g = choice.painted(foreground: c, background: bg, style: style, reverse: try a.bool("reverse"),
                                    transparency: try a.has("transparency") ? a.bool("transparency") : true, in: d.doc.canvas.colorSpace)
-            if let channels { g = channels.paintGradient(g) }
+            if let channels { g = channels.paintGradient(g, in: d.doc.canvas.colorSpace) }
             var drag = PaintOps.gradient(g, from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3]), layer: l, in: d.doc,
                                          opacity: try unit("opacity", 1), area: nil)
             drag.how = try DocAreaTools.fillMode(a, layer: l, channel: alpha != nil || channels != nil)

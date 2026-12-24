@@ -24,6 +24,8 @@ import SwiftUI
     var lockGuides = false
     var proofColors = false
     var gamutWarning = false
+    /// View ▸ Proof Setup: Working CMYK, or the photo's proof profile (Lightroom mode's Soft Proofing).
+    var proofsCMYK = false
     /// ⌘Space (in) / ⌥⌘Space (out) held: clicks zoom whatever the tool.
     var tempZoom: TempZoom?
     enum TempZoom { case zoomIn, zoomOut }
@@ -44,6 +46,11 @@ import SwiftUI
     /// The canvas's soft proof (nil = off): Lightroom mode's proof profile when it has one.
     var proof: SoftProofSettings? {
         guard proofColors || gamutWarning else { return nil }
+        if proofsCMYK {
+            var s = SoftProofSettings()
+            s.profile = .cmyk(id: InkProfile.working.id); s.gamutWarning = gamutWarning; s.warnsOnly = !proofColors
+            return s
+        }
         var s = DocumentSession.shared.library?.softProof ?? SoftProofSettings()
         s.gamutWarning = gamutWarning
         return s

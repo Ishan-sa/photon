@@ -5,7 +5,20 @@ import Foundation
 /// sRGB colour, 0…1 per channel.
 public struct RGB: Codable, Equatable, Hashable, Sendable {
     public var r, g, b: Double
+    /// `ink` (InkProfile.swift), packed.
+    var packedInk = UInt64.max
     public init(_ r: Double, _ g: Double, _ b: Double) { self.r = r; self.g = g; self.b = b }
+    enum CodingKeys: String, CodingKey { case r, g, b, ink }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        r = try c.decode(Double.self, forKey: .r); g = try c.decode(Double.self, forKey: .g); b = try c.decode(Double.self, forKey: .b)
+        if c.contains(.ink) { ink = try? c.decode(Ink.self, forKey: .ink) }
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(r, forKey: .r); try c.encode(g, forKey: .g); try c.encode(b, forKey: .b)
+        if let ink { try c.encode(ink, forKey: .ink) }
+    }
     public static let black = RGB(0, 0, 0)
     public static let white = RGB(1, 1, 1)
 }
@@ -105,12 +118,16 @@ public struct LevelsChannel: Codable, Equatable, Hashable, Sendable {
 
 public struct Levels: Codable, Equatable, Hashable, Sendable {
     public var rgb = LevelsChannel(), red = LevelsChannel(), green = LevelsChannel(), blue = LevelsChannel()
+    /// A CMYK document's fourth channel (red, green and blue are then Cyan, Magenta and Yellow).
+    public var black: LevelsChannel?
     public init() {}
 }
 
 public struct Curves: Codable, Equatable, Hashable, Sendable {
     public static let identity = [CurvePoint(0, 0), CurvePoint(255, 255)]
     public var rgb = Curves.identity, red = Curves.identity, green = Curves.identity, blue = Curves.identity
+    /// A CMYK document's fourth channel (red, green and blue are then Cyan, Magenta and Yellow).
+    public var black: [CurvePoint]?
     public init() {}
 }
 
@@ -173,6 +190,8 @@ public struct ChannelMixer: Codable, Equatable, Hashable, Sendable {
     /// Each output row: red, green, blue source %, constant %.
     public var red = [100.0, 0, 0, 0], green = [0.0, 100, 0, 0], blue = [0.0, 0, 100, 0]
     public var monochrome = false
+    /// In a CMYK document: C, M, Y and K output, each C, M, Y, K source % and constant % (`inkRows`).
+    public var inks: [[Double]]?
     public init() {}
 }
 

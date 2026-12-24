@@ -308,6 +308,10 @@ struct PSMenus: Commands {
         // View: into the system View menu (a second "View" can't replace it, so it sits before Image)
         CommandGroup(before: .toolbar) {
             let v = PSViewOptions.shared
+            Menu("Proof Setup") {
+                Toggle("Working CMYK", isOn: Binding(get: { v.proofsCMYK }, set: { _ in v.proofsCMYK = true }))
+                Toggle("Photo's Proof Profile", isOn: Binding(get: { !v.proofsCMYK }, set: { _ in v.proofsCMYK = false }))
+            }
             PSMenuItem(id: "view.proofColors", title: (v.proofColors ? "✓ " : "") + "Proof Colors")
             PSMenuItem(id: "view.gamutWarning", title: (v.gamutWarning ? "✓ " : "") + "Gamut Warning")
             Divider()

@@ -31,6 +31,7 @@ public struct DocPixelFormat: Equatable, Hashable, Sendable {
     public static let asGiven = legacy
     /// Working rasters are half-float extended sRGB (not 8-bit sRGB).
     public var wide: Bool { !isLegacy }
+    // (A CMYK document's rasters are its planes', each as an sRGB document of the same depth has them.)
 }
 
 extension DocCanvas {
@@ -75,8 +76,10 @@ public enum DocumentPixels {
     /// A colour given as numbers in `space` (gamma-encoded, 0…1, as Photoshop's Color Picker and
     /// Info panel show them) as the compositor's numbers (gamma-encoded extended sRGB: outside
     /// 0…1 when sRGB can't hold it). What layers keep in their `RGB`s.
+    /// In a CMYK document the numbers are the inks a colour holds.
     public static func compositorColor(_ n: RGB, from space: DocColorSpace) -> RGB {
-        guard space != .sRGB else { return n }
+        if let p = space.ink { return p.own(n) }
+        guard space != .sRGB else { return n.plain }
         if let g = space.gray { return g.color(n) }
         guard let c = CGColor(colorSpace: space.cgSpace, components: [CGFloat(n.r), CGFloat(n.g), CGFloat(n.b), 1])?
                 .converted(to: extendedSRGB, intent: .relativeColorimetric, options: nil)?.components, c.count >= 3 else { return n }
@@ -86,6 +89,7 @@ public enum DocumentPixels {
     /// The compositor's numbers as numbers in `space`, clipped to 0…1 (its gamut).
     public static func documentNumbers(_ c: RGB, in space: DocColorSpace) -> RGB {
         func clip(_ v: CGFloat) -> Double { min(max(Double(v), 0), 1) }
+        if let p = space.ink { return p.own(c) }
         guard space != .sRGB else { return RGB(clip(CGFloat(c.r)), clip(CGFloat(c.g)), clip(CGFloat(c.b))) }
         if let g = space.gray { return g.numbers(c) }
         guard let x = CGColor(colorSpace: extendedSRGB, components: [CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), 1])?
@@ -124,6 +128,9 @@ public enum DocumentPixels {
     public static func cgImage(_ image: CIImage, _ f: DocPixelFormat, context: CIContext = DocumentRenderer.context) -> CGImage? {
         let r = image.extent.integral
         guard !r.isInfinite, r.width >= 1, r.height >= 1 else { return nil }
+        if let ink = f.space.ink {                                      // how it looks, carrying its inks (InkDocument.swift)
+            return (image.carriedInk ?? InkPicture(light: image, profile: ink)).map { $0.cropped(to: r) }.bitmap(bits: f.bits)?.look(ink)
+        }
         let w = Int(r.width), h = Int(r.height)
         let bpr = w * 4 * f.bits / 8
         let buf = MappedBytes()

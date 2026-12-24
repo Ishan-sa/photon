@@ -20,7 +20,7 @@ struct DocumentNumbers {
     init(space: DocColorSpace) { self.space = space }
 
     /// They aren't sRGB's.
-    var own: Bool { space != .sRGB }
+    var own: Bool { space != .sRGB && !space.isCMYK }
 
     /// Linear light (premultiplied) as the document's numbers.
     func encode(_ linear: CIImage) -> CIImage {
@@ -44,20 +44,21 @@ struct DocumentNumbers {
 extension DocumentRenderPass {
     var space: DocColorSpace { doc.canvas.colorSpace }
     /// The document's numbers aren't sRGB's.
-    var hasOwnNumbers: Bool { space != .sRGB }
-    func encode(_ linear: CIImage) -> CIImage { DocumentNumbers(doc).encode(linear) }
-    func decode(_ numbers: CIImage) -> CIImage { DocumentNumbers(doc).decode(numbers) }
+    var hasOwnNumbers: Bool { plane != nil || DocumentNumbers(space: space).own }
+    func encode(_ linear: CIImage) -> CIImage { plane.map { inks.separate(linear, $0) } ?? DocumentNumbers(doc).encode(linear) }
+    /// (A plane alone isn't a colour: this is only its numbers through sRGB's curve. `seen` has the look.)
+    func decode(_ numbers: CIImage) -> CIImage { plane != nil ? DocKernels.decode(numbers) : DocumentNumbers(doc).decode(numbers) }
 
     /// A Grayscale document's numbers are grey whatever made them (adjustments, filters); an RGB
     /// document's are left alone.
-    func grayed(_ numbers: CIImage) -> CIImage { space.gray?.neutral(numbers) ?? numbers }
+    func grayed(_ numbers: CIImage) -> CIImage { space.gray?.neutral(numbers) ?? oneValue(numbers) }
 
     /// An image holding (extended) sRGB numbers, as drawn rasters and pattern tiles do.
     func fromDrawn(_ i: CIImage) -> CIImage { hasOwnNumbers ? encode(DocKernels.decode(i)) : i }
 
     // MARK: Colours
 
-    func numbers(_ c: RGB) -> RGB { hasOwnNumbers ? DocNumberCache.shared.numbers(c, space) : c }
+    func numbers(_ c: RGB) -> RGB { hasOwnNumbers ? DocNumberCache.shared.numbers(c, space, plane) : c }
 
     func numbers(_ g: GradientFill) -> GradientFill {
         guard hasOwnNumbers else { return g }
@@ -101,11 +102,12 @@ extension DocumentRenderPass {
     /// The kernels bend values they read as light^(1/2.2) (Photos mode's working curve), so numbers
     /// go in as number^2.2 and come out the same way: Levels' 20 is the picture's 20, Invert is
     /// 255 − v. Fed the sRGB curve's light instead, 20 read as 27 and Invert gave 229 for it, not 235.
-    func adjusted(_ a: Adjustment, _ acc: CIImage) -> CIImage {
-        hasOwnNumbers && space.isGray ? grayed(adjustedNumbers(a.singleChannel, acc)) : adjustedNumbers(a, acc)
+    func adjusted(_ a: Adjustment, _ l: DocLayer, _ acc: CIImage) -> CIImage {
+        if plane != nil { return inkAdjusted(a, l, acc) }
+        return hasOwnNumbers && space.isGray ? grayed(adjustedNumbers(a.singleChannel, acc)) : adjustedNumbers(a, acc)
     }
 
-    private func adjustedNumbers(_ a: Adjustment, _ acc: CIImage) -> CIImage {
+    func adjustedNumbers(_ a: Adjustment, _ acc: CIImage) -> CIImage {
         func light(_ body: (CIImage) -> CIImage) -> CIImage {
             encode(body(decode(acc).unpremultiplyingAlpha()).cropped(to: canvas).premultiplyingAlpha())
         }
@@ -127,16 +129,16 @@ extension DocumentRenderPass {
 /// `DocumentPixels.documentNumbers`, remembered: a render asks for the same few colours again and again.
 final class DocNumberCache: @unchecked Sendable {
     static let shared = DocNumberCache()
-    private struct Key: Hashable { var c: RGB; var space: DocColorSpace }
+    private struct Key: Hashable { var c: RGB; var space: DocColorSpace; var plane: InkPlane? }
     private var known: [Key: RGB] = [:]
     private let lock = NSLock()
 
-    func numbers(_ c: RGB, _ space: DocColorSpace) -> RGB {
-        let k = Key(c: c, space: space)
+    func numbers(_ c: RGB, _ space: DocColorSpace, _ plane: InkPlane? = nil) -> RGB {
+        let k = Key(c: c, space: space, plane: plane)
         lock.lock(); defer { lock.unlock() }
         if let hit = known[k] { return hit }
         if known.count > 4096 { known.removeAll() }
-        let n = DocumentPixels.documentNumbers(c, in: space)
+        let n = plane.flatMap { p in space.ink.map { p.numbers($0.ink(c)) } } ?? DocumentPixels.documentNumbers(c, in: space)
         known[k] = n
         return n
     }

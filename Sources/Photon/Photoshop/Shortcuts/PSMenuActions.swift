@@ -73,6 +73,7 @@ import SwiftUI
         // Image
         case "image.grayscale": return on { ColorModeCommand.run($0, gray: true) }
         case "image.rgbColor": return on { ColorModeCommand.run($0, gray: false) }
+        case "image.cmykColor": return on { ColorModeCommand.run($0, to: .workingCMYK) }
         case "image.bits8": return on { $0.setBitDepth(8) }
         case "image.bits16": return on { $0.setBitDepth(16) }
         case "image.colorLookup":
@@ -81,7 +82,7 @@ import SwiftUI
             return Action(enabled: { doc?.canRunFilter(.shadowsHighlights) == true && SmartFilterDialog.current == nil }) { _ in
                 SmartFilterDialog.open(.shadowsHighlights, in: doc, values: ShadowsHighlightsUI.shared.defaults)
             }
-        case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.document.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.match, doc) }
+        case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.document.canvas.isRGB == true }) { _ in PixelAdjustCommands.present(.match, doc) }
         case "image.replaceColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.document.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.replace, doc) }
         case "image.equalize": return Action(enabled: { PixelAdjustCommands.canRun(doc) }) { _ in PixelAdjustCommands.present(.equalize, doc) }
         case "image.rotate180": return on { $0.rotateCanvas(quarterTurns: 2) }

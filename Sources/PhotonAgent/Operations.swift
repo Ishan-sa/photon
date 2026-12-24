@@ -682,7 +682,7 @@ public enum Operations {
         let longEdge = try a.optInt("long_edge") ?? 1024
         guard (16...8192).contains(longEdge) else { throw AgentError.badArgument("“long_edge” is 16…8192 pixels.") }
         let format: ExportOptions.Format = try a.optString("format").map { f in
-            guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f) else { throw AgentError.badArgument("“format” is jpeg, png, heic or tiff.") }
+            guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f), v != .pdf else { throw AgentError.badArgument("“format” is jpeg, png, heic or tiff.") }
             return v
         } ?? .jpeg
         let quality = try ExportArguments.quality(a, 85)
@@ -729,7 +729,7 @@ public enum Operations {
         let runs = try (presets.isEmpty ? [ExportPreset(name: "", options: ExportOptions(), destination: ExportDestination())] : presets).map { p -> ExportRun.Item in
             var o = p.options
             if let f = try a.optString("format") {
-                guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f) else { throw AgentError.badArgument("“format” is jpeg, heic, png or tiff.") }
+                guard let v = ExportOptions.Format(rawValue: f == "jpg" ? "jpeg" : f), v != .pdf else { throw AgentError.badArgument("“format” is jpeg, heic, png or tiff.") }
                 o.format = v
             }
             if a.has("max_kb") || o.format.isLossy == false { o.maxKB = nil }
