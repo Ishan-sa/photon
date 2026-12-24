@@ -110,6 +110,7 @@ import QuartzCore
             }
             d.targetsMask = false
             d.historyBrushSource = nil
+            if let pixels { d.selectedLayerIDs = [pixels] }       // Blur on the photo would ask whether to rasterize it, and wait
         }
         for (t, name) in [(PSTool.blur, "blur-stroke"), (.smudge, "smudge-stroke"), (.cloneStamp, "clone-stroke"), (.move, "move-layer"), (.rectMarquee, "marquee-drag"), (.lasso, "lasso-drag")] {
             s.tool = t
