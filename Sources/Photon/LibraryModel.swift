@@ -686,7 +686,7 @@ final class LibraryModel {
                 if item.isRAW { context = PreviewContext.make() }
             }
             if generation.current == token {
-                src?.warm(light: e.light, lensProfile: e.lens.profile, maxDimension: LibraryModel.proxyEdge, context: context)
+                src?.warm(light: e.light, lens: e.lens, maxDimension: LibraryModel.proxyEdge, context: context)
                 src?.prepareProxy(maxDimension: NavigatorPanel.renderEdge)     // the Navigator's, too
             }
             let decoded = DecodedPhoto(source: src, context: context)
@@ -732,7 +732,7 @@ final class LibraryModel {
                 defer { job.finish() }
                 guard let src = try? SourceImage(url: item.master, isRAW: true) else { return nil }
                 let context = PreviewContext.make()
-                src.warm(light: e.light, lensProfile: e.lens.profile, maxDimension: LibraryModel.proxyEdge, context: context)
+                src.warm(light: e.light, lens: e.lens, maxDimension: LibraryModel.proxyEdge, context: context)
                 return DecodedPhoto(source: src, context: context)
             }
             prefetches[item.master] = job

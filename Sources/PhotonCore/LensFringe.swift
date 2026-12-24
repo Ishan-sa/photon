@@ -62,7 +62,7 @@ public enum LensFringe {
     public static func picked(_ src: SourceImage, _ e: EditSettings, at p: CGPoint) -> LensParams? {
         var lens = e.lens
         lens.purpleAmount = 0; lens.greenAmount = 0; lens.removeChromaticAberration = false
-        var img = Pipeline.turn(src.image(light: e.light, maxDimension: nil, lensProfile: e.lens.profile), e.quarterTurns)
+        var img = Pipeline.turn(src.image(light: e.light, maxDimension: nil, lensProfile: e.lens.profile, shading: e.lens.shading), e.quarterTurns)
         img = Lens.apply(img, lens)
         img = Pipeline.warp(img, e.transform)
         let r: CGFloat = 6

@@ -41,7 +41,7 @@ public enum Pipeline {
     /// texture/clarity, tone curve, HSL, point color, color grading, then the Transform warp.
     /// Layers sit on this.
     public static func develop(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?) -> CIImage {
-        var img = turn(src.image(light: e.light, maxDimension: maxDimension, lensProfile: e.lens.profile), e.quarterTurns)
+        var img = turn(src.image(light: e.light, maxDimension: maxDimension, lensProfile: e.lens.profile, shading: e.lens.shading), e.quarterTurns)
         img = Lens.apply(img, e.lens, scale: detailScale(img, src, e))
         img = Detail.denoise(img, e.detail, scale: detailScale(img, src, e))
         img = Calibration.apply(img, e.calibration)

@@ -260,7 +260,7 @@ public enum Operations {
     /// Ranges of the Develop sections with their own scales (light and transform are checked in `validate`).
     static let groupRanges: [String: [String: ClosedRange<Double>]] = [
         "detail": detailRanges,
-        "lens": ["distortion": -100...100, "vignetting": -100...100, "vignettingMidpoint": 0...100,
+        "lens": ["profileVignetting": 0...200, "distortion": -100...100, "vignetting": -100...100, "vignettingMidpoint": 0...100,
                  "purpleAmount": 0...20, "purpleHueLow": 0...100, "purpleHueHigh": 0...100,
                  "greenAmount": 0...20, "greenHueLow": 0...100, "greenHueHigh": 0...100, "redCyan": -100...100, "blueYellow": -100...100],
         "effects": ["vignetteAmount": -100...100, "vignetteMidpoint": 0...100, "vignetteRoundness": -100...100,

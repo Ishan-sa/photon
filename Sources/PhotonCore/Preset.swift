@@ -169,7 +169,7 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         s.light = (try? c.decodeIfPresent(LightParams.self, forKey: .light)) ?? LightParams()
         s.hsl = (try? c.decodeIfPresent(HSLParams.self, forKey: .hsl)) ?? HSLParams()
         s.detail = (try? c.decodeIfPresent(DetailParams.self, forKey: .detail)) ?? DetailParams()
-        s.lens = (try? c.decodeIfPresent(LensParams.self, forKey: .lens)) ?? LensParams()
+        s.lens = LensParams.inPreset(c, .lens)
         s.effects = (try? c.decodeIfPresent(EffectsParams.self, forKey: .effects)) ?? EffectsParams()
         s.toneCurve = (try? c.decodeIfPresent(ToneCurveParams.self, forKey: .toneCurve)) ?? ToneCurveParams()
         s.pointColor = (try? c.decodeIfPresent(PointColorParams.self, forKey: .pointColor)) ?? PointColorParams()

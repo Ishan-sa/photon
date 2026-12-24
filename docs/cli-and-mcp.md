@@ -151,7 +151,7 @@ Short keys for `--set`:
 - **Calibration:** `shadowsTint`, `redHue`, `redSaturation`, `greenHue`, `greenSaturation`, `blueHue` and `blueSaturation`, each ±100.
 - **Point Color:** add swatches with `add-swatch`. Change one with `pointColor.swatches.<n>.hueShift`, `saturationShift` or `luminanceShift` (±100), or `range` (0–100).
 - **Lens Corrections:**
-  - `lensProfile` and `defringe` (removes chromatic aberration) are true or false. The lens profile only applies to RAW files whose decoder has one; `info` says whether it does.
+  - `lensProfile` and `defringe` (removes chromatic aberration) are true or false. The lens profile only applies to RAW files whose decoder has one; `info` says whether it does. `profileVignetting` (0–200, 100 as the profile has it) is how much of the lens's vignetting it gives back, where the RAW carries the lens's table (Sony's do).
   - `distortion` and `vignetting` run ±100, and `vignettingMidpoint` 0–100.
 - **Effects:**
   - The post-crop vignette: `vignette` (amount) and `vignetteRoundness` run ±100. `vignetteMidpoint`, `vignetteFeather` and `vignetteHighlights` run 0–100.

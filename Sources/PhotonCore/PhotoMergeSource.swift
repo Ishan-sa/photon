@@ -120,6 +120,7 @@ public struct MergeSource: @unchecked Sendable {
             f.isGamutMappingEnabled = false        // it folds everything over about 0.9 down to white
             if f.isLocalToneMapSupported { f.localToneMapAmount = 0 }
             if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensCorrection }
+            if lensCorrection { f.linearSpaceFilter = LensShading(raw: url)?.filter(amount: 100) }
             if let wb { f.neutralTemperature = Float(wb.kelvin); f.neutralTint = Float(wb.tint) }
             img = f.outputImage ?? CIImage.empty()
         } else {

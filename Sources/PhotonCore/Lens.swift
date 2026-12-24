@@ -7,6 +7,10 @@ public struct LensParams: Codable, Equatable, Hashable, Sendable {
     /// Off means the decoder's own correction is switched off too (see `SourceImage.image`).
     /// On by default: Apple's RAW decoder has always applied it, so unedited RAWs keep their look.
     public var profile = true
+    /// The profile's Vignetting amount (0…200; 100 = the profile's own): the light the lens loses towards
+    /// the corners, where the RAW says how much (`LensShading`). Edits saved before Photon had it say
+    /// nothing about it and read as 0, so they keep their look.
+    public var profileVignetting: Double = 100
     /// Remove colour fringes along high-contrast edges.
     public var removeChromaticAberration = false
     /// −100 (fix pincushion) … 100 (fix barrel).
@@ -33,6 +37,7 @@ public struct LensParams: Codable, Equatable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         profile = (try? c.decodeIfPresent(Bool.self, forKey: .profile)) ?? true
+        profileVignetting = (try? c.decodeIfPresent(Double.self, forKey: .profileVignetting)) ?? 0
         removeChromaticAberration = (try? c.decodeIfPresent(Bool.self, forKey: .removeChromaticAberration)) ?? false
         distortion = (try? c.decodeIfPresent(Double.self, forKey: .distortion)) ?? 0
         vignetting = (try? c.decodeIfPresent(Double.self, forKey: .vignetting)) ?? 0
@@ -42,6 +47,17 @@ public struct LensParams: Codable, Equatable, Hashable, Sendable {
         greenAmount = d(.greenAmount, 0); greenHueLow = d(.greenHueLow, 40); greenHueHigh = d(.greenHueHigh, 60)
         redCyan = d(.redCyan, 0); blueYellow = d(.blueYellow, 0)
     }
+
+    /// The lens settings in a preset: one saved before the profile had a Vignetting amount leaves it at
+    /// the profile's own, so putting it on a photo doesn't turn the correction off.
+    static func inPreset<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> LensParams {
+        guard var p = try? c.decodeIfPresent(LensParams.self, forKey: key) else { return LensParams() }
+        if let n = try? c.nestedContainer(keyedBy: CodingKeys.self, forKey: key), !n.contains(.profileVignetting) { p.profileVignetting = 100 }
+        return p
+    }
+
+    /// The Vignetting amount the decoder gives back: none with the profile off.
+    public var shading: Double { profile ? profileVignetting : 0 }
 
     public var isDefault: Bool { self == LensParams() }
 }

@@ -30,6 +30,8 @@ public final class SourceImage: @unchecked Sendable {
     /// True when this is a RAW whose decoder has a lens correction for the camera/lens
     /// (Enable Profile Corrections). False for JPEG/PNG/HEIC and for RAWs it has no data for.
     public let lensCorrectionSupported: Bool
+    /// The lens's vignetting table, when the RAW carries one (the profile's Vignetting amount works on it).
+    public let lensShading: LensShading?
 
     /// A merged HDR or panorama (floating-point linear DNG), developed by Photon itself.
     public let hdr: HDRSource?
@@ -41,6 +43,8 @@ public final class SourceImage: @unchecked Sendable {
     private var raw: CIRAWFilter?
     private var asShotTemp: Float = 6500
     private var asShotTint: Float = 0
+    /// The vignetting amount the decoder's filter was last made for.
+    private var shadingAmount = 0.0
     /// Downsized pixels by long edge: the preview's proxy and the Navigator's little one (each
     /// asking for its own size used to throw the other's away, and decode it again on the main
     /// thread at the next frame).
@@ -57,6 +61,7 @@ public final class SourceImage: @unchecked Sendable {
         if isRAW, let probe = LinearDNG.merged(url) {
             hdr = HDRSource(url: url, probe: probe)
             lensCorrectionSupported = false
+            lensShading = nil
             size = CGSize(width: probe.width, height: probe.height)
             colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         } else if isRAW {
@@ -64,6 +69,7 @@ public final class SourceImage: @unchecked Sendable {
             guard let f = CIRAWFilter(imageURL: url), let out = f.outputImage else { throw SourceError.unreadable(url) }
             raw = f
             lensCorrectionSupported = f.isLensCorrectionSupported
+            lensShading = LensShading(raw: url)
             asShotTemp = f.neutralTemperature
             asShotTint = f.neutralTint
             // a DNG Enhance made keeps the original's shadow bias, so it renders like the original
@@ -78,6 +84,7 @@ public final class SourceImage: @unchecked Sendable {
             let o = properties[kCGImagePropertyOrientation] as? Int ?? 1
             guard w > 0, h > 0 else { throw SourceError.unreadable(url) }
             lensCorrectionSupported = false
+            lensShading = nil
             size = o >= 5 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
             let cg = CGImageSourceCreateImageAtIndex(isrc, 0, nil)
             colorSpace = cg?.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
@@ -102,7 +109,8 @@ public final class SourceImage: @unchecked Sendable {
     /// CIRAWFilter switches its lens correction ON by default for files that carry correction
     /// data (e.g. Sony ARW); we set it on every call (the filter is reused across renders), so
     /// unticked means really off. The output size is the same either way.
-    public func image(light: LightParams, maxDimension: CGFloat?, lensProfile: Bool = false) -> CIImage {
+    /// `shading`: the profile's Vignetting amount (`LensParams.shading`), where the RAW has a table for it.
+    public func image(light: LightParams, maxDimension: CGFloat?, lensProfile: Bool = false, shading: Double = 0) -> CIImage {
         if let hdr { return hdr.image(light: light, maxDimension: maxDimension) }
         let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         if let f = raw {
@@ -113,6 +121,7 @@ public final class SourceImage: @unchecked Sendable {
             f.boostAmount = RAWDefaults.boostAmount
             if f.isLocalToneMapSupported { f.localToneMapAmount = RAWDefaults.localToneMapAmount }
             if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensProfile }
+            if let s = lensShading, shading != shadingAmount { f.linearSpaceFilter = s.filter(amount: shading); shadingAmount = shading }
             f.exposure = RAWDefaults.exposureOffset + Float(light.exposure)
             // absolute Kelvin/tint when set (nil = as shot), relative sliders on top; a sidecar with
             // only relative values renders exactly as it always did
@@ -200,8 +209,8 @@ public final class SourceImage: @unchecked Sendable {
     /// drawn on the main thread (in the same context) doesn't decode it. Core Image fills one
     /// context's caches one picture at a time, and a draw in that context waits for a fill going
     /// on: give each RAW its own context, and draw nothing else in it meanwhile.
-    public func warm(light: LightParams, lensProfile: Bool, maxDimension: CGFloat, context: CIContext) {
-        let img = image(light: light, maxDimension: maxDimension, lensProfile: lensProfile)
+    public func warm(light: LightParams, lens: LensParams, maxDimension: CGFloat, context: CIContext) {
+        let img = image(light: light, maxDimension: maxDimension, lensProfile: lens.profile, shading: lens.shading)
         guard isRAW, img.extent.width >= 1, img.extent.height >= 1 else { return }
         // a little picture of the whole of it: every tile of the decoded RAW is read for it
         let k = min(1, 64 / max(img.extent.width, img.extent.height))
