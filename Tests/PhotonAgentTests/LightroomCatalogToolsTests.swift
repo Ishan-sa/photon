@@ -30,6 +30,11 @@ import Testing
 
         // moved names a folder the catalog's folders are in; without write_sidecars the photo folder is left alone
         let moved = "/Volumes/No Such Disk=\(d.path)"
+        // --dry-run on an import writes nothing, sidecars asked for or not
+        #expect(await cli(["lightroom-catalog", "import", c.url.path, "--write-sidecars", "--dry-run", "--moved", moved], box) == 0, "\(box.err)")
+        #expect(try JSON.parse(box.out.last ?? "")["dryRun"]?.bool == true)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: photos.path) == ["harbour.jpg"])
+        #expect(CollectionStore().load().find(name) == nil)
         #expect(await cli(["lightroom-catalog", "import", c.url.path, "--moved", moved], box) == 0, "\(box.err)")
         r = try JSON.parse(box.out.last!)
         #expect(r["missingPhotos"] == 0 && r["besidePhotos"] == nil && r["note"] != nil)
