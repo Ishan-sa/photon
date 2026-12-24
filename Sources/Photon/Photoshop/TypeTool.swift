@@ -4,7 +4,8 @@ import SwiftUI
 
 // Owner: type agent. Horizontal/Vertical Type (T), on-canvas editing, Character & Paragraph panels, Type menu.
 //
-// Click: new point text (the click is the first baseline). Drag: a paragraph box. Click on a text
+// Click: new point text (the click is the first baseline); on a path that shows, type along it, and
+// inside a closed one, type that fills it (Type/TypeOnPath.swift; ⇧ makes ordinary type there). Drag: a paragraph box. Click on a text
 // layer: edit it (⇧-click makes new text there instead). While editing: click/drag selects, double
 // click a word, triple a line, four times the paragraph; drag the box handles to resize a paragraph
 // box; a click outside commits. See `TypeEditor` for the keyboard.
@@ -13,7 +14,7 @@ final class TypeToolHandler: CanvasToolHandler {
     static let shared = TypeToolHandler()
 
     private enum Drag {
-        case create(start: CGPoint)
+        case create(start: CGPoint, path: TypeOnPath.Target?)
         case select
         case resize(handle: Int, start: TextContent, startPoint: CGPoint)
         case none
@@ -40,17 +41,17 @@ final class TypeToolHandler: CanvasToolHandler {
             drag = .none
             return
         }
-        if !e.modifiers.contains(.shift), let hit = ed.textLayer(at: e.point, in: doc) {
+        if !session.tool.isTypeMask, !e.modifiers.contains(.shift), let hit = ed.textLayer(at: e.point, in: doc) {
             ed.startEditing(hit.id, in: doc, at: hit.index, selectAll: e.clickCount >= 2)
             drag = .select
             return
         }
-        drag = .create(start: e.point)
+        drag = .create(start: e.point, path: e.modifiers.contains(.shift) ? nil : TypeOnPath.target(at: e.viewPoint, doc: doc))
     }
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         switch drag {
-        case .create(let s):
+        case .create(let s, _):
             let threshold = 4 / max(doc.mapping.scale, 0.0001)
             guard editor.pendingBox != nil || hypot(e.point.x - s.x, e.point.y - s.y) > threshold else { return }
             var r = CGRect(x: min(s.x, e.point.x), y: min(s.y, e.point.y), width: abs(e.point.x - s.x), height: abs(e.point.y - s.y))
@@ -68,14 +69,14 @@ final class TypeToolHandler: CanvasToolHandler {
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         defer { drag = .none }
-        guard case .create(let s) = drag else { return }
-        let vertical = session.tool == .verticalType
+        guard case .create(let s, let path) = drag else { return }
+        let vertical = session.tool.isVerticalType
         if let box = editor.pendingBox, box.width >= 4, box.height >= 4 {
             editor.pendingBox = nil
-            editor.startNew(in: doc, at: s, box: box, vertical: vertical)
+            editor.startNew(in: doc, at: s, box: box, vertical: vertical, mask: session.tool.isTypeMask)
         } else {
             editor.pendingBox = nil
-            editor.startNew(in: doc, at: s, vertical: vertical)
+            editor.startNew(in: doc, at: s, path: path, vertical: vertical, mask: session.tool.isTypeMask)
         }
     }
 
@@ -96,7 +97,7 @@ final class TypeToolHandler: CanvasToolHandler {
     }
 
     var cursor: NSCursor {
-        DocumentSession.shared.tool == .verticalType ? .iBeamCursorForVerticalLayout : .iBeam
+        DocumentSession.shared.tool.isVerticalType ? .iBeamCursorForVerticalLayout : .iBeam
     }
 
     /// Photoshop's I-beam: with the dotted box where a click starts a new text layer, without it
@@ -106,8 +107,9 @@ final class TypeToolHandler: CanvasToolHandler {
             let mid = CGPoint(x: pts.map(\.x).reduce(0, +) / 8, y: pts.map(\.y).reduce(0, +) / 8)
             return PSCursors.cursor(.scale(angle: PSCursorLogic.handleAngle(from: mid, to: pts[h]) % 180))
         }
-        let over = c.point.map { editor.textLayer(at: $0, in: doc) != nil } ?? false
-        return c.standard(session.tool) { $0.overText = over }
+        let over = !session.tool.isTypeMask && c.point.map { editor.textLayer(at: $0, in: doc) != nil } == true
+        let path = over || editor.isEditing(doc) ? nil : c.viewPoint.flatMap { TypeOnPath.target(at: $0, doc: doc) }
+        return c.standard(session.tool) { $0.overText = over; $0.overPath = path?.kind == .onPath; $0.insidePath = path?.kind == .inside }
     }
 
     // MARK: Paragraph box handles
@@ -162,6 +164,8 @@ struct TypeOverlay: View {
         let _ = doc.followLive()
         let _ = doc.revision
         ZStack(alignment: .topLeading) {
+            if editor.isEditing(doc), editor.isMask, let t = editor.content, let lay = editor.currentLayout { TypeMaskOverlay(doc: doc, mapping: mapping, text: t, layout: lay) }
+            TypePathMarks(doc: doc, mapping: mapping, outline: true)
             if let r = editor.pendingBox {
                 let pts = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)].map(mapping.toView)
                 poly(pts).stroke(Color.black.opacity(0.6), style: StrokeStyle(lineWidth: 1))
@@ -178,14 +182,15 @@ struct TypeOverlay: View {
         let A = t.transform.affine(content: lay.size)
         let map: (CGPoint) -> CGPoint = { mapping.toView($0.applying(A)) }
         let box = [CGPoint.zero, CGPoint(x: lay.size.width, y: 0), CGPoint(x: lay.size.width, y: lay.size.height), CGPoint(x: 0, y: lay.size.height)].map(map)
-        // the text's box: dashed for a paragraph box, a thin line for point text
-        poly(box).stroke(Color.black.opacity(0.45), lineWidth: 1)
-        poly(box).stroke(t.isParagraph ? Color.white : PSLook.accent.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: t.isParagraph ? [3, 3] : []))
+        // the text's box: dashed for a paragraph box, a thin line for point text (type on a path has its path)
+        if !t.isOnPath {
+            poly(box).stroke(Color.black.opacity(0.45), lineWidth: 1)
+            poly(box).stroke(t.isParagraph ? Color.white : PSLook.accent.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: t.isParagraph ? [3, 3] : []))
+        }
         // selection
         let sel = editor.selection
-        ForEach(Array(lay.selectionRects(sel).enumerated()), id: \.offset) { _, r in
-            poly([CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)].map(map))
-                .fill(PSLook.accent.opacity(0.42))
+        ForEach(Array(lay.selectionShapes(sel).enumerated()), id: \.offset) { _, r in
+            poly(r.map(map)).fill(PSLook.accent.opacity(0.42))
         }
         // caret, blinking like a text field's
         if sel.length == 0 {
@@ -207,7 +212,7 @@ struct TypeOverlay: View {
                     .position(pts[i])
             }
         }
-        if lay.overflows, let corner = box.dropFirst(2).first {
+        if lay.overflows, !t.isOnPath, let corner = box.dropFirst(2).first {
             // Photoshop's overflow mark: text that doesn't fit the box
             Image(systemName: "plus.square.fill").font(.system(size: 11)).foregroundStyle(.white, .red)
                 .position(x: corner.x - 7, y: corner.y - 7)
@@ -333,10 +338,10 @@ extension PSHarness {
             if flag == "--ps-type", p.count >= 3, let x = Double(p[0]), let y = Double(p[1]) {
                 var body = p.dropFirst(2)
                 if body.count > 1, let s = Double(body.last!) { ed.defaultRun.size = s; body = body.dropLast() }
-                ed.startNew(in: doc, at: CGPoint(x: x, y: y), vertical: session.tool == .verticalType)
+                ed.startNew(in: doc, at: CGPoint(x: x, y: y), vertical: session.tool.isVerticalType, mask: session.tool.isTypeMask)
                 await type(text(body))
             } else if flag == "--ps-type-box", p.count >= 5, let x = Double(p[0]), let y = Double(p[1]), let w = Double(p[2]), let h = Double(p[3]) {
-                ed.startNew(in: doc, at: CGPoint(x: x, y: y), box: CGRect(x: x, y: y, width: w, height: h), vertical: session.tool == .verticalType)
+                ed.startNew(in: doc, at: CGPoint(x: x, y: y), box: CGRect(x: x, y: y, width: w, height: h), vertical: session.tool.isVerticalType, mask: session.tool.isTypeMask)
                 await type(text(p.dropFirst(4)))
             }
             if !(stay && i == lastMake) { ed.commit() }
@@ -387,7 +392,7 @@ extension PSHarness {
         case "leading": ed.applyCharacter("Leading") { $0.leading = d }
         case "baseline": if let d { ed.applyCharacter("Baseline Shift") { $0.baselineShift = d } }
         case "caps": ed.applyCharacter("All Caps") { $0.allCaps = v == "1" || v == "true" }
-        case "smallcaps": ed.applyCharacter("Small Caps") { $0.smallCaps = v == "1" || v == "true" }
+        case "smallcaps": ed.applyCharacter("Small Caps") { $0.setSmallCaps(v == "1" || v == "true") }
         case "underline": ed.applyCharacter("Underline") { $0.underline = v == "1" || v == "true" }
         case "strike": ed.applyCharacter("Strikethrough") { $0.strikethrough = v == "1" || v == "true" }
         case "bold": ed.applyCharacter("Faux Bold") { $0.fauxBold = v == "1" || v == "true" }

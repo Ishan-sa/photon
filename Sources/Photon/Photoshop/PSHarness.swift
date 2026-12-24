@@ -10,6 +10,7 @@ import PhotonCore
 ///   transform: --ps-transform x,y,scale,rotation  --ps-free-transform  --ps-canvas-size WxH  --ps-image-size WxH
 ///   masks:     --ps-mask reveal|hide  --ps-ai subject|sky|background|people  --ps-mask-overlay
 ///   cameraRaw: --ps-camera-raw (opens the window for the active image layer)
+///   type:      --ps-type… (TypeTool.swift)  --ps-type-suite <folder>
 ///   chrome:    --ps-tool <rawValue>  (plus the existing --mode/--workspace flags)
 ///   cursors:   --ps-cursor-sheet <out.png>  --ps-cursor-live  (Chrome/PSCursorsHarness.swift)
 ///   menus:     --ps-context-menu <tool>[:transform|:selection][@x,y]  --ps-context-pick <title>  --ps-context-click
@@ -27,6 +28,7 @@ import PhotonCore
         await smartSelections(a, session: s)
         await paths(a, session: s)
         await typeTool(a, session: s)
+        await TypeSuiteHarness.run(a, session: s)      // type on a path, type masks, styles, glyphs (Type/TypeSuiteHarness.swift)
         await shapes(a, session: s)
         await painting(a, session: s)
         await styles(a, session: s)

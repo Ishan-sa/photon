@@ -100,6 +100,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | App | Tool | Notes |
 | --- | --- | --- |
 | Convert to Paragraph Text · Convert to Point Text · `type.toggleParagraph` · Create Work Path · `type.workPath` · Convert to Shape · `type.convertToShape` | `photon_doc_type` | `style` sets the characters of part of a text |
+| Standard Ligatures · Contextual Alternates · Discretionary Ligatures · Swash · Oldstyle · Stylistic Alternates · Titling Alternates · Ornaments · Ordinals · Fractions | `photon_doc_set` `photon_doc_type` | `text.swash=on`…, `text.stylisticSets=1+3`; `style` for part of a text. A variable font's sliders: `text.axis.wght=300` |
+| New Paragraph Style · New Character Style · Load Paragraph Styles… · Load Character Styles… · Style Options… · Clear Override · Redefine Style · Rename Style · Duplicate Style · Load Default Type Styles · Save Default Type Styles | `photon_doc_type_styles` | `new`, `edit`, `apply`, `clear`, `redefine`, `rename`, `duplicate`, `delete`, `load`, `save-defaults`, `load-defaults` |
 | `type.fauxBold` · `type.fauxItalic` · `type.horizontal` · `type.vertical` · Horizontal · Vertical | `photon_doc_set` | `text.fauxBold`, `text.orientation`, `text.antiAlias`… |
 
 ### Select
@@ -157,7 +159,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `tool:blur` · `tool:sharpen` · `tool:smudge` · `tool:mixerBrush` · Clean Brush · Load Brush | `photon_doc_pixel_brush` | Blur, Sharpen and Smudge on an alpha channel: `layer` `channel:<name>` or `mask:<layer>` |
 | `tool:dodge` · `tool:burn` · `tool:sponge` | `photon_doc_dodge_burn` | On an alpha channel: `layer` `channel:<name>` or `mask:<layer>`, and `range` |
 | `tool:pen` · `tool:freeformPen` · `tool:addAnchor` · `tool:deleteAnchor` · `tool:convertPoint` · `tool:pathSelection` · `tool:directSelection` | `photon_doc_path` | Whole paths as SVG data |
-| `tool:type` · `tool:verticalType` | `photon_doc_add_layer` `photon_doc_set` | |
+| `tool:type` · `tool:verticalType` | `photon_doc_add_layer` `photon_doc_set` `photon_doc_type` | On a path and in a shape: `doc type on-path`, `in-shape`, `off-path` |
+| `tool:typeMask` · `tool:verticalTypeMask` | `photon_doc_type` | `doc type select` |
 | `tool:rectangle` · `tool:ellipse` · `tool:polygon` · `tool:line` · `tool:triangle` | `photon_doc_add_layer` | |
 | `tool:customShape` | `photon_doc_custom_shape` | |
 
@@ -177,7 +180,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `crop.reset` · Clear · Cycle Overlay · Cycle Orientation | — | Drops a crop box being drawn, empties its fields; the lines over the box |
 | `edit.preferences` · Fit in Window · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · Smart Guides · Notes · Count · Guides · Grid · Layers · Document Bounds · `view.lockGuides` · Reset View Rotation · Mask Overlay · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Standard Screen Mode · Full Screen Mode With Menu Bar · Full Screen Mode · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
 | `view.proofColors` · `view.gamutWarning` | — | Compose's proof is on screen only; for a photo, `render_preview` and `histogram` take `proof` |
-| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Histogram · Properties · Adjustments · Paths · Character · Paragraph · Swatches · Gradients · Patterns · Styles · Layer Comps · Channels · Panel Options… · History · Tool Bar · Options Bar · Character Panel · Paragraph Panel · `paint.previousPreset` · `paint.nextPreset` · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
+| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Histogram · Properties · Adjustments · Paths · Character · Paragraph · Swatches · Gradients · Patterns · Styles · Layer Comps · Channels · Panel Options… · History · Tool Bar · Options Bar · Character Panel · Paragraph Panel · Glyphs Panel · Character Styles Panel · Paragraph Styles Panel · Character Styles · Paragraph Styles · Glyphs · `paint.previousPreset` · `paint.nextPreset` · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
 | Copy Color as HTML · Copy Color's Hex Code | — | Puts the active colour on the clipboard; `photon_doc_sample_color` and `photon_swatches` return colours as hex |
 | Show My Skies in Finder | — | `photon_skies` lists them |
 | Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |

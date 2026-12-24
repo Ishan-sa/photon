@@ -127,7 +127,7 @@ public final class TypeLayout: @unchecked Sendable {
         var m = CGAffineTransform(a: CGFloat(r.horizontalScale / 100), b: 0,
                                   c: r.fauxItalic ? 0.21 * CGFloat(r.verticalScale / 100) : 0,
                                   d: CGFloat(r.verticalScale / 100), tx: 0, ty: 0)
-        return CTFontCreateWithName(r.font as CFString, max(px, 0.5), &m)
+        return OpenTypeText.font(CTFontCreateWithName(r.font as CFString, max(px, 0.5), &m), r, matrix: m)
     }
 
     static func attributes(_ r: TextRun, k: CGFloat, small: Bool = false) -> [NSAttributedString.Key: Any] {
@@ -158,7 +158,15 @@ public final class TypeLayout: @unchecked Sendable {
         let k = CGFloat(ppi / 72)
         let s = NSMutableAttributedString()
         for r in t.runs where !r.text.isEmpty {
-            guard r.allCaps || r.smallCaps else { s.append(NSAttributedString(string: r.text, attributes: attributes(r, k: k))); continue }
+            if let alternate = r.alternate {                // a glyph from the Glyphs panel: each character of its own
+                for piece in alternate.pieces(of: r.text) {
+                    var a = attributes(r, k: k)
+                    if let g = OpenTypeText.glyphInfo(r, text: piece, font: a[fontKey] as! CTFont) { a[OpenTypeText.glyphInfoKey] = g }
+                    s.append(NSAttributedString(string: piece, attributes: a))
+                }
+                continue
+            }
+            guard r.allCaps || (r.smallCaps && !r.ownSmallCaps) else { s.append(NSAttributedString(string: r.text, attributes: attributes(r, k: k))); continue }
             var seg = "", segSmall = false
             func flush() {
                 if !seg.isEmpty { s.append(NSAttributedString(string: seg, attributes: attributes(r, k: k, small: segSmall))) }

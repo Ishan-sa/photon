@@ -44,10 +44,15 @@ final class TypeEditor: NSObject {
         var docID: UUID
         var layerID: UUID
         var isNew: Bool
+        /// The Type Mask tools: no layer, the text (`maskText`) becomes a selection.
+        var isMask = false
     }
 
     /// The layer being edited, if any.
     private(set) var editing: Editing?
+    /// The Type Mask tools' text while it is typed.
+    private var maskText: TextContent?
+    var isMask: Bool { editing?.isMask == true }
     /// The text view's selection (UTF-16), mirrored for the overlay and panels.
     private(set) var selection = NSRange(location: 0, length: 0)
     /// Bumped when styles or the typing style change (panels and the options bar re-read).
@@ -78,6 +83,8 @@ final class TypeEditor: NSObject {
     @ObservationIgnored private var anchorIndex = 0
     @ObservationIgnored private var activeEnd = 0
     @ObservationIgnored private var goalX: CGFloat?
+    /// The Glyphs panel is typing (its alternate glyph goes with the character).
+    @ObservationIgnored var insertingGlyph = false
 
     func isEditing(_ doc: DocumentModel) -> Bool { editing?.docID == doc.id }
     var editingDoc: DocumentModel? { editing == nil ? nil : doc }
@@ -85,8 +92,9 @@ final class TypeEditor: NSObject {
     // MARK: Starting
 
     /// Click with the Type tool: a new point text layer with its first baseline at `point`
-    /// (canvas px), or a paragraph box when `box` is given.
-    func startNew(in doc: DocumentModel, at point: CGPoint, box: CGRect? = nil, vertical: Bool = false) {
+    /// (canvas px), or a paragraph box when `box` is given; along or inside `path` when the click
+    /// was on or in one.
+    func startNew(in doc: DocumentModel, at point: CGPoint, box: CGRect? = nil, path: TypeOnPath.Target? = nil, vertical: Bool = false, mask: Bool = false) {
         commit()
         let session = DocumentSession.shared
         var run = defaultRun
@@ -95,7 +103,15 @@ final class TypeEditor: NSObject {
         var t = defaultParagraph
         t.runs = [run]
         t.orientation = vertical ? .vertical : .horizontal
-        if let box {
+        t.path = nil
+        if let path {
+            t.transform = LayerTransform(x: 0, y: 0)
+            t.setCanvasPath(path.path, kind: path.kind)
+            if path.kind == .onPath {
+                t.startPath(at: path.param)
+                t = t.paragraphsStyled { $0.alignment = $0.pointAlignment }
+            }
+        } else if let box {
             t.boxWidth = Double(max(box.width, 4)); t.boxHeight = Double(max(box.height, 4))
             t.transform = LayerTransform(x: Double(box.midX), y: Double(box.midY))
         } else {
@@ -103,6 +119,11 @@ final class TypeEditor: NSObject {
             t = t.paragraphsStyled { $0.alignment = $0.pointAlignment }
             let lay = TypeLayout(t, ppi: doc.document.canvas.ppi)
             t.transform = TextContent.placing(LayerTransform(x: 0, y: 0), contentPoint: lay.anchor, size: lay.size, at: point)
+        }
+        if mask {
+            maskText = t
+            attach(doc: doc, layerID: UUID(), isNew: true, isMask: true, select: NSRange(location: 0, length: 0))
+            return
         }
         var layer = DocLayer(.text(t))
         layer.name = "Layer"
@@ -139,17 +160,17 @@ final class TypeEditor: NSObject {
     /// Double-click on a text layer's thumbnail: the Type tool, all its text selected.
     func editLayer(_ id: UUID, in doc: DocumentModel, selectAll: Bool) {
         let s = DocumentSession.shared
-        if s.tool != .type && s.tool != .verticalType {
+        if !s.tool.isType {
             s.tool = .type
             if let gi = PSTool.groups.firstIndex(of: PSTool.type.group) { s.groupChoice[gi] = .type }
         }
         startEditing(id, in: doc, selectAll: selectAll)
     }
 
-    private func attach(doc: DocumentModel, layerID: UUID, isNew: Bool, select: NSRange) {
+    private func attach(doc: DocumentModel, layerID: UUID, isNew: Bool, isMask: Bool = false, select: NSRange) {
         self.doc = doc
         if isNew { autoName = true }
-        editing = Editing(docID: doc.id, layerID: layerID, isNew: isNew)
+        editing = Editing(docID: doc.id, layerID: layerID, isNew: isNew, isMask: isMask)
         let tv = textView ?? makeTextView()
         textView = tv
         host(tv, for: doc)
@@ -213,6 +234,12 @@ final class TypeEditor: NSObject {
     func commit() {
         guard let e = editing, let doc else { editing = nil; return }
         syncFromStorage()
+        if e.isMask {
+            let t = maskText
+            finish()
+            if let t { doc.selectTypeMask(t) }
+            return
+        }
         if let l = doc.document.layer(e.layerID), case .text(let t) = l.content, t.plainText.isEmpty {
             doc.live { d in _ = DocumentLayerOps.delete([e.layerID], in: &d) }
             doc.selectedLayerIDs = startSelection.filter { doc.document.layer($0) != nil }
@@ -225,6 +252,7 @@ final class TypeEditor: NSObject {
     /// Esc: back to how it was before editing started (a new layer disappears).
     func cancel() {
         guard let e = editing, let doc else { editing = nil; return }
+        if e.isMask { finish(); return }
         if let start = startDocument { doc.live { $0 = start } }
         doc.endGesture()
         if e.isNew {
@@ -236,6 +264,7 @@ final class TypeEditor: NSObject {
 
     private func finish() {
         editing = nil
+        maskText = nil
         startDocument = nil
         lastLayout = nil
         pendingBox = nil
@@ -261,7 +290,7 @@ final class TypeEditor: NSObject {
             Task { @MainActor in
                 guard let self, self.editing == e else { return }
                 let t = session.tool
-                if (t != .type && t != .verticalType) || session.active?.id != e.docID || doc.transformState.isActive {
+                if !t.isType || t.isTypeMask != e.isMask || session.active?.id != e.docID || doc.transformState.isActive {
                     self.commit()
                 } else {
                     self.watchContext()
@@ -278,6 +307,7 @@ final class TypeEditor: NSObject {
     }
 
     var content: TextContent? {
+        if editing?.isMask == true { return maskText }
         if case .text(let t) = layer?.content { return t }
         return nil
     }
@@ -314,7 +344,7 @@ final class TypeEditor: NSObject {
     }
 
     /// The typing style with `run` (nil: keep the current) and the caret paragraph's settings.
-    private func setTyping(run: TextRun? = nil) {
+    func setTyping(run: TextRun? = nil) {
         guard let tv = textView, let storage = tv.textStorage, let t = content else { return }
         let r = run ?? (tv.typingAttributes[.photonTypeStyle] as? TypeStyleBox)?.run ?? t.style(at: tv.selectedRange().location)
         let pi = TextContent.paragraphIndex(storage.string, at: tv.selectedRange().location)
@@ -322,7 +352,7 @@ final class TypeEditor: NSObject {
     }
 
     /// The text view's characters and styles → the layer's runs (point text keeps its anchor).
-    private func syncFromStorage() {
+    func syncFromStorage() {
         guard let e = editing, let doc, let tv = textView, let storage = tv.textStorage, let t = content else { return }
         let typing = (tv.typingAttributes[.photonTypeStyle] as? TypeStyleBox)?.run ?? t.style(at: 0)
         var runs: [TextRun] = []
@@ -342,6 +372,7 @@ final class TypeEditor: NSObject {
         if !u.isParagraph, let old = lastLayout { u.transform = TextContent.reanchored(t.transform, old: old, new: newLay) }
         lastLayout = newLay
         let name = autoName ? LayerContent.text(u).defaultName : nil
+        if e.isMask { maskText = u; placeTextView(); return }
         doc.live { d in
             d.update(e.layerID) { l in
                 l.content = .text(u)
@@ -363,7 +394,57 @@ final class TypeEditor: NSObject {
             t.transform = TextContent.reanchored(before.transform, old: TypeLayout.cached(before, ppi: ppi), new: newLay)
         }
         lastLayout = newLay
-        doc.live { d in d.update(e.layerID) { $0.content = .text(t) } }
+        if e.isMask { maskText = t } else { doc.live { d in d.update(e.layerID) { $0.content = .text(t) } } }
+        revision &+= 1
+    }
+
+    /// The styles changed (the panels re-read).
+    func touchStyles() { revision &+= 1 }
+
+    /// The text view takes the characters and settings the layer has now (its styles changed).
+    func reloadStorage() {
+        guard editing != nil, let tv = textView, let t = content else { return }
+        let sel = tv.selectedRange()
+        applying = true
+        tv.textStorage?.setAttributedString(Self.storage(for: t))
+        tv.undoManager?.removeAllActions()
+        applying = false
+        tv.setSelectedRange(sel)
+        lastLayout = currentLayout
+        setTyping(run: t.style(at: sel.location))
+    }
+
+    /// Reformats the text being edited (its characters stay) as one step of the text's undo:
+    /// `change` gets the text, the selected characters and the paragraphs the selection touches.
+    /// With only a caret, the characters are those typed next.
+    func reformatEdited(_ label: String, _ change: (TextContent, NSRange?, ClosedRange<Int>?) -> TextContent) {
+        guard let tv = textView, let storage = tv.textStorage else { return }
+        syncFromStorage()
+        guard let t = content else { return }
+        let sel = tv.selectedRange(), idx = t.paragraphIndices(touching: sel)
+        // the typing style: as a character of the caret's paragraph
+        var typed = t
+        var r = (tv.typingAttributes[.photonTypeStyle] as? TypeStyleBox)?.run ?? t.style(at: sel.location)
+        r.text = "x"; r.alternate = nil
+        typed.runs = [r]; typed.paragraphs = [t.paragraphStyle(idx.lowerBound)]
+        var typing = change(typed, NSRange(location: 0, length: 1), 0...0).runs.first ?? r
+        typing.text = ""
+        let u = sel.length == 0 && t.length > 0 ? change(t, NSRange(location: sel.location, length: 0), idx) : change(t, sel.length == 0 ? nil : sel, idx)
+        if storage.length > 0, u != t {
+            let all = NSRange(location: 0, length: storage.length)
+            tv.breakUndoCoalescing()
+            if tv.shouldChangeText(in: all, replacementString: nil) {
+                let n = Self.storage(for: u)
+                storage.beginEditing()
+                n.enumerateAttributes(in: all) { a, range, _ in storage.addAttributes(a, range: range) }
+                storage.endEditing()
+                tv.didChangeText()
+                tv.undoManager?.setActionName(label)
+            }
+            tv.breakUndoCoalescing()
+        }
+        if storage.length == 0 || t.paragraphRanges.last?.length == 0 { editContent { $0.paragraphs = u.paragraphs; if $0.length == 0 { $0.runs = [typing] } } }
+        setTyping(run: typing)
         revision &+= 1
     }
 
@@ -487,7 +568,7 @@ final class TypeEditor: NSObject {
             let A = t.transform.affine(content: lay.size)
             let c = p.applying(A.inverted())
             let sx = max(abs(t.transform.scaleX), 0.0001)
-            if CGRect(origin: .zero, size: lay.size).insetBy(dx: -slack / sx, dy: -slack / sx).contains(c) {
+            if lay.hit(c, slack: slack / sx) {
                 return (l.id, lay.index(at: c))
             }
         }
@@ -508,7 +589,7 @@ final class TypeEditor: NSObject {
     func index(atCanvas p: CGPoint, slack: CGFloat) -> Int? {
         guard let lay = currentLayout, let c = contentPoint(p), let t = content else { return nil }
         let s = slack / max(abs(t.transform.scaleX), 0.0001)
-        guard CGRect(origin: .zero, size: lay.size).insetBy(dx: -s, dy: -s).contains(c) else { return nil }
+        guard lay.hit(c, slack: s) else { return nil }
         return lay.index(at: c)
     }
 
@@ -737,7 +818,7 @@ final class TypeEditor: NSObject {
         case "j": applyParagraphStyle("Paragraph Alignment") { $0.alignment = .justify }
         case "f": applyParagraphStyle("Paragraph Alignment") { $0.alignment = .justifyAll }
         case "k": let v = !first.allCaps; applyCharacter("Character") { $0.allCaps = v }
-        case "h": let v = !first.smallCaps; applyCharacter("Character") { $0.smallCaps = v }
+        case "h": let v = !first.smallCaps; applyCharacter("Character") { $0.setSmallCaps(v) }
         case "u": let v = !first.underline; applyCharacter("Character") { $0.underline = v }
         case "/", "?": let v = !first.strikethrough; applyCharacter("Character") { $0.strikethrough = v }
         case "b": let v = !first.fauxBold; applyCharacter("Character") { $0.fauxBold = v }
@@ -786,6 +867,12 @@ extension TypeEditor: NSTextViewDelegate, NSTextStorageDelegate {
         MainActor.assumeIsolated {
             guard s != nil, editing != nil, let storage = textView.textStorage, let t = content else { return }
             let pi = TextContent.paragraphIndex(storage.string, at: range.location)
+            // a glyph from the Glyphs panel is its character's alone
+            if let r = (textView.typingAttributes[.photonTypeStyle] as? TypeStyleBox)?.run, r.alternate != nil, !insertingGlyph {
+                var x = r
+                x.alternate = nil
+                textView.typingAttributes[.photonTypeStyle] = TypeStyleBox(x)
+            }
             textView.typingAttributes[.photonParagraphStyle] = TypeParagraphBox(storageParagraphStyle(pi, in: storage, model: t))
         }
         return true

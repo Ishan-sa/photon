@@ -17,7 +17,7 @@ import SwiftUI
              .singleRowMarquee, .singleColumnMarquee, .magneticLasso: .selection
         case .quickSelection, .brush, .pencil, .eraser, .cloneStamp, .historyBrush, .spotHealing, .healing, .remove,
              .dodge, .burn, .sponge, .blur, .sharpen, .smudge, .mixerBrush: .painting
-        case .type, .verticalType: .type
+        case .type, .verticalType, .typeMask, .verticalTypeMask: .type
         case .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint: .pen
         case .pathSelection, .directSelection: .pathSelection
         case .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: .shape
@@ -79,6 +79,7 @@ import SwiftUI
             }
             let target = doc.pathTarget
             if case .shape = target { p.isShape = true; p.canDelete = false }
+            if case .type = target { p.canDelete = false }
             if case .vectorMask = target { p.canMakeVectorMask = false }
             if doc.activeLayer == nil || doc.activeLayer?.isBackground == true || doc.activeLayer?.vectorMask != nil { p.canMakeVectorMask = false }
             s.path = p

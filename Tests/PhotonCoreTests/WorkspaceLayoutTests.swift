@@ -41,7 +41,7 @@ struct WorkspaceLayoutTests {
     }
 
     @Test func photoshopModeHasNoLightroomPanels() {
-        #expect(Set(PanelID.photoshop) == [P.histogram, P.properties, P.layers, P.channels, P.adjustments, P.paths, P.character, P.paragraph, P.colorPicker, P.swatches, P.gradients, P.patterns, P.styles, P.layerComps, P.notes, P.history, P.info, P.actions])
+        #expect(Set(PanelID.photoshop) == [P.histogram, P.properties, P.layers, P.channels, P.adjustments, P.paths, P.character, P.paragraph, P.characterStyles, P.paragraphStyles, P.glyphs, P.colorPicker, P.swatches, P.gradients, P.patterns, P.styles, P.layerComps, P.notes, P.history, P.info, P.actions])
         // Window ▸ Channels opens under Layers
         var l = WorkspaceLayout.builtIn(.photoshop, "Essentials")!
         l.show(P.channels)

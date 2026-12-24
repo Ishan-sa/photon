@@ -382,6 +382,8 @@ final class PathSelectionToolHandler: CanvasToolHandler {
         case handle(PathAnchorRef, out: Bool)
         case segment(subpath: Int, index: Int, t: CGFloat)
         case marquee(additive: Bool)
+        /// A type path's mark, or the text along it (Type/TypeOnPath.swift).
+        case typeOnPath
     }
     private var drag: Drag = .none
     private var direct = false
@@ -404,6 +406,7 @@ final class PathSelectionToolHandler: CanvasToolHandler {
         let shift = e.modifiers.contains(.shift), option = e.modifiers.contains(.option)
         let path = doc.displayedPath ?? VectorPath()
         let hit = PathHits.hit(doc, e.viewPoint, handles: direct, fill: !direct || option)
+        if !shift, !option, takesType(hit, direct: direct), TypeOnPath.press(e, doc: doc) { drag = .typeOnPath; return }
         if direct {
             if option, let hit {
                 // ⌥ with Direct Selection: the whole component
@@ -455,10 +458,14 @@ final class PathSelectionToolHandler: CanvasToolHandler {
         }
     }
 
+    /// Direct Selection takes an anchor or a handle before the type on the path.
+    private func takesType(_ hit: PathHit?, direct: Bool) -> Bool { !(direct && hit?.isAnchorOrHandle == true) }
+
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         let st = doc.pathState
         if !dragged, hypot(e.viewPoint.x - downView.x, e.viewPoint.y - downView.y) < 2.5 { return }
         dragged = true
+        if case .typeOnPath = drag { TypeOnPath.move(e, doc: doc); return }
         if case .marquee = drag {
             st.marquee = CGRect(x: min(downView.x, e.viewPoint.x), y: min(downView.y, e.viewPoint.y),
                                 width: abs(e.viewPoint.x - downView.x), height: abs(e.viewPoint.y - downView.y))
@@ -493,7 +500,7 @@ final class PathSelectionToolHandler: CanvasToolHandler {
             PathEditing.setHandle(&p, r, out: out, to: h, mode: mode)
         case .segment(let s, let i, let t):
             PathEditing.dragSegment(&p, subpath: s, segment: i, t: t, by: d)
-        case .none, .marquee:
+        case .none, .marquee, .typeOnPath:
             return
         }
         doc.updatePathDrag(p)
@@ -523,6 +530,8 @@ final class PathSelectionToolHandler: CanvasToolHandler {
                 }
             }
             st.marquee = nil
+        } else if case .typeOnPath = drag {
+            TypeOnPath.release(doc)
         } else if began {
             doc.endPathDrag(label: label)
         }
@@ -588,15 +597,24 @@ final class PathSelectionToolHandler: CanvasToolHandler {
     }
 
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
-        AnyView(PathOverlay(doc: doc, session: session, mapping: mapping))
+        AnyView(ZStack {
+            PathOverlay(doc: doc, session: session, mapping: mapping)
+            TypePathMarks(doc: doc, mapping: mapping)
+        })
     }
 
     var cursor: NSCursor { DocumentSession.shared.tool == .directSelection ? PenCursors.direct : PSCursors.cursor(.blackArrow) }
 
+    /// Over type on a path, the I-beam with an arrow: the mark or the text moves along the path.
     /// Path Selection's black arrow / Direct Selection's white one; ⌥ adds the + (copy the path /
     /// take the whole path).
     func cursor(_ c: CanvasCursorContext, doc: DocumentModel, session: DocumentSession) -> NSCursor {
-        c.standard(session.tool == .directSelection ? .directSelection : .pathSelection)
+        let direct = session.tool == .directSelection
+        if let v = c.viewPoint, c.modifiers.isDisjoint(with: [.shift, .option]),
+           takesType(PathHits.hit(doc, v, handles: direct), direct: direct), let g = TypeOnPath.grip(at: v, doc: doc) {
+            return PSCursors.cursor(.typeGrip(g == .start ? .start : g == .end ? .end : .text))
+        }
+        return c.standard(direct ? .directSelection : .pathSelection)
     }
 }
 

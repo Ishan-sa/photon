@@ -14,9 +14,11 @@ import PhotonCore
     static func beginComponent(_ doc: DocumentModel, shift: Bool) -> Bool {
         let o = ShapeOptions.shared
         guard o.penShape else {
-            if case .shape(let id) = doc.pathTarget {
+            switch doc.pathTarget {
+            case .shape(let id), .type(let id):
                 doc.shapeState.pathDeselected = id
                 doc.pathState.deselected = true
+            default: break
             }
             return false
         }
@@ -33,6 +35,7 @@ extension DocumentModel {
     /// Before a one-step path edit: false when it would turn a live shape into a regular path
     /// and the user said no.
     func shapeEditAllowed(_ p: VectorPath, _ t: PathTarget) -> Bool {
+        if case .type = t, !TextPath.usable(p) { NSSound.beep(); return false }       // type keeps something to stand on
         guard case .shape(let id) = t, case .shape(let s)? = document.layer(id)?.content, s.live != nil,
               !ShapeGeometry.keepsLive(p, on: s) else { return true }
         return Self.confirmLiveShapeToPath()

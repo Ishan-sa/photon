@@ -481,3 +481,11 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⇧⌘B / ⇧⌘I | Faux bold / faux italic |
 | ⌥← / ⌥→ | Tracking −20 / +20 (selected characters) |
 | ⌥↑ / ⌥↓ | Leading −2 / +2 pt |
+
+### Type on a path
+| Keys | Action |
+|---|---|
+| Click on a path (Type tools) | Type along it; inside a closed path: type in the shape |
+| ⇧-click | Ordinary type, whatever path is there |
+| Drag × or ○ (A) | Where the text starts and ends |
+| Drag the text (A) | Along the path; across it: to the other side |

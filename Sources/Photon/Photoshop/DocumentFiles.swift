@@ -20,11 +20,13 @@ extension DocumentSession {
             let package = try DocumentPackage.newUntitled()
             files.noteCreatedUntitled(package)
             let color = DocumentPixels.shown(color, in: colorSpace)
-            let doc = artboards      // File ▸ New's Artboards checkbox (ArtboardDocument.swift)
+            var doc = artboards      // File ▸ New's Artboards checkbox (ArtboardDocument.swift)
                 ? DocumentFactory.blankArtboard(width: width, height: height, ppi: ppi, background: background, color: color, colorSpace: colorSpace,
                                                 bitDepth: bitDepth)
                 : DocumentFactory.blank(width: width, height: height, ppi: ppi, background: background, color: color, colorSpace: colorSpace,
                                         bitDepth: bitDepth)
+            let styles = TypeStyles.defaults                 // Type > Save Default Type Styles
+            if !styles.isEmpty { doc.typeStyles = styles }
             let m = DocumentModel(document: doc, package: package, fileURL: nil)
             let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             m.untitledName = trimmed.isEmpty ? files.nextUntitledName() : trimmed

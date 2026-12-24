@@ -41,6 +41,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     /// Every layer as the comp applied last left it (what it doesn't cover too): when the layers are
     /// no longer so, applying another keeps them as Last Document State.
     var compLook: LayerComp?
+    /// Paragraph Styles and Character Styles (TypeStyles.swift). nil = none.
+    public var typeStyles: TypeStyles?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -67,6 +69,7 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         appliedComp = try? c.decodeIfPresent(UUID.self, forKey: .appliedComp)
         lastState = try? c.decodeIfPresent(LayerComp.self, forKey: .lastState)
         compLook = try? c.decodeIfPresent(LayerComp.self, forKey: .compLook)
+        typeStyles = (try? c.decodeIfPresent(TypeStyles.self, forKey: .typeStyles)) ?? nil
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }
@@ -796,11 +799,19 @@ public struct TextRun: Codable, Equatable, Hashable, Sendable {
     public var fauxItalic = false
     public var smallCaps = false
     public var strikethrough = false
+    /// OpenType features other than a new run's, a glyph picked in the Glyphs panel, and a variable
+    /// font's axes by tag ("wght"): OpenType.swift. nil = none, and not written.
+    public var openType: OpenTypeSettings?
+    public var alternate: AlternateGlyph?
+    public var axes: [String: Double]?
+    /// The character style it has (TypeStyles.swift). nil = None.
+    public var characterStyle: UUID?
     public init(_ text: String) { self.text = text }
 
     enum CodingKeys: String, CodingKey {
         case text, font, size, color, tracking, leading, baselineShift, allCaps, underline
         case kerning, horizontalScale, verticalScale, fauxBold, fauxItalic, smallCaps, strikethrough
+        case openType, alternate, axes, characterStyle
     }
 
     public init(from decoder: Decoder) throws {
@@ -813,6 +824,10 @@ public struct TextRun: Codable, Equatable, Hashable, Sendable {
         kerning = v(.kerning, kerning); horizontalScale = v(.horizontalScale, horizontalScale).within(1e4); verticalScale = v(.verticalScale, verticalScale).within(1e4)
         fauxBold = v(.fauxBold, fauxBold); fauxItalic = v(.fauxItalic, fauxItalic); smallCaps = v(.smallCaps, smallCaps)
         strikethrough = v(.strikethrough, strikethrough)
+        openType = (try? c.decodeIfPresent(OpenTypeSettings.self, forKey: .openType)) ?? nil
+        alternate = (try? c.decodeIfPresent(AlternateGlyph.self, forKey: .alternate)) ?? nil
+        axes = ((try? c.decodeIfPresent([String: Double].self, forKey: .axes)) ?? nil)?.filter { $0.value.isFinite }
+        characterStyle = (try? c.decodeIfPresent(UUID.self, forKey: .characterStyle)) ?? nil
     }
 
     /// The run's character attributes without its text (runs with equal styles merge).

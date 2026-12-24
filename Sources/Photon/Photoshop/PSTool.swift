@@ -44,6 +44,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
     case dodge, burn, sponge
     case pen, freeformPen, addAnchor, deleteAnchor, convertPoint
     case type, verticalType
+    /// Type that becomes a selection (Type/TypeMaskOverlay.swift).
+    case verticalTypeMask, typeMask
     case pathSelection, directSelection
     case rectangle, ellipse, polygon, line
     /// Photoshop 2021+'s Triangle and the Custom Shape tool (track 3, Shapes/CustomShapeTool.swift).
@@ -71,12 +73,19 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         [.blur, .sharpen, .smudge],
         [.dodge, .burn, .sponge],
         [.pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint],
-        [.type, .verticalType],
+        [.type, .verticalType, .verticalTypeMask, .typeMask],
         [.pathSelection, .directSelection],
         [.rectangle, .ellipse, .triangle, .polygon, .line, .customShape],
         [.hand, .rotateView],
         [.zoom],
     ]
+
+    /// The T group: tools that edit type on the canvas.
+    var isType: Bool { group.first == .type }
+    /// New type runs down the page.
+    var isVerticalType: Bool { self == .verticalType || self == .verticalTypeMask }
+    /// Typing makes a selection, not a layer.
+    var isTypeMask: Bool { self == .typeMask || self == .verticalTypeMask }
 
     var group: [PSTool] { Self.groups.first { $0.contains(self) } ?? [self] }
 
@@ -131,6 +140,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .convertPoint: "Convert Point Tool"
         case .type: "Horizontal Type Tool"
         case .verticalType: "Vertical Type Tool"
+        case .verticalTypeMask: "Vertical Type Mask Tool"
+        case .typeMask: "Horizontal Type Mask Tool"
         case .pathSelection: "Path Selection Tool"
         case .directSelection: "Direct Selection Tool"
         case .rectangle: "Rectangle Tool"
@@ -199,6 +210,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         case .convertPoint: "chevron.up"
         case .type: "textformat"
         case .verticalType: "textformat.size"
+        case .verticalTypeMask: "text.viewfinder"
+        case .typeMask: "textformat.abc.dottedunderline"
         case .pathSelection: "cursorarrow"
         case .directSelection: "cursorarrow.rays"
         case .rectangle: "rectangle"
@@ -222,7 +235,7 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
              .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint, .pathSelection, .directSelection: 2
         case .artboard, .perspectiveCrop, .slice, .sliceSelect: 3
         case .singleRowMarquee, .singleColumnMarquee, .magneticLasso, .mixerBrush, .blur, .sharpen, .smudge: 3
-        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .ruler, .note, .count, .frame, .type, .verticalType, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
+        case .pencil, .paintBucket, .dodge, .burn, .sponge, .patch, .contentAwareMove, .redEye, .historyBrush, .colorSampler, .ruler, .note, .count, .frame, .type, .verticalType, .verticalTypeMask, .typeMask, .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: 3
         }
     }
 

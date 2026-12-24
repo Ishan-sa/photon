@@ -54,6 +54,12 @@ extension TextContent {
 
     /// The style typed text gets at `index`: the character before it (or the first).
     public func style(at index: Int) -> TextRun {
+        var r = runStyle(at: index)
+        r.alternate = nil                             // a picked glyph is that character's alone
+        return r
+    }
+
+    private func runStyle(at index: Int) -> TextRun {
         var pos = 0
         var prev: TextRun?
         for r in runs {

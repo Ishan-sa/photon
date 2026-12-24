@@ -595,6 +595,10 @@ extension DocOperations {
             x["paragraphs"] = .array(zip(t.paragraphRanges, ps).map { describe($1, text: ns.substring(with: $0)) })
             if let w = t.boxWidth, let h = t.boxHeight { x["box"] = [r2(w), r2(h)] }
             if t.runs.count > 1 { x["runs"] = .number(Double(t.runs.count)) }
+            if let p = DocTypeStyleTools.pathJSON(t, ppi: doc.canvas.ppi) { x["path"] = p }
+            let st = doc.styles, cs = t.runs.compactMap { st.character($0.characterStyle)?.name }, pss = ps.compactMap { st.paragraph($0.style)?.name }
+            if !cs.isEmpty { x["characterStyles"] = .array(Set(cs).sorted().map { .string($0) }) }
+            if !pss.isEmpty { x["paragraphStyles"] = .array(Set(pss).sorted().map { .string($0) }) }
             o["textStyle"] = .object(x)
         case .shape(let s):
             var x: [String: JSON] = [:]
