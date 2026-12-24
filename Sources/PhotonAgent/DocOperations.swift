@@ -133,13 +133,15 @@ public enum DocOperations {
         }
     }
 
-    /// Canvas px bounds of a layer: its transformed content, or the canvas for full-canvas kinds.
-    static func bounds(_ l: DocLayer, _ doc: PhotonDocument) -> CGRect? {
-        DocumentRenderer.bounds(of: l, in: doc) ?? CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)
+    /// Canvas px bounds of a layer: its transformed content (a pixel layer's pixels, with a
+    /// `renderer` to find them; nil when it has none), or the canvas for full-canvas kinds.
+    static func bounds(_ l: DocLayer, _ doc: PhotonDocument, _ renderer: DocumentRenderer? = nil) -> CGRect? {
+        if let renderer, case .paint = l.content { return renderer.visibleBounds(of: l, in: doc) }
+        return DocumentRenderer.bounds(of: l, in: doc) ?? CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)
     }
 
     /// One layer as JSON (children nested for groups). `full` adds develop settings and paths.
-    static func describe(_ l: DocLayer, _ doc: PhotonDocument, index: [UUID: Int], full: Bool = false) throws -> JSON {
+    static func describe(_ l: DocLayer, _ doc: PhotonDocument, index: [UUID: Int], full: Bool = false, renderer: DocumentRenderer? = nil) throws -> JSON {
         var o: [String: JSON] = [
             "index": .number(Double(index[l.id] ?? 0)), "id": .string(l.id.uuidString), "name": .string(l.name),
             "kind": .string(kindName(l.content)), "kindLabel": .string(l.kindLabel),
@@ -168,7 +170,7 @@ public enum DocOperations {
             o["transform"] = ["x": r2(t.x), "y": r2(t.y), "scaleX": .number((t.scaleX * 10000).rounded() / 10000),
                               "scaleY": .number((t.scaleY * 10000).rounded() / 10000), "rotation": r2(t.rotation)]
         }
-        if let b = bounds(l, doc) { o["bounds"] = rect(b) }
+        if let b = bounds(l, doc, renderer) { o["bounds"] = rect(b) } else { o["empty"] = true }
         describePhase3(l, doc, into: &o)
         switch l.content {
         case .image(let i):
@@ -195,7 +197,7 @@ public enum DocOperations {
             o["shapeBounds"] = rect(s.path.bounds)
         case .group(let g):
             o["passThrough"] = .bool(g.passThrough)
-            o["children"] = .array(try g.children.reversed().map { try describe($0, doc, index: index, full: full) })
+            o["children"] = .array(try g.children.reversed().map { try describe($0, doc, index: index, full: full, renderer: renderer) })
         }
         if full, let v = l.vectorMask { o["vectorMaskPath"] = try JSON(encoding: v.path) }
         if full, let m = l.mask { o["maskObject"] = try JSON(encoding: m.mask) }
@@ -223,7 +225,7 @@ public enum DocOperations {
         o["doc"] = .string(d.url.path)
         o["canvas"] = canvasJSON(d.doc.canvas)
         o["stack"] = stack(d.doc)
-        if let id = layer, let l = d.doc.layer(id) { o["layer"] = try describe(l, d.doc, index: indexMap(d.doc)) }
+        if let id = layer, let l = d.doc.layer(id) { o["layer"] = try describe(l, d.doc, index: indexMap(d.doc), renderer: DocumentRenderer(package: d.package)) }
         return ToolOutput(.object(o))
     }
 
@@ -306,20 +308,20 @@ public enum DocOperations {
 
     static func info(_ a: Arguments) throws -> ToolOutput {
         let d = try open(a)
-        let idx = indexMap(d.doc)
+        let idx = indexMap(d.doc), seen = DocumentRenderer(package: d.package)
         if let ref = try a.optString("layer") {
             let l = try resolve(d.doc, ref)
-            return ToolOutput(["doc": .string(d.url.path), "layer": try describe(l, d.doc, index: idx, full: true)])
+            return ToolOutput(["doc": .string(d.url.path), "layer": try describe(l, d.doc, index: idx, full: true, renderer: seen)])
         }
         var o: [String: JSON] = [
             "doc": .string(d.url.path), "canvas": canvasJSON(d.doc.canvas),
             "layerCount": .number(Double(d.doc.allLayers.count)),
-            "layers": .array(try d.doc.layers.reversed().map { try describe($0, d.doc, index: idx) }),
+            "layers": .array(try d.doc.layers.reversed().map { try describe($0, d.doc, index: idx, renderer: seen) }),
         ]
         if let s = d.doc.source { o["source"] = .string(s) }
         if !d.doc.guides.isEmpty { o["guides"] = try JSON(encoding: d.doc.guides) }
         if !d.doc.savedSelections.isEmpty { o["savedSelections"] = .array(d.doc.savedSelections.map { .string($0.name) }) }
-        o["note"] = "Layers are top first; index is the #n to name a layer by (Layers-panel order, a group's children after it). Bounds and transforms are canvas px, top-left origin."
+        o["note"] = "Layers are top first; index is the #n to name a layer by (Layers-panel order, a group's children after it). Bounds and transforms are canvas px, top-left origin; a pixel layer's bounds are round its pixels, and one with none is “empty”."
         return ToolOutput(.object(o))
     }
 

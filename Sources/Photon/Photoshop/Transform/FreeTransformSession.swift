@@ -47,6 +47,8 @@ struct FreeTransformSession {
     var mode: TransformMode = .free
     /// Warp (one layer only): the warp being edited, set when Warp mode starts (see WarpTool.swift).
     var warp: LayerWarp?
+    /// Warp cut the pixel layer down to its pixels; undone if the layer isn't changed after all.
+    var trimmed = false
     /// Split Warp: the options bar's split button that's armed (the next click on the warp splits there).
     var warpSplit: WarpSplitKind?
     /// The document before, for Esc.
@@ -81,6 +83,9 @@ struct FreeTransformSession {
     var homography: Matrix3? { Matrix3.quad(startQuad, to: quad) }
     /// The affine part (the box's own change).
     var map: CGAffineTransform { box.map(from: startBox) }
+
+    /// Nothing has moved, to a thousandth of a pixel.
+    var isWhereItBegan: Bool { zip(quad, startQuad).allSatisfy { hypot($0.x - $1.x, $0.y - $1.y) < 1e-3 } }
 
     /// Box width / height in px (for comparing drag directions).
     var aspect: Double { abs(box.width) / max(abs(box.height), 1e-9) }

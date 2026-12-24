@@ -61,15 +61,15 @@ extension DocumentOps {
         return cropRemap(doc, to: CGRect(x: (W - w) / 2, y: (H - h) / 2, width: w, height: h), angle: -degrees)
     }
 
-    /// The Ruler's Straighten Layer: turns the layers together about their centre, `degrees`
-    /// clockwise. The canvas stays; a Background becomes an ordinary layer first, as in Photoshop.
+    /// The Ruler's Straighten Layer: turns the layers together about the centre of what they show
+    /// (`renderer` finds a pixel layer's pixels), `degrees` clockwise. The canvas stays; a Background becomes an ordinary layer first, as in Photoshop.
     /// Gives back the layers that turned (none: nothing there can move).
     @discardableResult
-    public static func turnLayers(_ ids: [UUID], degrees: Double, in doc: inout PhotonDocument) -> [UUID] {
+    public static func turnLayers(_ ids: [UUID], degrees: Double, renderer: DocumentRenderer? = nil, in doc: inout PhotonDocument) -> [UUID] {
         var d = doc
         if let bg = DocumentLayerOps.background(of: d), ids.contains(bg.id) { DocumentLayerOps.convertBackground(in: &d) }
         let moving = d.movableLayers(for: ids)
-        guard !moving.isEmpty, let b = d.bounds(of: moving) else { return [] }
+        guard !moving.isEmpty, let b = renderer?.visibleBounds(of: moving, in: d) ?? d.bounds(of: moving) else { return [] }
         d.transformLayers(moving, by: CGAffineTransform(translationX: -b.midX, y: -b.midY)
             .concatenating(CGAffineTransform(rotationAngle: degrees * .pi / 180))
             .concatenating(CGAffineTransform(translationX: b.midX, y: b.midY)))

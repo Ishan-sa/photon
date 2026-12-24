@@ -412,6 +412,7 @@ extension DocumentModel {
     func commitTransform() {
         guard let s = transformState.session else { return }
         transformState.session = nil
+        if s.trimmed, s.warp?.isIdentity ?? true, s.isWhereItBegan { live { $0 = s.before } }   // Warp, and nothing done
         TransformAgain.record(s)
         SelectedPixels.shared.commitTransform(self, session: s)      // selected pixels drop into their layer
         endGesture(label: historyLabel(s))
