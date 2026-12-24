@@ -327,15 +327,15 @@ private struct RefineControls: View {
                 .disabled(!painted)
         }
         if model.refining != nil {
-            BrushRow(title: "Amount", value: $model.refineAmount, range: 1...100)
-            BrushRow(title: "Size", value: $model.brushSize, range: 2...1500)
-            BrushRow(title: "Feather", value: Binding(get: { 100 - model.brushHardness }, set: { model.brushHardness = 100 - $0 }), range: 0...100)
-            BrushRow(title: "Flow", value: $model.brushFlow, range: 1...100)
+            RefineRow(title: "Amount", value: $model.refineAmount, range: 1...100)
+            RefineRow(title: "Size", value: $model.brushSize, range: 2...1500)
+            RefineRow(title: "Feather", value: Binding(get: { 100 - model.brushHardness }, set: { model.brushHardness = 100 - $0 }), range: 0...100)
+            RefineRow(title: "Flow", value: $model.brushFlow, range: 1...100)
         }
     }
 }
 
-private struct BrushRow: View {
+private struct RefineRow: View {
     let title: String
     @Binding var value: Double
     let range: ClosedRange<Double>
