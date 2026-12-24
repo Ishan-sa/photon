@@ -11,7 +11,7 @@ import SwiftUI
 
     /// Enabled on one layer that has, or can be turned into, pixels.
     static func canRun(_ doc: DocumentModel?) -> Bool {
-        guard let doc, doc.selectedLayerIDs.count == 1, let l = doc.activeLayer, !doc.transformState.isActive else { return false }
+        guard let doc, doc.editsWholePicture || doc.targetsMask, doc.selectedLayerIDs.count == 1, let l = doc.activeLayer, !doc.transformState.isActive else { return false }
         switch PixelAdjust.blocker(l) {
         case nil, .smartObject, .mustRasterize: return true
         default: return false

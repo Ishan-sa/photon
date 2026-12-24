@@ -1,0 +1,567 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+/// `--ps-channels-suite`: Window ▸ Channels with real mouse and key events: the rows and eyes, alpha
+/// channels, painting and filters on them, edits to some colour channels only, undo, PSD and Grayscale.
+/// Prints PASS or FAIL per check. `--ps-channels-png <folder>`: pictures of the panel and the dialogs.
+/// `--ps-channels-scene`: only the document with its channels, for `--snapshot`.
+@MainActor final class ChannelsSuite {
+    let session = DocumentSession.shared
+    let folder: URL?
+    private var passed = 0, failed = 0
+    private var panel: NSPanel?
+
+    static func run(_ a: [String]) async {
+        let suite = ChannelsSuite(folder: PSHarness.value(a, "--ps-channels-png").map { URL(fileURLWithPath: $0) })
+        if a.contains("--ps-channels-scene"), let d = suite.session.active { await suite.showScene(d) }
+        guard a.contains("--ps-channels-suite") else { return }
+        await suite.run()
+    }
+
+    init(folder: URL?) {
+        self.folder = folder
+        if let folder { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    }
+
+    private func check(_ n: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+        if ok { passed += 1; print("PASS", n) } else { failed += 1; print("FAIL", n, detail()) }
+    }
+
+    private func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+
+    // MARK: Input
+
+    private func item(_ path: String...) -> NSMenuItem? {
+        var menu = NSApp.mainMenu, hit: NSMenuItem?
+        for title in path {
+            guard let m = menu else { return nil }
+            m.delegate?.menuNeedsUpdate?(m); m.update()
+            hit = m.items.first { $0.title == title }
+            menu = hit?.submenu
+        }
+        return hit
+    }
+
+    private func choose(_ i: NSMenuItem?) async {
+        if let i, let m = i.menu { m.performActionForItem(at: m.index(of: i)) }
+        await pause(400)
+    }
+
+    /// The panel in a window of its own, so its rows are where the suite expects them.
+    private func openPanel() async {
+        let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 480), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        w.title = "Channels"
+        w.appearance = NSAppearance(named: .darkAqua)
+        w.contentView = NSHostingView(rootView: DocChannelsPanel(session: session).environment(\.panelWidth, nil).padding(10)
+            .frame(width: 300, height: 480, alignment: .top).background(Color(white: 0.11)))
+        if let s = AppDelegate.targetScreen { w.setFrameOrigin(NSPoint(x: s.visibleFrame.maxX - 330, y: s.visibleFrame.maxY - 560)) }
+        w.orderFrontRegardless()
+        panel = w
+        await pause(700)
+    }
+
+    private var list: NSScrollView? {
+        func find(_ v: NSView) -> NSScrollView? { (v as? NSScrollView) ?? v.subviews.lazy.compactMap(find).first }
+        return panel?.contentView.flatMap(find)
+    }
+
+    private static let rowStep = 37.0
+
+    /// A click on row `n` (0 = the composite) at `x` from the list's left edge.
+    private func click(_ n: Int, x: Double = 130, _ mods: NSEvent.ModifierFlags = [], double: Bool = false) async {
+        guard let w = panel, let v = list, let h = w.contentView?.bounds.height else { return check("the rows are there", false) }
+        let r = v.convert(v.bounds, to: nil)
+        await LayersHarnessWindow.click(w, r.minX + x, h - r.maxY + (Double(n) + 0.5) * Self.rowStep, mods: mods, double: double)
+        await pause(350)
+    }
+
+    private func eye(_ n: Int) async { await click(n, x: 12) }
+
+    /// One of the buttons under the rows: 0 load, 1 save, 2 new, 3 delete.
+    private func button(_ n: Int, _ mods: NSEvent.ModifierFlags = []) async {
+        guard let w = panel, let v = list, let h = w.contentView?.bounds.height else { return }
+        let r = v.convert(v.bounds, to: nil)
+        let x = [r.minX + 12, r.minX + 38, r.maxX - 38, r.maxX - 12][n]
+        await LayersHarnessWindow.click(w, x, h - r.minY + 16, mods: mods, double: false)
+        await pause(400)
+    }
+
+    /// A drag on the canvas (canvas px).
+    private func stroke(_ d: DocumentModel, _ pts: [CGPoint], _ mods: NSEvent.ModifierFlags = []) async {
+        guard let v = CanvasContextMenuProbe.canvas(d), let w = v.window else { return check("the canvas is in a window", false) }
+        for (i, p) in pts.enumerated() {
+            var types: [NSEvent.EventType] = [i == 0 ? .leftMouseDown : .leftMouseDragged]
+            if i == pts.count - 1 { types.append(.leftMouseUp) }
+            for t in types {
+                if t == .leftMouseUp { whileDown?(); whileDown = nil }
+                if let e = NSEvent.mouseEvent(with: t, location: v.convert(v.mapping.toView(p), to: nil), modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) }
+                await pause(t == .leftMouseUp ? 40 : 60)
+            }
+        }
+        await settle(d)
+    }
+    /// Looked at just before the button comes up.
+    private var whileDown: (() -> Void)?
+
+    // MARK: Pixels
+
+    /// Until the canvas shows the document as it is.
+    private func settle(_ d: DocumentModel) async {
+        await ChannelPreview.shared.lastTask?.value
+        await pause(300)
+        for _ in 0..<80 where CanvasContextMenuProbe.canvas(d)?.isRendering == true || ChannelsPicture.isDrawing { await pause(50) }
+        await pause(150)
+    }
+
+    private func at(_ cg: CGImage?, _ p: CGPoint, _ size: CGSize) -> [Int] {
+        guard let cg, let c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: cg.colorSpace?.model == .rgb ? cg.colorSpace! : CGColorSpaceCreateDeviceRGB(),
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
+        let kx = CGFloat(cg.width) / size.width, ky = CGFloat(cg.height) / size.height
+        c.interpolationQuality = .none
+        c.draw(cg, in: CGRect(x: -floor(p.x * kx), y: -(CGFloat(cg.height) - 1 - floor(p.y * ky)), width: CGFloat(cg.width), height: CGFloat(cg.height)))
+        guard let q = c.data?.assumingMemoryBound(to: UInt8.self) else { return [] }
+        return (0..<4).map { Int(q[$0]) }
+    }
+
+    /// What the canvas itself shows at a canvas point (under any alpha channels).
+    private func canvas(_ d: DocumentModel, _ x: Double, _ y: Double) -> [Int] {
+        guard let f = CanvasContextMenuProbe.canvas(d)?.lastFrame else { return [] }
+        return at(f.image, CGPoint(x: x - f.rect.minX, y: y - f.rect.minY), f.rect.size)
+    }
+
+    /// The alpha channels' picture over it.
+    private func over(_ d: DocumentModel, _ x: Double, _ y: Double) -> [Int] { at(ChannelsPicture.shown?.image, CGPoint(x: x, y: y), d.document.size) }
+
+    /// The document's own pixel, in sRGB.
+    private func pixel(_ d: DocumentModel, _ x: Double, _ y: Double) -> [Int] {
+        let c = d.document.canvas
+        return at(d.renderer.cgImage(d.renderer.render(d.document, scale: 1).cropped(to: CGRect(x: 0, y: 0, width: c.width, height: c.height)), colorSpace: .sRGB),
+                  CGPoint(x: x, y: y), d.document.size)
+    }
+
+    /// An alpha channel's value (white = selected).
+    private func value(_ d: DocumentModel, _ n: Int, _ x: Double, _ y: Double) -> Int {
+        guard d.document.savedSelections.indices.contains(n) else { return -1 }
+        let v = DocumentChannels.values(d.document.savedSelections[n], in: d.document, package: d.package)
+        return Int(v.pixels[min(Int(y), v.height - 1) * v.width + min(Int(x), v.width - 1)])
+    }
+
+    private func selected(_ d: DocumentModel, _ x: Double, _ y: Double) -> Int {
+        d.selection == nil ? -1 : Int((DocumentSelection.value(d.selection!, at: CGPoint(x: x, y: y), canvas: d.document.size, rasters: d.selectionRasters) * 255).rounded())
+    }
+
+    private func near(_ a: Int, _ b: Int, _ by: Int = 3) -> Bool { abs(a - b) <= by }
+    private func near(_ a: [Int], _ b: [Int], _ by: Int = 3) -> Bool { a.count >= 3 && b.count >= 3 && zip(a.prefix(3), b.prefix(3)).allSatisfy { near($0, $1, by) } }
+
+    private func save(_ v: NSView?, _ name: String) {
+        guard let folder, let v, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name))
+    }
+
+    private var sheet: NSWindow? { NSApp.windows.compactMap(\.attachedSheet).first }
+
+    private func key(_ code: UInt16, _ chars: String) async {
+        guard let w = sheet else { return }
+        for t in [NSEvent.EventType.keyDown, .keyUp] {
+            if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                        context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) { NSApp.postEvent(e, atStart: false) }
+            await pause(80)
+        }
+        await pause(600)
+    }
+
+    // MARK: The checks
+
+    private static let left = [200, 60, 30], right = [40, 120, 220]
+
+    /// Two flat halves, as pixels.
+    private func scene(_ d: DocumentModel) {
+        var px = [UInt8](repeating: 255, count: 900 * 600 * 4)
+        for y in 0..<600 { for x in 0..<900 { for c in 0..<3 { px[(y * 900 + x) * 4 + c] = UInt8((x < 450 ? Self.left : Self.right)[c]) } } }
+        let all = SelectionMatte(width: 900, height: 600, fill: 1), pkg = d.package, bitmap = RGBABitmap(width: 900, height: 600, pixels: px)
+        d.change(label: "Scene") { doc in _ = try? RefineEdgeDocument.newPixelLayer(bitmap, matte: all, asMask: false, name: "Halves", above: nil, in: &doc, package: pkg) }
+        if let l = d.document.layers.first(where: { $0.name == "Halves" }) { d.select([l.id]) }
+    }
+
+    private func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Mask {
+        DocumentSelection.rect(CGRect(x: x, y: y, width: w, height: h), canvas: CGSize(width: 900, height: 600))
+    }
+
+    private func showScene(_ d: DocumentModel) async {
+        scene(d)
+        let ws = WorkspaceController.shared
+        if !ws.layout.isShowing(PanelID.channels) { ws.update(animated: false) { $0.show(PanelID.channels) } }
+        d.setSelection(box(250, 150, 400, 300), op: .replace, label: "Select")
+        d.saveSelectionAsChannel(name: "Car")
+        d.setSelection(nil, op: .replace, label: "Deselect")
+        if let id = d.document.savedSelections.first?.id { d.toggleChannelEye(.alpha(id)) }
+        await pause(900)
+        print("ps-channels:", d.channelRows.map(d.channelName), "right:", ws.layout.right.panels)
+    }
+
+    func run() async {
+        defer { panel?.orderOut(nil); print("channels suite: \(passed) passed, \(failed) failed") }
+        guard let d = session.active else { return check("a document is open", false) }
+        scene(d)
+        let ws = WorkspaceController.shared, showing = ws.layout.isShowing(PanelID.channels)
+        await choose(item("Window", "Channels"))
+        check("Window ▸ Channels shows and hides the panel", ws.layout.isShowing(PanelID.channels) != showing)
+        if showing { await choose(item("Window", "Channels")) }
+        await openPanel()
+        await settle(d)
+        await colours(d)
+        await alphas(d)
+        await painting(d)
+        await filters(d)
+        await partial(d)
+        await clipboard(d)
+        await masks(d)
+        await files(d)
+        await grey(d)
+    }
+
+    private func colours(_ d: DocumentModel) async {
+        check("the rows: RGB, Red, Green, Blue", d.channelRows.map(d.channelName) == ["RGB", "Red", "Green", "Blue"], "\(d.channelRows.map(d.channelName))")
+        check("their keys", d.channelRows.map { d.channelKey($0) ?? "" } == ["⌘2", "⌘3", "⌘4", "⌘5"], "\(d.channelRows.map { d.channelKey($0) ?? "" })")
+        check("the canvas shows the picture", near(canvas(d, 100, 100), Self.left) && near(canvas(d, 800, 100), Self.right), "\(canvas(d, 100, 100)) \(canvas(d, 800, 100))")
+        save(panel?.contentView, "panel-rgb.png")
+        await click(1)
+        await settle(d)
+        check("a click on Red selects it alone", d.channels.partialColors == .red && !d.channelSelected(.composite) && !d.channelShown(.color(.green)))
+        check("Red shows in grey", near(canvas(d, 100, 100), [200, 200, 200]) && near(canvas(d, 800, 100), [40, 40, 40]), "\(canvas(d, 100, 100)) \(canvas(d, 800, 100))")
+        await click(3, .shift)
+        await settle(d)
+        check("⇧-click adds Blue, and two show in colour", d.channels.partialColors == [.red, .blue] && near(canvas(d, 100, 100), [200, 0, 30]), "\(d.channels) \(canvas(d, 100, 100))")
+        await click(0)
+        await settle(d)
+        check("RGB brings them all back", d.channels.isDefault && near(canvas(d, 100, 100), Self.left))
+        await eye(2)
+        await settle(d)
+        check("Green's eye hides it and leaves the selection", d.channels.isComposite && near(canvas(d, 100, 100), [200, 0, 30]), "\(canvas(d, 100, 100))")
+        await eye(0)
+        await settle(d)
+        check("RGB's eye shows them all", d.channels.isDefault)
+        for (k, c) in [("cmd+3", ColorChannels.red), ("cmd+4", .green), ("cmd+5", .blue)] {
+            await PSHarness.press(k)
+            await pause(200)
+            check("\(k) selects \(c.label)", d.channels.partialColors == c, "\(d.channels)")
+        }
+        await PSHarness.press("cmd+2")
+        await pause(200)
+        check("⌘2 goes back to RGB", d.channels.isDefault)
+        let undo = d.undoLabel
+        await click(1, .command)
+        check("⌘-click on Red loads it as a selection", near(selected(d, 100, 100), 200) && near(selected(d, 800, 100), 40) && d.channels.isDefault, "\(selected(d, 100, 100)) \(selected(d, 800, 100))")
+        await click(3, [.command, .shift])
+        check("⇧⌘-click adds Blue", near(selected(d, 100, 100), 230, 27) && near(selected(d, 800, 100), 255 - 0, 40), "\(selected(d, 100, 100)) \(selected(d, 800, 100))")
+        await PSHarness.press("opt+cmd+4")
+        await pause(300)
+        check("⌥⌘4 loads Green, with the warning that nothing is half selected", near(selected(d, 100, 100), 60) && near(selected(d, 800, 100), 120) && session.alert != nil, "\(selected(d, 100, 100)) \(selected(d, 800, 100))")
+        session.alert = nil
+        await pause(700)
+        await PSHarness.press("cmd+d")
+        await pause(200)
+        check("⌘D", d.selection == nil, undo ?? "")
+        d.duplicateChannel(.color(.blue))
+        await settle(d)
+        check("Duplicate Channel on Blue makes “Blue copy”", d.document.savedSelections.map(\.name) == ["Blue copy"] && near(value(d, 0, 800, 100), 220) && near(value(d, 0, 100, 100), 30),
+              "\(d.document.savedSelections.map(\.name)) \(value(d, 0, 800, 100))")
+        check("and selects it", d.targetsAlpha && d.undoLabel == "Duplicate Channel" && near(over(d, 800, 100), [220, 220, 220]), "\(over(d, 800, 100))")
+        await PSHarness.press("cmd+z")
+        await settle(d)
+        check("⌘Z takes it away and shows the picture", d.document.savedSelections.isEmpty && d.channels.isDefault && near(canvas(d, 100, 100), Self.left), "\(d.channels)")
+    }
+
+    private func alphas(_ d: DocumentModel) async {
+        d.setSelection(box(100, 100, 300, 200), op: .replace, label: "Rectangular Marquee")
+        await pause(200)
+        await button(1)
+        check("Save selection as channel: Alpha 1", d.document.savedSelections.map(\.name) == ["Alpha 1"] && value(d, 0, 200, 200) == 255 && value(d, 0, 700, 200) == 0 && d.channels.isDefault,
+              "\(d.document.savedSelections.map(\.name))")
+        check("as one step", d.undoLabel == "Save Selection", d.undoLabel ?? "-")
+        await PSHarness.press("cmd+d")
+        await eye(4)
+        await settle(d)
+        let red = over(d, 700, 200), clear = over(d, 200, 200)
+        check("its eye lays it over the picture in red, half strong, where it's masked", d.channels.isComposite && near(red[safe: 3] ?? -1, 128) && (clear[safe: 3] ?? -1) == 0 && (red[safe: 0] ?? 0) > 120 && (red[safe: 1] ?? 9) < 4, "\(red) \(clear)")
+        save(panel?.contentView, "panel-alpha.png")
+        await click(4)
+        await settle(d)
+        check("a click selects it, the picture still under it", d.channels.targetsAlpha && d.channelShown(.composite) && d.channelShown(d.channelRows[4]))
+        await eye(0)
+        await settle(d)
+        check("without RGB's eye it shows in grey", near(over(d, 200, 200), [255, 255, 255]) && near(over(d, 700, 200), [0, 0, 0]), "\(over(d, 200, 200)) \(over(d, 700, 200))")
+        await click(4, x: 215, double: true)
+        check("a double-click on the row opens Channel Options", PSDialog.isOpen)
+        save(sheet?.contentView, "channel-options.png")
+        await key(53, "\u{1b}")
+        check("Escape closes it", !PSDialog.isOpen)
+        await click(4, x: 80, double: true)
+        check("a double-click on the name renames, without the dialog", !PSDialog.isOpen && panel?.firstResponder is NSTextView, "\(String(describing: panel?.firstResponder))")
+        if let t = panel?.firstResponder as? NSTextView { t.selectAll(nil); t.insertText("Sky", replacementRange: t.selectedRange()); t.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
+        await pause(300)
+        check("Rename Channel", d.document.savedSelections.first?.name == "Sky" && d.undoLabel == "Rename Channel", "\(d.document.savedSelections.map(\.name)) \(d.undoLabel ?? "-")")
+        if let id = d.document.savedSelections.first?.id {
+            var o = AlphaOptions(); o.color = RGB(0, 0, 1); o.opacity = 1; o.indicates = .selected
+            d.setChannelOptions(id, name: "Sky", options: o)
+        }
+        await settle(d)
+        check("Selected Areas turns the greys round", near(over(d, 200, 200), [0, 0, 0]) && near(over(d, 700, 200), [255, 255, 255]), "\(over(d, 200, 200)) \(over(d, 700, 200))")
+        check("and leaves what it selects alone", DocumentSelection.value(d.document.savedSelections[0].mask, at: CGPoint(x: 200, y: 200), canvas: d.document.size, rasters: d.selectionRasters) == 1)
+        await PSHarness.press("cmd+z"); await pause(200)
+        await button(2)
+        check("New channel: a black one, selected", d.document.savedSelections.map(\.name) == ["Sky", "Alpha 2"] || d.document.savedSelections.map(\.name) == ["Sky", "Alpha 1"], "\(d.document.savedSelections.map(\.name))")
+        check("New Channel is the step", d.undoLabel == "New Channel" && value(d, 1, 200, 200) == 0 && d.channels.alpha == d.document.savedSelections.last?.id)
+        check("⌘6 and ⌘7 are theirs", d.channelRows.suffix(2).map { d.channelKey($0) ?? "" } == ["⌘6", "⌘7"])
+        await PSHarness.press("cmd+6"); await pause(300)
+        check("⌘6 selects the first", d.channels.alpha == d.document.savedSelections.first?.id)
+        await PSHarness.press("opt+cmd+6"); await pause(300)
+        check("⌥⌘6 loads it", selected(d, 200, 200) == 255 && selected(d, 700, 200) == 0)
+        if let last = d.document.savedSelections.last?.id { d.moveChannel(last, to: 0) }
+        check("Move Channel", d.document.savedSelections.last?.name == "Sky" && d.undoLabel == "Move Channel")
+        await click(4)
+        await button(3)
+        check("Delete Channel", d.document.savedSelections.map(\.name) == ["Sky"] && d.undoLabel == "Delete Channel" && d.channels.isDefault, "\(d.document.savedSelections.map(\.name)) \(d.channels)")
+        d.setSelection(box(100, 100, 100, 100), op: .replace, label: "Select")
+        await click(4, [.command, .option])
+        check("⌥⌘-click subtracts", d.selection == nil || selected(d, 150, 150) == 0, "\(selected(d, 150, 150))")
+        d.setSelection(box(300, 100, 300, 200), op: .replace, label: "Select")
+        await click(4, [.command, .option, .shift])
+        check("⇧⌥⌘-click intersects", selected(d, 350, 200) == 255 && selected(d, 500, 200) == 0 && selected(d, 200, 200) == 0)
+        await click(4)
+        await button(0)
+        check("Load channel as selection", selected(d, 200, 200) == 255 && selected(d, 500, 200) == 0)
+        await PSHarness.press("cmd+d"); await pause(200)
+        PSShortcutActions.perform("channel.new"); await pause(400)
+        check("New Channel… opens", PSDialog.isOpen)
+        save(sheet?.contentView, "new-channel.png")
+        await key(36, "\r")
+        check("Return makes it", !PSDialog.isOpen && d.document.savedSelections.count == 2)
+        PSShortcutActions.perform("channel.duplicate"); await pause(400)
+        check("Duplicate Channel… opens", PSDialog.isOpen)
+        save(sheet?.contentView, "duplicate-channel.png")
+        await key(53, "\u{1b}")
+        PSShortcutActions.perform("channel.delete"); await pause(300)
+        check("Delete Channel from the panel menu", d.document.savedSelections.map(\.name) == ["Sky"])
+    }
+
+    /// Red, Green, Blue at a point of the picture, and that the alpha channel is what changed.
+    private func painting(_ d: DocumentModel) async {
+        await click(4)
+        session.tool = .brush; session.foreground = .white; session.background = .black
+        session.brushSize = 60; session.brushHardness = 100; session.brushOpacity = 100; session.brushFlow = 100
+        PaintSettings.shared.smoothing = 0
+        let picture = pixel(d, 600, 400), steps = d.document
+        var seen: [Int] = []
+        whileDown = { seen = [ChannelPreview.shared.live == nil ? 0 : 1] }
+        await stroke(d, [CGPoint(x: 550, y: 400), CGPoint(x: 600, y: 400), CGPoint(x: 650, y: 400)])
+        check("the Brush paints the alpha channel", value(d, 0, 600, 400) == 255 && value(d, 0, 600, 500) == 0 && value(d, 0, 200, 200) == 255, "\(value(d, 0, 600, 400))")
+        check("it shows while the button is down", seen == [1])
+        check("and on the canvas after", near(over(d, 600, 400), [255, 255, 255]), "\(over(d, 600, 400))")
+        check("one Brush Tool step, the picture untouched", d.undoLabel == "Brush Tool" && near(pixel(d, 600, 400), picture) && d.document.layers == steps.layers, d.undoLabel ?? "-")
+        session.foreground = RGB(1, 0, 0)
+        await stroke(d, [CGPoint(x: 550, y: 500), CGPoint(x: 650, y: 500)])
+        let g = Int((DocumentMasks.grey(RGB(1, 0, 0)) * 255).rounded())
+        check("a colour paints as its grey", near(value(d, 0, 600, 500), g, 2), "\(value(d, 0, 600, 500)) \(g)")
+        session.tool = .eraser
+        await stroke(d, [CGPoint(x: 550, y: 400), CGPoint(x: 650, y: 400)])
+        check("the Eraser paints the background colour", value(d, 0, 600, 400) == 0 && d.undoLabel == "Eraser Tool", "\(value(d, 0, 600, 400)) \(d.undoLabel ?? "-")")
+        d.setSelection(box(500, 300, 100, 100), op: .replace, label: "Select")
+        session.foreground = .white
+        await PSHarness.press("opt+delete"); await settle(d)
+        check("⌥Delete fills the selection in the channel", value(d, 0, 550, 350) == 255 && value(d, 0, 650, 350) == 0 && d.undoLabel == "Fill", "\(value(d, 0, 550, 350)) \(d.undoLabel ?? "-")")
+        await PSHarness.press("delete"); await settle(d)
+        check("Delete fills it with the background colour", value(d, 0, 550, 350) == 0 && d.undoLabel == "Clear", d.undoLabel ?? "-")
+        await PSHarness.press("cmd+d"); await pause(200)
+        session.tool = .paintBucket
+        await stroke(d, [CGPoint(x: 200, y: 200)])
+        await pause(400)
+        session.foreground = RGB(0.5, 0.5, 0.5)
+        await stroke(d, [CGPoint(x: 200, y: 200)])
+        await pause(600)
+        check("the Paint Bucket fills like greys", near(value(d, 0, 200, 200), 128, 1) && value(d, 0, 600, 200) == 0 && d.undoLabel == "Paint Bucket", "\(value(d, 0, 200, 200)) \(value(d, 0, 600, 200))")
+        session.tool = .gradient; session.foreground = .white; session.background = .black
+        await stroke(d, [CGPoint(x: 0, y: 300), CGPoint(x: 450, y: 300), CGPoint(x: 900, y: 300)])
+        check("the Gradient", value(d, 0, 20, 300) > 235 && value(d, 0, 880, 300) < 20 && near(value(d, 0, 450, 300), 128, 12) && d.undoLabel == "Gradient Tool",
+              "\(value(d, 0, 20, 300)) \(value(d, 0, 450, 300)) \(value(d, 0, 880, 300)) \(d.undoLabel ?? "-")")
+        session.tool = .cloneStamp; session.alert = nil
+        let before = d.document
+        await stroke(d, [CGPoint(x: 300, y: 300), CGPoint(x: 350, y: 300)])
+        check("the Clone Stamp says it can't", session.alert != nil && d.document == before, session.alert ?? "-")
+        session.alert = nil
+        await pause(700)
+        session.tool = .move
+        await stroke(d, [CGPoint(x: 300, y: 300), CGPoint(x: 350, y: 300)])
+        check("and so does the Move tool", session.alert != nil && d.document == before, "\(session.alert ?? "-") \(d.document == before)")
+        session.alert = nil
+        await pause(700)
+        session.tool = .eyedropper
+        await stroke(d, [CGPoint(x: 450, y: 300)])
+        let f = session.foreground
+        check("the Eyedropper reads the channel's grey", f.r == f.g && f.g == f.b && abs(f.r * 255 - Double(value(d, 0, 450, 300))) < 3, "\(f)")
+    }
+
+    private func filters(_ d: DocumentModel) async {
+        for t in ["Vibrance…", "Hue/Saturation…", "Color Balance…", "Desaturate", "Match Color…"] where item("Image", "Adjustments", t) != nil {
+            check("dimmed on an alpha channel: \(t)", item("Image", "Adjustments", t)?.isEnabled == false)
+        }
+        for t in ["Levels…", "Curves…", "Invert"] { check("not dimmed: \(t)", item("Image", "Adjustments", t)?.isEnabled == true) }
+        await PSHarness.press("cmd+i"); await settle(d)
+        check("⌘I inverts the channel", value(d, 0, 20, 300) < 20 && value(d, 0, 880, 300) > 235 && d.undoLabel == "Invert" && d.document.layers.count == layers(d), "\(value(d, 0, 20, 300)) \(d.undoLabel ?? "-")")
+        d.newChannel(name: "Edge"); await pause(200)
+        d.setSelection(box(0, 0, 450, 600), op: .replace, label: "Select")
+        d.fillSelection(.white)
+        d.setSelection(nil, op: .replace, label: "Deselect")
+        await settle(d)
+        let n = d.document.savedSelections.count - 1, hard = value(d, n, 440, 300)
+        SmartFilterDialog.open(.gaussianBlur, in: d, values: ["radius": 20])
+        await settle(d)
+        check("Gaussian Blur opens on the channel", SmartFilterDialog.current != nil && ChannelPreview.shared.live != nil)
+        if let folder { SmartFilterDialog.current?.snapshot(to: folder.appendingPathComponent("blur.png")) }
+        let live = over(d, 452, 300)
+        check("and shows on the canvas before OK", (live[safe: 0] ?? 0) > 60 && (live[safe: 0] ?? 0) < 190 && value(d, n, 452, 300) == 0, "\(live)")
+        SmartFilterDialog.current?.commit()
+        await settle(d)
+        check("OK blurs the channel, one step", hard == 255 && near(value(d, n, 450, 300), 128, 12) && d.undoLabel == "Gaussian Blur" && d.activeLayer?.filters.isEmpty == true,
+              "\(value(d, n, 440, 300)) \(value(d, n, 450, 300)) \(d.undoLabel ?? "-")")
+        check("the overlay's live edit is over", ChannelPreview.shared.live == nil)
+        await PSHarness.press("cmd+z"); await settle(d)
+        check("⌘Z", value(d, n, 440, 300) == 255 && value(d, n, 452, 300) == 0)
+        SmartFilterDialog.open(.gaussianBlur, in: d, values: ["radius": 20]); await pause(400)
+        let undo = d.undoLabel
+        SmartFilterDialog.current?.cancel(); await settle(d)
+        check("Cancel changes nothing", value(d, n, 452, 300) == 0 && d.undoLabel == undo && SmartFilterDialog.current == nil)
+        d.applyLastFilter(); await settle(d)
+        check("Last Filter runs on it", near(value(d, n, 450, 300), 128, 12), "\(value(d, n, 450, 300))")
+        await PSHarness.press("cmd+l"); await pause(500)
+        check("⌘L opens Levels for the channel", ChannelAdjustment.current != nil && PSDialog.isOpen)
+        save(sheet?.contentView, "levels.png")
+        var l = Levels(); l.rgb.outWhite = 100
+        ChannelAdjustment.current?.adjustment = .levels(l)
+        await settle(d)
+        check("it shows as it's set", near(over(d, 50, 300), [100, 100, 100], 4), "\(over(d, 50, 300)) \(ChannelPreview.shared.tick) \(String(describing: ChannelsPicture.shown?.key.tick))")
+        ChannelAdjustment.current?.finish(true); await settle(d)
+        check("OK changes the channel, with no new layer", near(value(d, n, 50, 300), 100, 2) && d.undoLabel == "Levels" && d.document.layers.count == layers(d), "\(value(d, n, 50, 300)) \(d.undoLabel ?? "-")")
+        await PSHarness.press("cmd+shift+l"); await settle(d)
+        check("Auto Tone stretches it", value(d, n, 50, 300) >= 253 && d.undoLabel == "Auto Tone", "\(value(d, n, 50, 300)) \(d.undoLabel ?? "-")")
+        d.deleteSelectedChannels(); await settle(d)
+    }
+    private var sceneLayers = 0
+    private func layers(_ d: DocumentModel) -> Int { if sceneLayers == 0 { sceneLayers = d.document.layers.count }; return sceneLayers }
+
+    private func partial(_ d: DocumentModel) async {
+        await click(0)
+        let was = d.document
+        await PSHarness.press("cmd+3"); await pause(200)
+        session.tool = .brush; session.foreground = .white; session.background = .black; session.brushSize = 60
+        await stroke(d, [CGPoint(x: 700, y: 500), CGPoint(x: 800, y: 500)])
+        check("the Brush with Red selected changes only red", near(pixel(d, 750, 500), [255, 120, 220]) && near(pixel(d, 750, 300), Self.right), "\(pixel(d, 750, 500))")
+        check("in the same layer, one step, Red still selected", d.document.layers.count == was.layers.count && d.undoLabel == "Brush Tool" && d.partialColors == .red, "\(d.channels)")
+        check("the canvas shows Red white there", near(canvas(d, 750, 500), [255, 255, 255]), "\(canvas(d, 750, 500))")
+        session.tool = .eraser
+        await stroke(d, [CGPoint(x: 700, y: 500), CGPoint(x: 800, y: 500)])
+        check("the Eraser paints red with the background colour and keeps the pixels", near(pixel(d, 750, 500), [0, 120, 220]) && pixel(d, 750, 500)[safe: 3] == 255, "\(pixel(d, 750, 500))")
+        d.setSelection(box(500, 50, 100, 100), op: .replace, label: "Select")
+        await PSHarness.press("opt+delete"); await settle(d)
+        check("⌥Delete fills only red", near(pixel(d, 550, 100), [255, 120, 220]), "\(pixel(d, 550, 100))")
+        await PSHarness.press("delete"); await settle(d)
+        check("Delete makes only red the background's", near(pixel(d, 550, 100), [0, 120, 220]), "\(pixel(d, 550, 100))")
+        await PSHarness.press("cmd+d")
+        await PSHarness.press("cmd+4"); await pause(200)
+        SmartFilterDialog.open(.gaussianBlur, in: d, values: ["radius": 20]); await pause(300)
+        SmartFilterDialog.current?.commit(); await settle(d)
+        let e = pixel(d, 450, 300)
+        check("a filter on Green blurs only green", near(e[safe: 1] ?? -1, 90, 6) && (near(e[safe: 0] ?? -1, 40, 4) || near(e[safe: 0] ?? -1, 200, 4)), "\(e)")
+        await PSHarness.press("cmd+z")
+        await PSHarness.press("cmd+i"); await settle(d)
+        check("⌘I inverts only green", near(pixel(d, 100, 100), [200, 195, 30]) && d.partialColors == .green, "\(pixel(d, 100, 100)) \(d.channels)")
+        check("dimmed with Green selected: Hue/Saturation", item("Image", "Adjustments", "Hue/Saturation…")?.isEnabled == false)
+        session.tool = .move; session.alert = nil
+        let now = d.document
+        await stroke(d, [CGPoint(x: 300, y: 300), CGPoint(x: 350, y: 300)])
+        check("the Move tool says it moves them all together", session.alert != nil && d.document == now)
+        session.alert = nil
+        await click(4, .shift)
+        session.tool = .brush
+        await stroke(d, [CGPoint(x: 300, y: 300), CGPoint(x: 350, y: 300)])
+        check("Green and an alpha channel together are refused", d.mixesChannels && session.alert != nil && d.document == now, "\(d.channels)")
+        session.alert = nil
+        await click(0)
+        check("RGB again", d.channels.isDefault, "\(d.channels)")
+    }
+
+    private func clipboard(_ d: DocumentModel) async {
+        await click(4)
+        let first = value(d, 0, 100, 300)
+        await PSHarness.press("cmd+a"); await PSHarness.press("cmd+c"); await PSHarness.press("cmd+d"); await pause(300)
+        d.newChannel(name: "Pasted"); await pause(200)
+        await PSHarness.press("cmd+v"); await settle(d)
+        let n = d.document.savedSelections.count - 1
+        check("copy and paste from channel to channel", near(value(d, n, 100, 300), first, 1) && near(value(d, n, 800, 300), value(d, 0, 800, 300), 1) && d.undoLabel == "Paste" && first != 0,
+              "\(value(d, n, 100, 300)) \(first) \(d.undoLabel ?? "-")")
+        await PSHarness.press("cmd+z"); await PSHarness.press("cmd+z"); await settle(d)
+        check("two undos", d.document.savedSelections.count == n)
+        d.select(d.activeLayerID.map { [$0] } ?? [])
+        check("a layer brings the picture back", d.channels.isDefault)
+    }
+
+    private func masks(_ d: DocumentModel) async {
+        d.setSelection(box(0, 0, 450, 600), op: .replace, label: "Select")
+        PSShortcutActions.perform("layerMask.revealSelection"); await settle(d)
+        check("the layer's mask has a row", d.channelRows.map(d.channelName)[safe: 4] == "Halves Mask", "\(d.channelRows.map(d.channelName))")
+        await click(4)
+        check("a click targets the mask", d.targetsMask && d.channelSelected(d.channelRows[4]) && !d.channelSelected(.composite))
+        save(panel?.contentView, "panel-mask.png")
+        await eye(0)
+        await settle(d)
+        await click(4, .command)
+        check("⌘-click loads it", selected(d, 100, 100) == 255 && selected(d, 800, 100) == 0)
+        await click(0)
+        check("RGB targets the layer", !d.targetsMask && d.channelSelected(.composite))
+        await PSHarness.press("q"); await settle(d)
+        check("Quick Mask has a row, selected", d.quickMask && d.channelRows.contains(.quickMask) && d.channelSelected(.quickMask))
+        save(panel?.contentView, "panel-quickmask.png")
+        await click(0)
+        check("RGB leaves Quick Mask", !d.quickMask && d.channelSelected(.composite))
+        d.setSelection(nil, op: .replace, label: "Deselect")
+        d.deleteMask()
+    }
+
+    private func files(_ d: DocumentModel) async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("channels-\(UUID().uuidString).psd")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            _ = try PSDExport.write(d.document, renderer: d.renderer, to: url)
+            let there = DocumentPackage(directory: url.deletingPathExtension())
+            defer { try? FileManager.default.removeItem(at: there.directory) }
+            let back = (document: try PSDImport.read(url, into: there).document, package: there)
+            check("a PSD keeps the alpha channels", back.document.savedSelections.map(\.name) == d.document.savedSelections.map(\.name), "\(back.document.savedSelections.map(\.name))")
+            let a = DocumentChannels.values(back.document.savedSelections[0], in: back.document, package: back.package)
+            let b = DocumentChannels.values(d.document.savedSelections[0], in: d.document, package: d.package)
+            check("value for value", a.pixels == b.pixels)
+        } catch { check("a PSD keeps the alpha channels", false, "\(error)") }
+    }
+
+    private func grey(_ d: DocumentModel) async {
+        await PSHarness.press("cmd+3"); await pause(200)
+        d.change(label: "Grayscale") { $0.canvas.colorSpace = .workingGray }
+        await settle(d)
+        check("a Grayscale document has Gray and the alpha channels", d.channelRows.map(d.channelName) == ["Gray"] + d.document.savedSelections.map(\.name) && d.channels.isDefault, "\(d.channelRows.map(d.channelName)) \(d.channels)")
+        save(panel?.contentView, "panel-gray.png")
+        await PSHarness.press("cmd+3"); await pause(300)
+        check("⌘3 is its first alpha channel", d.targetsAlpha && d.channels.alpha == d.document.savedSelections.first?.id)
+        session.tool = .brush; session.foreground = .white
+        await stroke(d, [CGPoint(x: 850, y: 550), CGPoint(x: 880, y: 550)])
+        check("painting it works there too", value(d, 0, 865, 550) == 255, "\(value(d, 0, 865, 550))")
+        await PSHarness.press("cmd+z"); await PSHarness.press("cmd+z"); await settle(d)
+        check("back in RGB, the channel stays selected", !d.document.canvas.isGray && d.targetsAlpha, "\(d.channels)")
+        await PSHarness.press("cmd+2")
+    }
+}
+
+private extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}

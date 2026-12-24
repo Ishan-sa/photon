@@ -28,6 +28,7 @@ final class DocumentModel: Identifiable {
             let changed = newValue != storedDocument
             withMutation(keyPath: \.document) { storedDocument = newValue }
             guard changed else { return }
+            if !channels.isDefault { var c = channels; c.follow(newValue); if c != channels { channels = c } }
             if !isDirty { isDirty = true }
             withMutation(keyPath: \.revision) { storedRevision &+= 1 }
         }
@@ -47,7 +48,9 @@ final class DocumentModel: Identifiable {
         set { selectedLayerIDs = newValue.map { [$0] } ?? [] }
     }
     /// True when the active layer's mask thumbnail is targeted (painting edits the mask).
-    var targetsMask = false
+    var targetsMask = false { didSet { if targetsMask, !channels.isComposite { channels.select(.composite) } } }
+    /// Which channels are selected and which show (Channels/).
+    var channels = ChannelsState()
     /// The current selection, canvas-normalised (0…1), nil = nothing selected. Not part of the
     /// document file; changing it is still a History step, as in Photoshop. Use `setSelection`.
     var selection: Mask? { didSet { selectionRevision &+= 1 } }

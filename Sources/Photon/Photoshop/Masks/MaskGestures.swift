@@ -25,6 +25,7 @@ extension DocumentModel {
         case .content:
             targetsMask = false
             targetsVectorMask = false
+            channels.selectPicture()
             maskToolState.viewMaskOnly = false
         case .mask:
             targetsMask = l?.mask != nil
@@ -44,8 +45,8 @@ extension DocumentModel {
 
     /// ⌘2 : target the layer's pixels (Photoshop's composite channel); leaves the mask view.
     func targetComposite() {
-        guard let l = activeLayer else { return }
-        target(.content, of: l.id)
+        if let l = activeLayer { target(.content, of: l.id) }
+        clickChannel(.composite)
     }
 
     // MARK: Thumbnail gestures

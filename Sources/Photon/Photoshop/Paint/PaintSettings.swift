@@ -74,11 +74,15 @@ enum PaintTarget: Equatable {
     case newLayer(above: UUID?)
     /// A smart object, text or shape layer: ask whether to paint a new layer above it instead.
     case ask(UUID)
+    /// The selected alpha channels (Channels/).
+    case alpha([UUID])
     /// Can't paint; the reason, as Photoshop words it.
     case refuse(String)
 
     @MainActor static func resolve(_ tool: PSTool, doc: DocumentModel) -> PaintTarget {
         if doc.quickMask { return .quickMask }
+        if doc.targetsAlpha { return .alpha(doc.channels.alphas) }
+        if doc.mixesChannels { return .refuse(DocumentModel.mixedChannels) }
         let name = tool.shortName
         guard let l = doc.activeLayer else { return doc.document.layers.isEmpty ? .newLayer(above: nil) : .refuse("Select a layer first.") }
         if l.locks.all { return .refuse("Could not use the \(name) because the layer “\(l.name)” is locked.") }
@@ -95,7 +99,7 @@ enum PaintTarget: Equatable {
         case .adjustment, .fill: return .mask
         case .group: return .refuse("Could not use the \(name) because the target layer is a group.")
         case .image:
-            guard tool == .eraser else { return .ask(l.id) }
+            guard tool == .eraser, doc.partialColors == nil else { return .ask(l.id) }        // erasing one channel is painting it
             // its non-destructive erasing would make pixels transparent
             return l.locks.transparency ? .refuse("Could not use the eraser because the layer “\(l.name)” has its transparent pixels locked.") : .imageErase
         case .text, .shape: return .ask(l.id)
@@ -105,8 +109,11 @@ enum PaintTarget: Equatable {
     /// One line for the options bar.
     @MainActor static func hint(_ tool: PSTool, doc: DocumentModel?) -> String {
         guard let doc else { return "" }
-        let n = doc.activeLayer.map { "“\($0.name)”" } ?? ""
+        let n = (doc.activeLayer.map { "“\($0.name)”" } ?? "") + (doc.partialColors.map { " (\($0.label) only)" } ?? "")
         switch resolve(tool, doc: doc) {
+        case .alpha(let ids):
+            let c = ids.map { doc.channelName(.alpha($0)) }.joined(separator: ", ")
+            return tool == .eraser ? "Alpha channel \(c): paints the background colour" : "Painting the alpha channel \(c)"
         case .quickMask: return "Quick Mask: painting the selection"
         case .mask: return doc.targetsFilterMask ? "Painting \(n)'s filter mask" : "Painting \(n)'s mask"
         case .pixels:

@@ -79,6 +79,15 @@ extension AdvancedBlending {
     }
 }
 
+extension DocLayer {
+    /// A layer made for an edit to some colour channels: it leaves the others alone.
+    public mutating func blend(only c: ColorChannels) {
+        var b = advancedBlending ?? AdvancedBlending()
+        b.channels = c
+        advancedBlending = b.isDefault ? nil : b
+    }
+}
+
 extension PaintItem {
     /// The channels the item paints (nil = all of them).
     public var channels: ColorChannels? {

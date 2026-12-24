@@ -52,7 +52,7 @@ extension DocumentModel {
 
     /// Whether the Filter menu's filters can run on the active layer.
     var canAddSmartFilter: Bool {
-        guard let l = activeLayer, selectedLayerIDs.count == 1 else { return false }
+        guard channels.alphas.isEmpty, let l = activeLayer, selectedLayerIDs.count == 1 else { return false }
         return l.canHaveSmartFilters && !l.locks.all
     }
 
@@ -60,6 +60,8 @@ extension DocumentModel {
     func addSmartFilter(_ f: SmartFilter, to layerID: UUID? = nil) {
         guard let id = layerID ?? activeLayerID, let l = document.layer(id), l.canHaveSmartFilters else { NSSound.beep(); return }
         let sel = selection
+        var f = f
+        f.channels = partialColors                                  // the Channels panel's, when only some are selected
         change(label: f.kind.label) { Self.append(f, to: id, in: &$0, selection: sel) }
         SmartFilterUI.shared.remember(f, from: package)
     }
@@ -75,7 +77,7 @@ extension DocumentModel {
 
     /// Filter ▸ Last Filter: the last filter again, with its values, on the active layer.
     func applyLastFilter() {
-        guard var f = SmartFilterUI.shared.last, canAddSmartFilter else { NSSound.beep(); return }
+        guard var f = SmartFilterUI.shared.last, canRunFilter(f.kind) else { NSSound.beep(); return }
         f.id = UUID()
         f.enabled = true
         let stark = f.values["stark"]
@@ -87,6 +89,7 @@ extension DocumentModel {
                 return
             }
         }
+        if targetsAlpha { filterAlphas(f); return }
         if let c = f.lensProfile, let l = activeLayer {          // a lens profile is resolved for this layer's photo
             f.lensProfile = LensProfileOptions.reresolved(c, context: LensProfileContext.layer(l, in: document, package: package))
         }

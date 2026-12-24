@@ -16,6 +16,9 @@ import SwiftUI
 //   new layer above it instead (nothing is rasterized). The Eraser on a smart object keeps adding
 //   non-destructive erase strokes.
 // - A group, a hidden layer or locked pixels: Photoshop's refusal.
+// - An alpha channel selected in the Channels panel: that channel, in greys. With only some colour
+//   channels selected, the paint goes to those of the layer; the Eraser paints the background
+//   colour there (and on an alpha channel), as in Photoshop.
 // Painting respects the selection: strokes and gradients carry it as their clip, bucket fills are
 // limited to it.
 
@@ -36,11 +39,18 @@ final class PaintToolHandler: CanvasToolHandler {
         case stroke
         /// An erase stroke on a paint layer, updated live in the document.
         case erase
+        /// A stroke on the alpha channels, shown by ChannelPreview until it's done.
+        case alpha
         case gradient
     }
 
     private var mode = Mode.idle
     private var layerID: UUID?
+    /// Painting alpha channels: a layer the size of the canvas that the strokes are measured on.
+    private var standIn: DocLayer?
+    private var alphas: [UUID] = []
+    /// The colour channels the paint goes to (nil = all, or the new layer's own).
+    private var channels: ColorChannels?
     private var points: [CGPoint] = []
     private var pressures: [Double] = []
     /// Where the brush is (it trails the pointer by the smoothing distance).
@@ -65,6 +75,7 @@ final class PaintToolHandler: CanvasToolHandler {
         }
         // Erase to History (the checkbox, or ⌥ while erasing): the History Brush with the Eraser's tip
         if tool == .eraser, PaintSettings.shared.eraseToHistory || e.modifiers.contains(.option), !doc.quickMask {
+            if let why = doc.channelRefusal("Erase to History") { session.alert = why; return }
             mode = .delegate(HistoryBrushToolHandler.shared)
             HistoryBrushToolHandler.shared.down(e, doc: doc, session: session)
             return
@@ -78,6 +89,7 @@ final class PaintToolHandler: CanvasToolHandler {
         case .refuse(let why):
             session.alert = why
             return
+        case .alpha(let ids): beginAlpha(e, ids, doc: doc, session: session)
         case .ask(let id):
             guard Self.askNewLayer(over: id, tool: tool, doc: doc) else { return }
             if Self.answerOverride == nil {               // the alert took the click: paint from the next one
@@ -99,17 +111,17 @@ final class PaintToolHandler: CanvasToolHandler {
         case .delegate(let h): h.drag(e, doc: doc, session: session)
         case .sample: Self.sample(e.point, doc: doc, session: session)
         case .gradient: dragGradient(e, doc: doc)
-        case .stroke, .erase: dragStroke(e, doc: doc, session: session)
+        case .stroke, .erase, .alpha: dragStroke(e, doc: doc, session: session)
         }
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        defer { mode = .idle; layerID = nil; points = []; pressures = []; clip = nil }
+        defer { mode = .idle; layerID = nil; points = []; pressures = []; clip = nil; standIn = nil; alphas = []; channels = nil }
         switch mode {
         case .idle, .sample: return
         case .delegate(let h): h.up(e, doc: doc, session: session)
         case .gradient: commitGradient(e, doc: doc, session: session)
-        case .stroke, .erase: commitStroke(e, doc: doc, session: session)
+        case .stroke, .erase, .alpha: commitStroke(e, doc: doc, session: session)
         }
     }
 
@@ -173,6 +185,7 @@ final class PaintToolHandler: CanvasToolHandler {
         var id: UUID?
         doc.change(label: label) { d in
             id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d)
+            if let id, let c = doc.partialColors { d.update(id) { $0.blend(only: c) } }
         }
         if let id { doc.selectedLayerIDs = [id]; doc.targetsMask = false }
         return id
@@ -196,9 +209,14 @@ final class PaintToolHandler: CanvasToolHandler {
         label = tool.label
         doc.beginGesture(label: label)
         var id = layer
+        let partial = doc.partialColors
+        channels = layer == nil ? nil : partial
         let onBackground = layer == nil && (above.flatMap { doc.document.layer($0) }?.isBackground ?? false)
         if id == nil {
-            doc.live { d in id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d) }
+            doc.live { d in
+                id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d)
+                if let id, let partial { d.update(id) { $0.blend(only: partial) } }
+            }
             if let id { doc.selectedLayerIDs = [id]; doc.targetsMask = false }
         }
         guard let id else { doc.endGesture(); return }
@@ -213,20 +231,15 @@ final class PaintToolHandler: CanvasToolHandler {
         }
         // the Eraser on what was the Background paints the background colour (and on a layer
         // whose transparent pixels are locked: PaintOps turns the erase into paint)
-        erasing = tool == .eraser && !onBackground
+        erasing = tool == .eraser && !onBackground && !(layer == nil && partial != nil)
         color = tool == .eraser ? session.background : session.foreground
+        if let partial { color = partial.paintColor(color) }
         clip = clipFor(id, doc: doc)
+        startStroke(e, doc: doc, session: session)
         let s = PaintSettings.shared
-        if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
-        pressures = points.map { _ in pressureOn ? e.pressure : 1 }
-        curve = StrokeCurve(tolerance: 0.25 / min(1, max(doc.viewScale, 0.01)))
-        _ = curve.add(e.point, pressure: pressures.last ?? 1)
-        brush = e.point
-        lastFed = e.point
-        strokeStart = e.point; axis = nil
         let locked = doc.document.layer(id)?.locks.transparency == true
         // the preview overlay can't show these exactly: paint the real stroke, live
-        let live = erasing || locked || brushMode(doc: doc, session: session) != .normal || eraserMode(session) == .block
+        let live = erasing || locked || partial != nil || brushMode(doc: doc, session: session) != .normal || eraserMode(session) == .block
             || !s.pressure.subtracting(.size).isEmpty
         if live {
             mode = .erase
@@ -242,6 +255,46 @@ final class PaintToolHandler: CanvasToolHandler {
         }
     }
 
+    /// The first point of a stroke; ⇧ joins it to the last one.
+    private func startStroke(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
+        if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
+        pressures = points.map { _ in pressureOn ? e.pressure : 1 }
+        curve = StrokeCurve(tolerance: 0.25 / min(1, max(doc.viewScale, 0.01)))
+        _ = curve.add(e.point, pressure: pressures.last ?? 1)
+        brush = e.point
+        lastFed = e.point
+        strokeStart = e.point; axis = nil
+    }
+
+    /// Starts painting the selected alpha channels.
+    private func beginAlpha(_ e: CanvasEvent, _ ids: [UUID], doc: DocumentModel, session: DocumentSession) {
+        let tool = session.tool, c = doc.document.canvas
+        standIn = DocLayer(.paint(PaintContent(width: c.width, height: c.height, transform: .centred(in: c))))
+        alphas = ids
+        label = tool.label
+        startView = e.viewPoint
+        if tool == .gradient {
+            mode = .gradient
+            doc.maskToolState.gradientStart = e.point
+            doc.maskToolState.gradientEnd = e.point
+            doc.maskToolState.gradientRadial = PaintSettings.shared.gradientStyle == .radial
+            return
+        }
+        mode = .alpha
+        erasing = false                                            // nothing's transparent here: the Eraser paints
+        color = tool == .eraser ? session.background : session.foreground
+        clip = doc.selection
+        startStroke(e, doc: doc, session: session)
+        if let s = stroke(doc: doc, session: session) { ChannelPreview.shared.show(.items([.stroke(s)]), on: ids, in: doc) }
+    }
+
+    /// The finished paint into the alpha channels, one History step.
+    private func paintAlphas(_ item: PaintItem, label: String, doc: DocumentModel) {
+        let pkg = doc.package
+        doc.editAlphas(label) { try DocumentChannels.paint([item], on: $0, in: &$1, package: pkg) }
+        ChannelPreview.shared.clear()
+    }
+
     /// Pen pressure is read when it controls anything (a mouse reads as full pressure anyway).
     private var pressureOn: Bool { !PaintSettings.shared.pressure.isEmpty }
 
@@ -254,6 +307,7 @@ final class PaintToolHandler: CanvasToolHandler {
     /// Transparent Pixels (Photoshop greys them out).
     private func brushMode(doc: DocumentModel, session: DocumentSession) -> BrushMode {
         let bm = BrushMode.current(for: session.tool)
+        if standIn != nil || doc.partialColors != nil { return bm.worksWithLockedTransparency ? bm : .normal }
         let locked = (layerID.flatMap { doc.document.layer($0) } ?? doc.activeLayer)?.locks.transparency == true
         return locked && !bm.worksWithLockedTransparency ? .normal : bm
     }
@@ -265,17 +319,19 @@ final class PaintToolHandler: CanvasToolHandler {
 
     /// The stroke so far as a paint item for the current layer.
     private func stroke(doc: DocumentModel, session: DocumentSession) -> PaintStroke? {
-        guard let id = layerID, let l = doc.document.layer(id) else { return nil }
+        guard let l = standIn ?? layerID.flatMap({ doc.document.layer($0) }) else { return nil }
         let em = eraserMode(session)
         let pencil = session.tool == .pencil || em == .pencil, block = em == .block
         let ps = PaintSettings.shared
         let usePressure = !block && pressureOn && pressures.contains { $0 < 0.999 }
         let bm = brushMode(doc: doc, session: session)
-        return PaintOps.stroke(points, pressures: usePressure ? pressures : nil, layer: l, in: doc.document, color: color,
+        var s = PaintOps.stroke(points, pressures: usePressure ? pressures : nil, layer: l, in: doc.document, color: color,
                                diameter: block ? Self.blockSize(doc) : session.brushSize, hardness: session.brushHardness / 100,
                                opacity: session.brushOpacity / 100, flow: pencil ? 1 : session.brushFlow / 100, spacing: ps.spacing / 100,
                                aliased: pencil, erase: erasing || bm == .clear, clip: clip, mode: bm.blend, behind: bm == .behind,
-                               square: block, pressure: ps.pressure)
+                               preserveAlpha: erasing && channels != nil ? true : nil, square: block, pressure: ps.pressure)
+        s.channels = channels
+        return s
     }
 
     /// Where the stroke began, and the axis ⇧ locked it to (Photoshop: ⇧-drag paints a
@@ -326,6 +382,8 @@ final class PaintToolHandler: CanvasToolHandler {
                     l.content = .paint(pc)
                 }
             }
+        } else if case .alpha = mode {
+            if let s = stroke(doc: doc, session: session) { ChannelPreview.shared.show(.items([.stroke(s)]), on: alphas, in: doc) }
         } else {
             for (p, pressure) in new { PaintPreview.shared.add(p, pressure: pressure) }
         }
@@ -336,6 +394,11 @@ final class PaintToolHandler: CanvasToolHandler {
         let far = hypot(e.point.x - lastFed.x, e.point.y - lastFed.y)
         if far >= 0.5, points.count > 1 || far > 1 { add(e.point, pressure: pressures.last ?? 1, doc: doc, session: session) }
         extend(curve.finish(), doc: doc, session: session)
+        if case .alpha = mode {
+            if let s = stroke(doc: doc, session: session) { paintAlphas(.stroke(s), label: label, doc: doc) }
+            doc.maskToolState.lastPoint = points.last
+            return
+        }
         if case .stroke = mode, let id = layerID, let s = stroke(doc: doc, session: session) {
             doc.live { d in PaintOps.append(.stroke(s), to: id, in: &d) }
         }
@@ -358,14 +421,18 @@ final class PaintToolHandler: CanvasToolHandler {
     private func commitGradient(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         let st = doc.maskToolState
         defer { doc.maskToolState.gradientStart = nil; doc.maskToolState.gradientEnd = nil }
-        guard let a = st.gradientStart, let b = st.gradientEnd, let id = layerID, let l = doc.document.layer(id),
+        guard let a = st.gradientStart, let b = st.gradientEnd, let l = standIn ?? layerID.flatMap({ doc.document.layer($0) }),
               hypot(e.viewPoint.x - startView.x, e.viewPoint.y - startView.y) > 3 || hypot(b.x - a.x, b.y - a.y) > 2 else {
-            doc.endGesture(label: label)
+            if standIn == nil { doc.endGesture(label: label) }
             return
         }
         let s = PaintSettings.shared
         let g = PaintOps.foregroundToBackground(session.foreground, session.background, style: s.gradientStyle, reverse: s.gradientReverse)
-        let item = PaintOps.gradient(g, from: a, to: b, layer: l, in: doc.document, opacity: s.gradientOpacity / 100, area: clipFor(id, doc: doc))
+        var item = PaintOps.gradient(g, from: a, to: b, layer: l, in: doc.document, opacity: s.gradientOpacity / 100,
+                                     area: standIn != nil ? doc.selection : clipFor(l.id, doc: doc))
+        item.channels = channels
+        if standIn != nil { paintAlphas(.gradient(item), label: "Gradient Tool", doc: doc); return }
+        let id = l.id
         doc.live { d in PaintOps.append(.gradient(item), to: id, in: &d) }
         doc.endGesture(label: "Gradient Tool")
     }
@@ -421,6 +488,7 @@ extension DocumentModel {
         case .refuse(let why): session.alert = why; return
         case .imageErase: return
         case .quickMask: NSSound.beep(); return
+        case .alpha(let ids): await fillAlphas(ids, at: p, session: session); return
         case .ask(let id):
             guard PaintToolHandler.askNewLayer(over: id, tool: .paintBucket, doc: self) else { return }
             target = .newLayer(above: id)
@@ -444,19 +512,40 @@ extension DocumentModel {
         }
         let color = session.foreground, opacity = s.bucketOpacity / 100, pkgRef = package
         let pattern = PatternUI.shared.bucketFill(into: package)          // patterns agent: Source: Pattern
+        let channels = partialColors
         var filled: UUID?
         change(label: "Paint Bucket") { d in
             switch target {
             case .mask:
                 if let id = layer { try? DocumentSelection.fillMask(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef); filled = id }
             case .pixels(let id):
-                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef, pattern: pattern)
+                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: id, in: &d, package: pkgRef, pattern: pattern, channels: channels)
             default:
                 // the Background, a smart object…: a new pixel layer above it
-                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer, in: &d, package: pkgRef, pattern: pattern)
+                filled = try? DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer, in: &d, package: pkgRef, pattern: pattern, channels: channels)
             }
         }
         if case .mask = target { targetsMask = true } else if let filled { selectedLayerIDs = [filled]; targetsMask = false }
+    }
+
+    /// Paint Bucket on alpha channels: the area of like greys in the first one.
+    private func fillAlphas(_ ids: [UUID], at p: CGPoint, session: DocumentSession) async {
+        guard let id = ids.first else { return }
+        let s = PaintSettings.shared, opts = s.bucketOptions, doc = document, renderer = renderer, pkg = package, sel = selection
+        maskToolState.busy = "Paint Bucket"
+        let result: Result<Mask?, Error> = await Task.detached(priority: .userInitiated) {
+            Result {
+                let d = try DocumentChannels.document(of: id, in: doc, package: pkg)
+                return try PaintBucket.area(at: p, layer: d.layers.first?.id, selection: sel, options: opts, doc: d, renderer: renderer, package: pkg)
+            }
+        }.value
+        maskToolState.busy = nil
+        switch result {
+        case .failure(let e): session.alert = e.localizedDescription
+        case .success(let area):
+            guard let area else { return }
+            fillAlphas(session.foreground, pattern: PatternUI.shared.bucketFill(into: package), opacity: s.bucketOpacity / 100, area: area, label: "Paint Bucket")
+        }
     }
 }
 

@@ -18,10 +18,11 @@ extension DocumentModel {
     // MARK: Setting and combining
 
     /// Sets or combines the selection (canvas-normalised mask) as one History step named `label`.
-    func setSelection(_ mask: Mask?, op: SelectionOp = .replace, label: String = "Selection") {
+    /// `faint`: a loaded channel's, kept (with Photoshop's warning) when nothing in it reaches 50%.
+    func setSelection(_ mask: Mask?, op: SelectionOp = .replace, label: String = "Selection", faint: Bool = false) {
         let before = selection
         guard let new = combined(selection, mask, op: op) else { return }
-        applySelection(new, label: label, before: before)
+        applySelection(new, label: label, before: before, faint: faint)
     }
 
     /// The result of combining (`.some(nil)` = nothing selected), or nil if that failed (alerted).
@@ -33,9 +34,13 @@ extension DocumentModel {
     }
 
     /// Makes `new` the selection (nil if it selects nothing) and records the step.
-    func applySelection(_ new: Mask?, label: String, before: Mask?) {
+    func applySelection(_ new: Mask?, label: String, before: Mask?, faint: Bool = false) {
         var m = new
-        if let x = m, DocumentSelection.isEmpty(x, canvas: document.size, rasters: selectionRasters) { m = nil }
+        if let x = m, DocumentSelection.isEmpty(x, canvas: document.size, rasters: selectionRasters) {
+            if faint, !DocumentSelection.isEmpty(x, canvas: document.size, rasters: selectionRasters, threshold: 1) {
+                DocumentSession.shared.alert = "No pixels are more than 50% selected. The selection edges will not be visible."
+            } else { m = nil }
+        }
         if transformState.isActive { commitTransform() }
         selection = m
         if m == nil, let b = before { previousSelection = b }
@@ -99,6 +104,7 @@ extension DocumentModel {
             }
         } else {
             quickMask = true
+            channels.select(.composite)
         }
         SelectionOutlines.shared.touch()
     }
@@ -118,6 +124,7 @@ extension DocumentModel {
 
     private func activeForEdit(pixels: Bool = false) -> DocLayer? {
         guard let l = activeLayer else { DocumentSession.shared.alert = "Select a layer first."; return nil }
+        if mixesChannels { DocumentSession.shared.alert = Self.mixedChannels; return nil }
         if l.locks.all || (pixels && !l.locks.canPaint) { DocumentSession.shared.alert = "“\(l.name)” is locked."; return nil }
         return l
     }
@@ -152,8 +159,15 @@ extension DocumentModel {
 
     /// Delete with a selection: hides the selected area of the active layer (its mask; on a
     /// targeted mask that is painting black).
+    /// An alpha channel, or some colour channels, get the background colour, as in Photoshop.
     func clearSelectedArea() {
+        if targetsAlpha { fillAlphas(DocumentSession.shared.background, label: "Clear"); return }
         guard let sel = selection, let layer = activeForEdit() else { return }
+        if partialColors != nil {
+            if let why = Self.fillRefusal(layer, label: "Clear") { DocumentSession.shared.alert = why; return }
+            paintFill(sel, color: DocumentSession.shared.background, opacity: 1, onto: layer, label: "Clear", preserve: true)
+            return
+        }
         _ = edit("Clear") { d in try DocumentSelection.clear(sel, layer: layer.id, in: &d, package: package) }
     }
 
@@ -163,6 +177,7 @@ extension DocumentModel {
     /// `preserveTransparency` (the dialog's checkbox; always on for a layer with Lock Transparent
     /// Pixels) keeps a paint layer's alpha. A paint layer with its pixels locked refuses, as Photoshop.
     func fillSelection(_ color: RGB, opacity: Double = 1, label: String = "Fill", preserveTransparency: Bool = false) {
+        if targetsAlpha { fillAlphas(color, opacity: opacity, label: label); return }
         let sel = selection ?? DocumentSelection.all
         guard let layer = activeForEdit() else { return }
         if paintsMask(layer) {
@@ -183,9 +198,10 @@ extension DocumentModel {
 
     private func paintFill(_ area: Mask, color: RGB, opacity: Double, onto layer: DocLayer, label: String, preserve: Bool = false) {
         var target: UUID?
+        let channels = partialColors
         let ok = edit(label) { d in
             target = try DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer.id, in: &d, package: package,
-                                                     preserveTransparency: preserve)
+                                                     preserveTransparency: preserve, channels: channels)
         }
         if ok, let target, target != layer.id { selectedLayerIDs = [target]; targetsMask = false }
     }
@@ -194,12 +210,14 @@ extension DocumentModel {
     /// outside) in `color`, onto the active paint layer or a new one.
     func strokeSelection(width: Double, color: RGB, alignment: StrokeAlignment, opacity: Double = 1) {
         guard let sel = selection else { NSSound.beep(); return }
-        guard let layer = activeForEdit() else { return }
-        if let why = Self.fillRefusal(layer, label: "Stroke") { DocumentSession.shared.alert = why; return }
+        let layer = targetsAlpha ? nil : activeForEdit()
+        guard layer != nil || targetsAlpha else { return }
+        if let layer, let why = Self.fillRefusal(layer, label: "Stroke") { DocumentSession.shared.alert = why; return }
         let area: Mask
         do { area = try DocumentSelection.strokeArea(sel, width: width, alignment: alignment, canvas: document.size, package: package) }
         catch { fail(error); return }
-        paintFill(area, color: color, opacity: opacity, onto: layer, label: "Stroke")
+        if let layer { paintFill(area, color: color, opacity: opacity, onto: layer, label: "Stroke") }
+        else { fillAlphas(color, opacity: opacity, area: area, label: "Stroke") }
     }
 
     /// Adds a layer mask that reveals the selection (`hide`: hides it), then deselects.
@@ -227,8 +245,7 @@ extension DocumentModel {
     /// Select ▸ Save Selection.
     func saveSelection(name: String) {
         guard let s = selection else { NSSound.beep(); return }
-        let n = name.trimmingCharacters(in: .whitespaces).isEmpty ? "Alpha \(document.savedSelections.count + 1)" : name
-        change(label: "Save Selection") { $0.savedSelections.append(NamedSelection(name: n, mask: s)) }
+        change(label: "Save Selection") { DocumentChannels.add(s, name: name, in: &$0) }
     }
 
     /// Select ▸ Load Selection.

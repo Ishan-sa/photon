@@ -33,7 +33,7 @@ import SwiftUI
         case "window": return window(name)
         case "filter":
             if let k = SmartFilterKind(rawValue: name) {
-                return Action(enabled: { doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil }) { _ in SmartFilterDialog.open(k, in: doc) }
+                return Action(enabled: { doc?.canRunFilter(k) == true && SmartFilterDialog.current == nil }) { _ in SmartFilterDialog.open(k, in: doc) }
             }
         default: break
         }
@@ -52,9 +52,9 @@ import SwiftUI
         // Edit
         case "selection.stroke": return Action(enabled: hasSelection) { _ in SelectionUI.shared.sheet = .stroke }
         case "selection.contentAwareFill":
-            return Action(enabled: { hasSelection() && !ContentAwareFillWorkspace.isOpen }) { _ in ContentAwareFillWorkspace.open(doc) }
-        case "edit.skyReplacement": return Action(enabled: { SkyReplacementDialog.canOpen(doc) }) { _ in SkyReplacementDialog.present(doc) }
-        case "edit.puppetWarp": return Action(enabled: { PuppetWarpWorkspace.canOpen(doc) }) { _ in PuppetWarpWorkspace.begin(doc) }
+            return Action(enabled: { hasSelection() && doc?.editsWholePicture == true && !ContentAwareFillWorkspace.isOpen }) { _ in ContentAwareFillWorkspace.open(doc) }
+        case "edit.skyReplacement": return Action(enabled: { doc?.editsWholePicture == true && SkyReplacementDialog.canOpen(doc) }) { _ in SkyReplacementDialog.present(doc) }
+        case "edit.puppetWarp": return Action(enabled: { doc?.editsWholePicture == true && PuppetWarpWorkspace.canOpen(doc) }) { _ in PuppetWarpWorkspace.begin(doc) }
         case "edit.definePattern": return on { DefinePatternDialog.run($0) }
         case "edit.defineShape": return Action(enabled: { doc?.canDefineCustomShape == true }) { _ in DefineCustomShapeDialog.run(doc) }
         case "transform.scale": return on { $0.beginFreeTransform(mode: .scale) }
@@ -76,9 +76,9 @@ import SwiftUI
         case "image.bits8": return on { $0.setBitDepth(8) }
         case "image.bits16": return on { $0.setBitDepth(16) }
         case "image.colorLookup":
-            return Action(enabled: { doc?.activeLayer != nil && doc?.has(.colorLookup) == true }, run: d { $0.addClippedAdjustment(.colorLookup(ColorLookup()), kind: .colorLookup) })
+            return Action(enabled: { doc?.canAdjust(.colorLookup) == true }, run: d { $0.addClippedAdjustment(.colorLookup(ColorLookup()), kind: .colorLookup) })
         case "image.shadowsHighlights":
-            return Action(enabled: { doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil }) { _ in
+            return Action(enabled: { doc?.canRunFilter(.shadowsHighlights) == true && SmartFilterDialog.current == nil }) { _ in
                 SmartFilterDialog.open(.shadowsHighlights, in: doc, values: ShadowsHighlightsUI.shared.defaults)
             }
         case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.document.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.match, doc) }
@@ -112,6 +112,11 @@ import SwiftUI
         case "layer.link": return Action(enabled: { doc?.canLinkLayers == true }, run: d { $0.toggleLinkLayers() })
         case "layer.selectLinked": return Action(enabled: { doc?.canSelectLinkedLayers == true }, run: d { $0.selectLinkedLayers() })
         case "layer.flatten": return on { $0.flatten() }
+        // Window ▸ Channels' panel menu
+        case "channel.new": return on { ChannelOptionsView.present($0, .new) }
+        case "channel.duplicate": return Action(enabled: { doc?.selectedChannels.count == 1 }, run: d { x in if let r = x.selectedChannels.first { DuplicateChannelView.present(x, r) } })
+        case "channel.delete": return Action(enabled: { doc?.canDeleteChannel == true }, run: d { $0.deleteSelectedChannels() })
+        case "channel.options": return Action(enabled: { doc?.targetsAlpha == true && doc?.channels.alpha != nil }, run: d { x in if let i = x.channels.alpha { ChannelOptionsView.present(x, .edit(i)) } })
         // Select
         case "selection.colorRange": return on { _ in session.sheet = .colorRange }
         case "select.focusArea": return on { _ in session.sheet = .focusArea }

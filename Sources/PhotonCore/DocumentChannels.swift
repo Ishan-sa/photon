@@ -270,6 +270,14 @@ public enum DocumentChannels {
         try set(id, to: v, selection: selection, in: &doc, package: package)
     }
 
+    /// Image ▸ Auto Tone for an alpha channel: Levels that stretch its greys to black and white.
+    public static func autoTone(_ id: UUID, in doc: PhotonDocument, package: DocumentPackage) -> Adjustment? {
+        guard let s = doc.alpha(id) else { return nil }
+        var h = [Int](repeating: 0, count: 256)
+        for v in values(s, in: doc, package: package).pixels { h[Int(v)] += 1 }
+        return .levels(PSAutoLevels.levels(.tone, .init(red: h, green: h, blue: h), gray: true))
+    }
+
     // MARK: As a document of its own
 
     /// An alpha channel as a document with it as the Background, its values the numbers of Red, Green

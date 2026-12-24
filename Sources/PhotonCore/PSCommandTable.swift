@@ -206,9 +206,14 @@ public enum PSCommandTable {
 
     private static let window: [Item] = [
         p("window.histogram", "Histogram"), p("window.properties", "Properties"), k("panels.layers"), p("window.adjustments", "Adjustments"),
+        p("window.channels", "Channels"),
         p("window.paths", "Paths"), p("window.character", "Character"), p("window.paragraph", "Paragraph"), p("window.patterns", "Patterns"),
         p("window.styles", "Styles"), p("window.layerComps", "Layer Comps"), p("window.notes", "Notes"), p("window.history", "History"), k("panels.info"),
         k("panels.actions"), k("panels.brushSettings"), k("panels.color"), p("window.toolBar", "Tool Bar"), p("window.optionsBar", "Options Bar"),
+        .menu("Channels Panel Menu", [
+            p("channel.new", "New Channel…"), p("channel.duplicate", "Duplicate Channel…"), p("channel.delete", "Delete Channel"),
+            p("channel.options", "Channel Options…"),
+        ]),
     ]
 
     // MARK: Tools
