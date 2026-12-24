@@ -105,7 +105,7 @@ import Testing
         // a gradient's colours count as their greys on one channel, as a brush's does
         try await call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "gradient", "data": ["0,0,120,0"], "color": "#0000ff", "background": "#0000ff", "channels": "red"])
         let g = try await rgb(d, 90, 10)
-        #expect(abs(g[0] - Int(DocumentMasks.grey(RGB(0, 0, 255)).rounded())) <= 2 && g[2] == 0, "\(g)")
+        #expect(abs(g[0] - DocumentMasks.grey(RGB(0, 0, 255))) <= 2 && g[2] == 0, "\(g)")
         #expect(await message("photon_doc_paint", ["doc": d, "layer": "Px", "action": "fill", "data": ["all"], "channels": "cyan"]).contains("red, green, blue"))
         #expect(await message("photon_doc_area", ["doc": d, "layer": "Px", "action": "clear", "selection": ["all"], "channels": "red"]).contains("goes with"))
     }
