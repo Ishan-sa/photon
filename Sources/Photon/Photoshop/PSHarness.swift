@@ -62,6 +62,7 @@ import PhotonCore
         await ChannelsSuite.run(a)                     // Window ▸ Channels (Channels/ChannelsHarness.swift)
         await GrayscaleSuite.run(a)                    // Image ▸ Mode ▸ Grayscale (Color/GrayscaleHarness.swift)
         await AdjustmentsSuite.run(a)                  // Hue/Saturation's sliders, Use Legacy (Adjust/AdjustmentsSuite.swift)
+        await GenerativeSuite.run(a)                   // Generative Fill, Expand, Generate Image (Generative/GenerativeHarness.swift)
         await SwatchesSuite.run(a)                     // the Color, Swatches and Gradients panels (Swatches/SwatchesHarness.swift)
         await BrushesSuite.run(a)                      // Brush Settings, Brushes, .abr, the erasers (Brushes/BrushesHarness.swift)
         await undoSuite(a, session: s)                 // every command undone and redone (History/UndoSuiteHarness.swift)

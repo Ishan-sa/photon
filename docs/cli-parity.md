@@ -36,6 +36,9 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Stroke… · `selection.stroke` | `photon_doc_area` | `stroke` |
 | `edit.fade` | `photon_doc_fade` | |
 | Content-Aware Fill… · `selection.contentAwareFill` | `photon_doc_content_aware_fill` | |
+| Generative Fill… | `photon_doc_generative_fill` | A cloud engine only when `engine` names it. Generative Expand is `photon_doc_crop` with `fill` `generative-expand` |
+| Generate Image… | `photon_doc_generate_image` | |
+| Generate · Generate Similar | `photon_doc_variations` | A Generative Layer's Properties: `list`, `select`, `delete`, `generate`, `similar`. In the dialogs, Generate is `photon_doc_generative_fill`, `photon_doc_generate_image` or `photon_doc_crop` |
 | `edit.contentAwareScale` | `photon_doc_content_aware_scale` | |
 | Puppet Warp · `edit.puppetWarp` | `photon_doc_puppet_warp` | |
 | Define Pattern… | `photon_doc_patterns` | `define` |
@@ -188,7 +191,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Show My Skies in Finder | — | `photon_skies` lists them |
 | Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |
 | Reveal in Finder · Show in Finder | — | Tools return the path |
-| Browse… · Choose… · Create · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
+| Browse… · Choose… · Create · Open Settings… · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
 
 ## Photos
 

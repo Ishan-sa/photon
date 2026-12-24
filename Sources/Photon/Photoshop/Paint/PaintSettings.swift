@@ -117,6 +117,7 @@ enum PaintTarget: Equatable {
             return l.isPlainBackground ? .pixels(l.id) : .newLayer(above: l.id)
         }
         switch l.content {
+        case .paint where l.isGenerative: return .ask(l.id)           // its pixels are the variations'
         case .paint:
             return l.locks.canPaint ? .pixels(l.id) : .refuse("Could not use the \(name) because the layer “\(l.name)” has its pixels locked.")
         case .adjustment, .fill: return .mask

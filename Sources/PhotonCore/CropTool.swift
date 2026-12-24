@@ -168,8 +168,12 @@ public final class CropPresetLibrary: @unchecked Sendable {
 
 /// What the canvas past the picture gets when the crop reaches over its edges.
 public enum CropFill: String, Codable, CaseIterable, Sendable {
-    case background, contentAware = "content-aware"
-    public var label: String { self == .background ? "Background (default)" : "Content-Aware Fill" }
+    case background, generativeExpand = "generative-expand", contentAware = "content-aware"
+    public var label: String {
+        switch self { case .background: "Background (default)"; case .generativeExpand: "Generative Expand"; case .contentAware: "Content-Aware Fill" }
+    }
+    /// The empty corners get filled, so the box keeps its size as it turns.
+    public var fills: Bool { self != .background }
 }
 
 public enum CropOverlayShow: String, Codable, CaseIterable, Sendable {
