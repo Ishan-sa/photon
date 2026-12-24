@@ -23,10 +23,10 @@ enum LightroomCatalogHarness {
 
 @MainActor private final class LightroomCatalogSuite {
     let dir: URL, m: LibraryModel
-    var failures = 0
+    var failures = 0, passes = 0
     init(dir: URL, m: LibraryModel) { self.dir = dir; self.m = m }
 
-    func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !ok { failures += 1 } }
+    func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if ok { passes += 1 } else { failures += 1 } }
     func settle(_ ms: Int = 700) async { try? await Task.sleep(for: .milliseconds(ms)) }
     func wait(_ what: String, seconds: Int = 60, _ done: () -> Bool) async {
         for _ in 0..<(seconds * 20) where !done() { try? await Task.sleep(for: .milliseconds(50)) }
@@ -184,6 +184,6 @@ enum LightroomCatalogHarness {
         w.cancel(m)
         check(m.lightroomCatalog == nil, "Cancel closes the window")
         check((try? Data(contentsOf: file)) == bytes, "the catalog is byte for byte as it was")
-        print(failures == 0 ? "lightroom catalog suite: all passed" : "lightroom catalog suite: \(failures) failed")
+        print("catalog suite: \(passes) passed, \(failures) failed")
     }
 }
