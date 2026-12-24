@@ -297,4 +297,50 @@ import UniformTypeIdentifiers
         #expect(p.apply(to: EditSettings()).hdr == e.hdr)
         #expect(HistoryLabel.describe(from: EditSettings(), to: Self.hdr()).contains("HDR"))
     }
+
+    // MARK: XMP
+
+    @Test func xmpBothWays() throws {
+        var e = Self.hdr { $0.hdr.limit = 2.5; $0.hdr.sdr.brightness = 12; $0.hdr.sdr.saturation = -30 }
+        e.lensBlur.active = true; e.lensBlur.amount = 62; e.lensBlur.boost = 20; e.lensBlur.range = FocalRange(nearEdge: -20, near: 10, far: 40, farEdge: 90)
+        for s in BokehShape.allCases {
+            e.lensBlur.shape = s
+            let d = try #require(XMPLensBlurHDR.packet(e, into: nil))
+            let back = try #require(XMPDevelop.settings(xmp: d, isRAW: true))
+            #expect(back.lensBlur == e.lensBlur, "\(s)")
+            #expect(back.hdr == e.hdr)
+        }
+        // Subject Focus stays Subject Focus
+        e.lensBlur.range = nil
+        #expect(XMPDevelop.settings(xmp: try #require(XMPLensBlurHDR.packet(e, into: nil)), isRAW: true)?.lensBlur.range == nil)
+    }
+
+    @Test func xmpAsLightroomWritesItIsRead() throws {
+        let x = """
+        <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmp:Rating="3"
+         crs:Exposure2012="+0.50" crs:HDREditMode="1" crs:HDRMaxValue="+3.00" crs:SDRBrightness="+10" crs:SDRBlend="0">
+        <crs:LensBlur crs:Version="1" crs:Active="True" crs:FocalRange="-46 0 24 70" crs:FocalRangeSource="2" crs:BlurAmount="70" crs:BokehShape="0" crs:BokehShapeDetail="0"
+         crs:HighlightsThreshold="50" crs:HighlightsBoost="35" crs:CatEyeAmount="0" crs:CatEyeScale="100" crs:SphericalAberration="80"/>
+        </rdf:Description></rdf:RDF></x:xmpmeta>
+        """
+        let e = try #require(XMPDevelop.settings(xmp: Data(x.utf8), isRAW: true))
+        #expect(e.light.exposure == 0.5 && e.hdr.enabled && e.hdr.limit == 3 && e.hdr.sdr.brightness == 10)
+        #expect(e.lensBlur.active && e.lensBlur.amount == 70 && e.lensBlur.boost == 35 && e.lensBlur.shape == .bubble)
+        #expect(e.lensBlur.range == FocalRange(nearEdge: -46, near: 0, far: 24, farEdge: 70))
+        // written into it: the rest stays
+        var changed = e; changed.lensBlur.amount = 30; changed.hdr = HDRParams()
+        let d = try #require(XMPLensBlurHDR.packet(changed, into: Data(x.utf8)))
+        let back = try #require(XMPDevelop.settings(xmp: d, isRAW: true))
+        #expect(back.lensBlur.amount == 30 && back.hdr == HDRParams() && back.light.exposure == 0.5)
+        #expect(LibraryMetadataXMP.parse(xmp: d)?.rating == 3)
+    }
+
+    @Test func xmpIsSavedBesideThePhotoWhenAsked() throws {
+        let d = try Self.dir(); defer { try? FileManager.default.removeItem(at: d) }
+        let photo = try Self.file(d, "IMG_1.tif"), before = try Data(contentsOf: photo)
+        let u = try XMPLensBlurHDR.save(Self.hdr(), besides: photo)
+        #expect(u.lastPathComponent == "IMG_1.xmp" && XMPDevelop.settings(for: photo)?.hdr.enabled == true)
+        #expect(try Data(contentsOf: photo) == before)
+    }
 }

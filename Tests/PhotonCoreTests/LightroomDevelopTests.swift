@@ -156,14 +156,28 @@ import Testing
 
     @Test func namesWhatDoesNotComeAcross() throws {
         let r = try convert("""
-        PointColors = { "1 2 3" }, HDREditMode = 1, CameraProfile = "Camera FL", LensBlur = { Active = true }, RedEyeInfo = { "x" }, FilterList = { { a = 1 } }, PerspectiveUpright = 5,
+        PointColors = { "1 2 3" }, CameraProfile = "Camera FL", RedEyeInfo = { "x" }, FilterList = { { a = 1 } }, PerspectiveUpright = 5,
         LensProfileEnable = 1, LensProfileDistortionScale = 80, PostCropVignetteAmount = -20, PostCropVignetteStyle = 3
         """)
-        #expect(Set(r.dropped) == ["Point Color", "HDR settings", "Camera profile “Camera FL”", "Lens Blur", "Red eye corrections", "Enhance (Denoise, Super Resolution)", "Upright: Guided",
+        #expect(Set(r.dropped) == ["Point Color", "Camera profile “Camera FL”", "Red eye corrections", "Enhance (Denoise, Super Resolution)", "Upright: Guided",
                                    "Lens profile: Distortion amount", "Post-crop vignette: Color Priority and Paint Overlay"])
         #expect(try convert("ProcessVersion = \"5.7\", Exposure = 0.5, FillLight = 20, Brightness = 50").dropped == ["Fill Light (process version from before 2012)"])
         // damaged numbers never reach the settings
         let bad = try convert("Exposure2012 = 1e999, CropLeft = 0.5, CropRight = 0.5, CropAngle = 0, MaskGroupBasedCorrections = { { LocalTexture = 0.3, CorrectionMasks = { { What = \"Mask/Paint\", Dabs = { \"d nan 1\", \"d\", 5 } } } } }").settings
         #expect(bad.crop.isFull && bad.layers.isEmpty && bad.light.exposure.isFinite)
+    }
+
+    @Test func lensBlurAndHDRComeAcross() throws {
+        let r = try convert("""
+        HDREditMode = 1, HDRMaxValue = 2.5, SDRBrightness = 15, SDRBlend = -20,
+        LensBlur = { Active = true, BlurAmount = 70, BokehShape = 0, BokehShapeDetail = 1, CatEyeAmount = 0, FocalRange = "-46 0 24 70", FocalRangeSource = 2, HighlightsBoost = 35, SphericalAberration = 0, Version = 1 }
+        """)
+        #expect(r.settings.hdr.enabled && r.settings.hdr.limit == 2.5 && r.settings.hdr.sdr.brightness == 15 && r.settings.hdr.sdr.saturation == -20)
+        let b = r.settings.lensBlur
+        #expect(b.active && b.amount == 70 && b.boost == 35 && b.shape == .blade && b.range == FocalRange(nearEdge: -46, near: 0, far: 24, farEdge: 70))
+        #expect(r.dropped.isEmpty && r.approximate == ["Lens Blur (Photon works out the depth itself)"])
+        // switched off: its settings come along, and nothing looks different
+        let off = try convert("LensBlur = { Active = false, BlurAmount = 70 }")
+        #expect(!off.settings.lensBlur.active && off.settings.lensBlur.amount == 70 && off.approximate.isEmpty)
     }
 }

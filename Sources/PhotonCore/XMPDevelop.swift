@@ -4,8 +4,9 @@ import ImageIO
 /// Lightroom / Camera Raw develop settings (`crs:` properties) in a photo's XMP, mapped onto
 /// Photon's settings where Photon has the same control: the Basic panel, presence, HSL,
 /// sharpening and noise reduction, vignette and grain, black & white, white balance and an
-/// unrotated crop. Read from the `.xmp` sidecar next to the photo first, then XMP inside the
-/// file (DNG, JPEG, TIFF). Photon never writes `crs:` settings.
+/// unrotated crop, Lens Blur and HDR. Read from the `.xmp` sidecar next to the photo first, then XMP inside the
+/// file (DNG, JPEG, TIFF). Photon writes `crs:` settings only when asked, and only Lens Blur and HDR
+/// (`XMPLensBlurHDR.save`).
 ///
 /// Used for a photo that has no Photon edits of its own yet: Lightroom's import reads the
 /// develop settings an earlier Lightroom (or Bridge / Camera Raw) left with the photo.
@@ -41,9 +42,11 @@ public enum XMPDevelop {
     }
 
     static func settings(_ meta: CGImageMetadata, isRAW: Bool) -> EditSettings? {
-        let v = values(meta)
-        guard !v.isEmpty else { return nil }
-        return settings(v, isRAW: isRAW)
+        let v = values(meta), blur = XMPLensBlurHDR.lensBlurFields(meta)
+        guard !v.isEmpty || !blur.isEmpty, v["AlreadyApplied"]?.lowercased() != "true" else { return nil }
+        var e = settings(v, isRAW: isRAW)
+        if let p = XMPLensBlurHDR.lensBlur(blur), p != LensBlurParams() { e = e ?? EditSettings(); e?.lensBlur = p }
+        return e
     }
 
     /// Maps Camera Raw property values onto Photon's settings. nil when none of them is one Photon maps.
@@ -118,6 +121,8 @@ public enum XMPDevelop {
         set("GrainAmount", 0...100) { e.effects.grainAmount = $0 }
         set("GrainSize", 0...100) { e.effects.grainSize = $0 }
         set("GrainFrequency", 0...100) { e.effects.grainRoughness = $0 }
+
+        if let h = XMPLensBlurHDR.hdr(v) { e.hdr = h; used = true }
 
         // an unrotated crop (Lightroom keeps a rotated crop's corners in the rotated frame)
         if v["HasCrop"]?.lowercased() == "true", (num("CropAngle") ?? 0) == 0,

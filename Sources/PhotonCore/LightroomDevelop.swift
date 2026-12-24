@@ -70,8 +70,6 @@ public enum LightroomDevelop {
 
     /// Settings that aren't brought over: Lightroom's name, and whether the value does something.
     private static let unmatched: [(name: String, keys: [String], neutral: [Double])] = [
-        ("HDR settings", ["HDREditMode"], [0]),
-        ("SDR rendition settings", ["SDRBrightness", "SDRContrast", "SDRClarity", "SDRHighlights", "SDRShadows", "SDRWhites", "SDRBlend"], [0]),
         ("Luminance noise reduction: Detail and Contrast", ["LuminanceNoiseReductionContrast"], [0]),
         ("Lens profile: Distortion amount", ["LensProfileDistortionScale"], [100]),
         ("Lens profile: Vignetting amount", ["LensProfileVignettingScale"], [100]),
@@ -535,9 +533,18 @@ public enum LightroomDevelop {
             if (num("ColorNoiseReduction") ?? 0) > 0, (num("ColorNoiseReductionDetail") ?? 50) != 50 || (num("ColorNoiseReductionSmoothness") ?? 50) != 50 { drop("Color noise reduction: Detail and Smoothness") }
             if !(f["PointColors"]?.array ?? []).isEmpty { drop("Point Color") }
             if !(f["RedEyeInfo"]?.array ?? []).isEmpty { drop("Red eye corrections") }
-            if Self.number(f["LensBlur"]?["Active"]) == 1 { drop("Lens Blur") }
+            lensBlur()
             if !(f["FilterList"]?.array ?? []).isEmpty { drop("Enhance (Denoise, Super Resolution)") }
             if let s = num("PostCropVignetteStyle"), s > 1, (num("PostCropVignetteAmount") ?? 0) != 0 { drop("Post-crop vignette: Color Priority and Paint Overlay") }
+        }
+
+        /// Lens Blur's settings. The depth map Lightroom made is in its own files: Photon works its own out,
+        /// and what was painted with Refine stays behind.
+        mutating func lensBlur() {
+            guard case .table(_, let l)? = f["LensBlur"], let p = XMPLensBlurHDR.lensBlur(l.compactMapValues(\.string)) else { return }
+            out.settings.lensBlur = p
+            guard p.active else { return }
+            roughly("Lens Blur (Photon works out the depth itself)")
         }
 
         mutating func starting() {
