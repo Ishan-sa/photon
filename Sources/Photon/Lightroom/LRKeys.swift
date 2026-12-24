@@ -16,9 +16,9 @@ import PhotonCore
             model.showShortcutsHelp = false
             if e.keyCode == LRKeyCode.escape { return true }
         }
-        // a slideshow playing has the keyboard; its module has no zoom
+        // a slideshow playing has the keyboard; its module has no zoom of a photo, nor have Map and Print
         if SlideshowSession.shared.isPlaying { return SlideshowSession.shared.key(e, down: down) }
-        if model.module == .slideshow || model.module == .print, e.keyCode == LRKeyCode.space, mods.isEmpty { return true }
+        if [.map, .slideshow, .print].contains(model.module), e.keyCode == LRKeyCode.space, mods.isEmpty { return true }
         // Space: held, drags pan; tapped, toggles the zoom
         if e.keyCode == LRKeyCode.space, mods.isEmpty {
             if down {
@@ -57,6 +57,7 @@ import PhotonCore
         if model.mode == .crop { s.insert(.crop) }
         if model.selectedLayer != nil { s.insert(.masking) }
         if model.viewLayout == .grid { s.insert(.grid) }
+        if model.module == .map { s.insert(.map) }
         if model.module == .slideshow { s.insert(.slideshow) }
         if model.module == .print { s.insert(.print) }
         return s
@@ -66,11 +67,12 @@ import PhotonCore
     private static func toolKey(_ e: NSEvent, model: LibraryModel) -> Bool? {
         switch e.keyCode {
         case LRKeyCode.returnKey, LRKeyCode.keypadEnter:
-            if model.module == .slideshow || model.module == .print { return nil }
+            if [.map, .slideshow, .print].contains(model.module) { return nil }
             if model.viewLayout == .grid { model.goToLoupe(); return true }
             if model.mode != .normal { model.mode = .normal; return true }
             return nil
         case LRKeyCode.escape:
+            if model.module == .map, MapSession.shared.escape() { return true }
             if model.module == .print, PrintSession.shared.cell != nil { PrintSession.shared.cell = nil; return true }
             if model.fullPreview { model.fullPreview = false; return true }
             if model.pendingPick != nil { model.pendingPick = nil; return true }
@@ -84,7 +86,8 @@ import PhotonCore
             if model.focusedSlider != nil { model.focusedSlider = nil; return true }
             return nil
         case LRKeyCode.delete, LRKeyCode.forwardDelete:
-            // (in Print the key is the cells': it never takes a photo out of the library)
+            // (in Map the key is the location's, in Print the cells': it never takes a photo out of the library)
+            if model.module == .map { MapSession.shared.remove(model); return true }
             if model.module == .print { PrintSession.shared.removeCell(); return true }
             if model.mode == .guides, let i = model.selectedGuide, i < model.edit.guides.count {
                 model.change { $0.guides.remove(at: i); model.straightenWithGuides(&$0) }
@@ -107,6 +110,23 @@ import PhotonCore
         case .surveyView: m.goToSurvey()
         case .develop, .developModule: m.goToDevelop()
         case .libraryModule: m.goToLibrary()
+        case .mapModule: m.goToMap()
+        case .mapHybrid: MapSession.shared.style = .hybrid
+        case .mapRoad: MapSession.shared.style = .roadMap
+        case .mapSatellite: MapSession.shared.style = .satellite
+        case .mapLight: MapSession.shared.style = .light
+        case .mapDark: MapSession.shared.style = .dark
+        case .mapNextStyle: MapSession.shared.cycleStyle()
+        case .mapZoomIn: MapSession.shared.zoom(to: MapSession.shared.zoom + 1)
+        case .mapZoomOut: MapSession.shared.zoom(to: MapSession.shared.zoom - 1)
+        case .mapLock: MapSession.shared.locked.toggle()
+        case .mapFilterBar: MapSession.shared.showsFilter.toggle()
+        case .mapInfo: MapSession.shared.showsInfo.toggle()
+        case .mapSavedLocations: MapSession.shared.showsSaved.toggle()
+        case .mapSearch: MapSession.shared.find()
+        case .mapNextTrack: MapSession.shared.turnTrack(1)
+        case .mapPreviousTrack: MapSession.shared.turnTrack(-1)
+        case .mapDelete: MapSession.shared.remove(m)
         case .slideshowModule: m.goToSlideshow()
         case .printModule, .printPhotos: m.goToPrint()
         case .print: PrintSession.shared.print(m)

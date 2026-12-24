@@ -119,9 +119,9 @@ private struct FolderPanel: View {
     }
 }
 
-/// Lightroom's Metadata panel (the EXIF set): file, capture time, size, exposure, lens, camera,
+/// Lightroom's Metadata panel (the EXIF set): file, capture time, size, exposure, lens, camera, GPS,
 /// and the rating, flag and label.
-private struct MetadataPanel: View {
+struct MetadataPanel: View {
     @Bindable var model: LibraryModel
     let item: PhotoItem
 
@@ -143,6 +143,7 @@ private struct MetadataPanel: View {
                 if let e = info.exposureLine { line("Exposure", e) }
                 if let l = info.lensLine { line("Lens", l) }
                 if let c = info.camera { line("Camera", c) }
+                GPSRows(model: model, item: item)                  // Map/
             }
         }
     }
@@ -175,7 +176,7 @@ struct KeywordingPanel: View {
                     if let f = model.changeMarks(edits, name: "Keywords") { model.alert = f }
                 }
             }
-            TextField("Add keywords (⌘K)", text: $text)
+            TextField(model.module == .map ? "Add keywords" : "Add keywords (⌘K)", text: $text)         // (⌘K locks Map's markers)
                 .textFieldStyle(.roundedBorder).controlSize(.small)
                 .onSubmit {
                     let k = model.keywords.take(text, model: model)

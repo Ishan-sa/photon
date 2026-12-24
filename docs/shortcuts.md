@@ -17,6 +17,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | N | Survey view |
 | D | Develop |
 | ⌥⌘1 / ⌥⌘2 | Library / Develop module |
+| ⌥⌘3 | Map module |
 | ⌥⌘5 | Slideshow module |
 | ⌥⌘6 | Print module |
 | ⌘Return | Impromptu slideshow |
@@ -139,6 +140,21 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌥⌘S | Sync settings (no dialog) |
 | ⌥⇧⌘A | Auto Sync on / off |
 | ⌘Z / ⇧⌘Z | Undo / redo |
+
+### Map
+| Keys | Action |
+|---|---|
+| ⌘1 / ⌘2 / ⌘3 | Hybrid / Road Map / Satellite |
+| ⌘5 / ⌘6 | Light / Dark |
+| S | Next map style |
+| ⌘= / ⌘− | Zoom in / out |
+| ⌘K | Lock markers |
+| Delete | Remove the location (never the photo) |
+| \ | Location Filter |
+| ⌘F | Search Map |
+| I | Map Info |
+| O | Saved location overlay |
+| ⌥⌘T / ⌥⇧⌘T | Next / previous track of a tracklog |
 
 ### Slideshow
 | Keys | Action |

@@ -236,6 +236,7 @@ struct StudioCommands: Commands {
             Section {
                 Button(check(model.module == .library) + "Library Module") { model.goToLibrary() }.keyboardShortcut("1", modifiers: [.command, .option])
                 Button(check(model.module == .develop) + "Develop Module") { model.goToDevelop() }.keyboardShortcut("2", modifiers: [.command, .option])
+                Button(check(model.module == .map) + "Map Module") { model.goToMap() }.keyboardShortcut("3", modifiers: [.command, .option])
                 Button(check(model.module == .slideshow) + "Slideshow Module") { model.goToSlideshow() }.keyboardShortcut("5", modifiers: [.command, .option])
                 Button(check(model.module == .print) + "Print Module") { model.goToPrint() }.keyboardShortcut("6", modifiers: [.command, .option])
                 Button("Impromptu Slideshow") { SlideshowSession.shared.play(model) }.keyboardShortcut(.return, modifiers: .command).disabled(model.items.isEmpty)
@@ -314,6 +315,7 @@ struct StudioCommands: Commands {
                     .keyboardShortcut(.escape, modifiers: .shift).disabled(model.viewRotation == 0)
             }
         }
+        MapMenu(model: model)                                      // in the Map module (Map/)
         SlideshowMenu(model: model)                                // in the Slideshow module (Slideshow/)
         PrintMenu(model: model)                                    // in the Print module (Print/)
         CommandMenu("Photo") {
@@ -643,6 +645,7 @@ enum Debug {
             await LibraryHarness.run(a, model: model)
             await KeywordsHarness.run(a, model: model)          // --lr-kw-* (Library/KeywordsHarness.swift)
             await CollectionsHarness.run(a, model: model)       // --lr-col-* (Library/CollectionsHarness.swift)
+            await MapHarness.run(a, model: model)              // --lr-map-suite (Map/)
             await SlideshowHarness.run(a, model: model)        // --lr-slideshow-suite (Slideshow/)
             await PrintHarness.run(a, model: model)            // --lr-print-suite (Print/)
             await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)

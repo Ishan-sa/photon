@@ -85,6 +85,7 @@ struct ContentView: View {
     @ViewBuilder private var centre: some View {
         Group {
             switch model.viewLayout {
+            case _ where model.module == .map: MapCentre(model: model)                        // Map/
             case _ where model.module == .slideshow: SlideshowCentre(model: model)            // Slideshow/
             case _ where model.module == .print: PrintCentre(model: model)                    // Print/
             case .grid: LibraryGrid(model: model)
@@ -164,6 +165,7 @@ struct ContentView: View {
                 LibraryDock(side: side, width: width, model: model)
                     .opacity(library ? 1 : 0).allowsHitTesting(library)
             }
+            if model.module == .map { MapDock(side: side, width: width, model: model) }
             if model.module == .slideshow { SlideshowDock(side: side, width: width, model: model) }
             if model.module == .print { PrintDock(side: side, width: width, model: model) }
         }

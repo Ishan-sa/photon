@@ -56,7 +56,7 @@ struct ShortcutsHelpView: View {
     var body: some View {
         if model.showShortcutsHelp {
             let sections: [LRSection] = model.module == .library ? [.views, .zoom, .rating, .library, .export]
-                : model.module == .slideshow ? [.slideshow, .views, .rating, .library] : model.module == .print ? [.print, .views, .rating, .library] : [.views, .zoom, .develop, .rating, .export]
+                : model.module == .map ? [.map, .views, .rating, .library] : model.module == .slideshow ? [.slideshow, .views, .rating, .library] : model.module == .print ? [.print, .views, .rating, .library] : [.views, .zoom, .develop, .rating, .export]
             ZStack {
                 Color.black.opacity(0.55)
                 ScrollView {

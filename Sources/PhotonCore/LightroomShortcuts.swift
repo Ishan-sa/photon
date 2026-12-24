@@ -14,6 +14,8 @@ public enum LRScope: String, CaseIterable, Sendable {
     case masking
     /// Library module, Grid view.
     case grid
+    /// Map module.
+    case map
     /// Slideshow module.
     case slideshow
     /// Print module.
@@ -22,7 +24,7 @@ public enum LRScope: String, CaseIterable, Sendable {
     case global
 
     /// Lookup order: the most specific first.
-    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .slideshow, .print, .global]
+    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .map, .slideshow, .print, .global]
 }
 
 /// A key with its modifiers, by hardware key code (Lightroom's keys sit in the same places
@@ -84,6 +86,8 @@ public enum LRKeyCode {
 public enum LRAction: String, CaseIterable, Sendable {
     // views and panels
     case gridView, loupeView, compareView, surveyView, develop, libraryModule, developModule, slideshowModule
+    case mapModule, mapHybrid, mapRoad, mapSatellite, mapLight, mapDark, mapNextStyle, mapZoomIn, mapZoomOut, mapLock, mapFilterBar, mapInfo
+    case mapSavedLocations, mapSearch, mapNextTrack, mapPreviousTrack, mapDelete
     case impromptuSlideshow, slideshowPlay, slideshowPreview, slideshowPDF, slideshowJPEG, slideshowGuides
     case printModule, print, printPhotos, printOne, pageSetup, printGuides, printRulers, printBleed, printMargins, printCells, printDimensions
     case firstPage, previousPage, nextPage, lastPage
@@ -117,7 +121,7 @@ public enum LRAction: String, CaseIterable, Sendable {
 
     /// Holding the key repeats it (steps); everything else fires once per press.
     public var repeats: Bool {
-        [.zoomIn, .zoomOut, .previousPhoto, .nextPhoto, .previousPage, .nextPage, .sliderUp, .sliderDown, .sliderUpLarge, .sliderDownLarge,
+        [.zoomIn, .zoomOut, .mapZoomIn, .mapZoomOut, .previousPhoto, .nextPhoto, .previousPage, .nextPage, .sliderUp, .sliderDown, .sliderUpLarge, .sliderDownLarge,
          .brushSmaller, .brushLarger, .featherSmaller, .featherLarger, .undo, .redo, .libraryKey].contains(self)
     }
 }
@@ -153,6 +157,7 @@ public enum LRSection: String, CaseIterable, Sendable {
     case rating = "Rating, flags, labels"
     case library = "Selection and library"
     case develop = "Develop"
+    case map = "Map"
     case slideshow = "Slideshow"
     case print = "Print"
     case export = "Export and other apps"
@@ -190,6 +195,7 @@ public enum LRShortcuts {
             LRRow("⌥⌘1 / ⌥⌘2", "Library / Develop module", .views,
                   [b(LRKey(K.digits[1], command: true, option: true), .libraryModule),
                    b(LRKey(K.digits[2], command: true, option: true), .developModule)]),
+            LRRow("⌥⌘3", "Map module", .views, [b(LRKey(K.digits[3], command: true, option: true), .mapModule)]),
             LRRow("⌥⌘5", "Slideshow module", .views, [b(LRKey(K.digits[5], command: true, option: true), .slideshowModule)]),
             LRRow("⌥⌘6", "Print module", .views, [b(LRKey(K.digits[6], command: true, option: true), .printModule)]),
             LRRow("⌘Return", "Impromptu slideshow", .views, [b(.cmd(K.returnKey), .impromptuSlideshow)]),
@@ -320,6 +326,19 @@ public enum LRShortcuts {
             LRRow("⌥⌘S", "Sync settings (no dialog)", .develop, [b(LRKey(K.s, command: true, option: true), .syncSettings)]),
             LRRow("⌥⇧⌘A", "Auto Sync on / off", .develop, [b(LRKey(K.a, command: true, option: true, shift: true), .autoSync)]),
             LRRow("⌘Z / ⇧⌘Z", "Undo / redo", .develop, [b(.cmd(K.z), .undo), b(LRKey(K.z, command: true, shift: true), .redo)]),
+
+            // Map
+            LRRow("⌘1 / ⌘2 / ⌘3", "Hybrid / Road Map / Satellite", .map, [b(.cmd(K.digits[1]), .mapHybrid, .map), b(.cmd(K.digits[2]), .mapRoad, .map), b(.cmd(K.digits[3]), .mapSatellite, .map)]),
+            LRRow("⌘5 / ⌘6", "Light / Dark", .map, [b(.cmd(K.digits[5]), .mapLight, .map), b(.cmd(K.digits[6]), .mapDark, .map)]),
+            LRRow("S", "Next map style", .map, [b(LRKey(K.s), .mapNextStyle, .map)]),
+            LRRow("⌘= / ⌘−", "Zoom in / out", .map, [b(.cmd(K.equal), .mapZoomIn, .map), b(.cmd(K.minus), .mapZoomOut, .map)]),
+            LRRow("⌘K", "Lock markers", .map, [b(.cmd(K.k), .mapLock, .map)]),
+            LRRow("Delete", "Remove the location (never the photo)", .map, [b(LRKey(K.delete), .mapDelete, .map), b(LRKey(K.forwardDelete), .mapDelete, .map)]),
+            LRRow("\\", "Location Filter", .map, [b(LRKey(K.backslash), .mapFilterBar, .map)]),
+            LRRow("⌘F", "Search Map", .map, [b(.cmd(K.f), .mapSearch, .map)]),
+            LRRow("I", "Map Info", .map, [b(LRKey(K.i), .mapInfo, .map)]),
+            LRRow("O", "Saved location overlay", .map, [b(LRKey(K.o), .mapSavedLocations, .map)]),
+            LRRow("⌥⌘T / ⌥⇧⌘T", "Next / previous track of a tracklog", .map, [b(LRKey(K.t, command: true, option: true), .mapNextTrack, .map), b(LRKey(K.t, command: true, option: true, shift: true), .mapPreviousTrack, .map)]),
 
             // Slideshow
             LRRow("Return", "Play slideshow", .slideshow, [b(LRKey(K.returnKey), .slideshowPlay, .slideshow)]),
