@@ -329,6 +329,8 @@ Save them as presets, and tick several to export all of them at once, each into 
 
 ## Keyboard shortcuts
 
+**Changing Compose's keys:** Edit ▸ Keyboard Shortcuts… (⌥⇧⌘K) lists every menu command and tool by menu. Click a shortcut, type the new one and press Accept. When the key is in use, the dialog says which command loses it. Menu shortcuts have ⌘ in them or are function keys; a tool has one letter, which its group can share (⇧ goes through them), and holding the letter still borrows the tool. Keys that macOS keeps, such as ⌘Tab, are refused. Save your keys as a set to switch between several; Photon Defaults is always there, and Summarize… writes a list to read or print. Sets are files in `Shortcuts` in Photon's support folder. The menus, tooltips and right-click menus show the new keys as soon as you press OK. Windows with keys of their own (Crop, Select and Mask, Liquify, Camera Raw, text editing) keep them, and so does Photos.
+
 Photos uses Lightroom Classic's Mac keys and Compose uses Photoshop's. [docs/shortcuts.md](shortcuts.md) lists every one, by mode and area. Two audits say, row by row, what each key does in Photon and where a feature is missing: [docs/shortcuts-audit-lightroom.md](shortcuts-audit-lightroom.md) for Photos and [docs/shortcuts-audit.md](shortcuts-audit.md) for Compose (generated from the shortcut table; `PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable` refreshes it). The mouse and cursor behaviour has its own audits: [docs/photos-mode-interaction-audit.md](photos-mode-interaction-audit.md) and [docs/compose-cursor-audit.md](compose-cursor-audit.md).
 
 ## Optional on-device models

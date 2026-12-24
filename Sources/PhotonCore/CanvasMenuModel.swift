@@ -178,9 +178,9 @@ public enum CanvasMenuModel {
         }
     }
 
-    private static func item(_ id: String, _ title: String, enabled: Bool = true, checked: Bool = false, key: String? = nil) -> CanvasMenuItem {
+    private static func item(_ id: String, _ title: String, enabled: Bool = true, checked: Bool = false, keyOf: String? = nil) -> CanvasMenuItem {
         CanvasMenuItem(id: id, title: title, enabled: enabled, checked: checked,
-                       shortcut: key.map(PSKeyCombo.init) ?? PSShortcutTable.entry(id)?.combos.first)
+                       shortcut: PSKeymap.live.shown(keyOf ?? id).first)
     }
     private static let sep = CanvasMenuItem.separator
 
@@ -192,7 +192,7 @@ public enum CanvasMenuModel {
         let can = s.transforming || s.canTransform
         let split = can && (s.warping || s.canWarp)
         return [
-            item("transform.free", "Free Transform", enabled: can, key: "cmd+t"),
+            item("transform.free", "Free Transform", enabled: can, keyOf: "edit.freeTransform"),
             item("transform.scale", "Scale", enabled: can),
             item("transform.rotate", "Rotate", enabled: can),
             item("transform.skew", "Skew", enabled: can),
@@ -312,7 +312,7 @@ public enum CanvasMenuModel {
             sep,
             item("path.vectorMask", "Create Vector Mask", enabled: p.canMakeVectorMask),
             sep,
-            item("path.freeTransform", "Free Transform Path", enabled: p.isShape, key: "cmd+t"),
+            item("path.freeTransform", "Free Transform Path", enabled: p.isShape, keyOf: "edit.freeTransform"),
         ]
         return out
     }

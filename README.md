@@ -79,7 +79,7 @@ To run a debug build without installing, use `swift build` and then `.build/debu
 
 ## Drive it from a script or an AI agent
 
-Photon comes with `photon-cli`, whose commands print JSON, and `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server with 157 tools. Both use the same code as the app, and a photo open in Photon updates as they work.
+Photon comes with `photon-cli`, whose commands print JSON, and `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server with 158 tools. Both use the same code as the app, and a photo open in Photon updates as they work.
 
 ```bash
 CLI=/Applications/Photon.app/Contents/MacOS/photon-cli
@@ -116,7 +116,7 @@ Photon is young and hasn't had outside testers yet. What's known to be missing o
 - **Photos is folder-based, not a catalogue.** Edits and metadata live in sidecars next to the photos. Collections point to photos by path: one moved or renamed in the Finder is marked missing until you locate it (right-click the collection). There are none of Lightroom's publish services. The map has no Terrain style, as Apple's maps have none. Books are saved as PDF or JPEGs, not ordered from Blurb. Slideshow exports PDF and JPEGs, not video.
 - **Compose has RGB and Grayscale only** (8 or 16 bits/channel; RGB in sRGB, Display P3, Adobe RGB or ProPhoto RGB, Grayscale in Gray Gamma 2.2 or 1.8). CMYK, Lab, Indexed, Duotone and Bitmap documents, 3D, video and timelines aren't there, and CMYK and Lab files open flattened.
 - **RAW support is Apple's.** RAW files decode with macOS's own RAW engine, so a camera works if macOS supports it. Photon ships no lens profiles: Compose's Lens Correction reads Adobe `.lcp` profiles only where Camera Raw or Lens Profile Creator already installed them.
-- **Shortcuts follow Adobe's Mac defaults** and can't be changed yet (Compose's Edit ▸ Keyboard Shortcuts… lists them); the audits for [Photos](docs/shortcuts-audit-lightroom.md) and [Compose](docs/shortcuts-audit.md) list the few rows marked not applicable.
+- **Shortcuts follow Adobe's Mac defaults** and Compose's can be changed in Edit ▸ Keyboard Shortcuts… (Photos' can't, as in Lightroom); the audits for [Photos](docs/shortcuts-audit-lightroom.md) and [Compose](docs/shortcuts-audit.md) list the few rows marked not applicable.
 - **Very large folders:** measured up to 5,000 photos and 100 MP files ([docs/performance.md](docs/performance.md), with what's still slow).
 - **Cloud engines change often.** Model ids are editable in Settings because providers rename them; a provider that changes its API will need an update.
 

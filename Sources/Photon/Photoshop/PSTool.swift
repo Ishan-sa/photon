@@ -145,35 +145,8 @@ enum PSTool: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// Photoshop's shortcut key (nil: none).
-    var key: Character? {
-        switch self {
-        case .move, .artboard: "v"
-        case .rectMarquee, .ellipseMarquee: "m"
-        case .singleRowMarquee, .singleColumnMarquee: nil
-        case .lasso, .polygonLasso, .magneticLasso: "l"
-        case .objectSelection, .quickSelection, .magicWand: "w"
-        case .crop, .perspectiveCrop, .slice, .sliceSelect: "c"
-        case .frame: "k"
-        case .eyedropper, .colorSampler, .ruler, .note, .count: "i"
-        case .historyBrush: "y"
-        case .spotHealing, .healing, .remove, .patch, .contentAwareMove, .redEye: "j"
-        case .brush, .pencil, .mixerBrush: "b"
-        case .cloneStamp: "s"
-        case .eraser: "e"
-        case .gradient, .paintBucket: "g"
-        case .blur, .sharpen, .smudge: nil
-        case .dodge, .burn, .sponge: "o"
-        case .pen, .freeformPen: "p"
-        case .addAnchor, .deleteAnchor, .convertPoint: nil
-        case .type, .verticalType: "t"
-        case .pathSelection, .directSelection: "a"
-        case .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: "u"
-        case .hand: "h"
-        case .rotateView: "r"
-        case .zoom: "z"
-        }
-    }
+    /// Its letter: Photoshop's (PhotonCore's PSCommandTable) or the user's; nil: none.
+    @MainActor var key: Character? { PSKeySettings.shared.map.letter(tool: rawValue) }
 
     var symbol: String {
         switch self {

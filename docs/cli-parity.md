@@ -2,7 +2,7 @@
 
 Every command of the app that changes or reports on a photo, the library or a document, and the `photon-cli` / MCP tool for it. The CLI and the MCP server come from one table (`Tools.all`), so a tool here is in both.
 
-`CommandParityTests` reads this file. It collects the titles of the buttons and menu items in the app's code, the ids of Compose's shortcut and canvas-menu commands, and its tools, and fails when one isn't in the first column below, when a tool named in the second column doesn't exist, or when a row without a tool gives no reason. So a new command needs a tool, or a row under *Left out* saying why not. Names are separated by ` · `; `%` stands for a part that varies; ids (`edit.copy`) and tools (`tool:patch`) are written as in the code. A row covers every command of that name in its mode.
+`CommandParityTests` reads this file. It collects the titles of the buttons and menu items in the app's code, the ids of Compose's shortcut and canvas-menu commands, the menu commands in `PSCommandTable`, and its tools, and fails when one isn't in the first column below, when a tool named in the second column doesn't exist, or when a row without a tool gives no reason. So a new command needs a tool, or a row under *Left out* saying why not. Names are separated by ` · `; `%` stands for a part that varies; ids (`edit.copy`) and tools (`tool:patch`) are written as in the code. A row covers every command of that name in its mode.
 
 What the check can't see: sliders and pickers (Develop's are all keys of `set_settings`, adjustments' are `params` in `list_layer_kinds`), a command whose title is made at run time, and whether a tool does all its command does.
 
@@ -40,17 +40,16 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Puppet Warp · `edit.puppetWarp` | `photon_doc_puppet_warp` | |
 | Define Pattern… | `photon_doc_patterns` | `define` |
 | Define Custom Shape… | `photon_doc_define_shape` | |
-| `edit.freeTransform` · `transform.free` · `transform.scale` · `transform.rotate` | `photon_doc_set` | `transform.x`, `.scaleX`, `.rotation`… |
-| `transform.skew` · `transform.distort` · `transform.perspective` · Rotate 180° · Rotate 90° Clockwise · Rotate 90° Counter Clockwise · Flip Horizontal · Flip Vertical · `transform.rotate180` · `transform.rotateCW` · `transform.rotateCCW` · `transform.flipH` · `transform.flipV` | `photon_doc_transform` | |
+| `edit.freeTransform` · `transform.free` · `transform.scale` · `transform.rotate` · Scale · Rotate | `photon_doc_set` | `transform.x`, `.scaleX`, `.rotation`… |
+| `transform.skew` · `transform.distort` · `transform.perspective` · Skew · Distort · Perspective · Rotate 180° · Rotate 90° Clockwise · Rotate 90° Counter Clockwise · Flip Horizontal · Flip Vertical · `transform.rotate180` · `transform.rotateCW` · `transform.rotateCCW` · `transform.flipH` · `transform.flipV` | `photon_doc_transform` | |
 | Warp · `transform.warp` · `transform.splitHorizontal` · `transform.splitVertical` · `transform.splitCrosswise` · `transform.removeWarpSplit` · Default · 3 x 3 · 4 x 4 · 5 x 5 · Custom… · Warp Text… · `type.warp` | `photon_doc_warp` | |
 | Assign Profile… | `photon_doc_assign_profile` | |
 | Convert to Profile… | `photon_doc_convert_profile` | |
+| `edit.keyboardShortcuts` · Summarize… | `photon_shortcuts` | The dialog's buttons are its actions: `set` (Accept with `replace`), `add`, `remove`, `default`, `save`, `delete`, `summarize` |
 | Sky Replacement… | `photon_doc_sky_replace` | `brush`, `move` and `mask_out` are the dialog's tools and its mask |
 | Import Folder… · Import Images… · Remove Selected Sky | `photon_skies` | `import`, `remove` |
 
 ### Image
-
-Image ▸ Mode's ticked items (Grayscale, RGB Color, 8 and 16 Bits/Channel), which the check can't see, are `photon_doc_mode`: `mode` and `bits`. `flatten` answers the question about adjustment layers, and the colour goes without asking.
 
 | App | Tool | Notes |
 | --- | --- | --- |
@@ -64,6 +63,7 @@ Image ▸ Mode's ticked items (Grayscale, RGB Color, 8 and 16 Bits/Channel), whi
 | Calculations… | `photon_doc_calculations` | A new channel, or `out` for New Document. Result ▸ Selection is the app's own: a saved selection does that job here |
 | `image.autoTone` · `image.autoContrast` · `image.autoColor` | `photon_doc_auto` | |
 | `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Arbitrary… · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | Arbitrary: `direction` in degrees |
+| Grayscale · RGB Color · 8 Bits/Channel · 16 Bits/Channel | `photon_doc_mode` | `mode`, `bits`; `flatten` answers the question about adjustment layers, and the colour goes without asking |
 | Duplicate… | `photon_doc_save_as` | `merged` = Duplicate Merged Layers Only |
 | Crop · Trim… · Reveal All | `photon_doc_crop` | Trim Away is `trim_sides`. Reveal All of a layer mask is `photon_doc_mask` `reveal` |
 | `tool:crop` | `photon_doc_crop` | The options bar: `ratio`, `size`, `resolution`, `preset`, `swap`, `angle`, `straighten`, `delete_pixels`, `fill` |
@@ -98,7 +98,7 @@ Image ▸ Mode's ticked items (Grayscale, RGB Color, 8 and 16 Bits/Channel), whi
 | App | Tool | Notes |
 | --- | --- | --- |
 | Convert to Paragraph Text · Convert to Point Text · `type.toggleParagraph` · Create Work Path · `type.workPath` · Convert to Shape · `type.convertToShape` | `photon_doc_type` | `style` sets the characters of part of a text |
-| `type.fauxBold` · `type.fauxItalic` · `type.horizontal` · `type.vertical` | `photon_doc_set` | `text.fauxBold`, `text.orientation`, `text.antiAlias`… |
+| `type.fauxBold` · `type.fauxItalic` · `type.horizontal` · `type.vertical` · Horizontal · Vertical | `photon_doc_set` | `text.fauxBold`, `text.orientation`, `text.antiAlias`… |
 
 ### Select
 
@@ -122,7 +122,7 @@ Image ▸ Mode's ticked items (Grayscale, RGB Color, 8 and 16 Bits/Channel), whi
 | Field Blur… · Iris Blur… · Tilt-Shift… · Path Blur… · Spin Blur… | `photon_doc_filter` | `add field-blur`, `iris-blur`, `tilt-shift`, `path-blur` or `spin-blur`; pins with `field=`, `iris=`, `tilt=`, `spin=`, `path=` |
 | `filter.vanishingPoint` · Flip · Flop | `photon_doc_vanishing_point` | Planes, stamp, brush, copy, fill, paste, measure; `flip` and `flop` turn what is copied or pasted |
 | `filter.liquify` · Load Mesh… · Load Last Mesh · Save Mesh… · Mask All · Invert All · Reconstruct… · Restore All | `photon_doc_liquify` | |
-| Last Filter · `filter.last` · Edit Smart Filter… · Edit Smart Filter Blending Options… · Delete Smart Filter · Disable Smart Filter · Enable Smart Filter · Disable Smart Filters · Enable Smart Filters · Clear Smart Filters · Add Filter Mask · Delete Filter Mask · Disable Filter Mask · Enable Filter Mask · Invert Filter Mask · Update | `photon_doc_filter` | Update (a filter saved by an older Photon): `exact=on` |
+| `filter.last` · Edit Smart Filter… · Edit Smart Filter Blending Options… · Delete Smart Filter · Disable Smart Filter · Enable Smart Filter · Disable Smart Filters · Enable Smart Filters · Clear Smart Filters · Add Filter Mask · Delete Filter Mask · Disable Filter Mask · Enable Filter Mask · Invert Filter Mask · Update | `photon_doc_filter` | Update (a filter saved by an older Photon): `exact=on` |
 
 ### Paths, guides, artboards, slices
 
@@ -173,9 +173,9 @@ Image ▸ Mode's ticked items (Grayscale, RGB Color, 8 and 16 Bits/Channel), whi
 | `layer.selectAll` · `layer.selectNext` · `layer.selectPrevious` · `layer.addNext` · `layer.addPrevious` · `layer.selectTop` · `layer.selectBottom` · `mask.target` · `mask.targetComposite` · `path.freeTransform` | — | What's highlighted in the panel: each command names its layer |
 | `tool:magneticLasso` | — | Follows a hand-drawn line; `quick:`, `object:` and `polygon:` select the same things |
 | `crop.reset` · Clear · Cycle Overlay · Cycle Orientation | — | Drops a crop box being drawn, empties its fields; the lines over the box |
-| `edit.preferences` · Fit in Window · `edit.keyboardShortcuts` · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · Smart Guides · Notes · Count · Guides · Grid · Layers · Document Bounds · `view.lockGuides` · Reset View Rotation · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
+| `edit.preferences` · Fit in Window · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · Smart Guides · Notes · Count · Guides · Grid · Layers · Document Bounds · `view.lockGuides` · Reset View Rotation · Mask Overlay · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Standard Screen Mode · Full Screen Mode With Menu Bar · Full Screen Mode · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
 | `view.proofColors` · `view.gamutWarning` | — | Compose's proof is on screen only; for a photo, `render_preview` and `histogram` take `proof` |
-| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Character Panel · Paragraph Panel · `paint.previousPreset` · `paint.nextPreset` · Add to Swatches · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
+| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Histogram · Properties · Adjustments · Paths · Character · Paragraph · Patterns · Styles · Layer Comps · History · Tool Bar · Options Bar · Character Panel · Paragraph Panel · `paint.previousPreset` · `paint.nextPreset` · Add to Swatches · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
 | Show My Skies in Finder | — | `photon_skies` lists them |
 | Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |
 | Reveal in Finder · Show in Finder | — | Tools return the path |

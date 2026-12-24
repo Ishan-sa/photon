@@ -89,7 +89,7 @@ struct DodgeBurnOptionsBar: View {
     let doc: DocumentModel?
 
     var body: some View {
-        PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it")
+        PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: psBrushSizeHelp())
         PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%", help: "⇧[ and ⇧] change it")
         divider
         PSValueField(title: session.tool == .sponge ? "Flow" : "Exposure", value: $session.brushOpacity, range: 1...100, unit: "%",

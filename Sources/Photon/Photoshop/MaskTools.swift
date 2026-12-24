@@ -352,24 +352,18 @@ final class MaskPaintToolHandler: CanvasToolHandler {
     }
 }
 
-/// `[` / `]` brush size, ⇧`[` / ⇧`]` hardness, `\` mask overlay, as in Photoshop.
+/// `[` / `]` brush size, ⇧`[` / ⇧`]` hardness (or the keys the user gave them), `\` mask overlay, as in Photoshop.
 @MainActor enum BrushKeys {
     static func handle(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
-        guard let ch = event.charactersIgnoringModifiers?.first else { return false }
-        let shift = event.modifierFlags.contains(.shift)
-        switch ch {
-        case "[", "{":
-            if shift || ch == "{" { session.brushHardness = max(0, session.brushHardness - 25) } else { session.stepBrushSize(up: false) }
-            return true
-        case "]", "}":
-            if shift || ch == "}" { session.brushHardness = min(100, session.brushHardness + 25) } else { session.stepBrushSize(up: true) }
-            return true
-        case "\\":
-            doc.toggleMaskOverlay()
-            return true
-        default:
-            return false
+        if event.charactersIgnoringModifiers == "\\" { doc.toggleMaskOverlay(); return true }
+        switch PSShortcutActions.single(for: event)?.id {
+        case "paint.smaller": session.stepBrushSize(up: false)
+        case "paint.larger": session.stepBrushSize(up: true)
+        case "paint.softer": session.brushHardness = max(0, session.brushHardness - 25)
+        case "paint.harder": session.brushHardness = min(100, session.brushHardness + 25)
+        default: return false
         }
+        return true
     }
 }
 

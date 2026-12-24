@@ -454,7 +454,7 @@ struct FocusToolOptionsBar: View {
     var body: some View {
         let t = session.tool
         HStack(spacing: 10) {
-            PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it; ⌃⌥-drag on the canvas")
+            PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: psBrushSizeHelp("⌃⌥-drag on the canvas"))
             PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%", help: "⇧[ and ⇧] change it")
             divider
             Text("Mode:").foregroundStyle(.secondary)
@@ -501,7 +501,7 @@ struct MixerBrushOptionsBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it; ⌃⌥-drag on the canvas")
+            PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: psBrushSizeHelp("⌃⌥-drag on the canvas"))
             PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%", help: "⇧[ and ⇧] change it")
             divider
             loadSwatch

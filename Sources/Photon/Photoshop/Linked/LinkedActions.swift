@@ -258,20 +258,12 @@ extension DocumentModel {
 
 /// Layer ▸ Smart Objects.
 struct SmartObjectMenuItems: View {
-    let doc: DocumentModel?
-
     var body: some View {
-        let so = doc?.smartObject
-        let linked = so?.image.linkedPath != nil
-        Button("Convert to Smart Object") { doc?.convertToSmartObject() }.disabled(doc?.canConvertToSmartObject != true)
+        PSMenuItem(id: "smartObject.convert")
         Divider()
-        Button("Embed Linked") { doc?.embedLinked() }.disabled(!linked)
-        Button("Convert to Linked…") { doc?.convertToLinked() }.disabled(so == nil || linked)
+        PSMenuItems(["smartObject.embed", "smartObject.toLinked"])
         Divider()
-        Button("Update Modified Content") { doc?.updateModifiedContent() }.disabled(so == nil)
-        Button("Edit Contents") { doc?.editContents() }.disabled(so == nil)
-        Button("Relink to File…") { doc?.relinkToFile() }.disabled(so == nil)
-        Button("Reveal in Finder") { doc?.revealSmartObject() }.disabled(so == nil)
+        PSMenuItems(["smartObject.update", "smartObject.edit", "smartObject.relink", "smartObject.reveal"])
     }
 }
 

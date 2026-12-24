@@ -524,24 +524,16 @@ struct LayerStyleMenuItems: View {
     let doc: DocumentModel?
 
     var body: some View {
-        let can = doc?.canStyleActiveLayer == true
-        Button("Blending Options…") { doc?.openLayerStyle(blending: true) }.disabled(!can)
+        PSMenuItem(id: "style.blending")
         Divider()
-        ForEach(LayerStyleKind.allCases) { k in
-            Button(k.label + "…") { doc?.openLayerStyle(k) }.disabled(!can)
-        }
+        PSMenuItems(LayerStyleKind.allCases.map { "style.\($0.rawValue)" })
         Divider()
-        Button("Copy Layer Style") { doc?.copyLayerStyle() }
-            .disabled(doc?.activeLayer.map { $0.styles.isEmpty && $0.blendIf == nil && $0.advancedBlending == nil } ?? true)
-        Button("Paste Layer Style") { doc?.pasteLayerStyle() }.disabled(doc?.canPasteLayerStyle != true)
-        Button("Clear Layer Style") { doc?.clearLayerStyle() }.disabled(doc?.canClearLayerStyle != true)
+        PSMenuItems(["style.copy", "style.paste", "style.clear"])
         Divider()
-        Button("Global Light…") { if let doc { GlobalLightPanel.present(doc) } }.disabled(doc == nil)
-        Button("Create Layers") { doc?.createLayersFromStyles() }.disabled(doc?.canCreateStyleLayers != true)
+        PSMenuItems(["style.globalLight", "style.createLayers"])
         Divider()
-        let showing = doc?.anyEffectShowing == true
-        Button(showing || doc?.hasAnyEffects != true ? "Hide All Effects" : "Show All Effects") { doc?.setAllEffects(visible: !showing) }
-            .disabled(doc?.hasAnyEffects != true)
+        Button(doc?.anyEffectShowing == true || doc?.hasAnyEffects != true ? "Hide All Effects" : "Show All Effects") { PSShortcutActions.perform("style.toggleAll") }
+            .psCommand("style.toggleAll")
     }
 }
 

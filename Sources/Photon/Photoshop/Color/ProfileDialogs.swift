@@ -318,12 +318,13 @@ struct ImageModeMenu: View {
 
     var body: some View {
         Menu("Mode") {
-            mode("Grayscale", gray: true)
-            mode("RGB Color", gray: false)
+            mode("Grayscale", gray: true).psKey("image.grayscale")
+            mode("RGB Color", gray: false).psKey("image.rgbColor")
             Divider()
             ForEach([8, 16], id: \.self) { b in
                 Toggle("\(b) Bits/Channel", isOn: Binding(get: { doc?.document.canvas.bitDepth == b },
                                                           set: { on in if on { doc?.setBitDepth(b) } }))
+                    .psKey("image.bits\(b)")
             }
             Toggle("32 Bits/Channel", isOn: .constant(false)).disabled(true)
         }

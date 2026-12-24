@@ -37,7 +37,7 @@ private struct PSTab: View {
             }
             .buttonStyle(.plain)
             .opacity(hovering || active ? 1 : 0.35)
-            .help("Close (⌘W)")
+            .help("Close" + psKeyHint("file.close"))
             Text(doc.title).font(.system(size: 11, weight: active ? .medium : .regular)).lineLimit(1)
             Text("@ \(doc.zoomLabel)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
             if let l = doc.activeLayer {
@@ -129,7 +129,7 @@ struct PSOptionsBar: View {
         case .move:
             MoveOptionsView(session: session)
             divider
-            PSBarButton(title: "Free Transform", symbol: "skew", help: "⌘T") { doc?.beginFreeTransform() }
+            PSBarButton(title: "Free Transform", symbol: "skew", help: psKeys("edit.freeTransform") ?? "Free Transform") { doc?.beginFreeTransform() }
         case .brush, .pencil, .eraser:
             brushControls(flow: true)
             if let l = doc?.activeLayer {
@@ -185,8 +185,8 @@ struct PSOptionsBar: View {
         case .hand, .zoom, .rotateView:
             if let doc {
                 Text(doc.zoomLabel).monospacedDigit().frame(width: 46, alignment: .leading)
-                PSBarButton(title: "100%", help: "⌘1") { doc.actualPixels() }
-                PSBarButton(title: "Fit Screen", help: "⌘0") { doc.fitOnScreen() }
+                PSBarButton(title: "100%", help: psKeys("view.actualPixels") ?? "Actual pixels") { doc.actualPixels() }
+                PSBarButton(title: "Fit Screen", help: psKeys("view.fit") ?? "Fit the image on screen") { doc.fitOnScreen() }
                 if t == .rotateView || doc.viewRotation != 0 {
                     divider
                     Text("Rotation \(doc.viewRotationDegrees)°").monospacedDigit().foregroundStyle(.secondary)
@@ -209,7 +209,7 @@ struct PSOptionsBar: View {
     }
 
     @ViewBuilder private func brushControls(flow: Bool, hardness: Bool = true) -> some View {
-        PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it; ⌃⌥-drag on the canvas")
+        PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: psBrushSizeHelp("⌃⌥-drag on the canvas"))
         if hardness { PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%") }
         PSValueField(title: "Opacity", value: $session.brushOpacity, range: 1...100, unit: "%")
         if flow { PSValueField(title: "Flow", value: $session.brushFlow, range: 1...100, unit: "%") }
@@ -291,7 +291,7 @@ struct PSStatusBar: View {
         let c = doc.document.canvas
         HStack(spacing: 14) {
             Text(doc.zoomLabel).monospacedDigit().frame(width: 52, alignment: .leading)
-                .help("Zoom. ⌘+ / ⌘− step, ⌘0 fits, ⌘1 is 100%")
+                .help(psZoomHelp)
             sep
             Text(verbatim: "\(c.width) px × \(c.height) px (\(formatPPI(c.ppi)) ppi)").monospacedDigit()
             sep

@@ -312,18 +312,6 @@ struct ArtboardProperties: View {
 
 // MARK: - Menus
 
-/// Layer ▸ New's artboard items.
-struct ArtboardNewMenuItems: View {
-    let doc: DocumentModel?
-    var body: some View {
-        Button("Artboard…") { if let d = doc { NewArtboardDialog.present(d, mode: .new) } }.disabled(doc == nil)
-        Button("Artboard from Group…") { if let d = doc { NewArtboardDialog.present(d, mode: .fromGroup) } }
-            .disabled(doc?.canMakeArtboardFromGroup != true)
-        Button("Artboard from Layers…") { if let d = doc { NewArtboardDialog.present(d, mode: .fromLayers) } }
-            .disabled(doc?.canMakeArtboardFromLayers != true)
-    }
-}
-
 /// The Layers panel's right-click items for artboards (Photoshop shows them after Group from Layers).
 struct ArtboardLayerMenuItems: View {
     @Bindable var doc: DocumentModel

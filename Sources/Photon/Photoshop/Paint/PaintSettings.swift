@@ -190,9 +190,9 @@ struct BrushOptionsBar: View {
         PSColorChip(session: session, foreground: t != .eraser || isBackground)
         if t == .eraser { EraserModePicker(settings: settings) }
         if !block {
-            PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: "[ and ] change it; ⌃⌥-drag on the canvas")
+            PSValueField(title: "Size", value: $session.brushSize, range: 1...5000, unit: "px", help: psBrushSizeHelp("⌃⌥-drag on the canvas"))
             if !pencil {
-                PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%", help: "⇧[ and ⇧] change it")
+                PSValueField(title: "Hardness", value: $session.brushHardness, range: 0...100, unit: "%", help: psBrushHardnessHelp)
             }
         }
         BarDivider()

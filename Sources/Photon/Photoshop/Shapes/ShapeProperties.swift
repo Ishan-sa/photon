@@ -27,7 +27,7 @@ struct LiveShapeProperties: View {
                     Divider()
                     liveSection(live, s)
                 } else {
-                    Text("A regular path (\(s.path.subpaths.count) component\(s.path.subpaths.count == 1 ? "" : "s")): edit it with the Pen tools and Direct Selection (A).")
+                    Text("A regular path (\(s.path.subpaths.count) component\(s.path.subpaths.count == 1 ? "" : "s")): edit it with the Pen tools and Direct Selection\(psKeyHint("tool:directSelection")).")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }

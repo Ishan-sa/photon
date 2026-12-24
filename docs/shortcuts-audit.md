@@ -101,7 +101,7 @@ Rows: 202 — works 98, fixed 13, new feature 91, not applicable 0
 | ⇧⌘T | Transform Again | works |  |
 | ⌥⇧⌘C | Content-Aware Scale | new feature | Seam carving of the active layer: drag the handles, Return commits a new pixel layer (the original is hidden), Esc cancels. Protect: a saved selection or skin tones. |
 | ⌘K | Preferences… | new feature | Compose's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.) |
-| ⌥⇧⌘K | Keyboard Shortcuts… | new feature | A searchable list made from this table. |
+| ⌥⇧⌘K | Keyboard Shortcuts… | new feature | Every menu command and tool with its key, to change, add or take away; the user's sets are files in Photon's support folder. |
 
 ## Image
 

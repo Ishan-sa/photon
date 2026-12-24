@@ -5,15 +5,6 @@ import UniformTypeIdentifiers
 
 // File ▸ Export ▸ Layer Comps to Files… and Layer Comps to PDF….
 
-struct LayerCompsExportMenuItems: View {
-    let doc: DocumentModel?
-    var body: some View {
-        let none = doc?.document.comps.isEmpty ?? true
-        Button("Layer Comps to Files…") { if let d = doc { LayerCompsExportView.present(d, pdf: false) } }.disabled(none)
-        Button("Layer Comps to PDF…") { if let d = doc { LayerCompsExportView.present(d, pdf: true) } }.disabled(none)
-    }
-}
-
 struct LayerCompsExportView: View {
     static func present(_ doc: DocumentModel, pdf: Bool) {
         guard !doc.document.comps.isEmpty else { NSSound.beep(); return }

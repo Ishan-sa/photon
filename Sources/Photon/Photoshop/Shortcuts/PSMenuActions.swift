@@ -1,0 +1,278 @@
+import AppKit
+import PhotonCore
+import SwiftUI
+
+// What the menu commands without a key in Photoshop's defaults do (PSCommandTable's plain ones):
+// the user can give each of them one, so the menus and the key handler run the same action here,
+// as PSShortcutActions does for the ones with a key.
+
+@MainActor enum PSMenuActions {
+    private typealias Action = PSShortcutActions.Action
+    private static var session: DocumentSession { .shared }
+    private static var doc: DocumentModel? { session.active }
+    private static var view: PSViewOptions { .shared }
+
+    static func action(_ id: String) -> PSShortcutActions.Action? {
+        let hasDoc: () -> Bool = { doc != nil }
+        let hasSelection: () -> Bool = { doc?.selection != nil }
+        func d(_ body: @escaping (DocumentModel) -> Void) -> (PSKeyCombo?) -> Void { { _ in if let x = doc { body(x) } } }
+        func on(_ body: @escaping (DocumentModel) -> Void) -> Action { Action(enabled: hasDoc, run: d(body)) }
+
+        let dot = id.firstIndex(of: ".") ?? id.endIndex
+        let family = String(id[..<dot]), name = String(id[dot...].dropFirst())
+        switch family {
+        case "style": if let a = style(name) { return a }
+        case "adjustmentLayer": if let k = Adjustment.Kind(rawValue: name) { return Action(enabled: { doc?.has(k) == true }, run: d { $0.newAdjustmentLayer(k) }) }
+        case "layerMask", "vectorMask": return mask(family, name)
+        case "smartObject": return smartObject(name)
+        case "rasterize": if let k = LayerRasterize.Kind(rawValue: name) { return Action(enabled: { doc?.canRasterize(k) == true }, run: d { $0.rasterize(k) }) }
+        case "align", "distribute": return align(family, name)
+        case "type": return type(name)
+        case "blurGallery": return blurGallery(name)
+        case "snapTo": return snapTo(name)
+        case "window": return window(name)
+        case "filter":
+            if let k = SmartFilterKind(rawValue: name) {
+                return Action(enabled: { doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil }) { _ in SmartFilterDialog.open(k, in: doc) }
+            }
+        default: break
+        }
+
+        switch id {
+        // File
+        case "file.placeEmbedded": return on { session.placeEmbedded(into: $0) }
+        case "file.placeLinked": return on { session.placeLinked(into: $0) }
+        case "file.quickExport": return on { session.quickExportPNG($0) }
+        case "file.artboardsToFiles": return Action(enabled: { doc?.document.hasArtboards == true }, run: d { ArtboardsToFilesDialog.present($0) })
+        case "file.compsToFiles": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: false) })
+        case "file.compsToPDF": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: true) })
+        case "file.batch": return Action { _ in ActionsBatchDialog.present(action: nil) }
+        case "file.contactSheet": return Action { _ in ContactSheetDialog.present() }
+        case "file.cropAndStraighten": return on { CropStraighten.run($0) }
+        // Edit
+        case "selection.stroke": return Action(enabled: hasSelection) { _ in SelectionUI.shared.sheet = .stroke }
+        case "selection.contentAwareFill":
+            return Action(enabled: { hasSelection() && !ContentAwareFillWorkspace.isOpen }) { _ in ContentAwareFillWorkspace.open(doc) }
+        case "edit.skyReplacement": return Action(enabled: { SkyReplacementDialog.canOpen(doc) }) { _ in SkyReplacementDialog.present(doc) }
+        case "edit.puppetWarp": return Action(enabled: { PuppetWarpWorkspace.canOpen(doc) }) { _ in PuppetWarpWorkspace.begin(doc) }
+        case "edit.definePattern": return on { DefinePatternDialog.run($0) }
+        case "edit.defineShape": return Action(enabled: { doc?.canDefineCustomShape == true }) { _ in DefineCustomShapeDialog.run(doc) }
+        case "transform.scale": return on { $0.beginFreeTransform(mode: .scale) }
+        case "transform.rotate": return on { $0.beginFreeTransform(mode: .rotate) }
+        case "transform.skew": return on { $0.beginFreeTransform(mode: .skew) }
+        case "transform.distort": return on { $0.beginFreeTransform(mode: .distort) }
+        case "transform.perspective": return on { $0.beginFreeTransform(mode: .perspective) }
+        case "transform.warp": return Action(enabled: { doc?.canWarp == true }, run: d { $0.beginWarp() })
+        case "transform.rotate180": return on { $0.rotateSelected180() }
+        case "transform.rotateCW": return on { $0.rotateSelected90(clockwise: true) }
+        case "transform.rotateCCW": return on { $0.rotateSelected90(clockwise: false) }
+        case "transform.flipH": return on { $0.flipSelected(horizontal: true) }
+        case "transform.flipV": return on { $0.flipSelected(horizontal: false) }
+        case "edit.assignProfile": return on { ProfileDialogs.presentAssign($0) }
+        case "edit.convertProfile": return on { ProfileDialogs.presentConvert($0) }
+        // Image
+        case "image.grayscale": return on { ColorModeCommand.run($0, gray: true) }
+        case "image.rgbColor": return on { ColorModeCommand.run($0, gray: false) }
+        case "image.bits8": return on { $0.setBitDepth(8) }
+        case "image.bits16": return on { $0.setBitDepth(16) }
+        case "image.colorLookup":
+            return Action(enabled: { doc?.activeLayer != nil && doc?.has(.colorLookup) == true }, run: d { $0.addClippedAdjustment(.colorLookup(ColorLookup()), kind: .colorLookup) })
+        case "image.shadowsHighlights":
+            return Action(enabled: { doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil }) { _ in
+                SmartFilterDialog.open(.shadowsHighlights, in: doc, values: ShadowsHighlightsUI.shared.defaults)
+            }
+        case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.document.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.match, doc) }
+        case "image.replaceColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.document.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.replace, doc) }
+        case "image.equalize": return Action(enabled: { PixelAdjustCommands.canRun(doc) }) { _ in PixelAdjustCommands.present(.equalize, doc) }
+        case "image.rotate180": return on { $0.rotateCanvas(quarterTurns: 2) }
+        case "image.rotate90CW": return on { $0.rotateCanvas(quarterTurns: 1) }
+        case "image.rotate90CCW": return on { $0.rotateCanvas(quarterTurns: -1) }
+        case "image.rotateArbitrary": return on { _ in session.sheet = .rotateArbitrary }
+        case "image.flipH": return on { $0.flipCanvas(horizontal: true) }
+        case "image.flipV": return on { $0.flipCanvas(horizontal: false) }
+        case "image.crop": return Action(enabled: hasSelection, run: d { $0.cropToSelection() })
+        case "image.trim": return on { TrimDialog.present($0) }
+        case "image.revealAll": return on { $0.revealAll() }
+        case "image.duplicate": return on { DuplicateDocumentDialog.present($0) }
+        case "image.applyImage": return Action(enabled: { ApplyImageDialog.canRun(doc) }) { _ in ApplyImageDialog.present(doc) }
+        case "image.calculations": return Action(enabled: { CalculationsDialog.canRun(doc) }) { _ in CalculationsDialog.present(doc) }
+        // Layer
+        case "layer.fromBackground": return Action(enabled: { doc?.document.layers.first?.isBackground == true }, run: d { $0.convertBackground() })
+        case "layer.groupFromLayers": return on { $0.groupSelected() }
+        case "layer.frameFromLayers": return Action(enabled: { doc?.canFrameLayers == true }, run: d { $0.askFrameFromLayers() })
+        case "layer.convertToFrame": return Action(enabled: { doc?.canConvertToFrame == true }, run: d { $0.convertToFrame() })
+        case "layer.artboard": return on { NewArtboardDialog.present($0, mode: .new) }
+        case "layer.artboardFromGroup": return Action(enabled: { doc?.canMakeArtboardFromGroup == true }, run: d { NewArtboardDialog.present($0, mode: .fromGroup) })
+        case "layer.artboardFromLayers": return Action(enabled: { doc?.canMakeArtboardFromLayers == true }, run: d { NewArtboardDialog.present($0, mode: .fromLayers) })
+        case "layer.duplicate": return on { $0.duplicateSelected() }
+        case "layer.delete": return on { $0.deleteSelected() }
+        case "fillLayer.solid": return on { $0.newFillLayer(.solid(session.foreground)) }
+        case "fillLayer.gradient": return on { $0.newFillLayer(.gradient(GradientFill())) }
+        case "fillLayer.pattern": return on { PatternFillDialog.newLayer(in: $0) }
+        case "layer.link": return Action(enabled: { doc?.canLinkLayers == true }, run: d { $0.toggleLinkLayers() })
+        case "layer.selectLinked": return Action(enabled: { doc?.canSelectLinkedLayers == true }, run: d { $0.selectLinkedLayers() })
+        case "layer.flatten": return on { $0.flatten() }
+        // Select
+        case "selection.colorRange": return on { _ in session.sheet = .colorRange }
+        case "select.focusArea": return on { _ in session.sheet = .focusArea }
+        case "select.subject": return on { $0.selectSubject() }
+        case "select.sky": return on { $0.selectSky() }
+        case "select.border", "select.smooth", "select.expand", "select.contract":
+            return Action(enabled: hasSelection) { _ in session.sheet = .modifySelection(name) }
+        case "select.transformSelection": return Action(enabled: hasSelection, run: d { $0.beginTransformSelection() })
+        case "select.quickMask", "tool.quickMask": return on { $0.toggleQuickMask() }
+        case "selection.save": return Action(enabled: hasSelection) { _ in SelectionUI.shared.sheet = .save }
+        case "selection.load": return Action(enabled: { doc?.document.savedSelections.isEmpty == false }) { _ in SelectionUI.shared.sheet = .load }
+        // Filter
+        case "filter.convert": return Action(enabled: { doc?.canConvertForSmartFilters == true }, run: d { $0.convertForSmartFilters() })
+        // View
+        case "screenMode.standard": return Action { _ in PSScreenMode.set(.standard) }
+        case "screenMode.menuBar": return Action { _ in PSScreenMode.set(.fullWithMenuBar) }
+        case "screenMode.full": return Action { _ in PSScreenMode.set(.full) }
+        case "view.smartGuides": return Action { _ in view.smartGuides.toggle(); if view.smartGuides { view.extras = true } }
+        case "view.artboardNames": return Action { _ in ArtboardViewOptions.shared.showNames.toggle() }
+        case "view.slices": return Action { _ in SliceUI.shared.show.toggle() }
+        case "view.notes": return Action { _ in NotesUI.shared.showNotes.toggle() }
+        case "view.count": return Action { _ in NotesUI.shared.showCounts.toggle() }
+        case "view.maskOverlay": return Action(enabled: { doc?.activeLayer?.mask != nil }, run: d { $0.maskToolState.showOverlay.toggle() })
+        case "view.clearGuides": return Action(enabled: { doc?.document.guides.isEmpty == false }, run: d { $0.change(label: "Clear Guides") { $0.guides.removeAll() } })
+        case "view.newGuide": return on { PSNewGuideDialog.present($0) }
+        case "view.lockSlices": return Action { _ in SliceUI.shared.locked.toggle() }
+        case "view.clearSlices": return Action(enabled: { doc?.document.slices.isEmpty == false }, run: d { $0.clearSlices() })
+        // The single keys in the dialog's Tools list
+        case "tool.defaultColors": return on { _ in session.resetColors() }
+        case "tool.swapColors": return on { _ in session.swapColors() }
+        case "paint.smaller": return on { _ in session.brushSize = max(1, (session.brushSize / 1.2).rounded()) }
+        case "paint.larger": return on { _ in session.brushSize = min(5000, (session.brushSize * 1.2).rounded()) }
+        case "paint.softer": return on { _ in session.brushHardness = max(0, session.brushHardness - 25) }
+        case "paint.harder": return on { _ in session.brushHardness = min(100, session.brushHardness + 25) }
+        default: return nil
+        }
+    }
+
+    // MARK: Submenus
+
+    private static func style(_ name: String) -> Action? {
+        let can: () -> Bool = { doc?.canStyleActiveLayer == true }
+        if let k = LayerStyleKind(rawValue: name) { return Action(enabled: can) { _ in doc?.openLayerStyle(k) } }
+        switch name {
+        case "blending": return Action(enabled: can) { _ in doc?.openLayerStyle(blending: true) }
+        case "copy":
+            return Action(enabled: { doc?.activeLayer.map { !$0.styles.isEmpty || $0.blendIf != nil || $0.advancedBlending != nil } ?? false }) { _ in doc?.copyLayerStyle() }
+        case "paste": return Action(enabled: { doc?.canPasteLayerStyle == true }) { _ in doc?.pasteLayerStyle() }
+        case "clear": return Action(enabled: { doc?.canClearLayerStyle == true }) { _ in doc?.clearLayerStyle() }
+        case "globalLight": return Action(enabled: { doc != nil }) { _ in if let doc { GlobalLightPanel.present(doc) } }
+        case "createLayers": return Action(enabled: { doc?.canCreateStyleLayers == true }) { _ in doc?.createLayersFromStyles() }
+        case "toggleAll": return Action(enabled: { doc?.hasAnyEffects == true }) { _ in doc?.setAllEffects(visible: doc?.anyEffectShowing != true) }
+        default: return nil
+        }
+    }
+
+    private static func mask(_ family: String, _ name: String) -> Action? {
+        let vector = family == "vectorMask"
+        let has: () -> Bool = { vector ? doc?.activeLayer?.vectorMask != nil : doc?.activeLayer?.mask != nil }
+        let free: () -> Bool = { doc?.activeLayer != nil && (vector || !has()) }
+        let selected: () -> Bool = { free() && doc?.selection != nil }
+        switch name {
+        case "revealAll": return Action(enabled: free) { _ in if vector { doc?.addVectorMask(revealAll: true) } else { doc?.addMask(revealAll: true) } }
+        case "hideAll": return Action(enabled: free) { _ in if vector { doc?.addVectorMask(revealAll: false) } else { doc?.addMask(revealAll: false) } }
+        case "revealSelection": return Action(enabled: selected) { _ in doc?.maskFromSelection(hide: false) }
+        case "hideSelection": return Action(enabled: selected) { _ in doc?.maskFromSelection(hide: true) }
+        case "currentPath": return Action(enabled: { free() && doc?.hasCurrentPath == true }) { _ in doc?.vectorMaskFromCurrentPath() }
+        case "delete": return Action(enabled: has) { _ in if vector { doc?.deleteVectorMask() } else { doc?.deleteMask() } }
+        case "apply": return Action(enabled: { doc?.canApplyMask == true }) { _ in doc?.applyMask() }
+        case "enable":
+            return Action(enabled: has) { _ in
+                if vector { doc?.toggleVectorMaskEnabled() } else if let d = doc, let id = d.activeLayerID { d.toggleMaskEnabled(id) }
+            }
+        case "link": return Action(enabled: has) { _ in if let d = doc, let id = d.activeLayerID { d.toggleMaskLinked(id) } }
+        case "invert": return Action(enabled: has) { _ in doc?.invertMask() }
+        case "rasterize": return Action(enabled: has) { _ in doc?.rasterizeVectorMask() }
+        default: return nil
+        }
+    }
+
+    private static func smartObject(_ name: String) -> Action? {
+        let isOne: () -> Bool = { doc?.smartObject != nil }
+        let linked: () -> Bool = { doc?.smartObject?.image.linkedPath != nil }
+        switch name {
+        case "convert": return Action(enabled: { doc?.canConvertToSmartObject == true }) { _ in doc?.convertToSmartObject() }
+        case "embed": return Action(enabled: linked) { _ in doc?.embedLinked() }
+        case "toLinked": return Action(enabled: { isOne() && !linked() }) { _ in doc?.convertToLinked() }
+        case "update": return Action(enabled: isOne) { _ in doc?.updateModifiedContent() }
+        case "edit": return Action(enabled: isOne) { _ in doc?.editContents() }
+        case "relink": return Action(enabled: isOne) { _ in doc?.relinkToFile() }
+        case "reveal": return Action(enabled: isOne) { _ in doc?.revealSmartObject() }
+        default: return nil
+        }
+    }
+
+    private static func align(_ family: String, _ name: String) -> Action? {
+        let can: () -> Bool = { family == "align" ? doc?.canAlign == true : doc?.canDistribute == true }
+        switch name {
+        case "horizontally": return Action(enabled: can) { _ in doc?.distributeSpacing(horizontal: true) }
+        case "vertically": return Action(enabled: can) { _ in doc?.distributeSpacing(horizontal: false) }
+        case "top": return Action(enabled: can) { _ in if family == "align" { doc?.align(.top) } else { doc?.distribute(.top) } }
+        case "verticalCenter": return Action(enabled: can) { _ in if family == "align" { doc?.align(.verticalCenter) } else { doc?.distribute(.verticalCenter) } }
+        case "bottom": return Action(enabled: can) { _ in if family == "align" { doc?.align(.bottom) } else { doc?.distribute(.bottom) } }
+        case "left": return Action(enabled: can) { _ in if family == "align" { doc?.align(.left) } else { doc?.distribute(.left) } }
+        case "horizontalCenter": return Action(enabled: can) { _ in if family == "align" { doc?.align(.horizontalCenter) } else { doc?.distribute(.horizontalCenter) } }
+        case "right": return Action(enabled: can) { _ in if family == "align" { doc?.align(.right) } else { doc?.distribute(.right) } }
+        default: return nil
+        }
+    }
+
+    private static func type(_ name: String) -> Action? {
+        let editor = TypeEditor.shared
+        let isText: () -> Bool = { if editor.content != nil { return true }; if case .text = doc?.activeLayer?.content { return true }; return false }
+        if name.hasPrefix("aa."), let aa = TextAntiAlias(rawValue: String(name.dropFirst(3))) {
+            return Action(enabled: isText) { _ in editor.applyParagraph("Anti-Alias") { $0.antiAlias = aa } }
+        }
+        switch name {
+        case "characterPanel": return Action { _ in TypeMenuActions.showPanel(PanelID.character) }
+        case "paragraphPanel": return Action { _ in TypeMenuActions.showPanel(PanelID.paragraph) }
+        case "horizontal": return Action(enabled: isText) { _ in editor.applyParagraph("Orientation") { $0.orientation = .horizontal } }
+        case "vertical": return Action(enabled: isText) { _ in editor.applyParagraph("Orientation") { $0.orientation = .vertical } }
+        case "toggleParagraph": return Action(enabled: isText) { _ in doc?.toggleParagraphText() }
+        case "workPath": return Action(enabled: isText) { _ in doc?.createWorkPathFromType() }
+        case "convertToShape": return Action(enabled: isText) { _ in doc?.convertTypeToShape() }
+        case "rasterize": return Action(enabled: isText) { _ in doc?.rasterizeTypeLayer() }
+        case "warp": return Action(enabled: { WarpTextPanel.canOpen(doc) }) { _ in if let doc { WarpTextPanel.present(doc) } }
+        default: return nil
+        }
+    }
+
+    private static func blurGallery(_ name: String) -> Action? {
+        func open(_ k: BlurGallerySession.Kind) -> Action { Action(enabled: { BlurGalleryWorkspace.canOpen(doc) }) { _ in BlurGalleryWorkspace.begin(k, doc) } }
+        switch name {
+        case "field": return open(.field)
+        case "iris": return open(.iris)
+        case "tilt": return open(.tilt)
+        case "path": return open(.path)
+        case "spin": return open(.spin)
+        default: return nil
+        }
+    }
+
+    private static func snapTo(_ name: String) -> Action? {
+        switch name {
+        case "guides": return Action { _ in view.snapToGuides.toggle() }
+        case "grid": return Action { _ in view.snapToGrid.toggle() }
+        case "layers": return Action { _ in view.snapToLayers.toggle() }
+        case "slices": return Action { _ in view.snapToSlices.toggle() }
+        case "bounds": return Action { _ in view.snapToBounds.toggle() }
+        case "all": return Action { _ in view.snapToAll(true) }
+        case "none": return Action { _ in view.snapToAll(false) }
+        default: return nil
+        }
+    }
+
+    private static func window(_ name: String) -> Action? {
+        let ws = WorkspaceController.shared
+        switch name {
+        case "toolBar": return Action { _ in ws.update(animated: false) { $0.toolBarVisible.toggle() } }
+        case "optionsBar": return Action { _ in ws.update(animated: false) { $0.optionsBarVisible.toggle() } }
+        default: return PanelID.photoshop.contains(name) ? Action { _ in ws.toggle(name) } : nil
+        }
+    }
+}

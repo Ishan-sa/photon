@@ -34,18 +34,11 @@ extension DocumentModel {
 
 /// Layer ▸ Rasterize's items.
 struct RasterizeMenuItems: View {
-    let doc: DocumentModel?
-
     var body: some View {
-        ForEach([LayerRasterize.Kind.type, .shape, .fillContent, .vectorMask, .smartObject], id: \.self) { k in item(k) }
+        PSMenuItems(["rasterize.type", "rasterize.shape", "rasterize.fillContent", "rasterize.vectorMask", "rasterize.smartObject"])
         Divider()
-        item(.layerStyle)
+        PSMenuItem(id: "rasterize.layerStyle")
         Divider()
-        item(.layer)
-        item(.allLayers)
-    }
-
-    private func item(_ k: LayerRasterize.Kind) -> some View {
-        Button(k.label) { doc?.rasterize(k) }.disabled(doc?.canRasterize(k) != true)
+        PSMenuItems(["rasterize.layer", "rasterize.allLayers"])
     }
 }

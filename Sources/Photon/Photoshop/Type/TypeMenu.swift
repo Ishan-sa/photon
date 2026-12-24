@@ -63,8 +63,8 @@ struct TypeMenuItems: View {
     var body: some View {
         let _ = TypeTools.install()
         Menu("Panels") {
-            Button("Character Panel") { TypeMenuActions.showPanel(PanelID.character) }
-            Button("Paragraph Panel") { TypeMenuActions.showPanel(PanelID.paragraph) }
+            PSMenuItem(id: "type.characterPanel")
+            PSMenuItem(id: "type.paragraphPanel")
         }
         Divider()
         Menu("Anti-Alias") {
@@ -72,6 +72,7 @@ struct TypeMenuItems: View {
                 Toggle(TypeMenuActions.label(aa), isOn: Binding(get: { text?.antiAlias == aa }, set: { _ in
                     editor.applyParagraph("Anti-Alias") { $0.antiAlias = aa }
                 }))
+                .psKey("type.aa.\(aa.rawValue)")
             }
         }
         .disabled(text == nil)
@@ -79,19 +80,20 @@ struct TypeMenuItems: View {
             Toggle("Horizontal", isOn: Binding(get: { text?.orientation == .horizontal }, set: { _ in
                 editor.applyParagraph("Orientation") { $0.orientation = .horizontal }
             }))
+            .psKey("type.horizontal")
             Toggle("Vertical", isOn: Binding(get: { text?.orientation == .vertical }, set: { _ in
                 editor.applyParagraph("Orientation") { $0.orientation = .vertical }
             }))
+            .psKey("type.vertical")
         }
         .disabled(text == nil)
         Divider()
-        Button(text?.isParagraph == true ? "Convert to Point Text" : "Convert to Paragraph Text") { doc?.toggleParagraphText() }
-            .disabled(text == nil)
+        Button(text?.isParagraph == true ? "Convert to Point Text" : "Convert to Paragraph Text") { PSShortcutActions.perform("type.toggleParagraph") }
+            .psCommand("type.toggleParagraph")
         Divider()
-        Button("Create Work Path") { doc?.createWorkPathFromType() }.disabled(text == nil)
-        Button("Convert to Shape") { doc?.convertTypeToShape() }.disabled(text == nil)
+        PSMenuItems(["type.workPath", "type.convertToShape"])
         Divider()
-        Button("Rasterize Type Layer") { doc?.rasterizeTypeLayer() }.disabled(text == nil)
+        PSMenuItem(id: "type.rasterize")
         Divider()
         Menu("Font Preview Size") {
             ForEach(FontPreviewSize.allCases, id: \.self) { s in

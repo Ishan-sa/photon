@@ -190,28 +190,17 @@ struct ArtboardSliceOverlay: View {
 struct ArtboardSliceShowMenuItems: View {
     var body: some View {
         let ui = SliceUI.shared, a = ArtboardViewOptions.shared
-        Button((a.showNames ? "✓ " : "") + "Artboard Names") { a.showNames.toggle() }
-        Button((ui.show ? "✓ " : "") + "Slices") { ui.show.toggle() }
-        Button((NotesUI.shared.showNotes ? "✓ " : "") + "Notes") { NotesUI.shared.showNotes.toggle() }
-        Button((NotesUI.shared.showCounts ? "✓ " : "") + "Count") { NotesUI.shared.showCounts.toggle() }
+        PSMenuItem(id: "view.artboardNames", title: (a.showNames ? "✓ " : "") + "Artboard Names")
+        PSMenuItem(id: "view.slices", title: (ui.show ? "✓ " : "") + "Slices")
+        PSMenuItem(id: "view.notes", title: (NotesUI.shared.showNotes ? "✓ " : "") + "Notes")
+        PSMenuItem(id: "view.count", title: (NotesUI.shared.showCounts ? "✓ " : "") + "Count")
     }
 }
 
 /// View ▸ Lock Slices and Clear Slices (they sit after Clear Guides in Photoshop).
 struct SliceViewMenuItems: View {
-    let doc: DocumentModel?
     var body: some View {
-        let ui = SliceUI.shared
-        Button((ui.locked ? "✓ " : "") + "Lock Slices") { ui.locked.toggle() }
-        Button("Clear Slices") { doc?.clearSlices() }.disabled(doc?.document.slices.isEmpty != false)
-    }
-}
-
-/// File ▸ Export's items.
-struct ArtboardExportMenuItems: View {
-    let doc: DocumentModel?
-    var body: some View {
-        Button("Artboards to Files…") { if let d = doc { ArtboardsToFilesDialog.present(d) } }
-            .disabled(doc?.document.hasArtboards != true)
+        PSMenuItem(id: "view.lockSlices", title: (SliceUI.shared.locked ? "✓ " : "") + "Lock Slices")
+        PSMenuItem(id: "view.clearSlices")
     }
 }
