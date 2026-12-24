@@ -173,11 +173,7 @@ struct DocExportSheet: View {
 
     /// PSD agent: Export As ▸ PSD.
     private func exportPSD() {
-        let p = NSSavePanel()
-        p.allowedContentTypes = [DocumentSession.psdType]
-        p.nameFieldStringValue = doc.title + ".psd"
-        p.directoryURL = DocumentSession.shared.defaultDirectory(for: doc)
-        p.canCreateDirectories = true
+        let p = DocumentSession.shared.psdSavePanel(doc)
         guard p.runModal() == .OK, let url = p.url else { return }
         let document = doc.document, renderer = doc.renderer
         running = true

@@ -3,7 +3,7 @@ import CoreImage
 import Foundation
 
 /// File ▸ Save a Copy as PSD: a Photon document as a layered Photoshop file (Adobe's PSD format,
-/// 8-bit RGB, up to 30,000 px a side).
+/// 8- or 16-bit RGB, up to 30,000 px a side), or as a PSB (300,000 px a side, any size).
 ///
 /// One layer record per Photon layer, bottom to top, with its name (Pascal and 'luni'), visibility,
 /// Opacity, Fill ('iOpa'), blend mode, clipping, layer mask (the rendered mask as channel -2, with
@@ -33,11 +33,11 @@ public enum PSDExport {
         public var bytes = 0
     }
 
-    /// The document as PSD bytes.
-    public static func data(_ doc: PhotonDocument, renderer: DocumentRenderer) throws -> (Data, Report) {
-        let (f, report) = try file(doc, renderer: renderer)
+    /// The document as PSD bytes (`large`: PSB).
+    public static func data(_ doc: PhotonDocument, renderer: DocumentRenderer, large: Bool = false) throws -> (Data, Report) {
+        let (f, report) = try file(doc, renderer: renderer, large: large)
         let raw = f.layers.reduce(f.composite.count) { $0 + $1.channels.reduce(0) { $0 + $1.data.count } }
-        guard raw < PSDFile.maxBytes else { throw PSDError.tooManyBytes(raw) }
+        guard large || raw < PSDFile.maxBytes else { throw PSDError.tooManyBytes(raw) }
         let data = f.write()
         var r = report
         r.bytes = data.count
@@ -45,13 +45,15 @@ public enum PSDExport {
     }
 
     /// The PSD's parts (each layer's channels and the composite encoded, not yet one file).
-    static func file(_ doc: PhotonDocument, renderer: DocumentRenderer) throws -> (PSDFile, Report) {
+    static func file(_ doc: PhotonDocument, renderer: DocumentRenderer, large: Bool = false) throws -> (PSDFile, Report) {
         let c = doc.canvas
-        guard c.width <= PSDFile.maxSide, c.height <= PSDFile.maxSide else { throw PSDError.tooLarge(c.width, c.height) }
-        let b = Builder(doc, renderer)
+        let most = PSDFile.maxSide(large: large)
+        guard c.width <= most, c.height <= most else { throw PSDError.tooLarge(c.width, c.height) }
+        let b = Builder(doc, renderer, large: large)
         b.emit(doc.layers, topLevel: true)
         var f = PSDFile(width: c.width, height: c.height)
         f.depth = b.bits
+        f.large = large
         f.layers = b.records
         f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc) + PSDNotes.counts(doc)
         if let c = PSDLayerComps.resource(doc) { f.resources.append((PSDLayerComps.resourceID, c)) }
@@ -74,12 +76,17 @@ public enum PSDExport {
         return (f, r)
     }
 
-    /// Writes the PSD straight into the file (see `PSDFile.write(to:)`); the autorelease pool
+    /// A file named .psb is written in the Large Document Format.
+    public static func isLarge(_ url: URL) -> Bool { url.pathExtension.lowercased() == "psb" }
+    /// Whether a document this size only fits in a PSB.
+    public static func needsLarge(_ c: DocCanvas) -> Bool { max(c.width, c.height) > PSDFile.maxSide }
+
+    /// Writes the PSD (or PSB, by the file's name) straight into the file (see `PSDFile.write(to:)`); the autorelease pool
     /// gives back the encoding's temporaries now rather than whenever the calling thread drains.
     @discardableResult
     public static func write(_ doc: PhotonDocument, renderer: DocumentRenderer, to url: URL) throws -> Report {
         try autoreleasepool {
-            let (f, report) = try file(doc, renderer: renderer)
+            let (f, report) = try file(doc, renderer: renderer, large: isLarge(url))
             try f.write(to: url)
             var r = report
             r.bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
@@ -127,6 +134,8 @@ public enum PSDExport {
         /// The file's bits per channel: the document's (8 or 16). 16-bit channels are big-endian
         /// samples, RLE-packed by row bytes as the PSD format allows.
         let bits: Int
+        /// A PSB: row byte counts take 4 bytes.
+        let large: Bool
         var records: [PSDLayerRecord] = []
         var report = Report()
         private var nextID = 2
@@ -150,8 +159,8 @@ public enum PSDExport {
         /// Regions up to this many pixels render in one go and are trimmed to their pixels.
         static let trimLimit = 48_000_000
 
-        init(_ doc: PhotonDocument, _ renderer: DocumentRenderer) {
-            self.doc = doc; self.renderer = renderer
+        init(_ doc: PhotonDocument, _ renderer: DocumentRenderer, large: Bool) {
+            self.doc = doc; self.renderer = renderer; self.large = large
             space = doc.canvas.colorSpace.cgSpace
             W = doc.canvas.width; H = doc.canvas.height
             bits = doc.canvas.bitDepth
@@ -294,8 +303,8 @@ public enum PSDExport {
             r.rect = canvasRect
             let n = DocumentPixels.documentNumbers(c, in: doc.canvas.colorSpace)
             r.channels = [(-1, 1.0), (0, n.r), (1, n.g), (2, n.b)].map { id, v in
-                PSDFile.Channel(id: id, data: bits == 16 ? Self.constantPlane16(UInt16((min(max(v, 0), 1) * 65535).rounded()), w: W, h: H)
-                                                         : Self.constantPlane(Self.byte(v), w: W, h: H))
+                PSDFile.Channel(id: id, data: bits == 16 ? Self.constantPlane16(UInt16((min(max(v, 0), 1) * 65535).rounded()), w: W, h: H, wide: large)
+                                                         : Self.constantPlane(Self.byte(v), w: W, h: H, wide: large))
             }
             r.blocks.insert(PSDAdjustments.soco(DocumentPixels.documentNumbers(c, in: doc.canvas.colorSpace)), at: 0)
             r.blocks.append(fillBlock(l.fill))
@@ -307,22 +316,22 @@ public enum PSDExport {
         }
 
         /// A 16-bit plane of one value (big-endian samples, RLE by row bytes).
-        static func constantPlane16(_ v: UInt16, w: Int, h: Int) -> Data {
+        static func constantPlane16(_ v: UInt16, w: Int, h: Int, wide: Bool) -> Data {
             var raw = [UInt8](repeating: 0, count: w * 2)
             for x in 0..<w { raw[x * 2] = UInt8(v >> 8); raw[x * 2 + 1] = UInt8(v & 0xFF) }
             let row = PackBits.encode(raw)
             var b = PSDBytes()
             b.u16(1)
-            for _ in 0..<h { b.u16(UInt16(row.count)) }
+            for _ in 0..<h { if wide { b.u32(UInt32(row.count)) } else { b.u16(UInt16(row.count)) } }
             for _ in 0..<h { b.bytes(row) }
             return b.data
         }
 
-        static func constantPlane(_ v: UInt8, w: Int, h: Int) -> Data {
+        static func constantPlane(_ v: UInt8, w: Int, h: Int, wide: Bool) -> Data {
             let row = PackBits.encode([UInt8](repeating: v, count: w))
             var b = PSDBytes()
             b.u16(1)
-            for _ in 0..<h { b.u16(UInt16(row.count)) }
+            for _ in 0..<h { if wide { b.u32(UInt32(row.count)) } else { b.u16(UInt16(row.count)) } }
             for _ in 0..<h { b.bytes(row) }
             return b.data
         }
@@ -490,7 +499,7 @@ public enum PSDExport {
                 }
             }
             let ids = alpha ? [-1, 0, 1, 2] : [0, 1, 2]
-            let chans = ids.map { id in PSDFile.Channel(id: id, data: builders[id + 1].layerChannelData) }
+            let chans = ids.map { id in PSDFile.Channel(id: id, data: builders[id + 1].layerChannelData(wide: large)) }
             return (rect, chans)
         }
 
@@ -531,7 +540,7 @@ public enum PSDExport {
                 }
             }
             let ids = alpha ? [-1, 0, 1, 2] : [0, 1, 2]
-            return (rect, ids.map { id in PSDFile.Channel(id: id, data: builders[id + 1].layerChannelData) })
+            return (rect, ids.map { id in PSDFile.Channel(id: id, data: builders[id + 1].layerChannelData(wide: large)) })
         }
 
         static func alphaBox16(_ p: UnsafePointer<UInt16>, w: Int, h: Int) -> PSDFile.Rect? {
@@ -708,7 +717,7 @@ public enum PSDExport {
                     grey.withUnsafeBufferPointer { p in bld.append(UnsafeBufferPointer(rebasing: p[(o + rect.left)..<(o + rect.right)])) }
                 }
             }
-            return (md, PSDFile.Channel(id: -2, data: bld.layerChannelData))
+            return (md, PSDFile.Channel(id: -2, data: bld.layerChannelData(wide: large)))
         }
 
         /// 'vmsk': the vector mask's path in canvas coordinates, normalised (Photoshop's path records).
@@ -744,9 +753,9 @@ public enum PSDExport {
             // builders: alpha, red, green, blue; the merged image is red, green, blue (alpha)
             let order = b[0].allEqual ? [1, 2, 3] : [1, 2, 3, 0]
             let out = MappedBytes()             // in its own mapping: see MappedBytes
-            out.reserve(2 + order.reduce(0) { $0 + b[$1].counts.count * 2 + b[$1].packed.count })
+            out.reserve(2 + order.reduce(0) { $0 + b[$1].counts.count * (large ? 4 : 2) + b[$1].packed.count })
             out.u16(1)
-            for c in order { for k in b[c].counts { out.u16(k) } }
+            for c in order { out.counts(b[c].counts, wide: large) }
             for c in order { out.append(b[c].packed) }
             return (out.data(), order.count)
         }

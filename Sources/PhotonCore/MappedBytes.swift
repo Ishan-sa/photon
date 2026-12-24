@@ -70,6 +70,14 @@ final class MappedBytes {
 
     func append(_ other: MappedBytes) { if let b = other.base { append(b, other.count) } }
 
+    /// Row byte counts, 2 bytes each, or 4 in a PSB.
+    func counts(_ c: [UInt32], wide: Bool) {
+        for k in c {
+            if wide { u16(UInt16(truncatingIfNeeded: k >> 16)) }
+            u16(UInt16(truncatingIfNeeded: k))
+        }
+    }
+
     func u16(_ v: UInt16) {
         var be = v.bigEndian
         withUnsafeBytes(of: &be) { append($0.baseAddress!.assumingMemoryBound(to: UInt8.self), 2) }

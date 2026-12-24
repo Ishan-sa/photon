@@ -40,7 +40,7 @@ extension DocumentSession {
         p.canChooseDirectories = true            // `.photon` is a folder until the bundle registers it
         p.allowsMultipleSelection = true
         p.treatsFilePackagesAsDirectories = false
-        p.allowedContentTypes = [DocumentPackage.contentType, Self.psdType, .image, .rawImage]
+        p.allowedContentTypes = [DocumentPackage.contentType, Self.psdType, Self.psbType, .image, .rawImage]
         p.prompt = "Open"
         p.message = "Choose a Photon document, a Photoshop file, or a photo to make a document from"
         if let dir = library?.folder { p.directoryURL = dir }

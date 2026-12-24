@@ -11,7 +11,7 @@ import ImageIO
 /// Solid Color fills fill layers (a solid shape without a stroke keeps its vector mask). Unknown
 /// blocks are skipped; a 16-bit file opens as a 16 Bits/Channel document with its pixels at 16 bits;
 /// 32-bit channels come in as 8-bit. Files Photon can't take apart
-/// (PSB, CMYK, Lab, no layers) open as their merged image on a Background.
+/// (CMYK, Lab, no layers) open as their merged image on a Background.
 public enum PSDImport {
     public struct Result: Sendable {
         public var document: PhotonDocument

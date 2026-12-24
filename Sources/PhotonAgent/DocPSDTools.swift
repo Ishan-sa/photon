@@ -14,16 +14,16 @@ enum DocPSDTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_export_psd", command: "doc export-psd",
              summary: """
-             Saves a copy of a document as a layered Photoshop file (.psd, RGB at the document's 8 or 16 bits, at most 30000 px a side and 2 GB): every layer with its name, visibility, opacity, fill, blend mode, clipping, layer mask, vector mask and groups; image, paint, text, shape and gradient layers as pixels; adjustment layers Photoshop has (Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Invert, Posterize, Threshold, Gradient Map, Solid Color) as real adjustment layers; Light & Color, Retouch and Color Lookup layers baked into a "(rasterized)" pixel layer; layer styles as Photoshop layer effects where it has them, else baked into their layer's pixels; layer locks, colour labels, links, guides, slices, artboards, saved paths and the Work Path. The result lists what became pixels (pixels), what was baked, and what a PSD can't hold (notes: saved selections). The merged image is included, so Preview and Quick Look show it. The document is not changed.
+             Saves a copy of a document as a layered Photoshop file (RGB at the document's 8 or 16 bits): a .psd (at most 30000 px a side and 2 GB), or a .psb, the Large Document Format (at most 300000 px a side, any size): every layer with its name, visibility, opacity, fill, blend mode, clipping, layer mask, vector mask and groups; image, paint, text, shape and gradient layers as pixels; adjustment layers Photoshop has (Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance, Black & White, Photo Filter, Channel Mixer, Selective Color, Invert, Posterize, Threshold, Gradient Map, Solid Color) as real adjustment layers; Light & Color, Retouch and Color Lookup layers baked into a "(rasterized)" pixel layer; layer styles as Photoshop layer effects where it has them, else baked into their layer's pixels; layer locks, colour labels, links, guides, slices, artboards, saved paths and the Work Path. The result lists what became pixels (pixels), what was baked, and what a PSD can't hold (notes: saved selections). The merged image is included, so Preview and Quick Look show it. The document is not changed.
              """,
              properties: [
                 "doc": DocTools.doc,
-                "out": prop("string", "The .psd to write (default: beside the document, <name>.psd, or -2, -3… if taken)."),
+                "out": prop("string", "The .psd or .psb to write (default: beside the document, <name>.psd, or .psb if it is over 30000 px a side; -2, -3… if taken)."),
                 "replace": prop("boolean", "Overwrite `out` if it exists."),
              ], required: ["doc"], positionals: ["doc"], aliases: [:], run: exportPSD),
         Tool(name: "photon_doc_import_psd", command: "doc import-psd",
              summary: """
-             Makes a Photon document from a Photoshop file (.psd; the .psd is only read): pixel layers (text, smart objects and shapes come in as pixels, keeping their names), groups, blend modes, opacity, fill, visibility, clipping, layer masks (frozen), vector masks, Solid Color fill layers and the adjustment layers Photon has (the same kinds export-psd writes). 16-bit files stay 16-bit; layer effects become layer styles; locks, colour labels, links, guides, slices, artboards and paths come along; files Photon can't take apart (PSB, CMYK…) open flattened. What can't come across is listed in the warnings.
+             Makes a Photon document from a Photoshop file (.psd or .psb; it is only read): pixel layers (text, smart objects and shapes come in as pixels, keeping their names), groups, blend modes, opacity, fill, visibility, clipping, layer masks (frozen), vector masks, Solid Color fill layers and the adjustment layers Photon has (the same kinds export-psd writes). 16-bit files stay 16-bit; layer effects become layer styles; locks, colour labels, links, guides, slices, artboards and paths come along; files Photon can't take apart (CMYK, Lab…) open flattened. What can't come across is listed in the warnings.
              """,
              properties: [
                 "psd": prop("string", "The Photoshop file to read."),
@@ -35,24 +35,25 @@ enum DocPSDTools {
     static func exportPSD(_ a: Arguments) throws -> ToolOutput {
         let d = try DocOperations.open(a)
         let fm = FileManager.default
+        let ext = PSDExport.needsLarge(d.doc.canvas) ? "psb" : "psd"
         var out: URL
         if let p = try a.optString("out") {
             out = Operations.path(p)
-            if out.pathExtension.lowercased() != "psd" { out = out.appendingPathExtension("psd") }
+            if !["psd", "psb"].contains(out.pathExtension.lowercased()) { out = out.appendingPathExtension(ext) }
             if fm.fileExists(atPath: out.path), !(try a.bool("replace")) {
                 throw AgentError.badArgument("\(out.path) already exists; pass replace to overwrite it.")
             }
         } else {
             let dir = d.url.deletingLastPathComponent(), base = d.url.deletingPathExtension().lastPathComponent
-            out = dir.appendingPathComponent("\(base).psd")
+            out = dir.appendingPathComponent("\(base).\(ext)")
             var n = 2
-            while fm.fileExists(atPath: out.path) { out = dir.appendingPathComponent("\(base)-\(n).psd"); n += 1 }
+            while fm.fileExists(atPath: out.path) { out = dir.appendingPathComponent("\(base)-\(n).\(ext)"); n += 1 }
         }
         let report: PSDExport.Report
         do {
-            let (data, r) = try PSDExport.data(d.doc, renderer: DocumentRenderer(package: d.package))
-            try DocOperations.write(data, to: out)
-            report = r
+            try SafeFiles.checkOutput(out, madeFrom: [])
+            try fm.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
+            report = try PSDExport.write(d.doc, renderer: DocumentRenderer(package: d.package), to: out)
         } catch let e as PSDError {
             throw AgentError.badArgument(e.localizedDescription)
         }
