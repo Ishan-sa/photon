@@ -148,6 +148,33 @@ import Testing
         #expect(await message("photon_doc_liquify", ["doc": d, "layer": "channel:R", "action": "freeze", "at": "10,10"]).contains("for good"))
     }
 
+    @Test func blurGalleryAndDisplace() async throws {
+        let (u, d) = try await document()
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,40,80"]])      // white, black from x = 40
+        let layers = try read(u).layers
+        // Tilt-Shift: sharp in the middle, blurred at the top
+        _ = try await call("photon_doc_filter", ["doc": d, "layer": "channel:R", "action": "add", "kind": "tilt-shift", "set": ["tilt=50:50:20:0:5:10"]])
+        let top = try value(u, "R", 42, 2), middle = try value(u, "R", 42, 40)
+        let left = try value(u, "R", 5, 40)
+        #expect(top > 60 && middle < 20 && left == 255, "\(top) \(middle) \(left)")
+        // Displace by a mid grey map leaves it, by a white one shifts it
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "S", "selection": ["rect:0,0,40,80"]])
+        func map(_ grey: CGFloat, _ name: String) throws -> URL {
+            let c = try #require(CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            c.setFillColor(CGColor(srgbRed: grey, green: grey, blue: grey, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+            let f = u.deletingLastPathComponent().appendingPathComponent(name)
+            try DocumentPackage.writePNG(try #require(c.makeImage()), to: f)
+            return f
+        }
+        let before = try value(u, "S", 45, 40), edge = try value(u, "S", 35, 40)
+        _ = try await call("photon_doc_filter", ["doc": d, "layer": "channel:S", "action": "add", "kind": "displace", "set": [.string("map=\(try map(1, "white.png").path)"), "horizontal=20", "vertical=0"]])
+        #expect(before == 0 && edge == 255)
+        let inside = try value(u, "S", 35, 40), outside = try value(u, "S", 45, 40)
+        #expect(outside != before || inside != edge, "the edge moves")
+        #expect(try read(u).layers == layers)
+        #expect(await message("photon_doc_filter", ["doc": d, "layer": "channel:S", "action": "add", "kind": "lens-flare"]).contains("doesn't work"))
+    }
+
     @Test func patchAndContentAwareMove() async throws {
         let (u, d) = try await document()
         _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,120,80"]])

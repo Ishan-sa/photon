@@ -27,6 +27,8 @@ import SwiftUI
     /// The layer's frame on the canvas, px.
     let rect: CGRect
     let before: PhotonDocument
+    /// The blur goes to the selected alpha channels or the layer mask: `layerID` is a layer of its `work`.
+    @ObservationIgnored var channel: ChannelFilter?
     var filter: SmartFilter
     var kind: Kind
     var selected: UUID?
@@ -324,15 +326,27 @@ import SwiftUI
     static func isActive(_ doc: DocumentModel) -> Bool { session(doc) != nil }
     static func canOpen(_ doc: DocumentModel?) -> Bool {
         guard let doc else { return false }
-        return doc.canAddSmartFilter && !isActive(doc) && SmartFilterDialog.current == nil
+        return (doc.canAddSmartFilter || doc.filtersGreys(.blurGallery)) && !isActive(doc) && SmartFilterDialog.current == nil
     }
 
     static func begin(_ kind: BlurGallerySession.Kind, _ doc: DocumentModel?) {
         guard let doc else { return }
         if doc.transformState.isActive { doc.commitTransform() }
-        guard canOpen(doc), let l = doc.activeLayer else { NSSound.beep(); return }
+        guard canOpen(doc) else { NSSound.beep(); return }
         var f = SmartFilter(.blurGallery)
         f.blurGallery = .starting(kind.rawValue)
+        if doc.filtersGreys(.blurGallery) {
+            if let id = doc.greyMask, let l = doc.document.layer(id), l.locks.all {
+                DocumentSession.shared.alert = "Could not use the Blur Gallery because the layer “\(l.name)” is locked."
+                return
+            }
+            guard let c = ChannelFilter(doc), let l = c.work.activeLayer else { NSSound.beep(); return }
+            let s = BlurGallerySession(layerID: l.id, filterIndex: 0, isNew: true, rect: doc.document.canvasRect, before: doc.document, filter: f, kind: kind)
+            s.channel = c
+            open(s, doc)
+            return
+        }
+        guard let l = doc.activeLayer else { NSSound.beep(); return }
         f.channels = doc.partialColors
         open(BlurGallerySession(layerID: l.id, filterIndex: l.filters.count, isNew: true, rect: LiquifyRender.meshRect(of: l, in: doc.document),
                                 before: doc.document, filter: f, kind: kind), doc)
@@ -358,6 +372,11 @@ import SwiftUI
     static func push(_ doc: DocumentModel) {
         guard let s = session(doc) else { return }
         let f = s.filter, id = s.layerID, i = s.filterIndex, isNew = s.isNew, before = s.before, sel = doc.selection
+        if let c = s.channel {
+            c.work.live { d in d.update(id) { $0.filters = [f] } }
+            c.show()
+            return
+        }
         doc.live { d in
             d = before
             if isNew { DocumentModel.append(f, to: id, in: &d, selection: sel) }
@@ -377,12 +396,14 @@ import SwiftUI
         if s.isNew && s.gallery.isIdentity { cancel(doc); return }                     // nothing blurs: no filter
         BlurGalleryRegistry.shared.sessions[doc.id] = nil
         doc.endGesture(label: s.isNew ? "Blur Gallery" : "Edit Blur Gallery")
+        if s.channel != nil { doc.filterAlphas(s.filter); return }
         SmartFilterUI.shared.remember(s.filter, from: doc.package)
     }
 
     static func cancel(_ doc: DocumentModel) {
         guard let s = session(doc) else { return }
         BlurGalleryRegistry.shared.sessions[doc.id] = nil
+        if s.channel != nil { ChannelPreview.shared.clear(); doc.endGesture(); return }
         doc.live { $0 = s.before }
         doc.endGesture()
     }

@@ -659,6 +659,29 @@ import SwiftUI
             await settle(d)
             check("⌘Z three times: before both", d.document == held && d.undoLabel == last, "\(d.undoLabel ?? "-") \(last ?? "-")")
         }
+        // Filter ▸ Blur Gallery ▸ Field Blur, its pins on the canvas (with a tool a mask refuses still chosen)
+        do {
+            let held = d.document
+            func drawn() async { for _ in 0..<60 where MaskPreview.shared.isDrawing || CanvasContextMenuProbe.canvas(d)?.isRendering == true { await pause(50) }; await pause(500) }
+            let was = canvas(d, 460, 560)
+            session.tool = .redEye; session.alert = nil
+            BlurGalleryWorkspace.begin(.field, d); await drawn()
+            BlurGalleryWorkspace.change(d) { $0.blur = 60 }; await drawn()
+            let live = canvas(d, 460, 560)
+            check("Field Blur opens on the mask and shows there", BlurGalleryWorkspace.session(d)?.channel != nil && !near(was, live, 6) && d.document == held, "\(was) \(live)")
+            let pins = BlurGalleryWorkspace.session(d)?.pins.count ?? 0
+            await stroke(d, [CGPoint(x: 100, y: 100)])
+            check("a click adds a pin", BlurGalleryWorkspace.session(d)?.pins.count == pins + 1 && session.alert == nil, session.alert ?? "-")
+            BlurGalleryWorkspace.cancel(d); await settle(d)
+            check("Esc leaves the mask", d.document == held && !BlurGalleryWorkspace.isActive(d) && MaskPreview.shared.applied(to: d) == held)
+            BlurGalleryWorkspace.begin(.field, d)
+            BlurGalleryWorkspace.change(d) { $0.blur = 60 }
+            BlurGalleryWorkspace.commit(d); await settle(d)
+            check("Return blurs the mask, not the layer", m(460, 560) > 10 && d.document.layer(id)?.filters.isEmpty == true && d.undoLabel == "Blur Gallery" && rest(d.document) == rest(held),
+                  "\(m(440, 560)) \(m(460, 560)) \(d.undoLabel ?? "-")")
+            d.undo(); await settle(d)
+            check("⌘Z takes the blur back", d.document == held)
+        }
         if let folder, let i = CanvasContextMenuProbe.canvas(d)?.lastFrame?.image {
             try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("mask-tools.png"))
         }

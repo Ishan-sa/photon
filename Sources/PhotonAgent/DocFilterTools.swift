@@ -92,6 +92,13 @@ enum DocFilterTools {
                 "base": .number(m.mask.base), "invert": .bool(m.mask.invert)]
     }
 
+    /// The filter `add` starts from. Each of Filter ▸ Blur Gallery's commands opens with its pin, unless the pins are given.
+    private static func new(_ k: SmartFilterKind, named name: String, _ words: [(String, String)]) -> SmartFilter {
+        var f = SmartFilter(k)
+        if k == .blurGallery, !words.contains(where: { ["field", "iris", "tilt", "spin", "path", "pins"].contains($0.0) }) { f.blurGallery = .starting(name) }
+        return f
+    }
+
     /// A filter on an alpha channel: it has no Smart Filters, so its greys change for good.
     private static func run(_ a: Arguments, on s: NamedSelection, _ doc: DocOperations.Doc) async throws -> ToolOutput {
         var d = doc
@@ -99,7 +106,8 @@ enum DocFilterTools {
         guard action == "add" else { throw AgentError.badArgument("An alpha channel has no Smart Filters to \(action): add changes its pixels.") }
         guard let name = try a.optString("kind"), let k = SmartFilterKind.named(name) else { throw AgentError.badArgument("add needs a kind: \(SmartFilterParams.kindsHelp).") }
         guard DocumentChannels.canFilter(k) else { throw AgentError.badArgument("\(k.label) doesn't work on an alpha channel.") }
-        let f = try apply(try pairs(a), to: SmartFilter(k), layer: DocChannelTools.standIn(in: d.doc), doc: d), sel = try await SelectionSpec.from(a, in: d)
+        let words = try pairs(a)
+        let f = try apply(words, to: new(k, named: name, words), layer: DocChannelTools.standIn(in: d.doc), doc: d), sel = try await SelectionSpec.from(a, in: d)
         do { try DocumentChannels.filter(f, on: s.id, selection: sel?.mask, in: &d.doc, renderer: DocumentRenderer(package: d.package)) } catch { throw AgentError.badArgument(error.localizedDescription) }
         try DocOperations.save(d)
         return DocChannelTools.answer(["done": .string(k.label), "channel": d.doc.alpha(s.id).map { DocChannelTools.describe($0, in: d) } ?? .null], d)
@@ -132,10 +140,7 @@ enum DocFilterTools {
                 throw AgentError.badArgument("add needs a kind: \(SmartFilterParams.kindsHelp).")
             }
             let words = try pairs(a)
-            var f = SmartFilter(k)
-            // each of Filter ▸ Blur Gallery's commands opens with its pin, unless the pins are given
-            if k == .blurGallery, !words.contains(where: { ["field", "iris", "tilt", "spin", "path", "pins"].contains($0.0) }) { f.blurGallery = .starting(name) }
-            f = try apply(words, to: f, layer: l, doc: d)
+            var f = try apply(words, to: new(k, named: name, words), layer: l, doc: d)
             f.channels = channels
             filters.append(f)
             changed = true

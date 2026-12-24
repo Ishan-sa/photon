@@ -760,7 +760,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
                 return
             }
             guard let h = handler else { return }
-            if !doc.transformState.isActive, let why = doc.channelRefusal(session.tool) { session.alert = why; return }
+            if !doc.transformState.isActive, !BlurGalleryWorkspace.isActive(doc), let why = doc.channelRefusal(session.tool) { session.alert = why; return }
             drag = .tool
             doc.canvasDrag = true
             // a brush gets every position the mouse or pen reports, not one per frame
