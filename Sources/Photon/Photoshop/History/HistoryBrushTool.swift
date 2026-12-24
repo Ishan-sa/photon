@@ -9,6 +9,7 @@ import SwiftUI
 //   frozen into the package when painting starts;
 // - any other layer (the Background photo, adjustments, type…) gets a "History Brush" pixel layer at
 //   the top, painted from the source state's composite.
+// - with alpha channels or a layer mask selected, their own greys as they were (ChannelHistoryBrush).
 // Brush size, hardness, opacity and flow are the shared brush settings; painting stays inside the
 // selection.
 
@@ -20,6 +21,8 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
     private var points: [CGPoint] = []
     private var pressures: [Double] = []
     private var clip: Mask?
+    /// The stroke is on greys: the channels, the state it paints from, and small copies of them from it.
+    private var greys: (from: PhotonDocument, small: [UUID: SelectionBitmap])?
     /// The last frozen raster, reused while the source, layer and its size stay the same.
     private var frozen: (key: String, source: DocumentModel.BrushSource?, asset: String)?
 
@@ -30,6 +33,7 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
         doc.brushSpot.point = e.point
         if doc.quickMask { session.alert = "Could not use the history brush because Quick Mask is on."; return }
         let src = Self.sourceDocument(doc)
+        if !doc.greyTargets.isEmpty { beginGreys(e, from: src, doc: doc, session: session); return }
         let target: DocHistoryBrush.Target
         do { target = try DocHistoryBrush.target(active: doc.activeLayerID, current: doc.document, source: src) } catch {
             session.alert = error.localizedDescription
@@ -65,19 +69,27 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
 
     func drag(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         doc.brushSpot.point = e.point
-        guard layerID != nil, let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= max(1, session.brushSize * 0.05) else { return }
+        guard layerID != nil || greys != nil, let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= max(1, session.brushSize * 0.05) else { return }
         points.append(e.point)
         pressures.append(PaintSettings.shared.pressure.isEmpty ? 1 : e.pressure)
         update(doc: doc, session: session)
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        defer { layerID = nil; source = nil; points = []; pressures = []; clip = nil }
-        guard layerID != nil else { return }
+        defer { layerID = nil; source = nil; points = []; pressures = []; clip = nil; greys = nil }
+        guard layerID != nil || greys != nil else { return }
         if let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= 0.5 {
             points.append(e.point)
             pressures.append(pressures.last ?? 1)
             update(doc: doc, session: session)
+        }
+        if let g = greys {
+            if let s = stroke(doc: doc, session: session) {
+                let r = doc.renderer
+                GreysWork.shared.start("History Brush", doc) { try DocumentChannels.historyBrush(s, from: g.from, on: $0, in: &$1, renderer: r) }
+            } else { ChannelPreview.shared.clear() }
+            doc.maskToolState.lastPoint = points.last
+            return
         }
         doc.endGesture(label: "History Brush")
         doc.maskToolState.lastPoint = points.last
@@ -102,6 +114,24 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
     }
 
     // MARK: Painting
+
+    /// A stroke on the selected alpha channels or the targeted layer mask.
+    private func beginGreys(_ e: CanvasEvent, from src: PhotonDocument, doc: DocumentModel, session: DocumentSession) {
+        if doc.maskIsLocked(for: .historyBrush) { return }
+        GreysWork.shared.land()
+        let c = doc.document.canvas, k = min(1, 1600 / Double(max(c.width, c.height, 1)))
+        let w = max(1, Int((Double(c.width) * k).rounded())), h = max(1, Int((Double(c.height) * k).rounded()))
+        do {
+            var small: [UUID: SelectionBitmap] = [:]
+            for id in doc.greyTargets { small[id] = try DocumentChannels.earlier(id, in: src, canvas: c, width: w, height: h, renderer: doc.renderer) }
+            greys = (src, small)
+        } catch { session.alert = error.localizedDescription; return }
+        source = "earlier"
+        clip = doc.selection
+        if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
+        pressures = points.map { _ in PaintSettings.shared.pressure.isEmpty ? 1 : e.pressure }
+        update(doc: doc, session: session)
+    }
 
     /// The state the brush paints from: the chosen source, else the opening snapshot.
     @MainActor static func sourceDocument(_ doc: DocumentModel) -> PhotonDocument {
@@ -128,7 +158,9 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
     }
 
     private func stroke(doc: DocumentModel, session: DocumentSession) -> PaintStroke? {
-        guard let id = layerID, let l = doc.document.layer(id), let source else { return nil }
+        let c = doc.document.canvas
+        let canvas = greys == nil ? nil : DocLayer(.paint(PaintContent(width: c.width, height: c.height, transform: .centred(in: c))))
+        guard let l = canvas ?? layerID.flatMap({ doc.document.layer($0) }), let source else { return nil }
         // the Eraser's Erase to History (painting agent) paints with the Eraser's Mode: Pencil or Block tips
         let ps = PaintSettings.shared
         let em: PaintOps.EraserMode? = session.tool == .eraser ? ps.eraserMode : nil
@@ -143,6 +175,10 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
 
     /// Replaces the stroke being painted (the last item) with the longer one.
     private func update(doc: DocumentModel, session: DocumentSession) {
+        if let greys {
+            if let s = stroke(doc: doc, session: session) { ChannelPreview.shared.show(.earlier(s, greys.small), on: doc.greyTargets, in: doc) }
+            return
+        }
         guard let id = layerID, let s = stroke(doc: doc, session: session) else { return }
         doc.paintLive { d in
             d.update(id) { l in
@@ -201,6 +237,7 @@ struct HistoryBrushOptionsBar: View {
 
     private func hint(_ doc: DocumentModel) -> String {
         let src = HistoryBrushToolHandler.sourceDocument(doc)
+        if !doc.greyTargets.isEmpty { return "Painting \(doc.greyTargetName) back from the source" }
         do {
             switch try DocHistoryBrush.target(active: doc.activeLayerID, current: doc.document, source: src) {
             case .layer: return "Painting “\(doc.activeLayer?.name ?? "")” back from the source"

@@ -83,6 +83,32 @@ import Testing
         }
     }
 
+    /// The History Brush on a mask: under the stroke the mask of the earlier state, at the stroke's opacity.
+    @Test func theHistoryBrushPaintsAMaskBack() throws {
+        let (earlier, id) = document(Mask(base: 1, items: [MaskItem(.subtract, box(40, 0, 20, 60))]))
+        var d = earlier
+        d.update(id) { $0.mask?.mask = Mask(base: 1) }
+        func brush(_ opacity: Double, from: PhotonDocument, clip: Mask? = nil) throws -> (Int, Int) -> Int {
+            var out = d
+            let canvas = DocLayer(.paint(PaintContent(width: 100, height: 60, transform: .centred(in: d.canvas))))
+            let s = DocHistoryBrush.stroke([CGPoint(x: 20, y: 30), CGPoint(x: 80, y: 30)], layer: canvas, in: d, source: "earlier", diameter: 20, hardness: 1,
+                                           opacity: opacity, flow: 1, spacing: nil, clip: clip)
+            try DocumentChannels.onMask(of: id, in: &out, renderer: renderer) { try DocumentChannels.historyBrush(s, from: from, on: $0, in: &$1, renderer: renderer) }
+            return try grey(out, id)
+        }
+        let whole = try brush(1, from: earlier)
+        #expect(whole(50, 30) == 0 && whole(30, 30) == 255 && whole(50, 50) == 255)
+        let half = try brush(0.5, from: earlier)
+        #expect(abs(half(50, 30) - 128) <= 2 && half(30, 30) == 255)
+        let part = try brush(1, from: earlier, clip: Mask(base: 0, items: [MaskItem(.add, box(0, 0, 50, 60))]))
+        #expect(part(45, 30) == 0 && part(55, 30) == 255)
+        var bare = earlier, small = earlier
+        bare.update(id) { $0.mask = nil }
+        small.canvas = DocCanvas(width: 50, height: 60)
+        #expect(throws: DocHistoryBrush.Refusal.noCorrespondingChannel) { try brush(1, from: bare) }
+        #expect(throws: DocHistoryBrush.Refusal.canvasChanged) { try brush(1, from: small) }
+    }
+
     /// A Gradient tool mask goes on past the canvas, so turned or made smaller its white end stays white.
     @Test func aGradientGoesOnPastTheCanvas() throws {
         let turn = Matrix3([cos(0.6), -sin(0.6), 0, sin(0.6), cos(0.6), 0, 0, 0, 1])

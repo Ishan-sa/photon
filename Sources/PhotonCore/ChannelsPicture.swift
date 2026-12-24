@@ -9,6 +9,8 @@ import Foundation
 public enum ChannelLive: Sendable {
     /// Strokes, a gradient, on the channel.
     case items([PaintItem])
+    /// A History Brush stroke, and what it paints back on each channel (at any size).
+    case earlier(PaintStroke, [UUID: SelectionBitmap])
     /// The channels as they are now, at any size.
     case values([UUID: SelectionBitmap])
     /// A piece of each being moved or transformed (a map in the unit canvas).
@@ -44,6 +46,9 @@ extension DocumentChannels {
         switch live {
         case .items(let items):
             return try? painted(items, on: SelectionBitmap(i, width: w, height: h), package: package).ciImage
+        case .earlier(let s, let from):
+            guard let f = from[id] else { return i }
+            return try? painted(s, from: SelectionBitmap(sized(f.ciImage, w, h), width: w, height: h), on: SelectionBitmap(i, width: w, height: h), package: package).ciImage
         case .values(let v):
             return v[id].map { sized($0.ciImage, w, h) }
         case .pieces(let p, let map):

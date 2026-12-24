@@ -214,7 +214,7 @@ public enum DocumentChannels {
     }
 
     /// `v` with items painted on it (at any size: items are normalised to it).
-    public static func painted(_ items: [PaintItem], on v: SelectionBitmap, package: DocumentPackage) throws -> SelectionBitmap {
+    public static func painted(_ items: [PaintItem], on v: SelectionBitmap, package: DocumentPackage, source: ((String) -> CGImage?)? = nil) throws -> SelectionBitmap {
         let w = v.width, h = v.height, rows = touchedRows(items, w: w, h: h)
         guard !rows.isEmpty else { return v }
         guard let ctx = LayerRaster.rgbaContext(w, h), let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { throw ChannelError.failed("Couldn't paint the channel.") }
@@ -228,7 +228,7 @@ public enum DocumentChannels {
         }
         let rasters = DocumentSelection.rasters(package)
         PaintRaster.draw(items.map(greyed), in: ctx, w: w, h: h, pattern: { PatternTiles.tile($0, assets: package.assetsDirectory) },
-                         source: { DocumentPixels.read(package.assetURL($0)) }) { m in
+                         source: source ?? { DocumentPixels.read(package.assetURL($0)) }) { m in
             DocumentSelection.bitmap(m, width: w, height: h, rasters: rasters).cgImage
         }
         var out = v

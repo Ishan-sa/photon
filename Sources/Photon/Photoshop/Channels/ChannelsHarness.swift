@@ -682,6 +682,40 @@ import SwiftUI
             d.undo(); await settle(d)
             check("⌘Z takes the blur back", d.document == held)
         }
+        // the History Brush: part of the mask as it was before a burn
+        do {
+            let held = d.document, source = d.historyBrushSource, size = session.brushSize
+            session.brushSize = 60; session.brushHardness = 100; session.brushOpacity = 100; session.brushFlow = 100
+            session.tool = .burn
+            let path = [CGPoint(x: 150, y: 440), CGPoint(x: 250, y: 440), CGPoint(x: 350, y: 440)]
+            await stroke(d, path); await settle(d)
+            let burnt = m(200, 440), was = d.document
+            session.tool = .historyBrush; session.alert = nil
+            d.historyBrushSource = DocumentModel.BrushSource(label: "Before", document: held, snapshotID: nil)
+            var shown: [Int] = []
+            whileDown = { shown = self.canvas(d, 200, 440) }
+            await stroke(d, [CGPoint(x: 150, y: 440), CGPoint(x: 200, y: 440), CGPoint(x: 230, y: 440)]); await settle(d)
+            check("the History Brush paints the mask back", burnt < 200 && m(200, 440) == 255 && m(330, 440) == burnt && d.undoLabel == "History Brush" && rest(d.document) == rest(held),
+                  "\(burnt) \(m(200, 440)) \(m(330, 440)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+            check("and shows it while it does", shown == canvas(d, 200, 440), "\(shown) \(canvas(d, 200, 440))")
+            d.undo(); await settle(d)
+            check("⌘Z takes it back", d.document == was)
+            session.tool = .eraser
+            await stroke(d, [CGPoint(x: 150, y: 440), CGPoint(x: 200, y: 440), CGPoint(x: 230, y: 440)], .option); await settle(d)
+            check("⌥ with the Eraser too", m(200, 440) == 255 && m(330, 440) == burnt, "\(m(200, 440)) \(session.alert ?? "")")
+            // a state in which the layer had no mask
+            var bare = held
+            bare.update(id) { $0.mask = nil }
+            d.historyBrushSource = DocumentModel.BrushSource(label: "No mask", document: bare, snapshotID: nil)
+            session.tool = .historyBrush; session.alert = nil
+            let now = d.document
+            await stroke(d, path); await settle(d)
+            check("a state without the mask is refused", session.alert != nil && d.document == now, session.alert ?? "-")
+            session.alert = nil
+            d.undo(); d.undo(); await settle(d)
+            d.historyBrushSource = source; session.brushSize = size
+            check("back as it was", d.document == held)
+        }
         if let folder, let i = CanvasContextMenuProbe.canvas(d)?.lastFrame?.image {
             try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("mask-tools.png"))
         }

@@ -20,11 +20,13 @@ public enum DocHistoryBrush {
 
     public enum Refusal: Error, LocalizedError, Equatable {
         case noCorrespondingLayer
+        case noCorrespondingChannel
         case canvasChanged
         case unreadable
         public var errorDescription: String? {
             switch self {
             case .noCorrespondingLayer: "Could not use the history brush because the history state does not contain a corresponding layer."
+            case .noCorrespondingChannel: "Could not use the history brush because the history state does not contain a corresponding channel."
             case .canvasChanged: "Could not use the history brush because the history state has a different canvas size."
             case .unreadable: "Could not use the history brush because the history state couldn't be rendered."
             }
