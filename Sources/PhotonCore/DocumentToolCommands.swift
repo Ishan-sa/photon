@@ -100,6 +100,8 @@ public enum RetouchTools {
 
 /// Dodge, Burn and Sponge the non-destructive way: Dodge and Burn paint white / black on a “Dodge &
 /// Burn” layer (50% grey, Overlay), Sponge paints the mask of a “Sponge” Hue/Saturation layer.
+/// In a Grayscale document the Sponge takes contrast away, as Photoshop's does there: its layer is a
+/// Brightness/Contrast one.
 public enum DodgeBurn {
     public static let name = "Dodge & Burn"
     public static let spongeName = "Sponge"
@@ -109,8 +111,8 @@ public enum DodgeBurn {
     /// Whether strokes can go on `l`.
     public static func isOwnLayer(_ l: DocLayer, sponge: Bool) -> Bool {
         if sponge {
-            if case .adjustment(.hueSaturation) = l.content, l.name.hasPrefix(spongeName), l.mask != nil { return true }
-            return false
+            guard case .adjustment(let a) = l.content, l.name.hasPrefix(spongeName), l.mask != nil else { return false }
+            return a.kind == .hueSaturation || a.kind == .brightnessContrast
         }
         if case .paint = l.content, l.name.hasPrefix(name), l.blend == .overlay, l.locks.canPaint { return true }
         return false
@@ -120,8 +122,10 @@ public enum DodgeBurn {
         if sponge {
             var h = HueSaturation()
             h.master.saturation = -100
+            var b = BrightnessContrast()
+            b.contrast = -50
             var l = DocumentLayerOps.makeAdjustmentLayer(.hueSaturation, in: d)
-            l.content = .adjustment(.hueSaturation(h))
+            l.content = .adjustment(d.canvas.isGray ? .brightnessContrast(b) : .hueSaturation(h))
             l.name = spongeName
             l.mask = LayerMask(Mask(base: 0))                     // hidden until painted
             return l

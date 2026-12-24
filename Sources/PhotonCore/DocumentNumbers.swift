@@ -24,6 +24,7 @@ struct DocumentNumbers {
     /// Linear light (premultiplied) as the document's numbers.
     func encode(_ linear: CIImage) -> CIImage {
         guard own else { return DocKernels.encode(linear) }
+        if let g = space.gray { return g.encode(linear) }
         let ext = linear.extent
         guard let m = linear.unpremultiplyingAlpha().settingAlphaOne(in: ext).matchedFromWorkingSpace(to: space.cgSpace) else { return DocKernels.encode(linear) }
         return DocKernels.withAlpha(m.cropped(to: ext), of: linear)
@@ -32,6 +33,7 @@ struct DocumentNumbers {
     /// The document's numbers as linear light (premultiplied).
     func decode(_ numbers: CIImage) -> CIImage {
         guard own else { return DocKernels.decode(numbers) }
+        if let g = space.gray { return g.decode(numbers) }
         let ext = numbers.extent
         guard let m = numbers.unpremultiplyingAlpha().settingAlphaOne(in: ext).matchedToWorkingSpace(from: space.cgSpace) else { return DocKernels.decode(numbers) }
         return DocKernels.withAlpha(m.cropped(to: ext), of: numbers)
@@ -44,6 +46,10 @@ extension DocumentRenderPass {
     var hasOwnNumbers: Bool { space != .sRGB }
     func encode(_ linear: CIImage) -> CIImage { DocumentNumbers(doc).encode(linear) }
     func decode(_ numbers: CIImage) -> CIImage { DocumentNumbers(doc).decode(numbers) }
+
+    /// A Grayscale document's numbers are grey whatever made them (adjustments, filters); an RGB
+    /// document's are left alone.
+    func grayed(_ numbers: CIImage) -> CIImage { space.gray?.neutral(numbers) ?? numbers }
 
     /// An image holding (extended) sRGB numbers, as drawn rasters and pattern tiles do.
     func fromDrawn(_ i: CIImage) -> CIImage { hasOwnNumbers ? encode(DocKernels.decode(i)) : i }
@@ -95,6 +101,10 @@ extension DocumentRenderPass {
     /// go in as number^2.2 and come out the same way: Levels' 20 is the picture's 20, Invert is
     /// 255 − v. Fed the sRGB curve's light instead, 20 read as 27 and Invert gave 229 for it, not 235.
     func adjusted(_ a: Adjustment, _ acc: CIImage) -> CIImage {
+        hasOwnNumbers && space.isGray ? grayed(adjustedNumbers(a.singleChannel, acc)) : adjustedNumbers(a, acc)
+    }
+
+    private func adjustedNumbers(_ a: Adjustment, _ acc: CIImage) -> CIImage {
         func light(_ body: (CIImage) -> CIImage) -> CIImage {
             encode(body(decode(acc).unpremultiplyingAlpha()).cropped(to: canvas).premultiplyingAlpha())
         }

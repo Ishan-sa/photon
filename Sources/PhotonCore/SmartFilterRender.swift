@@ -41,12 +41,14 @@ extension DocumentRenderPass {
         for var f in l.filters where f.enabled {
             if hasOwnNumbers, f.kind.usesColors { f.foreground = numbers(f.foreground); f.background = numbers(f.background) }
             img = SmartFilterEngine.apply(f, to: img, ctx)
+            if f.staysGray { img = GrayProfile.gamma22.neutral(img) }
         }
         // no filter leaves a transparency or a colour past its ends (Reduce Noise rings below 0 at
         // edges); ones that only move pixels leave them exactly as they were
         if l.filters.contains(where: { $0.enabled && ($0.blend != .normal || ($0.kind != .liquify && $0.kind != .puppetWarp)) }) {
             img = SmartFilterKernels.color("sfClampPremul", canvas, [img.cropped(to: canvas)]) ?? img
         }
+        img = grayed(img)                                            // coloured noise, a Camera Raw tint
         SmartFilterEngine.countRun()
         let (m, cost) = DocumentRenderCache.materialize(img.cropped(to: canvas), context: DocumentRenderer.context)
         guard cost > 0 else { return img.cropped(to: canvas) }       // too big to keep (full-size export): lazy

@@ -94,7 +94,7 @@ public enum DocumentFactory {
         let w = max(1, Int(out.width.rounded())), h = max(1, Int(out.height.rounded()))
         let assetID = try package.addAsset(copying: photo)
         try copyFills(of: settings, photo: photo, into: package)
-        let canvas = DocCanvas(width: w, height: h, ppi: ppi(of: src) ?? 300, colorSpace: editing?.colorSpace ?? colorSpace(for: src),
+        let canvas = DocCanvas(width: w, height: h, ppi: ppi(of: src) ?? 300, colorSpace: editing?.colorSpace ?? colorSpace(for: src, edited: !settings.isDefault),
                                bitDepth: editing?.bitDepth ?? 8)
         var layer = DocLayer(.image(ImageContent(assetID: assetID, originalName: photo.lastPathComponent, settings: settings,
                                                  pixelWidth: w, pixelHeight: h, transform: .centred(in: canvas))),
@@ -106,8 +106,10 @@ public enum DocumentFactory {
     /// The working space for a document made from a photo: Display P3 for a RAW, so colours the
     /// camera caught aren't clipped to sRGB the way an sRGB document would; the file's own profile
     /// when it is one Photon has (sRGB, Display P3, Adobe RGB, ProPhoto RGB); Display P3 for any
-    /// other wide-gamut file; else sRGB.
-    static func colorSpace(for src: SourceImage) -> DocColorSpace {
+    /// other wide-gamut file; else sRGB. A greyscale file makes a Grayscale document, unless it has
+    /// edits (they can colour it).
+    static func colorSpace(for src: SourceImage, edited: Bool = false) -> DocColorSpace {
+        if src.colorSpace.model == .monochrome { return edited ? .sRGB : DocColorSpace.matching(src.colorSpace) ?? .workingGray }
         if src.asShotWhiteBalance != nil { return .displayP3 }            // RAW
         if let p = DocColorSpace.matching(src.colorSpace) { return p }    // its own profile when Photon has it
         return src.colorSpace.isWideGamutRGB ? .displayP3 : .sRGB

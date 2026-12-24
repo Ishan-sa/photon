@@ -182,6 +182,8 @@ public enum PixelAdjust {
             case .equalize: "Equalize"
             }
         }
+        /// Not in a Grayscale document (Equalize is).
+        public var needsColor: Bool { if case .equalize = self { false } else { true } }
     }
 
     /// The new pixels for `p` (any size), before the selection limits them.
@@ -200,6 +202,7 @@ public enum PixelAdjust {
     public static func apply(_ op: Operation, to id: UUID, selection: Mask? = nil, rasterize: Bool = false,
                              in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         guard let l = doc.layer(id) else { throw PixelAdjustError.failed("No such layer.") }
+        if doc.canvas.isGray, op.needsColor { throw NeedsColor(op.label) }
         if let b = blocker(l) {
             switch b {
             case .smartObject, .mustRasterize:

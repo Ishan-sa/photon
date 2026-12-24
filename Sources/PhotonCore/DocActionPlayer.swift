@@ -102,6 +102,7 @@ public enum DocActionPlayer {
             ctx.active = try resolve(r, ctx)
 
         case .addLayer(let template, let p):
+            if case .adjustment(let a) = template.content, !a.kind.available(in: ctx.doc.canvas) { throw NeedsColor(a.kind.label) }
             var l = DocumentLayerOps.freshCopy(template)
             l.name = renumbered(template, in: ctx.doc)
             // a pixel layer recorded on another canvas (or written by hand) is an empty canvas-sized one here
