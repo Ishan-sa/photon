@@ -226,6 +226,16 @@ A Grayscale file opens as a Grayscale document, and a Grayscale document is writ
 
 The document's tab then says *Gray/8* or *Gray/16*. Whatever you paint, type, fill, place or paste is grey, the Info panel reads **K** (0% white, 100% black), the Color Picker has a K field, and commands that need colour are dimmed. Exports hold one channel, so the files are smaller. **Image ▸ Mode ▸ RGB Color** goes back: the picture stays grey, and you can add colour again.
 
+## Colours, swatches and gradients
+
+These three panels are in Compose's **Window** menu.
+
+**Color** (F6) changes the foreground or background colour. Click a box to make it the active one, and click it again for the Color Picker. The panel menu picks how: **Hue Cube**, **Brightness Cube**, **Color Wheel**, or sliders for grayscale, RGB, HSB, Lab and web colours. ⌥-click any of them to set the other colour. The numbers are the document's own, in its profile, so R 255 in a Display P3 document is P3's red. A Grayscale document has only **K**. There are no CMYK sliders, as Compose has no CMYK documents. **Copy Color as HTML** and **Copy Color's Hex Code** are in the same menu.
+
+**Swatches** keeps named colours in folders, with the ones you used last above them. Click for the foreground colour, ⌘- or ⌥-click for the background. **+** adds the foreground colour to the selected folder (hold ⌥ to skip the name), double-click renames, and dragging reorders. Drag a swatch onto a shape, type or fill layer to colour it; anywhere else on the picture it becomes a Color Fill layer. **Import Swatches…** reads `.aco` and `.ase` files, from Photoshop, Illustrator or a client. **Export Selected Swatches…** writes `.aco`, which has no folders; **Export Swatches for Exchange…** writes `.ase`, which does. With nothing selected they write everything. Both write sRGB.
+
+**Gradients** has Photon's gradients and your own. Click one to give it to the selected fill and shape layers (type gets a Gradient Overlay), or, with none selected, to make a Gradient Fill layer. A layer that has a gradient keeps its style, angle and scale. **+** saves the selected layer's gradient, or foreground to background. They are the presets the Gradient Editor shows.
+
 ## Adjustment layers
 
 | Group | Layers |

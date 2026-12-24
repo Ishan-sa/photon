@@ -725,10 +725,10 @@ extension PSHarness {
         await press("f5")
         check("F5", "Brush Settings panel", PSBrushSettingsPanel.isOpen)
         await press("f5")
+        let colour = ws.layout.isShowing(PanelID.colorPicker)
         await press("f6")
-        check("F6", "Color Picker", session.sheet == .colorPicker(foreground: true))
-        session.sheet = nil
-        try? await Task.sleep(for: .milliseconds(300))
+        check("F6", "Color panel toggled", ws.layout.isShowing(PanelID.colorPicker) != colour)
+        await press("f6")
         await press("cmd+k")
         check("⌘K", "Preferences", PSPreferencesWindow.isOpen)
         PSPreferencesWindow.close()

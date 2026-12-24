@@ -58,6 +58,7 @@ import PhotonCore
         await cursors(a, session: s)                   // canvas cursors (Chrome/PSCursorsHarness.swift)
         await pixels(a, session: s)                    // profiles, moving selected pixels, Transform Selection, Fade (Color/PixelsHarness.swift)
         await GrayscaleSuite.run(a)                    // Image ▸ Mode ▸ Grayscale (Color/GrayscaleHarness.swift)
+        await SwatchesSuite.run(a)                     // the Color, Swatches and Gradients panels (Swatches/SwatchesHarness.swift)
         await undoSuite(a, session: s)                 // every command undone and redone (History/UndoSuiteHarness.swift)
         await newTools(a, session: s)                  // Magnetic Lasso, Single Row/Column, brush tips… (NewToolsHarness.swift)
         await artboardsAndSlices(a, session: s)        // artboards, slices, Save for Web (Artboards/ArtboardsHarness.swift)

@@ -41,7 +41,7 @@ struct WorkspaceLayoutTests {
     }
 
     @Test func photoshopModeHasNoLightroomPanels() {
-        #expect(Set(PanelID.photoshop) == [P.histogram, P.properties, P.layers, P.adjustments, P.paths, P.character, P.paragraph, P.patterns, P.styles, P.layerComps, P.notes, P.history, P.info, P.actions])
+        #expect(Set(PanelID.photoshop) == [P.histogram, P.properties, P.layers, P.adjustments, P.paths, P.character, P.paragraph, P.colorPicker, P.swatches, P.gradients, P.patterns, P.styles, P.layerComps, P.notes, P.history, P.info, P.actions])
         for b in WorkspaceLayout.builtIns where b.mode == .photoshop {
             let ids = b.layout.left.panels + b.layout.right.panels + b.layout.floating.map(\.id) + b.layout.closed
             #expect(ids.allSatisfy { PanelID.photoshop.contains($0) }, "\(b.name)")
