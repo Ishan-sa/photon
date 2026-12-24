@@ -6,50 +6,6 @@ import SwiftUI
 // hue, the hue strip beside it, new/current swatches, H S B, R G B and hex fields, and a row of
 // recently picked colours (a small Swatches panel).
 
-enum PSColorMath {
-    /// Hue (0…1), saturation and brightness (0…1) → RGB.
-    static func rgb(h: Double, s: Double, b: Double) -> RGB {
-        let hh = (h.truncatingRemainder(dividingBy: 1) + 1).truncatingRemainder(dividingBy: 1) * 6
-        let i = Int(hh), f = hh - Double(i)
-        let p = b * (1 - s), q = b * (1 - s * f), t = b * (1 - s * (1 - f))
-        switch i {
-        case 0: return RGB(b, t, p)
-        case 1: return RGB(q, b, p)
-        case 2: return RGB(p, b, t)
-        case 3: return RGB(p, q, b)
-        case 4: return RGB(t, p, b)
-        default: return RGB(b, p, q)
-        }
-    }
-
-    /// RGB → (hue, saturation, brightness); `keepHue` is used when the colour has no hue (greys).
-    static func hsb(_ c: RGB, keepHue: Double = 0) -> (h: Double, s: Double, b: Double) {
-        let mx = max(c.r, c.g, c.b), mn = min(c.r, c.g, c.b), d = mx - mn
-        let s = mx > 0 ? d / mx : 0
-        guard d > 1e-9 else { return (keepHue, s, mx) }
-        var h: Double
-        if mx == c.r { h = (c.g - c.b) / d } else if mx == c.g { h = 2 + (c.b - c.r) / d } else { h = 4 + (c.r - c.g) / d }
-        h /= 6
-        if h < 0 { h += 1 }
-        return (h, s, mx)
-    }
-
-    static func hex(_ c: RGB) -> String {
-        String(format: "%02X%02X%02X", byte(c.r), byte(c.g), byte(c.b))
-    }
-
-    static func byte(_ v: Double) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
-
-    /// "#rrggbb", "rrggbb" or "rgb".
-    static func rgb(hex s: String) -> RGB? {
-        var t = s.trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("#") { t.removeFirst() }
-        if t.count == 3 { t = t.map { "\($0)\($0)" }.joined() }
-        guard t.count == 6, let v = UInt32(t, radix: 16) else { return nil }
-        return RGB(Double((v >> 16) & 255) / 255, Double((v >> 8) & 255) / 255, Double(v & 255) / 255)
-    }
-}
-
 /// Photoshop's Color Picker (click a swatch).
 struct PSColorPickerSheet: View {
     @Bindable var session: DocumentSession
@@ -87,7 +43,7 @@ struct PSColorPickerSheet: View {
                         VStack(spacing: 8) {
                             Button("OK") { commit() }.keyboardShortcut(.defaultAction).frame(width: 128)
                             PSCancelButton(cancel: { dismiss() }, reset: reset).frame(width: 128)
-                            Button("Add to Swatches") { settings.remember(currentColour) }.frame(width: 128)
+                            Button("Add to Swatches") { SwatchesPanelModel.shared.add(currentColour) }.frame(width: 128).suiteSpot("Add to Swatches")
                         }
                         .controlSize(.regular)
                     }

@@ -162,6 +162,7 @@ final class WorkspaceController {
         guard PanelID.panels(for: mode).contains(id) else { return }
         if chrome != .normal { chrome = .normal }
         update { $0.toggle(id) }
+        if layout.isShowing(id) { revealed = Reveal(id: id, turn: (revealed?.turn ?? 0) + 1) }      // its dock scrolls to it
     }
 
     func toggleDock(_ side: DockSide) {

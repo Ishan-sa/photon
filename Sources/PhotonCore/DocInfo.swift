@@ -58,16 +58,8 @@ public enum DocInfo {
 
     /// CIE L*a*b* (D50, as Photoshop reports it) of an sRGB colour.
     public static func lab(_ c: RGB) -> (l: Int, a: Int, b: Int) {
-        func lin(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-        let r = lin(c.r), g = lin(c.g), b = lin(c.b)
-        // sRGB → XYZ (D50, Bradford-adapted)
-        let X = 0.4360747 * r + 0.3850649 * g + 0.1430804 * b
-        let Y = 0.2225045 * r + 0.7168786 * g + 0.0606169 * b
-        let Z = 0.0139322 * r + 0.0971045 * g + 0.7141733 * b
-        let (xn, yn, zn) = (0.96422, 1.0, 0.82521)
-        func f(_ t: Double) -> Double { t > 216.0 / 24389 ? cbrt(t) : (24389.0 / 27 * t + 16) / 116 }
-        let fx = f(X / xn), fy = f(Y / yn), fz = f(Z / zn)
-        return (Int((116 * fy - 16).rounded()), Int((500 * (fx - fy)).rounded()), Int((200 * (fy - fz)).rounded()))
+        let x = LabColor(c)
+        return (Int(x.l.rounded()), Int(x.a.rounded()), Int(x.b.rounded()))
     }
 
     /// A length in the ruler units (`perPixel` units per canvas pixel), with Photoshop's precision:
