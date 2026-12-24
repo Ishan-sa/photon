@@ -256,6 +256,7 @@ public enum Tools {
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
         + ImportTools.all      // import: list a card's photos, copy them (RAW only by default)
         + TetherTools.all      // tethered capture, a watched folder, metadata presets
+        + FolderSyncTools.all  // sync through a folder
         + LightroomCatalogTools.all   // lightroom-catalog: list, inspect, import a .lrcat
         + DocPatternTools.all   // patterns and smart objects
         + DocRefineTools.all    // select and mask: doc refine-mask
