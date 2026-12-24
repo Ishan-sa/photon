@@ -97,6 +97,36 @@ import UniformTypeIdentifiers
         #expect(p.files.map { SafeFiles.stamp(p.photos.appendingPathComponent($0)) } == stamps)
     }
 
+    /// Named faces come with their regions, from the catalog's own XMP when it says where; suggested ones don't.
+    @Test func namedFacesComeOver() throws {
+        let p = try Place(), c = p.catalog
+        let a = try p.jpeg("a.jpg"), t = try p.jpeg("t.jpg", orientation: 6), x = try p.jpeg("x.jpg")
+        let f = try c.folder(try c.root(p.photos), "")
+        let ia = try c.photo(f, "a.jpg", size: (60, 40)), it = try c.photo(f, "t.jpg", orientation: "BC", size: (60, 40))
+        let ix = try c.photo(f, "x.jpg", size: (60, 40), xmp: FacesTests.lightroom(w: 60, h: 40))
+        let ana = try c.keyword("Ana Reyes", type: "person", on: [ia, it]), ben = try c.keyword("Ben", type: "person", on: [ix])
+        try c.face(ia, 0.1, 0.2, 0.2, 0.1, who: ana)
+        try c.face(ia, 0.6, 0.2, 0.2, 0.1, who: ana, sure: false)
+        try c.face(ia, 0.6, 0.6, 0.2, 0.1)
+        try c.face(it, 0.1, 0.2, 0.2, 0.1, who: ana)
+        try c.face(ix, 0.5, 0.5, 0.2, 0.1, who: ben)
+        c.close()
+        let r = try p.run()
+        #expect(r.dropped.first { $0.name.hasPrefix("Faces without a name") }?.count == 2)
+        #expect(!r.dropped.contains { $0.name.hasPrefix("Face regions") })
+        let m = try #require(Sidecar.metadata(for: a))
+        #expect(m.people == ["Ana Reyes"] && m.faces.count == 1 && FacesTests.close(m.faces[0].rect, CGRect(x: 0.1, y: 0.2, width: 0.2, height: 0.1)))
+        // turned a quarter: the region turns with the photo
+        #expect(FacesTests.close(try #require(Sidecar.metadata(for: t)?.faces.first).rect, CGRect(x: 0.7, y: 0.1, width: 0.1, height: 0.2)))
+        #expect(FacesTests.close(try #require(Sidecar.metadata(for: x)?.faces.first).rect, FacesTests.ben))
+        #expect(KeywordStore(folder: p.library).load()["Ana Reyes"]?.person == true)
+        // a name taken away in Photon stays away
+        var mine = m; mine.removeFace(m.faces[0].id, at: m.faces[0].rect)
+        try Sidecar.saveMetadata(mine, for: a)
+        _ = try p.run()
+        #expect(Sidecar.metadata(for: a)?.people == [])
+    }
+
     @Test func nothingGoesBesideThePhotosUnasked() throws {
         let p = try Place(), c = p.catalog
         _ = try p.jpeg("a.jpg")

@@ -387,6 +387,7 @@ public final class LightroomImporter {
         m.label = Self.label(p.label) ?? .none
         if m.label == .none, !p.label.isEmpty { dropped["Custom colour labels", default: 0] += 1 }
         m.keywords = (catalog.photoKeywords[p.id] ?? []).compactMap { tags[$0] }
+        m.faces = faces(p, file: file)
         // the photo's own texts and location need no keeping
         var t = PhotoTexts()
         if let d = catalog.xmp(p), d.range(of: Data("dc:title".utf8)) != nil || d.range(of: Data("dc:creator".utf8)) != nil, let meta = CGImageMetadataCreateFromXMPData(d as CFData) {
@@ -400,6 +401,21 @@ public final class LightroomImporter {
             if let own = PhotoLocation.inFiles(file)?.location, own.distance(to: l) < 2 { } else { m.location = .set(l) }
         }
         if p.retimed { dropped["Changed capture times", default: 0] += 1 }
+    }
+
+    /// The faces with a name: from the photo's XMP in the catalog when it has them, else from the catalog's own table.
+    private func faces(_ p: LightroomCatalog.Photo, file: URL) -> [PhotoFace] {
+        guard let list = catalog.faces[p.id] else { return [] }
+        let o = Self.orientation(file)
+        let named: [PhotoFace] = list.compactMap { f in f.keyword.flatMap { tags[$0] }.map { FaceRegionsXMP.face(f.rect, name: $0, orientation: o) } }
+        guard let d = catalog.xmp(p), d.range(of: Data("mwg-rs:".utf8)) != nil, let meta = CGImageMetadataCreateFromXMPData(d as CFData) else { return named }
+        let x = FaceRegionsXMP.read(meta, of: file)
+        // (its own copy of the XMP says where in a way that's written down)
+        return named.map { f in
+            guard let n = f.name, let same = x.first(where: { $0.name.map(KeywordList.key) == KeywordList.key(n) }) else { return f }
+            var f = same; f.name = n
+            return f
+        }
     }
 
     /// `current` with what changed from `base` to `new`, where Photon still has `base`. Without a base (a photo Photon
@@ -416,6 +432,9 @@ public final class LightroomImporter {
         if let base, m.keywords == base.keywords { m.keywords = new.keywords } else {
             let had = Set((base?.keywords ?? []).map(KeywordList.key))
             m.keywords += new.keywords.filter { !had.contains(KeywordList.key($0)) }
+        }
+        if m.faces == (base?.faces ?? []) { m.faces = new.faces } else {
+            m.faces += new.faces.filter { f in !(base?.faces ?? []).contains(f) && !m.faces.contains { FaceRects.overlap($0.rect, f.rect) > 0.35 } }
         }
         return m
     }
@@ -456,7 +475,7 @@ public final class LightroomImporter {
             // one deleted in Photon stays deleted; one changed there stays as it is
             guard !ledger.keywords.contains(key) else { return }
             ledger.keywords.insert(key)
-            var t = KeywordTag(name, parent: parent.flatMap { tags[$0.id] }, synonyms: k.synonyms, export: k.export, exportContaining: k.exportContaining, exportSynonyms: k.exportSynonyms)
+            var t = KeywordTag(name, parent: parent.flatMap { tags[$0.id] }, synonyms: k.synonyms, export: k.export, exportContaining: k.exportContaining, exportSynonyms: k.exportSynonyms, person: k.isPerson)
             if t.parent.map(KeywordList.key) == key { t.parent = nil }
             if let have = list[name] {
                 if have == KeywordTag(have.name), t != KeywordTag(name) { t.name = have.name; if (try? list.edit(have.name, to: t)) != nil { report.keywords += 1 } }
@@ -539,7 +558,8 @@ public final class LightroomImporter {
         if x.historySteps > 0 { dropped["History steps", default: 0] += x.historySteps }
         if x.publishedCollections > 0 { dropped["Published collections", default: 0] += x.publishedCollections }
         if x.collectionStacks > 0 { dropped["Stacks inside collections", default: 0] += x.collectionStacks }
-        if x.faces > 0 { dropped["Face regions (their names come as keywords)", default: 0] += x.faces }
+        let left = x.faces - catalog.faces.values.reduce(0) { $0 + $1.count }
+        if left > 0 { dropped["Faces without a name (People finds them again)", default: 0] += left }
         if !options.writeSidecars, options.collections {
             let out = Set(catalog.collections.filter { $0.kind != .quick }.flatMap(\.photos)), copies = catalog.photos.filter { $0.master != nil && out.contains($0.id) && places[$0.id] == nil }.count
             if copies > 0 { dropped["Virtual copies in collections (they need the files beside the photos)", default: 0] += copies }
