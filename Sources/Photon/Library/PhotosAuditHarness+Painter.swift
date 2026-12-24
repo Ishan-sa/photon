@@ -105,7 +105,7 @@ extension PhotosAuditSuite {
 
         await press("esc")
         check(!p.isOn && m.viewLayout == .grid, "Esc puts the Painter down")
-        await LRMouseHarness.drag(from: spot("b.jpg"), to: spot("b.jpg", 0.55))
+        await click("b.jpg")          // (not a drag: with the can down that starts a real one, over every screen)
         check(mark(\.flag) == [.pick, .none, .none, .none], "and the photos aren't painted any more")
     }
 }

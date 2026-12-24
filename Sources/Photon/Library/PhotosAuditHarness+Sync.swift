@@ -121,6 +121,7 @@ extension PhotosAuditSuite {
         m.open(d)
         m.goToGrid()
         await wait("b's thumbnail") { self.m.developed[self.item("b.jpg")!.id] != nil }
+        await wait("the files' own thumbnails") { self.m.items.allSatisfy { self.m.thumbnails[$0.id] != nil } }      // (compared with; they load on their own)
         let b = item("b.jpg")!.id, a = item("a.jpg")!.id
         let t = m.thumbnail(b)
         check((t.map { $0.size.width / $0.size.height } ?? 9) < 0.5 && color(t) < color(m.thumbnails[b]) * 0.75, "an edited photo's thumbnail shows its crop and exposure")
