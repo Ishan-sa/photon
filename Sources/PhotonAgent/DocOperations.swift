@@ -38,6 +38,7 @@ public enum DocOperations {
     /// Writes document.json and refreshes preview.jpg.
     static func save(_ d: Doc) throws {
         var d = d
+        try DocChannelTools.putMasksBack(in: &d)
         if let o = d.opened { d.doc.followComps(from: o) }
         let preview = preview(d.package, d.doc, maxEdge: previewEdge, flatten: true)
         try FileLock.hold(d.package.documentURL) {

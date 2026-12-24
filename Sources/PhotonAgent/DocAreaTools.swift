@@ -15,7 +15,7 @@ enum DocAreaTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_area", command: "doc area",
-             summary: "Does something with a selected area of a layer. copy-to-layer: Layer via Copy (⌘J), a copy showing only the area. cut-to-layer: Layer via Cut (⇧⌘J), and the area is hidden on the original. clear: hides the area (Delete; through the layer's mask, so it can come back). mask-reveal / mask-hide: paint the layer's mask white or black there (a brush: selection paints as the Brush does; opacity for grey), made if it has none. fill: Edit ▸ Fill with a colour or pattern. stroke: Edit ▸ Stroke, a line `width` px wide along the area's edge. bucket: the Paint Bucket at `at`, filling pixels like the one there. Fill, stroke and bucket paint a pixel layer, or make a new one above any other kind (on an adjustment or fill layer, fill paints its mask). On an alpha channel (layer channel:<name>) fill, stroke, bucket and clear paint its greys.",
+             summary: "Does something with a selected area of a layer. copy-to-layer: Layer via Copy (⌘J), a copy showing only the area. cut-to-layer: Layer via Cut (⇧⌘J), and the area is hidden on the original. clear: hides the area (Delete; through the layer's mask, so it can come back). mask-reveal / mask-hide: paint the layer's mask white or black there (a brush: selection paints as the Brush does; opacity for grey), made if it has none. fill: Edit ▸ Fill with a colour or pattern. stroke: Edit ▸ Stroke, a line `width` px wide along the area's edge. bucket: the Paint Bucket at `at`, filling pixels like the one there. Fill, stroke and bucket paint a pixel layer, or make a new one above any other kind (on an adjustment or fill layer, fill paints its mask). On an alpha channel (layer channel:<name> or mask:<layer>) fill, stroke, bucket and clear paint its greys.",
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
                 "action": prop("string", "copy-to-layer, cut-to-layer, clear, mask-reveal, mask-hide, fill, stroke or bucket.", ["enum": ["copy-to-layer", "cut-to-layer", "clear", "mask-reveal", "mask-hide", "fill", "stroke", "bucket"]]),
@@ -100,7 +100,7 @@ enum DocAreaTools {
 
     static func area(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
-        let alpha = try DocChannelTools.target(try a.string("layer"), in: d), channels = try DocChannelTools.colors(a, in: d)
+        let alpha = try DocChannelTools.target(try a.string("layer"), in: &d), channels = try DocChannelTools.colors(a, in: d)
         let l = try alpha == nil ? DocOperations.resolve(d.doc, try a.string("layer")) : DocChannelTools.standIn(in: d.doc)
         let action = try a.string("action").lowercased().replacingOccurrences(of: "_", with: "-")
         let options: [String: [String]] = ["copy-to-layer": [], "cut-to-layer": [], "clear": [], "mask-reveal": ["opacity"], "mask-hide": ["opacity"], "fill": ["color", "pattern", "opacity", "preserve_transparency"],

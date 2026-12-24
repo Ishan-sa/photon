@@ -86,6 +86,35 @@ import Testing
         #expect(await message("photon_doc_channels", ["doc": d, "action": "invert", "channel": "R", "by": [1, 1]]).contains("transform"))
     }
 
+    /// `mask:<layer>`: every channel edit on a layer mask, with the picture and the channels as they were.
+    @Test func layerMasks() async throws {
+        let (u, d) = try await document()
+        #expect(await message("photon_doc_dodge_burn", ["doc": d, "tool": "burn", "layer": "mask:Px", "points": "20,20,30,20"]).contains("no layer mask"))
+        _ = try await call("photon_doc_mask", ["doc": d, "layer": "Px", "spec": ["reveal"]])
+        let before = try read(u), px = try #require(before.allLayers.first { $0.name == "Px" })
+        func mask(_ x: Int, _ y: Int) throws -> Int {
+            let doc = try read(u), r = DocumentRenderer(package: DocumentPackage(directory: u))
+            return Int(DocumentChannels.values(try #require(try DocumentChannels.withMask(of: px.id, in: doc, renderer: r).alpha(px.id)), in: doc, package: r.package).pixels[y * 120 + x])
+        }
+        #expect(try mask(20, 20) == 255)
+        let out = try await call("photon_doc_dodge_burn", ["doc": d, "tool": "burn", "layer": "mask:Px", "range": "highlights", "points": "20,20,30,20", "size": 20, "hardness": 100])
+        #expect(out["channel"]?["kind"]?.string == "mask" && out["channel"]?["name"]?.string == "Px Mask")
+        #expect(try abs(mask(25, 20) - 128) <= 2 && mask(25, 60) == 255)
+        _ = try await call("photon_doc_retouch", ["doc": d, "tool": "clone", "layer": "mask:Px", "points": "85,60,90,60", "source": [22, 20], "size": 14, "hardness": 100])
+        #expect(try abs(mask(87, 60) - 128) <= 3)
+        _ = try await call("photon_doc_pixel_brush", ["doc": d, "tool": "blur", "layer": "mask:Px", "points": "15,30,35,30", "size": 20, "hardness": 100, "strength": 100])
+        #expect(try mask(25, 29) > 135)
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "transform", "channel": "mask:Px", "by": [0, 30]])
+        #expect(try abs(mask(25, 45) - 128) <= 3 && mask(25, 10) == 0)
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "invert", "channel": "mask:Px"])
+        #expect(try mask(25, 10) == 255 && mask(60, 45) == 0)
+        _ = try await call("photon_doc_filter", ["doc": d, "layer": "mask:Px", "action": "add", "kind": "gaussian-blur"])
+        #expect(try mask(60, 29) > 20)
+        let after = try read(u), now = try #require(after.layer(px.id))
+        #expect(after.savedSelections == before.savedSelections && now.content == px.content && now.filters.isEmpty && after.layers.count == before.layers.count)
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "delete", "channel": "mask:Px"]).contains("layer mask takes"))
+    }
+
     @Test func cloneAndHeal() async throws {
         let (u, d) = try await document()
         _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,40,80"]])      // white, black from x = 40

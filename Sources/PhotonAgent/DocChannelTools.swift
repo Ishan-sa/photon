@@ -23,7 +23,7 @@ enum DocChannelTools {
              """,
              properties: [
                 "doc": DocTools.doc, "action": prop("string", "\(actions.joined(separator: ", ")).", ["enum": .array(actions.map { .string($0) })]),
-                "channel": prop("string", "The channel: an alpha channel's name, or its number among them (1 = the first); duplicate and image: also red, green, blue, or rgb / gray (the brightness)."),
+                "channel": prop("string", "The channel: an alpha channel's name, or its number among them (1 = the first); duplicate and image: also red, green, blue, or rgb / gray (the brightness). invert, adjust, auto-tone and transform also take mask:<layer>, that layer's mask."),
                 "name": prop("string", "new, duplicate, rename, options: its name (default Alpha 1…, or “<name> copy”)."),
                 "selection": SelectionSpec.prop("new: what the channel holds. invert, adjust, auto-tone, transform: only there."),
                 "by": prop(["array", "string"], "transform: dx,dy in canvas px.", ["items": ["type": "number"]]),
@@ -48,14 +48,31 @@ enum DocChannelTools {
 
     // MARK: Naming channels
 
-    /// The layer argument's alpha channel, for `channel:<name>`; nil when it names a layer.
-    static func target(_ ref: String, in d: DocOperations.Doc) throws -> NamedSelection? {
+    /// The layer argument's alpha channel, for `channel:<name>`; nil when it names a layer. For
+    /// `mask:<layer>` that layer's mask, made a channel until the document is saved (`putMasksBack`).
+    static func target(_ ref: String, in d: inout DocOperations.Doc) throws -> NamedSelection? {
+        if ref.lowercased().hasPrefix("mask:") {
+            let l = try DocOperations.resolve(d.doc, String(ref.dropFirst(5)).trimmingCharacters(in: .whitespaces))
+            if l.locks.all { throw AgentError.badArgument("“\(l.name)” is locked (doc set \(l.name) locks.all=false).") }
+            do { d.doc = try DocumentChannels.withMask(of: l.id, in: d.doc, renderer: DocumentRenderer(package: d.package)) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            return d.doc.alpha(l.id)
+        }
         guard ref.lowercased().hasPrefix("channel:") else { return nil }
         let name = String(ref.dropFirst(8)).trimmingCharacters(in: .whitespaces)
         if alphaNamed(name, in: d.doc) == nil, ColorChannels(parsing: name) != nil || name.lowercased() == "gray" {
             throw AgentError.badArgument("channel: is for alpha channels. For a colour channel name the layer, and give channels: \(name).")
         }
         return try alpha(name, in: d)
+    }
+
+    /// The masks `target` made channels of go back to their layers.
+    static func putMasksBack(in d: inout DocOperations.Doc) throws {
+        for s in d.doc.savedSelections where d.doc.layer(s.id) != nil {
+            var doc = d.doc
+            doc.savedSelections.removeAll { $0.id == s.id }
+            try DocumentChannels.putMask(of: s.id, from: d.doc, in: &doc, renderer: DocumentRenderer(package: d.package))
+            d.doc = doc
+        }
     }
 
     private static func alphaNamed(_ ref: String, in doc: PhotonDocument) -> NamedSelection? {
@@ -102,14 +119,14 @@ enum DocChannelTools {
 
     static func list(_ d: DocOperations.Doc) -> JSON {
         var out: [JSON] = (d.doc.canvas.isGray ? ["Gray"] : ["RGB", "Red", "Green", "Blue"]).map { ["name": .string($0), "kind": "color"] }
-        for s in d.doc.savedSelections { out.append(describe(s, in: d)) }
+        for s in d.doc.savedSelections where d.doc.layer(s.id) == nil { out.append(describe(s, in: d)) }
         return .array(out)
     }
 
     static func describe(_ s: NamedSelection, in d: DocOperations.Doc) -> JSON {
         let o = s.shown
         return .object(SelectionSpec.describe(s.mask, in: d).merging([
-            "name": .string(s.name), "kind": "alpha", "indicates": .string(o.indicates.rawValue), "color": .string(DocOperations.hex(o.color)), "opacity": .number(o.opacity),
+            "name": .string(s.name), "kind": d.doc.layer(s.id) == nil ? "alpha" : "mask", "indicates": .string(o.indicates.rawValue), "color": .string(DocOperations.hex(o.color)), "opacity": .number(o.opacity),
         ]) { _, b in b })
     }
 
@@ -160,7 +177,11 @@ enum DocChannelTools {
                 changed = DocumentChannels.add(m, name: name ?? DocumentChannels.copyName(of: ApplyImage.label(from, in: d.doc), in: d.doc), in: &d.doc)
             }
         } else {
-            let s = try alpha(try a.string("channel"), in: d)
+            let ref = try a.string("channel")
+            if ref.lowercased().hasPrefix("mask:"), !["invert", "adjust", "auto-tone", "transform"].contains(action) {
+                throw AgentError.badArgument("\(action) is for alpha channels; a layer mask takes invert, adjust, auto-tone and transform.")
+            }
+            let s = try target(ref.lowercased().hasPrefix("mask:") ? ref : "", in: &d) ?? alpha(ref, in: d)
             changed = s.id
             switch action {
             case "delete":

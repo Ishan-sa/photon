@@ -319,7 +319,7 @@ extension DocOperations {
 
     static func paint(_ a: Arguments) async throws -> ToolOutput {
         var d = try open(a)
-        let alpha = try DocChannelTools.target(try a.string("layer"), in: d), channels = try DocChannelTools.colors(a, in: d)
+        let alpha = try DocChannelTools.target(try a.string("layer"), in: &d), channels = try DocChannelTools.colors(a, in: d)
         if alpha != nil, channels != nil { throw AgentError.badArgument("“channels” is for a layer's colour channels, not an alpha channel.") }
         let l = try alpha == nil ? resolve(d.doc, try a.string("layer")) : DocChannelTools.standIn(in: d.doc)
         guard case .paint = l.content else {

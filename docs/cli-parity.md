@@ -60,7 +60,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Match Color… · Load Statistics… · Save Statistics… | `photon_doc_match_color` | `load_statistics`, `save_statistics` |
 | Equalize | `photon_doc_equalize` | |
 | Apply Image… | `photon_doc_apply_image` | `target` mask when the layer's mask is what's targeted |
-| New Channel… · Duplicate Channel… · Delete Channel · Channel Options… · Split Channels · Merge Channels… · `channel.load` · Load Channel as Selection | `photon_doc_channels` | The Channels panel's list; `split` and `merge` leave the documents they read as they are. Loading one is `channel:<name>` in any `selection`. Painting, filling and filtering one is `channel:<name>` as the layer of `photon_doc_paint`, `photon_doc_area` and `photon_doc_filter`, which also take `channels` for some of a layer's colour channels |
+| New Channel… · Duplicate Channel… · Delete Channel · Channel Options… · Split Channels · Merge Channels… · `channel.load` · Load Channel as Selection | `photon_doc_channels` | The Channels panel's list; `split` and `merge` leave the documents they read as they are. Loading one is `channel:<name>` or `mask:<layer>` in any `selection`. Painting, filling and filtering one is `channel:<name>` or `mask:<layer>` as the layer of `photon_doc_paint`, `photon_doc_area` and `photon_doc_filter`, which also take `channels` for some of a layer's colour channels |
 | Calculations… | `photon_doc_calculations` | A new channel, or `out` for New Document. Result ▸ Selection is the app's own: a saved selection does that job here |
 | `image.autoTone` · `image.autoContrast` · `image.autoColor` | `photon_doc_auto` | |
 | `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Arbitrary… · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | Arbitrary: `direction` in degrees |
@@ -154,8 +154,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `tool:contentAwareMove` | `photon_doc_content_aware_move` | |
 | `tool:brush` · `tool:pencil` · `tool:eraser` · `tool:gradient` · `layer.blendExtra` | `photon_doc_paint` | On a mask: `photon_doc_area` `mask-reveal` / `mask-hide` with a `brush:` selection |
 | `tool:paintBucket` | `photon_doc_area` | `bucket` |
-| `tool:blur` · `tool:sharpen` · `tool:smudge` · `tool:mixerBrush` · Clean Brush · Load Brush | `photon_doc_pixel_brush` | Blur, Sharpen and Smudge on an alpha channel: `layer` `channel:<name>` |
-| `tool:dodge` · `tool:burn` · `tool:sponge` | `photon_doc_dodge_burn` | On an alpha channel: `layer` `channel:<name>`, and `range` |
+| `tool:blur` · `tool:sharpen` · `tool:smudge` · `tool:mixerBrush` · Clean Brush · Load Brush | `photon_doc_pixel_brush` | Blur, Sharpen and Smudge on an alpha channel: `layer` `channel:<name>` or `mask:<layer>` |
+| `tool:dodge` · `tool:burn` · `tool:sponge` | `photon_doc_dodge_burn` | On an alpha channel: `layer` `channel:<name>` or `mask:<layer>`, and `range` |
 | `tool:pen` · `tool:freeformPen` · `tool:addAnchor` · `tool:deleteAnchor` · `tool:convertPoint` · `tool:pathSelection` · `tool:directSelection` | `photon_doc_path` | Whole paths as SVG data |
 | `tool:type` · `tool:verticalType` | `photon_doc_add_layer` `photon_doc_set` | |
 | `tool:rectangle` · `tool:ellipse` · `tool:polygon` · `tool:line` · `tool:triangle` | `photon_doc_add_layer` | |
