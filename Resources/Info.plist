@@ -36,6 +36,20 @@
             </array>
         </dict>
         <dict>
+            <key>CFBundleTypeName</key><string>Brushes</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>abr</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Gradients</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>grd</string></array>
+        </dict>
+        <dict>
             <key>CFBundleTypeName</key><string>Folder</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>None</string>

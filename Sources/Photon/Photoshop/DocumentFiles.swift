@@ -53,6 +53,7 @@ extension DocumentSession {
     /// Edit in Photoshop does: a new document saved beside it (⌘S never writes over a photo).
     func open(_ url: URL) {
         let url = url.standardizedFileURL
+        if PresetFiles.take([url]).isEmpty { return }               // brushes and gradients (Brushes/)
         if url.pathExtension.lowercased() == DocumentPackage.pathExtension {
             if let open = documents.first(where: { SafeFiles.same($0.package.directory, url) }) {
                 activate(open)
@@ -87,7 +88,7 @@ extension DocumentSession {
     func takeOpened(_ urls: [URL]) -> [URL] {
         let photoshop = WorkspaceController.shared.mode == .photoshop
         var rest: [URL] = []
-        for u in urls {
+        for u in PresetFiles.take(urls) {                       // .abr and .grd load (Brushes/)
             if u.pathExtension.lowercased() == DocumentPackage.pathExtension || Self.isPSD(u) || (photoshop && DocumentFactory.isPhoto(u)) {
                 open(u)
             } else {

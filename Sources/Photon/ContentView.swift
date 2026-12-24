@@ -45,7 +45,8 @@ struct ContentView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard !urls.isEmpty else { return false }
+            let urls = PresetFiles.take(urls)                   // brushes and gradients load wherever they land
+            guard !urls.isEmpty else { return true }
             if photoshop { urls.forEach(DocumentSession.shared.open) } else { model.open(urls: urls) }
             return true
         }

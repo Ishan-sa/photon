@@ -85,7 +85,7 @@ public enum PSCommandTable {
         k("edit.undo"), k("edit.redo"), k("edit.toggleLastState"), k("edit.fade"), k("edit.cut"), k("edit.copy"), k("edit.copyMerged"), k("edit.paste"),
         .menu("Paste Special", [k("edit.pasteInPlace"), k("edit.pasteInto")]),
         k("edit.fill"), p("selection.stroke", "Stroke…"), p("selection.contentAwareFill", "Content-Aware Fill…"), k("edit.contentAwareScale"),
-        p("edit.skyReplacement", "Sky Replacement…"), p("edit.puppetWarp", "Puppet Warp"), p("edit.definePattern", "Define Pattern…"),
+        p("edit.skyReplacement", "Sky Replacement…"), p("edit.puppetWarp", "Puppet Warp"), p("edit.defineBrush", "Define Brush Preset…"), p("edit.definePattern", "Define Pattern…"),
         p("edit.defineShape", "Define Custom Shape…"), k("edit.freeTransform"),
         .menu("Transform", [
             k("edit.transformAgain", "Again"), p("transform.scale", "Scale"), p("transform.rotate", "Rotate"), p("transform.skew", "Skew"), p("transform.distort", "Distort"),
@@ -208,7 +208,7 @@ public enum PSCommandTable {
         p("window.histogram", "Histogram"), p("window.properties", "Properties"), k("panels.layers"), p("window.adjustments", "Adjustments"),
         p("window.channels", "Channels"),
         p("window.paths", "Paths"), p("window.character", "Character"), p("window.paragraph", "Paragraph"),
-        p("window.swatches", "Swatches"), p("window.gradients", "Gradients"), p("window.patterns", "Patterns"),
+        p("window.swatches", "Swatches"), p("window.gradients", "Gradients"), p("window.brushes", "Brushes"), p("window.patterns", "Patterns"),
         p("window.styles", "Styles"), p("window.layerComps", "Layer Comps"), p("window.notes", "Notes"), p("window.history", "History"), k("panels.info"),
         k("panels.actions"), k("panels.brushSettings"), k("panels.color"), p("window.toolBar", "Tool Bar"), p("window.optionsBar", "Options Bar"),
         .menu("Channels Panel Menu", [

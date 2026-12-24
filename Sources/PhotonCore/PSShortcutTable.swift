@@ -442,7 +442,7 @@ public enum PSShortcutTable {
         e("panels.hideAll", "Panels and screen", "Hide Panels and Tool Bar", ["tab"], row: "Tab", .fixed, "Was ⇧Tab's job; Tab now hides the tool bar and options bar too."),
         e("panels.hideKeepTools", "Panels and screen", "Hide Panels, Keep the Tool Bar", ["shift+tab"], row: "⇧Tab", .fixed),
         e("panels.brushSettings", "Panels and screen", "Brush Settings", ["f5"], row: "F5", .new,
-          "A Brush Settings panel: presets, size, hardness, spacing, smoothing, opacity, flow."),
+          "The Brush Settings panel: the tip, Shape Dynamics, Scattering, Texture, Dual Brush, Color Dynamics, Transfer, Brush Pose, the ticks and their locks, and the stroke."),
         e("panels.color", "Panels and screen", "Color", ["f6"], row: "F6", .new,
           "The Color panel: cubes, the wheel, or Grayscale, RGB, HSB, Lab and Web Color sliders. It was the foreground Color Picker, which a click on the panel's active box opens."),
         e("panels.layers", "Panels and screen", "Layers", ["f7"], row: "F7", .fixed, "Was the Photos mode's Left Panel."),

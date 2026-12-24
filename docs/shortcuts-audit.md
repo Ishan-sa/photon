@@ -226,7 +226,7 @@ Rows: 205 — works 97, fixed 13, new feature 95, not applicable 0
 |---|---|---|---|
 | Tab | Hide Panels and Tool Bar | fixed | Was ⇧Tab's job; Tab now hides the tool bar and options bar too. |
 | ⇧Tab | Hide Panels, Keep the Tool Bar | fixed |  |
-| F5 | Brush Settings | new feature | A Brush Settings panel: presets, size, hardness, spacing, smoothing, opacity, flow. |
+| F5 | Brush Settings | new feature | The Brush Settings panel: the tip, Shape Dynamics, Scattering, Texture, Dual Brush, Color Dynamics, Transfer, Brush Pose, the ticks and their locks, and the stroke. |
 | F6 | Color | new feature | The Color panel: cubes, the wheel, or Grayscale, RGB, HSB, Lab and Web Color sliders. It was the foreground Color Picker, which a click on the panel's active box opens. |
 | F7 | Layers | fixed | Was the Photos mode's Left Panel. |
 | F8 | Info | new feature | The Info panel: RGB/HSB/Lab under the pointer, X/Y in the ruler units, the selection's or transform's W/H, colour samplers, the document size and the tool's hint. |
