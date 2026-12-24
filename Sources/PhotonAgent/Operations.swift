@@ -50,7 +50,7 @@ public enum Operations {
             // a sidecar can hold only snapshots, so look inside it (without touching it)
             let edited = fm.fileExists(atPath: legacy.path) || (PhotoRef.peek(it.id).map { !$0.isDefault } ?? false)
             return ListedPhoto(path: it.id.path, name: it.id.lastPathComponent, raw: it.isRAW, companion: it.companion?.path,
-                               copy: it.copyIndex, edited: edited)
+                               copy: it.copyIndex, edited: edited, video: it.isVideo ? VideoTools.rounded(VideoInfo.read(it.master).duration) : nil)
         }
         return ToolOutput(["folder": .string(folder.path), "count": .number(Double(photos.count)), "photos": try JSON(encoding: photos)])
     }
@@ -260,7 +260,7 @@ public enum Operations {
     /// Ranges of the Develop sections with their own scales (light and transform are checked in `validate`).
     static let groupRanges: [String: [String: ClosedRange<Double>]] = [
         "detail": detailRanges,
-        "lens": ["distortion": -100...100, "vignetting": -100...100, "vignettingMidpoint": 0...100,
+        "lens": ["profileVignetting": 0...200, "distortion": -100...100, "vignetting": -100...100, "vignettingMidpoint": 0...100,
                  "purpleAmount": 0...20, "purpleHueLow": 0...100, "purpleHueHigh": 0...100,
                  "greenAmount": 0...20, "greenHueLow": 0...100, "greenHueHigh": 0...100, "redCyan": -100...100, "blueYellow": -100...100],
         "effects": ["vignetteAmount": -100...100, "vignetteMidpoint": 0...100, "vignetteRoundness": -100...100,
@@ -636,7 +636,7 @@ public enum Operations {
         let e = try ref.settings()
         var s: EditSettings
         switch view {
-        case .edited: s = Upright.resolved(e, src)
+        case .edited: s = e.resolved(src)
         case .original: s = EditSettings()
         case .guides: s = EditSettings(); s.light = e.light; s.lens = e.lens; s.quarterTurns = e.quarterTurns
         }

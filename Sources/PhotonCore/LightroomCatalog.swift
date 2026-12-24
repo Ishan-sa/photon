@@ -46,6 +46,8 @@ public final class LightroomCatalog: @unchecked Sendable {
         /// Its capture time was changed in Lightroom.
         public var retimed: Bool
         var developRow: Int64?, xmpRow: Int64?
+        /// A clip's trim and poster frame.
+        var clip: VideoEdits?
     }
 
     /// A photo's develop settings, as Lightroom's table.
@@ -115,6 +117,14 @@ public final class LightroomCatalog: @unchecked Sendable {
     public let snapshotCounts: [Int64: Int]
     /// What a catalog can hold that Photon has no place for: how many of each.
     public let extras: Extras
+    /// Photo → the faces on it that are named or were drawn.
+    public let faces: [Int64: [Face]]
+    public struct Face: Sendable, Equatable {
+        /// In fractions of the photo's stored pixels, from the top left.
+        public var rect: CGRect
+        /// Whose it is: a keyword.
+        public var keyword: Int64?
+    }
     public struct Extras: Sendable, Equatable { public var historySteps = 0, publishedCollections = 0, collectionStacks = 0, faces = 0 }
 
     private let db: LightroomCatalogDatabase
@@ -157,6 +167,19 @@ public final class LightroomCatalog: @unchecked Sendable {
         var develop: [Int64: Int64] = [:], xmp: [Int64: Int64] = [:]
         try db.read("Adobe_imageDevelopSettings", ["id_local", "image"]) { r in if let i = r.int(1) { develop[i] = r.int(0) } }
         try db.read("Adobe_AdditionalMetadata", ["id_local", "image"]) { r in if let i = r.int(1) { xmp[i] = r.int(0) } }
+        // a clip's trim and poster frame, as fractions of a second ("0000000000000050/0000000000000025")
+        var clips: [Int64: VideoEdits] = [:]
+        try db.read("AgVideoInfo", ["image", "trim_start", "trim_end", "poster_frame", "poster_frame_set_by_user", "duration"]) { r in
+            func seconds(_ i: Int) -> Double? {
+                let n = (r.text(i) ?? "").split(separator: "/").compactMap { Double($0) }
+                guard n.count == 2, n[1] > 0, n[0] > 0 else { return nil }
+                return (n[0] / n[1]).within(1e7)
+            }
+            guard let id = r.int(0) else { return }
+            var v = VideoEdits(trimStart: seconds(1), trimEnd: seconds(2), poster: r.bool(4) ? seconds(3) : nil)
+            if let e = v.trimEnd, let d = seconds(5), e >= d - 0.0005 { v.trimEnd = nil }
+            if !v.isDefault { clips[id] = v }
+        }
         var photos: [Photo] = []
         try db.read("Adobe_images", ["id_local", "id_global", "rootFile", "masterImage", "copyName", "rating", "pick", "colorLabels", "fileFormat", "orientation",
                                      "fileWidth", "fileHeight", "captureTime", "originalCaptureTime"], "ORDER BY id_local") { r in
@@ -168,7 +191,7 @@ public final class LightroomCatalog: @unchecked Sendable {
                                 copyName: r.text(4), rating: LibraryMetadata.clamp(Int(r.number(5) ?? 0)), pick: Int((r.number(6) ?? 0).within(1)),
                                 label: r.text(7) ?? "", format: (r.text(8) ?? "").uppercased(), orientation: r.text(9),
                                 width: max(r.number(10) ?? 0, 0), height: max(r.number(11) ?? 0, 0),
-                                retimed: !first.isEmpty && !taken.isEmpty && taken.prefix(19) != first.prefix(19), developRow: develop[id], xmpRow: xmp[id]))
+                                retimed: !first.isEmpty && !taken.isEmpty && taken.prefix(19) != first.prefix(19), developRow: develop[id], xmpRow: xmp[id], clip: clips[id]))
         }
         self.photos = photos
         try stop()
@@ -238,6 +261,20 @@ public final class LightroomCatalog: @unchecked Sendable {
         var snaps: [Int64: Int] = [:]
         try db.read("Adobe_libraryImageDevelopSnapshot", ["image"]) { r in if let i = r.int(0) { snaps[i, default: 0] += 1 } }
         snapshotCounts = snaps
+        // who each face was said to be (one only suggested isn't anybody yet)
+        var who: [Int64: Int64] = [:]
+        try db.read("AgLibraryKeywordFace", ["face", "tag", "userPick", "userReject"], "ORDER BY id_local") { r in
+            if let f = r.int(0), let t = r.int(1), r.number(2) ?? 0 != 0, r.number(3) ?? 0 == 0 { who[f] = t }
+        }
+        var faces: [Int64: [Face]] = [:]
+        try db.read("AgLibraryFace", ["id_local", "image", "tl_x", "tl_y", "tr_x", "tr_y", "bl_x", "bl_y", "br_x", "br_y"], "ORDER BY id_local") { r in
+            guard let id = r.int(0), let image = r.int(1), let tag = who[id] else { return }
+            let x = [2, 4, 6, 8].compactMap { r.number($0) }, y = [3, 5, 7, 9].compactMap { r.number($0) }
+            guard x.count == 4, y.count == 4, (x + y).allSatisfy({ $0 > -0.5 && $0 < 1.5 }) else { return }
+            let b = CGRect(x: x.min()!, y: y.min()!, width: x.max()! - x.min()!, height: y.max()! - y.min()!).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            if !b.isNull, b.width > 0.001, b.height > 0.001 { faces[image, default: []].append(Face(rect: b, keyword: tag)) }
+        }
+        self.faces = faces
         extras = Extras(historySteps: db.count("Adobe_libraryImageDevelopHistoryStep"),
                         publishedCollections: db.count("AgLibraryPublishedCollection", db.has("AgLibraryPublishedCollection", "creationId") ? "WHERE creationId NOT LIKE '%group%'" : ""),
                         collectionStacks: db.count("AgLibraryCollectionStack"), faces: db.count("AgLibraryFace"))

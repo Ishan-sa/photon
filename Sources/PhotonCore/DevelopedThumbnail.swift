@@ -50,8 +50,8 @@ public enum DevelopedThumbnail {
     }
 
     static func render(_ url: URL, isRAW: Bool, _ settings: EditSettings, proxy: CGFloat, cancelled: () -> Bool = { false }) -> CGImage? {
-        guard !cancelled(), let src = try? SourceImage(url: url, isRAW: isRAW), !cancelled() else { return nil }
-        let settings = Upright.resolved(settings, src)
+        guard !cancelled(), let src = try? SourceImage(url: url, isRAW: isRAW, time: settings.posterIfVideo(url)), !cancelled() else { return nil }
+        let settings = settings.resolved(src)
         let img = Pipeline.render(src, settings, maxDimension: proxyEdge(settings, size: src.size, base: proxy))
         return cancelled() ? nil : draw(img, context: context)
     }

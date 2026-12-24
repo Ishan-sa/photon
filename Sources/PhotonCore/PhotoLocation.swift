@@ -290,6 +290,7 @@ public enum PhotoLocation {
     }
 
     static func embedded(_ url: URL) -> GPSLocation? {
+        if PhotoScanner.isVideo(url) { return VideoInfo.read(url).location }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         return embedded(src, CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] ?? [:])
     }

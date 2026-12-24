@@ -157,7 +157,7 @@ public enum SmartField: String, Codable, CaseIterable, Sendable {
 
 /// The file types Lightroom's File Type rule names.
 public enum SmartFileType: String, CaseIterable, Sendable {
-    case raw, dng, jpeg, tiff, psd, png, heif, other
+    case raw, dng, jpeg, tiff, psd, png, heif, video, other
 
     public var label: String {
         switch self {
@@ -168,6 +168,7 @@ public enum SmartFileType: String, CaseIterable, Sendable {
         case .psd: "Photoshop Document (PSD)"
         case .png: "PNG"
         case .heif: "HEIF"
+        case .video: "Video"
         case .other: "Other"
         }
     }
@@ -181,7 +182,7 @@ public enum SmartFileType: String, CaseIterable, Sendable {
         case "psd", "psb": return .psd
         case "png": return .png
         case "heic", "heif", "hif": return .heif
-        default: return PhotoScanner.rawExtensions.contains(e) ? .raw : .other
+        default: return PhotoScanner.rawExtensions.contains(e) ? .raw : PhotoScanner.videoExtensions.contains(e) ? .video : .other
         }
     }
 }

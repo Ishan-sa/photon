@@ -17,6 +17,7 @@ struct ToolStripPanel: View {
                 toolButton(.eyedropper, symbol: "eyedropper.halffull", help: "White balance (W): click something neutral grey")
             }
             .frame(maxWidth: .infinity)
+            if model.tool == .remove { DistractionRemovalView(model: model) }
         }
     }
 

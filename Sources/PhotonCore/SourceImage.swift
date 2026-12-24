@@ -11,9 +11,13 @@ public enum RAWDefaults {
 
 public enum SourceError: Error, LocalizedError {
     case unreadable(URL)
+    /// Something only photos can do was asked of a clip.
+    case video(URL)
     public var errorDescription: String? {
-        if case .unreadable(let u) = self { return "Can't read \(u.lastPathComponent)." }
-        return nil
+        switch self {
+        case .unreadable(let u): "Can't read \(u.lastPathComponent)."
+        case .video(let u): "\(u.lastPathComponent) is a video, and this is for photos."
+        }
     }
 }
 
@@ -30,6 +34,8 @@ public final class SourceImage: @unchecked Sendable {
     /// True when this is a RAW whose decoder has a lens correction for the camera/lens
     /// (Enable Profile Corrections). False for JPEG/PNG/HEIC and for RAWs it has no data for.
     public let lensCorrectionSupported: Bool
+    /// The lens's vignetting table, when the RAW carries one (the profile's Vignetting amount works on it).
+    public let lensShading: LensShading?
 
     /// A merged HDR or panorama (floating-point linear DNG), developed by Photon itself.
     public let hdr: HDRSource?
@@ -41,6 +47,8 @@ public final class SourceImage: @unchecked Sendable {
     private var raw: CIRAWFilter?
     private var asShotTemp: Float = 6500
     private var asShotTint: Float = 0
+    /// The vignetting amount the decoder's filter was last made for.
+    private var shadingAmount = 0.0
     /// Downsized pixels by long edge: the preview's proxy and the Navigator's little one (each
     /// asking for its own size used to throw the other's away, and decode it again on the main
     /// thread at the next frame).
@@ -48,15 +56,29 @@ public final class SourceImage: @unchecked Sendable {
     private static let proxyCacheLimit = 2
     private var fullCache: CIImage?
 
-    public init(url: URL, isRAW: Bool) throws {
+    /// A clip's frame, upright (nil for a photo): a clip is developed as a photo of one of its frames.
+    let frame: CIImage?
+    public var isVideo: Bool { frame != nil }
+
+    /// `time`: for a clip, which frame, in seconds; nil: its poster frame, as saved.
+    public init(url: URL, isRAW: Bool, time: Double? = nil) throws {
         self.url = url
         self.isRAW = isRAW
+        if PhotoScanner.isVideo(url) {
+            let f = try VideoFrames.frame(url, at: time ?? VideoFrames.savedPoster(url) ?? 0)
+            frame = f; hdr = nil; lensCorrectionSupported = false; lensShading = nil; properties = [:]
+            size = f.extent.size
+            colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+            return
+        }
+        frame = nil
         FillStore.register(url)          // Remove fills for this photo live beside it
         guard let isrc = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw SourceError.unreadable(url) }
         properties = (CGImageSourceCopyPropertiesAtIndex(isrc, 0, nil) as? [CFString: Any]) ?? [:]
         if isRAW, let probe = LinearDNG.merged(url) {
             hdr = HDRSource(url: url, probe: probe)
             lensCorrectionSupported = false
+            lensShading = nil
             size = CGSize(width: probe.width, height: probe.height)
             colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         } else if isRAW {
@@ -64,6 +86,7 @@ public final class SourceImage: @unchecked Sendable {
             guard let f = CIRAWFilter(imageURL: url), let out = f.outputImage else { throw SourceError.unreadable(url) }
             raw = f
             lensCorrectionSupported = f.isLensCorrectionSupported
+            lensShading = LensShading(raw: url)
             asShotTemp = f.neutralTemperature
             asShotTint = f.neutralTint
             // a DNG Enhance made keeps the original's shadow bias, so it renders like the original
@@ -78,10 +101,20 @@ public final class SourceImage: @unchecked Sendable {
             let o = properties[kCGImagePropertyOrientation] as? Int ?? 1
             guard w > 0, h > 0 else { throw SourceError.unreadable(url) }
             lensCorrectionSupported = false
+            lensShading = nil
             size = o >= 5 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
             let cg = CGImageSourceCreateImageAtIndex(isrc, 0, nil)
             colorSpace = cg?.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         }
+    }
+
+    /// One frame of a clip that's playing or being exported. Costs nothing: no file is opened.
+    public init(frame: CIImage, of url: URL) {
+        self.url = url
+        isRAW = false; hdr = nil; lensCorrectionSupported = false; lensShading = nil; properties = [:]
+        self.frame = frame
+        size = frame.extent.size
+        colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
     }
 
     /// The camera's white balance (RAW only): colour temperature in Kelvin and tint on the
@@ -102,7 +135,8 @@ public final class SourceImage: @unchecked Sendable {
     /// CIRAWFilter switches its lens correction ON by default for files that carry correction
     /// data (e.g. Sony ARW); we set it on every call (the filter is reused across renders), so
     /// unticked means really off. The output size is the same either way.
-    public func image(light: LightParams, maxDimension: CGFloat?, lensProfile: Bool = false) -> CIImage {
+    /// `shading`: the profile's Vignetting amount (`LensParams.shading`), where the RAW has a table for it.
+    public func image(light: LightParams, maxDimension: CGFloat?, lensProfile: Bool = false, shading: Double = 0) -> CIImage {
         if let hdr { return hdr.image(light: light, maxDimension: maxDimension) }
         let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         if let f = raw {
@@ -113,6 +147,7 @@ public final class SourceImage: @unchecked Sendable {
             f.boostAmount = RAWDefaults.boostAmount
             if f.isLocalToneMapSupported { f.localToneMapAmount = RAWDefaults.localToneMapAmount }
             if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensProfile }
+            if let s = lensShading, shading != shadingAmount { f.linearSpaceFilter = s.filter(amount: shading); shadingAmount = shading }
             f.exposure = RAWDefaults.exposureOffset + Float(light.exposure)
             // absolute Kelvin/tint when set (nil = as shot), relative sliders on top; a sidecar with
             // only relative values renders exactly as it always did
@@ -123,7 +158,12 @@ public final class SourceImage: @unchecked Sendable {
             return out.transformed(by: CGAffineTransform(translationX: -out.extent.minX, y: -out.extent.minY))
         }
         var img: CIImage
-        if let maxDimension, scale < 1 {
+        if let frame {
+            // to the exact size, and full to its edges
+            let to = CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
+            img = scale < 1 ? frame.clampedToExtent().transformed(by: CGAffineTransform(scaleX: to.width / size.width, y: to.height / size.height), highQualityDownsample: true)
+                .cropped(to: CGRect(origin: .zero, size: to)) : frame
+        } else if let maxDimension, scale < 1 {
             img = proxy(maxDimension)
         } else {
             if fullCache == nil { fullCache = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) }
@@ -157,7 +197,7 @@ public final class SourceImage: @unchecked Sendable {
     /// photo is handed to the main thread), so drawing it at that size there doesn't decode.
     /// Nothing for a RAW (its decoder scales) or when the photo is no bigger than that.
     public func prepareProxy(maxDimension: CGFloat) {
-        guard raw == nil, min(1, maxDimension / max(size.width, size.height)) < 1 else { return }
+        guard raw == nil, frame == nil, min(1, maxDimension / max(size.width, size.height)) < 1 else { return }
         _ = proxy(maxDimension)
     }
 
@@ -188,6 +228,7 @@ public final class SourceImage: @unchecked Sendable {
 
     /// The photo's upright pixel size from its file's properties, without decoding it.
     public static func orientedSize(_ url: URL) -> CGSize? {
+        if PhotoScanner.isVideo(url) { let i = VideoInfo.read(url); return i.isPlayable ? i.size : nil }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0 else { return nil }
@@ -200,8 +241,8 @@ public final class SourceImage: @unchecked Sendable {
     /// drawn on the main thread (in the same context) doesn't decode it. Core Image fills one
     /// context's caches one picture at a time, and a draw in that context waits for a fill going
     /// on: give each RAW its own context, and draw nothing else in it meanwhile.
-    public func warm(light: LightParams, lensProfile: Bool, maxDimension: CGFloat, context: CIContext) {
-        let img = image(light: light, maxDimension: maxDimension, lensProfile: lensProfile)
+    public func warm(light: LightParams, lens: LensParams, maxDimension: CGFloat, context: CIContext) {
+        let img = image(light: light, maxDimension: maxDimension, lensProfile: lens.profile, shading: lens.shading)
         guard isRAW, img.extent.width >= 1, img.extent.height >= 1 else { return }
         // a little picture of the whole of it: every tile of the decoded RAW is read for it
         let k = min(1, 64 / max(img.extent.width, img.extent.height))

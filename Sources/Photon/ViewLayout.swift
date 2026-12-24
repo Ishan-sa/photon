@@ -2,9 +2,9 @@ import CoreImage
 import Foundation
 
 /// How the centre of the window shows photos (Lightroom's Grid, Loupe, Before/After, Reference,
-/// Compare and Survey views).
+/// Compare, Survey and People views).
 enum ViewLayout: String, CaseIterable, Identifiable {
-    case single, beforeAfter, reference, compare, survey, grid
+    case single, beforeAfter, reference, compare, survey, grid, people
     var id: String { rawValue }
 
     var label: String {
@@ -15,6 +15,7 @@ enum ViewLayout: String, CaseIterable, Identifiable {
         case .reference: "Reference View"
         case .compare: "Compare"
         case .survey: "Survey"
+        case .people: "People"
         }
     }
 }

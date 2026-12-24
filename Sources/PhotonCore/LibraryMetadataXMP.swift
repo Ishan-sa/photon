@@ -12,6 +12,7 @@ public enum LibraryMetadataXMP {
         let fm = FileManager.default
         let dir = photo.deletingLastPathComponent()
         let stem = photo.deletingPathExtension().lastPathComponent
+        if PhotoScanner.isVideo(photo) { return clipSidecar(photo) }
         for name in [stem + ".xmp", stem + ".XMP", photo.lastPathComponent + ".xmp", photo.lastPathComponent + ".XMP"] {
             let u = dir.appendingPathComponent(name)
             if fm.fileExists(atPath: u.path) { return u }
@@ -19,11 +20,24 @@ public enum LibraryMetadataXMP {
         return nil
     }
 
+    /// A clip's: `IMG_1.MOV.xmp`, or `IMG_1.xmp` when that isn't a photo's of the same name (a Live Photo's).
+    private static func clipSidecar(_ clip: URL) -> URL? {
+        let fm = FileManager.default, dir = clip.deletingLastPathComponent(), stem = clip.deletingPathExtension().lastPathComponent
+        func there(_ names: [String]) -> URL? { names.map { dir.appendingPathComponent($0) }.first { fm.fileExists(atPath: $0.path) } }
+        if let own = there([clip.lastPathComponent + ".xmp", clip.lastPathComponent + ".XMP"]) { return own }
+        guard let shared = there([stem + ".xmp", stem + ".XMP"]) else { return nil }
+        let still = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).contains {
+            let e = ($0 as NSString).pathExtension.lowercased()
+            return ($0 as NSString).deletingPathExtension.lowercased() == stem.lowercased() && (PhotoScanner.rasterExtensions.contains(e) || PhotoScanner.rawExtensions.contains(e))
+        }
+        return still ? nil : shared
+    }
+
     /// The XMP rating, label and reject (a rating of -1, Bridge's "Rejected") for a photo: its
     /// `.xmp` sidecar first, then XMP inside the file, then inside its RAW+JPEG partner.
     /// nil when none of them has any.
     public static func read(_ photo: URL, companion: URL? = nil) -> LibraryMetadata? {
-        if let s = sidecar(for: photo), let d = try? Data(contentsOf: s), let m = parse(xmp: d) { return m }
+        if let s = sidecar(for: photo), let d = try? Data(contentsOf: s), let meta = CGImageMetadataCreateFromXMPData(d as CFData), let m = values(meta, of: photo) { return m }
         if let m = embedded(photo) { return m }
         if let c = companion, let m = embedded(c) { return m }
         return nil
@@ -53,15 +67,17 @@ public enum LibraryMetadataXMP {
     static func embedded(_ url: URL) -> LibraryMetadata? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let meta = CGImageSourceCopyMetadataAtIndex(src, 0, nil) else { return nil }
-        return values(meta)
+        return values(meta, of: url)
     }
 
-    static func values(_ meta: CGImageMetadata) -> LibraryMetadata? {
+    /// `photo`: the file the XMP is about, whose own orientation and shape the face regions go by.
+    static func values(_ meta: CGImageMetadata, of photo: URL? = nil) -> LibraryMetadata? {
         let rating = CGImageMetadataCopyStringValueWithPath(meta, nil, "xmp:Rating" as CFString) as String?
         let label = CGImageMetadataCopyStringValueWithPath(meta, nil, "xmp:Label" as CFString) as String?
         let keywords = subjects(meta)
-        guard rating != nil || label != nil || !keywords.isEmpty else { return nil }
-        var m = LibraryMetadata(label: ColorLabel(xmp: label), keywords: keywords)
+        let faces = FaceRegionsXMP.read(meta, of: photo)
+        guard rating != nil || label != nil || !keywords.isEmpty || !faces.isEmpty else { return nil }
+        var m = LibraryMetadata(label: ColorLabel(xmp: label), keywords: keywords + faces.compactMap(\.name), faces: faces)
         if let r = rating.flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }), r.isFinite {       // "nan" and "inf" parse too
             if r < 0 { m.flag = .reject } else { m.rating = Int(min(r, 5).rounded()) }
         }
@@ -80,17 +96,21 @@ public enum LibraryMetadataXMP {
         return []
     }
 
-    /// Writes the rating and label, and the location when one was set or taken away in Photon, into
+    /// Writes the rating and label, the location when one was set or taken away in Photon, and the faces
+    /// (`facesChanged`: also when there are none any more), into
     /// the RAW's existing `.xmp` sidecar. Does nothing (false)
     /// for non-RAW photos, when there is no `.xmp`, or when it already holds these values. Throws
     /// when the file can't be read or written, or the change wouldn't leave valid XMP (the file is
     /// then left untouched).
     @discardableResult
-    public static func write(_ m: LibraryMetadata, toSidecarOf photo: URL) throws -> Bool {
+    public static func write(_ m: LibraryMetadata, toSidecarOf photo: URL, facesChanged: Bool = false) throws -> Bool {
         guard PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased()), let file = sidecar(for: photo) else { return false }
         let data = try Data(contentsOf: file)
         guard let xml = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: file.path]) }
+        let regions = facesChanged || !m.faces.isEmpty ? FaceRegionsXMP.regions(m, of: photo) : nil
+        let writes = regions.map { FaceRegionsXMP.differ(data, $0) } ?? false
         func same(_ d: Data) -> Bool {
+            if writes, let regions, FaceRegionsXMP.differ(d, regions) { return false }
             guard let meta = CGImageMetadataCreateFromXMPData(d as CFData), let v = values(meta), v.rating == m.rating, v.label == m.label else { return false }
             switch m.location {
             case nil: return true
@@ -99,7 +119,9 @@ public enum LibraryMetadataXMP {
             }
         }
         if same(data) { return false }
-        guard let out = updating(xml, rating: m.rating, label: m.label, location: m.location), let outData = out.data(using: .utf8), same(outData) else {
+        guard var out = updating(xml, rating: m.rating, label: m.label, location: m.location) else { throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: file.path]) }
+        if writes, let regions { out = FaceRegionsXMP.updating(out, regions, size: FaceRegionsXMP.shape(of: photo).size) ?? out }
+        guard let outData = out.data(using: .utf8), same(outData) else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: file.path])
         }
         try FileHygiene.write(outData, to: file)

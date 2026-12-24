@@ -201,7 +201,7 @@ public struct ContactSheet: Codable, Equatable, Sendable {
             img = DocumentRenderer(package: p).picture(doc, scale: scale(doc.size))
         } else {
             let src = try DocumentFactory.loadSource(VirtualCopy.master(of: url))
-            let s = Upright.resolved(try Sidecar.loadOrXMP(for: url) ?? EditSettings(), src)
+            let s = (try Sidecar.loadOrXMP(for: url) ?? EditSettings()).resolved(src)
             let size = Pipeline.outputSize(src, s)
             turn = turned(size)
             let k = scale(size)

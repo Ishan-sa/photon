@@ -95,6 +95,9 @@ public enum Enhance {
     }
 
     public static func availability(_ url: URL, isRAW: Bool) -> EnhanceAvailability {
+        if PhotoScanner.isVideo(url) {
+            return EnhanceAvailability(denoise: false, rawDetails: false, superResolution: false, note: "Enhance is for photos, not video.")
+        }
         if isEnhanced(url) {
             return EnhanceAvailability(denoise: false, rawDetails: false, superResolution: false,
                                        note: "This photo was made by Enhance; enhance the original instead.")
@@ -485,7 +488,7 @@ public enum Enhance {
 
     static let linear2020 = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)!
 
-    static func rawFilter(_ url: URL, lensProfile: Bool) throws -> CIRAWFilter {
+    static func rawFilter(_ url: URL, lensProfile: Bool, shading: Double = 0) throws -> CIRAWFilter {
         guard let f = CIRAWFilter(imageURL: url) else { throw EnhanceError.unsupported("Can't read \(url.lastPathComponent) as a RAW.") }
         f.boostAmount = 0
         f.luminanceNoiseReductionAmount = 0
@@ -495,6 +498,7 @@ public enum Enhance {
         f.contrastAmount = 0
         f.exposure = 0
         if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensProfile }
+        if shading > 0 { f.linearSpaceFilter = LensShading(raw: url)?.filter(amount: shading) }
         return f
     }
 
@@ -557,9 +561,9 @@ public enum Enhance {
     }
 
     /// Decodes `url`; `region` (in upright full-size pixels, top-left origin) decodes just that part.
-    public static func decodeRAW(_ url: URL, lensProfile: Bool, region: CGRect? = nil, context: CIContext? = nil) throws -> LinearRAW {
+    public static func decodeRAW(_ url: URL, lensProfile: Bool, shading: Double = 0, region: CGRect? = nil, context: CIContext? = nil) throws -> LinearRAW {
         if LinearDNG.isMerged(url) { return try decodeMerged(url, region: region) }
-        let f = try rawFilter(url, lensProfile: lensProfile)
+        let f = try rawFilter(url, lensProfile: lensProfile, shading: shading)
         // the decoder's shadow bias stays out of the pixels (and the gamut mapping that follows it):
         // the new file says what it was, and it's applied when that is developed. Left on, the
         // shadows were darkened twice.
@@ -666,7 +670,7 @@ public enum Enhance {
         if isRAW {
             report(step, 0)
             let t0 = Date()
-            var raw = try decodeRAW(photo, lensProfile: e.lens.profile)
+            var raw = try decodeRAW(photo, lensProfile: e.lens.profile, shading: e.lens.shading)
             let mp = Double(raw.image.width * raw.image.height) / 1e6
             learn(.decode, seconds: Date().timeIntervalSince(t0), megapixels: mp)
             advance(step); step += 1
@@ -779,7 +783,7 @@ public enum Enhance {
             r.origin.x = min(max(0, r.minX), max(0, full.width - r.width)); r.origin.y = min(max(0, r.minY), max(0, full.height - r.height))
             let padded = r.insetBy(dx: -margin, dy: -margin).intersection(CGRect(origin: .zero, size: full)).integral
             // the curve's gain comes from this area (close enough for a preview)
-            let raw = try decodeRAW(photo, lensProfile: e.lens.profile, region: padded)
+            let raw = try decodeRAW(photo, lensProfile: e.lens.profile, shading: e.lens.shading, region: padded)
             let curve = ToneCurve(forLinear: raw.image)
             var img = raw.image
             let beforeImg = img

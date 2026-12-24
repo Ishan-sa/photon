@@ -29,6 +29,8 @@ public struct PhotoInfo: Equatable, Sendable {
     public var location: GPSLocation? { didSet { hasGPS = location != nil } }
     /// Title, caption, creator and copyright in its files, when they've been asked for (the Metadata panel).
     public var texts = PhotoTexts()
+    /// What a clip is (nil for a photo).
+    public var video: VideoInfo?
 
     public init(fileName: String, captureDate: Date? = nil, pixelSize: CGSize? = nil, exposureTime: Double? = nil,
                 fNumber: Double? = nil, iso: Int? = nil, focalLength: Double? = nil, lens: String? = nil, camera: String? = nil) {
@@ -39,6 +41,15 @@ public struct PhotoInfo: Equatable, Sendable {
     /// Reads the EXIF/TIFF of a photo (no pixels decoded).
     public static func read(_ url: URL) -> PhotoInfo {
         var info = PhotoInfo(fileName: url.lastPathComponent)
+        if PhotoScanner.isVideo(url) {
+            let v = VideoInfo.read(url)
+            info.video = v
+            info.captureDate = v.captureDate; info.camera = v.camera
+            info.pixelSize = v.isPlayable ? v.size : nil
+            info.location = PhotoLocation.inSidecar(url) ?? v.location
+            info.hasGPS = info.location != nil
+            return info
+        }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return info }
         if let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int {

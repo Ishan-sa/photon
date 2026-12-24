@@ -413,13 +413,13 @@ struct SmartCollectionTests {
     @Test func panelRowsSortAndFilter() throws {
         var lib = CollectionLibrary.withDefaults()
         let set = try #require(lib.find("Smart Collections"))
-        #expect(lib.children(of: set.id).map(\.name) == ["Colored Red", "Five Stars", "Past Month", "Recently Modified", "Without Keywords"])
+        #expect(lib.children(of: set.id).map(\.name) == ["Colored Red", "Five Stars", "Past Month", "Recently Modified", "Video Files", "Without Keywords"])
         _ = try lib.create("Zebra", kind: .collection)
         _ = try lib.create("Alpha", kind: .smart)
         #expect(lib.children(of: nil).map(\.name) == ["Alpha", "Smart Collections", "Zebra"])
         lib.sortByKind = true
         #expect(lib.children(of: nil).map(\.name) == ["Smart Collections", "Alpha", "Zebra"])
-        #expect(lib.rows().map(\.depth) == [0, 1, 1, 1, 1, 1, 0, 0])
+        #expect(lib.rows().map(\.depth) == [0, 1, 1, 1, 1, 1, 1, 0, 0])
         #expect(lib.rows(expanded: []).count == 3)                               // the set closed
         let found = lib.rows(expanded: [], filter: "five")                       // its set shows with it
         #expect(found.map(\.collection.name) == ["Smart Collections", "Five Stars"])
@@ -431,7 +431,7 @@ struct SmartCollectionTests {
         let store = CollectionStore(folder: dir)
         // never saved: Lightroom's Smart Collections set
         let fresh = store.load()
-        #expect(fresh.collections.filter { $0.kind == .smart }.map(\.name).sorted() == ["Colored Red", "Five Stars", "Past Month", "Recently Modified", "Without Keywords"])
+        #expect(fresh.collections.filter { $0.kind == .smart }.map(\.name).sorted() == ["Colored Red", "Five Stars", "Past Month", "Recently Modified", "Video Files", "Without Keywords"])
         let id = try store.update { lib in try lib.create("Picks", kind: .collection, photos: [URL(fileURLWithPath: "/tmp/x/a.jpg")]) }
         try store.update { try $0.setTarget(id) }
         let back = store.load()

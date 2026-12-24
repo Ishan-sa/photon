@@ -91,6 +91,7 @@ public enum DocumentFactory {
     /// place of Camera Raw's workflow options.
     public static func fromPhoto(_ photo: URL, settings: EditSettings, into package: DocumentPackage,
                                  editing: ComposeEditing? = nil, opened: Bool = false) throws -> PhotonDocument {
+        if PhotoScanner.isVideo(photo) { throw SourceError.video(photo) }
         if opened, settings.isDefault, let d = try InkFiles.document(photo, into: package) {
             var d = d
             d.source = VirtualCopy.master(of: photo).path

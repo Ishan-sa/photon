@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 /// A catalog's develop settings (Lightroom's own table, `s = { Exposure2012 = 0.35, … }`) as Photon's. The sliders
 /// both have go through `XMPDevelop`; on top come what only makes sense photo by photo: the crop with its
@@ -31,7 +32,12 @@ public enum LightroomDevelop {
 
     public static func convert(_ text: String, photo: Photo) -> Result? {
         var p = LuaParser(text)
-        guard let t = try? p.document(), case .table(_, let f) = t, !f.isEmpty else { return nil }
+        guard let t = try? p.document(), case .table(_, let f) = t else { return nil }
+        return convert(f, photo: photo)
+    }
+
+    static func convert(_ f: [String: LuaValue], photo: Photo) -> Result? {
+        guard !f.isEmpty else { return nil }
         var c = Converter(f: f, photo: photo)
         c.run()
         return c.out
@@ -74,7 +80,6 @@ public enum LightroomDevelop {
         ("SDR rendition settings", ["SDRBrightness", "SDRContrast", "SDRClarity", "SDRHighlights", "SDRShadows", "SDRWhites", "SDRBlend"], [0]),
         ("Luminance noise reduction: Detail and Contrast", ["LuminanceNoiseReductionContrast"], [0]),
         ("Lens profile: Distortion amount", ["LensProfileDistortionScale"], [100]),
-        ("Lens profile: Vignetting amount", ["LensProfileVignettingScale"], [100]),
         ("Tone curve: Refine Saturation", ["CurveRefineSaturation"], [100]),
     ]
     private static let localUnmatched: [(name: String, key: String, neutral: Double)] = [
@@ -211,6 +216,7 @@ public enum LightroomDevelop {
 
         mutating func lens() {
             if num("LensProfileEnable") == 1 { out.settings.lens.profile = true }
+            if let v = num("LensProfileVignettingScale") { out.settings.lens.profileVignetting = min(max(v, 0), 200) }
             func c(_ k: String) -> Double { min(max(num(k) ?? 0, -100), 100) }
             out.settings.lens.distortion = c("LensManualDistortionAmount")
             out.settings.lens.vignetting = c("VignetteAmount")
@@ -450,21 +456,28 @@ public enum LightroomDevelop {
         }
 
         /// One component of a mask, as Photon's (a brush is one item per stroke); empty for one Photon doesn't have.
-        private mutating func part(_ m: LuaValue) -> [MaskItem] {
-            let isInverted = Self.number(m["MaskInverted"]) == 1
+        /// `brush`: the container a component lies in (its own Invert and Intersect go for all it holds).
+        private mutating func part(_ m: LuaValue, in brush: (inverted: Bool, joins: Bool, value: Double)? = nil) -> [MaskItem] {
+            let isInverted = (Self.number(m["MaskInverted"]) == 1) != (brush?.inverted ?? false)
             // 0 adds; 1 keeps what's in both, so with the shape inverted it takes the shape away
-            let joins = (Self.number(m["MaskBlendMode"]) ?? 0) == 1
+            let joins = brush?.joins ?? ((Self.number(m["MaskBlendMode"]) ?? 0) == 1)
             func item(_ s: MaskShape, flip: Bool = false) -> MaskItem {
                 let inv = isInverted != flip
                 return joins ? MaskItem(.subtract, s, inverted: !inv) : MaskItem(.add, s, inverted: inv)
             }
             switch m["What"]?.string ?? "" {
+            case "Mask/Aggregate":
+                // one brush: its strokes are a list inside it (Lightroom Classic 13 and later)
+                let held = (m["Masks"]?.array ?? []).filter { Self.number($0["MaskActive"]) != 0 }
+                let isWhole = isInverted || joins
+                if isWhole, held.count > 1, held.contains(where: { $0["What"]?.string != "Mask/Paint" }) { roughly("Inverted or intersected masks made of several shapes") }
+                return held.flatMap { part($0, in: (isInverted, joins, min(max(Self.number(m["MaskValue"]) ?? 1, 0), 1) * (brush?.value ?? 1))) }
             case "Mask/Paint":
                 // (a stroke of value 0 is the eraser's)
                 let value = min(max(Self.number(m["MaskValue"]) ?? 1, 0), 1)
                 return strokes(m).map { s in
                     var s = s
-                    if value > 0 { s.opacity = value }
+                    if value > 0 { s.opacity = value * (brush?.value ?? 1) }
                     var i = item(.stroke(s))
                     if value == 0 { if i.inverted { i.erases = true } else { i.op = .subtract } }
                     return i
@@ -546,8 +559,20 @@ public enum LightroomDevelop {
             if [0, 40].contains(d.sharpenAmount), d.sharpenRadius == 1, d.sharpenDetail == 25, d.sharpenMasking == 0, d.noiseLuminance == 0, [0, 25].contains(d.noiseColor) { e.detail = DetailParams() }
             e.quarterTurns = 0
             let l = LensParams()
+            e.lens.profile = l.profile            // (off is where Lightroom starts)
             if e.lens.purpleAmount == 0, e.lens.greenAmount == 0 { (e.lens.purpleHueLow, e.lens.purpleHueHigh, e.lens.greenHueLow, e.lens.greenHueHigh) = (l.purpleHueLow, l.purpleHueHigh, l.greenHueLow, l.greenHueHigh) }
             out.isStarting = e.isDefault && out.dropped.isEmpty
         }
+    }
+}
+
+extension LightroomDevelop.Photo {
+    /// What a photo's file says about it; `shown` is how the XMP turns it (nil: as the file does). nil when it can't be read.
+    init?(_ url: URL, isRAW: Bool, shown: Int?) {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double, w > 0, h > 0 else { return nil }
+        let file = p[kCGImagePropertyOrientation] as? Int ?? 1
+        self.init(isRAW: isRAW, width: w, height: h, shown: shown ?? file, file: file)
     }
 }

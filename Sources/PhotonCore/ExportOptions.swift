@@ -82,6 +82,8 @@ public struct ExportOptions: Codable, Equatable, Sendable {
     /// ".JPG" instead of ".jpg".
     public var uppercaseExtension = false
     public var existing: ExistingFiles = .ask
+    /// The Video section (see `video`); nil: its defaults.
+    var videoOptions: VideoExportOptions?
 
     public init() {}
 
@@ -100,6 +102,7 @@ public struct ExportOptions: Codable, Equatable, Sendable {
         metadata = get(.metadata, metadata); stripLocation = get(.stripLocation, stripLocation); removePeople = get(.removePeople, removePeople)
         watermark = get(.watermark, watermark); suffix = get(.suffix, suffix); naming = get(.naming, naming)
         uppercaseExtension = get(.uppercaseExtension, uppercaseExtension); existing = get(.existing, existing)
+        video = get(.videoOptions, video)
     }
 
     var fileExtension: String { uppercaseExtension ? format.fileExtension.uppercased() : format.fileExtension }
@@ -148,7 +151,7 @@ public struct WatermarkStyle: Codable, Equatable, Sendable {
 public enum ExportNaming {
     /// `photo.ARW` → `photo<suffix>.jpg`; its virtual copy 1 → `photo-copy-1<suffix>.jpg`.
     public static func outputName(for item: PhotoItem, options: ExportOptions) -> String {
-        stem(facts(item, options: options), options: options) + "." + options.fileExtension
+        stem(facts(item, options: options), options: options) + "." + options.fileExtension(for: item)
     }
 
     /// What a name is made from; only what the template asks for is read from the photo.
@@ -160,16 +163,18 @@ public enum ExportNaming {
         if t.needsDate { f.date = PhotoInfo.read(item.master).captureDate ?? (try? FileManager.default.attributesOfItem(atPath: item.master.path))?[.modificationDate] as? Date }
         if t.needsRating { f.rating = LibraryMetadataXMP.shown(for: item.id).rating }
         // without the finished file, what the uncropped photo would come to
-        if t.needsSize { f.size = size ?? options.targetSize(for: PhotoInfo.read(item.master).pixelSize ?? .zero) }
+        if t.needsSize, item.isVideo { let i = VideoInfo.read(item.master); f.size = i.isPlayable ? options.video.target(for: i).size : .zero } else if t.needsSize { f.size = size ?? options.targetSize(for: PhotoInfo.read(item.master).pixelSize ?? .zero) }
         return f
     }
 
     static func stem(_ f: FileNameTemplate.Facts, options: ExportOptions) -> String { (options.naming?.render(f) ?? f.name) + options.suffix }
 
     /// `base.jpg`, or the first of `base 2.jpg`, `base 3.jpg`… that isn't in `used`, which it joins.
-    static func free(_ base: String, options: ExportOptions, used: inout Set<String>) -> String {
-        var name = base + "." + options.fileExtension, n = 2
-        while used.contains(name.lowercased()) { name = "\(base) \(n).\(options.fileExtension)"; n += 1 }
+    static func free(_ base: String, options: ExportOptions, used: inout Set<String>) -> String { free(base, ext: options.fileExtension, used: &used) }
+
+    static func free(_ base: String, ext: String, used: inout Set<String>) -> String {
+        var name = base + "." + ext, n = 2
+        while used.contains(name.lowercased()) { name = "\(base) \(n).\(ext)"; n += 1 }
         used.insert(name.lowercased())
         return name
     }
@@ -183,7 +188,7 @@ public enum ExportNaming {
     public static func names(for items: [PhotoItem], options: ExportOptions, avoiding folder: URL? = nil, reserved: Set<String> = []) -> [String] {
         var used = taken(in: folder).union(reserved)
         return items.enumerated().map { i, item in
-            free(stem(facts(item, options: options, index: i, total: items.count), options: options), options: options, used: &used)
+            free(stem(facts(item, options: options, index: i, total: items.count), options: options), ext: options.fileExtension(for: item), used: &used)
         }
     }
 

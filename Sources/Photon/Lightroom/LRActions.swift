@@ -46,7 +46,7 @@ extension LibraryModel {
     /// D, ⌥⌘2: Develop on the current photo.
     func goToDevelop() {
         module = .develop
-        if [.grid, .compare, .survey].contains(viewLayout) { viewLayout = .single }
+        if [.grid, .compare, .survey, .people].contains(viewLayout) { viewLayout = .single }
     }
 
     /// ⌥⌘1: Library, in the grid unless a Library view is already up.
@@ -153,12 +153,13 @@ extension LibraryModel {
     /// Z: fit ↔ 1:1 (from the grid, the photo in Loupe).
     func lrToggleZoom() {
         if viewLayout == .grid { goToLoupe(); return }
+        if viewLayout == .single, isOnVideo { return }          // a clip is always shown whole
         toggleFit()
     }
 
     func lrZoom(_ d: Int) {
         if viewLayout == .grid { gridCellSize = min(400, max(80, gridCellSize + Double(d) * 40)); return }
-        guard source != nil else { return }
+        guard source != nil, viewLayout != .single || !isOnVideo else { return }
         zoomStep(d)
     }
 
@@ -542,7 +543,7 @@ extension LibraryModel {
     /// ⌥⌘E: opens the photo in another app (chosen once, remembered), like Lightroom's Edit In ▸
     /// Edit in Other Application with "Edit Original".
     func editInOtherApplication() {
-        guard let item = current else { return }
+        guard let item = current, !refuseVideo("Edit In") else { return }
         if LRSystem.harness { print("edit in other application:", item.master.lastPathComponent); return }
         let p = NSOpenPanel()
         p.title = "Edit “\(item.master.lastPathComponent)” in…"

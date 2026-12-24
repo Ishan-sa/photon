@@ -112,6 +112,7 @@ extension PhotoLocation {
     /// When a photo was taken, as a moment: EXIF's time in the time zone EXIF names (newer cameras
     /// and phones), else in this Mac's.
     public static func captureTime(_ url: URL) -> Date? {
+        if PhotoScanner.isVideo(url) { return VideoInfo.read(url).captureDate }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
         let exif = p[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:], tiff = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]

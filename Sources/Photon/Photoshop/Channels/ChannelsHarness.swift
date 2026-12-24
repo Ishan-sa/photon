@@ -87,8 +87,10 @@ import SwiftUI
         await pause(400)
     }
 
-    /// A drag on the canvas (canvas px).
-    private func stroke(_ d: DocumentModel, _ pts: [CGPoint], _ mods: NSEvent.ModifierFlags = []) async {
+    /// A drag on the canvas (canvas px). `onMask`: a tool that works its picture out first, so the
+    /// look while the button is down waits (2 s at most) for the mask's preview to have been drawn.
+    private func stroke(_ d: DocumentModel, _ pts: [CGPoint], _ mods: NSEvent.ModifierFlags = [], onMask: Bool = false) async {
+        let drawn = MaskPreview.shared.draws
         guard let v = CanvasContextMenuProbe.canvas(d), let w = v.window else { return check("the canvas is in a window", false) }
         for (i, p) in pts.enumerated() {
             var types: [NSEvent.EventType] = [i == 0 ? .leftMouseDown : .leftMouseDragged]
@@ -97,6 +99,7 @@ import SwiftUI
                 if t == .leftMouseUp, whileDown != nil {
                     let from = ContinuousClock.now
                     await pause(20)
+                    if onMask { for _ in 0..<200 where MaskPreview.shared.draws == drawn { await pause(10) } }
                     for _ in 0..<100 where ChannelsPicture.isDrawing || MaskPreview.shared.isDrawing { await pause(10) }
                     if MaskPreview.shared.draws > 0 { for _ in 0..<60 where CanvasContextMenuProbe.canvas(d)?.isRendering == true { await pause(10) } }
                     print("the live picture was up after", ContinuousClock.now - from)
@@ -718,7 +721,7 @@ import SwiftUI
         await stroke(d, [CGPoint(x: 200, y: 520)], .option)
         shown = []
         whileDown = { shown = self.canvas(d, 700, 520) }
-        await stroke(d, [CGPoint(x: 700, y: 520), CGPoint(x: 706, y: 520), CGPoint(x: 712, y: 520)])
+        await stroke(d, [CGPoint(x: 700, y: 520), CGPoint(x: 706, y: 520), CGPoint(x: 712, y: 520)], onMask: true)
         check("the Clone Stamp copies within the mask", m(700, 520) == 255 && m(700, 450) == 0 && d.undoLabel == "Clone Stamp Tool", "\(m(700, 520)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
         check("and shows it", near(shown, [255, 0, 0], 4), "\(shown)")
         session.tool = .spotHealing; session.brushSize = 90

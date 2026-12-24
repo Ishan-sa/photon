@@ -26,6 +26,9 @@ public struct Tool: Sendable {
             throw AgentError.badArgument("\(name) has no “\(k)” argument (it takes \(properties.keys.sorted().joined(separator: ", "))).")
         }
         for k in required where !a.has(k) { throw AgentError.badArgument("\(name) needs “\(k)”.") }
+        if VideoTools.photosOnly.contains(command), let p = args["photo"]?.string, PhotoScanner.isVideo(VirtualCopy.master(of: Operations.path(p))) {
+            throw AgentError.badArgument("\(command) is for photos, and \((p as NSString).lastPathComponent) is a video.")
+        }
         let out = try await turn(a) { try await run(a) }
         return out.noting(ignored: a.unread)
     }
@@ -57,7 +60,7 @@ Changes edit settings. `patch` is merged into the current settings (objects merg
 - Point Color: pointColor.swatches.<n>.hueShift, saturationShift, luminanceShift (±100), range (0–100); add swatches with add_color_swatch.
 - Color Grading (grading.* = colorGrading.*): shadows, midtones, highlights, global wheels with hue (0–360), saturation (0–100), luminance (±100), e.g. grading.shadows.hue; blending (0–100), balance (±100).
 - Calibration: shadowsTint, redHue, redSaturation, greenHue, greenSaturation, blueHue, blueSaturation (±100).
-- Lens: lensProfile (true/false, RAW only), defringe (true/false: Remove Chromatic Aberration), manual defringe purpleAmount and greenAmount (0–20) with the hues they take as purpleHueLow/purpleHueHigh (default 30–70) and greenHueLow/greenHueHigh (40–60) on 0–100 strips, redCyan and blueYellow (±100: resize the red or blue channel, for red, orange or blue edges that widen towards the corners), distortion, vignetting (±100), vignettingMidpoint (0–100).
+- Lens: lensProfile (true/false, RAW only), profileVignetting (0–200, the profile's vignetting amount: 100 = the profile's own, where the RAW carries the lens's table, as Sony's do), defringe (true/false: Remove Chromatic Aberration), manual defringe purpleAmount and greenAmount (0–20) with the hues they take as purpleHueLow/purpleHueHigh (default 30–70) and greenHueLow/greenHueHigh (40–60) on 0–100 strips, redCyan and blueYellow (±100: resize the red or blue channel, for red, orange or blue edges that widen towards the corners), distortion, vignetting (±100), vignettingMidpoint (0–100).
 - Effects: vignette (amount) and vignetteRoundness (±100), vignetteMidpoint, vignetteFeather, vignetteHighlights, grain (amount), grainSize, grainRoughness (0–100).
 - Geometry: vertical, horizontal (±100), rotate (degrees clockwise; the slider runs ±10, straightening takes it to ±45), aspect (±50), scale (50–150), offsetX, offsetY (±30); crop x, y, w, h (0–1), ratio; quarterTurns.
 - Any dotted path, e.g. layers.0.opacity.
@@ -228,7 +231,7 @@ public enum Tools {
                 "gamut_warning": prop("boolean", "With proof: paint out-of-gamut colours magenta in the image."),
              ], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.render),
         Tool(name: "export", command: "export",
-             summary: "Exports photos with their edits at full quality, like the app's Export. Default folder: Exports inside the photos' folder.",
+             summary: "Exports photos and video clips with their edits at full quality, like the app's Export (clips: trimmed, with their sound; see video and video_quality). Default folder: Exports inside the photos' folder.",
              properties: [
                 "paths": prop(["array", "string"], "Photos and/or folders.", ["items": ["type": "string"]]),
                 "folder": prop("string", "A folder to export (same as listing it in paths)."),
@@ -245,6 +248,7 @@ public enum Tools {
         + DocPixelBrushTools.all   // Blur / Sharpen / Smudge / Mixer Brush
         + RatingTools.all      // ratings, flags, colour labels
         + PhotoMergeTools.all  // Photo Merge: HDR, Panorama, HDR Panorama
+        + VideoTools.all       // clips: info, trim, poster frame, Capture Frame
         + StackTools.all       // auto-stack, HDR on many stacks
         + ExportPresetTools.all    // export presets
         + KeywordTools.all         // Lightroom's Keyword List
@@ -289,6 +293,8 @@ public enum Tools {
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
         + DocColorTools.all     // Color Lookup, Shadows/Highlights, Replace / Match Color, Equalize, Sky Replacement
         + UprightTools.all      // Transform's Upright: Auto, Level, Vertical, Full
+        + PeopleTools.all       // Library ▸ People: faces, names and regions
+        + CleanupTools.all      // Remove ▸ Distraction Removal: dust, people, reflections; Visualize Spots
         + SyncTools.all         // Auto Sync
         + EnhanceTools.all      // Photo ▸ Enhance… (Denoise, Raw Details, Super Resolution)
         + ShortcutTools.all    // Edit ▸ Keyboard Shortcuts…

@@ -64,14 +64,16 @@ struct ExportSheet: View {
                 if let p = session.problem { Text(p).foregroundStyle(.red).font(.caption).fixedSize(horizontal: false, vertical: true) }
                 if session.running {
                     ProgressView(value: Double(session.progress.done), total: Double(max(session.progress.total, 1))) {
-                        Text("Exporting \(session.progress.done) of \(session.progress.total)…").font(.caption)
+                        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                            Text("Exporting \(session.progress.done) of \(session.progress.total)…" + (VideoExporter.current.map { "  \($0.name) \(Int($0.done * 100))%" } ?? "")).font(.caption).monospacedDigit()
+                        }
                     }
                     .frame(width: 420)
                 }
             }
             Spacer()
             Button("Cancel") { if session.running { session.cancel() } else { dismiss() } }.keyboardShortcut(.cancelAction)
-            Button("Export \(scope.count) Photo\(scope.count == 1 ? "" : "s")" + (n > 1 ? " × \(n) Presets" : "")) { session.begin(scope, model: model) }
+            Button("Export \(VideoLibrary.count(scope))" + (n > 1 ? " × \(n) Presets" : "")) { session.begin(scope, model: model) }
                 .keyboardShortcut(.defaultAction)
                 .disabled(session.running || scope.isEmpty)
         }
@@ -86,7 +88,7 @@ struct ExportSheet: View {
                 HStack(alignment: .firstTextBaseline) {
                     Image(systemName: o.exported == 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill").foregroundStyle(o.exported == 0 ? Color.orange : .green)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(o.exported) photo\(o.exported == 1 ? "" : "s") exported to “\(o.item.folder.lastPathComponent)”" + (list.count > 1 ? " · \(o.item.name)" : ""))
+                        Text("\(VideoLibrary.count(files: o.results.filter { $0.error == nil }.map(\.name))) exported to “\(o.item.folder.lastPathComponent)”" + (list.count > 1 ? " · \(o.item.name)" : ""))
                         if !shrunk.isEmpty, let kb = o.item.options.maxKB {
                             Text("\(shrunk.count) made smaller to stay under \(kb) KB: " + shrunk.prefix(8).map { "\($0.name) (\(Int($0.size.width)) px)" }.joined(separator: ", ") + (shrunk.count > 8 ? "…" : ""))
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -195,7 +197,7 @@ private struct ExportForm: View {
                     .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 10)
             }
             Form {
-                location; fileNaming; fileSettings; sizing; sharpening; metadata; watermark
+                location; fileNaming; video; fileSettings; sizing; sharpening; metadata; watermark
             }
             .formStyle(.grouped)
             .disabled(!session.ticked.isEmpty)
@@ -239,6 +241,30 @@ private struct ExportForm: View {
             LabeledContent("Example") {
                 Text(session.options.naming?.problem ?? session.example(scope.first, of: scope.count)).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(session.options.naming?.problem == nil ? Color.primary : .orange)
+            }
+        }
+    }
+
+    /// Lightroom's Video section, after File Naming.
+    private var video: some View {
+        Section("Video") {
+            let clips = scope.filter(\.isVideo), v = session.options.video
+            Toggle("Include Video Files", isOn: $session.options.video.include)
+            if v.include {
+                Picker("Video Format", selection: $session.options.video.format) { ForEach(VideoExportOptions.Format.allCases, id: \.self) { Text($0.label).tag($0) } }
+                if v.format != .original {
+                    Picker("Quality", selection: $session.options.video.quality) { ForEach(VideoExportOptions.Quality.allCases, id: \.self) { Text($0.label).tag($0) } }
+                    Text(v.quality.note).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("The file as it was recorded: without the trim or any settings.").font(.caption).foregroundStyle(.secondary)
+                }
+                if let c = clips.first(where: { model.photoInfo($0).video?.isPlayable == true }), let i = model.photoInfo(c).video {
+                    LabeledContent("Source") { Text(VideoExportOptions.describe(size: i.size, frameRate: i.frameRate, bitRate: i.bitRate)).lineLimit(1) }
+                    LabeledContent("Target") { Text(v.format == .original ? "The same" : v.target(for: i).label).lineLimit(1) }
+                    if clips.count > 1 { Text("For \(c.displayName), the first of \(clips.count) clips.").font(.caption).foregroundStyle(.secondary) }
+                }
+            } else if !clips.isEmpty {
+                Text("\(clips.count) clip\(clips.count == 1 ? " is" : "s are") left out.").font(.caption).foregroundStyle(.orange)
             }
         }
     }

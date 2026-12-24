@@ -226,9 +226,13 @@ private struct LensProfileToggle: View {
                                                                set: { v in model.change { $0.lens.profile = v } }))
                 .controlSize(.small)
                 .disabled(unavailable != nil)
-                .help("Use the camera's own lens correction data for distortion and vignetting")
+                .help("Use the lens's own correction data: distortion, and vignetting where the RAW says how much")
             if let why = unavailable {
                 Text(why).font(.caption2).foregroundStyle(.secondary).padding(.leading, 20)
+            } else if model.source?.lensShading != nil {
+                SliderRow(model: model, title: "Vignetting", key: \.lens.profileVignetting, range: LensShading.amountRange, defaultValue: 100)
+                    .disabled(!model.edit.lens.profile)
+                    .help("How much of the light the lens loses towards the corners comes back: 100 is the profile's own amount, 0 is off")
             }
         }
     }
