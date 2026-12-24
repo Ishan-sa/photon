@@ -17,10 +17,13 @@ enum DocLiquifyTools {
     static let actions = ["forward-warp", "push-left", "twirl", "pucker", "bloat", "reconstruct", "smooth", "freeze", "thaw",
                           "restore", "mask", "mask-from", "face", "save-mesh", "load-mesh", "new", "info"]
 
+    /// What works on an alpha channel or a layer mask.
+    static let greyActions = ["forward-warp", "push-left", "twirl", "pucker", "bloat", "smooth", "load-mesh"]
+
     static let all: [Tool] = [
         Tool(name: "photon_doc_liquify", command: "doc liquify",
              summary: """
-             Filter ▸ Liquify on a layer, as a smart filter (non-destructive, editable in the app by double-clicking its row). The layer keeps a displacement mesh over its bounds; brush tools change it. action: forward-warp x1,y1,x2,y2 (drags pixels from the first point to the second), push-left x1,y1,x2,y2 (pushes pixels left of the stroke; alt=on pushes right), twirl x,y (clockwise; alt=on counter-clockwise), pucker x,y, bloat x,y, smooth x,y, reconstruct x,y (brush back toward the original) or reconstruct amount=50 (the whole mesh, %), freeze / thaw x,y[,x2,y2] (the freeze mask protects areas), restore (Restore All), mask all|none|invert, mask-from selection|transparency|layer-mask (Mask Options: mode=replace|add|subtract|intersect|invert, default replace; the selection is rect x,y,w,h (canvas px) or selection=<saved selection name>), face (Face-Aware Liquify: finds the faces with Apple Vision, then face=n picks one (default 1) and sliders −100…100 set it: eye-size, eye-height, eye-width, eye-tilt (both eyes, or eye-size-left / eye-size-right…; link-eye-size=off unlinks), eye-distance, nose-height, nose-width, smile, upper-lip, lower-lip, mouth-width, mouth-height, forehead, chin-height, jawline, face-width; reset=on sets the face's sliders to 0, reset=all every face's), save-mesh <path.photonmesh> / load-mesh <path> (Load Mesh Options: Photon's own mesh file, stretched to the layer on load), new (another Liquify filter on top), info (default). Points are document px, top-left origin. Options: size (brush diameter px, default 100), density 0–100 (50), pressure 1–100 (100), rate 0–100 (80), ticks (how long twirl/pucker/bloat/smooth/reconstruct are held: dabs, default 10), alt=on, pin=on (Pin Edges), filter=n (which smart filter, by number in the stack, when the layer has several Liquify filters).
+             Filter ▸ Liquify on a layer, as a smart filter (non-destructive, editable in the app by double-clicking its row), or on channel:<name> or mask:<layer>, whose greys each call changes for good (forward-warp, push-left, twirl, pucker, bloat, smooth, load-mesh). The layer keeps a displacement mesh over its bounds; brush tools change it. action: forward-warp x1,y1,x2,y2 (drags pixels from the first point to the second), push-left x1,y1,x2,y2 (pushes pixels left of the stroke; alt=on pushes right), twirl x,y (clockwise; alt=on counter-clockwise), pucker x,y, bloat x,y, smooth x,y, reconstruct x,y (brush back toward the original) or reconstruct amount=50 (the whole mesh, %), freeze / thaw x,y[,x2,y2] (the freeze mask protects areas), restore (Restore All), mask all|none|invert, mask-from selection|transparency|layer-mask (Mask Options: mode=replace|add|subtract|intersect|invert, default replace; the selection is rect x,y,w,h (canvas px) or selection=<saved selection name>), face (Face-Aware Liquify: finds the faces with Apple Vision, then face=n picks one (default 1) and sliders −100…100 set it: eye-size, eye-height, eye-width, eye-tilt (both eyes, or eye-size-left / eye-size-right…; link-eye-size=off unlinks), eye-distance, nose-height, nose-width, smile, upper-lip, lower-lip, mouth-width, mouth-height, forehead, chin-height, jawline, face-width; reset=on sets the face's sliders to 0, reset=all every face's), save-mesh <path.photonmesh> / load-mesh <path> (Load Mesh Options: Photon's own mesh file, stretched to the layer on load), new (another Liquify filter on top), info (default). Points are document px, top-left origin. Options: size (brush diameter px, default 100), density 0–100 (50), pressure 1–100 (100), rate 0–100 (80), ticks (how long twirl/pucker/bloat/smooth/reconstruct are held: dabs, default 10), alt=on, pin=on (Pin Edges), filter=n (which smart filter, by number in the stack, when the layer has several Liquify filters).
              """,
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
@@ -33,11 +36,18 @@ enum DocLiquifyTools {
 
     static func run(_ a: Arguments) throws -> ToolOutput {
         var d = try DocOperations.open(a)
-        let l = try DocOperations.resolve(d.doc, try a.string("layer"))
+        // an alpha channel or a layer mask: one call is one Liquify, which changes its greys for good
+        let grey = try DocChannelTools.target(try a.string("layer"), in: &d)
+        let whole = d
+        if let grey { d.doc = try DocumentChannels.document(of: grey.id, in: d.doc, package: d.package) }
+        let l = grey == nil ? try DocOperations.resolve(d.doc, try a.string("layer")) : d.doc.layers[0]
         guard l.canHaveSmartFilters else {
             throw AgentError.badArgument("“\(l.name)” is a \(l.kindLabel.lowercased()): Liquify goes on image, pixel, text and shape layers (as in Photoshop).")
         }
         let action = (try a.optString("action") ?? "info").lowercased()
+        if let grey, !greyActions.contains(action) {
+            throw AgentError.badArgument("On “\(grey.name)” Liquify takes \(greyActions.joined(separator: ", ")): each call changes it for good, so there is no mesh to come back to.")
+        }
         var opts: [String: String] = [:]
         for (k, v) in try DocFilterTools.pairs(a) { opts[k] = v }
         if let v = a.raw["rect"] { opts["rect"] = try a.numbers(v, "rect").map { String($0) }.joined(separator: " ") }
@@ -142,6 +152,14 @@ enum DocLiquifyTools {
             }
         default:
             throw AgentError.badArgument("“\(action)”: say " + actions.joined(separator: ", ") + ".")
+        }
+        if let grey {
+            var f = SmartFilter(.liquify), out = whole
+            f.liquify = mesh
+            do { try DocumentChannels.filter(f, on: grey.id, in: &out.doc, renderer: DocumentRenderer(package: out.package)) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            let s = out.doc.alpha(grey.id) ?? grey, o = DocChannelTools.describe(s, in: out)
+            try DocOperations.save(out)
+            return try DocOperations.result(out, ["channel": o])
         }
         if let i = index {
             filters[i].liquify = mesh

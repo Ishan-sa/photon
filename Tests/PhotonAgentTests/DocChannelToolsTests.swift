@@ -124,6 +124,30 @@ import Testing
         #expect(await message("photon_doc_channels", ["doc": d, "action": "delete", "channel": "mask:Px"]).contains("layer mask takes"))
     }
 
+    @Test func liquify() async throws {
+        let (u, d) = try await document()
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,40,80"]])      // white, black from x = 40
+        let before = try read(u)
+        let out = try await call("photon_doc_liquify", ["doc": d, "layer": "channel:R", "action": "forward-warp", "at": "36,40,52,40", "set": ["size=40", "density=100", "pressure=100"]])
+        #expect(out["channel"]?["name"]?.string == "R")
+        #expect(try value(u, "R", 45, 40) > 200 && value(u, "R", 45, 76) == 0 && value(u, "R", 45, 3) == 0)
+        #expect(try read(u).layers == before.layers)
+        _ = try await call("photon_doc_mask", ["doc": d, "layer": "Px", "spec": ["reveal"]])
+        _ = try await call("photon_doc_dodge_burn", ["doc": d, "tool": "burn", "layer": "mask:Px", "range": "highlights", "points": "30,40,31,40", "size": 20, "hardness": 100])
+        func hidden() throws -> Int {
+            let doc = try read(u), r = DocumentRenderer(package: DocumentPackage(directory: u)), id = try #require(doc.allLayers.first { $0.name == "Px" }).id
+            return try #require(DocumentChannels.maskPicture(of: id, in: doc, width: 120, height: 80, renderer: r)).pixels.count { $0 < 200 }
+        }
+        let small = try hidden()
+        let made = try await call("photon_doc_liquify", ["doc": d, "layer": "mask:Px", "action": "bloat", "at": "30,40", "set": ["size=60", "ticks=30"]])
+        #expect(made["channel"]?["kind"]?.string == "mask")
+        let big = try hidden()
+        #expect(small > 100 && big > small * 5 / 4, "\(small) \(big)")
+        let doc = try read(u), px = try #require(doc.allLayers.first { $0.name == "Px" })
+        #expect(px.filters.isEmpty && doc.savedSelections.count == 1)
+        #expect(await message("photon_doc_liquify", ["doc": d, "layer": "channel:R", "action": "freeze", "at": "10,10"]).contains("for good"))
+    }
+
     @Test func cloneAndHeal() async throws {
         let (u, d) = try await document()
         _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,40,80"]])      // white, black from x = 40

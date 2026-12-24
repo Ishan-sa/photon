@@ -635,6 +635,21 @@ import SwiftUI
         // ⌘Z takes back one tool at a time
         for _ in 0..<6 { await PSHarness.press("cmd+z"); await settle(d) }
         check("⌘Z six times: the mask as it was", d.document == before && near(canvas(d, 200, 100), [255, 0, 0]), "\(m(200, 100)) \(d.undoLabel ?? "-")")
+        // Filter ▸ Liquify: its window on the mask, one push across the edge
+        let unpushed = d.document
+        check("Filter ▸ Liquify is there", LiquifyWorkspace.canOpen(d))
+        LiquifyWorkspace.open(in: d); await pause(1200)
+        if let w = LiquifyWorkspace.current {
+            check("Liquify opens on the mask", w.model.doc !== d && w.panel.title.contains("Red Mask") && d.document == unpushed, w.panel.title)
+            let at = w.model.mesh.width / 900
+            var b = LiquifyBrush(size: 160, density: 100, pressure: 100, rate: 80, pinEdges: false); b.size *= at
+            w.model.mesh.stroke(.forwardWarp, from: CGPoint(x: 430 * at, y: 100 * at), to: CGPoint(x: 520 * at, y: 100 * at), brush: b, alt: false)
+            w.commit(); await settle(d)
+            check("OK pushes the mask's edge, not the layer", m(485, 100) > 200 && m(485, 550) == m(485, 551) && d.document.layer(id)?.filters.isEmpty == true && rest(d.document) == plain && d.undoLabel == "Liquify" && !LiquifyWorkspace.isOpen,
+                  "\(m(485, 100)) \(m(485, 550)) \(d.undoLabel ?? "-")")
+            await PSHarness.press("cmd+z"); await settle(d)
+            check("⌘Z", d.document == unpushed)
+        } else { check("Liquify opens on the mask", false, session.alert ?? "-") }
         // Move, the arrow keys and Free Transform: the fill layer has nothing but its mask to move
         session.autoSelect = false
         session.tool = .move

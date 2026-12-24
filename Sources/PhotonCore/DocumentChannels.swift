@@ -408,7 +408,8 @@ public enum DocumentChannels {
 
     /// Runs a filter on an alpha channel.
     public static func filter(_ f: SmartFilter, on id: UUID, selection: Mask? = nil, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
-        guard canFilter(f.kind) else { throw ChannelError.failed("\(f.kind.label) doesn't work on an alpha channel.") }
+        // Liquify comes with its mesh, made on the channel as a picture
+        guard canFilter(f.kind) || (f.kind == .liquify && f.liquify != nil) else { throw ChannelError.failed("\(f.kind.label) doesn't work on an alpha channel.") }
         var d = try document(of: id, in: doc, package: renderer.package)
         d.layers[0].filters = [greyed(f)]
         try take(d, into: id, selection: selection, in: &doc, renderer: renderer)

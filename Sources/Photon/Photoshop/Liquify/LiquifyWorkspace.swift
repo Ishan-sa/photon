@@ -21,6 +21,9 @@ final class LiquifyPanel: NSPanel {
     static func owns(_ w: NSWindow?) -> Bool { w != nil && w === current?.panel }
 
     let model: LiquifyModel
+    /// The document whose alpha channel or layer mask this is, when `model` works on its greys as a
+    /// picture of their own (Channels/): OK changes them for good.
+    private var greys: DocumentModel?
     private(set) var panel: LiquifyPanel!
     private var monitors: [Any] = []
     private var closing = false
@@ -29,15 +32,22 @@ final class LiquifyPanel: NSPanel {
 
     /// Filter ▸ Liquify…: a new Liquify on the active layer.
     static func canOpen(_ doc: DocumentModel?) -> Bool {
-        doc?.canAddSmartFilter == true && current == nil && VanishingWorkspace.current == nil && SmartFilterDialog.current == nil && !SelectAndMask.isOpen
+        (doc?.canAddSmartFilter == true || doc?.greyTargets.isEmpty == false) && current == nil && VanishingWorkspace.current == nil && SmartFilterDialog.current == nil && !SelectAndMask.isOpen
     }
 
     static func open(in doc: DocumentModel?) {
-        guard let doc, canOpen(doc), let l = doc.activeLayer else {
+        guard let doc, canOpen(doc), let l = doc.activeLayer ?? doc.document.layers.last else {
             if let c = current { c.bringForward() } else { NSSound.beep() }
             return
         }
-        show(LiquifyModel(doc: doc, layer: l, editIndex: nil))
+        guard !doc.greyTargets.isEmpty else { show(LiquifyModel(doc: doc, layer: l, editIndex: nil)); return }
+        if let id = doc.greyMask, let m = doc.document.layer(id), m.locks.all {
+            DocumentSession.shared.alert = "Could not use Liquify because the layer “\(m.name)” is locked."
+            return
+        }
+        guard let work = ChannelFilter(doc)?.work, let g = work.activeLayer else { NSSound.beep(); return }
+        work.selection = doc.selection
+        show(LiquifyModel(doc: work, layer: g, editIndex: nil), greys: doc)
     }
 
     /// Double-click a Liquify filter's row: the workspace with its mesh.
@@ -49,8 +59,10 @@ final class LiquifyPanel: NSPanel {
         show(LiquifyModel(doc: doc, layer: l, editIndex: i))
     }
 
-    private static func show(_ m: LiquifyModel) {
+    private static func show(_ m: LiquifyModel, greys: DocumentModel? = nil) {
         let w = LiquifyWorkspace(model: m)
+        w.greys = greys
+        if let greys { w.panel.title = "Liquify (\(greys.greyTargetName))" }
         current = w
         w.show()
         Task { await m.load() }
@@ -106,7 +118,7 @@ final class LiquifyPanel: NSPanel {
         } else if doc.document.layer(id) != nil {
             var f = SmartFilter(.liquify)
             f.liquify = mesh
-            doc.addSmartFilter(f, to: id)
+            if let greys { greys.filterAlphas(f) } else { doc.addSmartFilter(f, to: id) }
         } else { NSSound.beep() }
         close()
     }

@@ -86,13 +86,13 @@ extension SmartFilter {
     /// Filter ▸ <kind>…: a new filter on the active layer, with its dialog (Find Edges, which has
     /// no settings, applies at once).
     static func open(_ kind: SmartFilterKind, in doc: DocumentModel?, values: [String: Double]? = nil) {
+        if kind == .liquify { LiquifyWorkspace.open(in: doc); return }
         guard let asked = doc, asked.canRunFilter(kind) else { NSSound.beep(); return }
         guard current == nil else { current?.bringForward(); return }
         // an alpha channel: the same dialog on the channel as a picture of its own (Channels/)
         let greys = asked.filtersGreys(kind), channel = greys ? ChannelFilter(asked) : nil
         let doc = channel?.work ?? asked
         guard channel != nil || !greys, let id = doc.activeLayerID else { NSSound.beep(); return }
-        if kind == .liquify { LiquifyWorkspace.open(in: doc); return }
         if kind == .blurGallery { BlurGalleryWorkspace.begin(.field, doc); return }
         // the values used last time for this kind, as Photoshop remembers them
         let last = SmartFilterUI.shared.last
