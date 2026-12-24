@@ -45,6 +45,10 @@ import UniformTypeIdentifiers
     var page = 0
     /// The package's cell selected.
     var cell: Int?
+    /// The photos on the page as it was drawn last, by cell.
+    var placed: [Int: PrintRenderer.Placed] = [:]
+    /// A photo is being dragged inside its cell.
+    @ObservationIgnored var sliding = false
     /// Lock to Photo Aspect Ratio: a cell keeps its shape when it's sized.
     var lockAspect = false
     var template = "Maximize Size"
@@ -97,6 +101,21 @@ import UniformTypeIdentifiers
         }
         return out
     }
+
+    // MARK: Photos in their cells
+
+    /// Zoom to Fill hides some of this cell's photo, so it can be dragged.
+    func slides(_ cell: Int) -> Bool { layout.zoomToFill && placed[cell].map { max($0.hidden.width, $0.hidden.height) > 0.01 } ?? false }
+
+    /// The photo in a cell dragged by `d` points on the page, from the offset it had.
+    func slide(_ cell: Int, from start: CGPoint, by d: CGSize) {
+        guard layout.zoomToFill, let p = placed[cell] else { return }
+        let to = p.dragged(start, by: d)
+        if to != layout.offset(of: p.photo, cell: cell) { layout.setOffset(to, of: p.photo, cell: cell) }
+    }
+    func offset(_ cell: Int) -> CGPoint { placed[cell].map { layout.offset(of: $0.photo, cell: cell) } ?? .zero }
+    /// Back to the middle.
+    func centre(_ cell: Int) { if slides(cell), let p = placed[cell] { layout.setOffset(.zero, of: p.photo, cell: cell) } }
 
     // MARK: Cells
 
@@ -235,7 +254,7 @@ import UniformTypeIdentifiers
     func apply(_ t: ModuleTemplate<PrintLayout>) { cell = nil; page = 0; layout = t.settings; template = t.name }
 
     func saveTemplate(_ name: String, _ m: LibraryModel) {
-        do { template = try store.save(name, layout).name; reloadTemplates() } catch { m.alert = error.localizedDescription }
+        do { template = try store.save(name, layout.forTemplate).name; reloadTemplates() } catch { m.alert = error.localizedDescription }
     }
     func deleteTemplate(_ t: ModuleTemplate<PrintLayout>, _ m: LibraryModel) {
         do { try store.delete(t.name); reloadTemplates() } catch { m.alert = error.localizedDescription }

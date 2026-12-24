@@ -18,6 +18,20 @@ public struct PrintLayout: ModuleSettings {
         public var label: String { self == .grid ? "Single Image / Contact Sheet" : self == .picture ? "Picture Package" : "Custom Package" }
     }
 
+    /// Zoom to Fill: which part of a photo its cell shows. On the photo as it stands upright, so Rotate
+    /// to Fit and other cell sizes keep it: x −1 is its left end, 1 its right; y −1 its top, 1 its bottom; 0 the middle.
+    public struct Offset: Codable, Equatable, Sendable {
+        /// A photo's path; nil: every photo without one of its own.
+        public var photo: String?
+        public var x: Double, y: Double
+        public init(_ x: Double, _ y: Double, photo: String? = nil) { self.x = x; self.y = y; self.photo = photo }
+        public init(from d: any Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            self.init(try c.decodeIfPresent(Double.self, forKey: .x) ?? 0, try c.decodeIfPresent(Double.self, forKey: .y) ?? 0, photo: try c.decodeIfPresent(String.self, forKey: .photo))
+        }
+        public var point: CGPoint { CGPoint(x: x, y: y) }
+    }
+
     /// A cell of a package. Inches from the page's top left.
     public struct Cell: Codable, Equatable, Sendable {
         public var x: Double, y: Double, width: Double, height: Double
@@ -25,13 +39,16 @@ public struct PrintLayout: ModuleSettings {
         public var page: Int
         /// Custom Package: this photo and no other (a path). Without one it takes the next photo.
         public var photo: String?
-        public init(_ x: Double, _ y: Double, _ width: Double, _ height: Double, page: Int = 1, photo: String? = nil) {
-            self.x = x; self.y = y; self.width = width; self.height = height; self.page = page; self.photo = photo
+        /// Where photos sit in this cell; those not here go by the layout's `offsets`.
+        public var offsets: [Offset] = []
+        public init(_ x: Double, _ y: Double, _ width: Double, _ height: Double, page: Int = 1, photo: String? = nil, offsets: [Offset] = []) {
+            self.x = x; self.y = y; self.width = width; self.height = height; self.page = page; self.photo = photo; self.offsets = offsets
         }
         public init(from d: any Decoder) throws {
             let c = try d.container(keyedBy: CodingKeys.self)
             self.init(try c.decodeIfPresent(Double.self, forKey: .x) ?? 0, try c.decodeIfPresent(Double.self, forKey: .y) ?? 0, try c.decode(Double.self, forKey: .width),
-                      try c.decode(Double.self, forKey: .height), page: try c.decodeIfPresent(Int.self, forKey: .page) ?? 1, photo: try c.decodeIfPresent(String.self, forKey: .photo))
+                      try c.decode(Double.self, forKey: .height), page: try c.decodeIfPresent(Int.self, forKey: .page) ?? 1, photo: try c.decodeIfPresent(String.self, forKey: .photo),
+                      offsets: try c.decodeIfPresent([Offset].self, forKey: .offsets) ?? [])
         }
         public var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
     }
@@ -72,6 +89,8 @@ public struct PrintLayout: ModuleSettings {
     public var paperWidth = 8.5, paperHeight = 11.0
     // Image Settings
     public var zoomToFill = false
+    /// Zoom to Fill: where each photo sits in its cells.
+    public var offsets: [Offset] = []
     public var rotateToFit = false
     /// Repeat One Photo per Page.
     public var repeatOne = false
@@ -141,6 +160,7 @@ public struct PrintLayout: ModuleSettings {
             let c = grid.cell.size                  // (a CGRect's own width is never negative)
             guard c.width >= Self.smallest - 1e-6, c.height >= Self.smallest - 1e-6 else { return "There's no room for the photos: use fewer rows or columns, or smaller margins and spacing." }
         }
+        for o in offsets + cells.flatMap(\.offsets) where !(-1...1).contains(o.x) || !(-1...1).contains(o.y) { return "An offset's x and y are -1…1." }
         guard cells.count <= 200 else { return "A package has 200 cells at most." }
         for c in cells {
             guard c.width >= Self.smallest, c.height >= Self.smallest, [c.x, c.y, c.width, c.height].allSatisfy(\.isFinite) else { return "A cell is \(Self.smallest.formatted()) in or more each way." }
@@ -237,6 +257,36 @@ public struct PrintLayout: ModuleSettings {
         return false
     }
 
+    // MARK: Photos in their cells
+
+    /// Which part of `photo` cell `cell` shows. A grid keeps it with the photo, a package with the cell too.
+    public func offset(of photo: String, cell: Int) -> CGPoint {
+        for all in [style != .grid && cells.indices.contains(cell) ? cells[cell].offsets : [], offsets] {
+            if let o = all.last(where: { $0.photo == photo }) ?? all.last(where: { $0.photo == nil }) { return o.point }
+        }
+        return .zero
+    }
+
+    public mutating func setOffset(_ p: CGPoint, of photo: String, cell: Int) {
+        func side(_ v: Double) -> Double { (min(max(v, -1), 1) * 10_000).rounded() / 10_000 }
+        func put(_ all: inout [Offset]) {
+            all.removeAll { $0.photo == photo }
+            all.append(Offset(side(p.x), side(p.y), photo: photo))
+            // the photos moved longest ago go, so that the settings don't grow for ever
+            if all.count > Self.offsetsKept, let i = all.firstIndex(where: { $0.photo != nil }) { all.remove(at: i) }
+        }
+        if style == .grid { put(&offsets) } else if cells.indices.contains(cell) { put(&cells[cell].offsets) }
+    }
+    static let offsetsKept = 500
+
+    /// What a template keeps: not where the photos of this job sit, but for those that cells have of their own.
+    public var forTemplate: PrintLayout {
+        var l = self
+        l.offsets.removeAll { $0.photo != nil }
+        for i in cells.indices { l.cells[i].offsets.removeAll { $0.photo != nil && (style != .custom || $0.photo != cells[i].photo) } }
+        return l
+    }
+
     // MARK: Packages
 
     /// Lightroom's "Add to Package" buttons, inches.
@@ -269,7 +319,7 @@ public struct PrintLayout: ModuleSettings {
             s.cells = []
             for c in cells.sorted(by: { $0.width * $0.height > $1.width * $1.height }) {
                 let n = s.cells.count
-                if s.add(c.width, c.height, how) { s.cells[n].photo = c.photo } else { s.cells.append(c) }
+                if s.add(c.width, c.height, how) { s.cells[n].photo = c.photo; s.cells[n].offsets = c.offsets } else { s.cells.append(c) }
             }
             if s.packagePages < pages { best = s.cells; pages = s.packagePages }
         }

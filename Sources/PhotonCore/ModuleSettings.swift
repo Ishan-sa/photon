@@ -143,8 +143,21 @@ public struct SlidePhoto: Sendable {
         /// The finished photo's size, px.
         let whole: CGSize
 
-        /// The photo just covering `target` px (what hangs over is cut evenly), developed no bigger than that needs.
-        func image(covering target: CGSize) -> CIImage {
+        /// The photo just covering `target` px, developed no bigger than that needs. What hangs over is cut
+        /// evenly, or as `offset` says: x −1 shows the left end, 1 the right; y −1 the top, 1 the bottom.
+        func image(covering target: CGSize, offset: CGPoint = .zero) -> CIImage {
+            let (img, size) = scaled(covering: target)
+            return Self.part(img, size, target, offset)
+        }
+
+        /// `target` px of a photo of `size`.
+        static func part(_ img: CIImage, _ size: CGSize, _ target: CGSize, _ offset: CGPoint) -> CIImage {
+            let x = ((size.width - target.width) / 2 * (1 + offset.x)).rounded(), y = ((size.height - target.height) / 2 * (1 - offset.y)).rounded()
+            return img.cropped(to: CGRect(x: x, y: y, width: target.width, height: target.height)).transformed(by: .init(translationX: -x, y: -y))
+        }
+
+        /// All of the photo at the size that covers `target`; past its edges they go on.
+        func scaled(covering target: CGSize) -> (CIImage, CGSize) {
             let s = max(target.width / whole.width, target.height / whole.height)
             let work = e.workingSize(src.size), long = max(work.width, work.height)
             let need = max(whole.width, whole.height) * s, share = max(whole.width, whole.height) / long
@@ -155,9 +168,7 @@ public struct SlidePhoto: Sendable {
             let f = CIFilter(name: "CILanczosScaleTransform")!
             f.setValue(img.clampedToExtent(), forKey: kCIInputImageKey)
             f.setValue(k, forKey: kCIInputScaleKey)
-            let w = img.extent.width * k, h = img.extent.height * k
-            img = f.outputImage!.cropped(to: CGRect(x: ((w - target.width) / 2).rounded(), y: ((h - target.height) / 2).rounded(), width: target.width, height: target.height))
-            return img.transformed(by: .init(translationX: -img.extent.minX, y: -img.extent.minY))
+            return (f.outputImage!, CGSize(width: img.extent.width * k, height: img.extent.height * k))
         }
     }
 

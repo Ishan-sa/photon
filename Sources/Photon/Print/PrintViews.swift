@@ -9,6 +9,10 @@ struct PrintCentre: View {
     @Environment(\.displayScale) private var scale
     @State private var picture: CGImage?
     @State private var problem: String?
+    @State private var cache = PrintRenderer.Cache()
+    /// Drawings begun, and the newest one showing.
+    @State private var begun = 0
+    @State private var showing = 0
 
     private struct Key: Equatable { var layout: PrintLayout; var ids: [URL]; var edits: [EditSettings]; var size: CGSize; var page: Int; var count: Int }
 
@@ -25,7 +29,8 @@ struct PrintCentre: View {
                         Color.white.shadow(color: .black.opacity(0.5), radius: 8, y: 3)
                         if let picture { Image(decorative: picture, scale: scale).resizable() }             // stretched while the window is sized
                         if s.guides { PrintGuides(places: places, k: k, size: z).allowsHitTesting(false) }
-                        if s.layout.style != .grid { ForEach(places, id: \.cell) { PrintCellView(model: model, place: $0, k: k) } }
+                        if s.layout.style == .grid { PrintPageMouse(places: places, k: k, size: z) }
+                        else { ForEach(places, id: \.cell) { PrintCellView(model: model, place: $0, k: k) } }
                         if let problem { Text(problem).foregroundStyle(.black.opacity(0.6)).padding(30).frame(maxWidth: .infinity, maxHeight: .infinity) }
                         else if s.layout.style != .grid, s.layout.cells.isEmpty {
                             Text(s.layout.style == .picture ? "Add cells under Cells, at the right" : "Drag photos here from the filmstrip, or add cells at the right")
@@ -59,15 +64,22 @@ struct PrintCentre: View {
     }
 
     private func draw(_ items: [PhotoItem], _ used: Set<Int>, _ page: Int, _ z: CGSize) async {
-        try? await Task.sleep(for: .milliseconds(picture == nil ? 0 : 40))                      // a slider is still moving
+        // a photo dragged in its cell is ready to draw, so every step of the drag shows
+        let sliding = s.sliding
+        if !sliding { try? await Task.sleep(for: .milliseconds(picture == nil ? 0 : 40)) }     // a slider is still moving
         guard !Task.isCancelled else { return }
+        begun += 1
+        let turn = begun, cache = cache
         let l = s.layout, photos = s.photos(items, model, only: used), own = s.pinned(model), ppi = z.width * scale / l.paperWidth
-        let r = await Task.detached(priority: .userInitiated) { () -> Result<CGImage, Error> in
-            Result { try autoreleasepool { try PrintRenderer(l, photos, preview: ppi) { own[$0] }.image(page: page) } }
+        let r = await Task.detached(priority: .userInitiated) { () -> Result<(CGImage, [Int: PrintRenderer.Placed]), Error> in
+            Result { try autoreleasepool { let r = try PrintRenderer(l, photos, preview: ppi, cache: cache) { own[$0] }; return (try r.image(page: page), r.placed) } }
         }.value
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled || sliding, turn > showing else { return }
+        showing = turn
         switch r {
-        case .success(let v): picture = v; problem = nil
+        case .success(let v):
+            picture = v.0; problem = nil
+            if s.placed != v.1 { s.placed = v.1 }
         case .failure(let e): problem = e.localizedDescription
         }
     }
@@ -173,13 +185,43 @@ private struct PrintRulers: View {
     }
 }
 
-/// A package's cell: click selects, drag moves, the handles size it.
+/// The mouse on a contact sheet's page: with Zoom to Fill, a photo is dragged inside its cell.
+private struct PrintPageMouse: View {
+    let places: [PrintLayout.Place]
+    let k: CGFloat
+    let size: CGSize
+    @Bindable private var s = PrintSession.shared
+    @State private var over: Int?
+    @State private var pressed: Int?
+    @State private var start: CGPoint?
+
+    var body: some View {
+        MouseTracker(cursor: start != nil ? .closedHand : over != nil ? .openHand : nil, threshold: 2,
+                     onDoubleClick: { if let c = pressed { s.centre(c) } },
+                     onDrag: { m in
+                         guard let c = pressed else { return }
+                         if start == nil { start = s.offset(c); s.sliding = true }
+                         s.slide(c, from: start!, by: CGSize(width: m.translation.width / k, height: m.translation.height / k))
+                     },
+                     onEnd: { _ in start = nil; pressed = nil; s.sliding = false },
+                     onPress: { pressed = photo(at: $0) },
+                     onMove: { p in if start == nil { over = p.flatMap(photo) } })
+            .frame(width: size.width, height: size.height)
+            .accessibilityHidden(true)
+    }
+
+    private func photo(at p: CGPoint) -> Int? { places.last { $0.rect.contains(CGPoint(x: p.x / k, y: p.y / k)) }.flatMap { s.slides($0.cell) ? $0.cell : nil } }
+}
+
+/// A package's cell: click selects, drag moves (with ⌘ the photo inside it), the handles size it.
 private struct PrintCellView: View {
     @Bindable var model: LibraryModel
     let place: PrintLayout.Place
     let k: CGFloat
     @Bindable private var s = PrintSession.shared
     @State private var start: CGRect?
+    /// The photo's offset when a ⌘-drag began.
+    @State private var slid: CGPoint?
 
     var body: some View {
         let r = place.rect.applying(.init(scaleX: k, y: k)), on = s.cell == place.cell
@@ -200,8 +242,9 @@ private struct PrintCellView: View {
             }
         }
         .frame(width: r.width, height: r.height)
-        .gesture(drag { s.move(place.cell, from: $0, by: $1) })
+        .gesture(drag(photo: true) { s.move(place.cell, from: $0, by: $1) })
         .simultaneousGesture(TapGesture().onEnded { s.cell = place.cell })
+        .simultaneousGesture(TapGesture(count: 2).onEnded { s.centre(place.cell) })
         .contextMenu { menu }
         .offset(x: r.minX, y: r.minY)
         .accessibilityElement(children: .ignore)
@@ -210,13 +253,18 @@ private struct PrintCellView: View {
         .accessibilityAction { s.cell = place.cell }
     }
 
-    private func drag(_ change: @escaping (CGRect, CGSize) -> Void) -> some Gesture {
+    /// `photo`: a ⌘-drag moves the photo in the cell, as in Lightroom.
+    private func drag(photo: Bool = false, _ change: @escaping (CGRect, CGSize) -> Void) -> some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .named("page"))
             .onChanged { v in
+                if photo, start == nil, slid == nil, (NSApp.currentEvent?.modifierFlags ?? []).contains(.command) {
+                    s.cell = place.cell; slid = s.offset(place.cell); s.sliding = true
+                }
+                if let slid { s.slide(place.cell, from: slid, by: CGSize(width: v.translation.width / k, height: v.translation.height / k)); return }
                 if start == nil { s.cell = place.cell; start = s.layout.cells.indices.contains(place.cell) ? s.layout.cells[place.cell].rect : nil }
                 if let start { change(start, CGSize(width: v.translation.width / k / 72, height: v.translation.height / k / 72)) }
             }
-            .onEnded { _ in start = nil }
+            .onEnded { _ in start = nil; if slid != nil { slid = nil; s.sliding = false } }
     }
 
     @ViewBuilder private var menu: some View {
@@ -247,7 +295,7 @@ struct PrintDock: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 10) {
                     if side == .left {
-                        ModuleTemplateBrowser(templates: s.templates, isCurrent: { $0.name == s.template && $0.settings == s.layout }, apply: s.apply, new: { s.askTemplateName(model) },
+                        ModuleTemplateBrowser(templates: s.templates, isCurrent: { $0.name == s.template && $0.settings.forTemplate == s.layout.forTemplate }, apply: s.apply, new: { s.askTemplateName(model) },
                                               update: { s.saveTemplate($0.name, model) }, delete: { s.deleteTemplate($0, model) })
                         CollectionsPanel(model: model)
                     } else {
@@ -322,6 +370,7 @@ private struct PrintImagePanel: View {
     var body: some View {
         PanelSection(title: "Image Settings") {
             Toggle("Zoom to Fill", isOn: $s.layout.zoomToFill)
+                .help(s.layout.style == .grid ? "Drag a photo on the page to move it inside its cell. Double-click centres it." : "⌘-drag a photo on the page to move it inside its cell. Double-click centres it.")
             Toggle("Rotate to Fit", isOn: $s.layout.rotateToFit)
             if s.layout.style == .grid { Toggle("Repeat One Photo per Page", isOn: $s.layout.repeatOne) } else {
                 ShowSlider(title: "Photo Border", value: $s.layout.photoBorder, range: 0...36, normal: 0, suffix: "pt", decimals: 1)

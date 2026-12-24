@@ -18,15 +18,58 @@ public final class PrintRenderer: @unchecked Sendable {
     private let proof: SoftProofSettings?
     /// The screen's pixels per inch, for a preview: quicker and not sharpened.
     private let preview: Double?
-    private struct Key: Hashable { var photo: URL; var w: Int, h: Int; var turned: Bool }
-    /// This page's and the last one's photos: packages use one photo many times.
-    private var made: [Key: CGImage] = [:]
-    private var facts: [URL: CGSize] = [:]
+    fileprivate struct Key: Hashable { var photo: URL; var w: Int, h: Int; var turned: Bool; var offset = CGPoint.zero }
+    /// What's done to every photo, besides its own settings.
+    fileprivate struct Look: Equatable { var watermark: WatermarkStyle?; var draft: Bool; var brightness: Double, contrast: Double; var profile: String; var intent: ProofIntent }
+
+    /// The photos of the page drawn last: packages use one photo many times, and the module's preview
+    /// keeps them from one drawing to the next, with the parts outside the cells, so a photo can be dragged.
+    public final class Cache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var made: [Key: (EditSettings, Look, CGImage)] = [:]
+        private var whole: [Key: (EditSettings, CGSize, CGImage)] = [:]
+        private var sizes: [URL: (EditSettings, CGSize)] = [:]
+        public init() {}
+        fileprivate func picture(_ k: Key, _ e: EditSettings, _ l: Look) -> CGImage? { lock.withLock { made[k].flatMap { $0.0 == e && $0.1 == l ? $0.2 : nil } } }
+        fileprivate func keep(_ k: Key, _ e: EditSettings, _ l: Look, _ cg: CGImage) { lock.withLock { made[k] = (e, l, cg) } }
+        fileprivate func whole(_ k: Key, _ e: EditSettings) -> (CGSize, CGImage)? { lock.withLock { whole[k].flatMap { $0.0 == e ? ($0.1, $0.2) : nil } } }
+        fileprivate func keep(whole k: Key, _ e: EditSettings, _ size: CGSize, _ cg: CGImage) { lock.withLock { whole[k] = (e, size, cg) } }
+        fileprivate func size(_ p: SlidePhoto) -> CGSize? { lock.withLock { sizes[p.item.id].flatMap { $0.0 == p.settings ? $0.1 : nil } } }
+        fileprivate func keep(size: CGSize, _ p: SlidePhoto) { lock.withLock { sizes[p.item.id] = (p.settings, size) } }
+        fileprivate func only(_ used: Set<Key>) {
+            let all = Set(used.map(PrintRenderer.uncut))
+            lock.withLock { made = made.filter { used.contains($0.key) }; whole = whole.filter { all.contains($0.key) } }
+        }
+    }
+    private let cache: Cache
+    private let look: Look
+    /// Which of `cache`'s whole photos `k` is a part of.
+    fileprivate static func uncut(_ k: Key) -> Key { Key(photo: k.photo, w: k.turned ? k.h : k.w, h: k.turned ? k.w : k.h, turned: false) }
+
+    /// A photo on the page, by its cell.
+    public struct Placed: Equatable, Sendable {
+        /// Its path.
+        public var photo: String
+        /// How much wider and higher than its cell it is, points: what Zoom to Fill hides.
+        public var hidden: CGSize
+        /// Rotate to Fit has turned it.
+        public var turned: Bool
+        /// The offset that `start` becomes when the photo is dragged by `d` points on the page.
+        public func dragged(_ start: CGPoint, by d: CGSize) -> CGPoint {
+            func side(_ v: Double, _ d: Double, _ hidden: Double) -> Double { hidden > 0.01 ? min(max(v - d * 2 / hidden, -1), 1) : v }
+            // turned to the left: its right end is at the top, its top at the left
+            return turned ? CGPoint(x: -side(-start.x, d.height, hidden.height), y: side(start.y, d.width, hidden.width))
+                : CGPoint(x: side(start.x, d.width, hidden.width), y: side(start.y, d.height, hidden.height))
+        }
+    }
+    /// The photos of the page drawn last.
+    public private(set) var placed: [Int: Placed] = [:]
     var intoPDF = false
 
-    public init(_ layout: PrintLayout, _ photos: [SlidePhoto], preview: Double? = nil, pinned: @escaping (String) -> SlidePhoto? = { _ in nil }) throws {
+    public init(_ layout: PrintLayout, _ photos: [SlidePhoto], preview: Double? = nil, cache: Cache = Cache(), pinned: @escaping (String) -> SlidePhoto? = { _ in nil }) throws {
         if let p = layout.problem { throw ModuleProblem(p) }
-        self.layout = layout; self.photos = photos; self.preview = preview; self.pinned = pinned
+        self.layout = layout; self.photos = photos; self.preview = preview; self.cache = cache; self.pinned = pinned
+        look = Look(watermark: layout.watermark, draft: layout.draft, brightness: layout.brightness, contrast: layout.contrast, profile: layout.profile, intent: layout.intent)
         watermark = try layout.watermark.map(Watermark.init)
         let p = try Self.profile(layout.profile)
         if layout.draft || p == nil { proof = nil; space = CGColorSpace(name: CGColorSpace.sRGB)! } else {
@@ -68,6 +111,7 @@ public final class PrintRenderer: @unchecked Sendable {
         if hasPlate, !plate.everyImage, plate.behind { self.plate(in: CGRect(origin: .zero, size: pageSize).insetBy(dx: 18, dy: 18), plate.anchor, c) }
 
         var used: Set<Key> = []
+        placed = [:]
         for p in places {
             if cancelled() { throw CancellationError() }
             guard let s = p.source, let (photo, number) = photo(s) else { continue }
@@ -84,16 +128,22 @@ public final class PrintRenderer: @unchecked Sendable {
             do {
                 let size = try self.size(photo), turn = layout.rotateToFit && size.width != size.height && cell.width != cell.height && (size.width > size.height) != (cell.width > cell.height)
                 let across = turn ? CGSize(width: size.height, height: size.width) : size
-                if !layout.zoomToFill {
+                var offset = CGPoint.zero, hidden = CGSize.zero
+                if layout.zoomToFill {
+                    let k = max(cell.width / across.width, cell.height / across.height)
+                    offset = layout.offset(of: photo.item.id.path, cell: p.cell)
+                    hidden = CGSize(width: across.width * k - cell.width, height: across.height * k - cell.height)
+                } else {
                     let k = min(cell.width / across.width, cell.height / across.height)
                     shown = CGRect(x: cell.midX - across.width * k / 2, y: cell.midY - across.height * k / 2, width: across.width * k, height: across.height * k)
                 }
+                placed[p.cell] = Placed(photo: photo.item.id.path, hidden: hidden, turned: turn)
                 let own = max(across.width / shown.width, across.height / shown.height) * 72
                 let ppi = preview ?? (layout.draft ? Self.draftResolution : layout.resolutionOn ? layout.resolution : min(max(own, Self.nativeResolutions.lowerBound), Self.nativeResolutions.upperBound))
-                let key = Key(photo: photo.item.id, w: max(1, Int((shown.width * ppi / 72).rounded())), h: max(1, Int((shown.height * ppi / 72).rounded())), turned: turn)
+                let key = Key(photo: photo.item.id, w: max(1, Int((shown.width * ppi / 72).rounded())), h: max(1, Int((shown.height * ppi / 72).rounded())), turned: turn, offset: offset)
                 used.insert(key)
                 let cg: CGImage
-                if let have = made[key] { cg = have } else { cg = try autoreleasepool { try picture(photo, key, ppi) }; made[key] = cg }
+                if let have = cache.picture(key, photo.settings, look) { cg = have } else { cg = try autoreleasepool { try picture(photo, key, ppi) }; cache.keep(key, photo.settings, look, cg) }
                 c.saveGState()
                 c.interpolationQuality = .high
                 c.draw(cg, in: up(shown))
@@ -113,7 +163,7 @@ public final class PrintRenderer: @unchecked Sendable {
             }
             if layout.style == .grid ? layout.cropMarks : layout.cutGuides == .crops { marks(up(layout.style == .grid ? shown : p.rect), c) }
         }
-        made = made.filter { used.contains($0.key) }
+        cache.only(used)
 
         if layout.style != .grid, layout.cutGuides == .lines {
             c.setStrokeColor(CGColor(gray: 0.6, alpha: 1)); c.setLineWidth(0.25)
@@ -158,15 +208,31 @@ public final class PrintRenderer: @unchecked Sendable {
 
     /// A finished photo's size, px.
     private func size(_ p: SlidePhoto) throws -> CGSize {
-        if let s = facts[p.item.id] { return s }
+        if let s = cache.size(p) { return s }
         let s = try p.opened().whole
-        facts[p.item.id] = s
+        cache.keep(size: s, p)
         return s
+    }
+
+    /// The part of the photo that shows, not yet turned.
+    private func part(_ p: SlidePhoto, _ k: Key) throws -> CIImage {
+        let all = Self.uncut(k), target = CGSize(width: all.w, height: all.h)
+        guard preview != nil, layout.zoomToFill else { return try p.opened().image(covering: target, offset: k.offset) }
+        let have: (CGSize, CGImage)
+        if let h = cache.whole(all, p.settings) { have = h } else {
+            let (img, size) = try p.opened().scaled(covering: target)
+            guard let cg = Exporter.context.createCGImage(img, from: CGRect(x: 0, y: 0, width: ceil(size.width), height: ceil(size.height)), format: .RGBAh, colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!) else {
+                throw SourceError.unreadable(p.item.master)
+            }
+            have = (size, cg)
+            cache.keep(whole: all, p.settings, size, cg)
+        }
+        return SlidePhoto.Opened.part(CIImage(cgImage: have.1).clampedToExtent(), have.0, target, k.offset)
     }
 
     private func picture(_ p: SlidePhoto, _ k: Key, _ ppi: Double) throws -> CGImage {
         let target = CGSize(width: k.w, height: k.h)
-        var img = try p.opened().image(covering: k.turned ? CGSize(width: k.h, height: k.w) : target)
+        var img = try part(p, k)
         if let watermark { img = watermark.place(on: img) }
         if k.turned {
             img = img.oriented(.left)

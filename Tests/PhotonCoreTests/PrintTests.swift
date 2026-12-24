@@ -136,6 +136,114 @@ import Testing
         #expect(pixel(cg, 2, 1) == blue && pixel(cg, 2, 5) == red)
     }
 
+    /// A red, green, blue and white quarter each: top left, top right, bottom left, bottom right.
+    func quarters(_ w: Int, _ h: Int) throws -> SlidePhoto {
+        func q(_ c: CIColor, _ x: Int, _ y: Int) -> CIImage { CIImage(color: c).cropped(to: CGRect(x: x * w / 2, y: y * h / 2, width: w / 2, height: h / 2)) }
+        let all = q(.red, 0, 1).composited(over: q(.green, 1, 1)).composited(over: q(.blue, 0, 0)).composited(over: q(.white, 1, 0)), u = dir.appendingPathComponent("q\(w)x\(h).png")
+        try CIContext().writePNGRepresentation(of: all, to: u, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        return SlidePhoto(PhotoItem(master: u), EditSettings())
+    }
+
+    /// Zoom to Fill: the part of the photo that its cell shows, alike in the preview, a JPEG and a PDF.
+    @Test func offsetsInCells() throws {
+        let green = [0, 255, 0]
+        // cells of 3 x 5 in: a wide photo hides its sides, a tall one its top and bottom
+        let wide = try quarters(800, 400), tall = try quarters(200, 800)
+        func corners(_ p: SlidePhoto, _ x: Double, _ y: Double, turn: Bool = false) throws -> [[Int]] {
+            let l = plain { $0.zoomToFill = true; $0.rotateToFit = turn; $0.offsets = [.init(x, y)] }
+            let r = try PrintRenderer(l, [p]), cg = try r.image(page: 0)
+            let at = [(0.6, 0.6), (3.4, 0.6), (0.6, 5.4), (3.4, 5.4)].map { pixel(cg, $0.0, $0.1) }
+            let seen = try PrintRenderer(l, [p], preview: 100).image(page: 0)
+            #expect([(0.6, 0.6), (3.4, 0.6), (0.6, 5.4), (3.4, 5.4)].map { pixel(seen, $0.0, $0.1) } == at, "the preview")
+            let u = try PrintExport.scratchPDF(PrintRenderer(l, [p]))
+            defer { try? FileManager.default.removeItem(at: u) }
+            let c = CGContext(data: nil, width: 400, height: 600, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            c.scaleBy(x: 400 / 288, y: 600 / 432); c.drawPDFPage(CGPDFDocument(u as CFURL)!.page(at: 1)!)
+            let pdf = c.makeImage()!
+            #expect([(0.6, 0.6), (3.4, 0.6), (0.6, 5.4), (3.4, 5.4)].map { pixel(pdf, $0.0, $0.1) } == at, "the PDF")
+            return at
+        }
+        #expect(try corners(wide, 0, 0) == [red, green, blue, white])
+        #expect(try corners(wide, -1, 0) == [red, red, blue, blue])
+        #expect(try corners(wide, 1, 1) == [green, green, white, white])
+        #expect(try corners(tall, 0, -1) == [red, green, red, green])
+        #expect(try corners(tall, 0, 1) == [blue, white, blue, white])
+        // Rotate to Fit: 800 x 400 turned to the left is 3 x 6 in; its right end is at the top and still what 1 shows
+        #expect(try corners(wide, 0, 0, turn: true) == [green, white, red, blue])
+        let right = try PrintRenderer(plain { $0.zoomToFill = true; $0.rotateToFit = true; $0.offsets = [.init(1, 0)] }, [wide]).image(page: 0)
+        #expect(pixel(right, 0.6, 3.4) == green && pixel(right, 0.6, 3.6) == red)              // the middle is 3 in down from the top edge
+        let left = try PrintRenderer(plain { $0.zoomToFill = true; $0.rotateToFit = true; $0.offsets = [.init(-1, 0)] }, [wide]).image(page: 0)
+        #expect(pixel(left, 0.6, 2.4) == green && pixel(left, 0.6, 2.6) == red)
+    }
+
+    @Test func draggingAPhotoInItsCell() throws {
+        let wide = try quarters(800, 400)
+        let r = try PrintRenderer(plain { $0.zoomToFill = true }, [wide])
+        _ = try r.image(page: 0)
+        // 5 in high, so 10 wide in a cell of 3
+        let p = try #require(r.placed[0])
+        #expect(p.photo == wide.item.id.path && !p.turned && abs(p.hidden.width - 7 * 72) < 0.01 && abs(p.hidden.height) < 0.01)
+        #expect(p.dragged(.zero, by: CGSize(width: 1.75 * 72, height: 90)) == CGPoint(x: -0.5, y: 0))          // to the right shows more of the left
+        #expect(p.dragged(CGPoint(x: 0.5, y: 0.3), by: CGSize(width: -999, height: 5)) == CGPoint(x: 1, y: 0.3))
+        let turned = PrintRenderer.Placed(photo: "/a", hidden: CGSize(width: 0, height: 72), turned: true)
+        #expect(turned.dragged(.zero, by: CGSize(width: 9, height: 18)) == CGPoint(x: 0.5, y: 0))               // down shows more of the top: the photo's right end
+        #expect(turned.dragged(.zero, by: CGSize(width: 0, height: -999)) == CGPoint(x: -1, y: 0))
+        // without Zoom to Fill nothing is hidden
+        let fit = try PrintRenderer(plain(), [wide])
+        _ = try fit.image(page: 0)
+        #expect(fit.placed[0]?.hidden == .zero)
+        // one cache for many drawings: an edit, a watermark and an offset are never mixed up
+        let cache = PrintRenderer.Cache()
+        func drawn(_ e: EditSettings, _ x: Double, _ bright: Double = 0) throws -> [Int] {
+            let l = plain { $0.zoomToFill = true; $0.offsets = [.init(x, 0)]; $0.brightness = bright }
+            return pixel(try PrintRenderer(l, [SlidePhoto(wide.item, e)], preview: 100, cache: cache).image(page: 0), 2, 1)
+        }
+        var dark = EditSettings(); dark.light.exposure = -2
+        #expect(try drawn(EditSettings(), -1) == red && drawn(EditSettings(), 1) == [0, 255, 0] && drawn(EditSettings(), -1) == red)
+        #expect(try drawn(dark, -1)[0] < 200 && drawn(EditSettings(), -1) == red)
+    }
+
+    @Test func offsetsAreKeptWithPhotosAndCells() throws {
+        var s = plain { $0.zoomToFill = true }
+        s.setOffset(CGPoint(x: 0.5, y: 3), of: "/a", cell: 0)
+        #expect(s.offset(of: "/a", cell: 7) == CGPoint(x: 0.5, y: 1) && s.offset(of: "/b", cell: 0) == .zero && s.problem == nil)
+        s.offsets.append(.init(0, -1))
+        #expect(s.offset(of: "/b", cell: 0) == CGPoint(x: 0, y: -1) && s.offset(of: "/a", cell: 0) == CGPoint(x: 0.5, y: 1))
+        s.setOffset(.zero, of: "/b", cell: 0)
+        #expect(s.offset(of: "/b", cell: 0) == .zero)
+        // a package: each cell has its own, and the cell keeps it through Auto Layout and a template
+        s.style = .custom; s.cells = [.init(0, 0, 1, 1), .init(0, 0, 2, 3, photo: "/p")]
+        s.setOffset(CGPoint(x: 1, y: 0), of: "/a", cell: 0)
+        s.setOffset(CGPoint(x: -1, y: 0), of: "/p", cell: 1)
+        #expect(s.offset(of: "/a", cell: 0).x == 1 && s.offset(of: "/a", cell: 1).x == 0.5)
+        s.autoLayout()
+        let i = try #require(s.cells.firstIndex { $0.photo == "/p" })
+        #expect(s.offset(of: "/p", cell: i).x == -1 && s.offset(of: "/a", cell: 1 - i).x == 1)
+        #expect(PrintLayout.read(try JSONEncoder().encode(s)) == s)
+        let t = s.forTemplate
+        #expect(t.offsets == [.init(0, -1)] && t.cells[i].offsets == [.init(-1, 0, photo: "/p")] && t.cells[1 - i].offsets.isEmpty)
+        // many photos: the oldest go, and the settings stay readable
+        s.style = .grid
+        for n in 0..<700 { s.setOffset(CGPoint(x: 1, y: 1), of: "/\(n)", cell: 0) }
+        #expect(s.offsets.count == PrintLayout.offsetsKept && s.offset(of: "/699", cell: 0).x == 1 && s.offset(of: "/zz", cell: 0).y == -1 && s.problem == nil)
+        #expect(throws: (any Error).self) { try PrintLayout().merging(["offsets": [["x": 2]]]) }
+        #expect(throws: (any Error).self) { try PrintLayout().merging(["cells": [["width": 2, "height": 2, "offsets": [["y": -1.5]]]]]) }
+        #expect(try PrintLayout().merging(["offsets": [["y": -1]]]).offsets == [.init(0, -1)])
+    }
+
+    /// A layout and a template from before offsets.
+    @Test func olderLayoutsStillLoad() throws {
+        var o = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(PrintLayout.builtIns.first { $0.name == "Custom Square" }!.settings)) as? [String: Any])
+        o["offsets"] = nil
+        o["cells"] = (o["cells"] as! [[String: Any]]).map { $0.filter { $0.key != "offsets" } }
+        let s = PrintLayout.read(try JSONSerialization.data(withJSONObject: o))
+        #expect(s == PrintLayout.builtIns.first { $0.name == "Custom Square" }!.settings)
+        let folder = dir.appendingPathComponent("old")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: ["name": "Old", "show": o]).write(to: folder.appendingPathComponent("a.json"))
+        #expect(ModuleTemplateStore<PrintLayout>(folder: folder).named("old")?.settings == s)
+    }
+
     @Test func strokeBackgroundPlateAndText() throws {
         let p = try photo("a.png", 300, 500)
         var cg = try PrintRenderer(plain { $0.stroke = true; $0.strokeColor = .init(0, 0, 1); $0.strokeWidth = 7.2; $0.pageColor = true; $0.background = .black }, [p]).image(page: 0)
