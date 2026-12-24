@@ -86,10 +86,13 @@ public enum DocumentFactory {
     /// Background is the photo (embedded into `package`, with a copy of `settings`). Remove fills
     /// the settings use are copied into the package's assets too, so the layer renders the same.
     /// `editing` is Lightroom's Preferences ▸ External Editing (Color Space, Bit Depth); nil = the
-    /// photo's own profile (Display P3 for a raw) at 8 bits.
+    /// photo's own profile (Display P3 for a raw) at 8 bits. `opened`: it is File ▸ Open, where a
+    /// file keeps its own profile, mode and depth as in Photoshop; a raw still takes `editing`, in
+    /// place of Camera Raw's workflow options.
     public static func fromPhoto(_ photo: URL, settings: EditSettings, into package: DocumentPackage,
-                                 editing: ComposeEditing? = nil) throws -> PhotonDocument {
+                                 editing: ComposeEditing? = nil, opened: Bool = false) throws -> PhotonDocument {
         let src = try loadSource(photo)
+        let editing = opened && src.asShotWhiteBalance == nil ? ComposeEditing(colorSpace: nil, bitDepth: depth(of: src)) : editing
         let out = Pipeline.outputSize(src, settings)
         let w = max(1, Int(out.width.rounded())), h = max(1, Int(out.height.rounded()))
         let assetID = try package.addAsset(copying: photo)
@@ -194,6 +197,11 @@ public enum DocumentFactory {
     static func ppi(of src: SourceImage) -> Double? {
         let v = (src.properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue
         return v.flatMap { $0 >= 1 && $0 <= 10_000 ? $0 : nil }
+    }
+
+    /// 16 for a file with more than 8 bits a channel.
+    static func depth(of src: SourceImage) -> Int {
+        ((src.properties[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 8) > 8 ? 16 : 8
     }
 
     /// Remove-fill images the settings' Retouch layers use, by file name.
