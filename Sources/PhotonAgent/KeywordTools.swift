@@ -108,6 +108,7 @@ enum KeywordTools {
                 try l.edit(n, to: t)
                 return (l[t.name]!, l)
             }
+            if t.name != old { try KeywordSetStore().update { $0.renamed(old, to: t.name) } }
             let done = t.name == old ? (changed: [], failed: []) : KeywordPhotos.apply(KeywordPhotos.renaming(old, to: t.name), to: items)
             var o = json(t, list).object ?? [:]
             o["photosChanged"] = .number(Double(done.changed.count))
@@ -116,6 +117,7 @@ enum KeywordTools {
             let n = try name(), items = try photos(a), before = store.load()
             try known(n, before, tally(items, before))
             let gone = try store.update { $0.delete([n]) }
+            try KeywordSetStore().update { $0.deleted(gone) }
             let done = KeywordPhotos.apply(KeywordPhotos.deleting(gone), to: items)
             return ToolOutput(.object(["deleted": .array(gone.map { .string($0) }), "photosChanged": .number(Double(done.changed.count))].merging(failures(done.failed)) { $1 }))
         case "show":

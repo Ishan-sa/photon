@@ -156,7 +156,7 @@ private struct MetadataPanel: View {
 }
 
 /// Lightroom's Keywording panel: the keywords of the selected photos, a field to add more (⌘K),
-/// and the folder's other keywords to click on.
+/// the folder's other keywords to click on, and the keyword set.
 struct KeywordingPanel: View {
     @Bindable var model: LibraryModel
     @State private var text = ""
@@ -187,6 +187,7 @@ struct KeywordingPanel: View {
                 Text("In this folder").font(.caption2).foregroundStyle(.tertiary)
                 FlowTags(tags: Array(others.prefix(18)), removable: false) { k in model.applyLibrary(.addKeywords([k])) }
             }
+            KeywordSetView(model: model)
         }
     }
 

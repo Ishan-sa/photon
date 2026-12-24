@@ -306,6 +306,35 @@ public struct KeywordList: Codable, Equatable, Sendable {
     }
 }
 
+/// What each keyword is inside, worked out once to test many photos: in Lightroom a photo with
+/// Marina is found by Dubai and Places too, when Marina is inside them.
+public struct KeywordChains: Equatable, Sendable {
+    /// The keywords each one is inside, by its name in the list and by its lowercased name.
+    private var above: [String: [String]] = [:]
+
+    public init() {}
+
+    public init(_ list: KeywordList) {
+        guard list.tags.contains(where: { $0.parent != nil }) else { return }
+        for t in list.tags {
+            let a = list.ancestors(of: t.name)
+            above[t.name] = a
+            above[KeywordList.key(t.name)] = a
+        }
+    }
+
+    /// A photo's keywords, then the ones they're inside.
+    public func all(_ keywords: [String]) -> [String] {
+        guard !above.isEmpty, !keywords.isEmpty else { return keywords }
+        var out = keywords
+        for k in keywords {
+            // (spelled as in the list, nearly always: the lowercasing is the slow part)
+            for a in above[k] ?? above[KeywordList.key(k)] ?? [] where !out.contains(a) { out.append(a) }
+        }
+        return out
+    }
+}
+
 /// How many photos have each keyword, and the keywords photos have that aren't in the list.
 public struct KeywordTally: Equatable, Sendable {
     /// By the keyword's lowercased name: photos that have it or one inside it.

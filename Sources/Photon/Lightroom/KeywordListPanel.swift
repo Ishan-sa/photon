@@ -86,6 +86,7 @@ private struct KeywordRow: View {
                 } else { Color.clear.frame(width: 10, height: 1) }
                 Text(row.name).font(.callout).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(k.list[row.name]?.export == false ? .secondary : .primary)
+                if k.sets.isShortcut(row.name) { Text("+").font(.callout.bold()).foregroundStyle(.secondary).help("The keyword shortcut: ⇧K") }
                 Spacer(minLength: 4)
             }
             .padding(.leading, CGFloat(row.depth) * 12)
@@ -151,6 +152,9 @@ private struct KeywordContextMenu: View {
         Divider()
         Button("Add this Keyword to Selected Photos") { k.put(row.name, on: model.libraryTargets, has: true, model: model) }.disabled(!selectable || has == .all)
         Button("Remove this Keyword from Selected Photos") { k.put(row.name, on: model.libraryTargets, has: false, model: model) }.disabled(!selectable || has == .none)
+        Button((k.sets.isShortcut(row.name) ? "✓ " : "") + "Use This as Keyword Shortcut") {
+            k.sets.change(model) { $0.setShortcut(k.sets.isShortcut(row.name) ? [] : [row.name]) }
+        }
         Divider()
         Button("Show Photos with this Keyword") { k.show(row.name, model: model) }.disabled(row.count == 0)
     }

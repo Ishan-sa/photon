@@ -14,15 +14,21 @@ public enum LRScope: String, CaseIterable, Sendable {
     case masking
     /// Library module, Grid view.
     case grid
+    /// Library module, any view.
+    case library
+    /// Book module.
+    case book
     /// Slideshow module.
     case slideshow
     /// Print module.
     case print
+    /// Web module.
+    case web
     /// Anywhere in Lightroom mode.
     case global
 
     /// Lookup order: the most specific first.
-    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .slideshow, .print, .global]
+    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .library, .book, .slideshow, .print, .web, .global]
 }
 
 /// A key with its modifiers, by hardware key code (Lightroom's keys sit in the same places
@@ -87,6 +93,8 @@ public enum LRAction: String, CaseIterable, Sendable {
     case impromptuSlideshow, slideshowPlay, slideshowPreview, slideshowPDF, slideshowJPEG, slideshowGuides
     case printModule, print, printPhotos, printOne, pageSetup, printGuides, printRulers, printBleed, printMargins, printCells, printDimensions
     case firstPage, previousPage, nextPage, lastPage
+    case webModule, webReload, webBrowser, webExport
+    case bookModule, bookSave, bookMulti, bookSpread, bookSingle, bookGuides, bookAddPage, bookAddBlank, bookRemovePage, bookFirst, bookPrevious, bookNext, bookLast
     case toggleSidePanels, toggleAllPanels, toggleTopPanel, toggleFilmstrip, toggleLeftPanel, toggleRightPanel
     case toggleToolbar, lightsOut, fullScreenPreview, cycleScreenMode, cycleInfoOverlay, toggleInfoOverlay, shortcutsHelp
     // zoom and navigation
@@ -99,6 +107,8 @@ public enum LRAction: String, CaseIterable, Sendable {
     case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, showInFinder, find, filterBar
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
     case enhance
+    // keyword sets and the keyword shortcut
+    case keywordFromSet, nextKeywordSet, previousKeywordSet, toggleKeywordShortcut, setKeywordShortcut
     // develop
     case beforeAfter, beforeAfterLeftRight, beforeAfterTopBottom, beforeAfterSplit, clipping
     case copyAfterToBefore, copyBeforeToAfter, swapBeforeAfter
@@ -153,8 +163,10 @@ public enum LRSection: String, CaseIterable, Sendable {
     case rating = "Rating, flags, labels"
     case library = "Selection and library"
     case develop = "Develop"
+    case book = "Book"
     case slideshow = "Slideshow"
     case print = "Print"
+    case web = "Web"
     case export = "Export and other apps"
 }
 
@@ -190,8 +202,10 @@ public enum LRShortcuts {
             LRRow("⌥⌘1 / ⌥⌘2", "Library / Develop module", .views,
                   [b(LRKey(K.digits[1], command: true, option: true), .libraryModule),
                    b(LRKey(K.digits[2], command: true, option: true), .developModule)]),
+            LRRow("⌥⌘4", "Book module", .views, [b(LRKey(K.digits[4], command: true, option: true), .bookModule)]),
             LRRow("⌥⌘5", "Slideshow module", .views, [b(LRKey(K.digits[5], command: true, option: true), .slideshowModule)]),
             LRRow("⌥⌘6", "Print module", .views, [b(LRKey(K.digits[6], command: true, option: true), .printModule)]),
+            LRRow("⌥⌘7", "Web module", .views, [b(LRKey(K.digits[7], command: true, option: true), .webModule)]),
             LRRow("⌘Return", "Impromptu slideshow", .views, [b(.cmd(K.returnKey), .impromptuSlideshow)]),
             LRRow("Tab", "Hide/show side panels", .views, [b(LRKey(K.tab), .toggleSidePanels)]),
             LRRow("⇧Tab", "Hide/show all panels", .views, [b(.shift(K.tab), .toggleAllPanels)]),
@@ -247,6 +261,12 @@ public enum LRShortcuts {
             LRRow("⌘L", "Enable/disable filters", .library, [b(.cmd(K.l), .toggleFilters)]),
             LRRow("⌘K / ⇧⌘K", "Add / edit keywords", .library,
                   [b(.cmd(K.k), .addKeywords), b(LRKey(K.k, command: true, shift: true), .editKeywords)]),
+            LRRow("⌥1–⌥9", "Add keyword 1–9 of the keyword set (again: remove it)", .library,
+                  (1...9).flatMap { [b(.opt(K.digits[$0]), .keywordFromSet, .library), b(.opt(K.keypadDigits[$0]), .keywordFromSet, .library)] }),
+            LRRow("⌥0 / ⌥⇧0", "Next / previous keyword set", .library,
+                  [b(.opt(K.digits[0]), .nextKeywordSet, .library), b(LRKey(K.digits[0], option: true, shift: true), .previousKeywordSet, .library)]),
+            LRRow("⇧K", "Add / remove the keyword shortcut", .library, [b(.shift(K.k), .toggleKeywordShortcut, .library)]),
+            LRRow("⌥⇧⌘K", "Set keyword shortcut", .library, [b(LRKey(K.k, command: true, option: true, shift: true), .setKeywordShortcut, .library)]),
             LRRow("⌘[ / ⌘]", "Rotate left / right", .library, [b(.cmd(K.leftBracket), .rotateLeft), b(.cmd(K.rightBracket), .rotateRight)]),
             LRRow("⇧⌘I", "Import", .library, [b(LRKey(K.i, command: true, shift: true), .importPhotos)]),
             LRRow("⌘N", "New collection (Library)", .library, [b(.cmd(K.n), .newCollection, .grid)]),
@@ -321,6 +341,16 @@ public enum LRShortcuts {
             LRRow("⌥⇧⌘A", "Auto Sync on / off", .develop, [b(LRKey(K.a, command: true, option: true, shift: true), .autoSync)]),
             LRRow("⌘Z / ⇧⌘Z", "Undo / redo", .develop, [b(.cmd(K.z), .undo), b(LRKey(K.z, command: true, shift: true), .redo)]),
 
+            // Book
+            LRRow("⌘E / ⌘R / ⌘T", "Multi-page / spread / single page view", .book, [b(.cmd(K.e), .bookMulti, .book), b(.cmd(K.r), .bookSpread, .book), b(.cmd(K.t), .bookSingle, .book)]),
+            LRRow("⌘← / ⌘→", "Previous / next page", .book, [b(.cmd(K.left), .bookPrevious, .book), b(.cmd(K.right), .bookNext, .book)]),
+            LRRow("⇧⌘← / ⇧⌘→", "First / last page", .book, [b(LRKey(K.left, command: true, shift: true), .bookFirst, .book), b(LRKey(K.right, command: true, shift: true), .bookLast, .book)]),
+            LRRow("⇧⌘N", "Add page", .book, [b(LRKey(K.n, command: true, shift: true), .bookAddPage, .book)]),
+            LRRow("⌥⇧⌘N", "Add blank page", .book, [b(LRKey(K.n, command: true, option: true, shift: true), .bookAddBlank, .book)]),
+            LRRow("⇧⌘Delete", "Remove page", .book, [b(LRKey(K.delete, command: true, shift: true), .bookRemovePage, .book)]),
+            LRRow("⌘S", "Create saved book", .book, [b(.cmd(K.s), .bookSave, .book)]),
+            LRRow("⇧⌘H", "Hide/show guides", .book, [b(LRKey(K.h, command: true, shift: true), .bookGuides, .book)]),
+
             // Slideshow
             LRRow("Return", "Play slideshow", .slideshow, [b(LRKey(K.returnKey), .slideshowPlay, .slideshow)]),
             LRRow("⌥Return", "Preview slideshow", .slideshow, [b(.opt(K.returnKey), .slideshowPreview, .slideshow)]),
@@ -340,6 +370,11 @@ public enum LRShortcuts {
             LRRow("⇧⌘M", "Hide/show margins and gutters", .print, [b(LRKey(K.m, command: true, shift: true), .printMargins, .print)]),
             LRRow("⇧⌘K", "Hide/show image cells", .print, [b(LRKey(K.k, command: true, shift: true), .printCells, .print)]),
             LRRow("⇧⌘U", "Hide/show dimensions", .print, [b(LRKey(K.u, command: true, shift: true), .printDimensions, .print)]),
+
+            // Web
+            LRRow("⌘R", "Reload the web gallery", .web, [b(.cmd(K.r), .webReload, .web)]),
+            LRRow("⌥⌘P", "Preview in browser", .web, [b(LRKey(K.p, command: true, option: true), .webBrowser, .web)]),
+            LRRow("⌘J", "Export web gallery", .web, [b(.cmd(K.j), .webExport, .web)]),
 
             // Export and other apps
             LRRow("⇧⌘E", "Export", .export, [b(LRKey(K.e, command: true, shift: true), .export)]),

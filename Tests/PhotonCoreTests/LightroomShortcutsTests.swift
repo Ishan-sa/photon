@@ -61,6 +61,22 @@ import Testing
         #expect(LRShortcuts.action(for: LRKey(LRKeyCode.a), active: [.crop]) == .cropLockAspect)
     }
 
+    /// Keyword sets and the keyword shortcut work in the Library only; K stays the brush, ⌘K Add Keywords.
+    @Test func keywordKeysAreTheLibrarys() {
+        let K = LRKeyCode.self
+        for n in 1...9 {
+            #expect(LRShortcuts.action(for: .opt(K.digits[n]), active: [.library, .grid]) == .keywordFromSet)
+            #expect(LRShortcuts.action(for: .opt(K.keypadDigits[n]), active: [.library]) == .keywordFromSet)
+            #expect(LRShortcuts.action(for: .opt(K.digits[n]), active: [.masking, .brush]) == nil)
+        }
+        #expect(LRShortcuts.action(for: .opt(K.digits[0]), active: [.library]) == .nextKeywordSet)
+        #expect(LRShortcuts.action(for: LRKey(K.digits[0], option: true, shift: true), active: [.library]) == .previousKeywordSet)
+        #expect(LRShortcuts.action(for: .shift(K.k), active: [.library]) == .toggleKeywordShortcut)
+        #expect(LRShortcuts.action(for: .shift(K.k), active: []) == nil)
+        #expect(LRShortcuts.action(for: LRKey(K.k), active: [.library]) == .brushMask)
+        #expect(LRShortcuts.action(for: LRKey(K.k, command: true), active: [.library]) == .addKeywords)
+    }
+
     /// Settings ▸ Copy After's Settings to Before ⌥⇧⌘←, Copy Before's Settings to After ⌥⇧⌘→, Swap Before
     /// and After Settings ⌥⇧⌘↑ (Ctrl+Alt+Shift on Windows). Adobe's help page refuses automated fetches;
     /// checked against Julieanne Kost's (Adobe) Lightroom Classic Before & After tip, jkost.com.

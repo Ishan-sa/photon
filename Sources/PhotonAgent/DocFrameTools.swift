@@ -68,7 +68,7 @@ enum DocFrameTools {
             switch action {
             case "list":
                 let index = DocOperations.indexMap(d.doc)
-                return try DocOperations.result(d, ["frames": .array(try d.doc.allLayers.reversed().filter(\.isFrame).map { try DocOperations.describe($0, d.doc, index: index) })])
+                return try DocOperations.result(d, ["frames": .array(try d.doc.allLayers.reversed().filter(\.isFrame).map { try DocOperations.describe($0, d.doc, index: index, renderer: DocumentRenderer(package: d.package)) })])
             case "add":
                 let r = try box(), s = try a.optString("shape") ?? "rectangle"
                 guard let shape = LayerFrame.Shape(rawValue: s.lowercased()), shape != .custom else { throw AgentError.badArgument("shape is rectangle or ellipse, not “\(s)”.") }

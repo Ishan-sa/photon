@@ -55,6 +55,14 @@ extension LibraryModel {
         if viewLayout == .single || viewLayout == .beforeAfter || viewLayout == .reference { goToGrid() } else { module = .library }
     }
 
+    /// ⌥⌘4: Book, showing its pages.
+    func goToBook() {
+        if mode != .normal { mode = .normal }
+        module = .book
+        showOriginal = false
+        viewLayout = .single
+    }
+
     /// ⌥⌘5: Slideshow, showing the current photo's slide.
     func goToSlideshow() {
         if mode != .normal { mode = .normal }
@@ -67,6 +75,14 @@ extension LibraryModel {
     func goToPrint() {
         if mode != .normal { mode = .normal }
         module = .print
+        showOriginal = false
+        viewLayout = .single
+    }
+
+    /// ⌥⌘7: Web, showing the gallery.
+    func goToWeb() {
+        if mode != .normal { mode = .normal }
+        module = .web
         showOriginal = false
         viewLayout = .single
     }

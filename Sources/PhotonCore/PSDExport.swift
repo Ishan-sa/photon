@@ -53,13 +53,14 @@ public enum PSDExport {
         var f = PSDFile(width: c.width, height: c.height)
         f.depth = b.bits
         f.layers = b.records
-        f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc)
+        f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc) + PSDNotes.counts(doc)
         if let c = PSDLayerComps.resource(doc) { f.resources.append((PSDLayerComps.resourceID, c)) }
         for p in PSDExtras.paths(doc) {
             f.resources.append((p.id, p.data))
             if !p.name.isEmpty { f.resourceNames[p.id] = p.name }
         }
         if let patt = PSDEffects.pattBlock(b.effectPatterns, assets: renderer.package.assetsDirectory) { f.globalBlocks.append(patt) }
+        if let notes = PSDNotes.block(doc) { f.globalBlocks.append(notes) }
         let comp = b.composite()
         f.composite = comp.data
         f.channels = comp.channels

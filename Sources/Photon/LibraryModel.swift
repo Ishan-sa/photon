@@ -104,6 +104,8 @@ final class LibraryModel {
     let collections = LibraryCollections()
     let keywords = LibraryKeywords()
 
+    init() { keywords.catalog = catalog }
+
     // Lightroom's view keys (Lightroom/LRKeys.swift has the keys, Lightroom/LRActions.swift what they do).
     /// Library (G, E, C, N; ⌥⌘1) or Develop (D; ⌥⌘2).
     var module: LRModule = .develop
@@ -1100,7 +1102,7 @@ final class LibraryModel {
 
     /// Counts every change made in the window, so ⌘Z knows which came last: the current photo's
     /// own step, or one on the library (a rating, a Sync on many photos).
-    @ObservationIgnored private var stepCount = 0
+    private var stepCount: Int { get { StepClock.now } set { StepClock.now = newValue } }
     /// The count the steps being recorded share (a Sync's or Paste's).
     @ObservationIgnored private var batch: Int?
     /// Changes that aren't just the current photo's develop settings: ratings, flags, labels,
@@ -1142,6 +1144,8 @@ final class LibraryModel {
         let failure = catalog.set(list)
         let made = changes.filter { metadata($0.item.id) == $0.after }
         guard !made.isEmpty else { return failure }
+        let new = made.filter { $0.before.keywords != $0.after.keywords }.flatMap { c in c.after.keywords.filter { !c.before.keywords.contains($0) } }
+        if !new.isEmpty { keywords.sets.used(LibraryMetadata.cleanKeywords(new), model: self) }
         stepCount += 1
         libraryRedo = []
         libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .marks(made)))
@@ -1155,10 +1159,26 @@ final class LibraryModel {
         libraryUndo.append(LibraryStep(stamp: stepCount, name: step.name, change: .keywords(step)))
     }
 
-    /// ⌘Z: the last change, whichever it was: the current photo's last step, or a later one on the
+    /// The settings of the module that's open, when it has some of its own to undo.
+    private var moduleSteps: (any ModuleUndoing)? {
+        switch module {
+        case .library, .develop: nil
+        case .book: BookSession.shared
+        case .slideshow: SlideshowSession.shared
+        case .print: PrintSession.shared
+        case .web: WebSession.shared
+        }
+    }
+
+    /// ⌘Z: the last change, whichever it was: the module's settings; the current photo's last step, or a later one on the
     /// library (a rating; a Sync, taken back from every photo not edited since).
     func undoLast() {
         if isChanging { endChange() }
+        if let m = moduleSteps, let s = m.undoStamp, s > max(libraryUndo.last?.stamp ?? 0, currentID.flatMap { history[$0]?.undo.last?.stamp } ?? 0) {
+            m.undo()
+            catalog.showToast("Undo \(m.undoName)")
+            return
+        }
         while let step = libraryUndo.last, step.stamp >= (currentID.flatMap { history[$0]?.undo.last?.stamp } ?? 0) {
             libraryUndo.removeLast()
             guard take(step, back: true) else { continue }      // nothing of it left
@@ -1171,6 +1191,11 @@ final class LibraryModel {
 
     func redoLast() {
         if isChanging { endChange() }
+        if let m = moduleSteps, let s = m.redoStamp, s < min(libraryRedo.last?.stamp ?? .max, currentID.flatMap { history[$0]?.redo.last?.stamp } ?? .max) {
+            m.redo()
+            catalog.showToast("Redo \(m.undoName)")
+            return
+        }
         while let step = libraryRedo.last, step.stamp <= (currentID.flatMap { history[$0]?.redo.last?.stamp } ?? .max) {
             libraryRedo.removeLast()
             guard take(step, back: false) else { continue }

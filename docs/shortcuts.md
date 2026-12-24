@@ -17,8 +17,10 @@ Keys in Photos never fire in Compose, and vice versa.
 | N | Survey view |
 | D | Develop |
 | ⌥⌘1 / ⌥⌘2 | Library / Develop module |
+| ⌥⌘4 | Book module |
 | ⌥⌘5 | Slideshow module |
 | ⌥⌘6 | Print module |
+| ⌥⌘7 | Web module |
 | ⌘Return | Impromptu slideshow |
 | Tab | Hide/show side panels |
 | ⇧Tab | Hide/show all panels |
@@ -75,6 +77,10 @@ Keys in Photos never fire in Compose, and vice versa.
 | \ | Library filter bar (Grid) |
 | ⌘L | Enable/disable filters |
 | ⌘K / ⇧⌘K | Add / edit keywords |
+| ⌥1–⌥9 | Add keyword 1–9 of the keyword set (again: remove it) |
+| ⌥0 / ⌥⇧0 | Next / previous keyword set |
+| ⇧K | Add / remove the keyword shortcut |
+| ⌥⇧⌘K | Set keyword shortcut |
 | ⌘[ / ⌘] | Rotate left / right |
 | ⇧⌘I | Import |
 | ⌘N | New collection (Library) |
@@ -140,6 +146,18 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌥⇧⌘A | Auto Sync on / off |
 | ⌘Z / ⇧⌘Z | Undo / redo |
 
+### Book
+| Keys | Action |
+|---|---|
+| ⌘E / ⌘R / ⌘T | Multi-page / spread / single page view |
+| ⌘← / ⌘→ | Previous / next page |
+| ⇧⌘← / ⇧⌘→ | First / last page |
+| ⇧⌘N | Add page |
+| ⌥⇧⌘N | Add blank page |
+| ⇧⌘Delete | Remove page |
+| ⌘S | Create saved book |
+| ⇧⌘H | Hide/show guides |
+
 ### Slideshow
 | Keys | Action |
 |---|---|
@@ -163,6 +181,13 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⇧⌘M | Hide/show margins and gutters |
 | ⇧⌘K | Hide/show image cells |
 | ⇧⌘U | Hide/show dimensions |
+
+### Web
+| Keys | Action |
+|---|---|
+| ⌘R | Reload the web gallery |
+| ⌥⌘P | Preview in browser |
+| ⌘J | Export web gallery |
 
 ### Export and other apps
 | Keys | Action |

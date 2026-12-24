@@ -89,6 +89,17 @@ enum SlideshowHarness {
         s.apply(Slideshow.builtIns[1])
         if let t = s.templates.first(where: { $0.name == "Suite" }) { s.apply(t) }
         check("a template saved comes back", s.show.caption == .filename && s.show.intro.text == "12 Maple Street" && m.alert == nil)
+        let had = s.show, called = s.template
+        s.apply(Slideshow.builtIns.first { $0.settings.background != had.background }!)
+        let applied = s.show
+        for _ in 1...3 { s.show.captionSize += 1 }
+        m.undoLast()
+        check("⌘Z takes back a slider's drag", s.show == applied && applied != had)
+        m.undoLast()
+        check("then the template", s.show == had && s.template == called)
+        m.redoLast()
+        check("⇧⌘Z applies it again", s.show == applied)
+        m.undoLast()
         // for the picture
         s.apply(Slideshow.builtIns[a.contains("--lr-slideshow-fill") ? 1 : 0])
         try? await Task.sleep(for: .milliseconds(1500))

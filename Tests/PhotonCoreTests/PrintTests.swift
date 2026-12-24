@@ -57,6 +57,66 @@ import Testing
         #expect(near(s.cellSize.width, 3))
     }
 
+    @Test func guidesDragged() {
+        // 3 x 5 in between the margins, cells of 0.8 x 2.25
+        let s = plain { $0.rows = 2; $0.columns = 3; $0.spacingHorizontal = 0.3; $0.spacingVertical = 0.5 }
+        #expect(near(s.dragging(.left, by: 0.25).marginLeft, 0.75) && near(s.dragging(.right, by: 0.25).marginRight, 0.25) && near(s.dragging(.top, by: -0.1).marginTop, 0.4) && near(s.dragging(.bottom, by: -0.1).marginBottom, 0.6))
+        // the sliders' limits, and room for the photos
+        #expect(s.dragging(.left, by: -9).marginLeft == 0 && near(s.dragging(.left, by: 9).marginLeft, 2) && near(s.dragging(.top, by: 9).marginTop, 3))
+        let tight = plain { $0.columns = 8; $0.marginRight = 1.5 }
+        #expect(near(tight.dragging(.left, by: 9).marginLeft, 0.5) && tight.dragging(.left, by: 9).problem == nil)
+        // whichever side is held stays under the pointer
+        let guides: [PrintLayout.Guide] = [.columnSpace(0, far: false), .columnSpace(0, far: true), .columnSpace(1, far: false), .columnSpace(1, far: true), .rowSpace(0, far: false), .rowSpace(0, far: true),
+                                           .cellWidth(0, far: true), .cellWidth(1, far: false), .cellWidth(1, far: true), .cellWidth(2, far: false), .cellHeight(0, far: true), .cellHeight(1, far: false), .left, .right, .top, .bottom]
+        for g in guides {
+            for d in [0.04, -0.04] {
+                let t = s.dragging(g, by: d)
+                #expect(near(t.position(of: g) - s.position(of: g), d) && t.problem == nil, "\(g) by \(d)")
+                // the outer cells stay on the margins
+                #expect(near(t.places(page: 0, count: 6)[5].rect.maxX, (4 - t.marginRight) * 72) && near(t.places(page: 0, count: 6)[0].rect.minX, t.marginLeft * 72))
+            }
+        }
+        var t = s.dragging(.columnSpace(0, far: false), by: -0.1)
+        #expect(t.cellWidth == nil && near(t.spacingHorizontal, 0.45) && near(t.gaps.height, 0.5))
+        t = s.dragging(.cellWidth(0, far: true), by: -0.1)
+        #expect(near(t.cellWidth ?? 0, 0.7) && t.cellHeight == nil)
+        #expect(near(s.dragging(.cellWidth(0, far: true), by: -9).cellWidth ?? 0, 0.25) && near(s.dragging(.cellWidth(0, far: true), by: 9).cellWidth ?? 0, 1))
+        #expect(s.dragging(.columnSpace(0, far: true), by: -9).spacingHorizontal == 0 && near(s.dragging(.columnSpace(0, far: true), by: 9).spacingHorizontal, 1))
+        // Keep Square: the cell's size stays square, spacing lets it go, as the sliders do
+        let square = plain { $0.columns = 2; $0.rows = 2; $0.keepSquare = true; $0.cellWidth = 1; $0.cellHeight = 1 }
+        t = square.dragging(.cellHeight(0, far: true), by: 0.2)
+        #expect(t.keepSquare && near(t.cellSize.width, 1.2) && near(t.cellSize.height, 1.2))
+        #expect(!square.dragging(.rowSpace(0, far: true), by: 0.2).keepSquare)
+        // one cell is in the middle; cells that touch can only be pulled apart; the slider's steps
+        let one = plain { $0.cellWidth = 1 }
+        #expect(near(one.dragging(.cellWidth(0, far: false), by: -0.2).cellWidth ?? 0, 1.4))
+        let touching = plain { $0.columns = 2 }
+        #expect(near(touching.dragging(.columnSpace(0, far: false), by: 0.2).gaps.width, 0.4) && near(touching.dragging(.columnSpace(0, far: true), by: 0.2).gaps.width, 0.4))
+        #expect(near(s.dragging(.left, by: 0.1234, step: 0.01).marginLeft, 0.62))
+    }
+
+    @Test func guidesUnderThePointer() {
+        let s = plain { $0.rows = 2; $0.columns = 3; $0.spacingHorizontal = 0.3; $0.spacingVertical = 0.5 }
+        func at(_ x: Double, _ y: Double, margins: Bool = true, cells: Bool = true) -> PrintLayout.Guide? { s.guide(at: CGPoint(x: x, y: y), near: 0.06, margins: margins, cells: cells) }
+        #expect(at(0.5, 0.2) == .left && at(0.46, 2) == .left && at(0.54, 2) == .left && at(3.52, 2) == .right && at(2, 0.48) == .top && at(2, 5.53) == .bottom)
+        // on a cell's side and outside it: the spacing; just inside it: the cell
+        #expect(at(1.3, 2) == .columnSpace(0, far: false) && at(1.34, 2) == .columnSpace(0, far: false) && at(1.26, 2) == .cellWidth(0, far: true))
+        #expect(at(1.6, 2) == .columnSpace(0, far: true) && at(1.64, 2) == .cellWidth(1, far: false) && at(1, 2.72) == .cellHeight(0, far: true) && at(1, 3.2) == .rowSpace(0, far: true))
+        #expect(at(0.9, 1.5) == nil && at(1.45, 2) == nil && at(1.3, 0.2) == nil)
+        // only what shows
+        #expect(at(1.26, 2, cells: false) == .columnSpace(0, far: false) && at(1.3, 2, margins: false) == .cellWidth(0, far: true) && at(0.5, 0.2, margins: false) == nil)
+        // cells that touch: the line is the spacing, either side of it that cell
+        let touching = plain { $0.columns = 2 }
+        #expect([1.95, 1.99, 2.01, 2.05].map { touching.guide(at: CGPoint(x: $0, y: 3), near: 0.06) } == [.cellWidth(0, far: true), .columnSpace(0, far: false), .columnSpace(0, far: false), .cellWidth(1, far: false)])
+        // a single cell on the margins, then a smaller one
+        var one = plain()
+        #expect(one.guide(at: CGPoint(x: 0.5, y: 3), near: 0.06) == .left && one.guide(at: CGPoint(x: 0.54, y: 3), near: 0.06) == .cellWidth(0, far: false))
+        one.cellWidth = 1
+        #expect(one.guide(at: CGPoint(x: 1.47, y: 3), near: 0.06) == .cellWidth(0, far: false) && one.guide(at: CGPoint(x: 0.54, y: 3), near: 0.06) == .left)
+        one.style = .picture
+        #expect(one.guide(at: CGPoint(x: 0.5, y: 3), near: 0.06) == nil)
+    }
+
     @Test func pageCounts() {
         var s = plain { $0.rows = 2; $0.columns = 2 }
         #expect([0, 1, 4, 5, 8, 9].map(s.pages) == [1, 1, 1, 2, 2, 3])
@@ -136,6 +196,114 @@ import Testing
         #expect(pixel(cg, 2, 1) == blue && pixel(cg, 2, 5) == red)
     }
 
+    /// A red, green, blue and white quarter each: top left, top right, bottom left, bottom right.
+    func quarters(_ w: Int, _ h: Int) throws -> SlidePhoto {
+        func q(_ c: CIColor, _ x: Int, _ y: Int) -> CIImage { CIImage(color: c).cropped(to: CGRect(x: x * w / 2, y: y * h / 2, width: w / 2, height: h / 2)) }
+        let all = q(.red, 0, 1).composited(over: q(.green, 1, 1)).composited(over: q(.blue, 0, 0)).composited(over: q(.white, 1, 0)), u = dir.appendingPathComponent("q\(w)x\(h).png")
+        try CIContext().writePNGRepresentation(of: all, to: u, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        return SlidePhoto(PhotoItem(master: u), EditSettings())
+    }
+
+    /// Zoom to Fill: the part of the photo that its cell shows, alike in the preview, a JPEG and a PDF.
+    @Test func offsetsInCells() throws {
+        let green = [0, 255, 0]
+        // cells of 3 x 5 in: a wide photo hides its sides, a tall one its top and bottom
+        let wide = try quarters(800, 400), tall = try quarters(200, 800)
+        func corners(_ p: SlidePhoto, _ x: Double, _ y: Double, turn: Bool = false) throws -> [[Int]] {
+            let l = plain { $0.zoomToFill = true; $0.rotateToFit = turn; $0.offsets = [.init(x, y)] }
+            let r = try PrintRenderer(l, [p]), cg = try r.image(page: 0)
+            let at = [(0.6, 0.6), (3.4, 0.6), (0.6, 5.4), (3.4, 5.4)].map { pixel(cg, $0.0, $0.1) }
+            let seen = try PrintRenderer(l, [p], preview: 100).image(page: 0)
+            #expect([(0.6, 0.6), (3.4, 0.6), (0.6, 5.4), (3.4, 5.4)].map { pixel(seen, $0.0, $0.1) } == at, "the preview")
+            let u = try PrintExport.scratchPDF(PrintRenderer(l, [p]))
+            defer { try? FileManager.default.removeItem(at: u) }
+            let c = CGContext(data: nil, width: 400, height: 600, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            c.scaleBy(x: 400 / 288, y: 600 / 432); c.drawPDFPage(CGPDFDocument(u as CFURL)!.page(at: 1)!)
+            let pdf = c.makeImage()!
+            #expect([(0.6, 0.6), (3.4, 0.6), (0.6, 5.4), (3.4, 5.4)].map { pixel(pdf, $0.0, $0.1) } == at, "the PDF")
+            return at
+        }
+        #expect(try corners(wide, 0, 0) == [red, green, blue, white])
+        #expect(try corners(wide, -1, 0) == [red, red, blue, blue])
+        #expect(try corners(wide, 1, 1) == [green, green, white, white])
+        #expect(try corners(tall, 0, -1) == [red, green, red, green])
+        #expect(try corners(tall, 0, 1) == [blue, white, blue, white])
+        // Rotate to Fit: 800 x 400 turned to the left is 3 x 6 in; its right end is at the top and still what 1 shows
+        #expect(try corners(wide, 0, 0, turn: true) == [green, white, red, blue])
+        let right = try PrintRenderer(plain { $0.zoomToFill = true; $0.rotateToFit = true; $0.offsets = [.init(1, 0)] }, [wide]).image(page: 0)
+        #expect(pixel(right, 0.6, 3.4) == green && pixel(right, 0.6, 3.6) == red)              // the middle is 3 in down from the top edge
+        let left = try PrintRenderer(plain { $0.zoomToFill = true; $0.rotateToFit = true; $0.offsets = [.init(-1, 0)] }, [wide]).image(page: 0)
+        #expect(pixel(left, 0.6, 2.4) == green && pixel(left, 0.6, 2.6) == red)
+    }
+
+    @Test func draggingAPhotoInItsCell() throws {
+        let wide = try quarters(800, 400)
+        let r = try PrintRenderer(plain { $0.zoomToFill = true }, [wide])
+        _ = try r.image(page: 0)
+        // 5 in high, so 10 wide in a cell of 3
+        let p = try #require(r.placed[0])
+        #expect(p.photo == wide.item.id.path && !p.turned && abs(p.hidden.width - 7 * 72) < 0.01 && abs(p.hidden.height) < 0.01)
+        #expect(p.dragged(.zero, by: CGSize(width: 1.75 * 72, height: 90)) == CGPoint(x: -0.5, y: 0))          // to the right shows more of the left
+        #expect(p.dragged(CGPoint(x: 0.5, y: 0.3), by: CGSize(width: -999, height: 5)) == CGPoint(x: 1, y: 0.3))
+        let turned = PrintRenderer.Placed(photo: "/a", hidden: CGSize(width: 0, height: 72), turned: true)
+        #expect(turned.dragged(.zero, by: CGSize(width: 9, height: 18)) == CGPoint(x: 0.5, y: 0))               // down shows more of the top: the photo's right end
+        #expect(turned.dragged(.zero, by: CGSize(width: 0, height: -999)) == CGPoint(x: -1, y: 0))
+        // without Zoom to Fill nothing is hidden
+        let fit = try PrintRenderer(plain(), [wide])
+        _ = try fit.image(page: 0)
+        #expect(fit.placed[0]?.hidden == .zero)
+        // one cache for many drawings: an edit, a watermark and an offset are never mixed up
+        let cache = PrintRenderer.Cache()
+        func drawn(_ e: EditSettings, _ x: Double, _ bright: Double = 0) throws -> [Int] {
+            let l = plain { $0.zoomToFill = true; $0.offsets = [.init(x, 0)]; $0.brightness = bright }
+            return pixel(try PrintRenderer(l, [SlidePhoto(wide.item, e)], preview: 100, cache: cache).image(page: 0), 2, 1)
+        }
+        var dark = EditSettings(); dark.light.exposure = -2
+        #expect(try drawn(EditSettings(), -1) == red && drawn(EditSettings(), 1) == [0, 255, 0] && drawn(EditSettings(), -1) == red)
+        #expect(try drawn(dark, -1)[0] < 200 && drawn(EditSettings(), -1) == red)
+    }
+
+    @Test func offsetsAreKeptWithPhotosAndCells() throws {
+        var s = plain { $0.zoomToFill = true }
+        s.setOffset(CGPoint(x: 0.5, y: 3), of: "/a", cell: 0)
+        #expect(s.offset(of: "/a", cell: 7) == CGPoint(x: 0.5, y: 1) && s.offset(of: "/b", cell: 0) == .zero && s.problem == nil)
+        s.offsets.append(.init(0, -1))
+        #expect(s.offset(of: "/b", cell: 0) == CGPoint(x: 0, y: -1) && s.offset(of: "/a", cell: 0) == CGPoint(x: 0.5, y: 1))
+        s.setOffset(.zero, of: "/b", cell: 0)
+        #expect(s.offset(of: "/b", cell: 0) == .zero)
+        // a package: each cell has its own, and the cell keeps it through Auto Layout and a template
+        s.style = .custom; s.cells = [.init(0, 0, 1, 1), .init(0, 0, 2, 3, photo: "/p")]
+        s.setOffset(CGPoint(x: 1, y: 0), of: "/a", cell: 0)
+        s.setOffset(CGPoint(x: -1, y: 0), of: "/p", cell: 1)
+        #expect(s.offset(of: "/a", cell: 0).x == 1 && s.offset(of: "/a", cell: 1).x == 0.5)
+        s.autoLayout()
+        let i = try #require(s.cells.firstIndex { $0.photo == "/p" })
+        #expect(s.offset(of: "/p", cell: i).x == -1 && s.offset(of: "/a", cell: 1 - i).x == 1)
+        #expect(PrintLayout.read(try JSONEncoder().encode(s)) == s)
+        let t = s.forTemplate
+        #expect(t.offsets == [.init(0, -1)] && t.cells[i].offsets == [.init(-1, 0, photo: "/p")] && t.cells[1 - i].offsets.isEmpty)
+        // many photos: the oldest go, and the settings stay readable
+        s.style = .grid
+        for n in 0..<700 { s.setOffset(CGPoint(x: 1, y: 1), of: "/\(n)", cell: 0) }
+        #expect(s.offsets.count == PrintLayout.offsetsKept && s.offset(of: "/699", cell: 0).x == 1 && s.offset(of: "/zz", cell: 0).y == -1 && s.problem == nil)
+        #expect(throws: (any Error).self) { try PrintLayout().merging(["offsets": [["x": 2]]]) }
+        #expect(throws: (any Error).self) { try PrintLayout().merging(["cells": [["width": 2, "height": 2, "offsets": [["y": -1.5]]]]]) }
+        #expect(try PrintLayout().merging(["offsets": [["y": -1]]]).offsets == [.init(0, -1)])
+    }
+
+    /// A layout and a template from before offsets.
+    @Test func olderLayoutsStillLoad() throws {
+        var o = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(PrintLayout.builtIns.first { $0.name == "Custom Square" }!.settings)) as? [String: Any])
+        o["offsets"] = nil
+        o["cells"] = (o["cells"] as! [[String: Any]]).map { $0.filter { $0.key != "offsets" } }
+        let s = PrintLayout.read(try JSONSerialization.data(withJSONObject: o))
+        #expect(s == PrintLayout.builtIns.first { $0.name == "Custom Square" }!.settings)
+        let folder = dir.appendingPathComponent("old")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: ["name": "Old", "show": o]).write(to: folder.appendingPathComponent("a.json"))
+        #expect(ModuleTemplateStore<PrintLayout>(folder: folder).named("old")?.settings == s)
+    }
+
     @Test func strokeBackgroundPlateAndText() throws {
         let p = try photo("a.png", 300, 500)
         var cg = try PrintRenderer(plain { $0.stroke = true; $0.strokeColor = .init(0, 0, 1); $0.strokeWidth = 7.2; $0.pageColor = true; $0.background = .black }, [p]).image(page: 0)
@@ -161,6 +329,25 @@ import Testing
         // numbers and the job's details at the foot of the page
         cg = try PrintRenderer(plain { $0.pageNumbers = true; $0.pageInfo = true }, [p]).image(page: 0)
         #expect(dark(cg, CGRect(x: 3.3, y: 5.55, width: 0.5, height: 0.25)) > 10 && dark(cg, CGRect(x: 0.2, y: 5.55, width: 1, height: 0.25)) > 10)
+    }
+
+    /// Photo info keeps its size and ends in “…” at the cell's edge.
+    @Test func longCaptionsEndInDots() throws {
+        let p = try photo("a.png", 300, 500)
+        func ink(_ words: String) throws -> (x: [Int], y: [Int]) {
+            let cg = try PrintRenderer(plain { $0.caption = .custom; $0.customText = words; $0.captionSize = 14; $0.zoomToFill = true }, [p]).image(page: 0)
+            var xs = Set<Int>(), ys = Set<Int>()
+            for x in 0..<400 { for y in 522..<560 where pixel(cg, Double(x) / 100, Double(y) / 100)[1] < 128 { xs.insert(x); ys.insert(y) } }
+            return (xs.sorted(), ys.sorted())
+        }
+        let short = try ink("MMMM"), long = try ink(String(repeating: "M", count: 60)), lines = try ink("MM\nMM")
+        #expect(long.x.first! >= 50 && long.x.last! <= 350 && long.x.last! - long.x.first! > 270)
+        // as tall as a short one, so not made smaller; the last marks are three dots on the baseline
+        #expect(long.y == short.y && lines.y == short.y)
+        let dots = stride(from: long.x.count - 1, to: 0, by: -1).count { long.x[$0] - long.x[$0 - 1] > 1 && long.x[$0] > long.x.last! - 18 }
+        #expect(dots >= 2)
+        // no room for a letter: nothing, and no trouble
+        _ = try PrintRenderer(plain { $0.columns = 12; $0.caption = .custom; $0.customText = "MMMMMM"; $0.captionSize = 72 }, [p]).image(page: 0)
     }
 
     @Test func packageBordersAndCutGuides() throws {

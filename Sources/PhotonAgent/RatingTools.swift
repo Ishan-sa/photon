@@ -123,6 +123,7 @@ enum RatingTools {
     static func list(_ a: Arguments) throws -> ToolOutput {
         let base = try Operations.list(a)
         let filter = try libraryFilter(a)
+        let chains = filter.text.isEmpty ? KeywordChains() : KeywordChains(KeywordStore().load())
         var shown: [JSON] = []
         let all = base.json["photos"]?.array ?? []
         for p in all {
@@ -134,7 +135,7 @@ enum RatingTools {
             var m = LibraryMetadata(), source: String?
             if let own = Sidecar.metadata(for: item.id) { m = own; source = "photon" }
             else if copy == nil, let x = LibraryMetadataXMP.read(master, companion: companion) { m = x; source = "xmp" }
-            guard filter.matches(item, m) else { continue }
+            guard filter.matches(item, m, keywords: chains) else { continue }
             o.merge(metadataJSON(m)) { _, new in new }
             if let source { o["metadataFrom"] = .string(source) }
             shown.append(.object(o))

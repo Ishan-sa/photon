@@ -18,7 +18,10 @@ import PhotonCore
         }
         // a slideshow playing has the keyboard; its module has no zoom
         if SlideshowSession.shared.isPlaying { return SlideshowSession.shared.key(e, down: down) }
-        if model.module == .slideshow || model.module == .print, e.keyCode == LRKeyCode.space, mods.isEmpty { return true }
+        // the web gallery's own keys, once it's been clicked: arrows, Return, Tab, Space and Esc
+        if model.module == .web, mods.isEmpty, WebSession.shared.preview.hasKeyboard,
+           [LRKeyCode.space, LRKeyCode.escape, LRKeyCode.returnKey, LRKeyCode.tab, LRKeyCode.left, LRKeyCode.right, LRKeyCode.up, LRKeyCode.down].contains(e.keyCode) { return false }
+        if [.book, .slideshow, .print, .web].contains(model.module), e.keyCode == LRKeyCode.space, mods.isEmpty { return true }
         // Space: held, drags pan; tapped, toggles the zoom
         if e.keyCode == LRKeyCode.space, mods.isEmpty {
             if down {
@@ -57,8 +60,11 @@ import PhotonCore
         if model.mode == .crop { s.insert(.crop) }
         if model.selectedLayer != nil { s.insert(.masking) }
         if model.viewLayout == .grid { s.insert(.grid) }
+        if model.module == .library { s.insert(.library) }
         if model.module == .slideshow { s.insert(.slideshow) }
         if model.module == .print { s.insert(.print) }
+        if model.module == .web { s.insert(.web) }
+        if model.module == .book { s.insert(.book) }
         return s
     }
 
@@ -66,11 +72,12 @@ import PhotonCore
     private static func toolKey(_ e: NSEvent, model: LibraryModel) -> Bool? {
         switch e.keyCode {
         case LRKeyCode.returnKey, LRKeyCode.keypadEnter:
-            if model.module == .slideshow || model.module == .print { return nil }
+            if [.book, .slideshow, .print, .web].contains(model.module) { return nil }
             if model.viewLayout == .grid { model.goToLoupe(); return true }
             if model.mode != .normal { model.mode = .normal; return true }
             return nil
         case LRKeyCode.escape:
+            if model.module == .book, BookSession.shared.cell != nil { BookSession.shared.cell = nil; return true }
             if model.module == .print, PrintSession.shared.cell != nil { PrintSession.shared.cell = nil; return true }
             if model.fullPreview { model.fullPreview = false; return true }
             if model.pendingPick != nil { model.pendingPick = nil; return true }
@@ -84,7 +91,8 @@ import PhotonCore
             if model.focusedSlider != nil { model.focusedSlider = nil; return true }
             return nil
         case LRKeyCode.delete, LRKeyCode.forwardDelete:
-            // (in Print the key is the cells': it never takes a photo out of the library)
+            // (in Print and Book the key is the cells': it never takes a photo out of the library)
+            if model.module == .book { BookSession.shared.removePhoto(); return true }
             if model.module == .print { PrintSession.shared.removeCell(); return true }
             if model.mode == .guides, let i = model.selectedGuide, i < model.edit.guides.count {
                 model.change { $0.guides.remove(at: i); model.straightenWithGuides(&$0) }
@@ -122,6 +130,23 @@ import PhotonCore
         case .previousPage: PrintSession.shared.turn(to: PrintSession.shared.page - 1, m)
         case .nextPage: PrintSession.shared.turn(to: PrintSession.shared.page + 1, m)
         case .lastPage: PrintSession.shared.turn(to: .max, m)
+        case .webModule: m.goToWeb()
+        case .bookModule: m.goToBook()
+        case .bookSave: BookSession.shared.askName(m)
+        case .bookMulti: BookSession.shared.looks = .multi
+        case .bookSpread: BookSession.shared.looks = .spread
+        case .bookSingle: BookSession.shared.looks = .single
+        case .bookGuides: BookSession.shared.guides.toggle()
+        case .bookAddPage: BookSession.shared.addPage()
+        case .bookAddBlank: BookSession.shared.addPage(.blank)
+        case .bookRemovePage: BookSession.shared.removePage()
+        case .bookFirst: BookSession.shared.turn(to: 0)
+        case .bookPrevious: BookSession.shared.turn(by: -1)
+        case .bookNext: BookSession.shared.turn(by: 1)
+        case .bookLast: BookSession.shared.turn(to: .max)
+        case .webReload: WebSession.shared.reloads += 1
+        case .webBrowser: WebSession.shared.openInBrowser(m)
+        case .webExport: WebSession.shared.export(m)
         case .impromptuSlideshow, .slideshowPlay: SlideshowSession.shared.play(m)
         case .slideshowPreview: SlideshowSession.shared.preview(m)
         case .slideshowPDF: SlideshowSession.shared.export(pdf: true, m)
@@ -173,6 +198,11 @@ import PhotonCore
         case .toggleFilters: m.toggleFilters()
         case .addKeywords: if !m.libraryTargets.isEmpty { m.keywordSheet = .add }
         case .editKeywords: if m.current != nil { m.keywordSheet = .edit }
+        case .keywordFromSet: if let n = LRKeyCode.digits.firstIndex(of: e.keyCode) ?? LRKeyCode.keypadDigits.firstIndex(of: e.keyCode) { m.keywords.sets.toggle(n, model: m) }
+        case .nextKeywordSet: m.keywords.sets.cycle(back: false, model: m)
+        case .previousKeywordSet: m.keywords.sets.cycle(back: true, model: m)
+        case .toggleKeywordShortcut: m.keywords.sets.toggleShortcut(model: m)
+        case .setKeywordShortcut: m.keywords.sets.dialog = .shortcut
         case .rotateLeft: m.rotate(clockwise: false)
         case .rotateRight: m.rotate(clockwise: true)
         case .importPhotos: m.importPhotos()

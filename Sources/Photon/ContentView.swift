@@ -85,8 +85,10 @@ struct ContentView: View {
     @ViewBuilder private var centre: some View {
         Group {
             switch model.viewLayout {
+            case _ where model.module == .book: BookCentre(model: model)                      // Book/
             case _ where model.module == .slideshow: SlideshowCentre(model: model)            // Slideshow/
             case _ where model.module == .print: PrintCentre(model: model)                    // Print/
+            case _ where model.module == .web: WebCentre(model: model)                        // Web/
             case .grid: LibraryGrid(model: model)
             case .single: PreviewArea(model: model).overlay { InfoOverlayView(model: model) }
             default: ComparisonArea(model: model)
@@ -164,8 +166,10 @@ struct ContentView: View {
                 LibraryDock(side: side, width: width, model: model)
                     .opacity(library ? 1 : 0).allowsHitTesting(library)
             }
+            if model.module == .book { BookDock(side: side, width: width, model: model) }
             if model.module == .slideshow { SlideshowDock(side: side, width: width, model: model) }
             if model.module == .print { PrintDock(side: side, width: width, model: model) }
+            if model.module == .web { WebDock(side: side, width: width, model: model) }
         }
     }
 
@@ -300,6 +304,9 @@ private struct LibrarySheets: ViewModifier {
             .sheet(item: $model.keywordSheet) { KeywordSheet(model: model, kind: $0) }
             .sheet(item: $model.settingsSheet) { SettingsGroupsSheet(model: model, kind: $0) }
             .sheet(item: Bindable(model.keywords).dialog) { KeywordTagSheet(model: model, dialog: $0) }
+            .sheet(item: Bindable(model.keywords.sets).dialog) { d in
+                if d == .edit { KeywordSetSheet(model: model) } else { KeywordShortcutSheet(model: model) }
+            }
             .sheet(item: Bindable(model.collections).dialog) { CollectionDialogView(model: model, dialog: $0) }
             .sheet(isPresented: $model.presetSheet) { NewPresetSheet(model: model, library: PresetLibrary.shared) }
             .sheet(isPresented: Binding(get: { model.enhance != nil }, set: { if !$0, model.enhance?.running != true { model.enhance = nil } })) {

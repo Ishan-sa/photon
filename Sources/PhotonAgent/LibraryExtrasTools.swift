@@ -44,13 +44,19 @@ enum LibraryExtrasTools {
         switch mode {
         case "add":
             guard !k.isEmpty else { throw AgentError.badArgument("Give the keywords to add, comma-separated.") }
-            return try apply(.addKeywords(k), to: refs)
-        case "set": return try apply(.setKeywords(k), to: refs)
+            return try used(k, apply(.addKeywords(k), to: refs))
+        case "set": return try used(k, apply(.setKeywords(k), to: refs))
         case "remove":
             let gone = Set(k.map { $0.lowercased() })
             return try save(refs) { $0.keywords.removeAll { gone.contains($0.lowercased()) } }
         default: throw AgentError.badArgument("The mode is add, set or remove, not “\(mode)”.")
         }
+    }
+
+    /// The keywords go first in the Recent Keywords set, as in the app.
+    private static func used(_ k: [String], _ out: ToolOutput) throws -> ToolOutput {
+        try KeywordSetStore().update { $0.used(k) }
+        return out
     }
 
     static func quick(_ a: Arguments) throws -> ToolOutput {
