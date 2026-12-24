@@ -815,6 +815,18 @@ final class DocumentRenderPass {
             defer { knockoutScopes.removeLast() }
             return Content(placed: composite(l.children, onto: clear), space: nil)
         case .image, .paint, .text, .shape:
+            // type from a PSD, still as it came: Photoshop's own pixels, in the text's own space
+            // (where its masks are), PSDType.swift
+            if case .text(let text) = l.content, let t = l.content.placement, let p = text.psdPixels,
+               let id = p.bitmapAssetID, FileManager.default.fileExists(atPath: r.package.assetURL(id).path) {
+                var x = l
+                x.content = .paint(p)
+                guard var out = self.content(x) else { return nil }
+                let size = DocumentRenderer.contentSize(of: l, in: doc), k = max(s, 1.0 / 64)
+                let blank = CIImage(color: .clear).cropped(to: CGRect(x: 0, y: 0, width: max(1, (size.width * k).rounded(.up)), height: max(1, (size.height * k).rounded(.up))))
+                out.space = placed(Raster(image: blank, rect: CGRect(origin: .zero, size: size), size: size, transform: t, own: nil)).space
+                return out
+            }
             guard let t = l.content.placement,
                   var ras = raster(l, need: s * Self.placementScale(t, content: DocumentRenderer.contentSize(of: l, in: doc))) else { return nil }
             ras.transform = t   // with Warp Text

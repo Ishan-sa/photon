@@ -204,6 +204,7 @@ struct StudioCommands: Commands {
             Button("Open…") { model.choose() }.keyboardShortcut("o")
             Button("Open Folder…") { model.chooseFolder() }.keyboardShortcut("o", modifiers: [.command, .shift])
             Button("Import Photos…") { model.importPhotos() }.keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Import from Lightroom Catalog…") { model.importLightroomCatalog() }
             Divider()
             Button("Export…") { model.exportSheet = true }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.items.isEmpty)
             Button("Export with Previous") { model.exportWithPrevious() }.keyboardShortcut("e", modifiers: [.command, .option, .shift])
@@ -666,6 +667,7 @@ enum Debug {
             await BookHarness.run(a, model: model)             // --lr-book-suite (Book/)
             await PhotoMergeHarness.run(a, model: model)   // Photo ▸ Photo Merge (--lr-photo-merge, --lr-merge-suite)
             await PhotosAuditHarness.run(a, model: model)  // --lr-audit-suite: Photos features together
+            await LightroomCatalogHarness.run(a, model: model)   // --lr-catalog-suite: Import from Lightroom Catalog…
             await ListingHarness.run(a, model: model)      // --lr-listing-suite: Auto-Stack, HDR on many stacks, Export presets
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)

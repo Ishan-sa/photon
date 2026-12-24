@@ -49,6 +49,11 @@ public enum PSCursorGlyph: Hashable, Sendable {
     case patch, contentAwareMove, redEye
     /// I-beam; `newText` adds the dotted box (click starts a new text layer).
     case type(vertical: Bool, newText: Bool)
+    /// The I-beam where a click starts type along a path (a wavy line through it), or inside a
+    /// closed one (a dotted ring round it).
+    case typeOnPath(vertical: Bool), typeInShape(vertical: Bool)
+    /// Path Selection over type on a path: the I-beam with an arrow the way its mark moves.
+    case typeGrip(PSTypeGrip)
     case zoom(PSZoomSign)
     case hand, closedHand
     case rotateView
@@ -64,6 +69,8 @@ public enum PSCursorGlyph: Hashable, Sendable {
     /// Select's arrow with the knife (Artboards & Slice, Photoshop/Artboards/).
     case artboard, slice, sliceSelect
 }
+
+public enum PSTypeGrip: String, CaseIterable, Hashable, Sendable { case start, end, text }
 
 public struct PSCursorSpec: Hashable, Sendable {
     public var glyph: PSCursorGlyph
@@ -97,6 +104,9 @@ public enum PSCursorLogic {
         public var insideSelection = false
         /// Type tools: over an existing text layer.
         public var overText = false
+        /// Type tools: over the outline of the path that shows, or inside a closed one.
+        public var overPath = false
+        public var insidePath = false
         /// Shape tools: there's an active shape layer ⇧ would combine with.
         public var shapeCombines = false
         /// Zoom tool: already at the largest / smallest zoom.
@@ -125,7 +135,7 @@ public enum PSCursorLogic {
     /// (a drag inside the selection), as the Move tool does with a selection.
     public static let commandBorrowsMove: Set<String> = brushTools.union(["gradient", "paintBucket", "magicEraser"]).union(selectionTools)
     /// Tools whose cursor Photoshop leaves alone with Caps Lock.
-    public static let capsLockExempt: Set<String> = ["rectMarquee", "ellipseMarquee", "singleRowMarquee", "singleColumnMarquee", "move", "artboard", "type", "verticalType",
+    public static let capsLockExempt: Set<String> = ["rectMarquee", "ellipseMarquee", "singleRowMarquee", "singleColumnMarquee", "move", "artboard", "type", "verticalType", "typeMask", "verticalTypeMask",
                                                       "pathSelection", "directSelection", "hand", "zoom", "rotateView",
                                                       "rectangle", "ellipse", "polygon", "line", "gradient", "triangle", "customShape", "sliceSelect", "frame"]
 
@@ -196,8 +206,13 @@ public enum PSCursorLogic {
             return PSCursorSpec(.blackArrow, badge: k.contains(.option) ? .plus : nil)    // ⌥-drag copies the path
         case "directSelection":
             return PSCursorSpec(.whiteArrow, badge: k.contains(.option) ? .plus : nil)    // ⌥-click takes the whole path
-        case "type", "verticalType":
-            return PSCursorSpec(.type(vertical: i.tool == "verticalType", newText: !i.overText))
+        case "type", "verticalType", "typeMask", "verticalTypeMask":
+            let vertical = i.tool.hasPrefix("vertical")
+            if !i.overText, !k.contains(.shift) {               // ⇧: ordinary type whatever is under it
+                if i.overPath { return PSCursorSpec(.typeOnPath(vertical: vertical)) }
+                if i.insidePath { return PSCursorSpec(.typeInShape(vertical: vertical)) }
+            }
+            return PSCursorSpec(.type(vertical: vertical, newText: !i.overText))
         case "rectangle", "ellipse", "polygon", "line", "triangle", "customShape", "frame":
             return PSCursorSpec(.crosshair, badge: k.contains(.shift) && i.shapeCombines ? .plus : nil)
         case "move":
@@ -453,6 +468,29 @@ public enum PSCursorArt {
             return Drawing(elements: smallCross(CGPoint(x: 5.5, y: 5.5)) + [Element(path: eye, kind: .hollow),
                                                                          Element(path: circle(CGPoint(x: 20, y: 21), 2.6), kind: .solid)],
                            hotSpot: CGPoint(x: 5.5, y: 5.5), badgeCenter: CGPoint(x: 6, y: 25))
+        case .typeOnPath(let vertical), .typeInShape(let vertical):
+            // the plain I-beam, and the path or shape it would write on
+            let beam = drawing(.type(vertical: vertical, newText: false))
+            let p = CGMutablePath()
+            if case .typeInShape = g {
+                p.addEllipse(in: CGRect(x: 4, y: 4, width: 24, height: 24))
+                return Drawing(elements: [Element(path: p, kind: .dashed(1))] + beam.elements, hotSpot: beam.hotSpot, badgeCenter: beam.badgeCenter)
+            }
+            if vertical {
+                p.move(to: CGPoint(x: 20.5, y: 5)); p.addCurve(to: CGPoint(x: 11.5, y: 27), control1: CGPoint(x: 8, y: 13), control2: CGPoint(x: 24, y: 19))
+            } else {
+                p.move(to: CGPoint(x: 5, y: 24)); p.addCurve(to: CGPoint(x: 27, y: 17), control1: CGPoint(x: 12, y: 10), control2: CGPoint(x: 20, y: 31))
+            }
+            return Drawing(elements: [line(p)] + beam.elements, hotSpot: beam.hotSpot, badgeCenter: beam.badgeCenter)
+        case .typeGrip(let g):
+            let beam = drawing(.type(vertical: false, newText: false))
+            func arrow(_ x: CGFloat, _ d: CGFloat) -> [Element] {
+                let head = CGMutablePath()
+                head.move(to: CGPoint(x: x + 5 * d, y: 16)); head.addLine(to: CGPoint(x: x, y: 12.5)); head.addLine(to: CGPoint(x: x, y: 19.5)); head.closeSubpath()
+                return [Element(path: head, kind: .solid)]
+            }
+            let arrows = (g != .end ? arrow(21, 1) : []) + (g != .start ? arrow(10, -1) : [])
+            return Drawing(elements: beam.elements + arrows, hotSpot: beam.hotSpot, badgeCenter: beam.badgeCenter)
         case .type(let vertical, let newText):
             var e: [Element] = [line(seg(CGPoint(x: c.x, y: 7.5), CGPoint(x: c.x, y: 24))),
                                 line(seg(CGPoint(x: 12.5, y: 7), CGPoint(x: 18.5, y: 7))),

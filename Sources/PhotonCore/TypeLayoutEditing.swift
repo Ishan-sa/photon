@@ -54,6 +54,12 @@ extension TextContent {
 
     /// The style typed text gets at `index`: the character before it (or the first).
     public func style(at index: Int) -> TextRun {
+        var r = runStyle(at: index)
+        r.alternate = nil                             // a picked glyph is that character's alone
+        return r
+    }
+
+    private func runStyle(at index: Int) -> TextRun {
         var pos = 0
         var prev: TextRun?
         for r in runs {
@@ -129,6 +135,7 @@ extension TextContent {
             }
         }
         t.boxWidth = nil; t.boxHeight = nil
+        t.path = nil                                  // out of the shape it filled
         t = t.paragraphsStyled { $0.alignment = $0.pointAlignment }
         let newLay = TypeLayout(t, ppi: ppi)
         // keep the first line where it was
@@ -137,8 +144,9 @@ extension TextContent {
     }
 
     /// Point → paragraph text: a box around the measured text, same place on the canvas.
+    /// Type on a path stays as it is (Photoshop dims the command).
     public func toParagraph(ppi: Double) -> TextContent {
-        guard !isParagraph else { return self }
+        guard !isParagraph, !isOnPath else { return self }
         let lay = TypeLayout(self, ppi: ppi)
         var t = self
         let extra = ceil(CGFloat(TypeLayout.baseRun(self).size * ppi / 72) * 0.3)

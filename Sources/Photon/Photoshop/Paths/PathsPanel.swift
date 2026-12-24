@@ -30,6 +30,7 @@ private struct PathsPanelBody: View {
         if let w = doc.document.workPath, !w.isEmpty { r.append(.work) }
         r += doc.document.paths.map { .saved($0.id) }
         if let l = doc.activeLayer, case .shape = l.content { r.append(.shape(l.id)) }
+        if let l = doc.activeLayer, case .text(let t) = l.content, t.path != nil { r.append(.type(l.id)) }
         if let l = doc.activeLayer, l.vectorMask != nil { r.append(.vectorMask(l.id)) }
         return r
     }
@@ -37,6 +38,7 @@ private struct PathsPanelBody: View {
     private func isActive(_ t: PathTarget) -> Bool {
         let st = doc.pathState
         if case .shape = t { return doc.pathTarget == t }
+        if case .type = t { return doc.pathTarget == t }
         if st.deselected, !st.vectorMaskTargeted { return false }
         return doc.pathTarget == t
     }
@@ -82,7 +84,7 @@ private struct PathsPanelBody: View {
             switch t {
             case .saved(let id): draft = doc.pathName(t); renaming = id
             case .work: doc.saveWorkPath(name: doc.nextPathName); if case .saved(let id) = doc.pathTarget { draft = doc.pathName(.saved(id)); renaming = id }
-            case .vectorMask, .shape: break
+            case .vectorMask, .shape, .type: break
             }
         }
         .simultaneousGesture(TapGesture().modifiers(.command).onEnded { doc.selectPath(t); doc.selectionFromPath(op: .replace) })
@@ -114,6 +116,7 @@ private struct PathsPanelBody: View {
         case .saved: "Double-click to rename. ⌘-click loads it as a selection."
         case .vectorMask: "The layer's vector mask: the Pen tools edit it while it's selected."
         case .shape: "The shape layer's path: Path Selection, Direct Selection and the Pen edit it."
+        case .type: "The path the text runs along or fills: Path Selection and Direct Selection edit it, and the text follows."
         }
     }
 
@@ -152,6 +155,7 @@ private extension PathTarget {
         case .saved(let id): "saved-\(id)"
         case .vectorMask(let id): "vm-\(id)"
         case .shape(let id): "shape-\(id)"
+        case .type(let id): "type-\(id)"
         }
     }
 }

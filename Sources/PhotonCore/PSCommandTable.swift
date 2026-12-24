@@ -156,11 +156,14 @@ public enum PSCommandTable {
     ]
 
     private static let type: [Item] = [
-        .menu("Panels", [p("type.characterPanel", "Character Panel"), p("type.paragraphPanel", "Paragraph Panel")]),
+        .menu("Panels", [p("type.characterPanel", "Character Panel"), p("type.paragraphPanel", "Paragraph Panel"), p("type.glyphsPanel", "Glyphs Panel"),
+                          p("type.characterStylesPanel", "Character Styles Panel"), p("type.paragraphStylesPanel", "Paragraph Styles Panel")]),
         .menu("Anti-Alias", TextAntiAlias.allCases.map { p("type.aa.\($0.rawValue)", $0.rawValue.capitalized) }),
         .menu("Orientation", [p("type.horizontal", "Horizontal"), p("type.vertical", "Vertical")]),
+        .menu("OpenType", TypeFeature.menu.map { p("type.openType.\($0.rawValue)", $0.label) }),
         p("type.toggleParagraph", "Convert to Paragraph Text"), p("type.workPath", "Create Work Path"), p("type.convertToShape", "Convert to Shape"),
         p("type.rasterize", "Rasterize Type Layer"), p("type.warp", "Warp Text…"),
+        p("type.loadDefaultStyles", "Load Default Type Styles"), p("type.saveDefaultStyles", "Save Default Type Styles"),
     ]
 
     private static let select: [Item] = [
@@ -208,6 +211,7 @@ public enum PSCommandTable {
         p("window.histogram", "Histogram"), p("window.properties", "Properties"), k("panels.layers"), p("window.adjustments", "Adjustments"),
         p("window.channels", "Channels"),
         p("window.paths", "Paths"), p("window.character", "Character"), p("window.paragraph", "Paragraph"),
+        p("window.characterStyles", "Character Styles"), p("window.paragraphStyles", "Paragraph Styles"), p("window.glyphs", "Glyphs"),
         p("window.swatches", "Swatches"), p("window.gradients", "Gradients"), p("window.brushes", "Brushes"), p("window.patterns", "Patterns"),
         p("window.styles", "Styles"), p("window.layerComps", "Layer Comps"), p("window.notes", "Notes"), p("window.history", "History"), k("panels.info"),
         k("panels.actions"), k("panels.brushSettings"), k("panels.color"), p("window.toolBar", "Tool Bar"), p("window.optionsBar", "Options Bar"),
@@ -240,7 +244,8 @@ public enum PSCommandTable {
         [("dodge", "Dodge", "o"), ("burn", "Burn", "o"), ("sponge", "Sponge", "o")],
         [("pen", "Pen", "p"), ("freeformPen", "Freeform Pen", "p"), ("addAnchor", "Add Anchor Point", nil), ("deleteAnchor", "Delete Anchor Point", nil),
          ("convertPoint", "Convert Point", nil)],
-        [("type", "Horizontal Type", "t"), ("verticalType", "Vertical Type", "t")],
+        [("type", "Horizontal Type", "t"), ("verticalType", "Vertical Type", "t"), ("verticalTypeMask", "Vertical Type Mask", "t"),
+         ("typeMask", "Horizontal Type Mask", "t")],
         [("pathSelection", "Path Selection", "a"), ("directSelection", "Direct Selection", "a")],
         [("rectangle", "Rectangle", "u"), ("ellipse", "Ellipse", "u"), ("triangle", "Triangle", "u"), ("polygon", "Polygon", "u"), ("line", "Line", "u"),
          ("customShape", "Custom Shape", "u")],

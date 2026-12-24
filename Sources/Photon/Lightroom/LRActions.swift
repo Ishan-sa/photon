@@ -124,6 +124,7 @@ extension LibraryModel {
         if let i = infoCache[item.id] { return i }
         var i = PhotoInfo.read(item.master)
         i.fileName = item.fileNameWithPartner
+        i.texts = PhotoTexts.inFiles(item.master)
         if i.location == nil, let c = item.companion { i.location = PhotoLocation.inFiles(c)?.location }
         if let c = item.copyLabel { i.fileName += " (\(c))" }
         infoCache[item.id] = i
@@ -256,6 +257,11 @@ extension LibraryModel {
         let s = ImportSession()
         if let source { s.setSource(source) } else if let recent = s.availableRecents.first { s.setSource(.folder(recent)) }
         importSession = s
+    }
+
+    /// File ▸ Import from Lightroom Catalog… (Lightroom/LightroomCatalogSheet.swift).
+    func importLightroomCatalog() {
+        if lightroomCatalog == nil { lightroomCatalog = LightroomCatalogSession() }
     }
 
     /// Delete: Lightroom's Remove Photo. Asks: move the files to the Trash, or only remove them

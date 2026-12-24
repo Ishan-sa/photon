@@ -127,7 +127,7 @@ public struct PSShortcut: Sendable, Identifiable {
 public enum PSShortcutTable {
     public static let sections = ["Tools", "File", "Edit", "Image", "Layer", "Masks (Layers panel gestures)", "Select", "Filter",
                                   "View", "Panels and screen", "Painting and brushes", "Free Transform", "Move tool",
-                                  "Type (while editing)"]
+                                  "Type (while editing)", "Type on a path"]
 
     /// The ⇧⌥ letter of each blend mode, Photoshop's order (Normal … Luminosity).
     public static let blendLetters: [(letter: String, mode: String)] = [
@@ -157,7 +157,7 @@ public enum PSShortcutTable {
     // MARK: The table
 
     public static let all: [PSShortcut] = tools + file + edit + image + layer + masks + select + filter + view + panels + painting + transform + move
-        + typeEditing
+        + typeEditing + typeOnPath
 
     private static func e(_ id: String, _ section: String, _ title: String, _ keys: [String], row: String,
                           dispatched: Bool = true, context: String? = nil, _ status: PSShortcutStatus = .works, _ note: String = "") -> PSShortcut {
@@ -196,7 +196,7 @@ public enum PSShortcutTable {
         tool("dodge", "o", "Dodge / Burn / Sponge", row: "O", .new,
              "Built non-destructively: Dodge and Burn paint white/black onto a 50% grey Overlay layer; Sponge paints the mask of a Hue/Saturation layer. ⇧O cycles."),
         tool("pen", "p", "Pen / Freeform Pen", row: "P", .works, "Curvature Pen doesn't exist."),
-        tool("type", "t", "Horizontal / Vertical Type", row: "T", .works, "Type Mask tools don't exist."),
+        tool("type", "t", "Horizontal / Vertical Type and Type Mask", row: "T", .new, "The Type Mask tools are new: what you type becomes a selection. ⇧T cycles the four."),
         tool("pathSelect", "a", "Path Selection / Direct Selection", row: "A"),
         tool("shape", "u", "Rectangle / Ellipse / Triangle / Polygon / Line / Custom Shape", row: "U", .new,
              "Triangle (Photoshop 2021's, a live shape with a corner radius) and Custom Shape (Photon's own built-in shapes plus those made with Edit ▸ Define Custom Shape…) are new; ⇧U cycles all six."),
@@ -500,6 +500,13 @@ public enum PSShortcutTable {
         gesture("move.duplicate", "Move tool", "Duplicate and Move", "⌥-drag"),
         gesture("move.autoSelect", "Move tool", "Auto-Select Toggle", "⌘-click"),
         gesture("move.constrain", "Move tool", "Constrain", "⇧-drag"),
+    ]
+
+    static let typeOnPath: [PSShortcut] = [
+        gesture("typePath.click", "Type on a path", "Type on or in a path", "Click on a path (Type tools)"),
+        gesture("typePath.plain", "Type on a path", "Ordinary type over a path", "⇧-click"),
+        gesture("typePath.marks", "Type on a path", "Move the start or end mark", "Drag × or ○ (A)"),
+        gesture("typePath.text", "Type on a path", "Move along the path, or flip", "Drag the text (A)"),
     ]
 
     /// While type is being edited the text takes these keys first (they mean something else

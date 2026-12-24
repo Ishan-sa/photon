@@ -11,7 +11,7 @@ struct PSCursorTests {
                         "quickSelection", "magicWand", "crop", "eyedropper", "colorSampler", "ruler", "note", "count", "spotHealing", "healing", "remove",
                         "patch", "contentAwareMove", "redEye", "brush", "pencil", "cloneStamp", "historyBrush", "eraser", "gradient",
                         "paintBucket", "dodge", "burn", "sponge", "pen", "freeformPen", "addAnchor", "deleteAnchor", "convertPoint",
-                        "type", "verticalType", "pathSelection", "directSelection", "rectangle", "ellipse", "polygon", "line",
+                        "type", "verticalType", "typeMask", "verticalTypeMask", "pathSelection", "directSelection", "rectangle", "ellipse", "polygon", "line",
                         "hand", "rotateView", "zoom", "singleRowMarquee", "singleColumnMarquee", "magneticLasso", "mixerBrush",
                         "blur", "sharpen", "smudge", "slice", "sliceSelect", "perspectiveCrop", "frame", "backgroundEraser", "magicEraser"]
 
@@ -24,6 +24,7 @@ struct PSCursorTests {
                                   .rotateView, .pen, .freeformPen, .convertPoint, .crop, .perspectiveCrop, .artboard, .slice, .sliceSelect]
         g += PSCursorBadge.allCases.map { .brushSign($0) }
         g += [false, true].flatMap { v in [false, true].map { PSCursorGlyph.type(vertical: v, newText: $0) } }
+        g += [false, true].flatMap { [PSCursorGlyph.typeOnPath(vertical: $0), .typeInShape(vertical: $0)] } + PSTypeGrip.allCases.map { .typeGrip($0) }
         g += [PSZoomSign.zoomIn, .zoomOut, .limit].map { .zoom($0) }
         for a in stride(from: 0, to: 360, by: 15) { g += [.scale(angle: a), .rotate(angle: a), .skew(angle: a)] }
         return g

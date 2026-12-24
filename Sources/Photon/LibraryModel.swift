@@ -308,6 +308,8 @@ final class LibraryModel {
     var sessionName: String?
     /// The Import sheet (⇧⌘I) while it's open.
     var importSession: ImportSession?
+    /// Import from Lightroom Catalog… while it's open.
+    var lightroomCatalog: LightroomCatalogSession?
 
     /// Photos (not counting virtual copies) that are open.
     var photoCount: Int { items.filter { !$0.isVirtualCopy }.count }
@@ -1558,6 +1560,8 @@ final class LibraryModel {
         let ids = Set(next.map(\.id))
         selection = selection.filter(ids.contains)
         items = next
+        // their stars and edits, which were read for the photos open before
+        if !added.isEmpty { scanEdited(added); reloadLibraryMetadata() }
     }
 
     func reloadChangedSidecars() {

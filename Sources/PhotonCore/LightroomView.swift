@@ -27,6 +27,8 @@ public struct PhotoInfo: Equatable, Sendable {
     /// Where its files say it was taken (its `.xmp` sidecar's first); one set in Photon is in its
     /// library metadata.
     public var location: GPSLocation? { didSet { hasGPS = location != nil } }
+    /// Title, caption, creator and copyright in its files, when they've been asked for (the Metadata panel).
+    public var texts = PhotoTexts()
 
     public init(fileName: String, captureDate: Date? = nil, pixelSize: CGSize? = nil, exposureTime: Double? = nil,
                 fNumber: Double? = nil, iso: Int? = nil, focalLength: Double? = nil, lens: String? = nil, camera: String? = nil) {

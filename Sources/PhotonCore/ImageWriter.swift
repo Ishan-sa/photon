@@ -67,6 +67,7 @@ public enum ImageWriter {
         }
         out[kCGImagePropertyIPTCDictionary] = iptc.isEmpty ? nil : iptc
         out[labelKey] = m.label.xmpValue
+        m.texts.write(into: &out)
         return out
     }
 

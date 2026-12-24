@@ -51,11 +51,13 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
     /// The location set (or taken away) in Photon; nil: the one in the photo's files, which isn't
     /// copied here (`PhotoLocation.shown`).
     public var location: LocationOverride?
+    /// Title, caption, creator and copyright set over the photo's own.
+    public var texts = PhotoTexts()
 
     public init(rating: Int = 0, flag: PhotoFlag = .none, label: ColorLabel = .none,
-                keywords: [String] = [], quick: Bool = false, stack: PhotoStack? = nil, location: LocationOverride? = nil) {
+                keywords: [String] = [], quick: Bool = false, stack: PhotoStack? = nil, location: LocationOverride? = nil, texts: PhotoTexts = PhotoTexts()) {
         self.rating = Self.clamp(rating); self.flag = flag; self.label = label
-        self.keywords = Self.cleanKeywords(keywords); self.quick = quick; self.stack = stack; self.location = location
+        self.keywords = Self.cleanKeywords(keywords); self.quick = quick; self.stack = stack; self.location = location; self.texts = texts
     }
 
     public static func clamp(_ r: Int) -> Int { min(max(r, 0), 5) }
@@ -87,13 +89,14 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
         if old.quick != new.quick { m.quick = new.quick }
         if old.stack != new.stack { m.stack = new.stack }
         if old.location != new.location { m.location = new.location }
+        for f in PhotoTexts.fields where old.texts[keyPath: f.path] != new.texts[keyPath: f.path] { m.texts[keyPath: f.path] = new.texts[keyPath: f.path] }
         return m
     }
 
-    /// No rating, flag, label, keywords, Quick Collection, stack or location.
-    public var isEmpty: Bool { rating == 0 && flag == .none && label == .none && keywords.isEmpty && !quick && stack == nil && location == nil }
+    /// No rating, flag, label, keywords, Quick Collection, stack, location or texts.
+    public var isEmpty: Bool { rating == 0 && flag == .none && label == .none && keywords.isEmpty && !quick && stack == nil && location == nil && texts.isEmpty }
 
-    private enum CodingKeys: String, CodingKey { case rating, flag, label, keywords, quick, stack, location }
+    private enum CodingKeys: String, CodingKey { case rating, flag, label, keywords, quick, stack, location, texts }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -104,6 +107,7 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
         quick = (try? c.decodeIfPresent(Bool.self, forKey: .quick)) ?? false
         stack = (try? c.decodeIfPresent(PhotoStack.self, forKey: .stack)) ?? nil
         location = (try? c.decodeIfPresent(LocationOverride.self, forKey: .location)) ?? nil
+        texts = (try? c.decodeIfPresent(PhotoTexts.self, forKey: .texts)) ?? PhotoTexts()
     }
 
     /// The newer fields are only written when set, so older sidecars stay as they were.
@@ -116,6 +120,7 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
         if quick { try c.encode(quick, forKey: .quick) }
         try c.encodeIfPresent(stack, forKey: .stack)
         try c.encodeIfPresent(location, forKey: .location)
+        if !texts.isEmpty { try c.encode(texts, forKey: .texts) }
     }
 }
 
@@ -370,7 +375,7 @@ public struct LibraryFilter: Codable, Equatable, Hashable, Sendable {
         var names = [item.id.lastPathComponent]
         if let c = item.companion { names.append(c.lastPathComponent) }
         if let l = item.copyLabel { names.append(l) }
-        if !trimmedText.isEmpty { names += chains.all(m.keywords) }       // the text also finds keywords (Lightroom's searchable fields)
+        if !trimmedText.isEmpty { names += chains.all(m.keywords) + PhotoTexts.fields.compactMap { m.texts[keyPath: $0.path] } }       // the text also finds keywords and texts (Lightroom's searchable fields)
         return matches(m, kinds: PhotoKind.of(item), names: names)
     }
 

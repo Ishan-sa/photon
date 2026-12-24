@@ -236,12 +236,22 @@ import SwiftUI
         if name.hasPrefix("aa."), let aa = TextAntiAlias(rawValue: String(name.dropFirst(3))) {
             return Action(enabled: isText) { _ in editor.applyParagraph("Anti-Alias") { $0.antiAlias = aa } }
         }
+        if name.hasPrefix("openType."), let f = TypeFeature(rawValue: String(name.dropFirst(9))) {
+            return Action(enabled: { isText() && editor.currentStyles(doc: doc).contains { TypeFontInfo.of($0.font).has(f) } }) { _ in
+                editor.toggleFeature(f, styles: editor.currentStyles(doc: doc))
+            }
+        }
         switch name {
         case "characterPanel": return Action { _ in TypeMenuActions.showPanel(PanelID.character) }
         case "paragraphPanel": return Action { _ in TypeMenuActions.showPanel(PanelID.paragraph) }
+        case "glyphsPanel": return Action { _ in TypeMenuActions.showPanel(PanelID.glyphs) }
+        case "characterStylesPanel": return Action { _ in TypeMenuActions.showPanel(PanelID.characterStyles) }
+        case "paragraphStylesPanel": return Action { _ in TypeMenuActions.showPanel(PanelID.paragraphStyles) }
+        case "loadDefaultStyles": return Action(enabled: { doc != nil }) { _ in editor.loadDefaultStyles() }
+        case "saveDefaultStyles": return Action(enabled: { doc != nil }) { _ in editor.saveDefaultStyles() }
         case "horizontal": return Action(enabled: isText) { _ in editor.applyParagraph("Orientation") { $0.orientation = .horizontal } }
         case "vertical": return Action(enabled: isText) { _ in editor.applyParagraph("Orientation") { $0.orientation = .vertical } }
-        case "toggleParagraph": return Action(enabled: isText) { _ in doc?.toggleParagraphText() }
+        case "toggleParagraph": return Action(enabled: { isText() && !(editor.content ?? editor.currentParagraph(doc: doc)).isOnPath }) { _ in doc?.toggleParagraphText() }
         case "workPath": return Action(enabled: isText) { _ in doc?.createWorkPathFromType() }
         case "convertToShape": return Action(enabled: isText) { _ in doc?.convertTypeToShape() }
         case "rasterize": return Action(enabled: isText) { _ in doc?.rasterizeTypeLayer() }

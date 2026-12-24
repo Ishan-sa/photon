@@ -117,7 +117,7 @@ extension CanvasToolHandler {
         case .magicEraser: return MagicEraserToolHandler.shared
         case .dodge, .burn, .sponge: return DodgeBurnToolHandler.shared        // shortcuts agent
         case .blur, .sharpen, .smudge, .mixerBrush: return PixelBrushToolHandler.shared   // Paint/PixelBrushTools.swift
-        case .type, .verticalType: return TypeToolHandler.shared
+        case .type, .verticalType, .typeMask, .verticalTypeMask: return TypeToolHandler.shared
         case .rectangle, .ellipse, .polygon, .line, .triangle, .customShape: return ShapeToolHandler.shared
         case .objectSelection: return ObjectSelectToolHandler.shared
         case .spotHealing, .healing, .remove, .cloneStamp: return RetouchToolHandler.shared

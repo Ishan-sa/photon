@@ -16,6 +16,20 @@ To bring in photos from a memory card, a drive or any folder, use **File ▸ Imp
 - **RAW + JPEG:** a RAW shot with a JPEG is one photo, marked **RAW**. The RAW is what you edit; only it is copied unless you tick **Also copy the JPEG next to each RAW**.
 - **Import** then shows just the imported photos ("Previous Import"), or adds them to the ones already open.
 
+### Coming from Lightroom Classic
+
+**File ▸ Import from Lightroom Catalog…** brings a Lightroom Classic catalog over. It finds the catalogs on your Mac by itself (or **Choose Catalog…**), reads one from a private copy, and shows what it holds before anything is changed. Neither the catalog nor your photos are ever written to.
+
+- **Into Photon's library:** collections and collection sets, smart collections, the Keyword List with its nesting and synonyms, and the folders smart collections look in.
+- **With the photos:** develop settings with crops, masks and healing spots, stars, flags, labels, keywords, titles, captions, copyright, locations, virtual copies, snapshots and stacks. Photon keeps these in a small `.photon.json` file next to each photo, so they come over only when you tick **Write a small file beside each photo**. The window says how many files that would be, and in how many folders.
+- **Not Found:** folders that moved, or are on a drive that isn't connected. **Locate…** says where one is now (others that moved along with it are found too), or connect the drive and import again later.
+- **Won't Come Across** lists what stays in Lightroom, by name with counts: Lens Blur, history steps, published collections, videos and so on. A few of them Photon has too but can't read from a catalog (Point Color, Guided Upright, Color Range masks, the Remove tool's areas): set those again in Photon. Lightroom's process versions 1 and 2 and some settings are worked out again and listed under **May Look a Little Different**.
+- **Importing again** adds what's new in Lightroom. A photo you've edited in Photon since keeps Photon's edit, and what you deleted in Photon stays deleted.
+
+Photos you never edited start as Photon's do; **Lightroom's starting settings for photos you never edited** gives them Lightroom's sharpening and colour noise reduction instead.
+
+The Metadata panel shows each photo's **Title**, **Caption**, **Copyright** and **Creator**. Type to change one; empty it to take it away. They're written into exports.
+
 Which file you're editing is always shown: a pair's thumbnail says **RAW** (hover for "Editing DSC09305.ARW · DSC09305.JPG is its JPEG partner"), and the panel header reads "RAW + JPEG partner".
 
 The window has four parts:
@@ -210,13 +224,25 @@ Photon doesn't upload galleries.
 | Esc | Back to Fit |
 - Painting while Develop is selected starts a new *Light & Color* layer: a local adjustment, as in Lightroom.
 
+## Type
+
+**Along a path.** Make a path with the Pen, or select a shape layer, and pick a Type tool: over the outline the cursor gets a wavy line, and a click starts text there. Inside a closed path it gets a dotted circle, and the text fills the shape. The text keeps a path of its own, so the first one can go.
+
+With **Path Selection** or **Direct Selection** (A), drag the × where the text starts or the ○ where it ends, or drag the text to slide it along. Pull it across the path to put it on the other side. Text that doesn't fit before the ○ is hidden until there's room, and the ○ shows a +. Editing the path moves the text with it.
+
+**As a selection.** The two **Type Mask** tools, under T, show a red overlay while you type. Press ✓ and the letters become a selection.
+
+**Styles.** Window ▸ Paragraph Styles and Window ▸ Character Styles keep looks by name. With text selected, press + for a style of how it looks; click a style to apply it, double-click it to change it. All text that has the style changes with it. A + after the name means the text differs from its style: *Clear Override* puts it back, *Redefine Style* gives the difference to the style. The panel's menu loads styles from another document and saves the ones new documents start with.
+
+**Glyphs.** Window ▸ Glyphs shows everything in a font. Double-click one to put it in the text; select a character first and choose *Alternates for Selection* to see its other forms. The Character panel's bottom row turns on ligatures, swashes, fractions and the rest, dimmed when the font doesn't have them. A variable font gets a slider for each of its axes.
+
 ## Photoshop files
 
 A photo opened in Compose with **File ▸ Open…** keeps its own profile, mode and bit depth, as in Photoshop: an 8-bit sRGB JPEG is an RGB/8 document in sRGB, a grey file a Grayscale one. A RAW, and any photo sent over from Photos with ⌘E, gets the Color Space and Bit Depth in **Settings ▸ External Editing** (ProPhoto RGB and 16 bits to begin with, Lightroom's defaults).
 
-Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Photon makes its own document beside the file and never writes to the original. Type and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes, counts and alpha channels stay what they were (spot channels open as alpha channels). CMYK and Lab files open flattened.
+Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, or drop one on the window. Photon makes its own document beside the file and never writes to the original. Type comes in as type: it looks exactly as Photoshop drew it until you change it, and then Photon sets it. Type it can't take over (skewed, or in a warp it doesn't know) and smart objects come in as pixels; masks, adjustment layers, layer styles, groups, guides, paths, slices, layer comps, notes, counts and alpha channels stay what they were (spot channels open as alpha channels). CMYK and Lab files open flattened.
 
-**File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels.
+**File ▸ Save a Copy as PSD…** (⌥⌘S) and **Export As ▸ PSD** write one. Under **Format**, choose the *large document* (PSB) for anything past Photoshop's limit for a PSD, 30,000 px a side or 2 GB; a document wider or taller than that is offered as a PSB. Photon says afterwards what had to become pixels. Type goes as Photoshop type, which can be typed in there. Type on a path or in a shape is pixels to Photoshop, and styles, most OpenType choices and a variable font's sliders don't reach it; opened in Photon again, all of that is there as before, unless Photoshop changed the layer.
 
 A Grayscale file opens as a Grayscale document, and a Grayscale document is written as one: a single channel, its transparency, and a grey profile.
 

@@ -101,6 +101,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | App | Tool | Notes |
 | --- | --- | --- |
 | Convert to Paragraph Text · Convert to Point Text · `type.toggleParagraph` · Create Work Path · `type.workPath` · Convert to Shape · `type.convertToShape` | `photon_doc_type` | `style` sets the characters of part of a text |
+| Standard Ligatures · Contextual Alternates · Discretionary Ligatures · Swash · Oldstyle · Stylistic Alternates · Titling Alternates · Ornaments · Ordinals · Fractions | `photon_doc_set` `photon_doc_type` | `text.swash=on`…, `text.stylisticSets=1+3`; `style` for part of a text. A variable font's sliders: `text.axis.wght=300` |
+| New Paragraph Style · New Character Style · Load Paragraph Styles… · Load Character Styles… · Style Options… · Clear Override · Redefine Style · Rename Style · Duplicate Style · Load Default Type Styles · Save Default Type Styles | `photon_doc_type_styles` | `new`, `edit`, `apply`, `clear`, `redefine`, `rename`, `duplicate`, `delete`, `load`, `save-defaults`, `load-defaults` |
 | `type.fauxBold` · `type.fauxItalic` · `type.horizontal` · `type.vertical` · Horizontal · Vertical | `photon_doc_set` | `text.fauxBold`, `text.orientation`, `text.antiAlias`… |
 
 ### Select
@@ -160,7 +162,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `tool:blur` · `tool:sharpen` · `tool:smudge` · `tool:mixerBrush` · Clean Brush · Load Brush | `photon_doc_pixel_brush` | Blur, Sharpen and Smudge on an alpha channel: `layer` `channel:<name>` or `mask:<layer>` |
 | `tool:dodge` · `tool:burn` · `tool:sponge` | `photon_doc_dodge_burn` | On an alpha channel: `layer` `channel:<name>` or `mask:<layer>`, and `range` |
 | `tool:pen` · `tool:freeformPen` · `tool:addAnchor` · `tool:deleteAnchor` · `tool:convertPoint` · `tool:pathSelection` · `tool:directSelection` | `photon_doc_path` | Whole paths as SVG data |
-| `tool:type` · `tool:verticalType` | `photon_doc_add_layer` `photon_doc_set` | |
+| `tool:type` · `tool:verticalType` | `photon_doc_add_layer` `photon_doc_set` `photon_doc_type` | On a path and in a shape: `doc type on-path`, `in-shape`, `off-path` |
+| `tool:typeMask` · `tool:verticalTypeMask` | `photon_doc_type` | `doc type select` |
 | `tool:rectangle` · `tool:ellipse` · `tool:polygon` · `tool:line` · `tool:triangle` | `photon_doc_add_layer` | |
 | `tool:customShape` | `photon_doc_custom_shape` | |
 
@@ -180,7 +183,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `crop.reset` · Clear · Cycle Overlay · Cycle Orientation | — | Drops a crop box being drawn, empties its fields; the lines over the box |
 | `edit.preferences` · Fit in Window · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · Smart Guides · Notes · Count · Guides · Grid · Layers · Document Bounds · `view.lockGuides` · Reset View Rotation · Mask Overlay · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Standard Screen Mode · Full Screen Mode With Menu Bar · Full Screen Mode · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
 | `view.proofColors` · `view.gamutWarning` | — | Compose's proof is on screen only; for a photo, `render_preview` and `histogram` take `proof` |
-| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Histogram · Properties · Adjustments · Paths · Character · Paragraph · Swatches · Gradients · Brushes · Brush Settings · Patterns · Styles · Layer Comps · Clear Recent Brushes · Reset All Locked Settings · Channels · Panel Options… · History · Tool Bar · Options Bar · Character Panel · Paragraph Panel · `paint.previousPreset` · `paint.nextPreset` · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
+| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Histogram · Properties · Adjustments · Paths · Character · Paragraph · Swatches · Gradients · Brushes · Brush Settings · Patterns · Styles · Layer Comps · Clear Recent Brushes · Reset All Locked Settings · Channels · Panel Options… · History · Tool Bar · Options Bar · Character Panel · Paragraph Panel · Glyphs Panel · Character Styles Panel · Paragraph Styles Panel · Character Styles · Paragraph Styles · Glyphs · `paint.previousPreset` · `paint.nextPreset` · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
 | Copy Color as HTML · Copy Color's Hex Code | — | Puts the active colour on the clipboard; `photon_doc_sample_color` and `photon_swatches` return colours as hex |
 | Show My Skies in Finder | — | `photon_skies` lists them |
 | Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |
@@ -195,6 +198,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | --- | --- | --- |
 | Open Folder… · Open Photo… · Find… · Enable Filters · ✓ Enable Filters · Clear Filter · Any Flag · Any Label · Any Rating · All Kinds · Picks Only · Picks and Unflagged · Rating % · Unrated · Unrated Only · Rejected · Flagged · Unflagged | `list_photos` | The filters are arguments |
 | Import Photos… · Import… | `photon_import` | |
+| Import from Lightroom Catalog… · Choose Catalog… · Locate… · Import | `photon_lightroom_catalog` | `inspect` is the window's preview; `write_sidecars` its checkbox; `moved` its Locate… |
 | Export… · Export Picks… · Export with Previous · Export % Photo% · × % Presets · Replace Them · Use Unique Names · Skip | `export` | Picks: `list_photos` with `flag` first. `preset` takes several; `existing` answers the question |
 | Copy GPS Coordinates · Paste GPS Coordinates · Delete GPS Coordinates · Add GPS Coordinates to Selected Photos · Add Selected Photos · Add Selected Photos to Location | `photon_location` | `copy`, `remove` and `set`; `set --at` takes a saved location's name. `reset` goes back to the photo's own location, which the app does with Undo |
 | Load Tracklog… · Auto-Tag Selected Photos · Set Time Zone Offset… | `photon_tag_from_track` | |

@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 205 — works 97, fixed 13, new feature 95, not applicable 0
+Rows: 209 — works 100, fixed 13, new feature 96, not applicable 0
 
 ## Tools
 
@@ -34,7 +34,7 @@ Rows: 205 — works 97, fixed 13, new feature 95, not applicable 0
 | G | Gradient / Paint Bucket | works |  |
 | O | Dodge / Burn / Sponge | new feature | Built non-destructively: Dodge and Burn paint white/black onto a 50% grey Overlay layer; Sponge paints the mask of a Hue/Saturation layer. ⇧O cycles. |
 | P | Pen / Freeform Pen | works | Curvature Pen doesn't exist. |
-| T | Horizontal / Vertical Type | works | Type Mask tools don't exist. |
+| T | Horizontal / Vertical Type and Type Mask | new feature | The Type Mask tools are new: what you type becomes a selection. ⇧T cycles the four. |
 | A | Path Selection / Direct Selection | works |  |
 | U | Rectangle / Ellipse / Triangle / Polygon / Line / Custom Shape | new feature | Triangle (Photoshop 2021's, a live shape with a corner radius) and Custom Shape (Photon's own built-in shapes plus those made with Edit ▸ Define Custom Shape…) are new; ⇧U cycles all six. |
 | H | Hand Tool | works |  |
@@ -289,3 +289,12 @@ Rows: 205 — works 97, fixed 13, new feature 95, not applicable 0
 | ⇧⌘B / ⇧⌘I | Faux Bold / Faux Italic | works |  |
 | ⌥← / ⌥→ | Tracking −20 / +20 | works |  |
 | ⌥↑ / ⌥↓ | Leading −2 / +2 pt | works |  |
+
+## Type on a path
+
+| Keys | Action | Status | Notes |
+|---|---|---|---|
+| Click on a path (Type tools) | Type on or in a path | works |  |
+| ⇧-click | Ordinary type over a path | works |  |
+| Drag × or ○ (A) | Move the start or end mark | works |  |
+| Drag the text (A) | Move along the path, or flip | works |  |

@@ -49,6 +49,9 @@ public enum PSDImport {
         if let gl = PSDEffects.globalLight(file) { doc.globalLightAngle = gl.angle; doc.globalLightAltitude = gl.altitude }
         if let g = file.resource(PSDExtras.guidesResource) { doc.guides = PSDExtras.guides(g) }
         PSDExtras.readPaths(file, into: &doc)
+        if let s = PSDType.record(file)?.styles, !s.isEmpty { doc.typeStyles = s }
+        if doc.allLayers.contains(where: { if case .text(let t) = $0.content { return t.psd != nil }; return false }),
+           let e = file.globalBlocks.first(where: { $0.key == PSDType.engineKey }) { doc.psdText = try package.addAsset(data: e.data, pathExtension: "txt2") }
         do { doc.savedSelections = try PSDChannels.read(file, into: package) } catch { b.warnings.append("The alpha channels couldn't be read.") }
         if let n = file.globalBlocks.first(where: { $0.key == PSDNotes.blockKey }) { doc.notes = PSDNotes.notes(n.data) }      // PSDNotes.swift
         if let c = file.resource(PSDNotes.countsResource) { doc.counts = PSDNotes.counts(c) }
@@ -90,6 +93,7 @@ public enum PSDImport {
         var top: [DocLayer] = []
         var warnings: [String] = []
         private var skipped: [String] = []
+        private var missingFonts: Set<String> = []
         private var withEffects: [String] = []
         private var approxBlend: Set<String> = []
         private var artboards = 0
@@ -204,6 +208,9 @@ public enum PSDImport {
             if !skipped.isEmpty {
                 warnings.append("Skipped \(skipped.count == 1 ? "a layer" : "\(skipped.count) layers") Photon can't read: \(skipped.joined(separator: ", ")).")
             }
+            if !missingFonts.isEmpty {
+                warnings.append("\(missingFonts.count == 1 ? "A font isn't" : "Fonts aren't") on this Mac: \(missingFonts.sorted().joined(separator: ", ")). The type looks as in Photoshop until you change it.")
+            }
             if !withEffects.isEmpty {
                 warnings.append("Layer effects aren't imported (\(withEffects.joined(separator: ", "))).")
             }
@@ -308,6 +315,20 @@ public enum PSDImport {
                 skipped.append(name)
                 return nil
             }
+            if let t = try typeLayer(rec) {                                      // PSDType.swift
+                var l = DocLayer(.text(t), name: name)
+                try common(rec, &l, content: nil)                                // its masks on the canvas…
+                let d = PhotonDocument(canvas: canvas)
+                if l.mask != nil {
+                    l.mask?.linked = false
+                    try DocumentMaskOps.setMaskLinked(true, layer: &l, in: d, package: package)      // …then in the text's own space
+                }
+                if l.vectorMask?.linked == true {
+                    l.vectorMask?.linked = false
+                    try DocumentMaskOps.setVectorMaskLinked(true, layer: &l, in: d)
+                }
+                return l
+            }
             let isBackground = bottom && rec.channel(-1) == nil && !rec.rect.isEmpty
             var l = try pixelLayer(rec, name: name)
             try common(rec, &l, content: rec.rect.isEmpty ? nil : rec.rect, vectorMask: !hasStroke(rec))
@@ -316,6 +337,32 @@ public enum PSDImport {
                 if l.name.isEmpty { l.name = DocumentFactory.backgroundName }
             }
             return l
+        }
+
+        private lazy var typeRecord: PSDType.Record? = PSDType.record(file)
+        private lazy var typeFrames: EngineValue? = file.globalBlocks.first { $0.key == PSDType.engineKey }.flatMap { EngineValue.parse($0.data) }
+
+        /// Type: Photon's own as it was saved, or Photoshop's, shown with its pixels until it's changed.
+        mutating func typeLayer(_ rec: PSDLayerRecord) throws -> TextContent? {
+            guard !rec.rect.isEmpty else { return nil }
+            if let own = typeRecord?.layers, !own.isEmpty, let sum = PSDType.sum(rec, file) {
+                let rect = PSDType.rect(rec.rect), same = own.filter { $0.rect == rect && $0.sum == sum }
+                if var t = (same.first { $0.name == rec.displayName } ?? same.first)?.text { t.psd = nil; return t }
+            }
+            guard let d = rec.block(PSDType.key), let b = try? PSDType.read(d), let raw = PSDType.content(b, ppi: canvas.ppi, frames: typeFrames),
+                  let cg = try image(rec) else { return nil }
+            var t = colours(raw)
+            let r = rec.rect
+            if let p = t.canvasPath {                           // read by names nobody documents: only if it is where the letters are
+                let far = (t.runs.map(\.size).max() ?? 0) * canvas.ppi / 72 * 3
+                guard p.bounds.insetBy(dx: -far, dy: -far).intersects(CGRect(x: r.left, y: r.top, width: r.width, height: r.height)) else { return nil }
+            }
+            t.psd = PSDTypeSource(asset: try package.addAsset(image: cg, format: canvas.pixelFormat), x: Double(r.left), y: Double(r.top), width: r.width, height: r.height,
+                                  transform: t.transform, digest: "", block: try package.addAsset(data: d, pathExtension: "tysh"))
+            let digest = t.psdDigest
+            t.psd?.digest = digest
+            for f in Set(t.runs.map(\.font)) where !PSDType.hasFont(f) { missingFonts.insert(f) }
+            return t
         }
 
         /// A Solid Color layer whose vector mask is plain (on, not inverted, no feather or density)
