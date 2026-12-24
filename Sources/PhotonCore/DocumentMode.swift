@@ -40,6 +40,9 @@ public enum DocumentMode {
                 case .text(var t) where t.psd != nil:
                     try t.changingPSDPixels(rewrite) { _ in }
                     l.content = .text(t)
+                case .shape(var s) where s.psd != nil:
+                    try s.changingPSDPixels(rewrite) { _ in }
+                    l.content = .shape(s)
                 case .group(var g):
                     for k in g.children.indices { try fix(&g.children[k]) }
                     l.content = .group(g)

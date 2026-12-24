@@ -423,7 +423,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 |---|---|
 | Tab | Hide panels and tool bar |
 | ⇧Tab | Hide panels, keep the tool bar |
-| F5 | Brush Settings |
+| F5 | Brush Settings (tip shape, dynamics, texture, dual brush…) |
 | F6 | Color panel |
 | F7 | Layers |
 | F8 | Info |

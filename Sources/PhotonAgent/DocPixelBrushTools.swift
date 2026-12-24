@@ -42,7 +42,7 @@ enum DocPixelBrushTools {
                 "clean": prop("boolean", "Mixer: start with a clean, empty brush (Clean Brush)."),
                 "no_load_after": prop("boolean", "Mixer: don't reload the brush after each stroke."),
                 "no_clean_after": prop("boolean", "Mixer: don't clean the brush after each stroke."),
-             ], required: ["doc", "layer", "tool", "points"], positionals: ["doc", "layer", "tool", "points"], aliases: [:], run: run),
+             ].merging(BrushTools.strokeProps) { x, _ in x }, required: ["doc", "layer", "tool", "points"], positionals: ["doc", "layer", "tool", "points"], aliases: [:], run: run),
     ]
 
     static func run(_ a: Arguments) throws -> ToolOutput {
@@ -73,9 +73,12 @@ enum DocPixelBrushTools {
             try Operations.checkRange(k, v, r)
             return v
         }
-        let size = try num("size", 40, 1...5000)
+        let held = try BrushTools.held(a, size: 40)
+        let size = try held?.tip.diameter ?? num("size", 40, 1...5000)
         var job = PixelBrush.Job(kind: kind, points: pts, radius: size / 2)
-        job.hardness = try num("hardness", 50, 0...100)
+        job.hardness = try held.map { $0.tip.hardness * 100 } ?? num("hardness", 50, 0...100)
+        job.brush = try BrushTools.mark(held, kind == .smudge || kind == .mixer ? .wet : .tone, a, in: d)
+        func pen(_ n: Int) throws -> PenTrack? { job.brush == nil ? nil : try BrushTools.pen(a, points: n, pressure: true) }
         job.strength = try num("strength", 50, 1...100)
         job.protectDetail = !(try a.bool("no_protect_detail"))
         let color = try a.optString("color").map(DocOperations.color) ?? .black
@@ -119,6 +122,7 @@ enum DocPixelBrushTools {
             if sampleAll { throw AgentError.badArgument("“sample_all” goes with a layer: on a channel the stroke reads that channel.") }
             for (i, points) in strokes.enumerated() {
                 job.points = points
+                job.pen = try pen(points.count)
                 guard try DocumentChannels.brush(job, on: alpha.id, in: &d.doc, package: d.package) else { throw AgentError.badArgument("Stroke \(i + 1) is off the canvas.") }
             }
             try DocOperations.save(d)
@@ -127,6 +131,7 @@ enum DocPixelBrushTools {
         }
         for (i, points) in strokes.enumerated() {
             job.points = points
+            job.pen = try pen(points.count)
             guard let src = PixelBrush.source(d.doc, layer: l.id, sampleAll: sampleAll, renderer: r) else {
                 throw AgentError.badArgument("Couldn't read the picture under the stroke.")
             }

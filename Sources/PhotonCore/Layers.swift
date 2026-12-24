@@ -94,6 +94,10 @@ public enum BlendMode: String, Codable, CaseIterable, Sendable {
 public struct BrightnessContrast: Codable, Equatable, Hashable, Sendable {
     public var brightness: Double = 0   // −150…150
     public var contrast: Double = 0     // −50…100
+    /// Use Legacy: Photoshop's old way, which shifts and stretches every level and clips (−100…100 both).
+    /// Nil in documents from before it was here.
+    public var useLegacy: Bool?
+    public var legacy: Bool { get { useLegacy == true } set { useLegacy = newValue ? true : nil } }
     public init() {}
 }
 
@@ -132,6 +136,8 @@ public enum ColorRange: Int, Codable, CaseIterable, Sendable {
     public var label: String { ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"][rawValue] }
     /// Centre hue in degrees.
     public var hue: Double { Double(rawValue) * 60 }
+    /// Where the range starts to fade in, is in full, stops being in full and has faded out, in degrees.
+    public var stops: [Double] { [-45, -15, 15, 45].map { (hue + $0 + 360).truncatingRemainder(dividingBy: 360) } }
 }
 
 public struct HSLShift: Codable, Equatable, Hashable, Sendable {
@@ -144,7 +150,36 @@ public struct HueSaturation: Codable, Equatable, Hashable, Sendable {
     /// One per `ColorRange`, in order.
     public var ranges = Array(repeating: HSLShift(), count: 6)
     public var colorize = false
+    /// The ranges' four stops (`ColorRange.stops`), one set per range, when somebody has moved any. Nil: Photoshop's own.
+    public var rangeStops: [[Double]]?
     public init() {}
+
+    /// The four stops of a range, in degrees.
+    public func stops(_ range: Int) -> [Double] {
+        if let s = rangeStops, s.indices.contains(range), s[range].count == 4 { return s[range] }
+        return ColorRange(rawValue: range)?.stops ?? [0, 0, 0, 0]
+    }
+
+    /// Moves a range's stops; back to nil when every range is where Photoshop has it.
+    public mutating func setStops(_ range: Int, _ stops: [Double]) {
+        guard ColorRange(rawValue: range) != nil, stops.count == 4 else { return }
+        var all = ColorRange.allCases.map { self.stops($0.rawValue) }
+        all[range] = stops.map { let d = $0.truncatingRemainder(dividingBy: 360); return d < 0 ? d + 360 : d }
+        rangeStops = all == ColorRange.allCases.map(\.stops) ? nil : all
+    }
+
+    /// Whether a range has been moved away from Photoshop's own.
+    public func isMoved(_ range: Int) -> Bool { stops(range) != ColorRange(rawValue: range)?.stops }
+
+    /// How far a hue (degrees) belongs to a range: 1 between its inner stops, fading evenly to 0 at the outer ones.
+    public func weight(of hue: Double, in range: Int) -> Double {
+        let s = stops(range)
+        func from(_ a: Double, _ b: Double) -> Double { let d = (b - a).truncatingRemainder(dividingBy: 360); return d < 0 ? d + 360 : d }
+        let rise = from(s[0], s[1]), hold = rise + from(s[1], s[2]), fall = hold + from(s[2], s[3]), x = from(s[0], hue)
+        if x < rise { return x / rise }
+        if x <= hold { return 1 }
+        return x < fall ? (fall - x) / (fall - hold) : 0
+    }
 }
 
 public struct ColorBalance: Codable, Equatable, Hashable, Sendable {
@@ -359,6 +394,10 @@ public struct BrushStroke: Codable, Equatable, Hashable, Sendable {
     public var hardness: Double = 0.5  // 0…1
     public var flow: Double = 1        // 0…1, per-dab alpha
     public var opacity: Double = 1     // 0…1, cap for the whole stroke
+    /// The brush it was painted with, when that is more than a plain round tip (BrushModel.swift).
+    public var brush: BrushMark?
+    /// What the pen did beside pressing, for such a brush.
+    public var pen: PenTrack?
     public init(points: [CurvePoint], size: Double, hardness: Double = 0.5, flow: Double = 1, opacity: Double = 1) {
         self.points = points; self.size = size; self.hardness = hardness; self.flow = flow; self.opacity = opacity
     }
@@ -373,6 +412,8 @@ public struct BrushStroke: Codable, Equatable, Hashable, Sendable {
         hardness = try c.decode(Double.self, forKey: .hardness)
         flow = try c.decode(Double.self, forKey: .flow)
         opacity = try c.decode(Double.self, forKey: .opacity)
+        brush = try? c.decodeIfPresent(BrushMark.self, forKey: .brush)
+        pen = try? c.decodeIfPresent(PenTrack.self, forKey: .pen)
     }
 }
 

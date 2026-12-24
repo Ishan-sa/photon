@@ -1,6 +1,7 @@
 import AppKit
 import PhotonCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Photoshop's Gradients panel (Window ▸ Gradients): Photon's gradients and the user's, in folders. Click
 // gives the selected shape, type and fill layers the gradient, or makes a Gradient Fill layer (with the
@@ -114,6 +115,38 @@ final class GradientsPanelModel {
         return true
     }
 
+    // MARK: Files
+
+    /// What an export writes: the selected group or gradient, else the user's own (Photon's when there are none).
+    var exported: [GradientPreset] {
+        switch selected {
+        case .group(let g): saved.filter { $0.group == g }
+        case .preset(let n): (saved + GradientPreset.builtIn()).filter { $0.name == n }
+        case nil: saved.isEmpty ? GradientPreset.builtIn() : saved
+        }
+    }
+
+    func export(to url: URL) {
+        do { try GradientFile.write(exported, to: url) } catch { DocumentSession.shared.alert = "Couldn't export the gradients: \(error.localizedDescription)" }
+    }
+
+    func askImport() {
+        guard !CommandLine.arguments.contains("--harness") else { return }
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [UTType(filenameExtension: "grd")].compactMap { $0 }
+        p.allowsMultipleSelection = true
+        p.prompt = "Import"
+        if p.runModal() == .OK { for u in p.urls { PresetFiles.load(gradients: u) } }
+    }
+
+    func askExport() {
+        guard !CommandLine.arguments.contains("--harness") else { return }
+        let p = NSSavePanel()
+        p.allowedContentTypes = [UTType(filenameExtension: "grd")].compactMap { $0 }
+        p.nameFieldStringValue = switch selected { case .group(let n), .preset(let n): n + ".grd"; case nil: "Gradients.grd" }
+        if p.runModal() == .OK, let u = p.url { export(to: u) }
+    }
+
     // MARK: Pictures
 
     @ObservationIgnored private var pictures: [GradientFill: CGImage] = [:]
@@ -193,6 +226,9 @@ struct GradientsPanel: View {
             Button("Delete Gradient") { if let s = model.selected { model.askDelete(s) } }.disabled(!model.isOwn(model.selected))
             Divider()
             PresetLookItems(look: $model.look)
+            Divider()
+            Button("Import Gradients…") { model.askImport() }
+            Button("Export Selected Gradients…") { model.askExport() }
         }
     }
 

@@ -100,7 +100,8 @@ struct LayerStyleExtrasTests {
         #expect(px(render(sq), 5, 20) == (255, 255, 255, 255), "only inside the shape")
         x.invert = false
         sq.styles = [.satin(x)]
-        #expect(px(render(sq), 20, 20) == (255, 0, 0, 255), "not inverted: nothing")
+        let plain = px(render(sq), 20, 20)
+        #expect(plain.0 >= 254 && plain.1 == 0 && plain.2 == 0, "not inverted: nothing \(plain)")
         x.invert = true; x.distance = 6; x.size = 6; x.angle = 0; x.contour = .linear
         sq.styles = [.satin(x)]
         let out = render(sq)

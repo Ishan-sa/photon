@@ -36,6 +36,18 @@ import QuartzCore
         await stroke("brush-stroke", v, d, s)
         s.brushSize = 600
         await stroke("brush-stroke-big", v, d, s)
+        // a sampled tip whose every dab is its own size, angle, place and flow
+        for (size, name) in [(120.0, "brush-sampled"), (600.0, "brush-sampled-big")] where wanted(name) {
+            Brushes.shared.choose(dynamic(size), remember: false)
+            await stroke(name, v, d, s)
+        }
+        for (preset, name) in [("Chalk", "brush-chalk"), ("Watercolor", "brush-watercolor")] where wanted(name) {
+            Brushes.shared.choose(BrushSheet.standard.named(preset)!, remember: false)
+            s.brushSize = 120
+            await stroke(name, v, d, s)
+        }
+        Brushes.shared.reset()
+        s.brushHardness = 50; PaintSettings.shared.spacing = 10
         d.setZoom(1); PerfHarness.flush()
         _ = await CanvasClock.shared.waitForRender(of: d, since: CACurrentMediaTime(), settle: true)
         s.brushSize = 120
@@ -52,6 +64,14 @@ import QuartzCore
         }
         s.tool = .eraser
         await stroke("eraser-stroke", v, d, s)
+        if wanted("background-eraser"), let photo = d.document.layers.last(where: { if case .image = $0.content { true } else { false } })?.id {
+            d.selectedLayerIDs = [photo]
+            s.tool = .backgroundEraser; s.brushSize = 300
+            await stroke("background-eraser", v, d, s)
+            GreysWork.shared.land(); d.undo()
+            s.brushSize = 120
+            if let pixels { d.selectedLayerIDs = [pixels] }
+        }
         s.tool = .brush
         if let curves { d.selectedLayerIDs = [curves]; d.targetsMask = true }
         s.foreground = RGB(0, 0, 0)
@@ -90,6 +110,7 @@ import QuartzCore
             }
             d.targetsMask = false
             d.historyBrushSource = nil
+            if let pixels { d.selectedLayerIDs = [pixels] }       // Blur on the photo would ask whether to rasterize it, and wait
         }
         for (t, name) in [(PSTool.blur, "blur-stroke"), (.smudge, "smudge-stroke"), (.cloneStamp, "clone-stroke"), (.move, "move-layer"), (.rectMarquee, "marquee-drag"), (.lasso, "lasso-drag")] {
             s.tool = t
@@ -189,6 +210,15 @@ import QuartzCore
     }
 
     /// Two loops round the middle of the view in two seconds, or along `path` (0…1).
+    /// A sampled tip with Shape Dynamics, Scattering and Transfer.
+    private static func dynamic(_ size: Double) -> BrushPreset {
+        var b = BrushSettings(tip: BrushTip(diameter: size, spacing: 0.15, sample: BuiltInBrushTip.grit.image.id))
+        var shape = ShapeDynamics(); shape.size = BrushDynamic(jitter: 0.5, control: .penPressure, minimum: 0.2); shape.angle.jitter = 1; b.shape = shape
+        b.scatter = BrushScatter(0.6, bothAxes: true, count: 2)
+        var t = BrushTransfer(); t.opacity.jitter = 0.3; t.flow = BrushDynamic(jitter: 0.3, control: .penPressure); b.transfer = t
+        return BrushPreset("Dynamic", b)
+    }
+
     private static func stroke(_ name: String, _ v: DocCanvasNSView, _ d: DocumentModel, _ s: DocumentSession, press: Bool = true,
                                path: ((Double) -> CGPoint)? = nil) async {
         guard let w = v.window else { return }

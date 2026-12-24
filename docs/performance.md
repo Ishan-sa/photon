@@ -719,6 +719,24 @@ button comes up:
 - While dragging, 113–120 moves a second are handled. Blur and Smudge on an alpha channel take 8–11 ms for up to a
   fifth of them, a little over a 120 Hz frame.
 
+Brushes with settings, 24 megapixels, release build, two runs with nothing missed in either (per move, half of them and
+95 in 100; until the finished stroke shows after letting go):
+
+| | Half | 95 in 100 | Letting go |
+|---|---|---|---|
+| Round, 120 px | 0.8 ms | 1.2 ms | 60–62 ms |
+| Round, 600 px | 1.0–1.1 ms | 1.8–2.0 ms | 36–41 ms |
+| Sampled tip, jitter in size, angle and flow, scattered, two per step, 120 px | 0.9 ms | 1.4–1.8 ms | 68–70 ms |
+| The same, 600 px | 1.5 ms | 2.4 ms | 101–103 ms |
+| Chalk (a texture), 120 px | 0.9 ms | 1.3–1.4 ms | 47–53 ms |
+| Watercolor (wet edges), 120 px | 0.8–1.0 ms | 1.3–1.6 ms | 53–60 ms |
+| Background Eraser, 300 px, on a photo | 1.2–1.3 ms | 2.3–2.5 ms | 2 ms, then off the main thread |
+
+- **A round brush without settings is painted by the code it always was,** so it costs what it did.
+- **Dabs of a sampled tip** are scaled, turned and added up in a plain loop over the pixels each one covers; what a
+  whole stroke shares (texture, the second brush, wet edges) is put on the tiles that changed.
+- The Background Eraser reads the layer once as the button goes down (21–25 ms) and works on that picture.
+
 ### Photos
 
 `--perf-photos-smooth` does the same in Develop, on a 900 × 1600 photo. Debug build:

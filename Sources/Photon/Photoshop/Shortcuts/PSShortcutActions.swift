@@ -228,7 +228,7 @@ import SwiftUI
         // Panels and screen
         case "panels.hideAll": return Action { _ in ws.toggleChrome(.allHidden) }
         case "panels.hideKeepTools": return Action { _ in ws.toggleChrome(.docksHidden) }
-        case "panels.brushSettings": return Action { _ in PSBrushSettingsPanel.toggle() }
+        case "panels.brushSettings": return Action { _ in ws.toggle(PanelID.brushSettings) }
         case "panels.color": return Action { _ in ws.toggle(PanelID.colorPicker) }
         case "panels.layers": return Action { _ in ws.toggle(PanelID.layers) }
         case "panels.info": return Action { _ in ws.toggle(PanelID.info) }                // info agent

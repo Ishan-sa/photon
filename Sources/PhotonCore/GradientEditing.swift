@@ -197,6 +197,9 @@ public final class GradientPresetLibrary: @unchecked Sendable {
         }
     }
 
+    /// Adds many at once, after the others.
+    func add(all list: [GradientPreset]) throws { try FileLock.hold(file) { try write(saved + list) } }
+
     public func remove(_ name: String) throws { try FileLock.hold(file) { try write(saved.filter { $0.name != name }) } }
 
     /// Renames one where it is. False when the name is taken or empty.

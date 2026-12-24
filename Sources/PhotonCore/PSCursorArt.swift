@@ -43,7 +43,7 @@ public enum PSCursorGlyph: Hashable, Sendable {
     case move, moveDuplicate
     /// Path Selection (black) and Direct Selection (white) arrows.
     case blackArrow, whiteArrow
-    case eyedropper, colorSampler, ruler, note, count, scissors, paintBucket
+    case eyedropper, colorSampler, ruler, note, count, scissors, paintBucket, magicEraser
     /// ⌥ with Clone Stamp / Healing Brush: define the source.
     case target
     case patch, contentAwareMove, redEye
@@ -129,11 +129,11 @@ public enum PSCursorLogic {
     /// Painting tools: brush-tip centre, Caps Lock precise.
     public static let brushTools: Set<String> = ["brush", "pencil", "eraser", "historyBrush", "spotHealing", "healing",
                                                   "remove", "cloneStamp", "dodge", "burn", "sponge",
-                                                  "blur", "sharpen", "smudge", "mixerBrush"]
+                                                  "blur", "sharpen", "smudge", "mixerBrush", "backgroundEraser"]
     /// Tools that lend ⌘ to the Move tool, as in Photoshop: hold ⌘ and the cursor and a drag are
     /// the Move tool's (⌘⌥ duplicates). With the selection tools that moves the selected pixels
     /// (a drag inside the selection), as the Move tool does with a selection.
-    public static let commandBorrowsMove: Set<String> = brushTools.union(["gradient", "paintBucket"]).union(selectionTools)
+    public static let commandBorrowsMove: Set<String> = brushTools.union(["gradient", "paintBucket", "magicEraser"]).union(selectionTools)
     /// Tools whose cursor Photoshop leaves alone with Caps Lock.
     public static let capsLockExempt: Set<String> = ["rectMarquee", "ellipseMarquee", "singleRowMarquee", "singleColumnMarquee", "move", "artboard", "type", "verticalType", "typeMask", "verticalTypeMask",
                                                       "pathSelection", "directSelection", "hand", "zoom", "rotateView",
@@ -178,12 +178,13 @@ public enum PSCursorLogic {
         case "paintBucket":
             if k.contains(.option) { return PSCursorSpec(.eyedropper) }      // ⌥ samples the foreground
             return PSCursorSpec(caps ? .precise : .paintBucket)
+        case "magicEraser": return PSCursorSpec(caps ? .precise : .magicEraser)
         case "gradient":
             return PSCursorSpec(.crosshair)
         case "cloneStamp", "healing":
             if k.contains(.option) { return PSCursorSpec(.target) }           // ⌥-click sets the source
             return PSCursorSpec(caps ? .precise : .brushCentre)
-        case "brush", "pencil":
+        case "brush", "pencil", "backgroundEraser":
             if k.contains(.option) { return PSCursorSpec(.eyedropper) }       // ⌥ samples the foreground
             return PSCursorSpec(caps ? .precise : .brushCentre)
         case "mixerBrush":
@@ -426,6 +427,20 @@ public enum PSCursorArt {
                                       line(seg(CGPoint(x: 10, y: 14), CGPoint(x: 6, y: 22.5)), 2),
                                       Element(path: circle(CGPoint(x: 6, y: 24), 2.2), kind: .solid)],
                            hotSpot: CGPoint(x: 6, y: 26), badgeCenter: CGPoint(x: 15, y: 27))
+        case .magicEraser:
+            // the eraser, with the wand's star at its corner
+            let s = CGPoint(x: 7, y: 8)
+            var e: [Element] = []
+            for i in 0..<4 {
+                let a = CGFloat(i) * .pi / 2
+                e.append(line(seg(CGPoint(x: s.x + cos(a) * 2, y: s.y + sin(a) * 2), CGPoint(x: s.x + cos(a) * 5.5, y: s.y + sin(a) * 5.5)), 1.2))
+            }
+            let b = CGMutablePath()
+            b.addLines(between: [CGPoint(x: 9, y: 20), CGPoint(x: 19, y: 10), CGPoint(x: 27, y: 18), CGPoint(x: 17, y: 28)])
+            b.closeSubpath()
+            e.append(Element(path: b, kind: .hollow))
+            e.append(line(seg(CGPoint(x: 13, y: 16), CGPoint(x: 21, y: 24)), 1.2))
+            return Drawing(elements: e, hotSpot: s, badgeCenter: CGPoint(x: 24, y: 6))
         case .target:
             var e: [Element] = [line(circle(c, 7), 1.2)]
             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] as [(CGFloat, CGFloat)] {

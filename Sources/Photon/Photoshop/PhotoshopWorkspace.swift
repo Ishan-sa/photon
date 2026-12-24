@@ -64,7 +64,8 @@ struct PhotoshopWorkspace: View {
                         DocCanvasView(doc: doc, session: session)
                             .id(doc.id)
                             .dropDestination(for: URL.self) { urls, loc in
-                                guard !urls.isEmpty else { return false }
+                                let urls = PresetFiles.take(urls)
+                                guard !urls.isEmpty else { return true }
                                 session.place(urls, into: doc, at: doc.mapping.toCanvas(loc))
                                 return true
                             }

@@ -31,10 +31,14 @@ private func close(_ a: Double, _ b: Double, _ tol: Double = 0.01) -> Bool { abs
     #expect(close(v.0, 128.0 / 255, 0.015) && close(v.1, 1))
 }
 
-@Test func monotoneCurveNeverOvershoots() {
-    let f = LUT.curve([CurvePoint(0, 0), CurvePoint(60, 200), CurvePoint(70, 210), CurvePoint(255, 255)])
-    var last = -1.0
-    for i in 0...100 { let y = f(Double(i) / 100); #expect(y >= last - 1e-9 && y <= 1); last = y }
+/// Photoshop's curve is a natural cubic spline held to 0…255: pulled down hard it runs along black
+/// before it rises (measured on a Photoshop file with these three points).
+@Test func curvesAreNaturalSplinesHeldToTheRange() {
+    let f = LUT.curve([CurvePoint(0, 0), CurvePoint(188, 67), CurvePoint(255, 255)])
+    #expect(f(100.0 / 255) == 0 && f(140.0 / 255) == 0, "black until about 146")
+    #expect(f(155.0 / 255) > 0)
+    #expect(close(f(188.0 / 255) * 255, 67, 0.01) && close(f(1), 1, 1e-6))
+    for i in 0...255 { let y = f(Double(i) / 255); #expect(y >= 0 && y <= 1) }
 }
 
 @Test func levelsBlackAndWhitePoints() {

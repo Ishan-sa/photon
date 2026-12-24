@@ -54,8 +54,8 @@ import PhotonCore
     }
 
     /// What a painting tool shows for a brush `diameter` view points across.
-    static func choice(diameter: Double, hardness: Double, capsLock: Bool, sign: PSCursorBadge? = nil) -> PSBrushTip.Choice {
-        PSBrushTip.choose(diameter: diameter, hardness: hardness, style: style, crosshair: crosshair, capsLock: capsLock, sign: sign,
+    static func choice(diameter: Double, hardness: Double, capsLock: Bool, sign: PSCursorBadge? = nil, centre: Bool = false) -> PSBrushTip.Choice {
+        PSBrushTip.choose(diameter: diameter, hardness: hardness, style: style, crosshair: crosshair || centre, capsLock: capsLock, sign: sign,
                           painting: painting, onlyCrosshairWhilePainting: PSPreferences.shared.onlyCrosshairWhilePainting)
     }
 
@@ -75,7 +75,7 @@ import PhotonCore
             return standard
         }
         let d = session.brushSize * c.mapping.scale
-        switch choice(diameter: d, hardness: hardness(tool, session: session), capsLock: c.precise, sign: sign) {
+        switch choice(diameter: d, hardness: hardness(tool, session: session), capsLock: c.precise, sign: sign, centre: tool == .backgroundEraser) {     // its centre is what it samples
         case .tip(let s): return cursor(s)
         case .precise, .tooBig: return PSCursors.cursor(.precise, badge: sign)
         case .standard: return standard

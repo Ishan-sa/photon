@@ -64,10 +64,12 @@ final class RetouchToolHandler: CanvasToolHandler {
         if doc.maskIsLocked(for: session.tool) { return }
         points = [e.point]
         painting = true
-        let rs = RetouchStroke(heal: heal, stroke: space.stroke(points, diameter: session.brushSize,
+        LiveBrush.shared.begin(e, points: 1, doc: doc, session: session)
+        var rs = RetouchStroke(heal: heal, stroke: space.stroke(points, diameter: session.brushSize,
                                                                  hardness: session.brushHardness / 100, flow: 1,
                                                                  opacity: session.brushOpacity / 100),
                                dx: offset.x / CGFloat(canvas.width), dy: offset.y / CGFloat(canvas.height))
+        LiveBrush.shared.dress(&rs.stroke)
         if !doc.greyTargets.isEmpty {
             onChannel = ChannelRetouch(rs, spot: session.tool == .spotHealing, label: session.tool.label, doc: doc)
             return
@@ -96,12 +98,15 @@ final class RetouchToolHandler: CanvasToolHandler {
             doc.retouchState.removeStrokes[doc.retouchState.removeStrokes.count - 1].points = pts
             return
         }
-        if let onChannel { onChannel.move(pts); return }
+        LiveBrush.shared.add(1, e)
+        let pen = LiveBrush.shared.track(pressure: true)
+        if let onChannel { onChannel.move(pts, pen: pen); return }
         guard let id = retouchLayer else { return }
         doc.paintLive { d in
             d.update(id) { l in
                 guard case .adjustment(.retouch(var r)) = l.content, !r.strokes.isEmpty else { return }
                 r.strokes[r.strokes.count - 1].stroke.points = pts
+                r.strokes[r.strokes.count - 1].stroke.pen = pen
                 l.content = .adjustment(.retouch(r))
             }
         }
@@ -110,6 +115,7 @@ final class RetouchToolHandler: CanvasToolHandler {
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard painting else { return }
         painting = false
+        defer { LiveBrush.shared.end() }
         if session.tool == .remove {
             doc.applyRemove(session: session)        // Photoshop's Remove fills on release
             return
