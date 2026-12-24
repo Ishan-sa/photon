@@ -456,21 +456,28 @@ public enum LightroomDevelop {
         }
 
         /// One component of a mask, as Photon's (a brush is one item per stroke); empty for one Photon doesn't have.
-        private mutating func part(_ m: LuaValue) -> [MaskItem] {
-            let isInverted = Self.number(m["MaskInverted"]) == 1
+        /// `brush`: the container a component lies in (its own Invert and Intersect go for all it holds).
+        private mutating func part(_ m: LuaValue, in brush: (inverted: Bool, joins: Bool, value: Double)? = nil) -> [MaskItem] {
+            let isInverted = (Self.number(m["MaskInverted"]) == 1) != (brush?.inverted ?? false)
             // 0 adds; 1 keeps what's in both, so with the shape inverted it takes the shape away
-            let joins = (Self.number(m["MaskBlendMode"]) ?? 0) == 1
+            let joins = brush?.joins ?? ((Self.number(m["MaskBlendMode"]) ?? 0) == 1)
             func item(_ s: MaskShape, flip: Bool = false) -> MaskItem {
                 let inv = isInverted != flip
                 return joins ? MaskItem(.subtract, s, inverted: !inv) : MaskItem(.add, s, inverted: inv)
             }
             switch m["What"]?.string ?? "" {
+            case "Mask/Aggregate":
+                // one brush: its strokes are a list inside it (Lightroom Classic 13 and later)
+                let held = (m["Masks"]?.array ?? []).filter { Self.number($0["MaskActive"]) != 0 }
+                let isWhole = isInverted || joins
+                if isWhole, held.count > 1, held.contains(where: { $0["What"]?.string != "Mask/Paint" }) { roughly("Inverted or intersected masks made of several shapes") }
+                return held.flatMap { part($0, in: (isInverted, joins, min(max(Self.number(m["MaskValue"]) ?? 1, 0), 1) * (brush?.value ?? 1))) }
             case "Mask/Paint":
                 // (a stroke of value 0 is the eraser's)
                 let value = min(max(Self.number(m["MaskValue"]) ?? 1, 0), 1)
                 return strokes(m).map { s in
                     var s = s
-                    if value > 0 { s.opacity = value }
+                    if value > 0 { s.opacity = value * (brush?.value ?? 1) }
                     var i = item(.stroke(s))
                     if value == 0 { if i.inverted { i.erases = true } else { i.op = .subtract } }
                     return i

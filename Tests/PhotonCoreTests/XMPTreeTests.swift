@@ -74,4 +74,32 @@ import Testing
         #expect(s.light.whiteBalance.kelvin == w.kelvin && s.light.whiteBalance.tint == w.tint)
         #expect(try converted(packet(#"crs:WhiteBalance="As Shot" crs:Temperature="4493" crs:Tint="+33""#)).settings.light.whiteBalance.kelvin == nil)
     }
+
+    /// A brush the way Lightroom Classic writes it now: a container with its strokes inside.
+    private func brush(_ flags: String, erased: Bool = true) -> String {
+        func stroke(_ x: String, _ value: String) -> String {
+            #"<rdf:li><rdf:Description crs:What="Mask/Paint" crs:MaskActive="true" crs:MaskBlendMode="0" crs:MaskInverted="false" crs:MaskValue="\#(value)" crs:Radius="0.1" crs:Flow="1" crs:CenterWeight="0"><crs:Dabs><rdf:Seq><rdf:li>d \#(x) 0.2</rdf:li><rdf:li>r 0.101</rdf:li><rdf:li>d \#(x) 0.3</rdf:li></rdf:Seq></crs:Dabs></rdf:Description></rdf:li>"#
+        }
+        return """
+        <crs:MaskGroupBasedCorrections><rdf:Seq><rdf:li><rdf:Description crs:What="Correction" crs:CorrectionAmount="1" crs:CorrectionActive="true" crs:CorrectionName="Mask 1" crs:LocalExposure2012="0.25">
+        <crs:CorrectionMasks><rdf:Seq><rdf:li><rdf:Description crs:What="Mask/Aggregate" crs:MaskActive="true" crs:MaskName="Brush 1" \(flags)><crs:Masks><rdf:Seq>\(stroke("0.2", "1"))\(erased ? stroke("0.25", "0") : stroke("0.6", "1"))</rdf:Seq></crs:Masks></rdf:Description></rdf:li></rdf:Seq></crs:CorrectionMasks>
+        </rdf:Description></rdf:li></rdf:Seq></crs:MaskGroupBasedCorrections>
+        """
+    }
+
+    @Test func aBrushInItsContainerComes() throws {
+        let r = try converted(packet("", brush(#"crs:MaskBlendMode="0" crs:MaskInverted="false" crs:MaskValue="1""#)))
+        let items = try #require(r.settings.layers.first?.mask?.items)
+        #expect(r.settings.layers.count == 1 && items.map(\.op) == [.add, .subtract] && items.allSatisfy { !$0.inverted })
+        guard case .stroke(let s) = items[0].shape else { Issue.record("not a stroke"); return }
+        #expect(s.points.count == 2 && abs(s.points[0].x - 0.2) < 1e-6 && s.opacity == 1)
+        #expect(!r.dropped.contains { $0.hasPrefix("Mask") })
+    }
+
+    @Test func anInvertedOrIntersectedBrushIsOneBrush() throws {
+        let i = try #require(try converted(packet("", brush(#"crs:MaskBlendMode="0" crs:MaskInverted="true" crs:MaskValue="1""#))).settings.layers.first?.mask?.items)
+        #expect(i.map(\.op) == [.add, .add] && i.allSatisfy(\.inverted) && i.map(\.erases) == [false, true])
+        let j = try #require(try converted(packet("", brush(#"crs:MaskBlendMode="1" crs:MaskInverted="false" crs:MaskValue="1""#, erased: false))).settings.layers.first?.mask?.items)
+        #expect(j.map(\.op) == [.subtract, .subtract] && j.allSatisfy(\.inverted))
+    }
 }
