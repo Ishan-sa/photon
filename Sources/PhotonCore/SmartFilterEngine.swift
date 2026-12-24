@@ -452,6 +452,9 @@ public enum SmartFilterEngine {
         case .blurGallery:
             return BlurGalleryRender.apply(f, img, ctx)
 
+        case .adaptiveWideAngle:
+            return WideAngleRender.apply(f, to: img, frame: ctx.layerFrame ?? ctx.bounds, extent: ctx.extent)
+
         default:
             return MoreFilters.run(f, img, clamped, ctx) ?? img
         }

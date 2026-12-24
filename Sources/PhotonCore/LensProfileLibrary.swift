@@ -29,6 +29,8 @@ public struct LensShotInfo: Codable, Equatable, Hashable, Sendable {
     /// The file's pixel size, sensor orientation.
     public var pixelWidth: Int?
     public var pixelHeight: Int?
+    /// How much smaller the sensor is than 35 mm film (1.5 for APS-C), when the metadata says.
+    public var cropFactor: Double?
 
     public init(make: String? = nil, model: String? = nil, lens: String? = nil, focalLength: Double? = nil, fNumber: Double? = nil,
                 focusDistance: Double? = nil, isRaw: Bool = false, orientation: Int = 1) {
@@ -58,6 +60,15 @@ public struct LensShotInfo: Codable, Equatable, Hashable, Sendable {
         s.orientation = (p[kCGImagePropertyOrientation] as? Int) ?? 1
         s.pixelWidth = p[kCGImagePropertyPixelWidth] as? Int
         s.pixelHeight = p[kCGImagePropertyPixelHeight] as? Int
+        // the 35 mm equivalent is a whole number of mm; the sensor's own size is better where it's written
+        if let r = num(exif[kCGImagePropertyExifFocalPlaneXResolution]), let w = num(exif[kCGImagePropertyExifPixelXDimension]) ?? s.pixelWidth.map(Double.init),
+           let h = num(exif[kCGImagePropertyExifPixelYDimension]) ?? s.pixelHeight.map(Double.init) {
+            let unit = ((exif[kCGImagePropertyExifFocalPlaneResolutionUnit] as? Int).flatMap { [3: 10.0, 4: 1.0, 5: 0.001][$0] }) ?? 25.4
+            let ry = num(exif[kCGImagePropertyExifFocalPlaneYResolution]) ?? r
+            let across: Double = w / r * unit, down: Double = h / ry * unit, d = (across * across + down * down).squareRoot()
+            if d > 3, d < 100 { s.cropFactor = (43.2666 / d * 100).rounded() / 100 }
+        }
+        if s.cropFactor == nil, let f = s.focalLength, let e = num(exif[kCGImagePropertyExifFocalLenIn35mmFilm]), e / f > 0.2, e / f < 12 { s.cropFactor = (e / f * 100).rounded() / 100 }
         s.isRaw = PhotoScanner.rawExtensions.contains(url.pathExtension.lowercased())
         guard s.make != nil || s.model != nil || s.lens != nil else { return nil }
         return s

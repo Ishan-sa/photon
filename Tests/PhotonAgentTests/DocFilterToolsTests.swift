@@ -127,4 +127,24 @@ import Testing
         #expect(f.kind == .lensCorrection && f.value("edge") == 2)
         await #expect(throws: (any Error).self) { try await cli(["doc", "filter", url.path, name, "set", "1", "edge=purple"]) }
     }
+
+    @Test func adaptiveWideAngle() async throws {
+        let dir = Sandbox.dir(), photo = Sandbox.photo(dir, "wide.jpg", w: 96, h: 64)
+        let url = URL(fileURLWithPath: try #require(try await cli(["doc", "new", "--from", photo.path])["doc"]?.string))
+        let name = try layer(url).name
+        let r = try await cli(["doc", "filter", url.path, name, "add", "adaptive-wide-angle", "correction=fisheye", "focal=15", "line=10:10:90:12:horizontal", "line=12:15:11:85:vertical", "polygon=30:30:60:30:60:60:30:60"])
+        let f = try #require(r["filters"]?.array?.first)
+        #expect(f["kind"] == "adaptive-wide-angle" && f["values"]?["correction"] == "Fisheye")
+        let c = try #require(f["constraints"]?.array)
+        #expect(c.count == 3 && c[0]["orientation"] == "horizontal" && c[1]["orientation"] == "vertical" && c[2]["corners"] == 4)
+        #expect(c.allSatisfy { $0["used"] == true } && (c[0]["straightWithin"]?.number ?? 9) < 0.1, "\(c)")
+        #expect(try layer(url).filters[0].wideAngle?.lines.count == 2)
+        _ = try await cli(["doc", "filter", url.path, name, "set", "1", "removeline=1", "scale=120"])
+        let now = try layer(url).filters[0]
+        #expect(now.wideAngle?.lines.map(\.orientation) == [.vertical] && now.value("scale") == 120 && now.wideAngle?.polygons.count == 1)
+        // what the picture can't be: a panorama, or a photo with a lens profile
+        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "set", "1", "correction=full-spherical"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "set", "1", "correction=auto"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "filter", url.path, name, "set", "1", "line=10:10"]) }
+    }
 }

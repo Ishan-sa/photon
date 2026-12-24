@@ -178,7 +178,7 @@ public enum PSCommandTable {
     ]
 
     private static let filter: [Item] = [
-        k("filter.last"), p("filter.convert", "Convert for Smart Filters"), k("filter.cameraRaw"), k("filter.lensCorrection"), k("filter.liquify"),
+        k("filter.last"), p("filter.convert", "Convert for Smart Filters"), k("filter.adaptiveWideAngle"), k("filter.cameraRaw"), k("filter.lensCorrection"), k("filter.liquify"),
         k("filter.vanishingPoint"),
     ] + SmartFilterKind.menus.flatMap { title, kinds -> [Item] in
         [.menu(title, kinds.map { p("filter.\($0.rawValue)", $0.label + ($0.hasDialog ? "…" : "")) })] + (title == "Blur" ? [blurGallery] : [])

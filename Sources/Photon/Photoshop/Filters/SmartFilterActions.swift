@@ -93,6 +93,13 @@ extension DocumentModel {
         if let c = f.lensProfile, let l = activeLayer {          // a lens profile is resolved for this layer's photo
             f.lensProfile = LensProfileOptions.reresolved(c, context: LensProfileContext.layer(l, in: document, package: package))
         }
+        if f.wideAngle?.profile != nil, let l = activeLayer {    // and so is Auto's
+            guard let p = WideAngle.profile(for: LensProfileContext.layer(l, in: document, package: package)) else {
+                DocumentSession.shared.alert = WideAngle.problem(.auto, size: .zero, profile: nil)
+                return
+            }
+            f.wideAngle?.profile = p
+        }
         addSmartFilter(f)
     }
 

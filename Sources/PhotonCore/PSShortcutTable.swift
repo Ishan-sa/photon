@@ -414,6 +414,8 @@ public enum PSShortcutTable {
 
     static let filter: [PSShortcut] = [
         e("filter.cameraRaw", "Filter", "Camera Raw Filter…", ["shift+cmd+a"], row: "⇧⌘A"),
+        e("filter.adaptiveWideAngle", "Filter", "Adaptive Wide Angle…", ["opt+shift+cmd+a"], row: "⌥⇧⌘A", .new,
+          "Opens the Adaptive Wide Angle window: lines and polygons drawn along what should be straight; OK adds a smart filter (double-click its row to edit it)."),
         e("filter.liquify", "Filter", "Liquify…", ["shift+cmd+x"], row: "⇧⌘X", .new,
           "Opens the Liquify workspace; OK adds a Liquify smart filter (double-click its row to edit the mesh)."),
         e("filter.lensCorrection", "Filter", "Lens Correction…", ["shift+cmd+r"], row: "⇧⌘R", .new,

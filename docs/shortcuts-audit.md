@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 209 — works 100, fixed 13, new feature 96, not applicable 0
+Rows: 210 — works 100, fixed 13, new feature 97, not applicable 0
 
 ## Tools
 
@@ -199,6 +199,7 @@ Rows: 209 — works 100, fixed 13, new feature 96, not applicable 0
 | Keys | Action | Status | Notes |
 |---|---|---|---|
 | ⇧⌘A | Camera Raw Filter… | works |  |
+| ⌥⇧⌘A | Adaptive Wide Angle… | new feature | Opens the Adaptive Wide Angle window: lines and polygons drawn along what should be straight; OK adds a smart filter (double-click its row to edit it). |
 | ⇧⌘X | Liquify… | new feature | Opens the Liquify workspace; OK adds a Liquify smart filter (double-click its row to edit the mesh). |
 | ⇧⌘R | Lens Correction… | new feature | Opens Lens Correction (Remove Distortion, fringes, vignette, perspective, angle, scale, edge) as a smart filter; no lens-profile database. |
 | ⌥⌘V | Vanishing Point… | new feature | Opens the Vanishing Point window: planes, Marquee, Stamp, Brush, Transform and Measure in perspective; no DXF, 3DS or After Effects export. |

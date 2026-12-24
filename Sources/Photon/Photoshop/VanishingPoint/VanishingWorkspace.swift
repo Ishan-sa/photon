@@ -18,7 +18,7 @@ import SwiftUI
 
     static func canOpen(_ doc: DocumentModel?) -> Bool {
         guard let doc, !doc.document.layers.isEmpty else { return false }
-        return current == nil && LiquifyWorkspace.current == nil && SmartFilterDialog.current == nil && !SelectAndMask.isOpen
+        return current == nil && LiquifyWorkspace.current == nil && !WideAngleWorkspace.isOpen && SmartFilterDialog.current == nil && !SelectAndMask.isOpen
     }
 
     static func open(in doc: DocumentModel?) {
