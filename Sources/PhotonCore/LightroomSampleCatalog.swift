@@ -52,8 +52,9 @@ public final class LightroomSampleCatalog {
         ("AgLibraryFolderStack", "id_global, collapsed INTEGER NOT NULL DEFAULT 0, text NOT NULL DEFAULT ''"),
         ("AgLibraryFolderStackImage", "collapsed INTEGER NOT NULL DEFAULT 0, image INTEGER NOT NULL DEFAULT 0, position NOT NULL DEFAULT '', stack INTEGER NOT NULL DEFAULT 0"),
         ("AgLibraryCollectionStack", "id_global, collapsed INTEGER NOT NULL DEFAULT 0, collection INTEGER NOT NULL DEFAULT 0"),
-        ("AgLibraryFace", "image INTEGER NOT NULL DEFAULT 0"),
         ("AgVideoInfo", "duration, frame_rate, has_audio INTEGER NOT NULL DEFAULT 1, has_video INTEGER NOT NULL DEFAULT 1, image INTEGER NOT NULL DEFAULT 0, poster_frame NOT NULL DEFAULT '0000000000000000/0000000000000001', poster_frame_set_by_user INTEGER NOT NULL DEFAULT 0, trim_end NOT NULL DEFAULT '0000000000000000/0000000000000001', trim_start NOT NULL DEFAULT '0000000000000000/0000000000000001'"),
+        ("AgLibraryFace", "bl_x, bl_y, br_x, br_y, cluster INTEGER, compatibleVersion, ignored INTEGER, image INTEGER NOT NULL DEFAULT 0, imageOrientation NOT NULL DEFAULT '', orientation, origination, propertiesCache, regionType NOT NULL DEFAULT 1, skipSuggestion INTEGER, tl_x NOT NULL DEFAULT '', tl_y NOT NULL DEFAULT '', touchCount NOT NULL DEFAULT 0, touchTime NOT NULL DEFAULT 0, tr_x, tr_y, version"),
+        ("AgLibraryKeywordFace", "face INTEGER NOT NULL DEFAULT 0, keyFace INTEGER, rankOrder, tag INTEGER NOT NULL DEFAULT 0, userPick INTEGER, userReject INTEGER"),
     ]
 
     // MARK: SQL
@@ -173,6 +174,14 @@ public final class LightroomSampleCatalog {
     public func collection(_ name: String, kind: String = "com.adobe.ag.library.collection", in parent: Int? = nil, system: Bool = false, images: [Int] = []) throws -> Int {
         let id = try insert("AgLibraryCollection", ["creationId": .text(kind), "name": .text(name), "parent": parent.map { .int($0) } ?? .null, "systemOnly": .text(system ? "1.0" : "0.0")])
         for (n, i) in images.enumerated() { try insert("AgLibraryCollectionImage", ["collection": .int(id), "image": .int(i), "positionInCollection": .text(String(format: "%04d", n))]) }
+        return id
+    }
+
+    /// `rect`: in fractions of the stored pixels, from the top left. `sure`: somebody said so (else it's only suggested).
+    @discardableResult
+    public func face(_ image: Int, _ x: Double, _ y: Double, _ w: Double, _ h: Double, who keyword: Int? = nil, sure: Bool = true) throws -> Int {
+        let id = try insert("AgLibraryFace", ["image": .int(image), "tl_x": .real(x), "tl_y": .real(y), "tr_x": .real(x + w), "tr_y": .real(y), "bl_x": .real(x), "bl_y": .real(y + h), "br_x": .real(x + w), "br_y": .real(y + h)])
+        if let keyword { try insert("AgLibraryKeywordFace", ["face": .int(id), "tag": .int(keyword), "userPick": .int(sure ? 1 : 0)]) }
         return id
     }
 

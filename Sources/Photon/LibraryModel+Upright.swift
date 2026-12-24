@@ -46,21 +46,23 @@ extension LibraryModel {
     }
 
     /// The mode came from another photo (paste, sync, Auto Sync) or the photo was turned: its correction
-    /// is worked out from its own lines, in the background, as part of the step that brought it.
+    /// is worked out from its own lines, in the background, as part of the step that brought it. So are the
+    /// sources of Remove spots that came from another photo.
     func workOutUpright(_ id: URL) {
         guard !uprightBusy.contains(id), let item = items.first(where: { $0.id == id }) else { return }
         let e = settings(for: id)
         uprightBusy.insert(id)
         let op = BlockOperation {
-            let u = (try? SourceImage(url: item.master, isRAW: item.isRAW)).map { Upright.resolved(e, $0).transform.upright }
+            let u = (try? SourceImage(url: item.master, isRAW: item.isRAW)).map { e.resolved($0) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.uprightBusy.remove(id)
-                    guard let now = self.settingsIfRead(id), now.transform.upright.isPending else { return }
+                    guard let now = self.settingsIfRead(id), now.isPending else { return }
                     guard let u, !u.isPending else { return }           // (couldn't be read: stays as it is)
-                    if now.transform.upright.mode == u.mode, now.lens == e.lens, now.quarterTurns == e.quarterTurns {
+                    if now.transform.upright.mode == u.transform.upright.mode, now.lens == e.lens, now.quarterTurns == e.quarterTurns, now.layers == e.layers {
                         var t = now
-                        t.transform.upright = u
+                        t.transform.upright = u.transform.upright
+                        t.layers = u.layers
                         self.settle(t, on: id)
                     } else {
                         self.workOutUpright(id)                         // changed meanwhile

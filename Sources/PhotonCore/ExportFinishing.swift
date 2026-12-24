@@ -73,7 +73,7 @@ public enum ExportMetadata: String, Codable, CaseIterable, Sendable {
     /// orientation and resolution always do.
     func filtered(_ props: [CFString: Any], removePeople: Bool, removeLocation: Bool) -> [CFString: Any] {
         var out = props
-        if self == .copyrightOnly || self == .copyrightAndContact { out[ImageWriter.labelKey] = nil; out[ImageWriter.hierarchyKey] = nil }
+        if self == .copyrightOnly || self == .copyrightAndContact { out[ImageWriter.labelKey] = nil; out[ImageWriter.hierarchyKey] = nil; out[ImageWriter.facesKey] = nil }
         var exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
         var tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
         var iptc = props[kCGImagePropertyIPTCDictionary] as? [CFString: Any] ?? [:]
@@ -97,7 +97,8 @@ public enum ExportMetadata: String, Codable, CaseIterable, Sendable {
             out[kCGImagePropertyGPSDictionary] = nil
         }
         if removePeople {
-            let names = (iptc[kCGImagePropertyIPTCExtPersonInImage] as? [String] ?? []).map { $0.lowercased() }
+            let names = ((iptc[kCGImagePropertyIPTCExtPersonInImage] as? [String] ?? []) + (props[ImageWriter.peopleKey] as? [String] ?? [])).map { $0.lowercased() }
+            out[ImageWriter.facesKey] = nil
             for k in [kCGImagePropertyIPTCExtPersonInImage, kCGImagePropertyIPTCExtPersonInImageWDetails] { iptc[k] = nil }
             // their names among the keywords
             if let k = iptc[kCGImagePropertyIPTCKeywords] as? [String], !names.isEmpty {

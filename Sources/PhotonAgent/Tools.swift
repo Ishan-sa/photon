@@ -292,6 +292,8 @@ public enum Tools {
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
         + DocColorTools.all     // Color Lookup, Shadows/Highlights, Replace / Match Color, Equalize, Sky Replacement
         + UprightTools.all      // Transform's Upright: Auto, Level, Vertical, Full
+        + PeopleTools.all       // Library ▸ People: faces, names and regions
+        + CleanupTools.all      // Remove ▸ Distraction Removal: dust, people, reflections; Visualize Spots
         + SyncTools.all         // Auto Sync
         + EnhanceTools.all      // Photo ▸ Enhance… (Denoise, Raw Details, Super Resolution)
         + ShortcutTools.all    // Edit ▸ Keyboard Shortcuts…

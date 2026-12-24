@@ -8,6 +8,8 @@ import Foundation
 public enum LRScope: String, CaseIterable, Sendable {
     /// A brush tool is in use (mask brush, eraser, Remove, heal, clone).
     case brush
+    /// The Remove tool is in use.
+    case remove
     /// The crop overlay is up.
     case crop
     /// A mask (layer) is selected.
@@ -30,7 +32,7 @@ public enum LRScope: String, CaseIterable, Sendable {
     case global
 
     /// Lookup order: the most specific first.
-    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .library, .map, .book, .slideshow, .print, .web, .global]
+    public static let priority: [LRScope] = [.brush, .remove, .crop, .masking, .grid, .library, .map, .book, .slideshow, .print, .web, .global]
 }
 
 /// A key with its modifiers, by hardware key code (Lightroom's keys sit in the same places
@@ -91,7 +93,7 @@ public enum LRKeyCode {
 /// Everything a Lightroom-mode key does.
 public enum LRAction: String, CaseIterable, Sendable {
     // views and panels
-    case gridView, loupeView, compareView, surveyView, develop, libraryModule, developModule, slideshowModule
+    case gridView, loupeView, compareView, surveyView, peopleView, develop, libraryModule, developModule, slideshowModule
     case mapModule, mapHybrid, mapRoad, mapSatellite, mapLight, mapDark, mapNextStyle, mapZoomIn, mapZoomOut, mapLock, mapFilterBar, mapInfo
     case mapSavedLocations, mapSearch, mapNextTrack, mapPreviousTrack, mapDelete
     case impromptuSlideshow, slideshowPlay, slideshowPreview, slideshowPDF, slideshowJPEG, slideshowGuides
@@ -119,7 +121,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case nextSlider, previousSlider, sliderUp, sliderDown, sliderUpLarge, sliderDownLarge
     case blackAndWhite, whiteBalanceSelector, autoTone, autoWhiteBalance, resetAll
     case cropOverlay, cropLockAspect, cropSwapOrientation, cropAutoStraighten, cropCycleGuide, cropCycleGuideOrientation
-    case guidedUpright, removeTool, togglePins, maskingPanel, brushMask, linearMask, radialMask, rangeMask
+    case guidedUpright, removeTool, visualizeSpots, togglePins, maskingPanel, brushMask, linearMask, radialMask, rangeMask
     case maskOverlay, maskOverlayColor, brushSmaller, brushLarger, featherSmaller, featherLarger
     case newSnapshot, newPreset, copySettings, copySettingsDialog, pasteSettings, pasteFromPrevious
     case syncSettingsDialog, syncSettings, autoSync, undo, redo
@@ -203,6 +205,7 @@ public enum LRShortcuts {
             LRRow("E", "Loupe view", .views, [b(LRKey(K.e), .loupeView)]),
             LRRow("C", "Compare view", .views, [b(LRKey(K.c), .compareView)]),
             LRRow("N", "Survey view", .views, [b(LRKey(K.n), .surveyView)]),
+            LRRow("O (Library)", "People view", .views, [b(LRKey(K.o), .peopleView, .library)]),
             LRRow("D", "Develop", .views, [b(LRKey(K.d), .develop)]),
             LRRow("⌥⌘1 / ⌥⌘2", "Library / Develop module", .views,
                   [b(LRKey(K.digits[1], command: true, option: true), .libraryModule),
@@ -324,6 +327,7 @@ public enum LRShortcuts {
             LRRow("⇧O", "Crop: cycle guide overlay orientation", .develop, [b(.shift(K.o), .cropCycleGuideOrientation, .crop)]),
             LRRow("⇧T", "Guided Upright", .develop, [b(.shift(K.t), .guidedUpright)]),
             LRRow("Q", "Remove / spot healing", .develop, [b(LRKey(K.q), .removeTool)]),
+            LRRow("A (Remove)", "Visualize Spots", .develop, [b(LRKey(K.a), .visualizeSpots, .remove)]),
             LRRow("H", "Hide/show spot pins", .develop, [b(LRKey(K.h), .togglePins)]),
             LRRow("Pin click / drag (masking)", "Select that mask / move it (right-click: Duplicate, Invert, Delete…)", .develop, []),
             LRRow("⇧W", "Masking panel", .develop, [b(.shift(K.w), .maskingPanel)]),

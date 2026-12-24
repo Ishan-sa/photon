@@ -36,7 +36,7 @@ enum VideoTools {
     /// Commands that only make sense on a photo, by command: asked for a clip, they say so before they start.
     static let photosOnly: Set<String> = [
         "add-layer", "arrange-layer", "auto-straighten", "crop", "enhance", "people", "remove", "remove-layer", "retouch",
-        "rotate", "straighten", "subject-mask", "update-layer", "upright",
+        "rotate", "straighten", "subject-mask", "update-layer", "upright", "visualize-spots",
     ]
 
     /// Seconds given as a number, "12.5" or "1:02.5".

@@ -65,6 +65,14 @@ import Testing
         #expect(try Sidecar.load(for: u)?.notForVideo == [])
     }
 
+    @Test func dustAndFacesAreForPhotos() async throws {
+        let d = try Self.folder(), u = JSON.string(try Self.clip(in: d).path)
+        defer { try? FileManager.default.removeItem(at: d) }
+        for (command, args): (String, JSON) in [("distractions", ["kind": "dust", "photos": [u]]), ("distractions", ["kind": "people", "photos": [u]]), ("visualize-spots", ["photo": u]), ("faces", ["action": "list", "photos": [u]])] {
+            await #expect(throws: AgentError.self, "\(command)") { try await Self.call(command, args) }
+        }
+    }
+
     @Test func foldersWithClips() async throws {
         let d = try Self.folder(), u = try Self.clip(in: d) { $0.sound = true }
         try PhotoMergeSynth.writeScene(to: d.appendingPathComponent("p.jpg"), width: 60, height: 40, seed: 4)

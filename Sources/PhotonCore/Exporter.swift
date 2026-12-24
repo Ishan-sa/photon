@@ -153,7 +153,7 @@ public final class Exporter: @unchecked Sendable {
         var result = ExportResult(name: job.item.displayName)
         do {
             let src = try SourceImage(url: job.item.master, isRAW: job.item.isRAW)
-            let edited = Pipeline.render(src, Upright.resolved(job.settings, src), maxDimension: nil)
+            let edited = Pipeline.render(src, job.settings.resolved(src), maxDimension: nil)
             let target = options.targetSize(for: edited.extent.size)
             guard max(target.width, target.height) <= Self.longestEdge else {
                 result.error = "\(Int(target.width)) × \(Int(target.height)) is too large: \(Int(Self.longestEdge)) px is the longest edge."
@@ -168,9 +168,11 @@ public final class Exporter: @unchecked Sendable {
             let place = PhotoLocation.shown(item, own: marks?.location)
             let hidden = o.stripLocation || place.map { privacy.hides($0.location) } ?? false
             let source = PhotoLocation.applied(item, own: marks?.location, to: src.properties)
+            let faces = marks.map { FaceRegionsXMP.regions($0, on: src.size, job.settings.resolved(src), keywords: list) } ?? []
             let meta = { (size: CGSize) in
                 var props = ImageWriter.exportMetadata(from: source, size: size, stripLocation: hidden, resolution: o.resolution)
                 if let marks { props = ImageWriter.mark(props, marks, keywords: list, keepsKeywords: item.isVirtualCopy) }
+                if !faces.isEmpty { props[ImageWriter.facesKey] = faces }
                 return o.metadata.filtered(props, removePeople: o.removePeople, removeLocation: hidden)
             }
             if let kb = options.maxKB, options.format.isLossy {

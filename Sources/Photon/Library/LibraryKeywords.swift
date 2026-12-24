@@ -232,7 +232,7 @@ final class LibraryKeywords {
         step.open = model.items.compactMap { it in
             let m = model.metadata(it.id)
             var n = m
-            n.keywords = KeywordPhotos.changed(m.keywords, names)
+            n.rename(names)
             return n == m ? nil : (it, m, n)
         }
         if let f = model.catalog.set(step.open.map { ($0.item, $0.after) }) { model.alert = f }

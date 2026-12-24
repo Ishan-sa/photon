@@ -53,11 +53,13 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
     public var location: LocationOverride?
     /// Title, caption, creator and copyright set over the photo's own.
     public var texts = PhotoTexts()
+    /// Faces somebody named, drew or took away (Faces.swift). The ones only found are in the library's own list.
+    public var faces: [PhotoFace] = []
 
     public init(rating: Int = 0, flag: PhotoFlag = .none, label: ColorLabel = .none,
-                keywords: [String] = [], quick: Bool = false, stack: PhotoStack? = nil, location: LocationOverride? = nil, texts: PhotoTexts = PhotoTexts()) {
+                keywords: [String] = [], quick: Bool = false, stack: PhotoStack? = nil, location: LocationOverride? = nil, texts: PhotoTexts = PhotoTexts(), faces: [PhotoFace] = []) {
         self.rating = Self.clamp(rating); self.flag = flag; self.label = label
-        self.keywords = Self.cleanKeywords(keywords); self.quick = quick; self.stack = stack; self.location = location; self.texts = texts
+        self.keywords = Self.cleanKeywords(keywords); self.quick = quick; self.stack = stack; self.location = location; self.texts = texts; self.faces = faces
     }
 
     public static func clamp(_ r: Int) -> Int { min(max(r, 0), 5) }
@@ -89,14 +91,15 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
         if old.quick != new.quick { m.quick = new.quick }
         if old.stack != new.stack { m.stack = new.stack }
         if old.location != new.location { m.location = new.location }
+        if old.faces != new.faces { m.faces = new.faces }
         for f in PhotoTexts.fields where old.texts[keyPath: f.path] != new.texts[keyPath: f.path] { m.texts[keyPath: f.path] = new.texts[keyPath: f.path] }
         return m
     }
 
-    /// No rating, flag, label, keywords, Quick Collection, stack, location or texts.
-    public var isEmpty: Bool { rating == 0 && flag == .none && label == .none && keywords.isEmpty && !quick && stack == nil && location == nil && texts.isEmpty }
+    /// No rating, flag, label, keywords, Quick Collection, stack, location, texts or faces.
+    public var isEmpty: Bool { rating == 0 && flag == .none && label == .none && keywords.isEmpty && !quick && stack == nil && location == nil && texts.isEmpty && faces.isEmpty }
 
-    private enum CodingKeys: String, CodingKey { case rating, flag, label, keywords, quick, stack, location, texts }
+    private enum CodingKeys: String, CodingKey { case rating, flag, label, keywords, quick, stack, location, texts, faces }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -108,6 +111,7 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
         stack = (try? c.decodeIfPresent(PhotoStack.self, forKey: .stack)) ?? nil
         location = (try? c.decodeIfPresent(LocationOverride.self, forKey: .location)) ?? nil
         texts = (try? c.decodeIfPresent(PhotoTexts.self, forKey: .texts)) ?? PhotoTexts()
+        faces = (try? c.decodeIfPresent(LossyArray<PhotoFace>.self, forKey: .faces))?.values ?? []
     }
 
     /// The newer fields are only written when set, so older sidecars stay as they were.
@@ -121,6 +125,7 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
         try c.encodeIfPresent(stack, forKey: .stack)
         try c.encodeIfPresent(location, forKey: .location)
         if !texts.isEmpty { try c.encode(texts, forKey: .texts) }
+        if !faces.isEmpty { try c.encode(faces, forKey: .faces) }
     }
 }
 
