@@ -192,6 +192,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | --- | --- | --- |
 | Open Folder… · Open Photo… · Find… · Enable Filters · ✓ Enable Filters · Clear Filter · Any Flag · Any Label · Any Rating · All Kinds · Picks Only · Picks and Unflagged · Rating % · Unrated · Unrated Only · Rejected · Flagged · Unflagged | `list_photos` | The filters are arguments |
 | Import Photos… · Import… | `photon_import` | |
+| Import from Lightroom Catalog… · Choose Catalog… · Locate… · Import | `photon_lightroom_catalog` | `inspect` is the window's preview; `write_sidecars` its checkbox; `moved` its Locate… |
 | Export… · Export Picks… · Export with Previous · Export % Photo% · × % Presets · Replace Them · Use Unique Names · Skip | `export` | Picks: `list_photos` with `flag` first. `preset` takes several; `existing` answers the question |
 | Copy GPS Coordinates · Paste GPS Coordinates · Delete GPS Coordinates · Add GPS Coordinates to Selected Photos · Add Selected Photos · Add Selected Photos to Location | `photon_location` | `copy`, `remove` and `set`; `set --at` takes a saved location's name. `reset` goes back to the photo's own location, which the app does with Undo |
 | Load Tracklog… · Auto-Tag Selected Photos · Set Time Zone Offset… | `photon_tag_from_track` | |

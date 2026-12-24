@@ -16,6 +16,20 @@ To bring in photos from a memory card, a drive or any folder, use **File ▸ Imp
 - **RAW + JPEG:** a RAW shot with a JPEG is one photo, marked **RAW**. The RAW is what you edit; only it is copied unless you tick **Also copy the JPEG next to each RAW**.
 - **Import** then shows just the imported photos ("Previous Import"), or adds them to the ones already open.
 
+### Coming from Lightroom Classic
+
+**File ▸ Import from Lightroom Catalog…** brings a Lightroom Classic catalog over. It finds the catalogs on your Mac by itself (or **Choose Catalog…**), reads one from a private copy, and shows what it holds before anything is changed. Neither the catalog nor your photos are ever written to.
+
+- **Into Photon's library:** collections and collection sets, smart collections, the Keyword List with its nesting and synonyms, and the folders smart collections look in.
+- **With the photos:** develop settings with crops, masks and healing spots, stars, flags, labels, keywords, titles, captions, copyright, locations, virtual copies, snapshots and stacks. Photon keeps these in a small `.photon.json` file next to each photo, so they come over only when you tick **Write a small file beside each photo**. The window says how many files that would be, and in how many folders.
+- **Not Found:** folders that moved, or are on a drive that isn't connected. **Locate…** says where one is now (others that moved along with it are found too), or connect the drive and import again later.
+- **Won't Come Across** lists what Photon has nothing to match, by name with counts: Point Color, Lens Blur, history steps, published collections, videos and so on. Lightroom's process versions 1 and 2 and some settings are worked out again and listed under **May Look a Little Different**.
+- **Importing again** adds what's new in Lightroom. A photo you've edited in Photon since keeps Photon's edit, and what you deleted in Photon stays deleted.
+
+Photos you never edited start as Photon's do; **Lightroom's starting settings for photos you never edited** gives them Lightroom's sharpening and colour noise reduction instead.
+
+The Metadata panel shows each photo's **Title**, **Caption**, **Copyright** and **Creator**. Type to change one; empty it to take it away. They're written into exports.
+
 Which file you're editing is always shown: a pair's thumbnail says **RAW** (hover for "Editing DSC09305.ARW · DSC09305.JPG is its JPEG partner"), and the panel header reads "RAW + JPEG partner".
 
 The window has four parts:
