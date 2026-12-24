@@ -19,7 +19,7 @@ import SwiftUI
     enum Kind: String, CaseIterable { case field, iris, tilt, spin, path
         var label: String { switch self { case .field: "Field Blur"; case .iris: "Iris Blur"; case .tilt: "Tilt-Shift"; case .spin: "Spin Blur"; case .path: "Path Blur" } }
     }
-    enum Part: Equatable { case pin, ring, irisLine, irisDot(Int), irisSquare, irisInner, tiltSharp, tiltFade, tiltTurn, spinCentre, pathPoint(Int), pathLine(Int), pathWhole }
+    enum Part: Equatable { case pin, ring, irisLine, irisDot(Int), irisSquare, irisInner, tiltSharp, tiltFade, tiltTurn, spinCentre, pathPoint(Int), pathLine(Int), pathWhole, shape(end: Bool) }
 
     let layerID: UUID
     let filterIndex: Int
@@ -34,6 +34,10 @@ import SwiftUI
     /// The selected path's selected point, and whether clicks still add to that path.
     var point = 0
     var drawing = false
+    /// Edit Blur Shapes: an arrow at each end of the selected path, the way it smears there and how far.
+    var shapes = false
+    /// Canvas px per view point, as last drawn or clicked.
+    @ObservationIgnored var px = 1.0
     @ObservationIgnored var drag: (part: Part, from: CGPoint, start: BlurGallery, last: Double, turned: Double)?
 
     init(layerID: UUID, filterIndex: Int, isNew: Bool, rect: CGRect, before: PhotonDocument, filter: SmartFilter, kind: Kind) {
@@ -92,6 +96,22 @@ import SwiftUI
         return (dx * cos(a) + dy * sin(a), -dx * sin(a) + dy * cos(a))
     }
 
+    /// Where a path's end is and which way it goes there, radians on the canvas. nil: no curve yet.
+    func tip(_ p: BlurGallery.Path, end: Bool) -> (at: CGPoint, way: Double)? {
+        let l = line(p)
+        guard let s = end ? l.last : l.first else { return nil }
+        return (end ? s.b : s.a, atan2(s.b.y - s.a.y, s.b.x - s.a.x))
+    }
+    /// The head of a blur shape's arrow: End Point Speed long, from a little off the point so that one
+    /// standing still can be taken hold of.
+    func shape(_ p: BlurGallery.Path, end: Bool) -> CGPoint? {
+        tip(p, end: end).map { t in
+            let a = t.way + (end ? p.endTurn : p.startTurn) * .pi / 180, r = (end ? p.end : p.start) + Self.shapeGap * px
+            return CGPoint(x: t.at.x + r * cos(a), y: t.at.y + r * sin(a))
+        }
+    }
+    static let shapeGap: Double = 20
+
     static let ring: Double = 22
     static let square = Double.pi / 4
 
@@ -101,6 +121,9 @@ import SwiftUI
         for pin in pins.reversed() where near(pin.at, 8) { return (pin.id, .pin) }
         if let s = pins.first(where: { $0.id == selected }), abs(hypot(s.at.x - p.x, s.at.y - p.y) / px - Self.ring) <= 6 { return (s.id, .ring) }
         if let s = spin, near(centre(s), 7) { return (s.id, .spinCentre) }
+        if shapes, !drawing, let path {
+            for end in [true, false] where shape(path, end: end).map({ near($0, 8) }) == true { return (path.id, .shape(end: end)) }
+        }
         for path in gallery.paths.sorted(by: { a, _ in a.id == selected }) {
             for (k, q) in path.points.enumerated().reversed() where near(canvas(q.x, q.y), 8) { return (path.id, .pathPoint(k)) }
             for l in line(path) {
@@ -207,6 +230,16 @@ import SwiftUI
             for i in g.irises.indices where g.irises[i].id == id { g.irises[i].x += dx; g.irises[i].y += dy }
             for i in g.tilts.indices where g.tilts[i].id == id { g.tilts[i].x += dx; g.tilts[i].y += dy }
             for i in g.spins.indices where g.spins[i].id == id { g.spins[i].x += dx; g.spins[i].y += dy }
+            gallery = g; return
+        }
+        if case .shape(let end) = d.part, let i = g.paths.firstIndex(where: { $0.id == id }), let t = tip(g.paths[i], end: end) {
+            let v = CGPoint(x: p.x - t.at.x, y: p.y - t.at.y), r = hypot(v.x, v.y)
+            guard r > 0 else { return }
+            let far = (min(max(r - Self.shapeGap * px, 0), BlurGallery.maxBlur) * 10).rounded() / 10
+            var turn = (BlurGallery.Path.turn((atan2(v.y, v.x) - t.way) * 180 / .pi) * 10).rounded() / 10
+            if abs(turn) < 2 { turn = 0 }                                              // along the path again
+            if end || shift { g.paths[i].end = far; g.paths[i].endTurn = turn }
+            if !end || shift { g.paths[i].start = far; g.paths[i].startTurn = turn }
             gallery = g; return
         }
         if let i = g.paths.firstIndex(where: { $0.id == id }) {
@@ -365,6 +398,7 @@ final class BlurGalleryToolHandler: CanvasToolHandler {
 
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard let s = BlurGalleryWorkspace.session(doc) else { return }
+        s.px = px(doc)
         var part = BlurGallerySession.Part.pin
         let option = e.modifiers.contains(.option), last = s.drawing ? (s.path?.points.count ?? 0) - 1 : nil
         if e.clickCount > 1, s.drawing { BlurGalleryWorkspace.change(doc) { $0.endDrawing() }; return }
@@ -384,6 +418,7 @@ final class BlurGalleryToolHandler: CanvasToolHandler {
             case .pathLine(let span):
                 if e.modifiers.contains(.command) { part = .pathWhole }
                 else { BlurGalleryWorkspace.change(doc) { $0.addPoint(span, at: e.point) }; part = .pathPoint(s.point) }
+            case .shape(let end): s.point = end ? (s.path?.points.count ?? 1) - 1 : 0          // End Point Speed shows that end's
             default: break
             }
         } else {
@@ -426,10 +461,14 @@ final class BlurGalleryToolHandler: CanvasToolHandler {
         guard let s = BlurGalleryWorkspace.session(doc), !s.hidden else { return nil }
         var o = BlurGalleryOverlay(pins: s.pins.map { .init(at: m.toView($0.at), lit: $0.blur / ($0.kind == .spin ? 360 : 100), selected: $0.id == s.selected,
                                                             label: $0.kind == .spin ? "Blur Angle: \(Int($0.blur.rounded()))°" : "Blur: \(Int($0.blur.rounded()))") })
+        s.px = px(doc)
         for p in s.gallery.paths {
             let l = s.line(p), chosen = p.id == s.selected
             o.paths.append(.init(line: l.isEmpty ? [] : [m.toView(l[0].a)] + l.map { m.toView($0.b) }, points: p.points.map { m.toView(s.canvas($0.x, $0.y)) },
                                  corners: p.points.map(\.corner), chosen: chosen ? s.point : nil, selected: chosen))
+        }
+        if s.shapes, !s.drawing, let p = s.path {
+            o.shapes = [false, true].compactMap { end in s.tip(p, end: end).flatMap { t in s.shape(p, end: end).map { (m.toView(t.at), m.toView($0)) } } }
         }
         if let k = s.spin, k.cx != 0 || k.cy != 0 { o.centre = m.toView(s.centre(k)) }
         if let i = s.ellipse {
@@ -462,6 +501,8 @@ struct BlurGalleryOverlay: View {
     struct Line { var line: [CGPoint], points: [CGPoint], corners: [Bool], chosen: Int?, selected: Bool }
     var pins: [Pin]
     var paths: [Line] = []
+    /// Blur shapes: from a path's end to the arrow's head.
+    var shapes: [(CGPoint, CGPoint)] = []
     var centre: CGPoint?
     var outline: [CGPoint] = [], dots: [CGPoint] = [], inner: [CGPoint] = []
     var square: CGPoint?
@@ -495,6 +536,17 @@ struct BlurGalleryOverlay: View {
                     dot(p.corners[i] ? Path(box(q, 4.5)) : Path(ellipseIn: box(q, 5)))
                     if p.chosen == i { ctx.fill(Path(ellipseIn: box(q, 2.5)), with: .color(.black)) }
                 }
+            }
+            for (a, b) in shapes {
+                let t = atan2(b.y - a.y, b.x - a.x), red = Color(red: 0.95, green: 0.2, blue: 0.15)
+                var l = Path(), head = Path()
+                l.move(to: CGPoint(x: a.x + 6 * cos(t), y: a.y + 6 * sin(t))); l.addLine(to: b)
+                ctx.stroke(l, with: .color(.black.opacity(0.45)), lineWidth: 3.2)
+                ctx.stroke(l, with: .color(red), lineWidth: 1.8)
+                head.move(to: CGPoint(x: b.x + 7 * cos(t), y: b.y + 7 * sin(t)))
+                for k in [-1.0, 1] { head.addLine(to: CGPoint(x: b.x - 4 * cos(t) - k * 6 * sin(t), y: b.y - 4 * sin(t) + k * 6 * cos(t))) }
+                head.closeSubpath()
+                ctx.fill(head, with: .color(red)); ctx.stroke(head, with: .color(.black.opacity(0.6)), lineWidth: 0.8)
             }
             if let centre {
                 for r in [6.0, 1.5] { ctx.stroke(Path(ellipseIn: box(centre, r)), with: .color(.black.opacity(0.6)), lineWidth: 3); ctx.stroke(Path(ellipseIn: box(centre, r)), with: .color(.white), lineWidth: 1.4) }
@@ -567,6 +619,8 @@ struct BlurGalleryOptionsView: View {
             PSNumberField(title: "Taper", value: value("taper"), range: 0...100, unit: "%", help: "Fades the ends of the smear")
             Toggle("Centered Blur", isOn: Binding(get: { value("centered").wrappedValue >= 0.5 }, set: { value("centered").wrappedValue = $0 ? 1 : 0 }))
                 .disabled(value("flash").wrappedValue >= 0.5).help("Smears both ways from each place, rather than only the way the path goes")
+            Toggle("Edit Blur Shapes", isOn: Binding(get: { s.shapes }, set: { s.shapes = $0 }))
+                .help("An arrow at each end of the selected path: drag it the way the picture should smear there, and as far (⇧: both ends)")
             Divider().frame(height: 16)
         }
         PSNumberField(title: "Strobe Strength", value: value("strobe"), range: 0...100, unit: "%", help: "How much of the light comes from flashes, rather than the whole exposure")

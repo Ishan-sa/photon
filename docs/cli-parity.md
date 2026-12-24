@@ -121,7 +121,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Defaults | `photon_doc_filter` | Shear's straight line: `points=0:0/100:0` |
 | Load… · Save… | `photon_doc_filter` | Custom's .acf files: `load=`, `save=`; its table is `matrix=` |
 | Randomize | `photon_doc_filter` | Fibers: `seed=0…65535`, as for every filter that comes out another way each time; `foreground=#rrggbb background=#rrggbb` stand in for the toolbox's colours |
-| Field Blur… · Iris Blur… · Tilt-Shift… · Path Blur… · Spin Blur… | `photon_doc_filter` | `add field-blur`, `iris-blur`, `tilt-shift`, `path-blur` or `spin-blur`; pins with `field=`, `iris=`, `tilt=`, `spin=`, `path=` |
+| Field Blur… · Iris Blur… · Tilt-Shift… · Path Blur… · Spin Blur… | `photon_doc_filter` | `add field-blur`, `iris-blur`, `tilt-shift`, `path-blur` or `spin-blur`; pins with `field=`, `iris=`, `tilt=`, `spin=`, `path=` (its last two numbers are Edit Blur Shapes) |
 | `filter.vanishingPoint` · Flip · Flop | `photon_doc_vanishing_point` | Planes, stamp, brush, copy, fill, paste, measure; `flip` and `flop` turn what is copied or pasted |
 | `filter.liquify` · Load Mesh… · Load Last Mesh · Save Mesh… · Mask All · Invert All · Reconstruct… · Restore All | `photon_doc_liquify` | |
 | `filter.last` · Edit Smart Filter… · Edit Smart Filter Blending Options… · Delete Smart Filter · Disable Smart Filter · Enable Smart Filter · Disable Smart Filters · Enable Smart Filters · Clear Smart Filters · Add Filter Mask · Delete Filter Mask · Disable Filter Mask · Enable Filter Mask · Invert Filter Mask · Update | `photon_doc_filter` | Update (a filter saved by an older Photon): `exact=on` |

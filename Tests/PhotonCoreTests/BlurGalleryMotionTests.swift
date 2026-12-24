@@ -65,6 +65,26 @@ struct BlurGalleryMotionTests {
         #expect(at(p, Int(120 - far * 0.5 - 5), 80) < even * 0.05 && at(p, Int(120 + far * 0.5 + 5), 80) < even * 0.05)
     }
 
+    /// Edit Blur Shapes: a quarter turn at both ends smears as a path that goes that way does; turned at
+    /// one end only, the smear swings round between them.
+    @Test func blurShapesTurnTheSmear() {
+        let down = BlurGallery(paths: [.init(points: [.init(0.5, 0.2), .init(0.5, 0.8)], start: 40, end: 40)])
+        var turned = Self.across(40)
+        turned.paths[0].startTurn = 90; turned.paths[0].endTurn = 90
+        for v in [["speed": 100.0], ["speed": 100, "centered": 0]] {
+            let a = T.run(down, Self.noise, v), b = T.run(turned, Self.noise, v)
+            #expect(zip(a, b).allSatisfy { abs($0 - $1) < 0.004 }, "\(zip(a, b).map { abs($0 - $1) }.max()!)")
+        }
+        // a dot at each end, not centred: the first goes right, the other down
+        var one = Self.across(40)
+        one.paths[0].endTurn = 90
+        let dots = T.image { x, y in (46...49).contains(x) && (78...81).contains(y) || (190...193).contains(x) && (78...81).contains(y) ? 1 : 0 }
+        let p = T.run(one, dots, ["speed": 100, "centered": 0])
+        #expect(at(p, 62, 80) > 0.03 && at(p, 48, 96) < 0.01, "start \(at(p, 62, 80)) \(at(p, 48, 96))")
+        #expect(at(p, 191, 96) > 0.03 && at(p, 207, 80) < 0.01, "end \(at(p, 191, 96)) \(at(p, 207, 80))")
+        #expect([0, 90, -90, 180, 270, 450, -180, .nan].map(BlurGallery.Path.turn) == [0, 90, -90, 180, -90, 90, 180, 0])
+    }
+
     /// Not centred it smears the way the path goes; Rear Sync Flash keeps the picture at that end; Taper thins the ends.
     @Test func pathSettings() {
         let dot = T.image { x, y in (118...121).contains(x) && (70...89).contains(y) ? 1 : 0 }, g = Self.across(60)
@@ -116,6 +136,12 @@ struct BlurGalleryMotionTests {
         var n = SmartFilter(.blurGallery)
         n.blurGallery = BlurGallery(spins: [.init(cx: 0.2)], paths: [.init(points: [.init(0, 0), .init(0.5, 1, corner: true), .init(1, 0)])])
         #expect(try JSONDecoder().decode(SmartFilter.self, from: JSONEncoder().encode(n)) == n)
+        // a path from before blur shapes; one with them
+        let older = #"{"id":"\#(id)","points":[{"x":0,"y":0,"corner":false},{"x":1,"y":1,"corner":true}],"start":20,"end":30}"#
+        let path = try JSONDecoder().decode(BlurGallery.Path.self, from: Data(older.utf8))
+        #expect(path.id.uuidString == id && path.points[1].corner && path.start == 20 && path.end == 30 && path.startTurn == 0 && path.endTurn == 0)
+        let shaped = BlurGallery.Path(start: 10, end: 20, startTurn: -30, endTurn: 45)
+        #expect(try JSONDecoder().decode(BlurGallery.Path.self, from: JSONEncoder().encode(shaped)) == shaped)
         #expect(n.summary.hasPrefix("1 Spin Blur pin, 1 Path Blur path"))
     }
 
@@ -127,6 +153,8 @@ struct BlurGalleryMotionTests {
         let d = SmartFilterParams.describe(f)
         #expect(d["spin"] == "40:60:90:30:20:15:50:10:-20" && d["path"] == "10:20:50:40c:90:20@30:200")
         #expect(try SmartFilterParams.apply([("spin", "::30:50")], to: SmartFilter(.blurGallery)).blurGallery?.spins[0].ry == 0.25, "one size: a circle")
+        let shaped = try SmartFilterParams.apply([("path", "10:20:90:20@30:200:-45:90")], to: SmartFilter(.blurGallery))
+        #expect(shaped.blurGallery?.paths[0].startTurn == -45 && shaped.blurGallery?.paths[0].endTurn == 90 && SmartFilterParams.describe(shaped)["path"] == "10:20:90:20@30:200:-45:90")
         for bad in ["10:20", "10:20:30", "a:b:c:d", "1:2:3:4@1:2:3", "1:2:3:4@"] {
             #expect(throws: SmartFilterParams.BadValue.self, "\(bad)") { try SmartFilterParams.apply([("path", bad)], to: SmartFilter(.blurGallery)) }
         }

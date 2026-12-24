@@ -2,7 +2,7 @@ import AppKit
 import PhotonCore
 
 /// --ps-blur field|iris|tilt|spin|path|edit, then in order: --ps-blur-click x,y · --ps-blur-drag x0,y0,x1,y1 · --ps-blur-ring degrees ·
-/// --ps-blur-part irisLine|irisDot0…3|irisSquare|irisInner|tiltSharp|tiltFade|tiltTurn|spinCentre,x1,y1 (from where the handle is) · --ps-blur-opt x,y (⌥-click) · --ps-blur-cmd x0,y0,x1,y1 (⌘-drag) · --ps-blur-double x,y ·
+/// --ps-blur-part irisLine|irisDot0…3|irisSquare|irisInner|tiltSharp|tiltFade|tiltTurn|spinCentre|shapeStart|shapeEnd|shapeBoth,x1,y1 (from where the handle is; shapes turn Edit Blur Shapes on) · --ps-blur-opt x,y (⌥-click) · --ps-blur-cmd x0,y0,x1,y1 (⌘-drag) · --ps-blur-double x,y ·
 /// --ps-blur-key return|esc|delete|h · --ps-blur-set key=value. Commits at the end unless --ps-blur-keep.
 @MainActor enum BlurGalleryHarness {
     static func run(_ a: [String], session: DocumentSession) {
@@ -17,7 +17,7 @@ import PhotonCore
         func drag(_ p: [CGPoint], _ m: NSEvent.ModifierFlags = [], clicks: Int = 1) {
             h.down(ev(p[0], m, clicks: clicks), doc: doc, session: session)
             print("ps-blur: grabbed", s.drag.map { "\($0.part)" } ?? "nothing")
-            for q in p.dropFirst() { h.drag(ev(q), doc: doc, session: session) }
+            for q in p.dropFirst() { h.drag(ev(q, m.intersection(.shift)), doc: doc, session: session) }
             h.up(ev(p.last!), doc: doc, session: session)
         }
         for (j, arg) in a.enumerated() where j + 1 < a.count {
@@ -37,6 +37,11 @@ import PhotonCore
                 var from: CGPoint?
                 if name == "spinCentre", let k = s.spin {
                     drag([s.canvas(k.x, k.y), CGPoint(x: n[0], y: n[1])], .option); continue
+                }
+                if name.hasPrefix("shape"), let p = s.path {
+                    s.shapes = true
+                    if let from = s.shape(p, end: name != "shapeStart") { drag([from, CGPoint(x: n[0], y: n[1])], name == "shapeBoth" ? .shift : []) }
+                    continue
                 }
                 if let i = s.ellipse {
                     switch name {

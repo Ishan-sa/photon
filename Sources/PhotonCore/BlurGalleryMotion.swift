@@ -43,8 +43,27 @@ extension BlurGallery {
         public var points: [Point]
         /// End Point Speed at each end: how far it smears there at 100% Speed, px at 100%.
         public var start = 100.0, end = 100.0
-        public init(points: [Point] = [Point(0.3, 0.5), Point(0.7, 0.5)], start: Double = 100, end: Double = 100) {
+        /// Edit Blur Shapes: how far the smear at each end is turned from the way the path goes there,
+        /// degrees, clockwise. Between the ends it turns evenly from one to the other.
+        public var startTurn = 0.0, endTurn = 0.0
+        public init(points: [Point] = [Point(0.3, 0.5), Point(0.7, 0.5)], start: Double = 100, end: Double = 100, startTurn: Double = 0, endTurn: Double = 0) {
             self.points = points; self.start = BlurGallery.clampBlur(start); self.end = BlurGallery.clampBlur(end)
+            self.startTurn = Self.turn(startTurn); self.endTurn = Self.turn(endTurn)
+        }
+
+        /// Documents saved before the turns existed don't have them.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(points: try c.decode([Point].self, forKey: .points), start: try c.decode(Double.self, forKey: .start), end: try c.decode(Double.self, forKey: .end),
+                      startTurn: try c.decodeIfPresent(Double.self, forKey: .startTurn) ?? 0, endTurn: try c.decodeIfPresent(Double.self, forKey: .endTurn) ?? 0)
+            id = try c.decode(UUID.self, forKey: .id)
+        }
+
+        /// The same direction as −180 … 180°.
+        public static func turn(_ d: Double) -> Double {
+            guard d.isFinite else { return 0 }
+            let r = d.remainder(dividingBy: 360)
+            return r == -180 ? 180 : r
         }
 
         /// The curve as short straight pieces, in frame widths, y down; `span`: which two points each lies between.
@@ -110,7 +129,7 @@ enum BlurGalleryMotion {
     }
 
     // Which way and how far (of the fastest) each place smears, y up. `lines`: a pixel for each
-    // piece of the paths, its ends below and the speeds at them above.
+    // piece of the paths, its ends below, and above the speeds at them and how far they turn it.
     [[stitchable]] float4 bgFlow(coreimage::sampler lines, float3 f, float n, coreimage::destination dest) {
         float2 p = place(dest.coord(), f);
         float3 acc = float3(0.0);
@@ -122,7 +141,8 @@ enum BlurGalleryMotion {
             q -= t * e;
             float w = dot(q, q) + 1e-4;
             w = len / (w * w);
-            acc += w * float3(e / len * mix(v.x, v.y, t), 1.0);
+            float a = mix(v.z, v.w, t), c = cos(a), s = sin(a);
+            acc += w * float3(float2(e.x * c - e.y * s, e.x * s + e.y * c) / len * mix(v.x, v.y, t), 1.0);
         }
         return float4(acc.x / acc.z, -acc.y / acc.z, 0.0, 1.0);
     }
@@ -206,8 +226,9 @@ enum BlurGalleryMotion {
             for s in pieces {
                 let len = hypot(s.b.x - s.a.x, s.b.y - s.a.y)
                 func speed(_ d: Double) -> Float { Float((p.start + (p.end - p.start) * d / all) / most) }
+                func turn(_ d: Double) -> Float { Float((p.startTurn + (p.endTurn - p.startTurn) * d / all) * .pi / 180) }
                 ends += [Float(s.a.x), Float(s.a.y), Float(s.b.x), Float(s.b.y)]
-                speeds += [speed(gone), speed(gone + len), 0, 1]
+                speeds += [speed(gone), speed(gone + len), turn(gone), turn(gone + len)]
                 gone += len
             }
         }

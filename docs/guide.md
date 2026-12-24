@@ -248,7 +248,7 @@ The **Gradient** tool (G) draws whichever gradient the options bar shows. Click 
 | Local develop | Light & Color: the Basic sliders as a layer |
 | Fill | Solid Color |
 
-**Filter ▸ Blur ▸ Blur Gallery** has Field Blur, Iris Blur, Tilt-Shift, Path Blur and Spin Blur: click the picture to add a pin, drag the ring round it to set its blur, Return when done. Spin Blur turns what is inside its ellipse, for wheels (⌥-drag the pin when the hub isn't in the middle); Path Blur smears along a curve you click out point by point. It stays a smart filter, so double-clicking its row brings the pins back.
+**Filter ▸ Blur ▸ Blur Gallery** has Field Blur, Iris Blur, Tilt-Shift, Path Blur and Spin Blur: click the picture to add a pin, drag the ring round it to set its blur, Return when done. Spin Blur turns what is inside its ellipse, for wheels (⌥-drag the pin when the hub isn't in the middle); Path Blur smears along a curve you click out point by point, and **Edit Blur Shapes** puts a red arrow at each end: drag it to smear a different way from the path there, or further (⇧-drag for both ends). It stays a smart filter, so double-clicking its row brings the pins back.
 
 **The Ruler** (I group) measures: drag for a length and an angle, ⌥-drag from an end for the angle between two lines; the options bar and the Info panel read it out. Draw it along something that should be level, then **Straighten Layer** turns the layer, or **Image ▸ Image Rotation ▸ Arbitrary…**, which opens with that angle, turns the whole canvas.
 

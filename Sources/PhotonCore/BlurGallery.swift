@@ -287,7 +287,8 @@ extension BlurGallery {
 
     /// One more pin: field=x:y:blur, iris=x:y:blur:width:height:angle:roundness:inner,
     /// tilt=x:y:blur:angle:sharp:fade, spin=x:y:angle:width:height:turn:inner:centre x:centre y,
-    /// path=x:y:x:y…@start speed:end speed (a “c” after a point makes it a corner); pins=none takes
+    /// path=x:y:x:y…@start speed:end speed:start turn:end turn (a “c” after a point makes it a corner;
+    /// the turns are Edit Blur Shapes, degrees clockwise from the path); pins=none takes
     /// them all away. Places and lengths are % of
     /// the layer (lengths of its width), blur px; what's left out keeps its default.
     mutating func add(_ kind: String, _ value: String) throws {
@@ -314,7 +315,7 @@ extension BlurGallery {
 
     private static func path(_ value: String) throws -> Path {
         let parts = value.split(separator: "@", omittingEmptySubsequences: false).map(String.init)
-        func bad() -> SmartFilterParams.BadValue { SmartFilterParams.BadValue("“\(value)”: path=x:y:x:y… (two points or more, % of the layer), then @start:end for the speeds in px") }
+        func bad() -> SmartFilterParams.BadValue { SmartFilterParams.BadValue("“\(value)”: path=x:y:x:y… (two points or more, % of the layer), then @start:end for the speeds in px, and :turn:turn for the way each end smears, degrees from the path") }
         let w = parts[0].split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard parts.count <= 2, w.count >= 4, w.count % 2 == 0, w.count <= 64 else { throw bad() }
         let points = try stride(from: 0, to: w.count, by: 2).map { i in
@@ -323,8 +324,8 @@ extension BlurGallery {
         }
         guard parts.count == 2 else { return Path(points: points) }
         let s = try parts[1].split(separator: ":", omittingEmptySubsequences: false).map { try SmartFilterParams.number(String($0)) }
-        guard (1...2).contains(s.count) else { throw bad() }
-        return Path(points: points, start: s[0], end: s.last!)
+        guard [1, 2, 4].contains(s.count) else { throw bad() }
+        return Path(points: points, start: s[0], end: s.count == 1 ? s[0] : s[1], startTurn: s.count == 4 ? s[2] : 0, endTurn: s.count == 4 ? s[3] : 0)
     }
 
     /// The pins as `add` reads them.
@@ -335,7 +336,7 @@ extension BlurGallery {
         if !irises.isEmpty { o["iris"] = irises.map { t([$0.x * 100, $0.y * 100, $0.blur, $0.rx * 200, $0.ry * 200, $0.angle, $0.roundness * 100, $0.inner * 100]) }.joined(separator: " ") }
         if !tilts.isEmpty { o["tilt"] = tilts.map { t([$0.x * 100, $0.y * 100, $0.blur, $0.angle, $0.sharp * 100, $0.fade * 100]) }.joined(separator: " ") }
         if !spins.isEmpty { o["spin"] = spins.map { t([$0.x * 100, $0.y * 100, $0.spin, $0.rx * 200, $0.ry * 200, $0.angle, $0.inner * 100, $0.cx * 100, $0.cy * 100]) }.joined(separator: " ") }
-        if !paths.isEmpty { o["path"] = paths.map { p in p.points.map { t([$0.x * 100, $0.y * 100]) + ($0.corner ? "c" : "") }.joined(separator: ":") + "@" + t([p.start, p.end]) }.joined(separator: " ") }
+        if !paths.isEmpty { o["path"] = paths.map { p in p.points.map { t([$0.x * 100, $0.y * 100]) + ($0.corner ? "c" : "") }.joined(separator: ":") + "@" + t([p.start, p.end] + (p.startTurn != 0 || p.endTurn != 0 ? [p.startTurn, p.endTurn] : [])) }.joined(separator: " ") }
         return o
     }
 }
