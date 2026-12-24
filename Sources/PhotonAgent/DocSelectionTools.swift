@@ -139,7 +139,7 @@ enum DocSelectionTools {
                 }
                 m = c
             }
-            let final = old?.name ?? (name.isEmpty ? "Alpha \(d.doc.savedSelections.count + 1)" : name)
+            let final = old?.name ?? (name.isEmpty ? Calculations.channelName(in: d.doc) : name)
             if let old, let i = d.doc.savedSelections.firstIndex(where: { $0.id == old.id }) { d.doc.savedSelections[i].mask = m }
             else { d.doc.savedSelections.append(NamedSelection(name: final, mask: m)) }
             try DocOperations.save(d)

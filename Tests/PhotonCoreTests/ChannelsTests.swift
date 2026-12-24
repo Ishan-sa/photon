@@ -225,6 +225,64 @@ struct ChannelsTests {
         #expect(px(35, 5).0 == 0 && abs(Int(px(35, 5).1) - 153) <= 1)          // premultiplied green
     }
 
+    /// The picture over (or instead of) the canvas, with an edit that isn't made yet.
+    @Test func theCanvasPicture() throws {
+        var d = try doc()
+        let id = DocumentChannels.add(left(d), in: &d), pkg = package
+        func at(_ v: ChannelsView, _ x: Int, live: ChannelLive? = nil) throws -> [UInt8] {
+            let cg = try #require(DocumentChannels.canvasPicture(v, width: 40, height: 20, package: pkg, live: live, on: [id])), p = try #require(cg.dataProvider?.data as Data?)
+            return Array(p[(10 * cg.bytesPerRow + x * 4)..<(10 * cg.bytesPerRow + x * 4 + 4)])
+        }
+        let one = try #require(d.alpha(id)), alone = ChannelsView(colors: [], grey: one), over = ChannelsView(overlays: [one])
+        #expect(try at(alone, 5) == [255, 255, 255, 255] && at(alone, 35) == [0, 0, 0, 255])
+        #expect(try at(over, 5)[3] == 0 && at(over, 35) == [128, 0, 0, 128])
+        #expect(DocumentChannels.canvasPicture(ChannelsView(), width: 40, height: 20, package: pkg) == nil)
+        let fill = PaintItem.fill(PaintFill(color: RGB(0.4, 0.4, 0.4), area: Mask(base: 1), opacity: 1))
+        #expect(try at(alone, 35, live: .items([fill])) == [102, 102, 102, 255])
+        // a filter's own document, through a selection
+        var work = try DocumentChannels.document(of: id, in: d, package: pkg)
+        work.layers.append(DocLayer(.adjustment(.invert), name: "Invert"))
+        let live = ChannelLive.document(work, base.renderer, selection: left(d))
+        #expect(try at(alone, 5, live: live) == [0, 0, 0, 255] && at(alone, 35, live: live) == [0, 0, 0, 255])
+    }
+
+    @Test func thumbnails() throws {
+        var d = try doc()
+        let id = DocumentChannels.add(left(d), in: &d)
+        let t = DocumentChannels.thumbnails(d, renderer: base.renderer, maxEdge: 20)
+        #expect(t.composite?.width == 20 && t.composite?.height == 10 && t.colors.count == 3 && t.colors.allSatisfy { $0 != nil } && t.alphas[id]?.width == 20)
+        d = try doc(.grayGamma22)
+        #expect(DocumentChannels.thumbnails(d, renderer: base.renderer, maxEdge: 20).colors.isEmpty)
+    }
+
+    @Test func copyPasteAndAutoTone() throws {
+        var d = try doc()
+        let from = DocumentChannels.add(Mask(base: 0), in: &d), to = DocumentChannels.new(in: &d)
+        try DocumentChannels.fill(from, with: RGB(0.2, 0.2, 0.2), in: &d, package: package)
+        try DocumentChannels.fill(from, with: RGB(0.6, 0.6, 0.6), selection: left(d), in: &d, package: package)
+        let c = try #require(DocumentChannels.copied(from, selection: left(d), in: d, package: package))
+        #expect(c.rect == CGRect(x: 0, y: 0, width: 20, height: 20) && c.image.width == 20)
+        try DocumentChannels.paste(c.image, at: CGPoint(x: 10, y: 0), into: to, in: &d, package: package)
+        #expect(try values(d, to)[5, 5] == 0 && values(d, to)[15, 5] == 153 && values(d, to)[29, 5] == 153 && values(d, to)[31, 5] == 0)
+        // Auto Tone: 51 and 153 to black and white
+        let a = try #require(DocumentChannels.autoTone(from, in: d, package: package))
+        try DocumentChannels.adjust(a, on: from, in: &d, renderer: base.renderer)
+        #expect(try values(d, from)[35, 5] <= 1 && values(d, from)[5, 5] >= 254)
+    }
+
+    @Test func copyingSomeColourChannels() throws {
+        let cg = try #require(try base.renderer.cgImage(CIImage(color: CIColor(red: 0.8, green: 0.4, blue: 0.2)).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4)), colorSpace: .sRGB))
+        func px(_ c: ColorChannels) throws -> [Int] {
+            let i = try #require(DocumentChannels.only(c, of: cg)), ctx = try #require(LayerRaster.rgbaContext(4, 4))
+            ctx.draw(i, in: CGRect(x: 0, y: 0, width: 4, height: 4))
+            let p = try #require(ctx.data?.assumingMemoryBound(to: UInt8.self))
+            return (0..<4).map { Int(p[$0]) }
+        }
+        let all = try px(.all)
+        #expect(try px(.red) == [all[0], all[0], all[0], 255])
+        #expect(try px([.red, .blue]) == [all[0], 0, all[2], 255])
+    }
+
     // MARK: Which are selected
 
     @Test func clicksAndEyes() throws {

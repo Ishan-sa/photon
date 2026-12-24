@@ -1,0 +1,123 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import PhotonAgent
+@testable import PhotonCore
+
+/// `doc channels`, and channels as the target of doc paint, area and filter.
+@Suite struct DocChannelToolsTests {
+    init() { _ = Sandbox.ready }
+
+    /// 120 × 80: red 200, green 60, blue 30 on the left half; 40, 120, 220 on the right.
+    func document() async throws -> (URL, JSON) {
+        let u = Sandbox.dir().appendingPathComponent("c.photon"), d = JSON.string(u.path)
+        _ = try await call("photon_doc_new", ["doc": d, "width": 120, "height": 80])
+        _ = try await call("photon_doc_add_layer", ["doc": d, "paint": true, "name": "Px"])
+        _ = try await call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "fill", "data": ["rect:0,0,60,80"], "color": "#c83c1e"])
+        _ = try await call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "fill", "data": ["rect:60,0,60,80"], "color": "#2878dc"])
+        return (u, d)
+    }
+    @discardableResult func call(_ t: String, _ a: JSON) async throws -> JSON { try await Sandbox.call(t, a) }
+    func read(_ u: URL) throws -> PhotonDocument { try DocumentPackage(directory: u).read() }
+    func names(_ u: URL) throws -> [String] { try read(u).savedSelections.map(\.name) }
+    func value(_ u: URL, _ name: String, _ x: Int, _ y: Int) throws -> Int {
+        let d = try read(u), s = try #require(d.savedSelections.first { $0.name == name })
+        let v = DocumentChannels.values(s, in: d, package: DocumentPackage(directory: u))
+        return Int(v.pixels[y * v.width + x])
+    }
+    func rgb(_ d: JSON, _ x: Int, _ y: Int) async throws -> [Double] {
+        try await call("photon_doc_sample_color", ["doc": d, "at": [.number(Double(x)), .number(Double(y))]])["samples"]?.array?.first?["rgb"]?.array?.compactMap(\.number) ?? []
+    }
+    func near(_ a: [Double], _ b: [Double]) -> Bool { a.count == 3 && zip(a, b).allSatisfy { abs($0 - $1) <= 2 } }
+    func message(_ tool: String, _ args: JSON) async -> String { do { _ = try await call(tool, args); return "" } catch { return error.localizedDescription } }
+
+    @Test func theListAndItsOrder() async throws {
+        let (u, d) = try await document()
+        func do_(_ a: [String: JSON]) async throws -> JSON { try await call("photon_doc_channels", .object(a.merging(["doc": d]) { x, _ in x })) }
+        #expect(try await do_([:])["channels"]?.array?.compactMap { $0["name"]?.string } == ["RGB", "Red", "Green", "Blue"])
+        #expect(try await do_(["action": "new"])["channel"]?["name"]?.string == "Alpha 1")
+        #expect(try value(u, "Alpha 1", 5, 5) == 0)
+        let made = try await do_(["action": "new", "name": "Sky", "selection": ["rect:0,0,60,40"], "color": "#0000ff", "opacity": 0.8, "indicates": "selected"])["channel"]
+        #expect(made?["indicates"]?.string == "selected" && made?["color"]?.string?.lowercased() == "#0000ff" && made?["opacity"]?.number == 0.8)
+        // shown the other way round, holding the same selection
+        #expect(try value(u, "Sky", 5, 5) == 0 && value(u, "Sky", 5, 70) == 255)
+        #expect(try await call("photon_doc_selection", ["doc": d])["savedSelections"]?.array?.compactMap { $0["name"]?.string } == ["Alpha 1", "Sky"])
+        try await _ = do_(["action": "duplicate", "channel": "Sky"])
+        try await _ = do_(["action": "duplicate", "channel": "Green", "invert": true])
+        #expect(try names(u) == ["Alpha 1", "Sky", "Sky copy", "Green copy"])
+        #expect(try abs(value(u, "Green copy", 5, 5) - 195) <= 1 && abs(value(u, "Green copy", 100, 5) - 135) <= 1)
+        try await _ = do_(["action": "move", "channel": "Green copy", "to": 1])
+        try await _ = do_(["action": "rename", "channel": "Sky copy", "name": "Trees"])
+        try await _ = do_(["action": "delete", "channel": "2"])
+        #expect(try names(u) == ["Green copy", "Sky", "Trees"])
+        try await _ = do_(["action": "options", "channel": "Sky", "indicates": "masked"])
+        #expect(try value(u, "Sky", 5, 5) == 255)
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "rename", "channel": "Sky", "name": "trees"]).contains("already"))
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "delete", "channel": "Red"]).contains("No alpha channel"))
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "move", "channel": "Sky", "to": 9]).contains("1…3"))
+    }
+
+    @Test func anAlphaChannelIsPainted() async throws {
+        let (u, d) = try await document()
+        try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "A"])
+        let layers = try read(u).layers
+        try await call("photon_doc_paint", ["doc": d, "layer": "channel:A", "action": "stroke", "data": ["10,20,50,20"], "color": "#ffffff", "size": 10])
+        #expect(try value(u, "A", 30, 20) == 255 && value(u, "A", 30, 40) == 0)
+        try await call("photon_doc_paint", ["doc": d, "layer": "channel:A", "action": "erase", "data": ["10,20,30,20"], "background": "#000000", "size": 10])
+        #expect(try value(u, "A", 20, 20) == 0 && value(u, "A", 45, 20) == 255)
+        try await call("photon_doc_paint", ["doc": d, "layer": "channel:A", "action": "gradient", "data": ["0,0,120,0"], "color": "#ffffff", "background": "#000000"])
+        #expect(try value(u, "A", 2, 40) > 245 && value(u, "A", 117, 40) < 10)
+        try await call("photon_doc_area", ["doc": d, "layer": "channel:A", "action": "fill", "color": "#808080"])
+        #expect(try value(u, "A", 60, 40) == 128)
+        try await call("photon_doc_area", ["doc": d, "layer": "channel:A", "action": "clear", "selection": ["rect:0,0,60,80"]])
+        #expect(try value(u, "A", 30, 40) == 0 && value(u, "A", 90, 40) == 128)
+        try await call("photon_doc_area", ["doc": d, "layer": "channel:A", "action": "bucket", "at": [30, 40], "color": "#ffffff"])
+        #expect(try value(u, "A", 5, 5) == 255 && value(u, "A", 90, 40) == 128)
+        try await call("photon_doc_channels", ["doc": d, "action": "invert", "channel": "A", "selection": ["rect:0,0,120,40"]])
+        #expect(try value(u, "A", 5, 5) == 0 && value(u, "A", 5, 60) == 255 && value(u, "A", 90, 10) == 127)
+        try await call("photon_doc_channels", ["doc": d, "action": "adjust", "channel": "A", "adjustment": "threshold"])
+        #expect(try value(u, "A", 90, 60) == 255 && value(u, "A", 90, 10) == 0)
+        try await call("photon_doc_filter", ["doc": d, "layer": "channel:A", "action": "add", "kind": "gaussianBlur", "set": ["radius=6"]])
+        #expect(try (60...200).contains(value(u, "A", 90, 40)))
+        #expect(try read(u).layers == layers, "the picture is left alone")
+        #expect(await message("photon_doc_filter", ["doc": d, "layer": "channel:A", "action": "add", "kind": "liquify"]).contains("doesn't work"))
+        #expect(await message("photon_doc_paint", ["doc": d, "layer": "channel:Red", "action": "fill", "data": ["all"]]).contains("channels: Red"))
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "adjust", "channel": "A", "adjustment": "hueSaturation"]).contains("one channel"))
+        #expect(await message("photon_doc_area", ["doc": d, "layer": "channel:A", "action": "copy-to-layer", "selection": ["all"]]).contains("alpha channel"))
+    }
+
+    @Test func someColourChannelsOnly() async throws {
+        let (u, d) = try await document()
+        try await call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "fill", "data": ["rect:0,0,60,20"], "color": "#ffffff", "channels": "red"])
+        #expect(try await near(rgb(d, 10, 10), [255, 60, 30]))
+        #expect(try await near(rgb(d, 10, 50), [200, 60, 30]))
+        try await call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "erase", "data": ["10,50,50,50"], "background": "#000000", "size": 12, "channels": "green,blue"])
+        #expect(try await near(rgb(d, 30, 50), [200, 0, 0]))
+        try await call("photon_doc_area", ["doc": d, "layer": "Px", "action": "fill", "selection": ["rect:60,0,60,20"], "color": "#000000", "channels": "b"])
+        #expect(try await near(rgb(d, 90, 10), [40, 120, 0]))
+        try await call("photon_doc_filter", ["doc": d, "layer": "Px", "action": "add", "kind": "gaussianBlur", "set": ["radius=8"], "channels": "green"])
+        #expect(try read(u).layers.last?.filters.first?.channels == .green)
+        let e = try await rgb(d, 62, 70)
+        #expect(abs(e[0] - 40) <= 2 && abs(e[2] - 220) <= 2 && e[1] > 70 && e[1] < 110, "\(e)")
+        #expect(await message("photon_doc_paint", ["doc": d, "layer": "Px", "action": "fill", "data": ["all"], "channels": "cyan"]).contains("red, green, blue"))
+        #expect(await message("photon_doc_area", ["doc": d, "layer": "Px", "action": "clear", "selection": ["all"], "channels": "red"]).contains("goes with"))
+    }
+
+    @Test func channelsAsSelectionsAndPictures() async throws {
+        let (u, d) = try await document()
+        try await call("photon_doc_selection", ["doc": d, "action": "save", "selection": ["channel:red"]])
+        #expect(try names(u) == ["Alpha 1"] && abs(value(u, "Alpha 1", 5, 5) - 200) <= 1 && abs(value(u, "Alpha 1", 100, 5) - 40) <= 1)
+        // faint, but there
+        try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "Faint", "selection": ["channel:green"]])
+        #expect(try abs(value(u, "Faint", 5, 5) - 60) <= 1)
+        let png = u.deletingLastPathComponent().appendingPathComponent("red.png")
+        let o = try await call("photon_doc_channels", ["doc": d, "action": "image", "channel": "red", "size": 60, "out": .string(png.path)])
+        #expect(o["width"]?.number == 60 && o["height"]?.number == 40 && FileManager.default.fileExists(atPath: png.path))
+        // Grayscale: one channel
+        try await call("photon_doc_mode", ["doc": d, "mode": "grayscale"])
+        #expect(try await call("photon_doc_channels", ["doc": d])["channels"]?.array?.compactMap { $0["name"]?.string } == ["Gray", "Alpha 1", "Faint"])
+        #expect(await message("photon_doc_channels", ["doc": d, "action": "duplicate", "channel": "red"]).contains("one colour channel"))
+        try await call("photon_doc_channels", ["doc": d, "action": "duplicate", "channel": "gray"])
+        #expect(try names(u) == ["Alpha 1", "Faint", "Gray copy"])
+    }
+}

@@ -322,6 +322,9 @@ public enum DocumentChannels {
         try take(d, into: id, selection: selection, in: &doc, renderer: renderer)
     }
 
+    /// The adjustments that work on one channel.
+    public static let adjustments: Set<Adjustment.Kind> = [.levels, .curves, .brightnessContrast, .exposure, .invert, .threshold, .posterize]
+
     /// Runs an adjustment on an alpha channel (one that needs no colour).
     public static func adjust(_ a: Adjustment, on id: UUID, selection: Mask? = nil, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         var d = try document(of: id, in: doc, package: renderer.package)

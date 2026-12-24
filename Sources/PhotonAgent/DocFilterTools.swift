@@ -14,14 +14,15 @@ enum DocFilterTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_filter", command: "doc filter",
              summary: """
-             A layer's Smart Filters (Photoshop's non-destructive filters), applied in order to the layer's own pixels before its masks and styles. Only image, pixel, text and shape layers take them. action add <kind> [key=value…]: a new filter on top of the stack with Photoshop's defaults (kinds: \(SmartFilterParams.kindsHelp)). set <n> key=value…: change filter n (its number in list, from 1 = the first applied). remove <n>. move <n> <to>: reorder (order matters). clear: every filter and the filter mask. mask reveal|hide|delete|enable|disable|invert|selection: the filter mask (hide = black: no filtering until painted). list (default): the filters and their settings. Keys per kind are listed by list; sizes are px at 100% (gaussian-blur radius=4, unsharp-mask amount=80 radius=1.5 threshold=2, add-noise amount=10% distribution=gaussian mono=on, motion-blur angle=30 distance=20, oil-paint stylization=4 shine=1.3, lens-flare centerx=30 centery=20 lens=35mm, clouds foreground=#ffffff background=#3060a0 seed=7, extrude type=pyramids size=40 depth=60 mode=level-based, lens-correction distortion=12 vertical=-25 angle=1.5 scale=105 edge=edge-extension). lens-correction is Filter ▸ Lens Correction: distortion (Remove Distortion, + fixes barrel), redcyan / greenmagenta / blueyellow (the fringe fixes), vignette and midpoint, vertical / horizontal perspective (−vertical straightens verticals that lean in at the top), angle (degrees clockwise), scale (50–150%) and edge (edge-extension, transparency, black, white); its Auto Correction tab is a lens profile: profile=auto (matched to the photo's camera and lens; the result says which), profile="<profile name>", profile=/path/to/file.lcp or profile=none, with geometric=, ca=, vignette-profile= and auto-scale= (on|off); photon_doc_lens_profiles lists the profiles. custom is Filter ▸ Other ▸ Custom: matrix= its 25 weights, row by row (0:0:0:0:0/0:0:-1:0:0/0:-1:5:-1:0/0:0:-1:0:0/0:0:0:0:0), or 9 for the middle 3 × 3 (0:-1:0/-1:5:-1/0:-1:0), scale= what the sum is divided by, offset= levels added; load= and save= read and write Photoshop's .acf files. displace needs map=/path/to/picture (PSD, PNG, JPEG, TIFF…; a copy is kept in the document; none removes it): its red moves pixels across and its green down, 128 not at all, one px a level at horizontal=100 vertical=100 (%), with fit=stretch-to-fit|tile and undefined=wrap-around|repeat-edge-pixels. shear takes points= down:right pairs in % of the layer (0:0/50:20/100:0, right from -50 to 50), a smooth curve the rows follow. blur-gallery (or field-blur, iris-blur, tilt-shift, spin-blur, path-blur, which start with that pin) is Filter ▸ Blur Gallery, a lens-like blur set by pins; each of these adds one, places and lengths in % of the layer (lengths of its width), blur in px, later numbers optional: field=x:y:blur (the blur there, running smoothly to the next pin), iris=x:y:blur:width:height:angle:roundness:inner (sharp inside an ellipse), tilt=x:y:blur:angle:sharp:fade (sharp along a band: half its width, then where the blur is full), spin=x:y:angle:width:height:turn:inner:centre x:centre y (turns what is inside an ellipse, as a spinning wheel; angle in degrees, the centre in % of its half-width and half-height from the middle), path=x:y:x:y…@start:end (smears along a curve through the points, “c” after a point makes a corner; the speeds are px at each end); speed (0–500%), taper, centered and flash (basic-blur, rear-sync-flash) are the paths' settings; strobe, flashes and flashduration are Motion Effects, for both; pins=none removes them all; bokeh, bokehcolor, lightlow and lighthigh (0–255) are its Bokeh settings. box-blur, motion-blur and mosaic saved by earlier versions of Photon measured their size wrongly and keep that look (list shows exact=off); exact=on updates one, which changes how it looks. Every filter also takes enabled=on|off (its eye), blend=<mode> and opacity=0–1 or % (its blending options).
+             A layer's Smart Filters (Photoshop's non-destructive filters), applied in order to the layer's own pixels before its masks and styles. Only image, pixel, text and shape layers take them. action add <kind> [key=value…]: a new filter on top of the stack with Photoshop's defaults (kinds: \(SmartFilterParams.kindsHelp)). set <n> key=value…: change filter n (its number in list, from 1 = the first applied). remove <n>. move <n> <to>: reorder (order matters). clear: every filter and the filter mask. mask reveal|hide|delete|enable|disable|invert|selection: the filter mask (hide = black: no filtering until painted). list (default): the filters and their settings. Keys per kind are listed by list; sizes are px at 100% (gaussian-blur radius=4, unsharp-mask amount=80 radius=1.5 threshold=2, add-noise amount=10% distribution=gaussian mono=on, motion-blur angle=30 distance=20, oil-paint stylization=4 shine=1.3, lens-flare centerx=30 centery=20 lens=35mm, clouds foreground=#ffffff background=#3060a0 seed=7, extrude type=pyramids size=40 depth=60 mode=level-based, lens-correction distortion=12 vertical=-25 angle=1.5 scale=105 edge=edge-extension). lens-correction is Filter ▸ Lens Correction: distortion (Remove Distortion, + fixes barrel), redcyan / greenmagenta / blueyellow (the fringe fixes), vignette and midpoint, vertical / horizontal perspective (−vertical straightens verticals that lean in at the top), angle (degrees clockwise), scale (50–150%) and edge (edge-extension, transparency, black, white); its Auto Correction tab is a lens profile: profile=auto (matched to the photo's camera and lens; the result says which), profile="<profile name>", profile=/path/to/file.lcp or profile=none, with geometric=, ca=, vignette-profile= and auto-scale= (on|off); photon_doc_lens_profiles lists the profiles. custom is Filter ▸ Other ▸ Custom: matrix= its 25 weights, row by row (0:0:0:0:0/0:0:-1:0:0/0:-1:5:-1:0/0:0:-1:0:0/0:0:0:0:0), or 9 for the middle 3 × 3 (0:-1:0/-1:5:-1/0:-1:0), scale= what the sum is divided by, offset= levels added; load= and save= read and write Photoshop's .acf files. displace needs map=/path/to/picture (PSD, PNG, JPEG, TIFF…; a copy is kept in the document; none removes it): its red moves pixels across and its green down, 128 not at all, one px a level at horizontal=100 vertical=100 (%), with fit=stretch-to-fit|tile and undefined=wrap-around|repeat-edge-pixels. shear takes points= down:right pairs in % of the layer (0:0/50:20/100:0, right from -50 to 50), a smooth curve the rows follow. blur-gallery (or field-blur, iris-blur, tilt-shift, spin-blur, path-blur, which start with that pin) is Filter ▸ Blur Gallery, a lens-like blur set by pins; each of these adds one, places and lengths in % of the layer (lengths of its width), blur in px, later numbers optional: field=x:y:blur (the blur there, running smoothly to the next pin), iris=x:y:blur:width:height:angle:roundness:inner (sharp inside an ellipse), tilt=x:y:blur:angle:sharp:fade (sharp along a band: half its width, then where the blur is full), spin=x:y:angle:width:height:turn:inner:centre x:centre y (turns what is inside an ellipse, as a spinning wheel; angle in degrees, the centre in % of its half-width and half-height from the middle), path=x:y:x:y…@start:end (smears along a curve through the points, “c” after a point makes a corner; the speeds are px at each end); speed (0–500%), taper, centered and flash (basic-blur, rear-sync-flash) are the paths' settings; strobe, flashes and flashduration are Motion Effects, for both; pins=none removes them all; bokeh, bokehcolor, lightlow and lighthigh (0–255) are its Bokeh settings. box-blur, motion-blur and mosaic saved by earlier versions of Photon measured their size wrongly and keep that look (list shows exact=off); exact=on updates one, which changes how it looks. Every filter also takes enabled=on|off (its eye), blend=<mode> and opacity=0–1 or % (its blending options). With channel:<name> as the layer, add runs the filter on that alpha channel for good.
              """,
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
                 "action": prop("string", "list (default), add, set, remove, move, clear or mask.",
                                ["enum": ["list", "add", "set", "remove", "move", "clear", "mask"]]),
                 "kind": prop("string", "add: the filter kind; set/remove/move: its number in list (from 1); mask: reveal, hide, delete, enable, disable, invert, or selection (filters only inside `selection`)."),
-                "selection": SelectionSpec.prop("mask selection: where the filters show."),
+                "selection": SelectionSpec.prop("mask selection: where the filters show. On channel:<name>: only there."),
+                "channels": DocChannelTools.channelsProp,
                 "set": prop(["array", "object", "string"], "key=value strings, or an object {key: value}; move: the new number.", ["items": ["type": "string"]]),
              ], required: ["doc", "layer"], positionals: ["doc", "layer", "action", "kind", "set"], aliases: [:], run: run),
     ]
@@ -79,6 +80,7 @@ enum DocFilterTools {
             var vals: [String: JSON] = [:]
             for (k, v) in SmartFilterParams.describe(f) { vals[k] = .string(v) }
             o["values"] = .object(vals)
+            if let c = f.channels { o["channels"] = .string(c.label) }
             if let p = f.lensProfile { o["profile"] = DocLensProfileTools.correctionJSON(p, context: lens) }
             return .object(o)
         })
@@ -90,10 +92,29 @@ enum DocFilterTools {
                 "base": .number(m.mask.base), "invert": .bool(m.mask.invert)]
     }
 
+    /// A filter on an alpha channel: it has no Smart Filters, so its greys change for good.
+    private static func run(_ a: Arguments, on s: NamedSelection, _ doc: DocOperations.Doc) async throws -> ToolOutput {
+        var d = doc
+        let action = (try a.optString("action") ?? "list").lowercased()
+        guard action == "add" else { throw AgentError.badArgument("An alpha channel has no Smart Filters to \(action): add changes its pixels.") }
+        guard let name = try a.optString("kind"), let k = SmartFilterKind.named(name) else { throw AgentError.badArgument("add needs a kind: \(SmartFilterParams.kindsHelp).") }
+        guard DocumentChannels.canFilter(k) else { throw AgentError.badArgument("\(k.label) doesn't work on an alpha channel.") }
+        let f = try apply(try pairs(a), to: SmartFilter(k), layer: DocChannelTools.standIn(in: d.doc), doc: d), sel = try await SelectionSpec.from(a, in: d)
+        do { try DocumentChannels.filter(f, on: s.id, selection: sel?.mask, in: &d.doc, renderer: DocumentRenderer(package: d.package)) } catch { throw AgentError.badArgument(error.localizedDescription) }
+        try DocOperations.save(d)
+        return DocChannelTools.answer(["done": .string(k.label), "channel": d.doc.alpha(s.id).map { DocChannelTools.describe($0, in: d) } ?? .null], d)
+    }
+
     static func run(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
+        let channels = try DocChannelTools.colors(a, in: d)
+        if let s = try DocChannelTools.target(try a.string("layer"), in: d) {
+            if channels != nil { throw AgentError.badArgument("“channels” is for a layer's colour channels, not an alpha channel.") }
+            return try await run(a, on: s, d)
+        }
         let l = try DocOperations.resolve(d.doc, try a.string("layer"))
         let action = (try a.optString("action") ?? "list").lowercased()
+        if channels != nil, !["add", "set"].contains(action) { throw AgentError.badArgument("“channels” goes with add and set.") }
         var filters = l.filters
         var mask = l.filterMask
         var changed = false
@@ -114,13 +135,16 @@ enum DocFilterTools {
             var f = SmartFilter(k)
             // each of Filter ▸ Blur Gallery's commands opens with its pin, unless the pins are given
             if k == .blurGallery, !words.contains(where: { ["field", "iris", "tilt", "spin", "path", "pins"].contains($0.0) }) { f.blurGallery = .starting(name) }
-            filters.append(try apply(words, to: f, layer: l, doc: d))
+            f = try apply(words, to: f, layer: l, doc: d)
+            f.channels = channels
+            filters.append(f)
             changed = true
         case "set":
             let i = try index(try a.string("kind"), in: filters)
             let p = try pairs(a)
-            guard !p.isEmpty else { throw AgentError.badArgument("set needs key=value pairs.") }
+            guard !p.isEmpty || a.has("channels") else { throw AgentError.badArgument("set needs key=value pairs.") }
             filters[i] = try apply(p, to: filters[i], layer: l, doc: d)
+            if a.has("channels") { filters[i].channels = channels }
             changed = true
         case "remove", "delete":
             filters.remove(at: try index(try a.string("kind"), in: filters))

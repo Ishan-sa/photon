@@ -316,15 +316,12 @@ extension DocumentModel {
 
     // MARK: What can't be done to a channel
 
-    /// The adjustments that work on one channel.
-    static let channelAdjustments: Set<Adjustment.Kind> = [.levels, .curves, .brightnessContrast, .exposure, .invert, .threshold, .posterize]
-
     /// Whether Image ▸ Adjustments has this one now (`has`, and the selected channels).
     func canAdjust(_ k: Adjustment.Kind) -> Bool {
         guard has(k) else { return false }
-        if targetsAlpha { return Self.channelAdjustments.contains(k) }
+        if targetsAlpha { return DocumentChannels.adjustments.contains(k) }
         if mixesChannels { return false }
-        return activeLayer != nil && (partialColors == nil || Self.channelAdjustments.contains(k))
+        return activeLayer != nil && (partialColors == nil || DocumentChannels.adjustments.contains(k))
     }
 
     /// Why `tool` can't be used with the channels selected now, or nil when it can.

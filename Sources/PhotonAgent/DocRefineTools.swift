@@ -149,7 +149,7 @@ enum DocRefineTools {
         switch s.output {
         case .selection:
             let mask = try RefineEdgeDocument.selection(m, into: d.package)
-            let name = try a.optString("name") ?? "Alpha \(d.doc.savedSelections.count + 1)"
+            let name = try a.optString("name") ?? Calculations.channelName(in: d.doc)
             if let old = SelectionSpec.named(name, in: d.doc), let i = d.doc.savedSelections.firstIndex(where: { $0.id == old.id }) { d.doc.savedSelections[i].mask = mask }
             else { d.doc.savedSelections.append(NamedSelection(name: name, mask: mask)) }
             o["saved"] = .string(name)

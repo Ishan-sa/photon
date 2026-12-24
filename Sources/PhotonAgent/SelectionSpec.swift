@@ -11,7 +11,7 @@ import PhotonCore
 ///     saved:Sky  wand:20,30,40  color:#ff0000,#aa0000
 enum SelectionSpec {
     static let help = """
-    all | rect:x,y,w,h | ellipse:x,y,w,h | polygon:x1,y1,x2,y2,… | svg:<path data> | path:<saved path> | row:y | column:x | saved:<saved selection> \
+    all | rect:x,y,w,h | ellipse:x,y,w,h | polygon:x1,y1,x2,y2,… | svg:<path data> | path:<saved path> | row:y | column:x | saved:<saved selection> | channel:<red, green, blue, gray or an alpha channel> \
     | layer:<layer> (its pixels; ⌘-click) | mask:<layer> | vector-mask:<layer> | subject | sky | background | object:x,y,w,h | wand:x,y[,tolerance] (Magic Wand) \
     | quick:x1,y1,x2,y2,…[;brush size] (Quick Selection stroke) | brush:x1,y1,x2,y2,…;size[;hardness] (painted, as in Quick Mask) | color:#rrggbb[,#rrggbb…][;fuzziness] (Color Range) \
     | focus[:range[,noise]] (Focus Area: what's sharp; range 0…7.5, higher takes in more blur, noise 0…0.1; both automatic when left out) | highlights | midtones | shadows | skin-tones. Prefix - subtracts, & intersects, none adds
@@ -59,8 +59,10 @@ enum SelectionSpec {
             let start = i == 0 ? DocumentSelection.all : out
             do { out = try DocumentSelection.combined(start, one, op: op, canvas: d.doc.size, package: d.package) } catch { throw AgentError.badArgument(error.localizedDescription) }
         }
-        guard let m = out, !DocumentSelection.isEmpty(m, canvas: d.doc.size, rasters: DocumentSelection.rasters(d.package)) else {
-            throw AgentError.badArgument("\(specs.joined(separator: " ")) selects nothing (no pixel is more than 50% selected).")
+        // a channel's greys can all be faint: loaded as they are, as in the Channels panel
+        let faint = specs.contains { split($0).body.lowercased().hasPrefix("channel:") }
+        guard let m = out, !DocumentSelection.isEmpty(m, canvas: d.doc.size, rasters: DocumentSelection.rasters(d.package), threshold: faint ? 1 : 128) else {
+            throw AgentError.badArgument("\(specs.joined(separator: " ")) selects nothing\(faint ? "" : " (no pixel is more than 50% selected)").")
         }
         return Made(mask: m, notes: notes)
     }
@@ -114,6 +116,9 @@ enum SelectionSpec {
                 throw AgentError.notFound("No saved selection “\(rest)”." + (names.isEmpty ? " The document has none: doc selection save makes one." : " There are: \(names.joined(separator: ", "))."))
             }
             return s.mask
+        case "channel":
+            let c = try DocChannelTools.readable(rest, in: d)
+            do { return try DocumentChannels.selection(c, in: d.doc, renderer: r) } catch { throw AgentError.badArgument(error.localizedDescription) }
         case "row", "column":
             let n = try numbers(rest, "takes one number")
             guard n.count == 1 else { throw AgentError.badArgument("“\(raw)” takes one number: the pixel \(name).") }
