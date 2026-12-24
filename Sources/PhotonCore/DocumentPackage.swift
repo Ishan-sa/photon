@@ -38,7 +38,10 @@ public final class DocumentPackage: @unchecked Sendable {
 
     public let directory: URL
 
-    public init(directory: URL) { self.directory = directory }
+    public init(directory: URL) {
+        self.directory = directory
+        BrushTips.look(in: directory.appendingPathComponent("assets", isDirectory: true))      // its strokes' brush tips
+    }
 
     /// Set by `read` when document.json holds things this Photon can't (a newer one's layers):
     /// the next `write` keeps a copy of it first.
@@ -316,7 +319,10 @@ extension PhotonDocument {
     public var referencedFiles: Set<String> {
         var s = Set<String>()
         func mask(_ m: Mask) {
-            for item in m.items { if case .raster(let id) = item.shape { s.insert(MaskRasterPlacement.file(id)) } }
+            for item in m.items {
+                if case .raster(let id) = item.shape { s.insert(MaskRasterPlacement.file(id)) }
+                if case .stroke(let b) = item.shape, let brush = b.brush { s.formUnion(brush.settings.files) }
+            }
         }
         for l in allLayers {
             if let m = l.mask { mask(m.mask) }
@@ -333,7 +339,10 @@ extension PhotonDocument {
             case .paint(let p):
                 if let b = p.bitmapAssetID { s.insert(b) }
                 for m in p.masks { mask(m) }
-                for item in p.items { if let src = item.sourceAssetID { s.insert(src) } }     // History Brush and History fill rasters
+                for item in p.items {
+                    if let src = item.sourceAssetID { s.insert(src) }                          // History Brush and History fill rasters
+                    if case .stroke(let b) = item, let brush = b.stroke.brush { s.formUnion(brush.settings.files) }
+                }
             case .adjustment(let a):
                 if case .retouch(let r) = a { s.formUnion(r.fills.map(\.file)) }
                 if case .colorLookup(let c) = a, let id = c.assetID { s.insert(id) }

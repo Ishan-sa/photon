@@ -217,8 +217,7 @@ public final class PatternLibrary: @unchecked Sendable {
 
     /// Edit ▸ Define Pattern…: stores `image` as a new pattern.
     @discardableResult
-    public func add(name: String, image: CGImage) throws -> PatternEntry {
-        let id = UUID().uuidString
+    public func add(name: String, image: CGImage, id: String = UUID().uuidString) throws -> PatternEntry {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = "\(id).png"
         try DocumentPackage.writePNG(image, to: folder.appendingPathComponent(file))
