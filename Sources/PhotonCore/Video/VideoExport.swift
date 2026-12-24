@@ -171,6 +171,8 @@ public enum VideoExporter {
             kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](), kCVPixelBufferMetalCompatibilityKey as String: true])
 
+        let buffers = try VideoBuffers(width: W, height: H, format: deep ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_32BGRA)
+
         // the sound: as it is when an MP4 can hold it, else encoded again
         var sound: (out: AVAssetReaderTrackOutput, input: AVAssetWriterInput)?
         if let t = a.audio, let f = (t.value(forKey: "formatDescriptions") as? [Any])?.first.map({ $0 as! CMFormatDescription }) {
@@ -205,8 +207,7 @@ public enum VideoExporter {
                     guard let s = frames.copyNextSampleBuffer() else { picture = false; video.markAsFinished(); return }
                     guard let pb = CMSampleBufferGetImageBuffer(s) else { return }
                     let at = CMSampleBufferGetPresentationTimeStamp(s)
-                    var made: CVPixelBuffer?
-                    guard let pool = adaptor.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made) == kCVReturnSuccess, let made else { stop(); throw VideoError.problem("There isn't enough memory for the clip's frames.") }
+                    guard let made = buffers.next() else { stop(); throw VideoError.problem("There isn't enough memory for the clip's frames.") }
                     CVBufferSetAttachments(made, a.color.attachments, .shouldPropagate)
                     var img = Pipeline.render(SourceImage(frame: VideoFrames.UprightFrame.picture(pb, a), of: a.url), e, maxDimension: long)
                     if img.extent.size != bounds.size { img = img.transformed(by: CGAffineTransform(scaleX: bounds.width / img.extent.width, y: bounds.height / img.extent.height)) }
@@ -256,6 +257,26 @@ public enum VideoExporter {
             out.append(item(.identifier3GPUserDataLocation, s))
         }
         return out
+    }
+}
+
+/// Frames to draw into for a writer. Photon's own, not the ones the writer offers: those go the moment
+/// the encoder gives up (it does on a busy Mac), also while one is being taken, and that's a crash.
+final class VideoBuffers {
+    private let pool: CVPixelBufferPool
+
+    init(width: Int, height: Int, format: OSType) throws {
+        var p: CVPixelBufferPool?
+        CVPixelBufferPoolCreate(nil, nil, [
+            kCVPixelBufferPixelFormatTypeKey: format, kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
+            kCVPixelBufferIOSurfacePropertiesKey: [String: Any](), kCVPixelBufferMetalCompatibilityKey: true] as [CFString: Any] as CFDictionary, &p)
+        guard let p else { throw VideoError.problem("There isn't enough memory for the clip's frames.") }
+        pool = p
+    }
+
+    func next() -> CVPixelBuffer? {
+        var b: CVPixelBuffer?
+        return CVPixelBufferPoolCreatePixelBuffer(nil, pool, &b) == kCVReturnSuccess ? b : nil
     }
 }
 

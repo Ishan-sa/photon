@@ -66,7 +66,7 @@ public final class SourceImage: @unchecked Sendable {
         self.isRAW = isRAW
         if PhotoScanner.isVideo(url) {
             let f = try VideoFrames.frame(url, at: time ?? VideoFrames.savedPoster(url) ?? 0)
-            frame = f; hdr = nil; lensCorrectionSupported = false; properties = [:]
+            frame = f; hdr = nil; lensCorrectionSupported = false; lensShading = nil; properties = [:]
             size = f.extent.size
             colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
             return
@@ -111,7 +111,7 @@ public final class SourceImage: @unchecked Sendable {
     /// One frame of a clip that's playing or being exported. Costs nothing: no file is opened.
     public init(frame: CIImage, of url: URL) {
         self.url = url
-        isRAW = false; hdr = nil; lensCorrectionSupported = false; properties = [:]
+        isRAW = false; hdr = nil; lensCorrectionSupported = false; lensShading = nil; properties = [:]
         self.frame = frame
         size = frame.extent.size
         colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!

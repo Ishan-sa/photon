@@ -50,6 +50,7 @@ public enum VideoSynth {
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H,
             kCVPixelBufferIOSurfacePropertiesKey as String: [:]])
         w.add(input)
+        let buffers = try VideoBuffers(width: W, height: H, format: kCVPixelFormatType_32BGRA)
         var sound: AVAssetWriterInput?
         if o.sound {
             let a = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 96000])
@@ -82,9 +83,7 @@ public enum VideoSynth {
             var fed = false
             if n < frames, input.isReadyForMoreMediaData {
                 try autoreleasepool {
-                    var pb: CVPixelBuffer?
-                    CVPixelBufferPoolCreatePixelBuffer(nil, pool.pixelBufferPool!, &pb)
-                    guard let pb else { throw Failure(errorDescription: "No memory for a frame.") }
+                    guard let pb = buffers.next() else { throw Failure(errorDescription: "No memory for a frame.") }
                     draw(n, o, into: pb)
                     let tags = o.hdr ? [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_2020, kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_2100_HLG]
                         : [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2]
