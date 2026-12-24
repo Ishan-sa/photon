@@ -71,7 +71,7 @@ struct GradientEditorView: View {
                     .onTapGesture { apply(p) }
                     .contextMenu {
                         if saved.contains(p) {
-                            Button("Delete Gradient") { try? GradientPresetLibrary.shared.remove(p.name); saved = GradientPresetLibrary.shared.saved }
+                            Button("Delete Gradient") { GradientsPanelModel.shared.delete(.preset(p.name)); saved = GradientPresetLibrary.shared.saved }
                         } else {
                             Text(p.name)
                         }
@@ -98,6 +98,7 @@ struct GradientEditorView: View {
         var g = GradientFill()
         g.stops = gradient.stops; g.midpoints = gradient.midpoints; g.opacityStops = gradient.opacityStops; g.opacities = gradient.opacities
         try? GradientPresetLibrary.shared.add(GradientPreset(n.isEmpty ? "Custom" : n, g))
+        GradientsPanelModel.shared.reload()
         saved = GradientPresetLibrary.shared.saved
     }
 

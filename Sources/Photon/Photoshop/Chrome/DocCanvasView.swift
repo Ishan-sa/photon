@@ -317,6 +317,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         layer?.addSublayer(birdsEyeFrame)
         Self.live.add(self)
         PSModifierMonitor.register(self)
+        registerForDraggedTypes([NSPasteboard.PasteboardType(PresetDrag.type)])        // swatches and gradients (Swatches/PresetPanels.swift)
     }
 
     required init?(coder: NSCoder) { fatalError() }

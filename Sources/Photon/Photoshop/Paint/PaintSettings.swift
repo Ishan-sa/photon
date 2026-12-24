@@ -45,13 +45,17 @@ import SwiftUI
     var bucketAntiAlias = true
     var bucketSampleAll = false
 
-    /// Colours picked in the Color Picker, newest first (its swatches row).
-    var recentColors: [RGB] = []
+    /// Colours picked in the Color Picker, the Color panel and the Swatches panel, newest first
+    /// (the picker's swatches row and the Swatches panel's recent colours). Kept between launches.
+    var recentColors: [RGB] = (try? Data(contentsOf: PaintSettings.recentFile)).flatMap { try? JSONDecoder().decode([RGB].self, from: $0) } ?? []
+    private static var recentFile: URL { DocumentPackage.supportDirectory.appendingPathComponent("Recent Colors.json") }
 
     func remember(_ c: RGB) {
         recentColors.removeAll { $0 == c }
         recentColors.insert(c, at: 0)
         if recentColors.count > 14 { recentColors.removeLast(recentColors.count - 14) }
+        try? FileManager.default.createDirectory(at: Self.recentFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let d = try? JSONEncoder().encode(recentColors) { try? d.write(to: Self.recentFile, options: .atomic) }
     }
 
     var bucketOptions: PaintBucket.Options {

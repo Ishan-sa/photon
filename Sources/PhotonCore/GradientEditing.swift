@@ -126,7 +126,9 @@ public struct GradientPreset: Codable, Equatable, Hashable, Sendable, Identifiab
     public var id: String { name }
     public var name: String
     public var gradient: GradientFill
-    public init(_ name: String, _ gradient: GradientFill) { self.name = name; self.gradient = gradient }
+    /// The folder it's in in the Gradients panel (nil: none).
+    public var group: String?
+    public init(_ name: String, _ gradient: GradientFill, group: String? = nil) { self.name = name; self.gradient = gradient; self.group = group }
 
     static func make(_ name: String, _ stops: [(Double, RGB)], opacities: [GradientOpacityStop] = []) -> GradientPreset {
         var g = GradientFill()
@@ -137,6 +139,12 @@ public struct GradientPreset: Codable, Equatable, Hashable, Sendable, Identifiab
 
     /// Photoshop's basic and classic presets (the colour ones from its Basics / Legacy sets).
     public static func builtIn(foreground fg: RGB = .black, background bg: RGB = .white) -> [GradientPreset] {
+        let all = presets(fg, bg)
+        return all.enumerated().map { i, p in GradientPreset(p.name, p.gradient, group: i < 3 ? "Basics" : i >= all.count - 2 ? "Transparent" : "Colors") }
+    }
+    public static let builtInGroups = ["Basics", "Colors", "Transparent"]
+
+    private static func presets(_ fg: RGB, _ bg: RGB) -> [GradientPreset] {
         [
             make("Foreground to Background", [(0, fg), (1, bg)]),
             make("Foreground to Transparent", [(0, fg), (1, fg)], opacities: [GradientOpacityStop(0, 1), GradientOpacityStop(1, 0)]),
@@ -159,23 +167,91 @@ public struct GradientPreset: Codable, Equatable, Hashable, Sendable, Identifiab
     }
 }
 
-/// The user's saved gradients (the Gradient Editor's New button).
+/// The user's saved gradients (the Gradients panel, and the Gradient Editor's New button).
 public final class GradientPresetLibrary: @unchecked Sendable {
     public let file: URL
     public init(file: URL) { self.file = file }
     public static var defaultFile: URL { DocumentPackage.supportDirectory.appendingPathComponent("Gradients.json") }
     nonisolated(unsafe) public static var shared = GradientPresetLibrary(file: defaultFile)
+    /// The user's groups in order, empty ones too, beside the gradients.
+    private var groupsFile: URL { file.deletingLastPathComponent().appendingPathComponent(file.deletingPathExtension().lastPathComponent + " Groups.json") }
 
     public var saved: [GradientPreset] {
         guard let d = try? Data(contentsOf: file) else { return [] }
         return (try? JSONDecoder().decode(LossyArray<GradientPreset>.self, from: d))?.values ?? []
     }
 
+    public var groups: [String] {
+        let kept = (try? Data(contentsOf: groupsFile)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+        var out: [String] = []
+        for g in kept + saved.compactMap(\.group) where !out.contains(g) && !g.isEmpty { out.append(g) }
+        return out
+    }
+
+    /// Adds a preset, or puts it where one of the same name is (in its group, unless it says another).
     public func add(_ p: GradientPreset) throws {
-        try FileLock.hold(file) { try write(saved.filter { $0.name != p.name } + [p]) }
+        try FileLock.hold(file) {
+            var list = saved, p = p
+            if let i = list.firstIndex(where: { $0.name == p.name }) { p.group = p.group ?? list[i].group; list[i] = p } else { list.append(p) }
+            try write(list)
+        }
     }
 
     public func remove(_ name: String) throws { try FileLock.hold(file) { try write(saved.filter { $0.name != name }) } }
+
+    /// Renames one where it is. False when the name is taken or empty.
+    @discardableResult
+    public func rename(_ name: String, to new: String) throws -> Bool {
+        let n = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try FileLock.hold(file) {
+            var list = saved
+            guard !n.isEmpty, let i = list.firstIndex(where: { $0.name == name }),
+                  !(list.map(\.name) + GradientPreset.builtIn().map(\.name)).contains(where: { $0 != name && $0.caseInsensitiveCompare(n) == .orderedSame }) else { return false }
+            list[i].name = n
+            try write(list)
+            return true
+        }
+    }
+
+    /// A drag: puts a gradient in a group (nil: none), in front of `before` or at the end.
+    public func move(_ name: String, to group: String?, before: String? = nil) throws {
+        guard name != before else { return }
+        try FileLock.hold(file) {
+            var list = saved
+            guard let i = list.firstIndex(where: { $0.name == name }) else { return }
+            var p = list.remove(at: i)
+            p.group = group
+            list.insert(p, at: before.flatMap { b in list.firstIndex { $0.name == b } } ?? list.count)
+            if let group { try addGroup(group) }
+            try write(list)
+        }
+    }
+
+    public func addGroup(_ name: String) throws {
+        try FileLock.hold(file) { if !groups.contains(name) { try write(groups: groups + [name]) } }
+    }
+
+    public func renameGroup(_ name: String, to new: String) throws {
+        try FileLock.hold(file) {
+            var g = groups
+            guard let i = g.firstIndex(of: name), name != new else { return }
+            if g.contains(new) { g.remove(at: i) } else { g[i] = new }
+            try write(groups: g)
+            try write(saved.map { var p = $0; if p.group == name { p.group = new }; return p })
+        }
+    }
+
+    /// Deletes a group with the gradients in it.
+    public func removeGroup(_ name: String) throws {
+        try FileLock.hold(file) {
+            try write(groups: groups.filter { $0 != name })
+            if saved.contains(where: { $0.group == name }) { try write(saved.filter { $0.group != name }) }
+        }
+    }
+
+    private func write(groups: [String]) throws {
+        try LibraryFile.write(try JSONEncoder().encode(groups), to: groupsFile, replacing: [String].self)
+    }
 
     private func write(_ list: [GradientPreset]) throws {
         let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]

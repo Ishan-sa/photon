@@ -351,7 +351,7 @@ struct PSMenus: Commands {
             Divider()
             let _ = DodgeBurnToolHandler.installOptionsBar()
             PSMenuItem(id: "panels.brushSettings")
-            PSMenuItem(id: "panels.color", title: "Color…")
+            PSMenuItem(id: "panels.color")
             PSMenuItem(id: "panels.layers", title: "Layers")
             let _ = HistoryBrushToolHandler.installOptionsBar()                         // history agent
             PSMenuItem(id: "panels.info")
