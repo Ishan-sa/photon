@@ -47,6 +47,14 @@ public final class SourceImage: @unchecked Sendable {
     private var proxyCache: [(CGFloat, CIImage)] = []
     private static let proxyCacheLimit = 2
     private var fullCache: CIImage?
+    /// The same with the picture's light above SDR white (`image(hdr:)`), never mixed with the others.
+    private var hdrCache: [(CGFloat?, CIImage)] = []
+    /// The RAW decoder's own amount of range above white.
+    private var plainRange: Float = 0
+    /// What a JPEG, HEIC, AVIF, PNG or TIFF has above SDR white; nil for SDR ones and RAWs.
+    public private(set) lazy var hdrKind: HDRFiles.Kind? = isRAW ? nil : HDRFiles.kind(url)
+    /// Whether HDR editing has more to show of this photo than SDR: RAWs, merges and HDR files.
+    public var hasHDR: Bool { isRAW || hdrKind != nil }
 
     public init(url: URL, isRAW: Bool) throws {
         self.url = url
@@ -66,6 +74,7 @@ public final class SourceImage: @unchecked Sendable {
             lensCorrectionSupported = f.isLensCorrectionSupported
             asShotTemp = f.neutralTemperature
             asShotTint = f.neutralTint
+            plainRange = f.extendedDynamicRangeAmount
             // a DNG Enhance made keeps the original's shadow bias, so it renders like the original
             let desc = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFImageDescription] as? String
             if let b = EnhanceDNGWriter.note(inDescription: desc)?.shadowBias { f.shadowBias = Float(b) }
@@ -102,8 +111,9 @@ public final class SourceImage: @unchecked Sendable {
     /// CIRAWFilter switches its lens correction ON by default for files that carry correction
     /// data (e.g. Sony ARW); we set it on every call (the filter is reused across renders), so
     /// unticked means really off. The output size is the same either way.
-    public func image(light: LightParams, maxDimension: CGFloat?, lensProfile: Bool = false) -> CIImage {
-        if let hdr { return hdr.image(light: light, maxDimension: maxDimension) }
+    /// `hdr`: with the light above SDR white the file has (values above 1), for HDR editing.
+    public func image(light: LightParams, maxDimension: CGFloat?, lensProfile: Bool = false, hdr wide: Bool = false) -> CIImage {
+        if let hdr { return hdr.image(light: light, maxDimension: maxDimension, hdr: wide) }
         let scale: CGFloat = maxDimension.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         if let f = raw {
             f.scaleFactor = Float(scale)
@@ -113,6 +123,8 @@ public final class SourceImage: @unchecked Sendable {
             f.boostAmount = RAWDefaults.boostAmount
             if f.isLocalToneMapSupported { f.localToneMapAmount = RAWDefaults.localToneMapAmount }
             if f.isLensCorrectionSupported { f.isLensCorrectionEnabled = lensProfile }
+            let range = wide ? 2 : plainRange
+            if f.extendedDynamicRangeAmount != range { f.extendedDynamicRangeAmount = range }
             f.exposure = RAWDefaults.exposureOffset + Float(light.exposure)
             // absolute Kelvin/tint when set (nil = as shot), relative sliders on top; a sidecar with
             // only relative values renders exactly as it always did
@@ -123,7 +135,9 @@ public final class SourceImage: @unchecked Sendable {
             return out.transformed(by: CGAffineTransform(translationX: -out.extent.minX, y: -out.extent.minY))
         }
         var img: CIImage
-        if let maxDimension, scale < 1 {
+        if wide, hdrKind != nil {
+            img = hdrPixels(scale < 1 ? maxDimension : nil)
+        } else if let maxDimension, scale < 1 {
             img = proxy(maxDimension)
         } else {
             if fullCache == nil { fullCache = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) }
@@ -137,6 +151,24 @@ public final class SourceImage: @unchecked Sendable {
             f.targetNeutral = CIVector(x: 6500 * pow(2, -light.temperature / 100), y: -light.tint)
             img = f.outputImage!.cropped(to: img.extent)
         }
+        return img
+    }
+
+    /// An HDR file's picture for this long edge (nil: full size), decoded the first time.
+    private func hdrPixels(_ maxDimension: CGFloat?) -> CIImage {
+        if let hit = hdrCache.first(where: { $0.0 == maxDimension }) { return hit.1 }
+        guard var img = HDRFiles.read(url) else { return CIImage.empty() }
+        img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+        // Kept as numbers, at full size too (8 bytes a pixel): drawn from the file, Core Image folds an HDR
+        // picture into SDR by a curve of its own whenever it draws to an SDR screen or file, whatever
+        // was done to it in between.
+        if let maxDimension {
+            let k = min(1, maxDimension / max(img.extent.width, img.extent.height))
+            if k < 1 { img = HDR.scaled(img, to: CGRect(x: 0, y: 0, width: (img.extent.width * k).rounded(), height: (img.extent.height * k).rounded())) }
+        }
+        img = HDRSource.kept(img)
+        hdrCache.append((maxDimension, img))
+        if hdrCache.count > Self.proxyCacheLimit + 1 { hdrCache.removeFirst() }
         return img
     }
 
@@ -156,8 +188,9 @@ public final class SourceImage: @unchecked Sendable {
     /// Decodes a raster photo's proxy for this long edge now, on the calling thread (before the
     /// photo is handed to the main thread), so drawing it at that size there doesn't decode.
     /// Nothing for a RAW (its decoder scales) or when the photo is no bigger than that.
-    public func prepareProxy(maxDimension: CGFloat) {
+    public func prepareProxy(maxDimension: CGFloat, hdr wide: Bool = false) {
         guard raw == nil, min(1, maxDimension / max(size.width, size.height)) < 1 else { return }
+        if wide, hdrKind != nil { _ = hdrPixels(maxDimension); return }
         _ = proxy(maxDimension)
     }
 
@@ -200,8 +233,8 @@ public final class SourceImage: @unchecked Sendable {
     /// drawn on the main thread (in the same context) doesn't decode it. Core Image fills one
     /// context's caches one picture at a time, and a draw in that context waits for a fill going
     /// on: give each RAW its own context, and draw nothing else in it meanwhile.
-    public func warm(light: LightParams, lensProfile: Bool, maxDimension: CGFloat, context: CIContext) {
-        let img = image(light: light, maxDimension: maxDimension, lensProfile: lensProfile)
+    public func warm(light: LightParams, lensProfile: Bool, hdr wide: Bool = false, maxDimension: CGFloat, context: CIContext) {
+        let img = image(light: light, maxDimension: maxDimension, lensProfile: lensProfile, hdr: wide)
         guard isRAW, img.extent.width >= 1, img.extent.height >= 1 else { return }
         // a little picture of the whole of it: every tile of the decoded RAW is read for it
         let k = min(1, 64 / max(img.extent.width, img.extent.height))

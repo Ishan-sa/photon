@@ -56,5 +56,6 @@ public enum PipelineWarmUp {
         ("vignette", { $0.effects.vignetteAmount = -10 }),
         ("grain", { $0.effects.grainAmount = 10 }),
         ("calibration", { $0.calibration.redHue = 5 }),
+        ("hdr", { $0.hdr.enabled = true; $0.light.exposure = 0.5 }),
     ]
 }

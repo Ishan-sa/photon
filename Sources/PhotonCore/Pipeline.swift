@@ -3,7 +3,8 @@ import CoreImage
 public enum Pipeline {
     /// Renders a photo with its edits. The result's extent starts at (0,0).
     /// Size is the (cropped) output at the proxy's scale when `maxDimension` is set.
-    public static func render(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?, crop: Bool = true) -> CIImage {
+    /// `hdr`: which look of a photo edited in HDR (the SDR one unless asked: thumbnails, prints, Compose).
+    public static func render(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?, crop: Bool = true, hdr: HDROutput = .sdr) -> CIImage {
         var img = develop(src, e, maxDimension: maxDimension)
         if !e.layers.isEmpty {
             img = applyLayers(img, e.layers, subjectKey: subjectKey(src, e), photoPath: src.url.path)
@@ -13,6 +14,7 @@ public enum Pipeline {
         if crop, !e.crop.isFull { img = applyCrop(img, e.crop) }
         // post-crop effects work on the final frame
         img = Effects.apply(img, e.effects, scale: detailScale(img, src, e, cropped: crop))
+        img = HDR.finish(img, e.hdr, hdr)
         if let m = coverage(src, e, maxDimension: maxDimension, crop: crop, matching: img) {
             let white = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: img.extent)
             img = img.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: white, kCIInputMaskImageKey: m])
@@ -41,9 +43,10 @@ public enum Pipeline {
     /// texture/clarity, tone curve, HSL, point color, color grading, then the Transform warp.
     /// Layers sit on this.
     public static func develop(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?) -> CIImage {
-        var img = turn(src.image(light: e.light, maxDimension: maxDimension, lensProfile: e.lens.profile), e.quarterTurns)
+        var img = turn(src.image(light: e.light, maxDimension: maxDimension, lensProfile: e.lens.profile, hdr: e.hdr.enabled), e.quarterTurns)
         img = Lens.apply(img, e.lens, scale: detailScale(img, src, e))
         img = Detail.denoise(img, e.detail, scale: detailScale(img, src, e))
+        img = lensBlur(img, src, e)
         img = Calibration.apply(img, e.calibration)
         img = Profiles.apply(img, e.light)          // Basic's Profile and Treatment: the base look
         img = Presence.dehaze(img, e.light)
@@ -54,6 +57,37 @@ public enum Pipeline {
         img = PointColor.apply(img, e.pointColor)
         img = ColorGrading.apply(img, e.colorGrading)
         return warp(img, e.transform)
+    }
+
+    /// Lens Blur, on the photo's light before any tone or colour. A photo whose depth isn't known (yet) stays sharp.
+    static func lensBlur(_ img: CIImage, _ src: SourceImage, _ e: EditSettings) -> CIImage {
+        guard e.lensBlur.isOn, let d = PhotoDepths.forDrawing(src, e) else { return img }
+        let range = e.lensBlur.range ?? d.depth.subjectFocus
+        // nothing lies in front of the range, or is painted there: one half of the work
+        let near = range.near > 0.5
+        return LensBlur.apply(img, depth: placed(d.image, on: img.extent, e), e.lensBlur, range: range, near: near)
+    }
+
+    /// The photo's depth (grey, of the upright photo) where Develop's geometry before Transform puts it.
+    static func placed(_ depth: CIImage, on ext: CGRect, _ e: EditSettings) -> CIImage {
+        var m = turn(depth, e.quarterTurns)
+        m = m.clampedToExtent().transformed(by: CGAffineTransform(scaleX: ext.width / m.extent.width, y: ext.height / m.extent.height))
+            .cropped(to: CGRect(origin: .zero, size: ext.size))
+        if e.lens.distortion != 0 { m = Lens.distort(m, amount: e.lens.distortion) }
+        return m.transformed(by: CGAffineTransform(translationX: ext.minX, y: ext.minY))
+    }
+
+    /// Visualize Depth: the photo as `render` draws it, coloured by its depth (near warm, far cool); with
+    /// `focus`, what's in the focal range white. nil while the depth isn't known.
+    public static func depthView(_ src: SourceImage, _ e: EditSettings, maxDimension: CGFloat?, crop: Bool = true, focus: Bool = false) -> CIImage? {
+        guard let d = PhotoDepths.forDrawing(src, e) else { return nil }
+        var plain = e
+        plain.lensBlur = LensBlurParams(); plain.crop = CropRect(); plain.hdr = HDRParams()
+        let img = develop(src, plain, maxDimension: maxDimension)
+        let m = warp(placed(d.image, on: img.extent, e), e.transform)
+        var out = LensBlur.visualize(img, depth: m, e.lensBlur, range: e.lensBlur.range ?? d.depth.subjectFocus, focus: focus)
+        if crop, !e.crop.isFull { out = applyCrop(out, e.crop) }
+        return out
     }
 
     /// This image's pixels per full-resolution pixel (1 for exports, below 1 for preview proxies).

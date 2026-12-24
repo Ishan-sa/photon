@@ -125,6 +125,8 @@ struct NewPresetSheet: View {
         case .effects: "vignette, grain"
         case .profile: "look, B&W"
         case .colorGrading: "wheels"
+        case .lensBlur: "without its brushes"
+        case .hdr: "limit, look on SDR screens"
         default: nil
         }
     }

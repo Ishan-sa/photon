@@ -18,6 +18,9 @@ public enum PresetGroup: String, Codable, CaseIterable, Identifiable, Sendable {
     case lens
     case effects
     case calibration
+    case lensBlur
+    /// HDR editing, its limit and the look on SDR screens.
+    case hdr
     case layers
 
     public var id: String { rawValue }
@@ -36,6 +39,8 @@ public enum PresetGroup: String, Codable, CaseIterable, Identifiable, Sendable {
         case .detail: "Detail"
         case .lens: "Lens Corrections"
         case .effects: "Effects"
+        case .lensBlur: "Lens Blur"
+        case .hdr: "HDR"
         case .layers: "Adjustment Layers"
         }
     }
@@ -86,6 +91,9 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         if groups.contains(.detail) { t.detail = values.detail }
         if groups.contains(.lens) { t.lens = values.lens }
         if groups.contains(.effects) { t.effects = values.effects }
+        // the Focus and Blur brushes stay with their photo
+        if groups.contains(.lensBlur) { let own = t.lensBlur.strokes; t.lensBlur = values.lensBlur; t.lensBlur.strokes = own }
+        if groups.contains(.hdr) { t.hdr = values.hdr }
         if groups.contains(.layers) {
             t.layers = target.layers.filter(\.isRetouch) + values.layers.compactMap { src in
                 guard !src.isRetouch else { return nil }
@@ -126,6 +134,8 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         if groups.contains(.detail) { v.detail = s.detail }
         if groups.contains(.lens) { v.lens = s.lens }
         if groups.contains(.effects) { v.effects = s.effects }
+        if groups.contains(.lensBlur) { v.lensBlur = s.lensBlur.forOtherPhotos }
+        if groups.contains(.hdr) { v.hdr = s.hdr }
         // Retouch layers are made for one photo's content, so they never go into a preset.
         if groups.contains(.layers) { v.layers = s.layers.filter { !$0.isRetouch } }
         return v
@@ -137,7 +147,7 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case version, id, name, groups, folder, light, hsl, detail, lens, effects, layers
-        case toneCurve, pointColor, colorGrading, calibration
+        case toneCurve, pointColor, colorGrading, calibration, lensBlur, hdr
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -156,6 +166,8 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         if groups.contains(.detail) { try c.encode(values.detail, forKey: .detail) }
         if groups.contains(.lens) { try c.encode(values.lens, forKey: .lens) }
         if groups.contains(.effects) { try c.encode(values.effects, forKey: .effects) }
+        if groups.contains(.lensBlur) { try c.encode(values.lensBlur, forKey: .lensBlur) }
+        if groups.contains(.hdr) { try c.encode(values.hdr, forKey: .hdr) }
         if groups.contains(.layers) { try c.encode(values.layers, forKey: .layers) }
     }
 
@@ -171,6 +183,8 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         s.detail = (try? c.decodeIfPresent(DetailParams.self, forKey: .detail)) ?? DetailParams()
         s.lens = (try? c.decodeIfPresent(LensParams.self, forKey: .lens)) ?? LensParams()
         s.effects = (try? c.decodeIfPresent(EffectsParams.self, forKey: .effects)) ?? EffectsParams()
+        s.lensBlur = (try? c.decodeIfPresent(LensBlurParams.self, forKey: .lensBlur)) ?? LensBlurParams()
+        s.hdr = (try? c.decodeIfPresent(HDRParams.self, forKey: .hdr)) ?? HDRParams()
         s.toneCurve = (try? c.decodeIfPresent(ToneCurveParams.self, forKey: .toneCurve)) ?? ToneCurveParams()
         s.pointColor = (try? c.decodeIfPresent(PointColorParams.self, forKey: .pointColor)) ?? PointColorParams()
         s.colorGrading = (try? c.decodeIfPresent(ColorGradingParams.self, forKey: .colorGrading)) ?? ColorGradingParams()
@@ -186,6 +200,8 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
             if c.contains(.detail) { g.insert(.detail) }
             if c.contains(.lens) { g.insert(.lens) }
             if c.contains(.effects) { g.insert(.effects) }
+            if c.contains(.lensBlur) { g.insert(.lensBlur) }
+            if c.contains(.hdr) { g.insert(.hdr) }
             if c.contains(.toneCurve) { g.insert(.toneCurve) }
             if c.contains(.pointColor) { g.insert(.pointColor) }
             if c.contains(.colorGrading) { g.insert(.colorGrading) }
