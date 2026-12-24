@@ -5,12 +5,18 @@ import SwiftUI
 
 /// Lightroom's Slideshow module: its settings, and the show that's playing. Slides are drawn by
 /// PhotonCore's `SlideshowRenderer`, for the screen, the preview and the exports alike.
-@MainActor @Observable final class SlideshowSession {
+@MainActor @Observable final class SlideshowSession: ModuleUndoing {
     static let shared = SlideshowSession()
 
     typealias Use = ModuleUse
 
-    var show: Slideshow { didSet { if show != oldValue, let d = try? JSONEncoder().encode(show) { UserDefaults.standard.set(d, forKey: "slideshow.show") } } }
+    var show: Slideshow {
+        didSet {
+            guard show != oldValue else { return }
+            steps.note((oldValue, template))
+            if let d = try? JSONEncoder().encode(show) { UserDefaults.standard.set(d, forKey: "slideshow.show") }
+        }
+    }
     var use: Use { didSet { UserDefaults.standard.set(use.rawValue, forKey: "slideshow.use") } }
     var showGuides = true
     /// The template last clicked; its row is marked while the settings are still its.
@@ -24,6 +30,13 @@ import SwiftUI
     @ObservationIgnored private weak var model: LibraryModel?
 
     var isPlaying: Bool { player != nil }
+
+    @ObservationIgnored private let steps = ModuleUndo<(show: Slideshow, template: String)>()
+    let undoName = "Slideshow Settings"
+    var undoStamp: Int? { steps.undoStamp }
+    var redoStamp: Int? { steps.redoStamp }
+    func undo() { steps.step(from: (show, template)) { show = $0.show; template = $0.template } }
+    func redo() { steps.step(from: (show, template), forward: true) { show = $0.show; template = $0.template } }
 
     init() {
         show = UserDefaults.standard.data(forKey: "slideshow.show").flatMap(Slideshow.read) ?? Slideshow.builtIns[2].settings
@@ -127,8 +140,10 @@ import SwiftUI
     func apply(_ t: SlideshowTemplate) {
         var s = t.settings
         s.music = show.music                                    // the music chosen stays, as Lightroom keeps it
+        steps.close()
         show = s
         template = t.name
+        steps.close()
     }
 
     func saveTemplate(_ name: String, _ m: LibraryModel) {

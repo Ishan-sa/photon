@@ -354,9 +354,31 @@ enum PrintHarness {
         s.saveTemplate("Suite", m)
         template("Triptych")
         if let t = s.templates.first(where: { $0.name == "Suite" }) { s.apply(t) }
+        undo(m, check)
         check("a template saved comes back", s.layout.paperWidth == 11 && s.layout.rows == 5 && m.alert == nil)
         template("Custom Overlap x 3"); s.cell = 1
         try? await Task.sleep(for: .milliseconds(1500))
         print("print suite: \(passed) passed, \(failed) failed")
+    }
+
+    /// ⌘Z takes back whichever change came last: the layout's, or a photo's.
+    @MainActor private static func undo(_ m: LibraryModel, _ check: (String, Bool) -> Void) {
+        let s = PrintSession.shared, first = s.layout, name = s.template
+        guard let t = s.templates.first(where: { $0.name != name && $0.settings.forTemplate != first.forTemplate }), let id = m.currentID else { check("something to undo", false); return }
+        s.apply(t)
+        let was = s.layout
+        for i in 1...5 { s.layout.resolution = 150 + Double(i) }
+        let rating = m.metadata(id).rating
+        m.applyLibrary(.rating(rating == 4 ? 3 : 4))
+        m.undoLast()
+        check("⌘Z takes a rating back before the layout", m.metadata(id).rating == rating && s.layout.resolution == 155)
+        m.undoLast()
+        check("then a slider's drag, as one step", s.layout == was)
+        m.undoLast()
+        check("then the template", s.layout == first && s.template == name)
+        m.redoLast(); m.redoLast()
+        check("⇧⌘Z makes them again", s.layout.resolution == 155 && s.template == t.name)
+        m.undoLast(); m.undoLast()
+        check("and back", s.layout == first && s.template == name)
     }
 }

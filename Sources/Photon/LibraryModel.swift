@@ -1102,7 +1102,7 @@ final class LibraryModel {
 
     /// Counts every change made in the window, so ⌘Z knows which came last: the current photo's
     /// own step, or one on the library (a rating, a Sync on many photos).
-    @ObservationIgnored private var stepCount = 0
+    private var stepCount: Int { get { StepClock.now } set { StepClock.now = newValue } }
     /// The count the steps being recorded share (a Sync's or Paste's).
     @ObservationIgnored private var batch: Int?
     /// Changes that aren't just the current photo's develop settings: ratings, flags, labels,
@@ -1159,11 +1159,26 @@ final class LibraryModel {
         libraryUndo.append(LibraryStep(stamp: stepCount, name: step.name, change: .keywords(step)))
     }
 
-    /// ⌘Z: the last change, whichever it was: the current photo's last step, or a later one on the
+    /// The settings of the module that's open, when it has some of its own to undo.
+    private var moduleSteps: (any ModuleUndoing)? {
+        switch module {
+        case .library, .develop: nil
+        case .book: BookSession.shared
+        case .slideshow: SlideshowSession.shared
+        case .print: PrintSession.shared
+        case .web: WebSession.shared
+        }
+    }
+
+    /// ⌘Z: the last change, whichever it was: the module's settings; the current photo's last step, or a later one on the
     /// library (a rating; a Sync, taken back from every photo not edited since).
     func undoLast() {
-        if module == .book { BookSession.shared.undo(); return }
         if isChanging { endChange() }
+        if let m = moduleSteps, let s = m.undoStamp, s > max(libraryUndo.last?.stamp ?? 0, currentID.flatMap { history[$0]?.undo.last?.stamp } ?? 0) {
+            m.undo()
+            catalog.showToast("Undo \(m.undoName)")
+            return
+        }
         while let step = libraryUndo.last, step.stamp >= (currentID.flatMap { history[$0]?.undo.last?.stamp } ?? 0) {
             libraryUndo.removeLast()
             guard take(step, back: true) else { continue }      // nothing of it left
@@ -1175,8 +1190,12 @@ final class LibraryModel {
     }
 
     func redoLast() {
-        if module == .book { BookSession.shared.redo(); return }
         if isChanging { endChange() }
+        if let m = moduleSteps, let s = m.redoStamp, s < min(libraryRedo.last?.stamp ?? .max, currentID.flatMap { history[$0]?.redo.last?.stamp } ?? .max) {
+            m.redo()
+            catalog.showToast("Redo \(m.undoName)")
+            return
+        }
         while let step = libraryRedo.last, step.stamp <= (currentID.flatMap { history[$0]?.redo.last?.stamp } ?? .max) {
             libraryRedo.removeLast()
             guard take(step, back: false) else { continue }

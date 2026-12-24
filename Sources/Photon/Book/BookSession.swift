@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Lightroom's Book module: the book that's open, what's selected in it, and its exports. The book
 /// saves itself as it changes, in the saved book it came from or as the unsaved one.
-@MainActor @Observable final class BookSession {
+@MainActor @Observable final class BookSession: ModuleUndoing {
     static let shared = BookSession()
 
     enum Looks: String, CaseIterable {
@@ -33,9 +33,7 @@ import SwiftUI
     /// Where the pages on the screen are in the window, for a photo carried from one to another.
     @ObservationIgnored var frames: [Int: (view: UUID, at: CGRect)] = [:]
     @ObservationIgnored let cache = BookRenderer.Cache()
-    @ObservationIgnored private var undos: [Book] = []
-    @ObservationIgnored private var redos: [Book] = []
-    @ObservationIgnored private var last: (what: String, at: Date)?
+    @ObservationIgnored private let steps = ModuleUndo<Book>()
     @ObservationIgnored private var writing: Task<Void, Never>?
 
     private init() {
@@ -60,9 +58,7 @@ import SwiftUI
         guard b != book else { return }
         if let p = b.problem { problem = p; return }
         problem = nil
-        if last?.what != what || Date().timeIntervalSince(last!.at) > 1 { undos.append(book); if undos.count > 100 { undos.removeFirst() } }
-        last = (what, Date())
-        redos = []
+        steps.note(book, key: what)
         set(b)
     }
     private func set(_ b: Book) {
@@ -75,8 +71,11 @@ import SwiftUI
             if !Task.isCancelled { self?.flush() }
         }
     }
-    func undo() { if let b = undos.popLast() { redos.append(book); last = nil; set(b) } }
-    func redo() { if let b = redos.popLast() { undos.append(book); last = nil; set(b) } }
+    let undoName = "Book"
+    var undoStamp: Int? { steps.undoStamp }
+    var redoStamp: Int? { steps.redoStamp }
+    func undo() { steps.step(from: book) { set($0) } }
+    func redo() { steps.step(from: book, forward: true) { set($0) } }
 
     /// A setting for a panel's control.
     func bind<T: Equatable>(_ k: WritableKeyPath<Book, T>) -> Binding<T> { Binding { self.book[keyPath: k] } set: { v in self.change("\(k)") { $0[keyPath: k] = v } } }
@@ -107,7 +106,7 @@ import SwiftUI
     }
     private func start(_ b: Book, _ n: String?) {
         flush()
-        undos = []; redos = []; last = nil; cell = nil; page = 0; problem = nil
+        steps.clear(); cell = nil; page = 0; problem = nil
         name = n; book = b
         UserDefaults.standard.set(n, forKey: "book.name")
     }

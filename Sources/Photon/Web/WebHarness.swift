@@ -101,6 +101,17 @@ enum WebHarness {
         s.apply(WebGallery.builtIns[3])
         if let t = s.templates.first(where: { $0.name == "Suite" }) { s.apply(t) }
         check("a template saved comes back", s.gallery.largeSize == 800 && s.gallery.style == .grid && m.alert == nil)
+        let had = s.gallery, called = s.template
+        s.apply(WebGallery.builtIns.first { $0.settings.style != had.style }!)
+        let applied = s.gallery
+        for _ in 1...3 { s.gallery.largeSize += 1 }
+        m.undoLast()
+        check("⌘Z takes back a slider's drag", s.gallery == applied && applied != had)
+        m.undoLast()
+        check("then the template", s.gallery == had && s.template == called)
+        m.redoLast()
+        check("⇧⌘Z applies it again", s.gallery == applied)
+        m.undoLast()
         check("no window was opened", NSApp.windows.filter(\.isVisible).count == windows)
         key(LRKeyCode.g)
         check("G is the Library", m.module == .library)

@@ -5,10 +5,16 @@ import WebKit
 
 /// Lightroom's Web module: its settings, the gallery as it will be, and its export. The preview is
 /// the page that's exported, with its pictures developed as the page asks for them.
-@MainActor @Observable final class WebSession {
+@MainActor @Observable final class WebSession: ModuleUndoing {
     static let shared = WebSession()
 
-    var gallery: WebGallery { didSet { if gallery != oldValue, let d = try? JSONEncoder().encode(gallery) { UserDefaults.standard.set(d, forKey: "web.gallery") } } }
+    var gallery: WebGallery {
+        didSet {
+            guard gallery != oldValue else { return }
+            steps.note((oldValue, template))
+            if let d = try? JSONEncoder().encode(gallery) { UserDefaults.standard.set(d, forKey: "web.gallery") }
+        }
+    }
     var use: ModuleUse { didSet { UserDefaults.standard.set(use.rawValue, forKey: "web.use") } }
     /// The template last clicked; its row is marked while the settings are still its.
     var template = "Grid Gallery"
@@ -19,6 +25,13 @@ import WebKit
     /// The last export, for the harness.
     private(set) var exported: WebGalleryMaker.Made?
     @ObservationIgnored let preview = WebPreview()
+
+    @ObservationIgnored private let steps = ModuleUndo<(gallery: WebGallery, template: String)>()
+    let undoName = "Web Settings"
+    var undoStamp: Int? { steps.undoStamp }
+    var redoStamp: Int? { steps.redoStamp }
+    func undo() { steps.step(from: (gallery, template)) { gallery = $0.gallery; template = $0.template } }
+    func redo() { steps.step(from: (gallery, template), forward: true) { gallery = $0.gallery; template = $0.template } }
 
     init() {
         gallery = UserDefaults.standard.data(forKey: "web.gallery").flatMap(WebGallery.read) ?? WebGallery.builtIns[1].settings
@@ -66,8 +79,10 @@ import WebKit
 
     /// Takes a template's look; what the site says stays, as Lightroom keeps it.
     func apply(_ t: ModuleTemplate<WebGallery>) {
+        steps.close()
         gallery = Self.keeping(gallery, t.settings)
         template = t.name
+        steps.close()
     }
     static func keeping(_ g: WebGallery, _ look: WebGallery) -> WebGallery {
         var s = look

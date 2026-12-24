@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// Lightroom's Print module: its settings, the page that's showing and the cell selected. Pages are
 /// drawn by PhotonCore's `PrintRenderer`, for the preview, the files and the printer alike.
-@MainActor @Observable final class PrintSession {
+@MainActor @Observable final class PrintSession: ModuleUndoing {
     static let shared = PrintSession()
 
     enum Unit: String, CaseIterable {
@@ -24,6 +24,7 @@ import UniformTypeIdentifiers
         didSet {
             guard layout != oldValue else { return }
             if layout.problem != nil { layout = oldValue; return }
+            steps.note((oldValue, template))
             if let c = cell, !layout.cells.indices.contains(c) || layout.style == .grid { cell = nil }
             if let d = try? JSONEncoder().encode(layout) { UserDefaults.standard.set(d, forKey: "print.layout") }
         }
@@ -62,6 +63,13 @@ import UniformTypeIdentifiers
     private(set) var prepared: (pages: Int, paper: CGSize, dialog: Bool)?
     /// In the harness a job goes into this file instead of a printer, through the same printing.
     @ObservationIgnored var harnessPrintsTo: URL?
+
+    @ObservationIgnored private let steps = ModuleUndo<(layout: PrintLayout, template: String)>()
+    let undoName = "Print Layout"
+    var undoStamp: Int? { steps.undoStamp }
+    var redoStamp: Int? { steps.redoStamp }
+    func undo() { steps.step(from: (layout, template)) { layout = $0.layout; template = $0.template } }
+    func redo() { steps.step(from: (layout, template), forward: true) { layout = $0.layout; template = $0.template } }
 
     init() {
         let d = UserDefaults.standard
@@ -261,7 +269,7 @@ import UniformTypeIdentifiers
     private var store: ModuleTemplateStore<PrintLayout> { .init() }
     func reloadTemplates() { templates = store.list() }
 
-    func apply(_ t: ModuleTemplate<PrintLayout>) { cell = nil; page = 0; layout = t.settings; template = t.name }
+    func apply(_ t: ModuleTemplate<PrintLayout>) { cell = nil; page = 0; steps.close(); layout = t.settings; template = t.name; steps.close() }
 
     func saveTemplate(_ name: String, _ m: LibraryModel) {
         do { template = try store.save(name, layout.forTemplate).name; reloadTemplates() } catch { m.alert = error.localizedDescription }

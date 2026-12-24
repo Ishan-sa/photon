@@ -109,7 +109,7 @@ The Library module's Keywording panel puts keywords on the selected photos. Type
 
 ## Slideshow
 
-**Slideshow** (⌥⌘5) is Photos' third module. Pick a template on the left or set the slides up on the right: border, shadow and margins, a caption, stars and a watermark, the backdrop, title screens, music and timing. **Use** under the slide says which photos are in it: all in the filmstrip, the selected ones or the flagged ones.
+**Slideshow** (⌥⌘5) plays your photos full screen. Pick a template on the left or set the slides up on the right: border, shadow and margins, a caption, stars and a watermark, the backdrop, title screens, music and timing. **Use** under the slide says which photos are in it: all in the filmstrip, the selected ones or the flagged ones.
 
 - **Play** (Return) fills the screen; **Preview** (⌥Return) plays in the window; ⌘Return plays from any module. Space pauses, ← and → step, Esc ends it.
 - **Pan and Zoom** moves slowly over each photo. **Fit to Music** sets the slide length so the show lasts as long as the song.
@@ -261,7 +261,7 @@ It should reply with the image itself, or with JSON like `{ "image": "<base64>" 
 | ⌘' | Grid |
 | ⌘J | Duplicate layer |
 | ⌘I | Invert the layer's mask |
-| ⌘Z / ⇧⌘Z | Undo / redo (per photo) |
+| ⌘Z / ⇧⌘Z | Undo / redo: the last change to the photo, the library, or the settings of the Book, Slideshow, Print or Web module you're in |
 | ⌘C / ⌘V | Copy and paste settings (Develop and layers) |
 | ⌥⌘S | Sync this photo's settings to the selected photos |
 | ⌥⇧⌘A | Auto Sync on or off |
