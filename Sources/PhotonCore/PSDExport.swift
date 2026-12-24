@@ -251,7 +251,7 @@ public enum PSDExport {
 
         /// What Photon keeps editable in a layer whose pixels go into the PSD.
         static func editable(_ l: DocLayer) -> Bool {
-            if l.hasActiveSmartFilters { return true }
+            if l.hasActiveSmartFilters || l.isGenerative { return true }
             switch l.content {
             case .text, .image, .shape, .fill: return true
             default: return false

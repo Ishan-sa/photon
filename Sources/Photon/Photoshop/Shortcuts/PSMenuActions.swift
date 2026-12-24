@@ -56,6 +56,9 @@ import SwiftUI
         case "selection.stroke": return Action(enabled: hasSelection) { _ in SelectionUI.shared.sheet = .stroke }
         case "selection.contentAwareFill":
             return Action(enabled: { hasSelection() && doc?.editsWholePicture == true && !ContentAwareFillWorkspace.isOpen }) { _ in ContentAwareFillWorkspace.open(doc) }
+        case "edit.generativeFill": return Action(enabled: { doc?.canGenerativeFill == true && !PSDialog.isOpen }) { _ in GenerativeFillDialog.present(doc) }
+        case "edit.generateImage":
+            return Action(enabled: { !PSDialog.isOpen && doc.map { $0.editsWholePicture && GenerativeDocument.refusal($0.document.canvas) == nil } != false }) { _ in GenerateImageDialog.present(doc) }
         case "edit.skyReplacement": return Action(enabled: { doc?.editsWholePicture == true && SkyReplacementDialog.canOpen(doc) }) { _ in SkyReplacementDialog.present(doc) }
         case "edit.puppetWarp": return Action(enabled: { doc?.editsWholePicture == true && PuppetWarpWorkspace.canOpen(doc) }) { _ in PuppetWarpWorkspace.begin(doc) }
         case "edit.defineBrush": return on { DefineBrushDialog.run($0) }

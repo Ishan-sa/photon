@@ -75,6 +75,8 @@
             </dict>
         </dict>
     </array>
+    <key>NSCameraUsageDescription</key><string>Photon brings in photos from the camera you connect for tethered capture.</string>
+    <key>NSPhotoLibraryUsageDescription</key><string>macOS asks this for cameras on a cable too. Photon uses it for tethered capture, and never opens your Photos library.</string>
     <key>NSRemovableVolumesUsageDescription</key><string>Photon opens and saves photos on your external drive.</string>
 </dict>
 </plist>

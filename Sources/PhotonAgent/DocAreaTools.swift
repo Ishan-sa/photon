@@ -43,7 +43,9 @@ enum DocAreaTools {
                 "preset": prop("string", "A preset from the options bar: Original Ratio, 1:1, 4:5, 5:7, 2:3, 16:9, Front Image, 4x5in300ppi, 8.5x11in300ppi, … or a saved one."),
                 "swap": prop("boolean", "Swap the width and height of the ratio, size or preset."),
                 "delete_pixels": prop("boolean", "Delete Cropped Pixels: pixel layers lose what's outside for good."),
-                "fill": prop("string", "Where the crop reaches past the picture: background (default: left empty) or content-aware (filled, on a new layer).", ["enum": ["background", "content-aware"]]),
+                "fill": prop("string", "Where the crop reaches past the picture: background (default: left empty), content-aware (filled, on a new layer) or generative-expand (Generative Expand: a Generative Layer with variations, made by `engine`).", ["enum": ["background", "content-aware", "generative-expand"]]),
+                "prompt": prop("string", "generative-expand: what to put there (default: carry the picture on). Needs an engine that takes a prompt."),
+                "engine": DocGenerativeTools.engineProp, "count": DocGenerativeTools.countProp,
                 "trim": prop("string", "transparent (edges with nothing on them), color (edges the colour of the top-left pixel) or bottom-right (of the bottom-right pixel).", ["enum": ["transparent", "color", "bottom-right"]]),
                 "trim_sides": prop(["array", "string"], "Trim Away: top, bottom, left, right (default all four).", ["items": ["type": "string"]]),
                 "reveal_all": prop("boolean", "Reveal All."),
@@ -339,6 +341,7 @@ enum DocAreaTools {
             if !r.rasterized.isEmpty { o["rasterizedLayers"] = .array(r.rasterized.map { .string($0.uuidString) }) }
         case "rect", "selection", "canvas":
             let spec = try cropSpec(a, canvas: before), fill = try cropFill(a)
+            if fill != .generativeExpand, let k = ["prompt", "engine", "count"].first(where: a.has) { throw AgentError.badArgument("“\(k)” goes with fill generative-expand.") }
             guard !(a.has("angle") && a.has("straighten")) else { throw AgentError.badArgument("Give angle or straighten, not both.") }
             var angle = try a.optDouble("angle") ?? 0
             try Operations.checkRange("angle", angle, -180...180)
@@ -360,14 +363,15 @@ enum DocAreaTools {
             default:
                 // as the tool does it: the box stays on the picture as it turns, unless the corners get filled
                 rect = CropBoxGeometry.turned(CropBoxGeometry.start(spec, canvas: before), to: angle, canvas: d.doc.canvasRect,
-                                           keepSize: fill == .contentAware).uprightRect
+                                           keepSize: fill.fills).uprightRect
             }
             guard rect.width >= 1, rect.height >= 1, rect.width <= 30000, rect.height <= 30000 else { throw AgentError.badArgument("The crop is 1…30000 px a side, got \(Int(max(0, rect.width))) × \(Int(max(0, rect.height))).") }
             guard angle != 0 || rect.intersects(d.doc.canvasRect) else { throw AgentError.badArgument("That's off the canvas (\(before.width) × \(before.height) px): nothing would be left.") }
             if ways[0] != "canvas", let k = spec.aspect(ppi: before.ppi) { rect = CropBoxGeometry.largest(aspect: k, in: rect) }
             let out = spec.output(boxWidth: rect.width, boxHeight: rect.height, ppi: before.ppi)
             guard out.width <= 30000, out.height <= 30000 else { throw AgentError.badArgument("That would be \(out.width) × \(out.height) px; the most is 30000 a side.") }
-            let c = CropCommit(rect: rect, angle: angle, spec: spec, deletePixels: try a.bool("delete_pixels"), fill: fill)
+            let made = fill == .generativeExpand ? try DocGenerativeTools.request(a) : nil
+            let c = CropCommit(rect: rect, angle: angle, spec: spec, deletePixels: try a.bool("delete_pixels"), fill: fill, generative: made)
             let r: CropCommit.Result
             do { r = c.isSlow ? try await c.apply(to: d.doc, renderer: DocumentRenderer(package: d.package)) : c.geometry(d.doc) } catch {
                 throw AgentError.badArgument("Couldn't crop: \(error.localizedDescription)")
@@ -376,7 +380,8 @@ enum DocAreaTools {
             o["cropped"] = DocOperations.rect(rect)
             if angle != 0 { o["angle"] = DocOperations.r2(angle) }
             if c.deletePixels { o["trimmedLayers"] = .array(r.trimmed.map { .string($0.uuidString) }) }
-            if fill == .contentAware { o["fillLayer"] = r.fillLayer.map { .string($0.uuidString) } ?? .null }
+            if fill.fills { o["fillLayer"] = r.fillLayer.map { .string($0.uuidString) } ?? .null }
+            if let made, r.fillLayer != nil { o["sentTo"] = GenerativeEngines.destination(made.engine).map { .string($0) } ?? .null }
         case "trim":
             let t = try a.string("trim").lowercased()
             guard let basis: TrimBasis = ["transparent": .transparent, "color": .topLeftColor, "colour": .topLeftColor, "top-left": .topLeftColor, "bottom-right": .bottomRightColor][t] else { throw AgentError.badArgument("“trim” is transparent, color or bottom-right.") }
@@ -444,7 +449,7 @@ enum DocAreaTools {
 
     private static func cropFill(_ a: Arguments) throws -> CropFill {
         guard let t = try a.optString("fill") else { return .background }
-        guard let f = CropFill(rawValue: t.lowercased()) else { throw AgentError.badArgument("“fill” is background or content-aware.") }
+        guard let f = CropFill(rawValue: t.lowercased()) else { throw AgentError.badArgument("“fill” is background, content-aware or generative-expand.") }
         return f
     }
 

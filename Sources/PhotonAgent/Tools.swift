@@ -255,6 +255,7 @@ public enum Tools {
         + KeywordSetTools.all      // keyword sets, the keyword shortcut
         + LibraryExtrasTools.all   // keywords, Quick Collection, stacks
         + ImportTools.all      // import: list a card's photos, copy them (RAW only by default)
+        + TetherTools.all      // tethered capture, a watched folder, metadata presets
         + LightroomCatalogTools.all   // lightroom-catalog: list, inspect, import a .lrcat
         + DocPatternTools.all   // patterns and smart objects
         + DocRefineTools.all    // select and mask: doc refine-mask
@@ -291,6 +292,7 @@ public enum Tools {
         + DocVanishingPointTools.all  // Filter ▸ Vanishing Point
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
+        + DocGenerativeTools.all    // Edit ▸ Generative Fill, Generate Image, a Generative Layer's variations
         + DocColorTools.all     // Color Lookup, Shadows/Highlights, Replace / Match Color, Equalize, Sky Replacement
         + UprightTools.all      // Transform's Upright: Auto, Level, Vertical, Full
         + PeopleTools.all       // Library ▸ People: faces, names and regions

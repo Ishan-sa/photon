@@ -48,6 +48,7 @@ struct DocLayerProperties: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             if layer.isFrame { FrameProperties(doc: doc, layer: layer) }                   // Frames/
+            if layer.isGenerative { GenerativeProperties(doc: doc, layer: layer) }         // Generative/
             switch layer.content {
             case .paint where layer.isEmptyFrame: EmptyView()
             case .adjustment(.colorLookup(let p)):

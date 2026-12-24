@@ -68,7 +68,7 @@ public enum LRKeyCode {
     public static let comma: UInt16 = 43, slash: UInt16 = 44, n: UInt16 = 45, m: UInt16 = 46, period: UInt16 = 47
     public static let tab: UInt16 = 48, space: UInt16 = 49, grave: UInt16 = 50, delete: UInt16 = 51, escape: UInt16 = 53
     public static let keypadPlus: UInt16 = 69, keypadMinus: UInt16 = 78, keypadEnter: UInt16 = 76
-    public static let f5: UInt16 = 96, f6: UInt16 = 97, f7: UInt16 = 98, f8: UInt16 = 100
+    public static let f5: UInt16 = 96, f6: UInt16 = 97, f7: UInt16 = 98, f8: UInt16 = 100, f12: UInt16 = 111
     public static let home: UInt16 = 115, end: UInt16 = 119, forwardDelete: UInt16 = 117
     public static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
     /// Top-row and keypad digits.
@@ -81,7 +81,7 @@ public enum LRKeyCode {
             r: "R", y: "Y", t: "T", equal: "=", minus: "−", rightBracket: "]", o: "O", u: "U", leftBracket: "[", i: "I",
             p: "P", returnKey: "Return", l: "L", j: "J", quote: "'", k: "K", backslash: "\\", comma: ",", slash: "/",
             n: "N", m: "M", period: ".", tab: "Tab", space: "Space", grave: "`", delete: "Delete", escape: "Esc",
-            keypadPlus: "+ (keypad)", keypadMinus: "− (keypad)", f5: "F5", f6: "F6", f7: "F7", f8: "F8",
+            keypadPlus: "+ (keypad)", keypadMinus: "− (keypad)", f5: "F5", f6: "F6", f7: "F7", f8: "F8", f12: "F12",
             home: "Home", end: "End", forwardDelete: "⌦", left: "←", right: "→", down: "↓", up: "↑",
         ]
         for (i, c) in digits.enumerated() { out[c] = "\(i)" }
@@ -113,6 +113,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, showInFinder, find, filterBar
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
     case enhance
+    case triggerCapture, toggleTetherBar, newShot
     // keyword sets and the keyword shortcut
     case keywordFromSet, nextKeywordSet, previousKeywordSet, toggleKeywordShortcut, setKeywordShortcut, enablePainting
     // develop
@@ -279,6 +280,8 @@ public enum LRShortcuts {
             LRRow("⌥⌘K", "Enable painting (the Grid's Painter)", .library, [b(LRKey(K.k, command: true, option: true), .enablePainting, .library)]),
             LRRow("⌘[ / ⌘]", "Rotate left / right", .library, [b(.cmd(K.leftBracket), .rotateLeft), b(.cmd(K.rightBracket), .rotateRight)]),
             LRRow("⇧⌘I", "Import", .library, [b(LRKey(K.i, command: true, shift: true), .importPhotos)]),
+            LRRow("F12", "Trigger tethered capture", .library, [b(LRKey(K.f12), .triggerCapture)]),
+            LRRow("⌘T / ⇧⌘T", "Tethered capture: hide/show the bar / new shot", .library, [b(.cmd(K.t), .toggleTetherBar), b(LRKey(K.t, command: true, shift: true), .newShot)]),
             LRRow("⌘N", "New collection (Library)", .library, [b(.cmd(K.n), .newCollection, .grid)]),
             LRRow("Delete", "Remove photo", .library, [b(LRKey(K.delete), .removePhoto), b(LRKey(K.forwardDelete), .removePhoto)]),
             LRRow("Photo drag (Grid / filmstrip)", "Custom order: the sort becomes User Order", .library, []),

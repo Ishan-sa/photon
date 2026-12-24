@@ -11,9 +11,12 @@ public struct CropCommit: Sendable {
     public var spec: CropSpec
     public var deletePixels: Bool
     public var fill: CropFill
+    /// Generative Expand's engine, prompt and count.
+    public var generative: GenerativeRequest?
 
-    public init(rect: CGRect, angle: Double = 0, spec: CropSpec = CropSpec(), deletePixels: Bool = false, fill: CropFill = .background) {
-        self.rect = rect; self.angle = angle; self.spec = spec; self.deletePixels = deletePixels; self.fill = fill
+    public init(rect: CGRect, angle: Double = 0, spec: CropSpec = CropSpec(), deletePixels: Bool = false, fill: CropFill = .background,
+                generative: GenerativeRequest? = nil) {
+        self.rect = rect; self.angle = angle; self.spec = spec; self.deletePixels = deletePixels; self.fill = fill; self.generative = generative
     }
 
     public struct Result: Sendable {
@@ -22,12 +25,12 @@ public struct CropCommit: Sendable {
         public var remap: CanvasRemap
         /// Pixel layers that lost what was off the canvas.
         public var trimmed: [UUID] = []
-        /// The layer Content-Aware Fill made; nil when there was nothing empty to fill.
+        /// The layer Content-Aware Fill or Generative Expand made; nil when there was nothing empty to fill.
         public var fillLayer: UUID?
     }
 
     /// Whether committing draws pixels, so it may take a while.
-    public var isSlow: Bool { deletePixels || fill == .contentAware }
+    public var isSlow: Bool { deletePixels || fill.fills }
 
     /// The crop and its new size, no pixels touched.
     public func geometry(_ doc: PhotonDocument) -> Result {
@@ -52,6 +55,15 @@ public struct CropCommit: Sendable {
             let patch = try await ContentAwareFillOp.fill(plan, composite: comp, settings: settings, format: fmt).patch
             r.fillLayer = try ContentAwareDocument.applyFill(patch, selection: hole, output: .newLayer, active: r.doc.layers.last?.id,
                                                              in: &r.doc, renderer: renderer)
+        }
+        if fill == .generativeExpand {
+            guard let q = generative else { throw GenerativeError.noEngine }
+            if let no = GenerativeDocument.refusal(doc.canvas) { throw no }
+            // nothing past the picture: an ordinary crop, and no engine is asked
+            if let hole = try Self.empty(after: r.remap, in: r.doc, renderer: renderer) {
+                let made = try await GenerativeDocument.fill(hole, request: q, kind: .expand, active: r.doc.layers.last?.id, in: r.doc, renderer: renderer)
+                r.doc = made.doc; r.fillLayer = made.layer
+            }
         }
         if deletePixels {
             let whole = r.doc

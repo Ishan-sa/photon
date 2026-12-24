@@ -222,6 +222,7 @@ public enum DocumentColorProfile {
         let step = shift == nil ? nil : ColorReinterpretation(from: old, to: profile, absolute: true)
         var cross = crossing ? GrayCrossing(from: old, to: profile, color: colour, package: package) : nil
         func fix(_ l: inout DocLayer) throws {
+            try l.generative?.rewriteAssets(rewrite)
             if !l.styles.isEmpty { l.styles = try recolour(l.styles, colour) }
             try cross?.layer(&l)
             switch l.content {
@@ -367,6 +368,7 @@ public enum DocumentColorProfile {
         // the inks stay as they are; only their look is another
         let colour: (RGB) -> RGB = { c in old.ink.flatMap { a in profile.ink.map { $0.color(a.ink(c)) } } ?? reinterpret(c, from: old, as: profile) }
         func fix(_ l: inout DocLayer) throws {
+            try l.generative?.rewriteAssets(retag)
             if !l.styles.isEmpty { l.styles = try recolour(l.styles, colour) }
             switch l.content {
             case .image(var i):
