@@ -138,6 +138,19 @@ private struct PrintGuides: View {
                 Path { p in
                     for x in [l.marginLeft, l.paperWidth - l.marginRight] { p.move(to: .init(x: x * 72 * k, y: 0)); p.addLine(to: .init(x: x * 72 * k, y: size.height)) }
                     for y in [l.marginTop, l.paperHeight - l.marginBottom] { p.move(to: .init(x: 0, y: y * 72 * k)); p.addLine(to: .init(x: size.width, y: y * 72 * k)) }
+                    // the gutters, from margin to margin
+                    for i in 0..<(l.columns - 1) {
+                        for far in [false, true] {
+                            let x = l.position(of: .columnSpace(i, far: far)) * 72 * k
+                            p.move(to: .init(x: x, y: l.marginTop * 72 * k)); p.addLine(to: .init(x: x, y: (l.paperHeight - l.marginBottom) * 72 * k))
+                        }
+                    }
+                    for i in 0..<(l.rows - 1) {
+                        for far in [false, true] {
+                            let y = l.position(of: .rowSpace(i, far: far)) * 72 * k
+                            p.move(to: .init(x: l.marginLeft * 72 * k, y: y)); p.addLine(to: .init(x: (l.paperWidth - l.marginRight) * 72 * k, y: y))
+                        }
+                    }
                 }
                 .stroke(Color.gray.opacity(0.6), lineWidth: 0.5)
             }
@@ -185,32 +198,77 @@ private struct PrintRulers: View {
     }
 }
 
-/// The mouse on a contact sheet's page: with Zoom to Fill, a photo is dragged inside its cell.
+/// The mouse on a contact sheet's page: its guides are dragged and, with Zoom to Fill, a photo inside its cell.
 private struct PrintPageMouse: View {
     let places: [PrintLayout.Place]
     let k: CGFloat
     let size: CGSize
     @Bindable private var s = PrintSession.shared
-    @State private var over: Int?
-    @State private var pressed: Int?
-    @State private var start: CGPoint?
+    private enum Target: Equatable { case guide(PrintLayout.Guide), photo(Int) }
+    @State private var over: Target?
+    @State private var pressed: Target?
+    /// The layout and the photo's offset when the drag began.
+    @State private var start: (layout: PrintLayout, offset: CGPoint)?
+    /// How far outside the page the mouse still finds a guide.
+    private let edge: CGFloat = 6
 
     var body: some View {
-        MouseTracker(cursor: start != nil ? .closedHand : over != nil ? .openHand : nil, threshold: 2,
-                     onDoubleClick: { if let c = pressed { s.centre(c) } },
-                     onDrag: { m in
-                         guard let c = pressed else { return }
-                         if start == nil { start = s.offset(c); s.sliding = true }
-                         s.slide(c, from: start!, by: CGSize(width: m.translation.width / k, height: m.translation.height / k))
-                     },
-                     onEnd: { _ in start = nil; pressed = nil; s.sliding = false },
-                     onPress: { pressed = photo(at: $0) },
-                     onMove: { p in if start == nil { over = p.flatMap(photo) } })
-            .frame(width: size.width, height: size.height)
-            .accessibilityHidden(true)
+        let on = pressed ?? over
+        ZStack(alignment: .topLeading) {
+            MouseTracker(cursor: cursor(on), threshold: 2,
+                         onClick: { pressed = nil },
+                         onDoubleClick: { if case .photo(let c)? = pressed { s.centre(c) } },
+                         onDrag: { m in
+                             guard let pressed else { return }
+                             let x = m.translation.width / k, y = m.translation.height / k
+                             switch pressed {
+                             case .guide(let g):
+                                 if start == nil { start = (s.layout, .zero) }
+                                 s.drag(g, from: start!.layout, by: (g.isVertical ? x : y) / 72)
+                             case .photo(let c):
+                                 if start == nil { start = (s.layout, s.offset(c)); s.sliding = true }
+                                 s.slide(c, from: start!.offset, by: CGSize(width: x, height: y))
+                             }
+                         },
+                         onEnd: { _ in start = nil; pressed = nil; s.sliding = false },
+                         onPress: { pressed = target(at: $0) },
+                         onMove: { p in if start == nil { pressed = nil; over = p.flatMap(target) } })
+                .frame(width: size.width + 2 * edge, height: size.height + 2 * edge)
+                .offset(x: -edge, y: -edge)
+            if case .guide(let g)? = on { line(g) }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .accessibilityHidden(true)                                  // the sliders set the same
     }
 
-    private func photo(at p: CGPoint) -> Int? { places.last { $0.rect.contains(CGPoint(x: p.x / k, y: p.y / k)) }.flatMap { s.slides($0.cell) ? $0.cell : nil } }
+    private func cursor(_ t: Target?) -> NSCursor? {
+        switch t {
+        case .guide(let g): g.isVertical ? .resizeLeftRight : .resizeUpDown
+        case .photo: start == nil ? .openHand : .closedHand
+        case nil: nil
+        }
+    }
+
+    private func target(at p: CGPoint) -> Target? {
+        let at = CGPoint(x: (p.x - edge) / k, y: (p.y - edge) / k)
+        if let g = s.guide(at: CGPoint(x: at.x / 72, y: at.y / 72), near: edge / k / 72) { return .guide(g) }
+        return places.last { $0.rect.contains(at) }.flatMap { s.slides($0.cell) ? .photo($0.cell) : nil }
+    }
+
+    /// The guide held, with its slider's name and value.
+    private func line(_ g: PrintLayout.Guide) -> some View {
+        let at = s.layout.position(of: g) * 72 * k, up = g.isVertical
+        return ZStack(alignment: .topLeading) {
+            Rectangle().fill(Color.accentColor).frame(width: up ? 1 : size.width, height: up ? size.height : 1).offset(x: up ? at - 0.5 : 0, y: up ? 0 : at - 0.5)
+            Text("\(g.label) \(s.unit.text(s.layout.value(of: g))) \(s.unit.short)")
+                .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white).padding(.horizontal, 4).padding(.vertical, 1).background(.black.opacity(0.7))
+                .fixedSize()
+                .alignmentGuide(.leading) { d in up ? -min(max(at + 5, 0), max(0, size.width - d.width)) : -4 }
+                .alignmentGuide(.top) { d in up ? -4 : -min(max(at + 5, 0), max(0, size.height - d.height)) }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .allowsHitTesting(false)
+    }
 }
 
 /// A package's cell: click selects, drag moves (with ⌘ the photo inside it), the handles size it.

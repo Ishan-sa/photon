@@ -57,6 +57,66 @@ import Testing
         #expect(near(s.cellSize.width, 3))
     }
 
+    @Test func guidesDragged() {
+        // 3 x 5 in between the margins, cells of 0.8 x 2.25
+        let s = plain { $0.rows = 2; $0.columns = 3; $0.spacingHorizontal = 0.3; $0.spacingVertical = 0.5 }
+        #expect(near(s.dragging(.left, by: 0.25).marginLeft, 0.75) && near(s.dragging(.right, by: 0.25).marginRight, 0.25) && near(s.dragging(.top, by: -0.1).marginTop, 0.4) && near(s.dragging(.bottom, by: -0.1).marginBottom, 0.6))
+        // the sliders' limits, and room for the photos
+        #expect(s.dragging(.left, by: -9).marginLeft == 0 && near(s.dragging(.left, by: 9).marginLeft, 2) && near(s.dragging(.top, by: 9).marginTop, 3))
+        let tight = plain { $0.columns = 8; $0.marginRight = 1.5 }
+        #expect(near(tight.dragging(.left, by: 9).marginLeft, 0.5) && tight.dragging(.left, by: 9).problem == nil)
+        // whichever side is held stays under the pointer
+        let guides: [PrintLayout.Guide] = [.columnSpace(0, far: false), .columnSpace(0, far: true), .columnSpace(1, far: false), .columnSpace(1, far: true), .rowSpace(0, far: false), .rowSpace(0, far: true),
+                                           .cellWidth(0, far: true), .cellWidth(1, far: false), .cellWidth(1, far: true), .cellWidth(2, far: false), .cellHeight(0, far: true), .cellHeight(1, far: false), .left, .right, .top, .bottom]
+        for g in guides {
+            for d in [0.04, -0.04] {
+                let t = s.dragging(g, by: d)
+                #expect(near(t.position(of: g) - s.position(of: g), d) && t.problem == nil, "\(g) by \(d)")
+                // the outer cells stay on the margins
+                #expect(near(t.places(page: 0, count: 6)[5].rect.maxX, (4 - t.marginRight) * 72) && near(t.places(page: 0, count: 6)[0].rect.minX, t.marginLeft * 72))
+            }
+        }
+        var t = s.dragging(.columnSpace(0, far: false), by: -0.1)
+        #expect(t.cellWidth == nil && near(t.spacingHorizontal, 0.45) && near(t.gaps.height, 0.5))
+        t = s.dragging(.cellWidth(0, far: true), by: -0.1)
+        #expect(near(t.cellWidth ?? 0, 0.7) && t.cellHeight == nil)
+        #expect(near(s.dragging(.cellWidth(0, far: true), by: -9).cellWidth ?? 0, 0.25) && near(s.dragging(.cellWidth(0, far: true), by: 9).cellWidth ?? 0, 1))
+        #expect(s.dragging(.columnSpace(0, far: true), by: -9).spacingHorizontal == 0 && near(s.dragging(.columnSpace(0, far: true), by: 9).spacingHorizontal, 1))
+        // Keep Square: the cell's size stays square, spacing lets it go, as the sliders do
+        let square = plain { $0.columns = 2; $0.rows = 2; $0.keepSquare = true; $0.cellWidth = 1; $0.cellHeight = 1 }
+        t = square.dragging(.cellHeight(0, far: true), by: 0.2)
+        #expect(t.keepSquare && near(t.cellSize.width, 1.2) && near(t.cellSize.height, 1.2))
+        #expect(!square.dragging(.rowSpace(0, far: true), by: 0.2).keepSquare)
+        // one cell is in the middle; cells that touch can only be pulled apart; the slider's steps
+        let one = plain { $0.cellWidth = 1 }
+        #expect(near(one.dragging(.cellWidth(0, far: false), by: -0.2).cellWidth ?? 0, 1.4))
+        let touching = plain { $0.columns = 2 }
+        #expect(near(touching.dragging(.columnSpace(0, far: false), by: 0.2).gaps.width, 0.4) && near(touching.dragging(.columnSpace(0, far: true), by: 0.2).gaps.width, 0.4))
+        #expect(near(s.dragging(.left, by: 0.1234, step: 0.01).marginLeft, 0.62))
+    }
+
+    @Test func guidesUnderThePointer() {
+        let s = plain { $0.rows = 2; $0.columns = 3; $0.spacingHorizontal = 0.3; $0.spacingVertical = 0.5 }
+        func at(_ x: Double, _ y: Double, margins: Bool = true, cells: Bool = true) -> PrintLayout.Guide? { s.guide(at: CGPoint(x: x, y: y), near: 0.06, margins: margins, cells: cells) }
+        #expect(at(0.5, 0.2) == .left && at(0.46, 2) == .left && at(0.54, 2) == .left && at(3.52, 2) == .right && at(2, 0.48) == .top && at(2, 5.53) == .bottom)
+        // on a cell's side and outside it: the spacing; just inside it: the cell
+        #expect(at(1.3, 2) == .columnSpace(0, far: false) && at(1.34, 2) == .columnSpace(0, far: false) && at(1.26, 2) == .cellWidth(0, far: true))
+        #expect(at(1.6, 2) == .columnSpace(0, far: true) && at(1.64, 2) == .cellWidth(1, far: false) && at(1, 2.72) == .cellHeight(0, far: true) && at(1, 3.2) == .rowSpace(0, far: true))
+        #expect(at(0.9, 1.5) == nil && at(1.45, 2) == nil && at(1.3, 0.2) == nil)
+        // only what shows
+        #expect(at(1.26, 2, cells: false) == .columnSpace(0, far: false) && at(1.3, 2, margins: false) == .cellWidth(0, far: true) && at(0.5, 0.2, margins: false) == nil)
+        // cells that touch: the line is the spacing, either side of it that cell
+        let touching = plain { $0.columns = 2 }
+        #expect([1.95, 1.99, 2.01, 2.05].map { touching.guide(at: CGPoint(x: $0, y: 3), near: 0.06) } == [.cellWidth(0, far: true), .columnSpace(0, far: false), .columnSpace(0, far: false), .cellWidth(1, far: false)])
+        // a single cell on the margins, then a smaller one
+        var one = plain()
+        #expect(one.guide(at: CGPoint(x: 0.5, y: 3), near: 0.06) == .left && one.guide(at: CGPoint(x: 0.54, y: 3), near: 0.06) == .cellWidth(0, far: false))
+        one.cellWidth = 1
+        #expect(one.guide(at: CGPoint(x: 1.47, y: 3), near: 0.06) == .cellWidth(0, far: false) && one.guide(at: CGPoint(x: 0.54, y: 3), near: 0.06) == .left)
+        one.style = .picture
+        #expect(one.guide(at: CGPoint(x: 0.5, y: 3), near: 0.06) == nil)
+    }
+
     @Test func pageCounts() {
         var s = plain { $0.rows = 2; $0.columns = 2 }
         #expect([0, 1, 4, 5, 8, 9].map(s.pages) == [1, 1, 1, 2, 2, 3])

@@ -102,6 +102,14 @@ import UniformTypeIdentifiers
         return out
     }
 
+    // MARK: Guides
+
+    /// The guide under the pointer, of those that show (inches from the page's top left).
+    func guide(at p: CGPoint, near: Double) -> PrintLayout.Guide? { guides && (margins || imageCells) ? layout.guide(at: p, near: near, margins: margins, cells: imageCells) : nil }
+
+    /// A guide dragged by `d` inches from where it was in `start`, in its slider's steps.
+    func drag(_ g: PrintLayout.Guide, from start: PrintLayout, by d: Double) { layout = start.dragging(g, by: d, step: pow(10, -Double(unit.decimals)) / unit.perInch) }
+
     // MARK: Photos in their cells
 
     /// Zoom to Fill hides some of this cell's photo, so it can be dragged.

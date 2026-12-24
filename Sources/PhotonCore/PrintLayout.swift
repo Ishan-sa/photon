@@ -195,6 +195,125 @@ public struct PrintLayout: ModuleSettings {
     /// Between cells, inches, as they come out.
     public var gaps: CGSize { let g = grid; return CGSize(width: columns > 1 ? g.stepX - g.cell.width : 0, height: rows > 1 ? g.stepY - g.cell.height : 0) }
 
+    // MARK: Guides
+
+    /// A line of the grid that can be dragged on the page.
+    public enum Guide: Hashable, Sendable {
+        case left, right, top, bottom
+        /// The space after a column or row, held by the side that's next to it, or by its `far` one.
+        case columnSpace(Int, far: Bool), rowSpace(Int, far: Bool)
+        /// A column's left side or its `far` one; a row's top or its `far` one.
+        case cellWidth(Int, far: Bool), cellHeight(Int, far: Bool)
+
+        /// It's dragged left and right.
+        public var isVertical: Bool {
+            switch self { case .left, .right, .columnSpace, .cellWidth: true; default: false }
+        }
+        /// The slider that it moves.
+        public var label: String {
+            switch self {
+            case .left: "Left Margin"; case .right: "Right Margin"; case .top: "Top Margin"; case .bottom: "Bottom Margin"
+            case .columnSpace: "Horizontal Cell Spacing"; case .rowSpace: "Vertical Cell Spacing"
+            case .cellWidth: "Cell Width"; case .cellHeight: "Cell Height"
+            }
+        }
+    }
+
+    /// One way of the grid: across, or down.
+    private struct Axis {
+        var n: Int, paper: Double, before: Double, after: Double, start: Double, size: Double, step: Double, given: Bool, spacing: Double
+        var room: Double { paper - before - after }
+        /// How far a cell's side goes when the cell gets an inch bigger: the outer cells stay on the margins, one cell in the middle.
+        func pull(_ i: Int, far: Bool) -> Double { n == 1 ? (far ? 0.5 : -0.5) : far ? 1 - Double(i) / Double(n - 1) : -Double(i) / Double(n - 1) }
+        func side(_ i: Int, far: Bool) -> Double { start + Double(i) * step + (far ? size : 0) }
+    }
+    private func axis(across: Bool) -> Axis {
+        let g = grid
+        return across ? Axis(n: columns, paper: paperWidth, before: marginLeft, after: marginRight, start: g.cell.minX, size: g.cell.width, step: g.stepX, given: cellWidth != nil, spacing: spacingHorizontal)
+            : Axis(n: rows, paper: paperHeight, before: marginTop, after: marginBottom, start: g.cell.minY, size: g.cell.height, step: g.stepY, given: cellHeight != nil, spacing: spacingVertical)
+    }
+
+    /// Where a guide is, inches from the page's left or top.
+    public func position(of g: Guide) -> Double {
+        let a = axis(across: g.isVertical)
+        switch g {
+        case .left, .top: return a.before
+        case .right, .bottom: return a.paper - a.after
+        case .columnSpace(let i, let far), .rowSpace(let i, let far): return a.side(far ? i + 1 : i, far: !far)
+        case .cellWidth(let i, let far), .cellHeight(let i, let far): return a.side(i, far: far)
+        }
+    }
+
+    /// Its slider's value, inches.
+    public func value(of g: Guide) -> Double {
+        switch g {
+        case .left: marginLeft; case .right: marginRight; case .top: marginTop; case .bottom: marginBottom
+        case .columnSpace: gaps.width; case .rowSpace: gaps.height
+        case .cellWidth: cellSize.width; case .cellHeight: cellSize.height
+        }
+    }
+
+    /// The guide at `p` (inches from the page's top left), no further than `near`. On a cell's side and
+    /// outside it that's the margin or the spacing (`margins`), just inside it the cell's size (`cells`).
+    public func guide(at p: CGPoint, near: Double, margins: Bool = true, cells: Bool = true) -> Guide? {
+        guard style == .grid else { return nil }
+        var best: (Guide, Double)?
+        // (`over`: of two as near, this one. Between cells that touch, that's the cell the pointer is in.)
+        func look(_ g: Guide, _ away: Double, _ reach: ClosedRange<Double>, over: Bool = false) {
+            if reach.contains(away), best == nil || abs(away) < best!.1 + (over ? 1e-9 : -1e-9) { best = (g, abs(away)) }
+        }
+        for across in [true, false] {
+            let a = axis(across: across), v = across ? p.x : p.y, along = across ? p.y : p.x
+            let other = axis(across: !across), inside = (other.before - near...max(other.before, other.paper - other.after) + near).contains(along)
+            for far in [false, true] {
+                // (away: how far outside the cells the pointer is)
+                let away = far ? v - (a.paper - a.after) : a.before - v
+                let shared = cells && inside && a.n == 1 && abs(a.side(0, far: far) - (far ? a.paper - a.after : a.before)) < 1e-6
+                if margins { look(across ? far ? .right : .left : far ? .bottom : .top, away, (shared ? -near * 0.35 : -near)...near) }
+            }
+            guard inside else { continue }
+            for i in 0..<a.n {
+                for far in [false, true] where abs(a.pull(i, far: far)) > 1e-6 {
+                    let away = far ? v - a.side(i, far: true) : a.side(i, far: false) - v, spaced = margins && a.n > 1
+                    if spaced { look(across ? .columnSpace(far ? i : i - 1, far: !far) : .rowSpace(far ? i : i - 1, far: !far), away, (cells ? -near * 0.35 : -near)...near) }
+                    guard cells else { continue }
+                    let shared = margins && (a.n > 1 || abs(a.side(0, far: far) - (far ? a.paper - a.after : a.before)) < 1e-6)
+                    if !shared || away < -near * 0.35 { look(across ? .cellWidth(i, far: far) : .cellHeight(i, far: far), away, -near...(shared ? 0 : near), over: true) }
+                }
+            }
+        }
+        return best?.0
+    }
+
+    /// The layout with a guide dragged by `d` inches (right or down), within its slider's limits and as far
+    /// as there's room for the photos. `step`: the slider's own steps, inches.
+    public func dragging(_ g: Guide, by d: Double, step: Double = 0) -> PrintLayout {
+        var l = self
+        let a = axis(across: g.isVertical), n = Double(a.n), was = value(of: g)
+        func held(_ v: Double, _ low: Double, _ high: Double) -> Double { min(max(step > 0 ? (v / step).rounded() * step : v, low), max(low, high)) }
+        func margin(_ other: Double) -> (Double, Double) { (0, max(was, min(a.paper / 2, a.paper - other - Self.smallest * n - (a.given ? 0 : a.spacing * (n - 1))))) }
+        switch g {
+        case .left, .top:
+            let (low, high) = margin(a.after), v = held(was + d, low, high)
+            if g == .left { l.marginLeft = v } else { l.marginTop = v }
+        case .right, .bottom:
+            let (low, high) = margin(a.before), v = held(was - d, low, high)
+            if g == .right { l.marginRight = v } else { l.marginBottom = v }
+        case .columnSpace(let i, let far), .rowSpace(let i, let far):
+            // the side held stays under the pointer: what the cells lose is shared out between them
+            var more = -d / a.pull(far ? i + 1 : i, far: !far) * n / (n - 1)
+            if was < 1e-6 { more = abs(more) }                      // cells that touch can only be pulled apart
+            let v = held(was + more, 0, max(was, min(a.paper / 4, (a.room - Self.smallest * n) / (n - 1))))
+            if g.isVertical { l.spacingHorizontal = v; l.cellWidth = nil } else { l.spacingVertical = v; l.cellHeight = nil }
+            l.keepSquare = false
+        case .cellWidth(let i, let far), .cellHeight(let i, let far):
+            let v = held(was + d / a.pull(i, far: far), Self.smallest, a.room / n)
+            if g.isVertical || keepSquare { l.cellWidth = v }
+            if !g.isVertical || keepSquare { l.cellHeight = v }
+        }
+        return l.problem == nil ? l : self
+    }
+
     // MARK: Pages
 
     public enum Source: Equatable, Sendable { case photo(Int), pinned(String) }
