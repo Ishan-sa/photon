@@ -258,3 +258,68 @@ public final class GradientPresetLibrary: @unchecked Sendable {
         try LibraryFile.write(try e.encode(list), to: file, replacing: LossyArray<GradientPreset>.self)
     }
 }
+
+// MARK: - The Gradient tool
+
+extension GradientFill {
+    /// Its colours as a document in `space` can show them (greys in a Grayscale one).
+    public func shown(in space: DocColorSpace) -> GradientFill {
+        guard space.isGray else { return self }
+        var g = self
+        for i in g.stops.indices { g.stops[i].color = DocumentPixels.shown(g.stops[i].color, in: space) }
+        return g
+    }
+
+    /// The same colours and opacities all along, whichever way they're written down.
+    public func looksLike(_ o: GradientFill) -> Bool {
+        let a = sortedStops, b = o.sortedStops
+        return a == b && a.indices.dropLast().allSatisfy { midpoint($0) == o.midpoint($0) } && effectiveOpacityStops == o.effectiveOpacityStops
+    }
+}
+
+/// The gradient the Gradient tool draws. The first two presets follow the foreground and background
+/// colours, as in Photoshop; the others keep their own.
+public enum GradientChoice: Equatable, Sendable {
+    case foregroundToBackground, foregroundToTransparent
+    case fixed(name: String, GradientFill)
+
+    /// The names of the two that follow the colours, as in `GradientPreset.builtIn`.
+    private static let following: [(String, GradientChoice)] = [("Foreground to Background", .foregroundToBackground), ("Foreground to Transparent", .foregroundToTransparent)]
+
+    public init(_ p: GradientPreset) {
+        let own = p.group == GradientPreset.builtInGroups[0] ? Self.following.first { $0.0 == p.name }?.1 : nil
+        self = own ?? .fixed(name: p.name, p.gradient)
+    }
+
+    /// What the Gradient Editor made of it: one that follows the colours again when it's the same as that.
+    public init(edited g: GradientFill, foreground: RGB, background: RGB) {
+        self = Self.following.map(\.1).first { g.looksLike($0.gradient(foreground: foreground, background: background)) } ?? .fixed(name: "Custom", g)
+    }
+
+    /// A preset by name, Photon's own and the saved ones; nil when there's none.
+    public static func named(_ name: String) -> GradientChoice? {
+        (GradientPreset.builtIn() + GradientPresetLibrary.shared.saved).last { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map(GradientChoice.init)
+    }
+
+    public var name: String {
+        if case .fixed(let n, _) = self { return n }
+        return Self.following.first { $0.1 == self }?.0 ?? ""
+    }
+
+    public func gradient(foreground: RGB, background: RGB) -> GradientFill {
+        switch self {
+        case .foregroundToBackground: GradientPreset.builtIn(foreground: foreground, background: background)[0].gradient
+        case .foregroundToTransparent: GradientPreset.builtIn(foreground: foreground, background: background)[1].gradient
+        case .fixed(_, let g): g
+        }
+    }
+
+    /// What a drag paints: laid out by the options bar's style and Reverse. Without `transparency`
+    /// the gradient's opacities are left out (the Transparency checkbox).
+    public func painted(foreground: RGB, background: RGB, style: GradientStyle, reverse: Bool, transparency: Bool = true, in space: DocColorSpace) -> GradientFill {
+        var g = gradient(foreground: foreground, background: background).shown(in: space)
+        g.style = style; g.reverse = reverse
+        if !transparency { g.opacities = []; g.opacityStops = [] }
+        return g
+    }
+}

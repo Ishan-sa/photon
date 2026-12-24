@@ -155,6 +155,8 @@ enum DocTools {
                 "mode": prop("string", "stroke: the brush's blend mode against the layer's own pixels (any of doc blend-modes, e.g. multiply, linearDodge, dissolve; or behind: only where the layer is transparent, unavailable when its transparency is locked). Default normal."),
                 "style": prop("string", "gradient: linear (default), radial, angle, reflected or diamond."),
                 "reverse": prop("boolean", "gradient: swap its colours."),
+                "preset": prop("string", "gradient: a preset's name (photon_doc_library lists them), e.g. Copper or Foreground to Transparent. Default Foreground to Background."),
+                "transparency": prop("boolean", "gradient: use the preset's own transparency (default true)."),
                 "preserve_transparency": prop("boolean", "fill: only where the layer has pixels, keeping its alpha (Edit ▸ Fill's checkbox; always on for a layer with Lock Transparent Pixels)."),
                 "units": prop("string", "fill paths: px (default) or fraction of the canvas.", ["enum": ["px", "fraction"]]),
              ], required: ["doc", "layer", "action"], positionals: ["doc", "layer", "action", "data"], aliases: [:], run: DocOperations.paint),

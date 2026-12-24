@@ -35,6 +35,10 @@ import SwiftUI
     /// Brush/Pencil: the stroke's blend mode against the layer's pixels (BrushModes.swift).
     var brushMode: BrushMode = .normal
 
+    /// The Gradient tool's gradient (GradientPicker.swift).
+    var gradient: GradientChoice = .foregroundToBackground
+    /// The options bar's Transparency: off, the gradient's own opacities are left out.
+    var gradientTransparency = true
     var gradientStyle: GradientStyle = .linear
     var gradientReverse = false
     var gradientOpacity: Double = 100      // %
@@ -255,14 +259,7 @@ struct GradientOptionsBar: View {
     @Bindable var settings: PaintSettings
 
     var body: some View {
-        // foreground → background, as Photoshop's default gradient
-        HStack(spacing: 0) {
-            PSColorChip(session: session, foreground: true)
-            LinearGradient(colors: [color(session.foreground), color(session.background)], startPoint: .leading, endPoint: .trailing)
-                .frame(width: 44, height: 18).overlay(Rectangle().stroke(Color.white.opacity(0.4), lineWidth: 1))
-            PSColorChip(session: session, foreground: false)
-        }
-        .help("Foreground to background")
+        ToolGradientPicker(session: session, doc: doc, settings: settings)
         BarDivider()
         HStack(spacing: 2) {
             ForEach(GradientStyle.allCases, id: \.self) { s in
@@ -277,6 +274,8 @@ struct GradientOptionsBar: View {
             }
         }
         Toggle("Reverse", isOn: $settings.gradientReverse).toggleStyle(.checkbox).controlSize(.small)
+        Toggle("Transparency", isOn: $settings.gradientTransparency).toggleStyle(.checkbox).controlSize(.small)
+            .help("Use the gradient's own transparency")
         PSValueField(title: "Opacity", value: $settings.gradientOpacity, range: 1...100, unit: "%")
         BarDivider()
         BarHint(text: PaintTarget.hint(.gradient, doc: doc) + "  ·  ⇧ keeps it at 45°")
@@ -287,8 +286,6 @@ struct GradientOptionsBar: View {
         // the mask painter knows linear and radial
         doc?.maskToolState.gradientStyle = s == .radial ? .radial : .linear
     }
-
-    private func color(_ c: RGB) -> Color { Color(.sRGB, red: c.r, green: c.g, blue: c.b) }
 }
 
 extension GradientStyle {

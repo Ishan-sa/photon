@@ -3,7 +3,8 @@ import PhotonCore
 import SwiftUI
 
 // Photoshop's Gradients panel (Window ▸ Gradients): Photon's gradients and the user's, in folders. Click
-// gives the selected shape, type and fill layers the gradient, or makes a Gradient Fill layer; + saves
+// gives the selected shape, type and fill layers the gradient, or makes a Gradient Fill layer (with the
+// Gradient tool it's picked for the tool instead); + saves
 // the current one. The same presets are in the Gradient Editor.
 
 @MainActor @Observable
@@ -246,6 +247,10 @@ struct GradientsPanel: View {
                 model.selected = .preset(p.name)
                 if NSApp.currentEvent?.clickCount == 2 { if own { prompt = .rename(.preset(p.name)) }; return }
                 guard let d = session.active else { NSSound.beep(); return }
+                if session.tool == .gradient {              // it's what the tool draws next, too
+                    PaintSettings.shared.gradient = GradientChoice(p)
+                    if !d.selectionTakesPresets { return }
+                }
                 d.applyGradientPreset(p.gradient)
             }
             .contextMenu {
@@ -274,7 +279,7 @@ struct GradientsPanel: View {
 
 /// One gradient over a checkerboard, redrawn only when it changes: a drag in the Color panel changes
 /// the two foreground ones.
-private struct GradientChip: View, Equatable {
+struct GradientChip: View, Equatable {
     let gradient: GradientFill
     let width: CGFloat, height: CGFloat
     var body: some View {

@@ -256,6 +256,104 @@ struct PaintItemTests {
         #expect(Set(around).count == 4, "a sweep round the centre: \(around)")
     }
 
+    /// The Gradient tool's presets: two follow the colours, the others keep their own.
+    @Test func theGradientToolsPresets() throws {
+        let red = RGB(1, 0, 0), blue = RGB(0, 0, 1)
+        func painted(_ c: GradientChoice, reverse: Bool = false, transparency: Bool = true, in s: DocColorSpace = .sRGB) -> GradientFill {
+            c.painted(foreground: red, background: blue, style: .linear, reverse: reverse, transparency: transparency, in: s)
+        }
+        func row(_ g: GradientFill) -> CIImage {
+            renderer.render(doc([paint([.gradient(PaintGradient(gradient: g, from: CGPoint(x: 0, y: 0.5), to: CGPoint(x: 1, y: 0.5)))])]), scale: 1)
+        }
+        let presets = GradientPreset.builtIn()
+        #expect(GradientChoice(presets[0]) == .foregroundToBackground && GradientChoice(presets[1]) == .foregroundToTransparent)
+        #expect(presets.map { GradientChoice($0).name } == presets.map(\.name))
+        // one of the user's own that happens to have that name keeps its colours
+        #expect(GradientChoice(GradientPreset("Foreground to Background", presets[9].gradient)) != .foregroundToBackground)
+
+        #expect(painted(.foregroundToBackground).stops.map(\.color) == [red, blue])
+        let clear = row(painted(.foregroundToTransparent))
+        #expect(px(clear, 0, 20).3 > 245 && px(clear, 39, 20).3 < 10 && abs(px(clear, 20, 20).3 - 128) < 12 && px(clear, 20, 20).0 > 250 && px(clear, 20, 20).2 < 5)
+        #expect(px(row(painted(.foregroundToTransparent, reverse: true)), 39, 20).3 > 245)
+        let solid = row(painted(.foregroundToTransparent, transparency: false))
+        #expect(px(solid, 39, 20) == (255, 0, 0, 255), "Transparency off")
+
+        let copper = try #require(GradientChoice.named("copper"))
+        #expect(copper.name == "Copper" && painted(copper).stops == presets[9].gradient.stops && GradientChoice.named("No such") == nil)
+        #expect(painted(copper, in: .workingGray).stops.allSatisfy { abs($0.color.r - $0.color.g) < 1e-6 && abs($0.color.g - $0.color.b) < 1e-6 })
+
+        // the editor writes the opacities as stops of their own: still the same gradient
+        var g = GradientChoice.foregroundToBackground.gradient(foreground: red, background: blue)
+        g.detachOpacityStops()
+        #expect(GradientChoice(edited: g, foreground: red, background: blue) == .foregroundToBackground)
+        g.addColorStop(at: 0.5); g.stops[1].color = .white
+        #expect(GradientChoice(edited: g, foreground: red, background: blue) == .fixed(name: "Custom", g))
+        g = GradientChoice.foregroundToBackground.gradient(foreground: red, background: blue)
+        g.setMidpoint(0, 0.3)
+        #expect(GradientChoice(edited: g, foreground: red, background: blue).name == "Custom", "a moved midpoint")
+    }
+
+    /// Opacity stops and midpoints are painted as the Gradient Editor and a Gradient Fill layer show them, in every style.
+    @Test func paintedGradientsKeepTheirOpacityStopsAndMidpoints() {
+        /// Pixels of one render: 8-bit, not premultiplied.
+        func reader(_ i: CIImage) -> (Int, Int) -> (Int, Int, Int, Int) {
+            var b = [UInt8](repeating: 0, count: 40 * 40 * 4)
+            DocumentRenderer.context.render(i, toBitmap: &b, rowBytes: 160, bounds: CGRect(x: 0, y: 0, width: 40, height: 40), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+            return { x, y in
+                let k = (y * 40 + x) * 4, a = Double(b[k + 3])
+                func c(_ n: Int) -> Int { a > 0 ? min(Int((Double(b[k + n]) / a * 255).rounded()), 255) : 0 }
+                return (c(0), c(1), c(2), Int(a))
+            }
+        }
+        var bent = GradientFill()
+        bent.stops = [GradientStop(0, RGB(1, 0, 0)), GradientStop(1, RGB(0, 0, 1))]
+        bent.midpoints = [0.2]
+        var hard = GradientFill()
+        hard.stops = [GradientStop(0, RGB(1, 0, 0)), GradientStop(0.5, RGB(1, 0, 0)), GradientStop(0.5, RGB(0, 0, 1)), GradientStop(1, RGB(0, 0, 1))]
+        hard.opacityStops = [GradientOpacityStop(0, 1), GradientOpacityStop(1, 1)]
+        let rainbow = GradientPreset.builtIn().first { $0.name == "Transparent Rainbow" }!.gradient
+        let stripes = GradientPreset.builtIn().first { $0.name == "Transparent Stripes" }!.gradient
+        for (name, base) in [("bent", bent), ("hard", hard), ("rainbow", rainbow), ("stripes", stripes)] {
+            for style in GradientStyle.allCases { for reverse in [false, true] {
+                var g = base; g.style = style; g.reverse = reverse
+                let out = renderer.render(doc([paint([.gradient(PaintGradient(gradient: g, from: .zero, to: CGPoint(x: 1, y: 0)))])]), scale: 1)
+                let at8 = reader(out)
+                // along the top row the drag runs left to right (Angle is the same all along it)
+                let xs = style == .angle ? [] : Array(stride(from: 2, to: 40, by: 3))
+                for x in xs {
+                    let at = (Double(x) + 0.5) / 40, t = reverse ? 1 - at : at, p = at8(x, 0)
+                    guard abs(at - 0.5) > 0.03 || name != "hard" else { continue }
+                    // the value there, or anywhere within a pixel of it (the stripes are 4 px each)
+                    let near = (-10...10).map { t + Double($0) / 400 }
+                    func fits(_ v: Int, _ f: (Double) -> Double) -> Bool { let r = near.map(f), v = Double(v) / 255; return v > r.min()! - 0.02 && v < r.max()! + 0.02 }
+                    #expect(fits(p.3) { g.opacity(at: $0) }, "\(name) \(style) reverse \(reverse) at \(x): \(p), not \(g.opacity(at: t))")
+                    if p.3 > 100 { #expect(fits(p.0) { g.color(at: $0).r } && fits(p.2) { g.color(at: $0).b }, "\(name) \(style) reverse \(reverse) at \(x): \(p), not \(g.color(at: t))") }
+                }
+            } }
+        }
+        // Diamond: whole round the start, no gaps where its quarters meet, and the same all along a side
+        var d = GradientChoice.foregroundToTransparent.gradient(foreground: RGB(1, 0, 0), background: .white); d.style = .diamond
+        for to in [CGPoint(x: 1, y: 0.5), CGPoint(x: 0.8, y: 0.73)] {
+            let out = renderer.render(doc([paint([.gradient(PaintGradient(gradient: d, from: CGPoint(x: 0.5, y: 0.5), to: to))])]), scale: 1)
+            let at8 = reader(out)
+            let u = (x: (to.x - 0.5) * 40, y: (to.y - 0.5) * 40), l2 = u.x * u.x + u.y * u.y
+            for y in 0..<40 { for x in 0..<40 {
+                let q = (x: Double(x) - 19.5, y: Double(y) - 19.5)
+                let t = min((abs(q.x * u.x + q.y * u.y) + abs(q.y * u.x - q.x * u.y)) / l2, 1)
+                let a = Double(at8(x, y).3) / 255
+                if abs(a - (1 - t)) > 0.01 { Issue.record("diamond to \(to) at \(x), \(y): opacity \(a), not \(1 - t)") }
+            } }
+        }
+        // Angle: once round, counter-clockwise from the drag, and nowhere painted twice
+        var g = GradientChoice.foregroundToTransparent.gradient(foreground: RGB(1, 0, 0), background: .white); g.style = .angle
+        let ang = renderer.render(doc([paint([.gradient(PaintGradient(gradient: g, from: CGPoint(x: 0.5, y: 0.5), to: CGPoint(x: 1, y: 0.5)))])]), scale: 1)
+        let around = reader(ang)
+        for y in 0..<40 { for x in 0..<40 {
+            let turn = atan2(19.5 - Double(y), Double(x) - 19.5) / (2 * .pi), t = turn < 0 ? turn + 1 : turn, a = Double(around(x, y).3) / 255
+            if abs(a - (1 - t)) > 0.01 { Issue.record("angle at \(x), \(y): opacity \(a), not \(1 - t)") }
+        } }
+    }
+
     @Test func gradientIsClippedToItsAreaAndFaded() {
         var g = GradientFill()
         g.stops = [GradientStop(0, RGB(1, 0, 0)), GradientStop(1, RGB(1, 0, 0))]

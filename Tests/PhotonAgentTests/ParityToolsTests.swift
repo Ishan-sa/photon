@@ -459,6 +459,11 @@ import Testing
         let (_, d) = try await document()
         let r = try await Sandbox.call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "gradient", "data": "0,0,50,0", "pencil": true])
         #expect(r["ignored"] == ["pencil"])
+        let c = try await Sandbox.call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "gradient", "data": "0,0,50,0", "preset": "copper", "color": "#ff0000"])
+        #expect(c["preset"] == "Copper" && "\(c["notes"] ?? .null)".contains("its own colors") && c["ignored"] == nil)
+        let t = try await Sandbox.call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "gradient", "data": "0,0,50,0", "preset": "Foreground to Transparent", "color": "#ff0000", "transparency": false])
+        #expect(t["preset"] == "Foreground to Transparent" && t["notes"] == nil && t["ignored"] == nil)
+        #expect(await message("photon_doc_paint", ["doc": d, "layer": "Px", "action": "gradient", "data": "0,0,50,0", "preset": "Nope"]).contains("There's no gradient “Nope”"))
         #expect(try await Sandbox.call("photon_doc_canvas", ["doc": d, "action": "rotate", "direction": "180"])["ignored"] == nil)
     }
 }

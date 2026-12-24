@@ -236,6 +236,8 @@ These three panels are in Compose's **Window** menu.
 
 **Gradients** has Photon's gradients and your own. Click one to give it to the selected fill and shape layers (type gets a Gradient Overlay), or, with none selected, to make a Gradient Fill layer. A layer that has a gradient keeps its style, angle and scale. **+** saves the selected layer's gradient, or foreground to background. They are the presets the Gradient Editor shows.
 
+The **Gradient** tool (G) draws whichever gradient the options bar shows. Click it there to edit it, or the arrow beside it for the presets; with the tool active, a click in the Gradients panel picks one too. *Foreground to Background* and *Foreground to Transparent* follow the current colours. **Reverse** swaps the ends, and **Transparency** off leaves out the gradient's own see-through parts.
+
 ## Adjustment layers
 
 | Group | Layers |

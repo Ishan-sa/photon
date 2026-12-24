@@ -408,7 +408,15 @@ extension DocOperations {
                 }
                 style = v
             }
-            let g = PaintOps.foregroundToBackground(c, bg, style: style, reverse: try a.bool("reverse"))
+            var choice = GradientChoice.foregroundToBackground
+            if let n = try a.optString("preset") {
+                guard let p = GradientChoice.named(n) else { throw AgentError.badArgument("There's no gradient “\(n)” (doc library gradient list names them).") }
+                choice = p
+                o["preset"] = .string(p.name)
+                if case .fixed = p, a.has("color") || a.has("background") { notes.append("“\(p.name)” has its own colors; color and background were ignored.") }
+            }
+            let g = choice.painted(foreground: c, background: bg, style: style, reverse: try a.bool("reverse"),
+                                   transparency: try a.has("transparency") ? a.bool("transparency") : true, in: d.doc.canvas.colorSpace)
             item = .gradient(PaintOps.gradient(g, from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3]), layer: l, in: d.doc,
                                                opacity: try unit("opacity", 1), area: nil))
         case "fill", "bucket":

@@ -129,6 +129,7 @@ import SwiftUI
         await color(d)
         await swatchesPanel(d)
         await gradientsPanel(d)
+        await gradientTool(d)
         await dropping(d)
         await profiles()
     }
@@ -360,6 +361,65 @@ import SwiftUI
         check("delete the group and what's in it", l.saved.isEmpty && l.groups.isEmpty)
         gradients.delete(.preset("Copper"))
         check("Photon's own stay", GradientPreset.builtIn().contains { $0.name == "Copper" })
+    }
+
+    // MARK: The Gradient tool
+
+    private func gradientTool(_ d: DocumentModel) async {
+        while d.canUndo { d.undo() }
+        let settings = PaintSettings.shared, tool = session.tool
+        session.tool = .gradient
+        session.foreground = RGB(1, 0, 0); session.background = RGB(0, 0, 1)
+        if let l = d.document.layers.first { d.select([l.id]) }
+        await pause(500)
+        /// Draws one across the canvas; what it painted.
+        func draw() -> GradientFill? {
+            let h = PaintToolHandler.shared
+            for (i, x) in [100, 400, 800, 800].enumerated() {
+                let e = CanvasEvent(point: CGPoint(x: x, y: 300), viewPoint: CGPoint(x: x, y: 300), modifiers: [], pressure: 1)
+                i == 0 ? h.down(e, doc: d, session: session) : i < 3 ? h.drag(e, doc: d, session: session) : h.up(e, doc: d, session: session)
+            }
+            if case .paint(let p) = d.activeLayer?.content, case .gradient(let g) = p.items.last { return g.gradient }
+            return nil
+        }
+        let n = d.document.allLayers.count, copper = GradientPreset.builtIn().first { $0.name == "Copper" }!.gradient
+        check("the tool starts with foreground to background", settings.gradient == .foregroundToBackground && draw()?.stops.map(\.color) == [session.foreground, session.background])
+        d.undo()
+        await click("Copper")
+        check("with the tool, a click in the panel only picks the gradient", settings.gradient.name == "Copper" && d.document.allLayers.count == n, "\(settings.gradient.name), \(d.document.allLayers.count) layers")
+        check("and the tool draws it", draw()?.stops == copper.stops)
+        d.undo()
+        check("in one step", d.document.allLayers.count == n)
+        // the options bar's own
+        await click("Gradient presets"); await pause(500)
+        let popover = NSApp.windows.first { w in w.isVisible && SuiteSpot.all.allObjects.contains { $0.name == "Tool Chrome" && $0.window === w } }
+        check("the options bar's arrow opens the presets", popover != nil)
+        if let popover {
+            if let folder, let v = popover.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("tool-presets.png"))
+            }
+            await click("Tool Foreground to Transparent", in: popover); await pause(500)
+            check("a click there picks one and closes them", settings.gradient == .foregroundToTransparent && !popover.isVisible, settings.gradient.name)
+        }
+        settings.gradient = .foregroundToTransparent
+        session.foreground = RGB(0, 1, 0)
+        let green = draw()
+        check("Foreground to Transparent follows the colour", green?.stops.allSatisfy { $0.color == RGB(0, 1, 0) } == true && green?.opacity(at: 1) == 0 && green?.opacity(at: 0) == 1)
+        if let id = d.activeLayerID, let i = d.renderer.render(PhotonDocument(canvas: d.document.canvas, layers: [d.document.layer(id)!]), scale: 0.1) as CIImage? {
+            var b = [UInt8](repeating: 0, count: 90 * 60 * 4)
+            DocumentRenderer.context.render(i, toBitmap: &b, rowBytes: 360, bounds: CGRect(x: 0, y: 0, width: 90, height: 60), format: .RGBA8, colorSpace: nil)
+            let row = [5, 45, 85].map { Int(b[(30 * 90 + $0) * 4 + 3]) }
+            check("and fades out in the picture", row[0] > 245 && (100...155).contains(row[1]) && row[2] < 10, "\(row)")
+        }
+        await save("gradient-tool.png")
+        d.undo()
+        settings.gradientTransparency = false
+        check("Transparency off leaves it out", draw()?.isOpaque == true)
+        d.undo()
+        settings.gradientTransparency = true; settings.gradient = .foregroundToBackground
+        session.tool = tool
+        await pause(300)
     }
 
     // MARK: Let go on the canvas

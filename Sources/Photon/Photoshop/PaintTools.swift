@@ -364,7 +364,8 @@ final class PaintToolHandler: CanvasToolHandler {
             return
         }
         let s = PaintSettings.shared
-        let g = PaintOps.foregroundToBackground(session.foreground, session.background, style: s.gradientStyle, reverse: s.gradientReverse)
+        let g = s.gradient.painted(foreground: session.foreground, background: session.background, style: s.gradientStyle, reverse: s.gradientReverse,
+                                   transparency: s.gradientTransparency, in: doc.document.canvas.colorSpace)
         let item = PaintOps.gradient(g, from: a, to: b, layer: l, in: doc.document, opacity: s.gradientOpacity / 100, area: clipFor(id, doc: doc))
         doc.live { d in PaintOps.append(.gradient(item), to: id, in: &d) }
         doc.endGesture(label: "Gradient Tool")

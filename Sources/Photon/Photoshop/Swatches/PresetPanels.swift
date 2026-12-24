@@ -186,6 +186,9 @@ extension DocumentModel {
         if ids.isEmpty { newFillLayer(shown(.gradient(g))) } else { applyPreset(.gradient(g), to: ids) }
     }
 
+    /// Whether a click in the panels changes the selected layers (else it makes a new one).
+    var selectionTakesPresets: Bool { selectedLayers.contains(where: takesPresets) }
+
     private func takesPresets(_ l: DocLayer) -> Bool {
         if l.locks.all || l.isBackground { return false }           // a new document's Background is a white fill; in Photoshop it's pixels
         switch l.content {
@@ -200,9 +203,7 @@ extension DocumentModel {
         guard s.isGray else { return k }
         switch k {
         case .solid(let c): return .solid(DocumentPixels.shown(c, in: s))
-        case .gradient(var g):
-            for i in g.stops.indices { g.stops[i].color = DocumentPixels.shown(g.stops[i].color, in: s) }
-            return .gradient(g)
+        case .gradient(let g): return .gradient(g.shown(in: s))
         default: return k
         }
     }

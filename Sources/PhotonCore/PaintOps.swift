@@ -81,13 +81,4 @@ public enum PaintOps {
         /// The Block's side on screen, px (Photoshop's block stays this size whatever the zoom).
         public static let blockScreenSize: Double = 16
     }
-
-    /// Photoshop's foreground → background gradient.
-    public static func foregroundToBackground(_ fg: RGB, _ bg: RGB, style: GradientStyle, reverse: Bool) -> GradientFill {
-        var g = GradientFill()
-        g.stops = [GradientStop(0, fg), GradientStop(1, bg)]
-        g.style = style
-        g.reverse = reverse
-        return g
-    }
 }
