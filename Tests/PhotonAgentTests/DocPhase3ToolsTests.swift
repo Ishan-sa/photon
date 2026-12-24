@@ -169,7 +169,11 @@ import Testing
         #expect(at(300, 150)[0] > 240 && at(300, 150)[1] < 20)      // the red stroke
         #expect(at(50, 50)[1] > 240 && at(50, 50)[0] < 20)          // the green fill
         #expect(at(300, 50) == [255, 255, 255, 255])               // untouched
-        await #expect(throws: AgentError.self) { try await cli(["doc", "paint", url.path, "Background", "stroke", "0,0,10,10"]) }
+        // a Color Fill layer isn't pixels; a new document's Background is, as in Photoshop
+        _ = try await cli(["doc", "add-layer", url.path, "--fill", "#336699", "--name", "Blue"])
+        await #expect(throws: AgentError.self) { try await cli(["doc", "paint", url.path, "Blue", "stroke", "0,0,10,10"]) }
+        _ = try await cli(["doc", "paint", url.path, "Background", "stroke", "0,0,10,10"])
+        #expect(try read(url).layers.contains { $0.isBackground && $0.isPixelBackground && !$0.isPlainBackground })
         await #expect(throws: AgentError.self) { try await cli(["doc", "paint", url.path, "P", "stroke", "1,2,3"]) }
     }
 

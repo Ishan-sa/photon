@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 204 — works 98, fixed 13, new feature 93, not applicable 0
+Rows: 205 — works 97, fixed 13, new feature 95, not applicable 0
 
 ## Tools
 
@@ -93,7 +93,8 @@ Rows: 204 — works 98, fixed 13, new feature 93, not applicable 0
 | ⇧⌘C | Copy Merged | new feature | Like Copy, from the visible composite. |
 | ⇧⌘V | Paste in Place | new feature | Back at the spot it was copied from. |
 | ⌥⇧⌘V | Paste Into | new feature | A new layer with a mask from the selection (the selection is dropped, as in Photoshop). |
-| ⇧F5 | Fill… | works |  |
+| ⇧F5 / ⇧Delete | Fill… | new feature |  |
+| Delete (with a selection) | Clear | new feature | Hides the selected area through the layer's mask. On the Background, which can't have a hole, it opens Fill set to Content-Aware. |
 | ⌥Delete | Fill with Foreground | works |  |
 | ⌘Delete | Fill with Background | works |  |
 | ⇧⌥Delete / ⇧⌘Delete | Fill with Foreground, Preserve Transparency / Fill with Background, Preserve Transparency | fixed | Was the plain fill; now only where the layer already has pixels. |

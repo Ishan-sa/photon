@@ -122,7 +122,7 @@ import SwiftUI
         case "edit.paste": return Action(enabled: hasDoc, run: d { PSClipboard.paste($0, inPlace: false) })
         case "edit.pasteInPlace": return Action(enabled: hasDoc, run: d { PSClipboard.paste($0, inPlace: true) })
         case "edit.pasteInto": return Action(enabled: { hasSelection() && PSClipboard.hasImage }, run: d { PSClipboard.pasteInto($0) })
-        case "edit.fill": return Action(enabled: canFill) { _ in SelectionUI.shared.sheet = .fill }
+        case "edit.fill", "edit.fillKey": return Action(enabled: canFill) { _ in SelectionUI.shared.sheet = .fill }
         case "edit.fillForeground": return Action(enabled: canFill, run: d { $0.fillSelection(session.foreground) })
         case "edit.fillBackground": return Action(enabled: canFill, run: d { $0.fillSelection(session.background) })
         case "edit.fillForegroundPreserve": return Action(enabled: canFill, run: d { $0.fillPreservingTransparency(session.foreground) })

@@ -254,7 +254,7 @@ import SwiftUI
         check("Fill paints the Background", same() && near(canvas(d, 200, 200), [255, 0, 0]) && near(canvas(d, 600, 200), [255, 255, 255]), "\(canvas(d, 200, 200)) \(d.document.layers.map(\.name))")
         d.setSelection(box(100, 100, 100, 200), op: .replace, label: "Select")
         d.clearSelectedArea(); await settle(d)
-        check("Delete puts the background colour there", same() && near(canvas(d, 150, 200), [0, 0, 255]) && near(canvas(d, 250, 200), [255, 0, 0]), "\(canvas(d, 150, 200)) \(d.document.layers.map(\.name))")
+        check("Cut leaves the background colour there", same() && near(canvas(d, 150, 200), [0, 0, 255]) && near(canvas(d, 250, 200), [255, 0, 0]), "\(canvas(d, 150, 200)) \(d.document.layers.map(\.name))")
         await undone(4, "both")
         d.selection = nil
         session.tool = .brush
@@ -273,6 +273,36 @@ import SwiftUI
         await stroke(d, line)
         check("the Mixer Brush paints the Background", same() && canvas(d, 450, 300) != [255, 255, 255, 255], "\(canvas(d, 450, 300)) \(d.document.layers.map(\.name)) \(session.alert ?? "")")
         await undone(1, "the Mixer Brush")
+        // the Delete key asks what goes in the hole, as in Photoshop: here on a photo, blue with a red square
+        guard let g = CGContext(data: nil, width: 900, height: 600, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return check("a photo for the Background", false) }
+        g.setFillColor(CGColor(srgbRed: 0.2, green: 0.4, blue: 0.8, alpha: 1)); g.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
+        g.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); g.fill(CGRect(x: 420, y: 270, width: 60, height: 60))
+        guard let cg = g.makeImage(), let asset = try? d.package.addAsset(image: cg, format: .asGiven) else { return check("a photo for the Background", false) }
+        d.change(label: "Photo") { $0.update(id) { $0.content = .image(ImageContent(assetID: asset, pixelWidth: 900, pixelHeight: 600, transform: .centred(in: was.canvas))) } }
+        d.setSelection(box(400, 250, 100, 100), op: .replace, label: "Select"); await settle(d)
+        let photo = d.document
+        check("the photo is the Background", near(canvas(d, 450, 300), [255, 0, 0]) && photo.layers[0].isBackground, "\(canvas(d, 450, 300))")
+        await PSHarness.press("delete"); await pause(700)
+        check("Delete on it opens Fill", sheet != nil && SelectionUI.shared.sheet == .clearBackground && d.document == photo, "\(String(describing: SelectionUI.shared.sheet))")
+        if let folder { PSHarness.viewPNG(FillSheet(doc: d, opening: .contentAware), to: folder.appendingPathComponent("delete-fill.png"), label: "ps-channels-png:") }
+        await key(53, "\u{1b}"); await pause(500)
+        check("Escape leaves the photo alone", sheet == nil && d.document == photo)
+        await PSHarness.press("delete"); await pause(700)
+        await key(36, "\r")
+        for _ in 0..<200 where d.document.layers.count == 1 { await pause(50) }
+        await settle(d)
+        check("its OK is Content-Aware: the red is gone and the photo as it was", near(canvas(d, 450, 300), [51, 102, 204], 6) && d.document.layers.contains(photo.layers[0]) && d.undoLabel == "Fill",
+              "\(canvas(d, 450, 300)) \(d.document.layers.map(\.name)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+        d.undo(); await settle(d)
+        await PSHarness.press("shift+delete"); await pause(700)
+        check("⇧Delete opens Edit ▸ Fill", sheet != nil && SelectionUI.shared.sheet == .fill, "\(String(describing: SelectionUI.shared.sheet))")
+        await key(53, "\u{1b}"); await pause(500)
+        await PSHarness.press("cmd+delete"); await settle(d)
+        check("⌘Delete doesn't ask", sheet == nil && near(canvas(d, 450, 300), [0, 0, 255]), "\(canvas(d, 450, 300))")
+        for _ in 0..<3 { d.undo() }
+        await settle(d); check("⌘Z back to the plain Background", d.document == was, "\(d.document.layers.map(\.name)) \(d.undoLabel ?? "-")")
+        d.selection = nil
         session.tool = .paintBucket
         await d.paintBucket(at: CGPoint(x: 450, y: 300), session: session); await settle(d)
         check("the Paint Bucket fills the Background", same() && near(canvas(d, 800, 500), [255, 0, 0]), "\(canvas(d, 800, 500)) \(session.alert ?? "")")

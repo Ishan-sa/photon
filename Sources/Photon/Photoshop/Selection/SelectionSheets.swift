@@ -116,6 +116,7 @@ struct SelectionSheetHost: View {
             .sheet(item: $ui.sheet) { s in
                 switch s {
                 case .fill: FillSheet(doc: doc)
+                case .clearBackground: FillSheet(doc: doc, opening: .contentAware)
                 case .stroke: StrokeSheet(doc: doc)
                 case .save: SaveSelectionSheet(doc: doc)
                 case .load: LoadSelectionSheet(doc: doc)
@@ -159,12 +160,20 @@ struct FillSheet: View {
         case contentAware = "Content-Aware"                        // content-aware agent
         var id: String { rawValue }
     }
-    @State private var contents: Contents = .foreground
+    /// What Contents opens on, and goes back to with Reset.
+    let opening: Contents
+    @State private var contents: Contents
     @State private var color: Color = .black
     @State private var opacity: Double = 100
     @State private var preserve = false
     @State private var mode: BrushMode = .normal
     @State private var openingColor: Color = .black
+
+    init(doc: DocumentModel, opening: Contents = .foreground) {
+        self.doc = doc
+        self.opening = opening
+        _contents = State(initialValue: opening)
+    }
 
     /// Preserve Transparency: available on pixel layers; forced on when the layer's transparent
     /// pixels are locked (as Photoshop greys it, checked).
@@ -193,7 +202,7 @@ struct FillSheet: View {
             Text(doc.selection != nil ? "Fills the selection." : "Fills the whole \(doc.targetsAlpha ? "channel" : doc.activeLayer.map(doc.paintsMask) == true ? "layer mask" : "layer") (nothing is selected).")
                 .font(.caption).foregroundStyle(.secondary)
             SheetButtons(reset: {
-                contents = .foreground; color = openingColor; opacity = 100; preserve = false; mode = .normal
+                contents = opening; color = openingColor; opacity = 100; preserve = false; mode = .normal
             }) {
                 let keep = preserve && canPreserve                 // the layer's own lock applies anyway
                 let how = (doc.fillsTransparency && contents != .contentAware) || mode.worksWithLockedTransparency ? mode.fill : .normal

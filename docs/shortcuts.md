@@ -296,7 +296,8 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⇧⌘C | Copy merged |
 | ⇧⌘V | Paste in place |
 | ⌥⇧⌘V | Paste into |
-| ⇧F5 | Fill |
+| ⇧F5 / ⇧Delete | Fill |
+| Delete (with a selection) | Clear the selected area; on the Background, open Fill set to Content-Aware |
 | ⌥Delete | Fill with foreground |
 | ⌘Delete | Fill with background |
 | ⇧⌥Delete / ⇧⌘Delete | Fill foreground / background, preserving transparency |

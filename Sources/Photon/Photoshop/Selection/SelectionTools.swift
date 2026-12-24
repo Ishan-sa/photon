@@ -54,7 +54,8 @@ struct SelectionToolState: Equatable {
 }
 
 enum SelectionSheet: String, Identifiable {
-    case fill, stroke, save, load
+    /// `clearBackground`: Fill as Delete opens it on the Background, set to Content-Aware.
+    case fill, clearBackground, stroke, save, load
     var id: String { rawValue }
 }
 

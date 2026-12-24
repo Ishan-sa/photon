@@ -455,7 +455,7 @@ struct PSMenus: Commands {
             doc.nudge(dx: d.0, dy: d.1)
             return true
         case 51, 117:                                                              // delete: the selected area, else the selected layers
-            if doc.selection != nil { doc.clearSelectedArea(); return true }
+            if doc.selection != nil { doc.deleteSelectedArea(); return true }
             guard !doc.selectedLayerIDs.isEmpty else { return false }
             doc.deleteSelected()
             return true

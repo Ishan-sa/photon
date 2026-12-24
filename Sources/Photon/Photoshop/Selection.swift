@@ -158,6 +158,14 @@ extension DocumentModel {
         }
     }
 
+    /// The Delete key with a selection. The Background can't have a hole, so there Photoshop asks what goes in
+    /// it: Edit ▸ Fill, set to Content-Aware. A mask, a channel and any other layer are cleared straight away.
+    func deleteSelectedArea() {
+        if let l = activeLayer, l.isBackground, !l.locks.all, selectedLayerIDs.count <= 1, !targetsMask, !targetsAlpha, partialColors == nil {
+            SelectionUI.shared.sheet = .clearBackground
+        } else { clearSelectedArea() }
+    }
+
     /// Delete with a selection: hides the selected area of the active layer (its mask; on a
     /// targeted mask that is painting black).
     /// An alpha channel, some colour channels, or a Background of pixels get the background colour, as in Photoshop.

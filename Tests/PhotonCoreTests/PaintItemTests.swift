@@ -390,14 +390,13 @@ struct PaintItemTests {
         #expect(d[1, 1] == 1 && d[1, 7] == 0)
     }
 
-    @Test func bucketFillsOnANewLayerAboveTheBackground() throws {
-        var bg = DocLayer(.fill(FillContent(.solid(.white))), name: "Background")
-        bg.isBackground = true
+    @Test func bucketFillsOnANewLayerAboveAColorFillAndOnTheBackgroundItself() throws {
+        let bg = DocLayer(.fill(FillContent(.solid(.white))), name: "White")
         var red = paint([.fill(PaintFill(color: RGB(1, 0, 0), area: DocumentSelection.rect(CGRect(x: 10, y: 10, width: 20, height: 20), canvas: cs)))])
         red.name = "Square"
         var d = doc([bg, red])
         let o = PaintBucket.Options(tolerance: 32, contiguous: true, antiAlias: false, sampleAll: true)
-        // on the Background (not a paint layer): a new paint layer above it gets the fill
+        // on a Color Fill layer (not a paint layer): a new paint layer above it gets the fill
         let id = try #require(try PaintBucket.fill(at: CGPoint(x: 2, y: 2), color: RGB(0, 0, 1), opacity: 1, layer: bg.id, selection: nil,
                                                    options: o, in: &d, renderer: renderer, package: package))
         #expect(d.layers.count == 3 && d.layers[1].id == id)
@@ -406,6 +405,14 @@ struct PaintItemTests {
         let out = renderer.render(d, scale: 1)
         #expect(px(out, 2, 2) == (0, 0, 255, 255))
         #expect(px(out, 20, 20) == (255, 0, 0, 255), "the square is on top and wasn't sampled into the area anyway")
+        // on a new document's Background: the Background itself
+        var own = bg; own.name = "Background"; own.isBackground = true
+        var d3 = doc([own, red])
+        #expect(try PaintBucket.fill(at: CGPoint(x: 2, y: 2), color: RGB(0, 0, 1), opacity: 1, layer: own.id, selection: nil,
+                                     options: o, in: &d3, renderer: renderer, package: package) == own.id)
+        #expect(d3.layers.count == 2 && d3.layers[0].isBackground && d3.layers[0].mask == nil)
+        let out3 = renderer.render(d3, scale: 1)
+        #expect(px(out3, 2, 2) == (0, 0, 255, 255) && px(out3, 20, 20) == (255, 0, 0, 255))
         // on the square's own layer, sampling that layer alone: its transparent surround is filled
         var d2 = doc([bg, red])
         let o2 = PaintBucket.Options(tolerance: 0, contiguous: true, antiAlias: false, sampleAll: false)

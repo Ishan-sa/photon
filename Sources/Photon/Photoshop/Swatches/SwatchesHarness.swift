@@ -408,9 +408,10 @@ import SwiftUI
         check("Foreground to Transparent follows the colour", green?.stops.allSatisfy { $0.color == RGB(0, 1, 0) } == true && green?.opacity(at: 1) == 0 && green?.opacity(at: 0) == 1)
         if let id = d.activeLayerID, let i = d.renderer.render(PhotonDocument(canvas: d.document.canvas, layers: [d.document.layer(id)!]), scale: 0.1) as CIImage? {
             var b = [UInt8](repeating: 0, count: 90 * 60 * 4)
-            DocumentRenderer.context.render(i, toBitmap: &b, rowBytes: 360, bounds: CGRect(x: 0, y: 0, width: 90, height: 60), format: .RGBA8, colorSpace: nil)
-            let row = [5, 45, 85].map { Int(b[(30 * 90 + $0) * 4 + 3]) }
-            check("and fades out in the picture", row[0] > 245 && (100...155).contains(row[1]) && row[2] < 10, "\(row)")
+            DocumentRenderer.context.render(i, toBitmap: &b, rowBytes: 360, bounds: CGRect(x: 0, y: 0, width: 90, height: 60), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            // it's on the Background itself: green to the white that was there, solid all along
+            let row = [5, 45, 85].map { Int(b[(30 * 90 + $0) * 4]) }, solid = [5, 45, 85].allSatisfy { b[(30 * 90 + $0) * 4 + 3] == 255 }
+            check("and fades out in the picture", solid && d.document.layer(id)?.isBackground == true && row[0] < 25 && (100...155).contains(row[1]) && row[2] > 240, "\(row) \(solid)")
         }
         await save("gradient-tool.png")
         d.undo()
