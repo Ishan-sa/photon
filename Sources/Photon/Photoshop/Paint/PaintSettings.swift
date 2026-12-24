@@ -114,7 +114,7 @@ enum PaintTarget: Equatable {
         if !l.visible, !l.isBackground { return .refuse("Could not use the \(name) because the target layer is hidden.") }
         if l.isBackground {
             if case .paint = l.content { return l.locks.canPaint ? .pixels(l.id) : .newLayer(above: l.id) }
-            return .newLayer(above: l.id)
+            return l.isPlainBackground ? .pixels(l.id) : .newLayer(above: l.id)
         }
         switch l.content {
         case .paint:
@@ -140,6 +140,7 @@ enum PaintTarget: Equatable {
         case .quickMask: return "Quick Mask: painting the selection"
         case .mask: return doc.targetsFilterMask ? "Painting \(n)'s filter mask" : "Painting \(n)'s mask"
         case .pixels:
+            if doc.activeLayer?.isBackground == true { return tool == .eraser ? "The Background: the Eraser paints the background colour" : "Painting \(n)" }
             guard doc.activeLayer?.locks.transparency == true else { return "Painting \(n)" }
             return tool == .eraser ? "Transparent pixels locked: the Eraser paints the background colour on \(n)"
                                    : "Painting \(n) (transparent pixels locked)"

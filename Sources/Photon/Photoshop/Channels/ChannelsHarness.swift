@@ -213,6 +213,7 @@ import SwiftUI
     func run() async {
         defer { panel?.orderOut(nil); print("channels suite: \(passed) passed, \(failed) failed") }
         guard let d = session.active else { return check("a document is open", false) }
+        await background(d)
         scene(d)
         let ws = WorkspaceController.shared, showing = ws.layout.isShowing(PanelID.channels)
         await choose(item("Window", "Channels"))
@@ -235,6 +236,44 @@ import SwiftUI
         await maskTools(d)
         await splitAndMerge(d)
         await grey(d)
+    }
+
+    /// A new document's Background, a plain colour until something paints it: what fills and paints it goes
+    /// on the Background itself.
+    private func background(_ d: DocumentModel) async {
+        await settle(d)
+        let was = d.document, tool = session.tool, fore = session.foreground, back = session.background, size = session.brushSize, hard = session.brushHardness
+        guard d.document.layers.count == 1, d.document.layers[0].isPlainBackground, let id = d.document.layers.first?.id else { return check("a new document has a plain Background", false) }
+        func same() -> Bool { d.document.layers.count == 1 && d.activeLayerID == id && d.document.layers[0].isBackground && d.document.layers[0].mask == nil && d.document.layers[0].name == was.layers[0].name }
+        func undone(_ n: Int, _ what: String) async { for _ in 0..<n { d.undo() }; await settle(d); check("⌘Z after \(what)", d.document == was) }
+        session.foreground = RGB(1, 0, 0); session.background = RGB(0, 0, 1); session.alert = nil
+        session.brushSize = 60; session.brushHardness = 100; session.brushOpacity = 100; session.brushFlow = 100
+        let line = [CGPoint(x: 200, y: 300), CGPoint(x: 450, y: 300), CGPoint(x: 700, y: 300)]
+        d.setSelection(box(100, 100, 200, 200), op: .replace, label: "Select")
+        d.fillSelection(RGB(1, 0, 0)); await settle(d)
+        check("Fill paints the Background", same() && near(canvas(d, 200, 200), [255, 0, 0]) && near(canvas(d, 600, 200), [255, 255, 255]), "\(canvas(d, 200, 200)) \(d.document.layers.map(\.name))")
+        d.setSelection(box(100, 100, 100, 200), op: .replace, label: "Select")
+        d.clearSelectedArea(); await settle(d)
+        check("Delete puts the background colour there", same() && near(canvas(d, 150, 200), [0, 0, 255]) && near(canvas(d, 250, 200), [255, 0, 0]), "\(canvas(d, 150, 200)) \(d.document.layers.map(\.name))")
+        await undone(4, "both")
+        d.selection = nil
+        session.tool = .brush
+        await stroke(d, line)
+        check("the Brush paints the Background", same() && near(canvas(d, 450, 300), [255, 0, 0]) && near(canvas(d, 450, 500), [255, 255, 255]) && d.undoLabel == "Brush Tool",
+              "\(canvas(d, 450, 300)) \(d.document.layers.map(\.name)) \(d.undoLabel ?? "-")")
+        session.tool = .eraser
+        await stroke(d, line)
+        check("the Eraser paints the background colour", same() && near(canvas(d, 450, 300), [0, 0, 255]), "\(canvas(d, 450, 300))")
+        await undone(2, "both strokes")
+        session.tool = .gradient
+        await stroke(d, line)
+        check("the Gradient tool fills the Background", same() && near(canvas(d, 100, 100), [255, 0, 0]) && near(canvas(d, 800, 500), [0, 0, 255]), "\(canvas(d, 100, 100)) \(canvas(d, 800, 500))")
+        await undone(1, "the gradient")
+        session.tool = .paintBucket
+        await d.paintBucket(at: CGPoint(x: 450, y: 300), session: session); await settle(d)
+        check("the Paint Bucket fills the Background", same() && near(canvas(d, 800, 500), [255, 0, 0]), "\(canvas(d, 800, 500)) \(session.alert ?? "")")
+        await undone(1, "the bucket")
+        session.tool = tool; session.foreground = fore; session.background = back; session.brushSize = size; session.brushHardness = hard
     }
 
     private func colours(_ d: DocumentModel) async {

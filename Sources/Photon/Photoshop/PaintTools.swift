@@ -230,6 +230,7 @@ final class PaintToolHandler: CanvasToolHandler {
             if let id { doc.selectedLayerIDs = [id]; doc.targetsMask = false }
         }
         ownLayer = layer == nil
+        if let id, doc.document.layer(id)?.isPlainBackground == true { doc.live { DocumentLayerOps.paintableBackground(id, in: &$0) } }
         guard let id else { doc.endGesture(); return }
         layerID = id
         startView = e.viewPoint
@@ -248,7 +249,8 @@ final class PaintToolHandler: CanvasToolHandler {
         clip = clipFor(id, doc: doc)
         startStroke(e, doc: doc, session: session)
         let s = PaintSettings.shared
-        let locked = doc.document.layer(id)?.locks.transparency == true
+        // (a Background has no transparent pixels: its lock changes nothing)
+        let locked = doc.document.layer(id).map { $0.locks.transparency && !$0.isBackground } == true
         // the preview overlay can't show these exactly: paint the real stroke, live
         let live = erasing || locked || partial != nil || brushMode(doc: doc, session: session) != .normal || eraserMode(session) == .block
             || !s.pressure.subtracting(.size).isEmpty

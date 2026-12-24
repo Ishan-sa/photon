@@ -102,7 +102,7 @@ enum DocAreaTools {
     static func area(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
         let alpha = try DocChannelTools.target(try a.string("layer"), in: &d), channels = try DocChannelTools.colors(a, in: d)
-        let l = try alpha == nil ? DocOperations.resolve(d.doc, try a.string("layer")) : DocChannelTools.standIn(in: d.doc)
+        var l = try alpha == nil ? DocOperations.resolve(d.doc, try a.string("layer")) : DocChannelTools.standIn(in: d.doc)
         let action = try a.string("action").lowercased().replacingOccurrences(of: "_", with: "-")
         let options: [String: [String]] = ["copy-to-layer": [], "cut-to-layer": [], "clear": [], "mask-reveal": ["opacity"], "mask-hide": ["opacity"], "fill": ["color", "pattern", "opacity", "preserve_transparency", "mode"],
                                            "stroke": ["color", "opacity", "width", "location", "preserve_transparency", "mode"], "bucket": ["color", "pattern", "opacity", "mode", "at", "tolerance", "not_contiguous", "sample_all"]]
@@ -111,6 +111,10 @@ enum DocAreaTools {
         if alpha != nil {
             guard ["fill", "stroke", "bucket", "clear"].contains(action) else { throw AgentError.badArgument("\(action) is for a layer; on an alpha channel use fill, stroke, bucket or clear.") }
             try refuse(a, ["channels", "preserve_transparency", "sample_all"], "an alpha channel")
+        }
+        if alpha == nil, ["fill", "stroke", "bucket"].contains(action), l.isPlainBackground {        // it is pixels, as in Photoshop
+            DocumentLayerOps.paintableBackground(l.id, in: &d.doc)
+            l = d.doc.layer(l.id) ?? l
         }
         if channels != nil {
             guard ["fill", "stroke", "bucket"].contains(action) else { throw AgentError.badArgument("“channels” goes with fill, stroke and bucket.") }
@@ -143,7 +147,9 @@ enum DocAreaTools {
             case "copy-to-layer", "cut-to-layer":
                 target = try DocumentSelection.layerVia(cut: action == "cut-to-layer", layer: l.id, selection: area, in: &d.doc, package: d.package)
             case "clear":
-                try DocumentSelection.clear(area, layer: l.id, in: &d.doc, package: d.package)
+                // the Background's pixels can't be transparent: white, Photoshop's default background colour
+                if l.isPixelBackground { try DocumentSelection.paintFill(area, color: .white, opacity: 1, layer: l.id, in: &d.doc, package: d.package) }
+                else { try DocumentSelection.clear(area, layer: l.id, in: &d.doc, package: d.package) }
             case "mask-reveal", "mask-hide":
                 try DocumentSelection.fillMask(area, color: action == "mask-reveal" ? .white : .black, opacity: opacity, layer: l.id, in: &d.doc, package: d.package)
             case "fill":

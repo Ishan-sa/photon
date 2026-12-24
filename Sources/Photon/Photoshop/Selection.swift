@@ -151,7 +151,8 @@ extension DocumentModel {
 
     /// Whether Delete / Fill go to the active layer's mask rather than its pixels.
     func paintsMask(_ l: DocLayer) -> Bool {
-        switch l.content {
+        if l.isPlainBackground { return false }                 // a new document's Background: pixels, in Photoshop
+        return switch l.content {
         case .adjustment, .fill, .group: true
         default: targetsMask && l.mask != nil
         }
@@ -159,11 +160,11 @@ extension DocumentModel {
 
     /// Delete with a selection: hides the selected area of the active layer (its mask; on a
     /// targeted mask that is painting black).
-    /// An alpha channel, or some colour channels, get the background colour, as in Photoshop.
+    /// An alpha channel, some colour channels, or a Background of pixels get the background colour, as in Photoshop.
     func clearSelectedArea() {
         if targetsAlpha { fillAlphas(DocumentSession.shared.background, label: "Clear"); return }
         guard let sel = selection, let layer = activeForEdit() else { return }
-        if partialColors != nil {
+        if partialColors != nil || (layer.isPixelBackground && !targetsMask) {
             if let why = Self.fillRefusal(layer, label: "Clear") { DocumentSession.shared.alert = why; return }
             paintFill(sel, color: DocumentSession.shared.background, opacity: 1, onto: layer, label: "Clear", preserve: true)
             return

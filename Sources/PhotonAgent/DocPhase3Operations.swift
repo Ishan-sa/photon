@@ -321,7 +321,11 @@ extension DocOperations {
         var d = try open(a)
         let alpha = try DocChannelTools.target(try a.string("layer"), in: &d), channels = try DocChannelTools.colors(a, in: d)
         if alpha != nil, channels != nil { throw AgentError.badArgument("“channels” is for a layer's colour channels, not an alpha channel.") }
-        let l = try alpha == nil ? resolve(d.doc, try a.string("layer")) : DocChannelTools.standIn(in: d.doc)
+        var l = try alpha == nil ? resolve(d.doc, try a.string("layer")) : DocChannelTools.standIn(in: d.doc)
+        if l.isPlainBackground {                                     // a new document's Background is pixels, as in Photoshop
+            DocumentLayerOps.paintableBackground(l.id, in: &d.doc)
+            l = d.doc.layer(l.id) ?? l
+        }
         guard case .paint = l.content else {
             throw AgentError.badArgument("“\(l.name)” is a \(l.kindLabel); paint goes on a pixel layer (doc add-layer <doc> --paint).")
         }

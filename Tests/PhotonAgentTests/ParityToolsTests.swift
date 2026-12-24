@@ -162,6 +162,23 @@ import Testing
         #expect(await message("photon_doc_area", ["doc": d, "layer": "Px", "action": "fill", "width": 3]).contains("width"))
     }
 
+    /// A new document's Background is pixels: filled, stroked, painted and cleared itself.
+    @Test func theBackgroundIsPainted() async throws {
+        let u = Sandbox.dir().appendingPathComponent("bg.photon"), d = JSON.string(u.path)
+        _ = try await Sandbox.call("photon_doc_new", ["doc": d, "width": 100, "height": 100])
+        func layers() throws -> [String] { try read(u).layers.map { "\($0.name) \($0.isBackground) \($0.mask == nil)" } }
+        let out = try await Sandbox.call("photon_doc_area", ["doc": d, "layer": "Background", "action": "fill", "selection": ["rect:0,0,50,100"], "color": "#ff8040"])
+        #expect(out["filledMask"] == nil && out["newLayer"]?.bool == false)
+        #expect(try await hex(d, 20, 50) == "#FF8040")
+        #expect(try await hex(d, 80, 50) == "#FFFFFF")
+        _ = try await Sandbox.call("photon_doc_paint", ["doc": d, "layer": "Background", "action": "stroke", "data": ["80,20,80,80"], "color": "#0000ff", "size": 20, "hardness": 100])
+        #expect(try await hex(d, 80, 50) == "#0000FF")
+        _ = try await Sandbox.call("photon_doc_area", ["doc": d, "layer": "Background", "action": "clear", "selection": ["rect:0,0,30,100"]])
+        #expect(try await hex(d, 20, 50) == "#FFFFFF")
+        #expect(try await hex(d, 40, 50) == "#FF8040")
+        #expect(try layers() == ["Background true true"])
+    }
+
     @Test func fillAndStrokeModes() async throws {
         let (u, d) = try await document()
         func area(_ action: String, _ sel: [String], _ more: [String: JSON]) async throws {

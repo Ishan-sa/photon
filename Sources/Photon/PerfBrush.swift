@@ -42,6 +42,14 @@ import QuartzCore
         await stroke("brush-stroke-100pct", v, d, s)
         d.fitOnScreen(); PerfHarness.flush()
         _ = await CanvasClock.shared.waitForRender(of: d, since: CACurrentMediaTime(), settle: true)
+        // on the Background itself: twice, the first turns its plain colour into pixels
+        if wanted("background-stroke"), let bg = d.document.layers.first, bg.isBackground {
+            d.selectedLayerIDs = [bg.id]
+            await stroke("background-stroke", v, d, s)
+            await stroke("background-stroke", v, d, s)
+            print("perf-note: painted \(d.activeLayer?.name ?? "-"), \(d.document.layers.count) layers")
+            if let pixels { d.selectedLayerIDs = [pixels] }
+        }
         s.tool = .eraser
         await stroke("eraser-stroke", v, d, s)
         s.tool = .brush

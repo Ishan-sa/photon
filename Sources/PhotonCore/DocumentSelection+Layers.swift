@@ -142,6 +142,7 @@ extension DocumentSelection {
                                  channels: ColorChannels? = nil, how: FillMode = .normal, source: String? = nil) throws -> UUID {
         var target: DocLayer
         var isNew = false
+        DocumentLayerOps.paintableBackground(id, in: &d)
         if let id, let l = d.layer(id), case .paint = l.content, l.locks.canPaint {
             target = l
         } else {
