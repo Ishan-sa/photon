@@ -39,7 +39,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 ### Zoom and navigation
 | Keys | Action |
 |---|---|
-| Z or Space | Toggle zoom (fit ↔ 1:1) |
+| Z or Space | Toggle zoom (fit ↔ 1:1); on a video in Loupe, Space plays or pauses |
 | ⌘= / ⌘− | Zoom in / out |
 | Space-drag | Pan |
 | ← / → | Previous / next photo |

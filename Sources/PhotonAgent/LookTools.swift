@@ -198,6 +198,7 @@ extension Operations {
         var o: [String: JSON] = ["preset": .string(p.name), "groups": .array(PresetGroup.allCases.filter(p.groups.contains).map { .string($0.rawValue) }),
                                  "settings": try JSON(encoding: e)]
         // a preset with layers masked to the subject: Select Subject's engine, as add_layer
+        if ref.item.isVideo, let n = p.apply(to: before).videoNote { o["videoNote"] = .string(n) }
         for (k, v) in try await SubjectTools.prepareLayers(ref, before: before, after: e, engine: engine) { o[k] = v }
         return ToolOutput(result(ref, o))
     }

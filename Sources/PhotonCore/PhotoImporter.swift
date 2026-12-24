@@ -167,9 +167,13 @@ public enum PhotoImporter {
         let dir = photo.deletingLastPathComponent()
         let file = photo.lastPathComponent.lowercased()
         let stem = photo.deletingPathExtension().lastPathComponent.lowercased()
-        if !PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased()),
+        var shared = sidecarExtensions.map { stem + "." + $0 }
+        if PhotoScanner.isVideo(photo) {
+            // a clip leaves them to a photo of its name (a Live Photo's), but not its own `IMG_1.MOV.xmp`
+            if PhotoScanner.rawExtensions.union(PhotoScanner.rasterExtensions).contains(where: { listing.lower[stem + "." + $0] != nil }) { shared = [] }
+        } else if !PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased()),
            PhotoScanner.rawExtensions.contains(where: { listing.lower[stem + "." + $0] != nil }) { return [] }
-        let wanted = Set(sidecarExtensions.map { stem + "." + $0 } + [file + ".xmp"])
+        let wanted = Set(shared + [file + ".xmp"])
         return wanted.flatMap { listing.lower[$0] ?? [] }.sorted().map { dir.appendingPathComponent($0) }
     }
 
@@ -213,6 +217,7 @@ public enum PhotoImporter {
 
     /// The EXIF capture time (DateTimeOriginal, else the TIFF date), if any.
     public static func captureDate(_ url: URL) -> Date? {
+        if PhotoScanner.isVideo(url) { return VideoInfo.read(url).captureDate }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
         let exif = p[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]

@@ -60,7 +60,7 @@ public enum StackMerge {
         let photos = items.map(\.master).filter { seen.insert($0).inserted }
         let dngs = photos.filter { $0.pathExtension.lowercased() == "dng" }
         let merged = dngs.filter(LinearDNG.isMerged), made = Set(merged + dngs.filter(PhotoStacks.isEnhanced))
-        let sources = photos.filter { !made.contains($0) }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        let sources = photos.filter { !made.contains($0) && !PhotoScanner.isVideo($0) }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         return Job(id: id, sources: sources, members: items.map(\.id), merged: merged.first ?? earlier(sources))
     }
 

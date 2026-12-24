@@ -32,6 +32,8 @@ enum ExportArguments {
         "sharpen_for": prop("string", "Output sharpening: none (default), screen, matte or glossy.", ["enum": ["none", "screen", "matte", "glossy"]]),
         "sharpen_amount": prop("string", "low, standard (default) or high.", ["enum": ["low", "standard", "high"]]),
         "metadata": prop("string", "What goes along: all (default), allExceptCamera, copyrightAndContact or copyrightOnly.", ["enum": .array(ExportMetadata.allCases.map { .string($0.rawValue) })]),
+        "video": prop("string", "Video clips: h264 (default), hevc, original (the file as recorded, without trim or settings) or none (left out).", ["enum": ["h264", "hevc", "original", "none"]]),
+        "video_quality": prop("string", "Video clips: max (default, the clip's own size), high (1920 × 1080), medium (1280 × 720) or low (480 × 270).", ["enum": ["max", "high", "medium", "low"]]),
         "remove_people": prop("boolean", "Remove the names of people shown."),
     ]
 
@@ -71,6 +73,18 @@ enum ExportArguments {
                 throw AgentError.badArgument("“metadata” is \(ExportMetadata.allCases.map(\.rawValue).joined(separator: ", ")).")
             }
             o.metadata = v
+        }
+        if let v = try a.optString("video")?.lowercased() {
+            o.video.include = v != "none"
+            if v != "none" {
+                guard let f = VideoExportOptions.Format(rawValue: v == "h.264" ? "h264" : v) else { throw AgentError.badArgument("“video” is h264, hevc, original or none.") }
+                o.video.format = f
+            }
+        }
+        if let q = try a.optString("video_quality")?.lowercased() {
+            guard let v = VideoExportOptions.Quality(rawValue: q) else { throw AgentError.badArgument("“video_quality” is max, high, medium or low.") }
+            guard o.video.include, o.video.format != .original else { throw AgentError.badArgument("“video_quality” goes with video h264 or hevc.") }
+            o.video.quality = v
         }
         if a.has("remove_people") { o.removePeople = try a.bool("remove_people") }
     }

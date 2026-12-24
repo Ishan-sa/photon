@@ -278,6 +278,7 @@ final class ImportSession {
     }
 
     nonisolated static func makeThumbnail(_ url: URL) -> CGImage? {
+        if PhotoScanner.isVideo(url) { return VideoFrames.thumbnail(url, at: 0, maxPixel: 256, exact: false) }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
                                      kCGImageSourceCreateThumbnailWithTransform: true,

@@ -339,7 +339,7 @@ final class LibraryModel {
         return folder?.lastPathComponent ?? "Photon"
     }
 
-    static let openableExtensions = PhotoScanner.rasterExtensions.union(PhotoScanner.rawExtensions)
+    static let openableExtensions = PhotoScanner.rasterExtensions.union(PhotoScanner.rawExtensions).union(PhotoScanner.videoExtensions)
 
     /// Opens whatever was chosen or dropped: folders show all their photos, photos just those (a
     /// RAW's matching JPEG comes along as its partner); both at once show both. `name` titles the
@@ -651,6 +651,9 @@ final class LibraryModel {
         if j != i { select(shown[j].id) }
     }
 
+    /// A clip's poster frame moved: the picture the panels work from is that frame now.
+    func reloadPoster() { if isOnVideo { loadSource() } }
+
     /// Opens the current photo off the main thread. A RAW decodes there too (about a third of a
     /// second for 24–33 MP; before, the first frame did it on the main thread), in a Core Image
     /// context of its own that its frames are then drawn in, while its embedded camera preview
@@ -682,7 +685,7 @@ final class LibraryModel {
             guard generation.current == token else { return }       // stepped on already
             var src = ready?.source, context = ready?.context ?? PreviewContext.shared
             if src == nil {
-                src = try? SourceImage(url: item.master, isRAW: item.isRAW)
+                src = try? SourceImage(url: item.master, isRAW: item.isRAW, time: e.posterIfVideo(item.master))
                 if item.isRAW { context = PreviewContext.make() }
             }
             if generation.current == token {
@@ -696,7 +699,7 @@ final class LibraryModel {
                 self.sourceContext = decoded.context
                 self.loadingSource = false
                 self.loadingPreview = nil
-                if decoded.source == nil { self.alert = "Can't read \(item.master.lastPathComponent)." }
+                if decoded.source == nil { if !item.isVideo { self.alert = "Can't read \(item.master.lastPathComponent)." } }          // (the Loupe says why a clip can't be)
                 else if self.edit.transform.upright.isPending { self.workOutUpright(item.id) }
                 self.prefetchNeighbours()
             }
@@ -762,6 +765,7 @@ final class LibraryModel {
                 if entry.standsIn, let e = Sidecar.peekOrXMP(for: entry.master), !e.isDefault, let p = SourceImage.embeddedThumbnail(entry.file, maxPixel: 320) {
                     return (entry.master, p)
                 }
+                if PhotoScanner.isVideo(entry.file) { return VideoLibrary.thumbnail(entry.file).map { (entry.master, $0) } }
                 guard let src = CGImageSourceCreateWithURL(entry.file as CFURL, nil) else { return nil }
                 let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                              kCGImageSourceCreateThumbnailWithTransform: true,
@@ -946,6 +950,7 @@ final class LibraryModel {
         }
         set {
             guard let id = currentID else { return }
+            let newValue = PhotoScanner.isVideo(VirtualCopy.master(of: id)) ? fittingVideo(newValue) : newValue
             if PanelsWait.isOn, gestureStart?.id == id, currentIDMirror == id { editQuietly(id, newValue) } else { settingsByURL[id] = newValue }
             scheduleSave(id)
         }
@@ -1030,12 +1035,15 @@ final class LibraryModel {
     /// One change on several photos, with the one already made on the photo being edited (Auto Sync): one
     /// step for all of them.
     private func put(on others: Set<URL>, with edited: (id: URL, before: EditSettings, after: EditSettings), label: String, _ body: (EditSettings) -> EditSettings) {
+        var clips: [EditSettings] = []
+        defer { noteVideo(clips) }
         asOneStep(label) {
             record(edited.id, from: edited.before, to: edited.after, label: label)
             var changed: Set<URL> = [edited.id]
             var new: [URL: EditSettings] = [:]
             for id in others {
-                let before = settings(for: id), after = body(before).fitting(VirtualCopy.master(of: id))
+                let before = settings(for: id), made = body(before), after = made.fitting(VirtualCopy.master(of: id))
+                if PhotoScanner.isVideo(VirtualCopy.master(of: id)) { clips.append(made) }
                 guard before != after else { continue }
                 record(id, from: before, to: after, label: label)
                 new[id] = after
@@ -1336,11 +1344,14 @@ final class LibraryModel {
     func changeEach(_ targets: Set<URL>? = nil, label: String, _ body: (URL, EditSettings) -> EditSettings) {
         let targets = targets ?? (selection.isEmpty ? Set([currentID].compactMap { $0 }) : selection)
         if isChanging { endChange() }
+        var clips: [EditSettings] = []
+        defer { noteVideo(clips) }
         asOneStep(label) {
             var new: [URL: EditSettings] = [:]
             for id in targets {
                 let before = settings(for: id)
-                let after = body(id, before).fitting(VirtualCopy.master(of: id))
+                let made = body(id, before), after = made.fitting(VirtualCopy.master(of: id))
+                if PhotoScanner.isVideo(VirtualCopy.master(of: id)) { clips.append(made) }
                 guard before != after else { continue }
                 record(id, from: before, to: after, label: label)
                 new[id] = after
@@ -1619,6 +1630,7 @@ final class LibraryModel {
 
     /// Turns the photo 90°. Guides follow; if there are any, Straighten runs again on the turned photo.
     func rotate(clockwise: Bool) {
+        if refuseVideo("Rotate") { return }
         guard let src = source, src.url == current?.master else { return }
         change { e in
             let guided = e.transform.upright.mode == .guided || (e.transform.upright.mode == .off && !e.guides.isEmpty && !e.transform.isIdentity)

@@ -93,7 +93,9 @@ enum PhotoParityTools {
                 try FileLock.hold(t.master.deletingPathExtension(), kind: "tool", wait: 120) {
                     let before = try t.settings()
                     // a merged HDR's Exposure stops at ±5 on other photos; Upright's mode is worked out from each photo's own lines
-                    var after = (preset.map { $0.apply(to: before) } ?? source.pasting(onto: before)).fitting(t.master)
+                    let made = preset.map { $0.apply(to: before) } ?? source.pasting(onto: before)
+                    var after = made.fitting(t.master)
+                    if t.item.isVideo, let n = made.videoNote { o["videoNote"] = .string(n) }
                     if after.transform.upright.isPending {
                         after = Upright.resolved(after, try t.source())
                         if after.transform.upright.noLines { o["upright"] = "no strong lines found" }

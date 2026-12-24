@@ -69,7 +69,7 @@ public enum VirtualCopy {
               let n = Int(name[r.upperBound...]), n > 0, String(n) == name[r.upperBound...] else { return nil }
         let photo = String(name[..<r.lowerBound])
         let ext = (photo as NSString).pathExtension.lowercased()
-        guard PhotoScanner.rasterExtensions.contains(ext) || PhotoScanner.rawExtensions.contains(ext) else { return nil }
+        guard PhotoScanner.lists(ext) else { return nil }
         return (id.deletingLastPathComponent().appendingPathComponent(photo, isDirectory: false), n)
     }
 
@@ -137,6 +137,7 @@ public enum PhotoScanner {
         if isInsidePackage(folder) { return [] }
         var raws: [String: URL] = [:]
         var rasters: [String: [URL]] = [:]
+        var clips: [URL] = []
         for name in names where !name.hasPrefix(".") && (name as NSString).pathExtension.lowercased() != DocumentPackage.pathExtension {
             let ext = (name as NSString).pathExtension.lowercased()
             let key = (name as NSString).deletingPathExtension.lowercased()
@@ -145,6 +146,8 @@ public enum PhotoScanner {
                 if raws[key] == nil { raws[key] = url } else { rasters[key, default: []].append(url) }   // 2nd RAW stands alone
             } else if rasterExtensions.contains(ext) {
                 rasters[key, default: []].append(url)
+            } else if videoExtensions.contains(ext) {
+                clips.append(url)               // never half of a pair, also with a photo's name (a Live Photo's)
             }
         }
         var items: [PhotoItem] = []
@@ -164,6 +167,7 @@ public enum PhotoScanner {
         }
         items += standaloneRaws.map { PhotoItem(master: $0) }
         items += rasters.values.flatMap { $0 }.map { PhotoItem(master: $0) }
+        items += clips.map { PhotoItem(master: $0) }
         if virtualCopies {
             // each photo's copies from one pass over the names (asking per photo went over every
             // name for every photo: seconds for a 5,000-photo folder)
@@ -205,7 +209,7 @@ extension PhotoScanner {
         let shared = names.contains { n in
             let ext = (n as NSString).pathExtension.lowercased()
             return !going.contains(n) && !n.hasPrefix(".") && (n as NSString).deletingPathExtension.lowercased() == stem
-                && (rasterExtensions.contains(ext) || rawExtensions.contains(ext))
+                && lists(ext)
         }
         if !shared { out += PhotoImporter.sidecars(of: item.master, in: names) }
         return out.filter { fm.fileExists(atPath: $0.path) }

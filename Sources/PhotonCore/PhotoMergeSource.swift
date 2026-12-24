@@ -55,6 +55,7 @@ public struct MergeSource: @unchecked Sendable {
         func turned(_ s: CGSize) -> CGSize { turns % 2 == 0 ? s : CGSize(width: s.height, height: s.width) }
         let ext = url.pathExtension.lowercased()
         isRAW = PhotoScanner.rawExtensions.contains(ext)
+        if PhotoScanner.isVideo(url) { throw SourceError.video(url) }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw SourceError.unreadable(url) }
         properties = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]) ?? [:]
         if isRAW, let p = LinearDNG.merged(url) {

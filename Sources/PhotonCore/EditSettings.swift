@@ -149,6 +149,8 @@ public struct EditSettings: Codable, Equatable, Sendable {
     public var quarterTurns: Int = 0
     /// Adjustment layers above Develop, bottom first.
     public var layers: [Layer] = []
+    /// A clip's trim and poster frame; nil for a photo, and then not written (see `clip`).
+    public var video: VideoEdits?
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -168,11 +170,12 @@ public struct EditSettings: Codable, Equatable, Sendable {
         crop = try c.decodeIfPresent(CropRect.self, forKey: .crop) ?? CropRect()
         quarterTurns = (((try? c.decodeIfPresent(Int.self, forKey: .quarterTurns)) ?? 0) % 4 + 4) % 4
         layers = (try? c.decodeIfPresent(LossyArray<Layer>.self, forKey: .layers))?.values ?? []
+        video = ((try? c.decodeIfPresent(VideoEdits.self, forKey: .video)) ?? nil).flatMap { $0.isDefault ? nil : $0 }
     }
 
     public var isDefault: Bool {
         light.isDefault && hsl.isDefault && detail.isDefault && toneCurve.isDefault && pointColor.isDefault
-            && colorGrading.isDefault && calibration.isDefault && lens.isDefault && effects.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty
+            && colorGrading.isDefault && calibration.isDefault && lens.isDefault && effects.isDefault && transform == TransformParams() && guides.isEmpty && crop.isFull && quarterTurns == 0 && layers.isEmpty && video?.isDefault != false
     }
 
     /// The photo's size after its quarter turns.

@@ -200,7 +200,7 @@ struct OptionsBar: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .clipped()
         .background(Color(white: 0.14))
-        .disabled(model.panelsDisabled)
+        .disabled(model.panelsDisabled || model.isOnVideo)
     }
 
     private var bar: some View {

@@ -199,7 +199,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Open Folder… · Open Photo… · Find… · Enable Filters · ✓ Enable Filters · Clear Filter · Any Flag · Any Label · Any Rating · All Kinds · Picks Only · Picks and Unflagged · Rating % · Unrated · Unrated Only · Rejected · Flagged · Unflagged | `list_photos` | The filters are arguments |
 | Import Photos… · Import… | `photon_import` | |
 | Import from Lightroom Catalog… · Choose Catalog… · Locate… · Import | `photon_lightroom_catalog` | `inspect` is the window's preview; `write_sidecars` its checkbox; `moved` its Locate… |
-| Export… · Export Picks… · Export with Previous · Export % Photo% · × % Presets · Replace Them · Use Unique Names · Skip | `export` | Picks: `list_photos` with `flag` first. `preset` takes several; `existing` answers the question |
+| Export… · Export Picks… · Export with Previous · Export % · × % Presets · Replace Them · Use Unique Names · Skip | `export` | Picks: `list_photos` with `flag` first. `preset` takes several; `video` and `video_quality` are the Video section; `existing` answers the question |
 | Copy GPS Coordinates · Paste GPS Coordinates · Delete GPS Coordinates · Add GPS Coordinates to Selected Photos · Add Selected Photos · Add Selected Photos to Location | `photon_location` | `copy`, `remove` and `set`; `set --at` takes a saved location's name. `reset` goes back to the photo's own location, which the app does with Undo |
 | Load Tracklog… · Auto-Tag Selected Photos · Set Time Zone Offset… | `photon_tag_from_track` | |
 | New Saved Location Here · Delete Saved Location | `photon_saved_locations` | |
@@ -228,6 +228,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | HDR… · Panorama… · HDR Panorama… · Merge | `photon_photo_merge` | |
 | HDR… · Merge Again | `photon_merge_stacks` | HDR with several stacks selected; `again` for stacks merged already |
 | Enhance… · Enhance | `photon_enhance` | |
+| Capture Frame · Set Poster Frame · Reset Trim | `photon_video` | `trim` is the trim handles; its settings go through `set_settings` and the rest |
 | Edit in Compose | `photon_doc_new` | `from` |
 
 ### Develop
@@ -269,7 +270,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Undo · Redo · Clear History · Clear History Above This Step · Clear All · Copy History Step Settings to Before · Cut | — | History lives in the open window. An agent's change is one undo step there; a snapshot keeps a version |
 | Edit in Other Application… · Show in Finder · Open… · Open in Compose · Reopen “%” | — | Opens a window or another app; tools return the path |
 | Select All Photos · Select None · Previous Photo · Next Photo · Set Active Photo as Reference · Show All Photographs | — | What's highlighted in the window: each command names its photos |
-| Open in Develop · Open in Loupe · Library Module · Develop Module · Map Module · Slideshow Module · Print Module · Develop · Grid · Loupe · Compare · Survey · Reference View · Left / Right · Top / Bottom · Split Screen · Before Only · Info 1 · Info 2 · Cycle · Show Info Overlay · Hide Info Overlay · Show Info · Show Loupe Grid · Hide Loupe Grid · Lights On · Lights Dim · Lights Off · Next Light Mode · Full Screen Preview · Next Screen Mode · Show Top Panel · Hide Top Panel · Toolbar · Zoom In · Zoom Out · Toggle Zoom · Fit on Screen · Fit Screen · 100% · Reset View · Reset View Rotation · Mask Overlay · Show Mask Overlay · Overlay Colour · Masks Panel · Show Pins · Hide Pins · Photos Shortcuts | — | How the window looks |
+| Open in Develop · Open in the Library · Open in Loupe · Library Module · Develop Module · Map Module · Slideshow Module · Print Module · Develop · Grid · Loupe · Compare · Survey · Reference View · Left / Right · Top / Bottom · Split Screen · Before Only · Info 1 · Info 2 · Cycle · Show Info Overlay · Hide Info Overlay · Show Info · Show Loupe Grid · Hide Loupe Grid · Lights On · Lights Dim · Lights Off · Next Light Mode · Full Screen Preview · Next Screen Mode · Show Top Panel · Hide Top Panel · Toolbar · Zoom In · Zoom Out · Toggle Zoom · Fit on Screen · Fit Screen · 100% · Reset View · Reset View Rotation · Mask Overlay · Show Mask Overlay · Overlay Colour · Masks Panel · Show Pins · Hide Pins · Photos Shortcuts | — | How the window looks |
 | Next Map Style · Zoom to All Photos · Lock Markers · Show on Map · Select Photos · Previous Track · Next Track · Turn Off Tracklog · Show Location Filter · Show Map Info · Show Saved Location Overlay | — | What the Map module shows and selects: `location` names its photos |
 | Play Slideshow · Preview Slideshow · Impromptu Slideshow · Preview · Play · Show Guides | — | Plays on the screen: `slideshow pdf` and `jpeg` make files of the same slides |
 | Book Module · Multi-Page · Spread · Single Page · Show Guides | — | How the book shows: `book show` lists a saved one's pages |

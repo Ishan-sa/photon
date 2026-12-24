@@ -167,7 +167,14 @@ extension EditSettings {
     /// Exposure within what the photo's slider can show: a merged HDR's goes to ±10, every other
     /// photo's to ±5, so settings pasted from one onto the other stop there, as in Lightroom.
     public func fitting(_ photo: URL) -> EditSettings {
+        // a clip takes the settings Lightroom allows on video
+        if PhotoScanner.isVideo(VirtualCopy.master(of: photo)) { return forVideo.exposureWithin5 }
         guard abs(light.exposure) > 5, !LinearDNG.isMerged(photo) else { return self }
+        return exposureWithin5
+    }
+
+    private var exposureWithin5: EditSettings {
+        guard abs(light.exposure) > 5 else { return self }
         var e = self
         e.light.exposure = min(5, max(-5, light.exposure))
         return e

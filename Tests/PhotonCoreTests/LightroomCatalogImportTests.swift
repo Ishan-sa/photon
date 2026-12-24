@@ -67,9 +67,9 @@ import UniformTypeIdentifiers
 
         #expect(r.photos == 5 && r.virtualCopies == 1 && r.sidecars == 4 && r.folderCount == 1 && r.edited == 2 && r.copies == 1 && r.snapshots == 1 && r.stacks == 1)
         #expect(r.collections == 1 && r.sets == 1 && r.smartCollections == 1 && r.collectionPhotos == 3 && r.keywords == 2)
-        #expect(r.folders.count == 1 && r.folders[0].missing == 1 && r.missingPhotos == 1 && r.failures.isEmpty)
+        #expect(r.folders.count == 1 && r.folders[0].missing == 2 && r.missingPhotos == 2 && r.failures.isEmpty)
         let names = Dictionary(uniqueKeysWithValues: r.dropped.map { ($0.name, $0.count) })
-        #expect(names["Point Color"] == 1 && names["Videos"] == 1 && names["Custom colour labels"] == 1 && names["Smart collections with no rule Photon has"] == 1)
+        #expect(names["Point Color"] == 1 && names["Videos"] == nil && names["Custom colour labels"] == 1 && names["Smart collections with no rule Photon has"] == 1)
 
         let m = try #require(Sidecar.metadata(for: a))
         #expect(m.rating == 4 && m.flag == .pick && m.label == .red && m.keywords == ["Dubai UAE"] && m.stack?.top == false)

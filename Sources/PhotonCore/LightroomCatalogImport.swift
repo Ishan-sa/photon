@@ -133,7 +133,8 @@ public final class LightroomImporter {
         for p in catalog.photos {
             if isCancelled() { break }
             guard let d = catalog.develop(p), d.adjusted != false else { continue }
-            guard let r = LightroomDevelop.convert(d.text, photo: .init(p, d)), d.adjusted == true || !r.isStarting else { continue }
+            guard var r = LightroomDevelop.convert(d.text, photo: .init(p, d)), d.adjusted == true || !r.isStarting else { continue }
+            if p.format == "VIDEO" { r.forVideo() }
             edited += 1
             for n in r.dropped { names[n, default: 0] += 1 }
         }
@@ -187,7 +188,7 @@ public final class LightroomImporter {
             guard let i = roots[p.root] else { continue }
             if p.master == nil { report.folders[i].photos += 1 }
             let ext = (p.name as NSString).pathExtension.lowercased()
-            guard PhotoScanner.rasterExtensions.contains(ext) || PhotoScanner.rawExtensions.contains(ext) else {
+            guard PhotoScanner.lists(ext) else {
                 if p.master == nil { dropped[p.format == "VIDEO" ? "Videos" : "\(ext.isEmpty ? p.format : ext.uppercased()) files (Photon doesn't open them as photos)", default: 0] += 1 }
                 continue
             }
@@ -313,17 +314,20 @@ public final class LightroomImporter {
             return f
         }
         if options.develop, let how {
-            let text = Self.hash(how.text + (p.orientation ?? "") + (options.startingSettings ? "+" : ""))
+            let text = Self.hash(how.text + (p.orientation ?? "") + (options.startingSettings ? "+" : "") + (p.clip.map { "\($0.trimStart ?? 0) \($0.trimEnd ?? 0) \($0.poster ?? 0)" } ?? ""))
             if last?.lightroom != text {
                 let c = LightroomDevelop.convert(how.text, photo: photo(how))
                 if c == nil { dropped["Develop settings that couldn't be read", default: 0] += 1 }
                 var r = c ?? .init()
-                let isEdited = how.adjusted == true || (how.adjusted == nil && !r.isStarting) || !r.isStarting
+                let isClip = PhotoScanner.isVideo(file)
+                if isClip { r.forVideo() }
+                let isEdited = how.adjusted == true || (how.adjusted == nil && !r.isStarting) || !r.isStarting || p.clip != nil
                 if !isEdited, !options.startingSettings {
                     // only how it's turned
                     var e = EditSettings(); e.quarterTurns = r.settings.quarterTurns
                     r.settings = e
                 }
+                if isClip { r.settings.video = p.clip }
                 let was = Self.hash(doc.settings), new = Self.hash(r.settings)
                 let isFree = last?.photon.map { $0 == was } ?? (doc.settings.isDefault && doc.snapshots.isEmpty || old == nil)
                 if was == new || isFree {
@@ -344,7 +348,7 @@ public final class LightroomImporter {
                 had.insert(s.key)
                 let uid = UUID(uuidString: s.key) ?? UUID()
                 guard !doc.snapshots.contains(where: { $0.id == uid }), let r = LightroomDevelop.convert(s.text, photo: photo(nil)) else { continue }
-                doc.snapshots.append(Snapshot(name: s.name.isEmpty ? "Snapshot" : s.name, settings: r.settings, id: uid))
+                doc.snapshots.append(Snapshot(name: s.name.isEmpty ? "Snapshot" : s.name, settings: PhotoScanner.isVideo(file) ? r.settings.forVideo : r.settings, id: uid))
                 report.snapshots += 1
                 for n in r.dropped { dropped[n + " (in snapshots)", default: 0] += 1 }
             }
@@ -553,6 +557,14 @@ extension PhotoTexts {
         var t = self
         for f in Self.fields where t[keyPath: f.path]?.isEmpty == true { t[keyPath: f.path] = nil }
         return t
+    }
+}
+
+extension LightroomDevelop.Result {
+    /// On a clip: only what applies to video, the rest named. (Which way a clip lies is in its file.)
+    mutating func forVideo() {
+        if !isStarting { for n in settings.notForVideo where n != "Rotation" { dropped.append(n + " (on videos)") } }
+        settings = settings.forVideo
     }
 }
 

@@ -40,7 +40,7 @@ extension LibraryModel {
     /// one already had.
     func applyPreset(_ p: Preset) {
         if autoSyncActive { changeTargets(label: p.name) { p.apply(to: $0) } }
-        else { let id = currentID; change { e in e = p.apply(to: e); if let id { e = e.fitting(VirtualCopy.master(of: id)) } } }
+        else { let id = currentID; change { e in e = p.apply(to: e); if let id, !PhotoScanner.isVideo(VirtualCopy.master(of: id)) { e = e.fitting(VirtualCopy.master(of: id)) } } }
     }
 }
 
