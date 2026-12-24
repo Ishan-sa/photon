@@ -127,6 +127,16 @@ public enum PaintRaster {
             switch item {
             case .fill(let f):
                 guard f.opacity > 0, let m = mask(f.area) else { continue }
+                if f.how != .normal || f.sourceAssetID != nil {           // a Mode, or History (FillMode.swift)
+                    var picture: CGImage?
+                    if let id = f.sourceAssetID { picture = source(id); if picture == nil { continue } }      // a missing raster paints nothing
+                    fill(f, area: m, in: ctx, full: full) { c in
+                        if let picture { c.interpolationQuality = .high; c.draw(picture, in: full) }
+                        else if let pt = f.pattern { if let tile = pattern(pt) { PatternTiles.draw(pt, tile: tile, in: c, rect: full, k: patternScale) } }
+                        else { c.setFillColor(LayerRaster.color(f.color)); c.fill(full) }
+                    }
+                    continue
+                }
                 ctx.saveGState()
                 ctx.clip(to: full, mask: m)
                 let atop = f.preserveAlpha == true

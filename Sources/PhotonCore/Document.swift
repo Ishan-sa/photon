@@ -574,13 +574,22 @@ public struct PaintFill: Codable, Equatable, Hashable, Sendable {
     /// Preserve Transparency (Edit ▸ Fill's checkbox, or the layer's Lock Transparent Pixels):
     /// colours change only where the layer has pixels, its alpha stays. nil = off.
     public var preserveAlpha: Bool?
+    /// Edit ▸ Fill's Mode (`how`, FillMode.swift): a blend mode, Behind or Clear. All nil = Normal.
+    public var mode: BlendMode?
+    public var behind: Bool?
+    public var erase: Bool?
+    /// Edit ▸ Fill ▸ History: the embedded picture it fills with, over the whole layer, in place of the colour.
+    public var sourceAssetID: String?
     /// Edit ▸ Fade on this fill (DocumentFade.swift); nil = none.
     public var fade: PaintFade?
     /// The colour channels it fills; nil = all (ColorChannels.swift).
     public var channels: ColorChannels?
-    public init(color: RGB, area: Mask, opacity: Double = 1, pattern: PatternFill? = nil, preserveAlpha: Bool = false) {
+    public init(color: RGB, area: Mask, opacity: Double = 1, pattern: PatternFill? = nil, preserveAlpha: Bool = false,
+                how: FillMode = .normal, sourceAssetID: String? = nil) {
         self.color = color; self.area = area; self.opacity = opacity; self.pattern = pattern
         self.preserveAlpha = preserveAlpha ? true : nil
+        self.sourceAssetID = sourceAssetID
+        self.how = how
     }
 }
 

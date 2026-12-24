@@ -31,6 +31,15 @@ enum BrushMode: Hashable {
     /// The stroke's blend mode (Normal for Behind and Clear).
     var blend: PhotonCore.BlendMode { if case .blend(let m) = self { m } else { .normal } }
 
+    /// The same as Edit ▸ Fill and Stroke take it.
+    var fill: FillMode {
+        switch self {
+        case .blend(let m): .blend(m)
+        case .behind: .behind
+        case .clear: .clear
+        }
+    }
+
     /// ⇧+ / ⇧−: the next/previous mode in the menu's order, wrapping round.
     func step(_ by: Int) -> BrushMode {
         let all = Self.menu.flatMap { $0 }
@@ -47,6 +56,19 @@ enum BrushMode: Hashable {
     }
 }
 
+/// A Mode pop-up's items: the brush's, and Edit ▸ Fill and Stroke's.
+struct BrushModeItems: View {
+    var transparencyLocked = false
+    var body: some View {
+        ForEach(Array(BrushMode.menu.enumerated()), id: \.offset) { i, g in
+            if i > 0 { Divider() }
+            ForEach(g, id: \.self) { m in
+                Text(m.label).tag(m).disabled(transparencyLocked && !m.worksWithLockedTransparency)
+            }
+        }
+    }
+}
+
 /// The options bar's Mode pop-up.
 struct BrushModePicker: View {
     @Bindable var settings: PaintSettings
@@ -56,14 +78,7 @@ struct BrushModePicker: View {
     var body: some View {
         HStack(spacing: 4) {
             Text("Mode:").foregroundStyle(.secondary).fixedSize()
-            Picker("", selection: $settings.brushMode) {
-                ForEach(Array(BrushMode.menu.enumerated()), id: \.offset) { i, g in
-                    if i > 0 { Divider() }
-                    ForEach(g, id: \.self) { m in
-                        Text(m.label).tag(m).disabled(transparencyLocked && !m.worksWithLockedTransparency)
-                    }
-                }
-            }
+            Picker("", selection: $settings.brushMode) { BrushModeItems(transparencyLocked: transparencyLocked) }
             .labelsHidden()
             .controlSize(.small)
             .frame(width: 118)

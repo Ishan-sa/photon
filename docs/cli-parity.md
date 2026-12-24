@@ -32,7 +32,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | --- | --- | --- |
 | `edit.copy` · Copy · `edit.copyMerged` · `edit.paste` · Paste · `edit.pasteInPlace` · `edit.pasteInto` | `photon_doc_copy` | One step, between documents or in one; the clipboard isn't touched |
 | `edit.cut` · Cut | `photon_doc_copy` `photon_doc_area` | Copy, then `clear` |
-| `edit.fill` · `edit.fillForeground` · `edit.fillBackground` · `edit.fillForegroundPreserve` · `edit.fillBackgroundPreserve` | `photon_doc_area` | `fill`, `preserve_transparency`; `photon_doc_paint` `fill` on a pixel layer |
+| `edit.fill` · `edit.fillForeground` · `edit.fillBackground` · `edit.fillForegroundPreserve` · `edit.fillBackgroundPreserve` | `photon_doc_area` | `fill`, `preserve_transparency`, `mode`; `photon_doc_paint` `fill` on a pixel layer. Contents ▸ History needs the app's History, which a command has none of |
 | Stroke… · `selection.stroke` | `photon_doc_area` | `stroke` |
 | `edit.fade` | `photon_doc_fade` | |
 | Content-Aware Fill… · `selection.contentAwareFill` | `photon_doc_content_aware_fill` | |

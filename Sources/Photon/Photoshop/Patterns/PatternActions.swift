@@ -128,20 +128,25 @@ extension DocumentModel {
 
     /// Edit ▸ Fill ▸ Pattern (⇧F5): the pattern into the selection (or the whole layer) on the
     /// active pixel layer, or a new one above a layer that isn't paintable.
-    func fillSelection(pattern p: PatternFill, opacity: Double = 1, preserveTransparency: Bool = false) {
+    func fillSelection(pattern p: PatternFill, opacity: Double = 1, preserveTransparency: Bool = false, how: FillMode = .normal) {
         if !targetsAlpha, let l = activeLayer, let why = l.locks.all ? "“\(l.name)” is locked." : Self.fillRefusal(l, label: "Fill") {
             DocumentSession.shared.alert = why; return
         }
         guard let embedded = try? PatternLibrary.shared.embed(p, into: package) else { NSSound.beep(); return }
-        if targetsAlpha { fillAlphas(.black, pattern: embedded, opacity: opacity); PatternUI.shared.fillPattern = p; return }
+        if targetsAlpha { fillAlphas(.black, pattern: embedded, opacity: opacity, mode: how.blend); PatternUI.shared.fillPattern = p; return }
         let sel = selection ?? DocumentSelection.all
+        if let l = activeLayer, paintsMask(l) {
+            fillMask(l, "Fill", .black, pattern: embedded, opacity: opacity, mode: how.blend, area: sel)
+            PatternUI.shared.fillPattern = p
+            return
+        }
         let active = activeLayerID, channels = partialColors
         let pkg = package
         var target: UUID?
         var failure: Error?
         change(label: "Fill") { d in
             do { target = try DocumentSelection.paintFill(sel, color: .black, opacity: opacity, layer: active, in: &d, package: pkg, pattern: embedded,
-                                                          preserveTransparency: preserveTransparency, channels: channels) }
+                                                          preserveTransparency: preserveTransparency, channels: channels, how: how) }
             catch { failure = error }
         }
         if let failure { DocumentSession.shared.alert = failure.localizedDescription; return }

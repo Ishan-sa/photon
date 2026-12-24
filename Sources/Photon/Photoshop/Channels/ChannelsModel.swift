@@ -275,9 +275,10 @@ extension DocumentModel {
         return true
     }
 
-    func fillAlphas(_ color: RGB, pattern: PatternFill? = nil, opacity: Double = 1, area: Mask? = nil, label: String = "Fill") {
+    func fillAlphas(_ color: RGB, pattern: PatternFill? = nil, opacity: Double = 1, area: Mask? = nil, label: String = "Fill",
+                    mode: PhotonCore.BlendMode = .normal) {
         let pkg = package, sel = area ?? selection
-        editAlphas(label) { try DocumentChannels.fill($0, with: color, pattern: pattern, opacity: opacity, selection: sel, in: &$1, package: pkg) }
+        editAlphas(label) { try DocumentChannels.fill($0, with: color, pattern: pattern, opacity: opacity, mode: mode, selection: sel, in: &$1, package: pkg) }
     }
 
     /// A filter or an adjustment on the selected alpha channels: worked out off the main thread at

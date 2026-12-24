@@ -209,10 +209,7 @@ public enum DocumentColorProfile {
                 if let a = p.bitmapAssetID { p.bitmapAssetID = try rewrite(a) }
                 p.items = try recolour(p.items, colour)
                 for k in p.items.indices {
-                    if case .stroke(var s) = p.items[k], let a = s.sourceAssetID {
-                        s.sourceAssetID = try rewrite(a)
-                        p.items[k] = .stroke(s)
-                    }
+                    if let a = p.items[k].sourceAssetID { p.items[k].sourceAssetID = try rewrite(a) }
                 }
                 l.content = .paint(p)
             case .fill, .text, .shape:
@@ -333,10 +330,7 @@ public enum DocumentColorProfile {
                 if let a = p.bitmapAssetID { p.bitmapAssetID = try retag(a) }
                 p.items = try recolour(p.items, colour)
                 for k in p.items.indices {
-                    if case .stroke(var s) = p.items[k], let a = s.sourceAssetID {
-                        s.sourceAssetID = try retag(a)
-                        p.items[k] = .stroke(s)
-                    }
+                    if let a = p.items[k].sourceAssetID { p.items[k].sourceAssetID = try retag(a) }
                 }
                 l.content = .paint(p)
             case .fill, .text, .shape:

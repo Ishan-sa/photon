@@ -34,10 +34,7 @@ public enum DocumentMode {
                 case .paint(var p):
                     if let a = p.bitmapAssetID { p.bitmapAssetID = try rewrite(a) }
                     for k in p.items.indices {
-                        if case .stroke(var s) = p.items[k], let a = s.sourceAssetID {
-                            s.sourceAssetID = try rewrite(a)
-                            p.items[k] = .stroke(s)
-                        }
+                        if let a = p.items[k].sourceAssetID { p.items[k].sourceAssetID = try rewrite(a) }
                     }
                     l.content = .paint(p)
                 case .group(var g):

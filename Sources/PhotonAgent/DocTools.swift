@@ -153,7 +153,7 @@ enum DocTools {
                 "eraser_mode": prop("string", "Erasing with the Eraser's Mode: brush, pencil or block.", ["enum": ["brush", "pencil", "block"]]),
                 "pressure": prop("string", "stroke: pen pressure 0–1, one per point, or start,end for a ramp along the stroke."),
                 "pressure_controls": prop("string", "What pressure controls: any of size, opacity, flow (comma-separated; default size)."),
-                "mode": prop("string", "stroke: the brush's blend mode against the layer's own pixels (any of doc blend-modes, e.g. multiply, linearDodge, dissolve; or behind: only where the layer is transparent, unavailable when its transparency is locked). Default normal."),
+                "mode": prop("string", "stroke: the brush's blend mode against the layer's own pixels (any of doc blend-modes, e.g. multiply, linearDodge, dissolve; or behind: only where the layer is transparent, unavailable when its transparency is locked). fill takes the same modes, and clear. Default normal."),
                 "style": prop("string", "gradient: linear (default), radial, angle, reflected or diamond."),
                 "reverse": prop("boolean", "gradient: swap its colours."),
                 "preset": prop("string", "gradient: a preset's name (photon_doc_library lists them), e.g. Copper or Foreground to Transparent. Default Foreground to Background."),

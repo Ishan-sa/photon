@@ -24,7 +24,8 @@ enum DocAreaTools {
                 "color": prop("string", "fill, stroke, bucket: #rrggbb (default black)."), "pattern": prop("string", "fill, bucket: a pattern (doc patterns lists them) instead of a colour."),
                 "opacity": prop("number", "fill, stroke, bucket, mask-…: 0–1 or % (default 1)."), "width": prop("number", "stroke: px, 1–250 (default 3)."),
                 "location": prop("string", "stroke: inside, center (default) or outside.", ["enum": ["inside", "center", "outside"]]),
-                "preserve_transparency": prop("boolean", "fill: only where the layer has pixels."),
+                "preserve_transparency": prop("boolean", "fill, stroke: only where the layer has pixels."),
+                "mode": prop("string", "fill, stroke, bucket: how it mixes with the layer's own pixels: any of doc blend-modes (default normal), behind (only where the layer is transparent) or clear (takes the pixels away). On a layer that gets a new one above it, the new layer's blend mode."),
                 "at": prop(["array", "string"], "bucket: x,y to click, canvas px.", ["items": ["type": "number"]]),
                 "tolerance": prop("number", "bucket: 0–255 (default 32)."), "not_contiguous": prop("boolean", "bucket: similar pixels anywhere."),
                 "sample_all": prop("boolean", "bucket: compare all layers, not just this one."),
@@ -103,8 +104,8 @@ enum DocAreaTools {
         let alpha = try DocChannelTools.target(try a.string("layer"), in: &d), channels = try DocChannelTools.colors(a, in: d)
         let l = try alpha == nil ? DocOperations.resolve(d.doc, try a.string("layer")) : DocChannelTools.standIn(in: d.doc)
         let action = try a.string("action").lowercased().replacingOccurrences(of: "_", with: "-")
-        let options: [String: [String]] = ["copy-to-layer": [], "cut-to-layer": [], "clear": [], "mask-reveal": ["opacity"], "mask-hide": ["opacity"], "fill": ["color", "pattern", "opacity", "preserve_transparency"],
-                                           "stroke": ["color", "opacity", "width", "location"], "bucket": ["color", "pattern", "opacity", "at", "tolerance", "not_contiguous", "sample_all"]]
+        let options: [String: [String]] = ["copy-to-layer": [], "cut-to-layer": [], "clear": [], "mask-reveal": ["opacity"], "mask-hide": ["opacity"], "fill": ["color", "pattern", "opacity", "preserve_transparency", "mode"],
+                                           "stroke": ["color", "opacity", "width", "location", "preserve_transparency", "mode"], "bucket": ["color", "pattern", "opacity", "mode", "at", "tolerance", "not_contiguous", "sample_all"]]
         guard let takes = options[action] else { throw AgentError.badArgument("“action” is copy-to-layer, cut-to-layer, clear, mask-reveal, mask-hide, fill, stroke or bucket.") }
         try refuse(a, Set(options.values.flatMap { $0 }).subtracting(takes).sorted(), action)
         if alpha != nil {
@@ -126,14 +127,16 @@ enum DocAreaTools {
         var opacity = try a.optDouble("opacity") ?? 1
         if opacity > 1 { opacity /= 100 }
         try Operations.checkRange("opacity", opacity, 0...1)
+        let how = try fillMode(a, layer: l, channel: alpha != nil)
         var target: UUID? = l.id
         var o: [String: JSON] = ["done": .string(action)]
+        if how != .normal, let m = try a.optString("mode") { o["mode"] = .string(BlendMode.parse(m)?.rawValue ?? m.lowercased()) }
         let r = DocumentRenderer(package: d.package)
         if a.has("pattern"), a.has("color") { throw AgentError.badArgument("Fill with a color or a pattern, not both.") }
         let pattern = try a.optString("pattern").map { try DocPatternTools.pattern($0, into: d.package) }
         try await DocContentAwareMoveTools.working {
             if let alpha {
-                try paint(alpha.id, action, area: area, limit: sel?.mask, color: color, pattern: pattern, opacity: opacity, a, in: &d)
+                try paint(alpha.id, action, mode: how, area: area, limit: sel?.mask, color: color, pattern: pattern, opacity: opacity, a, in: &d)
                 return
             }
             switch action {
@@ -146,18 +149,25 @@ enum DocAreaTools {
             case "fill":
                 switch l.content {
                 case .adjustment, .fill, .group:
-                    if pattern != nil { throw AgentError.badArgument("“\(l.name)” is a \(l.kindLabel.lowercased()): fill paints its mask, with a colour's grey.") }
-                    try DocumentSelection.fillMask(area, color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package)
+                    if pattern != nil || how != .normal { try onMask(l.id, area, color, pattern, opacity, how, in: &d, r) } else { try DocumentSelection.fillMask(area, color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package) }
                     o["filledMask"] = true
                 default:
                     target = try DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package, pattern: pattern,
-                                                             preserveTransparency: try a.bool("preserve_transparency"), channels: channels)
+                                                             preserveTransparency: try a.bool("preserve_transparency"), channels: channels, how: how)
                 }
             case "stroke":
-                target = try DocumentSelection.paintFill(try band(a, area, in: d), color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package, channels: channels)
+                let line = try band(a, area, in: d)
+                switch l.content {
+                case .adjustment, .fill, .group:
+                    try onMask(l.id, line, color, nil, opacity, how, in: &d, r)
+                    o["filledMask"] = true
+                default:
+                    target = try DocumentSelection.paintFill(line, color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package,
+                                                             preserveTransparency: try a.bool("preserve_transparency"), channels: channels, how: how)
+                }
             default:
                 let m = try bucket(a, l.id, limit: sel?.mask, in: d.doc, renderer: r)
-                target = try DocumentSelection.paintFill(m, color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package, pattern: pattern, channels: channels)
+                target = try DocumentSelection.paintFill(m, color: color, opacity: opacity, layer: l.id, in: &d.doc, package: d.package, pattern: pattern, channels: channels, how: how)
                 o["area"] = .object(SelectionSpec.describe(m, in: d))
             }
         }
@@ -171,6 +181,24 @@ enum DocAreaTools {
         o["newLayer"] = .bool(target != l.id)
         try DocOperations.save(d)
         return try DocOperations.result(d, o, layer: target)
+    }
+
+    /// Fill and Stroke's Mode.
+    static func fillMode(_ a: Arguments, layer l: DocLayer, channel: Bool) throws -> FillMode {
+        guard let m = try a.optString("mode") else { return .normal }
+        guard let how = FillMode.parse(m) else { throw AgentError.badArgument("Unknown mode “\(m)”. Use behind, clear or a blend mode (doc blend-modes lists them).") }
+        guard how.needsTransparency else { return how }
+        if channel { throw AgentError.badArgument("Behind and Clear aren't available on a channel: it has no transparent pixels.") }
+        guard case .paint = l.content else { throw AgentError.badArgument("Behind and Clear are for pixel layers; “\(l.name)” is a \(l.kindLabel.lowercased()).") }
+        if l.locks.transparency { throw AgentError.badArgument("Behind and Clear aren't available: “\(l.name)” has its transparent pixels locked (doc set \(l.name) locks.transparency=false).") }
+        return how
+    }
+
+    private static func onMask(_ id: UUID, _ area: Mask, _ color: RGB, _ pattern: PatternFill?, _ opacity: Double, _ how: FillMode, in d: inout DocOperations.Doc, _ r: DocumentRenderer) throws {
+        guard case .blend(let mode) = how else { throw FillMode.Refusal.needsTransparency }
+        try DocumentChannels.fillMask(of: id, in: &d.doc, renderer: r) {
+            try DocumentChannels.fill($0, with: color, pattern: pattern, opacity: opacity, mode: mode, selection: area, in: &$1, package: r.package)
+        }
     }
 
     /// Edit ▸ Stroke's line along the area's edge.
@@ -194,14 +222,15 @@ enum DocAreaTools {
     }
 
     /// The same on an alpha channel. Clear is black, nothing selected (the app uses the background colour).
-    private static func paint(_ id: UUID, _ action: String, area: Mask, limit: Mask?, color: RGB, pattern: PatternFill?, opacity: Double, _ a: Arguments, in d: inout DocOperations.Doc) throws {
+    private static func paint(_ id: UUID, _ action: String, mode how: FillMode, area: Mask, limit: Mask?, color: RGB, pattern: PatternFill?, opacity: Double, _ a: Arguments, in d: inout DocOperations.Doc) throws {
+        guard case .blend(let mode) = how else { throw FillMode.Refusal.needsTransparency }
         var area = area
         if action == "stroke" { area = try band(a, area, in: d) }
         if action == "bucket" {
             let own = try DocumentChannels.document(of: id, in: d.doc, package: d.package)
             area = try bucket(a, own.layers.first?.id, limit: limit, in: own, renderer: DocumentRenderer(package: d.package))
         }
-        try DocumentChannels.fill(id, with: action == "clear" ? .black : color, pattern: pattern, opacity: action == "clear" ? 1 : opacity, selection: area, in: &d.doc, package: d.package)
+        try DocumentChannels.fill(id, with: action == "clear" ? .black : color, pattern: pattern, opacity: action == "clear" ? 1 : opacity, mode: mode, selection: area, in: &d.doc, package: d.package)
     }
 
     static func measure(_ a: Arguments) throws -> ToolOutput {

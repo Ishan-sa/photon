@@ -150,7 +150,7 @@ extension DocumentModel {
     }
 
     /// Whether Delete / Fill go to the active layer's mask rather than its pixels.
-    private func paintsMask(_ l: DocLayer) -> Bool {
+    func paintsMask(_ l: DocLayer) -> Bool {
         switch l.content {
         case .adjustment, .fill, .group: true
         default: targetsMask && l.mask != nil
@@ -176,18 +176,58 @@ extension DocumentModel {
     /// layers get a new paint layer above holding the fill.
     /// `preserveTransparency` (the dialog's checkbox; always on for a layer with Lock Transparent
     /// Pixels) keeps a paint layer's alpha. A paint layer with its pixels locked refuses, as Photoshop.
-    func fillSelection(_ color: RGB, opacity: Double = 1, label: String = "Fill", preserveTransparency: Bool = false) {
-        if targetsAlpha { fillAlphas(color, opacity: opacity, label: label); return }
+    func fillSelection(_ color: RGB, opacity: Double = 1, label: String = "Fill", preserveTransparency: Bool = false, how: FillMode = .normal) {
+        if targetsAlpha { fillAlphas(color, opacity: opacity, label: label, mode: how.blend); return }
         let sel = selection ?? DocumentSelection.all
         guard let layer = activeForEdit() else { return }
         if paintsMask(layer) {
+            if how.blend != .normal { fillMask(layer, label, color, opacity: opacity, mode: how.blend, area: sel); return }
             _ = edit(label) { d in
                 try DocumentSelection.fillMask(sel, color: color, opacity: opacity, layer: layer.id, in: &d, package: package)
             }
             return
         }
         if let why = Self.fillRefusal(layer, label: label) { DocumentSession.shared.alert = why; return }
-        paintFill(sel, color: color, opacity: opacity, onto: layer, label: label, preserve: preserveTransparency)
+        paintFill(sel, color: color, opacity: opacity, onto: layer, label: label, preserve: preserveTransparency, how: how)
+    }
+
+    /// Fill or Stroke on a layer's mask in a Mode, or with a pattern (embedded already).
+    func fillMask(_ layer: DocLayer, _ label: String, _ color: RGB, pattern: PatternFill? = nil, opacity: Double, mode: PhotonCore.BlendMode, area: Mask) {
+        let r = renderer
+        _ = edit(label) { d in
+            try DocumentChannels.fillMask(of: layer.id, in: &d, renderer: r) {
+                try DocumentChannels.fill($0, with: color, pattern: pattern, opacity: opacity, mode: mode, selection: area, in: &$1, package: r.package)
+            }
+        }
+    }
+
+    /// Edit ▸ Fill ▸ History: the area as it was in the History Brush's source state. A pixel layer gets
+    /// its own earlier pixels; a layer mask or alpha channel its earlier greys; for any other layer the
+    /// picture as it was goes onto a new layer at the top, as the History Brush paints it.
+    func fillFromHistory(opacity: Double = 1, preserveTransparency: Bool = false, how: FillMode = .normal) {
+        let src = HistoryBrushToolHandler.sourceDocument(self), sel = selection ?? DocumentSelection.all, r = renderer
+        if targetsAlpha {
+            let sel = selection
+            editAlphas("Fill") { try DocumentChannels.fill($0, from: src, opacity: opacity, mode: how.blend, selection: sel, in: &$1, renderer: r) }
+            return
+        }
+        guard let layer = activeForEdit() else { return }
+        if targetsMask, layer.mask != nil {
+            _ = edit("Fill") { d in
+                try DocumentChannels.onMask(of: layer.id, in: &d, renderer: r) {
+                    try DocumentChannels.fill($0, from: src, opacity: opacity, mode: how.blend, selection: sel, in: &$1, renderer: r)
+                }
+            }
+            return
+        }
+        if let why = Self.fillRefusal(layer, label: "Fill") { DocumentSession.shared.alert = why; return }
+        var made: UUID?
+        let channels = partialColors
+        let ok = edit("Fill") { d in
+            made = try DocHistoryBrush.fill(sel, active: layer.id, source: src, opacity: opacity, preserveTransparency: preserveTransparency, how: how,
+                                            channels: channels, in: &d, renderer: r)
+        }
+        if ok, let made, made != layer.id { selectedLayerIDs = [made]; targetsMask = false }
     }
 
     /// Photoshop's refusal to Fill or Stroke a paint layer whose pixels are locked (painting agent).
@@ -196,19 +236,20 @@ extension DocumentModel {
         return "Could not complete the \(label) command because the layer “\(l.name)” is locked."
     }
 
-    private func paintFill(_ area: Mask, color: RGB, opacity: Double, onto layer: DocLayer, label: String, preserve: Bool = false) {
+    private func paintFill(_ area: Mask, color: RGB, opacity: Double, onto layer: DocLayer, label: String, preserve: Bool = false, how: FillMode = .normal) {
         var target: UUID?
         let channels = partialColors
         let ok = edit(label) { d in
             target = try DocumentSelection.paintFill(area, color: color, opacity: opacity, layer: layer.id, in: &d, package: package,
-                                                     preserveTransparency: preserve, channels: channels)
+                                                     preserveTransparency: preserve, channels: channels, how: how)
         }
         if ok, let target, target != layer.id { selectedLayerIDs = [target]; targetsMask = false }
     }
 
     /// Edit ▸ Stroke: a band `width` px wide along the selection edge (inside, centred or
     /// outside) in `color`, onto the active paint layer or a new one.
-    func strokeSelection(width: Double, color: RGB, alignment: StrokeAlignment, opacity: Double = 1) {
+    func strokeSelection(width: Double, color: RGB, alignment: StrokeAlignment, opacity: Double = 1, preserveTransparency: Bool = false,
+                         how: FillMode = .normal) {
         guard let sel = selection else { NSSound.beep(); return }
         let layer = targetsAlpha ? nil : activeForEdit()
         guard layer != nil || targetsAlpha else { return }
@@ -216,8 +257,9 @@ extension DocumentModel {
         let area: Mask
         do { area = try DocumentSelection.strokeArea(sel, width: width, alignment: alignment, canvas: document.size, package: package) }
         catch { fail(error); return }
-        if let layer { paintFill(area, color: color, opacity: opacity, onto: layer, label: "Stroke") }
-        else { fillAlphas(color, opacity: opacity, area: area, label: "Stroke") }
+        guard let layer else { fillAlphas(color, opacity: opacity, area: area, label: "Stroke", mode: how.blend); return }
+        if paintsMask(layer) { fillMask(layer, "Stroke", color, opacity: opacity, mode: how.blend, area: area) }
+        else { paintFill(area, color: color, opacity: opacity, onto: layer, label: "Stroke", preserve: preserveTransparency, how: how) }
     }
 
     /// Adds a layer mask that reveals the selection (`hide`: hides it), then deselects.

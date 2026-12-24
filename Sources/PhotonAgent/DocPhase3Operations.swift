@@ -455,7 +455,8 @@ extension DocOperations {
             try flushPlain()
             let area = all ? Mask(base: 1, items: items.filter { $0.op == .subtract }) : Mask(items)
             let keep = try a.bool("preserve_transparency")
-            item = .fill(PaintFill(color: c, area: area, opacity: try unit("opacity", 1), preserveAlpha: locked || keep))
+            item = .fill(PaintFill(color: c, area: area, opacity: try unit("opacity", 1), preserveAlpha: locked || keep,
+                                   how: try DocAreaTools.fillMode(a, layer: l, channel: alpha != nil || channels != nil)))
         default:
             throw AgentError.badArgument("paint does stroke x1,y1,x2,y2,…, erase x1,y1,…, gradient x1,y1,x2,y2 or fill <area>.")
         }

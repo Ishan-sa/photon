@@ -716,6 +716,29 @@ import SwiftUI
             d.historyBrushSource = source; session.brushSize = size
             check("back as it was", d.document == held)
         }
+        // Edit ▸ Fill and Stroke on the mask: their Mode, a pattern, History
+        do {
+            let held = d.document, source = d.historyBrushSource, sel = d.selection, grey = RGB(128 / 255, 128 / 255, 128 / 255)
+            d.selection = Mask(base: 0, items: [MaskItem(.add, .path(.rectangle(CGRect(x: 0.2, y: 0.7, width: 0.2, height: 0.2))))])      // 180…360 × 420…540
+            session.alert = nil
+            d.fillSelection(grey, how: .blend(.multiply)); await settle(d)
+            let once = m(270, 480)
+            d.fillSelection(grey, how: .blend(.multiply)); await settle(d)
+            check("Fill in Multiply on the mask", abs(once - 128) < 3 && abs(m(270, 480) - 64) < 3 && m(400, 480) == 255 && rest(d.document) == rest(held), "\(once) \(m(270, 480)) \(session.alert ?? "")")
+            d.historyBrushSource = DocumentModel.BrushSource(label: "Before", document: held, snapshotID: nil)
+            d.fillFromHistory(); await settle(d)
+            check("Fill with History brings the mask back", m(270, 480) == 255 && d.undoLabel == "Fill" && rest(d.document) == rest(held), "\(m(270, 480)) \(session.alert ?? "")")
+            let layers = d.document.layers.count
+            d.fillSelection(pattern: PatternFill(.dots)); await settle(d)
+            check("a pattern goes on the mask, not on a new layer", d.document.layers.count == layers && rest(d.document) == rest(held) && d.document.layer(id)?.mask != held.layer(id)?.mask, session.alert ?? "")
+            d.undo(); await settle(d)
+            d.strokeSelection(width: 10, color: .black, alignment: .inside); await settle(d)
+            check("Stroke on the mask", m(184, 480) < 10 && m(270, 480) == 255 && d.document.layers.count == layers, "\(m(184, 480)) \(m(270, 480)) \(session.alert ?? "")")
+            for _ in 0..<4 { d.undo() }
+            await settle(d)
+            d.historyBrushSource = source; d.selection = sel
+            check("and back again", d.document == held)
+        }
         if let folder, let i = CanvasContextMenuProbe.canvas(d)?.lastFrame?.image {
             try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("mask-tools.png"))
         }

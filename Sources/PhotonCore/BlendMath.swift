@@ -59,7 +59,12 @@ public enum BlendMath {
     static func composite(_ src: WorkingPixels, w: Int, h: Int, onto dst: WorkingPixels, x0: Int, y0: Int,
                           mode m: BlendMode, seed: UInt32) {
         let clamp = !dst.half
-        for r in 0..<h {
+        // every row on its own: on all cores when there are many
+        nonisolated(unsafe) let src = src, dst = dst
+        func rows(_ body: @Sendable (Int) -> Void) {
+            if w * h < 65_536 { for r in 0..<h { body(r) } } else { DispatchQueue.concurrentPerform(iterations: h, execute: body) }
+        }
+        rows { r in
             for c in 0..<w {
                 let sa = src.get(c, r, 3)
                 guard sa > 0 else { continue }

@@ -162,6 +162,34 @@ import Testing
         #expect(await message("photon_doc_area", ["doc": d, "layer": "Px", "action": "fill", "width": 3]).contains("width"))
     }
 
+    @Test func fillAndStrokeModes() async throws {
+        let (u, d) = try await document()
+        func area(_ action: String, _ sel: [String], _ more: [String: JSON]) async throws {
+            _ = try await Sandbox.call("photon_doc_area", .object(["doc": d, "layer": "Px", "action": .string(action), "selection": .array(sel.map { .string($0) })].merging(more) { $1 }))
+        }
+        // (80, 50) is red
+        #expect(try await hex(d, 80, 50) == "#FF0000")
+        try await area("fill", ["rect:75,45,10,10"], ["color": "#808080", "mode": "multiply"])
+        #expect(try await hex(d, 80, 50) == "#800000")
+        try await area("fill", ["rect:75,45,10,10"], ["mode": "clear"])
+        #expect(try await hex(d, 80, 50) == "#FFFFFF")
+        try await area("fill", ["all"], ["color": "#0000ff", "mode": "behind"])
+        #expect(try await hex(d, 80, 50) == "#0000FF")
+        #expect(try await hex(d, 65, 40) == "#FF0000")
+        try await area("stroke", ["rect:60,35,20,8"], ["color": "#00ff00", "width": 4, "location": "inside", "mode": "screen"])
+        #expect(try await hex(d, 62, 39) == "#FFFF00")
+        _ = try await Sandbox.call("photon_doc_paint", ["doc": d, "layer": "Px", "action": "fill", "data": ["all"], "mode": "clear"])
+        #expect(try await hex(d, 80, 50) == "#FFFFFF")
+        // a mask: greys, in the mode; and a pattern
+        _ = try await Sandbox.call("photon_doc_area", ["doc": d, "layer": "Px", "action": "mask-reveal", "selection": ["all"]])
+        let before = try read(u).layers
+        try await area("fill", ["all"], ["layer": "mask:Px", "color": "#808080", "mode": "multiply"])
+        #expect(try read(u).layers.count == before.count && read(u).layers.last?.content == before.last?.content && read(u).layers.last?.mask != before.last?.mask)
+        #expect(await message("photon_doc_area", ["doc": d, "layer": "mask:Px", "action": "fill", "mode": "behind"]).contains("no transparent pixels"))
+        #expect(await message("photon_doc_area", ["doc": d, "layer": "Px", "action": "fill", "mode": "blob"]).contains("Unknown mode"))
+        #expect(await message("photon_doc_area", ["doc": d, "layer": "Px", "action": "clear", "selection": ["all"], "mode": "screen"]).contains("mode"))
+    }
+
     // MARK: Content-aware, retouch
 
     @Test func patchMoveAndScale() async throws {

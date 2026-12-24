@@ -134,6 +134,8 @@ fileprivate extension RGB {
 
 /// Cancel (⌥: Reset, which puts the sheet's values back as it opened) and OK.
 private struct SheetButtons: View {
+    /// OK can be clicked. Cancel always can.
+    var enabled = true
     let reset: () -> Void
     let ok: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -141,7 +143,7 @@ private struct SheetButtons: View {
         HStack {
             Spacer()
             PSCancelButton(cancel: { dismiss() }, reset: reset)
-            Button("OK") { ok(); dismiss() }.keyboardShortcut(.defaultAction)
+            Button("OK") { ok(); dismiss() }.keyboardShortcut(.defaultAction).disabled(!enabled)
         }
     }
 }
@@ -151,6 +153,7 @@ struct FillSheet: View {
     let doc: DocumentModel
     enum Contents: String, CaseIterable, Identifiable {
         case foreground = "Foreground Color", background = "Background Color", color = "Color…"
+        case history = "History"
         case black = "Black", gray = "50% Gray", white = "White"
         case pattern = "Pattern"                                   // patterns agent
         case contentAware = "Content-Aware"                        // content-aware agent
@@ -160,7 +163,10 @@ struct FillSheet: View {
     @State private var color: Color = .black
     @State private var opacity: Double = 100
     @State private var preserve = false
+    @State private var mode: BrushMode = .normal
     @State private var openingColor: Color = .black
+    /// Content-Aware takes neither a Mode nor an Opacity here: it always makes a layer of its own.
+    private var blends: Bool { contents != .contentAware }
 
     /// Preserve Transparency: available on pixel layers; forced on when the layer's transparent
     /// pixels are locked (as Photoshop greys it, checked).
@@ -175,27 +181,28 @@ struct FillSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Fill").font(.headline)
             Picker("Contents:", selection: $contents) { ForEach(Contents.allCases) { Text($0.rawValue).tag($0) } }
-                .frame(width: 300)
+                .fixedSize()
             if contents == .color { ColorPicker("Color:", selection: $color, supportsOpacity: false) }
             if contents == .pattern { FillPatternRow() }
-            HStack {
-                Text("Opacity:")
-                Slider(value: $opacity, in: 1...100).frame(width: 160)
-                Text("\(Int(opacity))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+            if contents == .history {
+                Text("From “\(HistoryBrushToolHandler.sourceLabel(doc))”, the source set in the History panel.").font(.caption).foregroundStyle(.secondary)
             }
+            FillBlendingRows(mode: $mode, opacity: $opacity, transparency: doc.fillsTransparency).disabled(!blends)
             Toggle("Preserve Transparency", isOn: Binding(get: { (preserve || layerLocked) && canPreserve }, set: { preserve = $0 }))
                 .toggleStyle(.checkbox)
                 .disabled(!canPreserve || layerLocked)
                 .help(layerLocked ? "The layer's transparent pixels are locked" : "Fill only where the layer already has pixels, keeping its transparency")
-            Text(doc.selection != nil ? "Fills the selection." : "Fills the whole \(doc.targetsAlpha ? "channel" : "layer") (nothing is selected).")
+            Text(doc.selection != nil ? "Fills the selection." : "Fills the whole \(doc.targetsAlpha ? "channel" : doc.activeLayer.map(doc.paintsMask) == true ? "layer mask" : "layer") (nothing is selected).")
                 .font(.caption).foregroundStyle(.secondary)
             SheetButtons(reset: {
-                contents = .foreground; color = openingColor; opacity = 100; preserve = false
+                contents = .foreground; color = openingColor; opacity = 100; preserve = false; mode = .normal
             }) {
                 let keep = preserve && canPreserve                 // the layer's own lock applies anyway
+                let how = doc.fillsTransparency || mode.worksWithLockedTransparency ? mode.fill : .normal
                 if contents == .pattern {
-                    doc.fillSelection(pattern: PatternUI.shared.fillPattern, opacity: opacity / 100, preserveTransparency: keep); return
+                    doc.fillSelection(pattern: PatternUI.shared.fillPattern, opacity: opacity / 100, preserveTransparency: keep, how: how); return
                 }
+                if contents == .history { doc.fillFromHistory(opacity: opacity / 100, preserveTransparency: keep, how: how); return }
                 if contents == .contentAware { if doc.channelsBlock("Content-Aware Fill") { return }; ContentAwareFillWorkspace.quickFill(doc); return }   // a new layer, masked by the selection
                 let c: RGB = switch contents {
                 case .foreground: s.foreground
@@ -203,14 +210,29 @@ struct FillSheet: View {
                 case .color: RGB(picked: color)
                 case .black: RGB(0, 0, 0)
                 case .gray: RGB(0.5, 0.5, 0.5)
-                case .white, .pattern, .contentAware: RGB(1, 1, 1)
+                case .white, .pattern, .contentAware, .history: RGB(1, 1, 1)
                 }
-                doc.fillSelection(c, opacity: opacity / 100, preserveTransparency: keep)
+                doc.fillSelection(c, opacity: opacity / 100, preserveTransparency: keep, how: how)
             }
         }
         .padding(20)
         .frame(width: 360)
         .onAppear { color = s.foreground.pickerColor; openingColor = color }
+    }
+}
+
+/// Fill and Stroke's Blending: Mode and Opacity. `transparency`: Behind and Clear can be chosen.
+private struct FillBlendingRows: View {
+    @Binding var mode: BrushMode
+    @Binding var opacity: Double
+    let transparency: Bool
+    var body: some View {
+        Picker("Mode:", selection: $mode) { BrushModeItems(transparencyLocked: !transparency) }.frame(width: 220)
+        HStack {
+            Text("Opacity:")
+            Slider(value: $opacity, in: 1...100).frame(width: 160)
+            Text("\(Int(opacity))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+        }
     }
 }
 
@@ -221,7 +243,14 @@ struct StrokeSheet: View {
     @State private var color: Color = .black
     @State private var location: StrokeAlignment = .center
     @State private var opacity: Double = 100
+    @State private var mode: BrushMode = .normal
+    @State private var preserve = false
     @State private var openingColor: Color = .black
+    private var locked: Bool { !doc.targetsAlpha && doc.activeLayer?.locks.transparency == true }
+    private var canPreserve: Bool {
+        guard !doc.targetsAlpha, let l = doc.activeLayer, case .paint = l.content else { return false }
+        return !doc.paintsMask(l)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -239,18 +268,18 @@ struct StrokeSheet: View {
                 Text("Outside").tag(StrokeAlignment.outside)
             }
             .pickerStyle(.radioGroup).horizontalRadioGroupLayout()
-            HStack {
-                Text("Opacity:")
-                Slider(value: $opacity, in: 1...100).frame(width: 160)
-                Text("\(Int(opacity))%").monospacedDigit().frame(width: 40, alignment: .trailing)
-            }
-            Text(doc.targetsAlpha ? "Strokes onto the selected channel." : "Strokes onto the active pixel layer, or a new one.").font(.caption).foregroundStyle(.secondary)
-            SheetButtons(reset: {
-                width = 3; color = openingColor; location = .center; opacity = 100
+            FillBlendingRows(mode: $mode, opacity: $opacity, transparency: doc.fillsTransparency)
+            Toggle("Preserve Transparency", isOn: Binding(get: { (preserve || locked) && canPreserve }, set: { preserve = $0 }))
+                .toggleStyle(.checkbox)
+                .disabled(!canPreserve || locked)
+                .help(locked ? "The layer's transparent pixels are locked" : "Stroke only where the layer already has pixels, keeping its transparency")
+            Text(doc.targetsAlpha ? "Strokes onto the selected channel." : doc.activeLayer.map(doc.paintsMask) == true ? "Strokes onto the layer mask." : "Strokes onto the active pixel layer, or a new one.").font(.caption).foregroundStyle(.secondary)
+            SheetButtons(enabled: doc.selection != nil, reset: {
+                width = 3; color = openingColor; location = .center; opacity = 100; mode = .normal; preserve = false
             }) {
-                doc.strokeSelection(width: max(1, width), color: RGB(picked: color), alignment: location, opacity: opacity / 100)
+                doc.strokeSelection(width: max(1, width), color: RGB(picked: color), alignment: location, opacity: opacity / 100,
+                                    preserveTransparency: preserve && canPreserve, how: doc.fillsTransparency || mode.worksWithLockedTransparency ? mode.fill : .normal)
             }
-            .disabled(doc.selection == nil)
         }
         .padding(20)
         .frame(width: 380)
@@ -297,11 +326,10 @@ struct LoadSelectionSheet: View {
             }
             .pickerStyle(.radioGroup)
             .disabled(doc.selection == nil)
-            SheetButtons(reset: { chosen = openingChannel; op = .replace; invert = false }) {
+            SheetButtons(enabled: chosen != nil, reset: { chosen = openingChannel; op = .replace; invert = false }) {
                 guard let id = chosen, let s = doc.document.savedSelections.first(where: { $0.id == id }) else { return }
                 doc.setSelection(invert ? DocumentSelection.inverse(s.mask) : s.mask, op: doc.selection == nil ? .replace : op, label: "Load Selection")
             }
-            .disabled(chosen == nil)
         }
         .padding(20)
         .onAppear { chosen = doc.document.savedSelections.last?.id; openingChannel = chosen }

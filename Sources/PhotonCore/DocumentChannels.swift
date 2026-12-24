@@ -327,9 +327,34 @@ public enum DocumentChannels {
     }
 
     /// Edit ▸ Fill, Delete, the Paint Bucket: `color`'s grey through `selection` (nil = everywhere).
-    public static func fill(_ id: UUID, with color: RGB, pattern: PatternFill? = nil, opacity: Double = 1, selection: Mask? = nil,
+    /// `mode` mixes it with the greys that are there.
+    public static func fill(_ id: UUID, with color: RGB, pattern: PatternFill? = nil, opacity: Double = 1, mode: BlendMode = .normal, selection: Mask? = nil,
                             in doc: inout PhotonDocument, package: DocumentPackage) throws {
-        try paint([.fill(PaintFill(color: color, area: selection ?? Mask(base: 1), opacity: opacity, pattern: pattern))], on: id, in: &doc, package: package)
+        try paint([.fill(PaintFill(color: color, area: selection ?? Mask(base: 1), opacity: opacity, pattern: pattern, how: .blend(mode)))], on: id, in: &doc, package: package)
+    }
+
+    /// Edit ▸ Fill ▸ History: the greys the channel had in `source`.
+    public static func fill(_ id: UUID, from source: PhotonDocument, opacity: Double = 1, mode: BlendMode = .normal, selection: Mask? = nil,
+                            in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
+        guard let now = doc.alpha(id) else { throw ChannelError.missing }
+        let canvas = doc.canvas
+        let picture = try DocHistoryBrush.filling {
+            let from = try earlier(id, in: source, canvas: canvas, width: canvas.width, height: canvas.height, renderer: renderer)
+            guard let p = brushSource(from) else { throw DocHistoryBrush.Refusal.unreadable }
+            return p
+        }
+        let f = PaintFill(color: .black, area: selection ?? Mask(base: 1), opacity: opacity, how: .blend(mode), sourceAssetID: "earlier")
+        try set(id, to: painted([.fill(f)], on: values(now, in: doc, package: renderer.package), package: renderer.package, source: { _ in picture }),
+                in: &doc, package: renderer.package)
+    }
+
+    /// Runs a fill made for an alpha channel on layer `id`'s mask, which it gets (white) if it has none.
+    public static func fillMask(of id: UUID, in doc: inout PhotonDocument, renderer: DocumentRenderer, _ body: (UUID, inout PhotonDocument) throws -> Void) throws {
+        if doc.layer(id)?.mask == nil {
+            DocumentSelection.makeMaskable(&doc, id)
+            doc.update(id) { $0.mask = LayerMask(Mask(base: 1), linked: true) }
+        }
+        try onMask(of: id, in: &doc, renderer: renderer, body)
     }
 
     /// Image ▸ Adjustments ▸ Invert.

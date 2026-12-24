@@ -333,7 +333,7 @@ extension PhotonDocument {
             case .paint(let p):
                 if let b = p.bitmapAssetID { s.insert(b) }
                 for m in p.masks { mask(m) }
-                for st in p.strokes { if let src = st.sourceAssetID { s.insert(src) } }     // History Brush rasters
+                for item in p.items { if let src = item.sourceAssetID { s.insert(src) } }     // History Brush and History fill rasters
             case .adjustment(let a):
                 if case .retouch(let r) = a { s.formUnion(r.fills.map(\.file)) }
                 if case .colorLookup(let c) = a, let id = c.assetID { s.insert(id) }

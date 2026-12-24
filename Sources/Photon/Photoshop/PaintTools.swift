@@ -578,7 +578,7 @@ extension PSHarness {
     /// --ps-eraser-mode brush|pencil|block  --ps-erase-history (the checkbox)
     /// --ps-paint-pressure p0,p1 (pen pressure ramping along each stroke)
     /// --ps-paint-pressure-controls size,opacity,flow (what pressure controls; none clears)
-    /// --ps-edit-fill #hex[,preserve][,opacity%] (Edit ▸ Fill)  --ps-fill-sheet (opens the Fill dialog)
+    /// --ps-edit-fill #hex[,preserve][,opacity%] (Edit ▸ Fill)  --ps-fill-sheet (opens the Fill dialog)  --ps-fill-sheet-png / --ps-stroke-sheet-png <png>
     /// --ps-fill-sheet-png <out.png> (the Fill dialog drawn on its own)
     static func painting(_ a: [String], session: DocumentSession) async {
         PaintOptions.install()
@@ -656,6 +656,7 @@ extension PSHarness {
         }
         if a.contains("--ps-fill-sheet") { SelectionUI.shared.sheet = .fill }
         if let out = value(a, "--ps-fill-sheet-png") { viewPNG(FillSheet(doc: doc), to: URL(fileURLWithPath: out), label: "ps-fill-sheet-png:") }
+        if let out = value(a, "--ps-stroke-sheet-png") { viewPNG(StrokeSheet(doc: doc), to: URL(fileURLWithPath: out), label: "ps-stroke-sheet-png:") }
         if let v = value(a, "--ps-paint-keys") {
             let shift = v.hasPrefix("^")
             for ch in v where ch.isNumber { PaintKeys.digit(Int(String(ch))!, shift: shift, doc: doc, session: session) }

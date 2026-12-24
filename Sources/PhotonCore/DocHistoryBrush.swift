@@ -33,6 +33,19 @@ public enum DocHistoryBrush {
         }
     }
 
+    /// The same refusal from Edit ▸ Fill ▸ History.
+    struct FillRefusal: Error, LocalizedError {
+        let why: Refusal
+        var errorDescription: String? {
+            why.errorDescription?.replacingOccurrences(of: "Could not use the history brush", with: "Could not complete the Fill command")
+        }
+    }
+
+    /// Runs `body`, with Fill's words for what the History Brush refuses.
+    static func filling<T>(_ body: () throws -> T) throws -> T {
+        do { return try body() } catch let e as Refusal { throw FillRefusal(why: e) }
+    }
+
     /// What painting layer `active` from `source` does: its own pixels when it is a paint layer that
     /// already existed in the source state as a paint layer, else a new layer from the composite.
     public static func target(active: UUID?, current: PhotonDocument, source: PhotonDocument) throws -> Target {
@@ -49,11 +62,11 @@ public enum DocHistoryBrush {
         return .newLayer
     }
 
-    /// A canvas-sized pixel layer holding only History Brush strokes (one this tool made).
+    /// A canvas-sized pixel layer holding only History Brush strokes and History fills (one these made).
     static func isCompositeLayer(_ p: PaintContent, canvas: DocCanvas) -> Bool {
         p.bitmapAssetID == nil && !p.items.isEmpty && p.width == canvas.width && p.height == canvas.height
             && p.transform == .centred(in: canvas)
-            && p.items.allSatisfy { if case .stroke(let s) = $0 { return s.sourceAssetID != nil }; return false }
+            && p.items.allSatisfy { $0.sourceAssetID != nil }
     }
 
     /// Paint layer `id` as it was in `source`, drawn at `width`×`height` (the layer's content size
@@ -74,6 +87,28 @@ public enum DocHistoryBrush {
         case .newLayer, .composite:
             return try DocumentLayerOps.renderAsset(source, ids: nil, renderer: renderer)
         }
+    }
+
+    /// Edit ▸ Fill ▸ History: `area` (canvas-normalised) of the layer as it was in `source`, or of the
+    /// composite on a new layer at the top. Returns the layer that got it.
+    public static func fill(_ area: Mask, active: UUID?, source: PhotonDocument, opacity: Double = 1, preserveTransparency: Bool = false,
+                            how: FillMode = .normal, channels: ColorChannels? = nil, in d: inout PhotonDocument, renderer: DocumentRenderer) throws -> UUID {
+        let (target, picture): (Target, String) = try filling {
+            let t: Target = try Self.target(active: active, current: d, source: source)
+            return (t, try freezeSource(for: t, current: d, source: source, renderer: renderer))
+        }
+        let id: UUID
+        switch target {
+        case .layer(let l), .composite(let l): id = l
+        case .newLayer:
+            if how.needsTransparency { throw FillMode.Refusal.needsTransparency }
+            id = insertLayer(in: &d)
+            // it has nothing of its own to mix with: it mixes with what is under it
+            if case .blend(let m) = how, m != .normal { d.update(id) { $0.blend = m } }
+        }
+        return try DocumentSelection.paintFill(area, color: .black, opacity: opacity, layer: id, in: &d, package: renderer.package,
+                                               preserveTransparency: preserveTransparency, channels: channels,
+                                               how: target == .newLayer ? .normal : how, source: picture)
     }
 
     /// The new pixel layer the composite is painted into ("History Brush"), canvas-sized, at the top.
