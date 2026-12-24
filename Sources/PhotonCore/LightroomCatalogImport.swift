@@ -45,7 +45,8 @@ public struct LightroomImportReport: Sendable, Equatable {
     public var kept = 0
     /// Photos (and virtual copies) that already have all of it.
     public var unchanged = 0
-    /// Settings and other things Photon has no place for, most first.
+    /// Settings and other things that stay in Lightroom, most first: Photon has no place for them, or (Point Color,
+    /// Guided Upright, Color Range masks, the Remove tool's areas) can't read them from a catalog.
     public var dropped: [Count] = []
     /// What came, but was worked out again and may look a little different.
     public var approximate: [Count] = []
@@ -532,7 +533,7 @@ public final class LightroomImporter {
         }
     }
 
-    /// What a catalog holds that has no place in Photon.
+    /// What else a catalog holds that doesn't come over.
     private func extras() {
         let x = catalog.extras
         if x.historySteps > 0 { dropped["History steps", default: 0] += x.historySteps }

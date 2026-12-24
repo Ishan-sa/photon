@@ -92,7 +92,7 @@ struct LightroomCatalogSheet: View {
                 }
                 if let p = session.plan {
                     if !p.missingFolders.isEmpty { missing(p) }
-                    if !p.dropped.isEmpty { counts("Won't Come Across", p.dropped, "Photon has nothing to match these.") }
+                    if !p.dropped.isEmpty { counts("Won't Come Across", p.dropped, "These stay in Lightroom. Some, like Point Color, Photon has too, but can't read from a catalog: set them again there.") }
                     if !p.approximate.isEmpty { counts("May Look a Little Different", p.approximate, nil) }
                 } else {
                     HStack(spacing: 8) {
@@ -134,7 +134,7 @@ struct LightroomCatalogSheet: View {
     private func counts(_ title: String, _ list: [LightroomImportReport.Count], _ note: String?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline)
-            if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            if let note { Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
                 ForEach(list) { c in
                     GridRow(alignment: .top) {
@@ -219,7 +219,7 @@ struct LightroomCatalogSheet: View {
                 .frame(width: 380, alignment: .leading)
                 VStack(alignment: .leading, spacing: 18) {
                     if !r.missingFolders.isEmpty { missing(r) }
-                    if !r.dropped.isEmpty { counts("Didn't Come Across", r.dropped, "Photon has nothing to match these.") }
+                    if !r.dropped.isEmpty { counts("Didn't Come Across", r.dropped, "These stay in Lightroom. Some, like Point Color, Photon has too, but can't read from a catalog: set them again there.") }
                     if !r.approximate.isEmpty { counts("May Look a Little Different", r.approximate, nil) }
                     if r.missingFolders.isEmpty, r.dropped.isEmpty, r.approximate.isEmpty { Text("Everything came across.").foregroundStyle(.secondary) }
                 }

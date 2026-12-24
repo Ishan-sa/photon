@@ -68,7 +68,7 @@ public enum LightroomDevelop {
 
     // MARK: Names of what doesn't come across
 
-    /// Settings without a match in Photon: Lightroom's name, and whether the value does something.
+    /// Settings that aren't brought over: Lightroom's name, and whether the value does something.
     private static let unmatched: [(name: String, keys: [String], neutral: [Double])] = [
         ("HDR settings", ["HDREditMode"], [0]),
         ("SDR rendition settings", ["SDRBrightness", "SDRContrast", "SDRClarity", "SDRHighlights", "SDRShadows", "SDRWhites", "SDRBlend"], [0]),

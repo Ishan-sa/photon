@@ -4,6 +4,7 @@ import Testing
 @testable import PhotonCore
 
 /// photon-cli lightroom-catalog and texts, and their MCP tools, on a catalog made here.
+/// (The library folder is shared with the other suites, whose smart collections look in it: these photos have names of their own.)
 @Suite(.serialized) struct LightroomCatalogToolsTests {
     init() { _ = Sandbox.ready }
 
@@ -13,10 +14,10 @@ import Testing
     @Test func inspectThenImport() async throws {
         let d = Sandbox.dir(), photos = d.appendingPathComponent("Shoots/May", isDirectory: true)
         try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
-        let a = Sandbox.photo(photos, "a.jpg")
+        let a = Sandbox.photo(photos, "harbour.jpg")
         let c = try LightroomSampleCatalog(d.appendingPathComponent("Sample.lrcat"))
         let f = try c.folder(try c.root(path: "/Volumes/No Such Disk/Shoots/May/"))
-        let i = try c.photo(f, "a.jpg", rating: 4, develop: "Exposure2012 = 0.5, PointColors = { \"x\" }", size: (96, 64))
+        let i = try c.photo(f, "harbour.jpg", rating: 4, develop: "Exposure2012 = 0.5, PointColors = { \"x\" }", size: (96, 64))
         let name = "Best \(UUID().uuidString.prefix(6))"
         try c.collection(name, images: [i])
         c.close()
@@ -33,7 +34,7 @@ import Testing
         r = try JSON.parse(box.out.last!)
         #expect(r["missingPhotos"] == 0 && r["besidePhotos"] == nil && r["note"] != nil)
         #expect(CollectionStore().load().find(name)?.photos == [CollectionLibrary.key(a)])
-        #expect(try FileManager.default.contentsOfDirectory(atPath: photos.path) == ["a.jpg"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: photos.path) == ["harbour.jpg"])
 
         let out = try await Sandbox.call("photon_lightroom_catalog", ["action": "import", "catalog": .string(c.url.path), "write_sidecars": true, "moved": .array([.string(moved)])])
         #expect(out["besidePhotos"]?["files"] == 1 && out["besidePhotos"]?["edited"] == 1)
@@ -44,9 +45,9 @@ import Testing
 
     @Test func partsAndMistakes() async throws {
         let d = Sandbox.dir()
-        let a = Sandbox.photo(d, "a.jpg")
+        let a = Sandbox.photo(d, "harbour.jpg")
         let c = try LightroomSampleCatalog(d.appendingPathComponent("Sample.lrcat"))
-        try c.photo(try c.folder(try c.root(d)), "a.jpg", rating: 4, develop: "Exposure2012 = 0.5", size: (96, 64))
+        try c.photo(try c.folder(try c.root(d)), "harbour.jpg", rating: 4, develop: "Exposure2012 = 0.5", size: (96, 64))
         c.close()
         let box = Box()
         #expect(await cli(["lightroom-catalog", "import", c.url.path, "--write-sidecars", "--only", "marks"], box) == 0, "\(box.err)")
@@ -59,7 +60,7 @@ import Testing
     }
 
     @Test func texts() async throws {
-        let a = Sandbox.photo(Sandbox.dir(), "a.jpg"), box = Box()
+        let a = Sandbox.photo(Sandbox.dir(), "harbour.jpg"), box = Box()
         #expect(await cli(["texts", a.path, "--title", "Harbour", "--creator", "Sam"], box) == 0, "\(box.err)")
         #expect(Sidecar.metadata(for: a)?.texts == PhotoTexts(title: "Harbour", creator: "Sam"))
         #expect(await cli(["texts", a.path, "--caption", "Boats"], box) == 0)
