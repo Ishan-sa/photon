@@ -36,7 +36,7 @@ enum SwatchTools {
              required: [], positionals: ["action", "name"], aliases: ["file": "name", "colour": "color"], run: run),
     ]
 
-    static func run(_ a: Arguments) throws -> ToolOutput {
+    @Sendable static func run(_ a: Arguments) throws -> ToolOutput {
         let action = try a.optString("action")?.lowercased() ?? "list", library = SwatchLibrary.shared
         let name = try trimmed(a, "name"), group = try trimmed(a, "group")
         func need(_ v: String?, _ what: String) throws -> String {
