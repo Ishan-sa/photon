@@ -97,6 +97,17 @@ import SwiftUI
         return most
     }
 
+    /// One picture, but for the last step of 255: the layers below may be composed again or come
+    /// from the renderer's stored composite, which rounds differently.
+    private func same(_ a: [UInt8], _ b: [UInt8]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 1 } }
+
+    /// How far off two pictures are.
+    private func apart(_ a: [UInt8], _ b: [UInt8]) -> String {
+        guard a.count == b.count else { return "\(a.count) and \(b.count) bytes" }
+        let d = zip(a, b).map { abs(Int($0) - Int($1)) }
+        return "\(d.filter { $0 > 0 }.count) of \(d.count) values differ, by \(d.max() ?? 0) at most"
+    }
+
     private func save(_ d: DocumentModel, _ name: String) {
         guard let folder, let cg = d.renderer.cgImage(d.renderer.render(d.document, scale: 1), colorSpace: .sRGB) else { return }
         try? DocumentPackage.writePNG(cg, to: folder.appendingPathComponent(name))
@@ -172,9 +183,11 @@ import SwiftUI
         save(d, "grey.png")
         check("one step in History", d.undoLabel == "Grayscale", d.undoLabel ?? "-")
         await PSHarness.press("cmd+z")
-        check("⌘Z brings the colour back", d.document.canvas == rev.canvas && pixels(d) == start)
+        let back = pixels(d)
+        check("⌘Z brings the colour back", d.document == rev && same(back, start), "document \(d.document == rev), \(apart(back, start))")
         await PSHarness.press("cmd+shift+z")
-        check("⇧⌘Z takes it away again", pixels(d) == grey)
+        let again = pixels(d)
+        check("⇧⌘Z takes it away again", d.document.canvas.isGray && colour(again) == 0 && same(again, grey), apart(again, grey))
 
         // what is dimmed
         for t in ["Hue/Saturation…", "Color Balance…", "Black & White…", "Color Lookup…", "Desaturate", "Match Color…", "Replace Color…"] {
