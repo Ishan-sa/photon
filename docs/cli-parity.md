@@ -246,6 +246,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Delete Control Point · Flatten Curve | `set_settings` | `curve` |
 | Delete Swatch | `remove_color_swatch` | `add_color_swatch` |
 | Remove Tool · Remove | `remove_object` | |
+| Find Dust · Find Dust on % Photos · Find People · Find Again | `remove_distractions` `visualize_spots` | Distraction Removal: `dust`, `people` or `reflections`; `find_only` lists what it would take out; Visualize Spots saves the outline picture |
 | Clone Stamp · Healing Brush | `retouch_photo` | |
 | Undo Last Stroke · Clear | `remove_layer` | A Retouch layer's strokes go with it |
 | Delete Layer · Delete… | `remove_layer` `delete_preset` `delete_snapshot` | |

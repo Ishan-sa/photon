@@ -63,6 +63,8 @@ The server describes each of its tools itself, so the client lists them once it'
 | `photon_auto_sync` | `auto-sync <photos…> --set exposure=0.3` | Auto Sync: one change on several photos, everything else on each stays |
 | `rotate` | `rotate <photo> cw\|ccw` | Turn 90° |
 | `list_engines` / `remove_object` | `engines` / `remove <photo> --rect x,y,w,h [--engine id]` | Remove things with Content-Aware, LaMa or a cloud engine |
+| `remove_distractions` | `distractions dust\|people\|reflections <photos…> [--find-only] [--only 1,3 \| --skip 2] [--sensitivity 0–100] [--engine id] [--include-subject]` | Distraction Removal: finds sensor dust and heals it on a "Dust" layer, or fills in people in the background on a "People" layer. Several photos together check each other's dust. Reflections need an engine that doesn't come with Photon |
+| `visualize_spots` | `visualize-spots <photo> [--threshold 0–100] [--out v.png]` | The Remove tool's Visualize Spots view |
 | `list_subject_engines` | `subject-engines` | Select Subject's engines (vision, model, fal, replicate, leonardo, custom), which are ready, the Cloud / Device setting and what `auto` uses now |
 | `subject_mask` | `subject-mask <photo> [--engine auto\|cloud\|device\|vision\|model\|fal\|…] [--out mask.png]` | Runs Select Subject on the photo and keeps the result for it, so its subject and background masks and exports use it |
 | `photon_enhance` | `enhance <photo> [--denoise 50] [--raw-details] [--super-resolution] [--stack] [--out file]` | Photo ▸ Enhance…: a denoised / Raw Details / 2× Super Resolution copy beside the photo (`-Enhanced-NR.dng` …), with its settings, stacked on request. Denoise 50 when nothing is named |

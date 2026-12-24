@@ -52,6 +52,8 @@ final class LibraryModel {
     var subjectBusy: String?
     /// Photos whose lines Upright is looking for.
     var uprightBusy: Set<URL> = []
+    /// Remove ▸ Distraction Removal: what was found, and Visualize Spots (CleanupModel.swift).
+    let cleanup = CleanupModel()
     /// Auto Sync (the switch on the Sync button): changes go to every selected photo.
     var autoSync = false
     var removeOnRelease = true
@@ -1604,7 +1606,8 @@ final class LibraryModel {
             img = red.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: img, kCIInputMaskImageKey: hidden])
         }
         if let proof = softProof, !showOriginal { img = SoftProof.apply(img, proof) }
-        if showClipping, !showOriginal, clippingPreview == nil { img = ClippingOverlay.apply(img) }
+        if tool == .remove, cleanup.visualize, !showOriginal { img = VisualizeSpots.apply(img, threshold: cleanup.threshold) }
+        else if showClipping, !showOriginal, clippingPreview == nil { img = ClippingOverlay.apply(img) }
         if let c = clippingPreview, !showOriginal { img = ClippingPreview.apply(img, c) }
         let full = cropping && !e.crop.isFull ? Pipeline.outputSize(src, e) : e.workingSize(src.size)
         return (img, full)

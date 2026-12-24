@@ -58,6 +58,7 @@ import PhotonCore
         var s: Set<LRScope> = []
         if model.toolHasBrush, model.viewLayout == .single { s.insert(.brush) }
         if model.mode == .crop { s.insert(.crop) }
+        if model.tool == .remove, model.module == .develop, model.viewLayout == .single { s.insert(.remove) }
         if model.selectedLayer != nil { s.insert(.masking) }
         if model.viewLayout == .grid { s.insert(.grid) }
         if model.module == .library { s.insert(.library) }
@@ -263,6 +264,7 @@ import PhotonCore
         case .cropCycleGuideOrientation: m.cycleCropGuideOrientation()
         case .guidedUpright: m.goToDevelop(); m.mode = m.mode == .guides ? .normal : .guides
         case .removeTool: m.toggleTool(.remove)
+        case .visualizeSpots: m.toggleVisualizeSpots()
         case .togglePins: m.showPins.toggle()
         case .maskingPanel: m.toggleMaskingPanel()
         case .brushMask: m.toggleTool(.brush)

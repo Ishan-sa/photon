@@ -127,6 +127,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⇧O | Crop: cycle guide overlay orientation |
 | ⇧T | Guided Upright |
 | Q | Remove / spot healing |
+| A (Remove) | Visualize Spots |
 | H | Hide/show spot pins |
 | Pin click / drag (masking) | Select that mask / move it (right-click: Duplicate, Invert, Delete…) |
 | ⇧W | Masking panel |

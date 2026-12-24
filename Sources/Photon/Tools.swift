@@ -224,6 +224,12 @@ struct OptionsBar: View {
                 if model.currentEngine?.acceptsPrompt == true {
                     TextField("Prompt (blank = remove)", text: $model.removePrompt).textFieldStyle(.roundedBorder).controlSize(.small).frame(width: 200)
                 }
+                Toggle("Visualize Spots", isOn: Binding(get: { model.cleanup.visualize }, set: { model.cleanup.visualize = $0 })).toggleStyle(.checkbox).controlSize(.small)
+                    .help("Visualize Spots (A): the photo as outlines, so dust stands out")
+                if model.cleanup.visualize {
+                    Slider(value: Binding(get: { model.cleanup.threshold }, set: { model.cleanup.threshold = $0 }), in: 0...100).controlSize(.small).frame(width: 90)
+                        .accessibilityLabel("Visualize Spots threshold")
+                }
                 Toggle("Apply on release", isOn: $model.removeOnRelease).toggleStyle(.checkbox).controlSize(.small)
                 if !model.removeOnRelease || !model.removeStrokes.isEmpty {
                     Button("Remove") { model.applyRemove() }.controlSize(.small).disabled(model.removeStrokes.isEmpty || model.removing)

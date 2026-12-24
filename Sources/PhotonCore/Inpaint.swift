@@ -191,7 +191,7 @@ public enum Remover {
         let reach: Double
 
         init(engine: InpaintEngine, extent ext: CGRect, strokes: [BrushStroke]) throws {
-            W = ext.width; H = ext.height
+            let W = ext.width, H = ext.height
             // the selection's bounding box, with context around it for the engine to look at
             var minX = CGFloat.infinity, minY = CGFloat.infinity, maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
             for s in strokes {
@@ -202,6 +202,13 @@ public enum Remover {
                 }
             }
             guard minX.isFinite else { throw InpaintError.emptySelection }
+            try self.init(engine: engine, extent: ext, selection: CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
+        }
+
+        /// For a selection inside `s` (canvas px, top-left origin).
+        init(engine: InpaintEngine, extent ext: CGRect, selection s: CGRect) throws {
+            W = ext.width; H = ext.height
+            let minX = s.minX, maxX = s.maxX, minY = s.minY, maxY = s.maxY
             let selW = maxX - minX, selH = maxY - minY
             var side = max(selW, selH) * 2.2
             side = max(side, CGFloat(min(engine.workingSize, Int(min(W, H)))))
@@ -247,15 +254,22 @@ public enum Remover {
         let g = try Geometry(engine: engine, extent: composite.extent, strokes: strokes)
         let sel = Mask(base: 0, items: strokes.map { MaskItem(.add, .stroke($0)) })
         let hardSel = Mask(base: 0, items: strokes.map { var s = $0; s.hardness = 1; s.opacity = 1; s.flow = 1; return MaskItem(.add, .stroke(s)) })
-        let selImage = MaskRenderer.render(hardSel, base: composite, subject: nil)
-        let featherSel = MaskRenderer.render(sel, base: composite, subject: nil)
+        return try await fill(engine: engine, composite: composite, geometry: g, hard: MaskRenderer.render(hardSel, base: composite, subject: nil),
+                              soft: MaskRenderer.render(sel, base: composite, subject: nil), prompt: prompt, precision: precision)
+    }
+
+    /// The same for a selection given as pictures: `hard` is what goes, `soft` its edge (both the size of the
+    /// composite), `avoid` what the built-in engine may not copy from.
+    static func fill(engine: InpaintEngine, composite: CIImage, geometry g: Geometry, hard selImage: CIImage, soft: CIImage, avoid: CIImage? = nil,
+                     prompt: String?, precision: RemovePrecision) async throws -> (CGImage, CGRect) {
+        let featherSel = soft
             .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: g.dilate])
             .applyingGaussianBlur(sigma: g.sigma)
             .cropped(to: g.ciBox)
             .transformed(by: CGAffineTransform(translationX: -g.ciBox.minX, y: -g.ciBox.minY))
         if precision != .legacy {
             let patch = try await PreciseRemove.fill(engine: engine, composite: composite, selection: selImage, feather: featherSel,
-                                                     prompt: prompt, geometry: g, precision: precision)
+                                                     prompt: prompt, geometry: g, avoid: avoid, precision: precision)
             return (patch, g.normalised)
         }
 

@@ -336,6 +336,17 @@ The Remove tool (Q) works with any of these engines, picked in its options bar:
 
 Set the engines up in **Photon ▸ Settings ▸ AI & Remove**. Keys stay in the macOS Keychain.
 
+### Distraction Removal
+
+While Remove is the tool, **Distraction Removal** is under the tool strip in Develop:
+
+- **Dust:** *Find Dust* looks for sensor dust: small, soft, round shadows on plain areas. Each one gets a circle on the photo. Click a circle to leave that spot in (it goes grey and dashed) or take it back out, then press *Remove*. A higher **Sensitivity** finds fainter spots, and now and then something that isn't dust. The spots are ordinary healing strokes on a layer called *Dust*: undo them, edit them, hide the layer, or copy them to other photos, where each finds its own patch to heal from.
+- **Dust on several photos:** select them first. Dust sits at the same place on the sensor in every frame, so the photos check each other: a faint speck counts when another photo has it in the same place, and a mark that other photos clearly don't have is left alone. Exposures of one view count as one photo, since they show the same things.
+- **People:** *Find People* outlines everybody. People in the background are switched on, whoever the photo is of is left out. Click someone, or use the checkboxes, to change that, then press *Remove*. The engine from the options bar fills the gaps, on a layer called *People*. Those fills belong to the one photo and don't sync.
+- **Reflections** only shows when an engine for them is installed. Taking a reflection out of a window well needs a model trained for it, and none comes with Photon.
+
+**Visualize Spots** (A, or the checkbox in the options bar) shows the photo as white outlines on black, where dust stands out as small dots and rings. The slider beside it sets how faint a spot still shows.
+
 How engines handle your photo:
 - Only the area around the selection goes to an engine. It is scaled to the engine's size, filled, and blended back into the full-resolution photo.
 - Fills are saved as images in a hidden `.<photo>.photon` folder next to the photo, so they're undoable and they export.

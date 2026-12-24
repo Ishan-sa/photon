@@ -29,7 +29,7 @@ extension DustDetector {
     static func people(in img: CIImage) -> [CGRect] {
         guard let scene = AIMasks.detectScene(img) else { return [] }
         let W = CGFloat(scene.w), H = CGFloat(scene.h)
-        return scene.persons.map { CGRect(x: $0.bounds.minX / W, y: $0.bounds.minY / H, width: $0.bounds.width / W, height: $0.bounds.height / H) }
+        return PeopleCleanup.real(scene).map { CGRect(x: $0.bounds.minX / W, y: $0.bounds.minY / H, width: $0.bounds.width / W, height: $0.bounds.height / H) }
     }
 
     // MARK: Several photos
@@ -110,6 +110,11 @@ extension DustDetector {
         guard !spots.isEmpty else { return [] }
         let dabs = spots.map { RetouchStroke(heal: true, stroke: BrushStroke(points: [CurvePoint($0.x, $0.y)], size: $0.radius * 2.7, hardness: 0.6), dx: 0, dy: 0, finds: true, pending: true) }
         return SpotHeal.found(dabs, on: img)
+    }
+
+    /// The same, on a photo.
+    public static func strokes(for spots: [DustSpot], on src: SourceImage, _ settings: EditSettings) -> [RetouchStroke] {
+        strokes(for: spots, on: picture(src, settings.resolved(src)))
     }
 
     /// The settings with the dust healed, on their Dust layer (made on top when there is none).

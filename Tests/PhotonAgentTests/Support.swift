@@ -11,6 +11,7 @@ enum Sandbox {
         KeychainStore.service = "com.ishansachdeva.photon.tests"     // never the real keys
         CloudProvider.store = UserDefaults(suiteName: "com.ishansachdeva.photon.agent-tests")!
         Operations.engineCatalog = { [ContentAwareEngine()] }
+        CleanupTools.fillEngine = { ContentAwareEngine() }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("photon-agent-subject-\(UUID().uuidString)", isDirectory: true)
         SubjectMaskStore.folder = tmp.appendingPathComponent("masks")        // never the user's kept subjects
         SubjectModel.folder = tmp.appendingPathComponent("models")           // nor their installed model
