@@ -21,9 +21,9 @@ To bring in photos from a memory card, a drive or any folder, use **File ▸ Imp
 **File ▸ Import from Lightroom Catalog…** brings a Lightroom Classic catalog over. It finds the catalogs on your Mac by itself (or **Choose Catalog…**), reads one from a private copy, and shows what it holds before anything is changed. Neither the catalog nor your photos are ever written to.
 
 - **Into Photon's library:** collections and collection sets, smart collections, the Keyword List with its nesting and synonyms, and the folders smart collections look in.
-- **With the photos:** develop settings with crops, masks and healing spots, stars, flags, labels, keywords, titles, captions, copyright, locations, virtual copies, snapshots and stacks. Photon keeps these in a small `.photon.json` file next to each photo, so they come over only when you tick **Write a small file beside each photo**. The window says how many files that would be, and in how many folders.
+- **With the photos:** develop settings with crops, masks and healing spots, stars, flags, labels, keywords, titles, captions, copyright, locations, virtual copies, snapshots and stacks; video clips with their trim and poster frame. Photon keeps these in a small `.photon.json` file next to each photo, so they come over only when you tick **Write a small file beside each photo**. The window says how many files that would be, and in how many folders.
 - **Not Found:** folders that moved, or are on a drive that isn't connected. **Locate…** says where one is now (others that moved along with it are found too), or connect the drive and import again later.
-- **Won't Come Across** lists what stays in Lightroom, by name with counts: Lens Blur, history steps, published collections, videos and so on. A few of them Photon has too but can't read from a catalog (Point Color, Guided Upright, Color Range masks, the Remove tool's areas): set those again in Photon. Lightroom's process versions 1 and 2 and some settings are worked out again and listed under **May Look a Little Different**.
+- **Won't Come Across** lists what stays in Lightroom, by name with counts: Lens Blur, history steps, published collections and so on. A few of them Photon has too but can't read from a catalog (Point Color, Guided Upright, Color Range masks, the Remove tool's areas): set those again in Photon. Lightroom's process versions 1 and 2 and some settings are worked out again and listed under **May Look a Little Different**.
 - **Importing again** adds what's new in Lightroom. A photo you've edited in Photon since keeps Photon's edit, and what you deleted in Photon stays deleted.
 
 Photos you never edited start as Photon's do; **Lightroom's starting settings for photos you never edited** gives them Lightroom's sharpening and colour noise reduction instead.
@@ -113,6 +113,19 @@ How it chooses and what it sends:
 - In Photos, the subject is worked out once when you make the mask (with a progress message) and kept for that photo and its framing, so slider drags and exports reuse it and never call the network. Choosing Apple Vision again goes back to Vision's subject.
 - In Compose, Select ▸ Subject, the options bar's Select Subject, Select and Mask's Select Subject, the Properties panel's Select ▸ Subject / Background and Recompute all use the chosen engine; the result is frozen into the document as before.
 
+## Video
+
+Clips (.mov, .mp4, .m4v, .avi, .mts and .m2ts) are listed with your photos: in the Grid, filmstrip and Loupe, in collections, with stars, flags, labels, keywords and search. The filter bar's **Kind ▸ Video** and the **Video Files** smart collection show only them. macOS does the decoding, so a clip in a format it doesn't know (some .avi and older .mts files) is still listed, but its thumbnail and the Loupe say that it can't be played.
+
+- **Grid:** the badge is the clip's length, of what's left once it's trimmed. Move the pointer along a thumbnail to run through the clip.
+- **Loupe:** Space, or a click on the picture, plays and pauses. The bar underneath has frame steps, the scrub bar with a yellow mark at the poster frame, the time, and the volume.
+- **Trimming:** the gear opens the clip's frames; drag the handles at its ends. Playing, the badge and exports keep to the trim. **Reset Trim** brings it all back.
+- **The frame button** has **Capture Frame**, which saves the frame on show as a JPEG beside the clip, stacked with it and with the same settings, and **Set Poster Frame**, which makes it the clip's thumbnail.
+- **Settings:** Quick Develop works on clips, also while they play. Video takes treatment and profile, white balance, Auto Tone, exposure, contrast, whites, blacks, saturation, vibrance, the tone curve, colour grading and calibration. The rest (highlights and shadows, clarity, HSL, sharpening, crop, masks and so on) is dimmed, or left out with a message when it comes along with a paste, a sync or a preset. As in Lightroom, Develop itself doesn't open video: to use the tone curve or colour grading on a clip, set them on a photo or a captured frame and sync or paste them.
+- **Export:** the **Video** section has Include Video Files, the format (H.264, HEVC or the original file) and the quality (Max keeps the clip's size; High is up to 1920 × 1080, Medium 1280 × 720, Low 480 × 270). Exports are trimmed, with the settings, sound, capture date and location. An .mp4 has no place for the camera's name. HDR clips are exported in standard range.
+
+The clip's own file is never changed. Its trim, poster frame and settings are in the `.photon.json` beside it, as a photo's are.
+
 ## Keywords
 
 The Library module's Keywording panel puts keywords on the selected photos. Type them with commas between; `Places > Dubai` puts Dubai inside Places in the Keyword List. A photo with Dubai is also found by Places, in the Library Filter's text and in smart collections ("Keywords contains Places"), and "doesn't contain Places" leaves it out.
@@ -152,7 +165,7 @@ What goes over the network:
 
 - **Play** (Return) fills the screen; **Preview** (⌥Return) plays in the window; ⌘Return plays from any module. Space pauses, ← and → step, Esc ends it.
 - **Pan and Zoom** moves slowly over each photo. **Fit to Music** sets the slide length so the show lasts as long as the song.
-- **Export PDF…** (⌘J) and **Export JPEG…** (⇧⌘J) save the same slides as files. There's no video export.
+- **Export PDF…** (⌘J) and **Export JPEG…** (⇧⌘J) save the same slides as files. There's no video export, and a clip in a slideshow shows its poster frame.
 - **+** beside Template Browser saves your settings as a template.
 
 ## Print
