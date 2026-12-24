@@ -100,7 +100,7 @@ enum FocusAreaHarness {
         await m.load(); await m.settle()
         let v = NSHostingView(rootView: FocusAreaSheet(doc: doc, model: m, advanced: true).background(Color(white: 0.17)))
         v.appearance = NSAppearance(named: .darkAqua)
-        let w = NSPanel(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: v.fittingSize), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let w = QuietPanel(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: v.fittingSize), styleMask: NSWindow.StyleMask([.borderless]).union(.nonactivatingPanel), backing: .buffered, defer: false)
         w.appearance = v.appearance
         w.contentView = v
         try? await Task.sleep(for: .milliseconds(900))

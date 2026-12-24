@@ -43,7 +43,7 @@ final class FloatingPanels: NSObject, NSWindowDelegate {
             .flatMap { r in NSScreen.screens.contains { $0.visibleFrame.intersects(r) } ? r : nil }
         let main = (WorkspaceController.mainWindow?.screen ?? NSScreen.main)?.visibleFrame ?? .zero
         let frame = saved ?? NSRect(x: main.maxX - 720, y: main.maxY - 560, width: WorkspaceLayout.defaultDockWidth, height: 440)
-        let p = NSPanel(contentRect: frame, styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
+        let p = NSPanel(contentRect: frame, styleMask: NSWindow.StyleMask([.titled, .closable, .resizable, .utilityWindow]).union(QuietRun.floating),
                         backing: .buffered, defer: false)
         p.setFrame(frame, display: false)
         p.title = PanelRegistry.title(f.id)

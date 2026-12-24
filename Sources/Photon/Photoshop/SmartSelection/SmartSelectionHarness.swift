@@ -116,7 +116,7 @@ extension PSHarness {
 
     private static func sheetsImage(_ doc: DocumentModel, to url: URL) async {
         let size = NSSize(width: 900, height: 470)
-        let w = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        let w = QuietPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: NSWindow.StyleMask([.titled]).union(.nonactivatingPanel), backing: .buffered, defer: false)
         w.appearance = NSAppearance(named: .darkAqua)
         w.contentView = NSHostingView(rootView: HStack(alignment: .top, spacing: 20) {
             ColorRangeSheet(doc: doc).background(Color(white: 0.17))

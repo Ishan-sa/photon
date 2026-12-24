@@ -6,6 +6,7 @@ import SwiftUI
 @main
 struct PhotonApp: App {
     private let harnessGuard: Void = HarnessGuard.check()       // first: the ones below read settings
+    private let quietRun: Void = QuietRun.start()                // before the app object can bring itself to the front
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = LibraryModel()
 
@@ -53,13 +54,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var harnessWindow: NSWindow?
 
     @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(QuietRun.on ? .accessory : .regular)
         // --subject-engine vision|model|fal|…|cloud|device: Select Subject's engine for this run only
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--subject-engine"), i + 1 < args.count { SubjectSettings.sessionOverride = SubjectEngineChoice(args[i + 1]) }
         // Automated runs (harness, or PHOTON_WINDOW_SCREEN set) must not steal focus from the person
         // working: they stay in the background on the screen named by PHOTON_WINDOW_SCREEN.
-        let quiet = CommandLine.arguments.contains("--harness") || Self.wantedScreen != nil
+        let quiet = QuietRun.on
         LibraryFile.onKept = { file, copy in
             let s = "“\(file.lastPathComponent)” couldn't all be read (it's damaged, or from a newer version of Photon). A copy of it was kept as “\(copy.lastPathComponent)” in the same folder."
             DispatchQueue.main.async { if CommandLine.arguments.contains("--harness") { print("kept:", s) }; AppDelegate.model?.alert = s }

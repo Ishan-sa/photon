@@ -76,7 +76,7 @@ import SwiftUI
     /// `--ps-panels-drag x1,y1,x2,y2` (window points, top-left origin) in order, then writes the PNG.
     static func snapshot(session: DocumentSession, to url: URL, args a: [String]) async {
         let size = NSSize(width: 1180, height: 820)
-        let w = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .nonactivatingPanel],
+        let w = QuietPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: NSWindow.StyleMask([.titled]).union(.nonactivatingPanel),
                         backing: .buffered, defer: false)
         w.title = "Layer panels"
         w.appearance = NSAppearance(named: .darkAqua)

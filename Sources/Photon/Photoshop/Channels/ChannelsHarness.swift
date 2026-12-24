@@ -50,7 +50,7 @@ import SwiftUI
 
     /// The panel in a window of its own, so its rows are where the suite expects them.
     private func openPanel() async {
-        let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 480), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        let w = QuietPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 480), styleMask: NSWindow.StyleMask([.titled]).union(.nonactivatingPanel), backing: .buffered, defer: false)
         w.title = "Channels"
         w.appearance = NSAppearance(named: .darkAqua)
         w.contentView = NSHostingView(rootView: DocChannelsPanel(session: session).environment(\.panelWidth, nil).padding(10)
