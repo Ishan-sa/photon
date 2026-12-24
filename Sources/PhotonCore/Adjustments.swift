@@ -69,10 +69,13 @@ enum AdjustKernels {
         float q = l < 0.5 ? l * (1.0 + s) : l + s - l * s, p = 2.0 * l - q;
         return float3(hue2rgb(p, q, h + 1.0 / 3.0), hue2rgb(p, q, h), hue2rgb(p, q, h - 1.0 / 3.0));
     }
-    // Weight of hue h (degrees) in the 60°-wide range centred on c: full within ±15°, fading to 0 at ±45°.
-    static float rangeWeight(float h, float c) {
-        float d = abs(fmod(h - c + 540.0, 360.0) - 180.0);
-        return 1.0 - smoothstep(15.0, 45.0, d);
+    // Weight of hue h (degrees) in a range: w.x is where it starts to fade in, w.yzw how far on from there it is in
+    // full, stops being in full and has faded out (HueSaturation.weight).
+    static float rangeWeight(float h, float4 w) {
+        float x = fmod(h - w.x + 720.0, 360.0);
+        if (x < w.y) return x / w.y;
+        if (x <= w.z) return 1.0;
+        return x < w.w ? (w.w - x) / (w.w - w.z) : 0.0;
     }
     static float3 applyLight(float3 c, float l) {
         return l >= 0.0 ? c + (1.0 - c) * l : c * (1.0 + l);
@@ -80,7 +83,8 @@ enum AdjustKernels {
 
     // master = (hue°, sat, light) in −1…1 (hue in degrees); r0..r5 per colour range.
     [[stitchable]] float4 hueSat(coreimage::sample_t s, float3 master, float3 r0, float3 r1, float3 r2,
-                                 float3 r3, float3 r4, float3 r5, float colorize) {
+                                 float3 r3, float3 r4, float3 r5, float4 w0, float4 w1, float4 w2, float4 w3,
+                                 float4 w4, float4 w5, float colorize) {
         float3 p = clamp(enc(s.rgb), 0.0, 1.0);
         float3 hsl = rgb2hsl(p);
         if (colorize > 0.5) {
@@ -92,12 +96,19 @@ enum AdjustKernels {
             return float4(dec(t), s.a);
         }
         float3 rs[6] = { r0, r1, r2, r3, r4, r5 };
-        float3 d = master;
-        float sw = smoothstep(0.0, 0.08, hsl.y);   // greys don't belong to any colour range
-        for (int i = 0; i < 6; i++) { d += rs[i] * rangeWeight(hsl.x, float(i) * 60.0) * sw; }
+        float4 ws[6] = { w0, w1, w2, w3, w4, w5 };
+        // Greys belong to no colour range, and a pixel only as far as it has colour: a range's lightness moves the
+        // colour in a pixel and leaves the grey under it (measured on a Photoshop file, within rounding).
+        float mx = max(p.r, max(p.g, p.b)), mn = min(p.r, min(p.g, p.b));
+        float3 only = float3(0.0);
+        if (mx - mn > 1e-5) { for (int i = 0; i < 6; i++) { only += rs[i] * rangeWeight(hsl.x, ws[i]); } }
+        float3 d = float3(master.xy + only.xy, master.z);
         hsl.x = fmod(hsl.x + d.x + 360.0, 360.0);
         hsl.y = clamp(d.y >= 0.0 ? hsl.y * (1.0 + d.y * 1.5) : hsl.y * (1.0 + d.y), 0.0, 1.0);
         float3 q = hsl2rgb(hsl);
+        float l = clamp(only.z, -1.0, 1.0);
+        if (l < 0.0) { float grey = min(mn, min(q.r, min(q.g, q.b))); q = grey + (q - grey) * (1.0 + l); }
+        else if (l > 0.0) { float top = max(mx, max(q.r, max(q.g, q.b))); q += (top - q) * l; }
         q = applyLight(q, d.z);
         return float4(dec(q), s.a);
     }
@@ -242,29 +253,33 @@ enum AdjustKernels {
 public enum LUT {
     public static let size = 1024
 
-    /// Monotone cubic (Fritsch–Carlson) through Photoshop-style 0…255 points, evaluated on 0…1.
+    /// Photoshop's curve through 0…255 points, evaluated on 0…1: a natural cubic spline, level past the first and
+    /// last point, clipped to 0…1. It may dip or bulge between points, as Photoshop's does (measured on a
+    /// Photoshop file: a curve through (188, 67) is black up to 146).
     public static func curve(_ pts: [CurvePoint]) -> (Double) -> Double {
-        let p = pts.sorted { $0.x < $1.x }.map { (x: $0.x / 255, y: $0.y / 255) }
-        guard p.count >= 2 else { return { $0 } }
-        let n = p.count
-        var d = [Double](repeating: 0, count: n - 1), m = [Double](repeating: 0, count: n)
-        for i in 0..<(n - 1) { d[i] = (p[i + 1].y - p[i].y) / max(p[i + 1].x - p[i].x, 1e-9) }
-        m[0] = d[0]; m[n - 1] = d[n - 2]
-        for i in 1..<(n - 1) { m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2 }
-        for i in 0..<(n - 1) where d[i] == 0 { m[i] = 0; m[i + 1] = 0 }
-        for i in 0..<(n - 1) where d[i] != 0 {
-            let a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b
-            if h > 9 { let t = 3 / h.squareRoot(); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i] }
+        var p: [(x: Double, y: Double)] = []
+        for q in pts.sorted(by: { $0.x < $1.x }).map({ (x: $0.x / 255, y: $0.y / 255) }) {
+            if let l = p.last, q.x - l.x < 1e-6 { p[p.count - 1] = q } else { p.append(q) }
         }
+        guard pts.count >= 2 else { return { $0 } }
+        guard p.count >= 2 else { let y = p[0].y; return { _ in y } }
+        let n = p.count
+        // the second derivatives: none at the ends, the slope unbroken at every point (a tridiagonal system)
+        var m = [Double](repeating: 0, count: n), c = m, r = m
+        for i in stride(from: 1, to: n - 1, by: 1) {
+            let h0 = p[i].x - p[i - 1].x, h1 = p[i + 1].x - p[i].x
+            let d = 6 * ((p[i + 1].y - p[i].y) / h1 - (p[i].y - p[i - 1].y) / h0), w = 2 * (h0 + h1) - h0 * c[i - 1]
+            c[i] = h1 / w; r[i] = (d - h0 * r[i - 1]) / w
+        }
+        for i in stride(from: n - 2, to: 0, by: -1) { m[i] = r[i] - c[i] * m[i + 1] }
         return { x in
             if x <= p[0].x { return p[0].y }
             if x >= p[n - 1].x { return p[n - 1].y }
             var i = 0
             while i < n - 2 && x > p[i + 1].x { i += 1 }
-            let h = p[i + 1].x - p[i].x, t = (x - p[i].x) / h
-            let t2 = t * t, t3 = t2 * t
-            return (2 * t3 - 3 * t2 + 1) * p[i].y + (t3 - 2 * t2 + t) * h * m[i]
-                + (-2 * t3 + 3 * t2) * p[i + 1].y + (t3 - t2) * h * m[i + 1]
+            let h = p[i + 1].x - p[i].x, a = (p[i + 1].x - x) / h, b = 1 - a
+            let y = a * p[i].y + b * p[i + 1].y + ((a * a * a - a) * m[i] + (b * b * b - b) * m[i + 1]) * h * h / 6
+            return min(max(y, 0), 1)
         }
     }
 
@@ -277,20 +292,40 @@ public enum LUT {
         }
     }
 
-    /// Photoshop-like (non-legacy) Brightness/Contrast as a tone curve.
+    /// Photoshop's Brightness/Contrast as a tone curve: brightness first, then contrast.
+    ///
+    /// Measured on Photoshop files (−61/62 and −33/100, within rounding): below the middle, darkening by b scales
+    /// the level by 2^(b/110), and contrast c is (1 − k)v + 2kv² with k = 0.0076c, mirrored above the middle.
+    /// Not measured, so a guess: how darkening comes back to white near the top, brightening (taken as darkening
+    /// undone) and contrast below 0 (taken as the same parabola).
     public static func brightnessContrast(_ b: BrightnessContrast) -> (Double) -> Double {
-        let g = pow(2, -b.brightness / 100)     // brightness bends the midtones, keeps black and white
-        let k = b.contrast / 100
-        return { x in
-            var v = pow(min(max(x, 0), 1), g)
-            if k > 0 {
-                let s = v * v * (3 - 2 * v)
-                v += (s - v) * k * 1.2
-            } else if k < 0 {
-                v = 0.5 + (v - 0.5) * (1 + k * 0.75)
-            }
-            return min(max(v, 0), 1)
+        if b.legacy { return legacyBrightnessContrast(b) }
+        let s = pow(2, -abs(min(max(b.brightness, -150), 150)) / 110), k = min(max(b.contrast, -50), 100) * 0.0076
+        let knee = 0.75, y0 = s * knee, h = 1 - knee, m1 = (1 - y0) / h
+        func darker(_ x: Double) -> Double {
+            if x <= knee { return s * x }
+            let u = (x - knee) / h, u2 = u * u, u3 = u2 * u
+            return (2 * u3 - 3 * u2 + 1) * y0 + (u3 - 2 * u2 + u) * h * s + (3 * u2 - 2 * u3) + (u3 - u2) * h * m1
         }
+        func lighter(_ y: Double) -> Double {
+            if y <= y0 { return y / s }
+            var lo = knee, hi = 1.0
+            for _ in 0..<30 { let mid = (lo + hi) / 2; if darker(mid) < y { lo = mid } else { hi = mid } }
+            return (lo + hi) / 2
+        }
+        return { x in
+            var v = min(max(x, 0), 1)
+            if b.brightness < 0 { v = darker(v) } else if b.brightness > 0 { v = lighter(v) }
+            let d = v < 0.5 ? v : 1 - v, c = (1 - k) * d + 2 * k * d * d
+            return min(max(v < 0.5 ? c : 1 - c, 0), 1)
+        }
+    }
+
+    /// Use Legacy: brightness is added to every level, contrast stretches around the middle, both clip. From memory.
+    static func legacyBrightnessContrast(_ b: BrightnessContrast) -> (Double) -> Double {
+        let add = min(max(b.brightness, -100), 100) / 255, c = min(max(b.contrast, -100), 100) / 100, mid = 127.0 / 255
+        let slope = c > 0 ? 1 / max(1 - c, 1e-3) : 1 + c
+        return { x in min(max((min(max(x, 0), 1) + add - mid) * slope + mid, 0), 1) }
     }
 
     /// A 1-pixel-high RGBA float image; `fn` returns (r, g, b, a) for an input in 0…1.
@@ -396,7 +431,13 @@ extension Adjustment {
                 master = CIVector(x: CGFloat(p.master.hue), y: CGFloat(sat), z: CGFloat(p.master.lightness / 100))
             }
             let r = (0..<6).map { i in i < p.ranges.count ? v(p.ranges[i]) : CIVector(x: 0, y: 0, z: 0) }
-            return color("hueSat", [master] + r + [p.colorize ? 1.0 : 0.0])
+            let w = (0..<6).map { i -> CIVector in
+                let s = p.stops(i)
+                func on(_ a: Double, _ b: Double) -> Double { let d = (b - a).truncatingRemainder(dividingBy: 360); return d < 0 ? d + 360 : d }
+                let rise = on(s[0], s[1]), hold = rise + on(s[1], s[2])
+                return CIVector(x: s[0], y: rise, z: hold, w: hold + on(s[2], s[3]))
+            }
+            return color("hueSat", [master] + r + w + [p.colorize ? 1.0 : 0.0])
         case .colorBalance(let p):
             return color("colorBalance", [v3(p.shadows, 0.01), v3(p.midtones, 0.01), v3(p.highlights, 0.01), p.preserveLuminosity ? 1.0 : 0.0])
         case .blackWhite(let p):
