@@ -107,6 +107,13 @@ struct DocumentErasersTests {
         #expect(try red(false).0 < 0.5)
         let kept = try red(true)
         #expect(kept.0 == 1 && kept.1 == 0)
+
+        // the colour under the crosshair is the kept one: nothing goes
+        var f = try fixture(.pixels)
+        #expect(try !DocumentErasers.backgroundErase(along(10, 10, 110), options: options {
+            $0.protectForeground = true; $0.foreground = RGB(90.0 / 255, 150.0 / 255, 230.0 / 255)
+        }, layer: f.id, selection: nil, in: &f.d, renderer: f.r, package: f.pkg))
+        #expect(alpha(f)(20, 10) == 1)
     }
 
     @Test func aBackgroundBecomesALayer() throws {
