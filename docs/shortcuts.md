@@ -4,7 +4,8 @@ Ishan's ask (2026-12-16): "all Photoshop and Lightroom shortcuts exactly." Every
 should work in the matching Photon mode (Photos for Lightroom Classic keys, Compose for Photoshop keys) with the same keys (Mac defaults of Adobe Photoshop
 and Lightroom Classic). Where Photon has no such feature yet, the shortcut ships with the
 feature. The shortcut pass after the Photoshop phases goes through this list row by row.
-Keys in Photos never fire in Compose, and vice versa.
+Keys in Photos never fire in Compose, and vice versa. The Compose keys here are the defaults:
+Edit ▸ Keyboard Shortcuts… changes them.
 
 ## Photos mode (Lightroom Classic keys)
 

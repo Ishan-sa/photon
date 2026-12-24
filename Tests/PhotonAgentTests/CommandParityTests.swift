@@ -107,6 +107,15 @@ import Testing
         }
     }
 
+    /// The titles of the menu commands without a key in Photoshop, which the menus take from
+    /// PSCommandTable. The lists' own (adjustments, filters, styles…) are in `listsReachTheTools`.
+    static func menuTitles() -> [String] {
+        let lists = Set(Adjustment.Kind.allCases.map { "adjustmentLayer.\($0.rawValue)" } + SmartFilterKind.allCases.map { "filter.\($0.rawValue)" }
+            + LayerStyleKind.allCases.map { "style.\($0.rawValue)" } + LayerRasterize.Kind.allCases.map { "rasterize.\($0.rawValue)" }
+            + TextAntiAlias.allCases.map { "type.aa.\($0.rawValue)" })
+        return PSCommandTable.menus.filter { PSShortcutTable.entry($0.id) == nil && !lists.contains($0.id) }.map(\.title)
+    }
+
     static func tools(_ files: [(name: String, mode: String, text: String)]) throws -> [String] {
         let t = try #require(files.first { $0.name == "PSTool.swift" }?.text)
         let start = try #require(t.range(of: "enum PSTool")), end = try #require(t.range(of: "var ", range: start.upperBound..<t.endIndex))
@@ -122,6 +131,7 @@ import Testing
         var app: [String: [String: String]] = ["Compose": [:], "Photos": [:]]            // command → a file it's in
         for f in files { for t in Self.titles(f.text) { app[f.mode]?[t] = f.name } }
         for i in Self.ids(files) { app["Compose"]?[i] = "Compose's command ids" }
+        for t in Self.menuTitles() { app["Compose"]?[t] = "PSCommandTable.swift" }
         for t in try Self.tools(files) { app["Compose"]?[t] = "PSTool.swift" }
         #expect(app["Compose"]!.count > 300 && app["Photos"]!.count > 200)               // the scan still finds them
         for (mode, commands) in app {
